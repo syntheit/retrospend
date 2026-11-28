@@ -71,6 +71,17 @@ vi.mock("next/headers", () => ({
 beforeAll(async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	await installRates();
+	// The setup of a book in another currency needs a rate for its starting balance.
+	const date = new Date("2026-10-01T00:00:00.000Z");
+	for (const [currency, rate] of [
+		["JPY", "150"],
+		["KWD", "0.3"],
+	] as const)
+		await adminDb.exchangeRate.upsert({
+			where: { date_currency_type: { date, currency, type: "official" } },
+			create: { date, currency, type: "official", rate },
+			update: { rate },
+		});
 });
 afterAll(() => {
 	vi.useRealTimers();
@@ -410,6 +421,7 @@ const vectors: Vector[] = [
 	{
 		name: "start day 15: the month turns on the 15th in the book's zone",
 		// Nov 14 15:00Z is Nov 14 12:00 in Buenos Aires: the budget month that began Oct 15 (202610) is current.
+		// Dining's spending of Nov 6 and 7 is in 202610: Left -7,090,000. An overspend does not carry.
 		world: { startDay: 15 },
 		steps: [
 			{
@@ -419,13 +431,10 @@ const vectors: Vector[] = [
 					[100_000_000, 99_000_000],
 				),
 			},
-			// 202611 is next month now, 202609 is closed, 202612 is two months out.
+			// 202611 is next month now (the overspend does not carry), 202609 is closed, 202612 is two months out.
 			{
 				op: assign("Dining", 1_000_000, { month: 202611 }),
-				expect: done(
-					{ Dining: [-6_090_000, -5_090_000] },
-					[99_000_000, 98_000_000],
-				),
+				expect: done({ Dining: [0, 1_000_000] }, [99_000_000, 98_000_000]),
 			},
 			{
 				op: assign("Dining", 1, { month: 202609 }),
@@ -435,7 +444,8 @@ const vectors: Vector[] = [
 				op: assign("Dining", 1, { month: 202612 }),
 				expect: refuse("INVALID"),
 			},
-			// Nov 15 03:00Z is Nov 15 00:00 in Buenos Aires: 202611 is current, 202610 closed.
+			// Nov 15 03:00Z is Nov 15 00:00 in Buenos Aires: 202611 is current, 202610 closed, 202612 next.
+			// To assign now also pays Dining's closed overspend: 98,000,000 - 6,090,000 = 91,910,000.
 			{
 				now: "2026-11-15T03:00:00Z",
 				op: assign("Dining", 1, { month: 202610 }),
@@ -445,8 +455,8 @@ const vectors: Vector[] = [
 				now: "2026-11-15T03:00:00Z",
 				op: assign("Dining", 1, { month: 202612 }),
 				expect: done(
-					{ Dining: [-5_090_000, -5_090_000] },
-					[98_000_000, 98_000_000],
+					{ Dining: [1_000_000, 1_000_001] },
+					[91_910_000, 91_909_999],
 				),
 			},
 		],
