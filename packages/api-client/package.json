@@ -11,6 +11,7 @@
 		"./query": "./src/query.ts",
 		"./wealth-wire": "./src/wealth-wire.ts",
 		"./category-wire": "./src/category-wire.ts",
+		"./budget-wire": "./src/budget-wire.ts",
 		"./react": "./src/react.ts"
 	},
 	"scripts": {

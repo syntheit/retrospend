@@ -156,7 +156,7 @@ describe("/api/v1/budget month-following writes", () => {
 					as,
 				),
 				400,
-				"bad_request",
+				"budget_over_cap",
 			);
 
 			await expectBody(
@@ -256,7 +256,7 @@ describe("/api/v1/budget month-following writes", () => {
 					other,
 				),
 				404,
-				"not_found",
+				"budget_not_found",
 			);
 		});
 	});

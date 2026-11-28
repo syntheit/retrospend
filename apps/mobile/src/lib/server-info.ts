@@ -64,6 +64,19 @@ export function serverCategoryWrites(info: {
 	return info.features.categoryWrites === true;
 }
 
+/**
+ * Whether the server answers a refused budget write with a stable problem code
+ * (features.budgetMoves, contract 1.19.0): budget_month_closed, budget_over_cap
+ * with `availableMinor`, and the rest. A server before that answers them as
+ * bare bad_request or conflict, so absent counts as off: the phone writes
+ * assign, move and cover on the server, online, as before.
+ */
+export function serverBudgetMoves(info: {
+	features: Record<string, boolean | undefined>;
+}): boolean {
+	return info.features.budgetMoves === true;
+}
+
 export type ProbeResult =
 	| { ok: true; baseUrl: string; insecure: boolean; info: ServerInfo }
 	| { ok: false; reason: "invalidUrl" | "unreachable" | "notRetrospend" }

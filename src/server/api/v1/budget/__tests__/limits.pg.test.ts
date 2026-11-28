@@ -116,7 +116,7 @@ describe("/api/v1/budget set-up and Limits", () => {
 		);
 		// A first set-up answers an undo token (setup-undo.pg.test.ts takes it back).
 		expect(written.undo).toEqual(expect.any(String));
-		await expectProblem(await post("/budget/setup", body), 409, "conflict");
+		await expectProblem(await post("/budget/setup", body), 409, "budget_book_exists");
 		const envelopes = await adminDb.envelope.findMany({
 			where: { book: { createdById: s.user.id } },
 		});
@@ -199,7 +199,7 @@ describe("/api/v1/budget set-up and Limits", () => {
 				stranger,
 			),
 			404,
-			"not_found",
+			"budget_no_book",
 		);
 	});
 

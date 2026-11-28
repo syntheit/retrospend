@@ -219,7 +219,7 @@ describe("/api/v1/budget owed and splits", () => {
 				envelopeId: null,
 			}),
 			400,
-			"bad_request",
+			"budget_over_cap",
 		);
 		await expectProblem(
 			await post(
@@ -234,7 +234,7 @@ describe("/api/v1/budget owed and splits", () => {
 				stranger,
 			),
 			400,
-			"bad_request",
+			"budget_over_cap",
 		);
 		expect(await owedTo(paz)).toBe(3_000);
 	});
@@ -321,7 +321,7 @@ describe("/api/v1/budget owed and splits", () => {
 		await expectProblem(
 			await post("/budget/project-routing", body, stranger),
 			404,
-			"not_found",
+			"budget_not_found",
 		);
 	});
 });

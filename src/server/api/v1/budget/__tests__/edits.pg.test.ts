@@ -148,7 +148,7 @@ describe("/api/v1/budget edits", () => {
 		);
 		expect(await names()).toContain("Reading");
 
-		await expectProblem(await undo(create.undo), 409, "conflict");
+		await expectProblem(await undo(create.undo), 409, "budget_undo_stale");
 		await expectBody(await undo(rename.written.undo), c.undo);
 		expect(await names()).toContain("Books");
 		await expectBody(await undo(create.undo), c.undo);
@@ -214,7 +214,7 @@ describe("/api/v1/budget edits", () => {
 				stranger,
 			),
 			404,
-			"not_found",
+			"budget_not_found",
 		);
 	});
 
@@ -307,7 +307,7 @@ describe("/api/v1/budget edits", () => {
 				stranger,
 			),
 			404,
-			"not_found",
+			"budget_not_found",
 		);
 	});
 
@@ -413,7 +413,7 @@ describe("/api/v1/budget edits", () => {
 			const res = await call(path, { headers: as });
 			if (path.includes("setup-preset")) {
 				// A person with a book cannot start another.
-				await expectProblem(res, 409, "conflict");
+				await expectProblem(res, 409, "budget_book_exists");
 				continue;
 			}
 			await expectBody(res, route as Route);

@@ -19,6 +19,7 @@ import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { AdminFailureError } from "~/server/services/admin-failure";
 import { InvalidCursorError } from "~/server/services/api-v1/cursor";
 import { InvalidResetTokenError } from "~/server/services/auth/reset-tokens";
+import { envelopeRefusalOf } from "~/server/services/envelope/refusal-map";
 import { OverpayError } from "~/server/services/payments/procedures";
 import { RateOutOfRangeError } from "~/server/services/payments/rate-band";
 import { PreviewBusyError } from "~/server/services/preview/busy";
@@ -116,6 +117,19 @@ export function toProblem(error: unknown, route?: string): unknown {
 	if (error instanceof ORPCError) return error;
 	if (error instanceof InvalidCursorError)
 		return problem("bad_request", error.message);
+	// A budget refusal: the engine's own code (and, for a cap, what the envelope
+	// holds), from the map the web's procedures share. The status is the one the
+	// refusal always had.
+	const budget = envelopeRefusalOf(error);
+	if (budget)
+		return problem(
+			budget.problem,
+			budget.envelope.message,
+			budget.envelope.code === "OVER_CAP" &&
+				budget.envelope.availableMinor !== undefined
+				? { availableMinor: budget.envelope.availableMinor }
+				: {},
+		);
 	// A sync cursor from another epoch or older than the kept tombstones: the
 	// client drops that entity's rows and pulls again from the start.
 	if (error instanceof SyncResetRequiredError)
