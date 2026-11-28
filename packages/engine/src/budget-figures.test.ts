@@ -791,9 +791,11 @@ describe("the gate", () => {
 			).toEqual(money(10_150_000));
 		});
 
-		// The M7 movement gate reads budgetStatus: a device re-pulling its
-		// movements (a schema upgrade or a 410) is never "ready" until a block
-		// passes with the movements cursor at or past its position.
+		// After a 410 reset of its movements (dropBudgetOnReset) budgetStatus is
+		// never "ready" until a block passes with the movements cursor at or past
+		// its position. A phone schema upgrade does not go through here: it keeps
+		// the snapshot, so only the engine's own status (not complete until a
+		// full pull) guards that window; the M7 gate must check both.
 		it("is not ready while budgetMovements re-pulls, and ready only once a block passes with that cursor", async () => {
 			const s = store();
 			expect(
