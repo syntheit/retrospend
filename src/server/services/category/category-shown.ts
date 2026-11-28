@@ -7,7 +7,9 @@
  * run as the owner (guests, viewer links, the public page, the audit log) get
  * no row level security, so every category they show passes through here. A
  * pair the function does not confirm, a split that is gone or a lookup that
- * fails is hidden: fail closed.
+ * fails is hidden: fail closed. A hidden category leaves no id behind either:
+ * the relation and `categoryId` are both null, and another person's share
+ * category id is dropped from a split's shares (withoutHiddenCategoryIds).
  */
 import { db as globalDb } from "~/server/db";
 import { Prisma } from "~prisma";
@@ -43,7 +45,7 @@ export async function shownCategoryPairs(
 		!!categoryId && shown.has(keyOf(splitId, categoryId));
 }
 
-/** Rows of splits with a `category` relation, with the category dropped where it may not be shown. */
+/** Rows of splits with a `category` relation, with the category (and its id column, when the row has one) dropped where it may not be shown. */
 export async function withShownCategory<
 	T extends { id: string; category: { id: string } | null },
 >(rows: readonly T[]): Promise<T[]> {
@@ -51,37 +53,115 @@ export async function withShownCategory<
 		rows.map((r) => ({ splitId: r.id, categoryId: r.category?.id })),
 	);
 	return rows.map((r) =>
-		r.category && !shown(r.id, r.category.id) ? { ...r, category: null } : r,
+		r.category && !shown(r.id, r.category.id)
+			? { ...r, category: null, ...("categoryId" in r ? { categoryId: null } : {}) }
+			: r,
 	);
+}
+
+interface ShareRef {
+	participantType: string;
+	participantId: string;
+	categoryId?: string | null;
+	categorySource?: unknown;
+}
+
+/**
+ * A split row as `viewer` may see it: a category the viewer cannot read (the
+ * relation is null) leaves no `categoryId`, and a share's category is its
+ * person's own, so every share but the viewer's loses `categoryId` and
+ * `categorySource`. For a user's own client the relation is already null where
+ * row level security hides it, and for a guest withShownCategory nulled it.
+ */
+export function withoutHiddenCategoryIds<
+	T extends {
+		category?: { id: string } | null;
+		categoryId?: string | null;
+		splitParticipants?: readonly ShareRef[];
+	},
+>(row: T, viewer: { participantType: string; participantId: string }): T {
+	const out: Record<string, unknown> = { ...row };
+	if (row.category === null && row.categoryId) out.categoryId = null;
+	if (row.splitParticipants)
+		out.splitParticipants = row.splitParticipants.map((sp) =>
+			sp.participantType === viewer.participantType &&
+			sp.participantId === viewer.participantId
+				? sp
+				: {
+						...sp,
+						...("categoryId" in sp ? { categoryId: null } : {}),
+						...("categorySource" in sp ? { categorySource: null } : {}),
+					},
+		);
+	return out as T;
 }
 
 /**
  * Rows that hold a split under `key` (a share and its transaction): the split's
- * category dropped where it may not be shown. Only for a guest or shadow actor:
- * a user's client has row level security, which applies the same rule.
+ * category dropped where it may not be shown, and no hidden id left on it.
+ * Only a guest or shadow actor needs the rule asked: a user's client has row
+ * level security, which applies the same rule.
  */
 export async function withShownCategoryOn<
 	K extends string,
-	R extends Record<K, { id: string; category: { id: string } | null }>,
->(rows: readonly R[], key: K, actor: { participantType: string }): Promise<R[]> {
-	if (actor.participantType === "user") return [...rows];
-	const splits = await withShownCategory(rows.map((r) => r[key]));
-	return rows.map((r, i) => ({ ...r, [key]: splits[i] }));
+	R extends Record<
+		K,
+		{
+			id: string;
+			category: { id: string } | null;
+			categoryId?: string | null;
+			splitParticipants?: readonly ShareRef[];
+		}
+	>,
+>(
+	rows: readonly R[],
+	key: K,
+	actor: { participantType: string; participantId: string },
+): Promise<R[]> {
+	const splits =
+		actor.participantType === "user"
+			? rows.map((r) => r[key])
+			: await withShownCategory(rows.map((r) => r[key]));
+	return rows.map((r, i) => ({
+		...r,
+		[key]: withoutHiddenCategoryIds(splits[i] as R[K], actor),
+	}));
 }
 
 /** One split's category, or null where it may not be shown (a guest or shadow actor; see withShownCategoryOn). */
 export async function shownCategoryOf<
 	R extends { id: string; category: { id: string } | null },
->(row: R, actor: { participantType: string }): Promise<R["category"]> {
+>(
+	row: R,
+	actor: { participantType: string; participantId: string },
+): Promise<R["category"]> {
 	const [one] = await withShownCategoryOn([{ row }], "row", actor);
 	return one?.row.category ?? null;
 }
 
-/** A parent with its splits under `key` (a billing period's expenses): their categories checked as in withShownCategoryOn. */
+/** A parent with its splits under `key` (a billing period's expenses): their categories checked as in withShownCategoryOn, for every kind of viewer. */
 export async function withShownCategoryList<
 	K extends string,
-	P extends Record<K, { id: string; category: { id: string } | null }[]>,
->(parent: P, key: K, actor: { participantType: string }): Promise<P> {
-	if (actor.participantType === "user") return parent;
-	return { ...parent, [key]: await withShownCategory(parent[key]) };
+	P extends Record<
+		K,
+		{
+			id: string;
+			category: { id: string } | null;
+			categoryId?: string | null;
+			splitParticipants?: readonly ShareRef[];
+		}[]
+	>,
+>(
+	parent: P,
+	key: K,
+	actor: { participantType: string; participantId: string },
+): Promise<P> {
+	const rows =
+		actor.participantType === "user"
+			? parent[key]
+			: await withShownCategory(parent[key]);
+	return {
+		...parent,
+		[key]: rows.map((r) => withoutHiddenCategoryIds(r, actor)),
+	};
 }

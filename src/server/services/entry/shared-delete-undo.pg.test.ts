@@ -16,6 +16,12 @@ import {
 	deleteSharedExpense,
 	restoreSharedExpense,
 } from "~/server/services/entry/shared.mutation";
+import { getMonth } from "~/server/services/envelope/read.service";
+import {
+	seedUser,
+	setupInput,
+} from "~/server/services/envelope/__tests__/pg-fixture";
+import { setupEnvelopeBook } from "~/server/services/envelope/setup.mutation";
 import { forUser } from "~/server/services/preview";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 
@@ -63,6 +69,51 @@ describe("Undo of a shared expense delete", () => {
 		await expect(
 			forUser(user.id).apply(restoreSharedExpense, { stash }),
 		).rejects.toThrow();
+	});
+
+	it("puts back a person's own share category that the creator cannot read, so no Needs you item appears", async () => {
+		const { user } = await arsUser();
+		const paz = await seedUser();
+		await forUser(paz.user.id).apply(setupEnvelopeBook, {
+			...setupInput(paz),
+			timeZone: "UTC",
+		});
+		const who = (id: string) => ({
+			participantType: "user" as const,
+			participantId: id,
+		});
+		const created = await forUser(user.id).apply(createSharedExpense, {
+			amount: 40,
+			currency: "USD",
+			description: `Dinner ${randomUUID()}`,
+			date: TODAY,
+			paidBy: who(user.id),
+			splitWith: [who(user.id), who(paz.user.id)],
+			splitMode: "EQUAL",
+		});
+		const id = created.value.id;
+		// Paz filed her own share under her own Dining, which the creator never sees.
+		await adminDb.splitParticipant.updateMany({
+			where: { transactionId: id, participantId: paz.user.id },
+			data: { categoryId: paz.dining, categorySource: "USER" },
+		});
+		expect((await getMonth(paz.user.id))?.shares.unresolved).toBe(0);
+
+		const gone = await forUser(user.id).apply(deleteSharedExpense, {
+			id,
+			confirmUnsettled: true,
+			keepForUndo: true,
+		});
+		await forUser(user.id).apply(restoreSharedExpense, {
+			stash: gone.value.stash as string,
+		});
+
+		const share = await adminDb.splitParticipant.findFirstOrThrow({
+			where: { transactionId: id, participantId: paz.user.id },
+		});
+		expect(share.categoryId).toBe(paz.dining);
+		expect(share.categorySource).toBe("USER");
+		expect((await getMonth(paz.user.id))?.shares.unresolved).toBe(0);
 	});
 
 	it("gives no stash when Undo was not asked for", async () => {

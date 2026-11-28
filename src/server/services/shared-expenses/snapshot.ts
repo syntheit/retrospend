@@ -6,6 +6,7 @@
  * dates are tagged so JSON keeps them exact (entry/row-pack.ts).
  */
 import { TRPCError } from "@trpc/server";
+import { db as globalDb } from "~/server/db";
 import type { Prisma } from "~prisma";
 import { packRow, type Row, unpackRow } from "../entry/row-pack";
 
@@ -141,8 +142,13 @@ export async function restoreShared(
 	const [categories, projects, periods] = await Promise.all([
 		stillThere(
 			[expense.categoryId, ...shares.map((s) => s.categoryId)],
+			// The snapshot is a server record the creator cannot edit, so every
+			// category it holds that still exists comes back, including a
+			// person's own share category the creator cannot read. Existence is
+			// asked on the owner connection (id only, no name leaves); the
+			// creator's scoped client would drop those and raise a Needs you item.
 			(ids) =>
-				tx.category.findMany({
+				globalDb.category.findMany({
 					where: { id: { in: ids } },
 					select: { id: true },
 				}),

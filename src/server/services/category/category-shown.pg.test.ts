@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { auditLogRouter } from "~/server/api/routers/audit-log";
 import { billingPeriodRouter } from "~/server/api/routers/billingPeriod";
+import { projectRouter } from "~/server/api/routers/project";
 import { sharedTransactionRouter } from "~/server/api/routers/shared-transaction";
 import { verificationRouter } from "~/server/api/routers/verification";
 import { createCallerFactory } from "~/server/api/trpc";
@@ -239,6 +240,101 @@ describe("the readers that run as the owner", () => {
 		const row = (id: string) => detail.sharedTransactions.find((t) => t.id === id);
 		expect(row(hotel.id)?.category?.id).toBe(trip.travel.id);
 		expect(row(fuel.id)?.category).toBeNull();
+	});
+
+	describe("no hidden id is sent", () => {
+		/** Hotel and Fuel in one period; Ben's share of Hotel is filed under Ben's own Dining. */
+		async function periodWith() {
+			const w = await world();
+			const period = await adminDb.billingPeriod.create({
+				data: {
+					projectId: w.trip.project.id,
+					label: "Week",
+					startDate: new Date("2026-10-01"),
+					endDate: new Date("2026-10-31"),
+				},
+			});
+			await adminDb.sharedTransaction.updateMany({
+				where: { id: { in: [w.fuel.id, w.hotel.id] } },
+				data: { billingPeriodId: period.id },
+			});
+			const dining = await fixtureDb.category.create({
+				data: { name: "Dining", color: "teal", userId: w.trip.ben.user.id },
+			});
+			await adminDb.splitParticipant.updateMany({
+				where: {
+					transactionId: w.hotel.id,
+					participantType: "user",
+					participantId: w.trip.ben.user.id,
+				},
+				data: { categoryId: dining.id, categorySource: "USER" },
+			});
+			return { ...w, period, dining };
+		}
+		const detailAs = (
+			w: Awaited<ReturnType<typeof periodWith>>,
+			who: { headers: Record<string, string>; user?: Trip["ana"]["user"] },
+		) =>
+			createCallerFactory(billingPeriodRouter)(ctxOf(who.headers, who.user)).detail({
+				projectId: w.trip.project.id,
+				periodId: w.period.id,
+			});
+		const shareOf = (
+			d: Awaited<ReturnType<typeof detailAs>>,
+			txId: string,
+			userId: string,
+		) =>
+			d.sharedTransactions
+				.find((t) => t.id === txId)
+				?.splitParticipants.find((sp) => sp.participantId === userId);
+
+		it("a guest's billing period has no category id on Fuel, none on another person's share, and keeps Hotel's", async () => {
+			const w = await periodWith();
+			const d = await detailAs(w, { headers: guestHeaders(w.token) });
+			const row = (id: string) => d.sharedTransactions.find((t) => t.id === id);
+			expect(row(w.hotel.id)?.categoryId).toBe(w.trip.travel.id);
+			expect(row(w.fuel.id)?.category).toBeNull();
+			expect(row(w.fuel.id)?.categoryId).toBeNull();
+			const ben = shareOf(d, w.hotel.id, w.trip.ben.user.id);
+			expect(ben?.categoryId).toBeNull();
+			expect(ben?.categorySource).toBeNull();
+			expect(JSON.stringify(d)).not.toContain(w.dining.id);
+		});
+
+		it("a person's billing period shows their own share category and no one else's, and no id for a category row level security hides", async () => {
+			const w = await periodWith();
+			const asBen = await detailAs(w, { headers: {}, user: w.trip.ben.user });
+			expect(shareOf(asBen, w.hotel.id, w.trip.ben.user.id)?.categoryId).toBe(w.dining.id);
+			const asCam = await detailAs(w, { headers: {}, user: w.trip.cam.user });
+			expect(shareOf(asCam, w.hotel.id, w.trip.ben.user.id)?.categoryId).toBeNull();
+			// Cam is on Fuel; Ana's Travel is hidden there by the rule, so its id goes too.
+			const fuel = asCam.sharedTransactions.find((t) => t.id === w.fuel.id);
+			expect(fuel?.category).toBeNull();
+			expect(fuel?.categoryId).toBeNull();
+			expect(JSON.stringify(asCam)).not.toContain(w.dining.id);
+		});
+
+		it("a guest's expense list names no hidden category id anywhere", async () => {
+			const w = await periodWith();
+			const r = await anonymousCaller(guestHeaders(w.token)).listExpenses({
+				projectId: w.trip.project.id,
+			});
+			const fuel = r.transactions.find((e) => e.id === w.fuel.id);
+			expect(fuel?.category).toBeNull();
+			expect(JSON.stringify(fuel)).not.toContain(w.trip.travel.id);
+			expect(JSON.stringify(r)).not.toContain(w.dining.id);
+		});
+
+		it("a person's expense list names no category id for a category they may not see", async () => {
+			const w = await periodWith();
+			const r = await createCallerFactory(projectRouter)(
+				ctxOf({}, w.trip.cam.user),
+			).listExpenses({ projectId: w.trip.project.id });
+			const fuel = r.transactions.find((e) => e.id === w.fuel.id);
+			expect(fuel?.category).toBeNull();
+			expect(JSON.stringify(fuel)).not.toContain(w.trip.travel.id);
+			expect(JSON.stringify(r)).not.toContain(w.dining.id);
+		});
 	});
 
 	it("a guest's verification queue does the same", async () => {
