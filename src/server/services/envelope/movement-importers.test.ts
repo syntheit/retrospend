@@ -1,14 +1,14 @@
 /**
- * M7 PR0: who uses the movement rules today, found by scanning the source,
- * so the domain extraction (PR 1b) has to account for every one of them. A
- * change in this list fails here on purpose: update it in the PR that moves
- * the rule, and say where each importer went.
+ * M7 PR0, updated by PR 1b: who uses the movement rules, found by scanning
+ * the source. The rules (checkMonth, checkEnvelope, Tracker, takeBackCap,
+ * assignRows, moveRow, sameRow, matchesAssign) have one owner,
+ * packages/domain/src/envelope/movement.ts; the server's movement-state.ts
+ * keeps the lock and the snapshot loading, and every service calls the
+ * domain. A change in this list fails here on purpose: update it in the PR
+ * that moves a rule, and say where each user went.
  *
- * The plan (slice-device-envelopes.md, Revision 2, item 7) names month-read,
- * draft-store, draft-preview and use-my-plan as importers of takeBackCap.
- * The scan says otherwise: they import other things from planning.ts
- * (coverOverview, fillFromTargets, coverSources, SavedPlanLine, saveHome), and
- * takeBackCap has one importer, movement-state.ts (and its own test).
+ * takeBackCap used to sit in planning.ts and had one importer, movement-state.ts
+ * (and its own test); it moved to the domain with the rest.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -121,6 +121,8 @@ function exported(name: string, file: string): boolean {
 }
 
 const E = "src/server/services/envelope";
+const D = "packages/domain/src/envelope/movement.ts";
+const DT = "packages/domain/src/envelope/movement.test.ts";
 
 describe("who uses the movement rules", () => {
 	it("scans the repo it is meant to (not an empty list)", () => {
@@ -130,42 +132,28 @@ describe("who uses the movement rules", () => {
 		);
 	});
 
-	it("movement-state.ts (checkMonth, checkEnvelope, Tracker, snapshots, lock) is imported by", () => {
+	it("movement-state.ts (snapshots, lock, and the NewMovement and Snapshot types) is imported by", () => {
 		expect(importersOf("movement-state")).toEqual({
 			[`${E}/change-undo.service.ts`]: [
 				"NewMovement",
 				"Snapshot",
 				"lockedSnapshot",
 			],
-			[`${E}/combine.service.ts`]: [
-				"NewMovement",
-				"Snapshot",
-				"checkEnvelope",
-				"snapshot",
-			],
+			[`${E}/combine.service.ts`]: ["NewMovement", "Snapshot", "snapshot"],
 			[`${E}/crud-shared.ts`]: [
 				"NewMovement",
 				"Snapshot",
 				"lockedSnapshot",
 				"snapshot",
 			],
-			[`${E}/crud.service.ts`]: ["Snapshot", "checkEnvelope", "snapshot"],
-			[`${E}/draft.service.ts`]: [
-				"NewMovement",
-				"Snapshot",
-				"Tracker",
-				"checkEnvelope",
-				"lockedSnapshot",
-			],
+			[`${E}/crud.service.ts`]: ["Snapshot", "snapshot"],
+			[`${E}/draft.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
 			[`${E}/fix.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
 			[`${E}/limit-target.ts`]: ["NewMovement"],
-			[`${E}/limits.service.ts`]: ["checkEnvelope", "lockedSnapshot"],
+			[`${E}/limits.service.ts`]: ["lockedSnapshot"],
 			[`${E}/movement.service.ts`]: [
 				"NewMovement",
 				"Snapshot",
-				"Tracker",
-				"checkEnvelope",
-				"checkMonth",
 				"lockedSnapshot",
 				"snapshot",
 			],
@@ -179,11 +167,7 @@ describe("who uses the movement rules", () => {
 			[`${E}/starting-money.service.ts`]: ["lockedSnapshot"],
 			[`${E}/style.service.ts`]: ["lockBook"],
 			[`${E}/summary.service.ts`]: ["snapshot"],
-			[`${E}/target.service.ts`]: [
-				"checkEnvelope",
-				"lockedSnapshot",
-				"snapshot",
-			],
+			[`${E}/target.service.ts`]: ["lockedSnapshot", "snapshot"],
 			[`${E}/welcome.service.ts`]: ["lockBook"],
 		});
 	});
@@ -207,69 +191,123 @@ describe("who uses the movement rules", () => {
 			[`${E}/draft-preview.ts`]: ["coverSources"],
 			[`${E}/draft-store.ts`]: ["SavedPlanLine"],
 			[`${E}/month-read.ts`]: ["coverOverview", "fillFromTargets"],
-			[`${E}/movement-state.ts`]: ["takeBackCap"],
 			[`${E}/scenarios-plan.test.ts`]: ["fillFromTargets"],
 			[`${E}/scenarios.test.ts`]: [
 				"coverSources",
 				"fillFromTargets",
 				"moveCap",
 			],
-			[`${E}/take-back.test.ts`]: ["takeBackCap"],
 			[`${E}/use-my-plan.ts`]: ["SavedPlanLine", "fillFromTargets", "saveHome"],
 		});
 	});
 
-	it("takeBackCap: defined once in planning.ts, used by movement-state.ts and its test", () => {
-		expect(definitions("takeBackCap")).toEqual([`${E}/planning.ts`]);
+	it("takeBackCap: defined once, in the domain, used by it and its tests", () => {
+		expect(definitions("takeBackCap")).toEqual([D]);
 		expect(mentions("takeBackCap")).toEqual([
-			`${E}/movement-state.ts`,
-			`${E}/planning.ts`,
-			`${E}/take-back.test.ts`,
+			DT,
+			D,
+			"packages/domain/src/envelope/take-back.test.ts",
 		]);
 	});
 
-	it("checkMonth, checkEnvelope and Tracker: defined and exported by movement-state.ts", () => {
+	it("checkMonth, checkEnvelope and Tracker: defined and exported by the domain only", () => {
 		for (const name of ["checkMonth", "checkEnvelope", "Tracker"]) {
-			expect(definitions(name), name).toEqual([`${E}/movement-state.ts`]);
-			expect(exported(name, `${E}/movement-state.ts`), name).toBe(true);
+			expect(definitions(name), name).toEqual([D]);
+			expect(exported(name, D), name).toBe(true);
+			expect(exported(name, `${E}/movement-state.ts`), name).toBe(false);
 		}
-		expect(mentions("checkMonth")).toEqual([
-			`${E}/movement-state.ts`,
-			`${E}/movement.service.ts`,
-		]);
+		expect(mentions("checkMonth")).toEqual([DT, D, `${E}/movement.service.ts`]);
 		expect(mentions("Tracker")).toEqual([
+			DT,
+			D,
 			`${E}/draft.service.ts`,
-			`${E}/movement-state.ts`,
 			`${E}/movement.service.ts`,
 		]);
 		expect(mentions("checkEnvelope")).toEqual([
+			DT,
+			D,
 			`${E}/combine.service.ts`,
 			`${E}/crud.service.ts`,
 			`${E}/draft.service.ts`,
 			`${E}/limits.service.ts`,
-			`${E}/movement-state.ts`,
 			`${E}/movement.service.ts`,
 			`${E}/target.service.ts`,
 		]);
 	});
 
-	it("assignRows, moveRow, matchesAssign and sameRow are private to movement.service.ts", () => {
+	it("assignRows, moveRow and matchesAssign: defined and exported by the domain, called by movement.service.ts", () => {
 		for (const name of ["assignRows", "moveRow", "matchesAssign"]) {
-			expect(definitions(name), name).toEqual([`${E}/movement.service.ts`]);
-			expect(mentions(name), name).toEqual([`${E}/movement.service.ts`]);
+			expect(definitions(name), name).toEqual([D]);
+			expect(mentions(name), name).toEqual([DT, D, `${E}/movement.service.ts`]);
+			expect(exported(name, D), name).toBe(true);
 			expect(exported(name, `${E}/movement.service.ts`), name).toBe(false);
 		}
 		// sameRow is also a local of the import matcher and of a phone hook: unrelated.
 		expect(definitions("sameRow")).toEqual([
 			"apps/mobile/src/features/wealth/useWealthDevice.ts",
-			`${E}/movement.service.ts`,
+			D,
 			"src/server/services/import/match.ts",
 		]);
+		expect(exported("sameRow", D)).toBe(true);
 		expect(exported("sameRow", `${E}/movement.service.ts`)).toBe(false);
 		expect(mentions("sameRow")).toEqual([
 			"apps/mobile/src/features/wealth/useWealthDevice.ts",
+			DT,
+			D,
 			`${E}/movement.service.ts`,
 			"src/server/services/import/match.ts",
+		]);
+	});
+
+	it("the server calls the domain: every rule the services use comes from its import", () => {
+		const imported = (file: string) => {
+			const m = (TEXT.get(join(ROOT, file)) ?? "").match(
+				/import\s*\{([^}]*)\}\s*from\s*"@retrospend\/domain\/envelope\/movement"/,
+			);
+			return (m?.[1] ?? "")
+				.split(",")
+				.map((n) => n.trim())
+				.filter(Boolean)
+				.sort();
+		};
+		expect(imported(`${E}/movement.service.ts`)).toEqual([
+			"Tracker",
+			"assignRows",
+			"checkEnvelope",
+			"checkMonth",
+			"matchesAssign",
+			"moveRow",
+			"sameRow",
+		]);
+		expect(imported(`${E}/draft.service.ts`)).toEqual([
+			"Tracker",
+			"checkEnvelope",
+		]);
+		for (const f of ["combine", "crud", "limits", "target"])
+			expect(imported(`${E}/${f}.service.ts`), f).toEqual(["checkEnvelope"]);
+	});
+
+	it("OVER_CAP and MONTH_CLOSED are thrown by the domain's movement rules, and by these other rules only", () => {
+		const throwers = (code: string) =>
+			[...TEXT]
+				.filter(
+					([f, text]) =>
+						!/\.test\.tsx?$/.test(f) &&
+						new RegExp(`new EnvelopeError\\(\\s*"${code}"`).test(text),
+				)
+				.map(([f]) => relative(ROOT, f))
+				.sort();
+		// Each non-domain entry is a different rule: it does not decide a movement.
+		expect(throwers("OVER_CAP")).toEqual([
+			D,
+			`${E}/draft.service.ts`, // what-if apply: out of To assign, at most what it holds
+			`${E}/fix.service.ts`, // carry overspend: at most what the closed month went over
+			`${E}/splits.service.ts`, // forgive: at most what they owe
+		]);
+		expect(throwers("MONTH_CLOSED")).toEqual([
+			D,
+			`${E}/draft.service.ts`, // a saved plan whose month has passed
+			`${E}/month-read.ts`, // fill from targets on a closed month
 		]);
 	});
 });

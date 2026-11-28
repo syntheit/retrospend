@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { checkEnvelope } from "@retrospend/domain/envelope/movement";
 import type {
 	ArchiveEnvelopeInput,
 	ArchiveEnvelopeResult,
@@ -31,12 +32,7 @@ import { begin, moveLinks, neutralRows, writeAndList } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
 import { restoreData, snapshotOf } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
-import {
-	checkEnvelope,
-	type NewMovement,
-	type Snapshot,
-	snapshot,
-} from "./movement-state";
+import { type NewMovement, type Snapshot, snapshot } from "./movement-state";
 
 type Tx = Prisma.TransactionClient;
 
