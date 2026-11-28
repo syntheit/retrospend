@@ -215,11 +215,7 @@ export const undoCases: ConformanceCase[] = [
 				tx.put("budgetMovements", { ...m2, amount: "3" });
 			});
 			const before = dump(store);
-			await expectThrows(
-				() => db.undo(both.undo),
-				"m2 changed",
-				ConflictError,
-			);
+			await expectThrows(() => db.undo(both.undo), "m2 changed", ConflictError);
 			expectEqual(dump(store), before, "m1 was not discarded either");
 		},
 	},

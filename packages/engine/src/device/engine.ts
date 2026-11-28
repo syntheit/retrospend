@@ -45,10 +45,6 @@ import {
 	type PulledPast,
 } from "./compare-run";
 import {
-	aheadOf,
-	waitingOn,
-} from "./movement-gate";
-import {
 	answerMovement,
 	type MovementAnswer,
 	type MovementOp,
@@ -58,6 +54,7 @@ import {
 	discardUnchecked,
 	type MovementDiscard,
 } from "./movement-discard";
+import { aheadOf, waitingOn } from "./movement-gate";
 import { type PendingSource, readOverlaid, retiredBy } from "./pending";
 import type { DeviceApi, EngineStorage, StorageHooks } from "./ports";
 import {
@@ -799,7 +796,8 @@ export function createDeviceEngine(
 		const entries = options.pending?.entries() ?? [];
 		try {
 			await ready;
-			if (disposed || status !== "ready") return discardUnchecked(entries, settledPull, clientId);
+			if (disposed || status !== "ready")
+				return discardUnchecked(entries, settledPull, clientId);
 			return await discardMovement(store, entries, settledPull, clientId, {
 				userId,
 				now: new Date(now()),

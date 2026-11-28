@@ -392,10 +392,7 @@ const vectors: Vector[] = [
 		steps: [
 			{
 				op: assign("Spending", TEN_MILLION),
-				expect: done(
-					{ Spending: [0, TEN_MILLION] },
-					[99_930_000, 89_930_000],
-				),
+				expect: done({ Spending: [0, TEN_MILLION] }, [99_930_000, 89_930_000]),
 			},
 			{
 				op: move("Spending", "Dining", 7_070_000),
@@ -425,7 +422,10 @@ const vectors: Vector[] = [
 			// 202611 is next month now, 202609 is closed, 202612 is two months out.
 			{
 				op: assign("Dining", 1_000_000, { month: 202611 }),
-				expect: done({ Dining: [-6_090_000, -5_090_000] }, [99_000_000, 98_000_000]),
+				expect: done(
+					{ Dining: [-6_090_000, -5_090_000] },
+					[99_000_000, 98_000_000],
+				),
 			},
 			{
 				op: assign("Dining", 1, { month: 202609 }),
@@ -444,7 +444,10 @@ const vectors: Vector[] = [
 			{
 				now: "2026-11-15T03:00:00Z",
 				op: assign("Dining", 1, { month: 202612 }),
-				expect: done({ Dining: [-5_090_000, -5_090_000] }, [98_000_000, 98_000_000]),
+				expect: done(
+					{ Dining: [-5_090_000, -5_090_000] },
+					[98_000_000, 98_000_000],
+				),
 			},
 		],
 	},
@@ -531,11 +534,7 @@ const answerOf = (r: {
 	toAssign: r.toAssign,
 });
 
-const FIGURES = [
-	"budget.notPlannedYet",
-	"budget.leftToSpend",
-	"envelope.left",
-];
+const FIGURES = ["budget.notPlannedYet", "budget.leftToSpend", "envelope.left"];
 
 async function runStep(w: World, currency: string, step: Step) {
 	const now = new Date(step.now ?? NOW.toISOString());
@@ -543,7 +542,10 @@ async function runStep(w: World, currency: string, step: Step) {
 	const op = step.op(w, currency);
 	const device = await engineStoreOf(w.userId, { budget: true });
 	const before = Object.fromEntries(
-		device.snapshot().list("budgetMovements").map((r) => [r.id, r]),
+		device
+			.snapshot()
+			.list("budgetMovements")
+			.map((r) => [r.id, r]),
 	);
 	const plan = movementPlanOf(op, { userId: w.userId, now });
 	const db = new LocalDb(device);
@@ -575,7 +577,10 @@ async function runStep(w: World, currency: string, step: Step) {
 		expect(
 			sameValue(
 				Object.fromEntries(
-					device.snapshot().list("budgetMovements").map((r) => [r.id, r]),
+					device
+						.snapshot()
+						.list("budgetMovements")
+						.map((r) => [r.id, r]),
 				),
 				before,
 			),
@@ -615,20 +620,16 @@ async function runStep(w: World, currency: string, step: Step) {
 
 describe("movement conformance (server and device, real Postgres)", () => {
 	for (const vector of vectors)
-		it(
-			vector.name,
-			async () => {
-				const w = await arsWorld(vector.world);
-				const currency = vector.world?.currency ?? "ARS";
-				if (vector.start) {
-					const start = await figures(w);
-					expect(start.notPlannedYet).toBe(vector.start.notPlannedYet);
-					expect(start.left).toBe(vector.start.left);
-				}
-				for (const step of vector.steps) await runStep(w, currency, step);
-			},
-			120_000,
-		);
+		it(vector.name, async () => {
+			const w = await arsWorld(vector.world);
+			const currency = vector.world?.currency ?? "ARS";
+			if (vector.start) {
+				const start = await figures(w);
+				expect(start.notPlannedYet).toBe(vector.start.notPlannedYet);
+				expect(start.left).toBe(vector.start.left);
+			}
+			for (const step of vector.steps) await runStep(w, currency, step);
+		}, 120_000);
 });
 
 describe("a retry and a reused id answer as the server does", () => {
@@ -658,10 +659,12 @@ describe("a retry and a reused id answer as the server does", () => {
 		expect(replayed.value.envelopes[0]?.before).toEqual(
 			replayed.value.envelopes[0]?.after,
 		);
-		expect(replayed.value.toAssign.before).toEqual(replayed.value.toAssign.after);
-		expect(differingMovementRows(device, await engineStoreOf(w.userId))).toEqual(
-			[],
+		expect(replayed.value.toAssign.before).toEqual(
+			replayed.value.toAssign.after,
 		);
+		expect(
+			differingMovementRows(device, await engineStoreOf(w.userId)),
+		).toEqual([]);
 		// The same batch and item ids with another amount.
 		if (first.kind !== "assign") throw new Error("assign expected");
 		const other: MovementOp = {
@@ -675,8 +678,9 @@ describe("a retry and a reused id answer as the server does", () => {
 		expect(refusedOnServer.ok).toBe(false);
 		const refusedOnDevice = await run(other);
 		expect(refusedOnDevice.ok).toBe(false);
-		const error = (refusedOnDevice as { error: { code: string; message: string } })
-			.error;
+		const error = (
+			refusedOnDevice as { error: { code: string; message: string } }
+		).error;
 		expect(error.code).toBe("ID_REUSED");
 		expect(error.message).toBe(refusedOnServer.json.detail);
 		expect(BUDGET_REASON_OF.ID_REUSED).toBe(refusedOnServer.json.reason);
@@ -692,9 +696,9 @@ describe("a retry and a reused id answer as the server does", () => {
 		expect(device.list("budgetMovements")).toEqual([]);
 		const sent = await post(w, set);
 		expect(sent.ok).toBe(true);
-		expect(await adminDb.budgetMovement.count({ where: { bookId: w.bookId } })).toBe(
-			0,
-		);
+		expect(
+			await adminDb.budgetMovement.count({ where: { bookId: w.bookId } }),
+		).toBe(0);
 	}, 120_000);
 });
 
@@ -717,20 +721,42 @@ describe("the device mutations touch what the server's do", () => {
 		};
 		const deviceBody = {
 			...body,
-			items: [{ id: body.items[0]?.id as string, envelopeId: "env-a", amount: "0.01" }],
+			items: [
+				{
+					id: body.items[0]?.id as string,
+					envelopeId: "env-a",
+					amount: "0.01",
+				},
+			],
 			userId: "u",
 			now: NOW,
 		};
 		expect(MOVEMENT_ASSIGN_MUTATION.scope?.(deviceBody)).toEqual(
 			assignEnvelopes.scope?.(body),
 		);
-		const m = { id: uuid(), month: THIS, from: "env-a", to: "env-b", kind: "MOVE" as const };
+		const m = {
+			id: uuid(),
+			month: THIS,
+			from: "env-a",
+			to: "env-b",
+			kind: "MOVE" as const,
+		};
 		expect(
-			MOVEMENT_MOVE_MUTATION.scope?.({ ...m, amount: "0.01", userId: "u", now: NOW }),
+			MOVEMENT_MOVE_MUTATION.scope?.({
+				...m,
+				amount: "0.01",
+				userId: "u",
+				now: NOW,
+			}),
 		).toEqual(moveMoney.scope?.({ ...m, amountMinor: 1 }));
 		const c = { id: uuid(), month: THIS, envelopeId: "env-a", from: null };
 		expect(
-			MOVEMENT_COVER_MUTATION.scope?.({ ...c, amount: "0.01", userId: "u", now: NOW }),
+			MOVEMENT_COVER_MUTATION.scope?.({
+				...c,
+				amount: "0.01",
+				userId: "u",
+				now: NOW,
+			}),
 		).toEqual(coverEnvelope.scope?.({ ...c, amountMinor: 1 }));
 	});
 });

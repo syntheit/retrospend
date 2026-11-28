@@ -36,83 +36,6 @@ export {
 	type UpdateAccountInput,
 	updateAccount,
 } from "./account-write-local";
-export {
-	CATEGORY_CREATE_MUTATION,
-	CATEGORY_UPDATE_MUTATION,
-} from "./category-mutations";
-export {
-	CATEGORY_TEXT_COLUMNS,
-	categoryWithoutText,
-	type TextFreeCategoryRow,
-} from "./category-rows";
-export {
-	CATEGORY_CREATE,
-	CATEGORY_UPDATE,
-	CategoryNameTakenError,
-	CategoryVersionUnknownError,
-	type CategoryKindOnWire,
-	type CreateCategoryInput,
-	createCategory,
-	nameTaken,
-	type UpdateCategoryInput,
-	updateCategory,
-} from "./category-write-local";
-export {
-	deviceMovementState,
-	type DeviceMovementState,
-} from "./movement-snapshot";
-export {
-	MOVEMENT_ONLINE,
-	MovementBodyError,
-	type MovementMoment,
-	MovementOnlineError,
-	type MovementOnlineReason,
-} from "./movement-kit";
-export {
-	MOVEMENT_ASSIGN_MUTATION,
-	MOVEMENT_COVER_MUTATION,
-	MOVEMENT_FIGURES,
-	MOVEMENT_MOVE_MUTATION,
-} from "./movement-mutations";
-export {
-	type AssignBody,
-	type AssignInput,
-	assignEnvelope,
-	type CoverBody,
-	type CoverInput,
-	coverEnvelope,
-	MOVEMENT_ASSIGN,
-	MOVEMENT_COVER,
-	MOVEMENT_MOVE,
-	type MoveBody,
-	type MoveInput,
-	type MovementResult,
-	moveMoney,
-} from "./movement-write-local";
-export {
-	type CreateTransferInput,
-	createTransfer,
-	TRANSFER_CREATE,
-	type TransferBody,
-	type TransferCreated,
-} from "./transfer-create-local";
-export {
-	type DeleteTransferInput,
-	deleteTransfer,
-	TRANSFER_DELETE,
-	TRANSFER_NOT_FOUND,
-	type TransferDeleted,
-} from "./transfer-delete-local";
-export {
-	type OnlineReason,
-	TRANSFER_ONLINE,
-	TransferOnlineError,
-} from "./transfer-kit";
-export {
-	TRANSFER_CREATE_MUTATION,
-	TRANSFER_DELETE_MUTATION,
-	TRANSFER_FIGURES,
-} from "./transfer-mutations";
 export type {
 	AccountAggregate,
 	AccountRow,
@@ -156,6 +79,27 @@ export {
 } from "./budget-gate";
 export { promotePendingBudget } from "./budget-snapshot";
 export { storeBookSource } from "./budget-source";
+export {
+	CATEGORY_CREATE_MUTATION,
+	CATEGORY_UPDATE_MUTATION,
+} from "./category-mutations";
+export {
+	CATEGORY_TEXT_COLUMNS,
+	categoryWithoutText,
+	type TextFreeCategoryRow,
+} from "./category-rows";
+export {
+	CATEGORY_CREATE,
+	CATEGORY_UPDATE,
+	type CategoryKindOnWire,
+	CategoryNameTakenError,
+	CategoryVersionUnknownError,
+	type CreateCategoryInput,
+	createCategory,
+	nameTaken,
+	type UpdateCategoryInput,
+	updateCategory,
+} from "./category-write-local";
 export {
 	type AnyRow,
 	type ChangeKind,
@@ -204,6 +148,38 @@ export {
 	type WriteFn,
 } from "./local-db";
 export { MemoryStore, type MemoryStoreOptions } from "./memory-store";
+export {
+	MOVEMENT_ONLINE,
+	MovementBodyError,
+	type MovementMoment,
+	MovementOnlineError,
+	type MovementOnlineReason,
+} from "./movement-kit";
+export {
+	MOVEMENT_ASSIGN_MUTATION,
+	MOVEMENT_COVER_MUTATION,
+	MOVEMENT_FIGURES,
+	MOVEMENT_MOVE_MUTATION,
+} from "./movement-mutations";
+export {
+	type DeviceMovementState,
+	deviceMovementState,
+} from "./movement-snapshot";
+export {
+	type AssignBody,
+	type AssignInput,
+	assignEnvelope,
+	type CoverBody,
+	type CoverInput,
+	coverEnvelope,
+	MOVEMENT_ASSIGN,
+	MOVEMENT_COVER,
+	MOVEMENT_MOVE,
+	type MoveBody,
+	type MoveInput,
+	type MovementResult,
+	moveMoney,
+} from "./movement-write-local";
 export type { MovementRow } from "./movements";
 export {
 	BUDGET_SNAPSHOT_ID,
@@ -340,6 +316,30 @@ export {
 	TEMPLATE_TEXT_COLUMNS,
 	templateWithoutText,
 } from "./templates";
+export {
+	type CreateTransferInput,
+	createTransfer,
+	TRANSFER_CREATE,
+	type TransferBody,
+	type TransferCreated,
+} from "./transfer-create-local";
+export {
+	type DeleteTransferInput,
+	deleteTransfer,
+	TRANSFER_DELETE,
+	TRANSFER_NOT_FOUND,
+	type TransferDeleted,
+} from "./transfer-delete-local";
+export {
+	type OnlineReason,
+	TRANSFER_ONLINE,
+	TransferOnlineError,
+} from "./transfer-kit";
+export {
+	TRANSFER_CREATE_MUTATION,
+	TRANSFER_DELETE_MUTATION,
+	TRANSFER_FIGURES,
+} from "./transfer-mutations";
 export type { UndoToken } from "./undo";
 export type { TextFreeAccountRow, TextFreeTransferRow } from "./wealth-rows";
 export {

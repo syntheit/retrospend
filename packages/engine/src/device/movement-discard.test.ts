@@ -28,10 +28,14 @@ import {
 import { discardMovement } from "./movement-discard";
 import type { PendingEntry } from "./pending";
 
-const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ID = (n: number) =>
+	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const WHO = { userId: USER, now: NOW };
 
-const entry = (clientId: string, o: Partial<PendingEntry> = {}): PendingEntry => ({
+const entry = (
+	clientId: string,
+	o: Partial<PendingEntry> = {},
+): PendingEntry => ({
 	clientId,
 	entity: "budgetMovements",
 	targetId: clientId,
@@ -147,7 +151,9 @@ describe("discarding an unsent movement", () => {
 			kind: "dependent",
 			entries: [ID(2)],
 		});
-		expect(await discard([nextAssign, takeBack], ID(2))).toEqual({ kind: "ok" });
+		expect(await discard([nextAssign, takeBack], ID(2))).toEqual({
+			kind: "ok",
+		});
 	});
 
 	it("a sent entry is the server's to undo, an unknown one is unknown, one that booked nothing has nothing to depend on it", async () => {

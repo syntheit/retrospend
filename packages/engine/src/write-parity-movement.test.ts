@@ -37,7 +37,11 @@ const set = movementRow("m2", {
 describe("comparing an acked movement with the row a pull brought", () => {
 	it("matches by value (1000 and 1000.00)", () => {
 		expect(
-			compareChange(live({ ...assign, amount: "1000.00" }), change(assign), ACKED),
+			compareChange(
+				live({ ...assign, amount: "1000.00" }),
+				change(assign),
+				ACKED,
+			),
 		).toEqual({ id: "m1", outcome: "match" });
 	});
 
@@ -61,7 +65,12 @@ describe("comparing an acked movement with the row a pull brought", () => {
 	it("leaves a SET's delta to the server: another amount or direction still matches", () => {
 		expect(
 			compareChange(
-				live({ ...set, amount: "20", fromEnvelopeId: null, toEnvelopeId: "dining" }),
+				live({
+					...set,
+					amount: "20",
+					fromEnvelopeId: null,
+					toEnvelopeId: "dining",
+				}),
 				change(set),
 				ACKED,
 			),
@@ -81,7 +90,10 @@ describe("comparing an acked movement with the row a pull brought", () => {
 		).toEqual({ id: "m2", outcome: "differs", fields: ["month"] });
 		expect(
 			compareChange(live({ ...set, kind: "ASSIGN" }), change(set), ACKED),
-		).toMatchObject({ outcome: "differs", fields: expect.arrayContaining(["kind"]) });
+		).toMatchObject({
+			outcome: "differs",
+			fields: expect.arrayContaining(["kind"]),
+		});
 	});
 
 	it("skips a row the pull does not have (the server wrote none for a zero delta)", () => {

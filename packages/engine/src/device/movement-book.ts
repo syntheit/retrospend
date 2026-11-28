@@ -6,7 +6,7 @@ import {
 	EnvelopeError,
 	type EnvelopeErrorCode,
 } from "@retrospend/domain/envelope/errors";
-import { type WriteFn, recordWrite } from "../local-db";
+import { recordWrite, type WriteFn } from "../local-db";
 import {
 	MovementBodyError,
 	type MovementMoment,
@@ -185,26 +185,31 @@ export async function answerMovement(
 	const ahead = aheadOf(deps.entries);
 	const waiting = waitingOn(ahead);
 	if (waiting === "blocked") return { kind: "blocked" };
-	return readOverlaid(deps.store, deps.entries, deps.settledPull, async (tx) => {
-		const gate = await movementGate(tx, deps, {
-			feature: deps.feature,
-			engineReady: deps.engineReady,
-		});
-		if (!gate.open)
-			return ahead.length > 0
-				? ({ kind: "busy" } as const)
-				: ({ kind: "online", why: gate.why } as const);
-		if (waiting === "busy") return { kind: "busy" } as const;
-		try {
-			const { booked, result } = await bookMovementIn(tx, op, deps);
-			return { kind: "booked", booked, result } as const;
-		} catch (error) {
-			const answer = answerOf(error);
-			if (!answer) throw error;
-			// A movement the server must take is not sent ahead of queued writes either.
-			return answer.kind === "online" && ahead.length > 0
-				? ({ kind: "busy" } as const)
-				: answer;
-		}
-	});
+	return readOverlaid(
+		deps.store,
+		deps.entries,
+		deps.settledPull,
+		async (tx) => {
+			const gate = await movementGate(tx, deps, {
+				feature: deps.feature,
+				engineReady: deps.engineReady,
+			});
+			if (!gate.open)
+				return ahead.length > 0
+					? ({ kind: "busy" } as const)
+					: ({ kind: "online", why: gate.why } as const);
+			if (waiting === "busy") return { kind: "busy" } as const;
+			try {
+				const { booked, result } = await bookMovementIn(tx, op, deps);
+				return { kind: "booked", booked, result } as const;
+			} catch (error) {
+				const answer = answerOf(error);
+				if (!answer) throw error;
+				// A movement the server must take is not sent ahead of queued writes either.
+				return answer.kind === "online" && ahead.length > 0
+					? ({ kind: "busy" } as const)
+					: answer;
+			}
+		},
+	);
 }

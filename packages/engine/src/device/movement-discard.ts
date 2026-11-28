@@ -35,7 +35,9 @@ export type MovementDiscard =
 	| { readonly kind: "unknown" };
 
 const rowsOf = (entry: PendingEntry): Row[] =>
-	entry.changes.flatMap((c) => (c.table === "budgetMovements" ? [c.after] : []));
+	entry.changes.flatMap((c) =>
+		c.table === "budgetMovements" ? [c.after] : [],
+	);
 
 const asMovement = (row: Row, minor: number): NewMovement => ({
 	id: row.id,
@@ -144,9 +146,7 @@ export async function discardMovement(
 	// With it: where each later SET was booked to land (Assigned after it), in the order it ran.
 	const targets = new Map<string, number>();
 	const dependents = new Set<string>();
-	const rolledBack = async (
-		run: (tx: Tx) => Promise<void>,
-	): Promise<void> => {
+	const rolledBack = async (run: (tx: Tx) => Promise<void>): Promise<void> => {
 		try {
 			await store.transaction(async (tx) => {
 				await run(tx);

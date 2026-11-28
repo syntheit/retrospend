@@ -14,7 +14,6 @@ import {
 	FIGURE_LEFT_TO_SPEND,
 	FIGURE_NOT_PLANNED_YET,
 } from "@retrospend/domain/envelope/verdict";
-import { deviceMutation } from "./preview";
 import {
 	type AssignInput,
 	assignEnvelope,
@@ -26,6 +25,7 @@ import {
 	type MoveInput,
 	moveMoney,
 } from "./movement-write-local";
+import { deviceMutation } from "./preview";
 
 export const MOVEMENT_FIGURES = [
 	FIGURE_NOT_PLANNED_YET,

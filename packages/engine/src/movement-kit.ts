@@ -61,9 +61,7 @@ export class MovementOnlineError extends InvalidInputError {
 }
 
 interface BodySchema<D> {
-	safeParse(
-		input: unknown,
-	):
+	safeParse(input: unknown):
 		| { readonly success: true; readonly data: D }
 		| {
 				readonly success: false;
@@ -182,7 +180,9 @@ export function movementAnswer(
 ): MovementAnswerRows {
 	const currency = before.snapshot.currency;
 	const money = (minor: Minor): MovementMoney => ({ minor, currency });
-	const stored = [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+	const stored = [...rows].sort((a, b) =>
+		a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+	);
 	const touched = new Map<string, MonthKey>();
 	for (const r of stored) {
 		if (r.fromEnvelopeId) touched.set(r.fromEnvelopeId, r.month);

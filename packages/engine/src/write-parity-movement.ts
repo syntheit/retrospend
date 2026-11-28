@@ -20,7 +20,11 @@ import type { AckedWrite, SkipCode, WriteVerdict } from "./write-parity";
 type Row = TableRows["budgetMovements"];
 
 /** The columns of a SET that are the server's call at send: its delta. */
-const SET_DELTA: readonly string[] = ["fromEnvelopeId", "toEnvelopeId", "amount"];
+const SET_DELTA: readonly string[] = [
+	"fromEnvelopeId",
+	"toEnvelopeId",
+	"amount",
+];
 
 /** The envelope a row moves money to or from; the other end of a SET is always To assign. */
 const envelopeOf = (row: Row) => row.toEnvelopeId ?? row.fromEnvelopeId;

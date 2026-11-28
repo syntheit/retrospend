@@ -16,13 +16,10 @@
  */
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { describe, expect, it } from "vitest";
+import { type MovementOp, movementPlanOf } from "./device/movement-book";
 import { ConflictError } from "./errors";
 import { LocalDb } from "./local-db";
 import { MemoryStore } from "./memory-store";
-import {
-	type MovementOp,
-	movementPlanOf,
-} from "./device/movement-book";
 import { MovementBodyError, MovementOnlineError } from "./movement-kit";
 import {
 	LAST,
@@ -35,7 +32,8 @@ import {
 	type WorldOptions,
 } from "./movement-test-world";
 
-const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ID = (n: number) =>
+	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ars = (minor: number) => ({ minor, currency: "ARS" });
 
 const world = (o: WorldOptions = {}) =>
@@ -123,9 +121,9 @@ describe("assign, move and cover on the device", () => {
 			assign(2, "dining", "10000.00", { mode: "set" }),
 		);
 		// Assigned 10,000,000 down to 1,000,000: 9,000,000 goes back to To assign.
-		expect(set.value.movements.map((m) => [m.kind, m.from, m.to, m.amount.minor])).toEqual([
-			["SET", "dining", null, 9_000_000],
-		]);
+		expect(
+			set.value.movements.map((m) => [m.kind, m.from, m.to, m.amount.minor]),
+		).toEqual([["SET", "dining", null, 9_000_000]]);
 		expect(set.value.envelopes).toEqual([
 			{ id: "dining", before: ars(5_550_000), after: ars(-3_450_000) },
 		]);
@@ -153,19 +151,16 @@ describe("assign, move and cover on the device", () => {
 			{ id: "spending", before: ars(0), after: ars(2_000_000) },
 		]);
 		// Cover Dining's 4,450,000 overspend from To assign (no cap on the pool).
-		const covered = await write(
-			store,
-			{
-				kind: "cover",
-				body: {
-					id: ID(3),
-					month: THIS,
-					envelopeId: "dining",
-					from: null,
-					amount: "44500.00",
-				},
+		const covered = await write(store, {
+			kind: "cover",
+			body: {
+				id: ID(3),
+				month: THIS,
+				envelopeId: "dining",
+				from: null,
+				amount: "44500.00",
 			},
-		);
+		});
 		expect(covered.value.envelopes).toEqual([
 			{ id: "dining", before: ars(-4_450_000), after: ars(0) },
 		]);

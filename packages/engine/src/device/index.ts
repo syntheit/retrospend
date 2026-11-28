@@ -8,6 +8,14 @@ export type {
 	AccountUpdateBody,
 	WealthChange,
 } from "./account-book";
+export type {
+	BookedWrite,
+	ConfirmBody,
+	SettleBody,
+	WriteBody,
+	WriteOp,
+} from "./book";
+export type { BulkAnswer, BulkBooked, BulkOp } from "./bulk";
 export {
 	type CategoryCreateBody,
 	type CategoryHolderEntry,
@@ -20,14 +28,6 @@ export {
 	holdsCategory,
 	refuseCategoryUncreate,
 } from "./category-book";
-export type {
-	BookedWrite,
-	ConfirmBody,
-	SettleBody,
-	WriteBody,
-	WriteOp,
-} from "./book";
-export type { BulkAnswer, BulkBooked, BulkOp } from "./bulk";
 export {
 	type CheckPlan,
 	COMPARE_WHAT,

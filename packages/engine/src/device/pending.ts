@@ -71,10 +71,8 @@ export interface MovementChange {
  * One account, leg, snapshot, rate switch or transfer row an entry changed:
  * an account without its name, a transfer without its note (wealth-rows.ts).
  */
-export type { WealthChange };
-
 /** One category an entry created or edited: no name (the overlay gets it from `PendingEntry.categoryNames`). */
-export type { CategoryChange };
+export type { CategoryChange, WealthChange };
 
 export type PendingChange =
 	| ExpenseChange

@@ -36,7 +36,8 @@ import {
 import { aheadOf, movementGate, waitingOn } from "./movement-gate";
 import type { PendingEntry, PendingSource } from "./pending";
 
-const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ID = (n: number) =>
+	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ars = (minor: number) => ({ minor, currency: "ARS" });
 const WHO = { userId: USER, now: NOW };
 const OPEN = { feature: true, engineReady: true };
@@ -56,7 +57,10 @@ const assignOp = (
 	},
 });
 
-const entry = (clientId: string, o: Partial<PendingEntry> = {}): PendingEntry => ({
+const entry = (
+	clientId: string,
+	o: Partial<PendingEntry> = {},
+): PendingEntry => ({
 	clientId,
 	entity: "expenses",
 	targetId: clientId,
@@ -150,7 +154,9 @@ describe("the gate: each condition alone keeps a movement online", () => {
 	});
 
 	it("the feature flag off", async () => {
-		expect(await why(gate({}, { ...OPEN, feature: false }))).toBe("feature_off");
+		expect(await why(gate({}, { ...OPEN, feature: false }))).toBe(
+			"feature_off",
+		);
 	});
 
 	it("an engine that does not hold a whole pull", async () => {
@@ -163,9 +169,9 @@ describe("the gate: each condition alone keeps a movement online", () => {
 		expect(
 			await why(gate({}, OPEN, (rows) => (rows.budgetSnapshot = []))),
 		).toBe("budget_not_ready");
-		expect(
-			await why(gate({}, OPEN, (rows) => (rows.budgetBooks = []))),
-		).toBe("budget_not_ready");
+		expect(await why(gate({}, OPEN, (rows) => (rows.budgetBooks = [])))).toBe(
+			"budget_not_ready",
+		);
 	});
 
 	it("a value the app does not know", async () => {
@@ -183,7 +189,9 @@ describe("the gate: each condition alone keeps a movement online", () => {
 	});
 
 	it("a month turn whose previous close has not arrived, unless the book began this month", async () => {
-		expect(await why(gate({ startedLastMonth: true }))).toBe("month_not_closed");
+		expect(await why(gate({ startedLastMonth: true }))).toBe(
+			"month_not_closed",
+		);
 		expect(await why(gate({ startedLastMonth: true, closed: true }))).toBe(
 			"open",
 		);
@@ -208,9 +216,9 @@ describe("what waits ahead of a movement", () => {
 		expect(waitingOn([queuedExpense(), entry("p", { parked: true })])).toBe(
 			"blocked",
 		);
-		expect(waitingOn([queuedExpense(), entry("n", { unbooked: "no_rate" })])).toBe(
-			"busy",
-		);
+		expect(
+			waitingOn([queuedExpense(), entry("n", { unbooked: "no_rate" })]),
+		).toBe("busy");
 		expect(waitingOn([entry("u")])).toBe("busy");
 		expect(waitingOn([queuedExpense(), queuedExpense("q2")])).toBeNull();
 		expect(waitingOn([])).toBeNull();
@@ -227,7 +235,9 @@ describe("the typed answer", () => {
 		expect(done.result.envelopes).toEqual([
 			{ id: "dining", before: ars(-6_450_000), after: ars(3_550_000) },
 		]);
-		expect(done.booked.changes.map((c) => c.table)).toEqual(["budgetMovements"]);
+		expect(done.booked.changes.map((c) => c.table)).toEqual([
+			"budgetMovements",
+		]);
 		expect(done.booked.bookedAt).toBe(NOW.getTime());
 	});
 
@@ -259,7 +269,11 @@ describe("the typed answer", () => {
 
 	it("a refusal carries the reason the wire sends, availableMinor only on a cap", async () => {
 		const cases: [MovementOp, string, string][] = [
-			[assignOp(1, "dining", "1.00", LAST), "MONTH_CLOSED", "budget_month_closed"],
+			[
+				assignOp(1, "dining", "1.00", LAST),
+				"MONTH_CLOSED",
+				"budget_month_closed",
+			],
 			[assignOp(1, "dining", "1.00", 202701), "INVALID", "budget_invalid"],
 			[assignOp(1, "ghost", "1.00"), "NOT_FOUND", "budget_not_found"],
 			[assignOp(1, "dining", "-1.00"), "OVER_CAP", "budget_over_cap"],
@@ -275,9 +289,7 @@ describe("the typed answer", () => {
 		// A reused id.
 		const reused = await answer(assignOp(1, "dining", "5.00"), {
 			world: {
-				movements: [
-					movementRow(ID(1), { batchId: ID(9999), amount: "1" }),
-				],
+				movements: [movementRow(ID(1), { batchId: ID(9999), amount: "1" })],
 			},
 		});
 		expect(reused).toMatchObject({
@@ -294,11 +306,13 @@ describe("the typed answer", () => {
 	});
 
 	it("is online when the gate is shut and nothing waits ahead", async () => {
-		expect(await answer(assignOp(1, "dining", "1.00"), { feature: false })).toEqual(
-			{ kind: "online", why: "feature_off" },
-		);
 		expect(
-			await answer(assignOp(1, "dining", "1.00"), { world: { style: "LIMITS" } }),
+			await answer(assignOp(1, "dining", "1.00"), { feature: false }),
+		).toEqual({ kind: "online", why: "feature_off" });
+		expect(
+			await answer(assignOp(1, "dining", "1.00"), {
+				world: { style: "LIMITS" },
+			}),
 		).toEqual({ kind: "online", why: "limits" });
 		// An account's own write is not ahead of a movement.
 		expect(

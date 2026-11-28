@@ -1,5 +1,5 @@
-import { toBookingInput } from "@retrospend/domain/expense-input";
 import { CategoryChangedError } from "@retrospend/domain/category-version";
+import { toBookingInput } from "@retrospend/domain/expense-input";
 import { IdTakenError } from "@retrospend/domain/id-taken";
 import { MissingRateError } from "@retrospend/domain/money";
 import { dec } from "@retrospend/domain/precise-decimal";
