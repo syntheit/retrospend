@@ -20,7 +20,6 @@ import type {
 	TableName,
 	TableRows,
 	Tx,
-	Writer,
 } from "../port";
 import {
 	type TemplateRow,
