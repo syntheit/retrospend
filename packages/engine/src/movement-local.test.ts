@@ -15,12 +15,14 @@
  *   there) goes back to To assign.
  */
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { FIGURE_NOT_PLANNED_YET } from "@retrospend/domain/envelope/verdict";
 import { describe, expect, it } from "vitest";
 import { type MovementOp, movementPlanOf } from "./device/movement-book";
 import { ConflictError } from "./errors";
 import { LocalDb } from "./local-db";
 import { MemoryStore } from "./memory-store";
 import { MovementBodyError, MovementOnlineError } from "./movement-kit";
+import { MOVEMENT_ASSIGN_MUTATION } from "./movement-mutations";
 import {
 	LAST,
 	movementRow,
@@ -31,6 +33,9 @@ import {
 	USER,
 	type WorldOptions,
 } from "./movement-test-world";
+import type { AssignBody } from "./movement-write-local";
+import { createDevicePreviewRunner } from "./preview";
+import { deviceFigures } from "./registry";
 
 const ID = (n: number) =>
 	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -223,6 +228,43 @@ describe("assign, move and cover on the device", () => {
 			ConflictError,
 		);
 		expect(rows(store)).toEqual([]);
+	});
+});
+
+describe("the preview runner", () => {
+	it("shows what an assign changes and what it leaves, and applies exactly that", async () => {
+		const store = world();
+		const runner = createDevicePreviewRunner({
+			store,
+			figures: deviceFigures({ clock: () => NOW }),
+			actor: { userId: USER },
+		});
+		const input = {
+			...(assign(1, "dining", "100000.00").body as AssignBody),
+			userId: USER,
+			now: NOW,
+		};
+		const preview = await runner.preview(MOVEMENT_ASSIGN_MUTATION, input);
+		expect(rows(store)).toEqual([]);
+		const change = (id: string) => preview.changes.find((c) => c.id === id);
+		// Not planned yet 100,000,000 down by the 10,000,000 assigned; Dining's Left from -4,450,000 up by it.
+		expect(change(FIGURE_NOT_PLANNED_YET)).toMatchObject({
+			before: ars(100_000_000),
+			after: ars(90_000_000),
+			delta: ars(-10_000_000),
+		});
+		expect(change("envelope.left")).toMatchObject({
+			before: ars(-4_450_000),
+			after: ars(5_550_000),
+			delta: ars(10_000_000),
+		});
+		const { undo, ...applied } = await runner.apply(
+			MOVEMENT_ASSIGN_MUTATION,
+			input,
+		);
+		expect(applied.changes).toEqual(preview.changes);
+		expect(undo.kind).toBe("revert");
+		expect(rows(store)).toHaveLength(1);
 	});
 });
 
