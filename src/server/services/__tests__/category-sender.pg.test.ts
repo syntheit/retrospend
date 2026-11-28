@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import type { RetrospendClient } from "@retrospend/api-client";
 import { dispatchCategory } from "@retrospend/api-client/category-wire";
 import { contract } from "@retrospend/api-contract";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { expectBody } from "~/server/api/v1/core/__tests__/harness";
 import {
 	expectedCounts,
@@ -26,6 +26,7 @@ import {
 	rotatingClient,
 } from "~/test/parity/pull";
 import { adminDb } from "~/test/pg-harness";
+import type { Prisma } from "~prisma";
 import {
 	type BookedWrite,
 	bookIn,
@@ -34,12 +35,26 @@ import {
 import { readOverlaid } from "../../../../packages/engine/src/device/pending";
 import type { MemoryStore } from "../../../../packages/engine/src/memory-store";
 import { compareEntry } from "../../../../packages/engine/src/write-parity";
-import { arsUser, v1For } from "./recurring-write-kit";
+import { arsUser, setRates, v1For } from "./recurring-write-kit";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
 	cookies: async () => ({ get: () => undefined }),
 }));
+
+// An expense needs a rate to be filed: ARS at blue 1,545 from three days back.
+let others: Prisma.ExchangeRateCreateManyInput[] = [];
+
+beforeAll(async () => {
+	others = await adminDb.exchangeRate.findMany();
+	const day = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+	await setRates([[day, "ARS", "blue", "1545"]]);
+});
+
+afterAll(async () => {
+	await adminDb.exchangeRate.deleteMany({});
+	await adminDb.exchangeRate.createMany({ data: others });
+});
 
 const optionsFor = (key: string) =>
 	({
@@ -259,6 +274,7 @@ describe("a write against a category that moved, or a name or id taken, writes n
 
 	it("a name another category holds is a plain conflict, on a create and on a rename", async () => {
 		const { me, v1, food, api } = await world();
+		// Pulled before the other category exists: the device cannot see the name is taken.
 		const store = await pulled(me);
 		const other = randomUUID();
 		await expectBody(
@@ -284,7 +300,7 @@ describe("a write against a category that moved, or a name or id taken, writes n
 		).toMatchObject({ status: 409, code: "conflict" });
 		expect(await adminDb.category.count({ where: { id } })).toBe(0);
 		const rename = await queued(
-			await pulled(me),
+			store,
 			"update",
 			{ kind: "categoryUpdate", body: { id: food, name: "Travel" } },
 			food,
@@ -298,17 +314,16 @@ describe("a write against a category that moved, or a name or id taken, writes n
 	});
 
 	it("an id the account already holds is 409 id_taken, and the first row is left as it was", async () => {
-		const { me, food, api } = await world();
-		const store = await pulled(me);
-		const { entry } = await queued(
-			store,
-			"create",
-			{
-				kind: "categoryCreate",
-				body: { id: food, name: "Other", color: "pink" },
-			},
-			food,
-		);
+		const { food, api } = await world();
+		// Built by hand: the device would refuse the id at booking, the server must too.
+		const entry = {
+			clientId: randomUUID(),
+			entity: "categories",
+			kind: "create",
+			targetId: food,
+			baseVersion: null,
+			payload: { id: food, name: "Other", color: "pink" },
+		} as never;
 		expect(
 			await dispatchCategory(api, entry, optionsFor("k-id")).catch(problem),
 		).toMatchObject({ status: 409, code: "id_taken" });
@@ -334,7 +349,7 @@ describe("taking a sent category write back with the answer's token", () => {
 		await api.categories.undo({ token: empty.sent.undo }, optionsFor("u1"));
 		expect(await adminDb.category.count({ where: { id: empty.id } })).toBe(0);
 		const held = await make("Held");
-		await v1("POST", "/expenses", {
+		const filed = await v1("POST", "/expenses", {
 			id: randomUUID(),
 			title: "Gift",
 			amount: "20",
@@ -342,12 +357,12 @@ describe("taking a sent category write back with the answer's token", () => {
 			date: new Date().toISOString().slice(0, 10),
 			categoryId: held.id,
 		});
+		expect(filed.status).toBe(201);
 		const refused = await api.categories
 			.undo({ token: held.sent.undo }, optionsFor("u2"))
 			.catch((e: unknown) => e as { status?: number });
 		expect(refused).toMatchObject({ status: 409 });
 		expect(await adminDb.category.count({ where: { id: held.id } })).toBe(1);
-		void me;
 	});
 
 	it("an edit is taken back through the revert, which moves the version again", async () => {
