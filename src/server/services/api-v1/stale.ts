@@ -1,8 +1,9 @@
-import {
-	EnvelopeError,
-	type EnvelopeErrorCode,
-} from "@retrospend/domain/envelope/errors";
+import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { TRPCError } from "@trpc/server";
+import {
+	STALE_UNDO,
+	StaleUndoError,
+} from "~/server/services/envelope/refusal-map";
 
 /**
  * What the envelope engine says when an undo no longer applies: it was
@@ -11,25 +12,18 @@ import { TRPCError } from "@trpc/server";
  * has been used since. A token's input is signed by
  * the server, so a refusal like this is the state having moved on: 409.
  * Missing rows stay 404 and a closed month or a cap stays 400 (the engine's
- * own validation), so a real error is never hidden.
+ * own validation), so a real error is never hidden. Which codes count as stale
+ * is STALE_UNDO in services/envelope/refusal-map.ts.
  */
-const STALE: ReadonlySet<EnvelopeErrorCode> = new Set([
-	"ALREADY_UNDONE",
-	"ID_REUSED",
-	"INVALID",
-	"BOOK_EXISTS",
-	"BOOK_IN_USE",
-]);
-
 export async function staleAsConflict<T>(run: () => Promise<T>): Promise<T> {
 	try {
 		return await run();
 	} catch (error) {
-		if (error instanceof EnvelopeError && STALE.has(error.code))
+		if (error instanceof EnvelopeError && STALE_UNDO.has(error.code))
 			throw new TRPCError({
 				code: "CONFLICT",
 				message: error.message,
-				cause: error,
+				cause: new StaleUndoError(error),
 			});
 		throw error;
 	}

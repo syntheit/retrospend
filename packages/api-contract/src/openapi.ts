@@ -34,8 +34,9 @@ type JsonObject = Record<string, unknown>;
  * 1.16.0: PUT /accounts/{id} and its preview answer `legId` and `rateTypeId`, the client ids the write used (null when that row was not written); GET /server-info features.wealthWrites says the server takes the account and transfer writes a phone queues.
  * 1.17.0: categories carry `version` (GET /categories, GET /categories/{id}, the category writes' answers, the sync category row); it moves when the name, color, icon or excludeByDefault changes.
  * 1.18.0: POST /categories takes a client id (`id`, a uuid; a taken one is 409 id_taken) and `kind`, and answers an undo token; PATCH /categories/{id} takes `expectedVersion` (409 category_changed), refuses `kind` and an empty body, and answers an undo token; both have preview twins; POST /categories/undo also takes back a create or an edit; GET /server-info features.categoryWrites says the server takes these writes.
+ * 1.19.0: a refused budget write adds `reason` to the problem body, the stable reason to match on (budget_no_book, budget_book_exists, budget_month_closed, budget_over_cap, budget_invalid, budget_not_found, budget_id_reused, budget_already_undone, budget_draft_open, budget_book_in_use, and budget_undo_stale for an undo whose state moved on); budget_over_cap also carries `availableMinor`. `code` and the HTTP status are what they were. GET /server-info features.budgetMoves says the server sends them.
  */
-export const CONTRACT_VERSION = "1.18.0";
+export const CONTRACT_VERSION = "1.19.0";
 
 const PROTECTION_OVERVIEW = [
 	"Accounts with Advanced protection.",

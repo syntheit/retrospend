@@ -6,6 +6,7 @@ import {
 	type ServerInfo,
 	serverAutoConfirm,
 	serverAutoPost,
+	serverBudgetMoves,
 	serverCategoryWrites,
 } from "./server-info";
 
@@ -217,6 +218,17 @@ describe("serverCategoryWrites", () => {
 		);
 		expect(serverCategoryWrites({ features: {} })).toBe(false);
 		expect(serverCategoryWrites({ features: { wealthWrites: true } })).toBe(
+			false,
+		);
+	});
+});
+
+describe("serverBudgetMoves", () => {
+	it("is on only when the server says true, and absent counts as off", () => {
+		expect(serverBudgetMoves({ features: { budgetMoves: true } })).toBe(true);
+		expect(serverBudgetMoves({ features: { budgetMoves: false } })).toBe(false);
+		expect(serverBudgetMoves({ features: {} })).toBe(false);
+		expect(serverBudgetMoves({ features: { categoryWrites: true } })).toBe(
 			false,
 		);
 	});

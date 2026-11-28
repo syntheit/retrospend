@@ -1,36 +1,21 @@
 /**
  * What every envelope procedure shares (envelope.ts, envelope-money.ts):
- * signed in, the flag on, domain errors mapped to tRPC codes in one place,
+ * signed in, the flag on, domain errors mapped to tRPC codes by the map the
+ * v1 problems share (services/envelope/refusal-map.ts),
  * and money writes as preview (rolled back) and apply (committed) of the
  * same mutation (R30).
  */
 
-import {
-	EnvelopeError,
-	type EnvelopeErrorCode,
-} from "@retrospend/domain/envelope/errors";
+import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { TRPCError } from "@trpc/server";
-import type { TRPC_ERROR_CODE_KEY } from "@trpc/server/rpc";
 import {
 	applyOutputSchema,
 	movementResultSchema,
 	previewOutputSchema,
 } from "~/lib/schemas/envelope";
 import { protectedProcedure } from "~/server/api/trpc";
+import { ENVELOPE_REFUSAL } from "~/server/services/envelope/refusal-map";
 import { forUser, type MoneyMutation } from "~/server/services/preview";
-
-const CODES: Record<EnvelopeErrorCode, TRPC_ERROR_CODE_KEY> = {
-	NO_BOOK: "NOT_FOUND",
-	BOOK_EXISTS: "CONFLICT",
-	MONTH_CLOSED: "BAD_REQUEST",
-	OVER_CAP: "BAD_REQUEST",
-	INVALID: "BAD_REQUEST",
-	NOT_FOUND: "NOT_FOUND",
-	ID_REUSED: "CONFLICT",
-	ALREADY_UNDONE: "CONFLICT",
-	DRAFT_OPEN: "CONFLICT",
-	BOOK_IN_USE: "CONFLICT",
-};
 
 /** Signed in; domain errors leave as tRPC codes in one place. */
 export const envelopeProcedure = protectedProcedure.use(
@@ -38,7 +23,7 @@ export const envelopeProcedure = protectedProcedure.use(
 		const result = await next();
 		if (!result.ok && result.error.cause instanceof EnvelopeError) {
 			throw new TRPCError({
-				code: CODES[result.error.cause.code],
+				code: ENVELOPE_REFUSAL[result.error.cause.code].trpc,
 				message: result.error.cause.message,
 				cause: result.error.cause,
 			});

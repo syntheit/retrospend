@@ -43,6 +43,10 @@ export const serverInfoSchema = z
 					description:
 						"Whether category writes take a client-made id (contract 1.18.0), `expectedVersion` on PATCH (409 category_changed), and answer undo tokens. A server before 1.18.0 leaves this out and ignores an id it does not know. An app books and queues these writes on the device only when this is true.",
 				}),
+				budgetMoves: z.boolean().optional().meta({
+					description:
+						"Whether a refused budget write answers a stable `reason` (contract 1.19.0: budget_month_closed, budget_over_cap with `availableMinor`, budget_id_reused, budget_already_undone, and the rest). A server before 1.19.0 leaves this out and answers these refusals with `code` alone. An app books and queues assign, move and cover on the device only when this is true.",
+				}),
 			})
 			.meta({ description: "Optional server capabilities." }),
 		auth: z.object({

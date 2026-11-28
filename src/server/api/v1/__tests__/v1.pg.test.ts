@@ -500,6 +500,7 @@ describe("/api/v1 on Postgres", () => {
 				autoConfirm: true,
 				wealthWrites: true,
 				categoryWrites: true,
+				budgetMoves: true,
 			});
 		});
 	});

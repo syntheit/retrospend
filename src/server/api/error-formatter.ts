@@ -3,10 +3,11 @@ import { CategoryChangedError } from "@retrospend/domain/category-version";
 import { IdTakenError } from "@retrospend/domain/id-taken";
 import type { TRPCError } from "@trpc/server";
 import { ZodError, z } from "zod";
-import { uniqueViolation } from "~/server/api/unique-violation";
-import { AdminFailureError } from "~/server/services/admin-failure";
 import { ProtectedAccountError } from "~/server/api/protection/guard";
+import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
+import { AdminFailureError } from "~/server/services/admin-failure";
+import { envelopeRefusalOf } from "~/server/services/envelope/refusal-map";
 import { RateOutOfRangeError } from "~/server/services/payments/rate-band";
 import { PreviewBusyError } from "~/server/services/preview/busy";
 import { ProtectedPasswordError } from "~/server/services/protection-keys/password-writes";
@@ -22,7 +23,8 @@ export function zodErrorData(error: TRPCError) {
 
 /**
  * A refusal the web shows in its own words, by a code (the API v1 problem
- * code of the same name), not by the English message.
+ * code of the same name; for a budget refusal, the v1 `reason`), not by the
+ * English message.
  */
 export function problemCode(error: TRPCError) {
 	if (error.cause instanceof PreviewBusyError) return "preview_busy";
@@ -34,6 +36,9 @@ export function problemCode(error: TRPCError) {
 	if (error.cause instanceof CategoryMergeRefusal) return error.cause.problem;
 	if (error.cause instanceof CategoryChangedError) return "category_changed";
 	if (error.cause instanceof IdTakenError) return "id_taken";
+	// A budget refusal: the same reason v1 sends (the one map in refusal-map.ts).
+	const budget = envelopeRefusalOf(error);
+	if (budget) return budget.reason;
 	if (error.code === "CONFLICT") {
 		const taken = uniqueViolation(error.cause);
 		if (taken) return taken.problem;

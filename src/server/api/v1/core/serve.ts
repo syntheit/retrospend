@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { ProblemCode } from "@retrospend/api-contract/common";
 import { CategoryMergeRefusal } from "@retrospend/domain/category-merge/refusals";
 import { CategoryChangedError } from "@retrospend/domain/category-version";
+import { EnvelopeCapError } from "@retrospend/domain/envelope/errors";
 import {
 	AmountRefusedError,
 	CategoryNotFoundError,
@@ -19,6 +20,10 @@ import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { AdminFailureError } from "~/server/services/admin-failure";
 import { InvalidCursorError } from "~/server/services/api-v1/cursor";
 import { InvalidResetTokenError } from "~/server/services/auth/reset-tokens";
+import {
+	ENVELOPE_REFUSAL,
+	envelopeRefusalOf,
+} from "~/server/services/envelope/refusal-map";
 import { OverpayError } from "~/server/services/payments/procedures";
 import { RateOutOfRangeError } from "~/server/services/payments/rate-band";
 import { PreviewBusyError } from "~/server/services/preview/busy";
@@ -116,6 +121,26 @@ export function toProblem(error: unknown, route?: string): unknown {
 	if (error instanceof ORPCError) return error;
 	if (error instanceof InvalidCursorError)
 		return problem("bad_request", error.message);
+	// A budget refusal keeps the `code` it always had (from the tRPC code it
+	// travels as) and adds the stable `reason` of the shared map, and for a cap
+	// what the envelope holds.
+	const budget = envelopeRefusalOf(error);
+	if (budget) {
+		const trpc =
+			error instanceof TRPCError
+				? error.code
+				: ENVELOPE_REFUSAL[budget.envelope.code].trpc;
+		return problem(
+			TRPC_TO_PROBLEM[trpc] ?? "bad_request",
+			budget.envelope.message,
+			budget.envelope instanceof EnvelopeCapError
+				? {
+						reason: budget.reason,
+						availableMinor: budget.envelope.availableMinor,
+					}
+				: { reason: budget.reason },
+		);
+	}
 	// A sync cursor from another epoch or older than the kept tombstones: the
 	// client drops that entity's rows and pulls again from the start.
 	if (error instanceof SyncResetRequiredError)
