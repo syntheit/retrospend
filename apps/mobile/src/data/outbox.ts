@@ -203,15 +203,21 @@ export interface Outbox {
 	/**
 	 * Removes an entry the person took back before the server had it. Entries
 	 * chained after it rest on its own base; with none (a create), they park.
+	 * Entries that wait for it across rows (`chainOn`) park as chain_lost.
 	 */
 	discard(clientId: string): Promise<void>;
 	/**
 	 * Swaps an entry for a new one in the same place (a re-base). Every later
 	 * entry for the same row is parked as `expense_changed`: it was written for
-	 * a version the re-base moved past, so it is re-based on its own.
+	 * a version the re-base moved past, so it is re-based on its own. Entries
+	 * that wait for it across rows (`chainOn`) wait for the new one instead,
+	 * and go back in line if they were parked with it.
 	 */
 	replace(clientId: string, entry: NewOutboxEntry): Promise<OutboxEntry | null>;
-	/** Puts a parked entry back in line, with its server-error count cleared. */
+	/**
+	 * Puts a parked entry back in line, with its server-error count cleared.
+	 * What parked with it (`category_parked`) goes back in line too.
+	 */
 	requeue(clientId: string): Promise<void>;
 	/** Both lists in one read, so an entry moving between them is seen once. */
 	snapshot(): Promise<{ open: OutboxEntry[]; acked: AckedEntry[] }>;

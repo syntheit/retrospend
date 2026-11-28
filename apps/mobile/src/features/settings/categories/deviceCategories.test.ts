@@ -225,7 +225,10 @@ describe("a category edit under the flag", () => {
 		});
 
 	it("is checked against the version the sheet showed, not the device's copy at Save, and adopts the answered version", async () => {
-		const update = jest.fn(async () => ({ undo: "tok", version: 9 }));
+		const update = jest.fn(async (_body: Record<string, unknown>) => ({
+			undo: "tok",
+			version: 9,
+		}));
 		const { device, outbox } = deviceWith(
 			{ categories: { update } },
 			async () => editBooked(7),
@@ -245,8 +248,37 @@ describe("a category edit under the flag", () => {
 		expect((await outbox.acked())[0]?.ack.version).toBe("9");
 	});
 
+	it("keeps the name the row is called by in the payload and never sends it", async () => {
+		const update = jest.fn(async (_body: Record<string, unknown>) => ({
+			undo: "tok",
+			version: 9,
+		}));
+		const { device, outbox } = deviceWith(
+			{ categories: { update } },
+			async () => editBooked(),
+		);
+		await writeCategoryOnDevice({
+			device,
+			id: GIFTS,
+			changes: { excludeByDefault: true },
+			opened: seen(5),
+			title: "Gifts",
+		});
+		expect(update.mock.calls[0]?.[0]).toEqual({
+			id: GIFTS,
+			excludeByDefault: true,
+			expectedVersion: 5,
+		});
+		expect((await outbox.acked())[0]?.payload).toMatchObject({
+			title: "Gifts",
+		});
+	});
+
 	it("takes the device's own version when the screen read none, and is unreadable with neither", async () => {
-		const update = jest.fn(async () => ({ undo: "tok", version: 9 }));
+		const update = jest.fn(async (_body: Record<string, unknown>) => ({
+			undo: "tok",
+			version: 9,
+		}));
 		const withBase = deviceWith({ categories: { update } }, async () =>
 			editBooked(7),
 		);
@@ -273,7 +305,10 @@ describe("a category edit under the flag", () => {
 	});
 
 	it("sends a name only for a rename: the same name as the sheet showed is dropped", async () => {
-		const update = jest.fn(async () => ({ undo: "tok", version: 9 }));
+		const update = jest.fn(async (_body: Record<string, unknown>) => ({
+			undo: "tok",
+			version: 9,
+		}));
 		const { device, outbox } = deviceWith(
 			{ categories: { update } },
 			async () => editBooked(),

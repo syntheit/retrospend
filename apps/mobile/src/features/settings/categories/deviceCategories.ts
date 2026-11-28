@@ -137,8 +137,10 @@ export async function writeCategoryOnDevice(input: {
 	changes: CategoryChanges;
 	/** What the screen read; null when it read none (offline with no copy), and the device's own is used. Required, so a sheet cannot forget it. */
 	opened: SeenCategory | null;
+	/** What the Sync issues row calls it (the name after the edit): kept in the payload and never sent. */
+	title?: string;
 }): Promise<CategoryAnswer> {
-	const { device, id, opened } = input;
+	const { device, id, opened, title } = input;
 	if (!device.categoryWrites) return { settled: "online" };
 	const { outbox, writes } = device;
 	const named: CategoryChanges =
@@ -173,7 +175,7 @@ export async function writeCategoryOnDevice(input: {
 				kind: "update",
 				targetId: id,
 				baseVersion: base,
-				payload: { id, ...body },
+				payload: { id, ...body, ...(title !== undefined ? { title } : {}) },
 				device: deviceOf(booked),
 			});
 			await writes.refresh().catch(() => undefined);

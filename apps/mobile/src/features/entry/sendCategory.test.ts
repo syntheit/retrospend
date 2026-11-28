@@ -127,7 +127,10 @@ describe("sending a category create", () => {
 
 describe("sending a category edit", () => {
 	it("names the version the entry was based on and only the fields it holds: a toggle sends no name", async () => {
-		const update = jest.fn(async () => ({ undo: "tok", version: 5 }));
+		const update = jest.fn(async (_body: Record<string, unknown>) => ({
+			undo: "tok",
+			version: 5,
+		}));
 		const sent = await send({ categories: { update } }, entry());
 		expect(update).toHaveBeenCalledWith(
 			{ id: ID, excludeByDefault: true, expectedVersion: 4 },
@@ -143,7 +146,10 @@ describe("sending a category edit", () => {
 	});
 
 	it("sends a name when the edit is a rename, and never a kind", async () => {
-		const update = jest.fn(async () => ({ undo: "tok", version: 6 }));
+		const update = jest.fn(async (_body: Record<string, unknown>) => ({
+			undo: "tok",
+			version: 6,
+		}));
 		await send(
 			{ categories: { update } },
 			entry({
@@ -158,7 +164,10 @@ describe("sending a category edit", () => {
 	});
 
 	it("a clear of the icon is sent as a null, not left out", async () => {
-		const update = jest.fn(async () => ({ undo: "tok", version: 6 }));
+		const update = jest.fn(async (_body: Record<string, unknown>) => ({
+			undo: "tok",
+			version: 6,
+		}));
 		await send(
 			{ categories: { update } },
 			entry({ payload: { id: ID, icon: null } }),

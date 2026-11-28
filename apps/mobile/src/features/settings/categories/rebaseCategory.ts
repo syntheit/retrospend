@@ -99,13 +99,16 @@ export function commitCategoryRebase(input: {
 		const booked = await writes.book(plan.op);
 		if (!booked) return null;
 		const next = newClientId();
+		// The name the row shows stays on the new entry; it is never sent.
+		const title = (old.payload as { title?: unknown } | null)?.title;
 		await outbox.replace(clientId, {
 			clientId: next,
 			entity: old.entity,
 			kind: old.kind,
 			targetId: old.targetId,
 			baseVersion: String(plan.version),
-			payload: plan.payload,
+			payload:
+				typeof title === "string" ? { ...plan.payload, title } : plan.payload,
 			device: deviceOf(booked),
 		});
 		await writes.refresh().catch(() => undefined);
@@ -175,9 +178,12 @@ export function renameParkedCategory(input: {
 		)
 			return { status: "not_parked" };
 		const id = old.targetId;
+		const kept = (old.payload ?? {}) as Record<string, unknown>;
+		// The row is called by its new name now; the title is never sent.
 		const payload = {
-			...((old.payload ?? {}) as Record<string, unknown>),
+			...kept,
 			name,
+			...("title" in kept ? { title: name } : {}),
 		};
 		let baseVersion = old.baseVersion;
 		let op: CategoryOp;
