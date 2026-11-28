@@ -423,6 +423,10 @@ export async function engineStoreOf(
 				fromEnvelopeId: m.fromEnvelopeId,
 				toEnvelopeId: m.toEnvelopeId,
 				amount: m.amount.toFixed(),
+				kind: m.kind,
+				batchId: m.batchId,
+				revertsId: m.revertsId,
+				sourceExpenseId: m.sourceExpenseId,
 			})),
 			wealthTransfers: book.wealth.map((w) => ({
 				id: w.id,
