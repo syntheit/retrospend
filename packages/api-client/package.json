@@ -10,6 +10,7 @@
 		"./invalidation": "./src/invalidation.ts",
 		"./query": "./src/query.ts",
 		"./wealth-wire": "./src/wealth-wire.ts",
+		"./category-wire": "./src/category-wire.ts",
 		"./react": "./src/react.ts"
 	},
 	"scripts": {

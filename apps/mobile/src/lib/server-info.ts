@@ -51,6 +51,19 @@ export function serverWealthWrites(info: {
 	return info.features.wealthWrites === true;
 }
 
+/**
+ * Whether the server takes what the phone queues for a category
+ * (features.categoryWrites, contract 1.18.0): a client-made id, the version
+ * check on an edit, and the version on every category it sends. A server
+ * before that leaves it out and ignores what it does not know, so absent
+ * counts as off: the phone writes categories on the server, online, as before.
+ */
+export function serverCategoryWrites(info: {
+	features: Record<string, boolean | undefined>;
+}): boolean {
+	return info.features.categoryWrites === true;
+}
+
 export type ProbeResult =
 	| { ok: true; baseUrl: string; insecure: boolean; info: ServerInfo }
 	| { ok: false; reason: "invalidUrl" | "unreachable" | "notRetrospend" }
