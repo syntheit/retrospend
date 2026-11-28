@@ -9,7 +9,7 @@ import { subscribeEntryChanges } from "./events";
 import { type ParkedEntry, parkedFrom } from "./parked-entry";
 import { resolveParked } from "./parked-resolve";
 import type { PreviewDto } from "./preview";
-import { exclusive, flushEntries } from "./queue";
+import { exclusive, flushEntries, requeueEntry } from "./queue";
 import { commitRebase, planRebase, type RebasePlan } from "./rebase";
 import { forgetNotFound, isEntryEntity, SEND_TIMEOUT_MS } from "./send";
 
@@ -106,7 +106,7 @@ export function useParkedEntries() {
 	const retry = useCallback(
 		async (clientId: string) => {
 			if (!local || !api) return false;
-			await local.outbox.requeue(clientId);
+			await requeueEntry(local.outbox, clientId);
 			await flushEntries(local.outbox, api, transportFor(api));
 			const still = (await local.outbox.all()).some(
 				(e) => e.clientId === clientId,
