@@ -130,6 +130,18 @@ describe("an entry that waits for a category entry", () => {
 		}
 	});
 
+	it("parks at once when the category entry is parked outside a flush", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		await outbox.enqueue(created());
+		await outbox.enqueue(lunch());
+		await outbox.markConflict(GIFTS, "conflict");
+		expect((await outbox.all()).map((e) => e.state)).toEqual([
+			"conflict",
+			"conflict",
+		]);
+		expect((await outbox.all())[1]?.lastError).toBe(PARKED_CATEGORY);
+	});
+
 	it("parks again on a try again while the category is still parked", async () => {
 		const outbox = createOutbox(createMemoryStore(), "a");
 		await outbox.enqueue(created());
