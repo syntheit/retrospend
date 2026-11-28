@@ -192,11 +192,7 @@ describe("who uses the movement rules", () => {
 			[`${E}/draft-store.ts`]: ["SavedPlanLine"],
 			[`${E}/month-read.ts`]: ["coverOverview", "fillFromTargets"],
 			[`${E}/scenarios-plan.test.ts`]: ["fillFromTargets"],
-			[`${E}/scenarios.test.ts`]: [
-				"coverSources",
-				"fillFromTargets",
-				"moveCap",
-			],
+			[`${E}/scenarios.test.ts`]: ["coverSources", "fillFromTargets"],
 			[`${E}/use-my-plan.ts`]: ["SavedPlanLine", "fillFromTargets", "saveHome"],
 		});
 	});
@@ -207,6 +203,7 @@ describe("who uses the movement rules", () => {
 			DT,
 			D,
 			"packages/domain/src/envelope/take-back.test.ts",
+			`${E}/scenarios.test.ts`,
 		]);
 	});
 

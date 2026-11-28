@@ -297,10 +297,13 @@ describe("assignRows", () => {
 	});
 
 	it("refuses an unknown or archived envelope before any cap", () => {
-		const bad = req("add", 1, {
-			items: [{ id: "i1", envelopeId: "old", amountMinor: 1 }],
-		});
-		expect(refusal(() => assignRows(bad, s)).code).toBe("INVALID");
+		// Both hold 0, so a take back of 50,000 is over the cap of 0: the envelope check must come first.
+		const back = (envelopeId: string) =>
+			req("add", 0, {
+				items: [{ id: "i1", envelopeId, amountMinor: -50_000 }],
+			});
+		expect(refusal(() => assignRows(back("old"), s)).code).toBe("INVALID");
+		expect(refusal(() => assignRows(back("nope"), s)).code).toBe("NOT_FOUND");
 	});
 
 	it("caps the items of one batch against the items before them", () => {
@@ -363,10 +366,20 @@ describe("moveRow", () => {
 	});
 
 	it("checks the envelope names, then the cap", () => {
-		expect(refusal(() => moveRow(mv({ to: "nope" }), s)).code).toBe(
+		// Each of these is also over the cap (100,001 against Left 100,000, or 1 against 0), so the order shows.
+		const over = { amountMinor: 100_001 };
+		expect(refusal(() => moveRow(mv({ ...over, to: "nope" }), s)).code).toBe(
 			"NOT_FOUND",
 		);
-		expect(refusal(() => moveRow(mv({ to: "old" }), s)).code).toBe("INVALID");
+		expect(refusal(() => moveRow(mv({ ...over, to: "old" }), s)).code).toBe(
+			"INVALID",
+		);
+		expect(
+			refusal(() => moveRow(mv({ from: "old", amountMinor: 1 }), s)).code,
+		).toBe("INVALID");
+		expect(
+			refusal(() => moveRow(mv({ from: "nope", amountMinor: 1 }), s)).code,
+		).toBe("NOT_FOUND");
 		expect(refusal(() => moveRow(mv({ amountMinor: 100_001 }), s)).code).toBe(
 			"OVER_CAP",
 		);

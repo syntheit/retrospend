@@ -8,7 +8,6 @@
  *   unseen (D-owner-2026-10-22e).
  * - Cover sources (SPEC §6.5): To assign if positive, then Monthly envelopes
  *   by Left, then Savings, then Bills last with their due date.
- * - Move caps (S15): a move out of an envelope takes at most max(0, Left).
  */
 
 import { addMonths } from "@retrospend/domain/envelope/calendar";
@@ -242,9 +241,4 @@ export function coverOverview(
 		suggested: pick ? { from: pick.from } : null,
 		sources,
 	};
-}
-
-/** The most a move can take out of an envelope (S15). */
-export function moveCap(row: Pick<EnvelopeRowDto, "left">): Minor {
-	return Math.max(0, row.left.minor);
 }

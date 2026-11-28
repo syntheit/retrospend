@@ -9,7 +9,8 @@
  * - only touches the current or the next month (D22);
  * - caps moves out of an envelope at max(0, Left); SET never blocks this
  *   month and may leave an envelope negative (B5). Next month, nothing goes
- *   back to To assign beyond what was assigned there (planning.takeBackCap);
+ *   back to To assign beyond what was assigned there (the caps are owned by
+ *   @retrospend/domain/envelope/movement: Tracker and takeBackCap);
  * - returns every envelope it moved with its Left before and after, and To
  *   assign before and after (RC-5).
  *
