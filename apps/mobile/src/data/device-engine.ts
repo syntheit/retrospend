@@ -5,6 +5,7 @@ import type {
 	BulkAnswer,
 	BulkBooked,
 	BulkOp,
+	CategorySeen,
 	DeviceApi,
 	PosterPlansInput,
 	PosterTemplatePlan,
@@ -15,9 +16,11 @@ import type {
 } from "@retrospend/engine/device";
 import {
 	accountSeenOf,
+	chainOnCategory,
 	createDeviceEngine as createCoreEngine,
 	type DeviceEngine,
 	type DeviceEngineOptions,
+	holdsCategory,
 	TAG,
 } from "@retrospend/engine/device";
 import { appOpenDeps } from "./engine-db/app-deps";
@@ -125,10 +128,24 @@ export interface DeviceWrites {
 	absentSince(
 		id: string,
 		pull: number,
-		table?: "expenses" | "accounts" | "transfers",
+		table?: "expenses" | "accounts" | "transfers" | "categories",
 	): Promise<boolean>;
 	/** The account as a pull left it (its version and stored balance), or null when it is not there. */
 	storedAccount(id: string): Promise<AccountSeen | null>;
+	/** The category as a pull left it (its version), or null when it is not there or has no version. */
+	storedCategory(id: string): Promise<CategorySeen | null>;
+	/**
+	 * The client ids of the category entries (a create or an edit) the server
+	 * has not accepted yet, oldest first: a write that names `categoryId` waits
+	 * for them. Read from the phone's lists as they are now.
+	 */
+	chainOnCategory(categoryId: string): Promise<string[]>;
+	/**
+	 * Whether a write the phone holds (open, parked, or accepted and not pulled
+	 * back) files an expense or a template under `categoryId`: the create of the
+	 * category cannot be taken back then. Fails closed: with no lists it holds.
+	 */
+	categoryHeld(categoryId: string): Promise<boolean>;
 	/**
 	 * The account as the device sees it: the pulled row with the phone's own
 	 * unsent writes laid over it, for a sheet that shows or names the balance.
@@ -219,6 +236,17 @@ export function writesFor(api: RetrospendClient): DeviceWrites | null {
 		storedRebase: (id) => engine.storedRebase(id),
 		absentSince: (id, pull, table) => engine.absentSince(id, pull, table),
 		storedAccount: (id) => engine.storedAccount(id),
+		storedCategory: (id) => engine.storedCategory(id),
+		chainOnCategory: async (categoryId) => {
+			if (!pending) return [];
+			await pending.refresh();
+			return chainOnCategory(pending.entries(), categoryId);
+		},
+		categoryHeld: async (categoryId) => {
+			if (!pending) return true;
+			await pending.refresh();
+			return holdsCategory(pending.entries(), categoryId);
+		},
 		overlayAccount: (id) =>
 			engine.readWithPending((view) => accountSeenOf(view, id)),
 		templateSince: (id, pull, dueAt, expenseId) =>

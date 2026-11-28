@@ -7,6 +7,22 @@ import type { AckedEntry, Outbox, OutboxEntry } from "./outbox";
 // each enqueue, flush, retire and pull it wants the engine to see.
 
 /**
+ * The name a category entry gives its category, read from the entry's payload
+ * for the engine's overlay and held in memory only: no `change` of the entry
+ * keeps it. A create names one, a rename names one, any other edit names none
+ * (the name the store holds then stands).
+ */
+function categoryNamesOf(
+	entry: OutboxEntry | AckedEntry,
+): { categoryNames: Readonly<Record<string, string>> } | null {
+	if (entry.entity !== "categories") return null;
+	const name = (entry.payload as { name?: unknown } | null)?.name;
+	return typeof name === "string"
+		? { categoryNames: { [entry.targetId]: name } }
+		: null;
+}
+
+/**
  * An entry as the engine reads it. An entry the device did not book has no
  * rows but is kept: its payload still names the category it files into, and
  * the create-undo guard must see it (a write never booked, or refused, is
@@ -23,6 +39,7 @@ function pendingOf(entry: OutboxEntry | AckedEntry): PendingEntry {
 		changes: device?.changes ?? [],
 		changed: device?.changed ?? [],
 		parked: entry.state === "conflict",
+		...categoryNamesOf(entry),
 		...(device?.unbooked ? { unbooked: device.unbooked } : {}),
 		...("ack" in entry ? { ack: entry.ack } : {}),
 	};

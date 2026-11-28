@@ -1,5 +1,10 @@
 import type { Outbox, OutboxEntry } from "./outbox";
-import { isUnresolved, PARKED_CHAIN_LOST } from "./outbox-chain";
+import {
+	heldBy,
+	isUnresolved,
+	PARKED_CATEGORY,
+	PARKED_CHAIN_LOST,
+} from "./outbox-chain";
 
 // The sync seam. The engine sends outbox entries in order through a `send`
 // function the screens provide (a v1 call for that entity). Full sync (delta
@@ -84,6 +89,9 @@ export interface FlushOptions {
  * entry for the same row. A parked entry holds everything behind it for its
  * row; an unsent one does too, until it is sent or parked. `held` names the
  * rows answered "not yet" in this run: nothing for them is sent again.
+ * An entry that waits for another across rows (`chainOn`: it names a category
+ * the server has not been told of) is not sent while that entry is still to
+ * go; one that waits for a parked entry is picked so the flush can park it.
  */
 function nextToSend(
 	entries: readonly OutboxEntry[],
@@ -93,6 +101,7 @@ function nextToSend(
 		(e, i) =>
 			e.state !== "conflict" &&
 			!held.has(e.targetId) &&
+			!heldBy(e, entries).open &&
 			!entries.slice(0, i).some((before) => before.targetId === e.targetId),
 	);
 }
@@ -124,6 +133,13 @@ export async function flushOutbox(
 		// belongs to one that ended without an ack: never sent with it.
 		if (isUnresolved(entry.baseVersion)) {
 			await outbox.markConflict(entry.clientId, PARKED_CHAIN_LOST);
+			report.conflicts += 1;
+			continue;
+		}
+		// The category entry it names is parked: it parks with it, never sent
+		// ahead of it (it could be refused, or filed under a different category).
+		if (heldBy(entry, await outbox.all()).parked) {
+			await outbox.markConflict(entry.clientId, PARKED_CATEGORY);
 			report.conflicts += 1;
 			continue;
 		}
