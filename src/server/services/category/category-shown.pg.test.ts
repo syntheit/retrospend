@@ -269,7 +269,21 @@ describe("the readers that run as the owner", () => {
 				},
 				data: { categoryId: dining.id, categorySource: "USER" },
 			});
-			return { ...w, period, dining };
+			// Ana's Beach is filed only on a split Ben made that Ana is not on, so
+			// no one reads it: row level security hides the whole category from Cam.
+			const beach = await fixtureDb.category.create({
+				data: { name: "Beach", color: "blue", userId: w.trip.ana.user.id },
+			});
+			const lone = await split(
+				w.trip,
+				{ createdBy: w.trip.refs.B, people: [w.trip.refs.B, w.trip.refs.C] },
+				beach.id,
+			);
+			await adminDb.sharedTransaction.update({
+				where: { id: lone.id },
+				data: { billingPeriodId: period.id },
+			});
+			return { ...w, period, dining, beach, lone };
 		}
 		const detailAs = (
 			w: Awaited<ReturnType<typeof periodWith>>,
@@ -299,6 +313,7 @@ describe("the readers that run as the owner", () => {
 			expect(ben?.categoryId).toBeNull();
 			expect(ben?.categorySource).toBeNull();
 			expect(JSON.stringify(d)).not.toContain(w.dining.id);
+			expect(JSON.stringify(d)).not.toContain(w.beach.id);
 		});
 
 		it("a person's billing period shows their own share category and no one else's, and no id for a category row level security hides", async () => {
@@ -307,11 +322,12 @@ describe("the readers that run as the owner", () => {
 			expect(shareOf(asBen, w.hotel.id, w.trip.ben.user.id)?.categoryId).toBe(w.dining.id);
 			const asCam = await detailAs(w, { headers: {}, user: w.trip.cam.user });
 			expect(shareOf(asCam, w.hotel.id, w.trip.ben.user.id)?.categoryId).toBeNull();
-			// Cam is on Fuel; Ana's Travel is hidden there by the rule, so its id goes too.
-			const fuel = asCam.sharedTransactions.find((t) => t.id === w.fuel.id);
-			expect(fuel?.category).toBeNull();
-			expect(fuel?.categoryId).toBeNull();
+			// Cam is on that split; Ana's Beach is hidden from him, so its id goes too.
+			const lone = asCam.sharedTransactions.find((t) => t.id === w.lone.id);
+			expect(lone?.category).toBeNull();
+			expect(lone?.categoryId).toBeNull();
 			expect(JSON.stringify(asCam)).not.toContain(w.dining.id);
+			expect(JSON.stringify(asCam)).not.toContain(w.beach.id);
 		});
 
 		it("a guest's expense list names no hidden category id anywhere", async () => {
@@ -330,9 +346,9 @@ describe("the readers that run as the owner", () => {
 			const r = await createCallerFactory(projectRouter)(
 				ctxOf({}, w.trip.cam.user),
 			).listExpenses({ projectId: w.trip.project.id });
-			const fuel = r.transactions.find((e) => e.id === w.fuel.id);
-			expect(fuel?.category).toBeNull();
-			expect(JSON.stringify(fuel)).not.toContain(w.trip.travel.id);
+			const lone = r.transactions.find((e) => e.id === w.lone.id);
+			expect(lone?.category).toBeNull();
+			expect(JSON.stringify(r)).not.toContain(w.beach.id);
 			expect(JSON.stringify(r)).not.toContain(w.dining.id);
 		});
 	});
