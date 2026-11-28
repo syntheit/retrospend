@@ -19,6 +19,7 @@ import {
 	type ViewBook,
 	type ViewEnvelope,
 } from "@retrospend/domain/envelope/month-view";
+import { takeBackCap } from "@retrospend/domain/envelope/movement";
 import type { EnvelopeTarget } from "@retrospend/domain/envelope/needs";
 import type { GroupRole } from "@retrospend/domain/envelope/pace";
 import { replaySplits } from "@retrospend/domain/envelope/splits-replay";
@@ -27,7 +28,7 @@ import { convertToBook, valueRow } from "@retrospend/domain/envelope/valuation";
 import type { BudgetStyle } from "@retrospend/domain/envelope/verdict";
 import { describe, expect, it } from "vitest";
 import type { GetMonthOutput } from "~/lib/schemas/envelope";
-import { coverSources, fillFromTargets, moveCap } from "./planning";
+import { coverSources, fillFromTargets } from "./planning";
 import { bookContext } from "./test-fixtures";
 
 /** Whole currency units to minor units (every book here has 2 decimals). */
@@ -539,7 +540,15 @@ describe("S15 unassigning is capped at what the envelope holds (Jonas, EUR)", ()
 
 	it("Fun holds 80 after spending 220 of 300: at most 80 comes back", () => {
 		const r = run(s);
-		expect(moveCap(row(r.view(), "fun"))).toBe(m(80));
+		expect(
+			takeBackCap({
+				month: 202610,
+				currentMonth: 202610,
+				left: row(r.view(), "fun").left.minor,
+				assigned: 0,
+				poolAssigned: 0,
+			}),
+		).toBe(m(80));
 		expectInvariant(r);
 	});
 

@@ -17,6 +17,7 @@ import {
 } from "@retrospend/domain/envelope/calendar";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { isoDateIn } from "@retrospend/domain/envelope/months";
+import { checkEnvelope } from "@retrospend/domain/envelope/movement";
 import type { MissingRate } from "@retrospend/domain/envelope/types";
 import { fromMinor } from "@retrospend/domain/envelope/units";
 import {
@@ -42,7 +43,7 @@ import {
 } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
 import { insert, replay, result } from "./movement.service";
-import { checkEnvelope, lockedSnapshot } from "./movement-state";
+import { lockedSnapshot } from "./movement-state";
 import { loadRateBook } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;

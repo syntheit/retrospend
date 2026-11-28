@@ -8,7 +8,6 @@
  *   unseen (D-owner-2026-10-22e).
  * - Cover sources (SPEC §6.5): To assign if positive, then Monthly envelopes
  *   by Left, then Savings, then Bills last with their due date.
- * - Move caps (S15): a move out of an envelope takes at most max(0, Left).
  */
 
 import { addMonths } from "@retrospend/domain/envelope/calendar";
@@ -242,29 +241,4 @@ export function coverOverview(
 		suggested: pick ? { from: pick.from } : null,
 		sources,
 	};
-}
-
-/** The most a move can take out of an envelope (S15). */
-export function moveCap(row: Pick<EnvelopeRowDto, "left">): Minor {
-	return Math.max(0, row.left.minor);
-}
-
-/**
- * The most that can go from an envelope back to To assign. This month: what
- * the envelope holds. Next month: also no more than was assigned to it there,
- * and no more than To assign gave next month in total. Next month's Left
- * includes this month's projected carry, which To assign already counts, so
- * taking that back would show the same money twice.
- */
-export function takeBackCap(p: {
-	month: number;
-	currentMonth: number;
-	left: Minor;
-	/** Assigned(e, month): net movements into the envelope that month. */
-	assigned: Minor;
-	/** Net movements out of To assign that month. */
-	poolAssigned: Minor;
-}): Minor {
-	if (p.month <= p.currentMonth) return Math.max(0, p.left);
-	return Math.max(0, Math.min(p.left, p.assigned, p.poolAssigned));
 }
