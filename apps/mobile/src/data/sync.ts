@@ -126,6 +126,8 @@ export async function flushOutbox(
 	};
 	// Rows answered "not yet": held for this run only, never stored.
 	const held = new Set<string>();
+	// Entries put back in line this run: once each, so no rule can loop the run.
+	const healed = new Set<string>();
 	for (;;) {
 		// An entry parked for its category, none of whose categories is parked
 		// any more (it was sent, taken back or put back in line while this entry
@@ -136,9 +138,11 @@ export async function flushOutbox(
 			(e) =>
 				e.state === "conflict" &&
 				e.lastError === PARKED_CATEGORY &&
+				!healed.has(e.clientId) &&
 				!heldBy(e, all).parked,
 		);
 		if (stranded) {
+			healed.add(stranded.clientId);
 			await outbox.requeue(stranded.clientId);
 			continue;
 		}
