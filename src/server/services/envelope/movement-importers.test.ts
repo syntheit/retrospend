@@ -122,6 +122,8 @@ function exported(name: string, file: string): boolean {
 
 const E = "src/server/services/envelope";
 const D = "packages/domain/src/envelope/movement.ts";
+/** The device engine's movement writes: the same domain rules, over the device store. */
+const DEVICE_WRITE = "packages/engine/src/movement-write-local.ts";
 const DT = "packages/domain/src/envelope/movement.test.ts";
 
 describe("who uses the movement rules", () => {
@@ -213,10 +215,17 @@ describe("who uses the movement rules", () => {
 			expect(exported(name, D), name).toBe(true);
 			expect(exported(name, `${E}/movement-state.ts`), name).toBe(false);
 		}
-		expect(mentions("checkMonth")).toEqual([DT, D, `${E}/movement.service.ts`]);
+		// The device engine calls the same rules (movement-write-local.ts, movement-discard.ts).
+		expect(mentions("checkMonth")).toEqual([
+			DT,
+			D,
+			DEVICE_WRITE,
+			`${E}/movement.service.ts`,
+		]);
 		expect(mentions("Tracker")).toEqual([
 			DT,
 			D,
+			"packages/engine/src/device/movement-discard.ts",
 			`${E}/draft.service.ts`,
 			`${E}/movement.service.ts`,
 		]);
@@ -235,7 +244,12 @@ describe("who uses the movement rules", () => {
 	it("assignRows, moveRow and matchesAssign: defined and exported by the domain, called by movement.service.ts", () => {
 		for (const name of ["assignRows", "moveRow", "matchesAssign"]) {
 			expect(definitions(name), name).toEqual([D]);
-			expect(mentions(name), name).toEqual([DT, D, `${E}/movement.service.ts`]);
+			expect(mentions(name), name).toEqual([
+				DT,
+				D,
+				DEVICE_WRITE,
+				`${E}/movement.service.ts`,
+			]);
 			expect(exported(name, D), name).toBe(true);
 			expect(exported(name, `${E}/movement.service.ts`), name).toBe(false);
 		}
@@ -251,6 +265,7 @@ describe("who uses the movement rules", () => {
 			"apps/mobile/src/features/wealth/useWealthDevice.ts",
 			DT,
 			D,
+			DEVICE_WRITE,
 			`${E}/movement.service.ts`,
 			"src/server/services/import/match.ts",
 		]);
