@@ -3,7 +3,7 @@ import { createOutbox, type Outbox } from "@/data/outbox";
 import { PARKED_CATEGORY } from "@/data/outbox-chain";
 import { createMemoryStore } from "@/data/store";
 import { parkedFrom } from "./parked-entry";
-import { flushEntries, requeueEntry } from "./queue";
+import { flushEntries, requeueEntry, undoSaved } from "./queue";
 import {
 	apiTransport,
 	forgetUndoTokens,
@@ -149,6 +149,29 @@ describe("a category entry the server no longer takes", () => {
 			lastError: PARKED_SERVER_OFF,
 		};
 		expect(parkedFrom(edit as never)).toMatchObject({ retryable: true });
+	});
+});
+
+describe("the resend of an Undo", () => {
+	it("asks too: a create whose answer was lost is not sent again to a server that no longer takes it", async () => {
+		const s = server({ categoryWrites: false });
+		const outbox = open();
+		await queueCategory(outbox);
+		await outbox.markSending(GIFTS);
+		await outbox.markFailed(GIFTS, "offline");
+		expect(
+			await undoSaved({
+				outbox,
+				api: s.client,
+				transport: apiTransport(s.client),
+				clientId: GIFTS,
+			}),
+		).toBe("failed");
+		expect(s.calls).toEqual([]);
+		expect((await outbox.all())[0]).toMatchObject({
+			state: "conflict",
+			lastError: PARKED_SERVER_OFF,
+		});
 	});
 });
 
