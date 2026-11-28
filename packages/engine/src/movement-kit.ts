@@ -170,7 +170,8 @@ export interface MovementAnswerRows {
  * Reads back what was written and how it moved each envelope and To assign,
  * as the server's `result`: rows in id order, each envelope once (listed where
  * it first appears, in the month of the last row that names it), Left read in
- * that month before and after.
+ * that month before and after. `createdAt` is `now`: a device row keeps none (the
+ * server's answer to a replay names the first write's), and nothing reads it.
  */
 export function movementAnswer(
 	before: DeviceMovementState,

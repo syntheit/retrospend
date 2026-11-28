@@ -538,22 +538,29 @@ describe("a queued movement is replayed by the overlay", () => {
 //   Rent's Left 50_000_000, so a MOVE of 65_000_000 out of it is over the cap
 //   (as stored, Left would read 70_000_000 and let it through).
 describe("a queued SET is replayed to its target", () => {
-	const setEntry = (target: number, row: Partial<TableRows["budgetMovements"]>) =>
-		queuedMovement(ID(60), { kind: "SET", batchId: ID(1060), ...row }, {
-			changes: [
-				{
-					table: "budgetMovements",
-					id: ID(60),
-					before: null,
-					after: movementRow(ID(60), {
-						kind: "SET",
-						batchId: ID(1060),
-						...row,
-					}),
-					target,
-				},
-			],
-		});
+	const setEntry = (
+		target: number,
+		row: Partial<TableRows["budgetMovements"]>,
+	) =>
+		queuedMovement(
+			ID(60),
+			{ kind: "SET", batchId: ID(1060), ...row },
+			{
+				changes: [
+					{
+						table: "budgetMovements",
+						id: ID(60),
+						before: null,
+						after: movementRow(ID(60), {
+							kind: "SET",
+							batchId: ID(1060),
+							...row,
+						}),
+						target,
+					},
+				],
+			},
+		);
 	const moveOut = (amount: string): MovementOp => ({
 		kind: "move",
 		body: {
@@ -623,7 +630,10 @@ describe("a queued SET is replayed to its target", () => {
 				}),
 			],
 		};
-		const fits = await answer(moveOut("300000.00"), { world, entries: [stored] });
+		const fits = await answer(moveOut("300000.00"), {
+			world,
+			entries: [stored],
+		});
 		// As stored, Left would read -10_000_000 and cap this at nothing.
 		if (fits.kind !== "booked") throw new Error(JSON.stringify(fits));
 		expect(fits.result.envelopes[0]).toEqual({
@@ -719,16 +729,19 @@ describe("the engine falls back when it cannot answer", () => {
 			[[queuedExpense("p", { parked: true })], { kind: "blocked" }],
 		] as const) {
 			const engine = make([...entries]);
-			const real = await vi.importActual<typeof import("./movement-book")>(
-				"./movement-book",
-			);
+			const real =
+				await vi.importActual<typeof import("./movement-book")>(
+					"./movement-book",
+				);
 			// The answer is made, and a pull begins before it is returned.
 			vi.mocked(answerMovement).mockImplementationOnce(async (deps, o) => {
 				const done = await real.answerMovement(deps, o);
 				await engine.pull();
 				return done;
 			});
-			expect(await engine.bookMovement(op, { budgetMoves: true })).toEqual(want);
+			expect(await engine.bookMovement(op, { budgetMoves: true })).toEqual(
+				want,
+			);
 		}
 	});
 

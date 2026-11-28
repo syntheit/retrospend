@@ -1,5 +1,6 @@
+import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { ackedTableOf } from "@retrospend/domain/recurring-post/acked-table";
-import { filterFieldsOf } from "../budget-book";
+import { BudgetUnreadable, filterFieldsOf } from "../budget-book";
 import type { CategoryChange } from "../category-rows";
 import type { RowChange } from "../changes";
 import { ConflictError } from "../errors";
@@ -8,6 +9,11 @@ import {
 	type TextFreeExpenseRow,
 	withoutText,
 } from "../expenses";
+import { storedRowOf } from "../movement-kit";
+import {
+	type DeviceMovementState,
+	deviceMovementState,
+} from "../movement-snapshot";
 import type {
 	CategoryRow,
 	Store,
@@ -21,13 +27,6 @@ import {
 	type TextFreeTemplateRow,
 	templateWithoutText,
 } from "../templates";
-import { EnvelopeError } from "@retrospend/domain/envelope/errors";
-import { BudgetUnreadable } from "../budget-book";
-import { storedRowOf } from "../movement-kit";
-import {
-	type DeviceMovementState,
-	deviceMovementState,
-} from "../movement-snapshot";
 import { applyChanges } from "../undo";
 import { differingColumns } from "../wealth-columns";
 import {
@@ -470,7 +469,8 @@ export async function readOverlaid<R>(
 	try {
 		await store.transaction(async (tx) => {
 			for (const entry of entries)
-				if (countsInOverlay(entry, settledPull)) await replayEntry(tx, entry, who);
+				if (countsInOverlay(entry, settledPull))
+					await replayEntry(tx, entry, who);
 			result = { value: await read(tx) };
 			throw new Discard();
 		});

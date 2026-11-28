@@ -133,10 +133,7 @@ export async function bookMovementIn(
 	// A SET keeps the Assigned it was asked to reach: its delta is the server's call at send.
 	const target =
 		op.kind === "assign" && op.body.mode === "set"
-			? toMinor(
-					op.body.items[0]?.amount ?? "0",
-					value.toAssign.before.currency,
-				)
+			? toMinor(op.body.items[0]?.amount ?? "0", value.toAssign.before.currency)
 			: undefined;
 	return {
 		booked: {

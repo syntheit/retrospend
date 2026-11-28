@@ -46,7 +46,10 @@ export function rebookedRows(
 			},
 			state.snapshot,
 		);
-	if (row.batchId !== null && (row.kind === "ASSIGN" || row.kind === "UNASSIGN"))
+	if (
+		row.batchId !== null &&
+		(row.kind === "ASSIGN" || row.kind === "UNASSIGN")
+	)
 		return assignRows(
 			{
 				batchId,
