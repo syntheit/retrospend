@@ -6,6 +6,7 @@ import {
 	PARKED_ACCOUNT_CHANGED,
 	PARKED_CATEGORY_CHANGED,
 	PARKED_ID_TAKEN,
+	PARKED_NAME_TAKEN,
 	PARKED_NO_STAMP,
 	PARKED_NOT_FOUND,
 	PARKED_STAMP,
@@ -29,6 +30,8 @@ export interface ParkedEntry {
 	 * under that key can never succeed). Discard only.
 	 */
 	retryable: boolean;
+	/** A category write the server refused for its name: the row offers a new name. */
+	nameTaken: boolean;
 }
 
 /** The amount a delete removes, from the device's booking of it (the payload names only the id). */
@@ -86,6 +89,8 @@ export function parkedFrom(entry: OutboxEntry, gone = false): ParkedEntry {
 		kind: entry.kind,
 		gone,
 		retryable: retryableOf(entry),
+		nameTaken:
+			entry.entity === "categories" && entry.lastError === PARKED_NAME_TAKEN,
 	};
 }
 
