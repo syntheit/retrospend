@@ -406,11 +406,17 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 		BOOK_IN_USE: ["CONFLICT", 409, "conflict"],
 	};
 
+	/** Every code carries 1_234; only a movement's cap (OVER_CAP here) means "the envelope holds". */
+	const refusal = (code: EnvelopeErrorCode) =>
+		code === "OVER_CAP"
+			? new EnvelopeCapError("a sentence", 1_234)
+			: new EnvelopeError(code, "a sentence", 1_234);
+
 	const trpcMap = createTRPCRouter({
 		refuse: envelopeProcedure
 			.input((v: unknown) => v as { code: EnvelopeErrorCode })
 			.query(({ input }) => {
-				throw new EnvelopeError(input.code, "a sentence", 1_234);
+				throw refusal(input.code);
 			}),
 	});
 
@@ -439,7 +445,7 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 	/** The problem v1 sends for the same engine error, through the real wrapper and mapper. */
 	async function viaV1(code: EnvelopeErrorCode) {
 		const wrapped = await withEnvelopeErrors(async () => {
-			throw new EnvelopeError(code, "a sentence", 1_234);
+			throw refusal(code);
 		}).catch((e: unknown) => e);
 		const body = encodeProblem(
 			toProblem(wrapped) as ORPCError<string, unknown>,
