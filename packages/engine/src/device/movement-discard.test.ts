@@ -141,6 +141,37 @@ describe("discarding an unsent movement", () => {
 		expect(await discard([m1, set, big], ID(1))).toEqual({ kind: "ok" });
 	});
 
+	// The cap is the domain's, to the minor unit: Rent holds 1_000 (pulled), X adds 1, the move takes 1_001.
+	it("is refused when the later move is over the cap by one minor unit", async () => {
+		const world = {
+			movements: [
+				movementRow(ID(9), {
+					toEnvelopeId: "rent",
+					amount: "10",
+					batchId: ID(1009),
+				}),
+			],
+		};
+		const x = queued(ID(1), { toEnvelopeId: "rent", amount: "0.01" });
+		const exact = queued(ID(2), {
+			fromEnvelopeId: "rent",
+			toEnvelopeId: "spending",
+			amount: "10.01",
+			kind: "MOVE",
+		});
+		expect(await discard([x, exact], ID(1), world)).toEqual({
+			kind: "dependent",
+			entries: [ID(2)],
+		});
+		const fits = queued(ID(3), {
+			fromEnvelopeId: "rent",
+			toEnvelopeId: "spending",
+			amount: "10.00",
+			kind: "MOVE",
+		});
+		expect(await discard([x, fits], ID(1), world)).toEqual({ kind: "ok" });
+	});
+
 	it("a SET with no target (booked before targets were kept) is run as booked", async () => {
 		const set = queued(ID(2), {
 			fromEnvelopeId: "dining",

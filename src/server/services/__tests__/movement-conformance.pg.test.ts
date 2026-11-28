@@ -55,9 +55,11 @@ import { deviceReadFrom, expectSame, serverRead } from "~/test/parity/compare";
 import { adminDb } from "~/test/pg-harness";
 // The root app does not depend on the engine package; its cases are plain data and code.
 import {
+	answerMovement,
 	type MovementOp,
 	movementPlanOf,
 } from "../../../../packages/engine/src/device/movement-book";
+import type { PendingEntry } from "../../../../packages/engine/src/device/pending";
 import { sameValue } from "../../../../packages/engine/src/equal";
 import { LocalDb } from "../../../../packages/engine/src/local-db";
 import { differingMovementRows } from "../../../../packages/engine/src/movement-conformance";
@@ -717,6 +719,106 @@ describe("a retry and a reused id answer as the server does", () => {
 		expect(
 			await adminDb.budgetMovement.count({ where: { bookId: w.bookId } }),
 		).toBe(0);
+	}, 120_000);
+});
+
+// A queued SET replays to the Assigned it was asked to reach over the book as a pull
+// left it, as v1 computes the delta at send. Hand-derived (ARS minor units):
+//   Rent SET to 50_000_000 while Rent holds 0: stored delta +50_000_000. Another device
+//   assigns 20_000_000 and the device pulls: v1's delta is +30_000_000, Rent's Left
+//   50_000_000, so moving 65_000_000 out is OVER_CAP with available 50_000_000.
+//   Reverse: Rent holds 100_000_000, SET to 50_000_000 (stored -50_000_000), another
+//   device takes back 60_000_000: v1's delta is +10_000_000, Left 50_000_000, and a
+//   30_000_000 move out is accepted (Left 50_000_000 to 20_000_000).
+describe("a queued SET after a pull changed Assigned", () => {
+	const deps = (
+		w: World,
+		store: Awaited<ReturnType<typeof engineStoreOf>>,
+		entries: PendingEntry[],
+	) => ({
+		store,
+		entries,
+		settledPull: 1,
+		engineReady: true,
+		feature: true,
+		userId: w.userId,
+		now: NOW,
+	});
+	const entryOf = (
+		op: MovementOp,
+		changes: PendingEntry["changes"],
+	): PendingEntry => ({
+		clientId: "queued-set",
+		entity: "budgetMovements",
+		targetId: op.kind === "assign" ? op.body.batchId : "x",
+		payload: op.body,
+		bookedAt: NOW.getTime(),
+		changes,
+		changed: [],
+		parked: false,
+	});
+
+	it("refuses the move v1 refuses, with its words and available", async () => {
+		const w = await arsWorld({});
+		vi.setSystemTime(NOW);
+		const set = assign("Rent", 50_000_000, { mode: "set" })(w, "ARS");
+		const booked = await answerMovement(
+			deps(w, await engineStoreOf(w.userId, { budget: true }), []),
+			set,
+		);
+		if (booked.kind !== "booked") throw new Error(JSON.stringify(booked));
+		// Another device assigns 200,000.00 to Rent; this one pulls.
+		expect((await post(w, assign("Rent", 20_000_000)(w, "ARS"))).ok).toBe(true);
+		const pulled = await engineStoreOf(w.userId, { budget: true });
+		const out = move("Rent", "Spending", 65_000_000)(w, "ARS");
+		const device = await answerMovement(
+			deps(w, pulled, [entryOf(set, booked.booked.changes)]),
+			out,
+		);
+		// The server: the SET sends first, then the move.
+		expect((await post(w, set)).ok).toBe(true);
+		const sent = await post(w, out);
+		expect(sent.ok).toBe(false);
+		expect(sent.json.availableMinor).toBe(50_000_000);
+		expect(device).toMatchObject({
+			kind: "refused",
+			code: "OVER_CAP",
+			availableMinor: sent.json.availableMinor,
+			message: sent.json.detail,
+		});
+	}, 120_000);
+
+	it("accepts the move v1 accepts, with its answer", async () => {
+		const w = await arsWorld({});
+		vi.setSystemTime(NOW);
+		expect((await post(w, assign("Rent", 100_000_000)(w, "ARS"))).ok).toBe(
+			true,
+		);
+		const set = assign("Rent", 50_000_000, { mode: "set" })(w, "ARS");
+		const booked = await answerMovement(
+			deps(w, await engineStoreOf(w.userId, { budget: true }), []),
+			set,
+		);
+		if (booked.kind !== "booked") throw new Error(JSON.stringify(booked));
+		// Another device takes 600,000.00 back from Rent; this one pulls.
+		expect(
+			(await post(w, move("Rent", null, 60_000_000, "UNASSIGN")(w, "ARS"))).ok,
+		).toBe(true);
+		const pulled = await engineStoreOf(w.userId, { budget: true });
+		const out = move("Rent", "Spending", 30_000_000)(w, "ARS");
+		const device = await answerMovement(
+			deps(w, pulled, [entryOf(set, booked.booked.changes)]),
+			out,
+		);
+		expect((await post(w, set)).ok).toBe(true);
+		const sent = await post(w, out);
+		expect(sent.ok, JSON.stringify(sent.json)).toBe(true);
+		if (device.kind !== "booked") throw new Error(JSON.stringify(device));
+		expect(answerOf(device.result)).toEqual(
+			answerOf(sent.json.result as typeof device.result),
+		);
+		expect(device.result.envelopes[0]?.before.minor).toBe(50_000_000);
+		expect(device.result.envelopes[0]?.after.minor).toBe(20_000_000);
 	}, 120_000);
 });
 
