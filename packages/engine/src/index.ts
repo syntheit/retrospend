@@ -58,6 +58,38 @@ export {
 	updateCategory,
 } from "./category-write-local";
 export {
+	deviceMovementState,
+	type DeviceMovementState,
+} from "./movement-snapshot";
+export {
+	MOVEMENT_ONLINE,
+	MovementBodyError,
+	type MovementMoment,
+	MovementOnlineError,
+	type MovementOnlineReason,
+} from "./movement-kit";
+export {
+	MOVEMENT_ASSIGN_MUTATION,
+	MOVEMENT_COVER_MUTATION,
+	MOVEMENT_FIGURES,
+	MOVEMENT_MOVE_MUTATION,
+} from "./movement-mutations";
+export {
+	type AssignBody,
+	type AssignInput,
+	assignEnvelope,
+	type CoverBody,
+	type CoverInput,
+	coverEnvelope,
+	MOVEMENT_ASSIGN,
+	MOVEMENT_COVER,
+	MOVEMENT_MOVE,
+	type MoveBody,
+	type MoveInput,
+	type MovementResult,
+	moveMoney,
+} from "./movement-write-local";
+export {
 	type CreateTransferInput,
 	createTransfer,
 	TRANSFER_CREATE,
@@ -172,7 +204,7 @@ export {
 	type WriteFn,
 } from "./local-db";
 export { MemoryStore, type MemoryStoreOptions } from "./memory-store";
-export { type MovementRow, mirrorId } from "./movements";
+export type { MovementRow } from "./movements";
 export {
 	BUDGET_SNAPSHOT_ID,
 	type CategoryRow,

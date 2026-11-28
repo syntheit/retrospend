@@ -171,7 +171,7 @@ export const undoCases: ConformanceCase[] = [
 		},
 	},
 	{
-		name: "booking movements gets a mirror undo that books the opposite movement, once",
+		name: "booking movements gets a revert undo that deletes them (a discard), once",
 		async run(makeStore) {
 			const { store, db } = await setup(makeStore);
 			const m = {
@@ -183,38 +183,25 @@ export const undoCases: ConformanceCase[] = [
 			const booked = await db.write("budget.book", (r) =>
 				r.budgetMovements.book(m),
 			);
-			expectEqual(booked.undo.kind, "mirror", "mirror token");
+			expectEqual(booked.undo.kind, "revert", "revert token");
 			const redo = await db.undo(booked.undo);
-			expectEqual(
-				store.list("budgetMovements"),
-				[
-					m,
-					{
-						...m,
-						id: "m1:mirror",
-						fromEnvelopeId: "env-b",
-						toEnvelopeId: "env-a",
-					},
-				],
-				"original kept, mirror booked",
-			);
+			expectEqual(store.list("budgetMovements"), [], "the row is discarded");
 			await expectThrows(
 				() => db.undo(booked.undo),
 				"second undo",
 				ConflictError,
 			);
-			expectEqual(store.list("budgetMovements").length, 2, "no third movement");
-			expectEqual(redo.kind, "mirror", "redo is a mirror of the mirror");
+			expectEqual(store.list("budgetMovements").length, 0, "nothing booked");
 			await db.undo(redo);
 			expectEqual(
-				store.list("budgetMovements").map((x) => x.id),
-				["m1", "m1:mirror", "m1:mirror:mirror"],
-				"redo books again",
+				store.list("budgetMovements"),
+				[m],
+				"redo books the same row again",
 			);
 		},
 	},
 	{
-		name: "a mirror of two movements is refused whole when one was already taken back",
+		name: "a discard of two movements is refused whole when one row changed",
 		async run(makeStore) {
 			const { store, db } = await setup(makeStore);
 			const m1 = { ...fixtureRow("budgetMovements", "m1"), amount: "1" };
@@ -223,14 +210,17 @@ export const undoCases: ConformanceCase[] = [
 				r.budgetMovements.book(m1);
 				r.budgetMovements.book(m2);
 			});
-			await db.write("budget.back", (r) => r.budgetMovements.mirror("m2"));
+			// A pull brought the server's version of one row.
+			await store.transaction((tx) => {
+				tx.put("budgetMovements", { ...m2, amount: "3" });
+			});
 			const before = dump(store);
 			await expectThrows(
 				() => db.undo(both.undo),
-				"m2 taken back",
+				"m2 changed",
 				ConflictError,
 			);
-			expectEqual(dump(store), before, "m1 was not mirrored");
+			expectEqual(dump(store), before, "m1 was not discarded either");
 		},
 	},
 	{

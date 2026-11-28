@@ -149,6 +149,27 @@ export const BUDGET_REASONS = [
 
 export type BudgetReason = (typeof BUDGET_REASONS)[number];
 
+/**
+ * The reason each engine error (EnvelopeErrorCode in
+ * @retrospend/domain/envelope/errors.ts) leaves with, keyed by that code. The
+ * one owner: the server's refusal map (src/server/services/envelope/
+ * refusal-map.ts) and the device engine's typed refusals both read it, so the
+ * wire and the device cannot name one code two ways. A code with no entry
+ * fails to compile where either side indexes it.
+ */
+export const BUDGET_REASON_OF = {
+	NO_BOOK: "budget_no_book",
+	BOOK_EXISTS: "budget_book_exists",
+	MONTH_CLOSED: "budget_month_closed",
+	OVER_CAP: "budget_over_cap",
+	INVALID: "budget_invalid",
+	NOT_FOUND: "budget_not_found",
+	ID_REUSED: "budget_id_reused",
+	ALREADY_UNDONE: "budget_already_undone",
+	DRAFT_OPEN: "budget_draft_open",
+	BOOK_IN_USE: "budget_book_in_use",
+} as const satisfies Record<string, BudgetReason>;
+
 export const PROBLEM_CODES = Object.keys(PROBLEM_STATUS) as ProblemCode[];
 
 /** Media type of every error response (RFC 9457). */

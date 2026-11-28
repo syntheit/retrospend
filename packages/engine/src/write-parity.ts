@@ -33,6 +33,7 @@ import { type Reader, SETTINGS_ID } from "./port";
 import { ratesAsOf } from "./rates";
 import type { TemplateRow, TextFreeTemplateRow } from "./templates";
 import { compareCategory } from "./write-parity-category";
+import { compareMovement } from "./write-parity-movement";
 import { compareWealth } from "./write-parity-wealth";
 
 export type SkipCode =
@@ -287,8 +288,8 @@ export function compareTemplate(
 }
 
 /**
- * `compareWrite`, `compareTemplate`, `compareCategory` or `compareWealth` for
- * any row an entry changed; null for a row that is not compared (a snapshot).
+ * `compareWrite`, `compareTemplate`, `compareCategory`, `compareMovement` or
+ * `compareWealth` for any row an entry changed; null for a row that is not compared (a snapshot).
  */
 export function compareChange(
 	live: Reader,
@@ -300,6 +301,8 @@ export function compareChange(
 		return compareTemplate(live, change, acked);
 	if (change.table === "categories")
 		return compareCategory(live, change, acked);
+	if (change.table === "budgetMovements")
+		return compareMovement(live, change, acked);
 	return compareWealth(live, change, acked);
 }
 

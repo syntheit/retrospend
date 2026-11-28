@@ -8,7 +8,14 @@ import {
 	type TextFreeExpenseRow,
 	withoutText,
 } from "../expenses";
-import type { CategoryRow, Store, TableName, Tx, Writer } from "../port";
+import type {
+	CategoryRow,
+	Store,
+	TableName,
+	TableRows,
+	Tx,
+	Writer,
+} from "../port";
 import {
 	type TemplateRow,
 	type TextFreeTemplateRow,
@@ -50,6 +57,17 @@ export interface TemplateChange {
 }
 
 /**
+ * One budget movement an entry appended: never edited, so `before` is always
+ * null and a discard deletes it. The row holds no text.
+ */
+export interface MovementChange {
+	readonly table: "budgetMovements";
+	readonly id: string;
+	readonly before: null;
+	readonly after: TableRows["budgetMovements"];
+}
+
+/**
  * One account, leg, snapshot, rate switch or transfer row an entry changed:
  * an account without its name, a transfer without its note (wealth-rows.ts).
  */
@@ -62,7 +80,8 @@ export type PendingChange =
 	| ExpenseChange
 	| TemplateChange
 	| WealthChange
-	| CategoryChange;
+	| CategoryChange
+	| MovementChange;
 
 /** One write in the outbox or the acked list; the engine reads it and never changes it. */
 export interface PendingEntry {
@@ -208,6 +227,7 @@ function createTextOf(table: TableName): Record<string, unknown> {
 		case "legs":
 		case "snapshots":
 		case "rateSwitches":
+		case "budgetMovements":
 			return {};
 		default:
 			return CREATE_TEXT;
@@ -297,14 +317,24 @@ function isBeforeCategory(current: unknown, expected: unknown): boolean {
 	);
 }
 
+/**
+ * A movement is only ever appended: its `before` is "no such row", so the
+ * entry is replayed only while no row of that id is there (a pull that
+ * brought it, or another entry that booked it, leaves it out).
+ */
+const isBeforeMovement = (current: unknown, expected: unknown) =>
+	current === null && expected === null;
+
 const isBefore = (current: unknown, expected: unknown, table: TableName) =>
 	table === "recurringTemplates"
 		? isBeforeTemplate(current, expected)
 		: table === "categories"
 			? isBeforeCategory(current, expected)
-			: isWealthTable(table)
-				? isBeforeWealth(current, expected, table)
-				: isBeforeExpense(current, expected);
+			: table === "budgetMovements"
+				? isBeforeMovement(current, expected)
+				: isWealthTable(table)
+					? isBeforeWealth(current, expected, table)
+					: isBeforeExpense(current, expected);
 
 /**
  * Replays one entry over `tx`. A row it would change must equal its `before`
@@ -320,7 +350,7 @@ const isBefore = (current: unknown, expected: unknown, table: TableName) =>
  * the template's for an entry that changed one (a confirm or skip answers with
  * the template's), the expense's otherwise.
  */
-function replay(tx: Writer, entry: PendingEntry) {
+export function replayEntry(tx: Writer, entry: PendingEntry) {
 	const versioned = ackedTableOf(entry.changes);
 	try {
 		applyChanges(tx, entry.changes as readonly RowChange[], "before", {
@@ -368,7 +398,7 @@ export async function readOverlaid<R>(
 	try {
 		await store.transaction(async (tx) => {
 			for (const entry of entries)
-				if (countsInOverlay(entry, settledPull)) replay(tx, entry);
+				if (countsInOverlay(entry, settledPull)) replayEntry(tx, entry);
 			result = { value: await read(tx) };
 			throw new Discard();
 		});

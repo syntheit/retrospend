@@ -7,7 +7,7 @@ export class NotFoundError extends Error {
 
 /**
  * The rows are not in the state the write expected: an undo met rows that
- * changed after the write, or a mirror was already booked. Nothing was written.
+ * changed after the write. Nothing was written.
  * `rows` names them, so a toast can say which expense moved.
  */
 export class ConflictError extends Error {

@@ -69,9 +69,23 @@ export {
 	TAG,
 	type WriteParity,
 } from "./engine";
+export {
+	type MovementAnswer,
+	type MovementOp,
+	movementTargetOf,
+} from "./movement-book";
+export type { MovementDiscard } from "./movement-discard";
+export {
+	aheadOf,
+	type MovementGate,
+	type MovementGateWhy,
+	movementGate,
+	waitingOn,
+} from "./movement-gate";
 export type {
 	CategoryChange,
 	ExpenseChange,
+	MovementChange,
 	PendingChange,
 	PendingEntry,
 	PendingSource,
