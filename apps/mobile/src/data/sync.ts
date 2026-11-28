@@ -127,7 +127,22 @@ export async function flushOutbox(
 	// Rows answered "not yet": held for this run only, never stored.
 	const held = new Set<string>();
 	for (;;) {
-		const entry = nextToSend(await outbox.all(), held);
+		// An entry parked for its category, none of whose categories is parked
+		// any more (it was sent, taken back or put back in line while this entry
+		// was being parked, or a restart cut the put-back short), goes back in
+		// line: nothing else ever would, and it has no Try again of its own.
+		const all = await outbox.all();
+		const stranded = all.find(
+			(e) =>
+				e.state === "conflict" &&
+				e.lastError === PARKED_CATEGORY &&
+				!heldBy(e, all).parked,
+		);
+		if (stranded) {
+			await outbox.requeue(stranded.clientId);
+			continue;
+		}
+		const entry = nextToSend(all, held);
 		if (!entry) return report;
 		// Nothing earlier for its row is left, so a stamp still naming an entry
 		// belongs to one that ended without an ack: never sent with it.

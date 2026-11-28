@@ -1,16 +1,21 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { BookedWrite } from "@retrospend/engine/device";
+import { holdsCategory } from "@retrospend/engine/device";
 import type { DeviceWrites } from "@/data/device-engine";
 import { createOutbox } from "@/data/outbox";
+import { createPendingSource } from "@/data/pendingSource";
 import { createMemoryStore } from "@/data/store";
 import {
 	createTemplateOnDevice,
 	editTemplateOnDevice,
 } from "@/features/recurring/deviceTemplate";
+import { undoCategoryOnDevice } from "@/features/settings/categories/deviceCategories";
 import type { PendingWrite } from "./draft";
 import {
+	flushEntries,
 	putBackInOutbox,
 	queueExpenseChange,
+	requeueEntry,
 	saveEntry,
 	takeFromOutbox,
 } from "./queue";
@@ -215,5 +220,166 @@ describe("a template that is filed under a category the phone has not sent", () 
 			kind: "update",
 			chainOn: [ENTRY],
 		});
+	});
+});
+
+const category = (id = ENTRY) => ({
+	clientId: id,
+	entity: "categories",
+	kind: "create" as const,
+	targetId: CATEGORY,
+	baseVersion: null,
+	payload: { id: CATEGORY, name: "Gifts", color: "pink" },
+});
+
+describe("a write saved before the engine is up", () => {
+	it("waits for a parked category entry: the outbox's own entries need no engine", async () => {
+		const outbox = open();
+		await outbox.enqueue(category());
+		await outbox.markConflict(ENTRY, "conflict");
+		// App start or a disposed engine: the one door answers null.
+		mockWrites.mockReturnValue(null);
+		for (const entity of ["expenses", "shared-expenses", "income"] as const) {
+			const into = open();
+			await into.enqueue(category());
+			await into.markConflict(ENTRY, "conflict");
+			await save(into, write(entity));
+			expect((await into.all()).at(-1)).toMatchObject({
+				chainOn: [ENTRY],
+				// The save's own flush parked it with the category, never sent it ahead.
+				state: "conflict",
+				lastError: "category_parked",
+			});
+		}
+	});
+
+	it("waits for an open category entry too, and for none when there is none", async () => {
+		const outbox = open();
+		await outbox.enqueue(category());
+		mockWrites.mockReturnValue(null);
+		await save(outbox, write());
+		expect((await outbox.all()).at(-1)?.chainOn).toEqual([ENTRY]);
+		const empty = open();
+		await save(empty, write());
+		expect((await empty.all())[0]).not.toHaveProperty("chainOn");
+	});
+
+	it("takes the outbox's entries and the engine's together: either one's entry is waited for", async () => {
+		const outbox = open();
+		await outbox.enqueue(category());
+		const OTHER = "55555555-5555-4555-8555-555555555555";
+		mockWrites.mockReturnValue(
+			writesWith(async () => booked({ chainOn: [OTHER] })),
+		);
+		await save(outbox, write());
+		expect((await outbox.all()).at(-1)?.chainOn).toEqual([ENTRY, OTHER]);
+	});
+
+	it("a template edit and a delete-free expense edit wait the same way", async () => {
+		const outbox = open();
+		await outbox.enqueue(category());
+		const writes = writesWith(async () =>
+			booked({ base: "2026-11-01T00:00:00.000Z" }),
+		);
+		await queueExpenseChange({
+			outbox,
+			writes,
+			opened: "2026-11-01T00:00:00.000Z",
+			change: { kind: "update", body },
+		});
+		expect((await outbox.all()).at(-1)?.chainOn).toEqual([ENTRY]);
+	});
+});
+
+describe("alone on the outbox", () => {
+	/** A device whose held-rows check reads the phone's own lists, as the engine's does. */
+	function deviceOver(
+		outbox: ReturnType<typeof open>,
+		book: DeviceWrites["book"],
+	) {
+		const pending = createPendingSource(outbox);
+		const writes = {
+			book,
+			refresh: async () => pending.refresh(),
+			pullsBegun: () => 1,
+			chainOnCategory: async () => [],
+			categoryHeld: async (id: string) => {
+				await pending.refresh();
+				return holdsCategory(pending.entries(), id);
+			},
+		} as unknown as DeviceWrites;
+		mockWrites.mockReturnValue(writes);
+		return { api, outbox, writes, categoryWrites: true };
+	}
+
+	it("an Undo of the category cannot slip between a save's booking and its enqueue", async () => {
+		const outbox = open();
+		await outbox.enqueue(category());
+		let release: (b: BookedWrite) => void = () => undefined;
+		const device = deviceOver(
+			outbox,
+			() => new Promise<BookedWrite>((resolve) => (release = resolve)),
+		);
+		const saving = save(outbox, write());
+		await new Promise((r) => setTimeout(r, 0));
+		// The save is mid-booking: the Undo starts now.
+		const undoing = undoCategoryOnDevice({ device, clientId: ENTRY });
+		await new Promise((r) => setTimeout(r, 0));
+		release(booked());
+		await saving;
+		// The expense went in first, so the Undo met a dependent and was refused.
+		expect(await undoing).toBe("failed");
+		expect((await outbox.all()).map((e) => e.clientId)).toEqual([ENTRY, ID]);
+		expect((await outbox.all())[1]?.chainOn).toEqual([ENTRY]);
+	});
+
+	it("a Try again's requeue waits for a flush in progress: never between its read and its park", async () => {
+		const outbox = open();
+		await outbox.enqueue({
+			clientId: "x1",
+			entity: "expenses",
+			kind: "create",
+			targetId: "x1",
+			baseVersion: null,
+			payload: { id: "x1" },
+		});
+		await outbox.enqueue(category());
+		await outbox.markConflict(ENTRY, "conflict");
+		await outbox.enqueue({
+			clientId: ID,
+			entity: "expenses",
+			kind: "create",
+			targetId: ID,
+			baseVersion: null,
+			payload: { id: ID, categoryId: CATEGORY },
+			chainOn: [ENTRY],
+		});
+		await outbox.markConflict(ENTRY, "conflict");
+		mockWrites.mockReturnValue(null);
+		let release: () => void = () => undefined;
+		const sending = new Promise<void>((resolve) => (release = resolve));
+		const transport = {
+			dispatch: async () => {
+				await sending;
+				return { undo: "", version: "2026-11-01T00:00:00.000Z" };
+			},
+			undo: async () => undefined,
+		};
+		const flushing = flushEntries(outbox, api, transport);
+		await new Promise((r) => setTimeout(r, 0));
+		const requeued = requeueEntry(outbox, ENTRY);
+		await new Promise((r) => setTimeout(r, 0));
+		// Mid-flush: the category is still parked.
+		expect((await outbox.all()).find((e) => e.clientId === ENTRY)?.state).toBe(
+			"conflict",
+		);
+		release();
+		await flushing;
+		await requeued;
+		const after = await outbox.all();
+		expect(after.map((e) => [e.clientId, e.state])).toEqual([
+			[ENTRY, "pending"],
+			[ID, "pending"],
+		]);
 	});
 });

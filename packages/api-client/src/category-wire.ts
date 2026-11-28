@@ -1,3 +1,7 @@
+import {
+	CATEGORY_CREATE_FIELDS,
+	CATEGORY_EDIT_FIELDS,
+} from "@retrospend/api-contract/categories";
 import type { RetrospendClient } from "./index";
 import { accountVersionOf } from "./wealth-wire";
 
@@ -46,15 +50,6 @@ export const categoryVersionOf = accountVersionOf;
  * and an edit names `name` only when its payload does, since a name sent is a
  * rename and moves the version even when it is the same text.
  */
-const CREATE_FIELDS = [
-	"name",
-	"color",
-	"icon",
-	"kind",
-	"excludeByDefault",
-] as const;
-const EDIT_FIELDS = ["name", "color", "icon", "excludeByDefault"] as const;
-
 function pick(
 	payload: Record<string, unknown>,
 	fields: readonly string[],
@@ -80,7 +75,7 @@ export async function dispatchCategory(
 	const id = entry.targetId;
 	if (entry.kind === "create") {
 		const made = await api.categories.create(
-			{ ...pick(payload, CREATE_FIELDS), id } as Body<
+			{ ...pick(payload, CATEGORY_CREATE_FIELDS), id } as Body<
 				typeof api.categories.create
 			>,
 			options,
@@ -93,7 +88,7 @@ export async function dispatchCategory(
 	if (expectedVersion === null)
 		throw new Error("A category edit needs the version it read");
 	const written = await api.categories.update(
-		{ ...pick(payload, EDIT_FIELDS), id, expectedVersion } as Body<
+		{ ...pick(payload, CATEGORY_EDIT_FIELDS), id, expectedVersion } as Body<
 			typeof api.categories.update
 		>,
 		options,

@@ -1,6 +1,11 @@
 import type { DeviceBooking, NewOutboxEntry } from "./outbox";
 import { createOutbox } from "./outbox";
-import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "./outbox-chain";
+import {
+	PARKED_CATEGORY,
+	PARKED_CHAIN_LOST,
+	PARKED_DISCARDING,
+	parkedReplacedBy,
+} from "./outbox-chain";
 import { createMemoryStore } from "./store";
 import { flushOutbox, type Sender, type SendResult } from "./sync";
 
@@ -311,5 +316,149 @@ describe("a category entry's persisted rows", () => {
 		const [next] = await outbox.all();
 		expect(next?.baseVersion).toBe("0");
 		expect(next?.device?.changes[0]?.before).toMatchObject({ version: 0 });
+	});
+});
+
+describe("an entry parked for its category is never stranded", () => {
+	it("goes back in line at the next flush when the category was put back in line under it (the interleaving: requeue, then the park)", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		await outbox.enqueue(created());
+		await outbox.enqueue(lunch());
+		await outbox.markConflict(GIFTS, "conflict");
+		// Try again on the category runs, then a flush that had read it as parked parks the dependent.
+		await outbox.requeue(GIFTS);
+		await outbox.markConflict(LUNCH, PARKED_CATEGORY);
+		expect((await outbox.all())[1]).toMatchObject({
+			state: "conflict",
+			lastError: PARKED_CATEGORY,
+		});
+		const sent: string[] = [];
+		await flushOutbox(outbox, sendAll(sent));
+		expect(sent).toEqual([GIFTS, LUNCH]);
+		expect(await outbox.all()).toEqual([]);
+	});
+
+	it("goes back in line when a restart cut the put-back short: the category pending, the dependent still parked", async () => {
+		const store = createMemoryStore();
+		const first = createOutbox(store, "a");
+		await first.enqueue(created());
+		await first.enqueue(lunch());
+		await first.markConflict(GIFTS, "conflict");
+		// The crash: the category's own write landed, the waiters' did not.
+		const [key] = await store.keys("outbox:a:");
+		const raw = JSON.parse((await store.get(key as string)) as string);
+		await store.set(
+			key as string,
+			JSON.stringify({ ...raw, state: "pending", lastError: null }),
+		);
+		const restarted = createOutbox(store, "a");
+		const sent: string[] = [];
+		await flushOutbox(restarted, sendAll(sent));
+		expect(sent).toEqual([GIFTS, LUNCH]);
+	});
+
+	it("stays parked while its category is still parked, and is put back in line only when none of its categories is", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const OTHER = "99999999-9999-4999-8999-999999999999";
+		await outbox.enqueue(created());
+		await outbox.enqueue(created({ clientId: OTHER, targetId: OTHER }));
+		await outbox.enqueue(lunch({ chainOn: [GIFTS, OTHER] }));
+		await outbox.markConflict(GIFTS, "conflict");
+		await outbox.markConflict(OTHER, "conflict");
+		await outbox.requeue(GIFTS);
+		// OTHER is still parked: the dependent waits for it.
+		await outbox.markConflict(LUNCH, PARKED_CATEGORY);
+		const sent: string[] = [];
+		await flushOutbox(outbox, sendAll(sent));
+		expect(sent).toEqual([GIFTS]);
+		expect(
+			(await outbox.all()).find((e) => e.clientId === LUNCH),
+		).toMatchObject({ state: "conflict", lastError: PARKED_CATEGORY });
+	});
+
+	it("never puts back an entry the server refused for its own reason", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		await outbox.enqueue(lunch({ chainOn: undefined }));
+		await outbox.markConflict(LUNCH, "bad_request");
+		const sent: string[] = [];
+		await flushOutbox(outbox, sendAll(sent));
+		expect(sent).toEqual([]);
+	});
+});
+
+describe("a restart that cut a re-base or a discard short, with an entry waiting for the category", () => {
+	const NEXT = "33333333-3333-4333-8333-333333333333";
+
+	/** The state a crash leaves in `replace`: the old entry parked as replaced, the new one written in its slot, the waiter not yet moved. */
+	async function crashedReplace(waiterState: "conflict" | "pending") {
+		const store = createMemoryStore();
+		const first = createOutbox(store, "a");
+		await first.enqueue(created());
+		await first.enqueue(lunch());
+		if (waiterState === "conflict") await first.markConflict(GIFTS, "conflict");
+		const [key] = await store.keys("outbox:a:");
+		const raw = JSON.parse((await store.get(key as string)) as string);
+		await store.set(
+			key as string,
+			JSON.stringify({
+				...raw,
+				state: "conflict",
+				lastError: parkedReplacedBy(NEXT),
+			}),
+		);
+		await store.set(
+			(key as string).replace(`:${GIFTS}`, `:${NEXT}`),
+			JSON.stringify({
+				...raw,
+				clientId: NEXT,
+				state: "pending",
+				lastError: null,
+			}),
+		);
+		return store;
+	}
+
+	it("moves the waiter to the replacement and puts it back in line, once the first operation of the new run finishes the replace", async () => {
+		const store = await crashedReplace("conflict");
+		const restarted = createOutbox(store, "a");
+		const all = await restarted.all();
+		expect(all.map((e) => e.clientId)).toEqual([NEXT, LUNCH]);
+		// Waits for the replacement, not for the entry that is gone, and is back in line.
+		expect(all[1]).toMatchObject({ state: "pending", chainOn: [NEXT] });
+		const sent: string[] = [];
+		await flushOutbox(restarted, sendAll(sent));
+		expect(sent).toEqual([NEXT, LUNCH]);
+	});
+
+	it("moves a waiter that was not parked too, without parking it", async () => {
+		const restarted = createOutbox(await crashedReplace("pending"), "a");
+		expect((await restarted.all())[1]).toMatchObject({
+			state: "pending",
+			chainOn: [NEXT],
+		});
+	});
+
+	it("parks the waiter chain_lost when a discard was cut short", async () => {
+		const store = createMemoryStore();
+		const first = createOutbox(store, "a");
+		await first.enqueue(created());
+		await first.enqueue(lunch());
+		const [key] = await store.keys("outbox:a:");
+		const raw = JSON.parse((await store.get(key as string)) as string);
+		await store.set(
+			key as string,
+			JSON.stringify({
+				...raw,
+				state: "conflict",
+				lastError: PARKED_DISCARDING,
+			}),
+		);
+		const restarted = createOutbox(store, "a");
+		const all = await restarted.all();
+		expect(all.map((e) => e.clientId)).toEqual([LUNCH]);
+		expect(all[0]).toMatchObject({
+			state: "conflict",
+			lastError: PARKED_CHAIN_LOST,
+		});
 	});
 });

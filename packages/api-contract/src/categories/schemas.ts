@@ -91,6 +91,23 @@ export const updateCategorySchema = z
 	.partial()
 	.meta({ id: "UpdateCategory" });
 
+/**
+ * The fields an edit may name, read from the edit schema itself: the one owner
+ * of the list. The device's wire, its Try again and the engine's booking all
+ * import it (a test holds it to the PATCH body's keys).
+ */
+export const CATEGORY_EDIT_FIELDS = Object.keys(
+	updateCategorySchema.shape,
+) as (keyof typeof updateCategorySchema.shape)[];
+
+/** The fields a create may name, beside its client id: the same single owner for the create body. */
+export const CATEGORY_CREATE_FIELDS = Object.keys(
+	createCategorySchema.shape,
+).filter((k) => k !== "id") as Exclude<
+	keyof typeof createCategorySchema.shape,
+	"id"
+>[];
+
 /** PATCH /categories/{id}: the fields to change, the guard, and the one field it refuses. */
 export const patchCategorySchema = idParamsSchema
 	.extend({
