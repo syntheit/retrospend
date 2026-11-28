@@ -274,6 +274,7 @@ describe("a write against a category that moved, or a name or id taken, writes n
 
 	it("a name another category holds is a plain conflict, on a create and on a rename", async () => {
 		const { me, v1, food, api } = await world();
+		const foodBefore = await row(food);
 		// Pulled before the other category exists: the device cannot see the name is taken.
 		const store = await pulled(me);
 		const other = randomUUID();
@@ -310,11 +311,13 @@ describe("a write against a category that moved, or a name or id taken, writes n
 				problem,
 			),
 		).toMatchObject({ status: 409, code: "conflict" });
-		expect((await row(food)).name).toBe("Food");
+		// The stored bytes are as they were: nothing was written (sealed or not).
+		expect((await row(food)).name).toBe(foodBefore.name);
 	});
 
 	it("an id the account already holds is 409 id_taken, and the first row is left as it was", async () => {
 		const { food, api } = await world();
+		const foodBefore = await row(food);
 		// Built by hand: the device would refuse the id at booking, the server must too.
 		const entry = {
 			clientId: randomUUID(),
@@ -327,7 +330,7 @@ describe("a write against a category that moved, or a name or id taken, writes n
 		expect(
 			await dispatchCategory(api, entry, optionsFor("k-id")).catch(problem),
 		).toMatchObject({ status: 409, code: "id_taken" });
-		expect((await row(food)).name).toBe("Food");
+		expect((await row(food)).name).toBe(foodBefore.name);
 	});
 });
 
