@@ -124,6 +124,8 @@ const E = "src/server/services/envelope";
 const D = "packages/domain/src/envelope/movement.ts";
 /** The device engine's movement writes: the same domain rules, over the device store. */
 const DEVICE_WRITE = "packages/engine/src/movement-write-local.ts";
+/** The same rules run again over queued rows (the overlay's SET, the discard check). */
+const DEVICE_REPLAY = "packages/engine/src/device/movement-replay.ts";
 const DT = "packages/domain/src/envelope/movement.test.ts";
 
 describe("who uses the movement rules", () => {
@@ -225,7 +227,6 @@ describe("who uses the movement rules", () => {
 		expect(mentions("Tracker")).toEqual([
 			DT,
 			D,
-			"packages/engine/src/device/movement-discard.ts",
 			`${E}/draft.service.ts`,
 			`${E}/movement.service.ts`,
 		]);
@@ -247,6 +248,7 @@ describe("who uses the movement rules", () => {
 			expect(mentions(name), name).toEqual([
 				DT,
 				D,
+				...(name === "matchesAssign" ? [] : [DEVICE_REPLAY]),
 				DEVICE_WRITE,
 				`${E}/movement.service.ts`,
 			]);
