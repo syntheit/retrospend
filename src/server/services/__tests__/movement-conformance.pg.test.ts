@@ -535,7 +535,7 @@ async function post(w: World, op: MovementOp): Promise<Outcome> {
 
 /** An answer without the stamps each side makes for itself. */
 const answerOf = (r: {
-	movements: { createdAt?: unknown }[];
+	movements: readonly { createdAt?: unknown }[];
 	envelopes: unknown;
 	toAssign: unknown;
 }) => ({

@@ -1,3 +1,4 @@
+import type { PendingChange } from "@retrospend/engine/device";
 import type { DeviceBooking, NewOutboxEntry } from "./outbox";
 
 // Entries for the outbox, sync and pending-source tests. Rows are cast: the
@@ -80,7 +81,7 @@ export function booking(
 				id,
 				before: before as never,
 				after: after as never,
-			},
+			} as PendingChange,
 		],
 		changed: ["amount"],
 		...over,
