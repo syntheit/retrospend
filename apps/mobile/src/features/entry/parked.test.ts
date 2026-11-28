@@ -255,3 +255,57 @@ describe("a parked recurring template create or edit", () => {
 		}
 	});
 });
+
+describe("a parked category create or edit", () => {
+	const category = (
+		kind: "create" | "update",
+		reason: string,
+		payload: unknown = { id: "g1", name: "Gifts", color: "pink" },
+	): OutboxEntry => ({
+		...entry(payload, reason),
+		entity: "categories",
+		kind,
+		targetId: "g1",
+		baseVersion: kind === "create" ? null : "3",
+	});
+
+	it("is named by the name it carries, with no amount", () => {
+		expect(parkedFrom(category("create", "conflict"))).toMatchObject({
+			title: "Gifts",
+			amount: null,
+			kind: "create",
+		});
+		// A toggle carries no name: the row has none to show.
+		expect(
+			parkedFrom(
+				category("update", "category_changed", { excludeByDefault: true }),
+			).title,
+		).toBe("");
+	});
+
+	it("a create that met a taken id is Discard only; a name taken or any other refusal can be sent again", () => {
+		expect(parkedFrom(category("create", "id_taken")).retryable).toBe(false);
+		expect(parkedFrom(category("create", "conflict")).retryable).toBe(true);
+		expect(parkedFrom(category("create", "internal_error")).retryable).toBe(
+			true,
+		);
+	});
+
+	it("an edit that met a moved category is saved again over the pulled row, one the server refused for its name is sent as it is", () => {
+		const moved = parkedFrom(category("update", "category_changed"));
+		expect(moved.retryable).toBe(true);
+		expect(rebases(moved)).toBe(true);
+		const taken = parkedFrom(category("update", "conflict"));
+		expect(taken.retryable).toBe(true);
+		expect(rebases(taken)).toBe(false);
+	});
+
+	it("an entry parked because its category is parked waits for that one: Discard only", () => {
+		const expense = {
+			...entry({ amount: "20", currency: "USD" }, "category_parked"),
+			chainOn: ["g1"],
+		};
+		expect(parkedFrom(expense).retryable).toBe(false);
+		expect(rebases(parkedFrom(expense))).toBe(false);
+	});
+});

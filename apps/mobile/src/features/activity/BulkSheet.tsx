@@ -72,7 +72,7 @@ export function BulkSheet({
 			});
 		if (!device) void showPreview();
 		else
-			unsyncedIds(device, ids).then(
+			unsyncedIds(device, ids, action).then(
 				(held) => {
 					if (cancelled) return;
 					if (held.length > 0) setSyncFirst(true);

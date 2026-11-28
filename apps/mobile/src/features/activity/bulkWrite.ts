@@ -42,17 +42,28 @@ export class SyncFirstError extends Error {
 	}
 }
 
-/** The picked ids an outbox or acked entry, or a bulk action no pull has settled, still names, in the order picked. */
+/**
+ * The picked ids an outbox or acked entry, or a bulk action no pull has
+ * settled, still names, in the order picked. A move into a category the phone
+ * has not sent (a create or an edit of it waits in the outbox, or is parked)
+ * names that category too: the server has not been told of it, and a bulk move
+ * is online, so it waits ("Sync first") instead of queuing behind it.
+ */
 export async function unsyncedIds(
 	device: BulkDevice,
 	ids: readonly string[],
+	action?: BulkAction,
 ): Promise<string[]> {
 	const { open, acked } = await device.outbox.snapshot();
-	return targetsWithEntries(
+	const held = targetsWithEntries(
 		[...open, ...acked],
 		ids,
 		device.writes.bulkUnsettled(),
 	);
+	return action?.kind === "category" &&
+		targetsWithEntries(open, [action.categoryId]).length > 0
+		? [...held, action.categoryId]
+		: held;
 }
 
 const opOf = (action: BulkAction, ids: readonly string[]): BulkOp =>
@@ -141,7 +152,7 @@ export async function runBulk(
 			: { idempotencyKey: batch },
 	};
 	// Checked again at the tap: a write may have been saved while the sheet was open.
-	if (device && (await unsyncedIds(device, ids)).length > 0)
+	if (device && (await unsyncedIds(device, ids, action)).length > 0)
 		throw new SyncFirstError();
 	const booked = (await device?.writes.bookBulk(opOf(action, ids))) ?? null;
 	const settle = (reached: number, skipped: readonly string[] | null) => {

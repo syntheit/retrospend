@@ -15,6 +15,7 @@ import type {
 } from "@/data/outbox";
 import { targetsWithEntries } from "@/data/outbox-chain";
 import { type FlushOptions, flushOutbox } from "@/data/sync";
+import { chainOnFor } from "./categoryChain";
 import type { PendingWrite } from "./draft";
 import {
 	createEntrySender,
@@ -97,6 +98,7 @@ export function putBackInOutbox(
 			kind: entry.kind,
 			targetId: entry.targetId,
 			baseVersion: entry.baseVersion,
+			...(entry.chainOn ? { chainOn: entry.chainOn } : {}),
 			payload: entry.payload,
 			...(entry.device ? { device: entry.device } : {}),
 			...(entry.sealed ? { sealed: entry.sealed } : {}),
@@ -184,6 +186,12 @@ export async function saveEntry(input: {
 		kind: "create",
 		body: write.body as unknown as WriteBody,
 	});
+	// Whatever the entity, one that names a category the phone has not sent waits for it.
+	const chain = await chainOnFor(
+		deviceWrites(api),
+		booked ?? null,
+		(write.body as { categoryId?: unknown }).categoryId,
+	);
 	await outbox.enqueue({
 		clientId,
 		entity: write.entity,
@@ -191,6 +199,7 @@ export async function saveEntry(input: {
 		targetId: clientId,
 		baseVersion: null,
 		payload: write.body,
+		...chain,
 		...(booked ? { device: deviceOf(booked) } : {}),
 	});
 	await writes?.refresh().catch(() => undefined);
@@ -282,6 +291,12 @@ export function undoSaved(input: {
 	clientId: string;
 	/** Where the write went: `transportFor(api)`. */
 	transport: Transport;
+	/**
+	 * Asked inside the queue, before anything is sent or removed: true refuses
+	 * the undo ("failed", no request, nothing changed). A write the phone holds
+	 * that depends on this one (a category an expense is filed under).
+	 */
+	refuse?: () => Promise<boolean>;
 }): Promise<UndoResult> {
 	const { outbox, api, clientId, transport } = input;
 	return exclusive(outbox, async () => {
@@ -292,6 +307,7 @@ export function undoSaved(input: {
 				!(await isLastForTarget(outbox, clientId, undoFor(clientId)?.target))
 			)
 				return "failed";
+			if (await input.refuse?.()) return "failed";
 			// Raised and stored before the request leaves.
 			const generation = () =>
 				writes ? outbox.nextUndoGeneration(clientId) : undefined;
@@ -437,6 +453,10 @@ export function queueExpenseChange(input: {
 		const base = chainBase(gate.earlier, opened ?? booked?.base ?? null);
 		if (!base) return { status: "unreadable" };
 		const clientId = newClientId();
+		const chain =
+			change.kind === "update"
+				? await chainOnFor(writes, booked, change.body.categoryId)
+				: {};
 		await outbox.enqueue({
 			clientId,
 			entity: "expenses",
@@ -444,6 +464,7 @@ export function queueExpenseChange(input: {
 			targetId,
 			baseVersion: base,
 			payload: change.kind === "delete" ? { id: targetId } : change.body,
+			...chain,
 			...(booked ? { device: deviceOf(booked) } : {}),
 		});
 		await writes.refresh().catch(() => undefined);
