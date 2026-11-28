@@ -78,7 +78,12 @@ const ORPC_CODES: Record<string, ProblemCode> = {
 
 type ProblemExtras = Pick<
 	Problem,
-	"requiredScope" | "retryAfter" | "errors" | "conflictIds"
+	| "requiredScope"
+	| "retryAfter"
+	| "errors"
+	| "conflictIds"
+	| "reason"
+	| "availableMinor"
 >;
 
 function isProblemCode(code: string): code is ProblemCode {

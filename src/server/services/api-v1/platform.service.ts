@@ -4,6 +4,7 @@ import { APP_VERSION } from "~/lib/version";
 import type { db as globalDb } from "~/server/db";
 import { WEALTH_WRITES } from "~/server/services/accounts/wealth-writes";
 import { CATEGORY_WRITES } from "~/server/services/category/category-writes";
+import { BUDGET_MOVES } from "~/server/services/envelope/budget-moves";
 import { type PushConfig, pushConfig } from "~/server/services/push/config";
 import {
 	AUTO_CONFIRM,
@@ -42,6 +43,7 @@ export async function getServerInfo(
 			autoConfirm: AUTO_CONFIRM,
 			wealthWrites: WEALTH_WRITES,
 			categoryWrites: CATEGORY_WRITES,
+			budgetMoves: BUDGET_MOVES,
 		},
 		auth: {
 			methods: ["password", "totp", "bearer", "apiKey", "deviceAuthorization"],

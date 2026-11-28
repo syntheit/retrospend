@@ -124,6 +124,31 @@ export const ADMIN_FAILURE_CODES = [
 
 export type AdminFailureCode = (typeof ADMIN_FAILURE_CODES)[number];
 
+/**
+ * The stable reason of a refused budget (envelope) write, sent as `reason` on
+ * the problem body next to the usual `code` (which stays bad_request,
+ * not_found or conflict, with the status it always had). One reason per engine
+ * error (EnvelopeErrorCode in @retrospend/domain/envelope/errors.ts, mapped
+ * once in src/server/services/envelope/refusal-map.ts), plus
+ * `budget_undo_stale` for an INVALID that reaches an undo as a 409. A client
+ * parks or words a refused budget write by the reason, never by the sentence.
+ */
+export const BUDGET_REASONS = [
+	"budget_no_book",
+	"budget_book_exists",
+	"budget_month_closed",
+	"budget_over_cap",
+	"budget_invalid",
+	"budget_not_found",
+	"budget_id_reused",
+	"budget_already_undone",
+	"budget_draft_open",
+	"budget_book_in_use",
+	"budget_undo_stale",
+] as const;
+
+export type BudgetReason = (typeof BUDGET_REASONS)[number];
+
 export const PROBLEM_CODES = Object.keys(PROBLEM_STATUS) as ProblemCode[];
 
 /** Media type of every error response (RFC 9457). */
@@ -145,8 +170,10 @@ export const problemIssueSchema = z.object({
 /**
  * RFC 9457 problem details plus the extension members we use: the stable
  * `code`, field `errors` for validation failures, `requiredScope` for
- * missing_scope, `retryAfter` (seconds) for rate_limited and `conflictIds` for
- * a vault write conflict. Advanced protection adds three 403 codes:
+ * missing_scope, `retryAfter` (seconds) for rate_limited, `conflictIds` for
+ * a vault write conflict, and `reason` (with `availableMinor` on
+ * budget_over_cap) for a refused budget write. Advanced
+ * protection adds three 403 codes:
  * `protected_account` (the route is not cleared for the account),
  * `protected_password` (the password is changed with the keys, through the
  * protection routes) and `session_not_fresh` (sign in again). Recovery adds
@@ -164,6 +191,14 @@ export const problemSchema = z
 		errors: z.array(problemIssueSchema).optional(),
 		requiredScope: z.string().optional(),
 		retryAfter: z.int().optional(),
+		reason: z.enum(BUDGET_REASONS).optional().meta({
+			description:
+				"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status.",
+		}),
+		availableMinor: z.int().optional().meta({
+			description:
+				"On `budget_over_cap`: the most the source envelope holds, in integer minor units of the budget's currency.",
+		}),
 		conflictIds: z.array(z.string()).max(500).optional().meta({
 			description:
 				"On a vault write conflict: the ids of the records whose base version is stale. Ids only; nothing was stored.",

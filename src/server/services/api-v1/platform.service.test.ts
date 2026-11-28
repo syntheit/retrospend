@@ -10,11 +10,16 @@ const env = vi.hoisted(() => ({
 	ADVANCED_PROTECTION_ENABLED: false,
 	RECURRING_AUTO_POST: undefined as string | undefined,
 }));
-const flags = vi.hoisted(() => ({ categoryWrites: true }));
+const flags = vi.hoisted(() => ({ categoryWrites: true, budgetMoves: true }));
 vi.mock("~/env", () => ({ env }));
 vi.mock("~/server/services/category/category-writes", () => ({
 	get CATEGORY_WRITES() {
 		return flags.categoryWrites;
+	},
+}));
+vi.mock("~/server/services/envelope/budget-moves", () => ({
+	get BUDGET_MOVES() {
+		return flags.budgetMoves;
 	},
 }));
 vi.mock("~/server/db", () => ({ db: {} }));
@@ -90,6 +95,16 @@ describe("server-info features.autoPost", () => {
 		}
 	});
 
+	it("says whether a refused budget write answers a stable code, from BUDGET_MOVES and nowhere else", async () => {
+		expect((await getServerInfo(NO_PUSH)).features.budgetMoves).toBe(true);
+		flags.budgetMoves = false;
+		try {
+			expect((await getServerInfo(NO_PUSH)).features.budgetMoves).toBe(false);
+		} finally {
+			flags.budgetMoves = true;
+		}
+	});
+
 	it("leaves the other features alone", async () => {
 		env.ADVANCED_PROTECTION_ENABLED = true;
 		const info = await getServerInfo(NO_PUSH);
@@ -99,6 +114,7 @@ describe("server-info features.autoPost", () => {
 			autoConfirm: true,
 			wealthWrites: true,
 			categoryWrites: true,
+			budgetMoves: true,
 		});
 		env.ADVANCED_PROTECTION_ENABLED = false;
 	});
