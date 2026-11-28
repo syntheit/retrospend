@@ -11,28 +11,16 @@
  * month, the kind, the batch, the book and which envelope it names, and
  * leaves the delta (amount, and which end is the envelope) alone.
  */
-import { dec } from "@retrospend/domain/precise-decimal";
 import type { MovementChange } from "./device/pending";
+import { MOVEMENT_COLUMNS } from "./movement-columns";
 import type { Reader, TableRows } from "./port";
+import { differing } from "./wealth-columns";
 import type { AckedWrite, SkipCode, WriteVerdict } from "./write-parity";
 
 type Row = TableRows["budgetMovements"];
 
-/** Every column of a movement row a write decides. */
-const COLUMNS = [
-	"bookId",
-	"month",
-	"fromEnvelopeId",
-	"toEnvelopeId",
-	"kind",
-	"batchId",
-	"revertsId",
-	"sourceExpenseId",
-	"amount",
-] as const satisfies readonly (keyof Row)[];
-
 /** The columns of a SET that are the server's call at send: its delta. */
-const SET_DELTA = new Set<string>(["fromEnvelopeId", "toEnvelopeId", "amount"]);
+const SET_DELTA: readonly string[] = ["fromEnvelopeId", "toEnvelopeId", "amount"];
 
 /** The envelope a row moves money to or from; the other end of a SET is always To assign. */
 const envelopeOf = (row: Row) => row.toEnvelopeId ?? row.fromEnvelopeId;
@@ -40,12 +28,9 @@ const envelopeOf = (row: Row) => row.toEnvelopeId ?? row.fromEnvelopeId;
 /** The names of the columns that differ: the amount by value, a SET's delta left out. */
 export function differingMovementColumns(device: Row, server: Row): string[] {
 	const set = device.kind === "SET";
-	const differs: string[] = COLUMNS.filter((k) => {
-		if (set && SET_DELTA.has(k)) return false;
-		return k === "amount"
-			? !dec(device.amount).eq(dec(server.amount))
-			: device[k] !== server[k];
-	});
+	const differs = differing(MOVEMENT_COLUMNS, device, server).filter(
+		(k) => !(set && SET_DELTA.includes(k)),
+	);
 	if (set && envelopeOf(device) !== envelopeOf(server))
 		differs.push("envelopeId");
 	return differs;
