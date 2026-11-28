@@ -79,6 +79,7 @@ function deviceWith(
 		refresh,
 		pullsBegun: () => 1,
 		storedCategory: jest.fn(async () => ({ version: 7 })),
+		categoryRefusal: jest.fn(async () => null),
 		chainOnCategory: async (id: string) => {
 			await pending.refresh();
 			return chainOnCategory(pending.entries(), id);
@@ -159,11 +160,32 @@ describe("a category create under the flag", () => {
 		expect(writes.refresh).toHaveBeenCalled();
 	});
 
-	it("is online when the device could not book it (a name it already holds)", async () => {
+	it("is online when the device could not book it and gives no reason (the server decides)", async () => {
 		const { device, outbox } = deviceWith({}, async () => null);
 		expect(await createCategoryOnDevice(device, createBody)).toEqual({
 			settled: "online",
 		});
+		expect(await outbox.all()).toEqual([]);
+	});
+
+	it("is refused, not online, when the device refuses it: a name taken, an id taken", async () => {
+		const create = jest.fn(async () => ({ undo: "tok", version: 0 }));
+		const { device, outbox, writes } = deviceWith(
+			{ categories: { create } },
+			async () => null,
+		);
+		for (const reason of ["name_taken", "id_taken"] as const) {
+			(writes.categoryRefusal as jest.Mock).mockResolvedValueOnce(reason);
+			expect(await createCategoryOnDevice(device, createBody)).toEqual({
+				settled: "refused",
+				reason,
+			});
+		}
+		expect(writes.categoryRefusal).toHaveBeenCalledWith({
+			kind: "categoryCreate",
+			body: createBody,
+		});
+		expect(create).not.toHaveBeenCalled();
 		expect(await outbox.all()).toEqual([]);
 	});
 
@@ -364,7 +386,26 @@ describe("a category edit under the flag", () => {
 		expect(await outbox.all()).toEqual([]);
 	});
 
-	it("is online when the device could not book it: a category the device holds with no version", async () => {
+	it("is refused as sync first when the device holds the category with no version", async () => {
+		const update = jest.fn();
+		const { device, outbox, writes } = deviceWith(
+			{ categories: { update } },
+			async () => null,
+		);
+		(writes.categoryRefusal as jest.Mock).mockResolvedValueOnce("sync_first");
+		expect(
+			await writeCategoryOnDevice({
+				device,
+				id: GIFTS,
+				changes: { color: "red" },
+				opened: seen(5),
+			}),
+		).toEqual({ settled: "refused", reason: "sync_first" });
+		expect(update).not.toHaveBeenCalled();
+		expect(await outbox.all()).toEqual([]);
+	});
+
+	it("is online when the device cannot book an edit and gives no reason", async () => {
 		const { device, outbox } = deviceWith({}, async () => null);
 		expect(
 			await writeCategoryOnDevice({

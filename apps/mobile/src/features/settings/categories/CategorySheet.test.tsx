@@ -364,6 +364,89 @@ describe("Edit category", () => {
 	});
 });
 
+describe("a refusal of the device is said, never written online", () => {
+	it("offline, a name an unsent create holds: inline name taken, no network call, the sheet stays", async () => {
+		const { categories, writes, outbox } = categoryKit(mockWrites);
+		categories.create.mockRejectedValue(network());
+		writes.book.mockResolvedValue(null as never);
+		writes.categoryRefusal.mockResolvedValue("name_taken");
+		const { tree, onClose } = await open(null);
+		type(tree, "Name", "Gifts");
+		await save(tree);
+		expect(writes.categoryRefusal).toHaveBeenCalledWith({
+			kind: "categoryCreate",
+			body: expect.objectContaining({ name: "Gifts" }),
+		});
+		expect(categories.create).not.toHaveBeenCalled();
+		expect(await outbox.all()).toEqual([]);
+		expect(onClose).not.toHaveBeenCalled();
+		expect(words(tree)).toContain(
+			"You already have a category with this name.",
+		);
+		expect(disabled(tree, "Save")).toBe(true);
+		// The same name in other spacing is the same name; case makes another.
+		type(tree, "Name", "Gifts ");
+		expect(disabled(tree, "Save")).toBe(true);
+		type(tree, "Name", "gifts");
+		expect(disabled(tree, "Save")).toBe(false);
+		expect(words(tree)).not.toContain("already have a category");
+	});
+
+	it("an edit of a category with no version says Sync first and writes nothing", async () => {
+		const { categories, writes } = categoryKit(mockWrites);
+		writes.book.mockResolvedValue(null as never);
+		writes.categoryRefusal.mockResolvedValue("sync_first");
+		const { tree, onClose } = await open(gifts);
+		press(tree, "Icon Gift");
+		await save(tree);
+		expect(categories.update).not.toHaveBeenCalled();
+		expect(onClose).not.toHaveBeenCalled();
+		expect(words(tree)).toContain(
+			"Couldn't read Gifts. Try again in a moment.",
+		);
+	});
+
+	it("a taken id is a new id on the next press, with the save error", async () => {
+		const { categories, writes } = categoryKit(mockWrites);
+		writes.book.mockResolvedValue(null as never);
+		writes.categoryRefusal.mockResolvedValue("id_taken");
+		const { tree } = await open(null);
+		type(tree, "Name", "Gifts");
+		await save(tree);
+		await save(tree);
+		const ids = writes.categoryRefusal.mock.calls.map(
+			([op]) => (op as { body: { id: string } }).body.id,
+		);
+		expect(new Set(ids).size).toBe(2);
+		expect(categories.create).not.toHaveBeenCalled();
+		expect(words(tree)).toContain("Couldn't save. Try again.");
+	});
+
+	it("a device that cannot book it and has no reason leaves it to the server: online", async () => {
+		const { categories, writes } = categoryKit(mockWrites);
+		writes.book.mockResolvedValue(null as never);
+		const { tree } = await open(null);
+		type(tree, "Name", "Gifts");
+		await save(tree);
+		expect(categories.create).toHaveBeenCalledTimes(1);
+	});
+
+	it("a name the device's own list holds is refused before Save, in any spacing", async () => {
+		categoryKit(mockWrites);
+		const unsent = listedCategory({
+			id: "c-unsent",
+			name: "Gifts",
+		}) as Category;
+		const { tree } = await open(null, [food, unsent]);
+		type(tree, "Name", "Gifts");
+		expect(disabled(tree, "Save")).toBe(true);
+		type(tree, "Name", "Gifts ");
+		expect(disabled(tree, "Save")).toBe(true);
+		type(tree, "Name", "gifts");
+		expect(disabled(tree, "Save")).toBe(false);
+	});
+});
+
 describe("the name rule", () => {
 	it("allows food beside Food: case counts", async () => {
 		categoryKit(mockWrites);

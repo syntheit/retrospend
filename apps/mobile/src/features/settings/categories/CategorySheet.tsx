@@ -2,6 +2,7 @@ import { CATEGORY_COLORS } from "@retrospend/api-contract/categories";
 import { CATEGORY_ICON_NAMES } from "@retrospend/domain/category-icons";
 import { sameCategoryName } from "@retrospend/domain/category-name";
 import { categoryTone } from "@retrospend/domain/category-tone";
+import type { CategoryRefusalReason } from "@retrospend/engine/device";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -60,6 +61,7 @@ export function CategorySheet({
 }) {
 	const t = useTranslations("mobile.settings.categories");
 	const tc = useTranslations("mobile.common");
+	const tr = useTranslations("mobile.recurring.device");
 	const { api } = useSession();
 	const device = useCategoryDevice(visible);
 	const end = useCategoryEnd();
@@ -69,6 +71,11 @@ export function CategorySheet({
 	const [draft, setDraft] = useState<CategoryDraft>(draftOf(category));
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
+	// What the device refused (a name taken by a write only it holds, "Sync first"): said here, never written online.
+	const [refusal, setRefusal] = useState<{
+		reason: CategoryRefusalReason;
+		name: string;
+	} | null>(null);
 	const key = useRef(newClientId());
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each opening starts from the saved values with a fresh write key
@@ -76,12 +83,16 @@ export function CategorySheet({
 		if (!visible) return;
 		setDraft(draftOf(category));
 		setFailed(false);
+		setRefusal(null);
 		key.current = newClientId();
 	}, [visible]);
 
-	const taken = all.some(
-		(c) => c.id !== category?.id && sameCategoryName(c.name, draft.name),
-	);
+	const taken =
+		all.some(
+			(c) => c.id !== category?.id && sameCategoryName(c.name, draft.name),
+		) ||
+		(refusal?.reason === "name_taken" &&
+			sameCategoryName(refusal.name, draft.name));
 	const changes = category ? changesOf(draft, category) : null;
 	const ready =
 		draftValid(draft) &&
@@ -96,6 +107,7 @@ export function CategorySheet({
 		if (!api || busy || !ready) return;
 		setBusy(true);
 		setFailed(false);
+		setRefusal(null);
 		const options = { context: { idempotencyKey: key.current } };
 		try {
 			if (device) {
@@ -115,6 +127,14 @@ export function CategorySheet({
 							...(draft.icon ? { icon: draft.icon } : {}),
 							excludeByDefault: draft.excludeByDefault,
 						});
+				if (answer.settled === "refused") {
+					// The store already holds this id: a new id on the next press.
+					if (answer.reason === "id_taken") {
+						key.current = newClientId();
+						setFailed(true);
+					} else setRefusal({ reason: answer.reason, name: draft.name });
+					return;
+				}
 				if (answer.settled !== "online") {
 					end(answer, {
 						device,
@@ -218,6 +238,11 @@ export function CategorySheet({
 					onChange={(excludeByDefault) => set({ excludeByDefault })}
 					value={draft.excludeByDefault}
 				/>
+				{refusal?.reason === "sync_first" ? (
+					<Note tone="attention">
+						{tr("unreadable", { title: category?.name ?? draft.name })}
+					</Note>
+				) : null}
 				{failed ? <Note tone="attention">{t("saveError")}</Note> : null}
 			</ScrollView>
 		</Sheet>

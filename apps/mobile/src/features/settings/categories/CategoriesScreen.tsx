@@ -38,6 +38,7 @@ export function CategoriesScreen() {
 	const t = useTranslations("mobile.settings.categories");
 	const ts = useTranslations("mobile.status");
 	const tc = useTranslations("mobile.common");
+	const tr = useTranslations("mobile.recurring.device");
 	const { state, reload } = useCategories();
 	const { api } = useSession();
 	const device = useCategoryDevice(true);
@@ -64,6 +65,15 @@ export function CategoriesScreen() {
 					opened: seenOf(category),
 					title: category.name,
 				});
+				if (answer.settled === "refused") {
+					toast.show({
+						message:
+							answer.reason === "sync_first"
+								? tr("unreadable", { title: category.name })
+								: t("saveError"),
+					});
+					return;
+				}
 				if (answer.settled !== "online") {
 					end(answer, {
 						device,

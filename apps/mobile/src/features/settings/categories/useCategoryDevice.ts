@@ -35,14 +35,18 @@ export function useCategoryDevice(active: boolean): CategoryDevice | null {
 /**
  * Ends a write the device answered: the toast with Undo while it can be taken
  * back (`undoCategoryOnDevice`, which refuses while anything waits on the
- * category), or a sentence for a write it did not queue. Nothing to say for an
+ * category), or a sentence for a write it did not queue. A refusal is the
+ * caller's to show where it was typed (a name on its field), not a toast. Nothing to say for an
  * edit that named nothing new.
  */
 export function useCategoryEnd() {
 	const settled = useSettleToast();
 	return useCallback(
 		(
-			answer: Exclude<CategoryAnswer, { settled: "online" }>,
+			answer: Exclude<
+				CategoryAnswer,
+				{ settled: "online" } | { settled: "refused" }
+			>,
 			done: {
 				device: CategoryDevice;
 				title: string;

@@ -78,6 +78,8 @@ export function categoryKit(
 		storedCategory: jest.fn(async (..._a: unknown[]) => ({
 			version: deviceVersion,
 		})),
+		categoryRefusal: jest.fn(async (..._a: unknown[]) => null as string | null),
+		overlayCategories: jest.fn(async (..._a: unknown[]) => null as unknown),
 		chainOnCategory: jest.fn(async (..._a: unknown[]) => [] as string[]),
 		categoryHeld: jest.fn(async (..._a: unknown[]) => false),
 	};
