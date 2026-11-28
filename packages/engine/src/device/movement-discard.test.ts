@@ -51,6 +51,8 @@ const queued = (
 	clientId: string,
 	row: Parameters<typeof movementRow>[1],
 	o: Partial<PendingEntry> = {},
+	/** A SET's target: the Assigned it was asked to reach. */
+	target?: number,
 ) =>
 	entry(clientId, {
 		changes: [
@@ -59,6 +61,7 @@ const queued = (
 				id: clientId,
 				before: null,
 				after: movementRow(clientId, row),
+				...(target === undefined ? {} : { target }),
 			},
 		],
 		...o,
@@ -106,12 +109,17 @@ describe("discarding an unsent movement", () => {
 	});
 
 	it("reruns a later SET to the amount it was booked to reach, not the delta it booked", async () => {
-		const set = queued(ID(2), {
-			fromEnvelopeId: "dining",
-			toEnvelopeId: null,
-			amount: "50000",
-			kind: "SET",
-		});
+		const set = queued(
+			ID(2),
+			{
+				fromEnvelopeId: "dining",
+				toEnvelopeId: null,
+				amount: "50000",
+				kind: "SET",
+			},
+			{},
+			5_000_000,
+		);
 		const m3 = queued(ID(3), {
 			fromEnvelopeId: "dining",
 			toEnvelopeId: "rent",
@@ -131,6 +139,26 @@ describe("discarding an unsent movement", () => {
 		});
 		// With M1 and the SET Left is 550,000 and 550,000 fits; without the SET, 5,550,000 fits.
 		expect(await discard([m1, set, big], ID(1))).toEqual({ kind: "ok" });
+	});
+
+	it("a SET with no target (booked before targets were kept) is run as booked", async () => {
+		const set = queued(ID(2), {
+			fromEnvelopeId: "dining",
+			toEnvelopeId: null,
+			amount: "50000",
+			kind: "SET",
+		});
+		const m3 = queued(ID(3), {
+			fromEnvelopeId: "dining",
+			toEnvelopeId: "rent",
+			amount: "5000",
+			kind: "MOVE",
+		});
+		// As booked the SET takes 5,000,000 out: without M1 Dining sits at -9,450,000 and M3 is over it.
+		expect(await discard([m1, set, m3], ID(1))).toEqual({
+			kind: "dependent",
+			entries: [ID(3)],
+		});
 	});
 
 	it("next month: the take back cap needs what was assigned there", async () => {

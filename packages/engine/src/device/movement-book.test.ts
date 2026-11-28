@@ -36,6 +36,12 @@ import {
 import { aheadOf, movementGate, waitingOn } from "./movement-gate";
 import type { PendingEntry, PendingSource } from "./pending";
 
+// Lets a test act while an answer is made; answers as the real one otherwise.
+vi.mock("./movement-book", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("./movement-book")>();
+	return { ...actual, answerMovement: vi.fn(actual.answerMovement) };
+});
+
 const ID = (n: number) =>
 	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ars = (minor: number) => ({ minor, currency: "ARS" });
@@ -522,5 +528,225 @@ describe("a queued movement is replayed by the overlay", () => {
 		});
 		if (pulled.kind !== "booked") throw new Error(JSON.stringify(pulled));
 		expect(pulled.result.envelopes[0]?.before).toEqual(ars(5_550_000));
+	});
+});
+
+// A queued SET replays to the Assigned it was asked to reach, over the book as it
+// stands, as the server computes its delta at send. Hand-derived (minor units):
+//   Rent SET to 50_000_000 booked when Rent held nothing: stored delta +50_000_000.
+//   A pull then brings a web ASSIGN +20_000_000: the server's delta is +30_000_000,
+//   Rent's Left 50_000_000, so a MOVE of 65_000_000 out of it is over the cap
+//   (as stored, Left would read 70_000_000 and let it through).
+describe("a queued SET is replayed to its target", () => {
+	const setEntry = (target: number, row: Partial<TableRows["budgetMovements"]>) =>
+		queuedMovement(ID(60), { kind: "SET", batchId: ID(1060), ...row }, {
+			changes: [
+				{
+					table: "budgetMovements",
+					id: ID(60),
+					before: null,
+					after: movementRow(ID(60), {
+						kind: "SET",
+						batchId: ID(1060),
+						...row,
+					}),
+					target,
+				},
+			],
+		});
+	const moveOut = (amount: string): MovementOp => ({
+		kind: "move",
+		body: {
+			id: ID(70),
+			month: THIS,
+			from: "rent",
+			to: "spending",
+			amount,
+			kind: "MOVE",
+		},
+	});
+
+	it("refuses what the server refuses once the pull raised Assigned", async () => {
+		const stored = setEntry(50_000_000, {
+			fromEnvelopeId: null,
+			toEnvelopeId: "rent",
+			amount: "500000",
+		});
+		const web = movementRow(ID(61), {
+			toEnvelopeId: "rent",
+			amount: "200000",
+			batchId: ID(1061),
+		});
+		const refused = await answer(moveOut("650000.00"), {
+			world: { movements: [web] },
+			entries: [stored],
+		});
+		expect(refused).toMatchObject({
+			kind: "refused",
+			code: "OVER_CAP",
+			availableMinor: 50_000_000,
+		});
+		// 500,000.00 is what the SET reaches: that much can go.
+		const fits = await answer(moveOut("500000.00"), {
+			world: { movements: [web] },
+			entries: [stored],
+		});
+		if (fits.kind !== "booked") throw new Error(JSON.stringify(fits));
+		expect(fits.result.envelopes[0]).toEqual({
+			id: "rent",
+			before: ars(50_000_000),
+			after: ars(0),
+		});
+	});
+
+	it("accepts what the server accepts once the pull lowered Assigned", async () => {
+		// Booked when Rent held 100_000_000: delta -50_000_000 (from Rent). A web take back of
+		// 60_000_000 since leaves 40_000_000, so the server's delta is +10_000_000, Left 50_000_000.
+		const stored = setEntry(50_000_000, {
+			fromEnvelopeId: "rent",
+			toEnvelopeId: null,
+			amount: "500000",
+		});
+		const world = {
+			movements: [
+				movementRow(ID(61), {
+					toEnvelopeId: "rent",
+					amount: "1000000",
+					batchId: ID(1061),
+				}),
+				movementRow(ID(62), {
+					fromEnvelopeId: "rent",
+					toEnvelopeId: null,
+					amount: "600000",
+					kind: "UNASSIGN",
+					batchId: ID(1062),
+				}),
+			],
+		};
+		const fits = await answer(moveOut("300000.00"), { world, entries: [stored] });
+		// As stored, Left would read -10_000_000 and cap this at nothing.
+		if (fits.kind !== "booked") throw new Error(JSON.stringify(fits));
+		expect(fits.result.envelopes[0]).toEqual({
+			id: "rent",
+			before: ars(50_000_000),
+			after: ars(20_000_000),
+		});
+	});
+
+	it("a SET that has nothing left to do (the pull reached the target) writes no row", async () => {
+		const stored = setEntry(20_000_000, {
+			fromEnvelopeId: null,
+			toEnvelopeId: "rent",
+			amount: "200000",
+		});
+		const web = movementRow(ID(61), {
+			toEnvelopeId: "rent",
+			amount: "200000",
+			batchId: ID(1061),
+		});
+		const done = await answer(moveOut("1.00"), {
+			world: { movements: [web] },
+			entries: [stored],
+		});
+		if (done.kind !== "booked") throw new Error(JSON.stringify(done));
+		// Left is the pulled 20_000_000, not 40_000_000.
+		expect(done.result.envelopes[0]?.before).toEqual(ars(20_000_000));
+	});
+});
+
+describe("a write with nothing to write is never queued", () => {
+	it("a SET to the Assigned the envelope has answers unchanged, with no rows", async () => {
+		const done = await answer({
+			kind: "assign",
+			body: {
+				batchId: ID(1080),
+				month: THIS,
+				mode: "set",
+				items: [{ id: ID(80), envelopeId: "dining", amount: "0.00" }],
+			},
+		});
+		expect(done).toMatchObject({ kind: "unchanged" });
+		if (done.kind !== "unchanged") return;
+		expect(done.result.movements).toEqual([]);
+		expect(done.result.envelopes).toEqual([]);
+	});
+
+	it("a retry of rows already stored answers unchanged", async () => {
+		const op = assignOp(1, "dining", "1.00");
+		const again = await answer(op, {
+			world: {
+				movements: [
+					movementRow(ID(1), {
+						toEnvelopeId: "dining",
+						amount: "1",
+						batchId: ID(1001),
+					}),
+				],
+			},
+		});
+		expect(again.kind).toBe("unchanged");
+	});
+});
+
+describe("the engine falls back when it cannot answer", () => {
+	const op = assignOp(1, "dining", "100000.00");
+	const noPersistence = {
+		commit: () => undefined,
+		beginPull: () => undefined,
+		finishPull: () => undefined,
+		abandonPull: () => undefined,
+		close: () => undefined,
+	};
+	const make = (entries: PendingEntry[]) =>
+		createDeviceEngine(fakeDeviceApi().api, USER, () => NOW.getTime(), {
+			storage: async () => ({
+				loaded: { rows: movementWorld(), cursors: {}, complete: true },
+				persistence: noPersistence,
+				dispose: async () => undefined,
+			}),
+			pending: {
+				entries: () => entries,
+				retire: () => undefined,
+				takeLeft: () => [],
+			},
+			warn: vi.fn(),
+		});
+
+	it("a pull that began during the answer throws it away: online with nothing ahead, busy or blocked behind writes", async () => {
+		for (const [entries, want] of [
+			[[], { kind: "online", why: "engine_not_ready" }],
+			[[queuedExpense()], { kind: "busy" }],
+			[[queuedExpense("p", { parked: true })], { kind: "blocked" }],
+		] as const) {
+			const engine = make([...entries]);
+			const real = await vi.importActual<typeof import("./movement-book")>(
+				"./movement-book",
+			);
+			// The answer is made, and a pull begins before it is returned.
+			vi.mocked(answerMovement).mockImplementationOnce(async (deps, o) => {
+				const done = await real.answerMovement(deps, o);
+				await engine.pull();
+				return done;
+			});
+			expect(await engine.bookMovement(op, { budgetMoves: true })).toEqual(want);
+		}
+	});
+
+	it("a fault in the booking is logged and answered as unanswered, never thrown", async () => {
+		const engine = make([queuedExpense()]);
+		vi.mocked(answerMovement).mockImplementationOnce(async () => {
+			throw new Error("boom");
+		});
+		expect(await engine.bookMovement(op, { budgetMoves: true })).toEqual({
+			kind: "busy",
+		});
+		const alone = make([]);
+		vi.mocked(answerMovement).mockImplementationOnce(async () => {
+			throw new Error("boom");
+		});
+		expect(await alone.bookMovement(op, { budgetMoves: true })).toEqual({
+			kind: "online",
+			why: "engine_not_ready",
+		});
 	});
 });

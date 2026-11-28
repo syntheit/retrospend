@@ -689,6 +689,9 @@ export function createDeviceEngine(
 		};
 	};
 
+	/** Whose book and what instant a queued SET is replayed at. */
+	const overlayWho = () => ({ userId, now: new Date(now()) });
+
 	async function readWithPending<R>(
 		read: (view: Reader) => R | Promise<R>,
 	): Promise<R | null> {
@@ -701,6 +704,7 @@ export function createDeviceEngine(
 				options.pending?.entries() ?? [],
 				settledPull,
 				read,
+				overlayWho(),
 			);
 			// A pull that began during the read changed the rows under it.
 			return pullsBegun !== begun || status !== "ready" ? null : value;
@@ -717,8 +721,12 @@ export function createDeviceEngine(
 			if (disposed || status !== "ready") return null;
 			const begun = pullsBegun;
 			const entries = options.pending?.entries() ?? [];
-			const booked = await readOverlaid(store, entries, settledPull, (tx) =>
-				bookIn(tx, op, cursors, now(), entries),
+			const booked = await readOverlaid(
+				store,
+				entries,
+				settledPull,
+				(tx) => bookIn(tx, op, cursors, now(), entries),
+				overlayWho(),
 			).catch((error) => {
 				// A refusal is the domain's answer, not a fault: the server decides.
 				if (isDeviceRefusal(error)) return null;
@@ -737,8 +745,12 @@ export function createDeviceEngine(
 			if (disposed || status !== "ready") return null;
 			const begun = pullsBegun;
 			const entries = options.pending?.entries() ?? [];
-			const refusal = await readOverlaid(store, entries, settledPull, (tx) =>
-				bookIn(tx, op, cursors, now(), entries),
+			const refusal = await readOverlaid(
+				store,
+				entries,
+				settledPull,
+				(tx) => bookIn(tx, op, cursors, now(), entries),
+				overlayWho(),
 			).then(
 				() => null,
 				(error: unknown) => (isDeviceRefusal(error) ? (error as Error) : null),
@@ -814,8 +826,12 @@ export function createDeviceEngine(
 			if (disposed || status !== "ready") return null;
 			const begun = pullsBegun;
 			const entries = options.pending?.entries() ?? [];
-			const booked = await readOverlaid(store, entries, settledPull, (tx) =>
-				bookBulkIn(tx, op, cursors, now(), entries),
+			const booked = await readOverlaid(
+				store,
+				entries,
+				settledPull,
+				(tx) => bookBulkIn(tx, op, cursors, now(), entries),
+				overlayWho(),
 			).catch((error) => {
 				if (
 					error instanceof InvalidInputError ||

@@ -21,6 +21,13 @@ import {
 	type TextFreeTemplateRow,
 	templateWithoutText,
 } from "../templates";
+import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { BudgetUnreadable } from "../budget-book";
+import { storedRowOf } from "../movement-kit";
+import {
+	type DeviceMovementState,
+	deviceMovementState,
+} from "../movement-snapshot";
 import { applyChanges } from "../undo";
 import { differingColumns } from "../wealth-columns";
 import {
@@ -29,6 +36,7 @@ import {
 	type WealthTable,
 } from "../wealth-rows";
 import { sameColumnValue } from "../write-parity";
+import { rebookedRows } from "./movement-replay";
 
 // Writes the device has booked and the server has not shown back yet, read
 // as an overlay for the three readers that need them (the device preview, the
@@ -65,6 +73,13 @@ export interface MovementChange {
 	readonly id: string;
 	readonly before: null;
 	readonly after: TableRows["budgetMovements"];
+	/**
+	 * A SET only: the Assigned (minor units of the book currency) the write was
+	 * asked to reach. The row's amount is the delta the device computed for the
+	 * preview; the server computes its own at send, so the overlay replays the
+	 * SET to this target over the book as it stands (movement-replay.ts).
+	 */
+	readonly target?: number;
 }
 
 /**
@@ -348,10 +363,15 @@ const isBefore = (current: unknown, expected: unknown, table: TableName) =>
  * the template's for an entry that changed one (a confirm or skip answers with
  * the template's), the expense's otherwise.
  */
-export function replayEntry(tx: Writer, entry: PendingEntry) {
-	const versioned = ackedTableOf(entry.changes);
+export async function replayEntry(
+	tx: Tx,
+	entry: PendingEntry,
+	who?: OverlayWho,
+) {
+	const changes = who ? await rebasedChanges(tx, entry, who) : entry.changes;
+	const versioned = ackedTableOf(changes);
 	try {
-		applyChanges(tx, entry.changes as readonly RowChange[], "before", {
+		applyChanges(tx, changes as readonly RowChange[], "before", {
 			matches: isBefore,
 			rowFor: (c, current) => {
 				if (c.after === null) return null;
@@ -379,6 +399,58 @@ export function replayEntry(tx: Writer, entry: PendingEntry) {
 	}
 }
 
+/** Whose book the overlay reads and at what instant: what a queued SET needs to be replayed over the book as it stands. */
+export interface OverlayWho {
+	readonly userId: string;
+	readonly now: Date;
+}
+
+/**
+ * A queued SET's rows as the server will write them: the delta is recomputed
+ * against the Assigned the book holds at this point of the replay (the pulled
+ * rows and the entries before it), through the domain's assignRows. Without
+ * `who`, a budget that cannot be read, or a SET with no target, it replays as
+ * booked. A SET the domain would now refuse (the server refuses it at send and
+ * the entry parks) or that has nothing left to do writes no row.
+ */
+async function rebasedChanges(
+	tx: Tx,
+	entry: PendingEntry,
+	who: OverlayWho,
+): Promise<readonly PendingChange[]> {
+	const isSet = (c: PendingChange): c is MovementChange =>
+		c.table === "budgetMovements" &&
+		c.after.kind === "SET" &&
+		c.target !== undefined;
+	if (!entry.changes.some(isSet)) return entry.changes;
+	let state: DeviceMovementState | null;
+	try {
+		state = await deviceMovementState(tx, who.userId, who.now);
+	} catch (error) {
+		if (error instanceof BudgetUnreadable) return entry.changes;
+		throw error;
+	}
+	if (!state) return entry.changes;
+	const book = state;
+	return entry.changes.flatMap((c): PendingChange[] => {
+		if (!isSet(c) || tx.get("budgetMovements", c.id) !== undefined) return [c];
+		try {
+			return rebookedRows(c.after, c.target, book).map(
+				(row): MovementChange => ({
+					table: "budgetMovements",
+					id: row.id,
+					before: null,
+					after: storedRowOf(row, book.bookId, book.snapshot.currency),
+					target: c.target as number,
+				}),
+			);
+		} catch (error) {
+			if (error instanceof EnvelopeError) return [];
+			throw error;
+		}
+	});
+}
+
 /** Thrown after the read ran, so its transaction rolls back instead of committing. */
 class Discard extends Error {}
 
@@ -391,12 +463,14 @@ export async function readOverlaid<R>(
 	entries: readonly PendingEntry[],
 	settledPull: number,
 	read: (view: Tx) => R | Promise<R>,
+	/** Needed to replay a queued SET over the book as it stands; without it a SET replays as booked. */
+	who?: OverlayWho,
 ): Promise<R> {
 	let result: { value: R } | undefined;
 	try {
 		await store.transaction(async (tx) => {
 			for (const entry of entries)
-				if (countsInOverlay(entry, settledPull)) replayEntry(tx, entry);
+				if (countsInOverlay(entry, settledPull)) await replayEntry(tx, entry, who);
 			result = { value: await read(tx) };
 			throw new Discard();
 		});

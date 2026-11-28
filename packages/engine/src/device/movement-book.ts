@@ -7,6 +7,7 @@ import {
 	EnvelopeError,
 	type EnvelopeErrorCode,
 } from "@retrospend/domain/envelope/errors";
+import { toMinor } from "@retrospend/domain/envelope/units";
 import { recordWrite, type WriteFn } from "../local-db";
 import {
 	MovementBodyError,
@@ -57,12 +58,19 @@ export const movementTargetOf = (op: MovementOp): string =>
 
 /** What the engine answers a movement with. */
 export type MovementAnswer =
-	/** Booked as it will be sent: the rows the entry keeps, and the RC-5 answer the sheet shows (Left before and after of each envelope moved, To assign before and after). A zero-delta SET books no rows (`booked.changes` is empty) and the server writes none either. */
+	/** Booked as it will be sent: the rows the entry keeps, and the RC-5 answer the sheet shows (Left before and after of each envelope moved, To assign before and after). */
 	| {
 			readonly kind: "booked";
 			readonly booked: BookedWrite;
 			readonly result: MovementResult;
 	  }
+	/**
+	 * Nothing to do: the write has nothing to write (a SET to the Assigned the
+	 * envelope already has, or a retry of rows already stored). Never queue it:
+	 * the server writes no row either, and an entry with no rows would make
+	 * later movements wait on it. `result` shows the same Left before and after.
+	 */
+	| { readonly kind: "unchanged"; readonly result: MovementResult }
 	/** The server's to do and nothing waits ahead of it: send it now. `why` is the first thing that kept it off the device. */
 	| {
 			readonly kind: "online";
@@ -122,10 +130,24 @@ export async function bookMovementIn(
 ): Promise<{ booked: BookedWrite; result: MovementResult }> {
 	const { id, write } = movementPlanOf(op, who);
 	const { value, undo } = await recordWrite(tx, id, write);
+	// A SET keeps the Assigned it was asked to reach: its delta is the server's call at send.
+	const target =
+		op.kind === "assign" && op.body.mode === "set"
+			? toMinor(
+					op.body.items[0]?.amount ?? "0",
+					value.toAssign.before.currency,
+				)
+			: undefined;
 	return {
 		booked: {
 			bookedAt: who.now.getTime(),
-			changes: bookedChangesOf(undo),
+			changes: bookedChangesOf(undo).map((c) =>
+				c.table === "budgetMovements" &&
+				c.after.kind === "SET" &&
+				target !== undefined
+					? { ...c, target }
+					: c,
+			),
 			changed: [],
 			base: null,
 		},
@@ -203,7 +225,9 @@ export async function answerMovement(
 			if (waiting === "busy") return { kind: "busy" } as const;
 			try {
 				const { booked, result } = await bookMovementIn(tx, op, deps);
-				return { kind: "booked", booked, result } as const;
+				return booked.changes.length === 0
+					? ({ kind: "unchanged", result } as const)
+					: ({ kind: "booked", booked, result } as const);
 			} catch (error) {
 				const answer = answerOf(error);
 				if (!answer) throw error;
@@ -213,5 +237,6 @@ export async function answerMovement(
 					: answer;
 			}
 		},
+		deps,
 	);
 }
