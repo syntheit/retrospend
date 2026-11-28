@@ -26,9 +26,16 @@ jest.mock("@/ui/TextField", () => {
 	const { Pressable } = require("react-native");
 	return {
 		FieldLabel: () => null,
-		TextField: ({ label, onChangeText }: Record<string, unknown>) => (
+		TextField: ({
+			label,
+			onChangeText,
+			invalid,
+			maxLength,
+		}: Record<string, unknown>) => (
 			<Pressable
 				accessibilityLabel={label as string}
+				invalid={invalid}
+				maxLength={maxLength}
 				onChangeText={onChangeText}
 			/>
 		),
@@ -116,6 +123,21 @@ describe("a category the server refused for its name", () => {
 		expect(off()).toBe(true);
 		type(tree, "Name", "gifts");
 		expect(off()).toBe(false);
+	});
+
+	it("the field is invalid with the taken note while the name is the refused one, and limited to the schema's length", async () => {
+		const { tree } = await parkedCreate();
+		const field = () =>
+			tree.root.findAll(
+				(n) => n.props.accessibilityLabel === "Name" && "invalid" in n.props,
+			)[0];
+		const taken = "You already have a category with this name.";
+		expect(field()?.props.invalid).toBe(true);
+		expect(field()?.props.maxLength).toBe(64);
+		expect(words(tree)).toContain(taken);
+		type(tree, "Name", "Presents");
+		expect(field()?.props.invalid).toBe(false);
+		expect(words(tree)).not.toContain(taken);
 	});
 
 	it("Rename sends the same category under the new name, as typed, and the row goes", async () => {

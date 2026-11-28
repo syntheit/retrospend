@@ -47,8 +47,14 @@ export const categoryVersionSchema = z.int().min(0).meta({
 		"The category's version. It moves when its name, color, icon or excludeByDefault changes, not when expenses are filed under it or moved.",
 });
 
+/** The longest category name, as typed: the one owner of the limit (the phone checks it too). */
+export const CATEGORY_NAME_MAX = 64;
+
 /** Stored as typed (rule 6.4); only a name that is blank once trimmed is refused. */
-export const categoryNameSchema = userText("category.name", 64).refine(
+export const categoryNameSchema = userText(
+	"category.name",
+	CATEGORY_NAME_MAX,
+).refine(
 	(value) => value.trim().length > 0,
 	{ message: "Category name is required" },
 );

@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { CATEGORY_NAME_MAX } from "@retrospend/api-contract/categories";
 import { isBlankCategoryName } from "@retrospend/domain/category-name";
 import type { CacheKey } from "@/features/read/loadCached";
 import type { SeenCategory } from "./deviceCategories";
@@ -35,9 +36,13 @@ export function draftOf(category: Category | null): CategoryDraft {
 	};
 }
 
-/** A name is stored as typed: only one that is blank once trimmed, or longer than 64, is refused. */
+/** A name is stored as typed: only one that is blank once trimmed, or longer than the schema's limit, is refused. */
+export function categoryNameValid(name: string): boolean {
+	return !isBlankCategoryName(name) && name.length <= CATEGORY_NAME_MAX;
+}
+
 export function draftValid(draft: CategoryDraft): boolean {
-	return !isBlankCategoryName(draft.name) && draft.name.length <= 64;
+	return categoryNameValid(draft.name);
 }
 
 /**

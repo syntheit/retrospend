@@ -1,11 +1,11 @@
-import {
-	isBlankCategoryName,
-	sameCategoryName,
-} from "@retrospend/domain/category-name";
+import { CATEGORY_NAME_MAX } from "@retrospend/api-contract/categories";
+import { sameCategoryName } from "@retrospend/domain/category-name";
 import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
+import { categoryNameValid } from "@/features/settings/categories/source";
+import { Note } from "@/features/write/parts";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import { useFormatMoney } from "@/lib/money";
 import { useTheme } from "@/theme";
@@ -85,11 +85,7 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 	/** A name that is not blank, fits, and is not the one the server refused. */
 	const renamable = (entry: ParkedEntry) => {
 		const text = newName(entry);
-		return (
-			!isBlankCategoryName(text) &&
-			text.length <= 64 &&
-			!sameCategoryName(text, entry.title)
-		);
+		return categoryNameValid(text) && !sameCategoryName(text, entry.title);
 	};
 
 	/** The way out of a name taken: the same write under the name typed, back in line. */
@@ -180,20 +176,31 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 							) : null}
 						</View>
 						<Text tone="fg2" variant="small">
-							{entry.nameTaken ? tg("taken") : t(lineOf(entry))}
+							{t(lineOf(entry))}
 						</Text>
 					</View>
 					{entry.nameTaken ? (
 						<TextField
 							autoCapitalize="sentences"
+							invalid={sameCategoryName(newName(entry), entry.title)}
 							label={tg("name")}
+							maxLength={CATEGORY_NAME_MAX}
 							onChangeText={(text) =>
 								setTyped((all) => ({ ...all, [entry.clientId]: text }))
 							}
 							value={newName(entry)}
 						/>
 					) : null}
-					<View style={{ flexDirection: "row", alignItems: "center" }}>
+					{entry.nameTaken && sameCategoryName(newName(entry), entry.title) ? (
+						<Note tone="attention">{tg("taken")}</Note>
+					) : null}
+					<View
+						style={{
+							flexDirection: "row",
+							alignItems: "center",
+							flexWrap: "wrap",
+						}}
+					>
 						{retrying === entry.clientId ? (
 							<LoadingIndicator size={space[6]} />
 						) : null}
