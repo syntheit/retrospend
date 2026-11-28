@@ -86,6 +86,10 @@ const WIRE: { [E in keyof WireOf]?: Partial<WireOf[E]> } = {
 		fromEnvelopeId: null,
 		toEnvelopeId: "env-1",
 		amount: "1200.25",
+		kind: "ASSIGN",
+		batchId: null,
+		revertsId: null,
+		sourceExpenseId: null,
 	},
 	bookPeriods: {
 		id: "bp-1",
@@ -201,6 +205,10 @@ describe("applySyncPage, the book family", () => {
 			fromEnvelopeId: null,
 			toEnvelopeId: "env-1",
 			amount: "1200.25",
+			kind: "ASSIGN",
+			batchId: null,
+			revertsId: null,
+			sourceExpenseId: null,
 		});
 		expect(store.get("bookPeriods", "bp-1")).toMatchObject({
 			fromMonth: 202603,
@@ -235,6 +243,41 @@ describe("applySyncPage, the book family", () => {
 			countedFromUnits: "0",
 			countedToUnits: "0",
 			note: null,
+		});
+	});
+
+	it("a movement keeps its kind, batch, reverted id and source expense, and keeps null as null", async () => {
+		const store = new MemoryStore();
+		const items = [
+			wire("budgetMovements", {
+				id: "m-undo",
+				kind: "UNDO",
+				batchId: "batch-9",
+				revertsId: "m-orig",
+				sourceExpenseId: "x-9",
+			}),
+			wire("budgetMovements", {
+				id: "m-plain",
+				kind: "RULE",
+				batchId: null,
+				revertsId: null,
+				sourceExpenseId: null,
+			}),
+		];
+		await store.transaction((tx) =>
+			applySyncPage(tx, "budgetMovements", { items, ...none }),
+		);
+		expect(store.get("budgetMovements", "m-undo")).toMatchObject({
+			kind: "UNDO",
+			batchId: "batch-9",
+			revertsId: "m-orig",
+			sourceExpenseId: "x-9",
+		});
+		expect(store.get("budgetMovements", "m-plain")).toMatchObject({
+			kind: "RULE",
+			batchId: null,
+			revertsId: null,
+			sourceExpenseId: null,
 		});
 	});
 

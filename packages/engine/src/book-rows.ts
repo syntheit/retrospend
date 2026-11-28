@@ -99,6 +99,21 @@ export interface MonthCloseRow extends WithId {
 	readonly summary: CloseSummary;
 }
 
+/**
+ * What a movement row keeps of the wire beyond the domain's MovementRow: the
+ * columns the device's own movement writes read (the kind, the batch a row
+ * belongs to, the movement it takes back and the expense it came from). The
+ * domain port stays as it is, since no figure reads them: groupMovements sums
+ * by month, source and target only.
+ */
+export interface MovementDetail {
+	/** The contract's movement kind (ASSIGN, MOVE, UNDO and the rest). */
+	readonly kind: string;
+	readonly batchId: string | null;
+	readonly revertsId: string | null;
+	readonly sourceExpenseId: string | null;
+}
+
 /** The budget's half of a move between the budget and Wealth. */
 export interface WealthTransferRow extends WithId {
 	readonly bookId: string;

@@ -32,6 +32,7 @@ import type {
 	ExpenseBookDetail,
 	LegDetail,
 	MonthCloseRow,
+	MovementDetail,
 	PayoffPlanRow,
 	TransferRow,
 	WealthTransferRow,
@@ -163,7 +164,9 @@ export interface TableRows {
 	rateSwitches: RateSwitchRow & WithId;
 	rates: Readonly<StoredRateRow> & WithId;
 	rateSync: RateSyncRow;
-	budgetMovements: Readonly<MovementRow> & WithId & { readonly bookId: string };
+	budgetMovements: Readonly<MovementRow> &
+		WithId &
+		MovementDetail & { readonly bookId: string };
 	recurringTemplates: Readonly<RecurringTemplateRow> & TemplateDetail;
 	categories: CategoryRow;
 	owed: OwedRow;
