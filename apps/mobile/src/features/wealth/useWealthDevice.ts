@@ -4,6 +4,7 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { useSettleToast } from "@/features/recurring/useSettle";
 import { wireAmount } from "@/features/write/amount";
+import { useServerWritesFlag } from "@/features/write/useServerWritesFlag";
 import { type UndoFamily, useUndoToast } from "@/features/write/useUndoToast";
 import type { SeenAccount, WealthAnswer, WealthDevice } from "./deviceWealth";
 import type { Account } from "./source";
@@ -14,6 +15,8 @@ import { cachedWealthWrites, wealthWritesOn } from "./wealthFlag";
 // missing and the sheet writes online as it always did), the account as the
 // device sees it, and the toast that ends a write.
 
+const WEALTH_FLAG = { cached: cachedWealthWrites, ask: wealthWritesOn };
+
 /**
  * The device's write side for account and transfer writes, or null: the flag
  * is off, no engine runs yet, nothing is signed in, or the server does not say
@@ -23,26 +26,7 @@ import { cachedWealthWrites, wealthWritesOn } from "./wealthFlag";
 export function useWealthDevice(active: boolean): WealthDevice | null {
 	const { api, local } = useSession();
 	const writes = api ? deviceWrites(api) : null;
-	const [on, setOn] = useState(false);
-	const engine = writes !== null;
-	useEffect(() => {
-		// Each opening asks again: what an earlier opening heard is not kept.
-		setOn(false);
-		if (!active || !api || !local || !engine) return;
-		let live = true;
-		let answered = false;
-		void cachedWealthWrites(local.cache).then((cached) => {
-			// The cache is only for before the server answers: never over it.
-			if (live && !answered) setOn(cached);
-		});
-		void wealthWritesOn(api, local.cache).then((now) => {
-			answered = true;
-			if (live) setOn(now);
-		});
-		return () => {
-			live = false;
-		};
-	}, [active, api, local, engine]);
+	const on = useServerWritesFlag(active, WEALTH_FLAG);
 	return api && local && writes && on
 		? { api, outbox: local.outbox, writes, wealthWrites: true }
 		: null;

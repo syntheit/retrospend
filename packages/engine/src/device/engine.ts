@@ -144,6 +144,13 @@ export interface DeviceEngine extends DeviceReads {
 	 */
 	book(op: WriteOp): Promise<BookedWrite | null>;
 	/**
+	 * The refusal `book(op)` met, for a screen that shows it instead of writing
+	 * online: the domain's own error (name taken, id taken, "Sync first"), run
+	 * over the same overlay. Null when the op books, or when the device is not
+	 * ready or fails some other way (nothing is said to be refused on a guess).
+	 */
+	bookRefusal(op: WriteOp): Promise<Error | null>;
+	/**
 	 * The body that saves the expense again as the last pull left it, with no
 	 * pending write laid over it, and the version it is checked against (Try
 	 * again on a parked edit). Null when the row is not there, was booked on the
@@ -692,6 +699,25 @@ export function createDeviceEngine(
 		}
 	}
 
+	async function bookRefusal(op: WriteOp): Promise<Error | null> {
+		try {
+			await ready;
+			if (disposed || status !== "ready") return null;
+			const begun = pullsBegun;
+			const entries = options.pending?.entries() ?? [];
+			const refusal = await readOverlaid(store, entries, settledPull, (tx) =>
+				bookIn(tx, op, cursors, now(), entries),
+			).then(
+				() => null,
+				(error: unknown) => (isDeviceRefusal(error) ? (error as Error) : null),
+			);
+			return pullsBegun !== begun || status !== "ready" ? null : refusal;
+		} catch (error) {
+			warn("refusal read failed", (error as Error)?.name);
+			return null;
+		}
+	}
+
 	async function bookBulk(op: BulkOp): Promise<BulkBooked | null> {
 		try {
 			await ready;
@@ -912,6 +938,7 @@ export function createDeviceEngine(
 		},
 		readWithPending,
 		book,
+		bookRefusal,
 		storedRebase,
 		storedAccount,
 		storedCategory,

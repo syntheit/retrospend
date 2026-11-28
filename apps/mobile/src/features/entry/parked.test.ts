@@ -1,5 +1,6 @@
 import type { OutboxEntry } from "@/data/outbox";
 import { parkedFrom, rebases } from "./parked-entry";
+import { PARKED_NAME_TAKEN } from "./send";
 
 const entry = (payload: unknown, lastError: string | null): OutboxEntry => ({
 	clientId: "c1",
@@ -59,7 +60,25 @@ describe("parkedFrom", () => {
 			kind: "create",
 			gone: false,
 			retryable: true,
+			nameTaken: false,
 		});
+	});
+
+	it("marks only a category the server refused for its name", () => {
+		const category = (lastError: string, entity = "categories") =>
+			({
+				...entry({ name: "Gifts" }, lastError),
+				entity,
+			}) as OutboxEntry;
+		expect(parkedFrom(category(PARKED_NAME_TAKEN))).toMatchObject({
+			title: "Gifts",
+			nameTaken: true,
+		});
+		expect(parkedFrom(category("category_changed")).nameTaken).toBe(false);
+		// The same word on another entity is no category name.
+		expect(parkedFrom(category(PARKED_NAME_TAKEN, "recurring")).nameTaken).toBe(
+			false,
+		);
 	});
 
 	it("reads a split expense's description as its title", () => {

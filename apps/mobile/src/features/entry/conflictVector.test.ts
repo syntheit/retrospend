@@ -93,6 +93,8 @@ async function phone(rows: Record<string, unknown>[]) {
 		storedCategory: (id) => engine.storedCategory(id),
 		chainOnCategory: async () => [],
 		categoryHeld: async () => false,
+		categoryRefusal: async () => null,
+		overlayCategories: async () => null,
 		overlayAccount: async () => null,
 		absentSince: (id, pull) => engine.absentSince(id, pull),
 		templateSince: (id, pull, dueAt, expenseId) =>
