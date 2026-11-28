@@ -58,6 +58,8 @@ import {
 import {
 	type AccountSeen,
 	accountSeenOf,
+	type CategorySeen,
+	categorySeenOf,
 	type Rebase,
 	rebaseOf,
 	type TemplateSeen,
@@ -157,10 +159,12 @@ export interface DeviceEngine extends DeviceReads {
 	absentSince(
 		id: string,
 		pull: number,
-		table?: "expenses" | "accounts" | "transfers",
+		table?: "expenses" | "accounts" | "transfers" | "categories",
 	): Promise<boolean>;
 	/** The account as the store holds it, without a pending write laid over it; null when it is not there. */
 	storedAccount(id: string): Promise<AccountSeen | null>;
+	/** The category as the store holds it (its version), without a pending write laid over it; null when it is not there or has no version. */
+	storedCategory(id: string): Promise<CategorySeen | null>;
 	/**
 	 * The recurring template as a pull that began after pull number `pull` and
 	 * has finished left it (see `TemplateSeen`), for a parked confirm or skip
@@ -797,7 +801,7 @@ export function createDeviceEngine(
 	async function absentSince(
 		id: string,
 		pull: number,
-		table: "expenses" | "accounts" | "transfers" = "expenses",
+		table: "expenses" | "accounts" | "transfers" | "categories" = "expenses",
 	): Promise<boolean> {
 		if (settledPull <= pull) return false;
 		return (await readStored((view) => !view.get(table, id))) === true;
@@ -805,6 +809,9 @@ export function createDeviceEngine(
 
 	const storedAccount = (id: string) =>
 		readStored((view) => accountSeenOf(view, id));
+
+	const storedCategory = (id: string) =>
+		readStored((view) => categorySeenOf(view, id));
 
 	async function templateSince(
 		id: string,
@@ -907,6 +914,7 @@ export function createDeviceEngine(
 		book,
 		storedRebase,
 		storedAccount,
+		storedCategory,
 		absentSince,
 		templateSince,
 		planPoster,

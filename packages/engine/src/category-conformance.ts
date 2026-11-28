@@ -16,28 +16,12 @@ import { expectEqual } from "./conformance";
 import { seededStore } from "./local-expense-create";
 import { OWED_ID, type Reader, type TableRows } from "./port";
 import { readDeviceFigures } from "./registry";
-import {
-	byKey,
-	type Columns,
-	differing,
-	exact,
-	sameDecimal,
-} from "./wealth-columns";
+import { CATEGORY_COLUMNS } from "./category-columns";
+import { differing, sameDecimal } from "./wealth-columns";
 import { sameColumnValue } from "./write-parity";
 import type { ExpectedCategoryState } from "./category-vector-types";
 
 type CategoryRow = TableRows["categories"];
-
-/** One comparison per column of a category row: a column added to the row fails to compile until it is named here. */
-export const CATEGORY_COLUMNS: Columns<CategoryRow> = {
-	id: byKey,
-	kind: exact,
-	name: exact,
-	color: exact,
-	icon: exact,
-	excludeByDefault: exact,
-	version: exact,
-};
 
 /** The expense columns a category's default can decide, plus what the vector derived by hand. */
 const EXPENSE_COLUMNS = [

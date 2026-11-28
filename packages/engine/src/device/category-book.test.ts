@@ -38,9 +38,11 @@ import {
 	type CategoryCreateBody,
 	chainOnCategory,
 	entryRowsNamingCategory,
+	holdsCategory,
 	refuseCategoryUncreate,
 } from "./category-book";
 import { createDeviceEngine, type DeviceEngine } from "./engine";
+import { categorySeenOf } from "./rebase";
 import { cursor, expense, fakeDeviceApi } from "./fake-api";
 import { createExpense, EXPENSE_CREATE } from "../expense-create";
 import { type PendingEntry, type PendingSource, readOverlaid } from "./pending";
@@ -740,5 +742,44 @@ describe("a category made on the device is taken back through the store", () => 
 		);
 		await expect(db.undo(undo)).rejects.toBeInstanceOf(ConflictError);
 		expect(store.get("categories", FOOD)?.icon).toBe("cart");
+	});
+});
+
+describe("holdsCategory and the stored version", () => {
+	it("is refuseCategoryUncreate as a yes or no: an entry that files an expense into it holds it", () => {
+		const held: PendingEntry = {
+			clientId: "e1",
+			entity: "expenses",
+			targetId: uuid(10),
+			payload: { categoryId: GIFTS },
+			bookedAt: NOW,
+			changes: [],
+			changed: [],
+			parked: false,
+			unbooked: "no_rate",
+		};
+		expect(holdsCategory([held], GIFTS)).toBe(true);
+		expect(holdsCategory([held], FOOD)).toBe(false);
+		expect(holdsCategory([], GIFTS)).toBe(false);
+	});
+
+	it("reads the version of a pulled category, and nothing for a row with none or a missing row", async () => {
+		const store = await open();
+		await store.transaction((tx) =>
+			tx.put("categories", {
+				id: uuid(9),
+				kind: "EXPENSE",
+				name: "Old",
+				color: "teal",
+				icon: null,
+				excludeByDefault: false,
+			} as unknown as CategoryRow),
+		);
+		await readOverlaid(store, [], 0, (tx) => {
+			expect(categorySeenOf(tx, FOOD)).toEqual({ version: 2 });
+			expect(categorySeenOf(tx, BILLS)).toEqual({ version: 0 });
+			expect(categorySeenOf(tx, uuid(9))).toBeNull();
+			expect(categorySeenOf(tx, GIFTS)).toBeNull();
+		});
 	});
 });
