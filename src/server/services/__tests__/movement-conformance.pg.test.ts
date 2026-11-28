@@ -25,7 +25,11 @@
  *   only min(Left, assigned there, To assign gave there) = 1_000_000 goes back.
  */
 import { BUDGET_REASON_OF } from "@retrospend/api-contract/errors";
-import type { EnvelopeErrorCode } from "@retrospend/domain/envelope/errors";
+import {
+	EnvelopeCapError,
+	EnvelopeError,
+	type EnvelopeErrorCode,
+} from "@retrospend/domain/envelope/errors";
 import { fromMinor } from "@retrospend/domain/envelope/units";
 import { currencyDecimals } from "@retrospend/domain/money";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -576,7 +580,11 @@ async function runStep(w: World, currency: string, step: Step) {
 			code: EnvelopeErrorCode;
 			availableMinor?: number;
 		};
-		expect(error.name).toBe("EnvelopeError");
+		// Only the movement cap is an EnvelopeCapError, the one error that carries availableMinor.
+		expect(error).toBeInstanceOf(EnvelopeError);
+		expect(error instanceof EnvelopeCapError).toBe(
+			want.refuse.availableMinor !== undefined,
+		);
 		expect(error.code).toBe(want.refuse.code);
 		expect(error.availableMinor).toBe(want.refuse.availableMinor);
 		// The server's words, its stable reason, and availableMinor on a cap.
