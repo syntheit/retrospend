@@ -46,6 +46,7 @@ export function CategoriesScreen() {
 	const all = useDeviceCategories(
 		state.status === "ready" ? state.data : null,
 		device,
+		reload,
 	);
 	const end = useCategoryEnd();
 	const toast = useToast();

@@ -1,11 +1,15 @@
 import { categoryTone } from "@retrospend/domain/category-tone";
 import type { CategoryRow } from "@retrospend/engine";
-import { categoriesWithDevice } from "./deviceList";
+import type { AckedEntry, OutboxEntry } from "@/data/outbox";
+import { categoriesWithDevice, type DeviceView } from "./deviceList";
 import type { Category } from "./source";
 
-// The listed rows under the device's view: its fields win, the server's count
-// and version stay, a create not sent yet is added, a row only the list holds
-// stays, and the order is by name.
+// The listed rows under the device's view. The device's fields show only where
+// the phone holds a write for the row (to send, parked, or acked and not
+// pulled) and the store stands on the version the list shows; the version is
+// the highest the server is known to have said; a row the list lacks shows
+// only for a create the phone holds. Versions by hand: list 4, a toggle acked
+// at 5, another device's change at 5.
 const listed = (id: string, name: string, over: Partial<Category> = {}) =>
 	({
 		id,
@@ -30,34 +34,47 @@ const device = (id: string, name: string, over: Partial<CategoryRow> = {}) =>
 		version: 99,
 		...over,
 	}) as CategoryRow;
+const entry = (
+	targetId: string,
+	kind: "create" | "update",
+	over: Partial<OutboxEntry> = {},
+) =>
+	({
+		clientId: `e-${targetId}-${kind}`,
+		entity: "categories",
+		kind,
+		targetId,
+		state: "pending",
+		...over,
+	}) as OutboxEntry;
+const acked = (targetId: string, kind: "create" | "update", version: string) =>
+	({
+		...entry(targetId, kind),
+		ack: { version, pull: 1 },
+	}) as unknown as AckedEntry;
+const view = (over: Partial<DeviceView> = {}): DeviceView => ({
+	overlay: [],
+	stored: new Map(),
+	open: [],
+	acked: [],
+	...over,
+});
 
 describe("categoriesWithDevice", () => {
-	it("adds a create not sent yet, with no expenses and the device's version", () => {
-		const out = categoriesWithDevice(
-			[listed("a", "Food")],
-			[device("a", "Food"), device("n", "Gifts", { version: 0 })],
-		);
-		expect(out.map((c) => c.name)).toEqual(["Food", "Gifts"]);
-		expect(out[1]).toMatchObject({
-			id: "n",
-			expenseCount: 0,
-			version: 0,
-			kind: "expense",
-			tone: categoryTone("pink"),
-		});
-	});
-
-	it("shows a rename, an icon and the count switch from the device, keeping the server's count and version", () => {
+	it("shows a pending local rename, icon and count switch on the same base, keeping the server's count and version", () => {
 		const [row] = categoriesWithDevice(
 			[listed("a", "Gifts")],
-			[
-				device("a", "Presents", {
-					icon: "Gift",
-					color: "teal",
-					excludeByDefault: true,
-					version: 99,
-				}),
-			],
+			view({
+				overlay: [
+					device("a", "Presents", {
+						icon: "Gift",
+						color: "teal",
+						excludeByDefault: true,
+					}),
+				],
+				stored: new Map([["a", 4]]),
+				open: [entry("a", "update")],
+			}),
 		);
 		expect(row).toMatchObject({
 			name: "Presents",
@@ -65,16 +82,149 @@ describe("categoriesWithDevice", () => {
 			color: "teal",
 			excludeByDefault: true,
 			expenseCount: 3,
-			// The version a write is checked against is the server's, never the placeholder.
 			version: 4,
 		});
 		expect(row?.tone).toBe(categoryTone("teal"));
 	});
 
-	it("keeps a listed row the device does not hold, keeps the listed name when the device has none, and sorts by name", () => {
+	it("a parked entry counts as held, and so does one acked and not pulled", () => {
+		for (const held of [
+			{ open: [entry("a", "update", { state: "conflict" })] },
+			{ acked: [acked("a", "update", "5")] },
+		]) {
+			const [row] = categoriesWithDevice(
+				[listed("a", "Gifts")],
+				view({
+					overlay: [device("a", "Presents")],
+					stored: new Map([["a", 4]]),
+					...held,
+				}),
+			);
+			expect(row?.name).toBe("Presents");
+		}
+	});
+
+	it("shows the list's values when another device renamed and toggled it (list 5, the store still 4)", () => {
+		const [row] = categoriesWithDevice(
+			[listed("a", "Gifts", { version: 5, excludeByDefault: true })],
+			view({
+				overlay: [device("a", "Presents", { excludeByDefault: false })],
+				stored: new Map([["a", 4]]),
+				open: [entry("a", "update")],
+			}),
+		);
+		expect(row).toMatchObject({
+			name: "Gifts",
+			excludeByDefault: true,
+			version: 5,
+		});
+	});
+
+	it("shows the list's row when the phone holds no write for it, whatever the store says", () => {
+		const [row] = categoriesWithDevice(
+			[listed("a", "Gifts")],
+			view({
+				overlay: [device("a", "Presents")],
+				stored: new Map([["a", 4]]),
+			}),
+		);
+		expect(row?.name).toBe("Gifts");
+	});
+
+	it("never rests on a version older than an ack or the store: the highest the server said", () => {
+		const base = { overlay: [], stored: new Map([["a", 4]]) };
+		expect(
+			categoriesWithDevice(
+				[listed("a", "Gifts")],
+				view({ ...base, acked: [acked("a", "update", "5")] }),
+			)[0]?.version,
+		).toBe(5);
+		expect(
+			categoriesWithDevice(
+				[listed("a", "Gifts")],
+				view({ ...base, stored: new Map([["a", 6]]) }),
+			)[0]?.version,
+		).toBe(6);
+		// An ack that named no version, or the device's placeholder, moves nothing.
+		expect(
+			categoriesWithDevice(
+				[listed("a", "Gifts")],
+				view({
+					overlay: [device("a", "Gifts", { version: 99 })],
+					stored: new Map([["a", 4]]),
+					acked: [{ ...acked("a", "update", "x") }],
+					open: [entry("a", "update")],
+				}),
+			)[0]?.version,
+		).toBe(4);
+	});
+
+	it("adds a create to send or parked, with no expenses", () => {
+		for (const state of ["pending", "conflict"] as const) {
+			const out = categoriesWithDevice(
+				[listed("a", "Food")],
+				view({
+					overlay: [device("a", "Food"), device("n", "Gifts", { version: 0 })],
+					stored: new Map([["a", 4]]),
+					open: [entry("n", "create", { state })],
+				}),
+			);
+			expect(out.map((c) => c.name)).toEqual(["Food", "Gifts"]);
+			expect(out[1]).toMatchObject({
+				id: "n",
+				expenseCount: 0,
+				version: 0,
+				kind: "expense",
+			});
+		}
+	});
+
+	it("shows a create acked and not pulled yet, with the ack's version", () => {
+		const out = categoriesWithDevice(
+			[],
+			view({
+				overlay: [device("n", "Gifts", { version: 0 })],
+				acked: [acked("n", "create", "0")],
+			}),
+		);
+		expect(out).toMatchObject([{ id: "n", name: "Gifts", version: 0 }]);
+	});
+
+	it("never brings back a row the web deleted: the stale store holds it and the phone holds no create", () => {
+		const out = categoriesWithDevice(
+			[listed("a", "Food")],
+			view({
+				overlay: [device("a", "Food"), device("gone", "Old")],
+				stored: new Map([
+					["a", 4],
+					["gone", 2],
+				]),
+				// Even a finished edit of it does not make it a create.
+				acked: [acked("gone", "update", "3")],
+			}),
+		);
+		expect(out.map((c) => c.id)).toEqual(["a"]);
+	});
+
+	it("shows nothing for a create the device cannot read the name of", () => {
+		const out = categoriesWithDevice(
+			[],
+			view({
+				overlay: [device("n", "")],
+				open: [entry("n", "create")],
+			}),
+		);
+		expect(out).toEqual([]);
+	});
+
+	it("keeps the listed name when the device has none, and sorts by name", () => {
 		const out = categoriesWithDevice(
 			[listed("a", "Zoo"), listed("b", "Bills"), listed("c", "Food")],
-			[device("c", ""), device("n", "Art")],
+			view({
+				overlay: [device("c", ""), device("n", "Art")],
+				stored: new Map([["c", 4]]),
+				open: [entry("c", "update"), entry("n", "create")],
+			}),
 		);
 		expect(out.map((c) => c.name)).toEqual(["Art", "Bills", "Food", "Zoo"]);
 	});
@@ -82,13 +232,11 @@ describe("categoriesWithDevice", () => {
 	it("reads an income category as income", () => {
 		const [row] = categoriesWithDevice(
 			[],
-			[device("i", "Pay", { kind: "INCOME" })],
+			view({
+				overlay: [device("i", "Pay", { kind: "INCOME" })],
+				open: [entry("i", "create")],
+			}),
 		);
 		expect(row?.kind).toBe("income");
-	});
-
-	it("is the listed rows when the device holds nothing", () => {
-		const rows = [listed("a", "Food")];
-		expect(categoriesWithDevice(rows, [])).toEqual(rows);
 	});
 });
