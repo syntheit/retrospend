@@ -3,7 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { transportFor } from "@/data/transport";
-import { categoryOffer } from "@/features/settings/categories/rebaseCategory";
+import {
+	categoryOffer,
+	type RenameResult,
+	renameParkedCategory,
+} from "@/features/settings/categories/rebaseCategory";
 import { accountOffer } from "@/features/wealth/rebaseAccount";
 import { subscribeEntryChanges } from "./events";
 import { type ParkedEntry, parkedFrom } from "./parked-entry";
@@ -215,5 +219,29 @@ export function useParkedEntries() {
 		[local, refresh],
 	);
 
-	return { entries, retry, rebase, discard };
+	/**
+	 * The way out of a category name taken: the same write under a new name,
+	 * back in line and sent. `refused` when the device holds that name too.
+	 */
+	const rename = useCallback(
+		async (clientId: string, name: string): Promise<RenameResult> => {
+			const writes = api ? deviceWrites(api) : null;
+			if (!local || !api || !writes) return { status: "not_parked" };
+			const result = await renameParkedCategory({
+				outbox: local.outbox,
+				writes,
+				clientId,
+				name,
+			});
+			if (result.status === "renamed") {
+				forgetNotFound(clientId);
+				await flushEntries(local.outbox, api, transportFor(api));
+			}
+			refresh();
+			return result;
+		},
+		[api, local, refresh],
+	);
+
+	return { entries, retry, rebase, rename, discard };
 }

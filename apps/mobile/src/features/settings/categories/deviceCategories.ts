@@ -1,6 +1,8 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type {
 	CategoryCreateBody,
+	CategoryOp,
+	CategoryRefusalReason,
 	CategoryUpdateBody,
 } from "@retrospend/engine/device";
 import type { DeviceWrites } from "@/data/device-engine";
@@ -37,7 +39,7 @@ export interface CategoryDevice {
 	categoryWrites: boolean;
 }
 
-/** Where a category write ended up. Nothing is queued for the last five. */
+/** Where a category write ended up. Nothing is queued for the last six. */
 export type CategoryAnswer =
 	/** The server has it; the token undoes it. */
 	| { settled: "synced"; clientId: string; undo: UndoRef | null }
@@ -45,8 +47,10 @@ export type CategoryAnswer =
 	| { settled: "queued"; clientId: string }
 	/** The server refused it: it stays under Couldn't sync. */
 	| { settled: "parked"; clientId: string }
-	/** Not booked on the device: write it online. */
+	/** The device cannot book it (no engine ready, a refusal only the server decides): write it online. */
 	| { settled: "online" }
+	/** The device refused it (a name taken, an id taken, "Sync first"): said to the person, never written online. */
+	| { settled: "refused"; reason: CategoryRefusalReason }
 	/** An earlier write to this category began a send: it may be on the server. */
 	| { settled: "busy" }
 	/** An earlier write to this category is parked: Couldn't sync resolves it first. */
@@ -90,6 +94,19 @@ async function sendOnce(
 }
 
 /**
+ * A write the device did not book: refused by its own rules (said, never
+ * written online, so an offline phone never ends in "Couldn't save"), or
+ * unbookable (the server decides).
+ */
+async function unbooked(
+	writes: DeviceWrites,
+	op: CategoryOp,
+): Promise<CategoryAnswer> {
+	const reason = await writes.categoryRefusal(op).catch(() => null);
+	return reason ? { settled: "refused", reason } : { settled: "online" };
+}
+
+/**
  * A new category, booked and queued under `body.id`, which is the entry's
  * client id and the category's id, so the server's row and the phone's are one.
  */
@@ -104,8 +121,9 @@ export async function createCategoryOnDevice(
 		outbox,
 		async (): Promise<CategoryAnswer | null> => {
 			if ((await outbox.all()).some((e) => e.clientId === id)) return null;
-			const booked = await writes.book({ kind: "categoryCreate", body });
-			if (!booked) return { settled: "online" };
+			const op: CategoryOp = { kind: "categoryCreate", body };
+			const booked = await writes.book(op);
+			if (!booked) return unbooked(writes, op);
 			await outbox.enqueue({
 				clientId: id,
 				entity: "categories",
@@ -157,11 +175,12 @@ export async function writeCategoryOnDevice(input: {
 			const gate = chainGate(await outbox.all(), id);
 			if (gate.status !== "open")
 				return { settled: gate.status === "parked" ? "blocked" : "busy" };
-			const booked = await writes.book({
+			const op: CategoryOp = {
 				kind: "categoryUpdate",
 				body: { id, ...body },
-			});
-			if (!booked) return { settled: "online" };
+			};
+			const booked = await writes.book(op);
+			if (!booked) return unbooked(writes, op);
 			const version = opened?.version ?? booked.categoryBase?.version ?? null;
 			const base = chainBase(
 				gate.earlier,

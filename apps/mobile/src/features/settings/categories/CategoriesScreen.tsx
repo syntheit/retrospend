@@ -18,7 +18,10 @@ import { SettingsPage } from "../parts";
 import { useCategories } from "../useSettings";
 import { CategorySheet } from "./CategorySheet";
 import { CATEGORY_ACTIONS, categoryActionsOf } from "./categoryActions";
-import type { Category } from "./source";
+import { writeCategoryOnDevice } from "./deviceCategories";
+import { useDeviceCategories } from "./deviceList";
+import { type Category, seenOf } from "./source";
+import { useCategoryDevice, useCategoryEnd } from "./useCategoryDevice";
 
 /**
  * The categories list: each with its tile, its name and how many expenses
@@ -26,13 +29,26 @@ import type { Category } from "./source";
  * one to rename, recolor or change its icon; a long press opens its menu, which
  * also switches whether it counts in spending (with Undo). The plus in the bar adds one. Deleting and
  * merging are on the web.
+ *
+ * Under the dev flag, when the server takes category writes from the phone, the
+ * switch is booked on the device and queued like a sheet's Save (it names
+ * `excludeByDefault` alone, based on the version the list showed), and its Undo
+ * is the outbox's. With either missing it writes online as ever.
  */
 export function CategoriesScreen() {
 	const t = useTranslations("mobile.settings.categories");
 	const ts = useTranslations("mobile.status");
 	const tc = useTranslations("mobile.common");
+	const tr = useTranslations("mobile.recurring.device");
 	const { state, reload } = useCategories();
 	const { api } = useSession();
+	const device = useCategoryDevice(true);
+	const all = useDeviceCategories(
+		state.status === "ready" ? state.data : null,
+		device,
+		reload,
+	);
+	const end = useCategoryEnd();
 	const toast = useToast();
 	const [editing, setEditing] = useState<Category | null>(null);
 	const [open, setOpen] = useState(false);
@@ -45,6 +61,39 @@ export function CategoriesScreen() {
 	// toast carries Undo, which puts the old setting back.
 	async function setCounted(category: Category, counted: boolean) {
 		if (!api) return;
+		if (device) {
+			try {
+				const answer = await writeCategoryOnDevice({
+					device,
+					id: category.id,
+					// The switch names the flag alone: a name sent would move the version.
+					changes: { excludeByDefault: !counted },
+					opened: seenOf(category),
+					title: category.name,
+				});
+				if (answer.settled === "refused") {
+					toast.show({
+						message:
+							answer.reason === "sync_first"
+								? tr("unreadable", { title: category.name })
+								: t("saveError"),
+					});
+					return;
+				}
+				if (answer.settled !== "online") {
+					end(answer, {
+						device,
+						title: category.name,
+						message: t("saved", { name: category.name }),
+						onChanged: () => void reload(),
+					});
+					return;
+				}
+			} catch {
+				toast.show({ message: t("saveError") });
+				return;
+			}
+		}
 		const write = (excludeByDefault: boolean) =>
 			api.categories.update(
 				{ id: category.id, excludeByDefault },
@@ -58,7 +107,7 @@ export function CategoriesScreen() {
 				undo: {
 					label: tc("undo"),
 					onUndo: () => {
-						void write(!category.excludeByDefault).then(() => void reload());
+						void write(category.excludeByDefault).then(() => void reload());
 					},
 				},
 			});
@@ -86,7 +135,7 @@ export function CategoriesScreen() {
 		/>
 	);
 
-	if (state.status !== "ready") {
+	if (state.status !== "ready" || !all) {
 		return (
 			<Screen>
 				{state.status === "error" ? (
@@ -102,7 +151,6 @@ export function CategoriesScreen() {
 			</Screen>
 		);
 	}
-	const all = state.data;
 	return (
 		<>
 			{add}

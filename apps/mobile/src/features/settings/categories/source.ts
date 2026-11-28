@@ -1,5 +1,8 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { CATEGORY_NAME_MAX } from "@retrospend/api-contract/categories";
+import { isBlankCategoryName } from "@retrospend/domain/category-name";
 import type { CacheKey } from "@/features/read/loadCached";
+import type { SeenCategory } from "./deviceCategories";
 
 type Client = RetrospendClient["categories"];
 
@@ -33,28 +36,33 @@ export function draftOf(category: Category | null): CategoryDraft {
 	};
 }
 
+/** A name is stored as typed: only one that is blank once trimmed, or longer than the schema's limit, is refused. */
+export function categoryNameValid(name: string): boolean {
+	return !isBlankCategoryName(name) && name.length <= CATEGORY_NAME_MAX;
+}
+
 export function draftValid(draft: CategoryDraft): boolean {
-	const name = draft.name.trim();
-	return name.length > 0 && name.length <= 64;
+	return categoryNameValid(draft.name);
 }
 
-/** A name the person already uses is a conflict on the server; say so before sending. */
-export function nameTaken(
-	draft: CategoryDraft,
-	all: readonly Category[],
-	editingId: string | null,
-): boolean {
-	const name = draft.name.trim().toLowerCase();
-	return all.some((c) => c.id !== editingId && c.name.toLowerCase() === name);
+/**
+ * What the list showed of the category: the version a write is checked against
+ * and the name it was shown under. Null when the list has no version (a copy
+ * kept before the server sent one): a write is never based on a guess.
+ */
+export function seenOf(category: Category): SeenCategory | null {
+	return Number.isInteger(category.version)
+		? { version: category.version, name: category.name }
+		: null;
 }
 
-/** What changed, as the PATCH wants it; empty when nothing did. */
+/** What changed, as the PATCH wants it (the name as typed); empty when nothing did. */
 export function changesOf(
 	draft: CategoryDraft,
 	category: Category,
 ): Partial<CategoryDraft> {
 	const next: Partial<CategoryDraft> = {};
-	if (draft.name.trim() !== category.name) next.name = draft.name.trim();
+	if (draft.name !== category.name) next.name = draft.name;
 	if (draft.color !== category.color) next.color = draft.color;
 	if (draft.icon !== category.icon) next.icon = draft.icon;
 	if (draft.excludeByDefault !== category.excludeByDefault) {

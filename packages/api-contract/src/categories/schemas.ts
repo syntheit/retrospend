@@ -47,11 +47,21 @@ export const categoryVersionSchema = z.int().min(0).meta({
 		"The category's version. It moves when its name, color, icon or excludeByDefault changes, not when expenses are filed under it or moved.",
 });
 
-/** Stored as typed (rule 6.4); only a name that is blank once trimmed is refused. */
+/**
+ * Stored as typed (rule 6.4); only a name that is blank once trimmed is refused.
+ * The literal limit here is the one owner (the user-text capacity scan reads it).
+ */
 export const categoryNameSchema = userText("category.name", 64).refine(
 	(value) => value.trim().length > 0,
 	{ message: "Category name is required" },
 );
+/** The longest category name, as typed, read from the schema above (the phone checks it too). */
+export const CATEGORY_NAME_MAX: number = (() => {
+	const max = categoryNameSchema.maxLength;
+	if (max === null) throw new Error("categoryNameSchema has no maximum length");
+	return max;
+})();
+
 const iconSchema = z.string().max(50);
 
 /** The guard a PATCH sends: the version it read, refused with 409 category_changed when the category moved. */

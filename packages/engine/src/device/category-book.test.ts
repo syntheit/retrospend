@@ -40,6 +40,7 @@ import {
 import { bookBulkIn } from "./bulk";
 import {
 	type CategoryCreateBody,
+	categoryRefusalReason,
 	chainOnCategory,
 	entryRowsNamingCategory,
 	holdsCategory,
@@ -666,6 +667,71 @@ describe("on the engine", () => {
 		).toBeNull();
 		const filed = await engine.book({ kind: "create", body: lunch() });
 		expect(filed?.chainOn).toEqual(["c1"]);
+	});
+
+	it("says why it refuses (a name taken over the pulled and the unsent, an id taken) and nothing for a write it books", async () => {
+		const { engine, pending } = await setup();
+		const reasonOf = async (op: Parameters<DeviceEngine["bookRefusal"]>[0]) =>
+			categoryRefusalReason(await engine.bookRefusal(op));
+		const create = (id: string, name: string) =>
+			({
+				kind: "categoryCreate",
+				body: { id, name, color: "teal" },
+			}) as const;
+		expect(await reasonOf(create(GIFTS, "Food"))).toBe("name_taken");
+		expect(await reasonOf(create(GIFTS, " Food "))).toBe("name_taken");
+		// Case counts: food is a free name beside Food.
+		expect(await reasonOf(create(GIFTS, "food"))).toBeNull();
+		expect(await reasonOf(create(FOOD, "Other"))).toBe("id_taken");
+		const made = await engine.book(create(GIFTS, "Gifts"));
+		pending.list = [
+			entryOf("c1", made as BookedWrite, {
+				categoryNames: { [GIFTS]: "Gifts" },
+			}),
+		];
+		// Offline and unsent: the device's own create holds the name.
+		expect(await reasonOf(create(uuid(4), "Gifts"))).toBe("name_taken");
+		expect(await reasonOf(create(uuid(4), "Gifts "))).toBe("name_taken");
+		expect(await reasonOf(create(uuid(4), "gifts"))).toBeNull();
+		// An edit of a category the store holds books; one it does not hold is the server's to decide.
+		expect(
+			await reasonOf({
+				kind: "categoryUpdate",
+				body: { id: FOOD, color: "red" },
+			}),
+		).toBeNull();
+		expect(
+			await reasonOf({
+				kind: "categoryUpdate",
+				body: { id: uuid(9), color: "red" },
+			}),
+		).toBeNull();
+	});
+
+	it("lists a category made or renamed and not yet sent by the name it was given", async () => {
+		const { engine, pending } = await setup();
+		const made = await engine.book(makeGifts());
+		const renamed = await engine.book({
+			kind: "categoryUpdate",
+			body: { id: FOOD, name: "Meals" },
+		});
+		pending.list = [
+			entryOf("c1", made as BookedWrite, {
+				categoryNames: { [GIFTS]: "Gifts" },
+			}),
+			entryOf("c2", renamed as BookedWrite, {
+				categoryNames: { [FOOD]: "Meals" },
+			}),
+		];
+		const rows = await engine.readWithPending((view) =>
+			view.list("categories").map((c) => [c.id, c.name]),
+		);
+		expect(rows?.sort()).toEqual(
+			[
+				[FOOD, "Meals"],
+				[GIFTS, "Gifts"],
+			].sort(),
+		);
 	});
 });
 
