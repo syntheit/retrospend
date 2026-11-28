@@ -96,6 +96,10 @@ const FIXTURES: { [T in TableName]: (id: string) => TableRows[T] } = {
 		fromEnvelopeId: null,
 		toEnvelopeId: "env-1",
 		amount: "1200",
+		kind: "ASSIGN",
+		batchId: null,
+		revertsId: null,
+		sourceExpenseId: null,
 	}),
 	recurringTemplates: (id) => ({
 		id,

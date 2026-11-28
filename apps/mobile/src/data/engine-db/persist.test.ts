@@ -429,6 +429,8 @@ const SAVED: PullCursors = Object.fromEntries(
 );
 
 describe("a file from before category versions", () => {
+	// A version 4 file goes 4 -> 5 -> 6, so it pulls movements again as well.
+	const REPULLED = ["categories", "budgetMovements"] as const;
 	/** What a version 4 file held: a category with no `version`, and one the server deleted while the file slept. */
 	const narrow = (id: string) => {
 		const row: Record<string, unknown> = { ...fixtureRow("categories", id) };
@@ -457,15 +459,18 @@ describe("a file from before category versions", () => {
 		driver.close();
 	};
 
-	it("keeps every other row and cursor, drops the categories and their cursor, and is not complete", async () => {
+	it("keeps every other row and cursor, drops the categories and movements and their cursors, and is not complete", async () => {
 		await versionFourFile();
 		const after = boot(file());
 		expect(after.loaded.wiped).toBe(false);
 		expect(after.loaded.complete).toBe(false);
-		const { categories: _dropped, ...kept } = SAVED;
+		const { categories: _c, budgetMovements: _m, ...kept } = SAVED;
 		expect(after.loaded.cursors).toEqual(kept);
 		expect(after.store.list("categories")).toEqual([]);
-		for (const entity of ENTITIES.filter((e) => e !== "categories"))
+		expect(after.store.list("budgetMovements")).toEqual([]);
+		for (const entity of ENTITIES.filter(
+			(e) => !(REPULLED as readonly string[]).includes(e),
+		))
 			expect({ entity, held: after.store.list(entity).length }).toEqual({
 				entity,
 				held: 1,
@@ -474,7 +479,7 @@ describe("a file from before category versions", () => {
 			after.driver.all<{ value: string }>(
 				"SELECT value FROM meta WHERE key = 'schemaVersion'",
 			)[0]?.value,
-		).toBe("5");
+		).toBe(SCHEMA_VERSION);
 		after.persistence.close();
 	});
 
@@ -549,14 +554,162 @@ describe("a file from before category versions", () => {
 	});
 });
 
+describe("a file from before movement columns", () => {
+	/** What a version 5 file held: a movement with no kind, batch, reverted id or source expense, and one the server deleted while the file slept. */
+	const narrow = (id: string) => {
+		const row: Record<string, unknown> = {
+			...fixtureRow("budgetMovements", id),
+		};
+		for (const f of ["kind", "batchId", "revertsId", "sourceExpenseId"])
+			delete row[f];
+		return row;
+	};
+
+	const versionFiveFile = async () => {
+		const first = boot(file());
+		await first.store.transaction((tx) => {
+			for (const entity of ENTITIES)
+				tx.put(
+					entity,
+					(entity === "budgetMovements"
+						? narrow("r1")
+						: fixtureRow(entity, "r1")) as never,
+				);
+			tx.put("budgetMovements", narrow("ghost") as never);
+		});
+		first.cursors.current = { ...SAVED };
+		first.persistence.finishPull();
+		first.persistence.close();
+		const driver = nodeDriver(file());
+		driver.run("UPDATE meta SET value = '5' WHERE key = 'schemaVersion'");
+		driver.close();
+	};
+
+	it("drops the movements and their cursor only, keeps every other row and cursor, and is not complete", async () => {
+		await versionFiveFile();
+		const after = boot(file());
+		expect(after.loaded.wiped).toBe(false);
+		expect(after.loaded.complete).toBe(false);
+		const { budgetMovements: _dropped, ...kept } = SAVED;
+		expect(after.loaded.cursors).toEqual(kept);
+		expect(after.store.list("budgetMovements")).toEqual([]);
+		for (const entity of ENTITIES.filter((e) => e !== "budgetMovements"))
+			expect({ entity, held: after.store.list(entity).length }).toEqual({
+				entity,
+				held: 1,
+			});
+		expect(
+			after.driver.all<{ value: string }>(
+				"SELECT value FROM meta WHERE key = 'schemaVersion'",
+			)[0]?.value,
+		).toBe("6");
+		after.persistence.close();
+	});
+
+	it("chains a version 4 file through 5 to 6, dropping categories and movements and nothing else", async () => {
+		await versionFiveFile();
+		const driver = nodeDriver(file());
+		driver.run("UPDATE meta SET value = '4' WHERE key = 'schemaVersion'");
+		driver.close();
+		const after = boot(file());
+		expect(after.loaded.wiped).toBe(false);
+		const { categories: _c, budgetMovements: _m, ...kept } = SAVED;
+		expect(after.loaded.cursors).toEqual(kept);
+		expect(after.store.list("budgetMovements")).toEqual([]);
+		expect(after.store.list("categories")).toEqual([]);
+		expect(after.store.list("expenses")).toHaveLength(1);
+		expect(after.store.list("envelopes")).toHaveLength(1);
+		after.persistence.close();
+	});
+
+	it("pulls the movements again with no cursor, so each has its columns and the ghost is gone", async () => {
+		await versionFiveFile();
+		const after = boot(file());
+		const asked: string[] = [];
+		const empty = (name: string) => async (q: { since?: string }) => {
+			asked.push(`${name}(${q.since ?? "-"})`);
+			return { items: [], tombstones: [], cursor: `new-${name}`, hasMore: false };
+		};
+		const iso = "2026-03-01T00:00:00.000Z";
+		const api = {
+			sync: new Proxy(
+				{
+					settings: async () => ({
+						homeCurrency: "ARS",
+						timeZone: "America/Argentina/Buenos_Aires",
+						startDay: 1,
+						hiddenProjectIds: [],
+						defaultRateTypes: {},
+					}),
+					shares: async () => ({}),
+					budgetMovements: async (q: { since?: string }) => {
+						asked.push(`budgetMovements(${q.since ?? "-"})`);
+						return {
+							items: [
+								{
+									id: "r1",
+									bookId: "book-1",
+									month: 202603,
+									fromEnvelopeId: null,
+									toEnvelopeId: "env-1",
+									amount: "1200",
+									kind: "UNDO",
+									batchId: "b9",
+									revertsId: "m0",
+									sourceExpenseId: null,
+									ruleId: null,
+									note: null,
+									createdAt: iso,
+								},
+							],
+							tombstones: [],
+							cursor: "new-budgetMovements",
+							hasMore: false,
+						};
+					},
+				} as Record<string, unknown>,
+				{ get: (known, name: string) => known[name] ?? empty(name) },
+			),
+			currencies: { dailyRates: async () => ({ asOf: null, rates: [] }) },
+		} as unknown as PullApi;
+
+		await pullAll(after.store, api, after.cursors.current, { shares: false });
+
+		expect(asked).toContain("budgetMovements(-)");
+		expect(asked).toContain("expenses(saved-expenses)");
+		expect(after.store.list("budgetMovements").map((m) => m.id)).toEqual([
+			"r1",
+		]);
+		expect(after.store.get("budgetMovements", "r1")).toMatchObject({
+			kind: "UNDO",
+			batchId: "b9",
+			revertsId: "m0",
+			sourceExpenseId: null,
+		});
+		after.persistence.close();
+	});
+
+	it("a version 5 file of another owner is emptied, not upgraded", async () => {
+		await versionFiveFile();
+		const driver = nodeDriver(file());
+		driver.run("UPDATE meta SET value = 'someone-else' WHERE key = 'origin'");
+		driver.close();
+		const after = boot(file());
+		expect(after.loaded.wiped).toBe(true);
+		expect(after.loaded.rowCount).toBe(0);
+		after.persistence.close();
+	});
+});
+
 describe("a file from before the Wealth fields", () => {
-	// A version 3 file goes 3 -> 4 -> 5, so it pulls categories again as well.
+	// A version 3 file goes 3 -> 4 -> 5 -> 6, so it pulls categories and movements again as well.
 	const REPULLED = [
 		"accounts",
 		"legs",
 		"transfers",
 		"wealthTransfers",
 		"categories",
+		"budgetMovements",
 	] as const;
 	/** What a version 3 file held: these rows without the fields version 4 added. */
 	const NARROW: Readonly<Record<string, readonly string[]>> = {
@@ -609,8 +762,9 @@ describe("a file from before the Wealth fields", () => {
 				repull: ["accounts", "legs", "transfers", "wealthTransfers"],
 			},
 			{ from: "4", to: "5", repull: ["categories"] },
+			{ from: "5", to: "6", repull: ["budgetMovements"] },
 		]);
-		expect(SCHEMA_VERSION).toBe("5");
+		expect(SCHEMA_VERSION).toBe("6");
 	});
 
 	it("keeps every other row and cursor, drops those entities' rows and cursors, and is not complete", async () => {
@@ -634,7 +788,7 @@ describe("a file from before the Wealth fields", () => {
 			after.driver.all<{ value: string }>(
 				"SELECT value FROM meta WHERE key = 'schemaVersion'",
 			)[0]?.value,
-		).toBe("5");
+		).toBe(SCHEMA_VERSION);
 		after.persistence.close();
 	});
 

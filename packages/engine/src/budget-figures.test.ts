@@ -271,6 +271,10 @@ function ledger(o: Partial<Rows> = {}): Rows {
 				fromEnvelopeId: null,
 				toEnvelopeId: "dining",
 				amount: "300000",
+				kind: "ASSIGN",
+				batchId: null,
+				revertsId: null,
+				sourceExpenseId: null,
 			},
 		],
 		expenses: [
@@ -785,6 +789,40 @@ describe("the gate", () => {
 			expect(
 				(await read(s, ["envelope.spent"])).readings.get("envelope.spent"),
 			).toEqual(money(10_150_000));
+		});
+
+		// After a 410 reset of its movements (dropBudgetOnReset) budgetStatus is
+		// never "ready" until a block passes with the movements cursor at or past
+		// its position. A phone schema upgrade does not go through here: it keeps
+		// the snapshot, so only the engine's own status (not complete until a
+		// full pull) guards that window; the M7 gate must check both.
+		it("is not ready while budgetMovements re-pulls, and ready only once a block passes with that cursor", async () => {
+			const s = store();
+			expect(
+				await s.transaction((tx) => dropBudgetOnReset(tx, "budgetMovements")),
+			).toBe(true);
+			expect(budgetStatus(s)).toBe("stale");
+			const behind: EntityCursors = all(cursor("e1", "100"));
+			delete behind.budgetMovements;
+			expect(
+				await s.transaction((tx) => promoteBudgetIfReady(tx, behind)),
+			).toEqual({ promoted: false, reason: "cursors" });
+			expect(budgetStatus(s)).toBe("stale");
+			expect(
+				await s.transaction((tx) =>
+					promoteBudgetIfReady(tx, {
+						...behind,
+						budgetMovements: cursor("e1", "99"),
+					}),
+				),
+			).toEqual({ promoted: false, reason: "cursors" });
+			expect(budgetStatus(s)).toBe("stale");
+			expect(
+				await s.transaction((tx) =>
+					promoteBudgetIfReady(tx, all(cursor("e1", "100"))),
+				),
+			).toEqual({ promoted: true });
+			expect(budgetStatus(s)).toBe("ready");
 		});
 
 		// The book itself answered 410: its rows go with the reset, so a device that

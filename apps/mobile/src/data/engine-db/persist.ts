@@ -28,7 +28,8 @@ import { decodeRow, encodeRow, SerializeError } from "./serialize";
 // 3: templates carry `version`, `websiteUrl` and `paymentSource`; older files are wiped and pulled again.
 // 4: accounts, legs, transfers and wealthTransfers carry the fields the Wealth writes read; a version 3 file keeps everything else and pulls those four again (UPGRADES).
 // 5: categories carry `version` (the one a category edit sends as expectedVersion); a version 4 file keeps everything else and pulls categories again (UPGRADES), since an unchanged category is never sent again.
-export const SCHEMA_VERSION = "5";
+// 6: movements carry `kind`, `batchId`, `revertsId` and `sourceExpenseId` (the device's movement writes read them); a version 5 file keeps everything else and pulls budgetMovements again (UPGRADES), since an unchanged movement is never sent again.
+export const SCHEMA_VERSION = "6";
 
 /**
  * A file at `from` that gains fields on some entities only: it is not wiped.
@@ -51,6 +52,7 @@ export const UPGRADES: readonly Upgrade[] = [
 		repull: ["accounts", "legs", "transfers", "wealthTransfers"],
 	},
 	{ from: "4", to: "5", repull: ["categories"] },
+	{ from: "5", to: "6", repull: ["budgetMovements"] },
 ];
 
 /** Failed writes in one session after which the disk copy is given up. */

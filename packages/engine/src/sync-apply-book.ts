@@ -170,6 +170,10 @@ export const BOOK_ROWS: {
 		fromEnvelopeId: w.fromEnvelopeId,
 		toEnvelopeId: w.toEnvelopeId,
 		amount: decimal(w.amount, `Movement ${w.id} amount`),
+		kind: w.kind,
+		batchId: w.batchId,
+		revertsId: w.revertsId,
+		sourceExpenseId: w.sourceExpenseId,
 	}),
 	bookPeriods: (w) => ({
 		id: w.id,
