@@ -183,7 +183,7 @@ describe("/api/v1/budget debts", () => {
 		await expectProblem(
 			await send("POST", "/budget/undo", { token: saved.undo }),
 			409,
-			"budget_already_undone",
+			"conflict",
 		);
 		const kept = await adminDb.envelope.findUniqueOrThrow({
 			where: { id: ids.Dining },
@@ -193,7 +193,7 @@ describe("/api/v1/budget debts", () => {
 		await expectProblem(
 			await send("POST", "/budget/payoff-plan/revert", {}),
 			409,
-			"budget_already_undone",
+			"conflict",
 		);
 	});
 
@@ -298,7 +298,7 @@ describe("/api/v1/budget debts", () => {
 				stranger,
 			),
 			404,
-			"budget_not_found",
+			"not_found",
 		);
 	});
 });

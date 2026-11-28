@@ -137,7 +137,7 @@ describe("/api/v1/budget movements", () => {
 		await expectProblem(
 			await post("/budget/assign", assignBody(100), stranger),
 			404,
-			"budget_not_found",
+			"not_found",
 		);
 	});
 
@@ -289,7 +289,7 @@ describe("/api/v1/budget movements", () => {
 		await expectProblem(
 			await post("/budget/fix-negative", { batchId: uuid() }),
 			400,
-			"budget_invalid",
+			"bad_request",
 		);
 		await expectProblem(
 			await post("/budget/carry-overspend", {
@@ -298,7 +298,7 @@ describe("/api/v1/budget movements", () => {
 				amountMinor: 500,
 			}),
 			400,
-			"budget_invalid",
+			"bad_request",
 		);
 	});
 

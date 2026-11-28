@@ -59,26 +59,6 @@ export const PROBLEM_STATUS = {
 	// changed since (another device or the web edited it). Nothing was written;
 	// the client reads the category again and decides.
 	category_changed: 409,
-	// A budget (envelope) refusal, one code per engine error (EnvelopeErrorCode
-	// in @retrospend/domain/envelope/errors.ts, mapped once in
-	// src/server/services/envelope/refusal-map.ts). The statuses are the ones
-	// these refusals always had; the code now tells them apart. A client parks
-	// or words a refused budget write by the code, never by the sentence.
-	budget_no_book: 404,
-	budget_book_exists: 409,
-	budget_month_closed: 400,
-	// Carries `availableMinor`: the most the source envelope holds.
-	budget_over_cap: 400,
-	budget_invalid: 400,
-	budget_not_found: 404,
-	budget_id_reused: 409,
-	budget_already_undone: 409,
-	budget_draft_open: 409,
-	budget_book_in_use: 409,
-	// An undo that no longer applies because the state moved on (a newer
-	// change sits on top of it, or the style it takes back was set again): the
-	// engine's `budget_invalid` answered as the 409 stale undos always were.
-	budget_undo_stale: 409,
 	// A vault write from an account that has no protection key set: nothing a
 	// client sealed could ever be opened, so the server refuses to hold it.
 	protection_keys_missing: 409,
@@ -144,8 +124,16 @@ export const ADMIN_FAILURE_CODES = [
 
 export type AdminFailureCode = (typeof ADMIN_FAILURE_CODES)[number];
 
-/** The budget refusal codes: one per engine error code, then the stale undo. */
-export const BUDGET_PROBLEM_CODES = [
+/**
+ * The stable reason of a refused budget (envelope) write, sent as `reason` on
+ * the problem body next to the usual `code` (which stays bad_request,
+ * not_found or conflict, with the status it always had). One reason per engine
+ * error (EnvelopeErrorCode in @retrospend/domain/envelope/errors.ts, mapped
+ * once in src/server/services/envelope/refusal-map.ts), plus
+ * `budget_undo_stale` for an INVALID that reaches an undo as a 409. A client
+ * parks or words a refused budget write by the reason, never by the sentence.
+ */
+export const BUDGET_REASONS = [
 	"budget_no_book",
 	"budget_book_exists",
 	"budget_month_closed",
@@ -157,9 +145,9 @@ export const BUDGET_PROBLEM_CODES = [
 	"budget_draft_open",
 	"budget_book_in_use",
 	"budget_undo_stale",
-] as const satisfies readonly ProblemCode[];
+] as const;
 
-export type BudgetProblemCode = (typeof BUDGET_PROBLEM_CODES)[number];
+export type BudgetReason = (typeof BUDGET_REASONS)[number];
 
 export const PROBLEM_CODES = Object.keys(PROBLEM_STATUS) as ProblemCode[];
 
@@ -183,7 +171,8 @@ export const problemIssueSchema = z.object({
  * RFC 9457 problem details plus the extension members we use: the stable
  * `code`, field `errors` for validation failures, `requiredScope` for
  * missing_scope, `retryAfter` (seconds) for rate_limited, `conflictIds` for
- * a vault write conflict and `availableMinor` for budget_over_cap. Advanced
+ * a vault write conflict, and `reason` (with `availableMinor` on
+ * budget_over_cap) for a refused budget write. Advanced
  * protection adds three 403 codes:
  * `protected_account` (the route is not cleared for the account),
  * `protected_password` (the password is changed with the keys, through the
@@ -202,6 +191,10 @@ export const problemSchema = z
 		errors: z.array(problemIssueSchema).optional(),
 		requiredScope: z.string().optional(),
 		retryAfter: z.int().optional(),
+		reason: z.enum(BUDGET_REASONS).optional().meta({
+			description:
+				"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status.",
+		}),
 		availableMinor: z.int().optional().meta({
 			description:
 				"On `budget_over_cap`: the most the source envelope holds, in integer minor units of the budget's currency.",

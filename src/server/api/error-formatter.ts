@@ -35,9 +35,9 @@ export function problemCode(error: TRPCError) {
 	if (error.cause instanceof CategoryMergeRefusal) return error.cause.problem;
 	if (error.cause instanceof CategoryChangedError) return "category_changed";
 	if (error.cause instanceof IdTakenError) return "id_taken";
-	// A budget refusal: the same code v1 sends (the one map in refusal-map.ts).
+	// A budget refusal: the same reason v1 sends (the one map in refusal-map.ts).
 	const budget = envelopeRefusalOf(error);
-	if (budget) return budget.problem;
+	if (budget) return budget.reason;
 	if (error.code === "CONFLICT") {
 		const taken = uniqueViolation(error.cause);
 		if (taken) return taken.problem;

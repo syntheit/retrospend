@@ -1,4 +1,4 @@
-import { BUDGET_PROBLEM_CODES } from "@retrospend/api-contract/errors";
+import { BUDGET_REASONS } from "@retrospend/api-contract/errors";
 import { describe, expect, it } from "vitest";
 import { type BudgetRefusal, budgetRefusalOf } from "./budget-wire";
 import { createRetrospendClient } from "./index";
@@ -30,49 +30,62 @@ async function refused(status: number, body: Record<string, unknown>) {
 }
 
 describe("budgetRefusalOf", () => {
-	it("reads the stable code and, on a cap, what the envelope holds", async () => {
+	it("reads the stable reason and, on a cap, what the envelope holds", async () => {
 		expect(
 			await refused(400, {
-				code: "budget_over_cap",
+				code: "bad_request",
+				reason: "budget_over_cap",
 				availableMinor: 2_910_000,
 				detail: "that is more than the envelope holds",
 			}),
-		).toEqual({ code: "budget_over_cap", availableMinor: 2_910_000 });
+		).toEqual({ reason: "budget_over_cap", availableMinor: 2_910_000 });
 	});
 
-	it("reads every budget code, each as itself", async () => {
-		for (const code of BUDGET_PROBLEM_CODES) {
-			const got = await refused(409, { code });
-			expect(got?.code, code).toBe(code);
+	it("reads every budget reason, each as itself, whatever the code", async () => {
+		for (const reason of BUDGET_REASONS) {
+			const got = await refused(409, { code: "conflict", reason });
+			expect(got?.reason, reason).toBe(reason);
 		}
 	});
 
-	it("is null for a refusal that is not a budget one, and for a server that answers bad_request", async () => {
+	it("is null for a refusal with no budget reason, and for a server that sends code alone", async () => {
 		expect(await refused(400, { code: "bad_request" })).toBeNull();
 		expect(await refused(409, { code: "conflict" })).toBeNull();
 		expect(await refused(409, { code: "category_changed" })).toBeNull();
+		expect(
+			await refused(400, { code: "bad_request", reason: "budget_made_up" }),
+		).toBeNull();
 		expect(budgetRefusalOf(new Error("offline"))).toBeNull();
 		expect(budgetRefusalOf(undefined)).toBeNull();
 	});
 
 	it("keeps availableMinor to a cap, and to an integer", async () => {
 		expect(
-			await refused(400, { code: "budget_month_closed", availableMinor: 5 }),
-		).toEqual({ code: "budget_month_closed" });
+			await refused(400, {
+				code: "bad_request",
+				reason: "budget_month_closed",
+				availableMinor: 5,
+			}),
+		).toEqual({ reason: "budget_month_closed" });
 		expect(
-			await refused(400, { code: "budget_over_cap", availableMinor: 1.5 }),
-		).toEqual({ code: "budget_over_cap" });
-		expect(await refused(400, { code: "budget_over_cap" })).toEqual({
-			code: "budget_over_cap",
-		});
+			await refused(400, {
+				code: "bad_request",
+				reason: "budget_over_cap",
+				availableMinor: 1.5,
+			}),
+		).toEqual({ reason: "budget_over_cap" });
+		expect(
+			await refused(400, { code: "bad_request", reason: "budget_over_cap" }),
+		).toEqual({ reason: "budget_over_cap" });
 	});
 
-	it("types a cap with its amount, so a sender can branch on the code", async () => {
+	it("types a cap with its amount, so a sender can branch on the reason", async () => {
 		const r = (await refused(400, {
-			code: "budget_over_cap",
+			code: "bad_request",
+			reason: "budget_over_cap",
 			availableMinor: 7,
 		})) as BudgetRefusal;
-		const held = r.code === "budget_over_cap" ? r.availableMinor : undefined;
+		const held = r.reason === "budget_over_cap" ? r.availableMinor : undefined;
 		expect(held).toBe(7);
 	});
 });

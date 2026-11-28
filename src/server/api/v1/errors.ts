@@ -33,17 +33,6 @@ const TITLES: Record<ProblemCode, string> = {
 	recurring_changed: "Recurring expense changed",
 	account_changed: "Account changed",
 	category_changed: "Category changed",
-	budget_no_book: "No budget yet",
-	budget_book_exists: "A budget already exists",
-	budget_month_closed: "Month closed",
-	budget_over_cap: "More than the envelope holds",
-	budget_invalid: "Budget change refused",
-	budget_not_found: "Budget item not found",
-	budget_id_reused: "Id already used for another change",
-	budget_already_undone: "Already undone",
-	budget_draft_open: "A plan is already open",
-	budget_book_in_use: "The budget holds work of its own",
-	budget_undo_stale: "Undo no longer applies",
 	protection_keys_missing: "Protection keys are missing",
 	payload_too_large: "Upload too large",
 	idempotency_in_progress: "Request in progress",
@@ -89,7 +78,12 @@ const ORPC_CODES: Record<string, ProblemCode> = {
 
 type ProblemExtras = Pick<
 	Problem,
-	"requiredScope" | "retryAfter" | "errors" | "conflictIds" | "availableMinor"
+	| "requiredScope"
+	| "retryAfter"
+	| "errors"
+	| "conflictIds"
+	| "reason"
+	| "availableMinor"
 >;
 
 function isProblemCode(code: string): code is ProblemCode {

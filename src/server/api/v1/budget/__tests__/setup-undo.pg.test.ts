@@ -126,7 +126,7 @@ describe("/api/v1/budget undo of a first set-up", () => {
 		await expectProblem(
 			await post("/budget/undo", { token: otherToken }, other),
 			409,
-			"budget_book_in_use",
+			"conflict",
 		);
 		expect(await books(otherId)).toBe(1);
 	});

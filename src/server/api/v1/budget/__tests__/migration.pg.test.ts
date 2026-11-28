@@ -179,7 +179,7 @@ describe("/api/v1/budget migration", () => {
 				stranger,
 			),
 			404,
-			"budget_not_found",
+			"not_found",
 		);
 	});
 });

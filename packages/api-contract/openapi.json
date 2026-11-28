@@ -67,17 +67,6 @@
 							"recurring_changed",
 							"account_changed",
 							"category_changed",
-							"budget_no_book",
-							"budget_book_exists",
-							"budget_month_closed",
-							"budget_over_cap",
-							"budget_invalid",
-							"budget_not_found",
-							"budget_id_reused",
-							"budget_already_undone",
-							"budget_draft_open",
-							"budget_book_in_use",
-							"budget_undo_stale",
 							"protection_keys_missing",
 							"payload_too_large",
 							"idempotency_in_progress",
@@ -142,6 +131,23 @@
 						"type": "array"
 					},
 					"instance": {
+						"type": "string"
+					},
+					"reason": {
+						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status.",
+						"enum": [
+							"budget_no_book",
+							"budget_book_exists",
+							"budget_month_closed",
+							"budget_over_cap",
+							"budget_invalid",
+							"budget_not_found",
+							"budget_id_reused",
+							"budget_already_undone",
+							"budget_draft_open",
+							"budget_book_in_use",
+							"budget_undo_stale"
+						],
 						"type": "string"
 					},
 					"requiredScope": {
@@ -119790,7 +119796,7 @@
 													"type": "boolean"
 												},
 												"budgetMoves": {
-													"description": "Whether a refused budget write answers a stable problem code (contract 1.19.0: budget_month_closed, budget_over_cap with `availableMinor`, budget_id_reused, budget_already_undone, and the rest). A server before 1.19.0 leaves this out and answers these refusals as bad_request or conflict. An app books and queues assign, move and cover on the device only when this is true.",
+													"description": "Whether a refused budget write answers a stable `reason` (contract 1.19.0: budget_month_closed, budget_over_cap with `availableMinor`, budget_id_reused, budget_already_undone, and the rest). A server before 1.19.0 leaves this out and answers these refusals with `code` alone. An app books and queues assign, move and cover on the device only when this is true.",
 													"type": "boolean"
 												},
 												"categoryWrites": {

@@ -1,26 +1,24 @@
 /**
  * What a movement refusal looks like on each wire. PR0 pinned it as it was (v1
  * could not tell MONTH_CLOSED, OVER_CAP and INVALID apart, and dropped
- * availableMinor); PR1a (contract 1.19.0) updated it on purpose:
- *   - v1 sends problem+json {type, title, status, code, detail}, and
- *     `availableMinor` on a cap. `code` is the engine's own, one per
- *     EnvelopeErrorCode (budget_month_closed, budget_over_cap, ...). The HTTP
- *     status of every code is the one it always had.
+ * availableMinor); PR1a (contract 1.19.0) added to it on purpose, changing
+ * nothing that was there:
+ *   - v1 sends problem+json {type, title, status, code, detail} exactly as
+ *     before (`code` is bad_request, not_found or conflict, with the status it
+ *     always had), plus `reason`, the engine's stable reason (budget_month_closed,
+ *     budget_over_cap, ...), and `availableMinor` on a cap.
  *   - tRPC throws a TRPCError with the same status class as before; the domain
  *     EnvelopeError (code, availableMinor) rides along as `cause`, and the
- *     error formatter's `data.problem` is the same stable code v1 sends.
+ *     error formatter's `data.problem` is the same reason v1 sends.
  * Both read one map (services/envelope/refusal-map.ts); the map test at the end
- * is built from it and from the contract's status table, and walks both wires.
+ * is built from it and walks both wires.
  *
  * World as in movement-writes-characterization: Dining Left is 2_910_000
  * after assigning 10_000_000, so an OVER_CAP take back carries available
  * 2_910_000.
  */
 import type { ORPCError } from "@orpc/server";
-import {
-	BUDGET_PROBLEM_CODES,
-	PROBLEM_STATUS,
-} from "@retrospend/api-contract/errors";
+import { BUDGET_REASONS } from "@retrospend/api-contract/errors";
 import {
 	EnvelopeError,
 	type EnvelopeErrorCode,
@@ -81,6 +79,7 @@ const ghost = "00000000-0000-4000-8000-000000000000";
 type V1Refusal = {
 	status: number;
 	code: string;
+	reason: string;
 	detail: string;
 	availableMinor?: number;
 };
@@ -88,12 +87,12 @@ type TrpcRefusal = {
 	code: string;
 	message: string;
 	cause: { code: string; availableMinor?: number };
-	/** data.problem from the error formatter: the same code v1 sends. */
+	/** data.problem from the error formatter: the same reason v1 sends. */
 	problem: string;
 };
 type Pin = { v1: V1Refusal; trpc: TrpcRefusal };
 
-/** The problem body v1 sends: exactly these keys, and availableMinor only on a cap. */
+/** The problem body v1 sends: exactly these keys, `reason` always, and availableMinor only on a cap. */
 function v1Of(o: Outcome): V1Refusal {
 	if (o.ok) throw new Error("expected a refusal");
 	const available = o.body.availableMinor;
@@ -101,6 +100,7 @@ function v1Of(o: Outcome): V1Refusal {
 		[
 			"code",
 			"detail",
+			"reason",
 			"status",
 			"title",
 			"type",
@@ -111,6 +111,7 @@ function v1Of(o: Outcome): V1Refusal {
 	return {
 		status: o.status,
 		code: String(o.code),
+		reason: String(o.body.reason),
 		detail: String(o.body.detail),
 		...(available === undefined ? {} : { availableMinor: available as number }),
 	};
@@ -159,7 +160,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		).toEqual({
 			v1: {
 				status: 400,
-				code: "budget_month_closed",
+				code: "bad_request",
+				reason: "budget_month_closed",
 				detail: "that month has closed",
 			},
 			trpc: {
@@ -177,7 +179,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		).toEqual({
 			v1: {
 				status: 400,
-				code: "budget_invalid",
+				code: "bad_request",
+				reason: "budget_invalid",
 				detail: "money can be planned for this month and the next only",
 			},
 			trpc: {
@@ -194,7 +197,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		).toEqual({
 			v1: {
 				status: 400,
-				code: "budget_over_cap",
+				code: "bad_request",
+				reason: "budget_over_cap",
 				detail: "that is more than the envelope holds",
 				availableMinor: 2_910_000,
 			},
@@ -213,7 +217,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		).toEqual({
 			v1: {
 				status: 404,
-				code: "budget_not_found",
+				code: "not_found",
+				reason: "budget_not_found",
 				detail: "no such envelope",
 			},
 			trpc: {
@@ -229,7 +234,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		).toEqual({
 			v1: {
 				status: 404,
-				code: "budget_not_found",
+				code: "not_found",
+				reason: "budget_not_found",
 				detail: "nothing to undo",
 			},
 			trpc: {
@@ -252,7 +258,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		).toEqual({
 			v1: {
 				status: 409,
-				code: "budget_id_reused",
+				code: "conflict",
+				reason: "budget_id_reused",
 				detail: "that id was already used for another change",
 			},
 			trpc: {
@@ -269,7 +276,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		expect(await both((x) => x.undo({ id: uuid(), target }))).toEqual({
 			v1: {
 				status: 409,
-				code: "budget_already_undone",
+				code: "conflict",
+				reason: "budget_already_undone",
 				detail: "that change was already undone",
 			},
 			trpc: {
@@ -286,8 +294,9 @@ describe("a refusal on each wire, from the real routes", () => {
 			const a = v1Of(await run(v1));
 			const b = trpcOf(await run(trpc));
 			expect(b.cause.code).toBe("INVALID");
-			expect([a.status, a.code, b.code, b.problem]).toEqual([
+			expect([a.status, a.code, a.reason, b.code, b.problem]).toEqual([
 				400,
+				"bad_request",
 				"budget_invalid",
 				"BAD_REQUEST",
 				"budget_invalid",
@@ -327,7 +336,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		const b = trpcOf(await trpcWire(bare).assign(body));
 		expect(a).toEqual({
 			status: 404,
-			code: "budget_no_book",
+			code: "not_found",
+			reason: "budget_no_book",
 			detail: "start a budget first",
 		});
 		expect(b).toEqual({
@@ -359,7 +369,8 @@ describe("a refusal on each wire, from the real routes", () => {
 		const body = (await second.json()) as Record<string, unknown>;
 		expect(body).toMatchObject({
 			status: 409,
-			code: "budget_book_exists",
+			code: "conflict",
+			reason: "budget_book_exists",
 			detail: "you already have a budget",
 		});
 		const router = createCallerFactory(envelopeRouter)({
@@ -377,21 +388,21 @@ describe("a refusal on each wire, from the real routes", () => {
 
 describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 	/**
-	 * What each code answered before the stable codes, as hand-derived facts
-	 * (not read from the map): [tRPC code, HTTP status]. PR1a changed the
-	 * problem code only; a status that moves is a breaking change.
+	 * What each code answered before the stable reason, as hand-derived facts
+	 * (not read from the map): [tRPC code, HTTP status, v1 problem code]. PR1a
+	 * added `reason` and changed none of these.
 	 */
-	const STATUS_BEFORE: Record<EnvelopeErrorCode, [string, number]> = {
-		NO_BOOK: ["NOT_FOUND", 404],
-		BOOK_EXISTS: ["CONFLICT", 409],
-		MONTH_CLOSED: ["BAD_REQUEST", 400],
-		OVER_CAP: ["BAD_REQUEST", 400],
-		INVALID: ["BAD_REQUEST", 400],
-		NOT_FOUND: ["NOT_FOUND", 404],
-		ID_REUSED: ["CONFLICT", 409],
-		ALREADY_UNDONE: ["CONFLICT", 409],
-		DRAFT_OPEN: ["CONFLICT", 409],
-		BOOK_IN_USE: ["CONFLICT", 409],
+	const BEFORE: Record<EnvelopeErrorCode, [string, number, string]> = {
+		NO_BOOK: ["NOT_FOUND", 404, "not_found"],
+		BOOK_EXISTS: ["CONFLICT", 409, "conflict"],
+		MONTH_CLOSED: ["BAD_REQUEST", 400, "bad_request"],
+		OVER_CAP: ["BAD_REQUEST", 400, "bad_request"],
+		INVALID: ["BAD_REQUEST", 400, "bad_request"],
+		NOT_FOUND: ["NOT_FOUND", 404, "not_found"],
+		ID_REUSED: ["CONFLICT", 409, "conflict"],
+		ALREADY_UNDONE: ["CONFLICT", 409, "conflict"],
+		DRAFT_OPEN: ["CONFLICT", 409, "conflict"],
+		BOOK_IN_USE: ["CONFLICT", 409, "conflict"],
 	};
 
 	const trpcMap = createTRPCRouter({
@@ -435,27 +446,24 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 		return { trpc: (wrapped as TRPCError).code, body };
 	}
 
-	it("the map names every code once, and each problem code is the contract's, with the status it always had", () => {
-		const codes = Object.keys(STATUS_BEFORE).sort();
+	it("the map names every code once, with the tRPC code it always had, and the contract lists its reasons", () => {
+		const codes = Object.keys(BEFORE).sort();
 		expect(Object.keys(ENVELOPE_REFUSAL).sort()).toEqual(codes);
-		const problems = Object.values(ENVELOPE_REFUSAL).map((r) => r.problem);
-		expect(new Set(problems).size).toBe(codes.length);
-		// The contract's list is the map's codes and the stale undo's own.
-		expect([...problems, "budget_undo_stale"].sort()).toEqual(
-			[...BUDGET_PROBLEM_CODES].sort(),
+		const reasons = Object.values(ENVELOPE_REFUSAL).map((r) => r.reason);
+		expect(new Set(reasons).size).toBe(codes.length);
+		// The contract's list is the map's reasons and the stale undo's own.
+		expect([...reasons, "budget_undo_stale"].sort()).toEqual(
+			[...BUDGET_REASONS].sort(),
 		);
-		for (const [code, [trpc, status]] of Object.entries(STATUS_BEFORE)) {
-			const r = ENVELOPE_REFUSAL[code as EnvelopeErrorCode];
-			expect(r.trpc, code).toBe(trpc);
-			expect(PROBLEM_STATUS[r.problem], code).toBe(status);
-		}
+		for (const [code, [trpc]] of Object.entries(BEFORE))
+			expect(ENVELOPE_REFUSAL[code as EnvelopeErrorCode].trpc, code).toBe(trpc);
 	});
 
-	it.each(Object.entries(STATUS_BEFORE))(
-		"%s leaves both wires with the same code, the status it had, and availableMinor on a cap only",
-		async (code, [trpcCode, status]) => {
+	it.each(Object.entries(BEFORE))(
+		"%s leaves both wires with the same reason, the code and status it had, and availableMinor on a cap only",
+		async (code, [trpcCode, status, problemCode]) => {
 			const c = code as EnvelopeErrorCode;
-			const want = ENVELOPE_REFUSAL[c].problem;
+			const want = ENVELOPE_REFUSAL[c].reason;
 
 			const web = await viaTrpc(c);
 			expect(web.code).toBe(trpcCode);
@@ -464,15 +472,16 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 
 			const v1 = await viaV1(c);
 			expect(v1.trpc).toBe(trpcCode);
-			expect([v1.body.status, v1.body.code]).toEqual([status, want]);
-			expect(v1.body.code).toBe(web.problem);
-			expect(v1.body.type).toBe(`urn:retrospend:problem:${want}`);
+			expect([v1.body.status, v1.body.code]).toEqual([status, problemCode]);
+			expect(v1.body.type).toBe(`urn:retrospend:problem:${problemCode}`);
+			expect(v1.body.reason).toBe(want);
+			expect(v1.body.reason).toBe(web.problem);
 			expect(v1.body.availableMinor).toBe(c === "OVER_CAP" ? 1_234 : undefined);
 		},
 	);
 
-	it("an undo whose state moved on is still 409: INVALID has a code of its own, the other stale codes keep theirs", async () => {
-		for (const code of Object.keys(STATUS_BEFORE) as EnvelopeErrorCode[]) {
+	it("an undo whose state moved on is still 409 conflict: INVALID has a reason of its own, the other stale codes keep theirs", async () => {
+		for (const code of Object.keys(BEFORE) as EnvelopeErrorCode[]) {
 			const thrown = await staleAsConflict(async () => {
 				throw new EnvelopeError(code, "a sentence");
 			}).catch((e: unknown) => e);
@@ -484,11 +493,11 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 			const body = encodeProblem(
 				toProblem(thrown) as ORPCError<string, unknown>,
 			);
-			expect(body.status, code).toBe(409);
-			expect(body.code, code).toBe(
+			expect([body.status, body.code], code).toEqual([409, "conflict"]);
+			expect(body.reason, code).toBe(
 				code === "INVALID"
 					? "budget_undo_stale"
-					: ENVELOPE_REFUSAL[code].problem,
+					: ENVELOPE_REFUSAL[code].reason,
 			);
 		}
 		// The set is the five the stale rule has always named (hand-derived).
