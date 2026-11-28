@@ -3,6 +3,7 @@ import {
 	type BudgetReason,
 } from "@retrospend/api-contract/errors";
 import {
+	EnvelopeCapError,
 	EnvelopeError,
 	type EnvelopeErrorCode,
 } from "@retrospend/domain/envelope/errors";
@@ -140,9 +141,10 @@ function answerOf(error: unknown): MovementAnswer | null {
 			reason: BUDGET_REASON_OF[error.code],
 			code: error.code,
 			message: error.message,
-			...(error.availableMinor === undefined
-				? {}
-				: { availableMinor: error.availableMinor }),
+			// Only a movement's own cap carries what the source envelope holds, as on the wire.
+			...(error instanceof EnvelopeCapError
+				? { availableMinor: error.availableMinor }
+				: {}),
 		};
 	if (error instanceof MovementBodyError)
 		return {
