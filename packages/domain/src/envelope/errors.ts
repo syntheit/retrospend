@@ -38,7 +38,6 @@ export class EnvelopeError extends Error {
  * an amount in another sense or currency, such as a forgive in the debt's).
  */
 export class EnvelopeCapError extends EnvelopeError {
-	declare readonly availableMinor: Minor;
 	constructor(message: string, heldMinor: Minor) {
 		super("OVER_CAP", message, heldMinor);
 		this.name = "EnvelopeCapError";
