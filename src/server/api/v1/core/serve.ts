@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { ProblemCode } from "@retrospend/api-contract/common";
 import { CategoryMergeRefusal } from "@retrospend/domain/category-merge/refusals";
 import { CategoryChangedError } from "@retrospend/domain/category-version";
+import { EnvelopeCapError } from "@retrospend/domain/envelope/errors";
 import {
 	AmountRefusedError,
 	CategoryNotFoundError,
@@ -132,8 +133,7 @@ export function toProblem(error: unknown, route?: string): unknown {
 		return problem(
 			TRPC_TO_PROBLEM[trpc] ?? "bad_request",
 			budget.envelope.message,
-			budget.envelope.code === "OVER_CAP" &&
-				budget.envelope.availableMinor !== undefined
+			budget.envelope instanceof EnvelopeCapError
 				? {
 						reason: budget.reason,
 						availableMinor: budget.envelope.availableMinor,

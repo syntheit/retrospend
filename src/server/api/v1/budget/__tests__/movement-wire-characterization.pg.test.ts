@@ -20,6 +20,7 @@
 import type { ORPCError } from "@orpc/server";
 import { BUDGET_REASONS } from "@retrospend/api-contract/errors";
 import {
+	EnvelopeCapError,
 	EnvelopeError,
 	type EnvelopeErrorCode,
 } from "@retrospend/domain/envelope/errors";
@@ -479,6 +480,32 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 			expect(v1.body.availableMinor).toBe(c === "OVER_CAP" ? 1_234 : undefined);
 		},
 	);
+
+	it("availableMinor leaves only with a movement's envelope cap (the book's currency), not with another OVER_CAP's amount", async () => {
+		const wire = (e: EnvelopeError) =>
+			encodeProblem(toProblem(e) as ORPCError<string, unknown>);
+		// A forgive over what is owed carries the debt's amount in the debt's currency.
+		const forgive = wire(
+			new EnvelopeError("OVER_CAP", "that is more than they owe you", 3_000),
+		);
+		expect([forgive.status, forgive.code, forgive.reason]).toEqual([
+			400,
+			"bad_request",
+			"budget_over_cap",
+		]);
+		expect(forgive).not.toHaveProperty("availableMinor");
+		const cap = wire(
+			new EnvelopeCapError("that is more than the envelope holds", 2_910_000),
+		);
+		expect([cap.reason, cap.availableMinor]).toEqual([
+			"budget_over_cap",
+			2_910_000,
+		]);
+		// The web's cause still has the forgive's amount.
+		expect((await viaTrpc("OVER_CAP")).cause).toMatchObject({
+			availableMinor: 1_234,
+		});
+	});
 
 	it("an undo whose state moved on is still 409 conflict: INVALID has a reason of its own, the other stale codes keep theirs", async () => {
 		for (const code of Object.keys(BEFORE) as EnvelopeErrorCode[]) {

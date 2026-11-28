@@ -18,6 +18,7 @@ import {
 	CategoryNotFoundError,
 	EditRefusal,
 } from "@retrospend/domain/expense-write/refusals";
+import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { IdTakenError } from "@retrospend/domain/id-taken";
 import { MissingRateError } from "@retrospend/domain/money";
 import { RecurringRefusal } from "@retrospend/domain/recurring-post/refusals";
@@ -30,6 +31,7 @@ import type { Session } from "~/server/better-auth/config";
 import { assertNoSealedText } from "~/server/crypto/response-guard";
 import { getWebSession } from "~/server/better-auth/web-session";
 import { createUserScopedDb, db } from "~/server/db";
+import { ENVELOPE_REFUSAL } from "~/server/services/envelope/refusal-map";
 import { PreviewBusyError } from "~/server/services/preview/busy";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
 import {
@@ -258,6 +260,16 @@ const timingMiddleware = t.middleware(async ({ next }) => {
 	) {
 		throw new TRPCError({
 			code: "CONFLICT",
+			message: result.error.cause.message,
+			cause: result.error.cause,
+		});
+	}
+	// A budget engine refusal that reaches a procedure outside envelopeProcedure
+	// (a plan batch undone with a deleted income, a recurring income confirmed):
+	// the code of the shared map, as on the envelope procedures, not a crash.
+	if (!result.ok && result.error.cause instanceof EnvelopeError) {
+		throw new TRPCError({
+			code: ENVELOPE_REFUSAL[result.error.cause.code].trpc,
 			message: result.error.cause.message,
 			cause: result.error.cause,
 		});

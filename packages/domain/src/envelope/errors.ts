@@ -30,3 +30,17 @@ export class EnvelopeError extends Error {
 		this.name = "EnvelopeError";
 	}
 }
+
+/**
+ * OVER_CAP from a movement's source envelope: `availableMinor` is what that
+ * envelope holds, in the book's currency. The only OVER_CAP whose amount means
+ * that, so the only one a transport sends as `availableMinor` (the others carry
+ * an amount in another sense or currency, such as a forgive in the debt's).
+ */
+export class EnvelopeCapError extends EnvelopeError {
+	declare readonly availableMinor: Minor;
+	constructor(message: string, heldMinor: Minor) {
+		super("OVER_CAP", message, heldMinor);
+		this.name = "EnvelopeCapError";
+	}
+}

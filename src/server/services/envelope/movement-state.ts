@@ -6,7 +6,10 @@
 
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { computeBook } from "@retrospend/domain/envelope/engine";
-import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import {
+	EnvelopeCapError,
+	EnvelopeError,
+} from "@retrospend/domain/envelope/errors";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import type { Prisma } from "~prisma";
 import { findPersonalBook, type LoadedBook, loadBook } from "./inputs";
@@ -135,11 +138,7 @@ export class Tracker {
 				? this.takeBackCap(r.from, r.month)
 				: Math.max(0, this.left(r.from, r.month));
 		if (r.minor > cap)
-			throw new EnvelopeError(
-				"OVER_CAP",
-				"that is more than the envelope holds",
-				cap,
-			);
+			throw new EnvelopeCapError("that is more than the envelope holds", cap);
 	}
 }
 
