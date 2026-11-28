@@ -16,7 +16,7 @@
  * they read ledger rows and change records the device does not hold.
  */
 import { addMonths } from "./calendar";
-import { EnvelopeError } from "./errors";
+import { EnvelopeCapError, EnvelopeError } from "./errors";
 import type { Minor, MonthKey } from "./types";
 import { toMinor } from "./units";
 
@@ -189,11 +189,7 @@ export class Tracker {
 				? this.takeBackCap(r.from, r.month)
 				: Math.max(0, this.left(r.from, r.month));
 		if (r.minor > cap)
-			throw new EnvelopeError(
-				"OVER_CAP",
-				"that is more than the envelope holds",
-				cap,
-			);
+			throw new EnvelopeCapError("that is more than the envelope holds", cap);
 	}
 }
 

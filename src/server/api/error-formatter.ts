@@ -23,7 +23,8 @@ export function zodErrorData(error: TRPCError) {
 
 /**
  * A refusal the web shows in its own words, by a code (the API v1 problem
- * code of the same name), not by the English message.
+ * code of the same name; for a budget refusal, the v1 `reason`), not by the
+ * English message.
  */
 export function problemCode(error: TRPCError) {
 	if (error.cause instanceof PreviewBusyError) return "preview_busy";

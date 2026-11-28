@@ -292,7 +292,7 @@ describe.each(["v1", "trpc"] as const)("movements over %s", (kind) => {
 			});
 			expect(await figures(w)).toEqual({
 				notPlannedYet: 86_000_000,
-				// Everyday envelopes only (Dining and Groceries); Rent is a bill, on its own line.
+				// Everyday envelopes only (Dining and Spending); Rent is a bill, on its own line.
 				leftToSpend: 910_000 + 1_000_000,
 				left: 910_000,
 			});

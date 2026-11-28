@@ -239,6 +239,24 @@ describe("/api/v1/budget owed and splits", () => {
 		expect(await owedTo(paz)).toBe(3_000);
 	});
 
+	it("a forgive over what is owed is budget_over_cap with no availableMinor: its amount is the debt's, not an envelope's", async () => {
+		const res = await post("/budget/forgive", {
+			id: randomUUID(),
+			participant: paz,
+			currency: "USD",
+			amountMinor: 999_999,
+			envelopeId: null,
+		});
+		const body = (await res.json()) as Record<string, unknown>;
+		expect([res.status, body.code, body.reason]).toEqual([
+			400,
+			"bad_request",
+			"budget_over_cap",
+		]);
+		// The engine error still carries what is owed for the web; the wire does not.
+		expect(body).not.toHaveProperty("availableMinor");
+	});
+
 	it("picks the category of a share and refuses a stale undo", async () => {
 		const sam = (await createTestUser()).user;
 		const food = await fixtureDb.category.create({
