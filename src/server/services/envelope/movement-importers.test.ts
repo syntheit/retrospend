@@ -290,7 +290,9 @@ describe("who uses the movement rules", () => {
 				.filter(
 					([f, text]) =>
 						!/\.test\.tsx?$/.test(f) &&
-						new RegExp(`new EnvelopeError\\(\\s*"${code}"`).test(text),
+						(new RegExp(`new EnvelopeError\\(\\s*"${code}"`).test(text) ||
+							// The movement cap throws its own OVER_CAP class (availableMinor in the book currency).
+							(code === "OVER_CAP" && /new EnvelopeCapError\(/.test(text))),
 				)
 				.map(([f]) => relative(ROOT, f))
 				.sort();
