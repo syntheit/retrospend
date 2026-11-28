@@ -12,6 +12,7 @@ import {
 	mount,
 	pressAsync,
 	wait,
+	words,
 } from "../../../../test/harness";
 import { CategoriesScreen } from "./CategoriesScreen";
 
@@ -61,7 +62,7 @@ jest.mock("@/ui/RowMenu", () => {
 });
 jest.mock("@/ui/List", () => ({
 	ListGroup: ({ children }: { children: unknown }) => children,
-	ListRow: () => null,
+	ListRow: ({ title, sub }: { title: string; sub: unknown }) => [title, sub],
 	CategoryTile: () => null,
 	StaleNote: () => null,
 }));
@@ -175,4 +176,91 @@ describe("the count switch", () => {
 			expect(await outbox.all()).toEqual([]);
 		},
 	);
+});
+
+describe("the list under both switches", () => {
+	const row = (over: Record<string, unknown> = {}) => ({
+		id: GIFTS,
+		kind: "EXPENSE",
+		name: "Gifts",
+		color: "pink",
+		icon: null,
+		excludeByDefault: false,
+		version: 0,
+		...over,
+	});
+
+	it("shows a create made offline at once, beside the listed ones", async () => {
+		const kit = (await open())({});
+		kit.writes.overlayCategories.mockResolvedValue([
+			row(),
+			row({ id: "c-new", name: "Birthdays" }),
+		]);
+		const { tree } = await show(kit);
+		expect(words(tree)).toContain("Birthdays");
+		expect(words(tree)).toContain("Gifts");
+		expect(words(tree).indexOf("Birthdays")).toBeLessThan(
+			words(tree).indexOf("Gifts"),
+		);
+	});
+
+	it("shows a rename and the count switch the device holds, with the listed count", async () => {
+		const kit = (await open())({});
+		kit.writes.overlayCategories.mockResolvedValue([
+			row({ name: "Presents", excludeByDefault: true }),
+		]);
+		const { tree } = await show(kit);
+		expect(words(tree)).toContain("Presents");
+		expect(words(tree)).not.toContain("Gifts");
+		expect(words(tree)).toContain("2 expenses");
+		expect(words(tree)).toContain("Not counted");
+	});
+
+	it("reads the device again after a write, so the switch shows at once offline", async () => {
+		const kit = (await open())({});
+		let excluded = false;
+		kit.writes.overlayCategories.mockImplementation(async () => [
+			row({ excludeByDefault: excluded }),
+		]);
+		kit.categories.update.mockRejectedValue(network());
+		kit.writes.book.mockImplementation(async () => {
+			excluded = true;
+			return {
+				bookedAt: 1,
+				changes: [],
+				changed: [],
+				base: null,
+				categoryBase: { version: 4 },
+			} as never;
+		});
+		const { tree } = await show(kit);
+		expect(words(tree)).not.toContain("Not counted");
+		await pressAsync(tree, "Leave out of spending");
+		await flush();
+		expect(words(tree)).toContain("Not counted");
+	});
+
+	it.each([
+		["the dev flag off", { dev: false, server: true }],
+		["the server's flag off", { dev: true, server: false }],
+	])(
+		"%s: the list as the server read it, the device not asked",
+		async (_n, flags) => {
+			const kit = (await open())(flags);
+			kit.writes.overlayCategories.mockResolvedValue([
+				row({ name: "Presents" }),
+			]);
+			const { tree } = await show(kit);
+			expect(words(tree)).toContain("Gifts");
+			expect(words(tree)).not.toContain("Presents");
+			expect(kit.writes.overlayCategories).not.toHaveBeenCalled();
+		},
+	);
+
+	it("an unreadable device leaves the listed rows as they are", async () => {
+		const kit = (await open())({});
+		kit.writes.overlayCategories.mockResolvedValue(null);
+		const { tree } = await show(kit);
+		expect(words(tree)).toContain("Gifts");
+	});
 });

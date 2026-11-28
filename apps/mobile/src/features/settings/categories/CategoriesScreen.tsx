@@ -19,6 +19,7 @@ import { useCategories } from "../useSettings";
 import { CategorySheet } from "./CategorySheet";
 import { CATEGORY_ACTIONS, categoryActionsOf } from "./categoryActions";
 import { writeCategoryOnDevice } from "./deviceCategories";
+import { useDeviceCategories } from "./deviceList";
 import { type Category, seenOf } from "./source";
 import { useCategoryDevice, useCategoryEnd } from "./useCategoryDevice";
 
@@ -42,6 +43,10 @@ export function CategoriesScreen() {
 	const { state, reload } = useCategories();
 	const { api } = useSession();
 	const device = useCategoryDevice(true);
+	const all = useDeviceCategories(
+		state.status === "ready" ? state.data : null,
+		device,
+	);
 	const end = useCategoryEnd();
 	const toast = useToast();
 	const [editing, setEditing] = useState<Category | null>(null);
@@ -129,7 +134,7 @@ export function CategoriesScreen() {
 		/>
 	);
 
-	if (state.status !== "ready") {
+	if (state.status !== "ready" || !all) {
 		return (
 			<Screen>
 				{state.status === "error" ? (
@@ -145,7 +150,6 @@ export function CategoriesScreen() {
 			</Screen>
 		);
 	}
-	const all = state.data;
 	return (
 		<>
 			{add}
