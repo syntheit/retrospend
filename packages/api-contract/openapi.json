@@ -77,6 +77,7 @@
 							"budget_already_undone",
 							"budget_draft_open",
 							"budget_book_in_use",
+							"budget_undo_stale",
 							"protection_keys_missing",
 							"payload_too_large",
 							"idempotency_in_progress",
