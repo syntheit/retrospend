@@ -9,7 +9,6 @@
  */
 import { describe, expect, it } from "vitest";
 import { shownCategoryPairs } from "~/server/services/category/category-shown";
-import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import {
 	anonymousCaller,
 	seedExpense,
@@ -17,6 +16,7 @@ import {
 	seedTrip,
 	type TestUser,
 } from "~/server/services/project/__tests__/trip-fixture";
+import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 
 type Kind = "user" | "guest" | "shadow";
 
@@ -27,8 +27,16 @@ describe("category_shown_on_split and categories_shown_to", () => {
 		const other = await createTestUser();
 		const creators = [
 			{ type: "user" as Kind, id: owner.user.id, name: "creator is the owner" },
-			{ type: "user" as Kind, id: other.user.id, name: "creator is another user" },
-			{ type: "guest" as Kind, id: owner.user.id, name: "creator is a guest with the owner's id" },
+			{
+				type: "user" as Kind,
+				id: other.user.id,
+				name: "creator is another user",
+			},
+			{
+				type: "guest" as Kind,
+				id: owner.user.id,
+				name: "creator is a guest with the owner's id",
+			},
 		];
 		const ownerOnSplit = [
 			{ type: null, name: "owner not on it" },
@@ -41,7 +49,11 @@ describe("category_shown_on_split and categories_shown_to", () => {
 		for (const c of creators) {
 			for (const o of ownerOnSplit) {
 				const category = await fixtureDb.category.create({
-					data: { name: `${c.name} / ${o.name}`, color: "blue", userId: owner.user.id },
+					data: {
+						name: `${c.name} / ${o.name}`,
+						color: "blue",
+						userId: owner.user.id,
+					},
 				});
 				const split = await adminDb.sharedTransaction.create({
 					data: {
@@ -56,9 +68,19 @@ describe("category_shown_on_split and categories_shown_to", () => {
 						createdById: c.id,
 						splitParticipants: {
 							create: [
-								{ participantType: "user", participantId: reader.user.id, shareAmount: "5" },
+								{
+									participantType: "user",
+									participantId: reader.user.id,
+									shareAmount: "5",
+								},
 								...(o.type
-									? [{ participantType: o.type, participantId: owner.user.id, shareAmount: "5" }]
+									? [
+											{
+												participantType: o.type,
+												participantId: owner.user.id,
+												shareAmount: "5",
+											},
+										]
 									: []),
 							],
 						},
@@ -68,7 +90,9 @@ describe("category_shown_on_split and categories_shown_to", () => {
 					SELECT category_shown_on_split(${category.id}, ${split.id}) AS shown`;
 				const set = await adminDb.$transaction(async (tx) => {
 					await tx.$executeRaw`SELECT set_config('app.current_user_id', ${reader.user.id}, true)`;
-					return tx.$queryRaw<{ id: string }[]>`SELECT categories_shown_to() AS id`;
+					return tx.$queryRaw<
+						{ id: string }[]
+					>`SELECT categories_shown_to() AS id`;
 				});
 				const inSet = set.some((r) => r.id === category.id);
 				expect(inSet, `${c.name} / ${o.name}`).toBe(pair?.shown);
@@ -163,11 +187,23 @@ describe("who sees a category: the viewer scope", () => {
 		// category; the scope decides the person. Ana owns them all and created s1 and s4.
 		const expected: { who: string; user: TestUser; ids: string[] }[] = [
 			// Ana: a member of the project (s1, s3) and the owner; not on s4 as a participant.
-			{ who: "Ana, the owner and a member", user: trip.ana, ids: [onlyBen.id, annaIn.id] },
+			{
+				who: "Ana, the owner and a member",
+				user: trip.ana,
+				ids: [onlyBen.id, annaIn.id],
+			},
 			// Cam: a member who is not on s1 or s3 (project scope), on s2 (hidden by the rule); not on s4.
-			{ who: "Cam, a member not on the split", user: trip.cam, ids: [onlyBen.id, annaIn.id] },
+			{
+				who: "Cam, a member not on the split",
+				user: trip.cam,
+				ids: [onlyBen.id, annaIn.id],
+			},
 			// Ben: on every split; s2 stays hidden by the rule.
-			{ who: "Ben, on the splits", user: trip.ben, ids: [onlyBen.id, annaIn.id, loose.id] },
+			{
+				who: "Ben, on the splits",
+				user: trip.ben,
+				ids: [onlyBen.id, annaIn.id, loose.id],
+			},
 			// Dan: on s1 only, not a member of the project.
 			{ who: "Dan, on a split but not a member", user: dan, ids: [onlyBen.id] },
 			// Olga: an outsider.
@@ -176,9 +212,13 @@ describe("who sees a category: the viewer scope", () => {
 		for (const e of expected) {
 			const set = await adminDb.$transaction(async (tx) => {
 				await tx.$executeRaw`SELECT set_config('app.current_user_id', ${e.user.user.id}, true)`;
-				return tx.$queryRaw<{ id: string }[]>`SELECT categories_shown_to() AS id`;
+				return tx.$queryRaw<
+					{ id: string }[]
+				>`SELECT categories_shown_to() AS id`;
 			});
-			const inSet = cats.map((c) => c.id).filter((id) => set.some((r) => r.id === id));
+			const inSet = cats
+				.map((c) => c.id)
+				.filter((id) => set.some((r) => r.id === id));
 			expect(inSet.sort(), `${e.who}: the set`).toEqual([...e.ids].sort());
 			// The real policy, as that person.
 			const read = await e.user.db.category.findMany({
@@ -188,7 +228,9 @@ describe("who sees a category: the viewer scope", () => {
 			const readIds = read.map((r) => r.id);
 			// Ana reads her own categories whatever the rule says; everyone else only what is shown.
 			const policy = e.user === trip.ana ? cats.map((c) => c.id) : e.ids;
-			expect(readIds.sort(), `${e.who}: the read policy`).toEqual([...policy].sort());
+			expect(readIds.sort(), `${e.who}: the read policy`).toEqual(
+				[...policy].sort(),
+			);
 		}
 
 		// The pair form, as asked by the readers that bypass row level security.
@@ -211,10 +253,13 @@ describe("who sees a category: the viewer scope", () => {
 			.map((p) => p.cat.id);
 		const camProject = (expected[1]?.ids ?? []).filter((id) => id !== loose.id);
 		expect(viaHelper.sort()).toEqual([...camProject].sort());
-		const page = await anonymousCaller({ "x-guest-token": token }).sharedPageView({
+		const page = await anonymousCaller({
+			"x-guest-token": token,
+		}).sharedPageView({
 			id: pid,
 		});
-		const onPage = (id: string) => page?.expenses.find((x) => x.id === id)?.category?.id ?? null;
+		const onPage = (id: string) =>
+			page?.expenses.find((x) => x.id === id)?.category?.id ?? null;
 		expect(onPage(s1.id)).toBe(onlyBen.id);
 		expect(onPage(s2.id)).toBeNull();
 		expect(onPage(s3.id)).toBe(annaIn.id);

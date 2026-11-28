@@ -16,10 +16,13 @@ const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");
 const NAME = "20261128100000_category_scope_project_members";
 const POLICY = "20261127300000_category_owner_policy";
 
-type Q = { query: (sql: string) => Promise<{ rows: Record<string, unknown>[] }> };
+type Q = {
+	query: (sql: string) => Promise<{ rows: Record<string, unknown>[] }>;
+};
 
 const state = async (client: Q) => {
-	const one = async (sql: string) => (await client.query(sql)).rows[0]?.n as number;
+	const one = async (sql: string) =>
+		(await client.query(sql)).rows[0]?.n as number;
 	const def = (
 		await client.query(
 			"SELECT pg_get_functiondef('categories_shown_to()'::regprocedure) AS def",
@@ -52,7 +55,10 @@ describe("the rollback snippet", () => {
 		const snippet = read(`prisma/rollback/${NAME}.sql`);
 		const migration = read(`prisma/migrations/${NAME}/migration.sql`);
 		await inRolledBackTransaction(async (client) => {
-			expect(await state(client)).toMatchObject({ readsProjects: true, record: 1 });
+			expect(await state(client)).toMatchObject({
+				readsProjects: true,
+				record: 1,
+			});
 			await client.query(snippet);
 			await client.query(snippet);
 			expect(await state(client)).toMatchObject({
