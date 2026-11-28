@@ -76,6 +76,10 @@ export function CategorySheet({
 		reason: CategoryRefusalReason;
 		name: string;
 	} | null>(null);
+	// Why the device queued nothing (a send in flight, a parked write, no version): said in the sheet, which stays open with the draft.
+	const [held, setHeld] = useState<"busy" | "blocked" | "unreadable" | null>(
+		null,
+	);
 	const key = useRef(newClientId());
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each opening starts from the saved values with a fresh write key
@@ -84,6 +88,7 @@ export function CategorySheet({
 		setDraft(draftOf(category));
 		setFailed(false);
 		setRefusal(null);
+		setHeld(null);
 		key.current = newClientId();
 	}, [visible]);
 
@@ -108,6 +113,7 @@ export function CategorySheet({
 		setBusy(true);
 		setFailed(false);
 		setRefusal(null);
+		setHeld(null);
 		const options = { context: { idempotencyKey: key.current } };
 		try {
 			if (device) {
@@ -133,6 +139,15 @@ export function CategorySheet({
 						key.current = newClientId();
 						setFailed(true);
 					} else setRefusal({ reason: answer.reason, name: draft.name });
+					return;
+				}
+				// Nothing was queued: the draft stays, with a line that says why.
+				if (
+					answer.settled === "busy" ||
+					answer.settled === "blocked" ||
+					answer.settled === "unreadable"
+				) {
+					setHeld(answer.settled);
 					return;
 				}
 				if (answer.settled !== "online") {
@@ -238,9 +253,9 @@ export function CategorySheet({
 					onChange={(excludeByDefault) => set({ excludeByDefault })}
 					value={draft.excludeByDefault}
 				/>
-				{refusal?.reason === "sync_first" ? (
+				{held || refusal?.reason === "sync_first" ? (
 					<Note tone="attention">
-						{tr("unreadable", { title: category?.name ?? draft.name })}
+						{tr(held ?? "unreadable", { title: category?.name ?? draft.name })}
 					</Note>
 				) : null}
 				{failed ? <Note tone="attention">{t("saveError")}</Note> : null}

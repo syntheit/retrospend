@@ -23,6 +23,12 @@ export interface EntryCategory {
 	uses: number;
 	/** Whether it files expenses or income; a cached catalog may lack it. */
 	kind?: "expense" | "income";
+	/**
+	 * The version the server listed it at: the device's fields show over it only
+	 * while the store stands on the same one (see `layOverDevice`). A catalog
+	 * kept before it existed lacks it, and then the device's view never shows.
+	 */
+	version?: number;
 }
 
 export interface EntryPlace {

@@ -453,15 +453,6 @@ describe.each(harnesses)("the queue over the %s transport", (_name, make) => {
 			const taken = await takeFromOutbox(outbox, ID);
 			if (!taken) throw new Error("not taken");
 			await putBackInOutbox(outbox, taken);
-			// Nothing stacks on it: its send began, so it may be on the server.
-			expect(
-				await queueExpenseChange({
-					outbox,
-					writes,
-					change: { kind: "update", body: { ...BODY, title: "Dinner" } },
-					opened: h.stamp(1),
-				}),
-			).toEqual({ status: "busy" });
 			expect(await undo(ID)).toBe("undone");
 			// The resend replayed the first answer, then the undo took the row back.
 			expect(h.requests().map((r) => r.key)).toEqual([

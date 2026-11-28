@@ -320,7 +320,7 @@ describe("a parked row", () => {
 		expect(await edit(outbox, writesOf())).toEqual({ status: "parked" });
 	});
 
-	it("a row whose send failed is still only busy", async () => {
+	it("a row whose send was attempted and failed is not in flight: the edit chains behind it", async () => {
 		const outbox = open();
 		await outbox.enqueue({
 			clientId: "p1",
@@ -332,6 +332,25 @@ describe("a parked row", () => {
 		});
 		await outbox.markSending("p1");
 		await outbox.markFailed("p1", "offline");
+		const queued = await edit(outbox, writesOf());
+		expect(queued).toMatchObject({ status: "queued" });
+		expect((await outbox.all())[1]).toMatchObject({
+			baseVersion: { after: "p1" },
+		});
+	});
+
+	it("only a send in flight now answers busy: the same row, still sending", async () => {
+		const outbox = open();
+		await outbox.enqueue({
+			clientId: "p1",
+			entity: "expenses",
+			kind: "update",
+			targetId: ID,
+			baseVersion: V0,
+			payload: BODY,
+		});
+		await outbox.markSending("p1");
 		expect(await edit(outbox, writesOf())).toEqual({ status: "busy" });
+		expect(await outbox.all()).toHaveLength(1);
 	});
 });

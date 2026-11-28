@@ -1,7 +1,7 @@
 import { categoryTone } from "@retrospend/domain/category-tone";
 import type { CategoryRow } from "@retrospend/engine";
 import type { AckedEntry, OutboxEntry } from "@/data/outbox";
-import { categoriesWithDevice, type DeviceView } from "./deviceList";
+import { categoriesWithDevice, type DeviceView } from "./deviceView";
 import type { Category } from "./source";
 
 // The listed rows under the device's view. The device's fields show only where

@@ -1,18 +1,35 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { useNetworkState } from "expo-network";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
-import { type CatalogState, loadEntryCatalog } from "./catalog";
+import { useDeviceView } from "@/features/settings/categories/deviceView";
+import { useCategoryDevice } from "@/features/settings/categories/useCategoryDevice";
+import {
+	type CatalogState,
+	entryCategoriesWithDevice,
+	fetchEntryCategories,
+	loadEntryCatalog,
+} from "./catalog";
 import type { PendingWrite } from "./draft";
+import { subscribeEntryChanges } from "./events";
 import { fetchPreview, type PreviewState } from "./preview";
 
-/** Categories, people and currencies: cached first, then fresh. */
+/**
+ * Categories, people and currencies: cached first, then fresh. With both
+ * switches on (the dev flag and the server's categoryWrites) the categories are
+ * the phone's view of them, the same one the Categories list shows: a category
+ * made offline is listed, and a count switch made offline sets the default of
+ * a new expense. The device's fields are laid over the loaded catalog here,
+ * never kept in the read cache.
+ */
 export function useEntryCatalog(): CatalogState {
 	const { api, local, state } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
 	const [catalog, setCatalog] = useState<CatalogState>({ status: "loading" });
 	const home = me?.homeCurrency;
 	const fallback = me?.defaultCurrency;
+	const device = useCategoryDevice(true);
+	const hasDevice = device !== null;
 
 	useEffect(() => {
 		if (!api || !local || !home || !fallback) {
@@ -35,7 +52,57 @@ export function useEntryCatalog(): CatalogState {
 		};
 	}, [api, local, home, fallback]);
 
-	return catalog;
+	// A category the phone made or switched is acked and then pulled: the listed
+	// rows are asked for again on every change of the outbox, so the version a
+	// later write rests on and a category the server now has arrive with it.
+	useEffect(() => {
+		if (!api || !hasDevice) return;
+		let live = true;
+		const unsubscribe = subscribeEntryChanges(() => {
+			fetchEntryCategories(api).then(
+				(categories) => {
+					if (!live) return;
+					setCatalog((now) =>
+						now.status === "ready"
+							? {
+									...now,
+									catalog: {
+										...now.catalog,
+										categories,
+									},
+								}
+							: now,
+					);
+				},
+				() => undefined,
+			);
+		});
+		return () => {
+			live = false;
+			unsubscribe();
+		};
+	}, [api, hasDevice]);
+
+	const view = useDeviceView(
+		catalog.status === "ready" ? catalog.catalog.categories : null,
+		device,
+	);
+	return useMemo(
+		() =>
+			catalog.status === "ready" && view
+				? {
+						...catalog,
+						catalog: {
+							...catalog.catalog,
+							categories: entryCategoriesWithDevice(
+								catalog.catalog.categories,
+								view,
+							),
+						},
+					}
+				: catalog,
+		[catalog, view],
+	);
 }
 
 const PREVIEW_DELAY_MS = 350;

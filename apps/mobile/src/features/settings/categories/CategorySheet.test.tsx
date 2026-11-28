@@ -355,6 +355,73 @@ describe("Edit category", () => {
 		},
 	);
 
+	it("a send in flight now: the sheet stays open with its draft and says so, and Save works once the send ends", async () => {
+		const { categories, outbox } = categoryKit(mockWrites);
+		categories.update.mockRejectedValue(network());
+		const { tree, onClose, onDone } = await open(gifts);
+		await outbox.enqueue({
+			clientId: "earlier",
+			entity: "categories",
+			kind: "update",
+			targetId: GIFTS,
+			baseVersion: "4",
+			payload: { id: GIFTS, color: "red" },
+		});
+		await outbox.markSending("earlier");
+		press(tree, "Icon Gift");
+		await save(tree);
+		expect(words(tree)).toContain(
+			"Gifts is still sending. Try again in a moment.",
+		);
+		expect(onClose).not.toHaveBeenCalled();
+		expect(onDone).not.toHaveBeenCalled();
+		expect(world.toast.show).not.toHaveBeenCalled();
+		expect(categories.update).not.toHaveBeenCalled();
+		expect(await outbox.all()).toHaveLength(1);
+		// The draft is where it was: Save is still on, and the next press goes through.
+		expect(disabled(tree, "Save")).toBe(false);
+		await outbox.markFailed("earlier", "offline");
+		await save(tree);
+		expect(onClose).toHaveBeenCalled();
+		expect((await outbox.all()).map((e) => e.baseVersion)).toEqual([
+			"4",
+			{ after: "earlier" },
+		]);
+	});
+
+	it("a parked write to it: the sheet stays open and says to fix it first", async () => {
+		const { outbox } = categoryKit(mockWrites);
+		const { tree, onClose } = await open(gifts);
+		await outbox.enqueue({
+			clientId: "earlier",
+			entity: "categories",
+			kind: "update",
+			targetId: GIFTS,
+			baseVersion: "4",
+			payload: { id: GIFTS, color: "red" },
+		});
+		await outbox.markConflict("earlier", "conflict");
+		press(tree, "Icon Gift");
+		await save(tree);
+		expect(words(tree)).toContain("Fix Gifts under Couldn't sync first.");
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it("offline, a second Save of the same category queues behind the first and closes", async () => {
+		const { categories, outbox } = categoryKit(mockWrites);
+		categories.update.mockRejectedValue(network());
+		const first = await open(gifts);
+		press(first.tree, "Icon Gift");
+		await save(first.tree);
+		expect(first.onClose).toHaveBeenCalled();
+		const second = await open(gifts);
+		press(second.tree, "Leave out of totals by default");
+		await save(second.tree);
+		expect(second.onClose).toHaveBeenCalled();
+		const [one, two] = await outbox.all();
+		expect(two?.baseVersion).toEqual({ after: one?.clientId });
+	});
+
 	it("Save is off until something changed", async () => {
 		categoryKit(mockWrites);
 		const { tree } = await open(gifts);

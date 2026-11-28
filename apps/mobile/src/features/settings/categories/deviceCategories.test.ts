@@ -1,15 +1,16 @@
-import type { RetrospendClient } from "@retrospend/api-client";
 import { CATEGORY_EDIT_FIELDS } from "@retrospend/api-contract/categories";
 import type { BookedWrite } from "@retrospend/engine/device";
 import { chainOnCategory, holdsCategory } from "@retrospend/engine/device";
 import type { DeviceWrites } from "@/data/device-engine";
-import { createOutbox } from "@/data/outbox";
+import { createOutbox, type OutboxEntry } from "@/data/outbox";
 import { PARKED_CATEGORY } from "@/data/outbox-chain";
 import { createPendingSource } from "@/data/pendingSource";
 import { createMemoryStore } from "@/data/store";
 import { flushEntries } from "@/features/entry/queue";
 import { apiTransport, forgetUndoTokens } from "@/features/entry/send";
+import { takesWrites } from "../../../../test/serverFlags";
 import {
+	type CategoryChanges,
 	type CategoryDevice,
 	createCategoryOnDevice,
 	undoCategoryOnDevice,
@@ -91,7 +92,7 @@ function deviceWith(
 	} as unknown as DeviceWrites & { refresh: jest.Mock };
 	mockWrites.mockReturnValue(writes);
 	const device: CategoryDevice = {
-		api: api as never as RetrospendClient,
+		api: takesWrites(api),
 		outbox,
 		writes,
 		categoryWrites,
@@ -448,7 +449,50 @@ describe("a category edit under the flag", () => {
 		);
 	});
 
-	it("nothing stacks on a write whose send began, or on a parked one", async () => {
+	it("a write whose send was attempted and failed (offline) is not in flight: the next edit chains behind it and both go when the network returns", async () => {
+		let online = false;
+		const create = jest.fn(async () => {
+			if (!online) throw network();
+			return { undo: "t1", version: 0 };
+		});
+		const update = jest.fn(async (..._body: unknown[]) => ({
+			undo: "t2",
+			version: 1,
+		}));
+		const { device, outbox } = deviceWith(
+			{ categories: { create, update } },
+			async () => editBooked(0),
+		);
+		expect(await createCategoryOnDevice(device, createBody)).toMatchObject({
+			settled: "queued",
+		});
+		const edit = (changes: CategoryChanges) =>
+			writeCategoryOnDevice({
+				device,
+				id: GIFTS,
+				changes,
+				opened: seen(0),
+			});
+		const second = await edit({ color: "red" });
+		expect(second).toMatchObject({ settled: "queued" });
+		const third = await edit({ excludeByDefault: true });
+		expect(third).toMatchObject({ settled: "queued" });
+		const waiting = await outbox.all();
+		expect(waiting.map((e) => e.baseVersion)).toEqual([
+			null,
+			{ after: GIFTS },
+			{ after: (waiting[1] as OutboxEntry).clientId },
+		]);
+		online = true;
+		await flush(device);
+		expect(await outbox.all()).toEqual([]);
+		expect(update.mock.calls.map(([body]) => body)).toEqual([
+			{ id: GIFTS, color: "red", expectedVersion: 0 },
+			{ id: GIFTS, excludeByDefault: true, expectedVersion: 1 },
+		]);
+	});
+
+	it("only a send in flight now answers busy, and a parked write blocks", async () => {
 		const create = jest.fn(async () => {
 			throw network();
 		});
@@ -464,6 +508,7 @@ describe("a category edit under the flag", () => {
 				changes: { color: "red" },
 				opened: seen(0),
 			});
+		await outbox.markSending(GIFTS);
 		expect(await edit(device)).toEqual({ settled: "busy" });
 		await outbox.markConflict(GIFTS, "conflict");
 		expect(await edit(device)).toEqual({ settled: "blocked" });
