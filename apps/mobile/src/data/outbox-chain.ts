@@ -31,6 +31,7 @@ export const DEVICE_TEXT_COLUMNS = {
 	rateSwitches: [],
 	transfers: ["note"],
 	categories: ["name"],
+	budgetMovements: [],
 } as const satisfies Record<PendingChange["table"], readonly string[]>;
 
 export const PARKED_CHAIN_LOST = "chain_lost";
