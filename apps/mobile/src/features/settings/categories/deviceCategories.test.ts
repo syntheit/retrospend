@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { CATEGORY_EDIT_FIELDS } from "@retrospend/api-contract/categories";
 import type { BookedWrite } from "@retrospend/engine/device";
 import { chainOnCategory, holdsCategory } from "@retrospend/engine/device";
 import type { DeviceWrites } from "@/data/device-engine";
@@ -485,6 +486,35 @@ describe("a category edit under the flag", () => {
 			expect.anything(),
 		);
 		expect((await outbox.acked()).at(-1)?.ack.version).toBe("7");
+	});
+
+	it("Try again saves again every field the contract lets an edit name", async () => {
+		const update = jest.fn(async () => {
+			throw problem(409, "category_changed");
+		});
+		const { device, outbox, writes } = deviceWith(
+			{ categories: { update } },
+			async () => editBooked(),
+		);
+		const everything = {
+			name: "Presents",
+			color: "red",
+			icon: "cart",
+			excludeByDefault: true,
+		};
+		expect(Object.keys(everything).sort()).toEqual(
+			[...CATEGORY_EDIT_FIELDS].sort(),
+		);
+		await writeCategoryOnDevice({
+			device,
+			id: GIFTS,
+			changes: everything,
+			opened: seen(3, "Gifts"),
+		});
+		const clientId = (await outbox.all())[0]?.clientId as string;
+		(writes.storedCategory as jest.Mock).mockResolvedValue({ version: 6 });
+		const plan = await planCategoryRebase({ outbox, writes, clientId });
+		expect(plan?.payload).toEqual({ id: GIFTS, ...everything });
 	});
 
 	it("Try again has nothing to re-base when the category is not in the pulled store", async () => {

@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { CATEGORY_EDIT_FIELDS } from "@retrospend/api-contract/categories";
 import {
 	apiTransport,
 	createEntrySender,
@@ -161,6 +162,28 @@ describe("sending a category edit", () => {
 			options,
 		);
 		expect(update.mock.calls[0]?.[0]).not.toHaveProperty("kind");
+	});
+
+	it("sends every field the contract lets an edit name, and nothing it does not", async () => {
+		const update = jest.fn(async (_body: Record<string, unknown>) => ({
+			undo: "tok",
+			version: 6,
+		}));
+		const everything = Object.fromEntries(
+			CATEGORY_EDIT_FIELDS.map((f) => [
+				f,
+				f === "excludeByDefault" ? true : "x",
+			]),
+		);
+		await send(
+			{ categories: { update } },
+			entry({ payload: { id: ID, ...everything, kind: "income", junk: 1 } }),
+		);
+		expect(update.mock.calls[0]?.[0]).toEqual({
+			id: ID,
+			...everything,
+			expectedVersion: 4,
+		});
 	});
 
 	it("a clear of the icon is sent as a null, not left out", async () => {

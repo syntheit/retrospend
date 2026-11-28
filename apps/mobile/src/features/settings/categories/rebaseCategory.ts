@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { CATEGORY_EDIT_FIELDS } from "@retrospend/api-contract/categories";
 import type { CategoryOp } from "@retrospend/engine/device";
 import type { DeviceWrites } from "@/data/device-engine";
 import { newClientId } from "@/data/ids";
@@ -27,12 +28,12 @@ export interface CategoryRebasePlan {
 	payload: Record<string, unknown>;
 }
 
-const FIELDS = ["name", "color", "icon", "excludeByDefault"] as const;
-
 /** The fields an entry's payload names (never `kind`, never a version). */
 function namedBy(entry: OutboxEntry): Record<string, unknown> {
 	const p = (entry.payload ?? {}) as Record<string, unknown>;
-	return Object.fromEntries(FIELDS.flatMap((f) => (f in p ? [[f, p[f]]] : [])));
+	return Object.fromEntries(
+		CATEGORY_EDIT_FIELDS.flatMap((f) => (f in p ? [[f, p[f]]] : [])),
+	);
 }
 
 /** What Try again would save, or null when it cannot be read: not a parked category edit, or the category is not in the pulled store (or has no version). */
