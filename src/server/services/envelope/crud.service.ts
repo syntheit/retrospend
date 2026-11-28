@@ -14,6 +14,7 @@
  */
 
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { checkEnvelope } from "@retrospend/domain/envelope/movement";
 import type {
 	CreateEnvelopeInput,
 	CreateEnvelopeResult,
@@ -31,7 +32,7 @@ import {
 } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
 import { forgetMonthViews } from "./month-read";
-import { checkEnvelope, type Snapshot, snapshot } from "./movement-state";
+import { type Snapshot, snapshot } from "./movement-state";
 import { checkTarget, targetColumns } from "./target-write";
 
 type Tx = Prisma.TransactionClient;

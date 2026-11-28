@@ -9,7 +9,8 @@
  * - only touches the current or the next month (D22);
  * - caps moves out of an envelope at max(0, Left); SET never blocks this
  *   month and may leave an envelope negative (B5). Next month, nothing goes
- *   back to To assign beyond what was assigned there (planning.takeBackCap);
+ *   back to To assign beyond what was assigned there (the caps are owned by
+ *   @retrospend/domain/envelope/movement: Tracker and takeBackCap);
  * - returns every envelope it moved with its Left before and after, and To
  *   assign before and after (RC-5).
  *
@@ -17,6 +18,15 @@
  */
 import { randomUUID } from "node:crypto";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import {
+	assignRows,
+	checkEnvelope,
+	checkMonth,
+	matchesAssign,
+	moveRow,
+	sameRow,
+	Tracker,
+} from "@retrospend/domain/envelope/movement";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import { fromMinor, toMinor } from "@retrospend/domain/envelope/units";
 import type {
@@ -30,13 +40,10 @@ import type {
 import type { Prisma } from "~prisma";
 import { forgetMonthViews } from "./month-read";
 import {
-	checkEnvelope,
-	checkMonth,
 	lockedSnapshot,
 	type NewMovement,
 	type Snapshot,
 	snapshot,
-	Tracker,
 } from "./movement-state";
 import { markRulesSkipped, standingRuleRows } from "./rule.service";
 
@@ -165,65 +172,6 @@ export async function replay(
 	);
 }
 
-const sameRow = (x: StoredMovement, e: NewMovement, currency: string) =>
-	x.id === e.id &&
-	x.month === e.month &&
-	x.fromEnvelopeId === e.from &&
-	x.toEnvelopeId === e.to &&
-	x.kind === e.kind &&
-	toMinor(x.amount.toString(), currency) === e.minor;
-
-/** Rows a batch wrote match its items: same envelope, month and kind; for add, the same signed amount. */
-function matchesAssign(input: AssignInput, currency: string) {
-	return (rows: StoredMovement[]) =>
-		rows.every((x) => {
-			const item = input.items.find((i) => i.id === x.id);
-			if (!item || x.month !== input.month) return false;
-			if (
-				x.fromEnvelopeId !== item.envelopeId &&
-				x.toEnvelopeId !== item.envelopeId
-			)
-				return false;
-			if (input.mode === "set") return x.kind === "SET";
-			const back = item.amountMinor < 0;
-			return (
-				x.kind === (back ? "UNASSIGN" : "ASSIGN") &&
-				(back ? x.fromEnvelopeId : x.toEnvelopeId) === item.envelopeId &&
-				toMinor(x.amount.toString(), currency) === Math.abs(item.amountMinor)
-			);
-		});
-}
-
-function assignRows(input: AssignInput, s: Snapshot): NewMovement[] {
-	const t = new Tracker(s);
-	const next = input.month > s.current;
-	const rows: NewMovement[] = [];
-	for (const item of input.items) {
-		checkEnvelope(item.envelopeId, s);
-		const e = item.envelopeId;
-		const delta =
-			input.mode === "set"
-				? item.amountMinor - t.assigned(e, input.month)
-				: item.amountMinor;
-		if (delta === 0) continue;
-		const takesBack = delta < 0;
-		const row: NewMovement = {
-			id: item.id,
-			month: input.month,
-			from: takesBack ? e : null,
-			to: takesBack ? null : e,
-			minor: Math.abs(delta),
-			kind: input.mode === "set" ? "SET" : takesBack ? "UNASSIGN" : "ASSIGN",
-			batchId: input.batchId,
-		};
-		// SET never blocks this month (B5); next month it may not hand back carried money.
-		if (takesBack && (input.mode === "add" || next)) t.check(row);
-		t.apply(row);
-		rows.push(row);
-	}
-	return rows;
-}
-
 export async function assign(
 	tx: Tx,
 	userId: string,
@@ -306,32 +254,6 @@ export async function assignPlan(
 		s,
 		rows.map((r) => r.id),
 	);
-}
-
-function moveRow(input: MoveInput, s: Snapshot): NewMovement {
-	if (input.from === input.to)
-		throw new EnvelopeError("INVALID", "pick two different places");
-	if (input.kind === "UNASSIGN" && (input.from === null || input.to !== null))
-		throw new EnvelopeError(
-			"INVALID",
-			"take back moves money from an envelope to the pool",
-		);
-	if (input.kind === "COVER" && input.to === null)
-		throw new EnvelopeError("INVALID", "cover moves money into an envelope");
-	if (input.kind === "MOVE" && (input.from === null || input.to === null))
-		throw new EnvelopeError("INVALID", "move runs between two envelopes");
-	for (const id of [input.from, input.to]) if (id) checkEnvelope(id, s);
-	const row: NewMovement = {
-		id: input.id,
-		month: input.month,
-		from: input.from,
-		to: input.to,
-		minor: input.amountMinor,
-		kind: input.kind,
-		batchId: null,
-	};
-	new Tracker(s).check(row);
-	return row;
 }
 
 export async function move(

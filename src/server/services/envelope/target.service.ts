@@ -11,6 +11,7 @@
  */
 
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { checkEnvelope } from "@retrospend/domain/envelope/movement";
 import type { EnvelopeTarget } from "@retrospend/domain/envelope/needs";
 import type { Minor } from "@retrospend/domain/envelope/types";
 import type { TargetInput } from "~/lib/schemas/envelope";
@@ -23,7 +24,7 @@ import { leftoverDefault } from "./book.service";
 import { assertNewChange, recordChange } from "./envelope-change";
 import { restoreData, snapshotOf } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
-import { checkEnvelope, lockedSnapshot, snapshot } from "./movement-state";
+import { lockedSnapshot, snapshot } from "./movement-state";
 import { checkTarget, replaceTarget } from "./target-write";
 
 type Tx = Prisma.TransactionClient;

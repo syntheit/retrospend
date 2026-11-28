@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { checkEnvelope, Tracker } from "@retrospend/domain/envelope/movement";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { MovementResult } from "~/lib/schemas/envelope";
 import type {
@@ -37,11 +38,9 @@ import { savedPlan, toDraftDto } from "./draft-store";
 import { forgetMonthViews, type MonthRead, monthViewIn } from "./month-read";
 import { insert, replay, result } from "./movement.service";
 import {
-	checkEnvelope,
 	lockedSnapshot,
 	type NewMovement,
 	type Snapshot,
-	Tracker,
 } from "./movement-state";
 import { activeRules, runPendingRules } from "./rule.service";
 import { ownCategoryWhere } from "~/server/services/category/own";
