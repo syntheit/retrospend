@@ -15,6 +15,7 @@ import type {
 } from "@/data/outbox";
 import { targetsWithEntries } from "@/data/outbox-chain";
 import { type FlushOptions, flushOutbox } from "@/data/sync";
+import { chainOnFor } from "./categoryChain";
 import type { PendingWrite } from "./draft";
 import {
 	createEntrySender,
@@ -97,6 +98,7 @@ export function putBackInOutbox(
 			kind: entry.kind,
 			targetId: entry.targetId,
 			baseVersion: entry.baseVersion,
+			...(entry.chainOn ? { chainOn: entry.chainOn } : {}),
 			payload: entry.payload,
 			...(entry.device ? { device: entry.device } : {}),
 			...(entry.sealed ? { sealed: entry.sealed } : {}),
@@ -178,22 +180,35 @@ export async function saveEntry(input: {
 }): Promise<SaveOutcome> {
 	const { outbox, api, write, transport } = input;
 	const clientId = String(write.body.id);
-	// Under the dev flag the device books it first, over the writes still waiting.
-	const writes = write.entity === "expenses" ? deviceWrites(api) : null;
-	const booked = await writes?.book({
-		kind: "create",
-		body: write.body as unknown as WriteBody,
+	// Alone on the outbox from the booking to the enqueue: the chain it takes is
+	// still true when the entry is written (an Undo of the category cannot slip between).
+	await exclusive(outbox, async () => {
+		// Under the dev flag the device books it first, over the writes still waiting.
+		const engine = deviceWrites(api);
+		const writes = write.entity === "expenses" ? engine : null;
+		const booked = await writes?.book({
+			kind: "create",
+			body: write.body as unknown as WriteBody,
+		});
+		// Whatever the entity, one that names a category the phone has not sent waits for it.
+		const chain = await chainOnFor(
+			outbox,
+			engine,
+			booked ?? null,
+			(write.body as { categoryId?: unknown }).categoryId,
+		);
+		await outbox.enqueue({
+			clientId,
+			entity: write.entity,
+			kind: "create",
+			targetId: clientId,
+			baseVersion: null,
+			payload: write.body,
+			...chain,
+			...(booked ? { device: deviceOf(booked) } : {}),
+		});
+		await writes?.refresh().catch(() => undefined);
 	});
-	await outbox.enqueue({
-		clientId,
-		entity: write.entity,
-		kind: "create",
-		targetId: clientId,
-		baseVersion: null,
-		payload: write.body,
-		...(booked ? { device: deviceOf(booked) } : {}),
-	});
-	await writes?.refresh().catch(() => undefined);
 	return flushThenOutcome({
 		outbox,
 		api,
@@ -282,6 +297,12 @@ export function undoSaved(input: {
 	clientId: string;
 	/** Where the write went: `transportFor(api)`. */
 	transport: Transport;
+	/**
+	 * Asked inside the queue, before anything is sent or removed: true refuses
+	 * the undo ("failed", no request, nothing changed). A write the phone holds
+	 * that depends on this one (a category an expense is filed under).
+	 */
+	refuse?: () => Promise<boolean>;
 }): Promise<UndoResult> {
 	const { outbox, api, clientId, transport } = input;
 	return exclusive(outbox, async () => {
@@ -292,6 +313,7 @@ export function undoSaved(input: {
 				!(await isLastForTarget(outbox, clientId, undoFor(clientId)?.target))
 			)
 				return "failed";
+			if (await input.refuse?.()) return "failed";
 			// Raised and stored before the request leaves.
 			const generation = () =>
 				writes ? outbox.nextUndoGeneration(clientId) : undefined;
@@ -437,6 +459,10 @@ export function queueExpenseChange(input: {
 		const base = chainBase(gate.earlier, opened ?? booked?.base ?? null);
 		if (!base) return { status: "unreadable" };
 		const clientId = newClientId();
+		const chain =
+			change.kind === "update"
+				? await chainOnFor(outbox, writes, booked, change.body.categoryId)
+				: {};
 		await outbox.enqueue({
 			clientId,
 			entity: "expenses",
@@ -444,9 +470,15 @@ export function queueExpenseChange(input: {
 			targetId,
 			baseVersion: base,
 			payload: change.kind === "delete" ? { id: targetId } : change.body,
+			...chain,
 			...(booked ? { device: deviceOf(booked) } : {}),
 		});
 		await writes.refresh().catch(() => undefined);
 		return { status: "queued", clientId };
 	});
+}
+
+/** Puts a parked entry back in line, alone on the outbox like a flush: never between a flush's read and its park. */
+export function requeueEntry(outbox: Outbox, clientId: string): Promise<void> {
+	return exclusive(outbox, () => outbox.requeue(clientId));
 }

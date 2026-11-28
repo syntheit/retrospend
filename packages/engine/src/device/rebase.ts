@@ -130,3 +130,17 @@ export function accountSeenOf(r: Reader, id: string): AccountSeen | null {
 			}
 		: null;
 }
+
+/**
+ * A category as a pull left it, read for a parked write of it: the version
+ * Try again names as the one it saw. A category the device holds without a
+ * version (an older pull) is never read: nothing is sent on a guess.
+ */
+export interface CategorySeen {
+	version: number;
+}
+
+export function categorySeenOf(r: Reader, id: string): CategorySeen | null {
+	const row = r.get("categories", id);
+	return row && Number.isInteger(row.version) ? { version: row.version } : null;
+}

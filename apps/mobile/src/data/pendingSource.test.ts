@@ -201,3 +201,60 @@ describe("what the category guards read through the pending source", () => {
 		expect(chainOnCategory(source.entries(), GIFTS)).toEqual([]);
 	});
 });
+
+describe("the names a category entry hands the engine, in memory only", () => {
+	const GIFTS = "g1";
+	const entry = (
+		clientId: string,
+		kind: "create" | "update",
+		payload: Record<string, unknown>,
+	) => ({
+		clientId,
+		entity: "categories",
+		kind,
+		targetId: GIFTS,
+		baseVersion: kind === "create" ? null : ("0" as string | null),
+		payload,
+	});
+
+	it("reads a create's name and a rename's, and none for an edit that names none", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const source = createPendingSource(outbox);
+		await outbox.enqueue(entry("c1", "create", { id: GIFTS, name: "Gifts" }));
+		await outbox.enqueue(
+			entry("c2", "update", { id: GIFTS, name: "Presents" }),
+		);
+		await outbox.enqueue(
+			entry("c3", "update", { id: GIFTS, excludeByDefault: true }),
+		);
+		await source.refresh();
+		const [c1, c2, c3] = source.entries();
+		expect(c1?.categoryNames).toEqual({ [GIFTS]: "Gifts" });
+		expect(c2?.categoryNames).toEqual({ [GIFTS]: "Presents" });
+		expect(c3).not.toHaveProperty("categoryNames");
+	});
+
+	it("reads no name from an entry that is not a category's, even with a name in its payload", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const source = createPendingSource(outbox);
+		await outbox.enqueue({
+			...create("e1"),
+			payload: { id: "e1", name: "Gym" },
+		});
+		await source.refresh();
+		expect(source.entries()[0]).not.toHaveProperty("categoryNames");
+	});
+
+	it("an acked create still hands its name over until a pull retires it", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const source = createPendingSource(outbox);
+		await outbox.enqueue({
+			...entry("c1", "create", { id: GIFTS, name: "Gifts" }),
+			// A booked entry moves to the acked list; the booking holds no name.
+			device: { bookedAt: 1, changes: [], changed: [] },
+		});
+		await outbox.markSent("c1", { version: "0", pull: 1 });
+		await source.refresh();
+		expect(source.entries()[0]?.categoryNames).toEqual({ [GIFTS]: "Gifts" });
+	});
+});

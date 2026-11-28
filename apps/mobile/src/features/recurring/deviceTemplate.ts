@@ -3,6 +3,7 @@ import { newClientId } from "@/data/ids";
 import type { Outbox } from "@/data/outbox";
 import { targetsWithEntries } from "@/data/outbox-chain";
 import { transportFor } from "@/data/transport";
+import { chainOnFor } from "@/features/entry/categoryChain";
 import {
 	chainBase,
 	chainGate,
@@ -103,6 +104,8 @@ export async function createTemplateOnDevice(input: {
 			kind: "templateCreate",
 			body: { ...body, id },
 		});
+		// A template filed under a category the phone has not sent waits for it.
+		const chain = await chainOnFor(outbox, writes, booked, body.categoryId);
 		await outbox.enqueue({
 			clientId: id,
 			entity: "recurring",
@@ -110,6 +113,7 @@ export async function createTemplateOnDevice(input: {
 			targetId: id,
 			baseVersion: null,
 			payload: body,
+			...chain,
 			...(booked ? { device: deviceOf(booked) } : {}),
 		});
 		await writes.refresh().catch(() => undefined);
@@ -146,6 +150,7 @@ export async function editTemplateOnDevice(input: {
 			const base = chainBase(gate.earlier, opened ?? booked?.base ?? null);
 			if (!base) return { settled: "unreadable" };
 			const clientId = newClientId();
+			const chain = await chainOnFor(outbox, writes, booked, patch.categoryId);
 			await outbox.enqueue({
 				clientId,
 				entity: "recurring",
@@ -153,6 +158,7 @@ export async function editTemplateOnDevice(input: {
 				targetId: id,
 				baseVersion: base,
 				payload: { ...patch, title },
+				...chain,
 				...(booked ? { device: deviceOf(booked) } : {}),
 			});
 			await writes.refresh().catch(() => undefined);

@@ -34,6 +34,11 @@ export const DEVICE_TEXT_COLUMNS = {
 } as const satisfies Record<PendingChange["table"], readonly string[]>;
 
 export const PARKED_CHAIN_LOST = "chain_lost";
+/**
+ * An entry waiting for a category entry that is parked: it parks with it, and
+ * goes back in line when that entry does. Never a reason the server gave.
+ */
+export const PARKED_CATEGORY = "category_parked";
 /** The server holds a newer version of the row than the entry was based on. */
 export const PARKED_STAMP = "expense_changed";
 /** An entry being taken out of line: parked first, so a crash never sends it. */
@@ -114,6 +119,27 @@ export function targetsWithEntries(
 ): string[] {
 	const named = new Set(entries.map((e) => e.targetId));
 	return ids.filter((id) => named.has(id) || alsoNamed.has(id));
+}
+
+/**
+ * Whether `entry` waits for the entry `clientId` (an expense, a template or
+ * another write that names a category the server has not been told of). This
+ * is a different link from `baseVersion`: it crosses rows, and it carries no
+ * version, only the order and the fate of the entry it names.
+ */
+export const waitsFor = (entry: OutboxEntry, clientId: string): boolean =>
+	entry.chainOn?.includes(clientId) === true;
+
+/** The ids in `chainOn` that `entry` waits for and `others` still holds. */
+export function heldBy(
+	entry: Pick<OutboxEntry, "chainOn">,
+	others: readonly Pick<OutboxEntry, "clientId" | "state">[],
+): { open: boolean; parked: boolean } {
+	const held = others.filter((o) => entry.chainOn?.includes(o.clientId));
+	return {
+		open: held.some((o) => o.state !== "conflict"),
+		parked: held.some((o) => o.state === "conflict"),
+	};
 }
 
 export const isUnresolved = (base: BaseVersion): base is { after: string } =>

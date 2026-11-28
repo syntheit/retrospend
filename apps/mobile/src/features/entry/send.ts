@@ -1,5 +1,9 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import {
+	dispatchCategory,
+	isCategoryEntry,
+} from "@retrospend/api-client/category-wire";
+import {
 	dispatchWealth,
 	isWealthEntry,
 } from "@retrospend/api-client/wealth-wire";
@@ -18,7 +22,7 @@ export interface UndoRef {
 	token: string;
 	/** The row the write was about, when the sender knows it: undo checks nothing else waits on it. */
 	target?: string;
-	/** A recurring write's kind: a confirm and a skip undo through different routes. */
+	/** A recurring write's kind (a confirm and a skip undo through different routes) or a category write's (a create's undo is refused while anything holds it). */
 	kind?: OutboxKind;
 }
 
@@ -29,6 +33,7 @@ export const ENTRY_ENTITIES = [
 	"transfers",
 	"recurring",
 	"accounts",
+	"categories",
 ] as const;
 export type EntryEntity = (typeof ENTRY_ENTITIES)[number];
 
@@ -40,8 +45,8 @@ export function isEntryEntity(entity: string): entity is EntryEntity {
  * The one table of what this sender can send: a create of its own entities, an
  * update or delete of an expense, and a create, edit, confirm or skip of a
  * recurring template and a create, edit, close, reopen, balance update or rate
- * type switch of an account, and a transfer delete (only the dev flag queues
- * those). A kind not listed for
+ * type switch of an account, a transfer delete, and a create or edit of a
+ * category (only the dev flag queues those). A kind not listed for
  * its entity has no sender here (a template delete stays online) and must not
  * stop the queue.
  */
@@ -52,6 +57,7 @@ const SENDABLE: Record<EntryEntity, readonly OutboxKind[]> = {
 	transfers: ["create", "delete"],
 	recurring: ["create", "update", "confirm", "skip"],
 	accounts: ["create", "update", "close", "reopen", "balance", "rateType"],
+	categories: ["create", "update"],
 };
 
 const sendable = (e: OutboxEntry): e is OutboxEntry & { entity: EntryEntity } =>
@@ -108,6 +114,14 @@ export const RECURRING_NOT_DUE = problem("recurring_not_due");
 export const RECURRING_CHANGED = problem("recurring_changed");
 /** The account moved (its version, or its stored balance) since the write read it. */
 export const PARKED_ACCOUNT_CHANGED = problem("account_changed");
+/** The category moved (its version) since the edit read it. */
+export const PARKED_CATEGORY_CHANGED = problem("category_changed");
+/**
+ * The server's answer to a category write whose name another category holds:
+ * a plain `conflict` (the same 409 as other conflicts, which no other write of
+ * a category answers).
+ */
+export const PARKED_NAME_TAKEN = problem("conflict");
 
 /** The server answered that it did not take the write, and said nothing of an earlier try. */
 export function notStored(sent: { http?: number; reason: string }): boolean {
@@ -153,6 +167,7 @@ export const MAYBE_GONE: readonly string[] = [
 	RECURRING_ALREADY_POSTED,
 	RECURRING_CHANGED,
 	PARKED_ACCOUNT_CHANGED,
+	PARKED_CATEGORY_CHANGED,
 ];
 
 /**
@@ -322,7 +337,9 @@ export function createEntrySender(
 				entity: entry.entity,
 				token,
 				target: entry.targetId,
-				...(entry.entity === "recurring" ? { kind: entry.kind } : {}),
+				...(entry.entity === "recurring" || entry.entity === "categories"
+					? { kind: entry.kind }
+					: {}),
 			});
 			// A delete names null: nothing chained after it has a version to take.
 			return {
@@ -336,9 +353,12 @@ export function createEntrySender(
 			// No answer, so no version: an entry chained after it parks as
 			// chain_lost, and Try again re-bases it over the pulled row. A template
 			// create reads the row back first (`createTemplate`) and never gets here.
+			// A category create is not one of them: it parks (id_taken), with what
+			// waits for it, since the id may name a row that is not this write's.
 			if (
 				entry.kind === "create" &&
 				entry.entity !== "recurring" &&
+				entry.entity !== "categories" &&
 				idTaken(error)
 			)
 				return { status: "sent" };
@@ -467,6 +487,7 @@ async function dispatch(
 ): Promise<Created> {
 	if (isWealthEntry(entry))
 		return dispatchWealth(api, withoutTitle(entry), options);
+	if (isCategoryEntry(entry)) return dispatchCategory(api, entry, options);
 	switch (entry.kind) {
 		case "create":
 			return create(api, entry, options);
@@ -596,6 +617,8 @@ async function create(
 			return createTemplate(api, entry, options);
 		case "accounts":
 			return dispatchWealth(api, withoutTitle(entry), options);
+		case "categories":
+			return dispatchCategory(api, entry, options);
 	}
 }
 
@@ -674,6 +697,8 @@ async function undoWithKey(
 			await api.transfers.undo(input, options);
 		} else if (ref.entity === "accounts") {
 			await api.accounts.undo(input, options);
+		} else if (ref.entity === "categories") {
+			await api.categories.undo(input, options);
 		} else if (ref.entity === "recurring") {
 			// A confirm and a skip are undone by different routes: never guess.
 			if (ref.kind === "confirm") await api.recurring.undo(input, options);

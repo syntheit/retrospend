@@ -1,5 +1,10 @@
 import type { Outbox, OutboxEntry } from "./outbox";
-import { isUnresolved, PARKED_CHAIN_LOST } from "./outbox-chain";
+import {
+	heldBy,
+	isUnresolved,
+	PARKED_CATEGORY,
+	PARKED_CHAIN_LOST,
+} from "./outbox-chain";
 
 // The sync seam. The engine sends outbox entries in order through a `send`
 // function the screens provide (a v1 call for that entity). Full sync (delta
@@ -84,6 +89,9 @@ export interface FlushOptions {
  * entry for the same row. A parked entry holds everything behind it for its
  * row; an unsent one does too, until it is sent or parked. `held` names the
  * rows answered "not yet" in this run: nothing for them is sent again.
+ * An entry that waits for another across rows (`chainOn`: it names a category
+ * the server has not been told of) is not sent while that entry is still to
+ * go; one that waits for a parked entry is picked so the flush can park it.
  */
 function nextToSend(
 	entries: readonly OutboxEntry[],
@@ -93,6 +101,7 @@ function nextToSend(
 		(e, i) =>
 			e.state !== "conflict" &&
 			!held.has(e.targetId) &&
+			!heldBy(e, entries).open &&
 			!entries.slice(0, i).some((before) => before.targetId === e.targetId),
 	);
 }
@@ -117,13 +126,39 @@ export async function flushOutbox(
 	};
 	// Rows answered "not yet": held for this run only, never stored.
 	const held = new Set<string>();
+	// Entries put back in line this run: once each, so no rule can loop the run.
+	const healed = new Set<string>();
 	for (;;) {
-		const entry = nextToSend(await outbox.all(), held);
+		// An entry parked for its category, none of whose categories is parked
+		// any more (it was sent, taken back or put back in line while this entry
+		// was being parked, or a restart cut the put-back short), goes back in
+		// line: nothing else ever would, and it has no Try again of its own.
+		const all = await outbox.all();
+		const stranded = all.find(
+			(e) =>
+				e.state === "conflict" &&
+				e.lastError === PARKED_CATEGORY &&
+				!healed.has(e.clientId) &&
+				!heldBy(e, all).parked,
+		);
+		if (stranded) {
+			healed.add(stranded.clientId);
+			await outbox.requeue(stranded.clientId);
+			continue;
+		}
+		const entry = nextToSend(all, held);
 		if (!entry) return report;
 		// Nothing earlier for its row is left, so a stamp still naming an entry
 		// belongs to one that ended without an ack: never sent with it.
 		if (isUnresolved(entry.baseVersion)) {
 			await outbox.markConflict(entry.clientId, PARKED_CHAIN_LOST);
+			report.conflicts += 1;
+			continue;
+		}
+		// The category entry it names is parked: it parks with it, never sent
+		// ahead of it (it could be refused, or filed under a different category).
+		if (heldBy(entry, await outbox.all()).parked) {
+			await outbox.markConflict(entry.clientId, PARKED_CATEGORY);
 			report.conflicts += 1;
 			continue;
 		}

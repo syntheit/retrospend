@@ -142,6 +142,8 @@ export function pendingRow(
 		case "recurring":
 		// An account is not an Activity row: Wealth shows it.
 		case "accounts":
+		// Nor is a category: Settings shows it.
+		case "categories":
 			return null;
 	}
 }

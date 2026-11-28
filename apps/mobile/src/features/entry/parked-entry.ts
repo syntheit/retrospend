@@ -1,9 +1,10 @@
 import { toMinor } from "@retrospend/domain/money-minor";
 import type { OutboxEntry, OutboxKind } from "@/data/outbox";
-import { PARKED_CHAIN_LOST } from "@/data/outbox-chain";
+import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
 import {
 	KEY_REUSED,
 	PARKED_ACCOUNT_CHANGED,
+	PARKED_CATEGORY_CHANGED,
 	PARKED_ID_TAKEN,
 	PARKED_NO_STAMP,
 	PARKED_NOT_FOUND,
@@ -96,6 +97,14 @@ export function parkedFrom(entry: OutboxEntry, gone = false): ParkedEntry {
  */
 function retryableOf(entry: OutboxEntry): boolean {
 	const reason = entry.lastError ?? "";
+	// Waiting for its category, which is parked: it goes back in line when that one does.
+	if (reason === PARKED_CATEGORY) return false;
+	// A new category that met a taken id can only be refused again; any other
+	// category answer (a name taken, a changed category) can come out differently.
+	if (entry.entity === "categories")
+		return entry.kind === "create"
+			? reason !== KEY_REUSED && reason !== PARKED_ID_TAKEN
+			: true;
 	// A new account or transfer that met a taken id, and a whole-account edit
 	// (its changed fields are unknown), can only be refused again.
 	if (entry.entity === "accounts" || entry.entity === "transfers") {
@@ -113,7 +122,13 @@ function retryableOf(entry: OutboxEntry): boolean {
 }
 
 /** Why a write to an existing row was parked, that saving it again as it is cannot change. */
-const REBASED = [PARKED_STAMP, PARKED_CHAIN_LOST, PARKED_NO_STAMP, KEY_REUSED];
+const REBASED = [
+	PARKED_STAMP,
+	PARKED_CHAIN_LOST,
+	PARKED_NO_STAMP,
+	KEY_REUSED,
+	PARKED_CATEGORY_CHANGED,
+];
 
 /**
  * The same for a recurring confirm or skip. A template that was not found may

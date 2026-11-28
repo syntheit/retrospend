@@ -15,16 +15,20 @@
  *   holds names it, before or after the category was sent.
  * Expected values by hand: USD 20.00 at blue is ARS 30,900.00.
  */
-import { IdTakenError } from "@retrospend/domain/id-taken";
+import { CATEGORY_EDIT_FIELDS } from "@retrospend/api-contract/categories";
 import { CategoryChangedError } from "@retrospend/domain/category-version";
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { seededCategoryStore } from "../category-conformance";
+import { ARS, uuid } from "../category-vector-types";
 import {
 	CategoryNameTakenError,
 	createCategory,
 	updateCategory,
 } from "../category-write-local";
-import { fixtureRow } from "../fixtures";
 import { ConflictError } from "../errors";
+import { createExpense, EXPENSE_CREATE } from "../expense-create";
+import { fixtureRow } from "../fixtures";
 import { LocalDb } from "../local-db";
 import { type CategoryRow, InvalidInputError } from "../port";
 import {
@@ -38,14 +42,13 @@ import {
 	type CategoryCreateBody,
 	chainOnCategory,
 	entryRowsNamingCategory,
+	holdsCategory,
 	refuseCategoryUncreate,
 } from "./category-book";
 import { createDeviceEngine, type DeviceEngine } from "./engine";
 import { cursor, expense, fakeDeviceApi } from "./fake-api";
-import { createExpense, EXPENSE_CREATE } from "../expense-create";
 import { type PendingEntry, type PendingSource, readOverlaid } from "./pending";
-import { seededCategoryStore } from "../category-conformance";
-import { ARS, uuid } from "../category-vector-types";
+import { categorySeenOf } from "./rebase";
 
 const NOW = Date.parse("2026-11-10T15:00:00.000Z");
 const [FOOD, BILLS, GIFTS] = [uuid(1), uuid(2), uuid(3)];
@@ -740,5 +743,69 @@ describe("a category made on the device is taken back through the store", () => 
 		);
 		await expect(db.undo(undo)).rejects.toBeInstanceOf(ConflictError);
 		expect(store.get("categories", FOOD)?.icon).toBe("cart");
+	});
+});
+
+describe("the fields an edit names", () => {
+	it("are the contract's editable fields, each one named when it is set and none when it is left out", async () => {
+		const everything = {
+			name: "Meals",
+			color: "red",
+			icon: "cart",
+			excludeByDefault: true,
+		};
+		expect(Object.keys(everything).sort()).toEqual(
+			[...CATEGORY_EDIT_FIELDS].sort(),
+		);
+		const store = await open();
+		const named = await book(store, {
+			kind: "categoryUpdate",
+			body: { id: FOOD, ...everything },
+		});
+		expect([...named.changed].sort()).toEqual([...CATEGORY_EDIT_FIELDS].sort());
+		const one = await book(store, {
+			kind: "categoryUpdate",
+			body: { id: FOOD, icon: "cart" },
+		});
+		expect(one.changed).toEqual(["icon"]);
+	});
+});
+
+describe("holdsCategory and the stored version", () => {
+	it("is refuseCategoryUncreate as a yes or no: an entry that files an expense into it holds it", () => {
+		const held: PendingEntry = {
+			clientId: "e1",
+			entity: "expenses",
+			targetId: uuid(10),
+			payload: { categoryId: GIFTS },
+			bookedAt: NOW,
+			changes: [],
+			changed: [],
+			parked: false,
+			unbooked: "no_rate",
+		};
+		expect(holdsCategory([held], GIFTS)).toBe(true);
+		expect(holdsCategory([held], FOOD)).toBe(false);
+		expect(holdsCategory([], GIFTS)).toBe(false);
+	});
+
+	it("reads the version of a pulled category, and nothing for a row with none or a missing row", async () => {
+		const store = await open();
+		await store.transaction((tx) =>
+			tx.put("categories", {
+				id: uuid(9),
+				kind: "EXPENSE",
+				name: "Old",
+				color: "teal",
+				icon: null,
+				excludeByDefault: false,
+			} as unknown as CategoryRow),
+		);
+		await readOverlaid(store, [], 0, (tx) => {
+			expect(categorySeenOf(tx, FOOD)).toEqual({ version: 2 });
+			expect(categorySeenOf(tx, BILLS)).toEqual({ version: 0 });
+			expect(categorySeenOf(tx, uuid(9))).toBeNull();
+			expect(categorySeenOf(tx, GIFTS)).toBeNull();
+		});
 	});
 });

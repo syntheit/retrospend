@@ -32,6 +32,7 @@ import { bookedOf } from "./local-expense-create";
 import { type Reader, SETTINGS_ID } from "./port";
 import { ratesAsOf } from "./rates";
 import type { TemplateRow, TextFreeTemplateRow } from "./templates";
+import { compareCategory } from "./write-parity-category";
 import { compareWealth } from "./write-parity-wealth";
 
 export type SkipCode =
@@ -286,10 +287,8 @@ export function compareTemplate(
 }
 
 /**
- * `compareWrite`, `compareTemplate` or `compareWealth` for any row an entry
- * changed; null for a row that is not compared. A category row is not compared
- * yet: no category entry reaches the outbox until M3 PR3 (which adds its
- * compare beside this one).
+ * `compareWrite`, `compareTemplate`, `compareCategory` or `compareWealth` for
+ * any row an entry changed; null for a row that is not compared (a snapshot).
  */
 export function compareChange(
 	live: Reader,
@@ -299,7 +298,8 @@ export function compareChange(
 	if (change.table === "expenses") return compareWrite(live, change, acked);
 	if (change.table === "recurringTemplates")
 		return compareTemplate(live, change, acked);
-	if (change.table === "categories") return null;
+	if (change.table === "categories")
+		return compareCategory(live, change, acked);
 	return compareWealth(live, change, acked);
 }
 

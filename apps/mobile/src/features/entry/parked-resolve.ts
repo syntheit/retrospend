@@ -60,8 +60,16 @@ export async function resolveParked(
 
 /** The table whose absence a parked write of each entity waits on. */
 const ABSENCE_TABLE: Readonly<
-	Record<string, "expenses" | "accounts" | "transfers" | undefined>
-> = { expenses: "expenses", accounts: "accounts", transfers: "transfers" };
+	Record<
+		string,
+		"expenses" | "accounts" | "transfers" | "categories" | undefined
+	>
+> = {
+	expenses: "expenses",
+	accounts: "accounts",
+	transfers: "transfers",
+	categories: "categories",
+};
 
 /** A parked write the person can only discard: the template moved under it, so sending it again could book the wrong period. */
 const discardOnly = (entry: OutboxEntry, gone = false): ParkedEntry => ({

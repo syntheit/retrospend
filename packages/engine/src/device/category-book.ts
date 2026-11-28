@@ -1,4 +1,4 @@
-import { ConflictError } from "../errors";
+import { CATEGORY_EDIT_FIELDS } from "@retrospend/api-contract/categories";
 import {
 	CATEGORY_CREATE_MUTATION,
 	CATEGORY_UPDATE_MUTATION,
@@ -11,6 +11,7 @@ import {
 	updateCategory,
 } from "../category-write-local";
 import type { RowChange } from "../changes";
+import { ConflictError } from "../errors";
 import type { CategoryRow } from "../port";
 import { ROWS_ADDED_MESSAGE } from "../undo";
 
@@ -58,10 +59,7 @@ export function categoryPlanOf(op: CategoryOp) {
 /** The field names an edit changes: the ones it names (a name sent is a rename). */
 export function namedFieldsOf(op: CategoryOp): string[] {
 	if (op.kind === "categoryCreate") return [];
-	const { name, color, icon, excludeByDefault } = op.body;
-	return Object.entries({ name, color, icon, excludeByDefault }).flatMap(
-		([field, value]) => (value === undefined ? [] : [field]),
-	);
+	return CATEGORY_EDIT_FIELDS.filter((field) => op.body[field] !== undefined);
 }
 
 /** The category row `c` changed, without its name; null for another table. */
@@ -181,4 +179,22 @@ export function refuseCategoryUncreate(
 ): void {
 	const rows = entryRowsNamingCategory(entries, categoryId);
 	if (rows.length > 0) throw new ConflictError(ROWS_ADDED_MESSAGE, rows);
+}
+
+/**
+ * Whether taking back the creation of `categoryId` is refused: the same check
+ * as `refuseCategoryUncreate`, answered as a yes or no for a caller that only
+ * decides whether to go on.
+ */
+export function holdsCategory(
+	entries: readonly CategoryHolderEntry[],
+	categoryId: string,
+): boolean {
+	try {
+		refuseCategoryUncreate(entries, categoryId);
+		return false;
+	} catch (error) {
+		if (error instanceof ConflictError) return true;
+		throw error;
+	}
 }

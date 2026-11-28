@@ -3,12 +3,13 @@ import { useCallback, useEffect, useState } from "react";
 import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { transportFor } from "@/data/transport";
+import { categoryOffer } from "@/features/settings/categories/rebaseCategory";
 import { accountOffer } from "@/features/wealth/rebaseAccount";
 import { subscribeEntryChanges } from "./events";
 import { type ParkedEntry, parkedFrom } from "./parked-entry";
 import { resolveParked } from "./parked-resolve";
 import type { PreviewDto } from "./preview";
-import { exclusive, flushEntries } from "./queue";
+import { exclusive, flushEntries, requeueEntry } from "./queue";
 import { commitRebase, planRebase, type RebasePlan } from "./rebase";
 import { forgetNotFound, isEntryEntity, SEND_TIMEOUT_MS } from "./send";
 
@@ -105,7 +106,7 @@ export function useParkedEntries() {
 	const retry = useCallback(
 		async (clientId: string) => {
 			if (!local || !api) return false;
-			await local.outbox.requeue(clientId);
+			await requeueEntry(local.outbox, clientId);
 			await flushEntries(local.outbox, api, transportFor(api));
 			const still = (await local.outbox.all()).some(
 				(e) => e.clientId === clientId,
@@ -139,6 +140,23 @@ export function useParkedEntries() {
 						writes,
 						clientId,
 						kind: parked.kind as RebaseOffer["kind"],
+						options,
+						done: async (next) => {
+							forgetNotFound(clientId);
+							await flushEntries(local.outbox, api, transportFor(api));
+							const still = (await local.outbox.all()).some(
+								(e) => e.clientId === next,
+							);
+							refresh();
+							return !still;
+						},
+					});
+				if (parked?.entity === "categories")
+					return await categoryOffer({
+						outbox: local.outbox,
+						api,
+						writes,
+						clientId,
 						options,
 						done: async (next) => {
 							forgetNotFound(clientId);

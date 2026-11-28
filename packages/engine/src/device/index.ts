@@ -15,6 +15,7 @@ export {
 	type CategoryUpdateBody,
 	chainOnCategory,
 	entryRowsNamingCategory,
+	holdsCategory,
 	refuseCategoryUncreate,
 } from "./category-book";
 export type {
@@ -90,6 +91,8 @@ export type { ServerPreview } from "./preview-compare";
 export {
 	type AccountSeen,
 	accountSeenOf,
+	type CategorySeen,
+	categorySeenOf,
 	type Rebase,
 	type TemplateSeen,
 	templateSeenOf,

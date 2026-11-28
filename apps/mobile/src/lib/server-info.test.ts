@@ -3,9 +3,10 @@ import {
 	initialServerAddress,
 	normalizeServerUrl,
 	probeServer,
+	type ServerInfo,
 	serverAutoConfirm,
 	serverAutoPost,
-	type ServerInfo,
+	serverCategoryWrites,
 } from "./server-info";
 
 const INFO: ServerInfo = {
@@ -203,5 +204,20 @@ describe("serverAutoConfirm", () => {
 				features: { autoConfirm: "true" as unknown as boolean },
 			}),
 		).toBe(false);
+	});
+});
+
+describe("serverCategoryWrites", () => {
+	it("is on only when the server says true, and absent counts as off", () => {
+		expect(serverCategoryWrites({ features: { categoryWrites: true } })).toBe(
+			true,
+		);
+		expect(serverCategoryWrites({ features: { categoryWrites: false } })).toBe(
+			false,
+		);
+		expect(serverCategoryWrites({ features: {} })).toBe(false);
+		expect(serverCategoryWrites({ features: { wealthWrites: true } })).toBe(
+			false,
+		);
 	});
 });

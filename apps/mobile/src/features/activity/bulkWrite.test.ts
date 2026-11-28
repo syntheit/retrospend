@@ -385,3 +385,45 @@ describe("bulk with the flag off", () => {
 		expect(await undoBulk(api, ["t"], "k1")).toBe(true);
 	});
 });
+
+// A bulk move is online, so a category the server has not been told of (its
+// create or edit waits, or is parked) is "Sync first", never queued behind it.
+describe("a bulk move into a category the phone has not sent", () => {
+	const into = (categoryId: string) =>
+		({ kind: "category", categoryId, name: "Gifts" }) as const;
+
+	it("refuses Sync first while a create or an edit of that category is open or parked, with no request", async () => {
+		const { api, raw } = fakeApi();
+		const { device, writes } = fakeDevice({ open: [entry("gifts")] });
+		await expect(
+			runBulk(api, into("gifts"), ["a", "b"], "k1", device),
+		).rejects.toBeInstanceOf(SyncFirstError);
+		expect(raw.expenses.bulkCategory).not.toHaveBeenCalled();
+		expect(writes.bookBulk).not.toHaveBeenCalled();
+		expect(await unsyncedIds(device, ["a", "b"], into("gifts"))).toEqual([
+			"gifts",
+		]);
+	});
+
+	it("is the sheet's own check too: the same ids named, so the dry run is never shown", async () => {
+		const { device } = fakeDevice({ open: [entry("gifts")] });
+		expect(await unsyncedIds(device, ["a"], into("gifts"))).toEqual(["gifts"]);
+		// Without the action (a delete, or an older caller) the category is not named.
+		expect(await unsyncedIds(device, ["a"])).toEqual([]);
+		expect(await unsyncedIds(device, ["a"], { kind: "delete" })).toEqual([]);
+	});
+
+	it("goes when the category was sent: an acked entry no pull has shown yet is the server's already", async () => {
+		const { api, raw } = fakeApi();
+		const { device } = fakeDevice({ acked: [entry("gifts")] });
+		await runBulk(api, into("gifts"), ["a", "b"], "k2", device);
+		expect(raw.expenses.bulkCategory).toHaveBeenCalledTimes(1);
+	});
+
+	it("goes when only another category waits", async () => {
+		const { api, raw } = fakeApi();
+		const { device } = fakeDevice({ open: [entry("other")] });
+		await runBulk(api, into("gifts"), ["a"], "k3", device);
+		expect(raw.expenses.bulkCategory).toHaveBeenCalledTimes(1);
+	});
+});

@@ -6,11 +6,13 @@ import {
 	encodeEntry,
 	isChainedTo,
 	originOf,
+	PARKED_CATEGORY,
 	PARKED_DISCARDING,
 	PARKED_STAMP,
 	parkedReplacedBy,
 	replacementOf,
 	stampedBy,
+	waitsFor,
 	withoutDeviceText,
 } from "./outbox-chain";
 import type { KeyValueStore } from "./store";
@@ -79,6 +81,14 @@ export interface OutboxEntry {
 	/** The row id the write is about (equals clientId for a create). */
 	targetId: string;
 	baseVersion: BaseVersion;
+	/**
+	 * The entries (client ids, oldest first) this write waits for because it
+	 * names a category the server has not been told of: a category create or
+	 * edit still in the outbox. It is not sent before they are, and it parks
+	 * with them. Another link than `baseVersion`: it crosses rows and carries no
+	 * version. Left out when the write names no such category.
+	 */
+	chainOn?: readonly string[];
 	/** Plain JSON for the API call. User text stays opaque (owner rule 11). */
 	payload: unknown;
 	/** The device's own booking of it; never any text. */
@@ -121,7 +131,9 @@ export type NewOutboxEntry = Pick<
 	OutboxEntry,
 	"clientId" | "entity" | "kind" | "targetId" | "baseVersion" | "payload"
 > &
-	Partial<Pick<OutboxEntry, "device" | "sealed" | "attempts" | "origin">>;
+	Partial<
+		Pick<OutboxEntry, "device" | "sealed" | "attempts" | "origin" | "chainOn">
+	>;
 
 export interface Ack {
 	/** The `updatedAt` from the answer; null for a delete, absent when it named none. */
@@ -183,19 +195,29 @@ export interface Outbox {
 		error: string,
 		kind?: "network" | "server",
 	): Promise<void>;
+	/**
+	 * Parks the entry. Every entry that waits for it (`chainOn`) parks with it,
+	 * as `category_parked`, and goes back in line when this one does.
+	 */
 	markConflict(clientId: string, error: string): Promise<void>;
 	/**
 	 * Removes an entry the person took back before the server had it. Entries
 	 * chained after it rest on its own base; with none (a create), they park.
+	 * Entries that wait for it across rows (`chainOn`) park as chain_lost.
 	 */
 	discard(clientId: string): Promise<void>;
 	/**
 	 * Swaps an entry for a new one in the same place (a re-base). Every later
 	 * entry for the same row is parked as `expense_changed`: it was written for
-	 * a version the re-base moved past, so it is re-based on its own.
+	 * a version the re-base moved past, so it is re-based on its own. Entries
+	 * that wait for it across rows (`chainOn`) wait for the new one instead,
+	 * and go back in line if they were parked with it.
 	 */
 	replace(clientId: string, entry: NewOutboxEntry): Promise<OutboxEntry | null>;
-	/** Puts a parked entry back in line, with its server-error count cleared. */
+	/**
+	 * Puts a parked entry back in line, with its server-error count cleared.
+	 * What parked with it (`category_parked`) goes back in line too.
+	 */
 	requeue(clientId: string): Promise<void>;
 	/** Both lists in one read, so an entry moving between them is seen once. */
 	snapshot(): Promise<{ open: OutboxEntry[]; acked: AckedEntry[] }>;
@@ -300,6 +322,21 @@ export function createOutbox(
 		}
 	}
 
+	/** Gives every entry that waits for `clientId` (`chainOn`) the patch `change` makes, in place. */
+	async function forWaiting(
+		clientId: string,
+		change: (waiting: OutboxEntry) => Partial<OutboxEntry>,
+	) {
+		for (const key of await store.keys(prefix)) {
+			const entry = await read(key);
+			if (entry && waitsFor(entry, clientId))
+				await write(key, { ...entry, ...change(entry) });
+		}
+	}
+
+	const parkedWithCategory = (e: OutboxEntry) =>
+		e.state === "conflict" && e.lastError === PARKED_CATEGORY;
+
 	async function loadAcked(): Promise<AckedEntry[]> {
 		const entries: AckedEntry[] = [];
 		for (const key of await store.keys(ackedPrefix)) {
@@ -399,6 +436,8 @@ export function createOutbox(
 		await forDependents(entry.clientId, () =>
 			base === null ? chainLost : { baseVersion: base },
 		);
+		// What waited for it can never go: the category it names is not coming.
+		await forWaiting(entry.clientId, () => chainLost);
 		await store.delete(key);
 	}
 
@@ -430,7 +469,13 @@ export function createOutbox(
 		const key = await keyFor(clientId);
 		const old = key ? await read(key) : null;
 		if (!key || !old) return null;
-		const entry = fresh(input);
+		// The replacement waits for what the old entry waited for, unless it says otherwise.
+		const entry = fresh({
+			...input,
+			...(input.chainOn === undefined && old.chainOn
+				? { chainOn: old.chainOn }
+				: {}),
+		});
 		const next = `${prefix}${key.slice(prefix.length, prefix.length + SEQ_WIDTH)}:${input.clientId}`;
 		// The old entry is parked, the new one written, the dependents moved
 		// over and only then the old one deleted: a crash on the way leaves one
@@ -441,7 +486,7 @@ export function createOutbox(
 			lastError: parkedReplacedBy(input.clientId),
 		});
 		await write(next, entry);
-		await finishReplace(key, old.targetId);
+		await finishReplace(key, old.targetId, input.clientId);
 		return entry;
 	}
 
@@ -451,8 +496,17 @@ export function createOutbox(
 	 * is parked as a conflict, never sent and never given a stamp, and is
 	 * re-based on its own. Its chain reference stays as it was.
 	 */
-	async function finishReplace(key: string, target: string) {
+	async function finishReplace(key: string, target: string, by: string) {
 		const slot = seqOf(key, prefix);
+		const old = key.slice(key.lastIndexOf(":") + 1);
+		// What waited for the old entry waits for its replacement, and goes back
+		// in line if it was parked with it.
+		await forWaiting(old, (waiting) => ({
+			chainOn: waiting.chainOn?.map((id) => (id === old ? by : id)),
+			...(parkedWithCategory(waiting)
+				? { state: "pending", lastError: null, serverErrors: 0 }
+				: {}),
+		}));
 		for (const other of await store.keys(prefix)) {
 			const later = await read(other);
 			if (later && later.targetId === target && (later.seq ?? 0) > slot)
@@ -476,7 +530,7 @@ export function createOutbox(
 				await finishDiscard(key, entry);
 			const by = replacementOf(entry);
 			if (by && [...entries, ...acked].some((e) => e.clientId === by))
-				await finishReplace(key, entry.targetId);
+				await finishReplace(key, entry.targetId, by);
 		}
 	}
 
@@ -529,18 +583,40 @@ export function createOutbox(
 				})),
 			),
 		markConflict: (clientId, error) =>
-			serial(() =>
-				update(clientId, () => ({ state: "conflict", lastError: error })),
-			),
-		requeue: (clientId) =>
-			serial(() =>
-				// A write being taken out of line or swapped for another is never put back.
-				update(clientId, (e) =>
-					e.lastError === PARKED_DISCARDING || replacementOf(e)
+			serial(async () => {
+				await update(clientId, () => ({ state: "conflict", lastError: error }));
+				// What waits for it parks with it (never one already parked: its own reason stands).
+				await forWaiting(clientId, (waiting) =>
+					waiting.state === "conflict"
 						? {}
-						: { state: "pending", lastError: null, serverErrors: 0 },
-				),
-			),
+						: { state: "conflict", lastError: PARKED_CATEGORY },
+				);
+			}),
+		requeue: (clientId) =>
+			serial(async () => {
+				const key = await keyFor(clientId);
+				const entry = key ? await read(key) : null;
+				// A write being taken out of line or swapped for another is never put back.
+				if (
+					!key ||
+					!entry ||
+					entry.lastError === PARKED_DISCARDING ||
+					replacementOf(entry)
+				)
+					return;
+				await write(key, {
+					...entry,
+					state: "pending",
+					lastError: null,
+					serverErrors: 0,
+				});
+				// What parked with it goes back in line; the flush parks it again if this one is.
+				await forWaiting(clientId, (waiting) =>
+					parkedWithCategory(waiting)
+						? { state: "pending", lastError: null, serverErrors: 0 }
+						: {},
+				);
+			}),
 		discard: (clientId) => serial(() => discard(clientId)),
 		dropRetired: (clientId) => serial(() => dropRetired(clientId)),
 		markLater: (clientId) =>
