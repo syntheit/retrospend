@@ -1,10 +1,13 @@
 import { CATEGORY_EDIT_FIELDS } from "@retrospend/api-contract/categories";
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import {
 	CATEGORY_CREATE_MUTATION,
 	CATEGORY_UPDATE_MUTATION,
 } from "../category-mutations";
 import { type CategoryChange, categoryWithoutText } from "../category-rows";
 import {
+	CategoryNameTakenError,
+	CategoryVersionUnknownError,
 	type CreateCategoryInput,
 	createCategory,
 	type UpdateCategoryInput,
@@ -197,4 +200,21 @@ export function holdsCategory(
 		if (error instanceof ConflictError) return true;
 		throw error;
 	}
+}
+
+/** Why the device refuses a category write, in the words a screen keys its answer by. */
+export type CategoryRefusalReason = "name_taken" | "id_taken" | "sync_first";
+
+/**
+ * The reason behind a booking refusal (`DeviceEngine.bookRefusal`), or null for
+ * a refusal a screen has no answer of its own for (a category the store does not
+ * hold, a schema refusal): the server decides it.
+ */
+export function categoryRefusalReason(
+	error: Error | null,
+): CategoryRefusalReason | null {
+	if (error instanceof CategoryNameTakenError) return "name_taken";
+	if (error instanceof IdTakenError) return "id_taken";
+	if (error instanceof CategoryVersionUnknownError) return "sync_first";
+	return null;
 }

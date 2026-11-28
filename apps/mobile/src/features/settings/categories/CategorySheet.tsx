@@ -1,6 +1,8 @@
-import { CATEGORY_COLORS } from "@retrospend/api-contract";
+import { CATEGORY_COLORS } from "@retrospend/api-contract/categories";
 import { CATEGORY_ICON_NAMES } from "@retrospend/domain/category-icons";
+import { sameCategoryName } from "@retrospend/domain/category-name";
 import { categoryTone } from "@retrospend/domain/category-tone";
+import type { CategoryRefusalReason } from "@retrospend/engine/device";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -16,19 +18,32 @@ import { FieldLabel, TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { Choice } from "./Choice";
 import {
+	createCategoryOnDevice,
+	writeCategoryOnDevice,
+} from "./deviceCategories";
+import {
 	type Category,
 	type CategoryColor,
 	type CategoryDraft,
 	changesOf,
 	draftOf,
 	draftValid,
-	nameTaken,
+	seenOf,
 } from "./source";
+import { useCategoryDevice, useCategoryEnd } from "./useCategoryDevice";
 
 /**
  * Add or edit a category: name, color (one of the 21 shared slots) and icon
  * (the shared set). Each choice shows the glyph the web draws; the color
- * name is the accessibility label. Saves at once and says so in a toast.
+ * name is the accessibility label. Saves at once and says so in a toast. The
+ * name is saved as typed and is taken by the domain's rule (spaces at either
+ * end do not count, case does).
+ *
+ * Under the dev flag, when the server takes category writes from the phone,
+ * Save is booked on the device and queued instead: offline it waits in the
+ * outbox, an edit is checked against the version the list showed, and the
+ * toast's Undo takes it out of the outbox or through the server once sent.
+ * With either missing it writes online as ever.
  */
 export function CategorySheet({
 	category,
@@ -46,13 +61,21 @@ export function CategorySheet({
 }) {
 	const t = useTranslations("mobile.settings.categories");
 	const tc = useTranslations("mobile.common");
+	const tr = useTranslations("mobile.recurring.device");
 	const { api } = useSession();
+	const device = useCategoryDevice(visible);
+	const end = useCategoryEnd();
 	const toast = useToast();
 	const { color, size, space } = useTheme();
 	const body = useSheetBodySize({ footer: true });
 	const [draft, setDraft] = useState<CategoryDraft>(draftOf(category));
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
+	// What the device refused (a name taken by a write only it holds, "Sync first"): said here, never written online.
+	const [refusal, setRefusal] = useState<{
+		reason: CategoryRefusalReason;
+		name: string;
+	} | null>(null);
 	const key = useRef(newClientId());
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each opening starts from the saved values with a fresh write key
@@ -60,10 +83,16 @@ export function CategorySheet({
 		if (!visible) return;
 		setDraft(draftOf(category));
 		setFailed(false);
+		setRefusal(null);
 		key.current = newClientId();
 	}, [visible]);
 
-	const taken = nameTaken(draft, all, category?.id ?? null);
+	const taken =
+		all.some(
+			(c) => c.id !== category?.id && sameCategoryName(c.name, draft.name),
+		) ||
+		(refusal?.reason === "name_taken" &&
+			sameCategoryName(refusal.name, draft.name));
 	const changes = category ? changesOf(draft, category) : null;
 	const ready =
 		draftValid(draft) &&
@@ -78,14 +107,51 @@ export function CategorySheet({
 		if (!api || busy || !ready) return;
 		setBusy(true);
 		setFailed(false);
+		setRefusal(null);
 		const options = { context: { idempotencyKey: key.current } };
 		try {
+			if (device) {
+				const answer = category
+					? await writeCategoryOnDevice({
+							device,
+							id: category.id,
+							changes: changes ?? {},
+							opened: seenOf(category),
+							title: draft.name,
+						})
+					: await createCategoryOnDevice(device, {
+							// The write key doubles as the category's id, so a second press resumes the first.
+							id: key.current,
+							name: draft.name,
+							color: draft.color,
+							...(draft.icon ? { icon: draft.icon } : {}),
+							excludeByDefault: draft.excludeByDefault,
+						});
+				if (answer.settled === "refused") {
+					// The store already holds this id: a new id on the next press.
+					if (answer.reason === "id_taken") {
+						key.current = newClientId();
+						setFailed(true);
+					} else setRefusal({ reason: answer.reason, name: draft.name });
+					return;
+				}
+				if (answer.settled !== "online") {
+					end(answer, {
+						device,
+						title: draft.name,
+						message: t("saved", { name: draft.name }),
+						onChanged: onDone,
+					});
+					onClose();
+					return;
+				}
+			}
 			if (category) {
 				await api.categories.update({ id: category.id, ...changes }, options);
 			} else {
 				await api.categories.create(
 					{
-						name: draft.name.trim(),
+						name: draft.name,
 						color: draft.color,
 						...(draft.icon ? { icon: draft.icon } : {}),
 						excludeByDefault: draft.excludeByDefault,
@@ -93,7 +159,7 @@ export function CategorySheet({
 					options,
 				);
 			}
-			toast.show({ message: t("saved", { name: draft.name.trim() }) });
+			toast.show({ message: t("saved", { name: draft.name }) });
 			onDone();
 			onClose();
 		} catch {
@@ -172,6 +238,11 @@ export function CategorySheet({
 					onChange={(excludeByDefault) => set({ excludeByDefault })}
 					value={draft.excludeByDefault}
 				/>
+				{refusal?.reason === "sync_first" ? (
+					<Note tone="attention">
+						{tr("unreadable", { title: category?.name ?? draft.name })}
+					</Note>
+				) : null}
 				{failed ? <Note tone="attention">{t("saveError")}</Note> : null}
 			</ScrollView>
 		</Sheet>

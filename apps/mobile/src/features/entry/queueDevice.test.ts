@@ -61,6 +61,8 @@ function writesWith(
 		storedCategory: async () => null,
 		chainOnCategory: async () => [],
 		categoryHeld: async () => false,
+		categoryRefusal: async () => null,
+		overlayCategories: async () => null,
 		overlayAccount: async () => null,
 		absentSince: async () => false,
 		templateSince: async () => null,

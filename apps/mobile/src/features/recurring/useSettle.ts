@@ -5,7 +5,7 @@ import { deviceWrites } from "@/data/deviceWrites";
 import { transportFor } from "@/data/transport";
 import { announceEntryChange } from "@/features/entry/events";
 import { isOfflineError } from "@/features/entry/preview";
-import { undoSaved } from "@/features/entry/queue";
+import { type UndoResult, undoSaved } from "@/features/entry/queue";
 import { useToast } from "@/ui/Toast";
 import type { SettleAnswer, SettleDevice } from "./deviceSettle";
 import { EditStillSending, type TemplateAnswer } from "./deviceTemplate";
@@ -81,6 +81,8 @@ export function useSettleToast() {
 				/** The sentence for a settle the server has. */
 				synced: string;
 				onChanged: () => void;
+				/** How Undo takes it back, when the write has its own rules (a category's refuse hook); otherwise the plain outbox undo. */
+				undo?: (clientId: string) => Promise<UndoResult>;
 			},
 		) => {
 			const { device, title } = done;
@@ -95,6 +97,13 @@ export function useSettleToast() {
 			announceEntryChange();
 			done.onChanged();
 			const { clientId } = answer;
+			const plainUndo = (id: string) =>
+				undoSaved({
+					outbox: device.outbox,
+					api: device.api,
+					transport: transportFor(device.api),
+					clientId: id,
+				});
 			const undoable =
 				answer.settled === "queued" ||
 				(answer.settled === "synced" && answer.undo !== null);
@@ -109,12 +118,7 @@ export function useSettleToast() {
 					? {
 							label: tc("undo"),
 							onUndo: async () => {
-								const result = await undoSaved({
-									outbox: device.outbox,
-									api: device.api,
-									transport: transportFor(device.api),
-									clientId,
-								});
+								const result = await (done.undo ?? plainUndo)(clientId);
 								announceEntryChange();
 								toast.show({
 									message:

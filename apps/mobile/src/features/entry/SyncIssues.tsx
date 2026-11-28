@@ -1,7 +1,11 @@
+import { CATEGORY_NAME_MAX } from "@retrospend/api-contract/categories";
+import { sameCategoryName } from "@retrospend/domain/category-name";
 import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
-import { PARKED_CHAIN_LOST } from "@/data/outbox-chain";
+import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
+import { categoryNameValid } from "@/features/settings/categories/source";
+import { Note } from "@/features/write/parts";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import { useFormatMoney } from "@/lib/money";
 import { useTheme } from "@/theme";
@@ -9,6 +13,7 @@ import { showAlert } from "@/ui/alert";
 import { LoadingIndicator } from "@/ui/LoadingIndicator";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
+import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { useChangeWords } from "./changeWords";
 import { announceEntryChange } from "./events";
@@ -23,19 +28,21 @@ import {
 	RECURRING_CHANGED,
 } from "./send";
 
-/** What the row says: another device changed or deleted it, an earlier change never synced, or the server refused it. */
+/** What the row says: another device changed or deleted it, an earlier change never synced, it waits for its category, or the server refused it. */
 const lineOf = (entry: ParkedEntry) =>
 	entry.gone
 		? "sync.deleted"
-		: entry.reason === PARKED_STAMP ||
-				entry.reason === PARKED_ACCOUNT_CHANGED ||
-				entry.reason === PARKED_CATEGORY_CHANGED ||
-				entry.reason === RECURRING_CHANGED ||
-				entry.reason === RECURRING_ALREADY_POSTED
-			? "sync.changed"
-			: entry.reason === PARKED_CHAIN_LOST
-				? "sync.lost"
-				: "sync.refused";
+		: entry.reason === PARKED_CATEGORY
+			? "sync.waiting"
+			: entry.reason === PARKED_STAMP ||
+					entry.reason === PARKED_ACCOUNT_CHANGED ||
+					entry.reason === PARKED_CATEGORY_CHANGED ||
+					entry.reason === RECURRING_CHANGED ||
+					entry.reason === RECURRING_ALREADY_POSTED
+				? "sync.changed"
+				: entry.reason === PARKED_CHAIN_LOST
+					? "sync.lost"
+					: "sync.refused";
 
 /**
  * "Couldn't sync": entries the server refused, kept on the phone. Each has
@@ -49,12 +56,15 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 	const td = useTranslations("mobile.composer.delete");
 	const tr = useTranslations("mobile.recurring");
 	const tc = useTranslations("mobile.common");
+	const tg = useTranslations("mobile.settings.categories");
 	const { space } = useTheme();
 	const { format } = useFormatMoney();
 	const { money, marked } = useChangeWords();
 	const label = useFigureLabel();
 	const toast = useToast();
-	const { entries, retry, rebase, discard } = useParkedEntries();
+	const { entries, retry, rebase, rename, discard } = useParkedEntries();
+	// The new name typed for a category the server refused for its name, by entry.
+	const [typed, setTyped] = useState<Record<string, string>>({});
 	// The entry being sent again: Android shows the loading indicator beside it.
 	const [retrying, setRetrying] = useState<string | null>(null);
 	if (entries.length === 0) return null;
@@ -69,6 +79,25 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 		return rest.length > 0
 			? t("changes.oneLineMore", { figure, count: rest.length })
 			: figure;
+	}
+
+	const newName = (entry: ParkedEntry) => typed[entry.clientId] ?? entry.title;
+	/** A name that is not blank, fits, and is not the one the server refused. */
+	const renamable = (entry: ParkedEntry) => {
+		const text = newName(entry);
+		return categoryNameValid(text) && !sameCategoryName(text, entry.title);
+	};
+
+	/** The way out of a name taken: the same write under the name typed, back in line. */
+	async function renameTo(entry: ParkedEntry, text: string) {
+		const result = await rename(entry.clientId, text);
+		announceEntryChange();
+		if (result.status === "renamed") return;
+		// Refused: the device holds that name too. Otherwise the entry is no longer waiting on a name.
+		toast.show({
+			message:
+				result.status === "refused" ? tg("taken") : t("sync.retryFailed"),
+		});
 	}
 
 	async function tryAgain(entry: ParkedEntry) {
@@ -150,9 +179,38 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 							{t(lineOf(entry))}
 						</Text>
 					</View>
-					<View style={{ flexDirection: "row", alignItems: "center" }}>
+					{entry.nameTaken ? (
+						<TextField
+							autoCapitalize="sentences"
+							invalid={sameCategoryName(newName(entry), entry.title)}
+							label={tg("name")}
+							maxLength={CATEGORY_NAME_MAX}
+							onChangeText={(text) =>
+								setTyped((all) => ({ ...all, [entry.clientId]: text }))
+							}
+							value={newName(entry)}
+						/>
+					) : null}
+					{entry.nameTaken && sameCategoryName(newName(entry), entry.title) ? (
+						<Note tone="attention">{tg("taken")}</Note>
+					) : null}
+					<View
+						style={{
+							flexDirection: "row",
+							alignItems: "center",
+							flexWrap: "wrap",
+						}}
+					>
 						{retrying === entry.clientId ? (
 							<LoadingIndicator size={space[6]} />
+						) : null}
+						{entry.nameTaken ? (
+							<TextAction
+								accessibilityLabel={`${tg("menu.rename")}, ${name(entry)}`}
+								disabled={!renamable(entry)}
+								label={tg("menu.rename")}
+								onPress={() => renameTo(entry, newName(entry))}
+							/>
 						) : null}
 						{entry.gone || !entry.retryable ? null : (
 							<TextAction

@@ -3,7 +3,7 @@ import {
 	changesOf,
 	draftOf,
 	draftValid,
-	nameTaken,
+	seenOf,
 } from "./source";
 
 const food: Category = {
@@ -33,6 +33,7 @@ describe("category draft", () => {
 		expect(draftValid({ ...draftOf(null), name: "  " })).toBe(false);
 		expect(draftValid({ ...draftOf(null), name: "Rent" })).toBe(true);
 		expect(draftValid({ ...draftOf(null), name: "x".repeat(65) })).toBe(false);
+		expect(draftValid({ ...draftOf(null), name: " Rent " })).toBe(true);
 	});
 
 	it("sends only what changed", () => {
@@ -42,12 +43,23 @@ describe("category draft", () => {
 				{ ...draftOf(food), name: " Groceries ", icon: "ShoppingBasket" },
 				food,
 			),
-		).toEqual({ name: "Groceries", icon: "ShoppingBasket" });
+		).toEqual({ name: " Groceries ", icon: "ShoppingBasket" });
 	});
 
-	it("spots a name already in use, ignoring case and the category itself", () => {
-		const draft = { ...draftOf(null), name: "food" };
-		expect(nameTaken(draft, [food], null)).toBe(true);
-		expect(nameTaken(draft, [food], "c1")).toBe(false);
+	it("keeps the name as typed and sends a rename only when the text differs", () => {
+		expect(changesOf({ ...draftOf(food), name: "Food " }, food)).toEqual({
+			name: "Food ",
+		});
+		expect(changesOf({ ...draftOf(food), name: "food" }, food)).toEqual({
+			name: "food",
+		});
+	});
+
+	it("reads the version and name the list showed, and none from an old copy", () => {
+		expect(seenOf({ ...food, version: 4 })).toEqual({
+			version: 4,
+			name: "Food",
+		});
+		expect(seenOf({ ...food, version: undefined } as never)).toBeNull();
 	});
 });

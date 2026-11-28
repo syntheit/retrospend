@@ -1,10 +1,13 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import type { CategoryRow } from "@retrospend/engine";
 import type {
 	AccountSeen,
 	BookedWrite,
 	BulkAnswer,
 	BulkBooked,
 	BulkOp,
+	CategoryOp,
+	CategoryRefusalReason,
 	CategorySeen,
 	DeviceApi,
 	PosterPlansInput,
@@ -16,6 +19,7 @@ import type {
 } from "@retrospend/engine/device";
 import {
 	accountSeenOf,
+	categoryRefusalReason,
 	chainOnCategory,
 	createDeviceEngine as createCoreEngine,
 	type DeviceEngine,
@@ -135,6 +139,18 @@ export interface DeviceWrites {
 	/** The category as a pull left it (its version), or null when it is not there or has no version. */
 	storedCategory(id: string): Promise<CategorySeen | null>;
 	/**
+	 * Why the device refuses `op` (a name taken, an id taken, "Sync first"), for
+	 * a screen that shows the refusal instead of writing online. Null when it
+	 * books, when the device is not ready, or for a refusal the server decides.
+	 */
+	categoryRefusal(op: CategoryOp): Promise<CategoryRefusalReason | null>;
+	/**
+	 * The categories as the device sees them: the pulled rows with this phone's
+	 * own unsent and unpulled writes laid over them (names included). Null when
+	 * the store is not a whole copy or cannot be read.
+	 */
+	overlayCategories(): Promise<readonly CategoryRow[] | null>;
+	/**
 	 * The client ids of the category entries (a create or an edit) the server
 	 * has not accepted yet, oldest first: a write that names `categoryId` waits
 	 * for them. Read from the phone's lists as they are now.
@@ -237,6 +253,10 @@ export function writesFor(api: RetrospendClient): DeviceWrites | null {
 		absentSince: (id, pull, table) => engine.absentSince(id, pull, table),
 		storedAccount: (id) => engine.storedAccount(id),
 		storedCategory: (id) => engine.storedCategory(id),
+		categoryRefusal: async (op) =>
+			categoryRefusalReason(await engine.bookRefusal(op)),
+		overlayCategories: () =>
+			engine.readWithPending((view) => view.list("categories")),
 		chainOnCategory: async (categoryId) => {
 			if (!pending) return [];
 			await pending.refresh();
