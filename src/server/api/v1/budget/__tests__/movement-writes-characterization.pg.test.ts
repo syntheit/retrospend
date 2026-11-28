@@ -295,18 +295,22 @@ describe.each(["v1", "trpc"] as const)("movements over %s", (kind) => {
 				leftToSpend: 910_000 + 1_000_000,
 				left: 910_000,
 			});
-			expect(done.undo).toEqual(
-				kind === "v1"
-					? expect.any(String)
-					: {
-							kind: "revert",
-							mutation: "envelope.assign",
-							rows: body.items.map((i) => ({
-								table: "budget_movement",
-								id: i.id,
-							})),
-						},
-			);
+			if (kind === "v1") expect(done.undo).toEqual(expect.any(String));
+			else {
+				// The rows come back in id order, which is random: compare as a set.
+				const token = done.undo as {
+					kind: string;
+					mutation: string;
+					rows: { table: string; id: string }[];
+				};
+				expect([token.kind, token.mutation]).toEqual([
+					"revert",
+					"envelope.assign",
+				]);
+				expect(new Set(token.rows.map((r) => `${r.table}:${r.id}`))).toEqual(
+					new Set(body.items.map((i) => `budget_movement:${i.id}`)),
+				);
+			}
 		});
 
 		it("batch is atomic: one item over its cap refuses the batch and writes nothing", async () => {
