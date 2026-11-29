@@ -228,6 +228,8 @@ describe("who uses the movement rules", () => {
 		expect(mentions("checkEnvelope")).toEqual([
 			DT,
 			D,
+			// The device's set-target and rename call the same rule (envelope-edit-local.ts).
+			"packages/engine/src/envelope-edit-local.ts",
 			`${E}/combine.service.ts`,
 			`${E}/crud.service.ts`,
 			`${E}/draft.service.ts`,
