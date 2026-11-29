@@ -34,21 +34,21 @@ describe("targetColumnValues", () => {
 			targetCadence: "MONTH",
 		});
 		// 150_050 minor is 1500.50: the half is kept, the trailing zero is not.
-		expect(targetColumnValues(monthly(150_050), "ARS", 202611).targetAmount).toBe(
-			"1500.5",
-		);
+		expect(
+			targetColumnValues(monthly(150_050), "ARS", 202611).targetAmount,
+		).toBe("1500.5");
 	});
 
 	it("a JPY amount (no decimals) in an ARS book: 1500 minor is 1500, and the currency stays JPY", () => {
-		expect(targetColumnValues(monthly(1_500, "JPY"), "ARS", 202611)).toMatchObject(
-			{ targetAmount: "1500", targetCurrency: "JPY" },
-		);
+		expect(
+			targetColumnValues(monthly(1_500, "JPY"), "ARS", 202611),
+		).toMatchObject({ targetAmount: "1500", targetCurrency: "JPY" });
 	});
 
 	it("a KWD amount (three decimals): 1500 minor is 1.5, never 15", () => {
-		expect(targetColumnValues(monthly(1_500, "KWD"), "ARS", 202611)).toMatchObject(
-			{ targetAmount: "1.5", targetCurrency: "KWD" },
-		);
+		expect(
+			targetColumnValues(monthly(1_500, "KWD"), "ARS", 202611),
+		).toMatchObject({ targetAmount: "1.5", targetCurrency: "KWD" });
 	});
 
 	it("the book currency named as the target's own is not kept as a foreign one", () => {
@@ -98,7 +98,11 @@ describe("targetColumnValues", () => {
 			targetMonthlyAmount: "2500",
 		});
 		expect(
-			targetColumnValues({ kind: "SAVINGS", monthlyMinor: 1_500, currency: "KWD" }, "ARS", 1),
+			targetColumnValues(
+				{ kind: "SAVINGS", monthlyMinor: 1_500, currency: "KWD" },
+				"ARS",
+				1,
+			),
 		).toMatchObject({ targetAmount: null, targetMonthlyAmount: "1.5" });
 	});
 
@@ -107,7 +111,11 @@ describe("targetColumnValues", () => {
 			targetColumnValues({ kind: "BILL_TEMPLATE", templateId: "t1" }, "ARS", 7),
 		).toEqual({ targetTemplateId: "t1", targetStartMonth: 7 });
 		expect(
-			targetColumnValues({ kind: "BILL_LIABILITY", liabilityId: "l1" }, "ARS", 7),
+			targetColumnValues(
+				{ kind: "BILL_LIABILITY", liabilityId: "l1" },
+				"ARS",
+				7,
+			),
 		).toEqual({ targetLiabilityId: "l1", targetStartMonth: 7 });
 	});
 
@@ -139,7 +147,12 @@ describe("checkTargetShape", () => {
 			SAVINGS: "SAVINGS",
 		});
 		expect(
-			refused("BILL", { kind: "MONTHLY", amountMinor: 1, mode: "REFILL", cadence: "MONTH" }),
+			refused("BILL", {
+				kind: "MONTHLY",
+				amountMinor: 1,
+				mode: "REFILL",
+				cadence: "MONTH",
+			}),
 		).toBe("a MONTHLY target needs a MONTHLY envelope");
 	});
 
@@ -170,7 +183,11 @@ describe("checkTargetShape", () => {
 	});
 
 	it("reads nothing but its arguments: a template or a debt id passes the shape check whatever it points at", () => {
-		expect(refused("BILL", { kind: "BILL_TEMPLATE", templateId: "x" })).toBeNull();
-		expect(refused("BILL", { kind: "BILL_LIABILITY", liabilityId: "x" })).toBeNull();
+		expect(
+			refused("BILL", { kind: "BILL_TEMPLATE", templateId: "x" }),
+		).toBeNull();
+		expect(
+			refused("BILL", { kind: "BILL_LIABILITY", liabilityId: "x" }),
+		).toBeNull();
 	});
 });

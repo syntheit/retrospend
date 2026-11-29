@@ -66,8 +66,7 @@ export const setTargetRule: [
 	(v: { kind: string; target: unknown }) => boolean,
 	{ message: string; path: string[] },
 ] = [
-	(v) =>
-		(v.kind === "NONE") === (v.target === null),
+	(v) => (v.kind === "NONE") === (v.target === null),
 	{
 		message: "No target takes no target input, every other kind takes one",
 		path: ["target"],

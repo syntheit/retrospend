@@ -214,7 +214,10 @@ describe("every writer of an envelope name", () => {
 		expect(
 			calls
 				.filter((c) => /\bname\b/.test(c.args))
-				.map((c) => [c.file, /\bversion\s*:\s*\{\s*increment:\s*1\s*\}/.test(c.args)]),
+				.map((c) => [
+					c.file,
+					/\bversion\s*:\s*\{\s*increment:\s*1\s*\}/.test(c.args),
+				]),
 		).toEqual([["src/server/services/envelope/change-undo.service.ts", true]]);
 	});
 });
@@ -238,8 +241,9 @@ describe("every setter of an envelope version", () => {
 				"src/server/services/envelope/crud.service.ts update",
 			].sort(),
 		);
-		const raw = SOURCE.filter(({ text }) =>
-			/\bSET\b[^;`]*"version"/.test(text) && /"envelope"/.test(text),
+		const raw = SOURCE.filter(
+			({ text }) =>
+				/\bSET\b[^;`]*"version"/.test(text) && /"envelope"/.test(text),
 		).map((s) => s.file);
 		expect(raw).toEqual([]);
 		// Every one of them is the SQL increment, never a value taken from a client or a read.

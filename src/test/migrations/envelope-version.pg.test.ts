@@ -23,9 +23,12 @@ import {
 } from "@retrospend/domain/envelope/envelope-version";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createUserScopedDb } from "~/server/db";
-import { forUser } from "~/server/services/preview";
-import { seedUser, setupInput } from "~/server/services/envelope/__tests__/pg-fixture";
+import {
+	seedUser,
+	setupInput,
+} from "~/server/services/envelope/__tests__/pg-fixture";
 import { setupEnvelopeBook } from "~/server/services/envelope/setup.mutation";
+import { forUser } from "~/server/services/preview";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { readSchema } from "~/test/prisma-schema";
 import { inRolledBackTransaction } from "~/test/rolled-back-sql";
@@ -172,7 +175,9 @@ describe("what the trigger does to each column", () => {
 	});
 
 	/** A fresh envelope: Monthly, refill, carry, in the Spending group, nothing else set. */
-	const made = async (data: Partial<Prisma.EnvelopeUncheckedCreateInput> = {}) => {
+	const made = async (
+		data: Partial<Prisma.EnvelopeUncheckedCreateInput> = {},
+	) => {
 		const spending = (
 			await adminDb.budgetBook.findUniqueOrThrow({
 				where: { id: bookId },

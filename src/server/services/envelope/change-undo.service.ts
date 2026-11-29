@@ -19,13 +19,13 @@ import type {
 import type { Prisma } from "~prisma";
 import { removeAdjustment } from "./adjustment";
 import { begin, restoreLinks, writeAndList } from "./crud-shared";
-import { assertEnvelopeVersion, versionOf } from "./envelope-version";
 import {
 	type Before,
 	loadChange,
 	newerChanges,
 	parseBefore,
 } from "./envelope-change";
+import { assertEnvelopeVersion, versionOf } from "./envelope-version";
 import { forgetMonthViews } from "./month-read";
 import type { NewMovement, Snapshot } from "./movement-state";
 import { restoreTarget } from "./target.service";
@@ -243,10 +243,7 @@ export async function undoChange(
 		);
 	const envelopeId = row.envelopeId;
 	// Writes that log no change (a style switch, a Limits edit, a debt's terms) still move the version: a caller that names the version it read is refused, never written over. Only the kinds a device undoes are guarded.
-	if (
-		envelopeId &&
-		(row.kind === "SET_TARGET" || row.kind === "UPDATE")
-	)
+	if (envelopeId && (row.kind === "SET_TARGET" || row.kind === "UPDATE"))
 		await assertEnvelopeVersion(tx, envelopeId, input.expectedVersion);
 	const need = () => {
 		if (!envelopeId) throw new EnvelopeError("INVALID", "no envelope to undo");

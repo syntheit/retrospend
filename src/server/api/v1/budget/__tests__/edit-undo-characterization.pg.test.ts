@@ -426,9 +426,9 @@ describe.each(["v1", "trpc"] as const)("undoChange over %s", (kind) => {
 			leftoverRule: "RETURN",
 			version: 2,
 		});
-		expect(
-			(await changeRows(w)).map((r) => [r.id, r.undoneAt]),
-		).toEqual([[edit.id, null]]);
+		expect((await changeRows(w)).map((r) => [r.id, r.undoneAt])).toEqual([
+			[edit.id, null],
+		]);
 		// Reading the envelope again (version 2) and asking again goes ahead: the undo writes carry back, now on purpose.
 		const done = ok(await wire.undoChange({ id: edit.id, expectedVersion: 2 }));
 		expect(done.result.version).toBe(3);
