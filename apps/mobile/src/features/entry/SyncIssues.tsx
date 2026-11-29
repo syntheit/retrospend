@@ -4,6 +4,8 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
+import type { MovementAsk } from "@/features/budget/rebaseMovement";
+import { envelopeById } from "@/features/budget/source";
 import { categoryNameValid } from "@/features/settings/categories/source";
 import { Note } from "@/features/write/parts";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
@@ -18,31 +20,42 @@ import { useToast } from "@/ui/Toast";
 import { useChangeWords } from "./changeWords";
 import { announceEntryChange } from "./events";
 import { type RebaseOffer, useParkedEntries } from "./parked";
-import { type ParkedEntry, rebases } from "./parked-entry";
+import { isBudgetKind, type ParkedEntry, rebases } from "./parked-entry";
 import { changeLines } from "./preview";
 import {
 	PARKED_ACCOUNT_CHANGED,
+	PARKED_BUDGET_MONTH_CLOSED,
+	PARKED_BUDGET_OVER_CAP,
 	PARKED_CATEGORY_CHANGED,
 	PARKED_STAMP,
 	RECURRING_ALREADY_POSTED,
 	RECURRING_CHANGED,
 } from "./send";
 
-/** What the row says: another device changed or deleted it, an earlier change never synced, it waits for its category, or the server refused it. */
-const lineOf = (entry: ParkedEntry) =>
-	entry.gone
-		? "sync.deleted"
-		: entry.reason === PARKED_CATEGORY
-			? "sync.waiting"
-			: entry.reason === PARKED_STAMP ||
-					entry.reason === PARKED_ACCOUNT_CHANGED ||
-					entry.reason === PARKED_CATEGORY_CHANGED ||
-					entry.reason === RECURRING_CHANGED ||
-					entry.reason === RECURRING_ALREADY_POSTED
-				? "sync.changed"
-				: entry.reason === PARKED_CHAIN_LOST
-					? "sync.lost"
-					: "sync.refused";
+/** What the row says: another device changed or deleted it, an earlier change never synced, it waits for its category, its month closed, or the server refused it. A cap is said with the amount (`capLine`). */
+function lineOf(
+	entry: ParkedEntry,
+):
+	| "sync.deleted"
+	| "sync.waiting"
+	| "sync.monthClosed"
+	| "sync.changed"
+	| "sync.lost"
+	| "sync.refused" {
+	if (entry.gone) return "sync.deleted";
+	if (entry.reason === PARKED_CATEGORY) return "sync.waiting";
+	if (entry.reason === PARKED_BUDGET_MONTH_CLOSED) return "sync.monthClosed";
+	if (
+		entry.reason === PARKED_STAMP ||
+		entry.reason === PARKED_ACCOUNT_CHANGED ||
+		entry.reason === PARKED_CATEGORY_CHANGED ||
+		entry.reason === RECURRING_CHANGED ||
+		entry.reason === RECURRING_ALREADY_POSTED
+	)
+		return "sync.changed";
+	if (entry.reason === PARKED_CHAIN_LOST) return "sync.lost";
+	return "sync.refused";
+}
 
 /**
  * "Couldn't sync": entries the server refused, kept on the phone. Each has
@@ -61,8 +74,10 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 	const { format } = useFormatMoney();
 	const { money, marked } = useChangeWords();
 	const label = useFigureLabel();
+	const tb = useTranslations("mobile.budget");
 	const toast = useToast();
-	const { entries, retry, rebase, rename, discard } = useParkedEntries();
+	const { entries, retry, rebase, rename, movement, discard } =
+		useParkedEntries();
 	// The new name typed for a category the server refused for its name, by entry.
 	const [typed, setTyped] = useState<Record<string, string>>({});
 	// The entry being sent again: Android shows the loading indicator beside it.
@@ -78,6 +93,41 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 		const figure = `${label(first.figure).name} ${marked(money(first.delta, "exceptZero"), first.approx)}`;
 		return rest.length > 0
 			? t("changes.oneLineMore", { figure, count: rest.length })
+			: figure;
+	}
+
+	/** What a refused movement says: a cap with what the envelope holds, otherwise the row's line. */
+	const lineText = (entry: ParkedEntry) =>
+		entry.reason === PARKED_BUDGET_OVER_CAP &&
+		entry.availableMinor !== undefined &&
+		entry.amount
+			? tb("movement.overCap", {
+					amount:
+						format(
+							{ minor: entry.availableMinor, currency: entry.amount.currency },
+							{ cents: true },
+						) ?? "",
+				})
+			: t(lineOf(entry));
+
+	/** The movements in the current month as one line: the first envelope that moves, and how many more. */
+	function movementLine(ask: MovementAsk): string | undefined {
+		const [first, ...rest] = ask.result.envelopes.filter(
+			(e) => e.before.minor !== e.after.minor,
+		);
+		if (!first) return undefined;
+		const name =
+			envelopeById(ask.data, first.id)?.name ?? tb("preview.envelopeFallback");
+		const figure = `${tb("preview.leftOf", { name })} ${tb(
+			"preview.beforeAfter",
+			{
+				before: money(first.before),
+				after: money(first.after),
+			},
+		)}`;
+		const more = ask.count - 1 + rest.length;
+		return more > 0
+			? t("changes.oneLineMore", { figure, count: more })
 			: figure;
 	}
 
@@ -105,6 +155,31 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 		setRetrying(entry.clientId);
 		try {
 			const rebased = rebases(entry);
+			// A movement whose month closed is booked in the current month and asked about, never sent as it was.
+			if (rebased && isBudgetKind(entry.kind)) {
+				const ask = await movement();
+				if (!ask) {
+					toast.show({ message: t("sync.retryFailed") });
+					return;
+				}
+				// A stop had already queued the replacements: the old ones are gone, nothing to ask.
+				if ("finished" in ask) {
+					announceEntryChange();
+					return;
+				}
+				showAlert(t("sync.monthClosedAsk"), movementLine(ask), [
+					{ text: tc("cancel"), style: "cancel" },
+					{
+						text: t("save"),
+						onPress: async () => {
+							const sent = await ask.save();
+							announceEntryChange();
+							if (!sent) toast.show({ message: t("sync.retryFailed") });
+						},
+					},
+				]);
+				return;
+			}
 			// A write that met a newer row is shown against that row first.
 			const offer = rebased ? await rebase(entry.clientId) : null;
 			if (rebased && !offer) {
@@ -176,7 +251,7 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 							) : null}
 						</View>
 						<Text tone="fg2" variant="small">
-							{t(lineOf(entry))}
+							{lineText(entry)}
 						</Text>
 					</View>
 					{entry.nameTaken ? (

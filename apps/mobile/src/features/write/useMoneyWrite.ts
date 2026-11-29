@@ -14,6 +14,18 @@ function isRefusal(error: unknown): boolean {
 	return typeof status === "number" && status >= 400 && status < 500;
 }
 
+/**
+ * Thrown by a `write` that made no write and said why itself, in the sheet
+ * (the device answered busy, blocked or refused). The sheet stays open with
+ * the draft, no generic error shows, and the key is not spent.
+ */
+export class WriteKept extends Error {
+	constructor() {
+		super("The write was not made");
+		this.name = "WriteKept";
+	}
+}
+
 export interface MoneyWrite<P, W> {
 	preview: P | null;
 	status: PreviewStatus;
@@ -50,8 +62,14 @@ export function useMoneyWrite<I, P, W>(options: {
 	preview: (input: I) => Promise<P>;
 	write: (input: I, idempotencyKey: string) => Promise<W>;
 	debounceMs?: number;
+	/**
+	 * What else the dry run depends on besides the body (the phone's device
+	 * writes on or off): the preview is asked again when it changes, and the
+	 * answer of the old one is not this one's.
+	 */
+	previewKey?: string;
 }): MoneyWrite<P, W> {
-	const { input, debounceMs = PREVIEW_DEBOUNCE_MS } = options;
+	const { input, debounceMs = PREVIEW_DEBOUNCE_MS, previewKey = "" } = options;
 	const latest = useRef(options);
 	latest.current = options;
 	const [preview, setPreview] = useState<P | null>(null);
@@ -63,7 +81,8 @@ export function useMoneyWrite<I, P, W>(options: {
 	const [committing, setCommitting] = useState(false);
 	const [commitFailed, setCommitFailed] = useState(false);
 	const busy = useRef(false);
-	const bodyKey = input === null ? null : JSON.stringify(input);
+	const bodyKey =
+		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
 
 	useEffect(() => {
 		setPreview(null);
@@ -107,8 +126,8 @@ export function useMoneyWrite<I, P, W>(options: {
 			// The write is done: its key must never be sent for another one.
 			spentKeys.add(idempotencyKey);
 			return answer;
-		} catch {
-			setCommitFailed(true);
+		} catch (error) {
+			if (!(error instanceof WriteKept)) setCommitFailed(true);
 			return null;
 		} finally {
 			busy.current = false;

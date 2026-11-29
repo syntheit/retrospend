@@ -7,10 +7,12 @@ import { Note, useAmountLocale } from "@/features/write/parts";
 import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { type FormProps, useApi } from "@/features/write/WriteFrame";
 import { AmountField } from "@/ui/AmountField";
-import { coverBody } from "./bodies";
+import { type CoverInput, coverBody } from "./bodies";
 import { EnvelopePick, type ExtraPlace } from "./pickers";
 import { changesAnything } from "./preview";
 import { type CoverOverview, envelopeById } from "./source";
+import { useBudgetDevice } from "./useBudgetDevice";
+import { useMovementWrite } from "./useMovementWrite";
 import { WriteForm } from "./WriteSheet";
 
 const POOL = "pool";
@@ -19,6 +21,8 @@ const POOL = "pool";
  * Cover an overspent envelope from another place. The server says how much it
  * is over by, where the money can come from and where it suggests (never a
  * goal or a bill by default); the person can change both before Cover.
+ * Under the dev flag the dry run and the write are the device's when the
+ * server takes budget moves from the phone (see `useMovementWrite`).
  */
 export function CoverForm({
 	data,
@@ -114,28 +118,45 @@ export function CoverForm({
 			detail: optionDetail(s),
 		}));
 
+	const message = () =>
+		t("toast", {
+			name: envelope.name,
+			amount: money({ minor: minor ?? 0, currency }),
+			source: nameOf(source?.from ?? null),
+		});
+	const wire = useMovementWrite<CoverInput>({
+		device: useBudgetDevice(true),
+		opOf: (body) => ({ kind: "cover", body }),
+		online: {
+			preview: (client, body) => client.budget.previewCover(body),
+			write: (client, body, key) =>
+				client.budget.cover(body, { context: { idempotencyKey: key } }),
+		},
+		inputKey: bodyKey,
+		title: envelope.name,
+		currency,
+		message,
+		onChanged: onDone,
+	});
+
 	return (
 		<WriteForm
 			canSave={changesAnything}
 			data={data}
+			done={wire.done}
 			idempotencyKey={input?.id ?? null}
 			input={input}
-			message={() =>
-				t("toast", {
-					name: envelope.name,
-					amount: money({ minor: minor ?? 0, currency }),
-					source: nameOf(source?.from ?? null),
-				})
-			}
+			message={message}
 			onClose={onClose}
 			onDone={onDone}
-			preview={(api, body) => api.budget.previewCover(body)}
+			preview={wire.preview}
+			previewKey={wire.mode}
+			quiet={wire.cap !== null}
 			submitLabel={t("submit")}
-			write={(api, body, key) =>
-				api.budget.cover(body, { context: { idempotencyKey: key } })
-			}
+			write={wire.write}
 		>
 			<AmountField
+				between={wire.cap ? <Note tone="attention">{wire.cap}</Note> : null}
 				currency={currency}
 				draft={draft}
 				entered={entered}
@@ -174,6 +195,7 @@ export function CoverForm({
 					)}
 				</>
 			)}
+			{wire.note ? <Note tone="attention">{wire.note}</Note> : null}
 		</WriteForm>
 	);
 }

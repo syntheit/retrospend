@@ -109,6 +109,7 @@
 		"sync": {
 			"title": "Synchronisation impossible",
 			"refused": "Le serveur n'a pas accepté ceci.",
+			"monthClosed": "Ce mois est clos.",
 			"discard": "Supprimer",
 			"retryFailed": "Envoi toujours impossible. Réessaie plus tard.",
 			"changed": "Modifié sur un autre appareil",
@@ -117,7 +118,8 @@
 			"waiting": "En attente de sa catégorie, qui n'a pas été synchronisée.",
 			"rebaseTitle": "Enregistrer ta modification à nouveau ?",
 			"rebaseConfirm": "Confirmer à nouveau ?",
-			"rebaseSkip": "Ignorer à nouveau ?"
+			"rebaseSkip": "Ignorer à nouveau ?",
+			"monthClosedAsk": "Le faire dans le mois en cours ?"
 		},
 		"transferMode": "Virement",
 		"addTransfer": "Ajouter un virement",
@@ -688,6 +690,9 @@
 			"toastOut": "{amount} déplacé de {name} vers {other}",
 			"add": "Déplacer",
 			"changes": "Changements"
+		},
+		"movement": {
+			"overCap": "Seulement {amount} disponible."
 		},
 		"cover": {
 			"lead": "{name} dépasse de {amount}. Couvrir ramène de l’argent d’ailleurs.",

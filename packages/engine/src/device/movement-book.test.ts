@@ -503,6 +503,76 @@ describe("the engine's typed answer", () => {
 	});
 });
 
+describe("booking in place of an unsent entry", () => {
+	const parked = queuedMovement(
+		ID(50),
+		{ toEnvelopeId: "dining", amount: "100000", batchId: ID(1050) },
+		{ parked: true },
+	);
+	const pendingOf = (entries: PendingEntry[]): PendingSource => ({
+		entries: () => entries,
+		retire: () => undefined,
+		takeLeft: () => [],
+	});
+	const engineWith = (entries: PendingEntry[]) =>
+		createDeviceEngine(fakeDeviceApi().api, USER, () => NOW.getTime(), {
+			storage: async () => ({
+				loaded: { rows: movementWorld(), cursors: {}, complete: true },
+				persistence: {
+					commit: () => undefined,
+					beginPull: () => undefined,
+					finishPull: () => undefined,
+					abandonPull: () => undefined,
+					close: () => undefined,
+				},
+				dispose: async () => undefined,
+			}),
+			pending: pendingOf(entries),
+			warn: vi.fn(),
+		});
+	const op = assignOp(1, "dining", "1.00");
+
+	it("a parked movement ahead blocks it; left out, it books over the rest and does not count the entry's rows", async () => {
+		const engine = engineWith([parked]);
+		expect(await engine.bookMovement(op, { budgetMoves: true })).toEqual({
+			kind: "blocked",
+		});
+		const replaced = await engine.bookMovement(op, {
+			budgetMoves: true,
+			replacing: [ID(50)],
+		});
+		if (replaced.kind !== "booked") throw new Error(JSON.stringify(replaced));
+		// Dining holds its own -4_450_000: the parked assign of 10_000_000 is not counted.
+		expect(replaced.result.envelopes[0]?.before).toEqual(ars(-4_450_000));
+	});
+
+	it("two parked movements lock each other unless both are named", async () => {
+		const sibling = queuedMovement(
+			ID(51),
+			{ toEnvelopeId: "dining", amount: "50000", batchId: ID(1051) },
+			{ parked: true },
+		);
+		const engine = engineWith([parked, sibling]);
+		expect(
+			await engine.bookMovement(op, { budgetMoves: true, replacing: [ID(50)] }),
+		).toEqual({ kind: "blocked" });
+		const both = await engine.bookMovement(op, {
+			budgetMoves: true,
+			replacing: [ID(50), ID(51)],
+		});
+		if (both.kind !== "booked") throw new Error(JSON.stringify(both));
+		// Neither parked assign counts: Dining holds its own -4_450_000.
+		expect(both.result.envelopes[0]?.before).toEqual(ars(-4_450_000));
+	});
+
+	it("only the entry it names is left out: another parked write still blocks", async () => {
+		const engine = engineWith([parked, queuedExpense("p", { parked: true })]);
+		expect(
+			await engine.bookMovement(op, { budgetMoves: true, replacing: [ID(50)] }),
+		).toEqual({ kind: "blocked" });
+	});
+});
+
 describe("a queued movement is replayed by the overlay", () => {
 	it("while its row is not in the store; a pull that brought the row leaves it out", async () => {
 		const queued = queuedMovement(ID(50), {

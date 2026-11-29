@@ -21,9 +21,12 @@ import {
 import { budgetProblem, refusal } from "../../../test/budgetRefusals";
 import { takesWrites } from "../../../test/serverFlags";
 import {
+	finishReplacements,
 	type MovementDevice,
 	movementOpOf,
 	queueMovementOnDevice,
+	type Rebooking,
+	replaceMovementsOnDevice,
 	undoMovementOnDevice,
 } from "./deviceMovements";
 
@@ -52,7 +55,14 @@ const C1 = "a4000000-0000-4000-8000-000000000001";
 const EXPENSE = "e7000000-0000-4000-8000-000000000001";
 const ACCOUNT = "e8000000-0000-4000-8000-000000000001";
 const MONTH = 202611;
-const RESULT = { marker: "rc5" } as never;
+// The engine's RC-5 answer, as far as the queue reads it: the book's currency rides in the entry.
+const RESULT = {
+	marker: "rc5",
+	toAssign: {
+		before: { minor: 0, currency: "ARS" },
+		after: { minor: 0, currency: "ARS" },
+	},
+} as never;
 
 const assign = (
 	batchId = B1,
@@ -750,6 +760,191 @@ describe("taking a movement back", () => {
 		expect(await undoMovementOnDevice({ device: d.device, clientId: M1 })).toBe(
 			"failed",
 		);
+	});
+});
+
+describe("queueing in place of parked entries", () => {
+	/** A move the server refused for its closed month: parked. */
+	async function parkedMove() {
+		const s = server();
+		const d = deviceWith(s.api);
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M1));
+		s.budget.move.mockRejectedValueOnce(refusal(400, "budget_month_closed"));
+		expect(
+			await queueMovementOnDevice(d.device, move(), "Dining"),
+		).toMatchObject({ settled: "parked", reason: "budget_month_closed" });
+		return { s, d };
+	}
+	/** A second entry parked for the same reason (as a retry or a restart can leave it). */
+	async function parkAlso(
+		d: ReturnType<typeof deviceWith>,
+		id: string,
+		op: MovementOp,
+		reason = "budget_month_closed",
+	) {
+		await d.outbox.enqueue({
+			clientId: id,
+			entity: "budget",
+			kind: op.kind,
+			targetId: TARGET,
+			baseVersion: null,
+			payload: { ...op.body, title: "Dining", currency: "ARS" },
+			device: { bookedAt: 1, changes: [], changed: [], base: null },
+		} as never);
+		await d.outbox.markConflict(id, reason);
+	}
+	const one = (op: MovementOp, old: string): Rebooking => ({
+		op,
+		title: "Dining",
+		old,
+	});
+
+	it("books as if the parked entry were not there, and the two change places: the new one is sent, the old one is gone", async () => {
+		const { s, d } = await parkedMove();
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M2));
+		const out = await replaceMovementsOnDevice(d.device, [one(move(M2), M1)]);
+		// The parked entry would answer blocked: the booking leaves it out.
+		expect(d.writes.bookMovement).toHaveBeenLastCalledWith(move(M2), {
+			budgetMoves: true,
+			replacing: [M1],
+		});
+		expect(out).toMatchObject([{ settled: "synced", clientId: M2 }]);
+		expect(await d.outbox.all()).toEqual([]);
+		const acked = await d.outbox.acked();
+		expect(acked.map((e) => e.clientId)).toEqual([M2]);
+		// The tag that says which entry it replaced stays on the phone.
+		expect(acked[0]?.payload).toMatchObject({ replaces: M1 });
+		expect(s.budget.move).toHaveBeenCalledTimes(2);
+		expect((s.budget.move.mock.calls[1] as unknown[])[0]).toEqual(
+			move(M2).body,
+		);
+	});
+
+	it("every parked month-closed movement is replaced in one run, in queue order, each booked with the whole set left out", async () => {
+		const { s, d } = await parkedMove();
+		await parkAlso(d, M2, move(M2));
+		const M3 = "a3000000-0000-4000-8000-000000000003";
+		const M4 = "a3000000-0000-4000-8000-000000000004";
+		d.writes.bookMovement
+			.mockResolvedValueOnce(booked(M3))
+			.mockResolvedValueOnce(booked(M4));
+		const out = await replaceMovementsOnDevice(d.device, [
+			one(move(M3), M1),
+			one(move(M4), M2),
+		]);
+		// Each is booked with every entry still parked for its month left out (the first one's is gone by the second).
+		const [first, second] = d.writes.bookMovement.mock.calls.slice(-2);
+		expect(first?.[1]).toEqual({ budgetMoves: true, replacing: [M1, M2] });
+		expect(second?.[1]).toEqual({ budgetMoves: true, replacing: [M2] });
+		expect(out.map((o) => [o.settled, "clientId" in o && o.clientId])).toEqual([
+			["synced", M3],
+			["synced", M4],
+		]);
+		expect(await d.outbox.all()).toEqual([]);
+		// Sent in the order they were queued.
+		expect(
+			s.budget.move.mock.calls
+				.slice(-2)
+				.map((c) => (c[0] as { id: string }).id),
+		).toEqual([M3, M4]);
+	});
+
+	it("the new entry is in the outbox before the old one leaves: a stop in between leaves both, never neither", async () => {
+		const { d } = await parkedMove();
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M2));
+		const discard = d.outbox.discard.bind(d.outbox);
+		const seen: string[][] = [];
+		jest.spyOn(d.outbox, "discard").mockImplementation(async (id) => {
+			seen.push((await d.outbox.all()).map((e) => e.clientId));
+			return discard(id);
+		});
+		await replaceMovementsOnDevice(d.device, [one(move(M2), M1)]);
+		expect(seen[0]).toEqual([M1, M2]);
+	});
+
+	it("a stop between the new entry and the old one's discard: the old one is discarded, not booked again", async () => {
+		const { d } = await parkedMove();
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M2));
+		// The phone stops after the new entry is queued: the discard never runs.
+		jest.spyOn(d.outbox, "discard").mockRejectedValueOnce(new Error("stop"));
+		await expect(
+			replaceMovementsOnDevice(d.device, [one(move(M2), M1)]),
+		).rejects.toThrow("stop");
+		expect((await d.outbox.all()).map((e) => e.clientId).sort()).toEqual(
+			[M1, M2].sort(),
+		);
+		expect(await finishReplacements(d.device)).toBe(1);
+		expect((await d.outbox.all()).map((e) => e.clientId)).toEqual([M2]);
+		// Nothing is left to finish.
+		expect(await finishReplacements(d.device)).toBe(0);
+	});
+
+	it("an entry that is not parked for its month is not replaced: blocked, nothing queued, nothing asked of the engine", async () => {
+		const s = server();
+		const d = deviceWith(s.api);
+		s.budget.move.mockRejectedValue(new Error("Network request failed"));
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M1));
+		await queueMovementOnDevice(d.device, move(), "Dining");
+		d.writes.bookMovement.mockClear();
+		expect(
+			await replaceMovementsOnDevice(d.device, [one(move(M2), M1)]),
+		).toEqual([{ settled: "blocked" }]);
+		// Gone altogether: the same.
+		expect(
+			await replaceMovementsOnDevice(d.device, [one(move(M2), "nope")]),
+		).toEqual([{ settled: "blocked" }]);
+		expect(d.writes.bookMovement).not.toHaveBeenCalled();
+		expect((await d.outbox.all()).map((e) => e.clientId)).toEqual([M1]);
+	});
+
+	it("a movement parked for another reason (a cap) is not replaced either, and the run stops there", async () => {
+		const { d } = await parkedMove();
+		await parkAlso(d, M2, move(M2), "budget_over_cap");
+		d.writes.bookMovement.mockClear();
+		expect(
+			await replaceMovementsOnDevice(d.device, [one(move(M2), M2)]),
+		).toEqual([{ settled: "blocked" }]);
+		const M3 = "a3000000-0000-4000-8000-000000000003";
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M3));
+		const out = await replaceMovementsOnDevice(d.device, [
+			one(move(M3), M1),
+			one(move("a3000000-0000-4000-8000-000000000005"), M2),
+		]);
+		// Only the entry still parked for its month is left out of the first booking: the cap-parked sibling keeps blocking.
+		expect(d.writes.bookMovement.mock.calls.at(-1)?.[1]).toEqual({
+			budgetMoves: true,
+			replacing: [M1],
+		});
+		// The first is replaced and waits behind the cap-parked one, which is not replaced and stays.
+		expect(out.map((o) => o.settled)).toEqual(["queued", "blocked"]);
+		expect((await d.outbox.all()).map((e) => e.clientId)).toEqual([M2, M3]);
+	});
+
+	it("a movement the device then refuses leaves the parked entry where it was", async () => {
+		const { d } = await parkedMove();
+		d.writes.bookMovement.mockResolvedValueOnce({
+			kind: "refused",
+			reason: "budget_over_cap",
+			code: "OVER_CAP",
+			message: "x",
+			availableMinor: 1,
+		} as MovementAnswer);
+		expect(
+			await replaceMovementsOnDevice(d.device, [one(move(M2), M1)]),
+		).toMatchObject([{ settled: "refused" }]);
+		expect((await d.outbox.all()).map((e) => e.clientId)).toEqual([M1]);
+	});
+
+	it("keeps the book's currency beside the body for the Sync issues row, and never sends it", async () => {
+		const s = server();
+		const d = deviceWith(s.api);
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M1));
+		await queueMovementOnDevice(d.device, move(), "Dining");
+		expect((await d.outbox.acked())[0]?.payload).toMatchObject({
+			title: "Dining",
+			currency: "ARS",
+		});
+		expect(s.budget.move.mock.calls[0]?.[0]).toEqual(move().body);
 	});
 });
 

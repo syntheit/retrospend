@@ -59,6 +59,8 @@ export interface WriteSpec<I, P extends FigureDiff, W extends WriteAnswer> {
 	 * (a 4xx) still stops it.
 	 */
 	queuesOffline?: boolean;
+	/** What else the dry run depends on beside the body: it is asked again when this changes. */
+	previewKey?: string;
 	onClose: () => void;
 	onDone: () => void;
 	/** False while the sheet is closed: nothing is asked of the server. */
@@ -81,6 +83,7 @@ export function useWriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 	done,
 	family = "budget",
 	queuesOffline = false,
+	previewKey,
 	onClose,
 	onDone,
 	active = true,
@@ -99,6 +102,7 @@ export function useWriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 					: null,
 		preview: (body) => (api ? preview(api, body) : noSession()),
 		write: (body, key) => (api ? write(api, body, key) : noSession()),
+		previewKey,
 	});
 
 	async function submit() {

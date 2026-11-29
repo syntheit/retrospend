@@ -109,6 +109,7 @@
 		"sync": {
 			"title": "Não foi possível sincronizar",
 			"refused": "O servidor não aceitou isto.",
+			"monthClosed": "Esse mês foi fechado.",
 			"discard": "Descartar",
 			"retryFailed": "Ainda não dá para enviar. Tente mais tarde.",
 			"changed": "Alterado em outro dispositivo",
@@ -117,7 +118,8 @@
 			"waiting": "Aguardando a categoria, que não foi sincronizada.",
 			"rebaseTitle": "Salvar sua alteração de novo?",
 			"rebaseConfirm": "Confirmar de novo?",
-			"rebaseSkip": "Pular de novo?"
+			"rebaseSkip": "Pular de novo?",
+			"monthClosedAsk": "Fazer isso no mês atual?"
 		},
 		"transferMode": "Transferência",
 		"addTransfer": "Adicionar transferência",
@@ -688,6 +690,9 @@
 			"toastOut": "Você moveu {amount} de {name} para {other}",
 			"add": "Mover",
 			"changes": "Alterações"
+		},
+		"movement": {
+			"overCap": "Só há {amount} disponível."
 		},
 		"cover": {
 			"lead": "{name} estourou em {amount}. Cobrir traz dinheiro de outro lugar.",
