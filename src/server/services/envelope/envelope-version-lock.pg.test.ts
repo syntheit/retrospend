@@ -32,9 +32,12 @@ describe("the version guard's row lock", () => {
 			...setupInput(s),
 			timeZone: "UTC",
 		});
-		const rent = await adminDb.envelope.findFirstOrThrow({
-			where: { name: "Rent", book: { createdById: s.user.id } },
-		});
+		// The name is sealed text and cannot be filtered on: read the book's envelopes and pick by name.
+		const rent = (
+			await adminDb.envelope.findMany({
+				where: { book: { createdById: s.user.id } },
+			})
+		).find((e) => e.name === "Rent") as { id: string };
 		const template = await fixtureDb.recurringTemplate.create({
 			data: {
 				userId: s.user.id,
