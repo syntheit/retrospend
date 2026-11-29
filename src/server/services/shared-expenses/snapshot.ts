@@ -6,7 +6,6 @@
  * dates are tagged so JSON keeps them exact (entry/row-pack.ts).
  */
 import { TRPCError } from "@trpc/server";
-import { db as globalDb } from "~/server/db";
 import type { Prisma } from "~prisma";
 import { packRow, type Row, unpackRow } from "../entry/row-pack";
 
@@ -145,13 +144,14 @@ export async function restoreShared(
 			// The snapshot is a server record the creator cannot edit, so every
 			// category it holds that still exists comes back, including a
 			// person's own share category the creator cannot read. Existence is
-			// asked on the owner connection (id only, no name leaves); the
-			// creator's scoped client would drop those and raise a Needs you item.
-			(ids) =>
-				globalDb.category.findMany({
-					where: { id: { in: ids } },
-					select: { id: true },
-				}),
+			// asked of category_ids_existing (ids only, no name leaves) through
+			// this transaction; a scoped read would drop those ids and raise a
+			// Needs you item for their person.
+			async (ids) =>
+				(
+					await tx.$queryRaw<{ id: string }[]>`
+						SELECT category_ids_existing(${ids}::text[]) AS id`
+				).map((r) => ({ id: r.id })),
 		),
 		stillThere([expense.projectId], (ids) =>
 			tx.project.findMany({ where: { id: { in: ids } }, select: { id: true } }),
@@ -181,6 +181,8 @@ export async function restoreShared(
 		data: shares.map((s) => ({
 			...s,
 			categoryId: keep(categories, s.categoryId),
+			// A category gone since takes its source with it, as remove-self does.
+			categorySource: keep(categories, s.categoryId) ? s.categorySource : null,
 		})),
 	});
 	// Requests between other people are theirs: a person restores only their own.

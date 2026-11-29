@@ -97,6 +97,29 @@ export function withoutHiddenCategoryIds<
 }
 
 /**
+ * A split row with no `category` relation (what a write answers with) as
+ * `viewer` may see it: `categoryId` only where category_shown_on_split holds
+ * for this split, and no one else's share category (withoutHiddenCategoryIds).
+ * For every kind of viewer: the write's own client sees the row either way.
+ */
+export async function withShownSplitRow<
+	R extends {
+		id: string;
+		categoryId?: string | null;
+		splitParticipants?: readonly ShareRef[];
+	},
+>(row: R, viewer: { participantType: string; participantId: string }): Promise<R> {
+	const shown = await shownCategoryPairs([
+		{ splitId: row.id, categoryId: row.categoryId },
+	]);
+	const visible =
+		row.categoryId && !shown(row.id, row.categoryId)
+			? { ...row, categoryId: null }
+			: row;
+	return withoutHiddenCategoryIds(visible, viewer);
+}
+
+/**
  * Rows that hold a split under `key` (a share and its transaction): the split's
  * category dropped where it may not be shown, and no hidden id left on it.
  * Only a guest or shadow actor needs the rule asked: a user's client has row

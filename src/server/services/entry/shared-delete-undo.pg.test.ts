@@ -116,6 +116,43 @@ describe("Undo of a shared expense delete", () => {
 		expect((await getMonth(paz.user.id))?.shares.unresolved).toBe(0);
 	});
 
+	it("drops a share category deleted before the undo instead of failing on the foreign key", async () => {
+		const { user } = await arsUser();
+		const paz = await seedUser();
+		const who = (id: string) => ({
+			participantType: "user" as const,
+			participantId: id,
+		});
+		const created = await forUser(user.id).apply(createSharedExpense, {
+			amount: 40,
+			currency: "USD",
+			description: `Lunch ${randomUUID()}`,
+			date: TODAY,
+			paidBy: who(user.id),
+			splitWith: [who(user.id), who(paz.user.id)],
+			splitMode: "EQUAL",
+		});
+		const id = created.value.id;
+		await adminDb.splitParticipant.updateMany({
+			where: { transactionId: id, participantId: paz.user.id },
+			data: { categoryId: paz.dining, categorySource: "USER" },
+		});
+		const gone = await forUser(user.id).apply(deleteSharedExpense, {
+			id,
+			confirmUnsettled: true,
+			keepForUndo: true,
+		});
+		await adminDb.category.delete({ where: { id: paz.dining } });
+		await forUser(user.id).apply(restoreSharedExpense, {
+			stash: gone.value.stash as string,
+		});
+		const share = await adminDb.splitParticipant.findFirstOrThrow({
+			where: { transactionId: id, participantId: paz.user.id },
+		});
+		expect(share.categoryId).toBeNull();
+		expect(share.categorySource).toBeNull();
+	});
+
 	it("gives no stash when Undo was not asked for", async () => {
 		const { user } = await arsUser();
 		const created = await forUser(user.id).apply(createSharedExpense, {

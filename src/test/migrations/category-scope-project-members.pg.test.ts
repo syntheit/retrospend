@@ -39,6 +39,9 @@ const state = async (client: Q) => {
 		policies: await one(
 			"SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'public' AND tablename = 'category'",
 		),
+		idsFunction: await one(
+			"SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'category_ids_existing'",
+		),
 		pairFunction: await one(
 			"SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'category_shown_on_split'",
 		),
@@ -64,12 +67,14 @@ describe("the rollback snippet", () => {
 			expect(await state(client)).toMatchObject({
 				readsProjects: false,
 				record: 0,
+				idsFunction: 0,
 				appMayExecute: true,
 			});
 			await client.query(migration);
 			await client.query(migration);
 			expect(await state(client)).toMatchObject({
 				readsProjects: true,
+				idsFunction: 1,
 				appMayExecute: true,
 			});
 		});

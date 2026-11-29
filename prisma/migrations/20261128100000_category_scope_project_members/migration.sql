@@ -17,8 +17,26 @@
 -- src/test/migrations/category-shown-agree.pg.test.ts fails if either form
 -- drifts from the viewer scope.
 --
--- Same signature and grants as before, so the definer lists do not change.
--- Nothing is rewritten.
+-- categories_shown_to keeps its signature and grants. Nothing is rewritten.
+--
+-- category_ids_existing: which of these category ids exist, ids only, whoever
+-- owns them. The undo of a split delete restores from a server-held snapshot
+-- that carries other people's share categories the restorer cannot read; it
+-- asks this, through its own transaction, instead of the owner connection, so a
+-- restored share keeps its category and a category deleted since is dropped
+-- (no foreign key error). It returns no name, colour or owner, and takes ids the
+-- caller already holds.
+CREATE OR REPLACE FUNCTION category_ids_existing(p_ids TEXT[])
+RETURNS SETOF TEXT
+LANGUAGE SQL
+SECURITY DEFINER
+STABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT c."id" FROM "category" c WHERE c."id" = ANY (p_ids)
+$$;
+REVOKE ALL ON FUNCTION category_ids_existing(TEXT[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION category_ids_existing(TEXT[]) TO retrospend_app;
 
 CREATE OR REPLACE FUNCTION categories_shown_to()
 RETURNS SETOF TEXT

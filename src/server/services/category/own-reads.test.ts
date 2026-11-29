@@ -76,12 +76,6 @@ const ALLOWED: readonly Allowed[] = [
 		reason: "only asks which ids still exist, through the restorer's own scoped client, which sees the categories category_shared_read shows them; selects id only, no name leaves",
 	},
 	{
-		file: "src/server/services/shared-expenses/snapshot.ts",
-		call: "findMany",
-		arg: "where: { id: { in: ids } }",
-		reason: "only asks which ids still exist, on the owner connection, because the snapshot is a server record the creator cannot edit and holds other people's share categories the creator cannot read; selects id only, no name leaves",
-	},
-	{
 		file: "src/server/services/project/public-totals.ts",
 		call: "findMany",
 		arg: "where: { id: { in: ids } }",
@@ -280,7 +274,7 @@ const WRITE_ALLOWED: readonly {
 	{
 		file: "src/server/services/shared-expenses/snapshot.ts",
 		calls: ["sharedTransaction.create", "splitParticipant.createMany"],
-		reason: "restores a deleted split from the creator's sealed, user-bound stash; an id the restorer cannot see is dropped, never invented",
+		reason: "restores a deleted split from the creator's sealed, user-bound stash; a category id is kept only if category_ids_existing says it still exists, never invented",
 	},
 ];
 

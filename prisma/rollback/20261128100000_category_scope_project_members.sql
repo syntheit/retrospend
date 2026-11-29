@@ -42,4 +42,6 @@ $$;
 REVOKE ALL ON FUNCTION categories_shown_to() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION categories_shown_to() TO retrospend_app;
 
+DROP FUNCTION IF EXISTS category_ids_existing(TEXT[]);
+
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261128100000_category_scope_project_members';

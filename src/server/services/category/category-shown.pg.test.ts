@@ -330,6 +330,38 @@ describe("the readers that run as the owner", () => {
 			expect(JSON.stringify(asCam)).not.toContain(w.beach.id);
 		});
 
+		it("the answer to an editor's update names no hidden id: not Fuel's category, not another person's share category", async () => {
+			const w = await periodWith();
+			const camCat = await fixtureDb.category.create({
+				data: { name: "Gifts", color: "red", userId: w.trip.cam.user.id },
+			});
+			await adminDb.splitParticipant.updateMany({
+				where: {
+					transactionId: { in: [w.hotel.id, w.fuel.id] },
+					participantId: w.trip.cam.user.id,
+				},
+				data: { categoryId: camCat.id, categorySource: "USER" },
+			});
+			const asBen = createCallerFactory(sharedTransactionRouter)(
+				ctxOf({}, w.trip.ben.user),
+			);
+			// Ben is an editor: Hotel (Ana's, shown) keeps its category id and
+			// his own share's; Cam's share category goes.
+			const hotel = await asBen.update({ id: w.hotel.id, description: "Hotel 2" });
+			expect(hotel.categoryId).toBe(w.trip.travel.id);
+			const share = (id: string) =>
+				hotel.splitParticipants.find((sp) => sp.participantId === id);
+			expect(share(w.trip.ben.user.id)?.categoryId).toBe(w.dining.id);
+			expect(share(w.trip.cam.user.id)?.categoryId).toBeNull();
+			expect(share(w.trip.cam.user.id)?.categorySource).toBeNull();
+			expect(JSON.stringify(hotel)).not.toContain(camCat.id);
+			// Fuel's Travel is Ana's and Ana is neither its creator nor on it.
+			const fuel = await asBen.update({ id: w.fuel.id, description: "Fuel 2" });
+			expect(fuel.categoryId).toBeNull();
+			expect(JSON.stringify(fuel)).not.toContain(w.trip.travel.id);
+			expect(JSON.stringify(fuel)).not.toContain(camCat.id);
+		});
+
 		it("a guest's expense list names no hidden category id anywhere", async () => {
 			const w = await periodWith();
 			const r = await anonymousCaller(guestHeaders(w.token)).listExpenses({
