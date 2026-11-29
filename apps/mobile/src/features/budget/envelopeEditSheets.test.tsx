@@ -407,7 +407,7 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 			expect(bookedOnDevice(k)).toBe(0);
 			// With an engine it is asked (the hold on queued edits); without one there is nobody to ask.
 			expect(k.writes.bookEnvelopeEdit.mock.calls.length > 0).toBe(
-				"dev" in options ? false : true,
+				!("dev" in options),
 			);
 			expect(await k.outbox.all()).toEqual([]);
 			expect(await k.outbox.acked()).toEqual([]);
