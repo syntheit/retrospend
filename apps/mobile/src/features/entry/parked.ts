@@ -6,6 +6,7 @@ import { transportFor } from "@/data/transport";
 import { budgetMovesOn } from "@/features/budget/movementFlag";
 import {
 	type MovementAsk,
+	type MovementFinished,
 	movementAsk,
 } from "@/features/budget/rebaseMovement";
 import {
