@@ -145,6 +145,8 @@ export const BUDGET_REASONS = [
 	"budget_draft_open",
 	"budget_book_in_use",
 	"budget_undo_stale",
+	"budget_envelope_changed",
+	"budget_undo_newer_first",
 ] as const;
 
 export type BudgetReason = (typeof BUDGET_REASONS)[number];
@@ -168,6 +170,8 @@ export const BUDGET_REASON_OF = {
 	ALREADY_UNDONE: "budget_already_undone",
 	DRAFT_OPEN: "budget_draft_open",
 	BOOK_IN_USE: "budget_book_in_use",
+	ENVELOPE_CHANGED: "budget_envelope_changed",
+	UNDO_NEWER_FIRST: "budget_undo_newer_first",
 } as const satisfies Record<string, BudgetReason>;
 
 export const PROBLEM_CODES = Object.keys(PROBLEM_STATUS) as ProblemCode[];

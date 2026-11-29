@@ -144,6 +144,7 @@ export async function archiveEnvelope(
 		],
 	});
 	await recordChange(tx, {
+		now,
 		id: input.id,
 		bookId: book.id,
 		userId,
@@ -315,7 +316,10 @@ export async function mergeEnvelopes(
 			...(targetChanged
 				? { ...restoreData(merged.target), limitUndo: Prisma.DbNull }
 				: {}),
-			...(input.name !== undefined ? { name: input.name } : {}),
+			// A name present is a rename: the version moves in this statement (the trigger does not read the name).
+			...(input.name !== undefined
+				? { name: input.name, version: { increment: 1 } }
+				: {}),
 		},
 	});
 	await tx.envelope.updateMany({
@@ -333,6 +337,7 @@ export async function mergeEnvelopes(
 		touched: [into.id, ...input.fromIds],
 	});
 	await recordChange(tx, {
+		now,
 		id: input.id,
 		bookId: book.id,
 		userId,

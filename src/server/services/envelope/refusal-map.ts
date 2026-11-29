@@ -26,6 +26,15 @@ export const ENVELOPE_REFUSAL = {
 	ALREADY_UNDONE: { trpc: "CONFLICT", reason: BUDGET_REASON_OF.ALREADY_UNDONE },
 	DRAFT_OPEN: { trpc: "CONFLICT", reason: BUDGET_REASON_OF.DRAFT_OPEN },
 	BOOK_IN_USE: { trpc: "CONFLICT", reason: BUDGET_REASON_OF.BOOK_IN_USE },
+	ENVELOPE_CHANGED: {
+		trpc: "CONFLICT",
+		reason: BUDGET_REASON_OF.ENVELOPE_CHANGED,
+	},
+	// The newest-only rule keeps the 400 it always had; a token's undo answers it as a 409 (STALE_UNDO).
+	UNDO_NEWER_FIRST: {
+		trpc: "BAD_REQUEST",
+		reason: BUDGET_REASON_OF.UNDO_NEWER_FIRST,
+	},
 } as const satisfies Record<
 	EnvelopeErrorCode,
 	{ trpc: TRPC_ERROR_CODE_KEY; reason: BudgetReason }
@@ -44,6 +53,7 @@ export const STALE_UNDO: ReadonlySet<EnvelopeErrorCode> = new Set([
 	"INVALID",
 	"BOOK_EXISTS",
 	"BOOK_IN_USE",
+	"UNDO_NEWER_FIRST",
 ]);
 
 /** An engine error answered as a stale undo (v1 only: api-v1/stale.ts throws it as a CONFLICT's cause). */

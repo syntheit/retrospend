@@ -404,6 +404,9 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 		ALREADY_UNDONE: ["CONFLICT", 409, "conflict"],
 		DRAFT_OPEN: ["CONFLICT", 409, "conflict"],
 		BOOK_IN_USE: ["CONFLICT", 409, "conflict"],
+		// Added with envelope versions (contract 1.20.0): a stale write is a conflict; the newest-only undo keeps the 400 it always had.
+		ENVELOPE_CHANGED: ["CONFLICT", 409, "conflict"],
+		UNDO_NEWER_FIRST: ["BAD_REQUEST", 400, "bad_request"],
 	};
 
 	/** Every code carries 1_234; only a movement's cap (OVER_CAP here) means "the envelope holds". */

@@ -9,6 +9,7 @@ import {
 } from "../budget/basics";
 import { fundingSourceSchema } from "../budget/book-write";
 import { leftoverRuleSchema } from "../budget/close-owed";
+import { envelopeVersionSchema } from "../budget/crud-edits";
 import { payoffStrategySchema } from "../budget/debt";
 import { payFrequencySchema } from "../budget/inputs";
 import { groupTargetKindSchema } from "../budget/month";
@@ -121,6 +122,10 @@ export const syncEnvelopeSchema = z
 		wealthAccountId: idSchema.nullable(),
 		wealthDedicated: z.boolean(),
 		archivedAt: timestampSchema.nullable(),
+		version: envelopeVersionSchema.meta({
+			description:
+				"The version an envelope write sends as `expectedVersion`. `updatedAt` is only a stamp, not a guard.",
+		}),
 		createdAt: timestampSchema,
 		updatedAt: timestampSchema,
 	})

@@ -20,9 +20,13 @@ import {
 	undoChangeResultSchema as contractUndoChangeResultSchema,
 	updateEnvelopeResultSchema as contractUpdateEnvelopeResultSchema,
 	routedCategorySchema,
+	setTargetFields,
 	setTargetResultSchema,
+	setTargetRule,
+	undoChangeInputSchema,
 	unroutedShareSchema,
 	unroutedSharesOutputSchema,
+	updateEnvelopeInputSchema,
 } from "@retrospend/api-contract/budget";
 import { userText } from "@retrospend/api-contract/common";
 import { z } from "zod";
@@ -40,8 +44,10 @@ export {
 	affordStateSchema,
 	routedCategorySchema,
 	setTargetResultSchema,
+	undoChangeInputSchema,
 	unroutedShareSchema,
 	unroutedSharesOutputSchema,
+	updateEnvelopeInputSchema,
 };
 
 const idSchema = z.string().min(1).max(64);
@@ -56,18 +62,14 @@ const changeIdSchema = z.object({
 
 // ── Target ──────────────────────────────────────────────────────────────────
 
+/** The contract's fields and rule (envelope, kind, version guard, no target for NONE) over the web's minor-unit target. */
 export const setTargetInputSchema = changeIdSchema
 	.extend({
-		envelopeId: idSchema,
-		/** What it is for. NONE has no target; the others take the matching target input. */
-		kind: envelopeKindSchema,
+		...setTargetFields,
 		/** Monthly: amount, mode, cadence. Bill: amount, due date, repeat, or follows a recurring expense or a debt. Savings: any two of amount, date, monthly. A foreign `currency` stays as typed (D25). */
 		target: targetInputSchema.nullable(),
 	})
-	.refine((v) => (v.kind === "NONE") === (v.target === null), {
-		message: "No target takes no target input, every other kind takes one",
-		path: ["target"],
-	});
+	.refine(...setTargetRule);
 
 // ── Create, update, combine, archive ───────────────────────────────────────
 
@@ -89,23 +91,6 @@ export const createEnvelopeResultSchema =
 	contractCreateEnvelopeResultSchema.extend({
 		movements: movementResultSchema.shape.movements,
 	});
-
-export const updateEnvelopeInputSchema = changeIdSchema
-	.extend({
-		envelopeId: idSchema,
-		name: userText("envelope.name", 64).optional(),
-		/** null: out of its group. */
-		groupId: idSchema.nullable().optional(),
-		/** The full list of categories it covers. */
-		categoryIds: z.array(idSchema).max(200).optional(),
-	})
-	.refine(
-		(v) =>
-			v.name !== undefined ||
-			v.groupId !== undefined ||
-			v.categoryIds !== undefined,
-		{ message: "Nothing to change" },
-	);
 
 export const updateEnvelopeResultSchema =
 	contractUpdateEnvelopeResultSchema.extend({
@@ -154,11 +139,6 @@ export const confirmStartingMoneyResultSchema =
 	contractConfirmStartingMoneyResultSchema.extend({ confirmedAt: z.date() });
 
 // ── Undo ────────────────────────────────────────────────────────────────────
-
-export const undoChangeInputSchema = z.object({
-	/** The id of the edit to undo (the `changeId` it returned). */
-	id: idSchema,
-});
 
 export const undoChangeResultSchema = contractUndoChangeResultSchema.extend({
 	movements: movementResultSchema.shape.movements,

@@ -85,6 +85,7 @@ export async function confirmStartingMoney(
 		},
 	});
 	await recordChange(tx, {
+		now,
 		id: input.id,
 		bookId: book.id,
 		userId,

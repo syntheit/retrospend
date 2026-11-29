@@ -6,14 +6,18 @@
  */
 
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import {
+	checkTargetShape,
+	KIND_FOR,
+	targetColumnValues,
+} from "@retrospend/domain/envelope/target-columns";
 import { REPEAT_MONTHS } from "@retrospend/domain/envelope/target-input";
-import { savingsShape } from "@retrospend/domain/envelope/targets";
-import { TargetConfigError } from "@retrospend/domain/envelope/types";
-import { fromMinor } from "@retrospend/domain/envelope/units";
 import type { TargetInput } from "~/lib/schemas/envelope";
 import { Prisma } from "~prisma";
 
 type Tx = Prisma.TransactionClient;
+
+export { KIND_FOR };
 
 export const LIABILITY_TYPES = [
 	"LIABILITY_LOAN",
@@ -21,54 +25,25 @@ export const LIABILITY_TYPES = [
 	"LIABILITY_MORTGAGE",
 ] as const;
 
-/** The envelope kind each target input needs. */
-export const KIND_FOR: Record<TargetInput["kind"], string> = {
-	MONTHLY: "MONTHLY",
-	BILL: "BILL",
-	BILL_TEMPLATE: "BILL",
-	BILL_LIABILITY: "BILL",
-	SAVINGS: "SAVINGS",
-};
-
-/** The columns of a target, for a row that has none yet (setup, create). */
+/** The columns of a target, for a row that has none yet (setup, create): the domain's columns with the amounts as database decimals. */
 export function targetColumns(
 	t: TargetInput | undefined,
 	H: string,
 	startMonth: number,
 ) {
-	if (!t) return {};
-	if (t.kind === "BILL_TEMPLATE")
-		return { targetTemplateId: t.templateId, targetStartMonth: startMonth };
-	if (t.kind === "BILL_LIABILITY")
-		return { targetLiabilityId: t.liabilityId, targetStartMonth: startMonth };
-	const currency = t.currency ?? H;
-	const foreign = currency === H ? null : currency;
-	const amount = (minor: number | undefined) =>
-		minor === undefined
-			? null
-			: new Prisma.Decimal(fromMinor(minor, currency).toString());
-	const day = (d: string | undefined) =>
-		d ? new Date(`${d}T00:00:00Z`) : null;
-	const base = { targetCurrency: foreign, targetStartMonth: startMonth };
-	if (t.kind === "MONTHLY")
-		return {
-			...base,
-			targetAmount: amount(t.amountMinor),
-			targetMode: t.mode,
-			targetCadence: t.cadence,
-		};
-	if (t.kind === "BILL")
-		return {
-			...base,
-			targetAmount: amount(t.amountMinor),
-			targetDueDate: day(t.dueDate),
-			targetRepeat: t.repeat,
-		};
+	const { targetAmount, targetMonthlyAmount, ...rest } = targetColumnValues(
+		t,
+		H,
+		startMonth,
+	);
+	const decimal = (v: string | null | undefined) =>
+		v === undefined || v === null ? v : new Prisma.Decimal(v);
 	return {
-		...base,
-		targetAmount: amount(t.amountMinor),
-		targetDueDate: day(t.dueDate),
-		targetMonthlyAmount: amount(t.monthlyMinor),
+		...rest,
+		...(targetAmount !== undefined && { targetAmount: decimal(targetAmount) }),
+		...(targetMonthlyAmount !== undefined && {
+			targetMonthlyAmount: decimal(targetMonthlyAmount),
+		}),
 	};
 }
 
@@ -99,33 +74,17 @@ function invalid(message: string): never {
 	throw new EnvelopeError("INVALID", message);
 }
 
-/** The envelope kind a target needs, its shape, and the template or debt it follows. RLS shows only the user's own rows. */
+/**
+ * The envelope kind a target needs, its shape (the domain's check), and the
+ * template or debt it follows (read here). RLS shows only the user's own rows.
+ */
 export async function checkTarget(
 	tx: Tx,
 	kind: string,
 	target: TargetInput | null | undefined,
 ) {
-	if (!target) {
-		if (kind !== "NONE" && kind !== "MONTHLY")
-			invalid("a bill or a goal needs a target");
-		return;
-	}
-	if (KIND_FOR[target.kind] !== kind)
-		invalid(
-			`a ${target.kind} target needs a ${KIND_FOR[target.kind]} envelope`,
-		);
-	if (target.kind === "SAVINGS") {
-		try {
-			savingsShape({
-				amount: target.amountMinor,
-				dueMonth: target.dueDate ? 1 : null,
-				monthly: target.monthlyMinor,
-			});
-		} catch (error) {
-			if (error instanceof TargetConfigError) invalid(error.message);
-			throw error;
-		}
-	}
+	checkTargetShape(kind, target);
+	if (!target) return;
 	if (target.kind === "BILL_LIABILITY") {
 		const n = await tx.assetAccount.count({
 			where: {

@@ -19,6 +19,7 @@ import type {
 import type { Prisma } from "~prisma";
 import { removeAdjustment } from "./adjustment";
 import { begin, restoreLinks, writeAndList } from "./crud-shared";
+import { assertEnvelopeVersion, versionOf } from "./envelope-version";
 import {
 	type Before,
 	loadChange,
@@ -125,7 +126,8 @@ async function undoUpdate(
 	await tx.envelope.update({
 		where: { id: envelopeId },
 		data: {
-			...(name !== null ? { name } : {}),
+			// The name goes back as a rename: the version moves in this statement (the trigger does not read the name).
+			...(name !== null ? { name, version: { increment: 1 } } : {}),
 			...(b.groupId ? { groupId: b.groupId.from } : {}),
 			...(b.sortOrder !== null ? { sortOrder: b.sortOrder } : {}),
 		},
@@ -197,7 +199,10 @@ async function undoMerge(
 		});
 	await restoreTarget(tx, intoId, b);
 	if (name !== null)
-		await tx.envelope.update({ where: { id: intoId }, data: { name } });
+		await tx.envelope.update({
+			where: { id: intoId },
+			data: { name, version: { increment: 1 } },
+		});
 	return mirrorRows(tx, s, b.movementIds, changeId);
 }
 
@@ -232,10 +237,16 @@ export async function undoChange(
 		affected.push(...parseBefore("MERGE", row.before).sources);
 	if (await newerChanges(tx, bookId, row, affected))
 		throw new EnvelopeError(
-			"INVALID",
+			"UNDO_NEWER_FIRST",
 			"undo the newer change to this envelope first",
 		);
 	const envelopeId = row.envelopeId;
+	// Writes that log no change (a style switch, a Limits edit, a debt's terms) still move the version: a caller that names the version it read is refused, never written over. Only the kinds a device undoes are guarded.
+	if (
+		envelopeId &&
+		(row.kind === "SET_TARGET" || row.kind === "UPDATE")
+	)
+		await assertEnvelopeVersion(tx, envelopeId, input.expectedVersion);
 	const need = () => {
 		if (!envelopeId) throw new EnvelopeError("INVALID", "no envelope to undo");
 		return envelopeId;
@@ -310,5 +321,6 @@ export async function undoChange(
 		changeId: row.id,
 		kind: row.kind,
 		envelopeId,
+		version: envelopeId ? await versionOf(tx, envelopeId) : null,
 	};
 }

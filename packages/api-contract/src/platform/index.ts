@@ -43,6 +43,10 @@ export const serverInfoSchema = z
 					description:
 						"Whether category writes take a client-made id (contract 1.18.0), `expectedVersion` on PATCH (409 category_changed), and answer undo tokens. A server before 1.18.0 leaves this out and ignores an id it does not know. An app books and queues these writes on the device only when this is true.",
 				}),
+				envelopeEdits: z.boolean().optional().meta({
+					description:
+						"Whether envelope edits take `expectedVersion` (contract 1.20.0: set a target, update, and the undo of either; 409 budget_envelope_changed, and budget_undo_newer_first for an undo with a newer edit on top) and answer the envelope's `version`, which the sync envelope row carries too. A server before 1.20.0 leaves this out. An app books and queues these edits on the device only when this is true.",
+				}),
 				budgetMoves: z.boolean().optional().meta({
 					description:
 						"Whether a refused budget write answers a stable `reason` (contract 1.19.0: budget_month_closed, budget_over_cap with `availableMinor`, budget_id_reused, budget_already_undone, and the rest). A server before 1.19.0 leaves this out and answers these refusals with `code` alone. An app books and queues assign, move and cover on the device only when this is true.",

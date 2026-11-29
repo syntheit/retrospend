@@ -23,6 +23,7 @@ import { Prisma } from "~prisma";
 import { leftoverDefault } from "./book.service";
 import { begin } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
+import { assertEnvelopeVersion } from "./envelope-version";
 import { restoreData, snapshotOf } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
 import { snapshot } from "./movement-state";
@@ -73,6 +74,7 @@ export async function setTarget(
 		);
 	await checkTarget(tx, input.kind, input.target);
 	await assertNewChange(tx, input.id);
+	await assertEnvelopeVersion(tx, env.id, input.expectedVersion);
 	const previous = snapshotOf(env);
 	// Stored rules only count on Monthly envelopes, so entering Monthly takes the style's default.
 	const entersMonthly = input.kind === "MONTHLY" && env.kind !== "MONTHLY";
@@ -92,6 +94,7 @@ export async function setTarget(
 		},
 	});
 	await recordChange(tx, {
+		now,
 		id: input.id,
 		bookId: s.loaded.row.id,
 		userId,
@@ -116,6 +119,7 @@ export async function setTarget(
 		typed: typedOf(input, H),
 		inBook: inBook === null ? null : { minor: inBook, currency: H },
 		incomplete: view?.targetIncomplete ?? false,
+		version: fresh.version,
 	};
 }
 

@@ -35,8 +35,9 @@ type JsonObject = Record<string, unknown>;
  * 1.17.0: categories carry `version` (GET /categories, GET /categories/{id}, the category writes' answers, the sync category row); it moves when the name, color, icon or excludeByDefault changes.
  * 1.18.0: POST /categories takes a client id (`id`, a uuid; a taken one is 409 id_taken) and `kind`, and answers an undo token; PATCH /categories/{id} takes `expectedVersion` (409 category_changed), refuses `kind` and an empty body, and answers an undo token; both have preview twins; POST /categories/undo also takes back a create or an edit; GET /server-info features.categoryWrites says the server takes these writes.
  * 1.19.0: a refused budget write adds `reason` to the problem body, the stable reason to match on (budget_no_book, budget_book_exists, budget_month_closed, budget_over_cap, budget_invalid, budget_not_found, budget_id_reused, budget_already_undone, budget_draft_open, budget_book_in_use, and budget_undo_stale for an undo whose state moved on); budget_over_cap also carries `availableMinor`. `code` and the HTTP status are what they were. GET /server-info features.budgetMoves says the server sends them.
+ * 1.20.0: envelopes carry `version` (the sync envelope row, and the answers of PATCH /budget/envelopes/{envelopeId}, POST /budget/envelopes/{envelopeId}/target and POST /budget/changes/{id}/undo); it moves when the kind, target, group, order, icon, color, leftover rule, Wealth link or archive state changes, and on a rename. The target and update writes and their previews, and the undo and its preview, take `expectedVersion` (409 reason budget_envelope_changed; on the undo only for a target or an update edit); a name present in PATCH is a rename even when it equals the stored one; the undo refused because a newer edit sits on top answers reason budget_undo_newer_first (it answered budget_invalid, or budget_undo_stale from an undo token); GET /server-info features.envelopeEdits says the server takes these.
  */
-export const CONTRACT_VERSION = "1.19.0";
+export const CONTRACT_VERSION = "1.20.0";
 
 const PROTECTION_OVERVIEW = [
 	"Accounts with Advanced protection.",
