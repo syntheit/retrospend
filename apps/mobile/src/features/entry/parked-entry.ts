@@ -26,6 +26,8 @@ import {
 
 export interface ParkedEntry {
 	clientId: string;
+	/** The entry's entity: the Sync issues line differs for an envelope edit whose change id the server holds. */
+	entity: string;
 	/** Empty for a delete: its entry names the row by id only. */
 	title: string;
 	amount: { minor: number; currency: string } | null;
@@ -102,6 +104,7 @@ export function parkedFrom(entry: OutboxEntry, gone = false): ParkedEntry {
 	const title = body.title ?? body.name ?? body.description;
 	return {
 		clientId: entry.clientId,
+		entity: entry.entity,
 		title: typeof title === "string" ? title : "",
 		amount,
 		reason: entry.lastError ?? "refused",

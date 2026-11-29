@@ -115,6 +115,7 @@
 			"changed": "Auf einem anderen Gerät geändert",
 			"deleted": "Auf einem anderen Gerät gelöscht",
 			"lost": "Eine frühere Änderung daran wurde nicht synchronisiert.",
+			"maybeSaved": "Das wurde möglicherweise gespeichert.",
 			"waiting": "Wartet auf die Kategorie, die nicht synchronisiert wurde.",
 			"rebaseTitle": "Deine Änderung erneut speichern?",
 			"rebaseConfirm": "Erneut bestätigen?",

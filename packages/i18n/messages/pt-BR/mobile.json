@@ -115,6 +115,7 @@
 			"changed": "Alterado em outro dispositivo",
 			"deleted": "Excluído em outro dispositivo",
 			"lost": "Uma alteração anterior neste item não foi sincronizada.",
+			"maybeSaved": "Isto pode ter sido salvo.",
 			"waiting": "Aguardando a categoria, que não foi sincronizada.",
 			"rebaseTitle": "Salvar sua alteração de novo?",
 			"rebaseConfirm": "Confirmar de novo?",

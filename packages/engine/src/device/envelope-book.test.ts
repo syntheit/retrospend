@@ -46,6 +46,7 @@ import {
 	movementGate,
 } from "./movement-gate";
 import { type PendingEntry, type PendingSource, readOverlaid } from "./pending";
+import { envelopeSeenOf } from "./rebase";
 
 const ID = (n: number) =>
 	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -939,6 +940,88 @@ describe("the engine's typed answer", () => {
 		expect(await engine.discardEnvelopeEdit("nope")).toEqual({
 			kind: "unknown",
 		});
+	});
+});
+
+describe("a re-based edit is booked without the entries it replaces, and Try again reads the pulled version", () => {
+	const noPersistence = {
+		commit: () => undefined,
+		beginPull: () => undefined,
+		finishPull: () => undefined,
+		abandonPull: () => undefined,
+		close: () => undefined,
+	};
+	const engineOver = (rows: Rows, entries: PendingEntry[]) =>
+		createDeviceEngine(fakeDeviceApi().api, USER, () => NOW.getTime(), {
+			storage: async () => ({
+				loaded: { rows, cursors: {}, complete: true },
+				persistence: noPersistence,
+				dispose: async () => undefined,
+			}),
+			pending: {
+				entries: () => entries,
+				retire: () => undefined,
+				takeLeft: () => [],
+			},
+			warn: vi.fn(),
+		});
+
+	it("a parked edit of the lane blocks a new one, and is left out of the booking when it is the one being replaced: the base is the stored version", async () => {
+		const rows = world({}, withVersion("rent", 7));
+		const first = await book(rename(2, "y"), {
+			rows: world({}, withVersion("rent", 7)),
+		});
+		const later = await book(regroup(3, "spending-group"), {
+			rows: world({}, withVersion("rent", 7)),
+			entries: [first.entry],
+		});
+		const entries = [
+			{ ...first.entry, parked: true },
+			{ ...later.entry, parked: true },
+		];
+		const engine = engineOver(rows, entries);
+		expect(
+			await engine.bookEnvelopeEdit(rename(1, "x"), { envelopeEdits: true }),
+		).toEqual({ kind: "blocked" });
+		// Replacing only the first leaves the second in the lane: still held.
+		expect(
+			await engine.bookEnvelopeEdit(rename(1, "x"), {
+				envelopeEdits: true,
+				replacing: [ID(2)],
+			}),
+		).toEqual({ kind: "blocked" });
+		const rebased = await engine.bookEnvelopeEdit(rename(1, "x"), {
+			envelopeEdits: true,
+			replacing: [ID(2), ID(3)],
+		});
+		expect(rebased.kind).toBe("booked");
+		if (rebased.kind !== "booked") return;
+		// Neither entry is in the overlay, so the row is at the version the pull left, and the base says so.
+		expect(rebased.booked.envelopeBase).toEqual({ version: 7 });
+	});
+
+	it("reads the stored version of an envelope with no pending write laid over it", async () => {
+		const rows = world({}, withVersion("rent", 7));
+		const first = await book(rename(2, "y"), {
+			rows: world({}, withVersion("rent", 7)),
+		});
+		const engine = engineOver(rows, [first.entry]);
+		expect(await engine.storedEnvelope("rent")).toEqual({ version: 7 });
+		// The overlay shows the queued edit's placeholder; the stored read never does.
+		expect(
+			await engine.readWithPending((view) => envelopeSeenOf(view, "rent")),
+		).toEqual({ version: 8 });
+		expect(await engine.storedEnvelope("nope")).toBeNull();
+	});
+
+	it("an envelope with no whole number version is never read: nothing is sent on a guess", async () => {
+		const rows = world({}, (r) => {
+			r.envelopes = r.envelopes.map((e) =>
+				e.id === "rent" ? ({ ...e, version: undefined } as never) : e,
+			);
+		});
+		const engine = engineOver(rows, []);
+		expect(await engine.storedEnvelope("rent")).toBeNull();
 	});
 });
 
