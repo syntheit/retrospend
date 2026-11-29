@@ -341,7 +341,8 @@ const CASES: Array<{
 			novRent: RENT_PLAN,
 			toAssign: NOT_PLANNED_RETURN - RENT_PLAN - DINING_LIMIT,
 		},
-		stable: ["budget.notPlannedYet", "envelope.left"],
+		// Not To assign: the figures are read before the lazy close, so November's plan funding of Rent (500,000) shows in the preview as To assign moving, as it does for createEnvelope. Dining's Left must not move.
+		stable: ["envelope.left"],
 	},
 	{
 		name: "setStyle to Limits (leftovers follow the style, Carry to Return)",
