@@ -185,6 +185,21 @@ describe("dispatchEnvelope", () => {
 			expect(call).not.toHaveBeenCalled();
 	});
 
+	it("an answer that names no version leaves it out: nothing chained after it is stamped with a guess", async () => {
+		const { budget, api } = fakeApi();
+		budget.updateEnvelope.mockResolvedValueOnce({
+			result: {} as { version: number },
+			undo: null,
+		});
+		const sent = await dispatchEnvelope(
+			api,
+			entry(ENVELOPE_UPDATE_ENTITY, { envelopeId: ENVELOPE, name: "x" }),
+			OPTIONS,
+		);
+		expect(sent).toEqual({ undo: "" });
+		expect(sent).not.toHaveProperty("version");
+	});
+
 	it("knows its two entities and no other", () => {
 		expect(isEnvelopeEntry({ entity: ENVELOPE_TARGET_ENTITY })).toBe(true);
 		expect(isEnvelopeEntry({ entity: ENVELOPE_UPDATE_ENTITY })).toBe(true);

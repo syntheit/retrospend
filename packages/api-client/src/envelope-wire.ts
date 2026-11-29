@@ -38,11 +38,19 @@ export interface EnvelopeCallOptions {
 	signal: AbortSignal;
 }
 
-/** The undo token ("" when the server answered none) and the version the answer named for the envelope. */
+/**
+ * The undo token ("" when the server answered none) and the version the answer
+ * named for the envelope, as text. A server that names none (it should not)
+ * leaves it out: an edit chained after this one is then parked, never stamped
+ * with a version that was guessed.
+ */
 export interface EnvelopeAnswer {
 	undo: string;
-	version: string;
+	version?: string;
 }
+
+const optionalVersion = (version: unknown): { version?: string } =>
+	Number.isSafeInteger(version) ? { version: String(version) } : {};
 
 type Body<T> = T extends (input: infer I, ...rest: never[]) => unknown
 	? I
@@ -139,13 +147,19 @@ export async function dispatchEnvelope(
 			input as Body<typeof api.budget.setTarget>,
 			options,
 		);
-		return { undo: done.undo ?? "", version: String(done.result.version) };
+		return {
+			undo: done.undo ?? "",
+			...optionalVersion(done.result.version),
+		};
 	}
 	const done = await api.budget.updateEnvelope(
 		input as Body<typeof api.budget.updateEnvelope>,
 		options,
 	);
-	return { undo: done.undo ?? "", version: String(done.result.version) };
+	return {
+		undo: done.undo ?? "",
+		...optionalVersion(done.result.version),
+	};
 }
 
 /**
