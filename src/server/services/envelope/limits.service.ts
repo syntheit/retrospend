@@ -35,6 +35,7 @@ import { targetSnapshotSchema } from "~/lib/schemas/envelope-book";
 import { Prisma } from "~prisma";
 import { budgetSpendingWhere } from "../spending";
 import { userTimeZone } from "../user-time-zone";
+import { begin } from "./crud-shared";
 import {
 	fundDelta,
 	fundedThisMonth,
@@ -43,7 +44,6 @@ import {
 } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
 import { insert, replay, result } from "./movement.service";
-import { lockedSnapshot } from "./movement-state";
 import { loadRateBook } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
@@ -155,7 +155,8 @@ async function limitEnvelope(
 	envelopeId: string,
 	now: Date,
 ) {
-	const s = await lockedSnapshot(tx, userId, now);
+	// Finished months close and this month is plan funded first (B7); the limit then moves this month from there.
+	const s = await begin(tx, userId, now);
 	if (s.loaded.book.fundingSource !== "TARGETS")
 		throw new EnvelopeError("INVALID", "limits belong to a Limits budget");
 	checkEnvelope(envelopeId, s);

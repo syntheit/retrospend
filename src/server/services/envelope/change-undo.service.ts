@@ -18,7 +18,7 @@ import type {
 } from "~/lib/schemas/envelope-crud";
 import type { Prisma } from "~prisma";
 import { removeAdjustment } from "./adjustment";
-import { restoreLinks, writeAndList } from "./crud-shared";
+import { begin, restoreLinks, writeAndList } from "./crud-shared";
 import {
 	type Before,
 	loadChange,
@@ -26,11 +26,7 @@ import {
 	parseBefore,
 } from "./envelope-change";
 import { forgetMonthViews } from "./month-read";
-import {
-	lockedSnapshot,
-	type NewMovement,
-	type Snapshot,
-} from "./movement-state";
+import type { NewMovement, Snapshot } from "./movement-state";
 import { restoreTarget } from "./target.service";
 
 type Tx = Prisma.TransactionClient;
@@ -227,7 +223,8 @@ export async function undoChange(
 	input: UndoChangeInput,
 	now: Date,
 ): Promise<UndoChangeResult> {
-	const s = await lockedSnapshot(tx, userId, now);
+	// Finished months close first: an undo restores kinds, rules and links the months before it closed under (B7).
+	const s = await begin(tx, userId, now);
 	const bookId = s.loaded.row.id;
 	const row = await loadChange(tx, bookId, input.id);
 	const affected = [row.envelopeId ?? ""];
