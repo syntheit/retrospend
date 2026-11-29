@@ -107,7 +107,7 @@ const booked = (id: string): MovementAnswer =>
 			base: null,
 		},
 		result: RESULT,
-	}) as MovementAnswer;
+	}) as unknown as MovementAnswer;
 
 function server() {
 	const calls: string[] = [];
