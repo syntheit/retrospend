@@ -386,6 +386,27 @@ describe("one owner for the categories the phone shows", () => {
 		...over,
 	});
 
+	it("a catalog kept with no versions is never laid under by the device", () => {
+		const [category] = entryCategoriesWithDevice(
+			[
+				{
+					id: "a",
+					name: "Gifts",
+					icon: null,
+					tone: 1,
+					uses: 2,
+					excludeByDefault: false,
+				},
+			],
+			view({
+				overlay: [row("a", "Gifts", { excludeByDefault: true })],
+				stored: new Map([["a", 4]]),
+				open: [entry("a", "update")],
+			}),
+		);
+		expect(category).toMatchObject({ excludeByDefault: false, uses: 2 });
+	});
+
 	it("the Categories list and the composer agree on every row, field and version", () => {
 		const listed = [
 			listedCategory({ id: "a", name: "Gifts", version: 4 }),

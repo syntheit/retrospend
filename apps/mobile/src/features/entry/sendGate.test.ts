@@ -46,6 +46,16 @@ function server(initial: Features | "down" = {}) {
 				return { undo: "t-exp", expense: { updatedAt: "v1" } };
 			}),
 		},
+		transfers: {
+			create: jest.fn(async () => {
+				calls.push("transfer");
+				return { undo: "t-tr" };
+			}),
+			delete: jest.fn(async () => {
+				calls.push("transferDelete");
+				return { undo: "t-trd" };
+			}),
+		},
 		accounts: {
 			create: jest.fn(async () => {
 				calls.push("account");
@@ -191,6 +201,59 @@ describe("a Wealth entry the server no longer takes", () => {
 		await requeueEntry(outbox, ACCOUNT);
 		expect(await flush(outbox, s)).toMatchObject({ sent: 1, conflicts: 0 });
 		expect(s.calls).toEqual(["account"]);
+	});
+});
+
+describe("a transfer", () => {
+	const TRANSFER = "9c1d1c1e-5b0e-4f5c-9c33-0a4a1c0f8a44";
+	const queueTransfer = (outbox: Outbox, booked: boolean) =>
+		outbox.enqueue({
+			clientId: TRANSFER,
+			entity: "transfers",
+			kind: "create",
+			targetId: TRANSFER,
+			baseVersion: null,
+			payload: { id: TRANSFER, fromAccountId: "a", toAccountId: "b" },
+			...(booked ? { device: { bookedAt: 1, changes: [], changed: [] } } : {}),
+		});
+
+	it("created by a Wealth write (booked on the phone, with client leg ids) is parked when wealthWrites is gone, and sent once it is back", async () => {
+		const s = server({ wealthWrites: false });
+		const outbox = open();
+		await queueTransfer(outbox, true);
+		expect(await flush(outbox, s)).toMatchObject({ sent: 0, conflicts: 1 });
+		expect(s.calls).toEqual([]);
+		expect((await outbox.all())[0]).toMatchObject({
+			state: "conflict",
+			lastError: PARKED_SERVER_OFF,
+		});
+		s.set({ wealthWrites: true });
+		await requeueEntry(outbox, TRANSFER);
+		expect(await flush(outbox, s)).toMatchObject({ sent: 1 });
+		expect(s.calls).toEqual(["transfer"]);
+	});
+
+	it("created by the composer (never booked) needs no flag and never asks", async () => {
+		const s = server("down");
+		const outbox = open();
+		await queueTransfer(outbox, false);
+		expect(await flush(outbox, s)).toMatchObject({ sent: 1 });
+		expect(s.serverInfo).not.toHaveBeenCalled();
+	});
+
+	it("deleted is a Wealth write: parked when wealthWrites is gone", async () => {
+		const s = server({ wealthWrites: false });
+		const outbox = open();
+		await outbox.enqueue({
+			clientId: TRANSFER,
+			entity: "transfers",
+			kind: "delete",
+			targetId: "t1",
+			baseVersion: null,
+			payload: { id: "t1" },
+		});
+		expect(await flush(outbox, s)).toMatchObject({ sent: 0, conflicts: 1 });
+		expect(s.calls).toEqual([]);
 	});
 });
 
