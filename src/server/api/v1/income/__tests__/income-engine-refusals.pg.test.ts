@@ -9,6 +9,7 @@
  * Pinned on both wires: v1 (status, code, reason) and tRPC (code, data.problem).
  */
 import { randomUUID } from "node:crypto";
+import { dayKey } from "@retrospend/domain/time-zone";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import type { TRPCError } from "@trpc/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,7 @@ import {
 	arsUser,
 	openAccount,
 	seedArsRates,
+	TODAY_ZONE,
 } from "~/server/services/accounts/test-fixtures";
 import { setupInput } from "~/server/services/envelope/__tests__/pg-fixture";
 import { setupEnvelopeBook } from "~/server/services/envelope/setup.mutation";
@@ -197,7 +199,10 @@ describe("undoing a recurring income's confirm takes back a plan batch the engin
 				amount: "1000",
 				currency: "ARS",
 				frequency: "MONTHLY",
-				nextDueDate: new Date().toISOString().slice(0, 10),
+				// The person's own today: income is due by its UTC day read against
+				// today in the saved zone (utc_day), so the UTC date is tomorrow
+				// for them in the evening west of UTC and the confirm is not due.
+				nextDueDate: dayKey(new Date(), TODAY_ZONE),
 				direction: "in",
 			},
 			p.as,
