@@ -32,6 +32,7 @@ import { removeAdjustment, writeAdjustment } from "./adjustment";
 import { holdsForAdjustment } from "./bank";
 import { fundingSourceFor, leftoverDefault } from "./book.service";
 import { findPersonalBook } from "./inputs";
+import { ensureMonthsClosed } from "./month-close.service";
 import { forgetMonthViews, monthViewIn } from "./month-read";
 import { lockBook } from "./movement-state";
 
@@ -59,6 +60,8 @@ export async function setStyle(
 	input: SetStyleInput,
 	now: Date,
 ): Promise<SetStyleResult> {
+	// Finished months close first, under the leftover rules they had (B7).
+	await ensureMonthsClosed(tx, userId, now);
 	const book = await lockedBook(tx, userId);
 	if (book.style === input.style)
 		throw new EnvelopeError("INVALID", "that is your style already");
@@ -153,7 +156,9 @@ export async function revertStyle(
 	tx: Tx,
 	userId: string,
 	_input: RevertStyleInput,
+	now: Date,
 ): Promise<RevertStyleResult> {
+	await ensureMonthsClosed(tx, userId, now);
 	const book = await lockedBook(tx, userId);
 	// What the last switch changed, as the server stored it (never the client's copy).
 	const stored = styleUndoSchema.safeParse(book.styleUndo);

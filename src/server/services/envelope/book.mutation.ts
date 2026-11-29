@@ -126,7 +126,7 @@ export const revertStyleMutation: MoneyMutation<
 	id: "envelope.revertStyle",
 	touches: [...POOL, FIGURE_BUDGET_HOLDS],
 	run: async (tx, input, actor) => {
-		const value = await revertStyle(tx, actor.userId, input);
+		const value = await revertStyle(tx, actor.userId, input, new Date());
 		return {
 			value,
 			undo: {

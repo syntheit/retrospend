@@ -21,10 +21,11 @@ import type {
 } from "~/lib/schemas/envelope-crud";
 import { Prisma } from "~prisma";
 import { leftoverDefault } from "./book.service";
+import { begin } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
 import { restoreData, snapshotOf } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
-import { lockedSnapshot, snapshot } from "./movement-state";
+import { snapshot } from "./movement-state";
 import { checkTarget, replaceTarget } from "./target-write";
 
 type Tx = Prisma.TransactionClient;
@@ -50,7 +51,8 @@ export async function setTarget(
 	input: SetTargetInput,
 	now: Date,
 ): Promise<SetTargetResult> {
-	const s = await lockedSnapshot(tx, userId, now);
+	// Finished months close first, under the rules they had (B7); a kind change applies from the next close.
+	const s = await begin(tx, userId, now);
 	checkEnvelope(input.envelopeId, s);
 	const env = s.loaded.row.envelopes.find((e) => e.id === input.envelopeId);
 	if (!env) throw new EnvelopeError("NOT_FOUND", "no such envelope");
