@@ -14,10 +14,7 @@ import { receiptUrlSchema, splitModeEnum, splitParticipantSchema } from "~/serve
 import { SharedTransactionService } from "~/server/services/shared-expenses/transaction.service";
 import { toFloat } from "@retrospend/domain/precise-decimal";
 import { categoryIdSchema, projectIdSchema } from "~/lib/schemas/row-ids";
-import {
-	shownCategoryOf,
-	withShownSplitRow,
-} from "~/server/services/category/category-shown";
+import { shownCategoryOf, withShownCreated, withShownSplitRow } from "~/server/services/category/category-shown";
 
 export const sharedTransactionRouter = createTRPCRouter({
 	create: guestOrProtectedProcedure
@@ -43,13 +40,7 @@ export const sharedTransactionRouter = createTRPCRouter({
 			if (input.projectId)
 				assertGuestProjectScope(ctx.participant, input.projectId);
 			const service = new SharedTransactionService(ctx.db, actor);
-			const made = await service.create(input);
-			// The row carries every share and the split's category id: the
-			// writer sees only what the read paths show them.
-			return {
-				...made,
-				transaction: await withShownSplitRow(made.transaction, actor),
-			};
+			return await withShownCreated(await service.create(input), actor);
 		}),
 
 	update: guestOrProtectedProcedure

@@ -119,6 +119,19 @@ export async function withShownSplitRow<
 	return withoutHiddenCategoryIds(visible, viewer);
 }
 
+/** The answer of a create: its row as withShownSplitRow shows it. */
+export async function withShownCreated<
+	C extends { transaction: Parameters<typeof withShownSplitRow>[0] },
+>(
+	made: C,
+	viewer: { participantType: string; participantId: string },
+): Promise<C> {
+	return {
+		...made,
+		transaction: await withShownSplitRow(made.transaction, viewer),
+	};
+}
+
 /**
  * Rows that hold a split under `key` (a share and its transaction): the split's
  * category dropped where it may not be shown, and no hidden id left on it.
