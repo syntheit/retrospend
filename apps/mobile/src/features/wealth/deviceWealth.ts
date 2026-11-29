@@ -26,7 +26,9 @@ import type { UndoRef } from "@/features/entry/send";
 // waits on the phone. Without the flag, or when the device cannot book it (a
 // move it cannot see whole, no rows), nothing is queued and the caller writes
 // online as before; when the device refuses it by its own rules (a closed
-// account, a taken id) it says so instead (`refused`, never written online).
+// account, a bad figure) it says so instead (`refused`, never written online).
+// A taken id is not a refusal: the first try may be on the server already, so
+// the retry goes online under the same key and the server replays it.
 // The device books and never shows its own figure.
 
 /** What a wealth write needs of the engine, the outbox and the server. */
@@ -46,9 +48,9 @@ export type WealthAnswer =
 	| { settled: "queued"; clientId: string }
 	/** The server refused it: it stays under Couldn't sync. */
 	| { settled: "parked"; clientId: string }
-	/** Not booked on the device and nothing it can say about it (no engine ready, no rate, a row it has not pulled, a move only the server handles): write it online. */
+	/** Not booked on the device and nothing it can say about it (no engine ready, no rate, a row it has not pulled, a taken id, a move only the server handles): write it online. */
 	| { settled: "online" }
-	/** The device refused it by its own rules (a closed account, a taken id): said to the person, never written online. */
+	/** The device refused it by its own rules (a closed account, a bad figure): said to the person, never written online. */
 	| { settled: "refused"; reason: WealthRefusalReason }
 	/** An earlier write to this row began a send: it may be on the server. */
 	| { settled: "busy" }

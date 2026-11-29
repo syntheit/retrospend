@@ -15,7 +15,7 @@ import {
 	previewWealth,
 } from "@/features/wealth/wealthPreview";
 import { Note } from "@/features/write/parts";
-import { spendKey, useWriteIds } from "@/features/write/useMoneyWrite";
+import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { useWriteForm } from "@/features/write/WriteForm";
 import { Segmented } from "@/ui/Segmented";
 import { Sheet, type SheetDetent, useSheetBodySize } from "@/ui/Sheet";
@@ -232,8 +232,7 @@ function WealthMoveForm({
 					},
 					wealth?.name ?? "",
 				);
-				// A taken id is spent: the next press writes under a new one.
-				throwIfRefused(queued, () => spendKey(b.id ?? key));
+				throwIfRefused(queued);
 				if (queued.settled !== "online") return queued;
 			}
 			return await api.transfers.create(b, options);

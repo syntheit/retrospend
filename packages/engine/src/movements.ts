@@ -24,7 +24,7 @@ export function movementRepo(w: Writer) {
 	const movements = tableWrites(w, "budgetMovements");
 	return {
 		...reads,
-		/** Appends a movement; an existing id throws InvalidInputError. */
+		/** Appends a movement; an existing id throws IdTakenError. */
 		book: (row: MovementRow) => movements.insert(row),
 	};
 }

@@ -7,6 +7,7 @@
  * explicit zone wins over the saved one. ARS home, blue 1,545, official 1,050,
  * saved zone Buenos Aires; every value is derived by hand in the comment.
  */
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import { MissingRateError } from "@retrospend/domain/money";
 import { describe, expect, it } from "vitest";
 import { ACCOUNT_UPDATE_BALANCE, updateBalance } from "./account-balance-local";
@@ -71,7 +72,7 @@ describe("a taken id is refused and nothing is written", () => {
 				ACCOUNT_CREATE,
 				createAccount({ ...wise, balance: "5", now: LATER }),
 			),
-		).rejects.toThrow(InvalidInputError);
+		).rejects.toThrow(IdTakenError);
 		expect(store.list("accounts")).toEqual(before);
 	});
 
@@ -92,7 +93,7 @@ describe("a taken id is refused and nothing is written", () => {
 				ACCOUNT_UPDATE_BALANCE,
 				updateBalance({ ...body, balance: "1200", now: LATER }),
 			),
-		).rejects.toThrow(InvalidInputError);
+		).rejects.toThrow(IdTakenError);
 		expect([
 			store.list("accounts"),
 			store.list("legs"),
@@ -113,7 +114,7 @@ describe("a taken id is refused and nothing is written", () => {
 				ACCOUNT_SET_RATE_TYPE,
 				setRateType({ ...body, rateType: "blue", now: LATER }),
 			),
-		).rejects.toThrow(InvalidInputError);
+		).rejects.toThrow(IdTakenError);
 		expect([store.list("accounts"), store.list("rateSwitches")]).toEqual(
 			before,
 		);

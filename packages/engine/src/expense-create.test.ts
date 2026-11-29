@@ -1,3 +1,4 @@
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import { MissingRateError } from "@retrospend/domain/money";
 import {
 	spentInputsFromRows,
@@ -207,7 +208,7 @@ describe("expense create on the local store", () => {
 			await db.write(EXPENSE_CREATE, createExpense(entry()));
 			await expect(
 				db.write(EXPENSE_CREATE, createExpense(entry())),
-			).rejects.toBeInstanceOf(InvalidInputError);
+			).rejects.toBeInstanceOf(IdTakenError);
 			expect(store.list("expenses")).toHaveLength(1);
 		});
 	});

@@ -6,17 +6,13 @@ export class WealthRefused extends Error {
 }
 
 /**
- * Ends a write the device refused by its own rules (a closed account, a taken
- * id) as the failure the sheet already shows ("Couldn't save"), with no request
- * made: `useMoneyWrite` catches a throw and keeps the sheet open. A taken id
- * first gets `renewId` called, so the next press writes under a new one. Every
- * other answer passes through.
+ * Ends a write the device refused by its own rules (a closed account, a bad
+ * figure) as the failure the sheet already shows ("Couldn't save"), with no
+ * request made: `useMoneyWrite` catches a throw and keeps the sheet open.
+ * Every other answer passes through.
  */
 export function throwIfRefused(
 	answer: WealthAnswer,
-	renewId?: () => void,
 ): asserts answer is Exclude<WealthAnswer, { settled: "refused" }> {
-	if (answer.settled !== "refused") return;
-	if (answer.reason === "id_taken") renewId?.();
-	throw new WealthRefused(answer.reason);
+	if (answer.settled === "refused") throw new WealthRefused(answer.reason);
 }

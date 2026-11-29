@@ -48,7 +48,7 @@ export function templateRepo(w: Writer) {
 	return {
 		get: templates.get,
 		list: templates.list,
-		/** An existing id throws InvalidInputError. */
+		/** An existing id throws IdTakenError. */
 		create: templates.insert,
 		/** A missing template throws NotFoundError. */
 		update: templates.replace,

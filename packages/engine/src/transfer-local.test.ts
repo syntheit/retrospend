@@ -9,6 +9,7 @@
  * 1,545, official 1,050, saved zone Buenos Aires; every value is derived by
  * hand in the comment.
  */
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import { MissingRateError } from "@retrospend/domain/money";
 import { describe, expect, it } from "vitest";
 import { BUDGET_GATE_ENTITIES } from "./budget-gate";
@@ -16,7 +17,6 @@ import { bookIn, isDeviceRefusal } from "./device/book";
 import { fixtureRow } from "./fixtures";
 import { LocalDb } from "./local-db";
 import { dump } from "./local-fixtures";
-import { InvalidInputError } from "./port";
 import { seededTransferStore } from "./transfer-conformance";
 import { createTransfer, TRANSFER_CREATE } from "./transfer-create-local";
 import { deleteTransfer, TRANSFER_DELETE } from "./transfer-delete-local";
@@ -84,7 +84,7 @@ describe("a taken id is refused and nothing is written", () => {
 		const error = await db
 			.write(TRANSFER_CREATE, make(body(2, again)))
 			.catch((e: unknown) => e);
-		expect(error).toBeInstanceOf(InvalidInputError);
+		expect(error).toBeInstanceOf(IdTakenError);
 		expect(dump(store)).toEqual(before);
 	});
 });

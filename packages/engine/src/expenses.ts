@@ -80,7 +80,7 @@ export function expenseRepo(w: Writer) {
 
 	return {
 		...reads,
-		/** Adds the expense and its shares; an existing id throws InvalidInputError. */
+		/** Adds the expense and its shares; an existing id throws IdTakenError. */
 		create(a: ExpenseAggregate) {
 			checkShares(a);
 			expenses.insert(a.expense);

@@ -38,7 +38,7 @@ export const categoryRepo = (w: Writer) => {
 	const rows = tableWrites(w, "categories");
 	return {
 		...categoryReads(w),
-		/** Adds the category; an id already in use throws InvalidInputError. */
+		/** Adds the category; an id already in use throws IdTakenError. */
 		insert: (row: TableRows["categories"]) => rows.insert(row),
 		/** Replaces a category that exists; a missing one throws NotFoundError. */
 		update: (row: TableRows["categories"]) => rows.replace(row),
@@ -52,7 +52,7 @@ export const transferRepo = (w: Writer) => {
 	const rows = tableWrites(w, "transfers");
 	return {
 		...transferReads(w),
-		/** Adds the move; an id already in use throws InvalidInputError. */
+		/** Adds the move; an id already in use throws IdTakenError. */
 		insert: (row: TableRows["transfers"]) => rows.insert(row),
 		/** True when the move existed. */
 		remove: (id: string) => rows.remove(id),

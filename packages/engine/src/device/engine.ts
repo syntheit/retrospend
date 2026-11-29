@@ -1,4 +1,5 @@
 import { monthVerdictIncomplete } from "@retrospend/domain/envelope/verdict";
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import { runtimeTimeZone } from "@retrospend/domain/time-zone";
 import { deviceMonthView } from "../budget-figures";
 import { budgetStatus } from "../budget-gate";
@@ -835,6 +836,7 @@ export function createDeviceEngine(
 			).catch((error) => {
 				if (
 					error instanceof InvalidInputError ||
+					error instanceof IdTakenError ||
 					error instanceof NotFoundError
 				)
 					return null;

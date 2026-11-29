@@ -3,16 +3,19 @@
  * errors a real booking throws (the same dry run `DeviceEngine.bookRefusal`
  * makes). Home ARS in Buenos Aires, blue 1,545.
  *
- * - A closed account, a bad figure and a taken id are the device's own
- *   refusals ("refused", "id_taken").
+ * - A closed account and a bad figure are the device's own refusals.
+ * - A taken id (IdTakenError, from every row insert) is NOT a refusal: the
+ *   first try may have gone online and been created with its answer lost, so
+ *   the retry must go out under the same key (null), never under a new id.
  * - A TransferOnlineError is an InvalidInputError too, but it means "the
  *   server handles this": a move that crosses into a home-currency budget
  *   stays online (null).
  * - A missing rate is unbooked, never a refusal; an account the store does not
  *   hold may be a stale pull: the server decides (null).
  */
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import { MissingRateError } from "@retrospend/domain/money";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { seededAccountStore } from "../account-conformance";
 import { uuid } from "../account-vectors";
 import { NotFoundError } from "../errors";
@@ -27,8 +30,15 @@ import {
 	create,
 	USD_OUT,
 } from "../transfer-vectors-kit";
-import { bookIn, isDeviceRefusal, type WriteOp } from "./book";
-import { readOverlaid } from "./pending";
+import {
+	type BookedWrite,
+	bookIn,
+	isDeviceRefusal,
+	type WriteOp,
+} from "./book";
+import { createDeviceEngine, type DeviceEngine } from "./engine";
+import { fakeDeviceApi } from "./fake-api";
+import { type PendingEntry, type PendingSource, readOverlaid } from "./pending";
 import { wealthRefusalReason } from "./wealth-book";
 
 const NOW = Date.parse("2026-11-10T15:00:00.000Z");
@@ -100,7 +110,7 @@ describe("wealthRefusalReason over what a booking throws", () => {
 		expect(reason).toBe("refused");
 	});
 
-	it("a taken id is id_taken, for an account and for a transfer", async () => {
+	it("a taken id is the server's to replay, null, for an account, a leg and a transfer", async () => {
 		const account = await refusalOf(await accountStore(), {
 			kind: "accountCreate",
 			body: {
@@ -113,17 +123,38 @@ describe("wealthRefusalReason over what a booking throws", () => {
 				isLiquid: true,
 			},
 		});
-		expect(account.reason).toBe("id_taken");
-		// The transfer's own id is the taken one: the store holds a leg with it.
-		const store = await transferStore("USD");
+		expect(account.error).toBeInstanceOf(IdTakenError);
+		expect(account.reason).toBeNull();
+		// A Not logged leg id the store already holds.
+		const store = await accountStore();
+		const balance: WriteOp = {
+			kind: "accountBalance",
+			body: {
+				id: OPEN,
+				balance: "1200",
+				legId: uuid(10),
+				rateTypeId: uuid(11),
+			},
+		};
+		await store.transaction((tx) => bookIn(tx, balance, {}, NOW));
+		// A later change of the balance reusing the same leg id.
+		const leg = await refusalOf(store, {
+			...balance,
+			body: { ...balance.body, balance: "1300" },
+		} as WriteOp);
+		expect(leg.error).toBeInstanceOf(IdTakenError);
+		expect(leg.reason).toBeNull();
+		// The transfer's own id, held by an earlier booking.
+		const moves = await transferStore("USD");
 		const move = create(1, {
 			fromAccountId: ARS1,
 			toAccountId: USD_OUT,
 			fromAmount: "1545000",
 		});
-		await store.transaction((tx) => bookIn(tx, move, {}, NOW));
-		const again = await refusalOf(store, move);
-		expect(again.reason).toBe("id_taken");
+		await moves.transaction((tx) => bookIn(tx, move, {}, NOW));
+		const again = await refusalOf(moves, move);
+		expect(again.error).toBeInstanceOf(IdTakenError);
+		expect(again.reason).toBeNull();
 	});
 
 	it("a move the budget gate sends to the server is null, though it is an InvalidInputError", async () => {
@@ -167,8 +198,111 @@ describe("wealthRefusalReason over what a booking throws", () => {
 		expect(reason).toBeNull();
 	});
 
-	it("says nothing for no error or a fault", () => {
+	it("says nothing for a taken id, no error or a fault", () => {
+		expect(wealthRefusalReason(new IdTakenError())).toBeNull();
 		expect(wealthRefusalReason(null)).toBeNull();
 		expect(wealthRefusalReason(new TypeError("boom"))).toBeNull();
+	});
+});
+
+describe("DeviceEngine.bookRefusal for wealth ops", () => {
+	class Pending implements PendingSource {
+		list: PendingEntry[] = [];
+		failing = false;
+		entries = () => {
+			if (this.failing) throw new Error("unreadable");
+			return this.list;
+		};
+		retire() {}
+		takeLeft = () => [];
+	}
+	const rates = {
+		asOf: "2026-11-01T09:00:00.000Z",
+		rates: [
+			{
+				id: "r1",
+				currency: "ARS",
+				type: "blue",
+				date: "2026-11-01T00:00:00.000Z",
+				unitsPerUsd: "1545",
+			},
+		],
+	};
+	const newEngine = () => {
+		const pending = new Pending();
+		const { api } = fakeDeviceApi({ rates });
+		const engine: DeviceEngine = createDeviceEngine(api, "u1", () => NOW, {
+			pending,
+			warn: vi.fn(),
+		});
+		return { engine, pending };
+	};
+	const reasonOf = async (engine: DeviceEngine, op: WriteOp) =>
+		wealthRefusalReason(await engine.bookRefusal(op));
+	const created = (id: string, balance = "5"): WriteOp => ({
+		kind: "accountCreate",
+		body: {
+			id,
+			name: "Cash",
+			type: "CASH",
+			currency: "ARS",
+			balance,
+			rateType: "blue",
+			isLiquid: true,
+		},
+	});
+
+	it("is null before the engine is ready, whatever the write", async () => {
+		const { engine } = newEngine();
+		expect(await reasonOf(engine, created(uuid(9), "1.234"))).toBeNull();
+	});
+
+	it("says a figure the domain refuses, and nothing for a write it books", async () => {
+		const { engine } = newEngine();
+		await engine.pull();
+		// ARS 1.234 is not a count of cents.
+		expect(await reasonOf(engine, created(uuid(9), "1.234"))).toBe("refused");
+		expect(await reasonOf(engine, created(uuid(9)))).toBeNull();
+	});
+
+	it("is null for an account the pull did not bring (a stale pull is the server's)", async () => {
+		const { engine } = newEngine();
+		await engine.pull();
+		const error = await engine.bookRefusal({
+			kind: "accountClose",
+			body: { id: uuid(7) },
+		});
+		expect(error).toBeInstanceOf(NotFoundError);
+		expect(wealthRefusalReason(error)).toBeNull();
+	});
+
+	it("is null for an id the phone's own unsent create holds: the retry goes out under the same key", async () => {
+		const { engine, pending } = newEngine();
+		await engine.pull();
+		const op = created(uuid(9));
+		const booked = await engine.book(op);
+		expect(booked).not.toBeNull();
+		pending.list = [
+			{
+				clientId: "c1",
+				entity: "accounts",
+				targetId: uuid(9),
+				payload: {},
+				bookedAt: NOW,
+				changes: (booked as BookedWrite).changes,
+				changed: (booked as BookedWrite).changed,
+				parked: false,
+			},
+		];
+		const error = await engine.bookRefusal(op);
+		expect(error).toBeInstanceOf(IdTakenError);
+		expect(wealthRefusalReason(error)).toBeNull();
+	});
+
+	it("is null when the read fails", async () => {
+		const { engine, pending } = newEngine();
+		await engine.pull();
+		pending.failing = true;
+		expect(await reasonOf(engine, created(uuid(9), "1.234"))).toBeNull();
 	});
 });

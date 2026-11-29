@@ -9,6 +9,7 @@
  * Zones used: Buenos Aires UTC-3 all year; Tokyo UTC+9 all year; New York
  * UTC-5 in winter and UTC-4 from Mar 8 2026 at 02:00 local.
  */
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import {
 	RecurringInputRefusal,
 	RecurringRefusal,
@@ -174,7 +175,7 @@ describe("create", () => {
 		const { store, db } = await open();
 		await create(db);
 		await expect(create(db, { name: "Other" })).rejects.toBeInstanceOf(
-			InvalidInputError,
+			IdTakenError,
 		);
 		expect(stored(store).name).toBe("Rent");
 	});

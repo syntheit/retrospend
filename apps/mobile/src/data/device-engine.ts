@@ -152,10 +152,10 @@ export interface DeviceWrites {
 	 */
 	categoryRefusal(op: CategoryOp): Promise<CategoryRefusalReason | null>;
 	/**
-	 * Why the device refuses an account write or a transfer (its own rules, an id
-	 * taken), for a sheet that shows the refusal instead of writing online. Null
-	 * when it books, when the device is not ready, and for what the server
-	 * decides (a missing rate, a missing row, a move the server handles).
+	 * Why the device refuses an account write or a transfer (its own rules), for
+	 * a sheet that shows the refusal instead of writing online. Null when it
+	 * books, when the device is not ready, and for what the server decides (a
+	 * missing rate, a missing row, a taken id, a move the server handles).
 	 */
 	wealthRefusal(
 		op: AccountOp | TransferOp,

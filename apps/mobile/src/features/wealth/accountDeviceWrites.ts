@@ -61,10 +61,8 @@ export async function writeAccountForm(input: {
 	key: string;
 	opened: SeenAccount | null;
 	name: string;
-	/** A new account's id was taken: the sheet makes another for the next press. */
-	renewId: () => void;
 }): Promise<object> {
-	const { api, device, editing, key, opened, name, renewId } = input;
+	const { api, device, editing, key, opened, name } = input;
 	if (device) {
 		const queued = editing
 			? await writeAccountOnDevice({
@@ -81,7 +79,7 @@ export async function writeAccountForm(input: {
 					title: name,
 				})
 			: await createAccountOnDevice(device, input.body as NamedCreateBody);
-		throwIfRefused(queued, renewId);
+		throwIfRefused(queued);
 		if (queued.settled !== "online") return queued;
 	}
 	const options = { context: { idempotencyKey: key } };

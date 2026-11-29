@@ -595,10 +595,11 @@ describe("a write the device does not book", () => {
 				},
 				async () => null,
 			);
-			for (const reason of ["refused", "id_taken"] as const) {
-				writes.wealthRefusal.mockResolvedValueOnce(reason);
-				expect(await run(device)).toEqual({ settled: "refused", reason });
-			}
+			writes.wealthRefusal.mockResolvedValueOnce("refused");
+			expect(await run(device)).toEqual({
+				settled: "refused",
+				reason: "refused",
+			});
 			expect(writes.wealthRefusal).toHaveBeenCalledWith(
 				expect.objectContaining({ kind }),
 			);

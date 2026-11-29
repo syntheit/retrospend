@@ -289,29 +289,35 @@ describe("Move money to Wealth under the dev flag", () => {
 		expect(showsFailure(tree)).toBe(true);
 	});
 
-	it("a taken id is not written online and the next press moves under a new id", async () => {
+	it("an id the device holds is no refusal: the retry after a lost answer goes online under the same id and key, once", async () => {
 		const { transfers, writes } = setup();
-		writes.book.mockResolvedValueOnce(null);
-		writes.wealthRefusal.mockResolvedValueOnce("id_taken");
+		writes.book.mockResolvedValue(null);
+		transfers.create
+			.mockRejectedValueOnce(new Error("Network request failed"))
+			.mockResolvedValueOnce({ transfer: {}, undo: "tok-transfer" });
 		const tree = await open();
 		await fill(tree);
 		press(tree, "Move");
 		await wait(100);
-		expect(transfers.create).not.toHaveBeenCalled();
-		// The new id is a new body: the dry run runs again before Save is on.
 		await wait(400);
 		press(tree, "Move");
 		await wait(100);
-		const ids = writes.book.mock.calls.map(
+		expect(transfers.create).toHaveBeenCalledTimes(2);
+		const sent = transfers.create.mock.calls.map(
+			(c) =>
+				c as unknown as [
+					{ id: string },
+					{ context: { idempotencyKey: string } },
+				],
+		);
+		expect(sent[1]?.[0].id).toBe(sent[0]?.[0].id);
+		expect(sent[1]?.[1].context.idempotencyKey).toBe(
+			sent[0]?.[1].context.idempotencyKey,
+		);
+		const booked = writes.book.mock.calls.map(
 			(c) => (c[0] as { body: { id: string } }).body.id,
 		);
-		expect(ids).toHaveLength(2);
-		expect(ids[1]).not.toBe(ids[0]);
-		expect(transfers.create).toHaveBeenCalledTimes(1);
-		const [sent] = transfers.create.mock.calls[0] as unknown as [
-			{ id: string },
-		];
-		expect(sent.id).toBe(ids[1]);
+		expect(new Set([...booked, sent[0]?.[0].id]).size).toBe(1);
 	});
 
 	it("offline Save stays off, as without the flag", async () => {

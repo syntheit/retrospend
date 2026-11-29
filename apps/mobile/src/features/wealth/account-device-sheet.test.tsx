@@ -241,24 +241,34 @@ describe("Add account under the dev flag", () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
-	it("a taken id is not written online and the next press books under a new id", async () => {
+	it("an id the device holds is no refusal: the retry after a lost answer goes online under the same id and key, once", async () => {
 		const { accounts, writes } = setup();
-		writes.book.mockResolvedValueOnce(null as never);
-		writes.wealthRefusal.mockResolvedValueOnce("id_taken");
+		// The first try went online and its answer was lost; the retry's booking meets the taken id.
+		writes.book.mockResolvedValue(null as never);
+		accounts.create
+			.mockRejectedValueOnce(network())
+			.mockResolvedValueOnce({ undo: "tok-create", result: { version: 0 } });
 		const { tree } = await open(null);
 		await fillNew(tree);
 		await pressAsync(tree, "Add account");
-		expect(accounts.create).not.toHaveBeenCalled();
 		await wait(400);
 		await pressAsync(tree, "Add account");
-		const ids = writes.book.mock.calls.map(
+		expect(accounts.create).toHaveBeenCalledTimes(2);
+		const sent = accounts.create.mock.calls.map(
+			(c) =>
+				c as unknown as [
+					{ id: string },
+					{ context: { idempotencyKey: string } },
+				],
+		);
+		expect(sent[1]?.[0].id).toBe(sent[0]?.[0].id);
+		expect(sent[1]?.[1].context.idempotencyKey).toBe(
+			sent[0]?.[1].context.idempotencyKey,
+		);
+		const booked = writes.book.mock.calls.map(
 			(c) => (c[0] as { body: { id: string } }).body.id,
 		);
-		expect(ids).toHaveLength(2);
-		expect(ids[1]).not.toBe(ids[0]);
-		expect(accounts.create).toHaveBeenCalledTimes(1);
-		const [sent] = accounts.create.mock.calls[0] as unknown as [{ id: string }];
-		expect(sent.id).toBe(ids[1]);
+		expect(new Set([...booked, sent[0]?.[0].id]).size).toBe(1);
 	});
 
 	it("the server's switch off: the plain create, nothing queued", async () => {
