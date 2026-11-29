@@ -1,6 +1,6 @@
-import { clientIdSchema } from "@retrospend/api-contract";
 import { BUDGET_REASONS } from "@retrospend/api-contract/errors";
 import { describe, expect, it, vi } from "vitest";
+import { undoInputSchema } from "../../api-contract/src/budget/inputs";
 import {
 	type BudgetRefusal,
 	budgetBodyOf,
@@ -281,6 +281,8 @@ describe("undoIdOf", () => {
 			),
 		);
 		expect(ids.size).toBe(4);
-		expect(clientIdSchema.safeParse(a).success).toBe(true);
+		expect(
+			undoInputSchema.safeParse({ id: a, target: { movementId: ID } }).success,
+		).toBe(true);
 	});
 });
