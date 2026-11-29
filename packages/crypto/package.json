@@ -10,6 +10,7 @@
 		"./web": "./src/web.ts",
 		"./dev": "./src/dev.ts",
 		"./k4": "./src/k4.ts",
+		"./vault-entities": "./src/vault-entities.ts",
 		"./vectors/*.json": "./vectors/*.json"
 	},
 	"scripts": {

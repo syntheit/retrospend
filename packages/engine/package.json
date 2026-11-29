@@ -20,6 +20,7 @@
 	},
 	"dependencies": {
 		"@retrospend/api-contract": "workspace:*",
+		"@retrospend/crypto": "workspace:*",
 		"@retrospend/domain": "workspace:*"
 	},
 	"devDependencies": {

@@ -9,6 +9,8 @@
 //   src/server/api/v1/idempotency.ts             a key keeps an exact request
 // The wire shape is packages/api-contract/src/vault/index.ts.
 
+import { VAULT_ENTITIES } from "@retrospend/crypto/vault-entities";
+
 export interface VaultWrite {
 	id: string;
 	collectionId: string;
@@ -198,10 +200,6 @@ export interface VaultCall {
 	sealed: { bytes: string | undefined; keep(bytes: string): Promise<void> };
 }
 
-/** Where expense records live in the vault (the clients' registry number, never interpreted by the store). */
-export const EXPENSES_COLLECTION = "expenses";
-export const EXPENSES_ENTITY = 1;
-
 /** What the record held before a write, when this client cannot know it any more. */
 const UNKNOWN = Symbol("unknown prior");
 
@@ -277,8 +275,8 @@ export function fakeVaultTransport(
 				await vault.write(key, [
 					{
 						id: entry.targetId,
-						collectionId: EXPENSES_COLLECTION,
-						entity: EXPENSES_ENTITY,
+						collectionId: VAULT_ENTITIES.expense.collectionId,
+						entity: VAULT_ENTITIES.expense.entity,
 						baseVersion: base,
 						ciphertext,
 					},
@@ -315,8 +313,8 @@ export function fakeVaultTransport(
 			await vault.write(key, [
 				{
 					id: done.id,
-					collectionId: EXPENSES_COLLECTION,
-					entity: EXPENSES_ENTITY,
+					collectionId: VAULT_ENTITIES.expense.collectionId,
+					entity: VAULT_ENTITIES.expense.entity,
 					baseVersion: done.next,
 					ciphertext:
 						done.prior === null ? null : sealer.seal(done.prior, done.next + 1),
