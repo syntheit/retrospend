@@ -1,9 +1,9 @@
-import { ORPCError } from "@orpc/client";
 import {
 	BUDGET_REASONS,
 	type BudgetReason,
 	type Problem,
 } from "@retrospend/api-contract/errors";
+import type { RetrospendClient } from "./index";
 
 // What a refused budget write says (contract 1.19.0): the stable `reason` on
 // the problem body (its `code` stays bad_request, not_found or conflict) and,
@@ -24,8 +24,11 @@ const REASONS: readonly unknown[] = BUDGET_REASONS;
  * `code` alone). `availableMinor` is read only as an integer of a cap refusal.
  */
 export function budgetRefusalOf(error: unknown): BudgetRefusal | null {
-	if (!(error instanceof ORPCError)) return null;
-	const data = error.data as Partial<Problem> | undefined;
+	// Read by shape, not by class: the error is the client's ORPCError, whose
+	// `data` is the problem body, and the phone's sender must not load the
+	// client's ES modules (its tests could not run) just to read a reason.
+	if (typeof error !== "object" || error === null) return null;
+	const data = (error as { data?: Partial<Problem> | null }).data;
 	if (!REASONS.includes(data?.reason)) return null;
 	const reason = data?.reason as BudgetReason;
 	if (reason !== "budget_over_cap") return { reason } as BudgetRefusal;
@@ -33,4 +36,150 @@ export function budgetRefusalOf(error: unknown): BudgetRefusal | null {
 	return Number.isInteger(available)
 		? { reason, availableMinor: available }
 		: { reason };
+}
+
+// The wire of the queued budget movements: an assign, move or cover under the
+// client id the device booked it under (the batch id of an assign, the id of a
+// move or cover), and the undo of a movement the server already holds. A
+// movement has no version to check: the ledger is append-only and a retry
+// under the same ids replays what was stored.
+
+/** The outbox entity of every budget movement. */
+export const BUDGET_ENTITY = "budget";
+/** The entry kinds: one per route. None is a create, so no row of another entity can read as one. */
+export const BUDGET_KINDS = ["assign", "move", "cover"] as const;
+export type BudgetKind = (typeof BUDGET_KINDS)[number];
+
+/** What an outbox entry for these writes holds (the phone's `OutboxEntry` has more). */
+export interface BudgetEntry {
+	/** The batch id of an assign, the movement id of a move or cover: also the Idempotency-Key. */
+	clientId: string;
+	entity: string;
+	kind: string;
+	payload: unknown;
+}
+
+/** What the call takes beyond the body: the idempotency key and the abort signal. */
+export interface BudgetCallOptions {
+	context: { idempotencyKey: string };
+	signal: AbortSignal;
+}
+
+/** The undo token ("" when the server answered none). A movement has no version. */
+export interface BudgetAnswer {
+	undo: string;
+}
+
+type Body<T> = T extends (input: infer I, ...rest: never[]) => unknown
+	? I
+	: never;
+type AssignBody = Body<RetrospendClient["budget"]["assign"]>;
+type MoveBody = Body<RetrospendClient["budget"]["move"]>;
+type CoverBody = Body<RetrospendClient["budget"]["cover"]>;
+
+const NO_UNDO = "";
+
+/** Whether `entry` is one `dispatchBudget` sends. */
+export const isBudgetEntry = (entry: Pick<BudgetEntry, "entity">): boolean =>
+	entry.entity === BUDGET_ENTITY;
+
+/** The `targetId` of every movement entry of a book: they send in order, and a parked one holds the later ones. */
+export const budgetTargetId = (bookId: string): string => `budget:${bookId}`;
+
+/** The client id of the entry that books `op`: an assign's batch id, a move's or cover's own id. The one owner; the engine's `movementTargetOf` is held equal by a test. */
+export const budgetClientIdOf = (
+	op:
+		| { kind: "assign"; body: { batchId: string } }
+		| { kind: "move" | "cover"; body: { id: string } },
+): string => (op.kind === "assign" ? op.body.batchId : op.body.id);
+
+/**
+ * The body the entry sends: its payload without the envelope name the Sync
+ * issues row keeps (`title`, never sent), or null when the payload is not one
+ * the route takes: not an object, or an assign that is not one item. A batch
+ * is never sent from the phone, so a retry can never extend one (a retry that
+ * adds an item to a stored batch id would write nothing for it).
+ */
+export function budgetBodyOf(
+	entry: Pick<BudgetEntry, "kind" | "payload">,
+): Record<string, unknown> | null {
+	const payload = entry.payload;
+	if (typeof payload !== "object" || payload === null || Array.isArray(payload))
+		return null;
+	const { title: _title, ...body } = payload as Record<string, unknown>;
+	if (entry.kind === "assign") {
+		const items = body.items;
+		if (!Array.isArray(items) || items.length !== 1) return null;
+	}
+	return body;
+}
+
+/** What the undo of a sent movement names: a move or cover by its id, an assign by its batch. */
+export type BudgetTarget = { movementId: string } | { batchId: string };
+
+export const budgetTargetOf = (
+	entry: Pick<BudgetEntry, "kind" | "clientId">,
+): BudgetTarget =>
+	entry.kind === "assign"
+		? { batchId: entry.clientId }
+		: { movementId: entry.clientId };
+
+/**
+ * An assign, move or cover, written under the entry's client id whatever its
+ * payload says (a re-based entry has a new one). A body the route does not
+ * take throws before any request.
+ */
+export async function dispatchBudget(
+	api: RetrospendClient,
+	entry: BudgetEntry,
+	options: BudgetCallOptions,
+): Promise<BudgetAnswer> {
+	const body = budgetBodyOf(entry);
+	if (!body) throw new Error(`A budget ${entry.kind} needs a body it can send`);
+	const id = entry.clientId;
+	switch (entry.kind) {
+		case "assign": {
+			const done = await api.budget.assign(
+				{ ...(body as AssignBody), batchId: id },
+				options,
+			);
+			return { undo: done.undo ?? NO_UNDO };
+		}
+		case "move": {
+			const done = await api.budget.move(
+				{ ...(body as MoveBody), id },
+				options,
+			);
+			return { undo: done.undo ?? NO_UNDO };
+		}
+		case "cover": {
+			const done = await api.budget.cover(
+				{ ...(body as CoverBody), id },
+				options,
+			);
+			return { undo: done.undo ?? NO_UNDO };
+		}
+		default:
+			throw new Error(`no ${entry.kind} of budget`);
+	}
+}
+
+/**
+ * The undo of a movement the server holds, by its id: the in-memory token the
+ * answer gave is lost on a restart, and this route needs none. `id` is the
+ * batch id of the mirror rows, a new one for every undo (a retry under the
+ * same id is a no-op). Another undo of the same movement (a lost answer, or
+ * another device) is answered `budget_already_undone`, and the money is back
+ * either way, so that is a done undo, not a failure.
+ */
+export async function undoBudgetMovement(
+	api: RetrospendClient,
+	input: { id: string; target: BudgetTarget },
+	options: BudgetCallOptions,
+): Promise<void> {
+	try {
+		await api.budget.undoMovement(input, options);
+	} catch (error) {
+		if (budgetRefusalOf(error)?.reason !== "budget_already_undone") throw error;
+	}
 }

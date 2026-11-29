@@ -66,6 +66,8 @@ function writesWith(
 		overlayAccount: async () => null,
 		absentSince: async () => false,
 		templateSince: async () => null,
+		bookMovement: async () => ({ kind: "online", why: "feature_off" }),
+		discardMovement: async () => ({ kind: "unknown" }),
 		refresh: jest.fn(async () => undefined),
 	};
 }

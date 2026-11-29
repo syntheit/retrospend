@@ -30,7 +30,9 @@ import type { KeyValueStore } from "./store";
  * `confirm` and `skip` are a recurring template's: their `targetId` is the
  * template, so the hold rule orders every write to one template. `close`,
  * `reopen`, `balance` and `rateType` are an account's, with `create` and
- * `update`: their `targetId` is the account.
+ * `update`: their `targetId` is the account. `assign`, `move` and `cover` are
+ * a budget movement's: they have no version, and every one shares the
+ * `targetId` `budget:<bookId>`, so they send in order.
  */
 export type OutboxKind =
 	| "create"
@@ -41,7 +43,10 @@ export type OutboxKind =
 	| "close"
 	| "reopen"
 	| "balance"
-	| "rateType";
+	| "rateType"
+	| "assign"
+	| "move"
+	| "cover";
 /** `poster` entries were planned by the phone, not typed by a person. */
 export type OutboxOrigin = "user" | "poster";
 /**
@@ -104,6 +109,12 @@ export interface OutboxEntry {
 	serverErrors: number;
 	state: OutboxState;
 	lastError: string | null;
+	/**
+	 * A budget movement refused for its cap: what the source envelope held when
+	 * the server said so (minor units of the book's currency), for the Sync
+	 * issues row. Set when the entry is parked, cleared when it goes back in line.
+	 */
+	availableMinor?: number;
 	/**
 	 * The sealed request a vault transport built at the first send (K9), kept so
 	 * a retry resends the same bytes under the same key. Ciphertext only: never
@@ -199,7 +210,11 @@ export interface Outbox {
 	 * Parks the entry. Every entry that waits for it (`chainOn`) parks with it,
 	 * as `category_parked`, and goes back in line when this one does.
 	 */
-	markConflict(clientId: string, error: string): Promise<void>;
+	markConflict(
+		clientId: string,
+		error: string,
+		detail?: { availableMinor?: number },
+	): Promise<void>;
 	/**
 	 * Removes an entry the person took back before the server had it. Entries
 	 * chained after it rest on its own base; with none (a create), they park.
@@ -582,9 +597,14 @@ export function createOutbox(
 					serverErrors: e.serverErrors + (kind === "server" ? 1 : 0),
 				})),
 			),
-		markConflict: (clientId, error) =>
+		markConflict: (clientId, error, detail) =>
 			serial(async () => {
-				await update(clientId, () => ({ state: "conflict", lastError: error }));
+				await update(clientId, () => ({
+					state: "conflict",
+					lastError: error,
+					// Only what this answer said: an earlier park's figure is never kept.
+					availableMinor: detail?.availableMinor,
+				}));
 				// What waits for it parks with it (never one already parked: its own reason stands).
 				await forWaiting(clientId, (waiting) =>
 					waiting.state === "conflict"
@@ -609,6 +629,7 @@ export function createOutbox(
 					state: "pending",
 					lastError: null,
 					serverErrors: 0,
+					availableMinor: undefined,
 				});
 				// What parked with it goes back in line; the flush parks it again if this one is.
 				await forWaiting(clientId, (waiting) =>

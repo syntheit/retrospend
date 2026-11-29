@@ -4,6 +4,7 @@ import {
 	isUnresolved,
 	PARKED_CATEGORY,
 	PARKED_CHAIN_LOST,
+	waitsForBudgetWrites,
 } from "./outbox-chain";
 
 // The sync seam. The engine sends outbox entries in order through a `send`
@@ -39,7 +40,13 @@ export type SendResult =
 	 * The server refused it, or holds a newer version. Parked, not retried.
 	 * `http` is the status it answered with, when it answered.
 	 */
-	| { status: "conflict"; reason: string; http?: number }
+	| {
+			status: "conflict";
+			reason: string;
+			http?: number;
+			/** A budget movement refused for its cap: what the source envelope held. */
+			availableMinor?: number;
+	  }
 	/**
 	 * No network or a server error: keep the entry and stop, to keep order.
 	 * `kind` says which; without it the try counts as a network failure.
@@ -92,6 +99,8 @@ export interface FlushOptions {
  * An entry that waits for another across rows (`chainOn`: it names a category
  * the server has not been told of) is not sent while that entry is still to
  * go; one that waits for a parked entry is picked so the flush can park it.
+ * A budget movement is not sent while any write that moves the budget is ahead
+ * of it, parked or not (`waitsForBudgetWrites`).
  */
 function nextToSend(
 	entries: readonly OutboxEntry[],
@@ -102,7 +111,8 @@ function nextToSend(
 			e.state !== "conflict" &&
 			!held.has(e.targetId) &&
 			!heldBy(e, entries).open &&
-			!entries.slice(0, i).some((before) => before.targetId === e.targetId),
+			!entries.slice(0, i).some((before) => before.targetId === e.targetId) &&
+			!waitsForBudgetWrites(e, entries.slice(0, i)),
 	);
 }
 
@@ -185,7 +195,12 @@ export async function flushOutbox(
 			held.add(entry.targetId);
 			report.later += 1;
 		} else if (result.status === "conflict") {
-			await outbox.markConflict(entry.clientId, result.reason);
+			if (result.availableMinor === undefined)
+				await outbox.markConflict(entry.clientId, result.reason);
+			else
+				await outbox.markConflict(entry.clientId, result.reason, {
+					availableMinor: result.availableMinor,
+				});
 			report.conflicts += 1;
 		} else {
 			await outbox.markFailed(entry.clientId, result.reason, result.kind);

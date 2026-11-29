@@ -77,6 +77,7 @@ export {
 export type { MovementDiscard } from "./movement-discard";
 export {
 	aheadOf,
+	LEAVES_BUDGET_ALONE,
 	type MovementGate,
 	type MovementGateWhy,
 	movementGate,

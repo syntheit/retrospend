@@ -10,6 +10,7 @@ export function takesWrites(
 	features: Record<string, boolean> = {
 		categoryWrites: true,
 		wealthWrites: true,
+		budgetMoves: true,
 	},
 ): RetrospendClient {
 	return {

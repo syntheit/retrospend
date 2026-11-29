@@ -36,6 +36,8 @@ function writesBase(base: string | null): DeviceWrites {
 		overlayAccount: async () => null,
 		absentSince: async () => false,
 		templateSince: async () => null,
+		bookMovement: async () => ({ kind: "online", why: "feature_off" }),
+		discardMovement: async () => ({ kind: "unknown" }),
 		refresh: async () => undefined,
 	};
 }

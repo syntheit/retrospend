@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { BUDGET_ENTITY } from "@retrospend/api-client/budget-wire";
 import type {
 	BookedWrite,
 	WriteBody,
@@ -266,10 +267,15 @@ async function isLastForTarget(
 	outbox: Outbox,
 	clientId: string,
 	target: string | undefined,
+	entity: string | undefined,
 ): Promise<boolean> {
 	const { open, acked } = await outbox.snapshot();
 	const all = [...open, ...acked];
 	const entry = all.find((e) => e.clientId === clientId);
+	// Every movement of a book shares one target, so "last for the target" says
+	// nothing about one: the engine's discard check (the caller's `refuse`) and
+	// the server's own rules decide, and nothing here may answer for them.
+	if ((entry?.entity ?? entity) === BUDGET_ENTITY) return true;
 	if (!entry) {
 		return (
 			target !== undefined && targetsWithEntries(all, [target]).length === 0
@@ -312,7 +318,12 @@ export function undoSaved(input: {
 		try {
 			if (
 				writes &&
-				!(await isLastForTarget(outbox, clientId, undoFor(clientId)?.target))
+				!(await isLastForTarget(
+					outbox,
+					clientId,
+					undoFor(clientId)?.target,
+					undoFor(clientId)?.entity,
+				))
 			)
 				return "failed";
 			if (await input.refuse?.()) return "failed";
