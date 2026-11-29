@@ -311,6 +311,25 @@ describe.each(["v1", "trpc"] as const)(
 			expect(await changeRows(w)).toHaveLength(0);
 		});
 
+		it("a matching expectedVersion does not bypass the state checks: an archived envelope is still 400 budget_invalid", async () => {
+			const { w, wire } = await setup(kind);
+			const dining = w.ids.Dining as string;
+			// Archived by the web: version 1. The device read it after that, so its version matches.
+			await adminDb.envelope.update({
+				where: { id: dining },
+				data: { archivedAt: new Date() },
+			});
+			expect((await envelopeRow(w, "Dining")).version).toBe(1);
+			for (const out of [
+				await wire.setTarget(bill(dining, 1)),
+				await wire.updateEnvelope(rename(dining, "Cafe", 1)),
+			]) {
+				expect(refused(out).status).toBe(400);
+				expect(reasonOf(out)).toBe("budget_invalid");
+			}
+			expect(await changeRows(w)).toHaveLength(0);
+		});
+
 		it("a retry of an edit that already landed answers ID_REUSED, not envelope_changed: the id is checked first", async () => {
 			const { w, wire } = await setup(kind);
 			const i = rename(w.ids.Dining as string, "Eating out", 0);
