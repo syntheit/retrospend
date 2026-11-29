@@ -3,6 +3,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { transportFor } from "@/data/transport";
+import { budgetMovesOn } from "@/features/budget/movementFlag";
+import {
+	type MovementAsk,
+	type MovementFinished,
+	movementAsk,
+} from "@/features/budget/rebaseMovement";
 import {
 	categoryOffer,
 	type RenameResult,
@@ -208,6 +214,41 @@ export function useParkedEntries() {
 		[api, local, refresh],
 	);
 
+	/**
+	 * Try again for movements refused for their closed month: all of them
+	 * booked in the current month, to show and ask about once (see
+	 * `movementAsk`). Null when it cannot be shown, or the server does not take
+	 * budget moves from the phone.
+	 */
+	const movement = useCallback(async (): Promise<
+		MovementAsk | MovementFinished | null
+	> => {
+		const writes = api ? deviceWrites(api) : null;
+		if (!local || !api || !writes) return null;
+		const on = await budgetMovesOn(api, local.cache).catch(() => false);
+		if (!on) return null;
+		try {
+			const ask = await movementAsk({
+				device: { api, outbox: local.outbox, writes, budgetMoves: true },
+			});
+			if (!ask) return null;
+			if ("finished" in ask) {
+				refresh();
+				return ask;
+			}
+			return {
+				...ask,
+				save: async () => {
+					const sent = await ask.save();
+					refresh();
+					return sent;
+				},
+			};
+		} catch {
+			return null;
+		}
+	}, [api, local, refresh]);
+
 	const discard = useCallback(
 		async (clientId: string) => {
 			if (!local) return;
@@ -243,5 +284,5 @@ export function useParkedEntries() {
 		[api, local, refresh],
 	);
 
-	return { entries, retry, rebase, rename, discard };
+	return { entries, retry, rebase, rename, movement, discard };
 }

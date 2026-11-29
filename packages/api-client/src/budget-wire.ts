@@ -3,6 +3,7 @@ import {
 	type BudgetReason,
 	type Problem,
 } from "@retrospend/api-contract/errors";
+import { payloadWithout } from "./entry-payload";
 import type { RetrospendClient } from "./index";
 
 // What a refused budget write says (contract 1.19.0): the stable `reason` on
@@ -93,12 +94,15 @@ export const budgetClientIdOf = (
 		| { kind: "move" | "cover"; body: { id: string } },
 ): string => (op.kind === "assign" ? op.body.batchId : op.body.id);
 
+/** What a movement entry keeps for the phone and never sends: the envelope's name, the book's currency, and the parked entry a rebooked one replaces. */
+export const BUDGET_PAYLOAD_LABELS = ["title", "currency", "replaces"] as const;
+
 /**
- * The body the entry sends: its payload without the envelope name the Sync
- * issues row keeps (`title`, never sent), or null when the payload is not one
- * the route takes: not an object, or an assign that is not one item. A batch
- * is never sent from the phone, so a retry can never extend one (a retry that
- * adds an item to a stored batch id would write nothing for it).
+ * The body the entry sends: its payload without what the Sync issues row and
+ * the queue keep (`BUDGET_PAYLOAD_LABELS`), or null when the payload is not
+ * one the route takes: not an object, or an assign that is not one item. A
+ * batch is never sent from the phone, so a retry can never extend one (a retry
+ * that adds an item to a stored batch id would write nothing for it).
  */
 export function budgetBodyOf(
 	entry: Pick<BudgetEntry, "kind" | "payload">,
@@ -106,7 +110,7 @@ export function budgetBodyOf(
 	const payload = entry.payload;
 	if (typeof payload !== "object" || payload === null || Array.isArray(payload))
 		return null;
-	const { title: _title, ...body } = payload as Record<string, unknown>;
+	const body = payloadWithout(payload, BUDGET_PAYLOAD_LABELS);
 	if (entry.kind === "assign") {
 		const items = body.items;
 		if (!Array.isArray(items) || items.length !== 1) return null;

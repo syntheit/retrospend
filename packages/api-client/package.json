@@ -9,6 +9,7 @@
 		".": "./src/index.ts",
 		"./invalidation": "./src/invalidation.ts",
 		"./query": "./src/query.ts",
+		"./entry-payload": "./src/entry-payload.ts",
 		"./wealth-wire": "./src/wealth-wire.ts",
 		"./category-wire": "./src/category-wire.ts",
 		"./budget-wire": "./src/budget-wire.ts",

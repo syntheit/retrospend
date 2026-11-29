@@ -14,6 +14,7 @@ import {
 	dispatchCategory,
 	isCategoryEntry,
 } from "@retrospend/api-client/category-wire";
+import { payloadWithout } from "@retrospend/api-client/entry-payload";
 import {
 	dispatchWealth,
 	isWealthEntry,
@@ -483,11 +484,7 @@ export const NO_TOKEN = "";
  * part of any body. The one owner of that strip.
  */
 function withoutTitle<E extends Pick<OutboxEntry, "payload">>(entry: E): E {
-	const { title: _title, ...body } = (entry.payload ?? {}) as Record<
-		string,
-		unknown
-	>;
-	return { ...entry, payload: body };
+	return { ...entry, payload: payloadWithout(entry.payload, ["title"]) };
 }
 
 /** An edit of a template (PATCH), checked against the template version the entry was based on. */

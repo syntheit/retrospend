@@ -203,6 +203,12 @@ describe("dispatchBudget", () => {
 			expect(call).not.toHaveBeenCalled();
 		expect(budgetBodyOf(entry("assign", batch))).toBeNull();
 		expect(budgetBodyOf(entry("move", { ...MOVE, title: "x" }))).toEqual(MOVE);
+		// The book's currency is kept for the Sync issues row and never sent either.
+		expect(
+			budgetBodyOf(
+				entry("move", { ...MOVE, title: "x", currency: "ARS", replaces: ID }),
+			),
+		).toEqual(MOVE);
 	});
 });
 

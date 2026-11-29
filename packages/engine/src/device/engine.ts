@@ -171,11 +171,18 @@ export interface DeviceEngine extends DeviceReads {
 	 * refused (the domain's reason, and availableMinor on a cap). Nothing is
 	 * stored: the booking runs over the pending writes in a transaction that is
 	 * thrown away, and the phone queues the rows. `budgetMoves` is the server's
-	 * features.budgetMoves; absent or false means online.
+	 * features.budgetMoves; absent or false means online. `replacing` is the
+	 * client ids of unsent entries the booking leaves out (their rows are not
+	 * counted and they do not wait ahead): movements refused for their closed
+	 * month are booked again in the current month while the old entries are
+	 * still in the outbox, which the phone then replaces one by one.
 	 */
 	bookMovement(
 		op: MovementOp,
-		gate: { readonly budgetMoves: boolean },
+		gate: {
+			readonly budgetMoves: boolean;
+			readonly replacing?: readonly string[];
+		},
 	): Promise<MovementAnswer>;
 	/**
 	 * Whether the unsent movement entry `clientId` may be discarded: refused
@@ -765,9 +772,14 @@ export function createDeviceEngine(
 
 	async function bookMovement(
 		op: MovementOp,
-		gate: { readonly budgetMoves: boolean },
+		gate: {
+			readonly budgetMoves: boolean;
+			readonly replacing?: readonly string[];
+		},
 	): Promise<MovementAnswer> {
-		const entries = options.pending?.entries() ?? [];
+		const entries = (options.pending?.entries() ?? []).filter(
+			(e) => !gate.replacing?.includes(e.clientId),
+		);
 		const ahead = aheadOf(entries);
 		// A movement is never sent ahead of queued writes: when the device cannot
 		// answer, it waits behind them, and with none it is the server's.
