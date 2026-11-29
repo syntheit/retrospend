@@ -103,6 +103,9 @@ function setup({ wealthWrites = true }: { wealthWrites?: boolean } = {}) {
 		comparePreview: jest.fn(async (..._a: unknown[]) => undefined),
 		refresh: jest.fn(async () => undefined),
 		pullsBegun: () => 1,
+		wealthRefusal: jest.fn(
+			async (..._a: unknown[]): Promise<string | null> => null,
+		),
 		overlayAccount: jest.fn(
 			async (
 				..._a: unknown[]
@@ -317,6 +320,21 @@ describe("Close account under the dev flag", () => {
 		expect(accounts.close.mock.calls[0]?.[0]).toEqual({ id: ID });
 		expect(await outbox.snapshot()).toEqual({ open: [], acked: [] });
 	});
+
+	it("a close the device refuses (offline too) shows the sheet's error and makes no request", async () => {
+		const { accounts, writes, outbox } = setup();
+		writes.book.mockResolvedValue(null);
+		writes.wealthRefusal.mockResolvedValue("refused");
+		const { tree, onClose } = await openClose();
+		await pressAsync(tree, "Close account");
+		expect(writes.wealthRefusal).toHaveBeenCalledWith(
+			expect.objectContaining({ kind: "accountClose" }),
+		);
+		expect(accounts.close).not.toHaveBeenCalled();
+		expect(await outbox.snapshot()).toEqual({ open: [], acked: [] });
+		expect(textOf(tree.root)).toContain("Couldn't save");
+		expect(onClose).not.toHaveBeenCalled();
+	});
 });
 
 async function openBalance() {
@@ -479,6 +497,19 @@ describe("Update balance under the dev flag", () => {
 			{ token: "tok-balance" },
 			expect.anything(),
 		);
+	});
+
+	it("a balance update the device refuses shows the sheet's error and makes no request", async () => {
+		const { accounts, writes, outbox } = setup();
+		writes.book.mockResolvedValue(null);
+		writes.wealthRefusal.mockResolvedValue("refused");
+		const { tree, onClose } = await openBalance();
+		await typeBalance(tree);
+		await pressAsync(tree, "Update balance");
+		expect(accounts.updateBalance).not.toHaveBeenCalled();
+		expect(await outbox.snapshot()).toEqual({ open: [], acked: [] });
+		expect(textOf(tree.root)).toContain("Couldn't save");
+		expect(onClose).not.toHaveBeenCalled();
 	});
 
 	it("the dev flag off: the plain write", async () => {

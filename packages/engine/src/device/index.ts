@@ -120,3 +120,4 @@ export type {
 	TransferDeleteBody,
 	TransferOp,
 } from "./transfer-book";
+export { type WealthRefusalReason, wealthRefusalReason } from "./wealth-book";

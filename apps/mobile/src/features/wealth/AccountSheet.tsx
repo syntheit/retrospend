@@ -181,6 +181,9 @@ export function AccountSheet({
 						key,
 						opened,
 						name: form.name.trim(),
+						renewId: () => {
+							accountId.current = newClientId();
+						},
 					})
 				: noSession(),
 	});

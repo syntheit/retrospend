@@ -6,6 +6,7 @@ import type {
 	CategoryUpdateBody,
 } from "@retrospend/engine/device";
 import type { DeviceWrites } from "@/data/device-engine";
+import { unbooked } from "@/data/deviceRefusal";
 import { newClientId } from "@/data/ids";
 import type { Outbox } from "@/data/outbox";
 import { waitsFor } from "@/data/outbox-chain";
@@ -91,18 +92,9 @@ async function sendOnce(
 		: { settled: sent.status, clientId };
 }
 
-/**
- * A write the device did not book: refused by its own rules (said, never
- * written online, so an offline phone never ends in "Couldn't save"), or
- * unbookable (the server decides).
- */
-async function unbooked(
-	writes: DeviceWrites,
-	op: CategoryOp,
-): Promise<CategoryAnswer> {
-	const reason = await writes.categoryRefusal(op).catch(() => null);
-	return reason ? { settled: "refused", reason } : { settled: "online" };
-}
+/** A category write the device did not book: refused by its own rules, or the server's. */
+const unbookedCategory = (writes: DeviceWrites, op: CategoryOp) =>
+	unbooked(() => writes.categoryRefusal(op));
 
 /**
  * A new category, booked and queued under `body.id`, which is the entry's
@@ -121,7 +113,7 @@ export async function createCategoryOnDevice(
 			if ((await outbox.all()).some((e) => e.clientId === id)) return null;
 			const op: CategoryOp = { kind: "categoryCreate", body };
 			const booked = await writes.book(op);
-			if (!booked) return unbooked(writes, op);
+			if (!booked) return unbookedCategory(writes, op);
 			await outbox.enqueue({
 				clientId: id,
 				entity: "categories",
@@ -177,7 +169,7 @@ export async function writeCategoryOnDevice(input: {
 				body: { id, ...body },
 			};
 			const booked = await writes.book(op);
-			if (!booked) return unbooked(writes, op);
+			if (!booked) return unbookedCategory(writes, op);
 			const version = opened?.version ?? booked.categoryBase?.version ?? null;
 			const base = chainBase(
 				gate.earlier,

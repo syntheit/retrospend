@@ -8,6 +8,7 @@ import {
 	press,
 	pressAsync,
 	type,
+	textOf,
 	wait,
 	world,
 } from "../../../test/harness";
@@ -110,6 +111,9 @@ function setup({ wealthWrites = true }: { wealthWrites?: boolean } = {}) {
 		comparePreview: jest.fn(async (..._a: unknown[]) => undefined),
 		refresh: jest.fn(async () => undefined),
 		pullsBegun: () => 1,
+		wealthRefusal: jest.fn(
+			async (..._a: unknown[]): Promise<string | null> => null,
+		),
 		overlayAccount: jest.fn(async (..._a: unknown[]) => null),
 		storedAccount: jest.fn(async (..._a: unknown[]) => null),
 	};
@@ -221,6 +225,40 @@ describe("Add account under the dev flag", () => {
 		expect(accounts.undo).toHaveBeenCalledWith(
 			{ token: "tok-create" },
 			expect.anything(),
+		);
+	});
+
+	it("an account the device refuses shows the sheet's error and makes no request", async () => {
+		const { accounts, writes, outbox } = setup();
+		writes.book.mockResolvedValue(null as never);
+		writes.wealthRefusal.mockResolvedValue("refused");
+		const { tree, onClose } = await open(null);
+		await fillNew(tree);
+		await pressAsync(tree, "Add account");
+		expect(accounts.create).not.toHaveBeenCalled();
+		expect(await outbox.snapshot()).toEqual({ open: [], acked: [] });
+		expect(textOf(tree.root)).toContain("Couldn't save");
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it("a taken id is not written online and the next press books under a new id", async () => {
+		const { accounts, writes } = setup();
+		writes.book.mockResolvedValueOnce(null as never);
+		writes.wealthRefusal.mockResolvedValueOnce("id_taken");
+		const { tree } = await open(null);
+		await fillNew(tree);
+		await pressAsync(tree, "Add account");
+		expect(accounts.create).not.toHaveBeenCalled();
+		await wait(400);
+		await pressAsync(tree, "Add account");
+		const ids = writes.book.mock.calls.map(
+			(c) => (c[0] as { body: { id: string } }).body.id,
+		);
+		expect(ids).toHaveLength(2);
+		expect(ids[1]).not.toBe(ids[0]);
+		expect(accounts.create).toHaveBeenCalledTimes(1);
+		expect((accounts.create.mock.calls[0]?.[0] as { id: string }).id).toBe(
+			ids[1],
 		);
 	});
 

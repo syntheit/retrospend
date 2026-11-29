@@ -56,7 +56,8 @@ function deviceWith(
 		book,
 		refresh: jest.fn(async () => undefined),
 		pullsBegun: () => 1,
-	} as unknown as DeviceWrites & { refresh: jest.Mock };
+		wealthRefusal: jest.fn(async () => null),
+	} as unknown as DeviceWrites & { refresh: jest.Mock; wealthRefusal: jest.Mock };
 	mockWrites.mockReturnValue(writes);
 	const device: WealthDevice = {
 		api: takesWrites(api),
@@ -543,6 +544,82 @@ describe("a transfer under the flag", () => {
 			settled: "synced",
 		});
 		expect(del).toHaveBeenCalledWith({ id: A }, expect.anything());
+	});
+});
+
+describe("a write the device does not book", () => {
+	const account = {
+		id: A,
+		name: "Cash",
+		type: "CASH",
+		currency: "ARS",
+		balance: "5",
+	} as never;
+
+	/** Every entry point that books: each, with the op the device is asked about. */
+	const entries = [
+		[
+			"an account create",
+			(d: WealthDevice) => createAccountOnDevice(d, account),
+			"accountCreate",
+		],
+		[
+			"a transfer create",
+			(d: WealthDevice) => createTransferOnDevice(d, { id: A } as never),
+			"transferCreate",
+		],
+		[
+			"an account edit",
+			(d: WealthDevice) =>
+				writeAccountOnDevice({ device: d, op: balanceOp, opened: seen(4) }),
+			"accountBalance",
+		],
+		[
+			"a transfer delete",
+			(d: WealthDevice) => deleteTransferOnDevice(d, A),
+			"transferDelete",
+		],
+	] as const;
+
+	it.each(
+		entries,
+	)("%s the device refuses is refused with its reason: no request, nothing queued", async (_name, run, kind) => {
+		const call = jest.fn();
+		const { device, outbox, writes } = deviceWith(
+			{
+				accounts: { create: call, updateBalance: call },
+				transfers: { create: call, delete: call },
+			},
+			async () => null,
+		);
+		for (const reason of ["refused", "id_taken"] as const) {
+			writes.wealthRefusal.mockResolvedValueOnce(reason);
+			expect(await run(device)).toEqual({ settled: "refused", reason });
+		}
+		expect(writes.wealthRefusal).toHaveBeenCalledWith(
+			expect.objectContaining({ kind }),
+		);
+		expect(call).not.toHaveBeenCalled();
+		expect(await outbox.all()).toEqual([]);
+	});
+
+	it.each(
+		entries,
+	)("%s with no reason (a rate it lacks, a move only the server handles, a failed read) is online", async (_name, run) => {
+		const { device, writes } = deviceWith({}, async () => null);
+		writes.wealthRefusal.mockResolvedValueOnce(null);
+		expect(await run(device)).toEqual({ settled: "online" });
+		writes.wealthRefusal.mockRejectedValueOnce(new Error("read failed"));
+		expect(await run(device)).toEqual({ settled: "online" });
+	});
+
+	it("is not asked about a write the device booked", async () => {
+		const { device, writes } = deviceWith(
+			{ accounts: { updateBalance: jest.fn(async () => ({ undo: "t" })) } },
+			async () => booked(),
+		);
+		await writeAccountOnDevice({ device, op: balanceOp, opened: seen(4) });
+		expect(writes.wealthRefusal).not.toHaveBeenCalled();
 	});
 });
 

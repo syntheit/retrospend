@@ -179,8 +179,14 @@ export function useWealthEnd(family: UndoFamily) {
 	);
 }
 
-/** An answer of the device's queue (the API's own answers have no `settled`). */
+/**
+ * An answer of the device's queue (the API's own answers have no `settled`).
+ * A refused one never gets here: the writes throw it (`throwIfRefused`), so
+ * the sheet shows its error and no toast.
+ */
 export const isWealthAnswer = (
 	out: object,
-): out is Exclude<WealthAnswer, { settled: "online" }> =>
-	"settled" in out && (out as { settled: unknown }).settled !== "online";
+): out is Exclude<WealthAnswer, { settled: "online" | "refused" }> =>
+	"settled" in out &&
+	(out as { settled: unknown }).settled !== "online" &&
+	(out as { settled: unknown }).settled !== "refused";

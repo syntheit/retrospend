@@ -1,6 +1,11 @@
 import type { RetrospendClient } from "@retrospend/api-client";
-import type { AccountOp, TransferOp, WriteOp } from "@retrospend/engine/device";
+import type {
+	AccountOp,
+	TransferOp,
+	WealthRefusalReason,
+} from "@retrospend/engine/device";
 import type { DeviceWrites } from "@/data/device-engine";
+import { unbooked } from "@/data/deviceRefusal";
 import { newClientId } from "@/data/ids";
 import type { Outbox, OutboxKind } from "@/data/outbox";
 import { targetsWithEntries } from "@/data/outbox-chain";
@@ -20,7 +25,9 @@ import type { UndoRef } from "@/features/entry/send";
 // the version and balance it was based on, and one flush sends it. Offline it
 // waits on the phone. Without the flag, or when the device cannot book it (a
 // move it cannot see whole, no rows), nothing is queued and the caller writes
-// online as before. The device books and never shows its own figure.
+// online as before; when the device refuses it by its own rules (a closed
+// account, a taken id) it says so instead (`refused`, never written online).
+// The device books and never shows its own figure.
 
 /** What a wealth write needs of the engine, the outbox and the server. */
 export interface WealthDevice {
@@ -31,7 +38,7 @@ export interface WealthDevice {
 	wealthWrites: boolean;
 }
 
-/** Where a wealth write ended up. Nothing is queued for `online`, `busy`, `blocked` and `unreadable`. */
+/** Where a wealth write ended up. Nothing is queued for `online`, `refused`, `busy`, `blocked` and `unreadable`. */
 export type WealthAnswer =
 	/** The server has it; the token undoes it (null when it answered without one). */
 	| { settled: "synced"; clientId: string; undo: UndoRef | null }
@@ -39,8 +46,10 @@ export type WealthAnswer =
 	| { settled: "queued"; clientId: string }
 	/** The server refused it: it stays under Couldn't sync. */
 	| { settled: "parked"; clientId: string }
-	/** Not booked on the device: write it online. */
+	/** Not booked on the device and nothing it can say about it (no engine ready, no rate, a row it has not pulled, a move only the server handles): write it online. */
 	| { settled: "online" }
+	/** The device refused it by its own rules (a closed account, a taken id): said to the person, never written online. */
+	| { settled: "refused"; reason: WealthRefusalReason }
 	/** An earlier write to this row began a send: it may be on the server. */
 	| { settled: "busy" }
 	/** An earlier write to this row is parked: Couldn't sync resolves it first. */
@@ -79,6 +88,10 @@ async function sendOnce(
 		: { settled: sent.status, clientId };
 }
 
+/** A wealth write the device did not book: refused by its own rules, or the server's. */
+const unbookedWealth = (writes: DeviceWrites, op: AccountOp | TransferOp) =>
+	unbooked(() => writes.wealthRefusal(op));
+
 /**
  * A create under `body.id`, which is the entry's client id and the account's
  * or transfer's id, so the server's row and the phone's are one.
@@ -99,7 +112,7 @@ async function queueCreate(
 		async (): Promise<WealthAnswer | null> => {
 			if ((await outbox.all()).some((e) => e.clientId === id)) return null;
 			const booked = await writes.book(op);
-			if (!booked) return { settled: "online" };
+			if (!booked) return unbookedWealth(writes, op);
 			await outbox.enqueue({
 				clientId: id,
 				entity,
@@ -185,10 +198,9 @@ export async function writeAccountOnDevice(input: {
 		outbox,
 		async (): Promise<WealthAnswer | string> => {
 			const gate = chainGate(await outbox.all(), id);
-			if (gate.status !== "open")
-				return { settled: "blocked" };
+			if (gate.status !== "open") return { settled: "blocked" };
 			const booked = await writes.book(op);
-			if (!booked) return { settled: "online" };
+			if (!booked) return unbookedWealth(writes, op);
 			const version = opened?.version ?? booked.accountBase?.version ?? null;
 			const base = chainBase(
 				gate.earlier,
@@ -300,9 +312,9 @@ export async function deleteTransferOnDevice(
 		outbox,
 		async (): Promise<WealthAnswer | string> => {
 			if (await transferHasWrites(outbox, id)) return { settled: "busy" };
-			const op: WriteOp = { kind: "transferDelete", body: { id } };
+			const op: TransferOp = { kind: "transferDelete", body: { id } };
 			const booked = await writes.book(op);
-			if (!booked) return { settled: "online" };
+			if (!booked) return unbookedWealth(writes, op);
 			const clientId = newClientId();
 			await outbox.enqueue({
 				clientId,

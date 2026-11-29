@@ -155,6 +155,9 @@ function setup({ wealthWrites = true }: { wealthWrites?: boolean } = {}) {
 		comparePreview: jest.fn(async (..._a: unknown[]) => undefined),
 		refresh: jest.fn(async () => undefined),
 		pullsBegun: () => 1,
+		wealthRefusal: jest.fn(
+			async (..._a: unknown[]): Promise<string | null> => null,
+		),
 		overlayAccount: jest.fn(async () => null),
 	};
 	mockSession.api = {
@@ -192,6 +195,14 @@ async function open(direction: "to" | "from" = "to") {
 	await wait(50);
 	return tree;
 }
+
+/** Whether the sheet shows its failed-save line. */
+const showsFailure = (tree: Tree) =>
+	tree.root.findAll(
+		(n) =>
+			typeof n.props.children === "string" &&
+			n.props.children.startsWith("Couldn't save"),
+	).length > 0;
 
 async function fill(tree: Tree) {
 	press(tree, "Food,");
@@ -259,6 +270,44 @@ describe("Move money to Wealth under the dev flag", () => {
 		expect(transfers.undo).toHaveBeenCalledWith(
 			{ token: "tok-transfer" },
 			expect.anything(),
+		);
+	});
+
+	it("a move the device refuses shows the sheet's error and makes no request", async () => {
+		const { transfers, writes, outbox } = setup();
+		writes.book.mockResolvedValue(null);
+		writes.wealthRefusal.mockResolvedValue("refused");
+		const tree = await open();
+		await fill(tree);
+		press(tree, "Move");
+		await wait(100);
+		expect(writes.wealthRefusal).toHaveBeenCalledWith(
+			expect.objectContaining({ kind: "transferCreate" }),
+		);
+		expect(transfers.create).not.toHaveBeenCalled();
+		expect(await outbox.snapshot()).toEqual({ open: [], acked: [] });
+		expect(showsFailure(tree)).toBe(true);
+	});
+
+	it("a taken id is not written online and the next press moves under a new id", async () => {
+		const { transfers, writes } = setup();
+		writes.book.mockResolvedValueOnce(null);
+		writes.wealthRefusal.mockResolvedValueOnce("id_taken");
+		const tree = await open();
+		await fill(tree);
+		press(tree, "Move");
+		await wait(100);
+		expect(transfers.create).not.toHaveBeenCalled();
+		press(tree, "Move");
+		await wait(100);
+		const ids = writes.book.mock.calls.map(
+			(c) => (c[0] as { body: { id: string } }).body.id,
+		);
+		expect(ids).toHaveLength(2);
+		expect(ids[1]).not.toBe(ids[0]);
+		expect(transfers.create).toHaveBeenCalledTimes(1);
+		expect((transfers.create.mock.calls[0]?.[0] as { id: string }).id).toBe(
+			ids[1],
 		);
 	});
 
