@@ -28,7 +28,7 @@ export const leftChangeSchema = z.object({
 });
 
 export const changeIdSchema = z.object({
-	/** Client id of the edit: a retry is a no-op, and it names the edit for its undo. */
+	/** Client id of the edit: it names the edit for its undo. Used once: sending it again is refused (ID_REUSED, 409, assertNewChange), never written twice. Over v1 the same Idempotency-Key replays the first answer for 24 hours instead. */
 	id: clientIdSchema,
 });
 
