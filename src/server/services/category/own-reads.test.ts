@@ -15,7 +15,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(__dirname, "../../../..");
 const CALL =
 	/\.category\s*\.\s*(findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|findMany|count|update|updateMany|updateManyAndReturn|delete|deleteMany|aggregate|groupBy)\s*\(/g;
-const RAW = /(FROM|JOIN|UPDATE|INTO)\s+"category"/g;
+// Quoted or bare ("FROM category c"); \b keeps category_version and the like out.
+const RAW = /\b(FROM|JOIN|UPDATE|INTO)\s+"?category"?\b/g;
 
 interface Allowed {
 	readonly file: string;
@@ -75,16 +76,16 @@ const ALLOWED: readonly Allowed[] = [
 		reason: "only asks which ids still exist, through the restorer's own scoped client, which sees the categories category_shared_read shows them; selects id only, no name leaves",
 	},
 	{
-		file: "src/server/services/shared-expenses/snapshot.ts",
-		call: "findMany",
-		arg: "where: { id: { in: ids } }",
-		reason: "only asks which ids still exist, through the restorer's own scoped client, which sees the categories category_shared_read shows them; selects id only, no name leaves",
-	},
-	{
 		file: "src/server/services/project/public-totals.ts",
 		call: "findMany",
 		arg: "where: { id: { in: ids } }",
-		reason: "public page: the ids come from loadPublicTotals lateral join, which already kept only categories on a split their owner created or is on",
+		reason: "public page: the ids come from loadPublicTotals's query, whose CASE keeps a category id only where category_shown_on_split holds, so only categories on a split their owner created or is on",
+	},
+	{
+		file: "src/server/services/expense-list/query-parts.ts",
+		call: "raw",
+		arg: 'FROM category c WHERE c.id = st."categoryId" AND c."userId" = ${userId}',
+		reason: "asks only whether the share's category is the person's own (userId in the filter) to decide the no-category rows; no row or name leaves",
 	},
 	{
 		file: "src/server/services/keys/field-encryption-start.ts",
@@ -192,6 +193,17 @@ interface WriteHit {
 	readonly imports: boolean;
 }
 
+/** The prisma delegates of the models that carry a `categoryId`, read from the schema, so a spread into one of them is a write of a category id too. */
+const CATEGORY_MODELS = new Set(
+	[
+		...readFileSync(join(ROOT, "prisma/schema.prisma"), "utf8").matchAll(
+			/^model (\w+) \{([^}]*)\}/gm,
+		),
+	]
+		.filter((m) => /^\s*categoryId\s/m.test(m[2] ?? ""))
+		.map((m) => (m[1] as string).replace(/^./, (c) => c.toLowerCase())),
+);
+
 function writeHits(): WriteHit[] {
 	const found: WriteHit[] = [];
 	for (const path of files(join(ROOT, "src/server"))) {
@@ -200,7 +212,9 @@ function writeHits(): WriteHit[] {
 		const imports = OWN_IMPORT.test(text);
 		for (const m of text.matchAll(WRITE)) {
 			const args = argsAt(text, (m.index ?? 0) + m[0].length);
-			if (/\bcategoryId\b|category: \{ connect/.test(args))
+			// A spread (`data: { ...plan.entry }`) can carry a categoryId its source holds.
+			const spreads = CATEGORY_MODELS.has(m[1] as string) && /\.\.\.\w/.test(args);
+			if (spreads || /\bcategoryId\b|category: \{ connect/.test(args))
 				found.push({ file, call: `${m[1]}.${m[2]}`, imports });
 		}
 	}
@@ -238,6 +252,21 @@ const WRITE_ALLOWED: readonly {
 		reason: "setCategory runs after the bulk core asked port.category, which is expense-edit.prisma.ts's ownCategoryWhere lookup",
 	},
 	{
+		file: "src/server/services/recurring-confirm.mutation.ts",
+		calls: ["expense.create"],
+		reason: "spreads plan.entry, which planConfirm builds from the person's own template (read by userId); the template's categoryId passed ownCategoryWhere when it was written, and the spread is the only way it reaches the new expense",
+	},
+	{
+		file: "src/server/services/income/confirm-recurring.mutation.ts",
+		calls: ["expense.create"],
+		reason: "spreads the entry recurringEntryData builds from the person's own template (read by userId); the template's categoryId passed ownCategoryWhere when it was written",
+	},
+	{
+		file: "src/server/services/project/rebalance.mutation.ts",
+		calls: ["splitParticipant.createMany"],
+		reason: "its spread is only { participantType, participantId }; the rows it makes name no category at all, so no id is written",
+	},
+	{
 		file: "src/server/services/shared-expenses/remove-self.mutation.ts",
 		calls: ["splitParticipant.createMany"],
 		reason: "puts back the person's own removed share from a server-held, user-bound record, keeping a category only if it still exists",
@@ -245,7 +274,7 @@ const WRITE_ALLOWED: readonly {
 	{
 		file: "src/server/services/shared-expenses/snapshot.ts",
 		calls: ["sharedTransaction.create", "splitParticipant.createMany"],
-		reason: "restores a deleted split from the creator's sealed, user-bound stash; an id the restorer cannot see is dropped, never invented",
+		reason: "restores a deleted split from the creator's sealed, user-bound stash; a category id is kept only if category_ids_existing says it still exists, never invented",
 	},
 ];
 

@@ -141,11 +141,17 @@ export async function restoreShared(
 	const [categories, projects, periods] = await Promise.all([
 		stillThere(
 			[expense.categoryId, ...shares.map((s) => s.categoryId)],
-			(ids) =>
-				tx.category.findMany({
-					where: { id: { in: ids } },
-					select: { id: true },
-				}),
+			// The snapshot is a server record the creator cannot edit, so every
+			// category it holds that still exists comes back, including a
+			// person's own share category the creator cannot read. Existence is
+			// asked of category_ids_existing (ids only, no name leaves) through
+			// this transaction; a scoped read would drop those ids and raise a
+			// Needs you item for their person.
+			async (ids) =>
+				(
+					await tx.$queryRaw<{ id: string }[]>`
+						SELECT category_ids_existing(${ids}::text[]) AS id`
+				).map((r) => ({ id: r.id })),
 		),
 		stillThere([expense.projectId], (ids) =>
 			tx.project.findMany({ where: { id: { in: ids } }, select: { id: true } }),
@@ -175,6 +181,8 @@ export async function restoreShared(
 		data: shares.map((s) => ({
 			...s,
 			categoryId: keep(categories, s.categoryId),
+			// A category gone since takes its source with it, as remove-self does.
+			categorySource: keep(categories, s.categoryId) ? s.categorySource : null,
 		})),
 	});
 	// Requests between other people are theirs: a person restores only their own.
