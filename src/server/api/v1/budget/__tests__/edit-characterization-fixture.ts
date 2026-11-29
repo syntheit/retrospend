@@ -28,7 +28,13 @@ export { vi };
 
 /** What an edit answered, or how it was refused, the same shape from both transports. */
 export type EditOutcome =
-	| { ok: true; result: Record<string, unknown>; undo: unknown }
+	| {
+			ok: true;
+			result: Record<string, unknown>;
+			undo: unknown;
+			/** v1 only: the Idempotent-Replayed header, a stored answer sent again. */
+			replayed?: boolean;
+	  }
 	| {
 			ok: false;
 			status: number;
@@ -82,6 +88,7 @@ export function v1EditWire(
 				ok: true,
 				result: json.result as Record<string, unknown>,
 				undo: json.undo,
+				replayed: res.headers.get("Idempotent-Replayed") === "true",
 			};
 		return {
 			ok: false,
