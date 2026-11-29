@@ -258,3 +258,130 @@ describe("the names a category entry hands the engine, in memory only", () => {
 		expect(source.entries()[0]?.categoryNames).toEqual({ [GIFTS]: "Gifts" });
 	});
 });
+
+describe("pending source: a queued rename's name", () => {
+	const DINING = "d1000000-0000-4000-8000-000000000001";
+	const envelopeEntry = (
+		clientId: string,
+		entity: string,
+		payload: Record<string, unknown>,
+		targetId = `envelope:${DINING}`,
+	) => ({
+		clientId,
+		entity,
+		kind: "update" as const,
+		targetId,
+		baseVersion: "4",
+		payload,
+		device: {
+			bookedAt: 1,
+			changes: [
+				{
+					table: "envelopes" as const,
+					id: DINING,
+					before: { id: DINING, version: 4 },
+					after: { id: DINING, version: 5 },
+				},
+			],
+			changed: ["name"],
+		},
+	});
+
+	it("reads the name a rename gives its envelope from the payload, keyed by the envelope the lane names", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const source = createPendingSource(outbox);
+		await outbox.enqueue(
+			envelopeEntry("r1", "envelopeUpdate", {
+				envelopeId: DINING,
+				name: "Dining out",
+			}),
+		);
+		await outbox.enqueue(
+			envelopeEntry("g1", "envelopeUpdate", {
+				envelopeId: DINING,
+				groupId: null,
+			}),
+		);
+		await outbox.enqueue(
+			envelopeEntry("t1", "envelopeTarget", {
+				envelopeId: DINING,
+				kind: "NONE",
+				target: null,
+				name: "not a rename",
+			}),
+		);
+		await source.refresh();
+		const [rename, regroup, target] = source.entries();
+		expect(rename?.envelopeNames).toEqual({ [DINING]: "Dining out" });
+		// A regroup names none: the stored name stands. A target is not a rename, whatever its payload holds.
+		expect(regroup).not.toHaveProperty("envelopeNames");
+		expect(target).not.toHaveProperty("envelopeNames");
+	});
+
+	it("an acked rename still hands its name over until a pull retires it", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const source = createPendingSource(outbox);
+		await outbox.enqueue(
+			envelopeEntry("r1", "envelopeUpdate", {
+				envelopeId: DINING,
+				name: "Dining out",
+			}),
+		);
+		await outbox.markSent("r1", { version: "5", pull: 1 });
+		await source.refresh();
+		expect(source.entries()[0]).toMatchObject({
+			ack: { version: "5" },
+			envelopeNames: { [DINING]: "Dining out" },
+		});
+	});
+
+	it("the name is held in memory only: no row the entry keeps, and no stored field, holds it", async () => {
+		const store = createMemoryStore();
+		const outbox = createOutbox(store, "a");
+		const source = createPendingSource(outbox);
+		await outbox.enqueue(
+			envelopeEntry("r1", "envelopeUpdate", {
+				envelopeId: DINING,
+				name: "Dining out",
+			}),
+		);
+		await source.refresh();
+		const [read] = source.entries();
+		// What the engine reads of the booking carries no name.
+		expect(JSON.stringify(read?.changes)).not.toContain("Dining out");
+		const stored = await outbox.all();
+		expect(JSON.stringify(stored[0]?.device)).not.toContain("Dining out");
+		// `envelopeNames` is built at read time, never a field of the stored entry.
+		for (const key of await store.keys("")) {
+			const raw = (await store.get(key)) ?? "";
+			expect(raw).not.toContain("envelopeNames");
+		}
+		expect(stored[0]).not.toHaveProperty("envelopeNames");
+	});
+
+	it("reads no name from an entry that is not an envelope update's, even with a name in its payload", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const source = createPendingSource(outbox);
+		await outbox.enqueue({
+			...create("e1"),
+			payload: { id: "e1", envelopeId: DINING, name: "Gym" },
+		});
+		await source.refresh();
+		expect(source.entries()[0]).not.toHaveProperty("envelopeNames");
+	});
+
+	it("reads none from an update whose lane names no envelope", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const source = createPendingSource(outbox);
+		await outbox.enqueue(
+			envelopeEntry(
+				"r1",
+				"envelopeUpdate",
+				{ envelopeId: DINING, name: "Dining out" },
+				"not-a-lane",
+			),
+		);
+		await source.refresh();
+		expect(source.entries()[0]).not.toHaveProperty("envelopeNames");
+	});
+});
