@@ -14,15 +14,7 @@
  * month starts on the 5th, so Nov 6 to Nov 12 are all budget month 202611.
  * Every expected number is derived in the comment of its test.
  */
-import {
-	afterAll,
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userTransaction } from "~/server/db-tx";
 import { readFigures } from "~/server/figures/read";
 import { forUser } from "~/server/services/preview";
@@ -45,12 +37,6 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.useRealTimers();
-});
-
-afterAll(async () => {
-	await adminDb.exchangeRate.deleteMany({
-		where: { currency: { in: CURRENCIES } },
-	});
 });
 
 type Rate = readonly [
@@ -348,8 +334,9 @@ describe("an edit values the row again at today's rate", () => {
 describe("a rate that is missing, then arrives", () => {
 	/**
 	 * No ARS rate at all: the USD 10 row is left out and listed with the rate
-	 * it needed (ARS blue, Nov 6), never valued at 1 (that would be 10.00 =
-	 * 1,000), and nothing is frozen. When blue 1,500 (Oct 1) arrives the next
+	 * it needed (ARS blue, Nov 6), and nothing is frozen. Dining spent is the
+	 * unavailable (null) while a rate is missing (figures.ts, R14), not 1,000
+	 * (the 10.00 a rate of 1 would give) and not 0. When blue 1,500 (Oct 1) arrives the next
 	 * read freezes 10 x 1,500 = 15,000.00 = 1,500,000, exact, and the list is
 	 * empty.
 	 */
@@ -362,7 +349,7 @@ describe("a rate that is missing, then arrives", () => {
 		expect(before?.missingRates).toEqual([
 			{ currency: "ARS", rateType: "blue", date: "2026-11-06" },
 		]);
-		expect(await spent(w)).not.toBe(1_000);
+		expect(await spent(w)).toBeNull();
 		expect(await frozen(w.bookId)).toEqual([]);
 
 		await setRates([["ARS", "blue", "2026-10-01", "1500"]]);
