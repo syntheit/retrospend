@@ -62,6 +62,7 @@ function writesWith(
 		chainOnCategory: async () => [],
 		categoryHeld: async () => false,
 		categoryRefusal: async () => null,
+		wealthRefusal: async () => null,
 		overlayCategories: async () => null,
 		overlayAccount: async () => null,
 		absentSince: async () => false,

@@ -298,6 +298,8 @@ describe("Move money to Wealth under the dev flag", () => {
 		press(tree, "Move");
 		await wait(100);
 		expect(transfers.create).not.toHaveBeenCalled();
+		// The new id is a new body: the dry run runs again before Save is on.
+		await wait(400);
 		press(tree, "Move");
 		await wait(100);
 		const ids = writes.book.mock.calls.map(
@@ -306,9 +308,10 @@ describe("Move money to Wealth under the dev flag", () => {
 		expect(ids).toHaveLength(2);
 		expect(ids[1]).not.toBe(ids[0]);
 		expect(transfers.create).toHaveBeenCalledTimes(1);
-		expect((transfers.create.mock.calls[0]?.[0] as { id: string }).id).toBe(
-			ids[1],
-		);
+		const [sent] = transfers.create.mock.calls[0] as unknown as [
+			{ id: string },
+		];
+		expect(sent.id).toBe(ids[1]);
 	});
 
 	it("offline Save stays off, as without the flag", async () => {

@@ -7,8 +7,8 @@ import {
 	mount,
 	press,
 	pressAsync,
-	type,
 	textOf,
+	type,
 	wait,
 	world,
 } from "../../../test/harness";
@@ -257,9 +257,8 @@ describe("Add account under the dev flag", () => {
 		expect(ids).toHaveLength(2);
 		expect(ids[1]).not.toBe(ids[0]);
 		expect(accounts.create).toHaveBeenCalledTimes(1);
-		expect((accounts.create.mock.calls[0]?.[0] as { id: string }).id).toBe(
-			ids[1],
-		);
+		const [sent] = accounts.create.mock.calls[0] as unknown as [{ id: string }];
+		expect(sent.id).toBe(ids[1]);
 	});
 
 	it("the server's switch off: the plain create, nothing queued", async () => {
