@@ -3,17 +3,25 @@ import { useTranslations } from "use-intl";
 import { Note } from "@/features/write/parts";
 import { useWriteIds } from "@/features/write/useMoneyWrite";
 import type { FormProps } from "@/features/write/WriteFrame";
+import { GroupPick } from "@/ui/PickLabeled";
 import { CategoryList, loadCategories } from "./CategoryList";
 import { TextField } from "./fields";
-import { updateEnvelopeBody } from "./moreBodies";
+import { type UpdateEnvelopeInput, updateEnvelopeBody } from "./moreBodies";
 import { groupChoices } from "./NewEnvelopeSheet";
-import { GroupPick } from "@/ui/PickLabeled";
+import { useEnvelopeEditDevice } from "./useEnvelopeEditDevice";
+import { useEnvelopeEditWrite } from "./useEnvelopeEditWrite";
 import { useSheetRead } from "./useSheetRead";
 import { WriteForm } from "./WriteSheet";
 
 /**
  * Rename an envelope or move it to another group. Only what changed is sent;
  * the dry run lists every envelope the edit touches, and the toast undoes it.
+ *
+ * Under the dev flag, when the server takes envelope edits from the phone, a
+ * rename or a regroup is booked on the device and queued (see
+ * `useEnvelopeEditWrite`). A change of categories is the server's: it writes
+ * online as ever, and never ahead of an edit of this envelope still waiting
+ * on the phone (the sheet says so and keeps the draft).
  */
 export function EditForm({ data, envelope, onDone, onClose }: FormProps) {
 	const t = useTranslations("mobile.budget.editEnvelope");
@@ -32,24 +40,41 @@ export function EditForm({ data, envelope, onDone, onClose }: FormProps) {
 		categoryIds: categories.status === "ready" ? picked : undefined,
 		was: { name: envelope.name, groupId: envelope.groupId, categoryIds: was },
 	});
-	const { idFor } = useWriteIds(
-		body ? `${envelope.id}|${name}|${group}|${picked.join(",")}` : null,
-	);
+	const bodyKey = body
+		? `${envelope.id}|${name}|${group}|${picked.join(",")}`
+		: null;
+	const { idFor } = useWriteIds(bodyKey);
 	const input = body ? { ...body, id: idFor("edit") } : null;
+	const shown = name.trim() || envelope.name;
+	const message = () => t("toast", { name: shown });
+	const wire = useEnvelopeEditWrite<UpdateEnvelopeInput>({
+		device: useEnvelopeEditDevice(true),
+		opOf: (b) => ({ kind: "updateEnvelope", body: b }),
+		online: {
+			preview: (api, b) => api.budget.previewUpdateEnvelope(b),
+			write: (api, b, key) =>
+				api.budget.updateEnvelope(b, { context: { idempotencyKey: key } }),
+		},
+		inputKey: bodyKey,
+		title: shown,
+		message,
+		onChanged: onDone,
+	});
 
 	return (
 		<WriteForm
 			data={data}
+			done={wire.done}
 			idempotencyKey={input?.id ?? null}
 			input={input}
-			message={() => t("toast", { name: name.trim() || envelope.name })}
+			message={message}
 			onClose={onClose}
 			onDone={onDone}
-			preview={(api, b) => api.budget.previewUpdateEnvelope(b)}
+			preview={wire.preview}
+			previewKey={wire.mode}
+			quiet={wire.quiet}
 			submitLabel={t("submit")}
-			write={(api, b, key) =>
-				api.budget.updateEnvelope(b, { context: { idempotencyKey: key } })
-			}
+			write={wire.write}
 		>
 			<TextField
 				autoCapitalize="sentences"
@@ -77,6 +102,7 @@ export function EditForm({ data, envelope, onDone, onClose }: FormProps) {
 					selected={new Set(picked)}
 				/>
 			) : null}
+			{wire.note ? <Note tone="attention">{wire.note}</Note> : null}
 		</WriteForm>
 	);
 }

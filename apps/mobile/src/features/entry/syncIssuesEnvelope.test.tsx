@@ -51,6 +51,10 @@ function kit() {
 			result: { version: 7 },
 			undo: "t-update",
 		})),
+		setTarget: jest.fn(async (..._a: unknown[]) => ({
+			result: { version: 7 },
+			undo: "t-target",
+		})),
 		previewUpdateEnvelope: jest.fn(async (..._a: unknown[]) => dry),
 	};
 	const platform = {
@@ -87,20 +91,43 @@ beforeEach(() => {
 	forgetSent();
 });
 
-/** Queues a rename of Dining as the phone does and lets the server refuse it with `error`: it parks. */
-async function park(k: ReturnType<typeof kit>, error: Error) {
+/** The three edits the sheets queue: the payload each keeps and the route the server takes it on. */
+const EDITS = {
+	rename: {
+		entity: "envelopeUpdate",
+		route: "updateEnvelope",
+		payload: { name: "Dining out", title: "Dining out" },
+	},
+	regroup: {
+		entity: "envelopeUpdate",
+		route: "updateEnvelope",
+		payload: { groupId: "g1", title: "Dining" },
+	},
+	target: {
+		entity: "envelopeTarget",
+		route: "setTarget",
+		payload: {
+			kind: "MONTHLY",
+			target: { kind: "MONTHLY", amount: "25000.00" },
+			title: "Dining",
+		},
+	},
+} as const;
+
+/** Queues an edit of Dining as the phone does and lets the server refuse it with `error`: it parks. */
+async function park(
+	k: ReturnType<typeof kit>,
+	error: Error,
+	edit: keyof typeof EDITS = "rename",
+) {
+	const { entity, route, payload } = EDITS[edit];
 	await world.local.outbox.enqueue({
 		clientId: E1,
-		entity: "envelopeUpdate",
+		entity,
 		kind: "update",
 		targetId: LANE,
 		baseVersion: "4",
-		payload: {
-			id: E1,
-			envelopeId: DINING,
-			name: "Dining out",
-			title: "Dining out",
-		},
+		payload: { id: E1, envelopeId: DINING, ...payload },
 		device: {
 			bookedAt: 1,
 			changes: [
@@ -115,7 +142,7 @@ async function park(k: ReturnType<typeof kit>, error: Error) {
 			base: null,
 		},
 	} as never);
-	k.budget.updateEnvelope.mockRejectedValueOnce(error);
+	k.budget[route].mockRejectedValueOnce(error);
 	await flushEntries(
 		world.local.outbox,
 		world.api as never,
@@ -154,6 +181,50 @@ describe("Couldn't sync rows for envelope edits", () => {
 			expect(disabled(tree, "Discard, Dining out")).toBe(false);
 		},
 	);
+
+	it.each([
+		["a regroup", "regroup"],
+		["a target", "target"],
+	] as const)(
+		"%s names its envelope from the payload, and each refusal reads as the rename's does",
+		async (_name, edit) => {
+			const k = kit();
+			await park(k, refusal(409, "budget_id_reused"), edit);
+			const tree = await render();
+			expect(words(tree)).toContain("Dining");
+			expect(words(tree)).toContain("This may have been saved.");
+			expect(() => disabled(tree, "Try again, Dining")).toThrow();
+			expect(disabled(tree, "Discard, Dining")).toBe(false);
+		},
+	);
+
+	it.each([
+		["a regroup", "regroup"],
+		["a target", "target"],
+	] as const)(
+		"%s that was refused for what it names is Discard only, with the server's plain line",
+		async (_name, edit) => {
+			const k = kit();
+			await park(k, refusal(404, "budget_not_found"), edit);
+			const tree = await render();
+			expect(words(tree)).toContain("The server didn't accept this.");
+			expect(() => disabled(tree, "Try again, Dining")).toThrow();
+			expect(disabled(tree, "Discard, Dining")).toBe(false);
+		},
+	);
+
+	it("a target that met another device's change reads as changed, and Try again waits for a pull", async () => {
+		const k = kit();
+		await park(k, refusal(409, "budget_envelope_changed"), "target");
+		const tree = await render();
+		expect(words(tree)).toContain("Changed on another device");
+		expect(disabled(tree, "Try again, Dining")).toBe(false);
+		await pressAsync(tree, "Try again, Dining");
+		expect(k.budget.setTarget).toHaveBeenCalledTimes(1);
+		expect((await world.local.outbox.all()).map((e) => e.state)).toEqual([
+			"conflict",
+		]);
+	});
 
 	it("Discard removes the parked edit and sends nothing", async () => {
 		const k = kit();
