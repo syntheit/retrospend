@@ -62,6 +62,12 @@ function server(initial: Features | "down" = {}) {
 				return { undo: "t-acc", result: { version: 0 } };
 			}),
 		},
+		budget: {
+			move: jest.fn(async () => {
+				calls.push("move");
+				return { result: {}, undo: "t-move" };
+			}),
+		},
 	};
 	return {
 		api,
@@ -201,6 +207,51 @@ describe("a Wealth entry the server no longer takes", () => {
 		await requeueEntry(outbox, ACCOUNT);
 		expect(await flush(outbox, s)).toMatchObject({ sent: 1, conflicts: 0 });
 		expect(s.calls).toEqual(["account"]);
+	});
+});
+
+describe("a budget movement the server no longer takes", () => {
+	const MOVE = "ab1d1c1e-5b0e-4f5c-9c33-0a4a1c0f8a55";
+	const queueMove = (outbox: Outbox) =>
+		outbox.enqueue({
+			clientId: MOVE,
+			entity: "budget",
+			kind: "move",
+			targetId: "budget:book",
+			baseVersion: null,
+			payload: { id: MOVE, month: 202611, amount: "1.00", kind: "MOVE" },
+		});
+
+	it("is parked with a reason and nothing is sent, and sent by Try again once budgetMoves is back", async () => {
+		// The other flags on are not its word.
+		const s = server({
+			categoryWrites: true,
+			wealthWrites: true,
+			budgetMoves: false,
+		});
+		const outbox = open();
+		await queueMove(outbox);
+		expect(await flush(outbox, s)).toMatchObject({ sent: 0, conflicts: 1 });
+		expect(s.calls).toEqual([]);
+		const [parked] = await outbox.all();
+		expect(parked).toMatchObject({
+			state: "conflict",
+			lastError: PARKED_SERVER_OFF,
+		});
+		expect(parkedFrom(parked as never)).toMatchObject({ retryable: true });
+		s.set({ budgetMoves: true });
+		await requeueEntry(outbox, MOVE);
+		expect(await flush(outbox, s)).toMatchObject({ sent: 1, conflicts: 0 });
+		expect(s.calls).toEqual(["move"]);
+	});
+
+	it("a server that cannot be read holds it back for later, never sent", async () => {
+		const s = server("down");
+		const outbox = open();
+		await queueMove(outbox);
+		expect(await flush(outbox, s)).toMatchObject({ sent: 0, stopped: true });
+		expect(s.calls).toEqual([]);
+		expect((await outbox.all())[0]?.state).toBe("failed");
 	});
 });
 
