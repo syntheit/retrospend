@@ -85,6 +85,12 @@ export async function arsWorld(
 		clockAfter?: Date;
 		/** The profile's time zone after the setup, when it should differ from the book's. */
 		profileZone?: string;
+		/** The book's currency (default ARS); the home currency follows it. */
+		currency?: string;
+		/** Starting money in the book currency's minor units (default 100_000_000). */
+		startingMinor?: number;
+		/** The budget style (default Save first, which plans nothing at setup). */
+		style?: "FLEX" | "EVERY_DOLLAR" | "SAVE_FIRST";
 	} = {},
 ): Promise<World> {
 	vi.setSystemTime(o.setupAt ?? NOW);
@@ -93,15 +99,16 @@ export async function arsWorld(
 	await adminDb.user.update({
 		where: { id: s.user.id },
 		data: {
-			homeCurrency: "ARS",
+			homeCurrency: o.currency ?? "ARS",
 			fiscalMonthStartDay: o.startDay ?? 5,
 			timeZone: zone,
 		},
 	});
 	await forUser(s.user.id).apply(setupEnvelopeBook, {
 		...setupInput(s),
-		startingMoneyMinor: 100_000_000,
-		currency: "ARS",
+		...(o.style ? { style: o.style } : {}),
+		startingMoneyMinor: o.startingMinor ?? 100_000_000,
+		currency: o.currency ?? "ARS",
 		timeZone: zone,
 	});
 	const book = await adminDb.budgetBook.findFirstOrThrow({

@@ -1,16 +1,14 @@
 /**
- * Budget movements are append-only: a movement is booked and never edited or
- * deleted, so two devices never conflict on one. Taking one back books its
- * mirror, the same amount the other way.
+ * Budget movements are append-only: a movement is booked and never edited, so
+ * two devices never conflict on one. The device never books the server's
+ * undo rows (kind UNDO, a random id, `revertsId`): taking back a movement it
+ * has not sent is a discard (the undo token deletes the row), and taking back
+ * a sent one is the server's. There is no device mirror.
  */
 import { tableReads, tableWrites } from "./crud";
-import { ConflictError, NotFoundError } from "./errors";
 import type { Reader, TableRows, Writer } from "./port";
 
 export type MovementRow = TableRows["budgetMovements"];
-
-/** The id of the movement that takes `id` back; one mirror per movement. */
-export const mirrorId = (id: string) => `${id}:mirror`;
 
 export function movementReads(r: Reader) {
 	const movements = tableReads(r, "budgetMovements");
@@ -28,22 +26,5 @@ export function movementRepo(w: Writer) {
 		...reads,
 		/** Appends a movement; an existing id throws InvalidInputError. */
 		book: (row: MovementRow) => movements.insert(row),
-		/** Books the movement that takes `id` back and returns it. */
-		mirror(id: string): MovementRow {
-			const row = movements.get(id);
-			if (!row) throw new NotFoundError(`budgetMovements ${id} does not exist`);
-			const back: MovementRow = {
-				...row,
-				id: mirrorId(id),
-				fromEnvelopeId: row.toEnvelopeId,
-				toEnvelopeId: row.fromEnvelopeId,
-			};
-			if (movements.get(back.id))
-				throw new ConflictError("This movement was already taken back", [
-					{ table: "budgetMovements", id },
-				]);
-			movements.insert(back);
-			return back;
-		},
 	};
 }

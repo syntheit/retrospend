@@ -1,5 +1,6 @@
+import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { ackedTableOf } from "@retrospend/domain/recurring-post/acked-table";
-import { filterFieldsOf } from "../budget-book";
+import { BudgetUnreadable, filterFieldsOf } from "../budget-book";
 import type { CategoryChange } from "../category-rows";
 import type { RowChange } from "../changes";
 import { ConflictError } from "../errors";
@@ -8,7 +9,18 @@ import {
 	type TextFreeExpenseRow,
 	withoutText,
 } from "../expenses";
-import type { CategoryRow, Store, TableName, Tx, Writer } from "../port";
+import { storedRowOf } from "../movement-kit";
+import {
+	type DeviceMovementState,
+	deviceMovementState,
+} from "../movement-snapshot";
+import type {
+	CategoryRow,
+	Store,
+	TableName,
+	TableRows,
+	Tx,
+} from "../port";
 import {
 	type TemplateRow,
 	type TextFreeTemplateRow,
@@ -22,6 +34,7 @@ import {
 	type WealthTable,
 } from "../wealth-rows";
 import { sameColumnValue } from "../write-parity";
+import { rebookedRows } from "./movement-replay";
 
 // Writes the device has booked and the server has not shown back yet, read
 // as an overlay for the three readers that need them (the device preview, the
@@ -50,19 +63,36 @@ export interface TemplateChange {
 }
 
 /**
+ * One budget movement an entry appended: never edited, so `before` is always
+ * null and a discard deletes it. The row holds no text.
+ */
+export interface MovementChange {
+	readonly table: "budgetMovements";
+	readonly id: string;
+	readonly before: null;
+	readonly after: TableRows["budgetMovements"];
+	/**
+	 * A SET only: the Assigned (minor units of the book currency) the write was
+	 * asked to reach. The row's amount is the delta the device computed for the
+	 * preview; the server computes its own at send, so the overlay replays the
+	 * SET to this target over the book as it stands (movement-replay.ts).
+	 */
+	readonly target?: number;
+}
+
+/**
  * One account, leg, snapshot, rate switch or transfer row an entry changed:
  * an account without its name, a transfer without its note (wealth-rows.ts).
  */
-export type { WealthChange };
-
 /** One category an entry created or edited: no name (the overlay gets it from `PendingEntry.categoryNames`). */
-export type { CategoryChange };
+export type { CategoryChange, WealthChange };
 
 export type PendingChange =
 	| ExpenseChange
 	| TemplateChange
 	| WealthChange
-	| CategoryChange;
+	| CategoryChange
+	| MovementChange;
 
 /** One write in the outbox or the acked list; the engine reads it and never changes it. */
 export interface PendingEntry {
@@ -208,6 +238,7 @@ function createTextOf(table: TableName): Record<string, unknown> {
 		case "legs":
 		case "snapshots":
 		case "rateSwitches":
+		case "budgetMovements":
 			return {};
 		default:
 			return CREATE_TEXT;
@@ -297,14 +328,24 @@ function isBeforeCategory(current: unknown, expected: unknown): boolean {
 	);
 }
 
+/**
+ * A movement is only ever appended: its `before` is "no such row", so the
+ * entry is replayed only while no row of that id is there (a pull that
+ * brought it, or another entry that booked it, leaves it out).
+ */
+const isBeforeMovement = (current: unknown, expected: unknown) =>
+	current === null && expected === null;
+
 const isBefore = (current: unknown, expected: unknown, table: TableName) =>
 	table === "recurringTemplates"
 		? isBeforeTemplate(current, expected)
 		: table === "categories"
 			? isBeforeCategory(current, expected)
-			: isWealthTable(table)
-				? isBeforeWealth(current, expected, table)
-				: isBeforeExpense(current, expected);
+			: table === "budgetMovements"
+				? isBeforeMovement(current, expected)
+				: isWealthTable(table)
+					? isBeforeWealth(current, expected, table)
+					: isBeforeExpense(current, expected);
 
 /**
  * Replays one entry over `tx`. A row it would change must equal its `before`
@@ -320,10 +361,15 @@ const isBefore = (current: unknown, expected: unknown, table: TableName) =>
  * the template's for an entry that changed one (a confirm or skip answers with
  * the template's), the expense's otherwise.
  */
-function replay(tx: Writer, entry: PendingEntry) {
-	const versioned = ackedTableOf(entry.changes);
+export async function replayEntry(
+	tx: Tx,
+	entry: PendingEntry,
+	who?: OverlayWho,
+) {
+	const changes = who ? await rebasedChanges(tx, entry, who) : entry.changes;
+	const versioned = ackedTableOf(changes);
 	try {
-		applyChanges(tx, entry.changes as readonly RowChange[], "before", {
+		applyChanges(tx, changes as readonly RowChange[], "before", {
 			matches: isBefore,
 			rowFor: (c, current) => {
 				if (c.after === null) return null;
@@ -351,6 +397,58 @@ function replay(tx: Writer, entry: PendingEntry) {
 	}
 }
 
+/** Whose book the overlay reads and at what instant: what a queued SET needs to be replayed over the book as it stands. */
+export interface OverlayWho {
+	readonly userId: string;
+	readonly now: Date;
+}
+
+/**
+ * A queued SET's rows as the server will write them: the delta is recomputed
+ * against the Assigned the book holds at this point of the replay (the pulled
+ * rows and the entries before it), through the domain's assignRows. Without
+ * `who`, a budget that cannot be read, or a SET with no target, it replays as
+ * booked. A SET the domain would now refuse (the server refuses it at send and
+ * the entry parks) or that has nothing left to do writes no row.
+ */
+async function rebasedChanges(
+	tx: Tx,
+	entry: PendingEntry,
+	who: OverlayWho,
+): Promise<readonly PendingChange[]> {
+	const isSet = (c: PendingChange): c is MovementChange =>
+		c.table === "budgetMovements" &&
+		c.after.kind === "SET" &&
+		c.target !== undefined;
+	if (!entry.changes.some(isSet)) return entry.changes;
+	let state: DeviceMovementState | null;
+	try {
+		state = await deviceMovementState(tx, who.userId, who.now);
+	} catch (error) {
+		if (error instanceof BudgetUnreadable) return entry.changes;
+		throw error;
+	}
+	if (!state) return entry.changes;
+	const book = state;
+	return entry.changes.flatMap((c): PendingChange[] => {
+		if (!isSet(c) || tx.get("budgetMovements", c.id) !== undefined) return [c];
+		try {
+			return rebookedRows(c.after, c.target, book).map(
+				(row): MovementChange => ({
+					table: "budgetMovements",
+					id: row.id,
+					before: null,
+					after: storedRowOf(row, book.bookId, book.snapshot.currency),
+					target: c.target as number,
+				}),
+			);
+		} catch (error) {
+			if (error instanceof EnvelopeError) return [];
+			throw error;
+		}
+	});
+}
+
 /** Thrown after the read ran, so its transaction rolls back instead of committing. */
 class Discard extends Error {}
 
@@ -363,12 +461,15 @@ export async function readOverlaid<R>(
 	entries: readonly PendingEntry[],
 	settledPull: number,
 	read: (view: Tx) => R | Promise<R>,
+	/** Needed to replay a queued SET over the book as it stands; without it a SET replays as booked. */
+	who?: OverlayWho,
 ): Promise<R> {
 	let result: { value: R } | undefined;
 	try {
 		await store.transaction(async (tx) => {
 			for (const entry of entries)
-				if (countsInOverlay(entry, settledPull)) replay(tx, entry);
+				if (countsInOverlay(entry, settledPull))
+					await replayEntry(tx, entry, who);
 			result = { value: await read(tx) };
 			throw new Discard();
 		});

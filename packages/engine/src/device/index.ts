@@ -8,6 +8,14 @@ export type {
 	AccountUpdateBody,
 	WealthChange,
 } from "./account-book";
+export type {
+	BookedWrite,
+	ConfirmBody,
+	SettleBody,
+	WriteBody,
+	WriteOp,
+} from "./book";
+export type { BulkAnswer, BulkBooked, BulkOp } from "./bulk";
 export {
 	type CategoryCreateBody,
 	type CategoryHolderEntry,
@@ -20,14 +28,6 @@ export {
 	holdsCategory,
 	refuseCategoryUncreate,
 } from "./category-book";
-export type {
-	BookedWrite,
-	ConfirmBody,
-	SettleBody,
-	WriteBody,
-	WriteOp,
-} from "./book";
-export type { BulkAnswer, BulkBooked, BulkOp } from "./bulk";
 export {
 	type CheckPlan,
 	COMPARE_WHAT,
@@ -69,9 +69,23 @@ export {
 	TAG,
 	type WriteParity,
 } from "./engine";
+export {
+	type MovementAnswer,
+	type MovementOp,
+	movementTargetOf,
+} from "./movement-book";
+export type { MovementDiscard } from "./movement-discard";
+export {
+	aheadOf,
+	type MovementGate,
+	type MovementGateWhy,
+	movementGate,
+	waitingOn,
+} from "./movement-gate";
 export type {
 	CategoryChange,
 	ExpenseChange,
+	MovementChange,
 	PendingChange,
 	PendingEntry,
 	PendingSource,

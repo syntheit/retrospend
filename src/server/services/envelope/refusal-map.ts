@@ -1,4 +1,7 @@
-import type { BudgetReason } from "@retrospend/api-contract/errors";
+import {
+	BUDGET_REASON_OF,
+	type BudgetReason,
+} from "@retrospend/api-contract/errors";
 import {
 	EnvelopeError,
 	type EnvelopeErrorCode,
@@ -13,16 +16,16 @@ import type { TRPC_ERROR_CODE_KEY } from "@trpc/server/rpc";
  * new EnvelopeErrorCode fails to compile until it is named here.
  */
 export const ENVELOPE_REFUSAL = {
-	NO_BOOK: { trpc: "NOT_FOUND", reason: "budget_no_book" },
-	BOOK_EXISTS: { trpc: "CONFLICT", reason: "budget_book_exists" },
-	MONTH_CLOSED: { trpc: "BAD_REQUEST", reason: "budget_month_closed" },
-	OVER_CAP: { trpc: "BAD_REQUEST", reason: "budget_over_cap" },
-	INVALID: { trpc: "BAD_REQUEST", reason: "budget_invalid" },
-	NOT_FOUND: { trpc: "NOT_FOUND", reason: "budget_not_found" },
-	ID_REUSED: { trpc: "CONFLICT", reason: "budget_id_reused" },
-	ALREADY_UNDONE: { trpc: "CONFLICT", reason: "budget_already_undone" },
-	DRAFT_OPEN: { trpc: "CONFLICT", reason: "budget_draft_open" },
-	BOOK_IN_USE: { trpc: "CONFLICT", reason: "budget_book_in_use" },
+	NO_BOOK: { trpc: "NOT_FOUND", reason: BUDGET_REASON_OF.NO_BOOK },
+	BOOK_EXISTS: { trpc: "CONFLICT", reason: BUDGET_REASON_OF.BOOK_EXISTS },
+	MONTH_CLOSED: { trpc: "BAD_REQUEST", reason: BUDGET_REASON_OF.MONTH_CLOSED },
+	OVER_CAP: { trpc: "BAD_REQUEST", reason: BUDGET_REASON_OF.OVER_CAP },
+	INVALID: { trpc: "BAD_REQUEST", reason: BUDGET_REASON_OF.INVALID },
+	NOT_FOUND: { trpc: "NOT_FOUND", reason: BUDGET_REASON_OF.NOT_FOUND },
+	ID_REUSED: { trpc: "CONFLICT", reason: BUDGET_REASON_OF.ID_REUSED },
+	ALREADY_UNDONE: { trpc: "CONFLICT", reason: BUDGET_REASON_OF.ALREADY_UNDONE },
+	DRAFT_OPEN: { trpc: "CONFLICT", reason: BUDGET_REASON_OF.DRAFT_OPEN },
+	BOOK_IN_USE: { trpc: "CONFLICT", reason: BUDGET_REASON_OF.BOOK_IN_USE },
 } as const satisfies Record<
 	EnvelopeErrorCode,
 	{ trpc: TRPC_ERROR_CODE_KEY; reason: BudgetReason }

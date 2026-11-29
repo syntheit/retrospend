@@ -44,6 +44,17 @@ import {
 	compareScreen,
 	type PulledPast,
 } from "./compare-run";
+import {
+	answerMovement,
+	type MovementAnswer,
+	type MovementOp,
+} from "./movement-book";
+import {
+	discardMovement,
+	discardUnchecked,
+	type MovementDiscard,
+} from "./movement-discard";
+import { aheadOf, waitingOn } from "./movement-gate";
 import { type PendingSource, readOverlaid, retiredBy } from "./pending";
 import type { DeviceApi, EngineStorage, StorageHooks } from "./ports";
 import {
@@ -150,6 +161,27 @@ export interface DeviceEngine extends DeviceReads {
 	 * ready or fails some other way (nothing is said to be refused on a guess).
 	 */
 	bookRefusal(op: WriteOp): Promise<Error | null>;
+	/**
+	 * Books a person's assign, move or cover the way the server will and answers
+	 * with a typed outcome (movement-book.ts): booked (the rows the outbox entry
+	 * keeps and the RC-5 numbers for the sheet), online (the server's, nothing
+	 * waits ahead of it), busy (writes wait ahead; clears when they send),
+	 * blocked (a parked write waits ahead; clears on Discard or Try again) or
+	 * refused (the domain's reason, and availableMinor on a cap). Nothing is
+	 * stored: the booking runs over the pending writes in a transaction that is
+	 * thrown away, and the phone queues the rows. `budgetMoves` is the server's
+	 * features.budgetMoves; absent or false means online.
+	 */
+	bookMovement(
+		op: MovementOp,
+		gate: { readonly budgetMoves: boolean },
+	): Promise<MovementAnswer>;
+	/**
+	 * Whether the unsent movement entry `clientId` may be discarded: refused
+	 * while a later queued movement would be refused without it (its caps,
+	 * stacked SETs recomputed). A sent entry's undo is the server's.
+	 */
+	discardMovement(clientId: string): Promise<MovementDiscard>;
 	/**
 	 * The body that saves the expense again as the last pull left it, with no
 	 * pending write laid over it, and the version it is checked against (Try
@@ -657,6 +689,9 @@ export function createDeviceEngine(
 		};
 	};
 
+	/** Whose book and what instant a queued SET is replayed at. */
+	const overlayWho = () => ({ userId, now: new Date(now()) });
+
 	async function readWithPending<R>(
 		read: (view: Reader) => R | Promise<R>,
 	): Promise<R | null> {
@@ -669,6 +704,7 @@ export function createDeviceEngine(
 				options.pending?.entries() ?? [],
 				settledPull,
 				read,
+				overlayWho(),
 			);
 			// A pull that began during the read changed the rows under it.
 			return pullsBegun !== begun || status !== "ready" ? null : value;
@@ -685,8 +721,12 @@ export function createDeviceEngine(
 			if (disposed || status !== "ready") return null;
 			const begun = pullsBegun;
 			const entries = options.pending?.entries() ?? [];
-			const booked = await readOverlaid(store, entries, settledPull, (tx) =>
-				bookIn(tx, op, cursors, now(), entries),
+			const booked = await readOverlaid(
+				store,
+				entries,
+				settledPull,
+				(tx) => bookIn(tx, op, cursors, now(), entries),
+				overlayWho(),
 			).catch((error) => {
 				// A refusal is the domain's answer, not a fault: the server decides.
 				if (isDeviceRefusal(error)) return null;
@@ -705,8 +745,12 @@ export function createDeviceEngine(
 			if (disposed || status !== "ready") return null;
 			const begun = pullsBegun;
 			const entries = options.pending?.entries() ?? [];
-			const refusal = await readOverlaid(store, entries, settledPull, (tx) =>
-				bookIn(tx, op, cursors, now(), entries),
+			const refusal = await readOverlaid(
+				store,
+				entries,
+				settledPull,
+				(tx) => bookIn(tx, op, cursors, now(), entries),
+				overlayWho(),
 			).then(
 				() => null,
 				(error: unknown) => (isDeviceRefusal(error) ? (error as Error) : null),
@@ -718,14 +762,76 @@ export function createDeviceEngine(
 		}
 	}
 
+	async function bookMovement(
+		op: MovementOp,
+		gate: { readonly budgetMoves: boolean },
+	): Promise<MovementAnswer> {
+		const entries = options.pending?.entries() ?? [];
+		const ahead = aheadOf(entries);
+		// A movement is never sent ahead of queued writes: when the device cannot
+		// answer, it waits behind them, and with none it is the server's.
+		const unanswered = (): MovementAnswer => {
+			const waiting = waitingOn(ahead);
+			return waiting === "blocked"
+				? { kind: "blocked" }
+				: ahead.length > 0
+					? { kind: "busy" }
+					: { kind: "online", why: "engine_not_ready" };
+		};
+		try {
+			await ready;
+			if (disposed) return unanswered();
+			const begun = pullsBegun;
+			const answer = await answerMovement(
+				{
+					store,
+					entries,
+					settledPull,
+					engineReady: status === "ready",
+					feature: gate.budgetMoves,
+					userId,
+					now: new Date(now()),
+				},
+				op,
+			);
+			// A pull that began during the read changed the rows under it.
+			return pullsBegun !== begun ? unanswered() : answer;
+		} catch (error) {
+			warn("movement booking failed", (error as Error)?.name);
+			return unanswered();
+		}
+	}
+
+	async function discardMovementEntry(
+		clientId: string,
+	): Promise<MovementDiscard> {
+		const entries = options.pending?.entries() ?? [];
+		try {
+			await ready;
+			if (disposed || status !== "ready")
+				return discardUnchecked(entries, settledPull, clientId);
+			return await discardMovement(store, entries, settledPull, clientId, {
+				userId,
+				now: new Date(now()),
+			});
+		} catch (error) {
+			warn("movement discard check failed", (error as Error)?.name);
+			return discardUnchecked(entries, settledPull, clientId);
+		}
+	}
+
 	async function bookBulk(op: BulkOp): Promise<BulkBooked | null> {
 		try {
 			await ready;
 			if (disposed || status !== "ready") return null;
 			const begun = pullsBegun;
 			const entries = options.pending?.entries() ?? [];
-			const booked = await readOverlaid(store, entries, settledPull, (tx) =>
-				bookBulkIn(tx, op, cursors, now(), entries),
+			const booked = await readOverlaid(
+				store,
+				entries,
+				settledPull,
+				(tx) => bookBulkIn(tx, op, cursors, now(), entries),
+				overlayWho(),
 			).catch((error) => {
 				if (
 					error instanceof InvalidInputError ||
@@ -939,6 +1045,8 @@ export function createDeviceEngine(
 		readWithPending,
 		book,
 		bookRefusal,
+		bookMovement,
+		discardMovement: discardMovementEntry,
 		storedRebase,
 		storedAccount,
 		storedCategory,

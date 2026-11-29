@@ -1,5 +1,5 @@
-import { toBookingInput } from "@retrospend/domain/expense-input";
 import { CategoryChangedError } from "@retrospend/domain/category-version";
+import { toBookingInput } from "@retrospend/domain/expense-input";
 import { IdTakenError } from "@retrospend/domain/id-taken";
 import { MissingRateError } from "@retrospend/domain/money";
 import { dec } from "@retrospend/domain/precise-decimal";
@@ -42,7 +42,12 @@ import {
 	isCategoryOp,
 	namedFieldsOf,
 } from "./category-book";
-import type { ExpenseChange, PendingChange, PendingEntry } from "./pending";
+import type {
+	ExpenseChange,
+	MovementChange,
+	PendingChange,
+	PendingEntry,
+} from "./pending";
 import { recurringPlanOf } from "./recurring-book";
 import {
 	type TemplateCreateBody,
@@ -264,10 +269,9 @@ function changedOf(row: ExpenseRow, body: WriteBody, zone: string): string[] {
 	return changed.flatMap(([name, differs]) => (differs ? [name] : []));
 }
 
-/** The expense rows a write changed, as an outbox entry keeps them. An expense write always reverts (a mirror token is for budget movements). */
+/** The expense rows a write changed, as an outbox entry keeps them. */
 export function pendingChangesOf(undo: UndoToken): ExpenseChange[] {
-	const rows = undo.kind === "revert" ? undo.changes : [];
-	return rows.flatMap((c): ExpenseChange[] =>
+	return undo.changes.flatMap((c): ExpenseChange[] =>
 		c.table === "expenses"
 			? [
 					{
@@ -287,11 +291,19 @@ export function pendingChangesOf(undo: UndoToken): ExpenseChange[] {
  * transfer its rows, its legs, its accounts and its fee. Never any text.
  */
 export function bookedChangesOf(undo: UndoToken): PendingChange[] {
-	const rows = undo.kind === "revert" ? undo.changes : [];
 	const expenses = pendingChangesOf(undo);
-	return rows.flatMap((c): PendingChange[] => {
+	return undo.changes.flatMap((c): PendingChange[] => {
 		if (c.table === "expenses")
 			return expenses.filter((e) => e.id === c.id).slice(0, 1);
+		if (c.table === "budgetMovements" && c.before === null && c.after)
+			return [
+				{
+					table: "budgetMovements",
+					id: c.id,
+					before: null,
+					after: c.after as MovementChange["after"],
+				},
+			];
 		const wealth = wealthChangeOf(c);
 		if (wealth) return [wealth];
 		const category = categoryChangeOf(c);
