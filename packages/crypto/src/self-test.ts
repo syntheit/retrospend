@@ -15,12 +15,14 @@ import {
 	type RecordContext,
 	sealRecordWithNonce,
 } from "./format";
+import { frozenValueId } from "./frozen-values";
 import { fromHex, toHex } from "./hex";
 import {
 	deriveMasterKey,
 	encodeProquint,
 	encodeRecoveryKey,
 	fingerprintPhrase,
+	frozenValueIdKey,
 	masterSubkeys,
 	type PublicRole,
 	parseRecoveryKey,
@@ -262,6 +264,16 @@ function runKeyTests(p: Primitives, check: Check): void {
 			`fingerprint: ${v.name}`,
 			() => fingerprintPhrase(p, v.publicKeys.map(fromHex)),
 			v.phrase,
+		);
+	}
+	const frozen = keyVectors.frozenValues;
+	const idKey = () => frozenValueIdKey(p, fromHex(frozen.accountKey));
+	check("frozen value id key", () => toHex(idKey()), frozen.idKey);
+	for (const v of frozen.ids) {
+		check(
+			`frozen value id: ${v.name}`,
+			() => frozenValueId(p, fromHex(frozen.idKey), v.bookId, v.key),
+			v.id,
 		);
 	}
 	for (const [bytes, words] of Object.entries(keyVectors.proquint)) {

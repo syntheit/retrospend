@@ -22,6 +22,14 @@ export {
 	type SealedHeader,
 	sealRecord,
 } from "./format";
+export {
+	FROZEN_VALUE_ID_HASH_BYTES,
+	FROZEN_VALUE_SCHEMA_VERSION,
+	type FrozenValuePayload,
+	frozenValueId,
+	frozenValueRecord,
+	readFrozenValue,
+} from "./frozen-values";
 export { fromHex, toHex } from "./hex";
 export {
 	ARGON2_CEILING,
@@ -33,6 +41,7 @@ export {
 	encodeProquint,
 	encodeRecoveryKey,
 	fingerprintPhrase,
+	frozenValueIdKey,
 	generateAccountKey,
 	generateCollectionKey,
 	generateRecoveryKey,
@@ -82,3 +91,4 @@ export {
 	SIGN_IN_SECRET_LENGTH,
 	signInSecret,
 } from "./sign-in-secret";
+export { VAULT_ENTITIES, type VaultEntityName } from "./vault-entities";
