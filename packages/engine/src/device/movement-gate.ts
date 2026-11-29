@@ -6,6 +6,9 @@ import {
 	deviceMovementState,
 } from "../movement-snapshot";
 import type { Reader } from "../port";
+import {
+	ENVELOPE_UPDATE_ENTITY,
+} from "../envelope-edit-local";
 import type { PendingEntry } from "./pending";
 
 // When a budget movement may be booked on the device (M7, slice-device-
@@ -39,14 +42,11 @@ export type MovementGate =
 const shut = (why: MovementGateWhy): MovementGate => ({ open: false, why });
 
 /**
- * Whether the device may book a movement over `db` (an overlay or the store)
- * at `now`. Every condition must hold, each alone keeps it online:
- * the feature flag, a whole engine, a readable budget, not Limits, not paused,
- * and the previous month closed on the device (unless the book began this
- * month). The month window is the clock on both sides: the book's zone and
- * month start decide the current month, here and on the server.
+ * Whether the device can see the book at all: the feature flag, a whole engine
+ * and a readable budget. The part of the gate every budget write on the device
+ * needs (a rename needs no more); `movementGate` adds what moves a figure.
  */
-export async function movementGate(
+export async function bookGate(
 	db: Reader,
 	who: { readonly userId: string; readonly now: Date },
 	on: { readonly feature: boolean; readonly engineReady: boolean },
@@ -62,6 +62,25 @@ export async function movementGate(
 		throw error;
 	}
 	if (!state) return shut("budget_not_ready");
+	return { open: true, state };
+}
+
+/**
+ * Whether the device may book a movement, or a target (which moves the same
+ * figures through the close), over `db` (an overlay or the store) at `now`.
+ * Every condition must hold, each alone keeps it online: the book gate, not
+ * Limits, not paused, and the previous month closed on the device (unless the
+ * book began this month). The month window is the clock on both sides: the
+ * book's zone and month start decide the current month, here and on the server.
+ */
+export async function movementGate(
+	db: Reader,
+	who: { readonly userId: string; readonly now: Date },
+	on: { readonly feature: boolean; readonly engineReady: boolean },
+): Promise<MovementGate> {
+	const gate = await bookGate(db, who, on);
+	if (!gate.open) return gate;
+	const { state } = gate;
 	if (state.style === "LIMITS") return shut("limits");
 	if (state.paused) return shut("paused");
 	const { current } = state.snapshot;
@@ -72,16 +91,20 @@ export async function movementGate(
 			.some((c) => c.bookId === state.bookId && c.month === previous);
 		if (!closed) return shut("month_not_closed");
 	}
-	return { open: true, state };
+	return gate;
 }
 
 /**
  * The entity names of writes that never move Left or To assign: an account's
- * own balance and legs. Every other entry, and any name this list does not
+ * own balance and legs, and an envelope's rename or regroup (a target is not
+ * here: it can change how a month closes). Every other entry, and any name this list does not
  * know, counts as moving the budget (fail closed): expenses, a transfer's fee
  * expense, a recurring post, a category's kind, and the movements themselves.
  */
-export const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set(["accounts"]);
+export const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set([
+	"accounts",
+	ENVELOPE_UPDATE_ENTITY,
+]);
 
 /**
  * The entries a movement would be queued behind: not yet accepted by the

@@ -2,6 +2,8 @@ import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { ackedTableOf } from "@retrospend/domain/recurring-post/acked-table";
 import { BudgetUnreadable, filterFieldsOf } from "../budget-book";
 import type { CategoryChange } from "../category-rows";
+import { differingEnvelopeColumns } from "../envelope-columns";
+import type { EnvelopeChange } from "../envelope-rows";
 import type { RowChange } from "../changes";
 import { ConflictError } from "../errors";
 import {
@@ -85,14 +87,15 @@ export interface MovementChange {
  * an account without its name, a transfer without its note (wealth-rows.ts).
  */
 /** One category an entry created or edited: no name (the overlay gets it from `PendingEntry.categoryNames`). */
-export type { CategoryChange, WealthChange };
+export type { CategoryChange, EnvelopeChange, WealthChange };
 
 export type PendingChange =
 	| ExpenseChange
 	| TemplateChange
 	| WealthChange
 	| CategoryChange
-	| MovementChange;
+	| MovementChange
+	| EnvelopeChange;
 
 /** One write in the outbox or the acked list; the engine reads it and never changes it. */
 export interface PendingEntry {
@@ -239,15 +242,19 @@ function createTextOf(table: TableName): Record<string, unknown> {
 		case "snapshots":
 		case "rateSwitches":
 		case "budgetMovements":
+		// An envelope edit always has the row it edits (its name stays the store's).
+		case "envelopes":
 			return {};
 		default:
 			return CREATE_TEXT;
 	}
 }
 
-/** An account's and a category's version is a number; every other row's is the `updatedAt` text. */
+/** An account's, a category's and an envelope's version is a number; every other row's is the `updatedAt` text. */
 const ackedVersion = (table: TableName, version: string) =>
-	table === "accounts" || table === "categories" ? Number(version) : version;
+	table === "accounts" || table === "categories" || table === "envelopes"
+		? Number(version)
+		: version;
 
 /**
  * Whether the stored expense is the one an entry's `before` names: every
@@ -329,6 +336,19 @@ function isBeforeCategory(current: unknown, expected: unknown): boolean {
 }
 
 /**
+ * The same for an envelope: every column the entry keeps (the name is the one
+ * not kept; the store's stands). The version is compared, so an envelope
+ * another device edited is a changed row, and a stacked entry's `before`
+ * version is the one its predecessor left (a placeholder, or the ack's once
+ * the outbox stamps it).
+ */
+const isBeforeEnvelope = (current: unknown, expected: unknown) =>
+	current !== null &&
+	expected !== null &&
+	differingEnvelopeColumns(current as object, expected as object, ["name"])
+		.length === 0;
+
+/**
  * A movement is only ever appended: its `before` is "no such row", so the
  * entry is replayed only while no row of that id is there (a pull that
  * brought it, or another entry that booked it, leaves it out).
@@ -343,7 +363,9 @@ const isBefore = (current: unknown, expected: unknown, table: TableName) =>
 			? isBeforeCategory(current, expected)
 			: table === "budgetMovements"
 				? isBeforeMovement(current, expected)
-				: isWealthTable(table)
+				: table === "envelopes"
+					? isBeforeEnvelope(current, expected)
+					: isWealthTable(table)
 					? isBeforeWealth(current, expected, table)
 					: isBeforeExpense(current, expected);
 

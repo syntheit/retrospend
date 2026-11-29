@@ -396,6 +396,7 @@ export async function engineStoreOf(
 				wealthAccountId: e.wealthAccountId,
 				wealthDedicated: e.wealthDedicated,
 				archivedAt: e.archivedAt,
+				version: e.version,
 			})),
 			envelopeCategories: book.links.map((l) => ({
 				id: l.id,

@@ -18,7 +18,8 @@ import type {
  * The columns of each table that hold a person's text. The outbox is a plain
  * key-value store, so a `device` row never keeps them (design item 2). Each
  * list is a copy of the engine's (EXPENSE_TEXT_COLUMNS, TEMPLATE_STRIPPED_COLUMNS,
- * ACCOUNT_TEXT_COLUMNS, TRANSFER_TEXT_COLUMNS, CATEGORY_TEXT_COLUMNS):
+ * ACCOUNT_TEXT_COLUMNS, TRANSFER_TEXT_COLUMNS, CATEGORY_TEXT_COLUMNS,
+ * ENVELOPE_TEXT_COLUMNS):
  * the engine stays out of a release bundle, so it cannot be imported here.
  * outbox.test holds each equal to its engine list, so a new text column fails
  * there; the table key makes a new table in `PendingChange` fail to compile.
@@ -33,6 +34,7 @@ export const DEVICE_TEXT_COLUMNS = {
 	transfers: ["note"],
 	categories: ["name"],
 	budgetMovements: [],
+	envelopes: ["name"],
 } as const satisfies Record<PendingChange["table"], readonly string[]>;
 
 export const PARKED_CHAIN_LOST = "chain_lost";
@@ -146,11 +148,16 @@ export function heldBy(
 
 /**
  * The entity names of writes that never move Left or To assign: an account's
- * own balance and legs. A copy of the engine's list (LEAVES_BUDGET_ALONE in
- * movement-gate.ts), which stays out of a release bundle: deviceMovements.test holds the
- * two equal. Every other name counts as moving the budget (fail closed).
+ * own balance and legs, and an envelope's rename or regroup ("envelopeUpdate";
+ * a target, "envelopeTarget", is not here: it can change how a month closes).
+ * A copy of the engine's list (LEAVES_BUDGET_ALONE in movement-gate.ts), which
+ * stays out of a release bundle: deviceMovements.test holds the two equal.
+ * Every other name counts as moving the budget (fail closed).
  */
-export const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set(["accounts"]);
+export const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set([
+	"accounts",
+	"envelopeUpdate",
+]);
 
 /**
  * Whether a budget movement waits for the entries `before` it: any write that
@@ -202,9 +209,11 @@ export function stampedBy(
 		...dependent.device,
 		changes: dependent.device.changes.map((c): PendingChange => {
 			if (!wrote || !c.before || rowKey(c) !== named) return c;
-			// An account's and a category's version is a number on the row, text on the entry.
+			// An account's, a category's and an envelope's version is a number on the row, text on the entry.
 			const stamp =
-				c.table === "accounts" || c.table === "categories"
+				c.table === "accounts" ||
+				c.table === "categories" ||
+				c.table === "envelopes"
 					? Number(version)
 					: version;
 			return { ...c, before: { ...c.before, version: stamp } } as PendingChange;

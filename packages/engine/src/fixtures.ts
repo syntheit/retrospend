@@ -181,6 +181,7 @@ const FIXTURES: { [T in TableName]: (id: string) => TableRows[T] } = {
 		wealthAccountId: null,
 		wealthDedicated: false,
 		archivedAt: null,
+		version: 0,
 	}),
 	envelopeCategories: (id) => ({
 		id,

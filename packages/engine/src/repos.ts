@@ -6,6 +6,7 @@
  */
 import { accountReads, accountRepo } from "./accounts";
 import { budgetReads } from "./budget-reads";
+import { envelopeReads, envelopeRepo } from "./envelopes";
 import { expenseReads, expenseRepo } from "./expenses";
 import { movementReads, movementRepo } from "./movements";
 import type { Reader, Writer } from "./port";
@@ -35,6 +36,8 @@ export interface Repos {
 	wealthMoves: ReturnType<typeof wealthMoveReads>;
 	/** Whether the budget can be read, and the book it is kept in. */
 	budget: ReturnType<typeof budgetReads>;
+	/** Only an envelope edit (rename, regroup, set a target) replaces one. */
+	envelopes: ReturnType<typeof envelopeRepo>;
 }
 
 export interface ReadRepos {
@@ -48,6 +51,7 @@ export interface ReadRepos {
 	transfers: ReturnType<typeof transferReads>;
 	wealthMoves: ReturnType<typeof wealthMoveReads>;
 	budget: ReturnType<typeof budgetReads>;
+	envelopes: ReturnType<typeof envelopeReads>;
 }
 
 export const repos = (w: Writer): Repos => ({
@@ -61,6 +65,7 @@ export const repos = (w: Writer): Repos => ({
 	transfers: transferRepo(w),
 	wealthMoves: wealthMoveReads(w),
 	budget: budgetReads(w),
+	envelopes: envelopeRepo(w),
 });
 
 export const readRepos = (r: Reader): ReadRepos => ({
@@ -74,4 +79,5 @@ export const readRepos = (r: Reader): ReadRepos => ({
 	transfers: transferReads(r),
 	wealthMoves: wealthMoveReads(r),
 	budget: budgetReads(r),
+	envelopes: envelopeReads(r),
 });

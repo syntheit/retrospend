@@ -8,7 +8,9 @@ import {
 	RecurringRefusal,
 } from "@retrospend/domain/recurring-post/refusals";
 import { dayKey } from "@retrospend/domain/time-zone";
+import type { EnvelopeRow } from "../book-rows";
 import { budgetFamilyPulled } from "../budget-gate";
+import type { RowChange } from "../changes";
 import { NotFoundError } from "../errors";
 import { createExpense, EXPENSE_CREATE } from "../expense-create";
 import {
@@ -42,6 +44,7 @@ import {
 	isCategoryOp,
 	namedFieldsOf,
 } from "./category-book";
+import { type EnvelopeChange, envelopeWithoutText } from "../envelope-rows";
 import type {
 	ExpenseChange,
 	MovementChange,
@@ -177,6 +180,14 @@ export interface BookedWrite {
 	 * for a create or a write that is not an account's.
 	 */
 	accountBase?: { version: number; balance: string };
+	/**
+	 * What an envelope edit sends as `expectedVersion`: the version the server
+	 * last said for the envelope (`version`, never a placeholder), or, when an
+	 * unsent edit of the same envelope is ahead, that entry (`after`): the
+	 * outbox sends this one once that one is acked, with the version its answer
+	 * names. Absent for a write that is not an envelope edit.
+	 */
+	envelopeBase?: { version: number } | { after: string };
 }
 
 /**
@@ -304,6 +315,8 @@ export function bookedChangesOf(undo: UndoToken): PendingChange[] {
 					after: c.after as MovementChange["after"],
 				},
 			];
+		const envelope = envelopeChangeOf(c);
+		if (envelope) return [envelope];
 		const wealth = wealthChangeOf(c);
 		if (wealth) return [wealth];
 		const category = categoryChangeOf(c);
@@ -318,6 +331,18 @@ export function bookedChangesOf(undo: UndoToken): PendingChange[] {
 			},
 		];
 	});
+}
+
+/** The envelope row `c` changed, without its name; null for another table. A device edit replaces an envelope, so both rows are there. */
+function envelopeChangeOf(c: RowChange): EnvelopeChange | null {
+	if (c.table !== "envelopes" || c.before === null || c.after === null)
+		return null;
+	return {
+		table: "envelopes",
+		id: c.id,
+		before: envelopeWithoutText(c.before as EnvelopeRow),
+		after: envelopeWithoutText(c.after as EnvelopeRow),
+	};
 }
 
 /** The refusals a booking meets that are the domain's answer, not a fault: the server decides. */

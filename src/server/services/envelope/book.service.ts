@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { budgetMonthOf, isoDateIn } from "@retrospend/domain/envelope/months";
+import { leftoverDefault } from "@retrospend/domain/envelope/target-columns";
 import { REPEAT_MONTHS } from "@retrospend/domain/envelope/target-input";
 import { savingsShape } from "@retrospend/domain/envelope/targets";
 import { TargetConfigError } from "@retrospend/domain/envelope/types";
@@ -187,10 +188,7 @@ export function fundingSourceFor(style: string): "INCOME" | "TARGETS" {
 	return style === "LIMITS" ? "TARGETS" : "INCOME";
 }
 
-/** A style's leftover rule for Monthly envelopes (SPEC §5.7): Limits starts fresh each month. */
-export function leftoverDefault(style: string): "CARRY" | "RETURN" {
-	return style === "LIMITS" ? "RETURN" : "CARRY";
-}
+export { leftoverDefault };
 
 interface BookSettings {
 	currency: string;

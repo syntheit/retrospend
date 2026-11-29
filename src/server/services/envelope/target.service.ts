@@ -12,6 +12,10 @@
 
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { checkEnvelope } from "@retrospend/domain/envelope/movement";
+import {
+	checkTargetEnvelope,
+	leftoverDefault,
+} from "@retrospend/domain/envelope/target-columns";
 import type { EnvelopeTarget } from "@retrospend/domain/envelope/needs";
 import type { Minor } from "@retrospend/domain/envelope/types";
 import type { TargetInput } from "~/lib/schemas/envelope";
@@ -20,7 +24,6 @@ import type {
 	SetTargetResult,
 } from "~/lib/schemas/envelope-crud";
 import { Prisma } from "~prisma";
-import { leftoverDefault } from "./book.service";
 import { begin } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
 import { guardVersion } from "./envelope-version";
@@ -64,20 +67,7 @@ export async function setTarget(
 	const env = s.loaded.row.envelopes.find((e) => e.id === input.envelopeId);
 	if (!env) throw new EnvelopeError("NOT_FOUND", "no such envelope");
 	const H = s.loaded.book.currency;
-	if (
-		env.id === s.loaded.row.defaultEnvelopeId &&
-		input.kind !== "MONTHLY" &&
-		input.kind !== "NONE"
-	)
-		throw new EnvelopeError(
-			"INVALID",
-			"Everything else is a Monthly or No target envelope",
-		);
-	if (env.wealthAccountId && input.kind !== "SAVINGS")
-		throw new EnvelopeError(
-			"INVALID",
-			"an envelope linked to a Wealth account stays a savings goal",
-		);
+	checkTargetEnvelope(env, s.loaded.row.defaultEnvelopeId, input.kind);
 	await checkTarget(tx, input.kind, input.target);
 	await assertNewChange(tx, input.id);
 	const previous = snapshotOf(env);

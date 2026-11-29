@@ -106,6 +106,44 @@ export {
 	changeKind,
 	type RowChange,
 } from "./changes";
+export {
+	ENVELOPE_COLUMNS,
+	ENVELOPE_NOT_COMPARED,
+	differingEnvelopeColumns,
+} from "./envelope-columns";
+export {
+	ENVELOPE_ONLINE,
+	ENVELOPE_SET_TARGET,
+	ENVELOPE_TARGET_ENTITY,
+	ENVELOPE_UPDATE,
+	ENVELOPE_UPDATE_ENTITY,
+	EnvelopeOnlineError,
+	type EnvelopeOnlineReason,
+	EnvelopeVersionUnknownError,
+	envelopeLane,
+	envelopeLaneOf,
+	type SetTargetAnswerRows,
+	type SetTargetBody,
+	type SetTargetInput,
+	setEnvelopeTarget,
+	type TargetSnapshotRows,
+	type UpdateAnswerRows,
+	type UpdateEnvelopeBody,
+	type UpdateEnvelopeInput,
+	updateEnvelope,
+} from "./envelope-edit-local";
+export {
+	ENVELOPE_EDIT_FIGURES,
+	ENVELOPE_SET_TARGET_MUTATION,
+	ENVELOPE_UPDATE_MUTATION,
+} from "./envelope-mutations";
+export {
+	ENVELOPE_TEXT_COLUMNS,
+	type EnvelopeChange,
+	envelopeWithoutText,
+	type TextFreeEnvelopeRow,
+} from "./envelope-rows";
+export { movesEnvelopeVersion, withLocalEnvelopeVersion } from "./envelope-version-local";
 export { sameValue } from "./equal";
 export { ConflictError, NotFoundError } from "./errors";
 export {

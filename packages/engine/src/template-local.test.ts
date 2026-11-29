@@ -536,6 +536,7 @@ describe("delete, for the compare only", () => {
 		wealthAccountId: null,
 		wealthDedicated: false,
 		archivedAt: null,
+		version: 4,
 	});
 
 	it("removes the template, unlinks its expenses and clears the BILL target", async () => {
@@ -577,6 +578,11 @@ describe("delete, for the compare only", () => {
 			store.list("envelopes").map((e) => [e.id, e.targetTemplateId]),
 		);
 		expect(targets).toEqual({ env1: null, env2: "t2" });
+		// The server's foreign key clears the column and its trigger moves the version once; the other envelope stays.
+		const versions = Object.fromEntries(
+			store.list("envelopes").map((e) => [e.id, e.version]),
+		);
+		expect(versions).toEqual({ env1: 5, env2: 4 });
 	});
 
 	it("an absent template is not found", async () => {

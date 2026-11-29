@@ -7,6 +7,12 @@
  * accounts, and the recurring expense must be an OUT template that repeats
  * monthly, quarterly or yearly.
  *
+ * The rest of what setting a target decides is here too, so the server and the
+ * device refuse and write the same thing: the envelope rules (`checkTargetEnvelope`),
+ * the two references a bill follows (`checkTargetReferences`, over the rows each
+ * side read), the cleared columns (`NO_TARGET`) and the leftover rule a new
+ * Monthly envelope takes (`leftoverDefault`).
+ *
  * Amounts leave as decimal strings in the target's own currency, normalized
  * the way the sync rows' decimals are (no trailing zeros: ARS 150000 minor
  * is "1500", JPY 1500 is "1500", KWD 1500 minor is "1.5"). The server turns
@@ -15,6 +21,7 @@
  */
 
 import { EnvelopeError } from "./errors";
+import { REPEAT_MONTHS } from "./target-input";
 import { savingsShape } from "./targets";
 import { TargetConfigError } from "./types";
 import { fromMinor } from "./units";
@@ -91,6 +98,85 @@ export function checkTargetShape(
 		}
 	}
 }
+
+/** The account types a bill can follow as a debt. */
+export const LIABILITY_TYPES = [
+	"LIABILITY_LOAN",
+	"LIABILITY_CREDIT_CARD",
+	"LIABILITY_MORTGAGE",
+] as const;
+
+/** A style's leftover rule for Monthly envelopes (SPEC §5.7): Limits starts fresh each month. */
+export function leftoverDefault(style: string): "CARRY" | "RETURN" {
+	return style === "LIMITS" ? "RETURN" : "CARRY";
+}
+
+/**
+ * What an envelope's own state allows a target to be: Everything else is a
+ * Monthly or No target envelope, and an envelope linked to a Wealth account
+ * stays a savings goal. Throws EnvelopeError INVALID.
+ */
+export function checkTargetEnvelope(
+	env: { id: string; wealthAccountId: string | null },
+	defaultEnvelopeId: string | null,
+	kind: string,
+): void {
+	if (env.id === defaultEnvelopeId && kind !== "MONTHLY" && kind !== "NONE")
+		invalid("Everything else is a Monthly or No target envelope");
+	if (env.wealthAccountId && kind !== "SAVINGS")
+		invalid("an envelope linked to a Wealth account stays a savings goal");
+}
+
+/**
+ * The debt or the recurring expense a bill follows, over the rows the caller
+ * read (null: no such row, or not the person's): the debt must be one of the
+ * person's liability accounts, and the recurring expense an OUT template that
+ * repeats monthly, quarterly or yearly. Throws EnvelopeError INVALID; a target
+ * that follows neither has nothing to check.
+ */
+export function checkTargetReferences(
+	target: TargetInputShape | null | undefined,
+	rows: {
+		liability: { type: string } | null;
+		template: { direction: string; frequency: string } | null;
+	},
+): void {
+	if (target?.kind === "BILL_LIABILITY") {
+		const { liability } = rows;
+		if (
+			!liability ||
+			!(LIABILITY_TYPES as readonly string[]).includes(liability.type)
+		)
+			invalid("a bill follows one of your debts");
+	}
+	if (target?.kind === "BILL_TEMPLATE") {
+		const { template } = rows;
+		if (
+			!template ||
+			template.direction !== "OUT" ||
+			(REPEAT_MONTHS as Record<string, number | undefined>)[
+				template.frequency
+			] === undefined
+		)
+			invalid(
+				"a bill follows a recurring expense that repeats monthly, quarterly or yearly",
+			);
+	}
+}
+
+/** Every target column cleared: the base a replacement is written over. */
+export const NO_TARGET = {
+	targetAmount: null,
+	targetMode: "REFILL",
+	targetCadence: "MONTH",
+	targetMonthlyAmount: null,
+	targetCurrency: null,
+	targetDueDate: null,
+	targetRepeat: null,
+	targetTemplateId: null,
+	targetLiabilityId: null,
+	targetStartMonth: null,
+} as const;
 
 /** The columns of a target, as the database stores them: amounts as decimal strings, a due date as a UTC day. */
 export interface TargetColumns {
