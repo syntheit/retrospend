@@ -239,12 +239,11 @@ describe("getById", () => {
 		).toEqual([["Olga", 40, 40]]);
 		const asAna = await asUser(trip.ana.user).getById({ id: standalone.id });
 		expect(asAna).toMatchObject({ canEdit: true, canDelete: true });
+		// The shares come back in no set order.
 		expect(
-			asAna.splitParticipants.map((s) => [
-				s.name,
-				s.shareAmount,
-				s.sharePercentage,
-			]),
+			asAna.splitParticipants
+				.map((s) => [s.name, s.shareAmount, s.sharePercentage])
+				.sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
 		).toEqual([
 			["Ana", 60, 60],
 			["Olga", 40, 40],
@@ -304,7 +303,9 @@ describe("getById", () => {
 			avatarUrl: null,
 		});
 		expect(
-			d.splitParticipants.map((s) => [s.participantType, s.name, s.avatarUrl]),
+			d.splitParticipants
+				.map((s) => [s.participantType, s.name, s.avatarUrl])
+				.sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
 		).toEqual([
 			["guest", "Gus", null],
 			["shadow", "Sam", null],
