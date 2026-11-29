@@ -176,7 +176,12 @@ export function deriveMasterKey(
 	}
 }
 
-/** The key that names frozen values: the same on every device that holds the account key. */
+/**
+ * The key that names frozen values: the same on every device that holds the
+ * account key. It derives from AK, so a future AK rotation must re-key the
+ * frozen value ids (or carry the old id key): otherwise every sealed value
+ * reads as missing and is valued again at today's rate.
+ */
 export function frozenValueIdKey(
 	p: Primitives,
 	accountKey: Uint8Array,

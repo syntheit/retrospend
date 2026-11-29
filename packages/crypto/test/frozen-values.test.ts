@@ -257,6 +257,10 @@ describe("the vault entity registry", () => {
 			entity: 1,
 			collectionId: "expenses",
 		});
-		expect(VAULT_ENTITIES.frozenValue.entity).toBe(2);
+		// The collection id is in the AAD of every record: changing it orphans them all.
+		expect(VAULT_ENTITIES.frozenValue).toEqual({
+			entity: 2,
+			collectionId: "frozen-values",
+		});
 	});
 });
