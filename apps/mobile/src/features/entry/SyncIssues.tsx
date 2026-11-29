@@ -1,3 +1,4 @@
+import { isEnvelopeEntry } from "@retrospend/api-client/envelope-wire";
 import { CATEGORY_NAME_MAX } from "@retrospend/api-contract/categories";
 import { sameCategoryName } from "@retrospend/domain/category-name";
 import { useState } from "react";
@@ -24,15 +25,17 @@ import { isBudgetKind, type ParkedEntry, rebases } from "./parked-entry";
 import { changeLines } from "./preview";
 import {
 	PARKED_ACCOUNT_CHANGED,
+	PARKED_BUDGET_ID_REUSED,
 	PARKED_BUDGET_MONTH_CLOSED,
 	PARKED_BUDGET_OVER_CAP,
 	PARKED_CATEGORY_CHANGED,
+	PARKED_ENVELOPE_CHANGED,
 	PARKED_STAMP,
 	RECURRING_ALREADY_POSTED,
 	RECURRING_CHANGED,
 } from "./send";
 
-/** What the row says: another device changed or deleted it, an earlier change never synced, it waits for its category, its month closed, or the server refused it. A cap is said with the amount (`capLine`). */
+/** What the row says: another device changed or deleted it, an earlier change never synced, it may have been saved, it waits for its category, its month closed, or the server refused it. A cap is said with the amount (`capLine`). */
 function lineOf(
 	entry: ParkedEntry,
 ):
@@ -41,6 +44,7 @@ function lineOf(
 	| "sync.monthClosed"
 	| "sync.changed"
 	| "sync.lost"
+	| "sync.maybeSaved"
 	| "sync.refused" {
 	if (entry.gone) return "sync.deleted";
 	if (entry.reason === PARKED_CATEGORY) return "sync.waiting";
@@ -49,11 +53,18 @@ function lineOf(
 		entry.reason === PARKED_STAMP ||
 		entry.reason === PARKED_ACCOUNT_CHANGED ||
 		entry.reason === PARKED_CATEGORY_CHANGED ||
+		entry.reason === PARKED_ENVELOPE_CHANGED ||
 		entry.reason === RECURRING_CHANGED ||
 		entry.reason === RECURRING_ALREADY_POSTED
 	)
 		return "sync.changed";
 	if (entry.reason === PARKED_CHAIN_LOST) return "sync.lost";
+	// An envelope edit whose change id the server holds was most likely saved (its answer was lost past the replay window): the next pull shows it.
+	if (
+		entry.reason === PARKED_BUDGET_ID_REUSED &&
+		isEnvelopeEntry({ entity: entry.entity })
+	)
+		return "sync.maybeSaved";
 	return "sync.refused";
 }
 

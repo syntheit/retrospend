@@ -115,6 +115,7 @@
 			"changed": "Changed on another device",
 			"deleted": "Deleted on another device",
 			"lost": "An earlier change to this didn't sync.",
+			"maybeSaved": "This may have been saved.",
 			"waiting": "Waiting for its category, which didn't sync.",
 			"rebaseTitle": "Save your change again?",
 			"rebaseConfirm": "Confirm again?",

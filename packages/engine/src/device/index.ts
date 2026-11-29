@@ -119,6 +119,8 @@ export {
 	accountSeenOf,
 	type CategorySeen,
 	categorySeenOf,
+	type EnvelopeSeen,
+	envelopeSeenOf,
 	type Rebase,
 	type TemplateSeen,
 	templateSeenOf,

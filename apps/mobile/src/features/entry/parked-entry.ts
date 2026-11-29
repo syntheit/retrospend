@@ -2,6 +2,8 @@ import {
 	BUDGET_KINDS,
 	isBudgetEntry,
 } from "@retrospend/api-client/budget-wire";
+import { isEnvelopeEntry } from "@retrospend/api-client/envelope-wire";
+import { PROBLEM_STATUS } from "@retrospend/api-contract/errors";
 import { toMinor } from "@retrospend/domain/money-minor";
 import type { OutboxEntry, OutboxKind } from "@/data/outbox";
 import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
@@ -11,6 +13,7 @@ import {
 	PARKED_BUDGET_ID_REUSED,
 	PARKED_BUDGET_MONTH_CLOSED,
 	PARKED_CATEGORY_CHANGED,
+	PARKED_ENVELOPE_CHANGED,
 	PARKED_ID_TAKEN,
 	PARKED_NAME_TAKEN,
 	PARKED_NO_BODY,
@@ -23,6 +26,8 @@ import {
 
 export interface ParkedEntry {
 	clientId: string;
+	/** The entry's entity: the Sync issues line differs for an envelope edit whose change id the server holds. */
+	entity: string;
 	/** Empty for a delete: its entry names the row by id only. */
 	title: string;
 	amount: { minor: number; currency: string } | null;
@@ -99,6 +104,7 @@ export function parkedFrom(entry: OutboxEntry, gone = false): ParkedEntry {
 	const title = body.title ?? body.name ?? body.description;
 	return {
 		clientId: entry.clientId,
+		entity: entry.entity,
 		title: typeof title === "string" ? title : "",
 		amount,
 		reason: entry.lastError ?? "refused",
@@ -133,6 +139,14 @@ function retryableOf(entry: OutboxEntry): boolean {
 			reason !== KEY_REUSED &&
 			reason !== PARKED_NO_BODY
 		);
+	// An envelope edit goes again only when it is re-based on the pulled
+	// envelope (it met a newer version, lost the entry it was chained to, had no
+	// stamp, or met a key held for another request), or when the server was in
+	// trouble. Every other answer is a refusal a resend meets again: a change id
+	// the server holds (it may have been saved: the next pull shows it), an
+	// envelope or reference that is gone, a month closed.
+	if (isEnvelopeEntry(entry))
+		return REBASED_ENVELOPE.includes(reason) || serverTrouble(reason);
 	// A new category that met a taken id can only be refused again; any other
 	// category answer (a name taken, a changed category) can come out differently.
 	if (entry.entity === "categories")
@@ -162,7 +176,22 @@ const REBASED = [
 	PARKED_NO_STAMP,
 	KEY_REUSED,
 	PARKED_CATEGORY_CHANGED,
+	PARKED_ENVELOPE_CHANGED,
 ];
+
+/** The same for an envelope edit: the reasons Try again answers by re-basing on the pulled envelope. */
+const REBASED_ENVELOPE: readonly string[] = [
+	PARKED_ENVELOPE_CHANGED,
+	PARKED_CHAIN_LOST,
+	PARKED_NO_STAMP,
+	PARKED_STAMP,
+	KEY_REUSED,
+];
+
+/** Whether the reason is one the server gave for its own trouble (a 5xx code): the same request can succeed later. */
+const serverTrouble = (reason: string): boolean =>
+	Object.hasOwn(PROBLEM_STATUS, reason) &&
+	PROBLEM_STATUS[reason as keyof typeof PROBLEM_STATUS] >= 500;
 
 /**
  * The same for a recurring confirm or skip. A template that was not found may

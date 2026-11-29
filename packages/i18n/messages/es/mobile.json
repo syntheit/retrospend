@@ -115,6 +115,7 @@
 			"changed": "Cambiado en otro dispositivo",
 			"deleted": "Eliminado en otro dispositivo",
 			"lost": "Un cambio anterior en esto no se sincronizó.",
+			"maybeSaved": "Esto puede haberse guardado.",
 			"waiting": "Espera a su categoría, que no se sincronizó.",
 			"rebaseTitle": "¿Guardar tu cambio de nuevo?",
 			"rebaseConfirm": "¿Confirmar de nuevo?",

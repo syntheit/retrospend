@@ -69,6 +69,10 @@ function writesWith(
 		templateSince: async () => null,
 		bookMovement: async () => ({ kind: "online", why: "feature_off" }),
 		discardMovement: async () => ({ kind: "unknown" }),
+		storedEnvelope: async () => null,
+		overlayEnvelope: async () => null,
+		bookEnvelopeEdit: async () => ({ kind: "online", why: "feature_off" }),
+		discardEnvelopeEdit: async () => ({ kind: "unknown" }),
 		refresh: jest.fn(async () => undefined),
 	};
 }

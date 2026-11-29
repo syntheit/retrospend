@@ -32,7 +32,10 @@ import type { KeyValueStore } from "./store";
  * `reopen`, `balance` and `rateType` are an account's, with `create` and
  * `update`: their `targetId` is the account. `assign`, `move` and `cover` are
  * a budget movement's: they have no version, and every one shares the
- * `targetId` `budget:<bookId>`, so they send in order.
+ * `targetId` `budget:<bookId>`, so they send in order. An envelope's set-target
+ * (entity `envelopeTarget`) and rename or regroup (`envelopeUpdate`) are an
+ * `update` whose `targetId` is the envelope's lane (`envelope:<id>`): they send
+ * in order, each on the version the one before answered.
  */
 export type OutboxKind =
 	| "create"
@@ -58,7 +61,7 @@ export type OutboxState = "pending" | "sending" | "failed" | "conflict";
 
 /**
  * The row's `updatedAt` an edit was based on; null for a create. For an
- * account, its version as text. `{ after }` names an earlier entry for the
+ * account, a category or an envelope, its version as text. `{ after }` names an earlier entry for the
  * same row that has not been acked: its version is written in when it is.
  */
 export type BaseVersion = string | null | { after: string };

@@ -133,6 +133,10 @@ function writesOf(h: Harness): DeviceWrites {
 		templateSince: async () => null,
 		bookMovement: async () => ({ kind: "online", why: "feature_off" }),
 		discardMovement: async () => ({ kind: "unknown" }),
+		storedEnvelope: async () => null,
+		overlayEnvelope: async () => null,
+		bookEnvelopeEdit: async () => ({ kind: "online", why: "feature_off" }),
+		discardEnvelopeEdit: async () => ({ kind: "unknown" }),
 		refresh: async () => undefined,
 	} as DeviceWrites;
 }

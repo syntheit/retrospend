@@ -4,6 +4,8 @@ import {
 	budgetTargetOf,
 	isBudgetEntry,
 } from "@retrospend/api-client/budget-wire";
+import { isEnvelopeEntry } from "@retrospend/api-client/envelope-wire";
+import { envelopeLaneOf } from "@retrospend/domain/envelope/envelope-lane";
 import type {
 	BookedWrite,
 	WriteBody,
@@ -25,6 +27,7 @@ import type { PendingWrite } from "./draft";
 import {
 	createEntrySender,
 	entryOutbox,
+	isEntryEntity,
 	notStored,
 	SEND_TIMEOUT_MS,
 	type SenderOptions,
@@ -280,6 +283,10 @@ async function isLastForTarget(
 	// nothing about one: the engine's discard check (the caller's `refuse`) and
 	// the server's own rules decide, and nothing here may answer for them.
 	if ((entry?.entity ?? entity) === BUDGET_ENTITY) return true;
+	// An envelope's edits share one lane: which of them may be taken back, and
+	// the answer when one may not (undo the newer edit first), is the caller's
+	// `refuse` (undoEnvelopeEditOnDevice), which needs a word of its own.
+	if (isEnvelopeEntry({ entity: entry?.entity ?? entity ?? "" })) return true;
 	if (!entry) {
 		return (
 			target !== undefined && targetsWithEntries(all, [target]).length === 0
@@ -292,10 +299,10 @@ async function isLastForTarget(
 
 /**
  * Where to send the undo of a write the server has: the token the sender kept
- * in memory, or for a budget movement (whose undo route needs no token, only
- * its id) the acked entry the outbox still holds, so a restart or the 50th
- * later write does not lose it. Gone from both (a pull retired the acked
- * entry): undefined, and the undo answers "failed".
+ * in memory, or for a budget movement or an envelope edit (whose undo routes
+ * need no token, only the id) the acked entry the outbox still holds, so a
+ * restart or the 50th later write does not lose it. Gone from both (a pull
+ * retired the acked entry): undefined, and the undo answers "failed".
  */
 async function undoRefOf(
 	outbox: Outbox,
@@ -304,16 +311,27 @@ async function undoRefOf(
 	const known = undoFor(clientId);
 	if (known) return known;
 	const acked = (await outbox.acked()).find(
-		(e) => e.clientId === clientId && isBudgetEntry(e),
+		(e) => e.clientId === clientId && (isBudgetEntry(e) || isEnvelopeEntry(e)),
 	);
-	return acked
-		? {
-				entity: "budget",
-				token: "",
-				target: acked.targetId,
-				movement: budgetTargetOf(acked),
-			}
-		: undefined;
+	if (!acked) return undefined;
+	if (isEnvelopeEntry(acked)) {
+		const envelopeId = envelopeLaneOf(acked.targetId);
+		return envelopeId && isEntryEntity(acked.entity)
+			? {
+					entity: acked.entity,
+					token: "",
+					target: acked.targetId,
+					kind: acked.kind,
+					envelope: { envelopeId, changeId: acked.clientId },
+				}
+			: undefined;
+	}
+	return {
+		entity: "budget",
+		token: "",
+		target: acked.targetId,
+		movement: budgetTargetOf(acked),
+	};
 }
 
 /**

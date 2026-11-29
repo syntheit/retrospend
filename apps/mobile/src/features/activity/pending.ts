@@ -146,6 +146,9 @@ export function pendingRow(
 		case "categories":
 		// A budget movement is a Budget write, never a row of Activity.
 		case "budget":
+		// Nor is an envelope edit (a target, a rename or a regroup).
+		case "envelopeTarget":
+		case "envelopeUpdate":
 			return null;
 	}
 }

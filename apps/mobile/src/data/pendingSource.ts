@@ -1,3 +1,5 @@
+import { ENVELOPE_UPDATE_ENTITY } from "@retrospend/api-client/envelope-wire";
+import { envelopeLaneOf } from "@retrospend/domain/envelope/envelope-lane";
 import type { PendingEntry, PendingSource } from "@retrospend/engine/device";
 import type { AckedEntry, Outbox, OutboxEntry } from "./outbox";
 
@@ -23,6 +25,23 @@ function categoryNamesOf(
 }
 
 /**
+ * The name a queued rename gives its envelope, read from the entry's payload
+ * for the engine's overlay and held in memory only, like `categoryNames`: no
+ * `change` of the entry keeps it. A regroup names none (the stored name
+ * stands), and the envelope is the one the entry's lane names.
+ */
+function envelopeNamesOf(
+	entry: OutboxEntry | AckedEntry,
+): { envelopeNames: Readonly<Record<string, string>> } | null {
+	if (entry.entity !== ENVELOPE_UPDATE_ENTITY) return null;
+	const envelopeId = envelopeLaneOf(entry.targetId);
+	const name = (entry.payload as { name?: unknown } | null)?.name;
+	return envelopeId !== null && typeof name === "string"
+		? { envelopeNames: { [envelopeId]: name } }
+		: null;
+}
+
+/**
  * An entry as the engine reads it. An entry the device did not book has no
  * rows but is kept: its payload still names the category it files into, and
  * the create-undo guard must see it (a write never booked, or refused, is
@@ -40,6 +59,7 @@ function pendingOf(entry: OutboxEntry | AckedEntry): PendingEntry {
 		changed: device?.changed ?? [],
 		parked: entry.state === "conflict",
 		...categoryNamesOf(entry),
+		...envelopeNamesOf(entry),
 		...(device?.unbooked ? { unbooked: device.unbooked } : {}),
 		...("ack" in entry ? { ack: entry.ack } : {}),
 	};

@@ -54,6 +54,7 @@ describe("parkedFrom", () => {
 			),
 		).toEqual({
 			clientId: "c1",
+			entity: "expenses",
 			title: "Taxi",
 			amount: { minor: 1_250_050, currency: "ARS" },
 			reason: "forbidden",

@@ -11,6 +11,7 @@ export function takesWrites(
 		categoryWrites: true,
 		wealthWrites: true,
 		budgetMoves: true,
+		envelopeEdits: true,
 	},
 ): RetrospendClient {
 	return {
