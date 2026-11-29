@@ -1,10 +1,10 @@
-import type { RetrospendClient } from "@retrospend/api-client";
 import type { BookedWrite } from "@retrospend/engine/device";
 import type { DeviceWrites } from "@/data/device-engine";
 import { createOutbox } from "@/data/outbox";
 import { createMemoryStore } from "@/data/store";
 import { flushEntries, undoSaved } from "@/features/entry/queue";
 import { apiTransport, forgetUndoTokens } from "@/features/entry/send";
+import { takesWrites } from "../../../test/serverFlags";
 import {
 	accountHasWrites,
 	createAccountOnDevice,
@@ -59,7 +59,7 @@ function deviceWith(
 	} as unknown as DeviceWrites & { refresh: jest.Mock };
 	mockWrites.mockReturnValue(writes);
 	const device: WealthDevice = {
-		api: api as never as RetrospendClient,
+		api: takesWrites(api),
 		outbox,
 		writes,
 		wealthWrites,
@@ -216,11 +216,31 @@ describe("an account write under the flag", () => {
 		expect(
 			await writeAccountOnDevice({ device, op: balanceOp, opened: seen(4) }),
 		).toMatchObject({ settled: "queued" });
-		// The send began and no answer is known: it may be on the server, so nothing stacks on it.
+		// The send failed and is not in flight: the next write chains behind it, whose answer names the version.
 		expect(
 			await writeAccountOnDevice({ device, op: balanceOp, opened: seen(4) }),
-		).toEqual({ settled: "busy" });
-		expect(await outbox.all()).toHaveLength(1);
+		).toMatchObject({ settled: "queued" });
+		const [first, second] = await outbox.all();
+		expect(second?.baseVersion).toEqual({ after: first?.clientId });
+	});
+
+	it("a row left sending by a crash does not block the account: the next write chains behind it", async () => {
+		const updateBalance = jest.fn(async () => {
+			throw network();
+		});
+		const { device, outbox } = deviceWith(
+			{ accounts: { updateBalance } },
+			async () => booked(),
+		);
+		await writeAccountOnDevice({ device, op: balanceOp, opened: seen(4) });
+		const [first] = await outbox.all();
+		await outbox.markSending(first?.clientId as string);
+		expect(
+			await writeAccountOnDevice({ device, op: balanceOp, opened: seen(4) }),
+		).toMatchObject({ settled: "queued" });
+		expect((await outbox.all())[1]?.baseVersion).toEqual({
+			after: first?.clientId,
+		});
 	});
 
 	it("offline then online: the queued write is sent by the next flush with its version, and its ack keeps the answered version", async () => {

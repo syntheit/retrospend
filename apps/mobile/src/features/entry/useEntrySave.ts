@@ -70,11 +70,7 @@ export function useEntrySave({
 		if (queued.status !== "queued") {
 			toast.show({
 				message: t(
-					queued.status === "busy"
-						? "toast.stillSending"
-						: queued.status === "parked"
-							? "toast.parkedRow"
-							: "toast.notRead",
+					queued.status === "parked" ? "toast.parkedRow" : "toast.notRead",
 				),
 			});
 			return true;

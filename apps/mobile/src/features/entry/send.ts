@@ -96,6 +96,11 @@ export const PARKED_NOT_FOUND = "not_found";
 export const KEY_REUSED = "idempotency_key_reused";
 /** An update or delete with no stamp to check: never sent, never guessed. */
 export const PARKED_NO_STAMP = "no_stamp";
+/**
+ * The server no longer takes this kind of write (the flag it was queued under
+ * is gone): never sent, parked by `serverGate`. Never a code the server gave.
+ */
+export const PARKED_SERVER_OFF = "server_writes_off";
 /** A recurring confirm or skip that names no due date: never sent, never guessed. */
 export const PARKED_NO_DUE = "no_due_date";
 /**
@@ -282,6 +287,12 @@ export interface SenderOptions {
 	pullsBegun?: () => number;
 	/** Writes a sealed request into its entry (`Outbox.seal`). */
 	keepSealed?: (clientId: string, bytes: string) => Promise<void>;
+	/**
+	 * Asked before an entry is sent: a result means it is never sent and that
+	 * result is its answer (`serverGate`: the server no longer takes its
+	 * writes). Null lets it go.
+	 */
+	gate?: (entry: OutboxEntry) => Promise<SendResult | null>;
 }
 
 /** The sender for the composers' entities. Undo tokens are kept for Undo. */
@@ -299,6 +310,8 @@ export function createEntrySender(
 		if (options.signal?.aborted) {
 			return { status: "retry", reason: "aborted", kind: "network" };
 		}
+		const held = await options.gate?.(entry);
+		if (held) return held;
 		// A write to an existing row is checked against the version it was based
 		// on; with none it would overwrite or delete unchecked.
 		// A transfer has no version: its delete is checked by the row alone.

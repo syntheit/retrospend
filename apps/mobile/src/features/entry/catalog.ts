@@ -1,6 +1,18 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { categoryTone } from "@retrospend/domain/category-tone";
 import type { ReadCache } from "@/data/cache";
-import type { EntryCatalog, EntryPerson, EntryProject } from "./types";
+import {
+	byName,
+	type DeviceView,
+	layOverDevice,
+} from "@/features/settings/categories/deviceView";
+import type { CategoryColor } from "@/features/settings/categories/source";
+import type {
+	EntryCatalog,
+	EntryCategory,
+	EntryPerson,
+	EntryProject,
+} from "./types";
 
 // Categories, people and currencies for the composers. Cached first so the
 // composer opens offline, then refreshed from API v1 (same pattern as
@@ -26,7 +38,7 @@ type PeopleOverview = Awaited<ReturnType<RetrospendClient["people"]["list"]>>;
 
 export const ENTRY_CATALOG_CACHE = {
 	name: "entry-catalog",
-	schema: 6,
+	schema: 7,
 } as const;
 
 const PAGE = 200;
@@ -34,6 +46,59 @@ const PAGE = 200;
 const RECENT_ENTRIES = 40;
 const RECENT_CURRENCIES = 5;
 const MAX_CURRENCY_PAGES = 5;
+
+/** The categories the server listed, as the composers hold them. */
+export function entryCategoriesOf(categories: CategoryDto[]): EntryCategory[] {
+	return categories.map((c) => ({
+		id: c.id,
+		name: c.name,
+		icon: c.icon,
+		tone: c.tone,
+		excludeByDefault: c.excludeByDefault,
+		uses: c.expenseCount,
+		kind: c.kind,
+		version: c.version,
+	}));
+}
+
+/** The listed categories alone, asked for again when the phone's own writes move. */
+export async function fetchEntryCategories(
+	api: RetrospendClient,
+): Promise<EntryCategory[]> {
+	return entryCategoriesOf((await api.categories.list({ limit: PAGE })).items);
+}
+
+/**
+ * The composers' categories under the device's view: the same rule as the
+ * Categories list (`layOverDevice`, the one owner of which categories the
+ * phone shows and which of their fields), so a category made offline is
+ * listed, and a count switch made offline sets the default of a new expense.
+ * Only the device's fields change; the listed use count stays.
+ */
+export function entryCategoriesWithDevice(
+	listed: readonly EntryCategory[],
+	view: DeviceView,
+): EntryCategory[] {
+	return byName(
+		layOverDevice(
+			listed.map((c) => ({ ...c, version: c.version ?? -1 })),
+			view,
+		).map(({ device, listed: row, version }): EntryCategory => {
+			if (!device) return { ...(row as EntryCategory), version };
+			return {
+				id: device.id,
+				// A row whose text the device cannot read keeps the listed name.
+				name: device.name || (row?.name ?? ""),
+				icon: device.icon,
+				tone: categoryTone(device.color as CategoryColor),
+				excludeByDefault: device.excludeByDefault,
+				uses: row?.uses ?? 0,
+				kind: device.kind === "INCOME" ? "income" : "expense",
+				version,
+			};
+		}),
+	);
+}
 
 export function catalogFrom(input: {
 	categories: CategoryDto[];
@@ -72,15 +137,7 @@ export function catalogFrom(input: {
 			imageUrl: person.imageUrl,
 		}));
 	return {
-		categories: categories.map((c) => ({
-			id: c.id,
-			name: c.name,
-			icon: c.icon,
-			tone: c.tone,
-			excludeByDefault: c.excludeByDefault,
-			uses: c.expenseCount,
-			kind: c.kind,
-		})),
+		categories: entryCategoriesOf(categories),
 		people,
 		// The home currency first, then the default one, then the rest by code.
 		currencies: [...new Set([home, fallback, ...priced.sort()])],

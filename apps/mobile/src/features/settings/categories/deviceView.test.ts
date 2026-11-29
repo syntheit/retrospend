@@ -1,7 +1,7 @@
 import { categoryTone } from "@retrospend/domain/category-tone";
 import type { CategoryRow } from "@retrospend/engine";
 import type { AckedEntry, OutboxEntry } from "@/data/outbox";
-import { categoriesWithDevice, type DeviceView } from "./deviceList";
+import { categoriesWithDevice, type DeviceView } from "./deviceView";
 import type { Category } from "./source";
 
 // The listed rows under the device's view. The device's fields show only where
@@ -118,6 +118,35 @@ describe("categoriesWithDevice", () => {
 			excludeByDefault: true,
 			version: 5,
 		});
+	});
+
+	it("shows the device's switch when the store is newer than the kept list (a pull landed v4, the list is v3), at the store's version", () => {
+		const [row] = categoriesWithDevice(
+			[listed("a", "Gifts", { version: 3, color: "pink" })],
+			view({
+				// The web changed the color at v4; the phone's switch rests on that row.
+				overlay: [device("a", "Gifts", { color: "teal", excludeByDefault: true })],
+				stored: new Map([["a", 4]]),
+				open: [entry("a", "update")],
+			}),
+		);
+		expect(row).toMatchObject({
+			color: "teal",
+			excludeByDefault: true,
+			version: 4,
+		});
+	});
+
+	it("a list with no version is never laid under by the device, whatever the store says", () => {
+		const [row] = categoriesWithDevice(
+			[listed("a", "Gifts", { version: undefined as never })],
+			view({
+				overlay: [device("a", "Presents", { excludeByDefault: true })],
+				stored: new Map([["a", 4]]),
+				open: [entry("a", "update")],
+			}),
+		);
+		expect(row).toMatchObject({ name: "Gifts", excludeByDefault: false });
 	});
 
 	it("shows the list's row when the phone holds no write for it, whatever the store says", () => {

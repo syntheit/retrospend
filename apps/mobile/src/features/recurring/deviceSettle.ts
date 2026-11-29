@@ -76,7 +76,7 @@ export async function withTimeout<T>(
 	}
 }
 
-/** Where a settle ended up. Nothing is queued for `busy`, `blocked` and `unreadable`. */
+/** Where a settle ended up. Nothing is queued for `busy`, `blocked`, `unreadable` and `pending`. */
 export type SettleAnswer =
 	/** The server has it; the token undoes it (null when it answered without one). */
 	| { settled: "synced"; clientId: string; undo: UndoRef | null }
@@ -84,7 +84,7 @@ export type SettleAnswer =
 	| { settled: "queued"; clientId: string }
 	/** The server refused it: it stays under Couldn't sync. */
 	| { settled: "parked"; clientId: string }
-	/** An earlier write to this template began a send: it may be on the server. */
+	/** Wealth only (a transfer delete while another write names the transfer): the settle toast says it is still sending. */
 	| { settled: "busy" }
 	/** An earlier write to this template is parked: Couldn't sync resolves it first. */
 	| { settled: "blocked" }
@@ -172,13 +172,11 @@ export async function settleOnDevice(input: {
 	if (queued.status !== "queued")
 		return {
 			settled:
-				queued.status === "busy"
-					? "busy"
-					: queued.status === "parked"
-						? "blocked"
-						: queued.status === "samePeriod"
-							? "pending"
-							: "unreadable",
+				queued.status === "parked"
+					? "blocked"
+					: queued.status === "samePeriod"
+						? "pending"
+						: "unreadable",
 		};
 	const sent = await flushThenOutcome({
 		outbox: device.outbox,

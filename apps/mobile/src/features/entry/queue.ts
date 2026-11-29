@@ -28,6 +28,7 @@ import {
 	undoFor,
 	undoKey,
 } from "./send";
+import { serverGate } from "./sendGate";
 import { releaseSent, retainSent } from "./sentRetain";
 
 // Save and Undo for the composers. Every write goes through the outbox first
@@ -120,6 +121,7 @@ export function flushEntries(
 		const writes = deviceWrites(api);
 		const pullsBegun = options?.pullsBegun ?? writes?.pullsBegun;
 		const send = createEntrySender(transport, {
+			gate: serverGate(api),
 			...options,
 			pullsBegun,
 			keepSealed: (clientId, bytes) => outbox.seal(clientId, bytes),
@@ -336,6 +338,7 @@ export function undoSaved(input: {
 			}
 			await outbox.markSending(clientId);
 			const sent = await createEntrySender(transport, {
+				gate: serverGate(api),
 				keepSealed: (id, bytes) => outbox.seal(id, bytes),
 			})(entry);
 			if (sent.status === "retry") {
@@ -380,8 +383,6 @@ export function undoSaved(input: {
 
 export type QueuedChange =
 	| { status: "queued"; clientId: string }
-	/** The row's last entry began a send: it may be on the server, and nothing stacks on it yet. */
-	| { status: "busy" }
 	/** The row's last entry is parked: Couldn't sync resolves it first, and nothing stacks on it. */
 	| { status: "parked" }
 	/** Neither the screen nor the device's copy has a version of the row: refused, never guessed. */
@@ -390,22 +391,23 @@ export type QueuedChange =
 /**
  * What stands in the way of a new write to a row, from every entry in the
  * outbox: a parked entry blocks (it has begun a send too, and waiting never
- * clears it), an entry whose send began may be on the server and nothing
- * stacks on it yet, and otherwise the new write chains behind the last entry
- * for the row. The one owner of the rule, for every queued write to an
- * existing row (an expense edit or delete, a recurring confirm or skip).
+ * clears it), and otherwise the new write chains behind the last entry for
+ * the row with `{ after }` and takes the version its answer names (a resend of
+ * that entry replays its first answer under the same key). Nothing answers
+ * busy: every caller and every flush runs inside `exclusive`, so no send is in
+ * flight while this is read; an entry still marked `sending` is a crash
+ * leftover, and is treated like one whose send failed, so a row is never
+ * blocked offline by it. The one owner of the rule, for every queued write to
+ * an existing row (an expense edit or delete, a recurring confirm or skip, a
+ * category or account write).
  */
 export function chainGate(
 	entries: readonly OutboxEntry[],
 	targetId: string,
-):
-	| { status: "parked" | "busy" }
-	| { status: "open"; earlier: OutboxEntry | undefined } {
+): { status: "parked" } | { status: "open"; earlier: OutboxEntry | undefined } {
 	const forRow = entries.filter((e) => e.targetId === targetId);
 	if (forRow.some((e) => e.state === "conflict")) return { status: "parked" };
-	const earlier = forRow.at(-1);
-	if (earlier && earlier.attempts > 0) return { status: "busy" };
-	return { status: "open", earlier };
+	return { status: "open", earlier: forRow.at(-1) };
 }
 
 /**

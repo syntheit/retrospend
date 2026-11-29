@@ -290,7 +290,7 @@ describe("a write that meets an earlier one for the same template", () => {
 		expect(writes.book).not.toHaveBeenCalled();
 	});
 
-	it("is busy, queues nothing and books nothing, while an earlier one may be on the server", async () => {
+	it("chains behind an earlier one left sending (a crash leftover), never busy", async () => {
 		const { device, writes, outbox } = setup();
 		await outbox.enqueue(confirm("c0", "t1", STAMP));
 		await outbox.markSending("c0");
@@ -301,9 +301,9 @@ describe("a write that meets an earlier one for the same template", () => {
 			clientId: CID,
 			item,
 		});
-		expect(answer).toEqual({ settled: "busy" });
-		expect(await outbox.all()).toHaveLength(1);
-		expect(writes.book).not.toHaveBeenCalled();
+		// Chained behind it, so the same flush sends both (a refusal would have booked nothing).
+		expect(answer).toMatchObject({ settled: "synced" });
+		expect(writes.book).toHaveBeenCalled();
 	});
 
 	it("is blocked behind a parked one, which Couldn't sync resolves first", async () => {

@@ -186,7 +186,7 @@ export async function writeAccountOnDevice(input: {
 		async (): Promise<WealthAnswer | string> => {
 			const gate = chainGate(await outbox.all(), id);
 			if (gate.status !== "open")
-				return { settled: gate.status === "parked" ? "blocked" : "busy" };
+				return { settled: "blocked" };
 			const booked = await writes.book(op);
 			if (!booked) return { settled: "online" };
 			const version = opened?.version ?? booked.accountBase?.version ?? null;

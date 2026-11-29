@@ -9,6 +9,7 @@ import {
 	PARKED_NAME_TAKEN,
 	PARKED_NO_STAMP,
 	PARKED_NOT_FOUND,
+	PARKED_SERVER_OFF,
 	PARKED_STAMP,
 	RECURRING_CHANGED,
 } from "./send";
@@ -104,6 +105,8 @@ function retryableOf(entry: OutboxEntry): boolean {
 	const reason = entry.lastError ?? "";
 	// Waiting for its category, which is parked: it goes back in line when that one does.
 	if (reason === PARKED_CATEGORY) return false;
+	// The server did not take this kind of write when it was sent: any kind can go once it does again.
+	if (reason === PARKED_SERVER_OFF) return true;
 	// A new category that met a taken id can only be refused again; any other
 	// category answer (a name taken, a changed category) can come out differently.
 	if (entry.entity === "categories")

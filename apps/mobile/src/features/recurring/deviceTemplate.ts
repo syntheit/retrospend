@@ -33,7 +33,7 @@ export type TemplatePatch = Omit<
 	"id" | "expectedUpdatedAt"
 >;
 
-/** Where a template write ended up. Nothing is queued for `busy`, `blocked` and `unreadable`. */
+/** Where a template write ended up. Nothing is queued for `blocked` and `unreadable`. */
 export type TemplateAnswer =
 	/** The server has it. */
 	| { settled: "synced"; clientId: string }
@@ -41,8 +41,6 @@ export type TemplateAnswer =
 	| { settled: "queued"; clientId: string }
 	/** The server refused it: it stays under Couldn't sync. */
 	| { settled: "parked"; clientId: string }
-	/** An earlier write to this template began a send: it may be on the server. */
-	| { settled: "busy" }
 	/** An earlier write to this template is parked: Couldn't sync resolves it first. */
 	| { settled: "blocked" }
 	/** Neither the screen nor the device has a version of the template: never guessed. */
@@ -141,8 +139,7 @@ export async function editTemplateOnDevice(input: {
 		outbox,
 		async (): Promise<TemplateAnswer | string> => {
 			const gate = chainGate(await outbox.all(), id);
-			if (gate.status !== "open")
-				return { settled: gate.status === "parked" ? "blocked" : "busy" };
+			if (gate.status !== "open") return { settled: "blocked" };
 			const booked = await writes.book({
 				kind: "templateUpdate",
 				body: { id, ...patch },

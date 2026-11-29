@@ -355,6 +355,61 @@ describe("Edit category", () => {
 		},
 	);
 
+	it("a row left sending by a crash does not block the sheet: Save queues behind it and closes", async () => {
+		const { categories, outbox } = categoryKit(mockWrites);
+		categories.update.mockRejectedValue(network());
+		const { tree, onClose } = await open(gifts);
+		await outbox.enqueue({
+			clientId: "earlier",
+			entity: "categories",
+			kind: "update",
+			targetId: GIFTS,
+			baseVersion: "4",
+			payload: { id: GIFTS, color: "red" },
+		});
+		await outbox.markSending("earlier");
+		press(tree, "Icon Gift");
+		await save(tree);
+		expect(onClose).toHaveBeenCalled();
+		expect((await outbox.all()).map((e) => e.baseVersion)).toEqual([
+			"4",
+			{ after: "earlier" },
+		]);
+	});
+
+	it("a parked write to it: the sheet stays open and says to fix it first", async () => {
+		const { outbox } = categoryKit(mockWrites);
+		const { tree, onClose } = await open(gifts);
+		await outbox.enqueue({
+			clientId: "earlier",
+			entity: "categories",
+			kind: "update",
+			targetId: GIFTS,
+			baseVersion: "4",
+			payload: { id: GIFTS, color: "red" },
+		});
+		await outbox.markConflict("earlier", "conflict");
+		press(tree, "Icon Gift");
+		await save(tree);
+		expect(words(tree)).toContain("Fix Gifts under Couldn't sync first.");
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it("offline, a second Save of the same category queues behind the first and closes", async () => {
+		const { categories, outbox } = categoryKit(mockWrites);
+		categories.update.mockRejectedValue(network());
+		const first = await open(gifts);
+		press(first.tree, "Icon Gift");
+		await save(first.tree);
+		expect(first.onClose).toHaveBeenCalled();
+		const second = await open(gifts);
+		press(second.tree, "Leave out of totals by default");
+		await save(second.tree);
+		expect(second.onClose).toHaveBeenCalled();
+		const [one, two] = await outbox.all();
+		expect(two?.baseVersion).toEqual({ after: one?.clientId });
+	});
+
 	it("Save is off until something changed", async () => {
 		categoryKit(mockWrites);
 		const { tree } = await open(gifts);

@@ -1,6 +1,6 @@
-import type { RetrospendClient } from "@retrospend/api-client";
 import { createOutbox, type Outbox } from "@/data/outbox";
 import { createMemoryStore } from "@/data/store";
+import { takesWrites } from "../../../test/serverFlags";
 import { flushEntries } from "./queue";
 import { SyncIssues } from "./SyncIssues";
 import { apiTransport, forgetNotFound, forgetUndoTokens } from "./send";
@@ -100,7 +100,7 @@ function setup() {
 	const transfers = {
 		create: jest.fn(async (_i: unknown, _o: unknown) => ({ undo: "tok" })),
 	};
-	const api = { accounts, transfers } as never as RetrospendClient;
+	const api = takesWrites({ accounts, transfers });
 	const outbox = createOutbox(createMemoryStore(), "scope");
 	mockSession.api = api;
 	mockSession.local = { outbox };
