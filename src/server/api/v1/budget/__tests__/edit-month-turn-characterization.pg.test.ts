@@ -1,18 +1,17 @@
 /**
- * M7 tranche 2 PR0: what a kind or leftover-rule change does to how LAST month
- * closes, as it behaves today. Tests only; no production behavior changes.
+ * M7 tranche 2 PR0 and PR0b: what a kind or leftover-rule change does to how
+ * LAST month closes. PR0 pinned the hole, PR0b closed it: the three tests that
+ * pinned it now say what is true (last month closes under the rule it had).
  *
  * SPEC.md:84 and :289-290 say a rule change applies from the next close, and
  * B7 says a closed month keeps the rules it closed with. The engine closes a
  * month that has no month_close row by TODAY's rules (ruleAtClose keys on the
- * envelope's kind and leftoverRule, engine.ts:125-129), and the month closes
+ * envelope's kind and leftoverRule, packages/domain/src/envelope/engine.ts:125-129), and the month closes
  * lazily on the first read after the turn. So a write between the turn and
- * that first read decides how last month closes, unless the write itself
- * closes finished months first (begin, crud-shared.ts:33-36, which
- * updateEnvelope runs and setTarget, setStyle and revertStyle do not).
- *
- * The three "HOLE" tests pin that as it is. PR0b flips each one on purpose:
- * the HOLE values become the control values.
+ * that first read decided how last month closed, unless the write itself
+ * closed finished months first (begin, crud-shared.ts:33-36). updateEnvelope
+ * always did; setTarget (begin), setStyle and revertStyle (ensureMonthsClosed)
+ * now do too, so a rule change applies from the next close (B7).
  *
  * World (ARS, month from the 5th, Buenos Aires): the book starts Oct 10
  * (month 202610, Oct 5 to Nov 4) with 1,000,000.00 (100_000_000); Dining is
@@ -136,14 +135,14 @@ describe.each(["v1", "trpc"] as const)(
 			expect(await november(w)).toEqual(CLOSED_BY_RETURN);
 		});
 
-		it("HOLE (B7, PR0b flips it): a kind change after the turn and before any read closes October by the new rule", async () => {
+		it("B7: a kind change after the turn and before any read leaves October closing by the old rule (RETURN)", async () => {
 			const w = await octoberBook({ diningRule: "RETURN" });
 			expect(await closes(w)).toBe(0);
 			ok(await wireFor(w).setTarget(clearDining(w)));
-			// setTarget did not close October first: no month_close row yet.
-			expect(await closes(w)).toBe(0);
-			// The first read closes it under today's rules: Dining is no longer Monthly, so it carries.
-			expect(await november(w)).toEqual(CLOSED_BY_CARRY);
+			expect(await envelopeRow(w, "Dining")).toMatchObject({ kind: "NONE" });
+			// setTarget closed October first, while Dining was still Monthly on RETURN.
+			expect(await closes(w)).toBe(1);
+			expect(await november(w)).toEqual(CLOSED_BY_RETURN);
 			expect(await closes(w)).toBe(1);
 		});
 
@@ -178,7 +177,7 @@ describe("setStyle and revertStyle across the month turn", () => {
 		expect((await november(w)).diningLeft).toBe(10_000_000);
 	});
 
-	it("HOLE (B7, PR0b flips it): a switch to Limits after the turn and before any read closes October by RETURN", async () => {
+	it("B7: a switch to Limits after the turn and before any read leaves October closing by the old rule (CARRY)", async () => {
 		const w = await octoberBook();
 		expect(await closes(w)).toBe(0);
 		await forUser(w.userId).apply(setStyleMutation, {
@@ -189,16 +188,13 @@ describe("setStyle and revertStyle across the month turn", () => {
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			leftoverRule: "RETURN",
 		});
-		expect(await closes(w)).toBe(0);
-		// October closes under RETURN, the rule Limits gave it a moment ago: the 10_000_000 goes back, Dining enters November empty.
-		expect((await november(w)).diningLeft).toBe(0);
+		// The switch closed October first, under CARRY: Dining enters November with its 10_000_000.
 		expect(await closes(w)).toBe(1);
-		expect(await figures(w, "Dining")).toMatchObject({
-			notPlannedYet: 100_000_000,
-		});
+		expect(await november(w)).toEqual(CLOSED_BY_CARRY);
+		expect(await closes(w)).toBe(1);
 	});
 
-	it("HOLE (B7, PR0b flips it): undoing a switch to Limits after the turn and before any read closes October by CARRY", async () => {
+	it("B7: undoing a switch to Limits after the turn and before any read leaves October closing by the old rule (RETURN)", async () => {
 		// The switch happened in October (rules went to RETURN, funding from November); nothing read since the turn.
 		const w = await octoberBook({ limits: true });
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
@@ -209,10 +205,10 @@ describe("setStyle and revertStyle across the month turn", () => {
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			leftoverRule: "CARRY",
 		});
-		expect(await closes(w)).toBe(0);
-		// October closes under CARRY, the rule the revert put back, though the month ran under RETURN. The book is
-		// Save first again, so nothing funds November and Dining enters it with exactly October's 10_000_000.
-		expect(await november(w)).toEqual(CLOSED_BY_CARRY);
+		// The undo closed October first, under the RETURN Limits had given it: the 10_000_000 goes back, Dining
+		// enters November empty. The book is Save first again, so nothing funds November.
+		expect(await closes(w)).toBe(1);
+		expect(await november(w)).toEqual(CLOSED_BY_RETURN);
 		expect(await closes(w)).toBe(1);
 	});
 });

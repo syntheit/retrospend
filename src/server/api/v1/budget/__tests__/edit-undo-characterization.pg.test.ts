@@ -311,7 +311,7 @@ describe.each(["v1", "trpc"] as const)("undoChange over %s", (kind) => {
 		expect(await envelopeRow(w, "Dining")).toMatchObject({ name: "Dining" });
 	});
 
-	it("today's hole: two edits stamped in the same millisecond are not ordered, so the older one undoes over the newer", async () => {
+	it("HOLE (PR1 fixes it): two edits stamped in the same millisecond are not ordered, so the older one undoes over the newer", async () => {
 		const { w, wire } = await setup(kind);
 		const first = rename(w, "Eating out");
 		const second = rename(w, "Cafe");
@@ -326,7 +326,7 @@ describe.each(["v1", "trpc"] as const)("undoChange over %s", (kind) => {
 		expect(rows.find((r) => r.id === second.id)?.undoneAt).toBeNull();
 	});
 
-	it("today's hole: an undo overwrites a later target write that logged no change (a style switch to Limits)", async () => {
+	it("HOLE (PR1 fixes it): an undo overwrites a later target write that logged no change (a style switch to Limits)", async () => {
 		const { w, wire } = await setup(kind);
 		const edit = {
 			id: uuid(),
@@ -459,24 +459,27 @@ describe("v1 idempotency replay of an envelope edit", () => {
 		const w = await arsWorld();
 		const wire = v1EditWire(w, mobileFrom(nextIp()), () => "replay-window");
 		const edit = rename(w, "Eating out");
-		const first = ok(await wire.updateEnvelope(edit));
-		expect(first.replayed).toBe(false);
-		// One millisecond short of the expiry: still a replay.
-		vi.setSystemTime(new Date(NOW.getTime() + DAY - 1));
-		const inside = ok(await wire.updateEnvelope(edit));
-		expect(inside.replayed).toBe(true);
-		expect(inside.result).toEqual(first.result);
-		// At 24 h the key is expired (expiresAt <= now): the retry runs again and meets its own change row.
-		vi.setSystemTime(new Date(NOW.getTime() + DAY));
-		expect(wireOf(await wire.updateEnvelope(edit))).toEqual(
-			expected("v1", "reused"),
-		);
-		// The edit did land once and only once.
-		expect((await changeRows(w)).map((r) => r.id)).toEqual([edit.id]);
-		expect(await envelopeRow(w, "Dining")).toMatchObject({
-			name: "Eating out",
-		});
-		vi.setSystemTime(NOW);
+		try {
+			const first = ok(await wire.updateEnvelope(edit));
+			expect(first.replayed).toBe(false);
+			// One millisecond short of the expiry: still a replay.
+			vi.setSystemTime(new Date(NOW.getTime() + DAY - 1));
+			const inside = ok(await wire.updateEnvelope(edit));
+			expect(inside.replayed).toBe(true);
+			expect(inside.result).toEqual(first.result);
+			// At 24 h the key is expired (expiresAt <= now): the retry runs again and meets its own change row.
+			vi.setSystemTime(new Date(NOW.getTime() + DAY));
+			expect(wireOf(await wire.updateEnvelope(edit))).toEqual(
+				expected("v1", "reused"),
+			);
+			// The edit did land once and only once.
+			expect((await changeRows(w)).map((r) => r.id)).toEqual([edit.id]);
+			expect(await envelopeRow(w, "Dining")).toMatchObject({
+				name: "Eating out",
+			});
+		} finally {
+			vi.setSystemTime(NOW);
+		}
 	});
 });
 
