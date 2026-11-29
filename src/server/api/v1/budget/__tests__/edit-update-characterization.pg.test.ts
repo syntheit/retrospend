@@ -214,7 +214,7 @@ describe.each(["v1", "trpc"] as const)("updateEnvelope over %s", (kind) => {
 		});
 	});
 
-	it("the same name or the same group is not a change: the edit is logged, nothing is renamed or regrouped", async () => {
+	it("the same group is not a change, but a name that is present is a rename (M7 PR1: by presence, never by comparing the sealed name): logged, and the version moves once", async () => {
 		const { w, wire, spending } = await setup(kind);
 		const i = {
 			id: uuid(),
@@ -223,18 +223,23 @@ describe.each(["v1", "trpc"] as const)("updateEnvelope over %s", (kind) => {
 			groupId: spending,
 		};
 		const done = ok(await wire.updateEnvelope(i));
-		expect(answer(done.result)).toMatchObject({ renamed: null, group: null });
+		expect(answer(done.result)).toMatchObject({
+			renamed: { from: "Dining", to: "Dining" },
+			group: null,
+		});
+		expect(done.result).toMatchObject({ version: 1 });
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			name: "Dining",
 			groupId: spending,
 			sortOrder: 1,
+			version: 1,
 		});
-		// Rename detection reads the stored name (a comparison, not "a name was sent").
+		// Rename follows presence: the name before is stored even when it equals the new one.
 		expect(await changeRows(w)).toMatchObject([
 			{
 				id: i.id,
 				kind: "UPDATE",
-				previousName: null,
+				previousName: "Dining",
 				before: { groupId: null, sortOrder: null },
 			},
 		]);

@@ -61,6 +61,10 @@ interface Write {
 	op: string;
 	/** The call's `data` names an envelope name. */
 	name: boolean;
+	/** The call's `data` names the version (the SQL increment of a rename). */
+	version: boolean;
+	/** ... and sets it only as `{ increment: 1 }`. */
+	increment: boolean;
 }
 
 /** Every `<client>.envelope.<write>(...)` call, with whether its data holds `name`. */
@@ -76,12 +80,17 @@ function envelopeWrites(): Write[] {
 				file,
 				op: m[1] as string,
 				name: data >= 0 && /\bname\b/.test(args.slice(data)),
+				version: data >= 0 && /\bversion\b/.test(args.slice(data)),
+				increment:
+					data >= 0 &&
+					/\bversion\s*:\s*\{\s*increment:\s*1\s*\}/.test(args.slice(data)),
 			});
 		}
 	return found;
 }
 
-const label = (w: Write) => `${w.file} ${w.op}${w.name ? " +name" : ""}`;
+const label = (w: Write) =>
+	`${w.file} ${w.op}${w.name ? " +name" : ""}${w.version ? " +version" : ""}`;
 
 describe("every writer of an envelope row", () => {
 	/**
@@ -99,27 +108,26 @@ describe("every writer of an envelope row", () => {
 		],
 		// The setup writes every envelope at once, name included.
 		"src/server/services/envelope/book.service.ts": ["createMany +name"],
-		// The undo of an edit: a created envelope is deleted or archived; update puts back name, group, order, archive, sweeps and targets.
+		// The undo of an edit: a created envelope is deleted or archived; update puts back name, group, order, archive, sweeps and targets. The name of a combine goes back through restoreTarget's `also` (one statement with the target), pinned below.
 		"src/server/services/envelope/change-undo.service.ts": [
 			"delete",
 			"update",
-			"update +name",
+			"update +name +version",
 			"update",
 			"updateMany",
 			"update",
-			"update +name",
 		],
 		// Combine: archives a source, resets a sweep, writes the stayer's target and name, archives the others.
 		"src/server/services/envelope/combine.service.ts": [
 			"update",
 			"update",
-			"update +name",
+			"update +name +version",
 			"updateMany",
 		],
 		// Add and edit: create takes the name; update writes name and group.
 		"src/server/services/envelope/crud.service.ts": [
 			"create +name",
-			"update +name",
+			"update +name +version",
 		],
 		// A debt's terms rewrite its bill envelope's target.
 		"src/server/services/envelope/debt.service.ts": ["update", "update"],
@@ -166,6 +174,18 @@ describe("every writer of an envelope row", () => {
 	});
 });
 
+/** The text of every call to `fn(` in the production source, by file: what is passed, parentheses balanced. */
+function callsOf(fn: string) {
+	const found: { file: string; args: string }[] = [];
+	for (const { file, text } of SOURCE)
+		for (const m of text.matchAll(new RegExp(`(?<![\\w.])${fn}\\s*\\(`, "g")))
+			found.push({
+				file,
+				args: argsOf(text, (m.index ?? 0) + m[0].length - 1),
+			});
+	return found;
+}
+
 describe("every writer of an envelope name", () => {
 	it("is create, update, the undo of a rename, the undo and the call of a combine, and the setup", () => {
 		// Rename-by-presence (slice Revision 2 item 3) increments a version at each of these.
@@ -176,15 +196,55 @@ describe("every writer of an envelope name", () => {
 				.sort(),
 		).toEqual(
 			[
+				// The setup and a create start at version 0: nothing to increment.
 				"src/server/services/envelope/book.service.ts createMany +name",
-				// Undo of a rename (UPDATE) and the undo of a combine (MERGE) put the stored name back.
-				"src/server/services/envelope/change-undo.service.ts update +name",
-				"src/server/services/envelope/change-undo.service.ts update +name",
-				"src/server/services/envelope/combine.service.ts update +name",
 				"src/server/services/envelope/crud.service.ts create +name",
-				"src/server/services/envelope/crud.service.ts update +name",
+				// The rename, the undo of a rename (UPDATE) and the call of a combine increment in the statement that writes the name.
+				"src/server/services/envelope/change-undo.service.ts update +name +version",
+				"src/server/services/envelope/combine.service.ts update +name +version",
+				"src/server/services/envelope/crud.service.ts update +name +version",
 			].sort(),
 		);
+	});
+
+	it("the undo of a combine puts the name back through restoreTarget, in the statement that restores the target, with the increment", () => {
+		const calls = callsOf("restoreTarget").filter(
+			(c) => c.file !== "src/server/services/envelope/target.service.ts",
+		);
+		expect(
+			calls
+				.filter((c) => /\bname\b/.test(c.args))
+				.map((c) => [c.file, /\bversion\s*:\s*\{\s*increment:\s*1\s*\}/.test(c.args)]),
+		).toEqual([["src/server/services/envelope/change-undo.service.ts", true]]);
+	});
+});
+
+describe("every setter of an envelope version", () => {
+	it("is the four increments of a name present in a request, and no other code names the column", () => {
+		// A version key in the data of an envelope write, or in what restoreTarget adds to it, or raw SQL setting it.
+		const named = [
+			...envelopeWrites()
+				.filter((w) => w.version)
+				.map((w) => `${w.file} ${w.op}`),
+			...callsOf("restoreTarget")
+				.filter((c) => /\bversion\b/.test(c.args))
+				.map((c) => `${c.file} restoreTarget`),
+		].sort();
+		expect(named).toEqual(
+			[
+				"src/server/services/envelope/change-undo.service.ts update",
+				"src/server/services/envelope/change-undo.service.ts restoreTarget",
+				"src/server/services/envelope/combine.service.ts update",
+				"src/server/services/envelope/crud.service.ts update",
+			].sort(),
+		);
+		const raw = SOURCE.filter(({ text }) =>
+			/\bSET\b[^;`]*"version"/.test(text) && /"envelope"/.test(text),
+		).map((s) => s.file);
+		expect(raw).toEqual([]);
+		// Every one of them is the SQL increment, never a value taken from a client or a read.
+		for (const w of envelopeWrites().filter((x) => x.version))
+			expect(w.increment, `${w.file} ${w.op}`).toBe(true);
 	});
 });
 

@@ -132,6 +132,8 @@ export async function restoreTarget(
 		leftoverRule: "CARRY" | "RETURN" | "SWEEP";
 		leftoverSweepToId: string | null;
 	},
+	/** More to write in the same statement (the undo of a combine puts the stayer's name back with it). */
+	also: Prisma.EnvelopeUncheckedUpdateInput = {},
 ) {
 	await tx.envelope.update({
 		where: { id: envelopeId },
@@ -140,6 +142,7 @@ export async function restoreTarget(
 			leftoverRule: before.leftoverRule,
 			leftoverSweepToId: before.leftoverSweepToId,
 			limitUndo: Prisma.DbNull,
+			...also,
 		},
 	});
 	forgetMonthViews(tx);

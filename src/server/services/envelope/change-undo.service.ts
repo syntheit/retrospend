@@ -197,12 +197,13 @@ async function undoMerge(
 			where: { bookId, envelopeId: intoId },
 			data: { envelopeId: b.payoffFrom },
 		});
-	await restoreTarget(tx, intoId, b);
-	if (name !== null)
-		await tx.envelope.update({
-			where: { id: intoId },
-			data: { name, version: { increment: 1 } },
-		});
+	// The name goes back in the target's own statement, so the stayer's version moves once (a rename is an increment, which the trigger does not double).
+	await restoreTarget(
+		tx,
+		intoId,
+		b,
+		name !== null ? { name, version: { increment: 1 } } : {},
+	);
 	return mirrorRows(tx, s, b.movementIds, changeId);
 }
 

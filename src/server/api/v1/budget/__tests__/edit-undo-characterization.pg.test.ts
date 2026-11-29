@@ -144,19 +144,36 @@ const REFUSED = {
 			cause: "ID_REUSED",
 		},
 	],
+	// PR1: the newest-only refusal has a reason of its own (it answered budget_invalid); the 400 is what it was.
 	newerFirst: [
 		{
 			status: 400,
 			code: "bad_request",
-			reason: "budget_invalid",
+			reason: "budget_undo_newer_first",
 			message: "undo the newer change to this envelope first",
 		},
 		{
 			status: 400,
 			code: "BAD_REQUEST",
-			reason: "budget_invalid",
+			reason: "budget_undo_newer_first",
 			message: "undo the newer change to this envelope first",
-			cause: "INVALID",
+			cause: "UNDO_NEWER_FIRST",
+		},
+	],
+	// A change that moved the envelope since the version the caller read.
+	changed: [
+		{
+			status: 409,
+			code: "conflict",
+			reason: "budget_envelope_changed",
+			message: "this envelope changed since you read it",
+		},
+		{
+			status: 409,
+			code: "CONFLICT",
+			reason: "budget_envelope_changed",
+			message: "this envelope changed since you read it",
+			cause: "ENVELOPE_CHANGED",
 		},
 	],
 	alreadyUndone: [
@@ -214,6 +231,8 @@ describe.each(["v1", "trpc"] as const)("undoChange over %s", (kind) => {
 			changeId: edit.id,
 			kind: "UPDATE",
 			envelopeId: w.ids.Dining,
+			// Rename and regroup are one step (1); the undo writes name, group and order back in one statement (2).
+			version: 2,
 		});
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			name: "Dining",
@@ -241,6 +260,8 @@ describe.each(["v1", "trpc"] as const)("undoChange over %s", (kind) => {
 			changeId: edit.id,
 			kind: "SET_TARGET",
 			envelopeId: w.ids.Rent,
+			// The sweep set up above is 1, the bill 2, the undo 3.
+			version: 3,
 		});
 		const after = await envelopeRow(w, "Rent");
 		expect(after).toMatchObject({
@@ -311,23 +332,57 @@ describe.each(["v1", "trpc"] as const)("undoChange over %s", (kind) => {
 		expect(await envelopeRow(w, "Dining")).toMatchObject({ name: "Dining" });
 	});
 
-	it("HOLE (PR1 fixes it): two edits stamped in the same millisecond are not ordered, so the older one undoes over the newer", async () => {
+	it("two edits made in the same millisecond keep their order: the older undo is refused until the newer one is undone (PR1 flipped the PR0 hole)", async () => {
 		const { w, wire } = await setup(kind);
 		const first = rename(w, "Eating out");
 		const second = rename(w, "Cafe");
 		ok(await wire.updateEnvelope(first));
-		// No tick: same createdAt, and "greater than" is false.
+		// No tick: the clock is frozen, so both edits ask for the same createdAt.
 		ok(await wire.updateEnvelope(second));
+		const stamps = await changeRows(w);
+		// The log stamps the second one millisecond after the first, so the order is stored, not guessed.
+		expect(stamps.map((r) => [r.id, r.createdAt.getTime()])).toEqual([
+			[first.id, NOW.getTime()],
+			[second.id, NOW.getTime() + 1],
+		]);
+		expect(wireOf(await wire.undoChange({ id: first.id }))).toEqual(
+			expected(kind, "newerFirst"),
+		);
+		expect(await envelopeRow(w, "Dining")).toMatchObject({ name: "Cafe" });
+		ok(await wire.undoChange({ id: second.id }));
 		ok(await wire.undoChange({ id: first.id }));
-		// The first edit's undo wrote the name it replaced; the second edit is still on the log, not undone.
 		expect(await envelopeRow(w, "Dining")).toMatchObject({ name: "Dining" });
-		const rows = await changeRows(w);
-		expect(rows.find((r) => r.id === first.id)?.undoneAt).not.toBeNull();
-		expect(rows.find((r) => r.id === second.id)?.undoneAt).toBeNull();
 	});
 
-	it("HOLE (PR1 fixes it): an undo overwrites a later target write that logged no change (a style switch to Limits)", async () => {
+	it("three edits in one millisecond are ordered by arrival, whatever their ids sort as", async () => {
 		const { w, wire } = await setup(kind);
+		// Ids chosen so that sorting by id would run the other way.
+		const ids = ["ffffffff", "88888888", "00000000"].map(
+			(head) => `${head}${uuid().slice(8)}`,
+		);
+		for (const [i, id] of ids.entries())
+			ok(
+				await wire.updateEnvelope({
+					id,
+					envelopeId: w.ids.Dining as string,
+					name: `Name ${i}`,
+				}),
+			);
+		expect((await changeRows(w)).map((r) => r.createdAt.getTime())).toEqual([
+			NOW.getTime(),
+			NOW.getTime() + 1,
+			NOW.getTime() + 2,
+		]);
+		for (const id of ids.slice(0, 2))
+			expect(wireOf(await wire.undoChange({ id }))).toEqual(
+				expected(kind, "newerFirst"),
+			);
+		for (const id of [...ids].reverse()) ok(await wire.undoChange({ id }));
+		expect(await envelopeRow(w, "Dining")).toMatchObject({ name: "Dining" });
+	});
+
+	/** Dining: a target edit, then a style switch to Limits that logs no change but flips the leftover rule (carry to return). */
+	async function targetThenLimits(w: World, wire: EditWire) {
 		const edit = {
 			id: uuid(),
 			envelopeId: w.ids.Dining as string,
@@ -339,21 +394,53 @@ describe.each(["v1", "trpc"] as const)("undoChange over %s", (kind) => {
 				cadence: "MONTH" as const,
 			},
 		};
-		ok(await wire.setTarget(edit));
+		const done = ok(await wire.setTarget(edit));
+		// New amount: version 1.
+		expect(done.result.version).toBe(1);
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			leftoverRule: "CARRY",
+			version: 1,
 		});
-		// Switching to Limits flips every Monthly envelope on the old default (carry) to the new one (return), and logs no change.
 		await forUser(w.userId).apply(setStyleMutation, {
 			id: uuid(),
 			style: "LIMITS",
 			leftovers: "STYLE_DEFAULT",
 		});
+		// The switch logs no change row but moves the rule: version 2.
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			leftoverRule: "RETURN",
+			version: 2,
 		});
 		expect(await changeRows(w)).toHaveLength(1);
-		// No newer change row exists, so the undo goes ahead and puts back the rule it stored: carry.
+		return edit;
+	}
+
+	it("an undo that names the version it read is refused when a later target write that logged no change moved it (a style switch to Limits), and nothing changes", async () => {
+		const { w, wire } = await setup(kind);
+		const edit = await targetThenLimits(w, wire);
+		// The device read version 1 (the edit's answer); the switch made it 2.
+		expect(
+			wireOf(await wire.undoChange({ id: edit.id, expectedVersion: 1 })),
+		).toEqual(expected(kind, "changed"));
+		expect(await envelopeRow(w, "Dining")).toMatchObject({
+			leftoverRule: "RETURN",
+			version: 2,
+		});
+		expect(
+			(await changeRows(w)).map((r) => [r.id, r.undoneAt]),
+		).toEqual([[edit.id, null]]);
+		// Reading the envelope again (version 2) and asking again goes ahead: the undo writes carry back, now on purpose.
+		const done = ok(await wire.undoChange({ id: edit.id, expectedVersion: 2 }));
+		expect(done.result.version).toBe(3);
+		expect(await envelopeRow(w, "Dining")).toMatchObject({
+			leftoverRule: "CARRY",
+			version: 3,
+		});
+	});
+
+	it("an undo that names no version still goes ahead over that write (an online caller is unchanged: the guard is the device's)", async () => {
+		const { w, wire } = await setup(kind);
+		const edit = await targetThenLimits(w, wire);
 		ok(await wire.undoChange({ id: edit.id }));
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			leftoverRule: "CARRY",
@@ -484,7 +571,7 @@ describe("v1 idempotency replay of an envelope edit", () => {
 });
 
 describe("v1 undo token of an envelope edit", () => {
-	it("undoes a target once; a later edit of the envelope makes it a stale 409 (budget_undo_stale), where the direct route says 400 budget_invalid", async () => {
+	it("undoes a target once; a later edit of the envelope makes it a stale 409 (budget_undo_newer_first), where the direct route says 400 with the same reason", async () => {
 		const w = await arsWorld();
 		const wire = v1EditWire(w, mobileFrom(nextIp()));
 		const edit = bill(w);
@@ -494,7 +581,7 @@ describe("v1 undo token of an envelope edit", () => {
 		const stale = refused(await wire.undoToken(first.undo));
 		expect(stale.status).toBe(409);
 		expect(stale.code).toBe("conflict");
-		expect(stale.body.reason).toBe("budget_undo_stale");
+		expect(stale.body.reason).toBe("budget_undo_newer_first");
 		expect(says(stale)).toBe("undo the newer change to this envelope first");
 		expect(await envelopeRow(w, "Rent")).toMatchObject({ kind: "BILL" });
 		ok(await wire.undoToken(renamed.undo));
@@ -507,6 +594,8 @@ describe("v1 undo token of an envelope edit", () => {
 				changeId: edit.id,
 				kind: "SET_TARGET",
 				envelopeId: w.ids.Rent,
+				// The bill is 1, the rename 2, the rename's undo 3, this undo 4.
+				version: 4,
 			},
 		});
 		expect(await envelopeRow(w, "Rent")).toMatchObject({

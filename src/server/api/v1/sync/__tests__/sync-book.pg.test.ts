@@ -432,6 +432,7 @@ describe("book sync routes: first pull", () => {
 				"wealthAccountId",
 				"wealthDedicated",
 				"archivedAt",
+				"version",
 				"createdAt",
 				"updatedAt",
 			].sort(),

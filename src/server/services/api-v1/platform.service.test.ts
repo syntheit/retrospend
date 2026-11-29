@@ -10,7 +10,11 @@ const env = vi.hoisted(() => ({
 	ADVANCED_PROTECTION_ENABLED: false,
 	RECURRING_AUTO_POST: undefined as string | undefined,
 }));
-const flags = vi.hoisted(() => ({ categoryWrites: true, budgetMoves: true }));
+const flags = vi.hoisted(() => ({
+	categoryWrites: true,
+	budgetMoves: true,
+	envelopeEdits: true,
+}));
 vi.mock("~/env", () => ({ env }));
 vi.mock("~/server/services/category/category-writes", () => ({
 	get CATEGORY_WRITES() {
@@ -20,6 +24,11 @@ vi.mock("~/server/services/category/category-writes", () => ({
 vi.mock("~/server/services/envelope/budget-moves", () => ({
 	get BUDGET_MOVES() {
 		return flags.budgetMoves;
+	},
+}));
+vi.mock("~/server/services/envelope/envelope-edits", () => ({
+	get ENVELOPE_EDITS() {
+		return flags.envelopeEdits;
 	},
 }));
 vi.mock("~/server/db", () => ({ db: {} }));
@@ -105,6 +114,16 @@ describe("server-info features.autoPost", () => {
 		}
 	});
 
+	it("says whether envelope edits take expectedVersion, from ENVELOPE_EDITS and nowhere else", async () => {
+		expect((await getServerInfo(NO_PUSH)).features.envelopeEdits).toBe(true);
+		flags.envelopeEdits = false;
+		try {
+			expect((await getServerInfo(NO_PUSH)).features.envelopeEdits).toBe(false);
+		} finally {
+			flags.envelopeEdits = true;
+		}
+	});
+
 	it("leaves the other features alone", async () => {
 		env.ADVANCED_PROTECTION_ENABLED = true;
 		const info = await getServerInfo(NO_PUSH);
@@ -115,6 +134,7 @@ describe("server-info features.autoPost", () => {
 			wealthWrites: true,
 			categoryWrites: true,
 			budgetMoves: true,
+			envelopeEdits: true,
 		});
 		env.ADVANCED_PROTECTION_ENABLED = false;
 	});

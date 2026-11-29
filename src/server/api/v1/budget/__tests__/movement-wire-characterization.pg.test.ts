@@ -536,13 +536,14 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 					: ENVELOPE_REFUSAL[code].reason,
 			);
 		}
-		// The set is the five the stale rule has always named (hand-derived).
+		// The five the stale rule has always named, and the newest-only refusal (hand-derived).
 		expect([...STALE_UNDO].sort()).toEqual([
 			"ALREADY_UNDONE",
 			"BOOK_EXISTS",
 			"BOOK_IN_USE",
 			"ID_REUSED",
 			"INVALID",
+			"UNDO_NEWER_FIRST",
 		]);
 	});
 });
