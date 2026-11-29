@@ -45,7 +45,7 @@ export const serverInfoSchema = z
 				}),
 				envelopeEdits: z.boolean().optional().meta({
 					description:
-						"Whether envelope edits take `expectedVersion` (contract 1.20.0: set a target, update, and the undo of either; 409 budget_envelope_changed, and budget_undo_newer_first for an undo with a newer edit on top) and answer the envelope's `version`, which the sync envelope row carries too. A server before 1.20.0 leaves this out. An app books and queues these edits on the device only when this is true.",
+						"Whether envelope edits take `expectedVersion` (contract 1.20.0: set a target, update, and the undo of either; 409 budget_envelope_changed, and budget_undo_newer_first for an undo with a newer edit on top: 400 on a plain undo, 409 on an undo token) and answer the envelope's `version`, which the sync envelope row carries too. A server before 1.20.0 leaves this out. An app books and queues these edits on the device only when this is true.",
 				}),
 				budgetMoves: z.boolean().optional().meta({
 					description:

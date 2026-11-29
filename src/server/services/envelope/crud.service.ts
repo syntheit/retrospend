@@ -31,7 +31,7 @@ import {
 	writeAndList,
 } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
-import { assertEnvelopeVersion } from "./envelope-version";
+import { guardVersion } from "./envelope-version";
 import { forgetMonthViews } from "./month-read";
 import { type Snapshot, snapshot } from "./movement-state";
 import { checkTarget, targetColumns } from "./target-write";
@@ -149,6 +149,12 @@ export async function updateEnvelope(
 	now: Date,
 ): Promise<UpdateEnvelopeResult> {
 	const s = await begin(tx, userId, now);
+	await guardVersion(tx, {
+		envelopeId: input.envelopeId,
+		changeId: input.id,
+		expected: input.expectedVersion,
+		exists: s.loaded.row.envelopes.some((e) => e.id === input.envelopeId),
+	});
 	checkEnvelope(input.envelopeId, s);
 	const env = s.loaded.row.envelopes.find((e) => e.id === input.envelopeId);
 	if (!env) throw new EnvelopeError("NOT_FOUND", "no such envelope");
@@ -158,7 +164,6 @@ export async function updateEnvelope(
 	if (input.groupId !== undefined) checkGroup(s, input.groupId);
 	if (input.categoryIds) await checkCategories(tx, userId, input.categoryIds);
 	await assertNewChange(tx, input.id);
-	await assertEnvelopeVersion(tx, env.id, input.expectedVersion);
 	if (rename || regroup)
 		await tx.envelope.update({
 			where: { id: env.id },

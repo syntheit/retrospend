@@ -19,6 +19,7 @@ import {
 } from "~/server/services/envelope/crud.mutation";
 import { forUser } from "~/server/services/preview";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
+import { Prisma } from "~prisma";
 import {
 	changeRows,
 	type EditOutcome,
@@ -233,7 +234,7 @@ describe.each(["v1", "trpc"] as const)(
 			expect(fresh.result.version).toBe(2);
 		});
 
-		it("an envelope that is gone is the same refusal as another version", async () => {
+		it("an envelope that is gone is 404 not found, whatever version is named (there is nothing to read again)", async () => {
 			const { w, wire } = await setup(kind);
 			const spare = await adminDb.envelope.create({
 				data: {
@@ -244,9 +245,70 @@ describe.each(["v1", "trpc"] as const)(
 				},
 			});
 			await adminDb.envelope.delete({ where: { id: spare.id } });
-			// The engine finds the envelope first: gone is not found, whatever version is named.
 			const gone = await wire.setTarget(bill(spare.id, 0));
 			expect(refused(gone).status).toBe(404);
+		});
+
+		it("a write whose version is stale is a 409 even when the state it read would have refused it: archived, Wealth-linked or regrouped since the read", async () => {
+			const { w, wire } = await setup(kind);
+			const cash = await fixtureDb.assetAccount.create({
+				data: {
+					userId: w.userId,
+					name: "Cash",
+					type: "CASH",
+					currency: "ARS",
+					balance: new Prisma.Decimal("10"),
+				},
+			});
+			const dining = w.ids.Dining as string;
+			const rent = w.ids.Rent as string;
+			// Read at version 0; then the web archives Dining and links Rent to a Wealth account (each moves the version).
+			await adminDb.envelope.update({
+				where: { id: dining },
+				data: { archivedAt: new Date() },
+			});
+			await adminDb.envelope.update({
+				where: { id: rent },
+				data: { wealthAccountId: cash.id },
+			});
+			// Without a version the same writes are the permanent refusals they always were.
+			expect(refused(await wire.setTarget(bill(dining))).status).toBe(400);
+			expect(refused(await wire.setTarget(bill(rent))).status).toBe(400);
+			for (const [id, change] of [
+				[dining, bill(dining, 0)],
+				[rent, bill(rent, 0)],
+			] as const) {
+				const stale = await wire.setTarget(change);
+				expect(refused(stale).status, id).toBe(409);
+				expect(reasonOf(stale)).toBe("budget_envelope_changed");
+			}
+			// The same for an update: archived.
+			const upd = await wire.updateEnvelope(rename(dining, "Cafe", 0));
+			expect(refused(upd).status).toBe(409);
+			expect(reasonOf(upd)).toBe("budget_envelope_changed");
+			// A group deleted since the read: the edit names the group the envelope was in.
+			const spendingGroup = (await envelopeRow(w, "Spending"))
+				.groupId as string;
+			await adminDb.envelopeGroup.delete({ where: { id: spendingGroup } });
+			const spend = w.ids.Spending as string;
+			const regroup = await wire.updateEnvelope({
+				id: uuid(),
+				envelopeId: spend,
+				groupId: spendingGroup,
+				expectedVersion: 0,
+			});
+			expect(refused(regroup).status).toBe(409);
+			expect(reasonOf(regroup)).toBe("budget_envelope_changed");
+			expect(
+				refused(
+					await wire.updateEnvelope({
+						id: uuid(),
+						envelopeId: spend,
+						groupId: spendingGroup,
+					}),
+				).status,
+			).toBe(404);
+			expect(await changeRows(w)).toHaveLength(0);
 		});
 
 		it("a retry of an edit that already landed answers ID_REUSED, not envelope_changed: the id is checked first", async () => {

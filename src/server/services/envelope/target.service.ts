@@ -23,7 +23,7 @@ import { Prisma } from "~prisma";
 import { leftoverDefault } from "./book.service";
 import { begin } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
-import { assertEnvelopeVersion } from "./envelope-version";
+import { guardVersion } from "./envelope-version";
 import { restoreData, snapshotOf } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
 import { snapshot } from "./movement-state";
@@ -54,6 +54,12 @@ export async function setTarget(
 ): Promise<SetTargetResult> {
 	// Finished months close first, under the rules they had (B7); a kind change applies from the next close.
 	const s = await begin(tx, userId, now);
+	await guardVersion(tx, {
+		envelopeId: input.envelopeId,
+		changeId: input.id,
+		expected: input.expectedVersion,
+		exists: s.loaded.row.envelopes.some((e) => e.id === input.envelopeId),
+	});
 	checkEnvelope(input.envelopeId, s);
 	const env = s.loaded.row.envelopes.find((e) => e.id === input.envelopeId);
 	if (!env) throw new EnvelopeError("NOT_FOUND", "no such envelope");
@@ -74,7 +80,6 @@ export async function setTarget(
 		);
 	await checkTarget(tx, input.kind, input.target);
 	await assertNewChange(tx, input.id);
-	await assertEnvelopeVersion(tx, env.id, input.expectedVersion);
 	const previous = snapshotOf(env);
 	// Stored rules only count on Monthly envelopes, so entering Monthly takes the style's default.
 	const entersMonthly = input.kind === "MONTHLY" && env.kind !== "MONTHLY";
