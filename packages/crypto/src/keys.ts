@@ -16,7 +16,7 @@
 //       format.ts), one per collection and key version
 //
 // KDF contexts are 8 ASCII characters, ids stay below 2^31 (the native build
-// refuses more). "rs.ak.v1" is reserved for keys derived from AK later.
+// refuses more). "rs.ak.v1" holds the keys derived from AK (one id each, below).
 //
 // Wrapped key formats (raw bytes; callers encode with toBase64Url):
 //   symmetric  01 01 | nonce (24) | AEAD(wrapping key, plaintext = the 32-byte key)
@@ -73,10 +73,13 @@ export const ARGON2_CEILING: Argon2Params = {
 // another purpose or key. Existing labels are fixed by the vectors.
 export const CONTEXT_MASTER = "rs.mk.v1";
 export const CONTEXT_RECOVERY = "rs.rk.v1";
+export const CONTEXT_ACCOUNT = "rs.ak.v1";
 export const SUBKEY_AUTH = 1;
 export const SUBKEY_PASSWORD_WRAP = 2;
 export const SUBKEY_RECOVERY_WRAP = 1;
 export const SUBKEY_RECOVERY_AUTH = 2;
+/** The key that names frozen values (frozen-values.ts); the id is never reused for another key. */
+export const SUBKEY_FROZEN_VALUE_ID = 1;
 
 export const SYMMETRIC_ROLES = [
 	"ak-password",
@@ -117,10 +120,12 @@ export function checkArgon2Params(params: Argon2Params): Argon2Params {
 	return params;
 }
 
-/** NFKC, then UTF-8 without TextEncoder so every runtime gives the same bytes. */
-function passwordBytes(password: string): Uint8Array {
-	if (typeof password !== "string") bad();
-	const text = password.normalize("NFKC");
+/**
+ * UTF-8 without TextEncoder so every runtime gives the same bytes; `invalid_input`
+ * for a lone surrogate. The one encoder: a password and the frozen value id both use it.
+ */
+export function utf8Bytes(text: string): Uint8Array {
+	if (typeof text !== "string") bad();
 	const buffer = new Uint8Array(text.length * 3);
 	let n = 0;
 	for (const ch of text) {
@@ -146,6 +151,10 @@ function passwordBytes(password: string): Uint8Array {
 	return out;
 }
 
+/** NFKC, then UTF-8. */
+const passwordBytes = (password: string): Uint8Array =>
+	utf8Bytes(typeof password === "string" ? password.normalize("NFKC") : bad());
+
 /**
  * The master key. `params` come from the server with the salt, so they are
  * checked first: a hostile server must not be able to make the auth key (and
@@ -165,6 +174,20 @@ export function deriveMasterKey(
 	} finally {
 		p.wipe(bytes);
 	}
+}
+
+/**
+ * The key that names frozen values: the same on every device that holds the
+ * account key. It derives from AK, so a future AK rotation must re-key the
+ * frozen value ids (or carry the old id key): otherwise every sealed value
+ * reads as missing and is valued again at today's rate.
+ */
+export function frozenValueIdKey(
+	p: Primitives,
+	accountKey: Uint8Array,
+): Uint8Array {
+	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
+	return p.kdfDerive(accountKey, SUBKEY_FROZEN_VALUE_ID, CONTEXT_ACCOUNT);
 }
 
 export function masterSubkeys(p: Primitives, masterKey: Uint8Array) {

@@ -1,8 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { VAULT_ENTITIES } from "@retrospend/crypto/vault-entities";
 import {
 	createFakeSealer,
-	EXPENSES_COLLECTION,
-	EXPENSES_ENTITY,
 	FakeVault,
 	fakeVaultTransport,
 	openFake,
@@ -349,8 +348,8 @@ export function vaultHarness(): Harness {
 		vault.write(key, [
 			{
 				id,
-				collectionId: EXPENSES_COLLECTION,
-				entity: EXPENSES_ENTITY,
+				collectionId: VAULT_ENTITIES.expense.collectionId,
+				entity: VAULT_ENTITIES.expense.entity,
 				baseVersion,
 				ciphertext: plain === null ? null : sealer.seal(plain, baseVersion + 1),
 			},

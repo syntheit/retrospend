@@ -89,11 +89,7 @@ interface Pending {
 }
 
 /** Active rules of the book, oldest first. */
-export async function activeRules(
-	tx: Tx,
-	bookId: string,
-	H: string,
-) {
+export async function activeRules(tx: Tx, bookId: string, H: string) {
 	const rows = await tx.incomeRule.findMany({
 		where: { bookId, active: true, archivedAt: null },
 		orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
@@ -164,10 +160,7 @@ async function pendingFor(
  * A row as the allocator reads it: valued and dated by the load's valuer,
  * its title as the client opened it (Postgres cannot match a sealed title).
  */
-export function moneyInRow(
-	loaded: LoadedBook,
-	r: IncomeRow,
-): MoneyInWithMonth {
+export function moneyInRow(loaded: LoadedBook, r: IncomeRow): MoneyInWithMonth {
 	const { date, month } = loaded.valuer.dated(r.date);
 	return {
 		id: r.id,
@@ -180,7 +173,9 @@ export function moneyInRow(
 		templateId: r.recurringTemplateId,
 		title: r.title,
 		currency: r.currency,
-		bookValue: isBudgetIncome(r) ? loaded.valuer.value(r, date, month) : 0,
+		bookValue: isBudgetIncome(r)
+			? loaded.valuer.value(r, date, month, "own")
+			: 0,
 		createdAtMs: r.createdAt.getTime(),
 		month,
 	};

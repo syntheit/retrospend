@@ -83,7 +83,7 @@ async function spendingBefore(
 	] as const)
 		for (const r of rows) {
 			const { date, month } = loaded.valuer.dated(r.date);
-			const v = loaded.valuer.value(r, date, month);
+			const v = loaded.valuer.value(r, date, month, "own");
 			if (v === null) continue;
 			const env =
 				(r.categoryId && link.get(r.categoryId)) ||

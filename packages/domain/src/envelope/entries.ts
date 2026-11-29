@@ -11,7 +11,7 @@ import type { ActivityEntry, MoneyInEntry, MovementEntry } from "./engine";
 import { dec, toMinor } from "./units";
 import type { Valuer } from "./valuer";
 
-export { frozenKey, Valuer } from "./valuer";
+export { frozenKey, rowIdOfFrozenKey, Valuer } from "./valuer";
 
 export interface ValuedRow {
 	id: string;
@@ -77,7 +77,7 @@ export function moneyInEntries(
 	const out: MoneyInEntry[] = [];
 	for (const r of rows) {
 		const { date, month } = v.dated(r.date);
-		const minor = v.value(r, date, month);
+		const minor = v.value(r, date, month, "own");
 		if (minor === null) continue;
 		out.push({
 			id: r.id,
@@ -161,7 +161,7 @@ export function activityEntries(
 	const out: ActivityEntry[] = [];
 	const push = (r: ExpenseRow, sign: 1 | -1, source: "SPENT" | "REFUND") => {
 		const { date, month } = v.dated(r.date);
-		const minor = v.value(r, date, month);
+		const minor = v.value(r, date, month, "own");
 		if (minor === null) return;
 		out.push({
 			id: r.id,
@@ -189,6 +189,7 @@ export function activityEntries(
 			},
 			date,
 			month,
+			"share",
 		);
 		if (minor === null) continue;
 		out.push({

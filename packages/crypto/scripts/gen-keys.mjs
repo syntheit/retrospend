@@ -472,12 +472,59 @@ const fingerprints = [
 	};
 });
 
+// Frozen value ids (src/frozen-values.ts), from the format text at the top of
+// that file: the id key is kdf(AK, 1, "rs.ak.v1"), the message is each text's
+// UTF-8 length as 4 bytes big endian, then the bytes, for the book id and then
+// the frozen key; the id is the unpadded base64url of keyed BLAKE2b-256.
+const frozenAk = seq(32, 0x30);
+const frozenIdKey = kdf(frozenAk, 1, "rs.ak.v1");
+const frozenMessage = (bookId, key) =>
+	Buffer.concat(
+		[bookId, key].map((t) => {
+			const bytes = Buffer.from(t, "utf8");
+			const len = Buffer.alloc(4);
+			len.writeUInt32BE(bytes.length);
+			return Buffer.concat([len, bytes]);
+		}),
+	);
+const frozenCases = [
+	[
+		"own row",
+		"clbook0000000000000000001",
+		"clexp00000000000000000001|USD|12.5|12.5|2026-11-06|blue",
+	],
+	[
+		"no USD value, default rate type",
+		"7f1c2b3a-0d4e-4c6f-9a8b-112233445566",
+		"0c5b3f0e-8f7a-4f3e-b1c0-aabbccddeeff|EUR|100|||official",
+	],
+	["a bar inside the book id", "a|b", "c"],
+	["the same text, split the other way", "a", "b|c"],
+	["non-ASCII text", "book-é", "id|€|1|1|2026-11-06|mep😀"],
+].map(([name, bookId, key]) => {
+	const message = frozenMessage(bookId, key);
+	return {
+		name,
+		bookId,
+		key,
+		message: hex(message),
+		id: Buffer.from(
+			unhex(blake2b(hex(message), 32, { key: frozenIdKey })),
+		).toString("base64url"),
+	};
+});
+const frozenValues = {
+	accountKey: frozenAk,
+	idKey: frozenIdKey,
+	ids: frozenCases,
+};
+
 const about =
 	"Known answers for the key hierarchy (@retrospend/crypto src/keys.ts), spike section 4.4. Regenerate with packages/crypto/scripts/gen-keys.mjs, which uses no libsodium and none of keys.ts.";
 const source =
 	"packages/crypto/scripts/gen-keys.mjs: node:crypto Argon2id, X25519 and ChaCha20-Poly1305; python3 hashlib.blake2b; hand HChaCha20, Salsa20 and Poly1305; own GF(32) check symbols and proquint. Self-checked against RFC 9106, RFC 7693, the proquint reference examples and the F1 vectors.";
 writeFileSync(
 	new URL("../vectors/keys.vectors.json", import.meta.url),
-	`${JSON.stringify({ about, source, masters, recoveryKeys, symmetricWraps, boxWraps, fingerprints, proquint: published }, null, "\t")}\n`,
+	`${JSON.stringify({ about, source, masters, recoveryKeys, symmetricWraps, boxWraps, fingerprints, proquint: published, frozenValues }, null, "\t")}\n`,
 );
 console.log("wrote key vectors");

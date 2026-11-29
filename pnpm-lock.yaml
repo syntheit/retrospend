@@ -607,6 +607,9 @@ importers:
       '@retrospend/api-contract':
         specifier: workspace:*
         version: link:../api-contract
+      '@retrospend/crypto':
+        specifier: workspace:*
+        version: link:../crypto
       '@retrospend/domain':
         specifier: workspace:*
         version: link:../domain

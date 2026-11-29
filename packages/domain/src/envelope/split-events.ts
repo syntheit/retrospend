@@ -133,6 +133,7 @@ function bookValue(
 		{ id, amount, currency, amountInUSD: shareUsd(amount, rate, currency) },
 		at.date,
 		at.month,
+		"splitEvent",
 	);
 }
 

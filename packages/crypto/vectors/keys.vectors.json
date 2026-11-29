@@ -194,5 +194,46 @@
 		"d844e815": "todah-vobij",
 		"c6518188": "sinid-makam",
 		"0c6e6ecc": "budov-kuras"
+	},
+	"frozenValues": {
+		"accountKey": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+		"idKey": "1b718debbb6c60a087f7ee50c3511a01947c21ae9f320852e1582e7bb63c9944",
+		"ids": [
+			{
+				"name": "own row",
+				"bookId": "clbook0000000000000000001",
+				"key": "clexp00000000000000000001|USD|12.5|12.5|2026-11-06|blue",
+				"message": "00000019636c626f6f6b3030303030303030303030303030303030303100000037636c65787030303030303030303030303030303030303030317c5553447c31322e357c31322e357c323032362d31312d30367c626c7565",
+				"id": "ozee2X-HpBC10wQMmRsrjM2ehf_fyFK0gvT3AgVZrog"
+			},
+			{
+				"name": "no USD value, default rate type",
+				"bookId": "7f1c2b3a-0d4e-4c6f-9a8b-112233445566",
+				"key": "0c5b3f0e-8f7a-4f3e-b1c0-aabbccddeeff|EUR|100|||official",
+				"message": "0000002437663163326233612d306434652d346336662d396138622d3131323233333434353536360000003730633562336630652d386637612d346633652d623163302d6161626263636464656566667c4555527c3130307c7c7c6f6666696369616c",
+				"id": "jobdbsn0s8BDljr1XSbwtPsXRObM06T95IkgKMRcYO8"
+			},
+			{
+				"name": "a bar inside the book id",
+				"bookId": "a|b",
+				"key": "c",
+				"message": "00000003617c620000000163",
+				"id": "qi4LvlHPqeI-F_dg52BOZ0y-_aM7lhcL2p_hB4S0BIc"
+			},
+			{
+				"name": "the same text, split the other way",
+				"bookId": "a",
+				"key": "b|c",
+				"message": "000000016100000003627c63",
+				"id": "JSzfFTR9Is0DnzK7NqIbd8GES5Stwnui2if8ktqq-TU"
+			},
+			{
+				"name": "non-ASCII text",
+				"bookId": "book-é",
+				"key": "id|€|1|1|2026-11-06|mep😀",
+				"message": "00000007626f6f6b2dc3a90000001d69647ce282ac7c317c317c323032362d31312d30367c6d6570f09f9880",
+				"id": "O-AhVLoLIG1DlSDADSJZEmwxEmHeuxBjs7at6P1Vz4k"
+			}
+		]
 	}
 }
