@@ -451,6 +451,27 @@ describe("the refusals come in the server's order", () => {
 			code: "INVALID",
 			message: "an envelope linked to a Wealth account stays a savings goal",
 		});
+		// Both rules refuse (a MONTHLY target on a BILL kind, on Everything else): the envelope's own rule speaks first.
+		const both: EnvelopeOp = {
+			kind: "setTarget",
+			body: {
+				id: ID(4),
+				envelopeId: "spending",
+				kind: "BILL",
+				target: {
+					kind: "MONTHLY",
+					amount: "1.00",
+					mode: "REFILL",
+					cadence: "MONTH",
+				},
+			},
+		};
+		expect(await refusal(both)).toMatchObject({
+			message: "Everything else is a Monthly or No target envelope",
+		});
+		expect(
+			await refusal({ ...both, body: { ...both.body, envelopeId: "dining" } } as EnvelopeOp),
+		).toMatchObject({ message: "a MONTHLY target needs a BILL envelope" });
 		// A MONTHLY kind with a bill target: the shape is refused before the unknown template.
 		const mismatch: EnvelopeOp = {
 			kind: "setTarget",
