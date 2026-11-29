@@ -161,7 +161,7 @@ describe("a queued delete under the device flag", () => {
 		expect(onDeleted).not.toHaveBeenCalled();
 	});
 
-	it("says it is still sending only when a send of the row began", async () => {
+	it("a row left sending by a crash does not block a delete: it chains behind it", async () => {
 		world.api = client("offline");
 		mockWrites.mockReturnValue(writesBase(PULLED));
 		await world.local.outbox.enqueue({
@@ -179,9 +179,7 @@ describe("a queued delete under the device flag", () => {
 		const [, queuedDelete] = await world.local.outbox.all();
 		await world.local.outbox.markSending(String(queuedDelete?.clientId));
 		await remove();
-		expect(lastToast().message).toBe(
-			"This expense is still sending. Try again in a moment.",
-		);
-		expect(await world.local.outbox.all()).toHaveLength(2);
+		expect(lastToast().message).not.toContain("still sending");
+		expect(await world.local.outbox.all()).toHaveLength(3);
 	});
 });

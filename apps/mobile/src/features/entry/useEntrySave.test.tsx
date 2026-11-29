@@ -533,7 +533,7 @@ describe("Save an edit", () => {
 			expect(onDone).not.toHaveBeenCalled();
 		});
 
-		it("says it is still sending only when a send of the row began", async () => {
+		it("a row left sending by a crash does not block an edit: it chains behind it", async () => {
 			mockDeviceWrites.mockReturnValue(deviceWith("v1"));
 			const { api } = fakeApi();
 			const { add } = await setup(editOf("JPY", "1,500"), {
@@ -550,9 +550,8 @@ describe("Save an edit", () => {
 			});
 			await world.local.outbox.markSending("c1");
 			await add();
-			expect(lastToast().message).toBe(
-				"This expense is still sending. Try again in a moment.",
-			);
+			expect(lastToast().message).not.toContain("still sending");
+			expect(await world.local.outbox.all()).toHaveLength(2);
 		});
 	});
 });
