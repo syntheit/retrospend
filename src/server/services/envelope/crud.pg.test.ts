@@ -460,7 +460,7 @@ describe("undo that would trample a later edit", () => {
 		});
 		await expect(
 			forUser(b.user.id).apply(undoChangeMutation, { id: first }),
-		).rejects.toMatchObject({ code: "INVALID" });
+		).rejects.toMatchObject({ code: "UNDO_NEWER_FIRST" });
 		// Nothing moved: the category is still with Spending.
 		const m = await getMonth(b.user.id);
 		expect(rowOf(m, b.id.Spending)?.categoryIds).toEqual([b.dining]);

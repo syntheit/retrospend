@@ -100,6 +100,7 @@ export function toSyncEnvelope(row: SyncRow<"envelope">): SyncEnvelopeDto {
 		wealthAccountId: row.wealthAccountId,
 		wealthDedicated: row.wealthDedicated,
 		archivedAt: instantOrNull(row.archivedAt),
+		version: row.version,
 		createdAt: instant(row.createdAt),
 		updatedAt: instant(row.updatedAt),
 	};

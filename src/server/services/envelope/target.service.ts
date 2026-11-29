@@ -23,6 +23,7 @@ import { Prisma } from "~prisma";
 import { leftoverDefault } from "./book.service";
 import { begin } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
+import { guardVersion } from "./envelope-version";
 import { restoreData, snapshotOf } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
 import { snapshot } from "./movement-state";
@@ -53,6 +54,12 @@ export async function setTarget(
 ): Promise<SetTargetResult> {
 	// Finished months close first, under the rules they had (B7); a kind change applies from the next close.
 	const s = await begin(tx, userId, now);
+	await guardVersion(tx, {
+		envelopeId: input.envelopeId,
+		changeId: input.id,
+		expected: input.expectedVersion,
+		exists: s.loaded.row.envelopes.some((e) => e.id === input.envelopeId),
+	});
 	checkEnvelope(input.envelopeId, s);
 	const env = s.loaded.row.envelopes.find((e) => e.id === input.envelopeId);
 	if (!env) throw new EnvelopeError("NOT_FOUND", "no such envelope");
@@ -92,6 +99,7 @@ export async function setTarget(
 		},
 	});
 	await recordChange(tx, {
+		now,
 		id: input.id,
 		bookId: s.loaded.row.id,
 		userId,
@@ -116,6 +124,7 @@ export async function setTarget(
 		typed: typedOf(input, H),
 		inBook: inBook === null ? null : { minor: inBook, currency: H },
 		incomplete: view?.targetIncomplete ?? false,
+		version: fresh.version,
 	};
 }
 
@@ -128,6 +137,8 @@ export async function restoreTarget(
 		leftoverRule: "CARRY" | "RETURN" | "SWEEP";
 		leftoverSweepToId: string | null;
 	},
+	/** More to write in the same statement (the undo of a combine puts the stayer's name back with it). */
+	also: Prisma.EnvelopeUncheckedUpdateInput = {},
 ) {
 	await tx.envelope.update({
 		where: { id: envelopeId },
@@ -136,6 +147,7 @@ export async function restoreTarget(
 			leftoverRule: before.leftoverRule,
 			leftoverSweepToId: before.leftoverSweepToId,
 			limitUndo: Prisma.DbNull,
+			...also,
 		},
 	});
 	forgetMonthViews(tx);

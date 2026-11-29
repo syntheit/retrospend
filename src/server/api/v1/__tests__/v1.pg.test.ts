@@ -501,6 +501,7 @@ describe("/api/v1 on Postgres", () => {
 				wealthWrites: true,
 				categoryWrites: true,
 				budgetMoves: true,
+				envelopeEdits: true,
 			});
 		});
 	});

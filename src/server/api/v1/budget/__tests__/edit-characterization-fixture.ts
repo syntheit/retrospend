@@ -46,7 +46,7 @@ export interface EditWire {
 	name: "v1" | "trpc";
 	setTarget(i: SetTargetInput): Promise<EditOutcome>;
 	updateEnvelope(i: UpdateEnvelopeInput): Promise<EditOutcome>;
-	undoChange(i: { id: string }): Promise<EditOutcome>;
+	undoChange(i: { id: string; expectedVersion?: number }): Promise<EditOutcome>;
 	/** The v1 token route (POST /budget/undo); on tRPC the same undo is undoChange. */
 	undoToken(token: unknown): Promise<EditOutcome>;
 	previewSetTarget(i: SetTargetInput): Promise<Record<string, unknown>>;
@@ -110,7 +110,14 @@ export function v1EditWire(
 		name: "v1",
 		setTarget: (i) => write("POST", targetPath(i), i),
 		updateEnvelope: (i) => write("PATCH", updatePath(i), i),
-		undoChange: (i) => write("POST", `/budget/changes/${i.id}/undo`, {}),
+		undoChange: (i) =>
+			write(
+				"POST",
+				`/budget/changes/${i.id}/undo`,
+				i.expectedVersion === undefined
+					? {}
+					: { expectedVersion: i.expectedVersion },
+			),
 		undoToken: (token) => write("POST", "/budget/undo", { token }),
 		previewSetTarget: (i) => preview(targetPath(i), i),
 		previewUpdateEnvelope: (i) => preview(updatePath(i), i),

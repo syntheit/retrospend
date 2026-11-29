@@ -215,7 +215,7 @@ describe("set a target", () => {
 		);
 		await expect(
 			forUser(b.user.id).apply(undoChangeMutation, { id: first }),
-		).rejects.toMatchObject({ code: "INVALID" });
+		).rejects.toMatchObject({ code: "UNDO_NEWER_FIRST" });
 		await forUser(b.user.id).apply(undoChangeMutation, { id: second });
 		await forUser(b.user.id).apply(undoChangeMutation, { id: first });
 	});

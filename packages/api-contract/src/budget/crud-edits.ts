@@ -1,4 +1,4 @@
-/** Envelope edits: targets, create, update, combine, archive, starting money, undo. The web re-exports the outputs; the inputs it writes itself are kept equal by a test. */
+/** Envelope edits: targets, create, update, combine, archive, starting money, undo. The web re-exports the outputs and the update and undo inputs; its target input (minor units) is built over the one setTarget wrapper below. What is still written twice is kept equal by a test. */
 import * as z from "zod";
 import { moneySchema } from "../common/money";
 import { userText } from "../common/user-text";
@@ -32,20 +32,54 @@ export const changeIdSchema = z.object({
 	id: clientIdSchema,
 });
 
+/** An envelope's version: it moves when the envelope's kind, target, group, order, icon, color, leftover rule, Wealth link or archive state changes, and when a rename or an undo of one is written. */
+export const envelopeVersionSchema = z.int().min(0).meta({
+	description:
+		"The envelope's version. It moves when its kind, target, group, order, icon, color, leftover rule, Wealth link or archive state changes, and on a rename.",
+});
+
+/** The guard an envelope edit sends: the version it read, refused with 409 budget_envelope_changed when the envelope moved. */
+export const envelopeExpectedVersionSchema = envelopeVersionSchema
+	.optional()
+	.meta({
+		description:
+			"The `version` you last read. If the envelope has another version now, the answer is 409 with reason budget_envelope_changed and nothing is written. Left out, nothing is checked.",
+	});
+
 // ── Target ──────────────────────────────────────────────────────────────────
+
+/**
+ * What a set-target input holds besides the target itself, and its one cross
+ * rule, written once. The contract's own target is decimal text; the web's is
+ * minor units (the same shape with `<name>Minor`), so each builds its input
+ * as `changeIdSchema.extend({ ...setTargetFields, target: <its target>.nullable() }).refine(...setTargetRule)`.
+ */
+export const setTargetFields = {
+	envelopeId: idSchema,
+	/** What it is for. NONE has no target; the others take the matching target input. */
+	kind: envelopeKindSchema,
+	expectedVersion: envelopeExpectedVersionSchema,
+};
+
+/** `.refine(...setTargetRule)`: No target goes with kind NONE, every other kind takes one. */
+export const setTargetRule: [
+	(v: { kind: string; target: unknown }) => boolean,
+	{ message: string; path: string[] },
+] = [
+	(v) => (v.kind === "NONE") === (v.target === null),
+	{
+		message: "No target takes no target input, every other kind takes one",
+		path: ["target"],
+	},
+];
 
 export const setTargetInputSchema = changeIdSchema
 	.extend({
-		envelopeId: idSchema,
-		/** What it is for. NONE has no target; the others take the matching target input. */
-		kind: envelopeKindSchema,
+		...setTargetFields,
 		/** Monthly: amount, mode, cadence. Bill: amount, due date, repeat, or follows a recurring expense or a debt. Savings: any two of amount, date, monthly. A foreign `currency` stays as typed (D25). */
 		target: targetInputSchema.nullable(),
 	})
-	.refine((v) => (v.kind === "NONE") === (v.target === null), {
-		message: "No target takes no target input, every other kind takes one",
-		path: ["target"],
-	});
+	.refine(...setTargetRule);
 
 export const setTargetResultSchema = z.object({
 	changeId: idSchema,
@@ -60,6 +94,8 @@ export const setTargetResultSchema = z.object({
 	inBook: moneySchema.nullable(),
 	/** A foreign target with no rate today (R14): the need reads 0 and says so. */
 	incomplete: z.boolean(),
+	/** The envelope's version after the write. */
+	version: envelopeVersionSchema,
 });
 
 // ── Create, update, combine, archive ───────────────────────────────────────
@@ -94,11 +130,13 @@ export const createEnvelopeResultSchema = movementResultSchema.extend({
 export const updateEnvelopeInputSchema = changeIdSchema
 	.extend({
 		envelopeId: idSchema,
+		/** Send it only when it changed: a name that is present is a rename and moves the version, even when it equals the stored one. */
 		name: userText("envelope.name", 64).optional(),
 		/** null: out of its group. */
 		groupId: idSchema.nullable().optional(),
 		/** The full list of categories it covers. */
 		categoryIds: z.array(idSchema).max(200).optional(),
+		expectedVersion: envelopeExpectedVersionSchema,
 	})
 	.refine(
 		(v) =>
@@ -116,6 +154,8 @@ export const updateEnvelopeResultSchema = movementResultSchema.extend({
 		.object({ from: idSchema.nullable(), to: idSchema.nullable() })
 		.nullable(),
 	left: z.array(leftChangeSchema),
+	/** The envelope's version after the write. */
+	version: envelopeVersionSchema,
 });
 
 export const mergeEnvelopesInputSchema = changeIdSchema
@@ -199,6 +239,8 @@ export const confirmStartingMoneyResultSchema = z.object({
 export const undoChangeInputSchema = z.object({
 	/** The id of the edit to undo (the `changeId` it returned). */
 	id: idSchema,
+	/** For the undo of a target or an update only (ignored for the other kinds): the version you last read of the envelope, not the one the edit left. A newer version is refused with 409 budget_envelope_changed, so the undo never writes over a change the edit's own record does not know. */
+	expectedVersion: envelopeExpectedVersionSchema,
 });
 
 export const undoChangeResultSchema = movementResultSchema.extend({
@@ -212,4 +254,6 @@ export const undoChangeResultSchema = movementResultSchema.extend({
 		"CONFIRM_STARTING_MONEY",
 	]),
 	envelopeId: idSchema.nullable(),
+	/** The envelope's version after the undo; null when the undo deleted it or the edit had no envelope. */
+	version: envelopeVersionSchema.nullable(),
 });

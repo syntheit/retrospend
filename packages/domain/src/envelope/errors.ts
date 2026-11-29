@@ -17,7 +17,11 @@ export type EnvelopeErrorCode =
 	/** A new plan while another plan is open for its month. */
 	| "DRAFT_OPEN"
 	/** Taking back a set-up after the budget holds work of its own. */
-	| "BOOK_IN_USE";
+	| "BOOK_IN_USE"
+	/** A write that named the version it read, and the envelope has another now (or is gone). Nothing was written. */
+	| "ENVELOPE_CHANGED"
+	/** Undoing an edit while a newer edit of the same envelope is not undone yet. */
+	| "UNDO_NEWER_FIRST";
 
 export class EnvelopeError extends Error {
 	constructor(

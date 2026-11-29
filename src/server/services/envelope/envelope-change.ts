@@ -92,6 +92,24 @@ export async function assertNewChange(tx: Tx, id: string) {
 		);
 }
 
+/**
+ * The stamp the next edit of a book gets: `now`, or one millisecond after the
+ * newest edit when that is not earlier. Two edits made in one millisecond
+ * (a device sends its queue back to back) still have an order, which is the
+ * order newerChanges and the newest-only undo read. Edits of a book run one
+ * at a time under its lock (`begin`), so the newest stamp read here is final.
+ */
+async function nextStamp(tx: Tx, bookId: string, now: Date) {
+	const last = await tx.envelopeChange.findFirst({
+		where: { bookId },
+		orderBy: { createdAt: "desc" },
+		select: { createdAt: true },
+	});
+	return last && last.createdAt.getTime() >= now.getTime()
+		? new Date(last.createdAt.getTime() + 1)
+		: now;
+}
+
 export async function recordChange<K extends ChangeKind>(
 	tx: Tx,
 	p: {
@@ -102,10 +120,12 @@ export async function recordChange<K extends ChangeKind>(
 		envelopeId: string | null;
 		previousName?: string;
 		before: Before<K>;
+		now: Date;
 	},
 ) {
 	await tx.envelopeChange.create({
 		data: {
+			createdAt: await nextStamp(tx, p.bookId, p.now),
 			id: p.id,
 			bookId: p.bookId,
 			kind: p.kind,

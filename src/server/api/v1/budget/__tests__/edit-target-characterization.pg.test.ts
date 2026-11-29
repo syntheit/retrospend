@@ -157,6 +157,7 @@ describe.each(["v1", "trpc"] as const)("setTarget over %s", (kind) => {
 			typed: ars(1_200_000),
 			inBook: ars(1_200_000),
 			incomplete: false,
+			version: 2,
 		});
 		expect(
 			await monthView(w).then((m) => rowOf(m, rent)?.target),
@@ -209,6 +210,7 @@ describe.each(["v1", "trpc"] as const)("setTarget over %s", (kind) => {
 			typed: null,
 			inBook: ars(300_000),
 			incomplete: false,
+			version: 3,
 		});
 		expect(await bills(w)).toMatchObject({ billsShort: 150_000 });
 
@@ -244,6 +246,7 @@ describe.each(["v1", "trpc"] as const)("setTarget over %s", (kind) => {
 			typed: null,
 			inBook: ars(500_000),
 			incomplete: false,
+			version: 4,
 		});
 		expect(
 			await monthView(w).then((m) => rowOf(m, rent)?.target),
@@ -280,6 +283,7 @@ describe.each(["v1", "trpc"] as const)("setTarget over %s", (kind) => {
 			typed: ars(5_000_000),
 			inBook: ars(5_000_000),
 			incomplete: false,
+			version: 5,
 		});
 		expect(
 			await monthView(w).then((m) => rowOf(m, rent)?.target),
@@ -301,6 +305,7 @@ describe.each(["v1", "trpc"] as const)("setTarget over %s", (kind) => {
 			typed: null,
 			inBook: null,
 			incomplete: false,
+			version: 6,
 		});
 		expect(await monthView(w).then((m) => rowOf(m, rent)?.target)).toBeNull();
 		expect(await bills(w)).toEqual({
@@ -331,6 +336,7 @@ describe.each(["v1", "trpc"] as const)("setTarget over %s", (kind) => {
 			typed: ars(80_000),
 			inBook: ars(80_000),
 			incomplete: false,
+			version: 7,
 		});
 		expect(await envelopeRow(w, "Rent")).toMatchObject({
 			kind: "MONTHLY",
@@ -388,6 +394,8 @@ describe.each(["v1", "trpc"] as const)("setTarget over %s", (kind) => {
 			typed: ars(10_000_000),
 			inBook: ars(10_000_000),
 			incomplete: false,
+			// The rule switch above is version 1; the new amount is 2.
+			version: 2,
 		});
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			leftoverRule: "RETURN",

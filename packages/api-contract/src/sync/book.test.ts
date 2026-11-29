@@ -77,6 +77,7 @@ const envelope = {
 	leftoverSweepToId: "e2",
 	wealthAccountId: null,
 	wealthDedicated: false,
+	version: 3,
 	archivedAt: null,
 	createdAt: at,
 	updatedAt: at,

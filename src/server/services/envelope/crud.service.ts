@@ -31,6 +31,7 @@ import {
 	writeAndList,
 } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
+import { guardVersion } from "./envelope-version";
 import { forgetMonthViews } from "./month-read";
 import { type Snapshot, snapshot } from "./movement-state";
 import { checkTarget, targetColumns } from "./target-write";
@@ -109,6 +110,7 @@ export async function createEnvelope(
 		touched: [input.id, ...routed.flatMap((r) => (r.from ? [r.from] : []))],
 	});
 	await recordChange(tx, {
+		now,
 		id: input.id,
 		bookId: book.id,
 		userId,
@@ -147,11 +149,18 @@ export async function updateEnvelope(
 	now: Date,
 ): Promise<UpdateEnvelopeResult> {
 	const s = await begin(tx, userId, now);
+	await guardVersion(tx, {
+		envelopeId: input.envelopeId,
+		changeId: input.id,
+		expected: input.expectedVersion,
+		exists: s.loaded.row.envelopes.some((e) => e.id === input.envelopeId),
+	});
 	checkEnvelope(input.envelopeId, s);
 	const env = s.loaded.row.envelopes.find((e) => e.id === input.envelopeId);
 	if (!env) throw new EnvelopeError("NOT_FOUND", "no such envelope");
 	const regroup = input.groupId !== undefined && input.groupId !== env.groupId;
-	const rename = input.name !== undefined && input.name !== env.name;
+	// A name that is present is a rename: the stored name is sealed text, so it is never compared (M3 rule).
+	const rename = input.name !== undefined;
 	if (input.groupId !== undefined) checkGroup(s, input.groupId);
 	if (input.categoryIds) await checkCategories(tx, userId, input.categoryIds);
 	await assertNewChange(tx, input.id);
@@ -159,7 +168,8 @@ export async function updateEnvelope(
 		await tx.envelope.update({
 			where: { id: env.id },
 			data: {
-				...(rename ? { name: input.name } : {}),
+				// The version moves in this statement; a regroup in it is not a second step (the trigger sees OLD + 1 already).
+				...(rename ? { name: input.name, version: { increment: 1 } } : {}),
 				...(regroup ? { groupId: input.groupId, sortOrder: nextOrder(s) } : {}),
 			},
 		});
@@ -179,6 +189,7 @@ export async function updateEnvelope(
 		],
 	});
 	await recordChange(tx, {
+		now,
 		id: input.id,
 		bookId: s.loaded.row.id,
 		userId,
@@ -193,6 +204,10 @@ export async function updateEnvelope(
 		},
 	});
 	forgetMonthViews(tx);
+	const { version } = await tx.envelope.findUniqueOrThrow({
+		where: { id: env.id },
+		select: { version: true },
+	});
 	return {
 		...done.moved,
 		changeId: input.id,
@@ -203,5 +218,6 @@ export async function updateEnvelope(
 			? { from: env.groupId, to: input.groupId as string | null }
 			: null,
 		left: done.left,
+		version,
 	};
 }

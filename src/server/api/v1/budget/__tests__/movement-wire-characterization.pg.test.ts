@@ -33,11 +33,11 @@ import { createCallerFactory, createTRPCRouter } from "~/server/api/trpc";
 import { toProblem } from "~/server/api/v1/core/serve";
 import { encodeProblem } from "~/server/api/v1/errors";
 import { withEnvelopeErrors } from "~/server/services/api-v1/budget/serve";
+import { staleAsConflict } from "~/server/services/api-v1/stale";
 import {
 	seedUser,
 	setupInput,
 } from "~/server/services/envelope/__tests__/pg-fixture";
-import { staleAsConflict } from "~/server/services/api-v1/stale";
 import {
 	ENVELOPE_REFUSAL,
 	STALE_UNDO,
@@ -404,6 +404,9 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 		ALREADY_UNDONE: ["CONFLICT", 409, "conflict"],
 		DRAFT_OPEN: ["CONFLICT", 409, "conflict"],
 		BOOK_IN_USE: ["CONFLICT", 409, "conflict"],
+		// Added with envelope versions (contract 1.20.0): a stale write is a conflict; the newest-only undo keeps the 400 it always had.
+		ENVELOPE_CHANGED: ["CONFLICT", 409, "conflict"],
+		UNDO_NEWER_FIRST: ["BAD_REQUEST", 400, "bad_request"],
 	};
 
 	/** Every code carries 1_234; only a movement's cap (OVER_CAP here) means "the envelope holds". */
@@ -533,13 +536,14 @@ describe("the two wires and the one map, every EnvelopeErrorCode", () => {
 					: ENVELOPE_REFUSAL[code].reason,
 			);
 		}
-		// The set is the five the stale rule has always named (hand-derived).
+		// The five the stale rule has always named, and the newest-only refusal (hand-derived).
 		expect([...STALE_UNDO].sort()).toEqual([
 			"ALREADY_UNDONE",
 			"BOOK_EXISTS",
 			"BOOK_IN_USE",
 			"ID_REUSED",
 			"INVALID",
+			"UNDO_NEWER_FIRST",
 		]);
 	});
 });
