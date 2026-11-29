@@ -156,6 +156,7 @@ export const BOOK_ROWS: {
 		wealthAccountId: w.wealthAccountId,
 		wealthDedicated: w.wealthDedicated,
 		archivedAt: instantOrNull(w.archivedAt, `Envelope ${w.id} archivedAt`),
+		version: w.version,
 	}),
 	envelopeCategories: (w) => ({
 		id: w.id,

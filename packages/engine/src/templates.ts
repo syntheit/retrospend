@@ -1,5 +1,6 @@
 /** Recurring templates. */
 import { tableReads, tableWrites } from "./crud";
+import { withLocalEnvelopeVersion } from "./envelope-version-local";
 import type { Reader, TableRows, Writer } from "./port";
 
 export type TemplateRow = TableRows["recurringTemplates"];
@@ -62,9 +63,17 @@ export function templateRepo(w: Writer) {
 			for (const e of w.list("expenses"))
 				if (e.recurringTemplateId === id)
 					w.put("expenses", { ...e, recurringTemplateId: null });
+			// The server's foreign key clears the column and its trigger moves the envelope's version.
 			for (const e of w.list("envelopes"))
 				if (e.targetTemplateId === id)
-					w.put("envelopes", { ...e, targetTemplateId: null });
+					w.put(
+						"envelopes",
+						withLocalEnvelopeVersion(
+							e,
+							{ ...e, targetTemplateId: null },
+							false,
+						),
+					);
 			return templates.remove(id);
 		},
 	};

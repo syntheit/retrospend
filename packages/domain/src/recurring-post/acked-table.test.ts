@@ -36,4 +36,8 @@ describe("ackedTableOf", () => {
 			]),
 		).toBe("expenses");
 	});
+
+	it("names the envelope for an envelope edit, whose answer is the envelope's version", () => {
+		expect(ackedTableOf([{ table: "envelopes" }])).toBe("envelopes");
+	});
 });

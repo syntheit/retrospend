@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { EnvelopeError } from "./errors";
 import {
+	checkTargetEnvelope,
+	checkTargetReferences,
 	checkTargetShape,
 	KIND_FOR,
+	LIABILITY_TYPES,
+	leftoverDefault,
+	NO_TARGET,
 	type TargetInputShape,
 	targetColumnValues,
 } from "./target-columns";
@@ -189,5 +194,103 @@ describe("checkTargetShape", () => {
 		expect(
 			refused("BILL", { kind: "BILL_LIABILITY", liabilityId: "x" }),
 		).toBeNull();
+	});
+});
+
+describe("what an envelope's own state allows a target to be", () => {
+	const plain = { id: "e", wealthAccountId: null };
+
+	it("Everything else is a Monthly or No target envelope", () => {
+		for (const kind of ["MONTHLY", "NONE"])
+			expect(() => checkTargetEnvelope(plain, "e", kind)).not.toThrow();
+		for (const kind of ["BILL", "SAVINGS"])
+			expect(() => checkTargetEnvelope(plain, "e", kind)).toThrow(
+				"Everything else is a Monthly or No target envelope",
+			);
+		// Another envelope is not the default.
+		expect(() => checkTargetEnvelope(plain, "other", "BILL")).not.toThrow();
+	});
+
+	it("an envelope linked to a Wealth account stays a savings goal", () => {
+		const linked = { id: "e", wealthAccountId: "acc" };
+		expect(() => checkTargetEnvelope(linked, null, "SAVINGS")).not.toThrow();
+		for (const kind of ["MONTHLY", "BILL", "NONE"])
+			expect(() => checkTargetEnvelope(linked, null, kind)).toThrow(
+				"an envelope linked to a Wealth account stays a savings goal",
+			);
+	});
+});
+
+describe("the debt and the recurring expense a bill follows", () => {
+	const template: TargetInputShape = { kind: "BILL_TEMPLATE", templateId: "t" };
+	const liability: TargetInputShape = {
+		kind: "BILL_LIABILITY",
+		liabilityId: "a",
+	};
+	const none = { liability: null, template: null };
+	const MESSAGE =
+		"a bill follows a recurring expense that repeats monthly, quarterly or yearly";
+
+	it("a template must be there, OUT, and repeat monthly, quarterly or yearly", () => {
+		for (const frequency of ["MONTHLY", "QUARTERLY", "YEARLY"])
+			expect(() =>
+				checkTargetReferences(template, {
+					...none,
+					template: { direction: "OUT", frequency },
+				}),
+			).not.toThrow();
+		for (const row of [
+			null,
+			{ direction: "OUT", frequency: "WEEKLY" },
+			{ direction: "OUT", frequency: "BIWEEKLY" },
+			{ direction: "IN", frequency: "MONTHLY" },
+		])
+			expect(() =>
+				checkTargetReferences(template, { ...none, template: row }),
+			).toThrow(MESSAGE);
+	});
+
+	it("a debt must be one of the liability account types", () => {
+		for (const type of LIABILITY_TYPES)
+			expect(() =>
+				checkTargetReferences(liability, { ...none, liability: { type } }),
+			).not.toThrow();
+		for (const row of [null, { type: "CASH" }, { type: "INVESTMENT" }])
+			expect(() =>
+				checkTargetReferences(liability, { ...none, liability: row }),
+			).toThrow("a bill follows one of your debts");
+	});
+
+	it("a target that follows neither has nothing to check", () => {
+		expect(() =>
+			checkTargetReferences(
+				{ kind: "SAVINGS", amountMinor: 1 },
+				{ liability: null, template: null },
+			),
+		).not.toThrow();
+		expect(() => checkTargetReferences(null, none)).not.toThrow();
+	});
+});
+
+describe("the columns a replaced target starts from", () => {
+	it("every target column cleared, the mode and cadence at their defaults", () => {
+		expect(NO_TARGET).toEqual({
+			targetAmount: null,
+			targetMode: "REFILL",
+			targetCadence: "MONTH",
+			targetMonthlyAmount: null,
+			targetCurrency: null,
+			targetDueDate: null,
+			targetRepeat: null,
+			targetTemplateId: null,
+			targetLiabilityId: null,
+			targetStartMonth: null,
+		});
+	});
+
+	it("a Monthly envelope takes the style's leftover default: Limits starts fresh each month", () => {
+		expect(leftoverDefault("LIMITS")).toBe("RETURN");
+		for (const style of ["FLEX", "EVERY_DOLLAR", "SAVE_FIRST", "WEEKLY"])
+			expect(leftoverDefault(style)).toBe("CARRY");
 	});
 });

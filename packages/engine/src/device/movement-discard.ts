@@ -1,5 +1,6 @@
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { BudgetUnreadable } from "../budget-book";
+import { ENVELOPE_TARGET_ENTITY } from "../envelope-edit-local";
 import { storedRowOf } from "../movement-kit";
 import { deviceMovementState } from "../movement-snapshot";
 import type { Store } from "../port";
@@ -48,8 +49,13 @@ function laterOf(
 	if (!target) return { kind: "answered", answer: { kind: "unknown" } };
 	if (target.ack !== undefined)
 		return { kind: "answered", answer: { kind: "sent" } };
-	// An entry with no movement rows booked nothing that anything can depend on.
-	if (changesOf(target).length === 0)
+	// An entry with no movement rows booked nothing that anything can depend on,
+	// except a target: it can change how a month closes, and so the cap of a later
+	// queued movement (next month's take back runs on the projected close).
+	if (
+		changesOf(target).length === 0 &&
+		target.entity !== ENVELOPE_TARGET_ENTITY
+	)
 		return { kind: "answered", answer: { kind: "ok" } };
 	const later = new Set(
 		entries

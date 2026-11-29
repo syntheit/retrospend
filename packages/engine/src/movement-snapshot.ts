@@ -27,6 +27,18 @@ export interface DeviceMovementState {
 	readonly paused: boolean;
 	/** The first month of the book. */
 	readonly startMonth: MonthKey;
+	/** Everything else: the envelope that takes what no category claims. */
+	readonly defaultEnvelopeId: string;
+	/**
+	 * Each envelope's target as the book values it: the amount in the book
+	 * currency (null without a target or a rate) and whether a foreign target
+	 * had no rate today. What a set-target answer reports after the write
+	 * (the server reads the same two fields off the loaded book).
+	 */
+	readonly targets: ReadonlyMap<
+		string,
+		{ readonly inBook: Minor | null; readonly incomplete: boolean }
+	>;
 }
 
 /**
@@ -65,5 +77,15 @@ export async function deviceMovementState(
 		// Fail closed: a book that does not say it is not paused counts as paused.
 		paused: loaded.book.paused !== false,
 		startMonth: loaded.book.startMonth,
+		defaultEnvelopeId: loaded.book.defaultEnvelopeId,
+		targets: new Map(
+			loaded.book.envelopes.map((e) => [
+				e.id,
+				{
+					inBook: e.target ? e.target.amount : null,
+					incomplete: e.targetIncomplete,
+				},
+			]),
+		),
 	};
 }

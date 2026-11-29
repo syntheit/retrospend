@@ -46,6 +46,13 @@ import {
 	type PulledPast,
 } from "./compare-run";
 import {
+	answerEnvelopeEdit,
+	type EnvelopeAnswer,
+	type EnvelopeOp,
+	heldFor,
+} from "./envelope-book";
+import { discardEnvelopeEdit, type EnvelopeDiscard } from "./envelope-discard";
+import {
 	answerMovement,
 	type MovementAnswer,
 	type MovementOp,
@@ -190,6 +197,29 @@ export interface DeviceEngine extends DeviceReads {
 	 * stacked SETs recomputed). A sent entry's undo is the server's.
 	 */
 	discardMovement(clientId: string): Promise<MovementDiscard>;
+	/**
+	 * Books a person's set-target, rename or regroup of an envelope the way the
+	 * server will and answers with a typed outcome (envelope-book.ts): booked
+	 * (the rows the outbox entry keeps, what it is based on and the answer the
+	 * sheet shows), unchanged (nothing to write), online (the server's, nothing
+	 * waits ahead of it), busy (an unsent write of this envelope or of what its
+	 * target follows is ahead), blocked (a parked one is) or refused (the
+	 * domain's reason, or "Sync first"). Nothing is stored: the booking runs over
+	 * the pending writes in a transaction that is thrown away, and the phone
+	 * queues the rows on the envelope's lane. `envelopeEdits` is the server's
+	 * features.envelopeEdits; absent or false means online.
+	 */
+	bookEnvelopeEdit(
+		op: EnvelopeOp,
+		gate: { readonly envelopeEdits: boolean },
+	): Promise<EnvelopeAnswer>;
+	/**
+	 * Whether the unsent envelope edit entry `clientId` may be discarded:
+	 * refused while a later queued edit of the same envelope chains on it, and,
+	 * for a target, while a later queued movement would be refused without it.
+	 * A sent entry's undo is the server's.
+	 */
+	discardEnvelopeEdit(clientId: string): Promise<EnvelopeDiscard>;
 	/**
 	 * The body that saves the expense again as the last pull left it, with no
 	 * pending write laid over it, and the version it is checked against (Try
@@ -833,6 +863,74 @@ export function createDeviceEngine(
 		}
 	}
 
+	async function bookEnvelopeEditOp(
+		op: EnvelopeOp,
+		gate: { readonly envelopeEdits: boolean },
+	): Promise<EnvelopeAnswer> {
+		const entries = options.pending?.entries() ?? [];
+		// An edit is never sent ahead of the writes of its envelope or of what it
+		// follows: when the device cannot answer, it waits behind them, and with
+		// none it is the server's.
+		const unanswered = (): EnvelopeAnswer => {
+			const held = heldFor(entries, op);
+			return held.some((e) => e.parked)
+				? { kind: "blocked" }
+				: held.length > 0
+					? { kind: "busy" }
+					: { kind: "online", why: "engine_not_ready" };
+		};
+		try {
+			await ready;
+			if (disposed) return unanswered();
+			const begun = pullsBegun;
+			const answer = await answerEnvelopeEdit(
+				{
+					store,
+					entries,
+					settledPull,
+					engineReady: status === "ready",
+					feature: gate.envelopeEdits,
+					userId,
+					now: new Date(now()),
+				},
+				op,
+			);
+			// A pull that began during the read changed the rows under it.
+			return pullsBegun !== begun ? unanswered() : answer;
+		} catch (error) {
+			warn("envelope edit booking failed", (error as Error)?.name);
+			return unanswered();
+		}
+	}
+
+	async function discardEnvelopeEditEntry(
+		clientId: string,
+	): Promise<EnvelopeDiscard> {
+		const entries = options.pending?.entries() ?? [];
+		const who = { userId, now: new Date(now()) };
+		try {
+			await ready;
+			return await discardEnvelopeEdit(
+				store,
+				entries,
+				settledPull,
+				clientId,
+				who,
+				!disposed && status === "ready",
+			);
+		} catch (error) {
+			warn("envelope edit discard check failed", (error as Error)?.name);
+			return discardEnvelopeEdit(
+				store,
+				entries,
+				settledPull,
+				clientId,
+				who,
+				false,
+			);
+		}
+	}
+
 	async function bookBulk(op: BulkOp): Promise<BulkBooked | null> {
 		try {
 			await ready;
@@ -1061,6 +1159,8 @@ export function createDeviceEngine(
 		bookRefusal,
 		bookMovement,
 		discardMovement: discardMovementEntry,
+		bookEnvelopeEdit: bookEnvelopeEditOp,
+		discardEnvelopeEdit: discardEnvelopeEditEntry,
 		storedRebase,
 		storedAccount,
 		storedCategory,

@@ -92,8 +92,13 @@ export function amountCurrency(r: Repos): string {
 }
 
 /** An amount's text as minor units of `currency`, refusing a digit beyond the currency's decimals (the route's 400) and never rounding. */
-export function minorOf(text: string, currency: string): Minor {
-	const message = excessDecimals(text, currency, "amount");
+export function minorOf(
+	text: string,
+	currency: string,
+	/** The field named in the refusal: the server's text conversion names the key it converts. */
+	field = "amount",
+): Minor {
+	const message = excessDecimals(text, currency, field);
 	if (message !== null) throw new MovementBodyError(message);
 	return toMinor(text, currency);
 }

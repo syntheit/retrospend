@@ -62,6 +62,13 @@ export interface EnvelopeRow extends WithId {
 	readonly wealthAccountId: string | null;
 	readonly wealthDedicated: boolean;
 	readonly archivedAt: Date | null;
+	/**
+	 * The server's version of the envelope (0 when new): what an edit sends as
+	 * `expectedVersion`. On an envelope the device edited it is a placeholder
+	 * until the server's answer names one (envelope-version-local.ts). A row an
+	 * older build pulled has none, which an edit refuses (EnvelopeVersionUnknownError).
+	 */
+	readonly version: number;
 }
 
 /** Which envelope a category feeds. */

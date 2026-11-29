@@ -1,6 +1,7 @@
 import {
 	ACCOUNT_TEXT_COLUMNS,
 	CATEGORY_TEXT_COLUMNS,
+	ENVELOPE_TEXT_COLUMNS,
 	EXPENSE_TEXT_COLUMNS,
 	TEMPLATE_STRIPPED_COLUMNS,
 	TRANSFER_TEXT_COLUMNS,
@@ -140,6 +141,38 @@ describe("device field", () => {
 		expect(second?.device?.changes[0]?.before).toMatchObject({ version: T1 });
 	});
 
+	it("stamps a chained envelope edit with the version its predecessor was acked at, as a number, never the placeholder", async () => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		const env = (version: number, over: Record<string, unknown> = {}) => ({
+			id: "e1",
+			version,
+			kind: "MONTHLY",
+			...over,
+		});
+		const lane = "envelope:e1";
+		await outbox.enqueue({
+			...edit("u1", lane, null, booking("e1", env(7), env(8), {}, "envelopes")),
+			entity: "envelopeUpdate",
+		});
+		await outbox.enqueue({
+			...edit(
+				"u2",
+				lane,
+				{ after: "u1" },
+				// Booked over the first entry's placeholder 8.
+				booking("e1", env(8), env(9, { kind: "BILL" }), {}, "envelopes"),
+			),
+			entity: "envelopeTarget",
+		});
+		// The server's answer for the first names 11 (another device edited in between).
+		await outbox.markSent("u1", { version: "11", pull: 1 });
+		const [second] = await outbox.all();
+		expect(second?.baseVersion).toBe("11");
+		expect(second?.device?.changes[0]?.before).toMatchObject({ version: 11 });
+		// The after row keeps its own placeholder: the next ack names the real one.
+		expect(second?.device?.changes[0]?.after).toMatchObject({ version: 9 });
+	});
+
 	it("names the same text columns as the engine, table by table", () => {
 		expect([...DEVICE_TEXT_COLUMNS.expenses]).toEqual([
 			...EXPENSE_TEXT_COLUMNS,
@@ -155,6 +188,9 @@ describe("device field", () => {
 		]);
 		expect([...DEVICE_TEXT_COLUMNS.categories]).toEqual([
 			...CATEGORY_TEXT_COLUMNS,
+		]);
+		expect([...DEVICE_TEXT_COLUMNS.envelopes]).toEqual([
+			...ENVELOPE_TEXT_COLUMNS,
 		]);
 		// Legs, snapshots and rate switches hold no person's text.
 		expect(DEVICE_TEXT_COLUMNS.legs).toEqual([]);

@@ -70,6 +70,13 @@ export {
 	type WriteParity,
 } from "./engine";
 export {
+	type EnvelopeAnswer,
+	type EnvelopeOp,
+	envelopeClientIdOf,
+	envelopeEntityOf,
+} from "./envelope-book";
+export type { EnvelopeDiscard } from "./envelope-discard";
+export {
 	type MovementAnswer,
 	type MovementOp,
 	movementTargetOf,
@@ -77,6 +84,7 @@ export {
 export type { MovementDiscard } from "./movement-discard";
 export {
 	aheadOf,
+	bookGate,
 	LEAVES_BUDGET_ALONE,
 	type MovementGate,
 	type MovementGateWhy,
@@ -85,6 +93,7 @@ export {
 } from "./movement-gate";
 export type {
 	CategoryChange,
+	EnvelopeChange,
 	ExpenseChange,
 	MovementChange,
 	PendingChange,
