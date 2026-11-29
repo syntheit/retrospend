@@ -138,11 +138,7 @@ describe("who uses the movement rules", () => {
 
 	it("movement-state.ts (snapshots, lock, and the NewMovement and Snapshot types) is imported by", () => {
 		expect(importersOf("movement-state")).toEqual({
-			[`${E}/change-undo.service.ts`]: [
-				"NewMovement",
-				"Snapshot",
-				"lockedSnapshot",
-			],
+			[`${E}/change-undo.service.ts`]: ["NewMovement", "Snapshot"],
 			[`${E}/combine.service.ts`]: ["NewMovement", "Snapshot", "snapshot"],
 			[`${E}/crud-shared.ts`]: [
 				"NewMovement",
@@ -154,7 +150,6 @@ describe("who uses the movement rules", () => {
 			[`${E}/draft.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
 			[`${E}/fix.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
 			[`${E}/limit-target.ts`]: ["NewMovement"],
-			[`${E}/limits.service.ts`]: ["lockedSnapshot"],
 			[`${E}/movement.service.ts`]: [
 				"NewMovement",
 				"Snapshot",
@@ -171,7 +166,7 @@ describe("who uses the movement rules", () => {
 			[`${E}/starting-money.service.ts`]: ["lockedSnapshot"],
 			[`${E}/style.service.ts`]: ["lockBook"],
 			[`${E}/summary.service.ts`]: ["snapshot"],
-			[`${E}/target.service.ts`]: ["lockedSnapshot", "snapshot"],
+			[`${E}/target.service.ts`]: ["snapshot"],
 			[`${E}/welcome.service.ts`]: ["lockBook"],
 		});
 	});
