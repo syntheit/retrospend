@@ -471,7 +471,7 @@ describe("the refusals come in the server's order", () => {
 		});
 		expect(
 			await refusal({ ...both, body: { ...both.body, envelopeId: "dining" } } as EnvelopeOp),
-		).toMatchObject({ message: "a MONTHLY target needs a BILL envelope" });
+		).toMatchObject({ message: "a MONTHLY target needs a MONTHLY envelope" });
 		// A MONTHLY kind with a bill target: the shape is refused before the unknown template.
 		const mismatch: EnvelopeOp = {
 			kind: "setTarget",
