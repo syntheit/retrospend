@@ -1,3 +1,4 @@
+import { BUDGET_ENTITY } from "@retrospend/api-client/budget-wire";
 import { ackedTableOf } from "@retrospend/domain/recurring-post/acked-table";
 import type { PendingChange } from "@retrospend/engine/device";
 import { decodeRow, encodeRow } from "./engine-db/serialize";
@@ -141,6 +142,34 @@ export function heldBy(
 		open: held.some((o) => o.state !== "conflict"),
 		parked: held.some((o) => o.state === "conflict"),
 	};
+}
+
+/**
+ * The entity names of writes that never move Left or To assign: an account's
+ * own balance and legs. A copy of the engine's list (LEAVES_BUDGET_ALONE in
+ * movement-gate.ts), which stays out of a release bundle: deviceMovements.test holds the
+ * two equal. Every other name counts as moving the budget (fail closed).
+ */
+export const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set(["accounts"]);
+
+/**
+ * Whether a budget movement waits for the entries `before` it: any write that
+ * moves the budget, open or parked. The device booked the movement over those
+ * writes (a SET replays to the Assigned it was asked to reach over the book
+ * as it stands), so the server must have them first: it is never sent ahead of
+ * one, and a parked one holds it until it is discarded or sent. Other
+ * movements are ordered by their shared `targetId`, not here.
+ */
+export function waitsForBudgetWrites(
+	entry: Pick<OutboxEntry, "entity">,
+	before: readonly Pick<OutboxEntry, "entity">[],
+): boolean {
+	return (
+		entry.entity === BUDGET_ENTITY &&
+		before.some(
+			(o) => o.entity !== BUDGET_ENTITY && !LEAVES_BUDGET_ALONE.has(o.entity),
+		)
+	);
 }
 
 export const isUnresolved = (base: BaseVersion): base is { after: string } =>

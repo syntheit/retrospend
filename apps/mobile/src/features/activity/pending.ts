@@ -144,6 +144,8 @@ export function pendingRow(
 		case "accounts":
 		// Nor is a category: Settings shows it.
 		case "categories":
+		// A budget movement is a Budget write, never a row of Activity.
+		case "budget":
 			return null;
 	}
 }

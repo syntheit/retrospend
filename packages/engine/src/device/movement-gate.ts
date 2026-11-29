@@ -81,7 +81,7 @@ export async function movementGate(
  * know, counts as moving the budget (fail closed): expenses, a transfer's fee
  * expense, a recurring post, a category's kind, and the movements themselves.
  */
-const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set(["accounts"]);
+export const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set(["accounts"]);
 
 /**
  * The entries a movement would be queued behind: not yet accepted by the

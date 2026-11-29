@@ -1,5 +1,16 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import {
+	BUDGET_ENTITY,
+	type BudgetTarget,
+	budgetBodyOf,
+	budgetRefusalOf,
+	budgetTargetOf,
+	dispatchBudget,
+	isBudgetEntry,
+	undoBudgetMovement,
+	undoIdOf,
+} from "@retrospend/api-client/budget-wire";
+import {
 	dispatchCategory,
 	isCategoryEntry,
 } from "@retrospend/api-client/category-wire";
@@ -7,7 +18,10 @@ import {
 	dispatchWealth,
 	isWealthEntry,
 } from "@retrospend/api-client/wealth-wire";
-import type { ProblemCode } from "@retrospend/api-contract/errors";
+import type {
+	BudgetReason,
+	ProblemCode,
+} from "@retrospend/api-contract/errors";
 import type { Outbox, OutboxEntry, OutboxKind } from "@/data/outbox";
 import { originOf, PARKED_STAMP } from "@/data/outbox-chain";
 import type { Sender, SendResult } from "@/data/sync";
@@ -24,6 +38,8 @@ export interface UndoRef {
 	target?: string;
 	/** A recurring write's kind (a confirm and a skip undo through different routes) or a category write's (a create's undo is refused while anything holds it). */
 	kind?: OutboxKind;
+	/** A budget movement's undo names the movement or batch it made, not a token (the token is lost on a restart). */
+	movement?: BudgetTarget;
 }
 
 export const ENTRY_ENTITIES = [
@@ -34,6 +50,7 @@ export const ENTRY_ENTITIES = [
 	"recurring",
 	"accounts",
 	"categories",
+	"budget",
 ] as const;
 export type EntryEntity = (typeof ENTRY_ENTITIES)[number];
 
@@ -46,7 +63,8 @@ export function isEntryEntity(entity: string): entity is EntryEntity {
  * update or delete of an expense, and a create, edit, confirm or skip of a
  * recurring template and a create, edit, close, reopen, balance update or rate
  * type switch of an account, a transfer delete, and a create or edit of a
- * category (only the dev flag queues those). A kind not listed for
+ * category, and an assign, move or cover of the budget (only the dev flag
+ * queues those). A kind not listed for
  * its entity has no sender here (a template delete stays online) and must not
  * stop the queue.
  */
@@ -58,6 +76,7 @@ const SENDABLE: Record<EntryEntity, readonly OutboxKind[]> = {
 	recurring: ["create", "update", "confirm", "skip"],
 	accounts: ["create", "update", "close", "reopen", "balance", "rateType"],
 	categories: ["create", "update"],
+	budget: ["assign", "move", "cover"],
 };
 
 const sendable = (e: OutboxEntry): e is OutboxEntry & { entity: EntryEntity } =>
@@ -103,6 +122,8 @@ export const PARKED_NO_STAMP = "no_stamp";
 export const PARKED_SERVER_OFF = "server_writes_off";
 /** A recurring confirm or skip that names no due date: never sent, never guessed. */
 export const PARKED_NO_DUE = "no_due_date";
+/** A budget movement whose payload is not a body the route takes (an assign that is not one item): never sent, never guessed. */
+export const PARKED_NO_BODY = "no_body";
 /**
  * The server's codes this sender branches on. The contract owns them
  * (PROBLEM_STATUS): typing each by `ProblemCode` makes a misspelled or retired
@@ -127,6 +148,18 @@ export const PARKED_CATEGORY_CHANGED = problem("category_changed");
  * a category answers).
  */
 export const PARKED_NAME_TAKEN = problem("conflict");
+/**
+ * The server holds these ids under other figures: a movement is never taken
+ * for sent because its id exists (a retry of our own write is a replay under
+ * the same figures, never this), and Try again could only be refused again.
+ */
+export const PARKED_BUDGET_ID_REUSED =
+	"budget_id_reused" satisfies BudgetReason;
+/** The cap refusal: what resends unchanged, the server being the authority on what the envelope holds. */
+export const PARKED_BUDGET_OVER_CAP = "budget_over_cap" satisfies BudgetReason;
+/** The month closed under the movement: parks, and only a new preview in the current month may send it again. */
+export const PARKED_BUDGET_MONTH_CLOSED =
+	"budget_month_closed" satisfies BudgetReason;
 
 /** The server answered that it did not take the write, and said nothing of an earlier try. */
 export function notStored(sent: { http?: number; reason: string }): boolean {
@@ -259,6 +292,20 @@ export function classify(
 		const typed = recurringAnswer(entry, reason, status);
 		if (typed) return typed;
 	}
+	// A refused movement is parked on the stable reason (the `code` is only
+	// bad_request, not_found or conflict), with what a cap says the envelope held.
+	if (entry?.entity === BUDGET_ENTITY) {
+		const refusal = budgetRefusalOf(error);
+		if (refusal)
+			return {
+				status: "conflict",
+				reason: refusal.reason,
+				http: status,
+				...("availableMinor" in refusal && refusal.availableMinor !== undefined
+					? { availableMinor: refusal.availableMinor }
+					: {}),
+			};
+	}
 	// 400, 403, 404, 409, 422: the server read it and said no.
 	return { status: "conflict", reason, http: status };
 }
@@ -314,14 +361,18 @@ export function createEntrySender(
 		if (held) return held;
 		// A write to an existing row is checked against the version it was based
 		// on; with none it would overwrite or delete unchecked.
-		// A transfer has no version: its delete is checked by the row alone.
+		// A transfer has no version: its delete is checked by the row alone. Nor
+		// has a budget movement: the ledger is append-only.
 		if (
 			entry.kind !== "create" &&
 			entry.entity !== "transfers" &&
+			entry.entity !== BUDGET_ENTITY &&
 			typeof entry.baseVersion !== "string"
 		) {
 			return { status: "conflict", reason: PARKED_NO_STAMP };
 		}
+		if (isBudgetEntry(entry) && !budgetBodyOf(entry))
+			return { status: "conflict", reason: PARKED_NO_BODY };
 		if (
 			(entry.kind === "confirm" || entry.kind === "skip") &&
 			!recurringPayloadOf(entry)
@@ -352,6 +403,9 @@ export function createEntrySender(
 				target: entry.targetId,
 				...(entry.entity === "recurring" || entry.entity === "categories"
 					? { kind: entry.kind }
+					: {}),
+				...(entry.entity === BUDGET_ENTITY
+					? { movement: budgetTargetOf(entry) }
 					: {}),
 			});
 			// A delete names null: nothing chained after it has a version to take.
@@ -501,6 +555,7 @@ async function dispatch(
 	if (isWealthEntry(entry))
 		return dispatchWealth(api, withoutTitle(entry), options);
 	if (isCategoryEntry(entry)) return dispatchCategory(api, entry, options);
+	if (isBudgetEntry(entry)) return dispatchBudget(api, entry, options);
 	switch (entry.kind) {
 		case "create":
 			return create(api, entry, options);
@@ -632,6 +687,9 @@ async function create(
 			return dispatchWealth(api, withoutTitle(entry), options);
 		case "categories":
 			return dispatchCategory(api, entry, options);
+		case "budget":
+			// Every movement has its own kind and goes through `dispatchBudget`.
+			throw new Error("no create of budget");
 	}
 }
 
@@ -712,6 +770,14 @@ async function undoWithKey(
 			await api.accounts.undo(input, options);
 		} else if (ref.entity === "categories") {
 			await api.categories.undo(input, options);
+		} else if (ref.entity === "budget") {
+			// By the movement's or batch's id, with the id this undo's key makes.
+			if (!ref.movement) throw new Error("An undo of a movement needs its id");
+			await undoBudgetMovement(
+				api,
+				{ id: undoIdOf(key), target: ref.movement },
+				options,
+			);
 		} else if (ref.entity === "recurring") {
 			// A confirm and a skip are undone by different routes: never guess.
 			if (ref.kind === "confirm") await api.recurring.undo(input, options);

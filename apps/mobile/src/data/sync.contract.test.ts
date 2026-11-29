@@ -130,6 +130,8 @@ function writesOf(h: Harness): DeviceWrites {
 		overlayCategories: async () => null,
 		overlayAccount: async () => null,
 		templateSince: async () => null,
+		bookMovement: async () => ({ kind: "online", why: "feature_off" }),
+		discardMovement: async () => ({ kind: "unknown" }),
 		refresh: async () => undefined,
 	} as DeviceWrites;
 }
@@ -245,9 +247,9 @@ describe.each(harnesses)("the queue over the %s transport", (_name, make) => {
 			expect(await save()).toEqual({ status: "queued" });
 			// Attempted, answer lost, not in flight: the edit chains instead of answering busy.
 			const edit = await queue(retitle("Dinner"), null);
-			expect((await outbox.all()).find((e) => e.clientId === edit)).toMatchObject(
-				{ baseVersion: { after: ID } },
-			);
+			expect(
+				(await outbox.all()).find((e) => e.clientId === edit),
+			).toMatchObject({ baseVersion: { after: ID } });
 			expect(await flush()).toMatchObject({ sent: 2, conflicts: 0 });
 			const requests = h.requests();
 			// The server stored the first send; the second under the same key replays it, and the edit rests on that version.

@@ -1,12 +1,19 @@
+import {
+	BUDGET_KINDS,
+	isBudgetEntry,
+} from "@retrospend/api-client/budget-wire";
 import { toMinor } from "@retrospend/domain/money-minor";
 import type { OutboxEntry, OutboxKind } from "@/data/outbox";
 import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
 import {
 	KEY_REUSED,
 	PARKED_ACCOUNT_CHANGED,
+	PARKED_BUDGET_ID_REUSED,
+	PARKED_BUDGET_MONTH_CLOSED,
 	PARKED_CATEGORY_CHANGED,
 	PARKED_ID_TAKEN,
 	PARKED_NAME_TAKEN,
+	PARKED_NO_BODY,
 	PARKED_NO_STAMP,
 	PARKED_NOT_FOUND,
 	PARKED_SERVER_OFF,
@@ -33,6 +40,8 @@ export interface ParkedEntry {
 	retryable: boolean;
 	/** A category write the server refused for its name: the row offers a new name. */
 	nameTaken: boolean;
+	/** A movement refused for its cap: what the source envelope held (minor units of the book's currency). */
+	availableMinor?: number;
 }
 
 /** The amount a delete removes, from the device's booking of it (the payload names only the id). */
@@ -92,6 +101,9 @@ export function parkedFrom(entry: OutboxEntry, gone = false): ParkedEntry {
 		retryable: retryableOf(entry),
 		nameTaken:
 			entry.entity === "categories" && entry.lastError === PARKED_NAME_TAKEN,
+		...(entry.availableMinor !== undefined
+			? { availableMinor: entry.availableMinor }
+			: {}),
 	};
 }
 
@@ -107,6 +119,14 @@ function retryableOf(entry: OutboxEntry): boolean {
 	if (reason === PARKED_CATEGORY) return false;
 	// The server did not take this kind of write when it was sent: any kind can go once it does again.
 	if (reason === PARKED_SERVER_OFF) return true;
+	// A movement whose ids the server holds under other figures, or whose payload is no body, can only be refused again.
+	// Every other answer (a cap, a closed month) can come out differently: see `rebases`.
+	if (isBudgetEntry(entry))
+		return (
+			reason !== PARKED_BUDGET_ID_REUSED &&
+			reason !== KEY_REUSED &&
+			reason !== PARKED_NO_BODY
+		);
 	// A new category that met a taken id can only be refused again; any other
 	// category answer (a name taken, a changed category) can come out differently.
 	if (entry.entity === "categories")
@@ -155,9 +175,15 @@ const REBASED_TEMPLATE = [...REBASED, RECURRING_CHANGED, PARKED_NOT_FOUND];
 export const rebases = (entry: ParkedEntry): boolean =>
 	entry.kind === "confirm" || entry.kind === "skip"
 		? REBASED_TEMPLATE.includes(entry.reason)
-		: ACCOUNT_KINDS.includes(entry.kind)
-			? REBASED_ACCOUNT.includes(entry.reason)
-			: entry.kind !== "create" && REBASED.includes(entry.reason);
+		: isBudgetKind(entry.kind)
+			? // A movement refused for its month is never sent again as it was: Try again re-previews it in the current month and asks.
+				entry.reason === PARKED_BUDGET_MONTH_CLOSED
+			: ACCOUNT_KINDS.includes(entry.kind)
+				? REBASED_ACCOUNT.includes(entry.reason)
+				: entry.kind !== "create" && REBASED.includes(entry.reason);
+
+const isBudgetKind = (kind: OutboxKind): boolean =>
+	(BUDGET_KINDS as readonly string[]).includes(kind);
 
 /** The kinds only an account has: each states one thing (a balance, a state, a type) that is saved again over the account as pulled. */
 const ACCOUNT_KINDS: readonly OutboxKind[] = [

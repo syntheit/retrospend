@@ -10,6 +10,9 @@ import type {
 	CategoryRefusalReason,
 	CategorySeen,
 	DeviceApi,
+	MovementAnswer,
+	MovementDiscard,
+	MovementOp,
 	PosterPlansInput,
 	PosterTemplatePlan,
 	Rebase,
@@ -175,6 +178,21 @@ export interface DeviceWrites {
 		dueAt: Date,
 		expenseId: string,
 	): Promise<TemplateSeen | null>;
+	/**
+	 * Books a person's assign, move or cover over the writes still waiting and
+	 * answers typed (booked, unchanged, online, busy, blocked, refused). The
+	 * outbox is read again first. `gate.budgetMoves` is the server's
+	 * features.budgetMoves.
+	 */
+	bookMovement(
+		op: MovementOp,
+		gate: { readonly budgetMoves: boolean },
+	): Promise<MovementAnswer>;
+	/**
+	 * Whether the unsent movement `clientId` may be discarded (see
+	 * `DeviceEngine.discardMovement`). The outbox is read again first.
+	 */
+	discardMovement(clientId: string): Promise<MovementDiscard>;
 	/** Reads the outbox lists again, after a change the engine should see. */
 	refresh(): Promise<void>;
 }
@@ -271,6 +289,14 @@ export function writesFor(api: RetrospendClient): DeviceWrites | null {
 			engine.readWithPending((view) => accountSeenOf(view, id)),
 		templateSince: (id, pull, dueAt, expenseId) =>
 			engine.templateSince(id, pull, dueAt, expenseId),
+		bookMovement: async (op, gate) => {
+			await pending?.refresh();
+			return engine.bookMovement(op, gate);
+		},
+		discardMovement: async (clientId) => {
+			await pending?.refresh();
+			return engine.discardMovement(clientId);
+		},
 		refresh: () => pending?.refresh() ?? Promise.resolve(),
 	};
 }

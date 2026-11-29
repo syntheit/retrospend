@@ -1,4 +1,9 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import {
+	BUDGET_ENTITY,
+	budgetTargetOf,
+	isBudgetEntry,
+} from "@retrospend/api-client/budget-wire";
 import type {
 	BookedWrite,
 	WriteBody,
@@ -266,10 +271,15 @@ async function isLastForTarget(
 	outbox: Outbox,
 	clientId: string,
 	target: string | undefined,
+	entity: string | undefined,
 ): Promise<boolean> {
 	const { open, acked } = await outbox.snapshot();
 	const all = [...open, ...acked];
 	const entry = all.find((e) => e.clientId === clientId);
+	// Every movement of a book shares one target, so "last for the target" says
+	// nothing about one: the engine's discard check (the caller's `refuse`) and
+	// the server's own rules decide, and nothing here may answer for them.
+	if ((entry?.entity ?? entity) === BUDGET_ENTITY) return true;
 	if (!entry) {
 		return (
 			target !== undefined && targetsWithEntries(all, [target]).length === 0
@@ -278,6 +288,32 @@ async function isLastForTarget(
 	return !all.some(
 		(e) => e.targetId === entry.targetId && (e.seq ?? 0) > (entry.seq ?? 0),
 	);
+}
+
+/**
+ * Where to send the undo of a write the server has: the token the sender kept
+ * in memory, or for a budget movement (whose undo route needs no token, only
+ * its id) the acked entry the outbox still holds, so a restart or the 50th
+ * later write does not lose it. Gone from both (a pull retired the acked
+ * entry): undefined, and the undo answers "failed".
+ */
+async function undoRefOf(
+	outbox: Outbox,
+	clientId: string,
+): Promise<UndoRef | undefined> {
+	const known = undoFor(clientId);
+	if (known) return known;
+	const acked = (await outbox.acked()).find(
+		(e) => e.clientId === clientId && isBudgetEntry(e),
+	);
+	return acked
+		? {
+				entity: "budget",
+				token: "",
+				target: acked.targetId,
+				movement: budgetTargetOf(acked),
+			}
+		: undefined;
 }
 
 /**
@@ -312,7 +348,12 @@ export function undoSaved(input: {
 		try {
 			if (
 				writes &&
-				!(await isLastForTarget(outbox, clientId, undoFor(clientId)?.target))
+				!(await isLastForTarget(
+					outbox,
+					clientId,
+					undoFor(clientId)?.target,
+					undoFor(clientId)?.entity,
+				))
 			)
 				return "failed";
 			if (await input.refuse?.()) return "failed";
@@ -326,7 +367,7 @@ export function undoSaved(input: {
 				await writes?.refresh().catch(() => undefined);
 				return "undone" as const;
 			};
-			const known = undoFor(clientId);
+			const known = await undoRefOf(outbox, clientId);
 			if (known) return await undoNow(known);
 			const entry = (await outbox.all()).find((e) => e.clientId === clientId);
 			// Gone with no token: it was sent in an earlier session.

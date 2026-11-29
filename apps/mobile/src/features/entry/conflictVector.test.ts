@@ -99,6 +99,8 @@ async function phone(rows: Record<string, unknown>[]) {
 		absentSince: (id, pull) => engine.absentSince(id, pull),
 		templateSince: (id, pull, dueAt, expenseId) =>
 			engine.templateSince(id, pull, dueAt, expenseId),
+		bookMovement: (op, gate) => engine.bookMovement(op, gate),
+		discardMovement: (id) => engine.discardMovement(id),
 		refresh: () => pending.refresh(),
 	};
 	mockWrites.mockReturnValue(writes);
