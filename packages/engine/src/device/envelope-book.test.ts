@@ -982,6 +982,82 @@ describe("a queued envelope edit in the overlay", () => {
 		expect((await versionIn(rows, [acked])).version).toBe(11);
 	});
 
+	it("shows the name a queued rename gives, from the entry's memory-only names, and the store's name without them", async () => {
+		const rows = world({}, withVersion("rent", 7));
+		const first = await book(rename(1, "Rent 2"), { rows });
+		const named = { ...first.entry, envelopeNames: { rent: "Rent 2" } };
+		expect((await versionIn(rows, [named])).name).toBe("Rent 2");
+		expect((await versionIn(rows, [first.entry])).name).toBe("Rent");
+		// Another envelope's name is not touched.
+		const other = await readOverlaid(
+			new MemoryStore({ rows }),
+			[named],
+			1,
+			(v) => v.get("envelopes", "dining")?.name,
+		);
+		expect(other).toBe("Dining");
+	});
+
+	// By hand: Nov 30 u1 sets Rent's target (start month 202611, version 7 to 8), u2 then edits
+	// it again (8 to 9). u1 sends on Dec 1: the server writes start month 202612 and sort order
+	// 5 and names version 8; the pull brings them. u2's booked "before" still says 202611 and
+	// the old order, but the server decided those, so u2 must still replay (version 9, amount 700).
+	it("an entry whose booked start month or sort order the server then decided is still replayed", async () => {
+		const rows = world({}, withVersion("rent", 7));
+		const first = await book(target(1, "rent", { amount: "600.00" }), { rows });
+		const second = await book(target(2, "rent", { amount: "700.00" }), {
+			rows,
+			entries: [first.entry],
+		});
+		const firstAfter = first.got.booked.changes.find(
+			(c) => c.table === "envelopes",
+		);
+		if (firstAfter?.table !== "envelopes") throw new Error("no row");
+		const pulled = world({}, (r) => {
+			r.envelopes = r.envelopes.map((e) =>
+				e.id === "rent"
+					? {
+							...e,
+							...firstAfter.after,
+							name: "Rent",
+							targetStartMonth: 202612,
+							sortOrder: 5,
+							version: 8,
+						}
+					: e,
+			);
+		});
+		// The outbox stamped u2's before with the version u1's answer named (8).
+		const stamped = {
+			...second.entry,
+			changes: second.entry.changes.map((c) =>
+				c.table === "envelopes"
+					? { ...c, before: { ...c.before, version: 8 } }
+					: c,
+			),
+		};
+		const seen = await readOverlaid(
+			new MemoryStore({ rows: pulled }),
+			[stamped],
+			1,
+			(v) => {
+				const rent = v.get("envelopes", "rent");
+				return {
+					amount: rent?.targetAmount,
+					version: rent?.version,
+					start: rent?.targetStartMonth,
+					order: rent?.sortOrder,
+				};
+			},
+		);
+		expect(seen).toEqual({
+			amount: "700",
+			version: 9,
+			start: 202612,
+			order: 5,
+		});
+	});
+
 	it("keeps no name in the rows an entry holds", async () => {
 		const first = await book(rename(1, "A secret name"));
 		expect(JSON.stringify(first.entry.changes)).not.toContain("secret");

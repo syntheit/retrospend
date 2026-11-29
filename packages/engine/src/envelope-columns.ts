@@ -39,18 +39,26 @@ export const ENVELOPE_COLUMNS: Columns<EnvelopeRow> = {
 };
 
 /**
+ * The columns the server decides at send, whatever the device booked: a
+ * target's start month (its own current month) and a regroup's sort order (last
+ * in the book as it is then). The one list both the write compare and the
+ * overlay's "is this the row the entry was booked over" check read.
+ */
+export const ENVELOPE_SERVER_DECIDED: readonly string[] = [
+	"targetStartMonth",
+	"sortOrder",
+];
+
+/**
  * Left out of the write compare, and why: the name (the device keeps none
  * outside its store, envelope-rows.ts), the version (the ack names it, and the
- * compare skips a row at another version instead of comparing it), the start
- * month of a target (the server's call at send: its own current month, so a
- * month that turned between booking and send moves it) and the sort order of a
- * regroup (the server puts the envelope last in its group at send).
+ * compare skips a row at another version instead of comparing it) and what the
+ * server decides at send (ENVELOPE_SERVER_DECIDED).
  */
 export const ENVELOPE_NOT_COMPARED: readonly string[] = [
 	"name",
 	"version",
-	"targetStartMonth",
-	"sortOrder",
+	...ENVELOPE_SERVER_DECIDED,
 ];
 
 /** The names of the columns that differ between two envelope rows, leaving out `skip`. A column missing reads as null. */

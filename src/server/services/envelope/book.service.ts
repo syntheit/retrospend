@@ -7,8 +7,10 @@
 import { randomUUID } from "node:crypto";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { budgetMonthOf, isoDateIn } from "@retrospend/domain/envelope/months";
-import { leftoverDefault } from "@retrospend/domain/envelope/target-columns";
-import { REPEAT_MONTHS } from "@retrospend/domain/envelope/target-input";
+import {
+	checkTargetReferences,
+	leftoverDefault,
+} from "@retrospend/domain/envelope/target-columns";
 import { savingsShape } from "@retrospend/domain/envelope/targets";
 import { TargetConfigError } from "@retrospend/domain/envelope/types";
 import { toMinor } from "@retrospend/domain/envelope/units";
@@ -155,22 +157,32 @@ async function validate(tx: Tx, userId: string, input: SetupInput) {
 		where: ownCategoryWhere(userId, [...categories], "EXPENSE"),
 	});
 	if (ownCategories !== categories.size) invalid("unknown or income category");
-	// RLS shows only the user's own accounts.
-	const liabilities = await tx.assetAccount.count({
-		where: { id: { in: liabilityIds }, type: { in: [...LIABILITY_TYPES] } },
-	});
-	if (liabilities !== new Set(liabilityIds).size)
-		invalid("a bill follows one of your debts");
-	const templates = await tx.recurringTemplate.findMany({
-		where: { id: { in: templateIds }, direction: "OUT" },
-		select: { id: true, frequency: true },
-	});
-	if (
-		templates.length !== new Set(templateIds).size ||
-		templates.some((t) => REPEAT_MONTHS[t.frequency] === undefined)
-	)
-		invalid(
-			"a bill follows a recurring expense that repeats monthly, quarterly or yearly",
+	// RLS shows only the user's own rows; the rules are the domain's (checkTargetReferences).
+	const accounts = new Map(
+		(
+			await tx.assetAccount.findMany({
+				where: { id: { in: liabilityIds } },
+				select: { id: true, type: true },
+			})
+		).map((a) => [a.id, a]),
+	);
+	for (const liabilityId of new Set(liabilityIds))
+		checkTargetReferences(
+			{ kind: "BILL_LIABILITY", liabilityId },
+			{ liability: accounts.get(liabilityId) ?? null, template: null },
+		);
+	const templates = new Map(
+		(
+			await tx.recurringTemplate.findMany({
+				where: { id: { in: templateIds } },
+				select: { id: true, direction: true, frequency: true },
+			})
+		).map((t) => [t.id, t]),
+	);
+	for (const templateId of new Set(templateIds))
+		checkTargetReferences(
+			{ kind: "BILL_TEMPLATE", templateId },
+			{ liability: null, template: templates.get(templateId) ?? null },
 		);
 }
 
