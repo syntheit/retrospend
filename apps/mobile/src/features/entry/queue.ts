@@ -301,8 +301,8 @@ async function isLastForTarget(
  * Where to send the undo of a write the server has: the token the sender kept
  * in memory, or for a budget movement or an envelope edit (whose undo routes
  * need no token, only the id) the acked entry the outbox still holds, so a
- * restart or the 50th later write does not lose it. Gone from both (a pull retired the acked
- * entry): undefined, and the undo answers "failed".
+ * restart or the 50th later write does not lose it. Gone from both (a pull
+ * retired the acked entry): undefined, and the undo answers "failed".
  */
 async function undoRefOf(
 	outbox: Outbox,

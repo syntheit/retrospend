@@ -1,6 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { readDeviceFigures } from "@retrospend/engine";
-import { createDeviceEngine } from "@retrospend/engine/device";
+import { createDeviceEngine, envelopeSeenOf } from "@retrospend/engine/device";
 import { cursor, expense, fakeDeviceApi } from "@retrospend/engine/device-fake";
 import type { DeviceWrites } from "@/data/device-engine";
 import { createOutbox } from "@/data/outbox";
@@ -102,6 +102,11 @@ async function phone(rows: Record<string, unknown>[]) {
 			engine.templateSince(id, pull, dueAt, expenseId),
 		bookMovement: (op, gate) => engine.bookMovement(op, gate),
 		discardMovement: (id) => engine.discardMovement(id),
+		storedEnvelope: (id) => engine.storedEnvelope(id),
+		overlayEnvelope: (id) =>
+			engine.readWithPending((view) => envelopeSeenOf(view, id)),
+		bookEnvelopeEdit: (op, gate) => engine.bookEnvelopeEdit(op, gate),
+		discardEnvelopeEdit: (id) => engine.discardEnvelopeEdit(id),
 		refresh: () => pending.refresh(),
 	};
 	mockWrites.mockReturnValue(writes);

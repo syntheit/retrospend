@@ -3,7 +3,7 @@ import {
 	chainOnCategory,
 	refuseCategoryUncreate,
 } from "@retrospend/engine/device";
-import { createOutbox } from "./outbox";
+import { createOutbox, type NewOutboxEntry } from "./outbox";
 import { bookedRow, booking, create, edit } from "./outboxFixtures";
 import { createPendingSource } from "./pendingSource";
 import { createMemoryStore } from "./store";
@@ -266,7 +266,7 @@ describe("pending source: a queued rename's name", () => {
 		entity: string,
 		payload: Record<string, unknown>,
 		targetId = `envelope:${DINING}`,
-	) => ({
+	): NewOutboxEntry => ({
 		clientId,
 		entity,
 		kind: "update" as const,
@@ -284,7 +284,7 @@ describe("pending source: a queued rename's name", () => {
 				},
 			],
 			changed: ["name"],
-		},
+		} as unknown as NewOutboxEntry["device"],
 	});
 
 	it("reads the name a rename gives its envelope from the payload, keyed by the envelope the lane names", async () => {

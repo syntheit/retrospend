@@ -65,10 +65,12 @@ function kit() {
 	};
 	const writes = {
 		storedEnvelope: jest.fn(async () => ({ version: 4 })),
-		bookEnvelopeEdit: jest.fn(async (..._a: unknown[]) => ({
-			kind: "online",
-			why: "feature_off",
-		})),
+		bookEnvelopeEdit: jest.fn(
+			async (..._a: unknown[]): Promise<EnvelopeAnswer> => ({
+				kind: "online",
+				why: "feature_off",
+			}),
+		),
 		absentSince: jest.fn(async () => false),
 		refresh: jest.fn(async () => undefined),
 		pullsBegun: () => 1,

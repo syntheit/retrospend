@@ -66,6 +66,12 @@ const EXPENSE = "e7000000-0000-4000-8000-000000000001";
 const LANE = `envelope:${DINING}`;
 const RESULT = { marker: "edit" } as never;
 
+const TARGET_BODY = {
+	kind: "MONTHLY",
+	amount: "200000.00",
+	mode: "REFILL",
+	cadence: "MONTH",
+} as const;
 const target = (id = E1, expectedVersion?: number): EnvelopeOp => ({
 	kind: "setTarget",
 	body: {
@@ -136,8 +142,12 @@ function server(versions: number[] = [5, 6, 7, 8]) {
 			calls.push("undo");
 			return { result: { version: versions[next++] ?? 99 }, undo: null };
 		}),
-		previewSetTarget: jest.fn(async () => ({ preview: "target" })),
-		previewUpdateEnvelope: jest.fn(async () => ({ preview: "update" })),
+		previewSetTarget: jest.fn(async (..._args: unknown[]) => ({
+			preview: "target",
+		})),
+		previewUpdateEnvelope: jest.fn(async (..._args: unknown[]) => ({
+			preview: "update",
+		})),
 		move: jest.fn(async () => {
 			calls.push("move");
 			return { result: {}, undo: "t-move" };
@@ -232,7 +242,7 @@ describe("queueing and sending an envelope edit", () => {
 				id: E1,
 				envelopeId: DINING,
 				kind: "MONTHLY",
-				target: target().body.target,
+				target: TARGET_BODY,
 				expectedVersion: 4,
 			},
 			options(E1),
@@ -572,7 +582,7 @@ describe("an envelope edit the server refuses is parked on its reason", () => {
 			plan: {
 				entity: ENVELOPE_TARGET_ENTITY,
 				envelopeId: DINING,
-				fields: { kind: "MONTHLY", target: target().body.target },
+				fields: { kind: "MONTHLY", target: TARGET_BODY },
 				version: 6,
 			},
 		});
