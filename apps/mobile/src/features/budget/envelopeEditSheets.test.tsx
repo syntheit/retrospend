@@ -407,7 +407,7 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 			expect(bookedOnDevice(k)).toBe(0);
 			// With an engine it is asked (the hold on queued edits); without one there is nobody to ask.
 			expect(k.writes.bookEnvelopeEdit.mock.calls.length > 0).toBe(
-				options.dev !== false,
+				"dev" in options ? false : true,
 			);
 			expect(await k.outbox.all()).toEqual([]);
 			expect(await k.outbox.acked()).toEqual([]);
@@ -625,7 +625,12 @@ async function queueRename(k: ReturnType<typeof envelopeEditKit>) {
 describe("the server's switch turns off while an edit of the envelope is still on the phone", () => {
 	const off = (k: ReturnType<typeof envelopeEditKit>) =>
 		k.platform.serverInfo.mockImplementation(async () => ({
-			features: { envelopeEdits: false },
+			features: {
+				categoryWrites: true,
+				wealthWrites: true,
+				budgetMoves: true,
+				envelopeEdits: false,
+			},
 		}));
 
 	it.each([
