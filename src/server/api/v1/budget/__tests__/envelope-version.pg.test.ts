@@ -18,7 +18,7 @@ import {
 	mergeEnvelopesMutation,
 } from "~/server/services/envelope/crud.mutation";
 import { forUser } from "~/server/services/preview";
-import { adminDb } from "~/test/pg-harness";
+import { adminDb, fixtureDb } from "~/test/pg-harness";
 import {
 	changeRows,
 	type EditOutcome,
@@ -335,15 +335,25 @@ describe.each(["v1", "trpc"] as const)(
 		});
 
 		it("a combine with a name is a rename: the stayer's version moves once, and so does its undo", async () => {
-			const { w, wire } = await setup(kind);
+			const { w, wire, spending } = await setup(kind);
+			// A source with no target, so the stayer's target is not rewritten and only the rename can move its version.
+			const spare = await fixtureDb.envelope.create({
+				data: {
+					bookId: w.bookId,
+					groupId: spending,
+					name: "Spare",
+					sortOrder: 9,
+					kind: "NONE",
+					leftoverRule: "CARRY",
+				},
+			});
 			const merge = {
 				id: uuid(),
 				intoId: w.ids.Spending as string,
-				fromIds: [w.ids.Dining as string],
+				fromIds: [spare.id],
 				name: "Everything",
 			};
-			const spending = (await envelopeRow(w, "Spending")).version;
-			expect(spending).toBe(0);
+			expect((await envelopeRow(w, "Spending")).version).toBe(0);
 			await forUser(w.userId).apply(mergeEnvelopesMutation, merge);
 			expect((await envelopeRow(w, "Spending")).version).toBe(1);
 			const undone = ok(await wire.undoChange({ id: merge.id }));
