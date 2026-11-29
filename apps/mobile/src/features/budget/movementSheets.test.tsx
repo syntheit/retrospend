@@ -324,6 +324,14 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 		// ARS 29,100.00 is availableMinor 2_910_000, formatted in the book's currency.
 		expect(words(tree)).toContain("Only");
 		expect(words(tree)).toMatch(/Only .*29,100.* is available\./);
+		// The amount is never cut at large text sizes: no line clamp on what says it.
+		const said = tree.root.findAll(
+			(n) =>
+				typeof n.props.children === "string" &&
+				n.props.children.startsWith("Only"),
+		);
+		expect(said.length).toBeGreaterThan(0);
+		for (const n of said) expect(n.props.numberOfLines).toBeUndefined();
 		expect(disabled(tree, sheet.submit)).toBe(true);
 		expect(k.budget[sheet.route]).not.toHaveBeenCalled();
 		expect(k.budget[sheet.preview]).not.toHaveBeenCalled();
