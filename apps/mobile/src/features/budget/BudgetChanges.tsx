@@ -48,7 +48,7 @@ export function useChangeRows(
 	const groupName = (id: string | null) =>
 		id === null
 			? tg("noGroup")
-			: (data?.groups.find((g) => g.id === id)?.name ?? "");
+			: (data?.groups.find((g) => g.id === id)?.name ?? t("preview.group"));
 	const target = (f: TargetFigure) => {
 		if (f.kind === "NONE") return t("target.noTarget");
 		return [
