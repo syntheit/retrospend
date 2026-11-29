@@ -243,6 +243,10 @@ describe("Add account under the dev flag", () => {
 
 	it("an id the device holds is no refusal: the retry after a lost answer goes online under the same id and key, once", async () => {
 		const { accounts, writes } = setup();
+		// Ids no earlier test spent (a confirmed write's key is spent for the whole run).
+		let made = 0;
+		world.nextId = () =>
+			`00000000-0000-4000-8000-9${String(++made).padStart(11, "0")}`;
 		// The first try went online and its answer was lost; the retry's booking meets the taken id.
 		writes.book.mockResolvedValue(null as never);
 		accounts.create
