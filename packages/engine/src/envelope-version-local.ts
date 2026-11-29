@@ -55,7 +55,8 @@ export const movesEnvelopeVersion = (
 	after: EnvelopeRow,
 	renamed: boolean,
 ): boolean =>
-	renamed || ENVELOPE_VERSION_COLUMNS.some((c) => !COLUMN_SAME[c](before, after));
+	renamed ||
+	ENVELOPE_VERSION_COLUMNS.some((c) => !COLUMN_SAME[c](before, after));
 
 /**
  * `after` with the version the server would give it. A row with no number

@@ -223,7 +223,10 @@ describe("what an envelope's own state allows a target to be", () => {
 
 describe("the debt and the recurring expense a bill follows", () => {
 	const template: TargetInputShape = { kind: "BILL_TEMPLATE", templateId: "t" };
-	const liability: TargetInputShape = { kind: "BILL_LIABILITY", liabilityId: "a" };
+	const liability: TargetInputShape = {
+		kind: "BILL_LIABILITY",
+		liabilityId: "a",
+	};
 	const none = { liability: null, template: null };
 	const MESSAGE =
 		"a bill follows a recurring expense that repeats monthly, quarterly or yearly";

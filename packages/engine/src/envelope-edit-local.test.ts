@@ -16,12 +16,12 @@
  */
 import { FIGURE_NOT_PLANNED_YET } from "@retrospend/domain/envelope/verdict";
 import { describe, expect, it } from "vitest";
-import { envelopePlanOf, type EnvelopeOp } from "./device/envelope-book";
+import { type EnvelopeOp, envelopePlanOf } from "./device/envelope-book";
 import { ENVELOPE_SET_TARGET_MUTATION } from "./envelope-mutations";
 import { ConflictError } from "./errors";
 import { LocalDb } from "./local-db";
 import { MemoryStore } from "./memory-store";
-import { NOW, USER, movementWorld } from "./movement-test-world";
+import { movementWorld, NOW, USER } from "./movement-test-world";
 import { createDevicePreviewRunner } from "./preview";
 import { deviceFigures } from "./registry";
 
@@ -117,13 +117,11 @@ describe("the rows a write stores", () => {
 
 	it("a rename stores the name and a regroup the group and the next order, one step for both", async () => {
 		const store = world();
-		store.transaction((tx) =>
-			tx.put("envelopeGroups", {
-				...(tx.list("envelopeGroups")[0] as never),
-				id: "other",
-				sortOrder: 1,
-			}),
-		);
+		await store.transaction((tx) => {
+			const group = tx.list("envelopeGroups")[0];
+			if (group)
+				tx.put("envelopeGroups", { ...group, id: "other", sortOrder: 1 });
+		});
 		await write(store, {
 			kind: "updateEnvelope",
 			body: { id: ID(3), envelopeId: "rent", name: "Rent 2", groupId: "other" },
@@ -148,12 +146,20 @@ describe("the preview runner and undo", () => {
 			figures: deviceFigures({ clock: () => NOW }),
 			actor: { userId: USER },
 		});
-		const input = { ...(bill(1).body as never as Record<string, unknown>), ...WHO };
-		const preview = await runner.preview(ENVELOPE_SET_TARGET_MUTATION, input as never);
+		const input = {
+			...(bill(1).body as never as Record<string, unknown>),
+			...WHO,
+		};
+		const preview = await runner.preview(
+			ENVELOPE_SET_TARGET_MUTATION,
+			input as never,
+		);
 		expect(rent(store)).toMatchObject({ kind: "MONTHLY", version: 0 });
 		// A target moves no money: no figure changes, and the sheet lists what stays where it was.
 		expect(preview.changes).toEqual([]);
-		const stays = preview.unchanged.find((c) => c.id === FIGURE_NOT_PLANNED_YET);
+		const stays = preview.unchanged.find(
+			(c) => c.id === FIGURE_NOT_PLANNED_YET,
+		);
 		expect(stays?.value).toEqual([ars(100_000_000)]);
 		const { undo, ...applied } = await runner.apply(
 			ENVELOPE_SET_TARGET_MUTATION,

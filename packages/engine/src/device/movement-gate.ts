@@ -1,14 +1,12 @@
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { BudgetUnreadable } from "../budget-book";
 import { budgetStatus } from "../budget-gate";
+import { ENVELOPE_UPDATE_ENTITY } from "../envelope-edit-local";
 import {
 	type DeviceMovementState,
 	deviceMovementState,
 } from "../movement-snapshot";
 import type { Reader } from "../port";
-import {
-	ENVELOPE_UPDATE_ENTITY,
-} from "../envelope-edit-local";
 import type { PendingEntry } from "./pending";
 
 // When a budget movement may be booked on the device (M7, slice-device-

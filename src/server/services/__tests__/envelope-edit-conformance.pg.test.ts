@@ -158,7 +158,10 @@ const setTarget =
 		envelope: string,
 		kind: "MONTHLY" | "BILL" | "SAVINGS" | "NONE",
 		target: (c: Ctx) => Target | null,
-		o: { expectedVersion?: (c: Ctx) => Promise<number> | number; id?: string } = {},
+		o: {
+			expectedVersion?: (c: Ctx) => Promise<number> | number;
+			id?: string;
+		} = {},
 	) =>
 	async (c: Ctx): Promise<EnvelopeOp> => ({
 		kind: "setTarget",
@@ -537,7 +540,9 @@ const vectors: Vector[] = [
 					monthly: "0.001",
 				})),
 				expect: {
-					body: { message: "monthly 0.001 has more decimals than ARS allows (2)" },
+					body: {
+						message: "monthly 0.001 has more decimals than ARS allows (2)",
+					},
 				},
 			},
 			{
@@ -559,7 +564,9 @@ const vectors: Vector[] = [
 					repeat: null,
 				})),
 				expect: {
-					body: { message: "amount 10.5 has more decimals than JPY allows (0)" },
+					body: {
+						message: "amount 10.5 has more decimals than JPY allows (0)",
+					},
 				},
 			},
 			// A missing envelope.
@@ -972,7 +979,10 @@ const vectors: Vector[] = [
 			// Regroup: Rent goes to Spending and takes the next order, 3.
 			{
 				op: update("Rent", { groupId: (c) => c.groups.Spending as string }),
-				expect: { bump: 1, stored: { envelope: "Rent", row: { sortOrder: 3 } } },
+				expect: {
+					bump: 1,
+					stored: { envelope: "Rent", row: { sortOrder: 3 } },
+				},
 			},
 			// Rename and regroup in one write bump once (the trigger sees the SQL increment).
 			{
@@ -1069,7 +1079,9 @@ const vectors: Vector[] = [
 let ips = 0;
 
 async function post(w: World, op: EnvelopeOp) {
-	const headers = await mobileFrom(`198.51.100.${150 + (ips++ % 90)}`)(w.userId);
+	const headers = await mobileFrom(`198.51.100.${150 + (ips++ % 90)}`)(
+		w.userId,
+	);
 	const res = await call(
 		op.kind === "setTarget"
 			? `/budget/envelopes/${op.body.envelopeId}/target`
@@ -1094,7 +1106,12 @@ const monthOf = (m: NonNullable<Awaited<ReturnType<typeof getMonth>>>) => ({
 	verdict: m.verdict,
 	envelopes: m.groups
 		.flatMap((g) => g.envelopes)
-		.map((e) => ({ id: e.id, left: e.left, status: e.status, target: e.target }))
+		.map((e) => ({
+			id: e.id,
+			left: e.left,
+			status: e.status,
+			target: e.target,
+		}))
 		.sort((a, b) => a.id.localeCompare(b.id)),
 });
 
@@ -1111,9 +1128,9 @@ async function runStep(c: Ctx, step: Step) {
 			.map((r) => [r.id, r]),
 	);
 	const versionBefore = new Map(
-		(
-			await adminDb.envelope.findMany({ where: { bookId: c.w.bookId } })
-		).map((e) => [e.id, e.version]),
+		(await adminDb.envelope.findMany({ where: { bookId: c.w.bookId } })).map(
+			(e) => [e.id, e.version],
+		),
 	);
 	const usedIds = new Set(
 		(
@@ -1221,10 +1238,7 @@ async function runStep(c: Ctx, step: Step) {
 	}
 }
 
-async function contextOf(
-	w: World,
-	currency: string,
-): Promise<Ctx> {
+async function contextOf(w: World, currency: string): Promise<Ctx> {
 	const groups = Object.fromEntries(
 		(await adminDb.envelopeGroup.findMany({ where: { bookId: w.bookId } })).map(
 			(g) => [g.name, g.id],
@@ -1276,9 +1290,7 @@ describe("the device mutations touch what the server's do", () => {
 				target: null,
 			}),
 		);
-		expect(
-			ENVELOPE_UPDATE_MUTATION.scope?.({ ...base, name: "x" }),
-		).toEqual(
+		expect(ENVELOPE_UPDATE_MUTATION.scope?.({ ...base, name: "x" })).toEqual(
 			updateEnvelopeMutation.scope?.({
 				id: base.id,
 				envelopeId: "env-a",

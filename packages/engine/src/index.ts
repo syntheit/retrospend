@@ -107,9 +107,9 @@ export {
 	type RowChange,
 } from "./changes";
 export {
+	differingEnvelopeColumns,
 	ENVELOPE_COLUMNS,
 	ENVELOPE_NOT_COMPARED,
-	differingEnvelopeColumns,
 } from "./envelope-columns";
 export { differingEnvelopeRows } from "./envelope-conformance";
 export {
@@ -144,7 +144,10 @@ export {
 	envelopeWithoutText,
 	type TextFreeEnvelopeRow,
 } from "./envelope-rows";
-export { movesEnvelopeVersion, withLocalEnvelopeVersion } from "./envelope-version-local";
+export {
+	movesEnvelopeVersion,
+	withLocalEnvelopeVersion,
+} from "./envelope-version-local";
 export { sameValue } from "./equal";
 export { ConflictError, NotFoundError } from "./errors";
 export {

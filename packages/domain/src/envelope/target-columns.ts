@@ -152,8 +152,7 @@ export function checkTargetReferences(
 	if (target?.kind === "BILL_TEMPLATE") {
 		const { template } = rows;
 		if (
-			!template ||
-			template.direction !== "OUT" ||
+			template?.direction !== "OUT" ||
 			(REPEAT_MONTHS as Record<string, number | undefined>)[
 				template.frequency
 			] === undefined

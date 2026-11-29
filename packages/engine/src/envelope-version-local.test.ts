@@ -6,11 +6,11 @@
  */
 import { ENVELOPE_VERSION_COLUMNS } from "@retrospend/domain/envelope/envelope-version";
 import { describe, expect, it } from "vitest";
-import { fixtureRow } from "./fixtures";
 import {
 	movesEnvelopeVersion,
 	withLocalEnvelopeVersion,
 } from "./envelope-version-local";
+import { fixtureRow } from "./fixtures";
 
 const row = { ...fixtureRow("envelopes", "e1"), version: 4 };
 
@@ -70,8 +70,11 @@ describe("withLocalEnvelopeVersion", () => {
 		).toBe(4);
 		const decimal = { ...row, targetAmount: "1500" };
 		expect(
-			withLocalEnvelopeVersion(decimal, { ...decimal, targetAmount: "1500.00" }, false)
-				.version,
+			withLocalEnvelopeVersion(
+				decimal,
+				{ ...decimal, targetAmount: "1500.00" },
+				false,
+			).version,
 		).toBe(4);
 	});
 

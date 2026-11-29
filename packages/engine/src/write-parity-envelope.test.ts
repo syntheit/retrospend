@@ -12,7 +12,11 @@ import { fixtureRow } from "./fixtures";
 import { MemoryStore } from "./memory-store";
 import { compareEntry } from "./write-parity";
 
-const before = { ...fixtureRow("envelopes", "e1"), version: 4, targetStartMonth: 202611 };
+const before = {
+	...fixtureRow("envelopes", "e1"),
+	version: 4,
+	targetStartMonth: 202611,
+};
 const after = {
 	...before,
 	kind: "BILL",
@@ -36,13 +40,21 @@ const pulled = (row: Record<string, unknown>) =>
 describe("compareEntry of an envelope entry", () => {
 	it("matches the row the pull brought, by value, holding no name", () => {
 		expect(
-			compareEntry(pulled({ targetAmount: "12000.00", name: "Renamed" }), [change], ACK),
+			compareEntry(
+				pulled({ targetAmount: "12000.00", name: "Renamed" }),
+				[change],
+				ACK,
+			),
 		).toEqual([{ id: "e1", outcome: "match" }]);
 	});
 
 	it("names the columns that differ", () => {
 		expect(
-			compareEntry(pulled({ targetAmount: "12001", kind: "SAVINGS" }), [change], ACK),
+			compareEntry(
+				pulled({ targetAmount: "12001", kind: "SAVINGS" }),
+				[change],
+				ACK,
+			),
 		).toEqual([
 			{ id: "e1", outcome: "differs", fields: ["kind", "targetAmount"] },
 		]);
@@ -50,14 +62,18 @@ describe("compareEntry of an envelope entry", () => {
 
 	it("leaves out what the server decides at send: the start month of a target and a regroup's order", () => {
 		expect(
-			compareEntry(pulled({ targetStartMonth: 202612, sortOrder: 9 }), [change], ACK),
+			compareEntry(
+				pulled({ targetStartMonth: 202612, sortOrder: 9 }),
+				[change],
+				ACK,
+			),
 		).toEqual([{ id: "e1", outcome: "match" }]);
 	});
 
 	it("skips a row at another version than the ack named, and a row the pull no longer has", () => {
-		expect(compareEntry(pulled({ version: 6, kind: "SAVINGS" }), [change], ACK)).toEqual([
-			{ id: "e1", outcome: "skipped", code: "changed_since" },
-		]);
+		expect(
+			compareEntry(pulled({ version: 6, kind: "SAVINGS" }), [change], ACK),
+		).toEqual([{ id: "e1", outcome: "skipped", code: "changed_since" }]);
 		expect(
 			compareEntry(new MemoryStore({ rows: {} }).snapshot(), [change], ACK),
 		).toEqual([{ id: "e1", outcome: "skipped", code: "gone_already" }]);

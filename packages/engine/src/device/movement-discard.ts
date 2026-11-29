@@ -52,7 +52,10 @@ function laterOf(
 	// An entry with no movement rows booked nothing that anything can depend on,
 	// except a target: it can change how a month closes, and so the cap of a later
 	// queued movement (next month's take back runs on the projected close).
-	if (changesOf(target).length === 0 && target.entity !== ENVELOPE_TARGET_ENTITY)
+	if (
+		changesOf(target).length === 0 &&
+		target.entity !== ENVELOPE_TARGET_ENTITY
+	)
 		return { kind: "answered", answer: { kind: "ok" } };
 	const later = new Set(
 		entries

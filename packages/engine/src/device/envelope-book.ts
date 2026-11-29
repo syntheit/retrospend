@@ -7,10 +7,6 @@ import {
 	type EnvelopeErrorCode,
 } from "@retrospend/domain/envelope/errors";
 import {
-	ENVELOPE_SET_TARGET_MUTATION,
-	ENVELOPE_UPDATE_MUTATION,
-} from "../envelope-mutations";
-import {
 	ENVELOPE_TARGET_ENTITY,
 	ENVELOPE_UPDATE_ENTITY,
 	EnvelopeOnlineError,
@@ -24,6 +20,10 @@ import {
 	type UpdateEnvelopeBody,
 	updateEnvelope,
 } from "../envelope-edit-local";
+import {
+	ENVELOPE_SET_TARGET_MUTATION,
+	ENVELOPE_UPDATE_MUTATION,
+} from "../envelope-mutations";
 import { recordWrite, type WriteFn } from "../local-db";
 import {
 	MovementBodyError,
@@ -33,11 +33,7 @@ import {
 } from "../movement-kit";
 import type { Store, Tx } from "../port";
 import { type BookedWrite, bookedChangesOf } from "./book";
-import {
-	bookGate,
-	type MovementGateWhy,
-	movementGate,
-} from "./movement-gate";
+import { bookGate, type MovementGateWhy, movementGate } from "./movement-gate";
 import { type PendingChange, type PendingEntry, readOverlaid } from "./pending";
 
 // A person's set-target, rename or regroup, as the device books it: the
@@ -86,7 +82,10 @@ export type EnvelopeAnswer =
 	/** The server's to do and nothing waits ahead of it: send it now. `why` is the first thing that kept it off the device. */
 	| {
 			readonly kind: "online";
-			readonly why: MovementGateWhy | MovementOnlineReason | EnvelopeOnlineReason;
+			readonly why:
+				| MovementGateWhy
+				| MovementOnlineReason
+				| EnvelopeOnlineReason;
 	  }
 	/** Unsent writes of this envelope or of what it follows wait ahead of it: it is not sent ahead of them and clears when they send. */
 	| { readonly kind: "busy" }
@@ -343,6 +342,8 @@ function baseOf(
 ): { version: number } | { after: string } | null {
 	const last = lane[lane.length - 1];
 	if (last) return { after: last.clientId };
-	const row = changes.find((c) => c.table === "envelopes" && c.id === envelopeId);
+	const row = changes.find(
+		(c) => c.table === "envelopes" && c.id === envelopeId,
+	);
 	return row?.table === "envelopes" ? { version: row.before.version } : null;
 }

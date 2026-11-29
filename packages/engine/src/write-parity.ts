@@ -304,8 +304,7 @@ export function compareChange(
 		return compareCategory(live, change, acked);
 	if (change.table === "budgetMovements")
 		return compareMovement(live, change, acked);
-	if (change.table === "envelopes")
-		return compareEnvelope(live, change, acked);
+	if (change.table === "envelopes") return compareEnvelope(live, change, acked);
 	return compareWealth(live, change, acked);
 }
 

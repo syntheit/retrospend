@@ -464,7 +464,12 @@ describe("a file from before category versions", () => {
 		const after = boot(file());
 		expect(after.loaded.wiped).toBe(false);
 		expect(after.loaded.complete).toBe(false);
-		const { categories: _c, budgetMovements: _m, envelopes: _e, ...kept } = SAVED;
+		const {
+			categories: _c,
+			budgetMovements: _m,
+			envelopes: _e,
+			...kept
+		} = SAVED;
 		expect(after.loaded.cursors).toEqual(kept);
 		expect(after.store.list("categories")).toEqual([]);
 		expect(after.store.list("budgetMovements")).toEqual([]);
@@ -616,7 +621,12 @@ describe("a file from before movement columns", () => {
 		driver.close();
 		const after = boot(file());
 		expect(after.loaded.wiped).toBe(false);
-		const { categories: _c, budgetMovements: _m, envelopes: _e, ...kept } = SAVED;
+		const {
+			categories: _c,
+			budgetMovements: _m,
+			envelopes: _e,
+			...kept
+		} = SAVED;
 		expect(after.loaded.cursors).toEqual(kept);
 		expect(after.store.list("budgetMovements")).toEqual([]);
 		expect(after.store.list("categories")).toEqual([]);
@@ -631,7 +641,12 @@ describe("a file from before movement columns", () => {
 		const asked: string[] = [];
 		const empty = (name: string) => async (q: { since?: string }) => {
 			asked.push(`${name}(${q.since ?? "-"})`);
-			return { items: [], tombstones: [], cursor: `new-${name}`, hasMore: false };
+			return {
+				items: [],
+				tombstones: [],
+				cursor: `new-${name}`,
+				hasMore: false,
+			};
 		};
 		const iso = "2026-03-01T00:00:00.000Z";
 		const api = {
@@ -759,7 +774,12 @@ describe("a file from before envelope versions", () => {
 		const asked: string[] = [];
 		const empty = (name: string) => async (q: { since?: string }) => {
 			asked.push(`${name}(${q.since ?? "-"})`);
-			return { items: [], tombstones: [], cursor: `new-${name}`, hasMore: false };
+			return {
+				items: [],
+				tombstones: [],
+				cursor: `new-${name}`,
+				hasMore: false,
+			};
 		};
 		const iso = "2026-03-01T00:00:00.000Z";
 		const api = {

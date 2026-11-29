@@ -220,7 +220,8 @@ const envelopeOf = (r: Repos, bookId: string, id: string) => {
 };
 
 /** A decimal as the server's snapshot spells it (`Decimal.toString()`: no trailing zeros). */
-const decimalText = (v: string | null) => (v === null ? null : dec(v).toString());
+const decimalText = (v: string | null) =>
+	v === null ? null : dec(v).toString();
 
 /** The target columns of an envelope as the answer reports them (the server's snapshotOf). */
 export function targetSnapshotOf(e: EnvelopeRow): TargetSnapshotRows {
@@ -251,7 +252,8 @@ function shapeOf(
 	bookCurrency: string,
 ): TargetInputShape | null {
 	if (target === null) return null;
-	const here = "currency" in target && target.currency ? target.currency : bookCurrency;
+	const here =
+		"currency" in target && target.currency ? target.currency : bookCurrency;
 	const minors: { amount?: Minor; monthly?: Minor } = {};
 	for (const [key, value] of Object.entries(target))
 		if ((key === "amount" || key === "monthly") && typeof value === "string")
@@ -294,7 +296,11 @@ function shapeOf(
  * have no amount.
  */
 function typedOf(target: TargetInputShape | null, bookCurrency: string) {
-	if (!target || target.kind === "BILL_TEMPLATE" || target.kind === "BILL_LIABILITY")
+	if (
+		!target ||
+		target.kind === "BILL_TEMPLATE" ||
+		target.kind === "BILL_LIABILITY"
+	)
 		return null;
 	return target.amountMinor === undefined
 		? null
@@ -318,7 +324,10 @@ function referencesOf(r: Repos, target: TargetInputShape | null) {
 		if (!template) throw new EnvelopeOnlineError("reference_unknown");
 		return {
 			liability: null,
-			template: { direction: template.direction, frequency: template.frequency },
+			template: {
+				direction: template.direction,
+				frequency: template.frequency,
+			},
 		};
 	}
 	return { liability: null, template: null };

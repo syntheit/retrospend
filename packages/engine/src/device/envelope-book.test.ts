@@ -29,6 +29,7 @@ import {
 	type WorldOptions,
 } from "../movement-test-world";
 import type { TableRows } from "../port";
+import { createDeviceEngine } from "./engine";
 import {
 	answerEnvelopeEdit,
 	type EnvelopeAnswer,
@@ -37,7 +38,6 @@ import {
 	followedBy,
 } from "./envelope-book";
 import { discardEnvelopeEdit } from "./envelope-discard";
-import { createDeviceEngine } from "./engine";
 import { fakeDeviceApi } from "./fake-api";
 import {
 	aheadOf,
@@ -66,13 +66,11 @@ function world(o: WorldOptions = {}, edit?: (rows: Rows) => void): Rows {
 	return rows;
 }
 
-const withVersion =
-	(id: string, version: number) =>
-	(rows: Rows) => {
-		rows.envelopes = rows.envelopes.map((e) =>
-			e.id === id ? { ...e, version } : e,
-		);
-	};
+const withVersion = (id: string, version: number) => (rows: Rows) => {
+	rows.envelopes = rows.envelopes.map((e) =>
+		e.id === id ? { ...e, version } : e,
+	);
+};
 
 const target = (
 	n: number,
@@ -128,7 +126,11 @@ const rename = (
 	},
 });
 
-const regroup = (n: number, groupId: string, envelopeId = "rent"): EnvelopeOp => ({
+const regroup = (
+	n: number,
+	groupId: string,
+	envelopeId = "rent",
+): EnvelopeOp => ({
 	kind: "updateEnvelope",
 	body: { id: ID(n), envelopeId, groupId },
 });
@@ -392,7 +394,10 @@ describe("the refusals come in the server's order", () => {
 			e.id === id ? { ...e, version, archivedAt: NOW } : e,
 		);
 	};
-	const refusal = async (op: EnvelopeOp, o: Parameters<typeof answer>[1] = {}) => {
+	const refusal = async (
+		op: EnvelopeOp,
+		o: Parameters<typeof answer>[1] = {},
+	) => {
 		const got = await answer(op, o);
 		if (got.kind !== "refused") throw new Error(JSON.stringify(got));
 		return got;
@@ -422,12 +427,18 @@ describe("the refusals come in the server's order", () => {
 		const first = await book(rename(1, "x", "dining"));
 		const rows = world({}, withVersion("rent", 7));
 		expect(
-			await refusal(rename(1, "y", "rent", 3), { rows, entries: [first.entry] }),
+			await refusal(rename(1, "y", "rent", 3), {
+				rows,
+				entries: [first.entry],
+			}),
 		).toMatchObject({ code: "ID_REUSED" });
 		// No version named: the archived check comes first.
 		const gone = world({}, archived("rent", 7));
 		expect(
-			await refusal(rename(1, "y", "rent"), { rows: gone, entries: [first.entry] }),
+			await refusal(rename(1, "y", "rent"), {
+				rows: gone,
+				entries: [first.entry],
+			}),
 		).toMatchObject({ code: "INVALID", message: "that envelope is archived" });
 		// And with nothing else wrong the id is what refuses.
 		expect(
@@ -470,7 +481,10 @@ describe("the refusals come in the server's order", () => {
 			message: "Everything else is a Monthly or No target envelope",
 		});
 		expect(
-			await refusal({ ...both, body: { ...both.body, envelopeId: "dining" } } as EnvelopeOp),
+			await refusal({
+				...both,
+				body: { ...both.body, envelopeId: "dining" },
+			} as EnvelopeOp),
 		).toMatchObject({ message: "a MONTHLY target needs a MONTHLY envelope" });
 		// A MONTHLY kind with a bill target: the shape is refused before the unknown template.
 		const mismatch: EnvelopeOp = {
@@ -503,7 +517,12 @@ describe("the refusals come in the server's order", () => {
 	it("the route's body check comes first: a bad body is refused as invalid_body, and a digit past the currency's decimals is too", async () => {
 		const bad: EnvelopeOp = {
 			kind: "setTarget",
-			body: { id: "not-a-uuid", envelopeId: "rent", kind: "NONE", target: null },
+			body: {
+				id: "not-a-uuid",
+				envelopeId: "rent",
+				kind: "NONE",
+				target: null,
+			},
 		};
 		expect(await refusal(bad)).toMatchObject({
 			reason: "invalid_body",
@@ -534,8 +553,11 @@ describe("the queue: an edit waits for its own lane and what its target follows"
 		).toEqual({ kind: "busy" });
 		// Another envelope's lane is not this one's.
 		expect(
-			(await answer(rename(2, "Dining 2", "dining"), { entries: [first.entry] }))
-				.kind,
+			(
+				await answer(rename(2, "Dining 2", "dining"), {
+					entries: [first.entry],
+				})
+			).kind,
 		).toBe("booked");
 	});
 
@@ -759,20 +781,17 @@ describe("discard: undo of an unsent edit", () => {
 		clientId: string,
 		rows: Rows = world(),
 	) =>
-		discardEnvelopeEdit(
-			new MemoryStore({ rows }),
-			entries,
-			1,
-			clientId,
-			WHO,
-		);
+		discardEnvelopeEdit(new MemoryStore({ rows }), entries, 1, clientId, WHO);
 
 	it("a lone edit, an unknown one and a sent one", async () => {
 		const first = await book(rename(1, "x"));
 		expect(await discard([first.entry], ID(1))).toEqual({ kind: "ok" });
 		expect(await discard([first.entry], "nope")).toEqual({ kind: "unknown" });
 		expect(
-			await discard([{ ...first.entry, ack: { version: "1", pull: 1 } }], ID(1)),
+			await discard(
+				[{ ...first.entry, ack: { version: "1", pull: 1 } }],
+				ID(1),
+			),
 		).toEqual({ kind: "sent" });
 	});
 

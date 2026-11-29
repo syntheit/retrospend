@@ -68,7 +68,11 @@ export function templateRepo(w: Writer) {
 				if (e.targetTemplateId === id)
 					w.put(
 						"envelopes",
-						withLocalEnvelopeVersion(e, { ...e, targetTemplateId: null }, false),
+						withLocalEnvelopeVersion(
+							e,
+							{ ...e, targetTemplateId: null },
+							false,
+						),
 					);
 			return templates.remove(id);
 		},

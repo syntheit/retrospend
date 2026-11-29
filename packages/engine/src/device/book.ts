@@ -11,6 +11,7 @@ import { dayKey } from "@retrospend/domain/time-zone";
 import type { EnvelopeRow } from "../book-rows";
 import { budgetFamilyPulled } from "../budget-gate";
 import type { RowChange } from "../changes";
+import { type EnvelopeChange, envelopeWithoutText } from "../envelope-rows";
 import { NotFoundError } from "../errors";
 import { createExpense, EXPENSE_CREATE } from "../expense-create";
 import {
@@ -44,7 +45,6 @@ import {
 	isCategoryOp,
 	namedFieldsOf,
 } from "./category-book";
-import { type EnvelopeChange, envelopeWithoutText } from "../envelope-rows";
 import type {
 	ExpenseChange,
 	MovementChange,

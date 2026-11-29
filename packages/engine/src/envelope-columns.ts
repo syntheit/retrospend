@@ -6,13 +6,7 @@
  * until it is named here.
  */
 import type { TableRows } from "./port";
-import {
-	byKey,
-	type Columns,
-	decimal,
-	exact,
-	instant,
-} from "./wealth-columns";
+import { byKey, type Columns, decimal, exact, instant } from "./wealth-columns";
 
 type EnvelopeRow = TableRows["envelopes"];
 
@@ -69,9 +63,11 @@ export function differingEnvelopeColumns(
 	return Object.keys(ENVELOPE_COLUMNS).filter(
 		(k) =>
 			!skip.includes(k) &&
-			!(ENVELOPE_COLUMNS[k as keyof EnvelopeRow] as (
-				x: unknown,
-				y: unknown,
-			) => boolean)(row(a)[k] ?? null, row(b)[k] ?? null),
+			!(
+				ENVELOPE_COLUMNS[k as keyof EnvelopeRow] as (
+					x: unknown,
+					y: unknown,
+				) => boolean
+			)(row(a)[k] ?? null, row(b)[k] ?? null),
 	);
 }

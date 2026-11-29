@@ -2,9 +2,9 @@ import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { ackedTableOf } from "@retrospend/domain/recurring-post/acked-table";
 import { BudgetUnreadable, filterFieldsOf } from "../budget-book";
 import type { CategoryChange } from "../category-rows";
+import type { RowChange } from "../changes";
 import { differingEnvelopeColumns } from "../envelope-columns";
 import type { EnvelopeChange } from "../envelope-rows";
-import type { RowChange } from "../changes";
 import { ConflictError } from "../errors";
 import {
 	type ExpenseRow,
@@ -16,13 +16,7 @@ import {
 	type DeviceMovementState,
 	deviceMovementState,
 } from "../movement-snapshot";
-import type {
-	CategoryRow,
-	Store,
-	TableName,
-	TableRows,
-	Tx,
-} from "../port";
+import type { CategoryRow, Store, TableName, TableRows, Tx } from "../port";
 import {
 	type TemplateRow,
 	type TextFreeTemplateRow,
@@ -366,8 +360,8 @@ const isBefore = (current: unknown, expected: unknown, table: TableName) =>
 				: table === "envelopes"
 					? isBeforeEnvelope(current, expected)
 					: isWealthTable(table)
-					? isBeforeWealth(current, expected, table)
-					: isBeforeExpense(current, expected);
+						? isBeforeWealth(current, expected, table)
+						: isBeforeExpense(current, expected);
 
 /**
  * Replays one entry over `tx`. A row it would change must equal its `before`

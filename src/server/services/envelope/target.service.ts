@@ -12,11 +12,11 @@
 
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { checkEnvelope } from "@retrospend/domain/envelope/movement";
+import type { EnvelopeTarget } from "@retrospend/domain/envelope/needs";
 import {
 	checkTargetEnvelope,
 	leftoverDefault,
 } from "@retrospend/domain/envelope/target-columns";
-import type { EnvelopeTarget } from "@retrospend/domain/envelope/needs";
 import type { Minor } from "@retrospend/domain/envelope/types";
 import type { TargetInput } from "~/lib/schemas/envelope";
 import type {

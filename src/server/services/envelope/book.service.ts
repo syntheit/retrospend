@@ -13,6 +13,7 @@ import { savingsShape } from "@retrospend/domain/envelope/targets";
 import { TargetConfigError } from "@retrospend/domain/envelope/types";
 import { toMinor } from "@retrospend/domain/envelope/units";
 import type { SetupInput, SetupPresetOutput } from "~/lib/schemas/envelope";
+import { ownCategoryWhere } from "~/server/services/category/own";
 import type { Prisma } from "~prisma";
 import { sortByText } from "../text-order";
 import { userTimeZone } from "../user-time-zone";
@@ -28,7 +29,6 @@ import {
 	writeSetupExtras,
 } from "./setup-p5";
 import { KIND_FOR, LIABILITY_TYPES, targetColumns } from "./target-write";
-import { ownCategoryWhere } from "~/server/services/category/own";
 
 type Tx = Prisma.TransactionClient;
 
