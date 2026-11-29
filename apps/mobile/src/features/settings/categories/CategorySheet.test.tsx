@@ -355,10 +355,10 @@ describe("Edit category", () => {
 		},
 	);
 
-	it("a send in flight now: the sheet stays open with its draft and says so, and Save works once the send ends", async () => {
+	it("a row left sending by a crash does not block the sheet: Save queues behind it and closes", async () => {
 		const { categories, outbox } = categoryKit(mockWrites);
 		categories.update.mockRejectedValue(network());
-		const { tree, onClose, onDone } = await open(gifts);
+		const { tree, onClose } = await open(gifts);
 		await outbox.enqueue({
 			clientId: "earlier",
 			entity: "categories",
@@ -369,18 +369,6 @@ describe("Edit category", () => {
 		});
 		await outbox.markSending("earlier");
 		press(tree, "Icon Gift");
-		await save(tree);
-		expect(words(tree)).toContain(
-			"Gifts is still sending. Try again in a moment.",
-		);
-		expect(onClose).not.toHaveBeenCalled();
-		expect(onDone).not.toHaveBeenCalled();
-		expect(world.toast.show).not.toHaveBeenCalled();
-		expect(categories.update).not.toHaveBeenCalled();
-		expect(await outbox.all()).toHaveLength(1);
-		// The draft is where it was: Save is still on, and the next press goes through.
-		expect(disabled(tree, "Save")).toBe(false);
-		await outbox.markFailed("earlier", "offline");
 		await save(tree);
 		expect(onClose).toHaveBeenCalled();
 		expect((await outbox.all()).map((e) => e.baseVersion)).toEqual([

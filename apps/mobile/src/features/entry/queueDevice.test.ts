@@ -264,7 +264,7 @@ describe("queueExpenseChange", () => {
 		expect(await outbox.all()).toEqual([]);
 	});
 
-	it("nothing stacks on an entry whose send began", async () => {
+	it("an entry whose send began and was left (offline, crash) is chained behind, never blocked", async () => {
 		const outbox = open();
 		const writes = writesWith(async () => booked());
 		mockWrites.mockReturnValue(writes);
@@ -282,8 +282,8 @@ describe("queueExpenseChange", () => {
 			change: { kind: "update", body: write.body },
 			opened: "v1",
 		});
-		expect(queued).toEqual({ status: "busy" });
-		expect(await outbox.all()).toHaveLength(1);
+		expect(queued).toMatchObject({ status: "queued" });
+		expect((await outbox.all())[1]?.baseVersion).toEqual({ after: ID });
 	});
 
 	it("Undo takes a queued edit back out, since it was never sent", async () => {

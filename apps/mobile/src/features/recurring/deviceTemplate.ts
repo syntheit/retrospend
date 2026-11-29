@@ -142,7 +142,7 @@ export async function editTemplateOnDevice(input: {
 		async (): Promise<TemplateAnswer | string> => {
 			const gate = chainGate(await outbox.all(), id);
 			if (gate.status !== "open")
-				return { settled: gate.status === "parked" ? "blocked" : "busy" };
+				return { settled: "blocked" };
 			const booked = await writes.book({
 				kind: "templateUpdate",
 				body: { id, ...patch },

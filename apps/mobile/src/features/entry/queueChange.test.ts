@@ -339,7 +339,7 @@ describe("a parked row", () => {
 		});
 	});
 
-	it("only a send in flight now answers busy: the same row, still sending", async () => {
+	it("a row left sending by a crash is treated like a failed send: the edit chains behind it", async () => {
 		const outbox = open();
 		await outbox.enqueue({
 			clientId: "p1",
@@ -350,7 +350,9 @@ describe("a parked row", () => {
 			payload: BODY,
 		});
 		await outbox.markSending("p1");
-		expect(await edit(outbox, writesOf())).toEqual({ status: "busy" });
-		expect(await outbox.all()).toHaveLength(1);
+		expect(await edit(outbox, writesOf())).toMatchObject({ status: "queued" });
+		expect((await outbox.all())[1]).toMatchObject({
+			baseVersion: { after: "p1" },
+		});
 	});
 });

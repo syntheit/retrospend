@@ -54,8 +54,10 @@ export interface LaidOver<C> {
  * The listed categories with the device's view laid over them.
  * - A listed row shows the device's fields only while the phone holds a write
  *   for it (to send, parked, or acked and not pulled) AND the store's version
- *   equals the list's: both stand on the same state of the server. Another
- *   device's change (a newer list, a stale store) shows the list's row as it is.
+ *   is the list's or newer: the phone's write rests on the newest state the
+ *   phone knows (a pull may have landed another device's change that a kept
+ *   list has not seen). A list NEWER than the store (another device's change
+ *   the phone has not pulled) shows the list's row as it is.
  * - The version is the highest the server is known to have said (the list, the
  *   store, an ack), so an edit never rests on a version a write of this phone
  *   has already moved on.
@@ -82,7 +84,15 @@ export function layOverDevice<C extends { id: string; version: number }>(
 		return {
 			id: row.id,
 			listed: row,
-			device: held && device && stored === row.version ? device : undefined,
+			device:
+				// A row listed with no version (a catalog kept before it existed) is never trusted over.
+				held &&
+				device &&
+				row.version >= 0 &&
+				stored !== undefined &&
+				stored >= row.version
+					? device
+					: undefined,
 			version,
 		};
 	});

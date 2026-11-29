@@ -312,6 +312,35 @@ describe("offline: a count switch on a category, and a new expense in it", () =>
 		);
 	});
 
+	it("the store newer than the catalog (a pull landed v4, the catalog is v3): the expense still starts left out", async () => {
+		const kit = world_();
+		kit.list.mockResolvedValue({
+			items: [listedCategory({ id: FOOD, name: "Food", version: 3 })],
+		});
+		kit.categories.update.mockRejectedValue(network());
+		nameUnsent(kit);
+		// The device's copy is at v4 (kit default), and the switch rests on it.
+		await writeCategoryOnDevice({
+			device: deviceOf(kit),
+			id: FOOD,
+			changes: { excludeByDefault: true },
+			opened: { version: 4, name: "Food" },
+		});
+		kit.writes.overlayCategories.mockResolvedValue([
+			row(FOOD, "Food", { excludeByDefault: true }),
+		]);
+		const { result } = await renderHook(() => useEntryCatalog());
+		await flush();
+		const catalog = (result.current as { catalog: EntryCatalog }).catalog;
+		expect(categoriesOf(result.current)[0]).toMatchObject({
+			excludeByDefault: true,
+			version: 4,
+		});
+		expect(expenseIn(catalog, FOOD).body).toMatchObject({
+			excludeFromAnalytics: true,
+		});
+	});
+
 	it("either switch off: the stale default of the listed category", async () => {
 		const kit = world_({ server: false });
 		kit.writes.overlayCategories.mockResolvedValue([

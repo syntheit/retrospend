@@ -174,7 +174,7 @@ export async function writeCategoryOnDevice(input: {
 		async (): Promise<CategoryAnswer | string> => {
 			const gate = chainGate(await outbox.all(), id);
 			if (gate.status !== "open")
-				return { settled: gate.status === "parked" ? "blocked" : "busy" };
+				return { settled: "blocked" };
 			const op: CategoryOp = {
 				kind: "categoryUpdate",
 				body: { id, ...body },

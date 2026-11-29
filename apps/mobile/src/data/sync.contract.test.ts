@@ -240,6 +240,24 @@ describe.each(harnesses)("the queue over the %s transport", (_name, make) => {
 			expect(await outbox.all()).toEqual([]);
 		});
 
+		it("a create whose answer was lost: the edit chains behind it, the resend replays, and the edit takes the replayed version", async () => {
+			h.faults.lose = 1;
+			expect(await save()).toEqual({ status: "queued" });
+			// Attempted, answer lost, not in flight: the edit chains instead of answering busy.
+			const edit = await queue(retitle("Dinner"), null);
+			expect((await outbox.all()).find((e) => e.clientId === edit)).toMatchObject(
+				{ baseVersion: { after: ID } },
+			);
+			expect(await flush()).toMatchObject({ sent: 2, conflicts: 0 });
+			const requests = h.requests();
+			// The server stored the first send; the second under the same key replays it, and the edit rests on that version.
+			expect(requests.map((r) => r.key)).toEqual([ID, ID, edit]);
+			expect(requests[1]?.sent).toBe(requests[0]?.sent);
+			expect(requests[2]?.base).toBe(1);
+			expect(h.rowOf(ID)).toMatchObject({ n: 2, body: { title: "Dinner" } });
+			expect(await outbox.all()).toEqual([]);
+		});
+
 		it("earlier writes go first, and order holds when one has to wait", async () => {
 			h.faults.down = true;
 			const first = coffee("first");

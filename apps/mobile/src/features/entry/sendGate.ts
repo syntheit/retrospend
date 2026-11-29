@@ -19,16 +19,22 @@ type Features = { features: Record<string, boolean | undefined> };
 
 /**
  * What the server must say for `entry` to be sent, or null when the entry
- * needs nothing (an expense, an income, a template, a transfer create: their
- * routes have always existed). A table keyed by what the wire sends, so a
- * kind added to `dispatchCategory` or `dispatchWealth` is covered by their own
- * `is...Entry` tests, never a list here.
+ * needs nothing (an expense, an income, a template: their routes have always
+ * existed). Category entries and what `dispatchWealth` sends need their flags
+ * (`is...Entry` own those lists). A transfer create is a Wealth write only
+ * when the phone booked it (`device`, which `createTransferOnDevice` always
+ * sets and carries client leg and fee ids, contract 1.15): the composer's own
+ * transfer create is queued unbooked, as it always was, and needs no flag.
  */
 export function serverFlagFor(
-	entry: Pick<OutboxEntry, "entity" | "kind">,
+	entry: Pick<OutboxEntry, "entity" | "kind" | "device">,
 ): ((info: Features) => boolean) | null {
 	if (isCategoryEntry(entry)) return serverCategoryWrites;
-	if (isWealthEntry(entry)) return serverWealthWrites;
+	if (
+		isWealthEntry(entry) ||
+		(entry.entity === "transfers" && entry.device !== undefined)
+	)
+		return serverWealthWrites;
 	return null;
 }
 

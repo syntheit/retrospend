@@ -224,7 +224,7 @@ describe("an account write under the flag", () => {
 		expect(second?.baseVersion).toEqual({ after: first?.clientId });
 	});
 
-	it("a send in flight now answers busy, and nothing is queued", async () => {
+	it("a row left sending by a crash does not block the account: the next write chains behind it", async () => {
 		const updateBalance = jest.fn(async () => {
 			throw network();
 		});
@@ -233,11 +233,14 @@ describe("an account write under the flag", () => {
 			async () => booked(),
 		);
 		await writeAccountOnDevice({ device, op: balanceOp, opened: seen(4) });
-		await outbox.markSending((await outbox.all())[0]?.clientId as string);
+		const [first] = await outbox.all();
+		await outbox.markSending(first?.clientId as string);
 		expect(
 			await writeAccountOnDevice({ device, op: balanceOp, opened: seen(4) }),
-		).toEqual({ settled: "busy" });
-		expect(await outbox.all()).toHaveLength(1);
+		).toMatchObject({ settled: "queued" });
+		expect((await outbox.all())[1]?.baseVersion).toEqual({
+			after: first?.clientId,
+		});
 	});
 
 	it("offline then online: the queued write is sent by the next flush with its version, and its ack keeps the answered version", async () => {

@@ -492,7 +492,7 @@ describe("a category edit under the flag", () => {
 		]);
 	});
 
-	it("only a send in flight now answers busy, and a parked write blocks", async () => {
+	it("a row left `sending` by a crash does not block it offline: the edit chains behind it; a parked write blocks", async () => {
 		const create = jest.fn(async () => {
 			throw network();
 		});
@@ -509,7 +509,8 @@ describe("a category edit under the flag", () => {
 				opened: seen(0),
 			});
 		await outbox.markSending(GIFTS);
-		expect(await edit(device)).toEqual({ settled: "busy" });
+		expect(await edit(device)).toMatchObject({ settled: "queued" });
+		expect((await outbox.all())[1]?.baseVersion).toEqual({ after: GIFTS });
 		await outbox.markConflict(GIFTS, "conflict");
 		expect(await edit(device)).toEqual({ settled: "blocked" });
 	});

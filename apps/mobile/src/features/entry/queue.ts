@@ -383,7 +383,7 @@ export function undoSaved(input: {
 
 export type QueuedChange =
 	| { status: "queued"; clientId: string }
-	/** A send of the row's last entry is in flight now: nothing stacks on it until its answer. */
+	/** Not answered by `chainGate` any more (nothing is in flight inside the queue); callers still map it. */
 	| { status: "busy" }
 	/** The row's last entry is parked: Couldn't sync resolves it first, and nothing stacks on it. */
 	| { status: "parked" }
@@ -393,28 +393,25 @@ export type QueuedChange =
 /**
  * What stands in the way of a new write to a row, from every entry in the
  * outbox: a parked entry blocks (it has begun a send too, and waiting never
- * clears it), an entry whose send is in flight right now answers busy, and
- * otherwise the new write chains behind the last entry for the row. An entry
- * whose send was attempted and failed (offline, retry pending) is not in
- * flight: the later write chains behind it with `{ after }` and takes the
- * version its answer names, a resend of the first replaying that answer under
- * its key. In flight is the outbox's `sending` state, set before a request
- * leaves and cleared by its answer (an entry left `sending` by a crash reads
- * as in flight until the next flush settles it). The one owner of the rule,
- * for every queued write to an existing row (an expense edit or delete, a
- * recurring confirm or skip, a category or account write).
+ * clears it), and otherwise the new write chains behind the last entry for
+ * the row with `{ after }` and takes the version its answer names (a resend of
+ * that entry replays its first answer under the same key). Nothing answers
+ * busy: every caller and every flush runs inside `exclusive`, so no send is in
+ * flight while this is read; an entry still marked `sending` is a crash
+ * leftover, and is treated like one whose send failed, so a row is never
+ * blocked offline by it. The one owner of the rule, for every queued write to
+ * an existing row (an expense edit or delete, a recurring confirm or skip, a
+ * category or account write).
  */
 export function chainGate(
 	entries: readonly OutboxEntry[],
 	targetId: string,
 ):
-	| { status: "parked" | "busy" }
+	| { status: "parked" }
 	| { status: "open"; earlier: OutboxEntry | undefined } {
 	const forRow = entries.filter((e) => e.targetId === targetId);
 	if (forRow.some((e) => e.state === "conflict")) return { status: "parked" };
-	const earlier = forRow.at(-1);
-	if (earlier?.state === "sending") return { status: "busy" };
-	return { status: "open", earlier };
+	return { status: "open", earlier: forRow.at(-1) };
 }
 
 /**
