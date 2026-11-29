@@ -1,9 +1,11 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { isEnvelopeEntry } from "@retrospend/api-client/envelope-wire";
 import { useCallback, useEffect, useState } from "react";
 import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { transportFor } from "@/data/transport";
 import { budgetMovesOn } from "@/features/budget/movementFlag";
+import { envelopeOffer } from "@/features/budget/rebaseEnvelope";
 import {
 	type MovementAsk,
 	type MovementFinished,
@@ -163,6 +165,23 @@ export function useParkedEntries() {
 					});
 				if (parked?.entity === "categories")
 					return await categoryOffer({
+						outbox: local.outbox,
+						api,
+						writes,
+						clientId,
+						options,
+						done: async (next) => {
+							forgetNotFound(clientId);
+							await flushEntries(local.outbox, api, transportFor(api));
+							const still = (await local.outbox.all()).some(
+								(e) => e.clientId === next,
+							);
+							refresh();
+							return !still;
+						},
+					});
+				if (parked && isEnvelopeEntry(parked))
+					return await envelopeOffer({
 						outbox: local.outbox,
 						api,
 						writes,

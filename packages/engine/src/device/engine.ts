@@ -79,6 +79,8 @@ import {
 	accountSeenOf,
 	type CategorySeen,
 	categorySeenOf,
+	type EnvelopeSeen,
+	envelopeSeenOf,
 	type Rebase,
 	rebaseOf,
 	type TemplateSeen,
@@ -207,11 +209,17 @@ export interface DeviceEngine extends DeviceReads {
 	 * domain's reason, or "Sync first"). Nothing is stored: the booking runs over
 	 * the pending writes in a transaction that is thrown away, and the phone
 	 * queues the rows on the envelope's lane. `envelopeEdits` is the server's
-	 * features.envelopeEdits; absent or false means online.
+	 * features.envelopeEdits; absent or false means online. `replacing` leaves
+	 * unsent or parked entries out of the booking, as for `bookMovement`: a
+	 * re-based edit is booked as if the entry it replaces (and the later edits
+	 * of its envelope, which are re-based on their own) were not there.
 	 */
 	bookEnvelopeEdit(
 		op: EnvelopeOp,
-		gate: { readonly envelopeEdits: boolean },
+		gate: {
+			readonly envelopeEdits: boolean;
+			readonly replacing?: readonly string[];
+		},
 	): Promise<EnvelopeAnswer>;
 	/**
 	 * Whether the unsent envelope edit entry `clientId` may be discarded:
@@ -242,6 +250,8 @@ export interface DeviceEngine extends DeviceReads {
 	storedAccount(id: string): Promise<AccountSeen | null>;
 	/** The category as the store holds it (its version), without a pending write laid over it; null when it is not there or has no version. */
 	storedCategory(id: string): Promise<CategorySeen | null>;
+	/** The envelope as the store holds it (its version), without a pending write laid over it; null when it is not there or has no version. */
+	storedEnvelope(id: string): Promise<EnvelopeSeen | null>;
 	/**
 	 * The recurring template as a pull that began after pull number `pull` and
 	 * has finished left it (see `TemplateSeen`), for a parked confirm or skip
@@ -865,9 +875,14 @@ export function createDeviceEngine(
 
 	async function bookEnvelopeEditOp(
 		op: EnvelopeOp,
-		gate: { readonly envelopeEdits: boolean },
+		gate: {
+			readonly envelopeEdits: boolean;
+			readonly replacing?: readonly string[];
+		},
 	): Promise<EnvelopeAnswer> {
-		const entries = options.pending?.entries() ?? [];
+		const entries = (options.pending?.entries() ?? []).filter(
+			(e) => !gate.replacing?.includes(e.clientId),
+		);
 		// An edit is never sent ahead of the writes of its envelope or of what it
 		// follows: when the device cannot answer, it waits behind them, and with
 		// none it is the server's.
@@ -1057,6 +1072,9 @@ export function createDeviceEngine(
 	const storedCategory = (id: string) =>
 		readStored((view) => categorySeenOf(view, id));
 
+	const storedEnvelope = (id: string) =>
+		readStored((view) => envelopeSeenOf(view, id));
+
 	async function templateSince(
 		id: string,
 		pull: number,
@@ -1164,6 +1182,7 @@ export function createDeviceEngine(
 		storedRebase,
 		storedAccount,
 		storedCategory,
+		storedEnvelope,
 		absentSince,
 		templateSince,
 		planPoster,

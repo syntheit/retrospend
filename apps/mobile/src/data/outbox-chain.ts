@@ -1,4 +1,5 @@
 import { BUDGET_ENTITY } from "@retrospend/api-client/budget-wire";
+import { ENVELOPE_UPDATE_ENTITY } from "@retrospend/api-client/envelope-wire";
 import { envelopeLaneOf } from "@retrospend/domain/envelope/envelope-lane";
 import { ackedTableOf } from "@retrospend/domain/recurring-post/acked-table";
 import type { PendingChange } from "@retrospend/engine/device";
@@ -157,7 +158,7 @@ export function heldBy(
  */
 export const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set([
 	"accounts",
-	"envelopeUpdate",
+	ENVELOPE_UPDATE_ENTITY,
 ]);
 
 /**

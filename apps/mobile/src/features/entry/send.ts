@@ -16,6 +16,13 @@ import {
 } from "@retrospend/api-client/category-wire";
 import { payloadWithout } from "@retrospend/api-client/entry-payload";
 import {
+	dispatchEnvelope,
+	ENVELOPE_ENTITIES,
+	envelopeBodyOf,
+	isEnvelopeEntry,
+	undoEnvelopeChange,
+} from "@retrospend/api-client/envelope-wire";
+import {
 	dispatchWealth,
 	isWealthEntry,
 } from "@retrospend/api-client/wealth-wire";
@@ -23,6 +30,7 @@ import type {
 	BudgetReason,
 	ProblemCode,
 } from "@retrospend/api-contract/errors";
+import { envelopeLaneOf } from "@retrospend/domain/envelope/envelope-lane";
 import type { Outbox, OutboxEntry, OutboxKind } from "@/data/outbox";
 import { originOf, PARKED_STAMP } from "@/data/outbox-chain";
 import type { Sender, SendResult } from "@/data/sync";
@@ -41,6 +49,16 @@ export interface UndoRef {
 	kind?: OutboxKind;
 	/** A budget movement's undo names the movement or batch it made, not a token (the token is lost on a restart). */
 	movement?: BudgetTarget;
+	/**
+	 * An envelope edit's undo names the edit by its change id (no token: it is
+	 * lost on a restart) and the version the device last read of the envelope.
+	 * The sender leaves `expectedVersion` out: the undo reads it when it runs.
+	 */
+	envelope?: {
+		envelopeId: string;
+		changeId: string;
+		expectedVersion?: number;
+	};
 }
 
 export const ENTRY_ENTITIES = [
@@ -52,6 +70,7 @@ export const ENTRY_ENTITIES = [
 	"accounts",
 	"categories",
 	"budget",
+	...ENVELOPE_ENTITIES,
 ] as const;
 export type EntryEntity = (typeof ENTRY_ENTITIES)[number];
 
@@ -64,8 +83,9 @@ export function isEntryEntity(entity: string): entity is EntryEntity {
  * update or delete of an expense, and a create, edit, confirm or skip of a
  * recurring template and a create, edit, close, reopen, balance update or rate
  * type switch of an account, a transfer delete, and a create or edit of a
- * category, and an assign, move or cover of the budget (only the dev flag
- * queues those). A kind not listed for
+ * category, an assign, move or cover of the budget and a set-target, rename or
+ * regroup of an envelope (only the dev flag queues those: an envelope edit is
+ * an "update" on its envelope's lane). A kind not listed for
  * its entity has no sender here (a template delete stays online) and must not
  * stop the queue.
  */
@@ -78,6 +98,8 @@ const SENDABLE: Record<EntryEntity, readonly OutboxKind[]> = {
 	accounts: ["create", "update", "close", "reopen", "balance", "rateType"],
 	categories: ["create", "update"],
 	budget: ["assign", "move", "cover"],
+	envelopeTarget: ["update"],
+	envelopeUpdate: ["update"],
 };
 
 const sendable = (e: OutboxEntry): e is OutboxEntry & { entity: EntryEntity } =>
@@ -158,6 +180,12 @@ export const PARKED_BUDGET_ID_REUSED =
 	"budget_id_reused" satisfies BudgetReason;
 /** The cap refusal: what resends unchanged, the server being the authority on what the envelope holds. */
 export const PARKED_BUDGET_OVER_CAP = "budget_over_cap" satisfies BudgetReason;
+/** The server's answer to an undo of an envelope edit that a newer edit of the envelope sits on: undo the newer one first. */
+export const PARKED_UNDO_NEWER_FIRST =
+	"budget_undo_newer_first" satisfies BudgetReason;
+/** The envelope moved (its version) since the edit read it: Try again re-bases on the pulled envelope. */
+export const PARKED_ENVELOPE_CHANGED =
+	"budget_envelope_changed" satisfies BudgetReason;
 /** The month closed under the movement: parks, and only a new preview in the current month may send it again. */
 export const PARKED_BUDGET_MONTH_CLOSED =
 	"budget_month_closed" satisfies BudgetReason;
@@ -175,6 +203,34 @@ export function notStored(sent: { http?: number; reason: string }): boolean {
 const sentTokens = new Map<string, UndoRef>();
 const MAX_TOKENS = 50;
 
+/**
+ * The newest version the server has named for each envelope this run (an
+ * edit's answer, an undo's answer), by envelope id. An undo names the latest
+ * version the device knows, never the edit's own answered one: another edit's
+ * undo moves the version again, and the pulled row may not show it yet.
+ * Memory only: after a restart the overlay of the acked list stands in for it.
+ */
+const envelopeVersions = new Map<string, number>();
+const MAX_ENVELOPE_VERSIONS = 200;
+
+/** Notes a version the server named for an envelope; one older than what is known is ignored. */
+export function noteEnvelopeVersion(envelopeId: string, version: number): void {
+	if (!Number.isSafeInteger(version)) return;
+	const known = envelopeVersions.get(envelopeId);
+	if (known !== undefined && known >= version) return;
+	envelopeVersions.delete(envelopeId);
+	envelopeVersions.set(envelopeId, version);
+	while (envelopeVersions.size > MAX_ENVELOPE_VERSIONS) {
+		const oldest = envelopeVersions.keys().next().value;
+		if (oldest === undefined) break;
+		envelopeVersions.delete(oldest);
+	}
+}
+
+/** The newest version the server named for the envelope this run, or null. */
+export const knownEnvelopeVersion = (envelopeId: string): number | null =>
+	envelopeVersions.get(envelopeId) ?? null;
+
 export function rememberUndo(clientId: string, ref: UndoRef): void {
 	sentTokens.set(clientId, ref);
 	// Oldest first: a Map iterates in insertion order.
@@ -188,6 +244,7 @@ export function rememberUndo(clientId: string, ref: UndoRef): void {
 /** Test seam: forget every kept token. */
 export function forgetUndoTokens(): void {
 	sentTokens.clear();
+	envelopeVersions.clear();
 }
 
 export function undoFor(clientId: string): UndoRef | undefined {
@@ -293,9 +350,10 @@ export function classify(
 		const typed = recurringAnswer(entry, reason, status);
 		if (typed) return typed;
 	}
-	// A refused movement is parked on the stable reason (the `code` is only
-	// bad_request, not_found or conflict), with what a cap says the envelope held.
-	if (entry?.entity === BUDGET_ENTITY) {
+	// A refused movement or envelope edit is parked on the stable reason (the
+	// `code` is only bad_request, not_found or conflict), with what a cap says
+	// the envelope held.
+	if (entry?.entity === BUDGET_ENTITY || (entry && isEnvelopeEntry(entry))) {
 		const refusal = budgetRefusalOf(error);
 		if (refusal)
 			return {
@@ -374,6 +432,12 @@ export function createEntrySender(
 		}
 		if (isBudgetEntry(entry) && !budgetBodyOf(entry))
 			return { status: "conflict", reason: PARKED_NO_BODY };
+		// An envelope edit names its envelope twice (its lane and its body): never sent when they differ.
+		if (isEnvelopeEntry(entry)) {
+			const body = envelopeBodyOf(entry);
+			if (!body || envelopeLaneOf(entry.targetId) !== body.envelopeId)
+				return { status: "conflict", reason: PARKED_NO_BODY };
+		}
 		if (
 			(entry.kind === "confirm" || entry.kind === "skip") &&
 			!recurringPayloadOf(entry)
@@ -408,7 +472,19 @@ export function createEntrySender(
 				...(entry.entity === BUDGET_ENTITY
 					? { movement: budgetTargetOf(entry) }
 					: {}),
+				...(isEnvelopeEntry(entry)
+					? {
+							envelope: {
+								envelopeId: envelopeLaneOf(entry.targetId) ?? "",
+								changeId: entry.clientId,
+							},
+						}
+					: {}),
 			});
+			if (isEnvelopeEntry(entry) && typeof version === "string") {
+				const envelopeId = envelopeLaneOf(entry.targetId);
+				if (envelopeId) noteEnvelopeVersion(envelopeId, Number(version));
+			}
 			// A delete names null: nothing chained after it has a version to take.
 			return {
 				status: "sent",
@@ -553,6 +629,7 @@ async function dispatch(
 		return dispatchWealth(api, withoutTitle(entry), options);
 	if (isCategoryEntry(entry)) return dispatchCategory(api, entry, options);
 	if (isBudgetEntry(entry)) return dispatchBudget(api, entry, options);
+	if (isEnvelopeEntry(entry)) return dispatchEnvelope(api, entry, options);
 	switch (entry.kind) {
 		case "create":
 			return create(api, entry, options);
@@ -687,6 +764,10 @@ async function create(
 		case "budget":
 			// Every movement has its own kind and goes through `dispatchBudget`.
 			throw new Error("no create of budget");
+		case "envelopeTarget":
+		case "envelopeUpdate":
+			// An envelope edit is an update of an envelope that exists.
+			throw new Error(`no create of ${entry.entity}`);
 	}
 }
 
@@ -775,6 +856,19 @@ async function undoWithKey(
 				{ id: undoIdOf(key), target: ref.movement },
 				options,
 			);
+		} else if (isEnvelopeEntry(ref)) {
+			// By the edit's change id, checked against the version the device last read: never unguarded.
+			const edit = ref.envelope;
+			if (!edit || edit.expectedVersion === undefined)
+				throw new Error(
+					"An undo of an envelope edit needs its change id and the version read",
+				);
+			const version = await undoEnvelopeChange(
+				api,
+				{ changeId: edit.changeId, expectedVersion: edit.expectedVersion },
+				options,
+			);
+			if (version !== null) noteEnvelopeVersion(edit.envelopeId, version);
 		} else if (ref.entity === "recurring") {
 			// A confirm and a skip are undone by different routes: never guess.
 			if (ref.kind === "confirm") await api.recurring.undo(input, options);

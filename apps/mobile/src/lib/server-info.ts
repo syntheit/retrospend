@@ -77,6 +77,20 @@ export function serverBudgetMoves(info: {
 	return info.features.budgetMoves === true;
 }
 
+/**
+ * Whether the server takes the envelope edits the phone queues
+ * (features.envelopeEdits, contract 1.20.0): the version on every envelope, the
+ * version check on a set-target and a rename or regroup, and the undo that
+ * names the version it read. A server before that leaves it out and ignores
+ * `expectedVersion`, so absent counts as off: the phone writes these edits on
+ * the server, online, as before.
+ */
+export function serverEnvelopeEdits(info: {
+	features: Record<string, boolean | undefined>;
+}): boolean {
+	return info.features.envelopeEdits === true;
+}
+
 export type ProbeResult =
 	| { ok: true; baseUrl: string; insecure: boolean; info: ServerInfo }
 	| { ok: false; reason: "invalidUrl" | "unreachable" | "notRetrospend" }

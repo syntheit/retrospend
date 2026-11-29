@@ -11,6 +11,10 @@ import type {
 	CategoryRefusalReason,
 	CategorySeen,
 	DeviceApi,
+	EnvelopeAnswer,
+	EnvelopeDiscard,
+	EnvelopeOp,
+	EnvelopeSeen,
 	MovementAnswer,
 	MovementDiscard,
 	MovementOp,
@@ -30,6 +34,7 @@ import {
 	createDeviceEngine as createCoreEngine,
 	type DeviceEngine,
 	type DeviceEngineOptions,
+	envelopeSeenOf,
 	holdsCategory,
 	TAG,
 	wealthRefusalReason,
@@ -145,6 +150,14 @@ export interface DeviceWrites {
 	storedAccount(id: string): Promise<AccountSeen | null>;
 	/** The category as a pull left it (its version), or null when it is not there or has no version. */
 	storedCategory(id: string): Promise<CategorySeen | null>;
+	/** The envelope as a pull left it (its version), or null when it is not there or has no version: what Try again re-bases on. */
+	storedEnvelope(id: string): Promise<EnvelopeSeen | null>;
+	/**
+	 * The envelope as the device sees it: the pulled row with this phone's own
+	 * writes laid over it (an acked edit's answered version included). Null when
+	 * the store is not a whole copy, the envelope is not there or has no version.
+	 */
+	overlayEnvelope(id: string): Promise<EnvelopeSeen | null>;
 	/**
 	 * Why the device refuses `op` (a name taken, an id taken, "Sync first"), for
 	 * a screen that shows the refusal instead of writing online. Null when it
@@ -210,6 +223,24 @@ export interface DeviceWrites {
 	 * `DeviceEngine.discardMovement`). The outbox is read again first.
 	 */
 	discardMovement(clientId: string): Promise<MovementDiscard>;
+	/**
+	 * Books a person's set-target, rename or regroup over the writes still
+	 * waiting and answers typed (see `DeviceEngine.bookEnvelopeEdit`). The
+	 * outbox is read again first. `gate.envelopeEdits` is the server's
+	 * features.envelopeEdits; `gate.replacing` leaves entries out of the booking.
+	 */
+	bookEnvelopeEdit(
+		op: EnvelopeOp,
+		gate: {
+			readonly envelopeEdits: boolean;
+			readonly replacing?: readonly string[];
+		},
+	): Promise<EnvelopeAnswer>;
+	/**
+	 * Whether the unsent envelope edit `clientId` may be discarded (see
+	 * `DeviceEngine.discardEnvelopeEdit`). The outbox is read again first.
+	 */
+	discardEnvelopeEdit(clientId: string): Promise<EnvelopeDiscard>;
 	/** Reads the outbox lists again, after a change the engine should see. */
 	refresh(): Promise<void>;
 }
@@ -288,6 +319,9 @@ export function writesFor(api: RetrospendClient): DeviceWrites | null {
 		absentSince: (id, pull, table) => engine.absentSince(id, pull, table),
 		storedAccount: (id) => engine.storedAccount(id),
 		storedCategory: (id) => engine.storedCategory(id),
+		storedEnvelope: (id) => engine.storedEnvelope(id),
+		overlayEnvelope: (id) =>
+			engine.readWithPending((view) => envelopeSeenOf(view, id)),
 		categoryRefusal: async (op) =>
 			categoryRefusalReason(await engine.bookRefusal(op)),
 		wealthRefusal: async (op) =>
@@ -315,6 +349,14 @@ export function writesFor(api: RetrospendClient): DeviceWrites | null {
 		discardMovement: async (clientId) => {
 			await pending?.refresh();
 			return engine.discardMovement(clientId);
+		},
+		bookEnvelopeEdit: async (op, gate) => {
+			await pending?.refresh();
+			return engine.bookEnvelopeEdit(op, gate);
+		},
+		discardEnvelopeEdit: async (clientId) => {
+			await pending?.refresh();
+			return engine.discardEnvelopeEdit(clientId);
 		},
 		refresh: () => pending?.refresh() ?? Promise.resolve(),
 	};

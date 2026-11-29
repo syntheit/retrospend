@@ -144,3 +144,19 @@ export function categorySeenOf(r: Reader, id: string): CategorySeen | null {
 	const row = r.get("categories", id);
 	return row && Number.isInteger(row.version) ? { version: row.version } : null;
 }
+
+/**
+ * An envelope as a pull left it, or with the phone's own writes laid over it:
+ * the version an edit is checked against (Try again re-bases on the pulled
+ * one; an undo names the latest the device knows). An envelope with no whole
+ * number version (a row an older pull brought) is never read: nothing is sent
+ * on a guess.
+ */
+export interface EnvelopeSeen {
+	version: number;
+}
+
+export function envelopeSeenOf(r: Reader, id: string): EnvelopeSeen | null {
+	const row = r.get("envelopes", id);
+	return row && Number.isInteger(row.version) ? { version: row.version } : null;
+}
