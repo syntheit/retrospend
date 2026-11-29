@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { newClientId } from "@/data/ids";
 import { glyphOf, isLiability } from "@/features/wealth/accounts";
 import { createTransferOnDevice } from "@/features/wealth/deviceWealth";
+import { throwIfRefused } from "@/features/wealth/throwIfRefused";
 import {
 	useWealthDevice,
 	useWealthEnd,
@@ -231,6 +232,7 @@ function WealthMoveForm({
 					},
 					wealth?.name ?? "",
 				);
+				throwIfRefused(queued);
 				if (queued.settled !== "online") return queued;
 			}
 			return await api.transfers.create(b, options);

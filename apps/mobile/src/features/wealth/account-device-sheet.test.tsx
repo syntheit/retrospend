@@ -7,6 +7,7 @@ import {
 	mount,
 	press,
 	pressAsync,
+	textOf,
 	type,
 	wait,
 	world,
@@ -110,6 +111,9 @@ function setup({ wealthWrites = true }: { wealthWrites?: boolean } = {}) {
 		comparePreview: jest.fn(async (..._a: unknown[]) => undefined),
 		refresh: jest.fn(async () => undefined),
 		pullsBegun: () => 1,
+		wealthRefusal: jest.fn(
+			async (..._a: unknown[]): Promise<string | null> => null,
+		),
 		overlayAccount: jest.fn(async (..._a: unknown[]) => null),
 		storedAccount: jest.fn(async (..._a: unknown[]) => null),
 	};
@@ -222,6 +226,53 @@ describe("Add account under the dev flag", () => {
 			{ token: "tok-create" },
 			expect.anything(),
 		);
+	});
+
+	it("an account the device refuses shows the sheet's error and makes no request", async () => {
+		const { accounts, writes, outbox } = setup();
+		writes.book.mockResolvedValue(null as never);
+		writes.wealthRefusal.mockResolvedValue("refused");
+		const { tree, onClose } = await open(null);
+		await fillNew(tree);
+		await pressAsync(tree, "Add account");
+		expect(accounts.create).not.toHaveBeenCalled();
+		expect(await outbox.snapshot()).toEqual({ open: [], acked: [] });
+		expect(textOf(tree.root)).toContain("Couldn't save");
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it("an id the device holds is no refusal: the retry after a lost answer goes online under the same id and key, once", async () => {
+		const { accounts, writes } = setup();
+		// Ids no earlier test spent (a confirmed write's key is spent for the whole run).
+		let made = 0;
+		world.nextId = () =>
+			`00000000-0000-4000-8000-9${String(++made).padStart(11, "0")}`;
+		// The first try went online and its answer was lost; the retry's booking meets the taken id.
+		writes.book.mockResolvedValue(null as never);
+		accounts.create
+			.mockRejectedValueOnce(network())
+			.mockResolvedValueOnce({ undo: "tok-create", result: { version: 0 } });
+		const { tree } = await open(null);
+		await fillNew(tree);
+		await pressAsync(tree, "Add account");
+		await wait(400);
+		await pressAsync(tree, "Add account");
+		expect(accounts.create).toHaveBeenCalledTimes(2);
+		const sent = accounts.create.mock.calls.map(
+			(c) =>
+				c as unknown as [
+					{ id: string },
+					{ context: { idempotencyKey: string } },
+				],
+		);
+		expect(sent[1]?.[0].id).toBe(sent[0]?.[0].id);
+		expect(sent[1]?.[1].context.idempotencyKey).toBe(
+			sent[0]?.[1].context.idempotencyKey,
+		);
+		const booked = writes.book.mock.calls.map(
+			(c) => (c[0] as { body: { id: string } }).body.id,
+		);
+		expect(new Set([...booked, sent[0]?.[0].id]).size).toBe(1);
 	});
 
 	it("the server's switch off: the plain create, nothing queued", async () => {

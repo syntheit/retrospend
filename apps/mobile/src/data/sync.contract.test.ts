@@ -127,6 +127,7 @@ function writesOf(h: Harness): DeviceWrites {
 		chainOnCategory: async () => [],
 		categoryHeld: async () => false,
 		categoryRefusal: async () => null,
+		wealthRefusal: async () => null,
 		overlayCategories: async () => null,
 		overlayAccount: async () => null,
 		templateSince: async () => null,

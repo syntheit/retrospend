@@ -5,6 +5,8 @@
  * `makeStore` returns a fresh, empty store. Undo and preview cases are in
  * undo-conformance.ts; local-conformance.ts joins both.
  */
+
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import { type ConformanceCase, expectEqual, expectThrows } from "./conformance";
 import { NotFoundError } from "./errors";
 import { fixtureRow } from "./fixtures";
@@ -68,7 +70,7 @@ export const repositoryCases: ConformanceCase[] = [
 			await expectThrows(
 				() => db.write("x", (r) => r.expenses.create(aggregate("e1"))),
 				"duplicate expense",
-				InvalidInputError,
+				IdTakenError,
 			);
 			await expectThrows(
 				() => db.write("x", (r) => r.expenses.update(aggregate("nope"))),
@@ -155,7 +157,7 @@ export const repositoryCases: ConformanceCase[] = [
 			await expectThrows(
 				() => db.write("x", (r) => r.budgetMovements.book(m)),
 				"movement id reused",
-				InvalidInputError,
+				IdTakenError,
 			);
 			expectEqual(db.reads().budgetMovements.inMonth(202603), [m], "in month");
 			expectEqual(

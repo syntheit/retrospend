@@ -57,7 +57,7 @@ export type ExpenseCategory = CategoryFacts;
 
 /** createExpenseIn's input, with the category resolved by the caller. */
 export interface CreateExpenseInput {
-	/** Client-generated; an id already in use throws InvalidInputError. */
+	/** Client-generated; an id already in use throws IdTakenError. */
 	id: string;
 	title: string;
 	/** Decimal text or a number; never read through a float. */

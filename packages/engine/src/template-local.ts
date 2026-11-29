@@ -8,7 +8,7 @@
  * - The zone is `SettingsRow.timeZone`, never the phone's own, so a due day
  *   typed anywhere is stored as the start of that day in the saved zone.
  * - A create takes a client-made id, so the server row meets the device row.
- *   A taken id is refused by the repo (InvalidInputError).
+ *   A taken id is refused by the repo (IdTakenError).
  * - An edit may name the version it saw (`expectedVersion`, the pulled
  *   `updatedAt`, opaque). A template that has since moved is `changed`, as the
  *   server's PATCH answers it. An edit that changes nothing writes nothing.

@@ -73,7 +73,7 @@ export function accountRepo(w: Writer) {
 
 	return {
 		...reads,
-		/** Adds the account with its legs and snapshots; an existing id throws InvalidInputError. */
+		/** Adds the account with its legs and snapshots; an existing id throws IdTakenError. */
 		create({ account, legs: ls, snapshots: ss }: AccountAggregate) {
 			for (const l of ls) belongs("leg", l.accountId, account.id);
 			for (const s of ss) belongs("snapshot", s.accountId, account.id);

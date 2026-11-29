@@ -1,6 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { CategoryRow } from "@retrospend/engine";
 import type {
+	AccountOp,
 	AccountSeen,
 	BookedWrite,
 	BulkAnswer,
@@ -18,6 +19,8 @@ import type {
 	Rebase,
 	ServerPreview,
 	TemplateSeen,
+	TransferOp,
+	WealthRefusalReason,
 	WriteOp,
 } from "@retrospend/engine/device";
 import {
@@ -29,6 +32,7 @@ import {
 	type DeviceEngineOptions,
 	holdsCategory,
 	TAG,
+	wealthRefusalReason,
 } from "@retrospend/engine/device";
 import { appOpenDeps } from "./engine-db/app-deps";
 import { engineScope } from "./engine-db/names";
@@ -147,6 +151,15 @@ export interface DeviceWrites {
 	 * books, when the device is not ready, or for a refusal the server decides.
 	 */
 	categoryRefusal(op: CategoryOp): Promise<CategoryRefusalReason | null>;
+	/**
+	 * Why the device refuses an account write or a transfer (its own rules), for
+	 * a sheet that shows the refusal instead of writing online. Null when it
+	 * books, when the device is not ready, and for what the server decides (a
+	 * missing rate, a missing row, a taken id, a move the server handles).
+	 */
+	wealthRefusal(
+		op: AccountOp | TransferOp,
+	): Promise<WealthRefusalReason | null>;
 	/**
 	 * The categories as the device sees them: the pulled rows with this phone's
 	 * own unsent and unpulled writes laid over them (names included). Null when
@@ -277,6 +290,8 @@ export function writesFor(api: RetrospendClient): DeviceWrites | null {
 		storedCategory: (id) => engine.storedCategory(id),
 		categoryRefusal: async (op) =>
 			categoryRefusalReason(await engine.bookRefusal(op)),
+		wealthRefusal: async (op) =>
+			wealthRefusalReason(await engine.bookRefusal(op)),
 		overlayCategories: () =>
 			engine.readWithPending((view) => view.list("categories")),
 		chainOnCategory: async (categoryId) => {

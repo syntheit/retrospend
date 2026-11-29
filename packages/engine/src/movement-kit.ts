@@ -20,6 +20,7 @@ import type {
 } from "@retrospend/domain/envelope/movement";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import { fromMinor, toMinor } from "@retrospend/domain/envelope/units";
+import { IdTakenError } from "@retrospend/domain/id-taken";
 import { BudgetUnreadable } from "./budget-book";
 import type { DeviceMovementState } from "./movement-snapshot";
 import { InvalidInputError, type TableRows } from "./port";
@@ -229,7 +230,7 @@ export function insertRows(
 		try {
 			r.budgetMovements.book(stored);
 		} catch (e) {
-			if (e instanceof InvalidInputError)
+			if (e instanceof IdTakenError)
 				throw new EnvelopeError(
 					"ID_REUSED",
 					"that id was already used for another change",

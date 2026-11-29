@@ -32,6 +32,7 @@ function writesBase(base: string | null): DeviceWrites {
 		chainOnCategory: async () => [],
 		categoryHeld: async () => false,
 		categoryRefusal: async () => null,
+		wealthRefusal: async () => null,
 		overlayCategories: async () => null,
 		overlayAccount: async () => null,
 		absentSince: async () => false,

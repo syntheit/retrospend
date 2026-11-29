@@ -7,6 +7,7 @@ import { WriteSheet } from "@/features/write/WriteForm";
 import { isLiability } from "./accounts";
 import { writeAccountOnDevice } from "./deviceWealth";
 import type { Account } from "./source";
+import { throwIfRefused } from "./throwIfRefused";
 import {
 	useOpenedAccount,
 	useWealthDevice,
@@ -101,6 +102,7 @@ export function CloseAccountSheet({
 						opened,
 						title: account.name,
 					});
+					throwIfRefused(queued);
 					if (queued.settled !== "online") return queued;
 				}
 				const options = { context: { idempotencyKey: key } };

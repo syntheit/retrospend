@@ -94,6 +94,7 @@ async function phone(rows: Record<string, unknown>[]) {
 		chainOnCategory: async () => [],
 		categoryHeld: async () => false,
 		categoryRefusal: async () => null,
+		wealthRefusal: async () => null,
 		overlayCategories: async () => null,
 		overlayAccount: async () => null,
 		absentSince: (id, pull) => engine.absentSince(id, pull),

@@ -7,6 +7,7 @@ import {
 	type WealthDevice,
 	writeAccountOnDevice,
 } from "./deviceWealth";
+import { throwIfRefused } from "./throwIfRefused";
 import {
 	PREVIEW_LEG_ID,
 	PREVIEW_SWITCH_ID,
@@ -78,6 +79,7 @@ export async function writeAccountForm(input: {
 					title: name,
 				})
 			: await createAccountOnDevice(device, input.body as NamedCreateBody);
+		throwIfRefused(queued);
 		if (queued.settled !== "online") return queued;
 	}
 	const options = { context: { idempotencyKey: key } };
@@ -129,6 +131,7 @@ export async function writeBalance(input: {
 			opened,
 			title: name,
 		});
+		throwIfRefused(queued);
 		if (queued.settled !== "online") return queued;
 	}
 	return api.accounts.updateBalance(body, { context: { idempotencyKey: key } });
