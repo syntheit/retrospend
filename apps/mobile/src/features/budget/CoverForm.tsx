@@ -7,7 +7,7 @@ import { Note, useAmountLocale } from "@/features/write/parts";
 import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { type FormProps, useApi } from "@/features/write/WriteFrame";
 import { AmountField } from "@/ui/AmountField";
-import { coverBody } from "./bodies";
+import { type CoverInput, coverBody } from "./bodies";
 import { EnvelopePick, type ExtraPlace } from "./pickers";
 import { changesAnything } from "./preview";
 import { type CoverOverview, envelopeById } from "./source";
@@ -124,7 +124,7 @@ export function CoverForm({
 			amount: money({ minor: minor ?? 0, currency }),
 			source: nameOf(source?.from ?? null),
 		});
-	const wire = useMovementWrite({
+	const wire = useMovementWrite<CoverInput>({
 		device: useBudgetDevice(true),
 		opOf: (body) => ({ kind: "cover", body }),
 		online: {

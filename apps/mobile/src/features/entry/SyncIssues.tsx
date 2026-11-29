@@ -33,7 +33,15 @@ import {
 } from "./send";
 
 /** What the row says: another device changed or deleted it, an earlier change never synced, it waits for its category, its month closed, or the server refused it. A cap is said with the amount (`capLine`). */
-function lineOf(entry: ParkedEntry): string {
+function lineOf(
+	entry: ParkedEntry,
+):
+	| "sync.deleted"
+	| "sync.waiting"
+	| "sync.monthClosed"
+	| "sync.changed"
+	| "sync.lost"
+	| "sync.refused" {
 	if (entry.gone) return "sync.deleted";
 	if (entry.reason === PARKED_CATEGORY) return "sync.waiting";
 	if (entry.reason === PARKED_BUDGET_MONTH_CLOSED) return "sync.monthClosed";

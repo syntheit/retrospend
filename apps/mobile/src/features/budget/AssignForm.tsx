@@ -7,7 +7,7 @@ import { useWriteIds } from "@/features/write/useMoneyWrite";
 import type { FormProps } from "@/features/write/WriteFrame";
 import { AmountField } from "@/ui/AmountField";
 import { Segmented } from "@/ui/Segmented";
-import { assignBody } from "./bodies";
+import { type AssignInput, assignBody } from "./bodies";
 import { changesAnything } from "./preview";
 import { useBudgetDevice } from "./useBudgetDevice";
 import { useMovementWrite } from "./useMovementWrite";
@@ -65,7 +65,7 @@ export function AssignForm({
 			? t("toastAdd", { amount, name: envelope.name })
 			: t("toastSet", { amount, name: envelope.name });
 	};
-	const wire = useMovementWrite({
+	const wire = useMovementWrite<AssignInput>({
 		device: useBudgetDevice(true),
 		opOf: (body) => ({ kind: "assign", body }),
 		online: {
