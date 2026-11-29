@@ -109,6 +109,7 @@
 		"sync": {
 			"title": "Synchronisierung fehlgeschlagen",
 			"refused": "Der Server hat das nicht angenommen.",
+			"monthClosed": "Dieser Monat ist abgeschlossen.",
 			"discard": "Verwerfen",
 			"retryFailed": "Senden klappt noch nicht. Versuche es später noch einmal.",
 			"changed": "Auf einem anderen Gerät geändert",
@@ -117,7 +118,8 @@
 			"waiting": "Wartet auf die Kategorie, die nicht synchronisiert wurde.",
 			"rebaseTitle": "Deine Änderung erneut speichern?",
 			"rebaseConfirm": "Erneut bestätigen?",
-			"rebaseSkip": "Erneut überspringen?"
+			"rebaseSkip": "Erneut überspringen?",
+			"monthClosedAsk": "Stattdessen im aktuellen Monat ausführen?"
 		},
 		"transferMode": "Umbuchung",
 		"addTransfer": "Umbuchung hinzufügen",
@@ -688,6 +690,9 @@
 			"toastOut": "{amount} von {name} nach {other} verschoben",
 			"add": "Verschieben",
 			"changes": "Änderungen"
+		},
+		"movement": {
+			"overCap": "Nur {amount} verfügbar."
 		},
 		"cover": {
 			"lead": "{name} ist um {amount} überzogen. Decken holt Geld von einem anderen Ort.",

@@ -94,8 +94,9 @@ export const budgetClientIdOf = (
 ): string => (op.kind === "assign" ? op.body.batchId : op.body.id);
 
 /**
- * The body the entry sends: its payload without the envelope name the Sync
- * issues row keeps (`title`, never sent), or null when the payload is not one
+ * The body the entry sends: its payload without what the Sync issues row
+ * keeps (the envelope's name as `title` and the book's `currency`, never
+ * sent), or null when the payload is not one
  * the route takes: not an object, or an assign that is not one item. A batch
  * is never sent from the phone, so a retry can never extend one (a retry that
  * adds an item to a stored batch id would write nothing for it).
@@ -106,7 +107,11 @@ export function budgetBodyOf(
 	const payload = entry.payload;
 	if (typeof payload !== "object" || payload === null || Array.isArray(payload))
 		return null;
-	const { title: _title, ...body } = payload as Record<string, unknown>;
+	const {
+		title: _title,
+		currency: _currency,
+		...body
+	} = payload as Record<string, unknown>;
 	if (entry.kind === "assign") {
 		const items = body.items;
 		if (!Array.isArray(items) || items.length !== 1) return null;

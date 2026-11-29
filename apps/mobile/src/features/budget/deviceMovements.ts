@@ -18,7 +18,10 @@ import {
 	type UndoResult,
 	undoSaved,
 } from "@/features/entry/queue";
-import type { UndoRef } from "@/features/entry/send";
+import {
+	PARKED_BUDGET_MONTH_CLOSED,
+	type UndoRef,
+} from "@/features/entry/send";
 
 // A person's assign, move or cover under the dev flag, when the server says it
 // takes them (features.budgetMoves): the device books it over the writes still
@@ -93,16 +96,23 @@ function bookOf(
 }
 
 /**
- * Books `op`, queues it and sends it once. `title` (the envelope's name) is
- * kept for the Sync issues row and never sent. Never queued: a batch (an assign
- * of more than one item, which the device does not book and a retry could
- * extend), a write with no rows (`unchanged`), and anything the engine answers
- * online, busy, blocked or refused.
+ * Books `op`, queues it and sends it once. `title` (the envelope's name) and
+ * the book's currency are kept for the Sync issues row and never sent. Never
+ * queued: a batch (an assign of more than one item, which the device does not
+ * book and a retry could extend), a write with no rows (`unchanged`), and
+ * anything the engine answers online, busy, blocked or refused.
+ *
+ * `replacing` is a parked entry (refused for its closed month) this one takes
+ * the place of: it is booked as if that entry were not there, and the two
+ * change places in one step, after the new one is in the outbox (a stop in
+ * between leaves both, never neither). An entry that is no longer parked for
+ * its month answers `blocked` and nothing is queued.
  */
 export async function queueMovementOnDevice(
 	device: MovementDevice,
 	op: MovementOp,
 	title?: string,
+	replacing?: string,
 ): Promise<MovementSettled> {
 	if (op.kind === "assign" && op.body.items.length !== 1)
 		return { settled: "online" };
@@ -111,8 +121,19 @@ export async function queueMovementOnDevice(
 	const queued = await exclusive(
 		outbox,
 		async (): Promise<MovementSettled | { send: MovementResult }> => {
+			if (replacing !== undefined) {
+				const old = (await outbox.all()).find((e) => e.clientId === replacing);
+				if (
+					!old ||
+					!isBudgetEntry(old) ||
+					old.state !== "conflict" ||
+					old.lastError !== PARKED_BUDGET_MONTH_CLOSED
+				)
+					return { settled: "blocked" };
+			}
 			const answer = await writes.bookMovement(op, {
 				budgetMoves: device.budgetMoves,
+				...(replacing !== undefined ? { replacing } : {}),
 			});
 			switch (answer.kind) {
 				case "online":
@@ -142,9 +163,14 @@ export async function queueMovementOnDevice(
 						kind: op.kind,
 						targetId: budgetTargetId(bookId),
 						baseVersion: null,
-						payload: title === undefined ? op.body : { ...op.body, title },
+						payload: {
+							...op.body,
+							...(title === undefined ? {} : { title }),
+							currency: answer.result.toAssign.before.currency,
+						},
 						device: deviceOf(answer.booked),
 					});
+					if (replacing !== undefined) await outbox.discard(replacing);
 					await writes.refresh().catch(() => undefined);
 					return { send: answer.result };
 				}

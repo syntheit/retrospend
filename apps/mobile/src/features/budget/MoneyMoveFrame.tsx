@@ -151,6 +151,8 @@ export function MoneyMoveFrame({
 	panels,
 	summary,
 	header = null,
+	cap = null,
+	note = null,
 }: {
 	data: BudgetMonth;
 	amount: MoveAmount;
@@ -173,6 +175,10 @@ export function MoneyMoveFrame({
 	}[];
 	summary: SummaryPart[];
 	header?: ReactNode;
+	/** The device refused the amount for its cap: what the source holds, said under the figure in place of the one-line preview. */
+	cap?: string | null;
+	/** What the device said about the write (busy, blocked, refused): a line under the changes. */
+	note?: string | null;
 }) {
 	const tm = useTranslations("mobile.budget.move");
 	const tb = useTranslations("mobile.budget");
@@ -187,6 +193,7 @@ export function MoneyMoveFrame({
 		...panels.map((panel) => <View key={panel.key}>{panel.node}</View>),
 		<View key="changes" style={{ gap: space[2] }}>
 			<BudgetChanges data={data} preview={flow.preview} status={flow.status} />
+			{note ? <Note tone="attention">{note}</Note> : null}
 			{flow.commitFailed ? (
 				<Note tone="attention">{tb("write.error")}</Note>
 			) : null}
@@ -205,6 +212,7 @@ export function MoneyMoveFrame({
 					below={
 						<BudgetPreviewLine
 							data={data}
+							notice={cap}
 							preview={flow.preview}
 							status={flow.status}
 						/>

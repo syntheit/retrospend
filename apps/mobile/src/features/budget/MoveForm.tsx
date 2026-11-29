@@ -3,7 +3,7 @@ import { useTranslations } from "use-intl";
 import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { useWriteForm } from "@/features/write/WriteForm";
 import type { FormProps } from "@/features/write/WriteFrame";
-import { moveRequest } from "./bodies";
+import { type MoveRequest, moveRequest } from "./bodies";
 import {
 	MoneyMoveFrame,
 	PlaceRows,
@@ -13,6 +13,8 @@ import {
 import { firstEnds, type MoveEnds, POOL, pickEnd, readEnds } from "./moveEnds";
 import { changesAnything } from "./preview";
 import { envelopesOf } from "./source";
+import { useBudgetDevice } from "./useBudgetDevice";
+import { useMovementWrite } from "./useMovementWrite";
 
 /**
  * Move money in the transfer's shape: the amount as the big figure, the two
@@ -22,7 +24,9 @@ import { envelopesOf } from "./source";
  * on the other side turns the move around. Money from the pool into an
  * envelope is an assign, every other move is a move (the same split as the
  * web). Previewed in one line (the full block is on the Changes tab), then
- * undone from the toast.
+ * undone from the toast. Under the dev flag the dry run and the write are the
+ * device's when the server takes budget moves from the phone (see
+ * `useMovementWrite`).
  */
 export function MoveForm({
 	data,
@@ -72,6 +76,38 @@ export function MoveForm({
 					minor,
 					currency,
 				});
+	const message = () => {
+		const other = placeOf(read?.direction === "in" ? ends.from : ends.to);
+		return t(read?.direction === "in" ? "toastIn" : "toastOut", {
+			amount: money({ minor: minor ?? 0, currency }),
+			other: other?.name ?? "",
+			name: envelope.name,
+		});
+	};
+	const wire = useMovementWrite<MoveRequest>({
+		device: useBudgetDevice(true),
+		opOf: (req) =>
+			req.send === "assign"
+				? { kind: "assign", body: req.body }
+				: { kind: "move", body: req.body },
+		online: {
+			preview: (api, req) =>
+				req.send === "assign"
+					? api.budget.previewAssign(req.body)
+					: api.budget.previewMove(req.body),
+			write: (api, req, key) => {
+				const options = { context: { idempotencyKey: key } };
+				return req.send === "assign"
+					? api.budget.assign(req.body, options)
+					: api.budget.move(req.body, options);
+			},
+		},
+		inputKey: request ? JSON.stringify(request) : null,
+		title: envelope.name,
+		currency,
+		message,
+		onChanged: onDone,
+	});
 	const { flow, ready, submit } = useWriteForm({
 		input: request,
 		idempotencyKey: request
@@ -79,25 +115,11 @@ export function MoveForm({
 				? request.body.batchId
 				: request.body.id
 			: null,
-		preview: (api, req) =>
-			req.send === "assign"
-				? api.budget.previewAssign(req.body)
-				: api.budget.previewMove(req.body),
-		write: (api, req, key) => {
-			const options = { context: { idempotencyKey: key } };
-			return req.send === "assign"
-				? api.budget.assign(req.body, options)
-				: api.budget.move(req.body, options);
-		},
+		preview: wire.preview,
+		write: wire.write,
+		done: wire.done,
 		canSave: changesAnything,
-		message: () => {
-			const other = placeOf(read?.direction === "in" ? ends.from : ends.to);
-			return t(read?.direction === "in" ? "toastIn" : "toastOut", {
-				amount: money({ minor: minor ?? 0, currency }),
-				other: other?.name ?? "",
-				name: envelope.name,
-			});
-		},
+		message,
 		onClose,
 		onDone,
 	});
@@ -123,8 +145,10 @@ export function MoveForm({
 		<MoneyMoveFrame
 			add={{ label: t("add"), description: t("submit"), folded: t("submit") }}
 			amount={amount}
+			cap={wire.cap}
 			data={data}
 			flow={flow}
+			note={wire.note}
 			onSubmit={submit}
 			panels={[
 				{

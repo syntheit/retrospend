@@ -109,6 +109,7 @@
 		"sync": {
 			"title": "No se pudo sincronizar",
 			"refused": "El servidor no aceptó esto.",
+			"monthClosed": "Ese mes ya se cerró.",
 			"discard": "Descartar",
 			"retryFailed": "Todavía no se puede enviar. Probá más tarde.",
 			"changed": "Cambiado en otro dispositivo",
@@ -117,7 +118,8 @@
 			"waiting": "Espera a su categoría, que no se sincronizó.",
 			"rebaseTitle": "¿Guardar tu cambio de nuevo?",
 			"rebaseConfirm": "¿Confirmar de nuevo?",
-			"rebaseSkip": "¿Omitir de nuevo?"
+			"rebaseSkip": "¿Omitir de nuevo?",
+			"monthClosedAsk": "¿Hacerlo en el mes actual?"
 		},
 		"transferMode": "Transferencia",
 		"addTransfer": "Agregar transferencia",
@@ -688,6 +690,9 @@
 			"toastOut": "Moviste {amount} de {name} a {other}",
 			"add": "Mover",
 			"changes": "Cambios"
+		},
+		"movement": {
+			"overCap": "Solo hay {amount} disponible."
 		},
 		"cover": {
 			"lead": "{name} se pasó por {amount}. Cubrir trae plata de otro lugar.",

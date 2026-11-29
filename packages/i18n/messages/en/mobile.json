@@ -109,6 +109,7 @@
 		"sync": {
 			"title": "Couldn't sync",
 			"refused": "The server didn't accept this.",
+			"monthClosed": "That month closed.",
 			"discard": "Discard",
 			"retryFailed": "Still can't send it. Try again later.",
 			"changed": "Changed on another device",
@@ -117,7 +118,8 @@
 			"waiting": "Waiting for its category, which didn't sync.",
 			"rebaseTitle": "Save your change again?",
 			"rebaseConfirm": "Confirm again?",
-			"rebaseSkip": "Skip again?"
+			"rebaseSkip": "Skip again?",
+			"monthClosedAsk": "Do this in the current month instead?"
 		},
 		"transferMode": "Transfer",
 		"addTransfer": "Add transfer",
@@ -688,6 +690,9 @@
 			"toastOut": "Moved {amount} from {name} to {other}",
 			"add": "Move",
 			"changes": "Changes"
+		},
+		"movement": {
+			"overCap": "Only {amount} is available."
 		},
 		"cover": {
 			"lead": "{name} is over by {amount}. Covering moves money here from another place.",

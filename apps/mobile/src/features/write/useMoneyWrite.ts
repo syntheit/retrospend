@@ -14,6 +14,18 @@ function isRefusal(error: unknown): boolean {
 	return typeof status === "number" && status >= 400 && status < 500;
 }
 
+/**
+ * Thrown by a `write` that made no write and said why itself, in the sheet
+ * (the device answered busy, blocked or refused). The sheet stays open with
+ * the draft, no generic error shows, and the key is not spent.
+ */
+export class WriteKept extends Error {
+	constructor() {
+		super("The write was not made");
+		this.name = "WriteKept";
+	}
+}
+
 export interface MoneyWrite<P, W> {
 	preview: P | null;
 	status: PreviewStatus;
@@ -107,8 +119,8 @@ export function useMoneyWrite<I, P, W>(options: {
 			// The write is done: its key must never be sent for another one.
 			spentKeys.add(idempotencyKey);
 			return answer;
-		} catch {
-			setCommitFailed(true);
+		} catch (error) {
+			if (!(error instanceof WriteKept)) setCommitFailed(true);
 			return null;
 		} finally {
 			busy.current = false;

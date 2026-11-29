@@ -94,16 +94,19 @@ export function BudgetChanges({
  * The same dry run in one line, the way the composer's preview line says it:
  * the first row that moves ("Left of Groceries $80 to $100") and how many more
  * move. Before the answer, before there is a body to check and when nothing
- * moves it says nothing.
+ * moves it says nothing. A `notice` (the cap the device refused the amount
+ * for) takes its place.
  */
 export function BudgetPreviewLine({
 	status,
 	preview,
 	data,
+	notice = null,
 }: {
 	status: PreviewStatus;
 	preview: BudgetPreview | null;
 	data: BudgetMonth | null;
+	notice?: string | null;
 }) {
 	const t = useTranslations("mobile.composer.changes");
 	const tc = useTranslations("mobile.changes");
@@ -111,7 +114,10 @@ export function BudgetPreviewLine({
 	if (status === "idle" || status === "loading") return null;
 	let text: string;
 	let tone: "fg2" | "attention" = "fg2";
-	if (status === "failed" || status === "refused") {
+	if (notice !== null) {
+		tone = "attention";
+		text = notice;
+	} else if (status === "failed" || status === "refused") {
 		tone = "attention";
 		text = tc(status === "failed" ? "error" : "refused");
 	} else {
@@ -128,7 +134,7 @@ export function BudgetPreviewLine({
 	return (
 		<Text
 			accessibilityLiveRegion="polite"
-			numberOfLines={1}
+			numberOfLines={notice !== null ? 2 : 1}
 			style={{ textAlign: "center" }}
 			tabular
 			tone={tone}

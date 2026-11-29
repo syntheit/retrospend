@@ -2,13 +2,15 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
-import { Line, useAmountLocale } from "@/features/write/parts";
+import { Line, Note, useAmountLocale } from "@/features/write/parts";
 import { useWriteIds } from "@/features/write/useMoneyWrite";
 import type { FormProps } from "@/features/write/WriteFrame";
 import { AmountField } from "@/ui/AmountField";
 import { Segmented } from "@/ui/Segmented";
 import { assignBody } from "./bodies";
 import { changesAnything } from "./preview";
+import { useBudgetDevice } from "./useBudgetDevice";
+import { useMovementWrite } from "./useMovementWrite";
 import { WriteForm } from "./WriteSheet";
 
 type Mode = "add" | "set";
@@ -18,6 +20,10 @@ type Mode = "add" | "set";
  * an amount (zero takes it all back). The amount comes first. The dry run
  * shows the envelope's Left and the pool before Assign is on, and Assign
  * stays off when it would change nothing; the toast undoes it.
+ *
+ * Under the dev flag, when the server takes budget moves from the phone, the
+ * dry run is the device's and Assign queues the write through the outbox (see
+ * `useMovementWrite`); without either it is the server's, as ever.
  */
 export function AssignForm({
 	data,
@@ -53,28 +59,44 @@ export function AssignForm({
 					currency,
 				});
 
+	const message = () => {
+		const amount = money({ minor: minor ?? 0, currency });
+		return mode === "add"
+			? t("toastAdd", { amount, name: envelope.name })
+			: t("toastSet", { amount, name: envelope.name });
+	};
+	const wire = useMovementWrite({
+		device: useBudgetDevice(true),
+		opOf: (body) => ({ kind: "assign", body }),
+		online: {
+			preview: (api, body) => api.budget.previewAssign(body),
+			write: (api, body, key) =>
+				api.budget.assign(body, { context: { idempotencyKey: key } }),
+		},
+		inputKey: bodyKey,
+		title: envelope.name,
+		currency,
+		message,
+		onChanged: onDone,
+	});
+
 	return (
 		<WriteForm
 			canSave={changesAnything}
 			data={data}
+			done={wire.done}
 			idempotencyKey={input?.batchId ?? null}
 			input={input}
-			message={() => {
-				const amount = money({ minor: minor ?? 0, currency });
-				return mode === "add"
-					? t("toastAdd", { amount, name: envelope.name })
-					: t("toastSet", { amount, name: envelope.name });
-			}}
+			message={message}
 			onClose={onClose}
 			onDone={onDone}
-			preview={(api, body) => api.budget.previewAssign(body)}
+			preview={wire.preview}
 			submitLabel={t("submit")}
-			write={(api, body, key) =>
-				api.budget.assign(body, { context: { idempotencyKey: key } })
-			}
+			write={wire.write}
 		>
 			<AmountField
 				allowZero={mode === "set"}
+				between={wire.cap ? <Note tone="attention">{wire.cap}</Note> : null}
 				currency={currency}
 				draft={draft}
 				entered={entered}
@@ -96,6 +118,7 @@ export function AssignForm({
 				label={tb(`pool.${data.toAssign.poolName}`)}
 				value={money(data.toAssign.amount)}
 			/>
+			{wire.note ? <Note tone="attention">{wire.note}</Note> : null}
 		</WriteForm>
 	);
 }

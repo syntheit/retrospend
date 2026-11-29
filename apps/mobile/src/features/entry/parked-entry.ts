@@ -79,12 +79,18 @@ function safeMinor(amount: string, currency: string): ParkedEntry["amount"] {
 	}
 }
 
+/** An assign names its amount on its one item (a move or a cover on the body). */
+function itemAmount(body: Record<string, unknown>): unknown {
+	const [item] = Array.isArray(body.items) ? body.items : [];
+	return (item as { amount?: unknown } | undefined)?.amount;
+}
+
 export function parkedFrom(entry: OutboxEntry, gone = false): ParkedEntry {
 	const body = (entry.payload ?? {}) as Record<string, unknown>;
-	// A transfer names what leaves the source (`fromAmount`, `fromCurrency`).
+	// A transfer names what leaves the source (`fromAmount`, `fromCurrency`); a movement keeps the book's currency beside its body.
 	const currencyText = body.currency ?? body.fromCurrency;
 	const currency = typeof currencyText === "string" ? currencyText : "";
-	const amountText = body.amount ?? body.fromAmount;
+	const amountText = body.amount ?? body.fromAmount ?? itemAmount(body);
 	const amount =
 		typeof amountText === "string" && currency
 			? safeMinor(amountText, currency)
@@ -182,7 +188,7 @@ export const rebases = (entry: ParkedEntry): boolean =>
 				? REBASED_ACCOUNT.includes(entry.reason)
 				: entry.kind !== "create" && REBASED.includes(entry.reason);
 
-const isBudgetKind = (kind: OutboxKind): boolean =>
+export const isBudgetKind = (kind: OutboxKind): boolean =>
 	(BUDGET_KINDS as readonly string[]).includes(kind);
 
 /** The kinds only an account has: each states one thing (a balance, a state, a type) that is saved again over the account as pulled. */
