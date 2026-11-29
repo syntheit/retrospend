@@ -156,6 +156,7 @@ describe("loadBookFrom", () => {
 		expect(load.fresh).toEqual([
 			{
 				key: frozenKey(usdRow, "2026-11-06", "blue"),
+				source: "own",
 				minor: 1_500_000,
 				approximate: false,
 				rateDate: "2026-10-01",

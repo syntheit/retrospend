@@ -34,6 +34,23 @@ export const frozenKey = (r: ValuedRow, date: IsoDate, rateType: string) =>
 		rateType,
 	].join("|");
 
+/**
+ * The row id a frozen key starts with: the inverse of `frozenKey`'s first
+ * segment, read up to the first "|" (so an id with a bar in it reads short, the
+ * same on every side). The server's own-row filter (sync/budget-block.ts,
+ * split_part(key, '|', 1)) is held to this by a pg test.
+ */
+export const rowIdOfFrozenKey = (key: string): string =>
+	key.split("|", 1)[0] as string;
+
+/**
+ * Whose row a value was made for, so a device seals only what is the caller's
+ * own: "own" is an expense row of the caller (spending, refunds, money in);
+ * "share" is the caller's share of a split expense; "splitEvent" is a value made
+ * while replaying split events. Share and split event values stay server side.
+ */
+export type FrozenSource = "own" | "share" | "splitEvent";
+
 export interface FrozenValue {
 	minor: Minor;
 	approximate: boolean;
@@ -41,6 +58,7 @@ export interface FrozenValue {
 
 export interface FreshValue extends FrozenValue {
 	key: string;
+	source: FrozenSource;
 	/** Date of the book-currency rate used; null when none was needed (a USD book). */
 	rateDate: IsoDate | null;
 }
@@ -95,7 +113,13 @@ export class Valuer {
 		return budgetMonthOf(date, this.periods);
 	}
 
-	value(r: ValuedRow, date: IsoDate, month: MonthKey): Minor | null {
+	/** `source` is required so every caller says whose row it is valuing. */
+	value(
+		r: ValuedRow,
+		date: IsoDate,
+		month: MonthKey,
+		source: FrozenSource,
+	): Minor | null {
 		const H = this.ctx.bookCurrency;
 		if (r.currency !== H && r.homeCurrency === H && r.homeAmount != null)
 			return toMinor(r.homeAmount.toString(), H);
@@ -132,7 +156,13 @@ export class Valuer {
 				v.rateType && this.nearest
 					? this.nearest.rateDate(H, v.rateType, date)
 					: null;
-			this.fresh.push({ key, minor: v.minor, approximate, rateDate });
+			this.fresh.push({
+				key,
+				source,
+				minor: v.minor,
+				approximate,
+				rateDate,
+			});
 			if (approximate) this.approximate.push({ rowId: r.id, date });
 		}
 		return this.settle(v);

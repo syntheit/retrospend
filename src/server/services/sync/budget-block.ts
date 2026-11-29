@@ -196,7 +196,7 @@ export async function runFreeze(
 }
 
 /** The frozen values whose key starts with one of the caller's own expense ids. */
-async function ownFrozen(tx: Tx, bookId: string, userId: string) {
+export async function ownFrozen(tx: Tx, bookId: string, userId: string) {
 	const rows = await tx.$queryRaw<
 		{ key: string; minor: bigint; approximate: boolean }[]
 	>(Prisma.sql`

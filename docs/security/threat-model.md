@@ -154,7 +154,7 @@ What this does and does not buy:
 | MK | `rs.mk.v1` | 2 | password wrapping key |
 | Recovery key | `rs.rk.v1` | 1 | recovery wrapping key |
 | Recovery key | `rs.rk.v1` | 2 | recovery auth key, the proof that the person holds the recovery key (`recoverySubkeys`, `keys.ts`) |
-| Account key | `rs.ak.v1` | | reserved, unused |
+| Account key | `rs.ak.v1` | 1 | the key that names frozen values (`frozenValueIdKey`, `frozen-values.ts`); the id is never reused |
 
 The recovery auth key is sent by the client at enable and at recovery. The server keeps only its SHA-256 and compares it in constant time (enable stores it, K1-7; the recovery routes compare it, K3-2), so a stolen database holds no value that opens the recovery wrap; the proof has 256 bits, so no slow hash is needed. The server cannot check a recovery key itself: the proof only shows that the caller knows it.
 
@@ -286,6 +286,7 @@ Admin pages that show identity but not titles are an authorization rule (section
 - That the account is protected, its email, name, avatar, time zone, locale, 2FA state, sessions, devices and IP addresses.
 - For each sealed record: id, owner, collection, entity type, version, change sequence, key id, created, updated and deleted times, and the padded size (section 6).
 - How many records of each type exist and when each was written or changed. That reveals activity patterns without content.
+- For frozen values (sealed values of own expense rows, entity 2 in `vault-entities.ts`): the record id is a keyed hash of the book id and the value's key, which holds the expense id, amount, currency, date and rate type. The server cannot recompute it, so it does not see amounts, currencies or which expense. It does see which edits changed the amount, date or rate type (a new id appears) and which only changed the title (none appears); when a value returns to an earlier one (no new id after an undo); and how many foreign rows a rate-type change touches. Accepted for this record type (the sealed frozen values plan, decision 3).
 - Everything shared: amounts, titles, shares, notes, project names, who is in which project and who shares with whom. Balances between people.
 - Which exchange rates the device downloads (mitigated by fetching the whole daily table).
 - Wrapped keys, public keys, key ids, the number of devices and contacts, and Argon2id parameters and the salt.
