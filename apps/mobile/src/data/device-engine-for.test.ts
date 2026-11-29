@@ -3,6 +3,8 @@ import { fakeDeviceApi } from "../../test/deviceApi";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
 import { createDeviceEngine, engineFor, writesFor } from "./device-engine";
 import { sweepEngineDbs } from "./engine-db/sweep";
+import { createOutbox } from "./outbox";
+import { createMemoryStore } from "./store";
 
 describe("engineFor", () => {
 	it("keeps one engine per client and account", () => {
@@ -23,6 +25,29 @@ describe("writesFor", () => {
 		expect(writes?.pullsBegun()).toBe(0);
 		await engine.pull();
 		expect(writes?.pullsBegun()).toBe(1);
+	});
+
+	it("reads an envelope's version through the engine's overlay, not the stored row", async () => {
+		const { client } = fakeDeviceApi();
+		const outbox = createOutbox(createMemoryStore(), "scope");
+		const engine = engineFor(client, "u1", null, undefined, outbox);
+		const seen: string[] = [];
+		const stored = jest.spyOn(engine, "storedEnvelope");
+		// The overlay hands the read a view with the acked version laid over the row.
+		jest.spyOn(engine, "readWithPending").mockImplementation(async (read) => {
+			const view = {
+				get: (table: string, id: string) => {
+					seen.push(`${table}:${id}`);
+					return { version: 9 };
+				},
+			};
+			return read(view as never);
+		});
+		expect(await writesFor(client)?.overlayEnvelope("rent")).toEqual({
+			version: 9,
+		});
+		expect(seen).toEqual(["envelopes:rent"]);
+		expect(stored).not.toHaveBeenCalled();
 	});
 
 	it("is null once the engine is disposed", async () => {

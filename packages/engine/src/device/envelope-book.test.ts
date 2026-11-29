@@ -1014,6 +1014,20 @@ describe("a re-based edit is booked without the entries it replaces, and Try aga
 		expect(await engine.storedEnvelope("nope")).toBeNull();
 	});
 
+	it("the overlay read the phone's overlayEnvelope makes holds an acked edit's answered version over the pulled one", async () => {
+		const rows = world({}, withVersion("rent", 7));
+		const first = await book(rename(2, "y"), {
+			rows: world({}, withVersion("rent", 7)),
+		});
+		const acked = { ...first.entry, ack: { version: "9", pull: 1 } };
+		const engine = engineOver(rows, [acked]);
+		// The store still says 7 (no pull yet); the acked answer is 9.
+		expect(await engine.storedEnvelope("rent")).toEqual({ version: 7 });
+		expect(
+			await engine.readWithPending((view) => envelopeSeenOf(view, "rent")),
+		).toEqual({ version: 9 });
+	});
+
 	it("an envelope with no whole number version is never read: nothing is sent on a guess", async () => {
 		const rows = world({}, (r) => {
 			r.envelopes = r.envelopes.map((e) =>

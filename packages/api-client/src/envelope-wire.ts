@@ -61,9 +61,6 @@ export const isEnvelopeEntry = (
 	entry: Pick<EnvelopeEntry, "entity">,
 ): boolean => (ENVELOPE_ENTITIES as readonly string[]).includes(entry.entity);
 
-/** What an envelope entry keeps for the phone and never sends: the envelope's name for the Sync issues row. */
-export const ENVELOPE_PAYLOAD_LABELS = ["title"] as const;
-
 /**
  * The fields each edit sends, and nothing else: a set-target names its kind
  * and target, a rename or regroup its name (only when it changed: a name sent
