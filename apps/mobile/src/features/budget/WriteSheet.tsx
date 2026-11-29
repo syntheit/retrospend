@@ -18,18 +18,27 @@ export { FormSheet, type WriteAnswer };
 export type WriteProps<I, W extends WriteAnswer> = Omit<
 	WriteFormProps<I, BudgetPreview, W>,
 	"changes" | "error"
-> & { data: BudgetMonth | null };
+> & {
+	data: BudgetMonth | null;
+	/** Something else already says what the dry run could not do (the device's cap): its own status line is left out. */
+	quiet?: boolean;
+};
 
 /** The body of one budget write: the fields, the budget's changes, one Save. */
 export function WriteForm<I, W extends WriteAnswer>({
 	data,
+	quiet = false,
 	...form
 }: WriteProps<I, W>) {
 	return (
 		<Form
 			{...form}
 			changes={({ preview, status }) => (
-				<BudgetChanges data={data} preview={preview} status={status} />
+				<BudgetChanges
+					data={data}
+					preview={preview}
+					status={quiet ? "idle" : status}
+				/>
 			)}
 		/>
 	);

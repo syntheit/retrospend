@@ -214,41 +214,39 @@ export function useParkedEntries() {
 	);
 
 	/**
-	 * Try again for a movement refused for its closed month: it booked in the
-	 * current month, to show and ask about (see `movementAsk`). Null when it
-	 * cannot be shown, or the server does not take budget moves from the phone.
+	 * Try again for movements refused for their closed month: all of them
+	 * booked in the current month, to show and ask about once (see
+	 * `movementAsk`). Null when it cannot be shown, or the server does not take
+	 * budget moves from the phone.
 	 */
-	const movement = useCallback(
-		async (clientId: string): Promise<MovementAsk | null> => {
-			const writes = api ? deviceWrites(api) : null;
-			if (!local || !api || !writes) return null;
-			const on = await budgetMovesOn(api, local.cache).catch(() => false);
-			if (!on) return null;
-			try {
-				const ask = await movementAsk({
-					device: {
-						api,
-						outbox: local.outbox,
-						writes,
-						budgetMoves: true,
-					},
-					clientId,
-				});
-				if (!ask) return null;
-				return {
-					...ask,
-					save: async () => {
-						const sent = await ask.save();
-						refresh();
-						return sent;
-					},
-				};
-			} catch {
-				return null;
+	const movement = useCallback(async (): Promise<
+		MovementAsk | MovementFinished | null
+	> => {
+		const writes = api ? deviceWrites(api) : null;
+		if (!local || !api || !writes) return null;
+		const on = await budgetMovesOn(api, local.cache).catch(() => false);
+		if (!on) return null;
+		try {
+			const ask = await movementAsk({
+				device: { api, outbox: local.outbox, writes, budgetMoves: true },
+			});
+			if (!ask) return null;
+			if ("finished" in ask) {
+				refresh();
+				return ask;
 			}
-		},
-		[api, local, refresh],
-	);
+			return {
+				...ask,
+				save: async () => {
+					const sent = await ask.save();
+					refresh();
+					return sent;
+				},
+			};
+		} catch {
+			return null;
+		}
+	}, [api, local, refresh]);
 
 	const discard = useCallback(
 		async (clientId: string) => {

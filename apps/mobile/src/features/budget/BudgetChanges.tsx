@@ -134,7 +134,7 @@ export function BudgetPreviewLine({
 	return (
 		<Text
 			accessibilityLiveRegion="polite"
-			numberOfLines={notice !== null ? 2 : 1}
+			numberOfLines={notice !== null ? undefined : 1}
 			style={{ textAlign: "center" }}
 			tabular
 			tone={tone}

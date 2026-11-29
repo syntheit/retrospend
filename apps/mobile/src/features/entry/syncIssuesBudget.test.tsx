@@ -179,10 +179,10 @@ describe("Try again on a movement whose month closed", () => {
 		expect(k.budget.assign).toHaveBeenCalledTimes(1);
 		const [, gate] = k.writes.bookMovement.mock.calls[0] as unknown as [
 			MovementOp,
-			{ replacing: string },
+			{ replacing: string[] },
 		];
 		// Booked as if the parked entry were not there (it would answer blocked).
-		expect(gate.replacing).toBe(old);
+		expect(gate.replacing).toEqual([old]);
 		const [op] = k.writes.bookMovement.mock.calls[0] as unknown as [MovementOp];
 		expect(op.body.month).toBe(NEW_MONTH);
 		expect(budgetClientIdOf(op)).not.toBe(old);
@@ -269,6 +269,110 @@ describe("Try again on a movement whose month closed", () => {
 			old,
 		]);
 		expect(k.budget.assign).toHaveBeenCalledTimes(1);
+	});
+
+	/** A second entry parked for `reason`, as a retry or a restart can leave it. */
+	async function parkAlso(op: MovementOp, reason = "budget_month_closed") {
+		const clientId = budgetClientIdOf(op);
+		await world.local.outbox.enqueue({
+			clientId,
+			entity: "budget",
+			kind: op.kind,
+			targetId: `budget:${BOOK}`,
+			baseVersion: null,
+			payload: { ...op.body, title: "Rent", currency: "ARS" },
+			device: { bookedAt: 1, changes: [], changed: [], base: null },
+		} as never);
+		await world.local.outbox.markConflict(clientId, reason);
+		return clientId;
+	}
+
+	it("two November movements parked for their month: one Try again asks once and books both in December, in order, and sends them", async () => {
+		const { k, tree, old } = await setup();
+		const second = await parkAlso(move());
+		const answers: MovementAnswer[] = [];
+		k.answer.current = (op) => {
+			const a = booked(op, result([0, 5_000_000], [85_890_000, 80_890_000]));
+			answers.push(a);
+			return a;
+		};
+		await pressAsync(tree, "Try again, Food");
+		expect(mockShowAlert).toHaveBeenCalledTimes(1);
+		const [title, message] = mockShowAlert.mock.calls[0] as unknown as [
+			string,
+			string,
+		];
+		expect(title).toBe("Do this in the current month instead?");
+		// The first movement's figure and the one more behind it.
+		expect(message).toMatch(/Food left.*50,000.* and 1 more/);
+		const gate = (k.writes.bookMovement.mock.calls[0] as unknown[])[1];
+		expect(gate).toMatchObject({ replacing: [old, second] });
+		// Asked once, nothing changed yet.
+		expect((await world.local.outbox.all()).map((e) => e.clientId)).toEqual([
+			old,
+			second,
+		]);
+		const buttons = mockShowAlert.mock.calls[0]?.[2] as {
+			text: string;
+			onPress?: () => Promise<void>;
+		}[];
+		await act(async () => {
+			await buttons.find((b) => b.text === "Save")?.onPress?.();
+		});
+		expect(await world.local.outbox.all()).toEqual([]);
+		// Both sent in December, the assign first, as they were queued.
+		expect(k.budget.assign).toHaveBeenCalledTimes(2);
+		expect(k.budget.move).toHaveBeenCalledTimes(1);
+		expect((k.budget.assign.mock.calls[1] as unknown[])[0]).toMatchObject({
+			month: NEW_MONTH,
+		});
+		expect((k.budget.move.mock.calls[0] as unknown[])[0]).toMatchObject({
+			month: NEW_MONTH,
+			from: "e-rent",
+		});
+		const acked = await world.local.outbox.acked();
+		expect(
+			acked
+				.map((e) => e.payload)
+				.map((p) => (p as { replaces: string }).replaces),
+		).toEqual([old, second]);
+	});
+
+	it("a movement parked for a cap still blocks: the ask is not offered and nothing is replaced", async () => {
+		const { k, tree, old } = await setup();
+		const capped = await parkAlso(move(), "budget_over_cap");
+		// The engine answers blocked while a parked write that is not being replaced is ahead.
+		k.answer.current = () => ({ kind: "blocked" }) as MovementAnswer;
+		await pressAsync(tree, "Try again, Food");
+		expect(mockShowAlert).not.toHaveBeenCalled();
+		const gate = (k.writes.bookMovement.mock.calls[0] as unknown[])[1];
+		// Only the month-closed entry is named; the cap-parked one is not.
+		expect(gate).toMatchObject({ replacing: [old] });
+		expect(gate).not.toMatchObject({ replacing: [old, capped] });
+		expect((await world.local.outbox.all()).map((e) => e.clientId)).toEqual([
+			old,
+			capped,
+		]);
+	});
+
+	it("a stop after the replacement was queued: Try again discards the old entry and asks nothing", async () => {
+		const { k, tree, old } = await setup();
+		// The new entry made it into the outbox; the old one's discard did not.
+		await world.local.outbox.enqueue({
+			clientId: "a1000000-0000-4000-8000-0000000000ff",
+			entity: "budget",
+			kind: "assign",
+			targetId: `budget:${BOOK}`,
+			baseVersion: null,
+			payload: { ...assign().body, batchId: "x", replaces: old },
+			device: { bookedAt: 1, changes: [], changed: [], base: null },
+		} as never);
+		await pressAsync(tree, "Try again, Food");
+		expect(mockShowAlert).not.toHaveBeenCalled();
+		expect(k.writes.bookMovement).not.toHaveBeenCalled();
+		expect((await world.local.outbox.all()).map((e) => e.clientId)).toEqual([
+			"a1000000-0000-4000-8000-0000000000ff",
+		]);
 	});
 
 	it("an ARS move: the same ask, in the current month, with the move's own ids", async () => {

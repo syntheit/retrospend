@@ -192,7 +192,11 @@ export function MoneyMoveFrame({
 	const nodes = [
 		...panels.map((panel) => <View key={panel.key}>{panel.node}</View>),
 		<View key="changes" style={{ gap: space[2] }}>
-			<BudgetChanges data={data} preview={flow.preview} status={flow.status} />
+			<BudgetChanges
+				data={data}
+				preview={flow.preview}
+				status={cap ? "idle" : flow.status}
+			/>
 			{note ? <Note tone="attention">{note}</Note> : null}
 			{flow.commitFailed ? (
 				<Note tone="attention">{tb("write.error")}</Note>

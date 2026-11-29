@@ -116,6 +116,7 @@ export function MoveForm({
 				: request.body.id
 			: null,
 		preview: wire.preview,
+		previewKey: wire.mode,
 		write: wire.write,
 		done: wire.done,
 		canSave: changesAnything,

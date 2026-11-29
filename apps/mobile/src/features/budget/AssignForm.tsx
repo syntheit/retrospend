@@ -91,6 +91,8 @@ export function AssignForm({
 			onClose={onClose}
 			onDone={onDone}
 			preview={wire.preview}
+			previewKey={wire.mode}
+			quiet={wire.cap !== null}
 			submitLabel={t("submit")}
 			write={wire.write}
 		>

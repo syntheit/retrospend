@@ -182,12 +182,15 @@ export interface DeviceWrites {
 	 * Books a person's assign, move or cover over the writes still waiting and
 	 * answers typed (booked, unchanged, online, busy, blocked, refused). The
 	 * outbox is read again first. `gate.budgetMoves` is the server's
-	 * features.budgetMoves. `gate.replacing` leaves one unsent entry out of the
+	 * features.budgetMoves. `gate.replacing` leaves unsent entries out of the
 	 * booking (see `DeviceEngine.bookMovement`).
 	 */
 	bookMovement(
 		op: MovementOp,
-		gate: { readonly budgetMoves: boolean; readonly replacing?: string },
+		gate: {
+			readonly budgetMoves: boolean;
+			readonly replacing?: readonly string[];
+		},
 	): Promise<MovementAnswer>;
 	/**
 	 * Whether the unsent movement `clientId` may be discarded (see

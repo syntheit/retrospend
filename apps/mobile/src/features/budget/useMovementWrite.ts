@@ -1,6 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { MovementOp } from "@retrospend/engine/device";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { WriteKept } from "@/features/write/useMoneyWrite";
@@ -18,11 +18,22 @@ import { isMovementAnswer, useBudgetEnd } from "./useBudgetDevice";
 // there is no device (a flag off, no engine). What it refused, or cannot book
 // yet (busy: writes wait ahead; blocked: a parked write does), is said in the
 // sheet, which stays open with the draft, and never written online.
+//
+// The dry run and the write are one mode, the device's or the server's: the
+// device turns on after the sheet opens (the flag is read asynchronously), so
+// the mode is part of the preview's key (it is asked again when it flips) and
+// Save refuses to write in a mode other than the one previewed.
 
 /** What the device said and the sheet keeps showing. */
 type Kept =
 	| { kind: "busy" | "blocked" }
-	| { kind: "refused"; reason: string; availableMinor?: number };
+	| {
+			kind: "refused";
+			reason: string;
+			availableMinor?: number;
+			/** Said by the dry run (its own refused line stands for it) or by Save (nothing else says it). */
+			phase: "preview" | "save";
+	  };
 
 /** The status the money write reads as "the server said no": the dry run is refused. */
 const refusedPreview = () =>
@@ -60,11 +71,14 @@ export function useMovementWrite<I>(options: {
 	const end = useBudgetEnd();
 	const announce = useUndoToast("budget");
 	const [kept, setKept] = useState<Kept | null>(null);
+	const mode = device ? "device" : "server";
+	const previewed = useRef<string | null>(null);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: what the device said belongs to the body it was asked about
 	useEffect(() => setKept(null), [inputKey]);
 
 	const preview = async (api: RetrospendClient, input: I) => {
+		previewed.current = mode;
 		if (!device) return online.preview(api, input);
 		const answer = await device.writes.bookMovement(opOf(input), {
 			budgetMoves: device.budgetMoves,
@@ -78,6 +92,7 @@ export function useMovementWrite<I>(options: {
 				setKept({
 					kind: "refused",
 					reason: answer.reason,
+					phase: "preview",
 					...(answer.availableMinor !== undefined
 						? { availableMinor: answer.availableMinor }
 						: {}),
@@ -95,6 +110,8 @@ export function useMovementWrite<I>(options: {
 	};
 
 	const write = async (api: RetrospendClient, input: I, key: string) => {
+		// What was previewed is not what would be written: the sheet asks again first.
+		if (previewed.current !== mode) throw new WriteKept();
 		if (!device) return online.write(api, input, key);
 		const answer = await queueMovementOnDevice(device, opOf(input), title);
 		switch (answer.settled) {
@@ -108,6 +125,7 @@ export function useMovementWrite<I>(options: {
 				setKept({
 					kind: "refused",
 					reason: answer.reason,
+					phase: "save",
 					...(answer.availableMinor !== undefined
 						? { availableMinor: answer.availableMinor }
 						: {}),
@@ -138,7 +156,8 @@ export function useMovementWrite<I>(options: {
 			}
 		: undefined;
 
-	// A cap refusal says how much the envelope holds, on the amount; any other refusal is the generic error.
+	// One line only. A cap refusal says how much the envelope holds, on the amount. Any other refusal of the
+	// dry run is said by the dry run's own refused line; one at Save has no other line, so it is the generic error.
 	const cap =
 		kept?.kind === "refused" &&
 		kept.reason === "budget_over_cap" &&
@@ -151,8 +170,10 @@ export function useMovementWrite<I>(options: {
 		kept === null || cap !== null
 			? null
 			: kept.kind === "refused"
-				? tb("write.error")
+				? kept.phase === "save"
+					? tb("write.error")
+					: null
 				: tr(kept.kind, { title });
 
-	return { preview, write, done, cap, note };
+	return { preview, write, done, cap, note, mode };
 }

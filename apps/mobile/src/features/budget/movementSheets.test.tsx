@@ -361,6 +361,128 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 		expect(k.budget[sheet.route]).not.toHaveBeenCalled();
 	});
 
+	it("a refusal shows one line: the dry run's own for any reason but the cap, the cap's for the cap, the generic error only from Save", async () => {
+		// Not a cap, said by the dry run: its refused line, and no generic error beside it.
+		const { k, tree } = await open();
+		k.answer.current = () =>
+			({
+				kind: "refused",
+				reason: "budget_month_closed",
+				code: "MONTH_CLOSED",
+				message: "month closed",
+			}) as MovementAnswer;
+		await sheet.fill(tree);
+		expect(words(tree)).toContain("This cannot be done as it is");
+		expect(words(tree)).not.toContain("Couldn't save");
+		expect(disabled(tree, sheet.submit)).toBe(true);
+
+		// A cap: what the envelope holds, and not the dry run's refused line as well.
+		const { k: k2, tree: tree2 } = await open();
+		k2.answer.current = () => OVER_CAP;
+		await sheet.fill(tree2);
+		expect(words(tree2)).toMatch(/Only .*29,100.* is available\./);
+		expect(words(tree2)).not.toContain("This cannot be done as it is");
+		expect(words(tree2)).not.toContain("Couldn't save");
+
+		// Refused at Save with a ready dry run: the generic error is the only line.
+		const { k: k3, tree: tree3 } = await open();
+		k3.answer.current = (op) => booked(op, sheet.figures);
+		await sheet.fill(tree3);
+		k3.answer.current = () =>
+			({
+				kind: "refused",
+				reason: "budget_month_closed",
+				code: "MONTH_CLOSED",
+				message: "month closed",
+			}) as MovementAnswer;
+		await pressAsync(tree3, sheet.submit);
+		expect(words(tree3).split("Couldn't save. Try again.")).toHaveLength(2);
+		expect(words(tree3)).not.toContain("This cannot be done as it is");
+	});
+
+	/** The handler Save runs now, kept to press after the sheet has moved on (a press already in flight). */
+	const pressedNow = (tree: Tree): (() => void) => {
+		const hit = tree.root.findAll(
+			(n) =>
+				n.props.accessibilityLabel === sheet.submit &&
+				typeof n.props.onPress === "function",
+		)[0];
+		if (!hit) throw new Error(`nothing to press: ${sheet.submit}`);
+		return hit.props.onPress as () => void;
+	};
+
+	it("the device turns on after the dry run came from the server: the dry run is asked again, and a Save in between writes nothing", async () => {
+		const k = kit();
+		let release!: () => void;
+		k.platform.serverInfo.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve({ features: { budgetMoves: true } } as never);
+				}),
+		);
+		k.answer.current = (op) => booked(op, sheet.figures);
+		const tree = await sheet.open();
+		await wait(50);
+		await sheet.fill(tree);
+		// The server's dry run, and no device yet.
+		expect(k.budget[sheet.preview]).toHaveBeenCalled();
+		expect(k.writes.bookMovement).not.toHaveBeenCalled();
+		const stale = pressedNow(tree);
+		await act(async () => {
+			release();
+		});
+		// Save from the server's dry run, now that the device is on: refused, nothing written.
+		await act(async () => {
+			stale();
+		});
+		expect(k.budget[sheet.route]).not.toHaveBeenCalled();
+		expect(await k.outbox.all()).toEqual([]);
+		expect(onClose).not.toHaveBeenCalled();
+		// The dry run is the device's now, and Save queues.
+		await wait(400);
+		expect(k.writes.bookMovement).toHaveBeenCalled();
+		await pressAsync(tree, sheet.submit);
+		expect(k.budget[sheet.route]).toHaveBeenCalledTimes(1);
+		expect((await k.outbox.acked()).map((e) => e.entity)).toEqual(["budget"]);
+	});
+
+	it("the device turns off after the dry run was the device's: asked again of the server, and Save writes online", async () => {
+		const k = kit({ server: false });
+		// The last answer said yes; the server's says no.
+		await world.local.cache.write("server.budgetMoves", 1, true);
+		let release!: () => void;
+		k.platform.serverInfo.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () =>
+						resolve({ features: { budgetMoves: false } } as never);
+				}),
+		);
+		k.answer.current = (op) => booked(op, sheet.figures);
+		const tree = await sheet.open();
+		await wait(50);
+		await sheet.fill(tree);
+		expect(k.writes.bookMovement).toHaveBeenCalled();
+		expect(k.budget[sheet.preview]).not.toHaveBeenCalled();
+		const stale = pressedNow(tree);
+		await act(async () => {
+			release();
+		});
+		await act(async () => {
+			stale();
+		});
+		// A device booking is not saved on the strength of a device dry run the server no longer backs.
+		expect(k.budget[sheet.route]).not.toHaveBeenCalled();
+		expect(await k.outbox.all()).toEqual([]);
+		await wait(400);
+		expect(k.budget[sheet.preview]).toHaveBeenCalled();
+		const booked1 = k.writes.bookMovement.mock.calls.length;
+		await pressAsync(tree, sheet.submit);
+		expect(k.budget[sheet.route]).toHaveBeenCalledTimes(1);
+		expect(k.writes.bookMovement.mock.calls.length).toBe(booked1);
+		expect(await k.outbox.acked()).toEqual([]);
+	});
+
 	it.each([
 		["busy", "Food is still sending. Try again in a moment."],
 		["blocked", "Fix Food under Couldn't sync first."],

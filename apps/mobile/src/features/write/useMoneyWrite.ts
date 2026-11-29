@@ -62,8 +62,14 @@ export function useMoneyWrite<I, P, W>(options: {
 	preview: (input: I) => Promise<P>;
 	write: (input: I, idempotencyKey: string) => Promise<W>;
 	debounceMs?: number;
+	/**
+	 * What else the dry run depends on besides the body (the phone's device
+	 * writes on or off): the preview is asked again when it changes, and the
+	 * answer of the old one is not this one's.
+	 */
+	previewKey?: string;
 }): MoneyWrite<P, W> {
-	const { input, debounceMs = PREVIEW_DEBOUNCE_MS } = options;
+	const { input, debounceMs = PREVIEW_DEBOUNCE_MS, previewKey = "" } = options;
 	const latest = useRef(options);
 	latest.current = options;
 	const [preview, setPreview] = useState<P | null>(null);
@@ -75,7 +81,8 @@ export function useMoneyWrite<I, P, W>(options: {
 	const [committing, setCommitting] = useState(false);
 	const [commitFailed, setCommitFailed] = useState(false);
 	const busy = useRef(false);
-	const bodyKey = input === null ? null : JSON.stringify(input);
+	const bodyKey =
+		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
 
 	useEffect(() => {
 		setPreview(null);

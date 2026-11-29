@@ -110,7 +110,7 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 				})
 			: t(lineOf(entry));
 
-	/** The movement in the current month as one line: the first envelope that moves, and how many more. */
+	/** The movements in the current month as one line: the first envelope that moves, and how many more. */
 	function movementLine(ask: MovementAsk): string | undefined {
 		const [first, ...rest] = ask.result.envelopes.filter(
 			(e) => e.before.minor !== e.after.minor,
@@ -125,8 +125,9 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 				after: money(first.after),
 			},
 		)}`;
-		return rest.length > 0
-			? t("changes.oneLineMore", { figure, count: rest.length })
+		const more = ask.count - 1 + rest.length;
+		return more > 0
+			? t("changes.oneLineMore", { figure, count: more })
 			: figure;
 	}
 
@@ -156,9 +157,14 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 			const rebased = rebases(entry);
 			// A movement whose month closed is booked in the current month and asked about, never sent as it was.
 			if (rebased && isBudgetKind(entry.kind)) {
-				const ask = await movement(entry.clientId);
+				const ask = await movement();
 				if (!ask) {
 					toast.show({ message: t("sync.retryFailed") });
+					return;
+				}
+				// A stop had already queued the replacements: the old ones are gone, nothing to ask.
+				if ("finished" in ask) {
+					announceEntryChange();
 					return;
 				}
 				showAlert(t("sync.monthClosedAsk"), movementLine(ask), [
