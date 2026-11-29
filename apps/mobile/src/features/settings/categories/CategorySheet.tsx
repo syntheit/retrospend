@@ -76,10 +76,8 @@ export function CategorySheet({
 		reason: CategoryRefusalReason;
 		name: string;
 	} | null>(null);
-	// Why the device queued nothing (a send in flight, a parked write, no version): said in the sheet, which stays open with the draft.
-	const [held, setHeld] = useState<"busy" | "blocked" | "unreadable" | null>(
-		null,
-	);
+	// Why the device queued nothing (a parked write, no version): said in the sheet, which stays open with the draft.
+	const [held, setHeld] = useState<"blocked" | "unreadable" | null>(null);
 	const key = useRef(newClientId());
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each opening starts from the saved values with a fresh write key
@@ -142,11 +140,7 @@ export function CategorySheet({
 					return;
 				}
 				// Nothing was queued: the draft stays, with a line that says why.
-				if (
-					answer.settled === "busy" ||
-					answer.settled === "blocked" ||
-					answer.settled === "unreadable"
-				) {
+				if (answer.settled === "blocked" || answer.settled === "unreadable") {
 					setHeld(answer.settled);
 					return;
 				}

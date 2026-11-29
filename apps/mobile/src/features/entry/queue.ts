@@ -383,8 +383,6 @@ export function undoSaved(input: {
 
 export type QueuedChange =
 	| { status: "queued"; clientId: string }
-	/** Not answered by `chainGate` any more (nothing is in flight inside the queue); callers still map it. */
-	| { status: "busy" }
 	/** The row's last entry is parked: Couldn't sync resolves it first, and nothing stacks on it. */
 	| { status: "parked" }
 	/** Neither the screen nor the device's copy has a version of the row: refused, never guessed. */
@@ -406,9 +404,7 @@ export type QueuedChange =
 export function chainGate(
 	entries: readonly OutboxEntry[],
 	targetId: string,
-):
-	| { status: "parked" }
-	| { status: "open"; earlier: OutboxEntry | undefined } {
+): { status: "parked" } | { status: "open"; earlier: OutboxEntry | undefined } {
 	const forRow = entries.filter((e) => e.targetId === targetId);
 	if (forRow.some((e) => e.state === "conflict")) return { status: "parked" };
 	return { status: "open", earlier: forRow.at(-1) };

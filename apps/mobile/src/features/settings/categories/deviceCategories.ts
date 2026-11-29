@@ -39,7 +39,7 @@ export interface CategoryDevice {
 	categoryWrites: boolean;
 }
 
-/** Where a category write ended up. Nothing is queued for the last six. */
+/** Where a category write ended up. Nothing is queued for the last five. */
 export type CategoryAnswer =
 	/** The server has it; the token undoes it. */
 	| { settled: "synced"; clientId: string; undo: UndoRef | null }
@@ -51,8 +51,6 @@ export type CategoryAnswer =
 	| { settled: "online" }
 	/** The device refused it (a name taken, an id taken, "Sync first"): said to the person, never written online. */
 	| { settled: "refused"; reason: CategoryRefusalReason }
-	/** An earlier write to this category began a send: it may be on the server. */
-	| { settled: "busy" }
 	/** An earlier write to this category is parked: Couldn't sync resolves it first. */
 	| { settled: "blocked" }
 	/** Neither the screen nor the device has the category's version: never guessed. */
@@ -173,8 +171,7 @@ export async function writeCategoryOnDevice(input: {
 		outbox,
 		async (): Promise<CategoryAnswer | string> => {
 			const gate = chainGate(await outbox.all(), id);
-			if (gate.status !== "open")
-				return { settled: "blocked" };
+			if (gate.status !== "open") return { settled: "blocked" };
 			const op: CategoryOp = {
 				kind: "categoryUpdate",
 				body: { id, ...body },

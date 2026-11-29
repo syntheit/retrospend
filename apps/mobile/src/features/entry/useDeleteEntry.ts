@@ -70,13 +70,7 @@ export function useDeleteEntry(
 		});
 		if (queued.status !== "queued") {
 			toast.show({
-				message: tt(
-					queued.status === "busy"
-						? "stillSending"
-						: queued.status === "parked"
-							? "parkedRow"
-							: "notRead",
-				),
+				message: tt(queued.status === "parked" ? "parkedRow" : "notRead"),
 			});
 			return true;
 		}
