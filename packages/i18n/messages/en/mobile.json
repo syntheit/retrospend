@@ -753,10 +753,16 @@
 			"beforeAfter": "{before} to {after}",
 			"leftOf": "{name} left",
 			"envelopeFallback": "Envelope",
-			"notAvailable": "Not available (no rate yet)"
+			"notAvailable": "Not available (no rate yet)",
+			"targetOf": "Target of {name}",
+			"needOf": "Needed for {name}",
+			"billsShort": "Bills still needed",
+			"name": "Name",
+			"group": "Group"
 		},
 		"write": {
 			"error": "Couldn't save. Try again.",
+			"syncFirst": "{title} hasn't synced yet. Try again in a moment.",
 			"undone": "Undone",
 			"undoError": "Couldn't undo. It may have changed already."
 		},

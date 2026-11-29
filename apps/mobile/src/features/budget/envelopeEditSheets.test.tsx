@@ -24,6 +24,7 @@ import {
 } from "../../../test/harness";
 import { EditForm } from "./EditForm";
 import { pick } from "./harness";
+import { MergeSheet } from "./MergeSheet";
 import type { BudgetEnvelope, BudgetMonth } from "./source";
 import { TargetForm } from "./TargetForm";
 
@@ -77,8 +78,12 @@ interface Sheet {
 	route: Route;
 	preview: "previewSetTarget" | "previewUpdateEnvelope";
 	entity: string;
-	/** The name the toast and the lines say. */
+	/** The name an edit waiting on the phone is queued under (the toast says it). */
 	title: string;
+	/** The name the envelope has now: the lines under the fields say it. */
+	current: string;
+	/** What the device's dry run says is changing, hand-derived from the scripted answer. */
+	shows: RegExp[];
 	/** The toast of an edit the server has. */
 	saved: string;
 	open: () => Promise<Tree>;
@@ -94,6 +99,13 @@ const SHEETS: Sheet[] = [
 		preview: "previewSetTarget",
 		entity: "envelopeTarget",
 		title: "Food",
+		current: "Food",
+		// Food had no target and now refills ARS 25,000.00 a month (2_500_000 minor): its need goes 0 to 25,000, and so does what the bills still need.
+		shows: [
+			/Target of Food None to Monthly, Refill, ARS 25,000/,
+			/Needed for Food ARS 0 to ARS 25,000/,
+			/Bills still needed ARS 0 to ARS 25,000/,
+		],
 		saved: "Target saved for Food",
 		open: () => mount(<TargetForm {...props} />),
 		fill: async (tree) => {
@@ -109,6 +121,9 @@ const SHEETS: Sheet[] = [
 		preview: "previewUpdateEnvelope",
 		entity: "envelopeUpdate",
 		title: "Eating out",
+		current: "Food",
+		// A rename moves no figure: the dry run says the new name.
+		shows: [/Name Food to Eating out/],
 		saved: "Saved Eating out",
 		open: () => mount(<EditForm {...props} />),
 		fill: async (tree) => {
@@ -141,6 +156,12 @@ const sentOf = (call: jest.Mock) => {
 	return { body, key: init.context.idempotencyKey };
 };
 
+/** How many times the engine was asked to book with the server's switch on. */
+const bookedOnDevice = (k: ReturnType<typeof envelopeEditKit>) =>
+	k.writes.bookEnvelopeEdit.mock.calls.filter(
+		(call) => (call[1] as { envelopeEdits: boolean }).envelopeEdits,
+	).length;
+
 const REFUSED = {
 	kind: "refused",
 	reason: "budget_invalid",
@@ -171,11 +192,18 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 		// Nothing was asked of the server's dry run.
 		expect(k.budget[sheet.preview]).not.toHaveBeenCalled();
 		expect(disabled(tree, sheet.submit)).toBe(false);
+		// The dry run says what changes: the envelope's own change and its need, never "changes nothing".
+		for (const line of sheet.shows) expect(words(tree)).toMatch(line);
+		expect(words(tree)).not.toContain("This changes nothing.");
+		const previewed = opOf(k);
 
 		await pressAsync(tree, sheet.submit);
 		expect(k.budget[sheet.route]).toHaveBeenCalledTimes(1);
 		const { body, key } = sentOf(k.budget[sheet.route]);
 		const op = opOf(k);
+		// What was saved is what was previewed.
+		expect(op.body).toEqual(previewed.body);
+		expect(body).toMatchObject({ id: op.body.id, envelopeId: FOOD });
 		expect(key).toBe(op.body.id);
 		expect(body.id).toBe(op.body.id);
 		// The envelope's name for the Sync issues row stays on the phone.
@@ -247,10 +275,11 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 		expect(k.budget.undoChange).not.toHaveBeenCalled();
 	});
 
-	it("an edit with nothing to write: closes with no write and no toast, at the dry run or by Save", async () => {
+	it("an edit with nothing to write: the dry run says so, and Save closes with no write and no toast", async () => {
 		const { k, tree } = await open();
 		k.answer.current = (op) => unchanged(op);
 		await sheet.fill(tree);
+		expect(words(tree)).toContain("This changes nothing.");
 		world.toast.show.mockClear();
 		await pressAsync(tree, sheet.submit);
 		expect(onClose).toHaveBeenCalledTimes(1);
@@ -297,11 +326,11 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 		expect(disabled(tree, sheet.submit)).toBe(false);
 	});
 
-	it("an envelope with no version yet says Sync first as one line, at the dry run and at Save", async () => {
+	it("an envelope with no version yet says it has not synced, as one line naming the envelope as it is now, at the dry run and at Save", async () => {
 		const { k, tree } = await open();
 		k.answer.current = () => SYNC_FIRST;
 		await sheet.fill(tree);
-		const line = `Couldn't read ${sheet.title}. Try again in a moment.`;
+		const line = `${sheet.current} hasn't synced yet. Try again in a moment.`;
 		expect(words(tree)).toContain(line);
 		expect(words(tree)).not.toContain("This cannot be done as it is");
 		expect(disabled(tree, sheet.submit)).toBe(true);
@@ -329,7 +358,8 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 			// Save is on (the server's dry run stands in) and says why it waits when pressed.
 			expect(disabled(tree, sheet.submit)).toBe(false);
 			await pressAsync(tree, sheet.submit);
-			expect(words(tree)).toContain(line(sheet.title));
+			// The envelope as it is now, never the draft name.
+			expect(words(tree)).toContain(line(sheet.current));
 			expect(onClose).not.toHaveBeenCalled();
 			expect(k.budget[sheet.route]).not.toHaveBeenCalled();
 			expect(await k.outbox.all()).toEqual([]);
@@ -369,11 +399,16 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 			const { k, tree } = await open(options);
 			k.answer.current = (op) => booked(op);
 			await sheet.fill(tree);
-			expect(k.writes.bookEnvelopeEdit).not.toHaveBeenCalled();
+			// The engine, when there is one, is asked with the switch off and books nothing.
+			expect(bookedOnDevice(k)).toBe(0);
 			expect(k.budget[sheet.preview]).toHaveBeenCalled();
 			await pressAsync(tree, sheet.submit);
 			expect(k.budget[sheet.route]).toHaveBeenCalledTimes(1);
-			expect(k.writes.bookEnvelopeEdit).not.toHaveBeenCalled();
+			expect(bookedOnDevice(k)).toBe(0);
+			// With an engine it is asked (the hold on queued edits); without one there is nobody to ask.
+			expect(k.writes.bookEnvelopeEdit.mock.calls.length > 0).toBe(
+				options.dev !== false,
+			);
 			expect(await k.outbox.all()).toEqual([]);
 			expect(await k.outbox.acked()).toEqual([]);
 			expect(onClose).toHaveBeenCalledTimes(1);
@@ -406,7 +441,7 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 		await wait(50);
 		await sheet.fill(tree);
 		expect(k.budget[sheet.preview]).toHaveBeenCalled();
-		expect(k.writes.bookEnvelopeEdit).not.toHaveBeenCalled();
+		expect(bookedOnDevice(k)).toBe(0);
 		const stale = pressedNow(tree);
 		await act(async () => {
 			release();
@@ -418,7 +453,7 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 		expect(await k.outbox.all()).toEqual([]);
 		expect(onClose).not.toHaveBeenCalled();
 		await wait(400);
-		expect(k.writes.bookEnvelopeEdit).toHaveBeenCalled();
+		expect(bookedOnDevice(k)).toBeGreaterThan(0);
 		await pressAsync(tree, sheet.submit);
 		expect(k.budget[sheet.route]).toHaveBeenCalledTimes(1);
 		expect((await k.outbox.acked()).map((e) => e.entity)).toEqual([
@@ -456,10 +491,10 @@ describe.each(SHEETS)("$name under the dev flag", (sheet) => {
 		expect(await k.outbox.all()).toEqual([]);
 		await wait(400);
 		expect(k.budget[sheet.preview]).toHaveBeenCalled();
-		const bookings = k.writes.bookEnvelopeEdit.mock.calls.length;
+		const bookings = bookedOnDevice(k);
 		await pressAsync(tree, sheet.submit);
 		expect(k.budget[sheet.route]).toHaveBeenCalledTimes(1);
-		expect(k.writes.bookEnvelopeEdit.mock.calls.length).toBe(bookings);
+		expect(bookedOnDevice(k)).toBe(bookings);
 		expect(await k.outbox.acked()).toEqual([]);
 	});
 });
@@ -567,4 +602,183 @@ describe("Rename or regroup: a regroup is booked on the device, a category chang
 			expect(disabled(second, "Save")).toBe(false);
 		},
 	);
+});
+
+/** A rename of Food queued on the phone while the switch is on and the server cannot be reached: it stays in the outbox. */
+async function queueRename(k: ReturnType<typeof envelopeEditKit>) {
+	k.answer.current = (op) => booked(op);
+	k.budget.updateEnvelope.mockRejectedValue(
+		new Error("Network request failed"),
+	);
+	const first = await mount(<EditForm {...props} />);
+	await wait(50);
+	type(first, "Name", "Eating out");
+	await wait(400);
+	await pressAsync(first, "Save");
+	const [waiting] = await k.outbox.all();
+	expect(waiting?.targetId).toBe(LANE);
+	k.budget.updateEnvelope.mockClear();
+	onClose.mockClear();
+	return waiting;
+}
+
+describe("the server's switch turns off while an edit of the envelope is still on the phone", () => {
+	const off = (k: ReturnType<typeof envelopeEditKit>) =>
+		k.platform.serverInfo.mockImplementation(async () => ({
+			features: { envelopeEdits: false },
+		}));
+
+	it.each([
+		[
+			"a category change",
+			async () => {
+				const tree = await mount(<EditForm {...props} />);
+				await wait(50);
+				pick(tree, "Categories it covers", "Fun");
+				await wait(400);
+				return tree;
+			},
+		],
+		[
+			"a rename",
+			async () => {
+				const tree = await mount(<EditForm {...props} />);
+				await wait(50);
+				type(tree, "Name", "Dining");
+				await wait(400);
+				return tree;
+			},
+		],
+		[
+			"a target",
+			async () => {
+				const tree = await mount(<TargetForm {...props} />);
+				await wait(50);
+				press(tree, "Monthly");
+				for (const d of "25000") press(tree, d);
+				await wait(400);
+				return tree;
+			},
+		],
+	] as const)(
+		"%s is held in the sheet, never written online ahead of it, and the draft stays",
+		async (_name, fill) => {
+			const k = kit();
+			await queueRename(k);
+			off(k);
+			const tree = await fill();
+			// The engine is asked with the switch off, and says busy while the rename waits.
+			expect(k.writes.bookEnvelopeEdit.mock.calls.at(-1)?.[1]).toEqual({
+				envelopeEdits: false,
+			});
+			const submit = words(tree).includes("Target") ? "Save target" : "Save";
+			await pressAsync(tree, submit);
+			expect(words(tree)).toContain(
+				"Food is still sending. Try again in a moment.",
+			);
+			expect(k.budget.updateEnvelope).not.toHaveBeenCalled();
+			expect(k.budget.setTarget).not.toHaveBeenCalled();
+			expect(onClose).not.toHaveBeenCalled();
+			expect((await k.outbox.all()).length).toBe(1);
+		},
+	);
+
+	it("a parked edit blocks it the same way", async () => {
+		const k = kit();
+		const waiting = await queueRename(k);
+		if (waiting) await k.outbox.markConflict(waiting.clientId, "x");
+		off(k);
+		const tree = await mount(<EditForm {...props} />);
+		await wait(50);
+		pick(tree, "Categories it covers", "Fun");
+		await wait(400);
+		await pressAsync(tree, "Save");
+		expect(words(tree)).toContain("Fix Food under Couldn't sync first.");
+		expect(k.budget.updateEnvelope).not.toHaveBeenCalled();
+	});
+});
+
+describe("Combine envelopes never goes ahead of an edit of either envelope on the phone", () => {
+	const rent = {
+		...food,
+		id: "e-rent",
+		name: "Rent",
+		categoryIds: [],
+	} as unknown as BudgetEnvelope;
+	const both = {
+		...data,
+		groups: [{ id: "g1", name: "Spending", envelopes: [food, rent] }],
+	} as unknown as BudgetMonth;
+
+	const open = async () => {
+		const tree = await mount(
+			<MergeSheet data={both} onClose={onClose} onDone={onDone} visible />,
+		);
+		await wait(50);
+		pick(tree, "The one that stays", "Rent");
+		pick(tree, "Combine into it", "Food");
+		await wait(400);
+		return tree;
+	};
+
+	it.each([
+		["queued", false, "Food is still sending. Try again in a moment."],
+		["parked", true, "Fix Food under Couldn't sync first."],
+	] as const)(
+		"an edit of the envelope that goes into it, %s: the sheet says so, keeps the draft and combines nothing",
+		async (_n, parked, line) => {
+			const k = kit();
+			const waiting = await queueRename(k);
+			if (parked && waiting) await k.outbox.markConflict(waiting.clientId, "x");
+			const tree = await open();
+			expect(disabled(tree, "Combine")).toBe(false);
+			await pressAsync(tree, "Combine");
+			expect(words(tree)).toContain(line);
+			expect(k.budget.mergeEnvelopes).not.toHaveBeenCalled();
+			expect(onClose).not.toHaveBeenCalled();
+			expect(disabled(tree, "Combine")).toBe(false);
+		},
+	);
+
+	it("an edit of the one that stays holds it too", async () => {
+		const k = kit();
+		const waiting = await queueRename(k);
+		expect(waiting).toBeDefined();
+		const tree = await mount(
+			<MergeSheet data={both} onClose={onClose} onDone={onDone} visible />,
+		);
+		await wait(50);
+		pick(tree, "The one that stays", "Food");
+		pick(tree, "Combine into it", "Rent");
+		await wait(400);
+		await pressAsync(tree, "Combine");
+		expect(words(tree)).toContain(
+			"Food is still sending. Try again in a moment.",
+		);
+		expect(k.budget.mergeEnvelopes).not.toHaveBeenCalled();
+	});
+
+	it("with nothing of either on the phone it combines as ever", async () => {
+		const k = kit();
+		const tree = await open();
+		await pressAsync(tree, "Combine");
+		expect(k.budget.mergeEnvelopes).toHaveBeenCalledTimes(1);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("an edit of another envelope does not hold it", async () => {
+		const k = kit();
+		k.answer.current = (op) => booked(op);
+		await k.outbox.enqueue({
+			clientId: "other",
+			entity: "envelopeUpdate",
+			kind: "update",
+			targetId: "envelope:e-else",
+			baseVersion: "4",
+			payload: { id: "other", envelopeId: "e-else", name: "x" },
+		} as never);
+		const tree = await open();
+		await pressAsync(tree, "Combine");
+		expect(k.budget.mergeEnvelopes).toHaveBeenCalledTimes(1);
+	});
 });

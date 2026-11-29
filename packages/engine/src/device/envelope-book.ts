@@ -6,6 +6,7 @@ import {
 	EnvelopeError,
 	type EnvelopeErrorCode,
 } from "@retrospend/domain/envelope/errors";
+import { deviceMonthView } from "../budget-figures";
 import {
 	ENVELOPE_TARGET_ENTITY,
 	ENVELOPE_UPDATE_ENTITY,
@@ -33,6 +34,7 @@ import {
 } from "../movement-kit";
 import type { Store, Tx } from "../port";
 import { type BookedWrite, bookedChangesOf } from "./book";
+import { type EnvelopeEditView, viewOfEdit } from "./envelope-edit-view";
 import { bookGate, type MovementGateWhy, movementGate } from "./movement-gate";
 import { type PendingChange, type PendingEntry, readOverlaid } from "./pending";
 
@@ -73,6 +75,8 @@ export type EnvelopeAnswer =
 			readonly kind: "booked";
 			readonly booked: BookedWrite;
 			readonly result: SetTargetAnswerRows | UpdateAnswerRows;
+			/** What the edit changes in the budget's own view: the envelope's target and need, what the bills still need. */
+			readonly view: EnvelopeEditView;
 	  }
 	/** Nothing to do: the edit would write nothing (a regroup to the group it is in). Never queue it. */
 	| {
@@ -187,10 +191,18 @@ export async function bookEnvelopeIn(
 ): Promise<{
 	booked: BookedWrite;
 	result: SetTargetAnswerRows | UpdateAnswerRows;
+	view: EnvelopeEditView;
 }> {
 	const { id, write } = envelopePlanOf(op, who);
+	// The month as the rows are now, then as the write leaves them: the dry run's figures.
+	const month = () => deviceMonthView(tx, who.userId, () => who.now);
+	const before = await month();
 	const { value, undo } = await recordWrite(tx, id, write);
+	const view = viewOfEdit(before, await month(), op.body.envelopeId);
+	// Fail closed: a month the device cannot read cannot show what the edit changes, so the server takes it.
+	if (!view) throw new MovementOnlineError("budget_unreadable");
 	return {
+		view,
 		booked: {
 			bookedAt: who.now.getTime(),
 			changes: bookedChangesOf(undo),
@@ -290,7 +302,7 @@ export async function answerEnvelopeEdit(
 					? ({ kind: "busy" } as const)
 					: ({ kind: "online", why: gate.why } as const);
 			try {
-				const { booked, result } = await bookEnvelopeIn(tx, based, {
+				const { booked, result, view } = await bookEnvelopeIn(tx, based, {
 					now: deps.now,
 					userId: deps.userId,
 					usedIds,
@@ -305,7 +317,7 @@ export async function answerEnvelopeEdit(
 				};
 				return booked.changes.length === 0
 					? ({ kind: "unchanged", result } as const)
-					: ({ kind: "booked", booked: withBase, result } as const);
+					: ({ kind: "booked", booked: withBase, result, view } as const);
 			} catch (error) {
 				const answer = answerOf(error);
 				if (!answer) throw error;

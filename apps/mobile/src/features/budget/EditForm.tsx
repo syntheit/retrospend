@@ -57,6 +57,8 @@ export function EditForm({ data, envelope, onDone, onClose }: FormProps) {
 		},
 		inputKey: bodyKey,
 		title: shown,
+		// The lines say the envelope as it is now, not the draft.
+		name: envelope.name,
 		message,
 		onChanged: onDone,
 	});

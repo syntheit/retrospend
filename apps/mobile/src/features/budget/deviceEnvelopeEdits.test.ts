@@ -30,6 +30,7 @@ import { refusal } from "../../../test/budgetRefusals";
 import { takesWrites } from "../../../test/serverFlags";
 import {
 	type EnvelopeEditDevice,
+	envelopeEditsAhead,
 	envelopeEntityOf,
 	queueEnvelopeEditOnDevice,
 	undoEnvelopeEditOnDevice,
@@ -415,16 +416,42 @@ describe("queueing and sending an envelope edit", () => {
 		expect(await d.outbox.all()).toEqual([]);
 	});
 
-	it("without the server's flag nothing is booked or queued", async () => {
+	it("with the server's flag off the engine is still asked, and an online answer writes nothing on the phone", async () => {
 		const s = server();
 		const d = deviceWith(s.api);
+		d.writes.bookEnvelopeEdit.mockResolvedValueOnce({
+			kind: "online",
+			why: "feature_off",
+		});
 		expect(
 			await queueEnvelopeEditOnDevice(
 				{ ...d.device, envelopeEdits: false },
 				rename(),
 			),
 		).toEqual({ settled: "online" });
-		expect(d.writes.bookEnvelopeEdit).not.toHaveBeenCalled();
+		expect(d.writes.bookEnvelopeEdit).toHaveBeenCalledWith(expect.anything(), {
+			envelopeEdits: false,
+		});
+		expect(await d.outbox.all()).toEqual([]);
+	});
+
+	it("with the flag off a write the engine would hold stays held, and a booking is never queued on the engine's word", async () => {
+		const s = server();
+		const d = deviceWith(s.api);
+		const off = { ...d.device, envelopeEdits: false };
+		for (const kind of ["busy", "blocked"] as const) {
+			d.writes.bookEnvelopeEdit.mockResolvedValueOnce({ kind });
+			expect(await queueEnvelopeEditOnDevice(off, rename())).toEqual({
+				settled: kind,
+			});
+		}
+		// Not an answer the engine gives with the switch off; fail closed all the same.
+		d.writes.bookEnvelopeEdit.mockResolvedValueOnce(booked(E1, { version: 4 }));
+		expect(await queueEnvelopeEditOnDevice(off, rename())).toEqual({
+			settled: "online",
+		});
+		expect(await d.outbox.all()).toEqual([]);
+		expect(s.budget.updateEnvelope).not.toHaveBeenCalled();
 	});
 
 	it("an entry whose lane and body name different envelopes is parked and never sent", async () => {
@@ -1180,5 +1207,57 @@ describe("rules written in two places", () => {
 		expect([...LEAVES_BUDGET_ALONE].sort()).toEqual(
 			[...ENGINE_LEAVES_BUDGET_ALONE].sort(),
 		);
+	});
+});
+
+describe("envelopeEditsAhead: what a write only the server can take waits for", () => {
+	const OTHER = "d1000000-0000-4000-8000-000000000009";
+	const queueFor = (
+		d: ReturnType<typeof deviceWith>,
+		id: string,
+		env: string,
+	) =>
+		d.outbox.enqueue({
+			clientId: id,
+			entity: ENVELOPE_UPDATE_ENTITY,
+			kind: "update",
+			targetId: `envelope:${env}`,
+			baseVersion: "4",
+			payload: { id, envelopeId: env, name: "x" },
+		} as never);
+
+	it("is null with nothing queued, and for an envelope no edit names", async () => {
+		const d = deviceWith(server().api);
+		expect(await envelopeEditsAhead(d.outbox, [DINING])).toBeNull();
+		await queueFor(d, E1, OTHER);
+		expect(await envelopeEditsAhead(d.outbox, [DINING, RENT])).toBeNull();
+	});
+
+	it("is busy for a queued edit of any envelope named, and blocked once it is parked, naming the envelope", async () => {
+		const d = deviceWith(server().api);
+		await queueFor(d, E1, RENT);
+		expect(await envelopeEditsAhead(d.outbox, [DINING, RENT])).toEqual({
+			kind: "busy",
+			envelopeId: RENT,
+		});
+		await d.outbox.markConflict(E1, "refused");
+		expect(await envelopeEditsAhead(d.outbox, [DINING, RENT])).toEqual({
+			kind: "blocked",
+			envelopeId: RENT,
+		});
+	});
+
+	it("a parked edit wins over a queued one, and an acked edit holds nothing", async () => {
+		const d = deviceWith(server().api);
+		await queueFor(d, E1, DINING);
+		await queueFor(d, E2, RENT);
+		await d.outbox.markConflict(E2, "refused");
+		expect(await envelopeEditsAhead(d.outbox, [DINING, RENT])).toEqual({
+			kind: "blocked",
+			envelopeId: RENT,
+		});
+		await d.outbox.discard(E2);
+		await d.outbox.discard(E1);
+		expect(await envelopeEditsAhead(d.outbox, [DINING, RENT])).toBeNull();
 	});
 });

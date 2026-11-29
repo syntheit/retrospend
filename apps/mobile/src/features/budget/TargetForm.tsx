@@ -25,7 +25,8 @@ const REPEATS: BillRepeat[] = ["MONTHLY", "QUARTERLY", "YEARLY", "ONCE"];
 /**
  * An envelope's target: none, a monthly amount (refill it each month, or set
  * that much aside), a bill with a due date, or a savings goal. The dry run
- * shows the plan's new need; the toast undoes it.
+ * shows the target before and after, what the envelope then needs and, when it
+ * moves, what the bills still need; the toast undoes it.
  *
  * Under the dev flag, when the server takes envelope edits from the phone, the
  * dry run is the device's and Save queues the edit through the outbox (see
@@ -83,6 +84,7 @@ export function TargetForm({ data, envelope, onDone, onClose }: FormProps) {
 		},
 		inputKey: body ? bodyKey : null,
 		title: envelope.name,
+		name: envelope.name,
 		message,
 		onChanged: onDone,
 	});

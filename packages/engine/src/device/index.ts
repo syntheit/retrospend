@@ -76,6 +76,7 @@ export {
 	envelopeEntityOf,
 } from "./envelope-book";
 export type { EnvelopeDiscard } from "./envelope-discard";
+export type { EnvelopeEditView, TargetFigure } from "./envelope-edit-view";
 export {
 	type MovementAnswer,
 	type MovementOp,

@@ -19,10 +19,12 @@ import { cachedEnvelopeEdits, envelopeEditsOn } from "./envelopeEditFlag";
 const EDITS_FLAG = { cached: cachedEnvelopeEdits, ask: envelopeEditsOn };
 
 /**
- * The device's write side for envelope edits, or null: the dev flag is off,
- * no engine runs yet, nothing is signed in, or the server does not say it
- * takes them. While the sheet is open it reads the server's word (the last
- * answer first, so an offline phone decides at once).
+ * The device's write side for envelope edits, or null: the dev flag is off, no
+ * engine runs yet, or nothing is signed in. While the sheet is open it reads
+ * the server's word (the last answer first, so an offline phone decides at
+ * once) into `envelopeEdits`. The engine is asked either way: with the switch
+ * off it answers online, or busy (blocked) while an edit of the envelope is
+ * still on the phone, so an online write never goes ahead of one.
  */
 export function useEnvelopeEditDevice(
 	active: boolean,
@@ -30,8 +32,8 @@ export function useEnvelopeEditDevice(
 	const { api, local } = useSession();
 	const writes = api ? deviceWrites(api) : null;
 	const on = useServerWritesFlag(active, EDITS_FLAG);
-	return api && local && writes && on
-		? { api, outbox: local.outbox, writes, envelopeEdits: true }
+	return api && local && writes
+		? { api, outbox: local.outbox, writes, envelopeEdits: on }
 		: null;
 }
 

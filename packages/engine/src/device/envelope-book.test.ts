@@ -14,6 +14,7 @@
  */
 import { BUDGET_REASON_OF } from "@retrospend/api-contract/errors";
 import { describe, expect, it, vi } from "vitest";
+import { deviceMonthView } from "../budget-figures";
 import {
 	ENVELOPE_TARGET_ENTITY,
 	ENVELOPE_UPDATE_ENTITY,
@@ -38,6 +39,7 @@ import {
 	followedBy,
 } from "./envelope-book";
 import { discardEnvelopeEdit } from "./envelope-discard";
+import { viewOfEdit } from "./envelope-edit-view";
 import { fakeDeviceApi } from "./fake-api";
 import {
 	aheadOf,
@@ -1159,5 +1161,109 @@ describe("a queued envelope edit in the overlay", () => {
 		const first = await book(rename(1, "A secret name"));
 		expect(JSON.stringify(first.entry.changes)).not.toContain("secret");
 		expect(JSON.stringify(first.got.booked)).not.toContain("secret");
+	});
+});
+
+describe("the view of what an edit changes, for the sheet's dry run", () => {
+	// Rent has no target and Left 0 (movement-test-world). A monthly target of
+	// 600.00 refilled each month needs 600.00 - 0 = 60_000 minor, and the bills
+	// still need that much (nothing else in the Bills group has a target).
+	const money = (minor: number) => ({ minor, currency: "ARS" });
+	const viewOf = async (
+		op: EnvelopeOp,
+		o: Parameters<typeof answer>[1] = {},
+	) => {
+		const got = await answer(op, o);
+		if (got.kind !== "booked") throw new Error(JSON.stringify(got));
+		return got.view;
+	};
+
+	it("a target shows the envelope's target and need before and after, and what the bills still need", async () => {
+		const view = await viewOf(target(1));
+		expect(view).toEqual({
+			envelopeId: "rent",
+			target: {
+				before: { kind: "NONE", amount: null, mode: null, dueDate: null },
+				after: {
+					kind: "MONTHLY",
+					amount: money(60_000),
+					mode: "REFILL",
+					dueDate: null,
+				},
+			},
+			need: { before: money(0), after: money(60_000) },
+			billsShort: { before: money(0), after: money(60_000) },
+			incomplete: false,
+		});
+	});
+
+	it("clearing the target puts the need back, and a rename moves nothing", async () => {
+		const withTarget = world({}, (rows) => {
+			rows.envelopes = rows.envelopes.map((e) =>
+				e.id === "rent"
+					? {
+							...e,
+							kind: "MONTHLY",
+							targetAmount: "600",
+							targetMonthlyAmount: "600",
+							targetMode: "REFILL",
+							targetCadence: "MONTH",
+							targetCurrency: "ARS",
+						}
+					: e,
+			);
+		});
+		const cleared = await viewOf(
+			{
+				kind: "setTarget",
+				body: { id: ID(2), envelopeId: "rent", kind: "NONE", target: null },
+			},
+			{ rows: withTarget },
+		);
+		expect(cleared?.need).toEqual({ before: money(60_000), after: money(0) });
+		expect(cleared?.target.after).toEqual({
+			kind: "NONE",
+			amount: null,
+			mode: null,
+			dueDate: null,
+		});
+
+		const renamed = await viewOf(rename(3, "Landlord"), { rows: withTarget });
+		expect(renamed?.need).toEqual({
+			before: money(60_000),
+			after: money(60_000),
+		});
+		expect(renamed?.target.before).toEqual(renamed?.target.after);
+		expect(renamed?.billsShort.before).toEqual(renamed?.billsShort.after);
+	});
+
+	it("is what the booking does: the view's figures are the month view of the store after the booked rows", async () => {
+		const rows = world();
+		const got = await book(target(4), { rows });
+		const after = new MemoryStore({ rows });
+		await after.transaction(async (tx) => {
+			for (const c of got.got.booked.changes) {
+				if (c.table === "envelopes" && c.after)
+					tx.put("envelopes", c.after as never);
+			}
+		});
+		const dto = await deviceMonthView(after, USER, () => NOW);
+		const row = dto?.groups
+			.flatMap((g) => g.envelopes)
+			.find((e) => e.id === "rent");
+		expect(row?.target?.need).toEqual(got.got.view?.need.after);
+		expect(dto?.verdict.billsShort).toEqual(got.got.view?.billsShort.after);
+	});
+
+	it("is null when either month cannot be read, or the envelope is not in it", async () => {
+		const dto = await deviceMonthView(
+			new MemoryStore({ rows: world() }),
+			USER,
+			() => NOW,
+		);
+		expect(viewOfEdit(null, dto, "rent")).toBeNull();
+		expect(viewOfEdit(dto, null, "rent")).toBeNull();
+		expect(viewOfEdit(dto, dto, "nobody")).toBeNull();
+		expect(viewOfEdit(dto, dto, "rent")?.need.after).toEqual(money(0));
 	});
 });

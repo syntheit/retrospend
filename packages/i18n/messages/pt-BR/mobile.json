@@ -753,10 +753,16 @@
 			"beforeAfter": "{before} para {after}",
 			"leftOf": "Resta em {name}",
 			"envelopeFallback": "Envelope",
-			"notAvailable": "Indisponível (sem cotação ainda)"
+			"notAvailable": "Indisponível (sem cotação ainda)",
+			"targetOf": "Meta de {name}",
+			"needOf": "Necessário para {name}",
+			"billsShort": "Contas ainda a cobrir",
+			"name": "Nome",
+			"group": "Grupo"
 		},
 		"write": {
 			"error": "Não foi possível salvar. Tente de novo.",
+			"syncFirst": "{title} ainda não foi sincronizado. Tente de novo em instantes.",
 			"undone": "Desfeito",
 			"undoError": "Não foi possível desfazer. Talvez já tenha mudado."
 		},

@@ -19,11 +19,13 @@ const dry = {
 	detail: { result: { envelopes: [] } },
 };
 
-/** What the engine answers a set-target with: the rows of the answer, no figure moves. */
+/** What the engine answers a set-target with: the answer rows. */
 export const targetRows = { changeId: "c", envelopeId: FOOD, version: 5 };
 
-/** What the engine answers an update with: the pool before and after (no money moves). */
-export const updateRows = {
+/** What the engine answers an update with: the pool before and after (no money moves), and what was renamed or regrouped. */
+export const updateRows = (
+	op: Extract<EnvelopeOp, { kind: "updateEnvelope" }>,
+) => ({
 	envelopeId: FOOD,
 	changeId: "c",
 	movements: [],
@@ -31,10 +33,48 @@ export const updateRows = {
 	routed: [],
 	left: [],
 	toAssign: { before: ars(85_890_000), after: ars(85_890_000) },
-	renamed: null,
-	group: null,
+	renamed:
+		op.body.name === undefined ? null : { from: "Food", to: op.body.name },
+	group:
+		op.body.groupId === undefined ? null : { from: null, to: op.body.groupId },
 	version: 5,
-};
+});
+
+const NONE = { kind: "NONE", amount: null, mode: null, dueDate: null } as const;
+
+/**
+ * What the engine's month view says the edit changes. A set-target: Food had
+ * no target and now refills ARS 25,000.00 (2_500_000) each month, so its need
+ * goes 0 to 2_500_000 and the bills still need as much. A rename or a regroup
+ * moves none of it.
+ */
+export const viewOf = (op: EnvelopeOp) =>
+	op.kind === "setTarget"
+		? {
+				envelopeId: FOOD,
+				target: {
+					before: NONE,
+					after: {
+						kind: "MONTHLY",
+						amount: ars(2_500_000),
+						mode: "REFILL",
+						dueDate: null,
+					},
+				},
+				need: { before: ars(0), after: ars(2_500_000) },
+				billsShort: { before: ars(0), after: ars(2_500_000) },
+				incomplete: false,
+			}
+		: {
+				envelopeId: FOOD,
+				target: { before: NONE, after: NONE },
+				need: { before: ars(0), after: ars(0) },
+				billsShort: { before: ars(0), after: ars(0) },
+				incomplete: false,
+			};
+
+const rowsOf = (op: EnvelopeOp) =>
+	op.kind === "setTarget" ? targetRows : updateRows(op);
 
 /** `booked` for `op`: the envelope row before and after at version 4, based on it. */
 export const booked = (
@@ -57,14 +97,15 @@ export const booked = (
 			base: null,
 			envelopeBase: options.after ? { after: options.after } : { version: 4 },
 		},
-		result: op.kind === "setTarget" ? targetRows : updateRows,
+		result: rowsOf(op),
+		view: viewOf(op),
 	}) as unknown as EnvelopeAnswer;
 
 /** The engine's answer when an edit has nothing to write. */
 export const unchanged = (op: EnvelopeOp): EnvelopeAnswer =>
 	({
 		kind: "unchanged",
-		result: op.kind === "setTarget" ? targetRows : updateRows,
+		result: rowsOf(op),
 	}) as unknown as EnvelopeAnswer;
 
 // A confirmed write's idempotency key is spent for the whole run of a test
@@ -104,6 +145,11 @@ export function envelopeEditKit(
 			undo: null,
 		})),
 		undo: jest.fn(async (..._a: unknown[]) => ({ result: {}, redo: null })),
+		previewMergeEnvelopes: jest.fn(async (..._a: unknown[]) => dry),
+		mergeEnvelopes: jest.fn(async (..._a: unknown[]) => ({
+			result: {},
+			undo: "tok-merge",
+		})),
 	};
 	const platform = {
 		serverInfo: jest.fn(async (..._a: unknown[]) => ({
@@ -127,8 +173,18 @@ export function envelopeEditKit(
 		current: () => ({ kind: "online", why: "feature_off" }),
 	};
 	const writes = {
-		bookEnvelopeEdit: jest.fn(async (op: EnvelopeOp, ..._rest: unknown[]) =>
-			answer.current(op),
+		// With the server's switch off the engine books nothing: it answers online, or busy (blocked) while an edit of the envelope waits in the outbox.
+		bookEnvelopeEdit: jest.fn(
+			async (op: EnvelopeOp, gate?: { envelopeEdits: boolean }) => {
+				if (gate?.envelopeEdits !== false) return answer.current(op);
+				const waiting = (await world.local.outbox.all()).filter(
+					(e) => e.targetId === `envelope:${op.body.envelopeId}`,
+				);
+				if (waiting.some((e) => e.state === "conflict"))
+					return { kind: "blocked" } as EnvelopeAnswer;
+				if (waiting.length > 0) return { kind: "busy" } as EnvelopeAnswer;
+				return { kind: "online", why: "feature_off" } as EnvelopeAnswer;
+			},
 		),
 		discardEnvelopeEdit: jest.fn(async (..._a: unknown[]) => ({ kind: "ok" })),
 		overlayEnvelope: jest.fn(async (..._a: unknown[]) => ({ version: 4 })),

@@ -1,46 +1,38 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { EnvelopeOp } from "@retrospend/engine/device";
-import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { WriteKept } from "@/features/write/useMoneyWrite";
-import { useUndoToast } from "@/features/write/useUndoToast";
 import type { WriteAnswer } from "@/features/write/WriteForm";
 import {
 	type EnvelopeEditDevice,
 	queueEnvelopeEditOnDevice,
 } from "./deviceEnvelopeEdits";
-import { previewOfEnvelopeEdit } from "./envelopePreview";
+import { previewOfEnvelopeEdit, previewOfNoEdit } from "./envelopePreview";
 import type { BudgetPreview } from "./source";
-import { isEnvelopeAnswer, useEnvelopeEditEnd } from "./useEnvelopeEditDevice";
+import { useDeviceWrite } from "./useDeviceWrite";
+import {
+	type EnvelopeEnded,
+	isEnvelopeAnswer,
+	useEnvelopeEditEnd,
+} from "./useEnvelopeEditDevice";
 
-// The device side of the set-target and rename or regroup sheets: the dry run
-// is the device's own (the engine's booking, nothing stored) and Save queues
-// the edit through the outbox. What the device cannot do stays today's v1 call,
-// exactly: the engine answers online (a gate that is shut with nothing waiting
-// ahead, a category change, a bill that follows something it does not hold),
-// or there is no device (a flag off, no engine). What it refused, or cannot
-// book yet (busy: writes of this envelope wait ahead; blocked: a parked one
-// does, and a category change never goes ahead of either), is said in the
-// sheet, which stays open with the draft, and never written online.
-//
-// The dry run and the write are one mode, the device's or the server's: the
-// device turns on after the sheet opens (the flag is read asynchronously), so
-// the mode is part of the preview's key and Save refuses to write in a mode
-// other than the one previewed.
+// The device side of the set-target and rename or regroup sheets
+// (`useDeviceWrite` holds the rules the movement sheets share): the dry run is
+// the engine's booking, with what it changes in the budget's own view, and
+// Save queues the edit on the envelope's lane. A category change is the
+// server's: the engine answers online, or busy (blocked, when parked) while an
+// edit of the envelope is still on the phone, which the sheet says and keeps
+// the draft. "Sync first" (the envelope has no version yet) has a line of its
+// own; any other refusal is the dry run's own line, or the generic error from
+// Save.
 
-/** What the device said and the sheet keeps showing. */
-type Kept =
-	| { kind: "busy" | "blocked" }
-	| {
-			kind: "refused";
-			reason: string;
-			/** Said by the dry run (its own refused line stands for it) or by Save (nothing else says it). */
-			phase: "preview" | "save";
-	  };
+/** What an envelope edit refusal keeps. */
+interface Refusal {
+	reason: string;
+}
 
-/** The status the money write reads as "the server said no": the dry run is refused. */
-const refusedPreview = () =>
-	Object.assign(new Error("refused"), { status: 400 });
+/** The device's mode: the engine books (`device`), or it is asked with the server's switch off and only keeps an edit off the server while one waits (`gate`). */
+const modeOf = (device: EnvelopeEditDevice | null) =>
+	device ? (device.envelopeEdits ? "device" : "gate") : "server";
 
 /**
  * `opOf` turns the sheet's exact body into the device's op; `online` is the
@@ -59,104 +51,92 @@ export function useEnvelopeEditWrite<I>(options: {
 		) => Promise<WriteAnswer>;
 	};
 	inputKey: string | null;
-	/** The envelope's name: the toast of an edit waiting on the phone, the lines below and its Sync issues row say it. */
+	/** The name the edit is queued under: the toast of an edit waiting on the phone and its Sync issues row say it. */
 	title: string;
+	/** The envelope's name as it is now: the lines below name it. */
+	name: string;
 	/** The sentence for an edit the server has. */
 	message: () => string;
 	onChanged: () => void;
 }) {
-	const { device, opOf, online, inputKey, title } = options;
-	const tr = useTranslations("mobile.recurring.device");
-	const tb = useTranslations("mobile.budget");
+	const { device, opOf, title } = options;
+	const tr = useTranslations("mobile.budget.write");
 	const end = useEnvelopeEditEnd();
-	const announce = useUndoToast("budget");
-	const [kept, setKept] = useState<Kept | null>(null);
-	const mode = device ? "device" : "server";
-	const previewed = useRef<string | null>(null);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: what the device said belongs to the body it was asked about
-	useEffect(() => setKept(null), [inputKey]);
-
-	const preview = async (api: RetrospendClient, input: I) => {
-		previewed.current = mode;
-		if (!device) return online.preview(api, input);
-		const answer = await device.writes.bookEnvelopeEdit(opOf(input), {
-			envelopeEdits: device.envelopeEdits,
-		});
-		switch (answer.kind) {
-			case "booked":
-			case "unchanged":
-				setKept(null);
-				return previewOfEnvelopeEdit(answer.result);
-			case "refused":
-				setKept({ kind: "refused", reason: answer.reason, phase: "preview" });
-				throw refusedPreview();
-			case "busy":
-			case "blocked":
-				// The figures of the server's dry run still help; Save says why it waits.
-				setKept({ kind: answer.kind });
-				return online.preview(api, input);
-			default:
-				setKept(null);
-				return online.preview(api, input);
-		}
-	};
-
-	const write = async (api: RetrospendClient, input: I, key: string) => {
-		// What was previewed is not what would be written: the sheet asks again first.
-		if (previewed.current !== mode) throw new WriteKept();
-		if (!device) return online.write(api, input, key);
-		const answer = await queueEnvelopeEditOnDevice(device, opOf(input), title);
-		switch (answer.settled) {
-			case "online":
-				return online.write(api, input, key);
-			case "busy":
-			case "blocked":
-				setKept({ kind: answer.settled });
-				throw new WriteKept();
-			case "refused":
-				setKept({ kind: "refused", reason: answer.reason, phase: "save" });
-				throw new WriteKept();
-			default:
-				return answer;
-		}
-	};
-
-	const done = device
-		? (out: WriteAnswer) => {
-				if (isEnvelopeAnswer(out)) {
-					end(out, {
-						device,
-						title,
-						message: options.message(),
-						onChanged: options.onChanged,
-					});
-					return;
-				}
-				const token = (out as { undo?: unknown }).undo;
-				announce({
+	const wire = useDeviceWrite<I, Refusal, EnvelopeEnded>({
+		device: device !== null,
+		mode: modeOf(device),
+		ask: async (input) => {
+			if (!device) return { kind: "online" };
+			const answer = await device.writes.bookEnvelopeEdit(opOf(input), {
+				envelopeEdits: device.envelopeEdits,
+			});
+			switch (answer.kind) {
+				case "booked":
+					return {
+						kind: "shown",
+						preview: previewOfEnvelopeEdit(answer.result, answer.view),
+					};
+				case "unchanged":
+					return { kind: "shown", preview: previewOfNoEdit() };
+				case "refused":
+					return { kind: "refused", refusal: { reason: answer.reason } };
+				case "busy":
+				case "blocked":
+					return { kind: answer.kind };
+				default:
+					return { kind: "online" };
+			}
+		},
+		save: async (input) => {
+			if (!device) return { kind: "online" };
+			const answer = await queueEnvelopeEditOnDevice(
+				device,
+				opOf(input),
+				title,
+			);
+			switch (answer.settled) {
+				case "online":
+					return { kind: "online" };
+				case "busy":
+				case "blocked":
+					return { kind: answer.settled };
+				case "refused":
+					return { kind: "refused", refusal: { reason: answer.reason } };
+				default:
+					return { kind: "done", answer };
+			}
+		},
+		online: options.online,
+		inputKey: options.inputKey,
+		isDone: (out): out is EnvelopeEnded => isEnvelopeAnswer(out),
+		end: (answer) => {
+			if (device)
+				end(answer, {
+					device,
+					title,
 					message: options.message(),
-					token: typeof token === "string" ? token : null,
 					onChanged: options.onChanged,
 				});
-			}
-		: undefined;
+		},
+		message: options.message,
+		onChanged: options.onChanged,
+		name: options.name,
+		// The envelope has no version yet: a line of its own, in place of the dry run's refused line.
+		say: (r) =>
+			r.reason === "sync_first"
+				? tr("syncFirst", { title: options.name })
+				: undefined,
+	});
 
-	// One line only. "Sync first" (the envelope has no version yet) is the one
-	// refusal with a line of its own, said instead of the dry run's refused line;
-	// any other refusal of the dry run is said by that line, one at Save has no
-	// other line, so it is the generic error.
-	const unreadable = kept?.kind === "refused" && kept.reason === "sync_first";
-	const note =
-		kept === null
-			? null
-			: kept.kind === "refused"
-				? unreadable
-					? tr("unreadable", { title })
-					: kept.phase === "save"
-						? tb("write.error")
-						: null
-				: tr(kept.kind, { title });
-
-	return { preview, write, done, note, quiet: unreadable, mode };
+	const unreadable =
+		wire.kept?.kind === "refused" && wire.kept.refusal.reason === "sync_first";
+	return {
+		preview: wire.preview,
+		write: wire.write,
+		done: wire.done,
+		note: wire.note,
+		quiet: unreadable,
+		mode: wire.mode,
+	};
 }
