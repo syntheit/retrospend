@@ -497,6 +497,7 @@ describe("a book taken back and started again in another currency", () => {
 		});
 		const again = await adminDb.budgetBook.findFirstOrThrow({
 			where: { createdById: w.userId },
+			include: { envelopes: true },
 		});
 		expect(again.id).not.toBe(w.bookId);
 		await adminDb.bookPeriod.updateMany({
@@ -504,11 +505,7 @@ describe("a book taken back and started again in another currency", () => {
 			data: { rateType: "official" },
 		});
 		const figures = await readFigures(w.userId, ["envelope.spent"], {
-			envelopeId: (
-				await adminDb.envelope.findFirstOrThrow({
-					where: { bookId: again.id, name: "Dining" },
-				})
-			).id,
+			envelopeId: again.envelopes.find((e) => e.name === "Dining")?.id,
 		});
 		expect(figures.get("envelope.spent")).toEqual([
 			{ minor: 5_000, currency: "BRL" },
