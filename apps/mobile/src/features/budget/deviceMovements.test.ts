@@ -832,8 +832,10 @@ describe("queueing in place of parked entries", () => {
 			one(move(M3), M1),
 			one(move(M4), M2),
 		]);
-		for (const call of d.writes.bookMovement.mock.calls.slice(-2))
-			expect(call[1]).toEqual({ budgetMoves: true, replacing: [M1, M2] });
+		// Each is booked with every entry still parked for its month left out (the first one's is gone by the second).
+		const [first, second] = d.writes.bookMovement.mock.calls.slice(-2);
+		expect(first?.[1]).toEqual({ budgetMoves: true, replacing: [M1, M2] });
+		expect(second?.[1]).toEqual({ budgetMoves: true, replacing: [M2] });
 		expect(out.map((o) => [o.settled, "clientId" in o && o.clientId])).toEqual([
 			["synced", M3],
 			["synced", M4],
@@ -908,6 +910,11 @@ describe("queueing in place of parked entries", () => {
 			one(move(M3), M1),
 			one(move("a3000000-0000-4000-8000-000000000005"), M2),
 		]);
+		// Only the entry still parked for its month is left out of the first booking: the cap-parked sibling keeps blocking.
+		expect(d.writes.bookMovement.mock.calls.at(-1)?.[1]).toEqual({
+			budgetMoves: true,
+			replacing: [M1],
+		});
 		// The first is replaced and waits behind the cap-parked one, which is not replaced and stays.
 		expect(out.map((o) => o.settled)).toEqual(["queued", "blocked"]);
 		expect((await d.outbox.all()).map((e) => e.clientId)).toEqual([M2, M3]);

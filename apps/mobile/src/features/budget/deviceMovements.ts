@@ -120,13 +120,19 @@ async function bookAndQueue(
 	replacing: Replacing | undefined,
 ): Promise<MovementSettled | { send: MovementResult }> {
 	const { outbox, writes } = device;
+	// Only entries still parked for their month are left out of the booking: one
+	// that turned into another refusal (a cap) or left must keep counting and blocking.
+	let left: string[] | undefined;
 	if (replacing !== undefined) {
-		const old = (await outbox.all()).find((e) => e.clientId === replacing.old);
-		if (!old || !isMonthClosedMovement(old)) return { settled: "blocked" };
+		const open = await outbox.all();
+		left = replacing.all.filter((id) =>
+			open.some((e) => e.clientId === id && isMonthClosedMovement(e)),
+		);
+		if (!left.includes(replacing.old)) return { settled: "blocked" };
 	}
 	const answer = await writes.bookMovement(op, {
 		budgetMoves: device.budgetMoves,
-		...(replacing !== undefined ? { replacing: replacing.all } : {}),
+		...(left !== undefined ? { replacing: left } : {}),
 	});
 	switch (answer.kind) {
 		case "online":
