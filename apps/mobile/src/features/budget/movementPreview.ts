@@ -7,13 +7,12 @@ import type { BudgetPreview } from "./source";
 // one-line preview read it like the server's. Every amount is the engine's;
 // nothing is added or converted here.
 
-/** The figure the pool is named by (the sheets word it from the book's style). */
-const POOL_FIGURE = "budget.notPlannedYet";
+/** The figure the pool is named by (the sheets word it from the book's style). The one owner: the envelope edit preview names it too. */
+export const POOL_FIGURE = "budget.notPlannedYet";
 
 export function previewOfMovement(result: MovementResult): BudgetPreview {
 	const { before, after } = result.toAssign;
 	const moved = before.minor !== after.minor;
-	// The sheets never read `delta`; the engine does not answer one, so none is made up.
 	const row = {
 		id: POOL_FIGURE,
 		currency: before.currency,
@@ -26,5 +25,5 @@ export function previewOfMovement(result: MovementResult): BudgetPreview {
 		unchanged: [],
 		unavailable: [],
 		detail: { kind: "envelope.movement", result },
-	} as unknown as BudgetPreview;
+	};
 }

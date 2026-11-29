@@ -753,10 +753,16 @@
 			"beforeAfter": "{before}, puis {after}",
 			"leftOf": "Reste dans {name}",
 			"envelopeFallback": "Enveloppe",
-			"notAvailable": "Indisponible (pas encore de taux)"
+			"notAvailable": "Indisponible (pas encore de taux)",
+			"targetOf": "Objectif de {name}",
+			"needOf": "Nécessaire pour {name}",
+			"billsShort": "Factures restant à couvrir",
+			"name": "Nom",
+			"group": "Groupe"
 		},
 		"write": {
 			"error": "Impossible d’enregistrer. Réessaie.",
+			"syncFirst": "{title} n’est pas encore synchronisé. Réessaie dans un instant.",
 			"undone": "Annulé",
 			"undoError": "Impossible d’annuler. Cela a peut-être déjà changé."
 		},

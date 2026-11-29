@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import type { SetTargetBody } from "@retrospend/engine";
 import { type Entered, minorOf, wireAmount } from "@/features/write/amount";
 import { isIsoDay } from "./DayField";
 
@@ -12,7 +13,8 @@ type Client = RetrospendClient["budget"];
 export type CreateEnvelopeInput = Parameters<Client["createEnvelope"]>[0];
 export type UpdateEnvelopeInput = Parameters<Client["updateEnvelope"]>[0];
 export type MergeInput = Parameters<Client["mergeEnvelopes"]>[0];
-export type TargetInput = Parameters<Client["setTarget"]>[0];
+/** The body as the route reads it once the defaults are in: the one the device books and the v1 call sends. */
+export type TargetInput = SetTargetBody;
 export type StyleInput = Parameters<Client["setStyle"]>[0];
 export type AffordInput = Parameters<Client["afford"]>[0];
 export type SwitchStyle = StyleInput["style"];

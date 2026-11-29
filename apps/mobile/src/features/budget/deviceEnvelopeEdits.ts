@@ -3,6 +3,7 @@ import { budgetRefusalOf } from "@retrospend/api-client/budget-wire";
 import {
 	ENVELOPE_TARGET_ENTITY,
 	ENVELOPE_UPDATE_ENTITY,
+	isEnvelopeEntry,
 } from "@retrospend/api-client/envelope-wire";
 import {
 	envelopeLane,
@@ -142,7 +143,6 @@ export async function queueEnvelopeEditOnDevice(
 	op: EnvelopeOp,
 	title?: string,
 ): Promise<EnvelopeEditSettled> {
-	if (!device.envelopeEdits) return { settled: "online" };
 	const { outbox, writes } = device;
 	const queued = await exclusive(
 		outbox,
@@ -166,6 +166,8 @@ export async function queueEnvelopeEditOnDevice(
 				case "unchanged":
 					return { settled: "unchanged", result: answer.result };
 				case "booked": {
+					// Fail closed: the engine books nothing with the switch off, and nothing is queued on its word if it did.
+					if (!device.envelopeEdits) return { settled: "online" };
 					const baseVersion = baseOfBooked(answer.booked);
 					// Nothing says which version it rests on: never sent unchecked.
 					if (baseVersion === null) return { settled: "online" };
@@ -189,6 +191,31 @@ export async function queueEnvelopeEditOnDevice(
 	);
 	if (!("send" in queued)) return queued;
 	return settledAfterFlush(device, op.body.id, queued.send);
+}
+
+/**
+ * Whether an edit of any of `envelopeIds` is still on the phone: `blocked`
+ * when one is parked (Couldn't sync resolves it first), `busy` when one waits
+ * to send, null when none does. For a write the server alone can take (a
+ * combine), which must never go ahead of an edit of an envelope it names: read
+ * from the outbox as it is now, by the lane each edit queues under.
+ */
+export async function envelopeEditsAhead(
+	outbox: Outbox,
+	envelopeIds: readonly string[],
+): Promise<{ kind: "busy" | "blocked"; envelopeId: string } | null> {
+	const { open } = await outbox.snapshot();
+	const ahead = open.flatMap((e) => {
+		const id = isEnvelopeEntry(e) ? envelopeLaneOf(e.targetId) : null;
+		return id !== null && envelopeIds.includes(id)
+			? [{ id, parked: e.state === "conflict" }]
+			: [];
+	});
+	const parked = ahead.find((e) => e.parked);
+	const first = parked ?? ahead[0];
+	return first
+		? { kind: parked ? "blocked" : "busy", envelopeId: first.id }
+		: null;
 }
 
 /** What `undoEnvelopeEditOnDevice` answers: the undo of the newer edit comes first, or the usual. */

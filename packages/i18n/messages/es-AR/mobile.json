@@ -753,10 +753,16 @@
 			"beforeAfter": "{before} a {after}",
 			"leftOf": "Queda en {name}",
 			"envelopeFallback": "Sobre",
-			"notAvailable": "No disponible (todavía sin cotización)"
+			"notAvailable": "No disponible (todavía sin cotización)",
+			"targetOf": "Objetivo de {name}",
+			"needOf": "Necesario para {name}",
+			"billsShort": "Facturas por cubrir",
+			"name": "Nombre",
+			"group": "Grupo"
 		},
 		"write": {
 			"error": "No se pudo guardar. Probá de nuevo.",
+			"syncFirst": "{title} todavía no se sincronizó. Probá de nuevo en un momento.",
 			"undone": "Deshecho",
 			"undoError": "No se pudo deshacer. Puede que ya haya cambiado."
 		},

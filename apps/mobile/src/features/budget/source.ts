@@ -17,7 +17,15 @@ export type Verdict = BudgetMonth["verdict"];
 export type BudgetStyle = BudgetMonth["book"]["style"];
 export type FillPlan = Awaited<ReturnType<Client["fillFromTargets"]>>;
 export type CoverOverview = Awaited<ReturnType<Client["coverSources"]>>;
-export type BudgetPreview = Awaited<ReturnType<Client["previewAssign"]>>;
+type ServerPreview = Awaited<ReturnType<Client["previewAssign"]>>;
+/**
+ * What a budget dry run says: the server's own, or the device's in the same
+ * shape. The device never computes a `delta` (every amount is the engine's),
+ * and the sheets never read one.
+ */
+export type BudgetPreview = Omit<ServerPreview, "changes"> & {
+	changes: readonly Omit<ServerPreview["changes"][number], "delta">[];
+};
 export type PayoffProjection = Awaited<ReturnType<Client["payoffProjection"]>>;
 
 /** The month the server calls current, or the one asked for. */

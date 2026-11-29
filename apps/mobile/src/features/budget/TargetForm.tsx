@@ -12,9 +12,12 @@ import { Segmented } from "@/ui/Segmented";
 import {
 	type BillRepeat,
 	type TargetChoice,
+	type TargetInput,
 	type TargetMode,
 	targetBody,
 } from "./moreBodies";
+import { useEnvelopeEditDevice } from "./useEnvelopeEditDevice";
+import { useEnvelopeEditWrite } from "./useEnvelopeEditWrite";
 import { WriteForm } from "./WriteSheet";
 
 const REPEATS: BillRepeat[] = ["MONTHLY", "QUARTERLY", "YEARLY", "ONCE"];
@@ -22,7 +25,12 @@ const REPEATS: BillRepeat[] = ["MONTHLY", "QUARTERLY", "YEARLY", "ONCE"];
 /**
  * An envelope's target: none, a monthly amount (refill it each month, or set
  * that much aside), a bill with a due date, or a savings goal. The dry run
- * shows the plan's new need; the toast undoes it.
+ * shows the target before and after, what the envelope then needs and, when it
+ * moves, what the bills still need; the toast undoes it.
+ *
+ * Under the dev flag, when the server takes envelope edits from the phone, the
+ * dry run is the device's and Save queues the edit through the outbox (see
+ * `useEnvelopeEditWrite`); without either it is the server's, as ever.
  */
 export function TargetForm({ data, envelope, onDone, onClose }: FormProps) {
 	const t = useTranslations("mobile.budget.target");
@@ -65,19 +73,35 @@ export function TargetForm({ data, envelope, onDone, onClose }: FormProps) {
 		repeat,
 	});
 	const body = idle ? null : built;
+	const message = () => t("toast", { name: envelope.name });
+	const wire = useEnvelopeEditWrite<TargetInput>({
+		device: useEnvelopeEditDevice(true),
+		opOf: (b) => ({ kind: "setTarget", body: b }),
+		online: {
+			preview: (api, b) => api.budget.previewSetTarget(b),
+			write: (api, b, key) =>
+				api.budget.setTarget(b, { context: { idempotencyKey: key } }),
+		},
+		inputKey: body ? bodyKey : null,
+		title: envelope.name,
+		name: envelope.name,
+		message,
+		onChanged: onDone,
+	});
 	return (
 		<WriteForm
 			data={data}
+			done={wire.done}
 			idempotencyKey={body?.id ?? null}
 			input={body}
-			message={() => t("toast", { name: envelope.name })}
+			message={message}
 			onClose={onClose}
 			onDone={onDone}
-			preview={(api, b) => api.budget.previewSetTarget(b)}
+			preview={wire.preview}
+			previewKey={wire.mode}
+			quiet={wire.quiet}
 			submitLabel={t("submit")}
-			write={(api, b, key) =>
-				api.budget.setTarget(b, { context: { idempotencyKey: key } })
-			}
+			write={wire.write}
 		>
 			<ChipGroup
 				accessibilityLabel={t("kind.label")}
@@ -142,6 +166,7 @@ export function TargetForm({ data, envelope, onDone, onClose }: FormProps) {
 				}
 			/>
 			{now?.kind === "BILL" ? <Note>{t("billNote")}</Note> : null}
+			{wire.note ? <Note tone="attention">{wire.note}</Note> : null}
 		</WriteForm>
 	);
 }

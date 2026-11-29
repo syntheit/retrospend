@@ -1,43 +1,29 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { MovementOp } from "@retrospend/engine/device";
-import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
-import { WriteKept } from "@/features/write/useMoneyWrite";
-import { useUndoToast } from "@/features/write/useUndoToast";
 import type { WriteAnswer } from "@/features/write/WriteForm";
 import { type MovementDevice, queueMovementOnDevice } from "./deviceMovements";
 import { previewOfMovement } from "./movementPreview";
 import type { BudgetPreview } from "./source";
-import { isMovementAnswer, useBudgetEnd } from "./useBudgetDevice";
+import {
+	isMovementAnswer,
+	type MovementEnded,
+	useBudgetEnd,
+} from "./useBudgetDevice";
+import { useDeviceWrite } from "./useDeviceWrite";
 
-// The device side of an assign, move or cover sheet: the dry run is the
-// device's own (the engine's RC-5 answer) and Save queues the movement through
-// the outbox. What the device cannot do stays today's v1 call, exactly: the
-// engine answers online (a gate that is shut with nothing waiting ahead), or
-// there is no device (a flag off, no engine). What it refused, or cannot book
-// yet (busy: writes wait ahead; blocked: a parked write does), is said in the
-// sheet, which stays open with the draft, and never written online.
-//
-// The dry run and the write are one mode, the device's or the server's: the
-// device turns on after the sheet opens (the flag is read asynchronously), so
-// the mode is part of the preview's key (it is asked again when it flips) and
-// Save refuses to write in a mode other than the one previewed.
+// The device side of an assign, move or cover sheet (`useDeviceWrite` holds
+// the rules the envelope edit sheets share): the dry run is the engine's own
+// answer (RC-5) and Save queues the movement. A refusal is kept in the sheet:
+// over the cap it says what the envelope holds, on the amount; any other is the
+// dry run's own line, or the generic error from Save.
 
-/** What the device said and the sheet keeps showing. */
-type Kept =
-	| { kind: "busy" | "blocked" }
-	| {
-			kind: "refused";
-			reason: string;
-			availableMinor?: number;
-			/** Said by the dry run (its own refused line stands for it) or by Save (nothing else says it). */
-			phase: "preview" | "save";
-	  };
-
-/** The status the money write reads as "the server said no": the dry run is refused. */
-const refusedPreview = () =>
-	Object.assign(new Error("refused"), { status: 400 });
+/** What a movement refusal keeps: its reason and, for the cap, what the envelope held. */
+interface Refusal {
+	reason: string;
+	availableMinor?: number;
+}
 
 /**
  * `opOf` turns the sheet's exact body into the device's op; `online` is the
@@ -64,116 +50,100 @@ export function useMovementWrite<I>(options: {
 	message: () => string;
 	onChanged: () => void;
 }) {
-	const { device, opOf, online, inputKey, title, currency } = options;
-	const tr = useTranslations("mobile.recurring.device");
+	const { device, opOf, title, currency } = options;
 	const tb = useTranslations("mobile.budget");
 	const money = useMoneyText();
 	const end = useBudgetEnd();
-	const announce = useUndoToast("budget");
-	const [kept, setKept] = useState<Kept | null>(null);
-	const mode = device ? "device" : "server";
-	const previewed = useRef<string | null>(null);
+	const isCap = (r: Refusal) =>
+		r.reason === "budget_over_cap" && r.availableMinor !== undefined;
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: what the device said belongs to the body it was asked about
-	useEffect(() => setKept(null), [inputKey]);
-
-	const preview = async (api: RetrospendClient, input: I) => {
-		previewed.current = mode;
-		if (!device) return online.preview(api, input);
-		const answer = await device.writes.bookMovement(opOf(input), {
-			budgetMoves: device.budgetMoves,
-		});
-		switch (answer.kind) {
-			case "booked":
-			case "unchanged":
-				setKept(null);
-				return previewOfMovement(answer.result);
-			case "refused":
-				setKept({
-					kind: "refused",
-					reason: answer.reason,
-					phase: "preview",
-					...(answer.availableMinor !== undefined
-						? { availableMinor: answer.availableMinor }
-						: {}),
-				});
-				throw refusedPreview();
-			case "busy":
-			case "blocked":
-				// The figures of the server's dry run still help; Save says why it waits.
-				setKept({ kind: answer.kind });
-				return online.preview(api, input);
-			default:
-				setKept(null);
-				return online.preview(api, input);
-		}
-	};
-
-	const write = async (api: RetrospendClient, input: I, key: string) => {
-		// What was previewed is not what would be written: the sheet asks again first.
-		if (previewed.current !== mode) throw new WriteKept();
-		if (!device) return online.write(api, input, key);
-		const answer = await queueMovementOnDevice(device, opOf(input), title);
-		switch (answer.settled) {
-			case "online":
-				return online.write(api, input, key);
-			case "busy":
-			case "blocked":
-				setKept({ kind: answer.settled });
-				throw new WriteKept();
-			case "refused":
-				setKept({
-					kind: "refused",
-					reason: answer.reason,
-					phase: "save",
-					...(answer.availableMinor !== undefined
-						? { availableMinor: answer.availableMinor }
-						: {}),
-				});
-				throw new WriteKept();
-			default:
-				return answer;
-		}
-	};
-
-	const done = device
-		? (out: WriteAnswer) => {
-				if (isMovementAnswer(out)) {
-					end(out, {
-						device,
-						title,
-						message: options.message(),
-						onChanged: options.onChanged,
-					});
-					return;
-				}
-				const token = (out as { undo?: unknown }).undo;
-				announce({
+	const wire = useDeviceWrite<I, Refusal, MovementEnded>({
+		device: device !== null,
+		mode: device ? "device" : "server",
+		ask: async (input) => {
+			if (!device) return { kind: "online" };
+			const answer = await device.writes.bookMovement(opOf(input), {
+				budgetMoves: device.budgetMoves,
+			});
+			switch (answer.kind) {
+				case "booked":
+				case "unchanged":
+					return { kind: "shown", preview: previewOfMovement(answer.result) };
+				case "refused":
+					return {
+						kind: "refused",
+						refusal: {
+							reason: answer.reason,
+							...(answer.availableMinor !== undefined
+								? { availableMinor: answer.availableMinor }
+								: {}),
+						},
+					};
+				case "busy":
+				case "blocked":
+					return { kind: answer.kind };
+				default:
+					return { kind: "online" };
+			}
+		},
+		save: async (input) => {
+			if (!device) return { kind: "online" };
+			const answer = await queueMovementOnDevice(device, opOf(input), title);
+			switch (answer.settled) {
+				case "online":
+					return { kind: "online" };
+				case "busy":
+				case "blocked":
+					return { kind: answer.settled };
+				case "refused":
+					return {
+						kind: "refused",
+						refusal: {
+							reason: answer.reason,
+							...(answer.availableMinor !== undefined
+								? { availableMinor: answer.availableMinor }
+								: {}),
+						},
+					};
+				default:
+					return { kind: "done", answer };
+			}
+		},
+		online: options.online,
+		inputKey: options.inputKey,
+		isDone: (out): out is MovementEnded => isMovementAnswer(out),
+		end: (answer) => {
+			if (device)
+				end(answer, {
+					device,
+					title,
 					message: options.message(),
-					token: typeof token === "string" ? token : null,
 					onChanged: options.onChanged,
 				});
-			}
-		: undefined;
+		},
+		message: options.message,
+		onChanged: options.onChanged,
+		name: title,
+		// A cap says how much the envelope holds, on the amount, and nothing else.
+		say: (r) => (isCap(r) ? null : undefined),
+	});
 
-	// One line only. A cap refusal says how much the envelope holds, on the amount. Any other refusal of the
-	// dry run is said by the dry run's own refused line; one at Save has no other line, so it is the generic error.
+	// A cap refusal says how much the envelope holds, on the amount.
 	const cap =
-		kept?.kind === "refused" &&
-		kept.reason === "budget_over_cap" &&
-		kept.availableMinor !== undefined
+		wire.kept?.kind === "refused" &&
+		isCap(wire.kept.refusal) &&
+		wire.kept.refusal.availableMinor !== undefined
 			? tb("movement.overCap", {
-					amount: money({ minor: kept.availableMinor, currency }),
+					amount: money({ minor: wire.kept.refusal.availableMinor, currency }),
 				})
 			: null;
-	const note =
-		kept === null || cap !== null
-			? null
-			: kept.kind === "refused"
-				? kept.phase === "save"
-					? tb("write.error")
-					: null
-				: tr(kept.kind, { title });
 
-	return { preview, write, done, cap, note, mode };
+	return {
+		preview: wire.preview,
+		write: wire.write,
+		done: wire.done,
+		cap,
+		note: cap !== null ? null : wire.note,
+		mode: wire.mode,
+	};
 }

@@ -61,6 +61,7 @@ jest.mock("use-intl", () => {
 			t.has = (key: string) => lookup(ns, key) !== undefined;
 			return t;
 		},
+		useFormatter: () => ({ dateTime: () => "Oct 1, 2026" }),
 	};
 });
 

@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
+import { useSession } from "@/auth/session";
 import { Note } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { useWriteIds, WriteKept } from "@/features/write/useMoneyWrite";
 import { useResetOnOpen } from "@/features/write/useResetOnOpen";
 import type { SheetDetent } from "@/ui/Sheet";
+import { envelopeEditsAhead } from "./deviceEnvelopeEdits";
 import { TextField } from "./fields";
 import { mergeBody } from "./moreBodies";
 import { EnvelopePick, EnvelopesPick } from "./pickers";
@@ -14,6 +16,8 @@ import { FormSheet, WriteForm } from "./WriteSheet";
  * Combine envelopes: pick the one that stays, then the ones that go into it.
  * Their money, categories, rules and targets move to the one that stays; the
  * dry run lists every envelope and figure it touches, and the toast undoes it.
+ * It is the server's write, so it never goes ahead of an edit of either
+ * envelope still waiting on the phone: the sheet says so and keeps the draft.
  */
 export function MergeSheet({
 	data,
@@ -31,6 +35,13 @@ export function MergeSheet({
 }) {
 	const t = useTranslations("mobile.budget.merge");
 	const tp = useTranslations("mobile.budget.pick");
+	const tr = useTranslations("mobile.recurring.device");
+	const { local } = useSession();
+	// Which envelope has an edit waiting on the phone, and whether it is parked: said under the fields.
+	const [held, setHeld] = useState<{
+		kind: "busy" | "blocked";
+		envelopeId: string;
+	} | null>(null);
 	const [stays, setStays] = useState<string | null>(null);
 	const [from, setFrom] = useState<ReadonlySet<string>>(new Set());
 	const [name, setName] = useState("");
@@ -44,6 +55,9 @@ export function MergeSheet({
 		setFrom(new Set());
 		setName("");
 	});
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: what the outbox said belongs to the envelopes picked
+	useEffect(() => setHeld(null), [key]);
 
 	const body = mergeBody({
 		id: idFor("merge"),
@@ -90,9 +104,18 @@ export function MergeSheet({
 				onDone={onDone}
 				preview={(api, b) => api.budget.previewMergeEnvelopes(b)}
 				submitLabel={t("submit")}
-				write={(api, b, key) =>
-					api.budget.mergeEnvelopes(b, { context: { idempotencyKey: key } })
-				}
+				write={async (api, b, key) => {
+					const ahead = local
+						? await envelopeEditsAhead(local.outbox, [b.intoId, ...b.fromIds])
+						: null;
+					if (ahead) {
+						setHeld(ahead);
+						throw new WriteKept();
+					}
+					return api.budget.mergeEnvelopes(b, {
+						context: { idempotencyKey: key },
+					});
+				}}
 			>
 				<Note>{t("lead")}</Note>
 				<EnvelopePick
@@ -118,6 +141,16 @@ export function MergeSheet({
 							value={name || stayer?.name || ""}
 						/>
 					</>
+				) : null}
+				{held ? (
+					<Note tone="attention">
+						{tr(held.kind, {
+							title:
+								all.find((e) => e.id === held.envelopeId)?.name ??
+								stayer?.name ??
+								"",
+						})}
+					</Note>
 				) : null}
 			</WriteForm>
 		</FormSheet>

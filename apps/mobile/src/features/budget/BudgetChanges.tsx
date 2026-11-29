@@ -1,10 +1,13 @@
+import type { TargetFigure } from "@retrospend/engine/device";
 import { useTranslations } from "use-intl";
+import { useHomeDates } from "@/features/home/dates";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { figureLines } from "@/features/write/figures";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import type { PreviewStatus } from "@/features/write/useMoneyWrite";
 import { ChangeList, type ChangeRow } from "@/ui/ChangeList";
 import { Text } from "@/ui/Text";
+import { type EditLine, editIn } from "./envelopePreview";
 import { envelopeMoves, hiddenFor } from "./preview";
 import { type BudgetMonth, type BudgetPreview, envelopeById } from "./source";
 
@@ -20,7 +23,9 @@ export function useChangeRows(
 	data: BudgetMonth | null,
 ) {
 	const t = useTranslations("mobile.budget");
+	const tg = useTranslations("mobile.budget.editEnvelope");
 	const money = useMoneyText();
+	const dates = useHomeDates();
 	const label = useFigureLabel({
 		poolName: t(`pool.${data?.toAssign.poolName ?? "NOT_PLANNED_YET"}`),
 	});
@@ -34,6 +39,71 @@ export function useChangeRows(
 	const moves = preview ? envelopeMoves(preview) : [];
 	const lines = preview ? figureLines(preview, hiddenFor(moves)) : null;
 	const rows: ChangeRow[] = [];
+	// An envelope edit's own changes come first: its target, name or group, what it needs, what the bills need.
+	const edit = editIn(preview);
+	const editName =
+		(data && edit.envelopeId
+			? envelopeById(data, edit.envelopeId)?.name
+			: undefined) ?? t("preview.envelopeFallback");
+	const groupName = (id: string | null) =>
+		id === null
+			? tg("noGroup")
+			: (data?.groups.find((g) => g.id === id)?.name ?? t("preview.group"));
+	const target = (f: TargetFigure) => {
+		if (f.kind === "NONE") return t("target.noTarget");
+		return [
+			t(`target.kind.${f.kind}`),
+			f.mode ? t(`target.mode.${f.mode}`) : null,
+			f.amount ? money(f.amount) : null,
+			f.dueDate ? dates.short(f.dueDate) : null,
+		]
+			.filter(Boolean)
+			.join(", ");
+	};
+	const sentence = (line: EditLine): [string, string] => {
+		switch (line.kind) {
+			case "target":
+				return [
+					t("preview.targetOf", { name: editName }),
+					t("preview.beforeAfter", {
+						before: target(line.before),
+						after: target(line.after),
+					}),
+				];
+			case "need":
+				return [
+					t("preview.needOf", { name: editName }),
+					pair(line.before, line.after),
+				];
+			case "billsShort":
+				return [t("preview.billsShort"), pair(line.before, line.after)];
+			case "name":
+				return [
+					t("preview.name"),
+					t("preview.beforeAfter", {
+						before: line.before,
+						after: line.after,
+					}),
+				];
+			case "group":
+				return [
+					t("preview.group"),
+					t("preview.beforeAfter", {
+						before: groupName(line.before),
+						after: groupName(line.after),
+					}),
+				];
+		}
+	};
+	for (const line of edit.lines) {
+		const [text, value] = sentence(line);
+		rows.push({
+			key: `edit:${line.kind}`,
+			label: text,
+			value,
+			spoken: `${text}, ${value}`,
+		});
+	}
 	for (const move of moves) {
 		if (move.before.minor === move.after.minor) continue;
 		const name =

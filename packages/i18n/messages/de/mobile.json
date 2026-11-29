@@ -753,10 +753,16 @@
 			"beforeAfter": "{before} auf {after}",
 			"leftOf": "Übrig in {name}",
 			"envelopeFallback": "Umschlag",
-			"notAvailable": "Nicht verfügbar (noch kein Kurs)"
+			"notAvailable": "Nicht verfügbar (noch kein Kurs)",
+			"targetOf": "Ziel von {name}",
+			"needOf": "Nötig für {name}",
+			"billsShort": "Rechnungen noch offen",
+			"name": "Name",
+			"group": "Gruppe"
 		},
 		"write": {
 			"error": "Das ließ sich nicht speichern. Versuche es erneut.",
+			"syncFirst": "{title} ist noch nicht synchronisiert. Versuche es gleich noch einmal.",
 			"undone": "Rückgängig gemacht",
 			"undoError": "Das ließ sich nicht rückgängig machen. Es hat sich vielleicht schon geändert."
 		},
