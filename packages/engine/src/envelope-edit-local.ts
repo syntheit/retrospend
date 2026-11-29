@@ -39,6 +39,10 @@ import {
 	setTargetInputSchema,
 	updateEnvelopeInputSchema,
 } from "@retrospend/api-contract/budget";
+import {
+	envelopeLane,
+	envelopeLaneOf,
+} from "@retrospend/domain/envelope/envelope-lane";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { checkEnvelope } from "@retrospend/domain/envelope/movement";
 import {
@@ -81,15 +85,7 @@ export const ENVELOPE_UPDATE = "envelope.updateEnvelope";
 export const ENVELOPE_TARGET_ENTITY = "envelopeTarget";
 export const ENVELOPE_UPDATE_ENTITY = "envelopeUpdate";
 
-const LANE = "envelope:";
-
-/** The `targetId` of every edit of one envelope: they send in order, each on the version the one before named, and a parked one holds the later ones. */
-export const envelopeLane = (envelopeId: string): string =>
-	`${LANE}${envelopeId}`;
-
-/** The envelope a lane (`targetId`) names, or null for any other target. */
-export const envelopeLaneOf = (targetId: string): string | null =>
-	targetId.startsWith(LANE) ? targetId.slice(LANE.length) : null;
+export { envelopeLane, envelopeLaneOf };
 
 /** The v1 body of set-target (setTargetInputSchema): amounts as decimal text. */
 export type SetTargetBody = Parsed<typeof setTargetInputSchema>;

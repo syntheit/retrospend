@@ -45,7 +45,7 @@ import {
 	LEAVES_BUDGET_ALONE,
 	movementGate,
 } from "./movement-gate";
-import type { PendingEntry, PendingSource } from "./pending";
+import { type PendingEntry, type PendingSource, readOverlaid } from "./pending";
 
 const ID = (n: number) =>
 	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -382,6 +382,117 @@ describe("the version an edit is based on is the server's, never a placeholder",
 			reason: "budget_id_reused",
 			code: "ID_REUSED",
 			message: "that id was already used for another change",
+		});
+	});
+});
+
+describe("the refusals come in the server's order", () => {
+	const archived = (id: string, version: number) => (rows: Rows) => {
+		rows.envelopes = rows.envelopes.map((e) =>
+			e.id === id ? { ...e, version, archivedAt: NOW } : e,
+		);
+	};
+	const refusal = async (op: EnvelopeOp, o: Parameters<typeof answer>[1] = {}) => {
+		const got = await answer(op, o);
+		if (got.kind !== "refused") throw new Error(JSON.stringify(got));
+		return got;
+	};
+
+	it("a stale version answers before the archived check, and the version it has now lets the check answer", async () => {
+		const rows = world({}, archived("rent", 7));
+		for (const op of [
+			target(1, "rent", { expectedVersion: 6 }),
+			rename(2, "x", "rent", 6),
+		])
+			expect(await refusal(op, { rows })).toMatchObject({
+				code: "ENVELOPE_CHANGED",
+				reason: "budget_envelope_changed",
+			});
+		for (const op of [
+			target(3, "rent", { expectedVersion: 7 }),
+			rename(4, "x", "rent", 7),
+		])
+			expect(await refusal(op, { rows })).toMatchObject({
+				code: "INVALID",
+				message: "that envelope is archived",
+			});
+	});
+
+	it("a used id answers before a stale version, and after the state checks when no version was named", async () => {
+		const first = await book(rename(1, "x", "dining"));
+		const rows = world({}, withVersion("rent", 7));
+		expect(
+			await refusal(rename(1, "y", "rent", 3), { rows, entries: [first.entry] }),
+		).toMatchObject({ code: "ID_REUSED" });
+		// No version named: the archived check comes first.
+		const gone = world({}, archived("rent", 7));
+		expect(
+			await refusal(rename(1, "y", "rent"), { rows: gone, entries: [first.entry] }),
+		).toMatchObject({ code: "INVALID", message: "that envelope is archived" });
+		// And with nothing else wrong the id is what refuses.
+		expect(
+			await refusal(rename(1, "y", "rent"), { rows, entries: [first.entry] }),
+		).toMatchObject({ code: "ID_REUSED" });
+	});
+
+	it("a target is refused by Everything else, then the Wealth link, then its shape, before a template is looked for", async () => {
+		const ghost = { templateId: "tpl-gone" };
+		// Everything else is "spending": a bill target is refused before the unknown template is the server's.
+		expect(await refusal(bill(1, ghost, "spending"))).toMatchObject({
+			code: "INVALID",
+			message: "Everything else is a Monthly or No target envelope",
+		});
+		const linked = world({}, (r) => {
+			r.envelopes = r.envelopes.map((e) =>
+				e.id === "dining" ? { ...e, wealthAccountId: "acc" } : e,
+			);
+		});
+		expect(await refusal(target(2, "dining"), { rows: linked })).toMatchObject({
+			code: "INVALID",
+			message: "an envelope linked to a Wealth account stays a savings goal",
+		});
+		// A MONTHLY kind with a bill target: the shape is refused before the unknown template.
+		const mismatch: EnvelopeOp = {
+			kind: "setTarget",
+			body: {
+				id: ID(3),
+				envelopeId: "rent",
+				kind: "MONTHLY",
+				target: { kind: "BILL_TEMPLATE", templateId: "tpl-gone" },
+			},
+		};
+		expect(await refusal(mismatch)).toMatchObject({
+			code: "INVALID",
+			message: "a BILL_TEMPLATE target needs a BILL envelope",
+		});
+	});
+
+	it("a missing envelope and a missing group, then the id", async () => {
+		expect(await refusal(rename(1, "x", "ghost"))).toMatchObject({
+			code: "NOT_FOUND",
+			message: "no such envelope",
+			reason: "budget_not_found",
+		});
+		const first = await book(rename(1, "x", "dining"));
+		expect(
+			await refusal(regroup(1, "group-gone"), { entries: [first.entry] }),
+		).toMatchObject({ code: "NOT_FOUND", message: "no such group" });
+	});
+
+	it("the route's body check comes first: a bad body is refused as invalid_body, and a digit past the currency's decimals is too", async () => {
+		const bad: EnvelopeOp = {
+			kind: "setTarget",
+			body: { id: "not-a-uuid", envelopeId: "rent", kind: "NONE", target: null },
+		};
+		expect(await refusal(bad)).toMatchObject({
+			reason: "invalid_body",
+			code: null,
+		});
+		expect(
+			await refusal(target(1, "rent", { amount: "10.001" })),
+		).toMatchObject({
+			reason: "invalid_body",
+			message: "amount 10.001 has more decimals than ARS allows (2)",
 		});
 	});
 });
@@ -788,5 +899,52 @@ describe("the engine's typed answer", () => {
 		expect(await engine.discardEnvelopeEdit("nope")).toEqual({
 			kind: "unknown",
 		});
+	});
+});
+
+describe("a queued envelope edit in the overlay", () => {
+	const versionIn = (rows: Rows, entries: PendingEntry[]) =>
+		readOverlaid(new MemoryStore({ rows }), entries, 1, (view) => {
+			const rent = view.get("envelopes", "rent");
+			return { version: rent?.version, name: rent?.name, group: rent?.groupId };
+		});
+
+	it("lays its version and group over the row, and keeps the store's name", async () => {
+		const rows = world({}, withVersion("rent", 7));
+		const first = await book(rename(1, "Rent 2"), { rows });
+		const regrouped = await book(regroup(2, "spending-group"), {
+			rows,
+			entries: [first.entry],
+		});
+		expect(await versionIn(rows, [first.entry])).toEqual({
+			version: 8,
+			name: "Rent",
+			group: "bills",
+		});
+		expect(await versionIn(rows, [first.entry, regrouped.entry])).toEqual({
+			version: 9,
+			name: "Rent",
+			group: "spending-group",
+		});
+	});
+
+	it("an entry whose row another device changed since is left out, not laid over the newer row", async () => {
+		const rows = world({}, withVersion("rent", 7));
+		const first = await book(rename(1, "Rent 2"), { rows });
+		const moved = world({}, withVersion("rent", 9));
+		expect((await versionIn(moved, [first.entry])).version).toBe(9);
+	});
+
+	it("an acked entry shows the version its answer named until a pull has seen it", async () => {
+		const rows = world({}, withVersion("rent", 7));
+		const first = await book(rename(1, "Rent 2"), { rows });
+		const acked = { ...first.entry, ack: { version: "11", pull: 1 } };
+		expect((await versionIn(rows, [acked])).version).toBe(11);
+	});
+
+	it("keeps no name in the rows an entry holds", async () => {
+		const first = await book(rename(1, "A secret name"));
+		expect(JSON.stringify(first.entry.changes)).not.toContain("secret");
+		expect(JSON.stringify(first.got.booked)).not.toContain("secret");
 	});
 });

@@ -1,4 +1,5 @@
 import { BUDGET_ENTITY } from "@retrospend/api-client/budget-wire";
+import { envelopeLaneOf } from "@retrospend/domain/envelope/envelope-lane";
 import { ackedTableOf } from "@retrospend/domain/recurring-post/acked-table";
 import type { PendingChange } from "@retrospend/engine/device";
 import { decodeRow, encodeRow } from "./engine-db/serialize";
@@ -199,10 +200,11 @@ export function stampedBy(
 	version: string,
 ): Partial<OutboxEntry> {
 	// The one rule for which table an answer's version names is the domain's,
-	// shared with the engine's overlay.
+	// shared with the engine's overlay. An envelope edit is queued on its
+	// envelope's lane, so its row is the one the lane names.
 	const named = rowKey({
 		table: ackedTableOf(acked.device?.changes ?? []),
-		id: acked.targetId,
+		id: envelopeLaneOf(acked.targetId) ?? acked.targetId,
 	});
 	const wrote = acked.device?.changes.some((c) => rowKey(c) === named);
 	const device = dependent.device && {

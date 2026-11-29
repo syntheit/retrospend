@@ -71,7 +71,7 @@ export function booking(
 	before: Record<string, unknown> | null,
 	after: Record<string, unknown> | null,
 	over: Partial<DeviceBooking> = {},
-	table: "expenses" | "recurringTemplates" = "expenses",
+	table: "expenses" | "recurringTemplates" | "envelopes" = "expenses",
 ): DeviceBooking {
 	return {
 		bookedAt: Date.parse("2026-10-15T14:59:00.000Z"),
