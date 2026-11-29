@@ -1,3 +1,4 @@
+import { clientIdSchema } from "@retrospend/api-contract";
 import { BUDGET_REASONS } from "@retrospend/api-contract/errors";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -7,6 +8,7 @@ import {
 	budgetTargetOf,
 	dispatchBudget,
 	undoBudgetMovement,
+	undoIdOf,
 } from "./budget-wire";
 import { createRetrospendClient, type RetrospendClient } from "./index";
 
@@ -263,5 +265,22 @@ describe("undoBudgetMovement", () => {
 				OPTIONS,
 			),
 		).rejects.toMatchObject({ status: 409 });
+	});
+});
+
+describe("undoIdOf", () => {
+	it("is a uuid the route takes, the same for the same key and another for another", () => {
+		const a = undoIdOf(`${ID}-undo`);
+		expect(a).toMatch(
+			/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+		);
+		expect(undoIdOf(`${ID}-undo`)).toBe(a);
+		const ids = new Set(
+			[`${ID}-undo`, `${ID}-undo-1`, `${ID}-undo-2`, "other-undo-1"].map(
+				undoIdOf,
+			),
+		);
+		expect(ids.size).toBe(4);
+		expect(clientIdSchema.safeParse(a).success).toBe(true);
 	});
 });

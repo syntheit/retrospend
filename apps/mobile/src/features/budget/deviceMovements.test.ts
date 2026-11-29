@@ -651,6 +651,65 @@ describe("taking a movement back", () => {
 		expect(await d.outbox.acked()).toEqual([]);
 	});
 
+	it("after a restart (no token kept in memory) a sent movement is still undone, from its acked entry", async () => {
+		const s = server();
+		const d = deviceWith(s.api);
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M1));
+		await queueMovementOnDevice(d.device, move());
+		forgetUndoTokens();
+		expect(undoFor(M1)).toBeUndefined();
+		d.writes.discardMovement.mockResolvedValue({ kind: "sent" } as never);
+		expect(await undoMovementOnDevice({ device: d.device, clientId: M1 })).toBe(
+			"undone",
+		);
+		expect(s.budget.undoMovement.mock.calls[0]?.[0]).toMatchObject({
+			target: { movementId: M1 },
+		});
+		expect(await d.outbox.acked()).toEqual([]);
+	});
+
+	it("once a pull has retired the acked entry nothing is left to undo from: it answers failed and sends nothing", async () => {
+		const s = server();
+		const d = deviceWith(s.api);
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M1));
+		await queueMovementOnDevice(d.device, move());
+		forgetUndoTokens();
+		await d.outbox.retire([M1]);
+		d.writes.discardMovement.mockResolvedValue({ kind: "unknown" } as never);
+		expect(await undoMovementOnDevice({ device: d.device, clientId: M1 })).toBe(
+			"failed",
+		);
+		expect(s.budget.undoMovement).not.toHaveBeenCalled();
+	});
+
+	it("a lost answer to an undo is retried as a true replay: same key and same body id when no generation is kept, new key and new id with one", async () => {
+		const s = server();
+		const d = deviceWith(s.api);
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M1));
+		await queueMovementOnDevice(d.device, move());
+		d.writes.discardMovement.mockResolvedValue({ kind: "sent" } as never);
+		// The engine is gone: no generation, so the key is `${clientId}-undo` each time.
+		mockWrites.mockReturnValue(null);
+		s.budget.undoMovement.mockRejectedValueOnce(
+			new Error("Network request failed"),
+		);
+		expect(await undoMovementOnDevice({ device: d.device, clientId: M1 })).toBe(
+			"failed",
+		);
+		expect(await undoMovementOnDevice({ device: d.device, clientId: M1 })).toBe(
+			"undone",
+		);
+		const calls = s.budget.undoMovement.mock.calls as unknown as [
+			{ id: string },
+			{ context: { idempotencyKey: string } },
+		][];
+		expect(calls.map((c) => c[1].context.idempotencyKey)).toEqual([
+			`${M1}-undo`,
+			`${M1}-undo`,
+		]);
+		expect(calls[0]?.[0].id).toBe(calls[1]?.[0].id);
+	});
+
 	it("an assign is undone by its batch id", async () => {
 		const s = server();
 		const d = deviceWith(s.api);

@@ -1,5 +1,9 @@
 import type { RetrospendClient } from "@retrospend/api-client";
-import { BUDGET_ENTITY } from "@retrospend/api-client/budget-wire";
+import {
+	BUDGET_ENTITY,
+	budgetTargetOf,
+	isBudgetEntry,
+} from "@retrospend/api-client/budget-wire";
 import type {
 	BookedWrite,
 	WriteBody,
@@ -287,6 +291,32 @@ async function isLastForTarget(
 }
 
 /**
+ * Where to send the undo of a write the server has: the token the sender kept
+ * in memory, or for a budget movement (whose undo route needs no token, only
+ * its id) the acked entry the outbox still holds, so a restart or the 50th
+ * later write does not lose it. Gone from both (a pull retired the acked
+ * entry): undefined, and the undo answers "failed".
+ */
+async function undoRefOf(
+	outbox: Outbox,
+	clientId: string,
+): Promise<UndoRef | undefined> {
+	const known = undoFor(clientId);
+	if (known) return known;
+	const acked = (await outbox.acked()).find(
+		(e) => e.clientId === clientId && isBudgetEntry(e),
+	);
+	return acked
+		? {
+				entity: "budget",
+				token: "",
+				target: acked.targetId,
+				movement: budgetTargetOf(acked),
+			}
+		: undefined;
+}
+
+/**
  * Takes a saved write back, and only after any send of it has ended.
  * - The server has it (a token is kept): the server's undo.
  * - It never left the phone (no send ever began): removed from the outbox.
@@ -337,7 +367,7 @@ export function undoSaved(input: {
 				await writes?.refresh().catch(() => undefined);
 				return "undone" as const;
 			};
-			const known = undoFor(clientId);
+			const known = await undoRefOf(outbox, clientId);
 			if (known) return await undoNow(known);
 			const entry = (await outbox.all()).find((e) => e.clientId === clientId);
 			// Gone with no token: it was sent in an earlier session.

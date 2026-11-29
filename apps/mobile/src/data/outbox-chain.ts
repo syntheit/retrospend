@@ -147,7 +147,7 @@ export function heldBy(
 /**
  * The entity names of writes that never move Left or To assign: an account's
  * own balance and legs. A copy of the engine's list (LEAVES_BUDGET_ALONE in
- * movement-gate.ts), which stays out of a release bundle: outbox.test holds the
+ * movement-gate.ts), which stays out of a release bundle: deviceMovements.test holds the
  * two equal. Every other name counts as moving the budget (fail closed).
  */
 export const LEAVES_BUDGET_ALONE: ReadonlySet<string> = new Set(["accounts"]);

@@ -8,6 +8,7 @@ import {
 	dispatchBudget,
 	isBudgetEntry,
 	undoBudgetMovement,
+	undoIdOf,
 } from "@retrospend/api-client/budget-wire";
 import {
 	dispatchCategory,
@@ -21,7 +22,6 @@ import type {
 	BudgetReason,
 	ProblemCode,
 } from "@retrospend/api-contract/errors";
-import { newClientId } from "@/data/ids";
 import type { Outbox, OutboxEntry, OutboxKind } from "@/data/outbox";
 import { originOf, PARKED_STAMP } from "@/data/outbox-chain";
 import type { Sender, SendResult } from "@/data/sync";
@@ -771,11 +771,11 @@ async function undoWithKey(
 		} else if (ref.entity === "categories") {
 			await api.categories.undo(input, options);
 		} else if (ref.entity === "budget") {
-			// By the movement's or batch's id, with an id of its own for this undo.
+			// By the movement's or batch's id, with the id this undo's key makes.
 			if (!ref.movement) throw new Error("An undo of a movement needs its id");
 			await undoBudgetMovement(
 				api,
-				{ id: newClientId(), target: ref.movement },
+				{ id: undoIdOf(key), target: ref.movement },
 				options,
 			);
 		} else if (ref.entity === "recurring") {
