@@ -822,6 +822,26 @@ describe("queueing in place of a parked entry", () => {
 		expect((await d.outbox.all()).map((e) => e.clientId)).toEqual([M1]);
 	});
 
+	it("a movement parked for another reason (a cap) is not replaced either: only a closed month is booked again", async () => {
+		const s = server();
+		const d = deviceWith(s.api);
+		d.writes.bookMovement.mockResolvedValueOnce(booked(M1));
+		s.budget.move.mockRejectedValueOnce(
+			refusal(400, "budget_over_cap", { availableMinor: 2_910_000 }),
+		);
+		await queueMovementOnDevice(d.device, move(), "Dining");
+		expect((await d.outbox.all())[0]).toMatchObject({
+			state: "conflict",
+			lastError: "budget_over_cap",
+		});
+		d.writes.bookMovement.mockClear();
+		expect(
+			await queueMovementOnDevice(d.device, move(M2), "Dining", M1),
+		).toEqual({ settled: "blocked" });
+		expect(d.writes.bookMovement).not.toHaveBeenCalled();
+		expect((await d.outbox.all()).map((e) => e.clientId)).toEqual([M1]);
+	});
+
 	it("a movement the device then refuses leaves the parked entry where it was", async () => {
 		const { d } = await parkedMove();
 		d.writes.bookMovement.mockResolvedValueOnce({
