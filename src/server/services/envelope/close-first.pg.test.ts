@@ -83,7 +83,6 @@ function setupOf(s: { rent: string; dining: string }): SetupInput {
 	return {
 		...base,
 		currency: "ARS",
-		timeZone: ZONE,
 		startingMoneyMinor: 100_000_000,
 		envelopes: base.envelopes.map(({ target: _t, ...e }) => e),
 	};
@@ -106,7 +105,10 @@ async function world(): Promise<World> {
 			timeZone: ZONE,
 		},
 	});
-	await forUser(s.user.id).apply(setupEnvelopeBook, setupOf(s));
+	await forUser(s.user.id).apply(setupEnvelopeBook, {
+		...setupOf(s),
+		timeZone: ZONE,
+	});
 	const book = await adminDb.budgetBook.findFirstOrThrow({
 		where: { createdById: s.user.id },
 		include: { envelopes: true },

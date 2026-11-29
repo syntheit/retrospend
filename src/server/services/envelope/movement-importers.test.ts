@@ -171,7 +171,7 @@ describe("who uses the movement rules", () => {
 			[`${E}/starting-money.service.ts`]: ["lockedSnapshot"],
 			[`${E}/style.service.ts`]: ["lockBook"],
 			[`${E}/summary.service.ts`]: ["snapshot"],
-			[`${E}/target.service.ts`]: ["lockedSnapshot", "snapshot"],
+			[`${E}/target.service.ts`]: ["snapshot"],
 			[`${E}/welcome.service.ts`]: ["lockBook"],
 		});
 	});
