@@ -144,7 +144,7 @@ describe("an envelope edit sent over the real routes", () => {
 		const second = uuid();
 		const moved = await dispatchEnvelope(
 			api,
-			regroup(second, same.version, bills),
+			regroup(second, same.version as string, bills),
 			optionsFor(second),
 		);
 		expect(moved.version).toBe(String(v0 + 2));
@@ -164,7 +164,7 @@ describe("an envelope edit sent over the real routes", () => {
 		// The outbox writes the first answer into the second entry's base.
 		const b = await dispatchEnvelope(
 			api,
-			target(second, a.version, "250000.00"),
+			target(second, a.version as string, "250000.00"),
 			optionsFor(second),
 		);
 		expect(a.version).toBe(String(v0 + 1));
@@ -319,7 +319,7 @@ describe("taking a sent edit back by its change id", () => {
 		);
 		const b = await dispatchEnvelope(
 			api,
-			regroup(second, a.version, bills),
+			regroup(second, a.version as string, bills),
 			optionsFor(second),
 		);
 		expect(b.version).toBe(String(v0 + 2));
@@ -364,7 +364,7 @@ describe("taking a sent edit back by its change id", () => {
 		);
 		await dispatchEnvelope(
 			api,
-			regroup(second, a.version, bills),
+			regroup(second, a.version as string, bills),
 			optionsFor(second),
 		);
 		const error = await undoEnvelopeChange(
