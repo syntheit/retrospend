@@ -205,10 +205,15 @@ describe("setStyle and revertStyle across the month turn", () => {
 		expect(await envelopeRow(w, "Dining")).toMatchObject({
 			leftoverRule: "CARRY",
 		});
-		// The undo closed October first, under the RETURN Limits had given it: the 10_000_000 goes back, Dining
-		// enters November empty. The book is Save first again, so nothing funds November.
+		// The undo closed October first, under the RETURN Limits had given it: the 10_000_000 goes back and Dining
+		// enters November with no carry. November opened under Limits (funding from then), so its plan is funded
+		// before the undo applies: Dining's 20_000 and Rent's 50_000 come out of To assign, which the undo leaves
+		// alone (it applies from the next close): 100_000_000 - 10_000_000 + 10_000_000 - 70_000 = 99_930_000.
 		expect(await closes(w)).toBe(1);
-		expect(await november(w)).toEqual(CLOSED_BY_RETURN);
+		expect(await november(w)).toEqual({
+			notPlannedYet: 99_930_000,
+			diningLeft: 20_000,
+		});
 		expect(await closes(w)).toBe(1);
 	});
 });
