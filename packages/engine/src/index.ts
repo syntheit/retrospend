@@ -111,6 +111,7 @@ export {
 	ENVELOPE_NOT_COMPARED,
 	differingEnvelopeColumns,
 } from "./envelope-columns";
+export { differingEnvelopeRows } from "./envelope-conformance";
 export {
 	ENVELOPE_ONLINE,
 	ENVELOPE_SET_TARGET,
