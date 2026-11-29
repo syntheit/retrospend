@@ -108,7 +108,10 @@ async function world() {
 		date: "2026-10-14",
 		paidBy: G,
 		createdBy: G,
-		splits: [{ ...G, share: "10", status: "AUTO_ACCEPTED" }, { ...S, share: "0" }],
+		splits: [
+			{ ...G, share: "10", status: "AUTO_ACCEPTED" },
+			{ ...S, share: "0" },
+		],
 	});
 	const standalone = await adminDb.sharedTransaction.create({
 		data: {
@@ -142,13 +145,24 @@ async function world() {
 			},
 		},
 	});
-	return { trip, vic: vic.user, guest, token, pending, camsLunch, gusSnack, standalone };
+	return {
+		trip,
+		vic: vic.user,
+		guest,
+		token,
+		pending,
+		camsLunch,
+		gusSnack,
+		standalone,
+	};
 }
 
 describe("getById", () => {
 	it("gives the project's own expense with names, avatars, shares and flags", async () => {
 		const { trip } = await world();
-		const d = await asUser(trip.ana.user).getById({ id: trip.expenses.hotel.id });
+		const d = await asUser(trip.ana.user).getById({
+			id: trip.expenses.hotel.id,
+		});
 		expect(d).toMatchObject({
 			id: trip.expenses.hotel.id,
 			description: "Hotel",
@@ -170,7 +184,8 @@ describe("getById", () => {
 			canDelete: true,
 		});
 		expect(d.splitParticipants).toHaveLength(3);
-		const by = (id: string) => d.splitParticipants.find((s) => s.participantId === id);
+		const by = (id: string) =>
+			d.splitParticipants.find((s) => s.participantId === id);
 		// An avatar file wins over the sign-in image; with neither there is none.
 		expect(by(trip.ana.user.id)).toMatchObject({
 			name: "Ana",
@@ -193,8 +208,14 @@ describe("getById", () => {
 	it("counts only the other people's accepted shares as verified", async () => {
 		const { trip, pending } = await world();
 		// Ana's own share is accepted, Ben's is not: none for Ana, Ana's for Ben.
-		expect((await asUser(trip.ana.user).getById({ id: pending.id })).hasVerifiedParticipants).toBe(false);
-		expect((await asUser(trip.ben.user).getById({ id: pending.id })).hasVerifiedParticipants).toBe(true);
+		expect(
+			(await asUser(trip.ana.user).getById({ id: pending.id }))
+				.hasVerifiedParticipants,
+		).toBe(false);
+		expect(
+			(await asUser(trip.ben.user).getById({ id: pending.id }))
+				.hasVerifiedParticipants,
+		).toBe(true);
 	});
 
 	it("reads percentages and a standalone expense for the creator and the other person only", async () => {
@@ -209,42 +230,60 @@ describe("getById", () => {
 			canDelete: false,
 		});
 		// Row-level security shows a person only their own share of a standalone expense.
-		expect(d.splitParticipants.map((s) => [s.name, s.shareAmount, s.sharePercentage])).toEqual([
-			["Olga", 40, 40],
-		]);
+		expect(
+			d.splitParticipants.map((s) => [
+				s.name,
+				s.shareAmount,
+				s.sharePercentage,
+			]),
+		).toEqual([["Olga", 40, 40]]);
 		const asAna = await asUser(trip.ana.user).getById({ id: standalone.id });
 		expect(asAna).toMatchObject({ canEdit: true, canDelete: true });
 		expect(
-			asAna.splitParticipants.map((s) => [s.name, s.shareAmount, s.sharePercentage]),
+			asAna.splitParticipants.map((s) => [
+				s.name,
+				s.shareAmount,
+				s.sharePercentage,
+			]),
 		).toEqual([
 			["Ana", 60, 60],
 			["Olga", 40, 40],
 		]);
 		// Ben has a project with Ana, but is not on this one: row-level security hides it.
-		await expect(asUser(trip.ben.user).getById({ id: standalone.id })).rejects.toMatchObject({
+		await expect(
+			asUser(trip.ben.user).getById({ id: standalone.id }),
+		).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
 	});
 
 	it("lets a project member who is not on the split read it, by role", async () => {
 		const { trip, vic, token, camsLunch } = await world();
-		const cam = await asUser(trip.cam.user).getById({ id: trip.expenses.car.id });
+		const cam = await asUser(trip.cam.user).getById({
+			id: trip.expenses.car.id,
+		});
 		expect(cam).toMatchObject({ canEdit: false, canDelete: false });
 		expect(await asUser(vic).getById({ id: camsLunch.id })).toMatchObject({
 			canEdit: false,
 			canDelete: false,
 		});
 		// The editor and the organizer may change one they are not on or did not create.
-		expect(await asUser(trip.ben.user).getById({ id: camsLunch.id })).toMatchObject({
+		expect(
+			await asUser(trip.ben.user).getById({ id: camsLunch.id }),
+		).toMatchObject({
 			canEdit: true,
 			canDelete: true,
 		});
-		expect(await asUser(trip.ana.user).getById({ id: trip.expenses.car.id })).toMatchObject({
+		expect(
+			await asUser(trip.ana.user).getById({ id: trip.expenses.car.id }),
+		).toMatchObject({
 			canEdit: true,
 			canDelete: true,
 		});
 		// A contributor changes their own.
-		expect(await asUser(trip.cam.user).getById({ id: camsLunch.id })).toMatchObject({
+		expect(
+			await asUser(trip.cam.user).getById({ id: camsLunch.id }),
+		).toMatchObject({
 			canEdit: true,
 			canDelete: true,
 		});
@@ -264,7 +303,9 @@ describe("getById", () => {
 			name: "Gus",
 			avatarUrl: null,
 		});
-		expect(d.splitParticipants.map((s) => [s.participantType, s.name, s.avatarUrl])).toEqual([
+		expect(
+			d.splitParticipants.map((s) => [s.participantType, s.name, s.avatarUrl]),
+		).toEqual([
 			["guest", "Gus", null],
 			["shadow", "Sam", null],
 		]);
@@ -287,9 +328,16 @@ describe("getById", () => {
 		const removed = await asUser(trip.ana.user).getById({
 			id: (await seed({ type: "user", id: "DELETED_USER" })).id,
 		});
-		expect(removed.paidBy).toMatchObject({ name: "Deleted User", avatarUrl: null });
+		expect(removed.paidBy).toMatchObject({
+			name: "Deleted User",
+			avatarUrl: null,
+		});
 		const missing = async (type: ParticipantType) =>
-			(await asUser(trip.ana.user).getById({ id: (await seed({ type, id: randomUUID() })).id })).paidBy.name;
+			(
+				await asUser(trip.ana.user).getById({
+					id: (await seed({ type, id: randomUUID() })).id,
+				})
+			).paidBy.name;
 		expect(await missing("user")).toBe("Unknown");
 		expect(await missing("shadow")).toBe("Unknown");
 		expect(await missing("guest")).toBe("Unknown");
@@ -297,7 +345,9 @@ describe("getById", () => {
 
 	it("gives a settled expense to nobody to change", async () => {
 		const { trip } = await world();
-		expect(await asUser(trip.ana.user).getById({ id: trip.expenses.dinner.id })).toMatchObject({
+		expect(
+			await asUser(trip.ana.user).getById({ id: trip.expenses.dinner.id }),
+		).toMatchObject({
 			isLocked: true,
 			canEdit: false,
 			canDelete: false,
@@ -311,7 +361,9 @@ describe("getById", () => {
 			asUser(trip.outsider.user).getById({ id: trip.expenses.hotel.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
-			asGuest(await foreignGuestToken()).getById({ id: trip.expenses.hotel.id }),
+			asGuest(await foreignGuestToken()).getById({
+				id: trip.expenses.hotel.id,
+			}),
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: "Not a participant in this transaction",
@@ -331,7 +383,9 @@ describe("getById", () => {
 			code: "FORBIDDEN",
 			message: "Viewers cannot access individual transaction details",
 		});
-		await expect(asUser(trip.ana.user).getById({ id: randomUUID() })).rejects.toMatchObject({
+		await expect(
+			asUser(trip.ana.user).getById({ id: randomUUID() }),
+		).rejects.toMatchObject({
 			code: "NOT_FOUND",
 			message: "Transaction not found",
 		});
@@ -339,15 +393,25 @@ describe("getById", () => {
 });
 
 describe("canModify", () => {
-	const can = (user: User, id: string) => asUser(user).canModify({ transactionId: id });
+	const can = (user: User, id: string) =>
+		asUser(user).canModify({ transactionId: id });
 
 	it("allows organizers and editors, and a contributor their own, with no reason", async () => {
 		const { trip, camsLunch } = await world();
 		const hotel = trip.expenses.hotel.id;
 		// toStrictEqual: the reason key is absent, not undefined.
-		expect(await can(trip.ana.user, hotel)).toStrictEqual({ canEdit: true, canDelete: true });
-		expect(await can(trip.ben.user, hotel)).toStrictEqual({ canEdit: true, canDelete: true });
-		expect(await can(trip.cam.user, camsLunch.id)).toStrictEqual({ canEdit: true, canDelete: true });
+		expect(await can(trip.ana.user, hotel)).toStrictEqual({
+			canEdit: true,
+			canDelete: true,
+		});
+		expect(await can(trip.ben.user, hotel)).toStrictEqual({
+			canEdit: true,
+			canDelete: true,
+		});
+		expect(await can(trip.cam.user, camsLunch.id)).toStrictEqual({
+			canEdit: true,
+			canDelete: true,
+		});
 	});
 
 	it("tells a contributor, a viewer and a non-member why not", async () => {
@@ -364,7 +428,9 @@ describe("canModify", () => {
 			reason: "Viewers cannot edit or delete expenses",
 		});
 		expect(
-			await asGuest(await foreignGuestToken()).canModify({ transactionId: hotel }),
+			await asGuest(await foreignGuestToken()).canModify({
+				transactionId: hotel,
+			}),
 		).toStrictEqual({
 			canEdit: false,
 			canDelete: false,
@@ -380,7 +446,10 @@ describe("canModify", () => {
 
 	it("answers a standalone expense by its creator, and a settled one for everyone", async () => {
 		const { trip, standalone } = await world();
-		expect(await can(trip.ana.user, standalone.id)).toStrictEqual({ canEdit: true, canDelete: true });
+		expect(await can(trip.ana.user, standalone.id)).toStrictEqual({
+			canEdit: true,
+			canDelete: true,
+		});
 		expect(await can(trip.outsider.user, standalone.id)).toStrictEqual({
 			canEdit: false,
 			canDelete: false,
@@ -396,11 +465,15 @@ describe("canModify", () => {
 
 	it("answers a guest, a viewer link and a missing expense", async () => {
 		const { trip, token, gusSnack, camsLunch } = await world();
-		expect(await asGuest(token).canModify({ transactionId: gusSnack.id })).toStrictEqual({
+		expect(
+			await asGuest(token).canModify({ transactionId: gusSnack.id }),
+		).toStrictEqual({
 			canEdit: true,
 			canDelete: true,
 		});
-		expect(await asGuest(token).canModify({ transactionId: camsLunch.id })).toStrictEqual({
+		expect(
+			await asGuest(token).canModify({ transactionId: camsLunch.id }),
+		).toStrictEqual({
 			canEdit: false,
 			canDelete: false,
 			reason: "You can only modify expenses you created",
