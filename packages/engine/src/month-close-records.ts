@@ -39,7 +39,6 @@ import {
 	canonicalJson,
 	isIdText,
 	isIsoInstant,
-	isMonthKey,
 	type Json,
 	type OpenedRecord,
 } from "@retrospend/crypto";
@@ -49,6 +48,7 @@ import type {
 	MonthCloseSummary,
 	Recalc,
 } from "@retrospend/domain/envelope/month-close";
+import { isMonthKey } from "@retrospend/domain/envelope/month-key";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 
 /** The one way this file refuses a payload that would not read back: the crypto package's `invalid_input`. */

@@ -3,6 +3,8 @@
 // none of this code) and run through runKnownAnswerTests, so the phone checks
 // them too. The id lists below come from the vectors and from
 // MONTH_CLOSE_LABELS, never from a hand copy of the derivation.
+
+import { isMonthKey } from "@retrospend/domain/envelope/month-key";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
 	CryptoError,
@@ -10,7 +12,6 @@ import {
 	frozenValueId,
 	frozenValueIdKey,
 	ID_PATTERN,
-	isMonthKey,
 	MONTH_CLOSE_LABELS,
 	monthCloseAckId,
 	monthCloseId,

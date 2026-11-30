@@ -55,7 +55,7 @@ import { bookOf } from "./budget-book";
 import { monthSourceOf } from "./budget-figures";
 import { storeBookSource } from "./budget-source";
 import {
-	type SealedCloseSource,
+	closeRowOf,
 	sealedClosesOf,
 	unreadableCloseMonths,
 } from "./close-sealed";
@@ -71,27 +71,7 @@ export interface ChangeMark {
 	changedAt: string;
 }
 
-/** Where a pass gets the sealed closes it runs over: handed in, or read from the sealed records (a protected account). Never both. */
-type CloseSource =
-	| {
-			/** Every sealed close of the book (the newest bounds what may be closed). Their checkpoints are not read: a pass runs from the book's start. */
-			closes: readonly MonthCloseRecord[];
-			sealedCloses?: undefined;
-	  }
-	| {
-			closes?: undefined;
-			/**
-			 * The device's opened close records, pinned once for the pass. The closes
-			 * are the ones that open and bind to their ids (close-sealed.ts); a month
-			 * whose close is in the vault but does not open refuses the pass
-			 * (`CloseUnreadable`) rather than closing over a missing close.
-			 */
-			sealedCloses: SealedCloseSource;
-	  };
-
-export type BookCloseRequest = BookCloseBase & CloseSource;
-
-interface BookCloseBase {
+export interface BookCloseRequest {
 	/** The device's store. Only its committed rows are read, through one snapshot. */
 	store: Store;
 	userId: string;
@@ -99,7 +79,20 @@ interface BookCloseBase {
 	at: Date;
 	/** A fresh id for the recalculation a revision after the window carries. */
 	changeId: string;
+	/**
+	 * The device's sealed set, pinned once for the pass. For a protected
+	 * account its `monthCloses` are the closes the pass runs over (the ones
+	 * that open and bind to their ids, close-sealed.ts), and a month whose close
+	 * is in the vault but did not open refuses the pass (`CloseUnreadable`)
+	 * rather than closing over a missing close. Then `closes` must be absent.
+	 */
 	sealed?: SealedFrozenSource;
+	/**
+	 * Every sealed close of the book, for a pass with no sealed set holding
+	 * `monthCloses` (the newest bounds what may be closed). Their checkpoints
+	 * are not read: a pass runs from the book's start.
+	 */
+	closes?: readonly MonthCloseRecord[];
 	/**
 	 * Change marks of the settled records, the device's own and those of its
 	 * other devices. Each carries the clock of the device that wrote it.
@@ -242,27 +235,26 @@ export async function bookMonthClose(
 			userId: req.userId,
 			sealed,
 			hash: sha256Base64url,
-			closes: closes.map((c) => ({
-				month: c.month,
-				summary: c.summary,
-				checkpoint: null,
-			})),
+			closes: closes.map(closeRowOf),
 		});
-	const sealedCloses = pinSealed(req.sealedCloses)?.();
 	const bookId = bookOf(db, undefined)?.id;
 	if (bookId === undefined) return none;
+	if (sealed?.monthCloses && req.closes !== undefined)
+		throw new TypeError(
+			"closes come from the sealed set or the request, not both",
+		);
 	const closes = [
-		...(req.sealedCloses ? sealedClosesOf(sealedCloses, bookId) : req.closes),
+		...(sealed?.monthCloses
+			? sealedClosesOf(sealed.monthCloses, bookId)
+			: (req.closes ?? [])),
 	].sort((a, b) => a.month - b.month);
 	const loaded = (await loadBookFrom(sources(closes), { now: req.at }))?.loaded;
 	if (!loaded) return none;
-	if (req.sealedCloses) {
-		const open = new Set(closes.map((c) => c.month));
-		const unreadable = unreadableCloseMonths(
-			sealedCloses,
-			bookId,
-			monthsFrom(loaded.input.startMonth, loaded.input.currentMonth),
-		).filter((m) => !open.has(m));
+	if (sealed?.monthCloses) {
+		const unreadable = unreadableCloseMonths(sealed.monthCloses, bookId, {
+			from: loaded.input.startMonth,
+			to: loaded.input.currentMonth,
+		});
 		if (unreadable.length > 0) throw new CloseUnreadable(unreadable);
 	}
 	const state = computeBook(loaded.input);

@@ -108,11 +108,11 @@ describe("every call site of a path that values the book", () => {
 	});
 });
 
-// The sealed month close source (PR3 of slice-device-month-close.md) has one
-// reader of the store's `monthCloses` table per purpose. A protected account
-// reads its closes from the sealed records only, so a new reader of the table
-// is a path that would see (or miss) closes the protected account does not
-// hold there. The behavior is tested in
+// A protected account's month closes ride in the sealed set (`monthCloses` of
+// SealedFrozenSource), so every path above that hands `sealed` on already
+// hands the closes on, and none may read the store's `monthCloses` table
+// beside it. A new reader of the table is a path that would see (or miss)
+// closes the protected account does not hold there. The behavior is tested in
 // packages/engine/src/device/sealed-closes-gate.test.ts and
 // packages/engine/src/close-sealed.test.ts.
 describe("every reader of the store's monthCloses table", () => {
@@ -135,21 +135,20 @@ describe("every reader of the store's monthCloses table", () => {
 			.filter((f) => READ.test(readFileSync(f, "utf8")))
 			.map((f) => f.slice(SRC.length + 1))
 			.sort();
-		// budget-book.ts closeRowsOf: the closes' rules for the figures path, which
-		//   the plan leaves on the store (only the month close and the gate move).
+		// budget-book.ts closeRowsOf: the closes' rules for every load, reached
+		//   only through storeBookSource, which takes the sealed set's closes
+		//   instead whenever `monthCloses` is present (budget-source.ts).
 		// device/movement-gate.ts: the unprotected fallback, used only when the
-		//   gate's `who` carries no sealed close source.
+		//   sealed set carries no `monthCloses`.
 		expect(readers).toEqual(["budget-book.ts", "device/movement-gate.ts"]);
 	});
 
-	it("the engine hands the sealed close source to every gate it builds", () => {
-		const text = readFileSync(join(SRC, "device/engine.ts"), "utf8");
-		// Each answer's deps carry `engineReady`: the gate's own inputs.
-		const gates = [...text.matchAll(/engineReady: status === "ready",/g)];
-		const handed = [
-			...text.matchAll(/sealedCloses: pinSealed\(options\.sealedCloses\),/g),
-		];
-		expect(gates.length).toBeGreaterThan(0);
-		expect(handed.length).toBe(gates.length);
+	it("the table's close rows are reached only through storeBookSource, which prefers the sealed set", () => {
+		const callers = files(SRC)
+			.filter((f) => /\bcloseRowsOf\(/.test(readFileSync(f, "utf8")))
+			.map((f) => f.slice(SRC.length + 1))
+			.sort();
+		// budget-book.ts defines it; budget-source.ts is the one caller.
+		expect(callers).toEqual(["budget-book.ts", "budget-source.ts"]);
 	});
 });

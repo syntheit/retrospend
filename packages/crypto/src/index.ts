@@ -73,7 +73,6 @@ export {
 	wrapKey,
 } from "./keys";
 export {
-	isMonthKey,
 	MONTH_CLOSE_LABELS,
 	monthCloseAckId,
 	monthCloseId,

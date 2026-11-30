@@ -25,6 +25,7 @@ import type {
 	FreshValue,
 	FrozenValue,
 } from "@retrospend/domain/envelope/valuer";
+import type { SealedMonthCloses } from "./close-sealed";
 
 /** The frozen value records a device holds, already opened. */
 export interface SealedFrozenValues {
@@ -41,6 +42,15 @@ export interface SealedFrozenValues {
 	 * their keys are never uploaded; the rows value fresh.
 	 */
 	present: ReadonlySet<string>;
+	/**
+	 * The device's sealed month closes, for a protected account (close-sealed.ts).
+	 * Part of this set so that one operation reads one set: every load that
+	 * takes the frozen values takes the closes' rules and links from here too,
+	 * never from the store's `monthCloses` table. Absent: the table, as for an
+	 * unprotected account. A protected device supplies the field always (empty
+	 * when it holds none), so a month then reads as not closed.
+	 */
+	monthCloses?: SealedMonthCloses;
 }
 
 /**
@@ -57,12 +67,11 @@ export type SealedFrozenSource = () => SealedFrozenValues | undefined;
  * landing between two reads must not value "before" and "after" differently.
  * Each entry point that runs one operation pins the source once at its start
  * and passes the result down; the next operation pins again and sees the newer
- * records. The one owner of this rule, for every sealed source (the frozen
- * values here, the month closes in close-sealed.ts).
+ * records. The one owner of this rule.
  */
-export const pinSealed = <T>(
-	source: (() => T | undefined) | undefined,
-): (() => T | undefined) | undefined => {
+export const pinSealed = (
+	source: SealedFrozenSource | undefined,
+): SealedFrozenSource | undefined => {
 	if (!source) return undefined;
 	const held = source();
 	return () => held;

@@ -13,6 +13,7 @@ import { createWebPrimitives } from "@retrospend/crypto/web";
 import { bookValuationKey } from "@retrospend/domain/envelope/book-valuation-key";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { SealedMonthCloses } from "./close-sealed";
+import type { SealedFrozenSource, SealedFrozenValues } from "./frozen-sealed";
 import { MemoryStore } from "./memory-store";
 import {
 	MONTH_CLOSE_ACK_SCHEMA_VERSION,
@@ -149,9 +150,31 @@ export async function closeKit() {
 		acks: o.acks ?? [],
 		present: new Set(o.present ?? []),
 	});
+	/**
+	 * The sealed set of a protected account: no frozen values, and these
+	 * closes (an empty `monthCloses` when `o` holds none).
+	 */
+	const setOf = (
+		o: Parameters<typeof sealedOf>[0] = {},
+	): SealedFrozenValues => ({
+		idOf: () => {
+			throw new Error("the close tests seal no frozen values");
+		},
+		records: [],
+		present: new Set(),
+		monthCloses: sealedOf(o),
+	});
+	const source = (
+		o: Parameters<typeof sealedOf>[0] = {},
+	): SealedFrozenSource => {
+		const held = setOf(o);
+		return () => held;
+	};
 	return {
 		p,
 		idKey,
+		setOf,
+		source,
 		closeIdOf,
 		ackIdOf,
 		openedClose,

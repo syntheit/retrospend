@@ -38,6 +38,7 @@ import {
 	isBudgetSpending,
 	isClosedIncome,
 } from "@retrospend/domain/envelope/budget-rows";
+import { addMonths } from "@retrospend/domain/envelope/calendar";
 import type {
 	ExpenseRow as BudgetExpense,
 	WealthRow,
@@ -57,7 +58,7 @@ import type {
 	LiabilityTerms,
 	TemplateTerms,
 } from "@retrospend/domain/envelope/target-input";
-import type { IsoDate } from "@retrospend/domain/envelope/types";
+import type { IsoDate, MonthKey } from "@retrospend/domain/envelope/types";
 import { toMinor } from "@retrospend/domain/envelope/units";
 import type { FigurePass } from "@retrospend/domain/figures/registry";
 import { dec } from "@retrospend/domain/precise-decimal";
@@ -68,9 +69,42 @@ import {
 	closeRowsOf,
 	filterFieldsOf,
 } from "./budget-book";
+import {
+	closeRowOf,
+	type SealedMonthCloses,
+	sealedClosesOf,
+	unreadableCloseMonths,
+} from "./close-sealed";
 import { type SealedFrozenValues, sealedFrozenOf } from "./frozen-sealed";
 import { once, rowsIn } from "./pass-reads";
 import type { Reader } from "./port";
+
+/**
+ * A book is not longer than this many months: the range a gap in the sealed
+ * closes is looked for over when the clock is not at hand. Only walked when a
+ * close is already known not to have opened (`unreadableCloseMonths`).
+ */
+const MAX_BOOK_MONTHS = 600;
+
+/**
+ * The closes of a protected account's book, from its sealed set, as the
+ * loader reads them. A close in the vault that did not give exactly one
+ * readable close is a gap the book would be loaded across with today's rules,
+ * so it is unreadable instead (fail closed).
+ */
+function sealedCloseRows(
+	sealed: SealedMonthCloses,
+	bookId: string,
+	startMonth: MonthKey,
+): CloseRowCore[] {
+	const gaps = unreadableCloseMonths(sealed, bookId, {
+		from: startMonth,
+		to: addMonths(startMonth, MAX_BOOK_MONTHS),
+	});
+	if (gaps.length > 0)
+		throw new BudgetUnreadable("A sealed month close could not be opened");
+	return sealedClosesOf(sealed, bookId).map(closeRowOf);
+}
 
 /** A small stable string hash for the loader's fingerprints. A device keeps no checkpoint to compare them with, so it only has to be a function of the text. */
 function hashText(text: string): string {
@@ -362,8 +396,15 @@ export function storeBookSource(
 	return {
 		book: async () => bookRowOf(db, pass, userId),
 		inputs: (row) => inputsOf(db, pass, row.id, look),
-		closes: async (row) =>
-			opts.closes ? [...opts.closes] : closeRowsOf(db, pass, row.id),
+		closes: async (row) => {
+			if (opts.closes) return [...opts.closes];
+			// One source per account state: a protected device's closes are the
+			// sealed set's, a gap in it (a close that did not open) makes the book
+			// unreadable, and the table is never read beside it.
+			if (sealed?.monthCloses)
+				return sealedCloseRows(sealed.monthCloses, row.id, row.startMonth);
+			return closeRowsOf(db, pass, row.id);
+		},
 		dirtyMarks: async () => [],
 		frozenValues: async (row) => {
 			const kept = new Map(

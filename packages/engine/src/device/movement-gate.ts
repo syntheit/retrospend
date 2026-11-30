@@ -3,6 +3,7 @@ import { BudgetUnreadable } from "../budget-book";
 import { budgetStatus } from "../budget-gate";
 import { sealedClosesOf } from "../close-sealed";
 import { ENVELOPE_UPDATE_ENTITY } from "../envelope-edit-local";
+import { pinSealed } from "../frozen-sealed";
 import type { MovementMoment } from "../movement-kit";
 import {
 	type DeviceMovementState,
@@ -78,7 +79,11 @@ export async function movementGate(
 	who: MovementMoment,
 	on: { readonly feature: boolean; readonly engineReady: boolean },
 ): Promise<MovementGate> {
-	const gate = await bookGate(db, who, on);
+	// One read of the sealed set: the book is loaded over it and the previous
+	// month's close is asked of the same one, so a pull between the two cannot
+	// split them.
+	const sealed = pinSealed(who.sealed);
+	const gate = await bookGate(db, { ...who, sealed }, on);
 	if (!gate.open) return gate;
 	const { state } = gate;
 	if (state.style === "LIMITS") return shut("limits");
@@ -86,8 +91,9 @@ export async function movementGate(
 	const { current } = state.snapshot;
 	if (state.startMonth < current) {
 		const previous = addMonths(current, -1);
-		const closed = who.sealedCloses
-			? sealedClosesOf(who.sealedCloses(), state.bookId).some(
+		const sealedCloses = sealed?.()?.monthCloses;
+		const closed = sealedCloses
+			? sealedClosesOf(sealedCloses, state.bookId).some(
 					(c) => c.month === previous,
 				)
 			: db

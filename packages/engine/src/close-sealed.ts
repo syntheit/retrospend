@@ -1,29 +1,38 @@
 /**
  * Sealed month closes on the device (docs/roadmap/slice-device-month-close.md,
  * PR3). Pure: no storage, no network, no sealing. The READ side of entities 3
- * and 4 for a protected account, shaped like the frozen values' (frozen-sealed.ts):
- * the records come in already opened, as an argument, and the device's sync
- * layer owns opening them (`openRecord` binds each to its record id) and the
- * id key.
+ * and 4 for a protected account. The records come in already opened, as the
+ * `monthCloses` field of the sealed set (`SealedFrozenValues`, frozen-sealed.ts),
+ * so one pinned set serves a whole operation, and the device's sync layer owns
+ * opening them (`openRecord` binds each to its record id) and the id key.
  *
  * One source per account state (plan decision 1): an unprotected device reads
  * its closes from the store's `monthCloses` table, a protected device only from
- * these records, and a path that is handed a `SealedCloseSource` never also
- * reads the table. A source that is supplied and returns undefined holds no
- * records (not loaded yet, or none): every month then reads as not closed,
- * never as "fall back to the table".
+ * these records. Every load that is handed a set with `monthCloses` takes the
+ * closes' rules and links from it (budget-source.ts), the movement gate asks it
+ * whether the previous month closed, and the month close runs over it; none of
+ * them also reads the table. A set that holds no closes holds an empty
+ * `monthCloses`: every month then reads as not closed.
  *
- * A record counts only when all of these hold, else it is missing (fail
- * closed, never adopted):
+ * A record counts as a close only when all of these hold, else it is missing
+ * (fail closed, never adopted):
  * - `readMonthClose` / `readMonthCloseAck` accept it: well formed, and its
  *   bookId is the book asked for;
  * - the id the device derives from (bookId, the payload's month) is the id the
  *   record was opened under, so the month is the one the record was stored for;
  * - no other record binds the same month (two would be ambiguous, so neither
  *   counts).
+ *
+ * Missing is not always safe. A record that is there but gives no close (its
+ * id is in `present`, or it opened and was refused, or it names another month
+ * than its id, or two copies share its id) leaves a gap, and a pass over a gap
+ * takes that month's rules from today's, rewriting a past carry.
+ * `unreadableCloseMonths` finds those months and the pass refuses.
  */
 import type { OpenedRecord } from "@retrospend/crypto";
+import type { CloseRowCore } from "@retrospend/domain/envelope/book-source";
 import type { AckState } from "@retrospend/domain/envelope/month-ack";
+import { monthsFrom } from "@retrospend/domain/envelope/months";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import {
 	type MonthCloseRecord,
@@ -48,14 +57,6 @@ export interface SealedMonthCloses {
 	 */
 	present: ReadonlySet<string>;
 }
-
-/**
- * Where a path gets the device's sealed closes, read when it starts an
- * operation (the records change with every pull, so it is never captured).
- * Supplied only for a protected account. Pinned once per operation with
- * `pinSealed` (frozen-sealed.ts), the one owner of that rule.
- */
-export type SealedCloseSource = () => SealedMonthCloses | undefined;
 
 const idOrNull = (make: () => string): string | null => {
 	try {
@@ -95,13 +96,11 @@ function bound<T>(
 	return out;
 }
 
-/** The sealed closes of `bookId`, oldest month first, as `bookMonthClose` takes them. */
-export function sealedClosesOf(
-	sealed: SealedMonthCloses | undefined,
+const readClose = (
+	sealed: SealedMonthCloses,
 	bookId: string,
-): MonthCloseRecord[] {
-	if (!sealed) return [];
-	const closes = bound(
+): Map<MonthKey, MonthCloseRecord> =>
+	bound(
 		sealed.closes,
 		(month) => sealed.closeIdOf(bookId, month),
 		(opened, month) => {
@@ -111,8 +110,28 @@ export function sealedClosesOf(
 			return record;
 		},
 	);
-	return [...closes.values()].sort((a, b) => a.month - b.month);
+
+/** The sealed closes of `bookId`, oldest month first, as `bookMonthClose` takes them. */
+export function sealedClosesOf(
+	sealed: SealedMonthCloses | undefined,
+	bookId: string,
+): MonthCloseRecord[] {
+	if (!sealed) return [];
+	return [...readClose(sealed, bookId).values()].sort(
+		(a, b) => a.month - b.month,
+	);
 }
+
+/**
+ * A sealed close as the loader reads a closed month: its rules and links. A
+ * device keeps no checkpoint, so every pass runs from the book's start. The one
+ * mapping, for the loads over the sealed set and the month close.
+ */
+export const closeRowOf = (c: MonthCloseRecord): CloseRowCore => ({
+	month: c.month,
+	summary: c.summary,
+	checkpoint: null,
+});
 
 /** The sealed acknowledgements of `bookId`, by month. */
 export function sealedAcksOf(
@@ -133,18 +152,41 @@ export function sealedAcksOf(
 }
 
 /**
- * The months among `months` whose close is in the vault but did not open: no
- * close of ours reads for them, and a close made over a missing one would
- * rewrite a past carry from today's rules.
+ * The months in `range` that have a close record in the vault which gives no
+ * single readable close: its id is in `present`, or a record sits under the
+ * month's id and is refused (another schema version, a payload that is not
+ * canonical, another book), names another month than the id, or shares the id
+ * with a copy. No close of ours reads for such a month, and a pass made over
+ * it would take its rules from today's. A month with no record at all is not
+ * here: it is simply not closed.
+ *
+ * The months are found by deriving each month's id, which costs a hash per
+ * month, so it is only done when something is wrong: nothing in `present` and
+ * every record binding one month of the book is the common case, answered
+ * without a derivation.
  */
 export function unreadableCloseMonths(
 	sealed: SealedMonthCloses | undefined,
 	bookId: string,
-	months: readonly MonthKey[],
+	range: { from: MonthKey; to: MonthKey },
 ): MonthKey[] {
 	if (!sealed) return [];
-	return months.filter((m) => {
-		const id = idOrNull(() => sealed.closeIdOf(bookId, m));
-		return id !== null && sealed.present.has(id);
+	if (
+		sealed.present.size === 0 &&
+		readClose(sealed, bookId).size === sealed.closes.length
+	)
+		return [];
+	return monthsFrom(range.from, range.to).filter((month) => {
+		const id = idOrNull(() => sealed.closeIdOf(bookId, month));
+		if (id === null) return false;
+		if (sealed.present.has(id)) return true;
+		const under = sealed.closes.filter((r) => r.recordId === id);
+		if (under.length === 0) return false;
+		const only = under[0];
+		return (
+			under.length !== 1 ||
+			only === undefined ||
+			readMonthClose(only.opened, { bookId, month }) === null
+		);
 	});
 }

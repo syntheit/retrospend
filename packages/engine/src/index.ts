@@ -118,7 +118,6 @@ export {
 	type RowChange,
 } from "./changes";
 export {
-	type SealedCloseSource,
 	type SealedMonthCloses,
 	sealedAcksOf,
 	sealedClosesOf,

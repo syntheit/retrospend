@@ -3,7 +3,6 @@ import { IdTakenError } from "@retrospend/domain/id-taken";
 import { runtimeTimeZone } from "@retrospend/domain/time-zone";
 import { deviceMonthView } from "../budget-figures";
 import { budgetStatus } from "../budget-gate";
-import type { SealedCloseSource } from "../close-sealed";
 import { NotFoundError } from "../errors";
 import { pinSealed, type SealedFrozenSource } from "../frozen-sealed";
 import { MemoryStore } from "../memory-store";
@@ -342,18 +341,14 @@ export interface DeviceEngineOptions {
 	/** The zone the client renders in, for the compare's `zone` field; defaults to the runtime's. */
 	browserZone?: () => string;
 	/**
-	 * The device's sealed frozen values, read each time a budget figure or a
-	 * movement rule loads the book (the records change with every pull). Absent,
-	 * or returning undefined: the book is valued from the block and fresh rates.
+	 * The device's sealed set, read each time a budget figure or a movement rule
+	 * loads the book (the records change with every pull). Absent, or returning
+	 * undefined: the book is valued from the block and fresh rates. For a
+	 * protected account the set also holds the month closes (`monthCloses`):
+	 * every load, the movement gate and the month close take their closes from
+	 * it and never from the store's `monthCloses` table.
 	 */
 	sealed?: SealedFrozenSource;
-	/**
-	 * The device's sealed month closes, for a protected account only: the
-	 * movement gate (movements and envelope edits) reads the previous month's
-	 * close from them in place of the store's `monthCloses`. Pinned once per
-	 * operation. Absent: the store's rows, as for an unprotected account.
-	 */
-	sealedCloses?: SealedCloseSource;
 }
 
 export function createDeviceEngine(
@@ -872,7 +867,6 @@ export function createDeviceEngine(
 					userId,
 					now: new Date(now()),
 					sealed: pinSealed(options.sealed),
-					sealedCloses: pinSealed(options.sealedCloses),
 				},
 				op,
 			);
@@ -940,7 +934,6 @@ export function createDeviceEngine(
 					userId,
 					now: new Date(now()),
 					sealed: pinSealed(options.sealed),
-					sealedCloses: pinSealed(options.sealedCloses),
 				},
 				op,
 			);

@@ -6,14 +6,11 @@
  * its Left 25,000,000. The close at Nov 5 closes both.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import {
-	type BookCloseRequest,
-	bookMonthClose,
-	CloseUnreadable,
-} from "./book-close";
+import { type BookCloseRequest, bookMonthClose } from "./book-close";
 import {
 	BOOK,
 	closeKit,
+	NOV,
 	NOV_5,
 	NOV_14,
 	OCT,
@@ -26,7 +23,6 @@ import {
 	sealedClosesOf,
 	unreadableCloseMonths,
 } from "./close-sealed";
-import { pinSealed } from "./frozen-sealed";
 import type { MonthCloseRecord } from "./month-close-records";
 import { USER } from "./movement-test-world";
 
@@ -45,16 +41,16 @@ const base = (store = storeOf(world())) => ({
 	marks: [],
 	lateEntries: () => 0,
 });
-type Source = Pick<BookCloseRequest, "closes" | "sealedCloses">;
-const pass = (over: Partial<ReturnType<typeof base>> & Partial<Source> = {}) =>
+const pass = (
+	over: Partial<ReturnType<typeof base>> &
+		Pick<BookCloseRequest, "closes" | "sealed"> = {},
+) =>
 	bookMonthClose({
 		...base(),
-		closes: [],
 		...over,
 	} as BookCloseRequest);
 const dining = (r: MonthCloseRecord) =>
 	r.summary.envelopes.find((e) => e.id === "dining");
-const sealOf = (o: Parameters<typeof kit.sealedOf>[0]) => () => kit.sealedOf(o);
 
 describe("sealedClosesOf", () => {
 	it("reads the closes stored under their ids, oldest month first", () => {
@@ -193,32 +189,83 @@ describe("sealedAcksOf", () => {
 });
 
 describe("unreadableCloseMonths", () => {
+	const range = { from: SEP, to: NOV };
+	const under = (month: number, opened = kit.openedClose(closeOf(month))) => ({
+		recordId: kit.closeIdOf(BOOK, month),
+		opened,
+	});
+	const closeOf = (month: number) =>
+		closes.find((c) => c.month === month) as MonthCloseRecord;
+	const gaps = (o: Parameters<typeof kit.sealedOf>[0]) =>
+		unreadableCloseMonths(kit.sealedOf(o), BOOK, range);
+
 	it("names the months whose close is in the vault but did not open", () => {
-		const sealed = kit.sealedOf({
-			present: [kit.closeIdOf(BOOK, OCT), "someone-elses"],
-		});
-		expect(unreadableCloseMonths(sealed, BOOK, [SEP, OCT])).toEqual([OCT]);
-		expect(unreadableCloseMonths(undefined, BOOK, [SEP, OCT])).toEqual([]);
+		expect(
+			gaps({ present: [kit.closeIdOf(BOOK, OCT), "someone-elses"] }),
+		).toEqual([OCT]);
+		expect(unreadableCloseMonths(undefined, BOOK, range)).toEqual([]);
 		// An ack that did not open is not a close that did not.
+		expect(gaps({ present: [kit.ackIdOf(BOOK, OCT)] })).toEqual([]);
+	});
+
+	it("names a month whose record opened but was refused: another schema version or a payload that is not canonical", () => {
+		const good = kit.openedClose(closeOf(OCT));
+		expect(
+			gaps({
+				closes: [under(SEP), under(OCT, { ...good, schemaVersion: 2 })],
+			}),
+		).toEqual([OCT]);
+		expect(
+			gaps({
+				closes: [under(OCT, { ...good, record: { ...good.record, extra: 1 } })],
+			}),
+		).toEqual([OCT]);
+	});
+
+	it("names a month whose record names another month than its id", () => {
+		// September's payload under October's id: the id commits to October.
+		expect(
+			gaps({
+				closes: [under(SEP), under(OCT, kit.openedClose(closeOf(SEP)))],
+			}),
+		).toEqual([OCT]);
+	});
+
+	it("names a month two copies of whose record share the id", () => {
+		const copy = under(OCT);
+		const revised = under(
+			OCT,
+			kit.openedClose({ ...closeOf(OCT), revision: 2 }),
+		);
+		expect(gaps({ closes: [under(SEP), copy, revised] })).toEqual([OCT]);
+		expect(gaps({ closes: [under(SEP), copy, copy] })).toEqual([OCT]);
+	});
+
+	it("names nothing for months with one good record, or none", () => {
+		expect(gaps({ closes: kit.closesAt(closes) })).toEqual([]);
+		expect(gaps({})).toEqual([]);
+		// A record of another book or of a month outside the range is not a gap of this one.
+		const elsewhere = {
+			recordId: kit.closeIdOf("other-book", OCT),
+			opened: kit.openedClose(closeOf(OCT), "other-book"),
+		};
+		expect(gaps({ closes: [...kit.closesAt(closes), elsewhere] })).toEqual([]);
 		expect(
 			unreadableCloseMonths(
-				kit.sealedOf({ present: [kit.ackIdOf(BOOK, OCT)] }),
+				kit.sealedOf({ present: [kit.closeIdOf(BOOK, 202701)] }),
 				BOOK,
-				[OCT],
+				range,
 			),
 		).toEqual([]);
 	});
 });
 
 describe("the month close over sealed closes", () => {
-	it("makes the same closes from the sealed records as from the closes handed in", async () => {
+	const sepOnly = () => kit.closesAt([closes[0] as MonthCloseRecord]);
+
+	it("makes the same closes from the sealed set as from the closes handed in", async () => {
 		const handed = await pass({ closes: [closes[0] as MonthCloseRecord] });
-		const sealed = await pass({
-			closes: undefined,
-			sealedCloses: sealOf({
-				closes: kit.closesAt([closes[0] as MonthCloseRecord]),
-			}),
-		});
+		const sealed = await pass({ sealed: kit.source({ closes: sepOnly() }) });
 		expect(sealed).toEqual(handed);
 		// October closes over September's sealed rules: carry-in 20,000,000, Left 25,000,000.
 		expect(sealed.firstCloses.map((c) => c.month)).toEqual([OCT]);
@@ -230,69 +277,99 @@ describe("the month close over sealed closes", () => {
 
 	it("closes nothing already sealed, and never before the newest sealed close", async () => {
 		const out = await pass({
-			closes: undefined,
 			at: NOV_14,
-			sealedCloses: sealOf({ closes: kit.closesAt(closes) }),
+			sealed: kit.source({ closes: kit.closesAt(closes) }),
 		});
 		expect(out.firstCloses).toEqual([]);
 		// Only October sealed: September is before it and is not closed again.
 		const later = await pass({
-			closes: undefined,
-			sealedCloses: sealOf({
+			sealed: kit.source({
 				closes: kit.closesAt([closes[1] as MonthCloseRecord]),
 			}),
 		});
 		expect(later.firstCloses).toEqual([]);
 	});
 
-	it("a source that holds nothing closes every due month from the book's start", async () => {
-		const out = await pass({
-			closes: undefined,
-			sealedCloses: () => undefined,
-		});
+	it("a set that holds no closes closes every due month from the book's start", async () => {
+		const out = await pass({ sealed: kit.source() });
 		expect(out.firstCloses).toEqual(closes);
 	});
 
 	it("reads the source once per pass", async () => {
 		let reads = 0;
 		await pass({
-			closes: undefined,
-			sealedCloses: () => {
+			sealed: () => {
 				reads += 1;
-				return kit.sealedOf({ closes: kit.closesAt(closes) });
+				return kit.setOf({ closes: kit.closesAt(closes) });
 			},
 		});
 		expect(reads).toBe(1);
 	});
 
 	it("refuses when a close in the vault did not open", async () => {
-		const sep = kit.closesAt([closes[0] as MonthCloseRecord]);
 		await expect(
 			pass({
-				closes: undefined,
-				sealedCloses: sealOf({
-					closes: sep,
+				sealed: kit.source({
+					closes: sepOnly(),
 					present: [kit.closeIdOf(BOOK, OCT)],
 				}),
 			}),
 		).rejects.toMatchObject({ name: "CloseUnreadable", months: [OCT] });
 		await expect(
-			pass({
-				closes: undefined,
-				sealedCloses: sealOf({ present: [kit.closeIdOf(BOOK, SEP)] }),
-			}),
-		).rejects.toBeInstanceOf(CloseUnreadable);
+			pass({ sealed: kit.source({ present: [kit.closeIdOf(BOOK, SEP)] }) }),
+		).rejects.toMatchObject({ name: "CloseUnreadable", months: [SEP] });
+	});
+
+	it("refuses when a close opened but gives no single close, as it would a gap: the pass never closes over it", async () => {
+		const sep = kit.closesAt([closes[0] as MonthCloseRecord]);
+		const oct = kit.closesAt([closes[1] as MonthCloseRecord])[0] as {
+			recordId: string;
+			opened: ReturnType<typeof kit.openedClose>;
+		};
+		const refused = async (octRecords: (typeof oct)[]) =>
+			pass({ sealed: kit.source({ closes: [...sep, ...octRecords] }) }).catch(
+				(e: unknown) => e,
+			);
+		// A newer app's schema version the reader does not know.
+		expect(
+			await refused([{ ...oct, opened: { ...oct.opened, schemaVersion: 2 } }]),
+		).toMatchObject({
+			name: "CloseUnreadable",
+			months: [OCT],
+		});
+		// A payload for another month than its id.
+		expect(
+			await refused([
+				{ ...oct, opened: kit.openedClose(closes[0] as MonthCloseRecord) },
+			]),
+		).toMatchObject({ name: "CloseUnreadable", months: [OCT] });
+		// Two copies of one month.
+		expect(
+			await refused([
+				oct,
+				{
+					...oct,
+					opened: kit.openedClose({
+						...(closes[1] as MonthCloseRecord),
+						revision: 2,
+					}),
+				},
+			]),
+		).toMatchObject({ name: "CloseUnreadable", months: [OCT] });
+		// With one good copy there is no gap.
+		expect((await refused([oct])) as { firstCloses: unknown[] }).toMatchObject({
+			firstCloses: [],
+		});
 	});
 
 	it("an unreadable close of a month the book has not reached does not refuse", async () => {
 		const out = await pass({
-			closes: undefined,
-			sealedCloses: sealOf({ present: [kit.closeIdOf(BOOK, 202701)] }),
+			sealed: kit.source({ present: [kit.closeIdOf(BOOK, 202701)] }),
 		});
 		expect(out.firstCloses).toEqual(closes);
 	});
 
-	it("takes the closes from the sealed records and ignores the store's table", async () => {
+	it("takes the closes from the sealed set and ignores the store's table", async () => {
 		const rows = world();
 		rows.monthCloses = closes.map((c) => ({
 			id: `row-${c.month}`,
@@ -302,19 +379,24 @@ describe("the month close over sealed closes", () => {
 		}));
 		const out = await bookMonthClose({
 			...base(storeOf(rows)),
-			sealedCloses: () => undefined,
+			sealed: kit.source(),
 		});
 		expect(out.firstCloses.map((c) => c.month)).toEqual([SEP, OCT]);
 	});
 
-	it("pinSealed pins a close source once, as it does a frozen value source", () => {
-		let reads = 0;
-		const pinned = pinSealed(() => {
-			reads += 1;
-			return kit.sealedOf();
+	it("refuses closes handed in beside a sealed set that holds them", async () => {
+		await expect(
+			pass({ sealed: kit.source(), closes: [] }),
+		).rejects.toBeInstanceOf(TypeError);
+	});
+
+	it("a sealed set with no monthCloses leaves the closes handed in as they were", async () => {
+		const set = kit.setOf();
+		const { monthCloses: _none, ...plain } = set;
+		const out = await pass({
+			sealed: () => plain,
+			closes: [closes[0] as MonthCloseRecord],
 		});
-		expect(pinned?.()).toBe(pinned?.());
-		expect(reads).toBe(1);
-		expect(pinSealed(undefined)).toBeUndefined();
+		expect(out.firstCloses.map((c) => c.month)).toEqual([OCT]);
 	});
 });
