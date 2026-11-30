@@ -21,6 +21,7 @@ import type {
 	EngineInput,
 	RunningTotals,
 } from "./engine";
+import { uniqueApproximate, uniqueMissing } from "./load-state";
 import type { MissingRate, MonthKey } from "./types";
 import type { ApproximateRow } from "./valuer";
 
@@ -46,7 +47,13 @@ export function toEngineCheckpoint(s: StoredCheckpoint): EngineCheckpoint {
 	};
 }
 
-/** The state at the end of `month` (a month before the last one computed). */
+/**
+ * The state at the end of `month` (a month before the last one computed).
+ * The one writer of a checkpoint, for a close and for a device's cache alike.
+ * `startedFrom` is the checkpoint the pass started at: the rows behind it were
+ * not loaded, so what it carried (missing and approximate rows, R14) goes into
+ * this one too, whatever the caller already merged.
+ */
 export function checkpointAt(
 	state: BookState,
 	month: MonthKey,
@@ -54,6 +61,7 @@ export function checkpointAt(
 		missingRates: readonly MissingRate[];
 		approximate?: readonly ApproximateRow[];
 		print: string;
+		startedFrom?: StoredCheckpoint | null;
 	},
 ): StoredCheckpoint {
 	const next = state.months.find((s) => s.month > month);
@@ -67,10 +75,35 @@ export function checkpointAt(
 		month,
 		carry,
 		totals: state.runningTotals(month),
-		missingRates: [...p.missingRates],
-		approximate: [...(p.approximate ?? [])],
+		missingRates: uniqueMissing([
+			...(p.startedFrom?.missingRates ?? []),
+			...p.missingRates,
+		]),
+		approximate: uniqueApproximate([
+			...(p.startedFrom?.approximate ?? []),
+			...(p.approximate ?? []),
+		]),
 		print: p.print,
 	};
+}
+
+/** Two checkpoints hold the same (key order and storage form aside). */
+export function sameCheckpoint(
+	a: StoredCheckpoint | null,
+	b: StoredCheckpoint | null,
+): boolean {
+	return a !== null && b !== null && canonical(a) === canonical(b);
+}
+
+function canonical(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+	if (value !== null && typeof value === "object")
+		return `{${Object.entries(value)
+			.filter(([, v]) => v !== undefined)
+			.sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+			.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
+			.join(",")}}`;
+	return JSON.stringify(value);
 }
 
 /**

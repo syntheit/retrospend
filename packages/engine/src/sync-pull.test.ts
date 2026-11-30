@@ -421,6 +421,7 @@ describe("the budget block's promotion", () => {
 		startMonth: 202603,
 		defaultEnvelopeId: null,
 		startingBalanceExpenseId: null,
+		planFundFrom: null,
 	} as WireOf["budgetBooks"];
 	/** Every entity ends at `at`, and the book is among the rows. */
 	const catchUp = (at: string): Pages => {

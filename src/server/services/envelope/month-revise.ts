@@ -21,7 +21,12 @@
  * on both sides, so the difference is what the closed months changed.
  */
 import { randomUUID } from "node:crypto";
-import { addDays, addMonths } from "@retrospend/domain/envelope/calendar";
+import { addMonths } from "@retrospend/domain/envelope/calendar";
+import {
+	type ChangeDay,
+	lateOnly,
+	reviseCloses,
+} from "@retrospend/domain/envelope/close-revise";
 import {
 	type BookState,
 	computeBook,
@@ -29,15 +34,9 @@ import {
 import {
 	closeCheckpoint,
 	closeSummary,
-	effectToday,
 	type MonthCloseSummary,
-	summaryDiffers,
 } from "@retrospend/domain/envelope/month-close";
-import {
-	isoDateIn,
-	monthRange,
-	startDayFor,
-} from "@retrospend/domain/envelope/months";
+import { isoDateIn, startDayFor } from "@retrospend/domain/envelope/months";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { Prisma } from "~prisma";
 import type { StoredCheckpoint } from "./checkpoint";
@@ -45,9 +44,6 @@ import type { CloseRow } from "./close-rows";
 import { type LoadedBook, loadBook, monthStartInstant } from "./inputs";
 
 type Tx = Prisma.TransactionClient;
-
-/** Days after a month's last day during which changes update its summary in place (C17). */
-export const LATE_WINDOW_DAYS = 7;
 
 export interface ReviseRequest {
 	/** Recompute closes from this month on (0 = the book's start); null: none. */
@@ -72,7 +68,7 @@ interface Ctx {
 	state: BookState;
 	now: Date;
 	/** Each change with the book-zone day it was made (none: a backfill, judged today). */
-	changes: ReadonlyArray<{ fromMonth: MonthKey; day: string }>;
+	changes: readonly ChangeDay[];
 }
 
 function summaryOf(c: Ctx, month: MonthKey): MonthCloseSummary {
@@ -87,27 +83,6 @@ function summaryOf(c: Ctx, month: MonthKey): MonthCloseSummary {
 
 function checkpointOf(c: Ctx, month: MonthKey): StoredCheckpoint {
 	return closeCheckpoint(c.loaded, c.state, month);
-}
-
-/** Whether a change made on `changedOn` (book-zone day) falls in `month`'s late window. */
-export function inLateWindow(
-	loaded: LoadedBook,
-	month: MonthKey,
-	changedOn: string = loaded.today,
-): boolean {
-	const end = monthRange(month, loaded.periods).to;
-	return changedOn <= addDays(end, LATE_WINDOW_DAYS);
-}
-
-/**
- * Every change that reached `month` was made inside its late window: then
- * the summary is updated in place. One change after the window means a
- * revision. With no change on record (a backfill), today decides.
- */
-function lateOnly(c: Ctx, month: MonthKey): boolean {
-	const reached = c.changes.filter((ch) => ch.fromMonth <= month);
-	if (reached.length === 0) return inLateWindow(c.loaded, month);
-	return reached.every((ch) => inLateWindow(c.loaded, month, ch.day));
 }
 
 /**
@@ -132,35 +107,41 @@ async function revise(
 	rows: readonly CloseRow[],
 	from: MonthKey,
 ): Promise<Pick<ReviseResult, "late" | "revised">> {
-	const due = rows.filter((r) => r.month >= from);
-	const changed = due.map((r) => {
-		const next = summaryOf(c, r.month);
-		return { r, next, moved: summaryDiffers(r.summary, next) };
+	const verdicts = reviseCloses({
+		closes: rows,
+		from,
+		summaryOf: (month) => summaryOf(c, month),
+		checkpointOf: (month) => checkpointOf(c, month),
+		isLate: (r) =>
+			lateOnly(
+				{
+					periods: c.loaded.periods,
+					today: c.loaded.today,
+					changes: c.changes,
+				},
+				r.month,
+			),
+		effect: {
+			input: c.loaded.input,
+			state: c.state,
+			changeId: randomUUID(),
+			at: c.now.toISOString(),
+		},
 	});
-	const after = changed.filter((x) => x.moved && !lateOnly(c, x.r.month));
-	const recalc =
-		after.length > 0
-			? effectToday({
-					input: c.loaded.input,
-					state: c.state,
-					stale: rows.at(-1)?.checkpoint ?? null,
-					earliestMonth: after[0]?.r.month ?? from,
-					changeId: randomUUID(),
-					at: c.now.toISOString(),
-				})
-			: null;
 	const out = { late: [] as MonthKey[], revised: [] as MonthKey[] };
-	for (const { r, next, moved } of changed) {
-		const checkpoint = checkpointOf(c, r.month);
+	for (const v of verdicts) {
+		const r = v.close;
+		// The stored JSON's type (plain JSON, so Prisma accepts it); the domain's has the same shape.
+		const checkpoint: StoredCheckpoint = v.checkpoint;
 		const data: Prisma.MonthCloseUpdateInput = { checkpoint };
-		if (moved && lateOnly(c, r.month)) {
-			data.summary = next;
+		if (v.kind === "late") {
+			data.summary = v.summary;
 			data.lateEntries = await lateCount(c, r);
 			out.late.push(r.month);
-		} else if (moved) {
-			data.summary = next;
+		} else if (v.kind === "revised") {
+			data.summary = v.summary;
 			data.revision = r.revision + 1;
-			if (recalc) data.recalc = recalc;
+			if (v.recalc) data.recalc = v.recalc;
 			out.revised.push(r.month);
 		}
 		await c.tx.monthClose.update({ where: { id: r.id }, data });

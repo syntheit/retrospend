@@ -83,7 +83,7 @@ export const BUDGET_FIGURE_IDS: readonly string[] = [
 
 type Source = BookSource<BookRowCore, CloseRowCore>;
 
-function monthSourceOf(
+export function monthSourceOf(
 	db: Reader,
 	pass: FigurePass | undefined,
 	src: Source,

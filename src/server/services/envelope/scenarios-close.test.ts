@@ -13,6 +13,7 @@ import {
 	type MovementEntry,
 } from "@retrospend/domain/envelope/engine";
 import { invariantSides } from "@retrospend/domain/envelope/invariant";
+import { closeSummary } from "@retrospend/domain/envelope/month-close";
 import {
 	buildMonthView,
 	type ViewBook,
@@ -20,7 +21,6 @@ import {
 import type { EnvelopeTarget } from "@retrospend/domain/envelope/needs";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { describe, expect, it } from "vitest";
-import { closeSummary } from "./month-close";
 
 const m = (n: number) => Math.round(n * 100);
 

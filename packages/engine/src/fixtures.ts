@@ -145,6 +145,7 @@ const FIXTURES: { [T in TableName]: (id: string) => TableRows[T] } = {
 		startMonth: 202603,
 		defaultEnvelopeId: "env-1",
 		startingBalanceExpenseId: null,
+		planFundFrom: null,
 	}),
 	envelopeGroups: (id) => ({
 		id,

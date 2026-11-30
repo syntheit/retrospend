@@ -179,18 +179,20 @@ function summaryKey(s: MonthCloseSummary): string {
 /**
  * The checkpoint a close stores for `month`: the state at its end with the
  * missing and approximate rows of months up to it (R14) and the fingerprint
- * of the fully loaded rows. The one rule for what a checkpoint carries; the
- * loader feeds `loaded`.
+ * of the fully loaded rows. The loader feeds `loaded`; a pass that started at
+ * a checkpoint keeps what that one carried (`checkpointAt` is the one writer,
+ * as for a device's cache).
  */
 export function closeCheckpoint(
 	loaded: Pick<
 		LoadedBook,
-		"missingRates" | "approximate" | "periods" | "prints"
+		"missingRates" | "approximate" | "periods" | "prints" | "checkpoint"
 	>,
 	state: BookState,
 	month: MonthKey,
 ): StoredCheckpoint {
 	return checkpointAt(state, month, {
+		startedFrom: loaded.checkpoint,
 		missingRates: missingThrough(loaded, month),
 		approximate: approximateThrough(loaded, month),
 		print: loaded.prints.get(month) ?? "",

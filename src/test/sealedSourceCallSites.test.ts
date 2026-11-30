@@ -90,14 +90,16 @@ describe("every call site of a path that values the book", () => {
 		expect(missing).toEqual([]);
 	});
 
-	it("keeps the files that read the store's book to the three that thread the source", () => {
+	it("keeps the files that read the store's book to the four that thread the source", () => {
 		const callers = files(SRC)
 			.filter(
 				(f) => calls(readFileSync(f, "utf8"), "storeBookSource").length > 0,
 			)
 			.map((f) => f.slice(SRC.length + 1))
 			.sort();
+		// book-close.ts pins the sealed source once per close pass (pinSealed) and hands it to storeBookSource.
 		expect(callers).toEqual([
+			"book-close.ts",
 			"budget-figures.ts",
 			"frozen-uploads.ts",
 			"movement-snapshot.ts",

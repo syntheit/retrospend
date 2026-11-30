@@ -134,6 +134,8 @@ const EXPECTED: Readonly<Record<string, readonly Tag[]>> = {
 	"packages/domain/src/envelope/movement.ts": ["plan-fund-literal"],
 	// PR1: the pure rows planFund writes (planFundRows) moved here so a device can run them; it writes nothing itself.
 	"packages/domain/src/envelope/month-close.ts": ["plan-fund-literal"],
+	// PR2: the device close counts a month's PLAN_FUND rows in the settled store and returns the rows the month needs (planFundRows); it writes nothing, and a revision never reaches the funding code (bookMonthClose's tests).
+	"packages/engine/src/book-close.ts": ["plan-fund-literal"],
 };
 
 const toRecord = (m: ReadonlyMap<string, readonly Tag[]>) =>
