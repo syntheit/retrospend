@@ -360,6 +360,7 @@ export async function engineStoreOf(
 				startMonth: b.startMonth,
 				defaultEnvelopeId: b.defaultEnvelopeId,
 				startingBalanceExpenseId: b.startingBalanceExpenseId,
+				planFundFrom: b.planFundFrom,
 			})),
 			envelopeGroups: book.groups.map((g) => ({
 				id: g.id,

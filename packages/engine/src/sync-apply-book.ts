@@ -108,6 +108,7 @@ export const BOOK_ROWS: {
 		startMonth: monthKey(w.startMonth, `Book ${w.id} startMonth`),
 		defaultEnvelopeId: w.defaultEnvelopeId,
 		startingBalanceExpenseId: w.startingBalanceExpenseId,
+		planFundFrom: monthKeyOrNull(w.planFundFrom, `Book ${w.id} planFundFrom`),
 	}),
 	envelopeGroups: (w) => ({
 		id: w.id,

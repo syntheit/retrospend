@@ -36,6 +36,7 @@ const WIRE: { [E in keyof WireOf]?: Partial<WireOf[E]> } = {
 		startMonth: 202603,
 		defaultEnvelopeId: "env-1",
 		startingBalanceExpenseId: "x-start",
+		planFundFrom: 202611,
 	},
 	envelopeGroups: {
 		id: "grp-1",
@@ -178,6 +179,7 @@ describe("applySyncPage, the book family", () => {
 			startMonth: 202603,
 			defaultEnvelopeId: "env-1",
 			startingBalanceExpenseId: "x-start",
+			planFundFrom: 202611,
 		});
 		expect(store.get("envelopeGroups", "grp-1")).toMatchObject({
 			targetValue: "30.5",
@@ -391,6 +393,7 @@ describe("applySyncPage, the book family", () => {
 			{ toAmount: "NaN" },
 		],
 		["a transfer date that is not a date", "transfers", { date: "x" }],
+		["a planFundFrom that is not a month", "budgetBooks", { planFundFrom: 13 }],
 		["a close summary that is not an object", "monthCloses", { summary: "{}" }],
 		[
 			"a close summary without envelopes",
@@ -429,6 +432,21 @@ describe("applySyncPage, the book family", () => {
 			).rejects.toThrow(InvalidInputError);
 			expect(store.list(entity)).toEqual([]);
 		});
+
+	it("a book keeps planFundFrom, and null as null", async () => {
+		const store = new MemoryStore();
+		await store.transaction((tx) => {
+			applySyncPage(tx, "budgetBooks", {
+				items: [
+					wire("budgetBooks", { id: "funded", planFundFrom: 202612 }),
+					wire("budgetBooks", { id: "every-month", planFundFrom: null }),
+				],
+				...none,
+			} as never);
+		});
+		expect(store.get("budgetBooks", "funded")?.planFundFrom).toBe(202612);
+		expect(store.get("budgetBooks", "every-month")?.planFundFrom).toBeNull();
+	});
 
 	it("refuses a page that repeats an id", async () => {
 		const store = new MemoryStore();
