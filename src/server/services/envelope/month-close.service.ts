@@ -18,6 +18,10 @@
 import { randomUUID } from "node:crypto";
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import {
+	needsFunding,
+	planFundRows,
+} from "@retrospend/domain/envelope/month-close";
+import {
 	budgetMonthOf,
 	isoDateIn,
 	monthsFrom,
@@ -75,14 +79,13 @@ async function openMonths(tx: Tx, b: BookHead): Promise<number[]> {
 	return due.filter((m) => !done.has(m));
 }
 
-async function needsFunding(tx: Tx, b: BookHead): Promise<boolean> {
-	if (b.fundingSource !== "TARGETS") return false;
-	// A switch to Limits funds from the next month on (SPEC §4.4).
-	if (b.planFundFrom !== null && b.current < b.planFundFrom) return false;
+/** The rule is the domain's; this reads how many PLAN_FUND rows the month has (only when the rule needs it). */
+async function bookNeedsFunding(tx: Tx, b: BookHead): Promise<boolean> {
+	if (!needsFunding(b, 0)) return false;
 	const funded = await tx.budgetMovement.count({
 		where: { bookId: b.id, month: b.current, kind: "PLAN_FUND" },
 	});
-	return funded === 0;
+	return needsFunding(b, funded);
 }
 
 /** A Limits month opens with each targeted envelope's need assigned (PLAN_FUND), whatever To assign holds. */
@@ -93,20 +96,17 @@ export async function planFund(tx: Tx, userId: string, now: Date) {
 	const H = view.dto.book.currency;
 	const month = view.dto.month.key;
 	const batchId = randomUUID();
-	const rows = view.dto.groups
-		.flatMap((g) => g.envelopes)
-		.filter((e) => (e.target?.need.minor ?? 0) > 0)
-		.map((e) => ({
-			id: randomUUID(),
-			bookId: view.dto.book.id,
-			month,
-			fromEnvelopeId: null,
-			toEnvelopeId: e.id,
-			amount: fromMinor(e.target?.need.minor ?? 0, H).toString(),
-			kind: "PLAN_FUND" as const,
-			batchId,
-			actorUserId: userId,
-		}));
+	const rows = planFundRows(view.dto.groups).map((r) => ({
+		id: randomUUID(),
+		bookId: view.dto.book.id,
+		month,
+		fromEnvelopeId: r.fromEnvelopeId,
+		toEnvelopeId: r.toEnvelopeId,
+		amount: fromMinor(r.minor, H).toString(),
+		kind: r.kind,
+		batchId,
+		actorUserId: userId,
+	}));
 	if (rows.length > 0) await tx.budgetMovement.createMany({ data: rows });
 	forgetMonthViews(tx);
 	return rows.length;
@@ -151,7 +151,7 @@ export async function ensureMonthsClosed(
 	const quick =
 		(await loadDirtyMarks(tx, b.id)).length > 0 ||
 		(await openMonths(tx, b)).length > 0 ||
-		(await needsFunding(tx, b));
+		(await bookNeedsFunding(tx, b));
 	if (!quick) return none;
 	await lockBook(tx, b.id);
 	// Again under the lock: a concurrent first read may have done it.
@@ -178,7 +178,7 @@ export async function ensureMonthsClosed(
 			where: { id: { in: dirty.map((d) => d.id) } },
 		});
 	forgetMonthViews(tx);
-	const funded = (await needsFunding(tx, b))
+	const funded = (await bookNeedsFunding(tx, b))
 		? await planFund(tx, userId, now)
 		: 0;
 	return { ...run, funded };

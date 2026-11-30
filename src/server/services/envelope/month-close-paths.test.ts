@@ -120,6 +120,8 @@ const EXPECTED: Readonly<Record<string, readonly Tag[]>> = {
 	"packages/api-contract/src/budget/basics.ts": ["plan-fund-literal"],
 	"packages/api-contract/src/budget/book-write.ts": ["plan-fund-literal"],
 	"packages/domain/src/envelope/movement.ts": ["plan-fund-literal"],
+	// PR1: the pure rows planFund writes (planFundRows) moved here so a device can run them; it writes nothing itself.
+	"packages/domain/src/envelope/month-close.ts": ["plan-fund-literal"],
 };
 
 const toRecord = (m: ReadonlyMap<string, readonly Tag[]>) =>
