@@ -51,6 +51,7 @@
 		"./recurring-post/*": "./src/recurring-post/*.ts",
 		"./recurring-view": "./src/recurring-view.ts",
 		"./row-money": "./src/row-money.ts",
+		"./sha256": "./src/sha256.ts",
 		"./share-status": "./src/share-status.ts",
 		"./shared-split-computation": "./src/shared-split-computation.ts",
 		"./spend-pace": "./src/spend-pace.ts",
