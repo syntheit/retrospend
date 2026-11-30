@@ -38,6 +38,7 @@ import {
 } from "./device/pending";
 import type { FigureBasis } from "./device/ports";
 import { previewVerdict } from "./device/preview-compare";
+import { ENVELOPE_TARGET_ENTITY } from "./envelope-edit-local";
 import type { SealedFrozenSource } from "./frozen-sealed";
 import {
 	BOOK,
@@ -51,7 +52,13 @@ import { deviceFrozenUploads } from "./frozen-uploads";
 import { MemoryStore } from "./memory-store";
 import { deviceMovementState } from "./movement-snapshot";
 import { movementRow, NOW, THIS, USER, ZONE } from "./movement-test-world";
-import { readDeviceFigures } from "./registry";
+import { deviceFigures, readDeviceFigures } from "./registry";
+
+// Wraps the real registry so a test can see how the preview compare builds it.
+vi.mock("./registry", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("./registry")>();
+	return { ...actual, deviceFigures: vi.fn(actual.deviceFigures) };
+});
 
 const ID = (n: number) =>
 	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -522,6 +529,24 @@ describe("the device engine entry", () => {
 			expect(await verdict(none)).toBe("dependent");
 		});
 
+		it("the engine's discardEnvelopeEdit hands the source on to the same check", async () => {
+			// An unsent target edit of Dining, then the move that needs the sealed Left.
+			const edit = entry(ID(10), {
+				entity: ENVELOPE_TARGET_ENTITY,
+				changes: [],
+			});
+			const later = entries()[1] as PendingEntry;
+			const verdict = async (s?: SealedFrozenSource) =>
+				(
+					await engineOver(worlds().sealed.rows, {
+						sealed: s,
+						entries: [edit, later],
+					}).discardEnvelopeEdit(ID(10))
+				).kind;
+			expect(await verdict(sealedSource())).toBe("ok");
+			expect(await verdict()).toBe("dependent");
+		});
+
 		it("the same through discardEnvelopeEdit, which hands the source on", async () => {
 			const w = worlds();
 			const verdict = async (s?: SealedFrozenSource) =>
@@ -640,6 +665,35 @@ describe("the device engine entry", () => {
 			);
 			expect(verdict.outcome).not.toBe("skipped");
 			expect(spy).toHaveBeenCalled();
+		});
+
+		// No write the preview compare takes touches a budget figure yet, so its
+		// figures never read the book; the wiring is checked at the registry call.
+		it("the engine's preview compares build the figures with it", async () => {
+			const source = sealedSource();
+			const engine = engineOver(worlds().sealed.rows, { sealed: source });
+			const none = { changes: [], unchanged: [], unavailable: [] };
+			vi.mocked(deviceFigures).mockClear();
+			await engine.comparePreview(
+				{
+					kind: "create",
+					body: {
+						id: "e9",
+						title: "Lunch",
+						amount: "10",
+						currency: "ARS",
+						date: "2026-11-10",
+					},
+				},
+				none,
+			);
+			await engine.comparePreviewBulk(
+				{ kind: "deleteMany", ids: ["usd10"] },
+				none,
+			);
+			const built = vi.mocked(deviceFigures).mock.calls;
+			expect(built).toHaveLength(2);
+			for (const [deps] of built) expect(deps?.sealed).toBe(source);
 		});
 
 		it("an envelope edit's month views load the book through it", async () => {
