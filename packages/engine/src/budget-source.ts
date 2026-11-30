@@ -38,7 +38,6 @@ import {
 	isBudgetSpending,
 	isClosedIncome,
 } from "@retrospend/domain/envelope/budget-rows";
-import { addMonths } from "@retrospend/domain/envelope/calendar";
 import type {
 	ExpenseRow as BudgetExpense,
 	WealthRow,
@@ -70,38 +69,28 @@ import {
 	filterFieldsOf,
 } from "./budget-book";
 import {
+	closeGapMonths,
 	closeRowOf,
 	type SealedMonthCloses,
 	sealedClosesOf,
-	unreadableCloseMonths,
 } from "./close-sealed";
 import { type SealedFrozenValues, sealedFrozenOf } from "./frozen-sealed";
 import { once, rowsIn } from "./pass-reads";
 import type { Reader } from "./port";
 
 /**
- * A book is not longer than this many months: the range a gap in the sealed
- * closes is looked for over when the clock is not at hand. Only walked when a
- * close is already known not to have opened (`unreadableCloseMonths`).
- */
-const MAX_BOOK_MONTHS = 600;
-
-/**
  * The closes of a protected account's book, from its sealed set, as the
- * loader reads them. A close in the vault that did not give exactly one
- * readable close is a gap the book would be loaded across with today's rules,
- * so it is unreadable instead (fail closed).
+ * loader reads them. A gap (a hole below the newest close, or a close in the
+ * vault that did not give exactly one readable close, `closeGapMonths`) is a
+ * month the book would be loaded across with today's rules, so it is
+ * unreadable instead (fail closed).
  */
 function sealedCloseRows(
 	sealed: SealedMonthCloses,
 	bookId: string,
 	startMonth: MonthKey,
 ): CloseRowCore[] {
-	const gaps = unreadableCloseMonths(sealed, bookId, {
-		from: startMonth,
-		to: addMonths(startMonth, MAX_BOOK_MONTHS),
-	});
-	if (gaps.length > 0)
+	if (closeGapMonths(sealed, bookId, startMonth).length > 0)
 		throw new BudgetUnreadable("A sealed month close could not be opened");
 	return sealedClosesOf(sealed, bookId).map(closeRowOf);
 }

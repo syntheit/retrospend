@@ -19,13 +19,14 @@ import {
 	world,
 } from "./book-close-test-world";
 import {
+	closeGapMonths,
 	sealedAcksOf,
 	sealedClosesOf,
-	unreadableCloseMonths,
 	withCloseSource,
 } from "./close-sealed";
 import type { SealedFrozenSource } from "./frozen-sealed";
 import type { MonthCloseRecord } from "./month-close-records";
+import { deviceMovementState } from "./movement-snapshot";
 import { USER } from "./movement-test-world";
 
 let kit: Awaited<ReturnType<typeof closeKit>>;
@@ -213,8 +214,7 @@ describe("sealedAcksOf", () => {
 	});
 });
 
-describe("unreadableCloseMonths", () => {
-	const range = { from: SEP, to: NOV };
+describe("closeGapMonths", () => {
 	const under = (month: number, opened = kit.openedClose(closeOf(month))) => ({
 		recordId: kit.closeIdOf(BOOK, month),
 		opened,
@@ -222,13 +222,13 @@ describe("unreadableCloseMonths", () => {
 	const closeOf = (month: number) =>
 		closes.find((c) => c.month === month) as MonthCloseRecord;
 	const gaps = (o: Parameters<typeof kit.sealedOf>[0]) =>
-		unreadableCloseMonths(kit.sealedOf(o), BOOK, range);
+		closeGapMonths(kit.sealedOf(o), BOOK, SEP);
 
 	it("names the months whose close is in the vault but did not open", () => {
 		expect(
 			gaps({ present: [kit.closeIdOf(BOOK, OCT), "someone-elses"] }),
 		).toEqual([OCT]);
-		expect(unreadableCloseMonths(undefined, BOOK, range)).toEqual([]);
+		expect(closeGapMonths(undefined, BOOK, SEP)).toEqual([]);
 		// An ack that did not open is not a close that did not.
 		expect(gaps({ present: [kit.ackIdOf(BOOK, OCT)] })).toEqual([]);
 	});
@@ -279,13 +279,29 @@ describe("unreadableCloseMonths", () => {
 			opened: kit.openedClose(closeOf(OCT), "other-book"),
 		};
 		expect(gaps({ closes: [...kit.closesAt(closes), elsewhere] })).toEqual([]);
+	});
+
+	it("names a hole: a month below the newest readable close that has none", () => {
+		// September withheld, October present.
+		expect(gaps({ closes: [under(OCT)] })).toEqual([SEP]);
+		// Only September, or both: nothing is below the newest that is missing.
+		expect(gaps({ closes: [under(SEP)] })).toEqual([]);
+		// A hole in the middle of three.
+		const nov = {
+			...closeOf(OCT),
+			month: NOV,
+			summary: { ...closeOf(OCT).summary, month: NOV },
+			checkpoint: null,
+		};
 		expect(
-			unreadableCloseMonths(
-				kit.sealedOf({ present: [kit.closeIdOf(BOOK, 202701)] }),
-				BOOK,
-				range,
-			),
-		).toEqual([]);
+			gaps({
+				closes: [under(SEP), under(NOV, kit.openedClose(nov))],
+			}),
+		).toEqual([OCT]);
+	});
+
+	it("names an unreadable record of any month in the book's range, even one not reached yet: loads and the close share one range", () => {
+		expect(gaps({ present: [kit.closeIdOf(BOOK, 202701)] })).toEqual([202701]);
 	});
 });
 
@@ -314,13 +330,76 @@ describe("the month close over sealed closes", () => {
 			sealed: kit.source({ closes: kit.closesAt(closes) }),
 		});
 		expect(out.firstCloses).toEqual([]);
-		// Only October sealed: September is before it and is not closed again.
-		const later = await sealedPass({
+	});
+
+	it("refuses when a month below the newest sealed close has none: a withheld close is not re-closed from today's rules", async () => {
+		// Only October sealed: September is a hole below it.
+		await expect(
+			sealedPass({
+				sealed: kit.source({
+					closes: kit.closesAt([closes[1] as MonthCloseRecord]),
+				}),
+			}),
+		).rejects.toMatchObject({ name: "CloseUnreadable", months: [SEP] });
+	});
+
+	it("does not revise October from today's rules when September is withheld", async () => {
+		// Reproduced: Dining is switched to RETURN today. With September withheld the
+		// loader would take September's rule from today's, so October's carry-in is 0
+		// instead of the stored 20,000,000 and its Left 5,000,000 instead of 25,000,000.
+		const rows = world();
+		rows.envelopes = rows.envelopes.map((e) =>
+			e.id === "dining" ? { ...e, leftoverRule: "RETURN" } : e,
+		);
+		const out = await sealedPass({
+			...base(storeOf(rows)),
+			at: NOV_14,
 			sealed: kit.source({
 				closes: kit.closesAt([closes[1] as MonthCloseRecord]),
 			}),
+		}).catch((e: unknown) => e);
+		expect(out).toMatchObject({ name: "CloseUnreadable", months: [SEP] });
+		// With September present the stored closes are the rules and nothing is revised
+		// because of today's switch.
+		const both = await sealedPass({
+			...base(storeOf(rows)),
+			at: NOV_14,
+			sealed: kit.source({ closes: kit.closesAt(closes) }),
 		});
-		expect(later.firstCloses).toEqual([]);
+		expect(both.updates).toEqual([]);
+	});
+
+	it("the loads refuse a future unreadable close, as the close does", async () => {
+		await expect(
+			deviceMovementState(
+				storeOf(world()),
+				USER,
+				NOV_5,
+				kit.source({
+					closes: kit.closesAt(closes),
+					present: [kit.closeIdOf(BOOK, 202701)],
+				}),
+			),
+		).rejects.toMatchObject({ name: "BudgetUnreadable" });
+	});
+
+	it("the loads refuse the same hole", async () => {
+		const state = deviceMovementState(
+			storeOf(world()),
+			USER,
+			NOV_5,
+			kit.source({ closes: kit.closesAt([closes[1] as MonthCloseRecord]) }),
+		);
+		await expect(state).rejects.toMatchObject({ name: "BudgetUnreadable" });
+		// With both closes the same load reads.
+		expect(
+			await deviceMovementState(
+				storeOf(world()),
+				USER,
+				NOV_5,
+				kit.source({ closes: kit.closesAt(closes) }),
+			),
+		).not.toBeNull();
 	});
 
 	it("a set that holds no closes closes every due month from the book's start", async () => {
@@ -403,11 +482,12 @@ describe("the month close over sealed closes", () => {
 		});
 	});
 
-	it("an unreadable close of a month the book has not reached does not refuse", async () => {
-		const out = await sealedPass({
-			sealed: kit.source({ present: [kit.closeIdOf(BOOK, 202701)] }),
-		});
-		expect(out.firstCloses).toEqual(closes);
+	it("an unreadable close of a month the book has not reached refuses too, as the loads do", async () => {
+		await expect(
+			sealedPass({
+				sealed: kit.source({ present: [kit.closeIdOf(BOOK, 202701)] }),
+			}),
+		).rejects.toMatchObject({ name: "CloseUnreadable", months: [202701] });
 	});
 
 	it("takes the closes from the sealed set and ignores the store's table", async () => {

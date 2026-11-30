@@ -119,10 +119,10 @@ export {
 } from "./changes";
 export {
 	type CloseSource,
+	closeGapMonths,
 	type SealedMonthCloses,
 	sealedAcksOf,
 	sealedClosesOf,
-	unreadableCloseMonths,
 	withCloseSource,
 } from "./close-sealed";
 export {

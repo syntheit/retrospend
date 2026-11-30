@@ -125,6 +125,31 @@ describe("a row is valued from its sealed value, then the snapshot's, then fresh
 	});
 });
 
+describe("several deliveries of one frozen id", () => {
+	it("a byte-identical delivery is one record: its value is used", async () => {
+		const one = stored(KEY10, payload(KEY10, 1_350_000));
+		const r = await read(
+			world({ snapshot: 1_400_000 }),
+			sealedOf([one, one, [...one]]),
+		);
+		expect(r.dining).toBe(-(4_450_000 + 1_350_000 + USD20));
+	});
+
+	it("two different records under one id are ambiguous: neither counts, the snapshot's value stands", async () => {
+		const sealed = sealedOf([
+			stored(KEY10, payload(KEY10, 1_350_000)),
+			stored(KEY10, payload(KEY10, 1_300_000)),
+		]);
+		const r = await read(world({ snapshot: 1_400_000 }), sealed);
+		expect(r.dining).toBe(-(4_450_000 + 1_400_000 + USD20));
+		// With no snapshot value the row values fresh.
+		const none = await read(world(), sealed);
+		expect(none.dining).toBe(-(4_450_000 + 1_500_000 + USD20));
+		// The ambiguous key is missing from the sealed map.
+		expect(sealedFrozenOf(sealed, BOOK).has(KEY10)).toBe(false);
+	});
+});
+
 describe("a sealed record that is not for this book and key is missing", () => {
 	it("ignores a record for another book", async () => {
 		const sealed = sealedOf([

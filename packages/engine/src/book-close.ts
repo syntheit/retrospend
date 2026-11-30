@@ -56,9 +56,9 @@ import { monthSourceOf } from "./budget-figures";
 import { storeBookSource } from "./budget-source";
 import {
 	type CloseSource,
+	closeGapMonths,
 	closeRowOf,
 	sealedClosesOf,
-	unreadableCloseMonths,
 	withCloseSource,
 } from "./close-sealed";
 import { pinSealed, type SealedFrozenSource } from "./frozen-sealed";
@@ -262,10 +262,11 @@ export async function bookMonthClose(
 	const loaded = (await loadBookFrom(sources(closes), { now: req.at }))?.loaded;
 	if (!loaded) return none;
 	if (sealed?.monthCloses) {
-		const unreadable = unreadableCloseMonths(sealed.monthCloses, bookId, {
-			from: loaded.input.startMonth,
-			to: loaded.input.currentMonth,
-		});
+		const unreadable = closeGapMonths(
+			sealed.monthCloses,
+			bookId,
+			loaded.input.startMonth,
+		);
 		if (unreadable.length > 0) throw new CloseUnreadable(unreadable);
 	}
 	const state = computeBook(loaded.input);

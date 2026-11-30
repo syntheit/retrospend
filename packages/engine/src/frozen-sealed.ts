@@ -26,6 +26,7 @@ import type {
 	FrozenValue,
 } from "@retrospend/domain/envelope/valuer";
 import type { SealedMonthCloses } from "./close-sealed";
+import { distinctRecords } from "./sealed-records";
 
 /** The frozen value records a device holds, already opened. */
 export interface SealedFrozenValues {
@@ -94,14 +95,19 @@ const idOrNull = (sealed: SealedFrozenValues, bookId: string, key: string) => {
  * all of these hold, else it is missing (fail closed, never adopted):
  * - `readFrozenValue` accepts it: well formed, and its bookId is `bookId`;
  * - the id the device derives from (bookId, the payload's key) is the id the
- *   record was opened under, so the key is the one the record was stored for.
+ *   record was opened under, so the key is the one the record was stored for;
+ * - no different record binds the same key (a byte-identical delivery is the
+ *   same record).
  */
 export function sealedFrozenOf(
 	sealed: SealedFrozenValues,
 	bookId: string,
 ): Map<string, FrozenValue> {
 	const out = new Map<string, FrozenValue>();
-	for (const { recordId, opened } of sealed.records) {
+	const twice = new Set<string>();
+	// A byte-identical delivery is one record; two different records under one
+	// frozen id are ambiguous and count for neither (sealed-records.ts).
+	for (const { recordId, opened } of distinctRecords(sealed.records)) {
 		const key = opened.record.key;
 		if (typeof key !== "string") continue;
 		// A payload that does not read (another version, say) leaves its row
@@ -109,8 +115,10 @@ export function sealedFrozenOf(
 		// so a newer app's record is never read wrongly, only not at all.
 		const value = readFrozenValue(opened, { bookId, key });
 		if (value === null || idOrNull(sealed, bookId, key) !== recordId) continue;
+		if (out.has(key)) twice.add(key);
 		out.set(key, { minor: value.minor, approximate: value.approximate });
 	}
+	for (const key of twice) out.delete(key);
 	return out;
 }
 

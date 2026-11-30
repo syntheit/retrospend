@@ -32,12 +32,9 @@
  * takes that month's rules from today's, rewriting a past carry.
  * `unreadableCloseMonths` finds those months and the pass refuses.
  */
-import {
-	canonicalJson,
-	type Json,
-	type OpenedRecord,
-} from "@retrospend/crypto";
+import type { OpenedRecord } from "@retrospend/crypto";
 import type { CloseRowCore } from "@retrospend/domain/envelope/book-source";
+import { addMonths } from "@retrospend/domain/envelope/calendar";
 import type { AckState } from "@retrospend/domain/envelope/month-ack";
 import { monthsFrom } from "@retrospend/domain/envelope/months";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
@@ -47,6 +44,7 @@ import {
 	readMonthClose,
 	readMonthCloseAck,
 } from "./month-close-records";
+import { distinctRecords } from "./sealed-records";
 
 /** The close and ack records a device holds, already opened. */
 export interface SealedMonthCloses {
@@ -112,32 +110,6 @@ export function withCloseSource(
 	};
 }
 
-/**
- * The records with byte-identical deliveries of one record id folded into one:
- * a pull that brings the same record twice is not a gap. Two different records
- * under one id stay two, so they are still ambiguous.
- */
-function distinct(
-	records: SealedMonthCloses["closes"],
-): SealedMonthCloses["closes"] {
-	const seen = new Set<string>();
-	const out: Array<SealedMonthCloses["closes"][number]> = [];
-	for (const r of records) {
-		let key: string | null = null;
-		try {
-			key = `${r.recordId}|${r.opened.schemaVersion}|${canonicalJson(r.opened.record as Json)}`;
-		} catch {
-			// A payload JSON cannot hold exactly is never a copy of anything.
-		}
-		if (key !== null) {
-			if (seen.has(key)) continue;
-			seen.add(key);
-		}
-		out.push(r);
-	}
-	return out;
-}
-
 const idOrNull = (make: () => string): string | null => {
 	try {
 		return make();
@@ -164,7 +136,7 @@ function bound<T>(
 ): Map<MonthKey, T> {
 	const out = new Map<MonthKey, T>();
 	const twice = new Set<MonthKey>();
-	for (const { recordId, opened } of distinct(records)) {
+	for (const { recordId, opened } of distinctRecords(records)) {
 		const month = monthOf(opened);
 		if (month === null) continue;
 		const value = read(opened, month);
@@ -232,41 +204,69 @@ export function sealedAcksOf(
 }
 
 /**
- * The months in `range` that have a close record in the vault which gives no
- * single readable close: its id is in `present`, or a record sits under the
- * month's id and is refused (another schema version, a payload that is not
- * canonical, another book), names another month than the id, or shares the id
- * with a copy. No close of ours reads for such a month, and a pass made over
- * it would take its rules from today's. A month with no record at all is not
- * here: it is simply not closed.
- *
- * The months are found by deriving each month's id, which costs a hash per
- * month, so it is only done when something is wrong: nothing in `present` and
- * every record binding one month of the book is the common case, answered
- * without a derivation.
+ * A book is not longer than this many months: how far a close's id is looked
+ * for. Only walked when a close is already known not to have opened.
  */
-export function unreadableCloseMonths(
+const MAX_BOOK_MONTHS = 600;
+
+/**
+ * The months that make a book's sealed closes unfit to run over, found the one
+ * way for every reader (the loads in budget-source.ts and the month close in
+ * book-close.ts), over `startMonth` to `startMonth + MAX_BOOK_MONTHS`. Two
+ * kinds, and for both a pass would take that month's rules from today's and
+ * rewrite a past carry:
+ * - a hole: a month from the book's start up to the newest readable close that
+ *   has no readable close. The server closes every month from the start with no
+ *   holes, so a close missing below the newest one was withheld or lost;
+ * - an unreadable record: a close record in the vault that gives no single
+ *   readable close. Its id is in `present`, or a record sits under the month's
+ *   id and is refused (another schema version, a payload that is not canonical,
+ *   another book), names another month than the id, or shares the id with a
+ *   different record. A byte-identical delivery of one record is not one.
+ * A month after the newest close with no record at all is not here: it is
+ * simply not closed yet.
+ *
+ * Holes cost no hashes. Unreadable records are found by deriving each month's
+ * id, a hash per month, which is only done when something is wrong: nothing in
+ * `present` and every record binding one month of the book is the common case.
+ */
+export function closeGapMonths(
 	sealed: SealedMonthCloses | undefined,
 	bookId: string,
-	range: { from: MonthKey; to: MonthKey },
+	startMonth: MonthKey,
 ): MonthKey[] {
 	if (!sealed) return [];
-	if (
-		sealed.present.size === 0 &&
-		readClose(sealed, bookId).size === distinct(sealed.closes).length
-	)
-		return [];
-	return monthsFrom(range.from, range.to).filter((month) => {
-		const id = idOrNull(() => sealed.closeIdOf(bookId, month));
-		if (id === null) return false;
-		if (sealed.present.has(id)) return true;
-		const under = distinct(sealed.closes).filter((r) => r.recordId === id);
-		if (under.length === 0) return false;
-		const only = under[0];
-		return (
-			under.length !== 1 ||
-			only === undefined ||
-			readMonthClose(only.opened, { bookId, month }) === null
-		);
-	});
+	const range = {
+		from: startMonth,
+		to: addMonths(startMonth, MAX_BOOK_MONTHS),
+	};
+	const readable = readClose(sealed, bookId);
+	const records = distinctRecords(sealed.closes);
+	const gaps = new Set<MonthKey>();
+	const newest = Math.max(
+		Number.NEGATIVE_INFINITY,
+		...[...readable.keys()].filter((m) => m <= range.to),
+	);
+	if (Number.isFinite(newest))
+		for (const month of monthsFrom(range.from, newest))
+			if (!readable.has(month)) gaps.add(month);
+	if (sealed.present.size > 0 || readable.size !== records.length)
+		for (const month of monthsFrom(range.from, range.to)) {
+			const id = idOrNull(() => sealed.closeIdOf(bookId, month));
+			if (id === null) continue;
+			if (sealed.present.has(id)) {
+				gaps.add(month);
+				continue;
+			}
+			const under = records.filter((r) => r.recordId === id);
+			const only = under[0];
+			if (
+				under.length > 0 &&
+				(under.length !== 1 ||
+					only === undefined ||
+					readMonthClose(only.opened, { bookId, month }) === null)
+			)
+				gaps.add(month);
+		}
+	return [...gaps].sort((a, b) => a - b);
 }
