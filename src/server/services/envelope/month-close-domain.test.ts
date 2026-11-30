@@ -6,6 +6,9 @@
  * writes against the contract schema that reads it back.
  */
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { MARK_COLLAPSE_AT } from "@retrospend/domain/envelope/close-revise";
 import {
 	computeBook,
 	type EngineInput,
@@ -79,5 +82,24 @@ describe("the summary the domain writes", () => {
 		});
 		expect(monthCloseSummarySchema.parse(s)).toEqual(s);
 		expect(s.links).toEqual({ "c-food": "food" });
+	});
+});
+
+describe("the mark collapse limit", () => {
+	it("the domain's limit is the one budget_dirty_add collapses at, read from the migrations", () => {
+		const dir = join(process.cwd(), "prisma/migrations");
+		const definers = readdirSync(dir)
+			.map((d) => join(dir, d, "migration.sql"))
+			.flatMap((f) => {
+				try {
+					return [readFileSync(f, "utf8")];
+				} catch {
+					return [];
+				}
+			})
+			.filter((sql) => /FUNCTION\s+budget_dirty_add\b/.test(sql));
+		expect(definers).toHaveLength(1);
+		const limit = /IF\s+n\s*>=\s*(\d+)\s+THEN/.exec(definers[0] ?? "");
+		expect(Number(limit?.[1])).toBe(MARK_COLLAPSE_AT);
 	});
 });
