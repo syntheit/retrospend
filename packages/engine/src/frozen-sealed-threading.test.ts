@@ -585,6 +585,27 @@ describe("the device engine entry", () => {
 			expect(await verdict(none)).toBe("dependent");
 		});
 
+		it("the check reads the book several times from one set of sealed values", async () => {
+			const [first, later] = [tagged(1_350_000), tagged(1_300_000)];
+			const seq = sequence([first, later]);
+			const engine = engineOver(worlds().sealed.rows, {
+				sealed: seq.source,
+				entries: [
+					...entries(),
+					queuedMovement(ID(13), {
+						fromEnvelopeId: "dining",
+						toEnvelopeId: "rent",
+						amount: "100",
+						kind: "MOVE",
+					}),
+				],
+			});
+			expect((await engine.discardMovement(ID(11))).kind).toBe("ok");
+			expect(first.loads()).toBeGreaterThan(1);
+			expect(later.loads()).toBe(0);
+			expect(seq.reads()).toBe(1);
+		});
+
 		it("the engine's discardEnvelopeEdit hands the source on to the same check", async () => {
 			// An unsent target edit of Dining, then the move that needs the sealed Left.
 			const edit = entry(ID(10), {
@@ -672,30 +693,35 @@ describe("the device engine entry", () => {
 			).toBeGreaterThan(0);
 		});
 
-		it("the engine's overlay carries it to a queued SET's rebase", async () => {
-			const set = entry(ID(21), {
-				changes: [
-					{
-						table: "budgetMovements",
-						id: ID(21),
-						before: null,
-						after: movementRow(ID(21), {
-							fromEnvelopeId: "dining",
-							toEnvelopeId: null,
-							amount: "50000",
-							kind: "SET",
-						}),
-						target: 5_000_000,
-					},
-				],
-			});
-			const spy = vi.fn(sealedSource());
+		it("the engine's overlay carries it to each queued SET's rebase, one set for all", async () => {
+			const setOf = (n: number) =>
+				entry(ID(n), {
+					changes: [
+						{
+							table: "budgetMovements",
+							id: ID(n),
+							before: null,
+							after: movementRow(ID(n), {
+								fromEnvelopeId: "dining",
+								toEnvelopeId: null,
+								amount: "50000",
+								kind: "SET",
+							}),
+							target: 5_000_000,
+						},
+					],
+				});
+			const [first, later] = [tagged(1_350_000), tagged(1_300_000)];
+			const seq = sequence([first, later]);
 			const engine = engineOver(worlds().sealed.rows, {
-				sealed: spy,
-				entries: [set],
+				sealed: seq.source,
+				entries: [setOf(21), setOf(22)],
 			});
 			await engine.readWithPending(() => null);
-			expect(spy).toHaveBeenCalled();
+			// Each SET's rebase loads the book: both from the one set read at the start.
+			expect(first.loads()).toBe(2);
+			expect(later.loads()).toBe(0);
+			expect(seq.reads()).toBe(1);
 		});
 
 		it("a movement's preview figures load the book through it", async () => {
@@ -726,8 +752,9 @@ describe("the device engine entry", () => {
 		// No write the preview compare takes touches a budget figure yet, so its
 		// figures never read the book; the wiring is checked at the registry call.
 		it("the engine's preview compares build the figures with it", async () => {
-			const source = sealedSource();
-			const engine = engineOver(worlds().sealed.rows, { sealed: source });
+			const [first, later] = [tagged(1_350_000), tagged(1_300_000)];
+			const seq = sequence([first, later]);
+			const engine = engineOver(worlds().sealed.rows, { sealed: seq.source });
 			const none = { changes: [], unchanged: [], unavailable: [] };
 			vi.mocked(deviceFigures).mockClear();
 			await engine.comparePreview(
@@ -749,7 +776,13 @@ describe("the device engine entry", () => {
 			);
 			const built = vi.mocked(deviceFigures).mock.calls;
 			expect(built).toHaveLength(2);
-			for (const [deps] of built) expect(deps?.sealed?.()).toBe(source());
+			// Each compare pins once: reading the figures' source again gives the same set.
+			built.forEach(([deps], i) => {
+				const set = [first, later][i]?.held;
+				expect(deps?.sealed?.()).toBe(set);
+				expect(deps?.sealed?.()).toBe(set);
+			});
+			expect(seq.reads()).toBe(2);
 		});
 
 		it("an envelope edit's month views load the book through it", async () => {
