@@ -9,6 +9,8 @@
  *
  * A failure here means: add the file to EXPECTED with the reason, update the
  * plan's Paths list, and check the device close (PR2 on) honors the new path.
+ * Renaming or moving a listed file trips it too, on purpose: the list is keyed
+ * by file, so update the key with the move.
  *
  * What is searched, by file:
  * - "close-write": `.monthClose.create|createMany|update|updateMany|upsert|
@@ -16,7 +18,10 @@
  *   dynamic `["monthClose"]` delegate.
  * - "book-delete": `budgetBook.delete|deleteMany`. month_close and
  *   budget_movement rows both cascade from the book (schema.prisma, checked
- *   below), so these are the paths that delete closes and PLAN_FUND rows.
+ *   below), so these are paths that delete closes and PLAN_FUND rows.
+ * - "user-delete": `user.delete|deleteMany`. The book cascades from its
+ *   creator (BudgetBook.createdBy, checked below), so deleting a user deletes
+ *   their closes and PLAN_FUND rows too.
  * - "plan-fund-literal": any mention of PLAN_FUND (the kind a row is written
  *   or read with, or the contract's enum).
  * - "plan-fund-call": `planFund` or `fundDelta`, the two functions that build
@@ -53,6 +58,7 @@ const TEST_FILE = /\.test\.tsx?$|test-support\.ts$|\.d\.ts$/;
 type Tag =
 	| "close-write"
 	| "book-delete"
+	| "user-delete"
 	| "plan-fund-literal"
 	| "plan-fund-call";
 
@@ -61,9 +67,13 @@ const PATTERNS: ReadonlyArray<readonly [Tag, RegExp]> = [
 		"close-write",
 		/\.monthClose\s*\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\b/,
 	],
-	["close-write", /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?month_close"?/i],
+	[
+		"close-write",
+		/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+("?public"?\.)?"?month_close"?/i,
+	],
 	["close-write", /\[\s*["'`]monthClose["'`]\s*\]/],
 	["book-delete", /\.budgetBook\s*\.\s*(delete|deleteMany)\b/],
+	["user-delete", /\.user\s*\.\s*(delete|deleteMany)\b/],
 	["plan-fund-literal", /PLAN_FUND/],
 	["plan-fund-call", /\b(planFund|fundDelta)\b/],
 ];
@@ -107,6 +117,8 @@ const EXPECTED: Readonly<Record<string, readonly Tag[]>> = {
 	// Deleting the book cascades to its closes and PLAN_FUND rows.
 	[`${ENV}/setup-undo.service.ts`]: ["book-delete"],
 	[`${ENV}/legacy-migrate.batch.ts`]: ["book-delete", "plan-fund-literal"],
+	// Account deletion: the user's cascade reaches the book, its closes and PLAN_FUND rows.
+	"src/server/services/user-deletion.service.ts": ["user-delete"],
 	// planFund: the close-time batch (also called by setup).
 	[`${ENV}/month-close.service.ts`]: ["plan-fund-call", "plan-fund-literal"],
 	[`${ENV}/book.service.ts`]: ["plan-fund-call"],
@@ -130,9 +142,10 @@ const toRecord = (m: ReadonlyMap<string, readonly Tag[]>) =>
 describe("tripwire: the files that write month_close or PLAN_FUND rows", () => {
 	it("are exactly the files the plan names (a new path fails here: decide it on purpose)", () => {
 		const found = scan(sourceFiles(process.cwd()));
-		expect(toRecord(found)).toEqual(
-			toRecord(new Map(Object.entries(EXPECTED))),
-		);
+		expect(
+			toRecord(found),
+			"a file reaches month_close or PLAN_FUND rows that EXPECTED does not list, or a listed file no longer does (a rename or move of a listed file trips this too, on purpose): update EXPECTED and the plan's Paths list",
+		).toEqual(toRecord(new Map(Object.entries(EXPECTED))));
 	});
 
 	it("the scanner finds each way of writing, so a deleted pattern fails here", () => {
@@ -152,11 +165,20 @@ describe("tripwire: the files that write month_close or PLAN_FUND rows", () => {
 		expect(probe("await tx.$executeRaw`UPDATE month_close SET x = 1`")).toEqual(
 			[["f.ts", ["close-write"]]],
 		);
+		expect(
+			probe("await tx.$executeRaw`UPDATE public.month_close SET x = 1`"),
+		).toEqual([["f.ts", ["close-write"]]]);
+		expect(
+			probe('await tx.$executeRaw`DELETE FROM "public"."month_close"`'),
+		).toEqual([["f.ts", ["close-write"]]]);
 		expect(probe('await tx["monthClose"].update({})')).toEqual([
 			["f.ts", ["close-write"]],
 		]);
 		expect(probe("await tx.budgetBook.delete({ where })")).toEqual([
 			["f.ts", ["book-delete"]],
+		]);
+		expect(probe("await tx.user.delete({ where })")).toEqual([
+			["f.ts", ["user-delete"]],
 		]);
 		expect(probe('const kind = "PLAN_FUND"')).toEqual([
 			["f.ts", ["plan-fund-literal"]],
@@ -178,7 +200,7 @@ describe("tripwire: the files that write month_close or PLAN_FUND rows", () => {
 			expect(files.has(file)).toBe(true);
 	});
 
-	it("month_close and budget_movement rows cascade from the book, so the book deletes above delete them", () => {
+	it("month_close and budget_movement rows cascade from the book, and the book from its creator, so the book and user deletes above delete them", () => {
 		const schema = readFileSync(
 			join(process.cwd(), "prisma/schema.prisma"),
 			"utf8",
@@ -191,5 +213,8 @@ describe("tripwire: the files that write month_close or PLAN_FUND rows", () => {
 			expect(block(model)).toMatch(
 				/book\s+BudgetBook\s+@relation\(fields: \[bookId\], references: \[id\], onDelete: Cascade\)/,
 			);
+		expect(block("BudgetBook")).toMatch(
+			/createdBy\s+User\s+@relation\("BudgetBookCreator", fields: \[createdById\], references: \[id\], onDelete: Cascade\)/,
+		);
 	});
 });
