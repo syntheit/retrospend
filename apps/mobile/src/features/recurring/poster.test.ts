@@ -397,9 +397,7 @@ describe("what stops the poster", () => {
 			autoConfirm: false,
 			templates: [template("t2", { direction: "IN" })],
 		});
-		expect(
-			await runPoster({ api: off.client, outbox: off.outbox }),
-		).toMatchObject({
+		expect(await runPoster({ api: off.client, outbox: off.outbox })).toMatchObject({
 			queued: 0,
 		});
 	});
