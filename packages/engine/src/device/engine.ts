@@ -4,7 +4,7 @@ import { runtimeTimeZone } from "@retrospend/domain/time-zone";
 import { deviceMonthView } from "../budget-figures";
 import { budgetStatus } from "../budget-gate";
 import { NotFoundError } from "../errors";
-import type { SealedFrozenSource } from "../frozen-sealed";
+import { pinSealed, type SealedFrozenSource } from "../frozen-sealed";
 import { MemoryStore } from "../memory-store";
 import {
 	type Change,
@@ -668,9 +668,12 @@ export function createDeviceEngine(
 	}
 
 	/** The budget verdict of the device's month at `at`, as the compare holds it, or null while the budget cannot be read. */
-	async function verdictAt(at: Date): Promise<VerdictView | null> {
+	async function verdictAt(
+		at: Date,
+		sealed: SealedFrozenSource | undefined,
+	): Promise<VerdictView | null> {
 		if (budgetStatus(store) !== "ready") return null;
-		const dto = await deviceMonthView(store, userId, () => at, options.sealed);
+		const dto = await deviceMonthView(store, userId, () => at, sealed);
 		if (!dto) return null;
 		const { verdict } = dto;
 		return {
@@ -707,6 +710,8 @@ export function createDeviceEngine(
 				const settings = store.get("settings", SETTINGS_ID);
 				if (status !== "ready" || !settings) return null;
 				const begun = pullsBegun;
+				// The figures and the verdict are one read: one set of sealed values.
+				const sealed = pinSealed(options.sealed);
 				const known = query.ids.filter((id) => DEVICE_FIGURE_IDS.includes(id));
 				const { readings } = await readDeviceFigures(
 					store,
@@ -714,9 +719,11 @@ export function createDeviceEngine(
 					known,
 					{ ...query.narrowing },
 					() => query.at,
-					options.sealed,
+					sealed,
 				);
-				const verdict = query.verdict ? await verdictAt(query.at) : null;
+				const verdict = query.verdict
+					? await verdictAt(query.at, sealed)
+					: null;
 				// A pull that began during the read changed the rows under it.
 				return pullsBegun !== begun || status !== "ready"
 					? null
@@ -745,11 +752,11 @@ export function createDeviceEngine(
 		};
 	};
 
-	/** Whose book and what instant a queued SET is replayed at. */
+	/** Whose book and what instant a queued SET is replayed at, with the sealed values as of the start of this one operation. */
 	const overlayWho = () => ({
 		userId,
 		now: new Date(now()),
-		sealed: options.sealed,
+		sealed: pinSealed(options.sealed),
 	});
 
 	async function readWithPending<R>(
@@ -856,7 +863,7 @@ export function createDeviceEngine(
 					feature: gate.budgetMoves,
 					userId,
 					now: new Date(now()),
-					sealed: options.sealed,
+					sealed: pinSealed(options.sealed),
 				},
 				op,
 			);
@@ -923,7 +930,7 @@ export function createDeviceEngine(
 					feature: gate.envelopeEdits,
 					userId,
 					now: new Date(now()),
-					sealed: options.sealed,
+					sealed: pinSealed(options.sealed),
 				},
 				op,
 			);
@@ -1006,7 +1013,7 @@ export function createDeviceEngine(
 					entries: options.pending?.entries() ?? [],
 					settledPull,
 					now: () => new Date(now()),
-					sealed: options.sealed,
+					sealed: pinSealed(options.sealed),
 				},
 				op,
 				server,
@@ -1129,7 +1136,7 @@ export function createDeviceEngine(
 					entries: options.pending?.entries() ?? [],
 					settledPull,
 					now: () => new Date(now()),
-					sealed: options.sealed,
+					sealed: pinSealed(options.sealed),
 				},
 				op,
 				server,

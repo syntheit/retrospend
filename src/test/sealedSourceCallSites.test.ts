@@ -13,7 +13,8 @@ import { describe, expect, it } from "vitest";
 // Every non-test call of a function that values the book hands the source on,
 // or is named here with why it need not. The list of call sites is read from
 // the source, so a new caller that forgets the source fails here. This is a
-// tripwire, not proof: the tests above are the behavior.
+// tripwire only, not proof: the behavior is tested in
+// packages/engine/src/frozen-sealed-threading.test.ts.
 describe("every call site of a path that values the book", () => {
 	const SRC = fileURLToPath(
 		new URL("../../packages/engine/src", import.meta.url),
@@ -57,11 +58,18 @@ describe("every call site of a path that values the book", () => {
 		}
 		return out;
 	};
-	/** Files whose calls need not carry the source, and why that is safe. */
+	/**
+	 * Calls that need not carry the source, keyed by file and function. Each
+	 * says why that is safe under AGENTS.md section 6.8: the call cannot reach
+	 * a budget figure, so no sealed value could change its answer.
+	 */
 	const EXEMPT: Record<string, string> = {
-		"account-conformance.ts": "reads netWorth only, a Wealth figure",
-		"transfer-conformance.ts": "reads netWorth only, a Wealth figure",
-		"category-conformance.ts": "reads spent only, not a budget figure",
+		"account-conformance.ts:readDeviceFigures":
+			"reads only netWorth, a Wealth figure that never loads the budget book",
+		"transfer-conformance.ts:readDeviceFigures":
+			"reads only netWorth, a Wealth figure that never loads the budget book",
+		"category-conformance.ts:readDeviceFigures":
+			"reads only spent, a figure that never loads the budget book",
 	};
 
 	it("hands a source on at each one", () => {
@@ -71,7 +79,10 @@ describe("every call site of a path that values the book", () => {
 			const rel = file.slice(SRC.length + 1);
 			for (const name of SINKS)
 				for (const args of calls(text, name))
-					if (!/\bsealed\b/.test(args) && EXEMPT[rel] === undefined)
+					if (
+						!/\bsealed\b/.test(args) &&
+						EXEMPT[`${rel}:${name}`] === undefined
+					)
 						missing.push(
 							`${rel}: ${name}(${args.replace(/\s+/g, " ").trim()})`,
 						);

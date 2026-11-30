@@ -92,6 +92,29 @@ const sealedSource = (): SealedFrozenSource => {
 	]);
 	return () => held;
 };
+/**
+ * A set of sealed values holding usd10 at `minor`, counting its loads: every
+ * load of the book that uses the set asks `idOf` once for the one record.
+ */
+const tagged = (minor: number) => {
+	let loads = 0;
+	const base = sealedOf([[idOf(BOOK, KEY10), opened(payload(KEY10, minor))]]);
+	const held = {
+		...base,
+		idOf: (bookId: string, key: string) => {
+			loads += 1;
+			return base.idOf(bookId, key);
+		},
+	};
+	return { held, loads: () => loads };
+};
+/** A source that answers `sets[i]` on its i-th read (the last one after that), and counts its reads. */
+const sequence = (sets: ReadonlyArray<ReturnType<typeof tagged>>) => {
+	let reads = 0;
+	const source: SealedFrozenSource = () =>
+		(sets[Math.min(reads++, sets.length - 1)] as (typeof sets)[number]).held;
+	return { source, reads: () => reads };
+};
 const none: SealedFrozenSource = () => undefined;
 const storeOf = (rows: ReturnType<typeof worldRows>) =>
 	new MemoryStore({ rows });
@@ -385,21 +408,24 @@ describe("the device engine entry", () => {
 		}
 	});
 
-	it("compare: the verdict's month view is loaded through the source too", async () => {
-		const loads = async (server: () => Promise<VerdictView | null>) => {
-			const spy = vi.fn(sealedSource());
-			await engineOver(worlds().sealed.rows, { sealed: spy }).compare(
+	it("compare: a read's figures and verdict are one read of the source", async () => {
+		const used = async (server: () => Promise<VerdictView | null>) => {
+			const set = tagged(1_350_000);
+			const seq = sequence([set]);
+			await engineOver(worlds().sealed.rows, { sealed: seq.source }).compare(
 				"budget",
 				{},
 				server,
 			);
-			return spy.mock.calls.length;
+			return { reads: seq.reads(), loads: set.loads() };
 		};
-		// The device holds its verdict only when the server gave one; that read is the extra load.
-		const withVerdict = await loads(async () => VERDICT);
-		const without = await loads(async () => null);
-		expect(without).toBeGreaterThan(0);
-		expect(withVerdict).toBeGreaterThan(without);
+		// The device holds its verdict only when the server gave one: that is one
+		// more load of the book, from the same pinned values, not one more read.
+		const withVerdict = await used(async () => VERDICT);
+		const without = await used(async () => null);
+		expect(without.loads).toBeGreaterThan(0);
+		expect(withVerdict.loads).toBeGreaterThan(without.loads);
+		expect(withVerdict.reads).toBe(without.reads);
 	});
 
 	it("bookMovement: the answer's Left before is the sealed number", async () => {
@@ -429,6 +455,34 @@ describe("the device engine entry", () => {
 		expect(await answered(sealedSource())).toBe("booked");
 		expect(await answered()).toBe("refused");
 		expect(await answered(none)).toBe("refused");
+	});
+
+	// A pull can land while a booking runs. The booking reads the book for the
+	// answer's before and after (and the gate), so a source that changes between
+	// reads would value them apart: the assign of 1.00 (100 minor) would then
+	// show a difference other than 100. One operation sees one set; the next one
+	// sees the newer set.
+	it("bookMovement: one booking sees one set, the next booking the newer one", async () => {
+		const [older, newer] = [tagged(1_350_000), tagged(1_300_000)];
+		const seq = sequence([older, newer]);
+		const engine = engineOver(worlds().sealed.rows, { sealed: seq.source });
+		const assign = async () => {
+			const answer = await engine.bookMovement(assignOp(), {
+				budgetMoves: true,
+			});
+			if (answer.kind !== "booked") throw new Error(JSON.stringify(answer));
+			return answer.result.envelopes[0];
+		};
+		const one = await assign();
+		expect(one?.before).toEqual(ars(SEALED));
+		expect(one?.after).toEqual(ars(SEALED + 100));
+		expect(older.loads()).toBeGreaterThanOrEqual(3);
+		expect(newer.loads()).toBe(0);
+		// usd10 at 1,300,000: Left is 20,000,000 - 7,450,000 - 1,300,000.
+		const two = await assign();
+		expect(two?.before).toEqual(ars(11_250_000));
+		expect(two?.after).toEqual(ars(11_250_100));
+		expect(seq.reads()).toBe(2);
 	});
 
 	it("bookMovement cover: the source's Left before is the sealed number", async () => {
@@ -465,8 +519,9 @@ describe("the device engine entry", () => {
 		// A target's answer (its need is target less Assigned) does not move with a
 		// value, so the loads are counted: the gate, the write's state before and
 		// after, and the dry run's month view before and after. Dropping the
-		// source at any of them lowers the count.
-		it("setTarget: all five loads of the book go through the source", async () => {
+		// source at any of them lowers the count. The first set serves all five,
+		// though the source would answer another set on a second read.
+		it("setTarget: all five loads of the book use the one set the source gave first", async () => {
 			const op: EnvelopeOp = {
 				kind: "setTarget",
 				body: {
@@ -481,9 +536,12 @@ describe("the device engine entry", () => {
 					},
 				},
 			};
-			const spy = vi.fn(sealedSource());
-			await booked(op, spy);
-			expect(spy).toHaveBeenCalledTimes(5);
+			const [first, later] = [tagged(1_350_000), tagged(1_300_000)];
+			const seq = sequence([first, later]);
+			await booked(op, seq.source);
+			expect(first.loads()).toBe(5);
+			expect(later.loads()).toBe(0);
+			expect(seq.reads()).toBe(1);
 		});
 
 		it("updateEnvelope: the touched envelope's Left before is the sealed number", async () => {
@@ -642,8 +700,8 @@ describe("the device engine entry", () => {
 
 		it("a movement's preview figures load the book through it", async () => {
 			const store = storeOf(worlds().sealed.rows);
-			const who = { userId: USER, now: NOW };
 			const spy = vi.fn(sealedSource());
+			const who = { userId: USER, now: NOW, sealed: spy };
 			const verdict = await previewVerdict(
 				{
 					store,
@@ -691,7 +749,7 @@ describe("the device engine entry", () => {
 			);
 			const built = vi.mocked(deviceFigures).mock.calls;
 			expect(built).toHaveLength(2);
-			for (const [deps] of built) expect(deps?.sealed).toBe(source);
+			for (const [deps] of built) expect(deps?.sealed?.()).toBe(source());
 		});
 
 		it("an envelope edit's month views load the book through it", async () => {
