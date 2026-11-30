@@ -21,6 +21,22 @@ export const VAULT_ENTITIES = {
 	 * valued at in the book currency, kept so a rate rewrite never moves it.
 	 */
 	frozenValue: { entity: 2, collectionId: "frozen-values" },
+	/**
+	 * A month close (engine month-close-records.ts): the numbers a month ended
+	 * with, sealed so the device that closes it never sends an amount. Its id
+	 * is derived (month-close.ts), and the vault's insert-if-absent is the
+	 * compare-and-swap between two devices that close the same month.
+	 */
+	monthClose: { entity: 3, collectionId: "month-closes" },
+	/** The acknowledgement of a close ("Done"): its own record, so a tap never races a revision. */
+	monthCloseAck: { entity: 4, collectionId: "month-close-acks" },
+	/**
+	 * A budget movement row. Schema version 1 is the PLAN_FUND row a close-time
+	 * funding batch writes under derived ids (month-close.ts); the other kinds
+	 * are the K9 client's and take client ids, with their payload in a later
+	 * schema version.
+	 */
+	budgetMovement: { entity: 5, collectionId: "budget-movements" },
 } as const;
 
 export type VaultEntityName = keyof typeof VAULT_ENTITIES;

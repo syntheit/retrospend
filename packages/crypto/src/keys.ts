@@ -80,6 +80,8 @@ export const SUBKEY_RECOVERY_WRAP = 1;
 export const SUBKEY_RECOVERY_AUTH = 2;
 /** The key that names frozen values (frozen-values.ts); the id is never reused for another key. */
 export const SUBKEY_FROZEN_VALUE_ID = 1;
+/** The key that names month closes, acks and plan funding records (month-close.ts); never reused for another key. */
+export const SUBKEY_MONTH_CLOSE_ID = 2;
 
 export const SYMMETRIC_ROLES = [
 	"ak-password",
@@ -188,6 +190,25 @@ export function frozenValueIdKey(
 ): Uint8Array {
 	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
 	return p.kdfDerive(accountKey, SUBKEY_FROZEN_VALUE_ID, CONTEXT_ACCOUNT);
+}
+
+/**
+ * The key that names month closes, their acknowledgements and the plan funding
+ * records: the same on every device that holds the account key, and not the
+ * frozen value key (a different subkey id), so a frozen value id and a close
+ * id can never be related. One key for the whole family; each id kind leads
+ * its tuple with its own label (month-close.ts), so the kinds stay apart. It
+ * derives from AK, so a future AK rotation must re-key these ids (or carry the
+ * old id key): otherwise every sealed close reads as missing, the device
+ * closes the months again from today's rules, and its first-close insert
+ * conflicts with every record already in the vault.
+ */
+export function monthCloseIdKey(
+	p: Primitives,
+	accountKey: Uint8Array,
+): Uint8Array {
+	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
+	return p.kdfDerive(accountKey, SUBKEY_MONTH_CLOSE_ID, CONTEXT_ACCOUNT);
 }
 
 export function masterSubkeys(p: Primitives, masterKey: Uint8Array) {

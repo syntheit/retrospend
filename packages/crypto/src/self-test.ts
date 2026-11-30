@@ -24,6 +24,7 @@ import {
 	fingerprintPhrase,
 	frozenValueIdKey,
 	masterSubkeys,
+	monthCloseIdKey,
 	type PublicRole,
 	parseRecoveryKey,
 	recoverySubkeys,
@@ -32,6 +33,12 @@ import {
 	unwrapKey,
 	wrapKeyWithNonce,
 } from "./keys";
+import {
+	monthCloseAckId,
+	monthCloseId,
+	planFundBatchId,
+	planFundRowId,
+} from "./month-close";
 import type { Primitives } from "./primitives";
 import { unwrapKeyFromPublic } from "./public-wraps";
 
@@ -275,6 +282,23 @@ function runKeyTests(p: Primitives, check: Check): void {
 			() => frozenValueId(p, fromHex(frozen.idKey), v.bookId, v.key),
 			v.id,
 		);
+	}
+	const month = keyVectors.monthClose;
+	check(
+		"month close id key",
+		() => toHex(monthCloseIdKey(p, fromHex(month.accountKey))),
+		month.idKey,
+	);
+	for (const v of month.ids) {
+		const key = fromHex(month.idKey);
+		const derive = () => {
+			if (v.label === "close") return monthCloseId(p, key, v.bookId, v.month);
+			if (v.label === "ack") return monthCloseAckId(p, key, v.bookId, v.month);
+			return "envelopeId" in v && typeof v.envelopeId === "string"
+				? planFundRowId(p, key, v.bookId, v.month, v.envelopeId)
+				: planFundBatchId(p, key, v.bookId, v.month);
+		};
+		check(`month close id: ${v.name}`, derive, v.id);
 	}
 	for (const [bytes, words] of Object.entries(keyVectors.proquint)) {
 		check(
