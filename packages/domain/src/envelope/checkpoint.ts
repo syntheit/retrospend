@@ -76,9 +76,10 @@ export function checkpointAt(
 /**
  * Fingerprints of the fully loaded inputs (shares, Wealth moves, splits
  * effects) up to and including each month, oldest first: a prefix hash, so
- * one pass gives every month's value. `hash` is any stable string hash: the
- * server stores sha256 base64url prints, a device compares its own (they
- * never leave it).
+ * one pass gives every month's value. `hash` is any stable string hash. Both
+ * sides use sha256 base64url (the server's node:crypto and the pure
+ * `sha256Base64url` in ../sha256 agree), so a device close stores the same
+ * print as the server's for the same rows.
  */
 export function fingerprintsWith(
 	hash: (s: string) => string,

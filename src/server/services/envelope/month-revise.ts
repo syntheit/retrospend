@@ -25,26 +25,24 @@ import { addDays, addMonths } from "@retrospend/domain/envelope/calendar";
 import {
 	type BookState,
 	computeBook,
-	sumLeft,
 } from "@retrospend/domain/envelope/engine";
+import {
+	closeCheckpoint,
+	closeSummary,
+	effectToday,
+	type MonthCloseSummary,
+	summaryDiffers,
+} from "@retrospend/domain/envelope/month-close";
 import {
 	isoDateIn,
 	monthRange,
 	startDayFor,
 } from "@retrospend/domain/envelope/months";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
-import type { MonthCloseSummary } from "~/lib/schemas/envelope";
 import type { Prisma } from "~prisma";
-import {
-	checkpointAt,
-	type StoredCheckpoint,
-	summaryDiffers,
-	toEngineCheckpoint,
-} from "./checkpoint";
-import type { CloseRow, Recalc } from "./close-rows";
+import type { StoredCheckpoint } from "./checkpoint";
+import type { CloseRow } from "./close-rows";
 import { type LoadedBook, loadBook, monthStartInstant } from "./inputs";
-import { approximateThrough, missingThrough } from "./load-state";
-import { closeSummary } from "./month-close";
 
 type Tx = Prisma.TransactionClient;
 
@@ -88,11 +86,7 @@ function summaryOf(c: Ctx, month: MonthKey): MonthCloseSummary {
 }
 
 function checkpointOf(c: Ctx, month: MonthKey): StoredCheckpoint {
-	return checkpointAt(c.state, month, {
-		missingRates: missingThrough(c.loaded, month),
-		approximate: approximateThrough(c.loaded, month),
-		print: c.loaded.prints.get(month) ?? "",
-	});
+	return closeCheckpoint(c.loaded, c.state, month);
 }
 
 /** Whether a change made on `changedOn` (book-zone day) falls in `month`'s late window. */
@@ -133,37 +127,6 @@ async function lateCount(c: Ctx, row: CloseRow): Promise<number> {
 	});
 }
 
-/** Today's Left per envelope and To assign, from a given state. */
-function today(state: BookState) {
-	const c = state.currentMonth;
-	const left = new Map<string, number>();
-	for (const [id, r] of state.month(c).envelopes) left.set(id, r.left);
-	return { left, toAssign: state.toAssign(c).total, total: sumLeft(state, c) };
-}
-
-/** The effect on today's numbers of what changed before the stale checkpoint. */
-function effectToday(
-	c: Ctx,
-	stale: StoredCheckpoint | null,
-	earliestMonth: MonthKey,
-): Recalc | null {
-	if (!stale || stale.month >= c.loaded.input.currentMonth) return null;
-	const before = today(
-		computeBook({ ...c.loaded.input, checkpoint: toEngineCheckpoint(stale) }),
-	);
-	const after = today(c.state);
-	const envelopes = [...after.left]
-		.map(([id, v]) => ({ id, delta: v - (before.left.get(id) ?? 0) }))
-		.filter((e) => e.delta !== 0);
-	return {
-		changeId: randomUUID(),
-		at: c.now.toISOString(),
-		earliestMonth,
-		toAssign: after.toAssign - before.toAssign,
-		envelopes,
-	};
-}
-
 async function revise(
 	c: Ctx,
 	rows: readonly CloseRow[],
@@ -177,11 +140,14 @@ async function revise(
 	const after = changed.filter((x) => x.moved && !lateOnly(c, x.r.month));
 	const recalc =
 		after.length > 0
-			? effectToday(
-					c,
-					rows.at(-1)?.checkpoint ?? null,
-					after[0]?.r.month ?? from,
-				)
+			? effectToday({
+					input: c.loaded.input,
+					state: c.state,
+					stale: rows.at(-1)?.checkpoint ?? null,
+					earliestMonth: after[0]?.r.month ?? from,
+					changeId: randomUUID(),
+					at: c.now.toISOString(),
+				})
 			: null;
 	const out = { late: [] as MonthKey[], revised: [] as MonthKey[] };
 	for (const { r, next, moved } of changed) {

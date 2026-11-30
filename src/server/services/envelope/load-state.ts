@@ -17,9 +17,7 @@ import type {
 import type { Prisma } from "~prisma";
 
 export {
-	approximateThrough,
 	closedRulesOf,
-	missingThrough,
 	staleMarkOf,
 	uniqueApproximate,
 	uniqueMissing,

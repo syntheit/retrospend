@@ -1,20 +1,21 @@
 /**
  * Engine checkpoints on the server (SPEC §5.13, D62): what a checkpoint holds
  * and how it is picked live in @retrospend/domain/envelope/checkpoint, shared
- * with devices. Here: the stored JSON's schema, the sha256 fingerprints the
- * month_close rows carry, and how two close summaries compare.
+ * with devices, and so is how two close summaries compare (envelope/month-close).
+ * Here: the stored JSON's schema and the sha256 fingerprints the month_close
+ * rows carry.
  */
 import { createHash } from "node:crypto";
 import { fingerprintsWith } from "@retrospend/domain/envelope/checkpoint";
 import type { EngineInput } from "@retrospend/domain/envelope/engine";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { z } from "zod";
-import type { MonthCloseSummary } from "~/lib/schemas/envelope";
 
 export {
 	checkpointAt,
 	toEngineCheckpoint,
 } from "@retrospend/domain/envelope/checkpoint";
+export { summaryDiffers } from "@retrospend/domain/envelope/month-close";
 
 const minor = z.number().int();
 
@@ -56,7 +57,12 @@ export function readCheckpoint(json: unknown): StoredCheckpoint | null {
 	return parsed.success ? parsed.data : null;
 }
 
-/** The one digest of the stored prints: the loader (inputs.ts) and `fingerprints` both use it, so a change here is a change to every month_close print. */
+/**
+ * The one digest of the stored prints on the server: the loader (inputs.ts) and
+ * `fingerprints` both use it, so a change here is a change to every month_close
+ * print. node:crypto for speed; @retrospend/domain/sha256 is the same digest in
+ * plain JavaScript for devices, and a test holds the two equal.
+ */
 export const sha256 = (s: string) =>
 	createHash("sha256").update(s).digest("base64url");
 
@@ -66,36 +72,4 @@ export function fingerprints(
 	months: readonly MonthKey[],
 ): Map<MonthKey, string> {
 	return fingerprintsWith(sha256, input, months);
-}
-
-/** True when two summaries of one month differ in any amount or rule. */
-export function summaryDiffers(
-	a: MonthCloseSummary,
-	b: MonthCloseSummary,
-): boolean {
-	return summaryKey(a) !== summaryKey(b);
-}
-
-function summaryKey(s: MonthCloseSummary): string {
-	const envelopes = s.envelopes
-		.filter(
-			(e) =>
-				e.carryIn !== 0 || e.assigned !== 0 || e.activity !== 0 || e.left !== 0,
-		)
-		.map(
-			(e) =>
-				`${e.id}:${e.carryIn}:${e.assigned}:${e.activity}:${e.left}:${e.carried}:${e.returned}:${e.swept}:${e.overspent}:${e.sweepToId ?? ""}`,
-		)
-		.sort();
-	const held = s.held
-		.map((h) => `${h.counterparty}:${h.currency}:${h.native}:${h.held}`)
-		.sort();
-	return [
-		s.moneyIn,
-		s.assigned,
-		s.overspent,
-		s.returned,
-		envelopes.join(","),
-		held.join(","),
-	].join("|");
 }
