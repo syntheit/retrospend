@@ -482,8 +482,9 @@ describe("closeCheckpoint", () => {
 	const sepRate = { ...augRate, date: "2026-09-05", rowId: "e-s" };
 	const loaded: Pick<
 		LoadedBook,
-		"missingRates" | "approximate" | "periods" | "prints"
+		"missingRates" | "approximate" | "periods" | "prints" | "checkpoint"
 	> = {
+		checkpoint: null,
 		missingRates: [augRate, sepRate],
 		approximate: [
 			{ rowId: "e-a", date: "2026-08-20" },
@@ -511,6 +512,42 @@ describe("closeCheckpoint", () => {
 		expect(cp.missingRates).toEqual([augRate, sepRate]);
 		expect(cp.approximate).toHaveLength(2);
 		expect(cp.print).toBe("");
+	});
+
+	// A pass that started at August's checkpoint loaded only September on:
+	// what it valued finds September's gap, and August's gap is only in the
+	// checkpoint it started from. The close it writes keeps both.
+	describe("a pass that started from a cached checkpoint", () => {
+		const startedFrom = checkpointAt(state, AUG, {
+			missingRates: [augRate],
+			approximate: [{ rowId: "e-a", date: "2026-08-20" }],
+			print: "print-aug",
+		});
+		const later: typeof loaded = {
+			...loaded,
+			checkpoint: startedFrom,
+			missingRates: [sepRate],
+			approximate: [{ rowId: "e-s", date: "2026-09-05" }],
+		};
+
+		it("keeps the missing and approximate rows from before the cut", () => {
+			const cp = closeCheckpoint(later, state, SEP);
+			expect(cp.missingRates).toEqual([augRate, sepRate]);
+			expect(cp.approximate).toEqual([
+				{ rowId: "e-a", date: "2026-08-20" },
+				{ rowId: "e-s", date: "2026-09-05" },
+			]);
+		});
+
+		it("is the checkpoint a pass from the start writes, when the loader already merged the cut's rows", () => {
+			const merged = closeCheckpoint(
+				{ ...later, missingRates: [augRate, sepRate] },
+				state,
+				SEP,
+			);
+			expect(merged).toEqual(closeCheckpoint(later, state, SEP));
+			expect(merged).toEqual(closeCheckpoint(loaded, state, SEP));
+		});
 	});
 });
 
