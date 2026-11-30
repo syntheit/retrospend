@@ -64,6 +64,27 @@ function funding(w: World, rows: Awaited<ReturnType<typeof planFundRows>>) {
 	]);
 }
 
+/** Sets a Monthly Set aside target of `minor` centavos on an envelope, at the frozen instant `at`. */
+function setTarget(
+	w: World,
+	at: string,
+	name: "Dining" | "Rent",
+	minor: number,
+) {
+	vi.setSystemTime(new Date(at));
+	return forUser(w.userId).apply(setTargetMutation, {
+		id: randomUUID(),
+		envelopeId: w.env[name] as string,
+		kind: "MONTHLY",
+		target: {
+			kind: "MONTHLY",
+			amountMinor: minor,
+			mode: "SET_ASIDE",
+			cadence: "MONTH",
+		},
+	});
+}
+
 describe("a Limits book funds each month from its targets", () => {
 	it("setup funds October in one batch: Rent 40,000,000 and Dining 20,000,000, To assign 40,000,000", async () => {
 		const w = await limitsBook();
@@ -125,8 +146,10 @@ describe("a Limits book funds each month from its targets", () => {
 
 describe("planFundFrom: a switch to Limits funds from the next month", () => {
 	it("switched Oct 11: October gets no funding, November's first read funds it, planFundFrom stays 202611, December funds again", async () => {
-		// A Flex book: its setup assigned the targets once (ASSIGN rows), and no month is plan funded.
-		const w = await arsWorld({ targets: TARGETS });
+		// A Flex book with the two targets set on Oct 2 and nothing assigned: October has needs, but Flex plan funds no month.
+		const w = await arsWorld();
+		await setTarget(w, "2026-10-02T15:00:00Z", "Rent", TARGETS.Rent);
+		await setTarget(w, "2026-10-02T15:00:00Z", "Dining", TARGETS.Dining);
 		expect(await planFundRows(w)).toEqual([]);
 		vi.setSystemTime(new Date("2026-10-11T15:00:00Z"));
 		await forUser(w.userId).apply(setStyleMutation, {
@@ -142,7 +165,7 @@ describe("planFundFrom: a switch to Limits funds from the next month", () => {
 			planFundFrom: 202611,
 		});
 
-		// Before planFundFrom: any number of October reads fund nothing. Setup of a Flex book assigned the targets as ASSIGN rows (60,000,000), so To assign is 40,000,000 and stays.
+		// Before planFundFrom: any number of October reads fund nothing, though October has 60,000,000 of needs, and To assign stays whole.
 		for (const day of ["12", "20", "31"])
 			expect(
 				(await closeAt(w, new Date(`2026-10-${day}T15:00:00Z`))).funded,
@@ -153,7 +176,7 @@ describe("planFundFrom: a switch to Limits funds from the next month", () => {
 			undefined,
 			new Date("2026-10-31T15:00:00Z"),
 		);
-		expect(oct?.toAssign.amount.minor).toBe(40_000_000);
+		expect(oct?.toAssign.amount.minor).toBe(100_000_000);
 
 		// From planFundFrom on: November funds on its first read, once. October's 60,000,000 returns (Return since the switch), so To assign is 100,000,000 - 60,000,000 (Oct) - 60,000,000 (Nov) + 60,000,000.
 		const nov = new Date("2026-11-02T15:00:00Z");
@@ -187,21 +210,7 @@ describe("a month with zero PLAN_FUND rows funds mid-month when a need appears",
 		expect((await closeAt(w, new Date("2026-10-05T15:00:00Z"))).funded).toBe(0);
 		expect(await planFundRows(w)).toEqual([]);
 
-		const setDining = (at: string, name: "Dining" | "Rent", minor: number) => {
-			vi.setSystemTime(new Date(at));
-			return forUser(w.userId).apply(setTargetMutation, {
-				id: randomUUID(),
-				envelopeId: w.env[name] as string,
-				kind: "MONTHLY",
-				target: {
-					kind: "MONTHLY",
-					amountMinor: minor,
-					mode: "SET_ASIDE",
-					cadence: "MONTH",
-				},
-			});
-		};
-		await setDining("2026-10-06T15:00:00Z", "Dining", 20_000_000);
+		await setTarget(w, "2026-10-06T15:00:00Z", "Dining", 20_000_000);
 		// The edit itself funds nothing: funding waits for the next read.
 		expect(await planFundRows(w)).toEqual([]);
 		const next = await closeAt(w, new Date("2026-10-07T15:00:00Z"));
@@ -218,7 +227,7 @@ describe("a month with zero PLAN_FUND rows funds mid-month when a need appears",
 		expect(m?.toAssign.amount.minor).toBe(80_000_000);
 
 		// October now has a PLAN_FUND row, so a target set after it is not funded this month.
-		await setDining("2026-10-08T15:00:00Z", "Rent", 40_000_000);
+		await setTarget(w, "2026-10-08T15:00:00Z", "Rent", 40_000_000);
 		expect((await closeAt(w, new Date("2026-10-09T15:00:00Z"))).funded).toBe(0);
 		expect(funding(w, await planFundRows(w, 202610))).toEqual([
 			["Dining", 20_000_000],
