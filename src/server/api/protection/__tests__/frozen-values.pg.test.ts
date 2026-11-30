@@ -288,12 +288,13 @@ describe("a protected account", () => {
 
 		const { refusedProcedures, refusedRoutes } = await callEverything(account);
 
+		expect(await valueRows(account.bookId)).toEqual([]);
+		expect(freezeCalls()).toEqual(NO_FREEZE_CALLS);
+
 		// The sweep ran and was refused almost everywhere (walk.test.ts pins
 		// the exact sets); these counts only show it was not an empty sweep.
 		expect(refusedProcedures.length).toBeGreaterThan(300);
 		expect(refusedRoutes.length).toBeGreaterThan(300);
-		expect(await valueRows(account.bookId)).toEqual([]);
-		expect(freezeCalls()).toEqual(NO_FREEZE_CALLS);
 
 		// A call that deleted the account or its rows would make the empty
 		// table above mean nothing.
