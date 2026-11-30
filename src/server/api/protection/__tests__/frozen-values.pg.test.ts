@@ -36,9 +36,11 @@
  * booked value, in an ARS book valued at blue 1,500 ARS per USD dated before
  * the row: 10 x 1,500 = ARS 15,000.00 = 1,500,000 minor, exact.
  */
+import { request as httpsRequest } from "node:https";
 import { contract, listContractRoutes } from "@retrospend/api-contract";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { env } from "~/env";
 import { problemCode } from "~/server/api/error-formatter";
 import { appRouter, createCaller } from "~/server/api/root";
 import { createTRPCContext } from "~/server/api/trpc";
@@ -49,6 +51,7 @@ import {
 } from "~/server/api/v1/core/__tests__/harness";
 import { setupInput } from "~/server/services/envelope/__tests__/pg-fixture";
 import { freeze, freezeValues } from "~/server/services/envelope/load-state";
+import { enabledTransports, pushConfig } from "~/server/services/push/config";
 import { runFreeze } from "~/server/services/sync/budget-block";
 import {
 	startClock,
@@ -62,6 +65,50 @@ vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
 	cookies: async () => ({ get: () => undefined }),
 }));
+
+// Nothing may leave the machine: with valid inputs on every route, a sample
+// could register a push device or a webhook, or reach a service URL. The push
+// senders are off without their settings and the webhook and push workers do
+// not run in a test process; this makes it a failure, not an assumption.
+// fetch is replaced in beforeAll; the node http, https and http2 clients
+// (webhooks, web push and APNs send through them) are replaced here.
+const outbound = vi.hoisted(() => {
+	const seen = { fetchHosts: [] as string[], clients: [] as string[] };
+	const blockClient = (name: string) => () => {
+		seen.clients.push(name);
+		throw new Error("outbound traffic is blocked in this test");
+	};
+	return { ...seen, blockClient };
+});
+vi.mock("node:http", async (importOriginal) => {
+	const real = await importOriginal<Record<string, unknown>>();
+	const blocked = outbound.blockClient("node:http");
+	return {
+		...real,
+		request: blocked,
+		get: blocked,
+		default: { ...(real.default as object), request: blocked, get: blocked },
+	};
+});
+vi.mock("node:https", async (importOriginal) => {
+	const real = await importOriginal<Record<string, unknown>>();
+	const blocked = outbound.blockClient("node:https");
+	return {
+		...real,
+		request: blocked,
+		get: blocked,
+		default: { ...(real.default as object), request: blocked, get: blocked },
+	};
+});
+vi.mock("node:http2", async (importOriginal) => {
+	const real = await importOriginal<Record<string, unknown>>();
+	const blocked = outbound.blockClient("node:http2");
+	return {
+		...real,
+		connect: blocked,
+		default: { ...(real.default as object), connect: blocked },
+	};
+});
 
 // The real functions, watched. A call of the wrapper counts even when it has
 // nothing to write, so a reach is caught before it depends on the data.
@@ -90,11 +137,22 @@ const spyRunFreeze = vi.mocked(runFreeze);
 
 let owner: Client;
 beforeAll(async () => {
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		const url =
+			typeof input === "string"
+				? input
+				: input instanceof URL
+					? input.href
+					: input.url;
+		outbound.fetchHosts.push(new URL(url).hostname);
+		throw new TypeError("outbound traffic is blocked in this test");
+	});
 	await startClock();
 	owner = new Client({ connectionString: process.env.DATABASE_URL });
 	await owner.connect();
 });
 afterAll(async () => {
+	vi.unstubAllGlobals();
 	await owner.end();
 	await stopClock();
 });
@@ -458,9 +516,12 @@ function reason(names: readonly string[], why: string) {
 }
 
 /**
- * Budget names that are valid calls on the seed and still never reach
- * freezing, each with why. Keyed by exact name: an entry that does start to
- * freeze, or that no longer exists, fails the test.
+ * Budget names whose call, on this seed, did not reach freezing, each with
+ * what is known. "Traced" means read in the code; "not reached" means only
+ * that the call answered on this seed without freezing. This list is
+ * anti-shrink bookkeeping, not a safety claim: the second sweep below refuses
+ * every budget name whether it is listed or not, and an entry that does start
+ * to freeze, or that no longer exists, fails the first test.
  */
 const QUIET_BUDGET: Record<string, string> = {
 	...reason(
@@ -476,22 +537,32 @@ const QUIET_BUDGET: Record<string, string> = {
 			"DELETE /budget/rules/{id}",
 			"POST /budget/rules/reorder",
 		],
-		"rule rows only: rule-crud.service takes no book snapshot except in applyRuleToMonth, which is not listed here",
+		"traced: rule-crud.service.ts list, create, update, reorder and archive take no book snapshot; only applyRuleToMonth does, and it is not listed",
 	),
 	...reason(
 		[
 			"envelope.pause",
 			"envelope.resume",
-			"envelope.dismissMigrationNotice",
-			"envelope.acknowledgeMonth",
-			"envelope.setGroupTarget",
 			"POST /budget/pause",
 			"POST /budget/resume",
-			"POST /budget/migration/dismiss",
-			"POST /budget/months/acknowledge",
-			"GET /budget/migration",
 		],
-		"book, month-close and group rows only: findPersonalBook or requireBook, never loadBook",
+		"traced: style.service.ts pauseBook and resumeBook go through lockedBook (findPersonalBook and the book lock), then one book update; no loadBook",
+	),
+	...reason(
+		["envelope.acknowledgeMonth", "POST /budget/months/acknowledge"],
+		"traced: summary.service.ts acknowledgeMonth reads the book and its month_close row; it does not call ensureMonthsClosed, which can reach loadBook through closeAndRevise (month-close.service.ts:167). The call was answered not found on this seed",
+	),
+	...reason(
+		["envelope.setGroupTarget"],
+		"traced: group.service.ts setGroupTarget uses requireBook and the group row; no loadBook",
+	),
+	...reason(
+		[
+			"envelope.dismissMigrationNotice",
+			"GET /budget/migration",
+			"POST /budget/migration/dismiss",
+		],
+		"not reached on this seed: answered ok without freezing; not traced to the end. The legacy migration verifies through loadBook (legacy-migrate.service.ts:329), and a seed that needs it was not built",
 	),
 	...reason(
 		[
@@ -502,7 +573,7 @@ const QUIET_BUDGET: Record<string, string> = {
 			"GET /budget/hidden-rows",
 			"GET /budget/export",
 		],
-		"reads stored rows (a closed month's summary, hidden rows, the export files) and values nothing",
+		"not reached on this seed: answered ok without freezing. envelope-export.ts and hidden-rows.ts were traced (no loadBook or freeze); the month summary was not traced beyond its own rows, and a seed with a closed month was not built",
 	),
 	...reason(
 		[
@@ -516,13 +587,28 @@ const QUIET_BUDGET: Record<string, string> = {
 			"GET /budget/payoff-projection",
 			"GET /budget/debts/{liabilityId}/interest-estimate",
 		],
-		"debt.service works on the payoff plan and debt terms rows through requireBook, never loadBook",
+		"traced for debt.service.ts: it imports no loadBook or freeze and works through requireBook on the plan and terms rows; the read-only projections answered ok without freezing and were not traced further",
 	),
 	...reason(
 		["envelope.setupPreset", "GET /budget/setup-preset"],
-		"refuses an account that has a book; for one without a book there is no book to freeze for, and its recentSpending uses no Valuer",
+		"not reached on this seed: answered 409 because a book exists. With no book there is no book to freeze for; its recentSpending was not traced",
 	),
 };
+
+// Timeouts are 2.5 times what the slowest of `pnpm test:pg` and
+// `pnpm test:pg:sealed` took with the two running side by side on one
+// Postgres (each 425 s for the file): discovery 121 s, the per-route protected
+// pass 41 s, the one-account sweep 250 s, a twin 1.4 s.
+describe("the outbound guard", () => {
+	it("catches fetch, https and http2 calls, so the check at the end can fail", async () => {
+		await expect(fetch("https://example.com/x")).rejects.toThrow("blocked");
+		expect(() => httpsRequest("https://example.com/x")).toThrow("blocked");
+		expect(outbound.fetchHosts).toEqual(["example.com"]);
+		expect(outbound.clients).toEqual(["node:https"]);
+		outbound.fetchHosts.length = 0;
+		outbound.clients.length = 0;
+	});
+});
 
 describe("an unprotected twin freezes (so the checks below can fail)", () => {
 	const ROWS = [
@@ -571,7 +657,7 @@ describe("an unprotected twin freezes (so the checks below can fail)", () => {
 		);
 		for (const name of Object.keys(QUIET_BUDGET))
 			expect(allNames, name).toContain(name);
-	}, 900_000);
+	}, 360_000);
 });
 
 describe("a protected account", () => {
@@ -597,7 +683,7 @@ describe("a protected account", () => {
 				wrong.push(`${name}: rows were frozen`);
 		});
 		expect(wrong.sort()).toEqual([]);
-	}, 900_000);
+	}, 120_000);
 
 	it("freezes nothing when one account calls every procedure and every route with valid input", async () => {
 		const account = await seeded();
@@ -627,5 +713,24 @@ describe("a protected account", () => {
 		expect(
 			await adminDb.expense.count({ where: { userId: account.userId } }),
 		).toBe(expenses);
-	}, 900_000);
+	}, 640_000);
+});
+
+describe("outbound traffic", () => {
+	it("has no push sender configured in this environment", () => {
+		expect(enabledTransports(pushConfig())).toEqual([]);
+	});
+
+	it("never tried to leave the machine across every sweep above", () => {
+		// The sidecar's own address is the one a route may try (the health
+		// checks); the stub refused it too, so it never connected.
+		const own = new Set([
+			"localhost",
+			"127.0.0.1",
+			"[::1]",
+			new URL(env.SIDECAR_URL).hostname,
+		]);
+		expect(outbound.clients).toEqual([]);
+		expect(outbound.fetchHosts.filter((host) => !own.has(host))).toEqual([]);
+	});
 });
