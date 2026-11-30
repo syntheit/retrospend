@@ -27,7 +27,7 @@ export interface BudgetBookRow extends WithId {
 	/**
 	 * A Limits book funds from this month on (a switch to Limits funds from the
 	 * next month, SPEC §4.4); null funds every month. The month close reads it
-	 * to know whether the current month still needs its PLAN_FUND rows.
+	 * to know whether the current month still needs its funding rows.
 	 */
 	readonly planFundFrom: number | null;
 }

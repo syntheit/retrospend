@@ -42,6 +42,16 @@ export type {
 	LegRow,
 	SnapshotRow,
 } from "./accounts";
+export {
+	type BookCloseRequest,
+	bookMonthClose,
+	type ChangeMark,
+	CloseNotSettled,
+	type CloseUpdate,
+	type FundingSet,
+	type MonthClosePass,
+	type MonthCloseRecord,
+} from "./book-close";
 export type {
 	AccountTerms,
 	BookPeriodRow,

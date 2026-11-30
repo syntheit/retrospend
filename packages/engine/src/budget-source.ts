@@ -341,6 +341,18 @@ export function storeBookSource(
 		look?: BudgetLook;
 		/** Opened sealed frozen values; without them the source reads the snapshot alone. */
 		sealed?: SealedFrozenValues;
+		/**
+		 * The closes the book reads its rules from, in place of the store's
+		 * `monthCloses` rows: a month close runs over the closes it was handed
+		 * (sealed ones), never over what a sync left in the table.
+		 */
+		closes?: readonly CloseRowCore[];
+		/**
+		 * The hash of the fingerprints of fully loaded rows. Default: a small
+		 * device hash that is never compared with anything. A close that stores a
+		 * print passes the domain's sha256, so the print equals the server's.
+		 */
+		hash?: (text: string) => string;
 	},
 ): BookSource<BookRowCore, CloseRowCore> {
 	const { userId, pass, sealed } = opts;
@@ -350,7 +362,8 @@ export function storeBookSource(
 	return {
 		book: async () => bookRowOf(db, pass, userId),
 		inputs: (row) => inputsOf(db, pass, row.id, look),
-		closes: async (row) => closeRowsOf(db, pass, row.id),
+		closes: async (row) =>
+			opts.closes ? [...opts.closes] : closeRowsOf(db, pass, row.id),
 		dirtyMarks: async () => [],
 		frozenValues: async (row) => {
 			const kept = new Map(
@@ -385,6 +398,6 @@ export function storeBookSource(
 				checkpointApproximate: [...behind.approximate],
 			};
 		},
-		hash: hashText,
+		hash: opts.hash ?? hashText,
 	};
 }
