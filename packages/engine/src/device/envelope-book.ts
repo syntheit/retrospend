@@ -195,7 +195,8 @@ export async function bookEnvelopeIn(
 }> {
 	const { id, write } = envelopePlanOf(op, who);
 	// The month as the rows are now, then as the write leaves them: the dry run's figures.
-	const month = () => deviceMonthView(tx, who.userId, () => who.now, who.sealed);
+	const month = () =>
+		deviceMonthView(tx, who.userId, () => who.now, who.sealed);
 	const before = await month();
 	const { value, undo } = await recordWrite(tx, id, write);
 	const view = viewOfEdit(before, await month(), op.body.envelopeId);
@@ -305,6 +306,7 @@ export async function answerEnvelopeEdit(
 				const { booked, result, view } = await bookEnvelopeIn(tx, based, {
 					now: deps.now,
 					userId: deps.userId,
+					sealed: deps.sealed,
 					usedIds,
 				});
 				const envelopeBase = baseOf(booked.changes, lane, op.body.envelopeId);

@@ -63,8 +63,8 @@ import type { WriteFn } from "./local-db";
 import {
 	amountCurrency,
 	type MovementMoment,
-	momentOf,
 	minorOf,
+	momentOf,
 	type Parsed,
 	parseBody,
 	stateOf,

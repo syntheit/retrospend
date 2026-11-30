@@ -16,10 +16,7 @@ export function budgetReads(r: Reader) {
 		/** The personal book the device holds, or none. */
 		book: (): TableRows["budgetBooks"] | undefined => r.list("budgetBooks")[0],
 		/** What the movement rules read, as of `now` and of the rows the reader holds (inside a write, the rows it has booked). */
-		movementState: (
-			userId: string,
-			now: Date,
-			sealed?: SealedFrozenSource,
-		) => deviceMovementState(r, userId, now, sealed),
+		movementState: (userId: string, now: Date, sealed?: SealedFrozenSource) =>
+			deviceMovementState(r, userId, now, sealed),
 	};
 }

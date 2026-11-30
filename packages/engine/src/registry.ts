@@ -55,6 +55,7 @@ import {
 	spentRange,
 } from "@retrospend/domain/spent";
 import { BUDGET_FIGURE_IDS, budgetDeviceFigures } from "./budget-figures";
+import type { SealedFrozenSource } from "./frozen-sealed";
 import { INSIGHTS_FIGURE_IDS, insightsFigures } from "./insights-figures";
 import {
 	lookupFor,
@@ -67,7 +68,6 @@ import {
 	settingsOf,
 } from "./pass-reads";
 import type { Reader } from "./port";
-import type { SealedFrozenSource } from "./frozen-sealed";
 
 export interface DeviceFiguresDeps {
 	/**

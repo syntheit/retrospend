@@ -53,7 +53,6 @@ import { FigureUnavailable } from "@retrospend/domain/figures/unavailable";
 import { dec } from "@retrospend/domain/precise-decimal";
 import { BudgetUnreadable, bookOf } from "./budget-book";
 import { budgetStatus } from "./budget-gate";
-import type { SealedFrozenSource } from "./frozen-sealed";
 import {
 	type BudgetLook,
 	closedIncomeRows,
@@ -62,6 +61,7 @@ import {
 	selectedRates,
 	storeBookSource,
 } from "./budget-source";
+import type { SealedFrozenSource } from "./frozen-sealed";
 import { once, readNow, rowsIn } from "./pass-reads";
 import type { Reader } from "./port";
 
@@ -276,18 +276,22 @@ export function budgetDeviceFigures(
 	clock: () => Date,
 	sealed?: SealedFrozenSource,
 ): FigureDefinition<Reader>[] {
-	return createBudgetFigures(deviceBudgetReads(clock, sealed)).map((figure) => ({
-		...figure,
-		compute: async (db, scope, pass) => {
-			if (budgetStatus(db, pass) === "stale") return new FigureUnavailable([]);
-			try {
-				return await figure.compute(db, scope, pass);
-			} catch (error) {
-				if (error instanceof BudgetUnreadable) return new FigureUnavailable([]);
-				throw error;
-			}
-		},
-	}));
+	return createBudgetFigures(deviceBudgetReads(clock, sealed)).map(
+		(figure) => ({
+			...figure,
+			compute: async (db, scope, pass) => {
+				if (budgetStatus(db, pass) === "stale")
+					return new FigureUnavailable([]);
+				try {
+					return await figure.compute(db, scope, pass);
+				} catch (error) {
+					if (error instanceof BudgetUnreadable)
+						return new FigureUnavailable([]);
+					throw error;
+				}
+			},
+		}),
+	);
 }
 
 /**
@@ -304,8 +308,9 @@ export async function deviceMonthView(
 ): Promise<MonthViewDto | null> {
 	if (budgetStatus(db) === "stale") return null;
 	try {
-		return (await monthViewReader(clock, sealed)(db, userId, undefined))?.dto ??
-			null;
+		return (
+			(await monthViewReader(clock, sealed)(db, userId, undefined))?.dto ?? null
+		);
 	} catch (error) {
 		if (error instanceof BudgetUnreadable) return null;
 		throw error;

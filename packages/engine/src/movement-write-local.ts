@@ -45,9 +45,9 @@ import {
 	insertRows,
 	type MovementAnswerRows,
 	type MovementMoment,
-	momentOf,
 	MovementOnlineError,
 	minorOf,
+	momentOf,
 	movementAnswer,
 	type Parsed,
 	parseBody,
@@ -156,18 +156,14 @@ export function moveMoney(input: MoveInput): WriteFn<MovementResult> {
 	return async (r) => {
 		const body = parseBody(moveInputSchema, input);
 		const currency = amountCurrency(r);
-		return moveWith(
-			r,
-			momentOf(input),
-			{
-				id: body.id,
-				month: body.month,
-				from: body.from,
-				to: body.to,
-				amountMinor: minorOf(body.amount, currency),
-				kind: body.kind,
-			},
-		);
+		return moveWith(r, momentOf(input), {
+			id: body.id,
+			month: body.month,
+			from: body.from,
+			to: body.to,
+			amountMinor: minorOf(body.amount, currency),
+			kind: body.kind,
+		});
 	};
 }
 
@@ -176,17 +172,13 @@ export function coverEnvelope(input: CoverInput): WriteFn<MovementResult> {
 	return async (r) => {
 		const body = parseBody(coverInputSchema, input);
 		const currency = amountCurrency(r);
-		return moveWith(
-			r,
-			momentOf(input),
-			{
-				id: body.id,
-				month: body.month,
-				from: body.from,
-				to: body.envelopeId,
-				amountMinor: minorOf(body.amount, currency),
-				kind: "COVER",
-			},
-		);
+		return moveWith(r, momentOf(input), {
+			id: body.id,
+			month: body.month,
+			from: body.from,
+			to: body.envelopeId,
+			amountMinor: minorOf(body.amount, currency),
+			kind: "COVER",
+		});
 	};
 }

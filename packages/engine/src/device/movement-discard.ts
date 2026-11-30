@@ -114,7 +114,12 @@ export async function discardMovement(
 					continue;
 				}
 				for (const change of changesOf(entry)) {
-					const state = await deviceMovementState(tx, who.userId, who.now, who.sealed);
+					const state = await deviceMovementState(
+						tx,
+						who.userId,
+						who.now,
+						who.sealed,
+					);
 					if (!state) {
 						dependents.add(entry.clientId);
 						continue;
