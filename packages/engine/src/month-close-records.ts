@@ -10,9 +10,10 @@
  *   envelopeId, batchId, minor}.
  *
  * Why it is the engine's and not @retrospend/crypto's, where the frozen value
- * payload is: a close carries the contract's summary, whose one owner is
- * `monthCloseSummarySchema` (api-contract close-owed.ts), and the crypto
- * package does not depend on the contract. The ids are crypto's
+ * payload is: a close carries the contract's summary, checkpoint and recalc,
+ * whose one owner is api-contract close-owed.ts (`monthCloseSummarySchema`,
+ * `storedCheckpointSchema`, `monthCloseRecalcSchema`; the server reads its rows
+ * with the same ones), and the crypto package does not depend on the contract. The ids are crypto's
  * (month-close.ts there); the ack rule is the domain's (envelope/month-ack.ts).
  *
  * Each reader is the open-time check: `read*` takes what `openRecord` returned
@@ -28,12 +29,15 @@
  * a record id equals the id derived for its payload (`close-sealed.ts` does it
  * for closes and acks on the read path).
  */
-import { monthCloseSummarySchema } from "@retrospend/api-contract/budget";
+import {
+	monthCloseRecalcSchema,
+	monthCloseSummarySchema,
+	storedCheckpointSchema,
+} from "@retrospend/api-contract/budget";
 import {
 	CryptoError,
 	canonicalJson,
 	isIdText,
-	isIsoDate,
 	isIsoInstant,
 	isMonthKey,
 	type Json,
@@ -111,17 +115,12 @@ type Record_ = { [key: string]: Json };
 const isObject = (v: unknown): v is Fields =>
 	v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** The object when its keys are exactly `required` plus any of `optional`, else null. */
-function withFields(
-	v: unknown,
-	required: readonly string[],
-	optional: readonly string[] = [],
-): Fields | null {
+/** The object when its keys are exactly `required`, else null. */
+function withFields(v: unknown, required: readonly string[]): Fields | null {
 	if (!isObject(v)) return null;
 	const names = Object.keys(v);
 	if (!required.every((n) => names.includes(n))) return null;
-	const allowed = new Set([...required, ...optional]);
-	return names.every((n) => allowed.has(n)) ? v : null;
+	return names.every((n) => required.includes(n)) ? v : null;
 }
 
 const isInt = (v: unknown): v is number =>
@@ -129,117 +128,19 @@ const isInt = (v: unknown): v is number =>
 const isCount = (v: unknown): v is number => isInt(v) && v >= 0;
 const isRevision = (v: unknown): v is number => isInt(v) && v >= 1;
 
-const isMinorMap = (v: unknown): v is Record<string, number> =>
-	isObject(v) && Object.values(v).every(isInt);
-
-const TOTALS = [
-	"fronted",
-	"forgiven",
-	"moneyIn",
-	"assigned",
-	"overspent",
-	"returned",
-	"oldDebtsPaid",
-	"returnedByPeople",
-] as const;
-
-/** The stored checkpoint of a close, exactly as `checkpointAt` makes it, or null. */
-function readCheckpointOf(v: unknown): StoredCheckpoint | null {
-	const r = withFields(v, [
-		"v",
-		"month",
-		"carry",
-		"totals",
-		"missingRates",
-		"approximate",
-		"print",
-	]);
-	if (!r) return null;
-	if (r.v !== 1 || !isMonthKey(r.month) || !isMinorMap(r.carry)) return null;
-	if (typeof r.print !== "string") return null;
-	const totals = withFields(r.totals, TOTALS);
-	if (!totals || !TOTALS.every((k) => isInt(totals[k]))) return null;
-	if (!Array.isArray(r.missingRates) || !Array.isArray(r.approximate))
-		return null;
-	const missingRates: StoredCheckpoint["missingRates"] = [];
-	for (const m of r.missingRates) {
-		const row = withFields(m, ["currency", "rateType", "date"], ["rowId"]);
-		if (
-			!row ||
-			typeof row.currency !== "string" ||
-			!(row.rateType === null || typeof row.rateType === "string") ||
-			!isIsoDate(row.date) ||
-			!(row.rowId === undefined || typeof row.rowId === "string")
-		)
-			return null;
-		missingRates.push({
-			currency: row.currency,
-			rateType: row.rateType,
-			date: row.date,
-			...(row.rowId === undefined ? {} : { rowId: row.rowId }),
-		});
-	}
-	const approximate: StoredCheckpoint["approximate"] = [];
-	for (const a of r.approximate) {
-		const row = withFields(a, ["rowId", "date"]);
-		if (!row || typeof row.rowId !== "string" || !isIsoDate(row.date))
-			return null;
-		approximate.push({ rowId: row.rowId, date: row.date });
-	}
-	return {
-		v: 1,
-		month: r.month,
-		carry: { ...r.carry },
-		totals: Object.fromEntries(
-			TOTALS.map((k) => [k, totals[k] as number]),
-		) as StoredCheckpoint["totals"],
-		missingRates,
-		approximate,
-		print: r.print,
-	};
-}
-
-/** What a revision after the window did to today's numbers, exactly as `effectToday` makes it, or null. */
-function readRecalcOf(v: unknown): Recalc | null {
-	const r = withFields(v, [
-		"changeId",
-		"at",
-		"earliestMonth",
-		"toAssign",
-		"envelopes",
-	]);
-	if (
-		!r ||
-		typeof r.changeId !== "string" ||
-		!isIsoInstant(r.at) ||
-		!isMonthKey(r.earliestMonth) ||
-		!isInt(r.toAssign) ||
-		!Array.isArray(r.envelopes)
-	)
-		return null;
-	const envelopes: Recalc["envelopes"] = [];
-	for (const e of r.envelopes) {
-		const row = withFields(e, ["id", "delta"]);
-		if (!row || typeof row.id !== "string" || !isInt(row.delta)) return null;
-		envelopes.push({ id: row.id, delta: row.delta });
-	}
-	return {
-		changeId: r.changeId,
-		at: r.at,
-		earliestMonth: r.earliestMonth,
-		toAssign: r.toAssign,
-		envelopes,
-	};
-}
-
 /**
- * The summary, by the contract's own schema (the one owner of its shape): it
- * must parse, and parsing must change nothing (the schema drops a field it
- * does not know, which a close must not carry), so the parsed value and the
- * input print the same.
+ * A value by the contract's own schema (the one owner of its shape): it must
+ * parse, and parsing must change nothing (a schema drops a field it does not
+ * know and fills a default, neither of which a sealed close may rely on), so
+ * the parsed value and the input print the same.
  */
-function readSummaryOf(v: unknown): MonthCloseSummary | null {
-	const parsed = monthCloseSummarySchema.safeParse(v);
+function readByContract<T>(
+	schema: {
+		safeParse(v: unknown): { success: true; data: T } | { success: false };
+	},
+	v: unknown,
+): T | null {
+	const parsed = schema.safeParse(v);
 	if (!parsed.success) return null;
 	try {
 		if (canonicalJson(parsed.data as Json) !== canonicalJson(v as Json))
@@ -277,13 +178,16 @@ function readClosePayload(v: unknown): MonthClosePayload | null {
 		!(r.marksThrough === null || isIsoInstant(r.marksThrough))
 	)
 		return null;
-	const summary = readSummaryOf(r.summary);
+	const summary = readByContract(monthCloseSummarySchema, r.summary);
 	if (!summary || summary.month !== r.month) return null;
 	const checkpoint =
-		r.checkpoint === null ? null : readCheckpointOf(r.checkpoint);
+		r.checkpoint === null
+			? null
+			: readByContract(storedCheckpointSchema, r.checkpoint);
 	if (r.checkpoint !== null && (!checkpoint || checkpoint.month !== r.month))
 		return null;
-	const recalc = r.recalc === null ? null : readRecalcOf(r.recalc);
+	const recalc =
+		r.recalc === null ? null : readByContract(monthCloseRecalcSchema, r.recalc);
 	if (r.recalc !== null && !recalc) return null;
 	return {
 		bookId: r.bookId,

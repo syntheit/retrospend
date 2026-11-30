@@ -30,7 +30,9 @@
  *   44,545,000 (11,545,000 + 25,000,000 + 5,000,000 + 2,000,000 +
  *   1,000,000) - fronted 3,090,000.
  */
+
 import { randomUUID } from "node:crypto";
+import { storedCheckpointSchema } from "@retrospend/api-contract/budget";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { forUser } from "~/server/services/preview";
 import { adminDb } from "~/test/pg-harness";
@@ -53,7 +55,6 @@ import {
 } from "./__tests__/close-world";
 import { invariantAt } from "./__tests__/pg-fixture";
 import { setStyleMutation } from "./book.mutation";
-import { storedCheckpointSchema } from "./checkpoint";
 import { updateEnvelopeMutation } from "./crud.mutation";
 import { getMonth, getMonthSummary } from "./read.service";
 

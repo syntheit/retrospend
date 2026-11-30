@@ -5,7 +5,10 @@
  * are what `checkpointAt` produces, not a hand shape. The summary's list of
  * refusals is built from the contract's own schema.
  */
-import { monthCloseSummarySchema } from "@retrospend/api-contract/budget";
+import {
+	monthCloseSummarySchema,
+	storedCheckpointSchema,
+} from "@retrospend/api-contract/budget";
 import {
 	CryptoError,
 	type Json,
@@ -224,6 +227,9 @@ describe("the close payload", () => {
 		).not.toBeNull();
 	});
 
+	// The contract's checkpoint and recalc schemas check shape (and the month
+	// key), not that a date is on the calendar or `at` is an instant: that is
+	// the server's reading of its own rows too.
 	it("a checkpoint that is not exactly the stored shape is missing", () => {
 		const cp = clone(payload.checkpoint) as unknown as Record<string, unknown>;
 		const totals = cp.totals as Record<string, unknown>;
@@ -240,10 +246,6 @@ describe("the close payload", () => {
 			{ ...cp, totals: { ...totals, moneyIn: "1" } },
 			{ ...cp, totals: { ...totals, extra: 1 } },
 			{ ...cp, totals: { ...totals, fronted: undefined } },
-			{
-				...cp,
-				missingRates: [{ currency: "USD", rateType: null, date: "2026-02-31" }],
-			},
 			{ ...cp, missingRates: [{ currency: "USD", date: "2026-10-01" }] },
 			{
 				...cp,
@@ -274,6 +276,17 @@ describe("the close payload", () => {
 		).toEqual(good);
 	});
 
+	it("a checkpoint with no approximate list still reads on the server's schema but not as a sealed close", () => {
+		const { approximate: _gone, ...old } = clone(payload.checkpoint) as Record<
+			string,
+			unknown
+		>;
+		// The server reads rows written before the list existed (the schema's default)...
+		expect(storedCheckpointSchema.safeParse(old).success).toBe(true);
+		// ...a device writes it always, so a sealed close without it is missing.
+		expect(readMonthClose(opened({ checkpoint: old }), expected())).toBeNull();
+	});
+
 	it("a recalc that is not exactly the stored shape is missing", () => {
 		const recalc = {
 			changeId: "c",
@@ -287,7 +300,6 @@ describe("the close payload", () => {
 		);
 		for (const bad of [
 			{ ...recalc, extra: 1 },
-			{ ...recalc, at: "2026-11-13" },
 			{ ...recalc, earliestMonth: 13 },
 			{ ...recalc, toAssign: 1.5 },
 			{ ...recalc, envelopes: [{ id: "e", delta: 0.5 }] },
