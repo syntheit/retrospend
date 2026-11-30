@@ -184,6 +184,13 @@ export type {
 } from "./expenses";
 export { EXPENSE_TEXT_COLUMNS, withoutText } from "./expenses";
 export {
+	collectFrozenUploads,
+	type FrozenUpload,
+	type SealedFrozenValues,
+	sealedFrozenOf,
+} from "./frozen-sealed";
+export { deviceFrozenUploads } from "./frozen-uploads";
+export {
 	LocalDb,
 	type LocalPreview,
 	type LocalWrite,

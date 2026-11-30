@@ -12,7 +12,10 @@
  * - frozen values and the splits from the ACTIVE budget snapshot, which only
  *   the server can make: other people's shares and the replay, and the values
  *   a foreign row was first valued at (a rate row is rewritten in place, so
- *   they cannot be rebuilt).
+ *   they cannot be rebuilt);
+ * - optionally, the device's own sealed frozen values (frozen-sealed.ts),
+ *   which win over the snapshot's: a row is valued from its sealed value, else
+ *   the snapshot's, else fresh.
  *
  * The device writes nothing back. The loader's fresh values and stale mark are
  * dropped: a row the device values that the server has not frozen yet is newer
@@ -65,6 +68,7 @@ import {
 	closeRowsOf,
 	filterFieldsOf,
 } from "./budget-book";
+import { type SealedFrozenValues, sealedFrozenOf } from "./frozen-sealed";
 import { once, rowsIn } from "./pass-reads";
 import type { Reader } from "./port";
 
@@ -331,9 +335,15 @@ function dedicatedOf(
 /** The loader's source over `db`: a store, a transaction or a snapshot. Reads the ACTIVE budget snapshot only. */
 export function storeBookSource(
 	db: Reader,
-	opts: { userId: string; pass?: FigurePass; look?: BudgetLook },
+	opts: {
+		userId: string;
+		pass?: FigurePass;
+		look?: BudgetLook;
+		/** Opened sealed frozen values; without them the source reads the snapshot alone. */
+		sealed?: SealedFrozenValues;
+	},
 ): BookSource<BookRowCore, CloseRowCore> {
-	const { userId, pass } = opts;
+	const { userId, pass, sealed } = opts;
 	const look = opts.look ?? "default";
 	// Listed once per pass: the block is large and a read copies it.
 	const active = () => rowsIn(db, pass, "budgetSnapshot")[0];
@@ -342,13 +352,18 @@ export function storeBookSource(
 		inputs: (row) => inputsOf(db, pass, row.id, look),
 		closes: async (row) => closeRowsOf(db, pass, row.id),
 		dirtyMarks: async () => [],
-		frozenValues: async () =>
-			new Map(
+		frozenValues: async (row) => {
+			const kept = new Map(
 				(active()?.frozen ?? []).map((f) => [
 					f.key,
 					{ minor: f.minor, approximate: f.approximate },
 				]),
-			),
+			);
+			// Write-once: a sealed value replaces the snapshot's for its key, never the reverse.
+			if (sealed)
+				for (const [k, v] of sealedFrozenOf(sealed, row.id)) kept.set(k, v);
+			return kept;
+		},
 		targetSources: async (row, today) => ({
 			templates: templatesOf(db, pass, row),
 			liabilities: liabilityTermsOf(db, pass, row, today),
