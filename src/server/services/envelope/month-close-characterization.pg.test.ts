@@ -135,6 +135,9 @@ const envelopeOf = (
 	id: string,
 ) => s.summary.envelopes.find((e) => e.id === id);
 
+// The tests in this block are chained on purpose: one book is built once, the
+// first test closes October and November, the later ones read those closes,
+// and the last changes rules. Run them together, in order.
 describe("Carry, Return and Sweep across a close", () => {
 	let w: World;
 	let paz: string;
