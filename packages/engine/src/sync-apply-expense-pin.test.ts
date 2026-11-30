@@ -260,7 +260,11 @@ describe("categoryKind (reference.ts categoryKindOf, applied by ROWS.expenses an
 
 	it("rederive rewrites only the expenses that name a changed category, and only when the kind differs", async () => {
 		const changes: Change[][] = [];
-		const store = new MemoryStore({ onCommit: (c) => changes.push([...c]) });
+		const store = new MemoryStore({
+			onCommit: (c) => {
+				changes.push([...c]);
+			},
+		});
 		await apply(store, (tx) =>
 			applySyncPage(tx, "categories", {
 				items: [category("c1", "EXPENSE"), category("c2", "EXPENSE")],
