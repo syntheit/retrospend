@@ -27,7 +27,10 @@ import { NO_MAIL } from "./src/test/no-mail";
 // nearly always open, so a device is legitimately `behind` the server's read
 // and a check that must settle never does. Only a file whose assertion is
 // "the device caught up to the server's read" belongs in the list; a file that
-// waits for row counts (parity.pg.test.ts) does not.
+// waits for row counts (parity.pg.test.ts) does not. The other reason to be in
+// the list is length: frozen-values.pg.test.ts runs a six-way pool of fresh
+// seeded accounts for several minutes, and it must not share a worker with
+// thirty-second files.
 //
 // Fixed rather than "all cores": every worker adds a connection pool and a
 // database. The root setup sizes its clones from this root `maxWorkers`; the
@@ -48,6 +51,7 @@ const keyStateFiles =
 		: [];
 
 const QUIET_FILES = [
+	"src/server/api/protection/__tests__/frozen-values.pg.test.ts",
 	"src/test/parity/compare-proof.pg.test.ts",
 	"src/test/parity/category-merge-sync.pg.test.ts",
 ];
