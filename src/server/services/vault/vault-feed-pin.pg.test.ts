@@ -198,7 +198,7 @@ describe("the cursor's shape", () => {
 		);
 		const first = await until(
 			() => a.pull(undefined, 1),
-			(p) => p.hasMore,
+			(p) => p.records.length === 1 && p.hasMore,
 		);
 		const cursor = decode(first.cursor);
 		expect(Object.keys(cursor).sort()).toEqual(["e", "k", "s", "t"]);
