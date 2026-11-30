@@ -55,14 +55,18 @@ const at = (iso: string) => new Date(iso);
 let p: Primitives;
 let sealedOf: (
 	records: [string, OpenedRecord][],
-	bookId?: string,
+	present?: string[],
 ) => SealedFrozenValues;
 let idOf: (bookId: string, key: string) => string;
 beforeAll(async () => {
 	p = await createWebPrimitives();
 	const idKey = frozenValueIdKey(p, new Uint8Array(32).fill(7));
 	idOf = (bookId, key) => frozenValueId(p, idKey, bookId, key);
-	sealedOf = (records) => ({ idOf, records: new Map(records) });
+	sealedOf = (records, present = []) => ({
+		idOf,
+		records: records.map(([recordId, opened]) => ({ recordId, opened })),
+		present: new Set(present),
+	});
 });
 
 const payload = (
@@ -237,7 +241,10 @@ describe("a sealed record that is not for this book and key is missing", () => {
 			idOf: () => {
 				throw new Error("refused");
 			},
-			records: new Map([stored(KEY10, payload(KEY10, 1))]),
+			records: [
+				{ recordId: idOf(BOOK, KEY10), opened: opened(payload(KEY10, 1)) },
+			],
+			present: new Set(),
 		};
 		expect(sealedFrozenOf(sealed, BOOK).size).toBe(0);
 	});
@@ -277,14 +284,22 @@ describe("the upload set", () => {
 		expect(out.map((u) => u.payload.key)).toEqual(["d-ok"]);
 	});
 
-	it("skips a key whose record is already in the vault, readable or not", () => {
-		const sealed = sealedOf([
-			stored("a-sealed", payload("a-sealed", 5)),
-			// Present but unreadable (another book): still not ours to replace.
-			stored("b-bad", payload("b-bad", 6, { bookId: "other" })),
-		]);
+	it("skips a key whose record is already in the vault: opened, wrong-book or unopenable", () => {
+		const sealed = sealedOf(
+			[
+				stored("a-sealed", payload("a-sealed", 5)),
+				// Present but unreadable (another book): still not ours to replace.
+				stored("b-bad", payload("b-bad", 6, { bookId: "other" })),
+			],
+			[idOf(BOOK, "d-unopenable")],
+		);
 		const out = collectFrozenUploads(
-			[fresh("a-sealed"), fresh("b-bad"), fresh("c-new")],
+			[
+				fresh("a-sealed"),
+				fresh("b-bad"),
+				fresh("c-new"),
+				fresh("d-unopenable"),
+			],
 			BOOK,
 			sealed,
 		);
@@ -343,6 +358,16 @@ describe("the upload set", () => {
 		expect(out).toEqual([
 			{ id: idOf(BOOK, KEY20), payload: payload(KEY20, 3_000_000) },
 		]);
+	});
+
+	it("leaves out a row whose record is in the vault but did not open", async () => {
+		const out = await deviceFrozenUploads(
+			world(),
+			USER,
+			NOW,
+			sealedOf([], [idOf(BOOK, KEY10)]),
+		);
+		expect(out.map((u) => u.payload.key)).toEqual([KEY20]);
 	});
 
 	it("flags a value made at the nearest rate, with that rate's date", async () => {
