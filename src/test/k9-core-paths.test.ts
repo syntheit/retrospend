@@ -30,7 +30,12 @@
  *   transport.
  * The protection-state search leaves out src/server, src/app/api, prisma and
  * scripts: the server owns the state and writes it; the plan's readers are the
- * clients (web, phone, engine). The other three searches cover every root.
+ * clients (web, phone, engine). The other three searches cover every root the
+ * walk reads: src, packages, apps and scripts. It does not read the Go sidecar,
+ * e2e, or the native directories (ios, android, Pods): none holds an app reader
+ * of these paths today (the sidecar names neither vault nor protection, e2e
+ * holds only specs, the native directories hold no TypeScript app code), so a
+ * reader added there would not be found.
  *
  * Where the plan's lists differ from the code (found while writing this, so
  * PR1 to PR5 start from what is true):
