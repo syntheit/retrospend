@@ -51,13 +51,15 @@ import { isoDateIn, monthsFrom } from "@retrospend/domain/envelope/months";
 import { ownRowIds } from "@retrospend/domain/envelope/split-block";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { sha256Base64url } from "@retrospend/domain/sha256";
-import { bookOf } from "./budget-book";
+import { BudgetUnreadable, bookOf } from "./budget-book";
 import { monthSourceOf } from "./budget-figures";
 import { storeBookSource } from "./budget-source";
 import {
+	type CloseSource,
 	closeRowOf,
 	sealedClosesOf,
 	unreadableCloseMonths,
+	withCloseSource,
 } from "./close-sealed";
 import { pinSealed, type SealedFrozenSource } from "./frozen-sealed";
 import type { MonthCloseRecord } from "./month-close-records";
@@ -79,18 +81,23 @@ export interface BookCloseRequest {
 	at: Date;
 	/** A fresh id for the recalculation a revision after the window carries. */
 	changeId: string;
-	/**
-	 * The device's sealed set, pinned once for the pass. For a protected
-	 * account its `monthCloses` are the closes the pass runs over (the ones
-	 * that open and bind to their ids, close-sealed.ts), and a month whose close
-	 * is in the vault but did not open refuses the pass (`CloseUnreadable`)
-	 * rather than closing over a missing close. Then `closes` must be absent.
-	 */
+	/** The device's sealed set, pinned once for the pass. */
 	sealed?: SealedFrozenSource;
 	/**
-	 * Every sealed close of the book, for a pass with no sealed set holding
-	 * `monthCloses` (the newest bounds what may be closed). Their checkpoints
-	 * are not read: a pass runs from the book's start.
+	 * Where the closes are, the host's decision from the account's protection
+	 * state (`withCloseSource`, close-sealed.ts). "table" (the default): the
+	 * closes are `closes`. "sealed" (a protected account): the closes are the
+	 * sealed set's `monthCloses` (the ones that open and bind to their ids), a
+	 * set that has not loaded makes the pass unreadable (BudgetUnreadable), a
+	 * month whose close is in the vault but did not open refuses it
+	 * (`CloseUnreadable`) rather than closing over a missing close, and `closes`
+	 * must be absent.
+	 */
+	closeSource?: CloseSource;
+	/**
+	 * Every sealed close of the book, for a "table" pass (the newest bounds what
+	 * may be closed). Their checkpoints are not read: a pass runs from the
+	 * book's start.
 	 */
 	closes?: readonly MonthCloseRecord[];
 	/**
@@ -229,7 +236,9 @@ export async function bookMonthClose(
 	req: BookCloseRequest,
 ): Promise<MonthClosePass> {
 	const db = settledSnapshot(req.store);
-	const sealed = pinSealed(req.sealed)?.();
+	const sealed = pinSealed(
+		withCloseSource(req.sealed, req.closeSource ?? "table"),
+	)?.();
 	const sources = (closes: readonly MonthCloseRecord[]) =>
 		storeBookSource(db, {
 			userId: req.userId,
@@ -239,10 +248,12 @@ export async function bookMonthClose(
 		});
 	const bookId = bookOf(db, undefined)?.id;
 	if (bookId === undefined) return none;
-	if (sealed?.monthCloses && req.closes !== undefined)
+	if (req.closeSource === "sealed" && req.closes !== undefined)
 		throw new TypeError(
 			"closes come from the sealed set or the request, not both",
 		);
+	if (req.closeSource === "sealed" && !sealed?.monthCloses)
+		throw new BudgetUnreadable("The sealed month closes are not ready");
 	const closes = [
 		...(sealed?.monthCloses
 			? sealedClosesOf(sealed.monthCloses, bookId)

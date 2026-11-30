@@ -118,10 +118,12 @@ export {
 	type RowChange,
 } from "./changes";
 export {
+	type CloseSource,
 	type SealedMonthCloses,
 	sealedAcksOf,
 	sealedClosesOf,
 	unreadableCloseMonths,
+	withCloseSource,
 } from "./close-sealed";
 export {
 	differingEnvelopeColumns,

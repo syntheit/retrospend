@@ -3,6 +3,7 @@ import { IdTakenError } from "@retrospend/domain/id-taken";
 import { runtimeTimeZone } from "@retrospend/domain/time-zone";
 import { deviceMonthView } from "../budget-figures";
 import { budgetStatus } from "../budget-gate";
+import { type CloseSource, withCloseSource } from "../close-sealed";
 import { NotFoundError } from "../errors";
 import { pinSealed, type SealedFrozenSource } from "../frozen-sealed";
 import { MemoryStore } from "../memory-store";
@@ -349,6 +350,16 @@ export interface DeviceEngineOptions {
 	 * it and never from the store's `monthCloses` table.
 	 */
 	sealed?: SealedFrozenSource;
+	/**
+	 * Where the account's month closes are, decided by the host from the
+	 * account's protection state (never from whether `sealed` has loaded):
+	 * "table" (the default, an unprotected account) reads the store's
+	 * `monthCloses` and ignores any `monthCloses` a sealed set carries;
+	 * "sealed" (a protected account) takes closes only from the sealed set, and
+	 * while that set is undefined or lacks them every load is unreadable and the
+	 * movement gate stays shut. See `withCloseSource` (close-sealed.ts).
+	 */
+	closeSource?: CloseSource;
 }
 
 export function createDeviceEngine(
@@ -358,6 +369,10 @@ export function createDeviceEngine(
 	options: DeviceEngineOptions = {},
 ): DeviceEngine {
 	const warn = options.warn ?? (() => undefined);
+	const sealedSource = withCloseSource(
+		options.sealed,
+		options.closeSource ?? "table",
+	);
 	let cursors: PullCursors = {};
 	let storage: EngineStorage | null = null;
 	let status: DeviceStatus = "idle";
@@ -714,7 +729,7 @@ export function createDeviceEngine(
 				if (status !== "ready" || !settings) return null;
 				const begun = pullsBegun;
 				// The figures and the verdict are one read: one set of sealed values.
-				const sealed = pinSealed(options.sealed);
+				const sealed = pinSealed(sealedSource);
 				const known = query.ids.filter((id) => DEVICE_FIGURE_IDS.includes(id));
 				const { readings } = await readDeviceFigures(
 					store,
@@ -759,7 +774,7 @@ export function createDeviceEngine(
 	const overlayWho = () => ({
 		userId,
 		now: new Date(now()),
-		sealed: pinSealed(options.sealed),
+		sealed: pinSealed(sealedSource),
 	});
 
 	async function readWithPending<R>(
@@ -866,7 +881,7 @@ export function createDeviceEngine(
 					feature: gate.budgetMoves,
 					userId,
 					now: new Date(now()),
-					sealed: pinSealed(options.sealed),
+					sealed: pinSealed(sealedSource),
 				},
 				op,
 			);
@@ -933,7 +948,7 @@ export function createDeviceEngine(
 					feature: gate.envelopeEdits,
 					userId,
 					now: new Date(now()),
-					sealed: pinSealed(options.sealed),
+					sealed: pinSealed(sealedSource),
 				},
 				op,
 			);
@@ -1016,7 +1031,7 @@ export function createDeviceEngine(
 					entries: options.pending?.entries() ?? [],
 					settledPull,
 					now: () => new Date(now()),
-					sealed: pinSealed(options.sealed),
+					sealed: pinSealed(sealedSource),
 				},
 				op,
 				server,
@@ -1139,7 +1154,7 @@ export function createDeviceEngine(
 					entries: options.pending?.entries() ?? [],
 					settledPull,
 					now: () => new Date(now()),
-					sealed: pinSealed(options.sealed),
+					sealed: pinSealed(sealedSource),
 				},
 				op,
 				server,

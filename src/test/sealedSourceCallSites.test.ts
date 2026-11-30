@@ -151,4 +151,15 @@ describe("every reader of the store's monthCloses table", () => {
 		// budget-book.ts defines it; budget-source.ts is the one caller.
 		expect(callers).toEqual(["budget-book.ts", "budget-source.ts"]);
 	});
+
+	it("the engine pins only the source the host's close decision made, never options.sealed itself", () => {
+		const text = readFileSync(join(SRC, "device/engine.ts"), "utf8");
+		// withCloseSource(options.sealed, ...) is the one place the raw option is read.
+		const raw = text.match(/options\.sealed\b/g) ?? [];
+		expect(raw).toHaveLength(1);
+		expect(text).toMatch(
+			/withCloseSource\(\s*options\.sealed,\s*options\.closeSource \?\? "table"/,
+		);
+		expect(text).not.toMatch(/pinSealed\(options\.sealed\)/);
+	});
 });

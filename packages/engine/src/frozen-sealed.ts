@@ -45,12 +45,16 @@ export interface SealedFrozenValues {
 	/**
 	 * The device's sealed month closes, for a protected account (close-sealed.ts).
 	 * Part of this set so that one operation reads one set: every load that
-	 * takes the frozen values takes the closes' rules and links from here too,
-	 * never from the store's `monthCloses` table. Absent: the table, as for an
-	 * unprotected account. A protected device supplies the field always (empty
-	 * when it holds none), so a month then reads as not closed.
+	 * takes the frozen values takes the closes' rules and links from here too.
+	 * Three states, set by `withCloseSource` from the host's decision and never
+	 * inferred from whether a set has loaded:
+	 * - absent: the account is unprotected, the closes are the store's table;
+	 * - an object: protected, the closes are these (empty when it holds none);
+	 * - null: protected, but the set has not loaded (the vault is closed, no id
+	 *   key yet). Nothing reads the table then: loads are unreadable and the gate
+	 *   stays shut.
 	 */
-	monthCloses?: SealedMonthCloses;
+	monthCloses?: SealedMonthCloses | null;
 }
 
 /**

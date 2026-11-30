@@ -92,13 +92,16 @@ export async function movementGate(
 	if (state.startMonth < current) {
 		const previous = addMonths(current, -1);
 		const sealedCloses = sealed?.()?.monthCloses;
-		const closed = sealedCloses
-			? sealedClosesOf(sealedCloses, state.bookId).some(
-					(c) => c.month === previous,
-				)
-			: db
-					.list("monthCloses")
-					.some((c) => c.bookId === state.bookId && c.month === previous);
+		// Absent: unprotected, the table. Otherwise the sealed set's, and a set
+		// that has not loaded (null) holds none: not closed, never the table.
+		const closed =
+			sealedCloses === undefined
+				? db
+						.list("monthCloses")
+						.some((c) => c.bookId === state.bookId && c.month === previous)
+				: sealedClosesOf(sealedCloses ?? undefined, state.bookId).some(
+						(c) => c.month === previous,
+					);
 		if (!closed) return shut("month_not_closed");
 	}
 	return gate;

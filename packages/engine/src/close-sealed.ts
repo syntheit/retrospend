@@ -8,10 +8,13 @@
  *
  * One source per account state (plan decision 1): an unprotected device reads
  * its closes from the store's `monthCloses` table, a protected device only from
- * these records. Every load that is handed a set with `monthCloses` takes the
- * closes' rules and links from it (budget-source.ts), the movement gate asks it
- * whether the previous month closed, and the month close runs over it; none of
- * them also reads the table. A set that holds no closes holds an empty
+ * these records. Which one is the HOST's decision (`CloseSource`, applied by
+ * `withCloseSource`), not something read off the set: a protected phone still
+ * holds the plain rows synced before turn-on, so a set that has not loaded yet
+ * must not mean "unprotected". Every load handed a set with `monthCloses` takes
+ * the closes' rules and links from it (budget-source.ts), the movement gate
+ * asks it whether the previous month closed, and the month close runs over it;
+ * none of them also reads the table. A set that holds no closes holds an empty
  * `monthCloses`: every month then reads as not closed.
  *
  * A record counts as a close only when all of these hold, else it is missing
@@ -29,11 +32,16 @@
  * takes that month's rules from today's, rewriting a past carry.
  * `unreadableCloseMonths` finds those months and the pass refuses.
  */
-import type { OpenedRecord } from "@retrospend/crypto";
+import {
+	canonicalJson,
+	type Json,
+	type OpenedRecord,
+} from "@retrospend/crypto";
 import type { CloseRowCore } from "@retrospend/domain/envelope/book-source";
 import type { AckState } from "@retrospend/domain/envelope/month-ack";
 import { monthsFrom } from "@retrospend/domain/envelope/months";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
+import type { SealedFrozenSource, SealedFrozenValues } from "./frozen-sealed";
 import {
 	type MonthCloseRecord,
 	readMonthClose,
@@ -56,6 +64,78 @@ export interface SealedMonthCloses {
 	 * so a month whose close id is here is never closed again.
 	 */
 	present: ReadonlySet<string>;
+}
+
+/** Where the account's closes are: the host's decision from its protection state. */
+export type CloseSource = "table" | "sealed";
+
+/** What a protected account sees while no set has loaded: no frozen values, nothing sealed to read, and no closes (`null`). */
+const NOT_LOADED: SealedFrozenValues = {
+	idOf: () => {
+		throw new Error("no sealed set has loaded");
+	},
+	records: [],
+	present: new Set(),
+	monthCloses: null,
+};
+
+/**
+ * The sealed source as the host's decision makes it. The one owner of the
+ * difference between the two account states; every entry point that takes a
+ * sealed source applies it once, before pinning (`pinSealed`).
+ * - "table" (unprotected): the source as it is, less any `monthCloses` it
+ *   carries. The host's decision alone says where closes are; a set's field
+ *   never changes it, so a stray field cannot make an unprotected account's
+ *   table stop being read.
+ * - "sealed" (protected): every read has `monthCloses`: the set's own, or, when
+ *   the source is absent, returns undefined or carries none, `null` (not
+ *   loaded). Loads are then unreadable and the gate stays shut; the table is
+ *   never read.
+ */
+export function withCloseSource(
+	source: SealedFrozenSource | undefined,
+	closeSource: CloseSource,
+): SealedFrozenSource | undefined {
+	if (closeSource === "table") {
+		if (!source) return undefined;
+		return () => {
+			const set = source();
+			if (!set || set.monthCloses === undefined) return set;
+			const { monthCloses: _ignored, ...rest } = set;
+			return rest;
+		};
+	}
+	return () => {
+		const set = source?.();
+		if (!set) return NOT_LOADED;
+		return set.monthCloses ? set : { ...set, monthCloses: null };
+	};
+}
+
+/**
+ * The records with byte-identical deliveries of one record id folded into one:
+ * a pull that brings the same record twice is not a gap. Two different records
+ * under one id stay two, so they are still ambiguous.
+ */
+function distinct(
+	records: SealedMonthCloses["closes"],
+): SealedMonthCloses["closes"] {
+	const seen = new Set<string>();
+	const out: Array<SealedMonthCloses["closes"][number]> = [];
+	for (const r of records) {
+		let key: string | null = null;
+		try {
+			key = `${r.recordId}|${r.opened.schemaVersion}|${canonicalJson(r.opened.record as Json)}`;
+		} catch {
+			// A payload JSON cannot hold exactly is never a copy of anything.
+		}
+		if (key !== null) {
+			if (seen.has(key)) continue;
+			seen.add(key);
+		}
+		out.push(r);
+	}
+	return out;
 }
 
 const idOrNull = (make: () => string): string | null => {
@@ -84,7 +164,7 @@ function bound<T>(
 ): Map<MonthKey, T> {
 	const out = new Map<MonthKey, T>();
 	const twice = new Set<MonthKey>();
-	for (const { recordId, opened } of records) {
+	for (const { recordId, opened } of distinct(records)) {
 		const month = monthOf(opened);
 		if (month === null) continue;
 		const value = read(opened, month);
@@ -173,14 +253,14 @@ export function unreadableCloseMonths(
 	if (!sealed) return [];
 	if (
 		sealed.present.size === 0 &&
-		readClose(sealed, bookId).size === sealed.closes.length
+		readClose(sealed, bookId).size === distinct(sealed.closes).length
 	)
 		return [];
 	return monthsFrom(range.from, range.to).filter((month) => {
 		const id = idOrNull(() => sealed.closeIdOf(bookId, month));
 		if (id === null) return false;
 		if (sealed.present.has(id)) return true;
-		const under = sealed.closes.filter((r) => r.recordId === id);
+		const under = distinct(sealed.closes).filter((r) => r.recordId === id);
 		if (under.length === 0) return false;
 		const only = under[0];
 		return (

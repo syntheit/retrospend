@@ -398,9 +398,12 @@ export function storeBookSource(
 		inputs: (row) => inputsOf(db, pass, row.id, look),
 		closes: async (row) => {
 			if (opts.closes) return [...opts.closes];
-			// One source per account state: a protected device's closes are the
-			// sealed set's, a gap in it (a close that did not open) makes the book
+			// One source per account state, the host's decision (`withCloseSource`):
+			// a protected device's closes are the sealed set's, a set that has not
+			// loaded or a gap in it (a close that did not open) makes the book
 			// unreadable, and the table is never read beside it.
+			if (sealed?.monthCloses === null)
+				throw new BudgetUnreadable("The sealed month closes are not ready");
 			if (sealed?.monthCloses)
 				return sealedCloseRows(sealed.monthCloses, row.id, row.startMonth);
 			return closeRowsOf(db, pass, row.id);

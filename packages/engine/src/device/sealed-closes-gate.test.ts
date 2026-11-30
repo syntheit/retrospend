@@ -10,6 +10,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BOOK, closeKit, OCT, SEP } from "../book-close-test-world";
+import { withCloseSource } from "../close-sealed";
 import type { SealedFrozenSource } from "../frozen-sealed";
 import { MemoryStore } from "../memory-store";
 import type { MonthCloseRecord } from "../month-close-records";
@@ -73,8 +74,12 @@ const close = (
 	lateEntries: 0,
 	marksThrough: null,
 });
-const held = (...months: number[]) =>
+/** A loaded sealed set holding these closes, as the host's source gives it. */
+const rawHeld = (...months: number[]) =>
 	kit.source({ closes: kit.closesAt(months.map((m) => close(m))) });
+/** The same as a protected account's pinned source (the engine applies this itself). */
+const held = (...months: number[]) =>
+	withCloseSource(rawHeld(...months), "sealed") as SealedFrozenSource;
 const why = async (
 	rows: ReturnType<typeof movementWorld>,
 	sealed?: SealedFrozenSource,
@@ -97,6 +102,23 @@ describe("the movement gate's previous month close", () => {
 		const { monthCloses: _none, ...plain } = kit.setOf();
 		expect(await why(lastMonth(true), () => plain)).toBe("open");
 		expect(await why(lastMonth(true), () => undefined)).toBe("open");
+	});
+
+	it("an unprotected account ignores the closes a set carries and reads the table", async () => {
+		const strayCloses = withCloseSource(rawHeld(OCT), "table");
+		expect(await why(lastMonth(false), strayCloses)).toBe("month_not_closed");
+		expect(await why(lastMonth(true), strayCloses)).toBe("open");
+	});
+
+	it("a protected account whose set has not loaded never falls back to the table: the gate stays shut", async () => {
+		const { monthCloses: _none, ...plain } = kit.setOf();
+		// The table holds a stale close synced before turn-on: it must not open the gate.
+		for (const notReady of [
+			withCloseSource(undefined, "sealed"),
+			withCloseSource(() => undefined, "sealed"),
+			withCloseSource(() => plain, "sealed"),
+		])
+			expect(await why(lastMonth(true), notReady)).toBe("budget_unreadable");
 	});
 
 	it("with sealed closes, October's sealed close opens it, whatever the table holds", async () => {
@@ -244,6 +266,12 @@ describe("the book's rules come from the sealed closes", () => {
 		expect(gate.state.snapshot.left("spending", THIS)).toBe(10_000_000);
 	});
 
+	it("a protected account whose set has not loaded is unreadable, though the table holds a close", async () => {
+		await expect(
+			left(world(true), withCloseSource(undefined, "sealed")),
+		).rejects.toMatchObject({ name: "BudgetUnreadable" });
+	});
+
 	it("a gap in the sealed closes makes the state unreadable instead of loading across it", async () => {
 		const gaps = kit.source({ present: [kit.closeIdOf(BOOK, OCT)] });
 		await expect(left(world(false), gaps)).rejects.toMatchObject({
@@ -268,6 +296,7 @@ const pendingOf = (): PendingSource => ({
 const engineOver = (
 	rows: ReturnType<typeof movementWorld>,
 	sealed?: SealedFrozenSource,
+	closeSource?: "table" | "sealed",
 ) =>
 	createDeviceEngine(fakeDeviceApi().api, USER, () => NOW.getTime(), {
 		storage: async () => ({
@@ -277,6 +306,7 @@ const engineOver = (
 		}),
 		pending: pendingOf(),
 		sealed,
+		closeSource,
 		warn: vi.fn(),
 	});
 const ID = (n: number) =>
@@ -293,15 +323,17 @@ const assign = (n: number): MovementOp => ({
 
 describe("the device engine's sealed closes", () => {
 	it("books a movement when the sealed close is there, and leaves it online when only the table has it", async () => {
-		const sealed = await engineOver(lastMonth(false), held(OCT)).bookMovement(
-			assign(1),
-			{ budgetMoves: true },
-		);
+		const sealed = await engineOver(
+			lastMonth(false),
+			rawHeld(OCT),
+			"sealed",
+		).bookMovement(assign(1), { budgetMoves: true });
 		expect(sealed.kind).toBe("booked");
-		const tableOnly = await engineOver(lastMonth(true), held()).bookMovement(
-			assign(2),
-			{ budgetMoves: true },
-		);
+		const tableOnly = await engineOver(
+			lastMonth(true),
+			rawHeld(),
+			"sealed",
+		).bookMovement(assign(2), { budgetMoves: true });
 		expect(tableOnly).toEqual({ kind: "online", why: "month_not_closed" });
 		// No sealed set: the table, as before.
 		expect(
@@ -313,14 +345,41 @@ describe("the device engine's sealed closes", () => {
 		).toBe("booked");
 	});
 
+	it("a protected engine with stale table closes and no set yet stays shut, and an unprotected one is unchanged", async () => {
+		const stale = lastMonth(true);
+		// Protected: the vault has not opened, so there is no set. The table's close is stale and unused.
+		for (const sealed of [undefined, () => undefined]) {
+			const answer = await engineOver(stale, sealed, "sealed").bookMovement(
+				assign(6),
+				{ budgetMoves: true },
+			);
+			expect(answer).toEqual({ kind: "online", why: "budget_unreadable" });
+		}
+		// Unprotected: the table's close opens it, with or without a set, and a stray
+		// monthCloses in the set changes nothing.
+		for (const sealed of [undefined, () => undefined, rawHeld(), rawHeld(OCT)])
+			expect(
+				(
+					await engineOver(stale, sealed).bookMovement(assign(7), {
+						budgetMoves: true,
+					})
+				).kind,
+			).toBe("booked");
+		expect(
+			await engineOver(lastMonth(false), rawHeld(OCT)).bookMovement(assign(8), {
+				budgetMoves: true,
+			}),
+		).toEqual({ kind: "online", why: "month_not_closed" });
+	});
+
 	it("reads the set once per operation (book and gate alike), and the next operation sees the newer records", async () => {
-		const sets = [held()(), held(OCT)()];
+		const sets = [rawHeld()(), rawHeld(OCT)()];
 		let reads = 0;
 		const source: SealedFrozenSource = () => {
 			reads += 1;
 			return sets[Math.min(reads - 1, sets.length - 1)];
 		};
-		const engine = engineOver(lastMonth(false), source);
+		const engine = engineOver(lastMonth(false), source, "sealed");
 		expect(
 			(await engine.bookMovement(assign(4), { budgetMoves: true })).kind,
 		).toBe("online");
@@ -347,14 +406,14 @@ describe("the device engine's sealed closes", () => {
 			},
 		};
 		const answer = (s: SealedFrozenSource) =>
-			engineOver(lastMonth(true), s).bookEnvelopeEdit(target, {
+			engineOver(lastMonth(true), s, "sealed").bookEnvelopeEdit(target, {
 				envelopeEdits: true,
 			});
 		// The table holds the close, the sealed set does not: online.
-		expect(await answer(held())).toEqual({
+		expect(await answer(rawHeld())).toEqual({
 			kind: "online",
 			why: "month_not_closed",
 		});
-		expect((await answer(held(OCT))).kind).toBe("booked");
+		expect((await answer(rawHeld(OCT))).kind).toBe("booked");
 	});
 });
