@@ -11,8 +11,8 @@ import {
 	type PosterOutboxEntry,
 	type PosterTaskDeps,
 	posterOutboxEntry,
-	readProtected,
 	readServerAuto,
+	readProtected,
 	runPoster,
 	runPosterTask,
 } from "./poster";
