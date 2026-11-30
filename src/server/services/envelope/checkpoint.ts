@@ -2,20 +2,14 @@
  * Engine checkpoints on the server (SPEC §5.13, D62): what a checkpoint holds
  * and how it is picked live in @retrospend/domain/envelope/checkpoint, shared
  * with devices, and so is how two close summaries compare (envelope/month-close).
- * Here: the stored JSON's schema and the sha256 fingerprints the month_close
- * rows carry.
+ * Callers import them from the domain. Here: the stored JSON's schema and the
+ * sha256 fingerprints the month_close rows carry.
  */
 import { createHash } from "node:crypto";
 import { fingerprintsWith } from "@retrospend/domain/envelope/checkpoint";
 import type { EngineInput } from "@retrospend/domain/envelope/engine";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { z } from "zod";
-
-export {
-	checkpointAt,
-	toEngineCheckpoint,
-} from "@retrospend/domain/envelope/checkpoint";
-export { summaryDiffers } from "@retrospend/domain/envelope/month-close";
 
 const minor = z.number().int();
 

@@ -19,20 +19,20 @@
  */
 
 import {
+	checkpointAt,
+	toEngineCheckpoint,
+} from "@retrospend/domain/envelope/checkpoint";
+import {
 	type ActivityEntry,
 	computeBook,
 	type EngineInput,
 	sumLeft,
 } from "@retrospend/domain/envelope/engine";
 import { invariantSides } from "@retrospend/domain/envelope/invariant";
+import { summaryDiffers } from "@retrospend/domain/envelope/month-close";
 import { monthsFrom } from "@retrospend/domain/envelope/months";
 import { describe, expect, it } from "vitest";
-import {
-	checkpointAt,
-	fingerprints,
-	summaryDiffers,
-	toEngineCheckpoint,
-} from "./checkpoint";
+import { fingerprints } from "./checkpoint";
 
 const env = (id: string, rule: "CARRY" | "RETURN" = "CARRY") => ({
 	id,
