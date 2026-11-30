@@ -469,17 +469,25 @@ describe("the key set is read in the feed's one statement", () => {
 	// set read and the rows read would pair the new key set with the old
 	// rows. A single statement has one snapshot, so it cannot happen, and a
 	// test cannot interleave inside one statement; it pins the shape instead.
-	// Mutation: reading the key set in a second query makes the count 2.
+	// Mutation: reading the key set in a second query, or through a model
+	// call, throws or adds to `reads`.
 	it("issues exactly one statement for the epoch, the key set, the cut and the rows", async () => {
 		const a = await account("OFF");
 		await a.write(a.wire("r", 0));
 		await a.pullUntil(1);
+		// Every property the feed reads off the transaction is recorded, and
+		// anything but the one $queryRaw throws: a model call such as
+		// tx.protectionKeySet.findUnique(), or a second raw statement, would
+		// read the key set outside the rows' snapshot (READ COMMITTED).
+		const reads: string[] = [];
 		const calls: string[] = [];
 		await userTransaction(a.db, a.id, async (tx) => {
 			const counted = new Proxy(tx, {
 				get(target, prop, receiver) {
+					reads.push(String(prop));
+					if (prop !== "$queryRaw")
+						throw new Error(`the feed touched tx.${String(prop)}`);
 					const value = Reflect.get(target, prop, receiver);
-					if (prop !== "$queryRaw" && prop !== "$executeRaw") return value;
 					return (...args: unknown[]) => {
 						calls.push(String(prop));
 						return (value as (...a: unknown[]) => unknown).apply(target, args);
@@ -492,6 +500,7 @@ describe("the key set is read in the feed's one statement", () => {
 			expect(page.records.map((r) => r.id)).toEqual(["r"]);
 			expect(decode(page.cursor).c).toBe(await keySetMicros(a.id));
 		});
+		expect(reads).toEqual(["$queryRaw"]);
 		expect(calls).toEqual(["$queryRaw"]);
 	});
 

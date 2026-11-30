@@ -7,7 +7,6 @@
  * the store cannot honor and the byte caps. Expected values are derived by
  * hand from the writes each test makes.
  */
-import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { userTransaction } from "~/server/db-tx";
 import {
@@ -16,7 +15,7 @@ import {
 } from "~/server/services/api-v1/cursor";
 import { SyncResetRequiredError } from "~/server/services/sync/changes";
 import { until } from "~/server/services/sync/sync-test-support";
-import { adminDb, createTestUser } from "~/test/pg-harness";
+import { createTestUser } from "~/test/pg-harness";
 import type { Prisma } from "~prisma";
 import { VaultError } from "./errors";
 import {
@@ -25,7 +24,7 @@ import {
 	type VaultRecord,
 	type VaultWrite,
 } from "./vault.service";
-import { clearVault, vaultRowsOf } from "./vault-db-support";
+import { addKeySet, clearVault, vaultRowsOf } from "./vault-db-support";
 import { type Sealer, sealer, writeOf } from "./vault-test-support";
 
 let seal: Sealer;
@@ -34,36 +33,23 @@ beforeAll(async () => {
 });
 // The rollback test of the table needs it empty, and a worker's database
 // outlives the file: leave no vault rows behind.
-const keyed: string[] = [];
+const made: string[] = [];
 let keySetCount = 0;
-afterAll(async () => {
-	await clearVault();
-	await adminDb.protectionKeySet.deleteMany({
-		where: { userId: { in: keyed } },
-	});
-});
+afterAll(() => clearVault(made));
 
 /**
  * A user with a key set, because the feed answers 410 to any cursor while the
  * account has none (K9-core PR1); the cursor tests below page as a keyed
- * account does. `keyless: true` leaves none.
+ * account does.
  */
-async function newUser(options: { keyless?: boolean } = {}) {
+async function newUser() {
 	const { user, db } = await createTestUser();
-	if (!options.keyless) {
-		keyed.push(user.id);
-		await adminDb.protectionKeySet.create({
-			data: {
-				userId: user.id,
-				kdfSalt: randomBytes(16),
-				kdfMemoryKiB: 65536,
-				kdfPasses: 3,
-				publicKey: randomBytes(32),
-				// One second apart: the feed tells accounts' cursors apart by it.
-				createdAt: new Date(Date.UTC(2026, 0, 1) + keySetCount++ * 1000),
-			},
-		});
-	}
+	made.push(user.id);
+	// One second apart: the feed tells accounts' cursors apart by it.
+	await addKeySet(
+		user.id,
+		new Date(Date.UTC(2026, 0, 1) + keySetCount++ * 1000),
+	);
 	const run = <T>(work: Parameters<typeof userTransaction<T>>[2]) =>
 		userTransaction(db, user.id, work);
 	const apply = (writes: VaultWrite[]) =>
