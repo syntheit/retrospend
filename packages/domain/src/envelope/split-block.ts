@@ -78,6 +78,19 @@ export interface CheckpointSide {
 	};
 }
 
+/**
+ * The row ids a block passes through unchanged: the caller's own shares and
+ * own expenses. Every other id in it (an event, a participant's row) is an
+ * opaque per-block key. The one owner of the rule: `splitBlockOf` writes the
+ * block with it and a device reads what is keyed with it.
+ */
+export function ownRowIds(
+	shareIds: Iterable<string>,
+	expenseIds: Iterable<string>,
+): Set<string> {
+	return new Set([...shareIds, ...expenseIds]);
+}
+
 /** Opaque keys in order of first appearance; ids in `keep` pass through. */
 function keyer(prefix: string, keep: ReadonlySet<string> = new Set()) {
 	const keys = new Map<string, string>();
@@ -102,7 +115,10 @@ export function splitBlockOf(
 	share: ShareSide,
 	checkpoint: CheckpointSide,
 ): SplitBlock {
-	const own = new Set([...splits.shares.map((s) => s.id), ...checkpoint.own]);
+	const own = ownRowIds(
+		splits.shares.map((s) => s.id),
+		checkpoint.own,
+	);
 	const person = keyer("p");
 	const row = keyer("e", own);
 	const events = splits.events.map((e) => ({

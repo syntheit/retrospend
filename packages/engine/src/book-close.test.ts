@@ -745,6 +745,69 @@ describe("shared costs: the block's keys for people and events are per block", (
 		await expect(refused).rejects.toMatchObject({ months: [OCT] });
 	});
 
+	/** The block lists a shared cost's missing rate (and a nearest-rate row) under its per-block row key. */
+	const keyedRates =
+		(rowId: string) =>
+		(rows: Rows): Partial<Rows> => ({
+			budgetSnapshot: rows.budgetSnapshot.map((snap) => ({
+				...snap,
+				splits: {
+					...snap.splits,
+					missingRates: [
+						{
+							currency: "ARS",
+							rateType: "blue",
+							date: "2026-10-20",
+							rowId,
+						},
+					],
+				},
+			})),
+		});
+
+	it("a shared cost with no rate makes no event, but its missing rate carries the block's row key: refused", async () => {
+		const store = storeOf(world(keyedRates("e1")));
+		await expect(bookMonthClose(request(store))).rejects.toMatchObject({
+			name: "CloseNeedsStablePeople",
+			months: [OCT],
+		});
+	});
+
+	it("a row nearest-rate valued under a block key is refused the same way", async () => {
+		const store = storeOf(
+			world((rows) => ({
+				budgetSnapshot: rows.budgetSnapshot.map((snap) => ({
+					...snap,
+					splits: {
+						...snap.splits,
+						approximate: [{ rowId: "e2", date: "2026-10-20" }],
+					},
+				})),
+			})),
+		);
+		await expect(bookMonthClose(request(store))).rejects.toMatchObject({
+			months: [OCT],
+		});
+	});
+
+	it("a missing rate on the user's own expense (its own id) still closes", async () => {
+		const store = storeOf(
+			world(keyedRates("oct-dining"), {
+				expenses: [],
+			}),
+		);
+		const pass = await bookMonthClose(request(store));
+		expect(pass.firstCloses.map((c) => c.month)).toEqual([SEP, OCT]);
+		expect(pass.firstCloses[1]?.checkpoint?.missingRates).toEqual([
+			{
+				currency: "ARS",
+				rateType: "blue",
+				date: "2026-10-20",
+				rowId: "oct-dining",
+			},
+		]);
+	});
+
 	it("is refused on a revision pass too: a sealed close is never recomputed from the block's keys", async () => {
 		const { closes } = await closedStore();
 		const store = storeOf(world(shared(OCT, "2026-10-12", "p1", "e1")));

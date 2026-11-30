@@ -18,7 +18,8 @@
  * - NEVER BEFORE THE NEWEST. A month at or before the newest sealed close is
  *   never closed: that would rewrite a past carry from today's rules.
  * - NO PER-BLOCK KEYS. A book whose closes would carry the budget block's
- *   keys for people and events (shared costs) is refused with
+ *   keys for people and events (shared costs, including a shared cost whose
+ *   rate is missing: its row id in the checkpoint is a block key) is refused with
  *   `CloseNeedsStablePeople` until K7 gives stable ids.
  * - A REVISION NEVER FUNDS. PLAN_FUND is for the current month only, and only
  *   while it has none; a late edit or a revision of a closed month produces no
@@ -50,6 +51,7 @@ import {
 } from "@retrospend/domain/envelope/month-close";
 import { monthViewFrom } from "@retrospend/domain/envelope/month-read";
 import { isoDateIn, monthsFrom } from "@retrospend/domain/envelope/months";
+import { ownRowIds } from "@retrospend/domain/envelope/split-block";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { sha256Base64url } from "@retrospend/domain/sha256";
 import { monthSourceOf } from "./budget-figures";
@@ -266,8 +268,20 @@ export async function bookMonthClose(
 			: [];
 
 	// Fail closed on per-block keys: from the first month with a splits effect
-	// (the print covers every effect up to a month), and wherever a sealed
-	// close already lists people held for.
+	// (the print covers every effect up to a month), wherever a sealed close
+	// already lists people held for, and where the checkpoint it would store
+	// names a row that is not the user's own (a shared cost with no rate has no
+	// event, but its missing rate carries the block's key for the row).
+	const own = ownRowIds(
+		loaded.shareSide.entries.map((e) => e.id),
+		db.list("expenses").map((e) => e.id),
+	);
+	const keyedRows = (month: MonthKey) => {
+		const cp = checkpointOf(month);
+		return [...cp.missingRates, ...cp.approximate].some(
+			(r) => r.rowId !== undefined && !own.has(r.rowId),
+		);
+	};
 	const firstEffect = Math.min(
 		Number.POSITIVE_INFINITY,
 		...loaded.input.splits.map((e) => e.month),
@@ -275,7 +289,8 @@ export async function bookMonthClose(
 	const keyed = [...new Set([...closes.map((c) => c.month), ...due])].filter(
 		(m) =>
 			m >= firstEffect ||
-			(closes.find((c) => c.month === m)?.summary.held.length ?? 0) > 0,
+			(closes.find((c) => c.month === m)?.summary.held.length ?? 0) > 0 ||
+			keyedRows(m),
 	);
 	if (keyed.length > 0)
 		throw new CloseNeedsStablePeople(keyed.sort((a, b) => a - b));
