@@ -15,6 +15,7 @@ import { loadBookFrom } from "@retrospend/domain/envelope/load-book";
 import type { MovementSnapshot } from "@retrospend/domain/envelope/movement";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import { storeBookSource } from "./budget-source";
+import type { SealedFrozenSource } from "./frozen-sealed";
 import type { Reader } from "./port";
 
 export interface DeviceMovementState {
@@ -51,9 +52,13 @@ export async function deviceMovementState(
 	db: Reader,
 	userId: string,
 	now: Date,
+	sealed?: SealedFrozenSource,
 ): Promise<DeviceMovementState | null> {
-	const loaded = (await loadBookFrom(storeBookSource(db, { userId }), { now }))
-		?.loaded;
+	const loaded = (
+		await loadBookFrom(storeBookSource(db, { userId, sealed: sealed?.() }), {
+			now,
+		})
+	)?.loaded;
 	if (!loaded) return null;
 	const state = computeBook(loaded.input);
 	const row = (id: string, month: MonthKey) =>

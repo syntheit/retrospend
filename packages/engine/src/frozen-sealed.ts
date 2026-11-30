@@ -43,6 +43,30 @@ export interface SealedFrozenValues {
 	present: ReadonlySet<string>;
 }
 
+/**
+ * Where a figure path gets the device's sealed values, read when it loads the
+ * book (the records change with every pull, so it is never captured).
+ * `undefined` means none held: figures are then exactly the unsealed ones.
+ * The one owner of this type; every path that threads a source imports it.
+ */
+export type SealedFrozenSource = () => SealedFrozenValues | undefined;
+
+/**
+ * The source as of now, fixed: one operation (a booking and its preview, a
+ * figure read and its verdict) reads the book several times, and a pull
+ * landing between two reads must not value "before" and "after" differently.
+ * Each entry point that runs one operation pins the source once at its start
+ * and passes the result down; the next operation pins again and sees the newer
+ * records. The one owner of this rule.
+ */
+export const pinSealed = (
+	source: SealedFrozenSource | undefined,
+): SealedFrozenSource | undefined => {
+	if (!source) return undefined;
+	const held = source();
+	return () => held;
+};
+
 const idOrNull = (sealed: SealedFrozenValues, bookId: string, key: string) => {
 	try {
 		return sealed.idOf(bookId, key);

@@ -14,7 +14,7 @@ import {
 	type TextFreeExpenseRow,
 	withoutText,
 } from "../expenses";
-import { storedRowOf } from "../movement-kit";
+import { type MovementMoment, storedRowOf } from "../movement-kit";
 import {
 	type DeviceMovementState,
 	deviceMovementState,
@@ -454,10 +454,7 @@ export async function replayEntry(
 }
 
 /** Whose book the overlay reads and at what instant: what a queued SET needs to be replayed over the book as it stands. */
-export interface OverlayWho {
-	readonly userId: string;
-	readonly now: Date;
-}
+export type OverlayWho = MovementMoment;
 
 /**
  * A queued SET's rows as the server will write them: the delta is recomputed
@@ -479,7 +476,7 @@ async function rebasedChanges(
 	if (!entry.changes.some(isSet)) return entry.changes;
 	let state: DeviceMovementState | null;
 	try {
-		state = await deviceMovementState(tx, who.userId, who.now);
+		state = await deviceMovementState(tx, who.userId, who.now, who.sealed);
 	} catch (error) {
 		if (error instanceof BudgetUnreadable) return entry.changes;
 		throw error;

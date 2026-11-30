@@ -64,6 +64,7 @@ import {
 	amountCurrency,
 	type MovementMoment,
 	minorOf,
+	momentOf,
 	type Parsed,
 	parseBody,
 	stateOf,
@@ -345,7 +346,7 @@ export function setEnvelopeTarget(
 		const body = parseBody(setTargetInputSchema, input);
 		const book = amountCurrency(r);
 		const target = shapeOf(body.target, book);
-		const who: MovementMoment = { now: input.now, userId: input.userId };
+		const who = momentOf(input);
 		const state = await stateOf(r, who);
 		const env = envelopeOf(r, state.bookId, body.envelopeId);
 		guardVersion(env, body.id, body.expectedVersion, input.usedIds);
@@ -420,7 +421,7 @@ export function updateEnvelope(
 		// Links move on the server only.
 		if (body.categoryIds !== undefined)
 			throw new EnvelopeOnlineError("categories");
-		const who: MovementMoment = { now: input.now, userId: input.userId };
+		const who = momentOf(input);
 		const state = await stateOf(r, who);
 		const env = envelopeOf(r, state.bookId, body.envelopeId);
 		guardVersion(env, body.id, body.expectedVersion, input.usedIds);

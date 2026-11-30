@@ -55,6 +55,7 @@ import {
 	spentRange,
 } from "@retrospend/domain/spent";
 import { BUDGET_FIGURE_IDS, budgetDeviceFigures } from "./budget-figures";
+import type { SealedFrozenSource } from "./frozen-sealed";
 import { INSIGHTS_FIGURE_IDS, insightsFigures } from "./insights-figures";
 import {
 	lookupFor,
@@ -74,6 +75,8 @@ export interface DeviceFiguresDeps {
 	 * captured at construction, so a long-lived registry never goes stale.
 	 */
 	readonly clock?: () => Date;
+	/** The device's sealed frozen values, read when the budget figures load the book. */
+	readonly sealed?: SealedFrozenSource;
 }
 
 type DeviceFigure = FigureDefinition<Reader>;
@@ -323,7 +326,7 @@ export function deviceFigures(
 		...recurringFigures(clock),
 		...accountFigures(clock),
 		...insightsFigures(clock),
-		...budgetDeviceFigures(clock),
+		...budgetDeviceFigures(clock, deps.sealed),
 	]);
 }
 
@@ -352,7 +355,8 @@ export interface DeviceReading {
 /**
  * Reads `ids` from the device registry over `store`, in one pass, narrowed by
  * `narrowing` (an account id, a month and so on). `clock` fixes the instant
- * the figures read at; without it they read at the real now.
+ * the figures read at; without it they read at the real now. `sealed` is the
+ * device's sealed frozen values; without it the budget figures value as before.
  */
 export async function readDeviceFigures(
 	store: Reader,
@@ -360,8 +364,9 @@ export async function readDeviceFigures(
 	ids: readonly string[],
 	narrowing: Record<string, string> = {},
 	clock?: () => Date,
+	sealed?: SealedFrozenSource,
 ): Promise<DeviceReading> {
-	const registry = deviceFigures({ clock });
+	const registry = deviceFigures({ clock, sealed });
 	const pass = new FigurePass();
 	const readings = await readFiguresIn(
 		store,

@@ -2,6 +2,7 @@ import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { BudgetUnreadable } from "../budget-book";
 import { budgetStatus } from "../budget-gate";
 import { ENVELOPE_UPDATE_ENTITY } from "../envelope-edit-local";
+import type { MovementMoment } from "../movement-kit";
 import {
 	type DeviceMovementState,
 	deviceMovementState,
@@ -46,7 +47,7 @@ const shut = (why: MovementGateWhy): MovementGate => ({ open: false, why });
  */
 export async function bookGate(
 	db: Reader,
-	who: { readonly userId: string; readonly now: Date },
+	who: MovementMoment,
 	on: { readonly feature: boolean; readonly engineReady: boolean },
 ): Promise<MovementGate> {
 	if (!on.feature) return shut("feature_off");
@@ -54,7 +55,7 @@ export async function bookGate(
 	if (budgetStatus(db) !== "ready") return shut("budget_not_ready");
 	let state: DeviceMovementState | null;
 	try {
-		state = await deviceMovementState(db, who.userId, who.now);
+		state = await deviceMovementState(db, who.userId, who.now, who.sealed);
 	} catch (error) {
 		if (error instanceof BudgetUnreadable) return shut("budget_unreadable");
 		throw error;
@@ -73,7 +74,7 @@ export async function bookGate(
  */
 export async function movementGate(
 	db: Reader,
-	who: { readonly userId: string; readonly now: Date },
+	who: MovementMoment,
 	on: { readonly feature: boolean; readonly engineReady: boolean },
 ): Promise<MovementGate> {
 	const gate = await bookGate(db, who, on);

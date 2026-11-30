@@ -4,6 +4,7 @@ import { runtimeTimeZone } from "@retrospend/domain/time-zone";
 import { deviceMonthView } from "../budget-figures";
 import { budgetStatus } from "../budget-gate";
 import { NotFoundError } from "../errors";
+import { pinSealed, type SealedFrozenSource } from "../frozen-sealed";
 import { MemoryStore } from "../memory-store";
 import {
 	type Change,
@@ -339,6 +340,12 @@ export interface DeviceEngineOptions {
 	pending?: PendingSource;
 	/** The zone the client renders in, for the compare's `zone` field; defaults to the runtime's. */
 	browserZone?: () => string;
+	/**
+	 * The device's sealed frozen values, read each time a budget figure or a
+	 * movement rule loads the book (the records change with every pull). Absent,
+	 * or returning undefined: the book is valued from the block and fresh rates.
+	 */
+	sealed?: SealedFrozenSource;
 }
 
 export function createDeviceEngine(
@@ -661,9 +668,12 @@ export function createDeviceEngine(
 	}
 
 	/** The budget verdict of the device's month at `at`, as the compare holds it, or null while the budget cannot be read. */
-	async function verdictAt(at: Date): Promise<VerdictView | null> {
+	async function verdictAt(
+		at: Date,
+		sealed: SealedFrozenSource | undefined,
+	): Promise<VerdictView | null> {
 		if (budgetStatus(store) !== "ready") return null;
-		const dto = await deviceMonthView(store, userId, () => at);
+		const dto = await deviceMonthView(store, userId, () => at, sealed);
 		if (!dto) return null;
 		const { verdict } = dto;
 		return {
@@ -700,6 +710,8 @@ export function createDeviceEngine(
 				const settings = store.get("settings", SETTINGS_ID);
 				if (status !== "ready" || !settings) return null;
 				const begun = pullsBegun;
+				// The figures and the verdict are one read: one set of sealed values.
+				const sealed = pinSealed(options.sealed);
 				const known = query.ids.filter((id) => DEVICE_FIGURE_IDS.includes(id));
 				const { readings } = await readDeviceFigures(
 					store,
@@ -707,8 +719,11 @@ export function createDeviceEngine(
 					known,
 					{ ...query.narrowing },
 					() => query.at,
+					sealed,
 				);
-				const verdict = query.verdict ? await verdictAt(query.at) : null;
+				const verdict = query.verdict
+					? await verdictAt(query.at, sealed)
+					: null;
 				// A pull that began during the read changed the rows under it.
 				return pullsBegun !== begun || status !== "ready"
 					? null
@@ -737,8 +752,12 @@ export function createDeviceEngine(
 		};
 	};
 
-	/** Whose book and what instant a queued SET is replayed at. */
-	const overlayWho = () => ({ userId, now: new Date(now()) });
+	/** Whose book and what instant a queued SET is replayed at, with the sealed values as of the start of this one operation. */
+	const overlayWho = () => ({
+		userId,
+		now: new Date(now()),
+		sealed: pinSealed(options.sealed),
+	});
 
 	async function readWithPending<R>(
 		read: (view: Reader) => R | Promise<R>,
@@ -844,6 +863,7 @@ export function createDeviceEngine(
 					feature: gate.budgetMoves,
 					userId,
 					now: new Date(now()),
+					sealed: pinSealed(options.sealed),
 				},
 				op,
 			);
@@ -863,10 +883,13 @@ export function createDeviceEngine(
 			await ready;
 			if (disposed || status !== "ready")
 				return discardUnchecked(entries, settledPull, clientId);
-			return await discardMovement(store, entries, settledPull, clientId, {
-				userId,
-				now: new Date(now()),
-			});
+			return await discardMovement(
+				store,
+				entries,
+				settledPull,
+				clientId,
+				overlayWho(),
+			);
 		} catch (error) {
 			warn("movement discard check failed", (error as Error)?.name);
 			return discardUnchecked(entries, settledPull, clientId);
@@ -907,6 +930,7 @@ export function createDeviceEngine(
 					feature: gate.envelopeEdits,
 					userId,
 					now: new Date(now()),
+					sealed: pinSealed(options.sealed),
 				},
 				op,
 			);
@@ -922,7 +946,7 @@ export function createDeviceEngine(
 		clientId: string,
 	): Promise<EnvelopeDiscard> {
 		const entries = options.pending?.entries() ?? [];
-		const who = { userId, now: new Date(now()) };
+		const who = overlayWho();
 		try {
 			await ready;
 			return await discardEnvelopeEdit(
@@ -989,6 +1013,7 @@ export function createDeviceEngine(
 					entries: options.pending?.entries() ?? [],
 					settledPull,
 					now: () => new Date(now()),
+					sealed: pinSealed(options.sealed),
 				},
 				op,
 				server,
@@ -1111,6 +1136,7 @@ export function createDeviceEngine(
 					entries: options.pending?.entries() ?? [],
 					settledPull,
 					now: () => new Date(now()),
+					sealed: pinSealed(options.sealed),
 				},
 				op,
 				server,

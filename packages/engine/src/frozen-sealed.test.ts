@@ -18,13 +18,9 @@
  */
 import {
 	type FrozenValuePayload,
-	frozenValueId,
-	frozenValueIdKey,
 	frozenValueRecord,
 	type OpenedRecord,
-	type Primitives,
 } from "@retrospend/crypto";
-import { createWebPrimitives } from "@retrospend/crypto/web";
 import { computeBook } from "@retrospend/domain/envelope/engine";
 import { loadBookFrom } from "@retrospend/domain/envelope/load-book";
 import type { FreshValue } from "@retrospend/domain/envelope/valuer";
@@ -35,96 +31,32 @@ import {
 	type SealedFrozenValues,
 	sealedFrozenOf,
 } from "./frozen-sealed";
+import {
+	BOOK,
+	foreign,
+	KEY10,
+	KEY20,
+	KEY30,
+	opened,
+	payload,
+	sealedKit,
+	world,
+} from "./frozen-test-world";
 import { deviceFrozenUploads } from "./frozen-uploads";
 import { MemoryStore } from "./memory-store";
-import {
-	expenseRow,
-	movementWorld,
-	NOW,
-	THIS,
-	USER,
-} from "./movement-test-world";
-import type { TableRows } from "./port";
+import { movementWorld, NOW, THIS, USER } from "./movement-test-world";
 
-const BOOK = "book";
-const KEY10 = "usd10|USD|10|10|2026-11-08|blue";
-const KEY20 = "usd20|USD|20|20|2026-11-09|blue";
-const KEY30 = "usd30|USD|30|30|2026-11-10|blue";
-const at = (iso: string) => new Date(iso);
-
-let p: Primitives;
-let sealedOf: (
-	records: [string, OpenedRecord][],
-	present?: string[],
-) => SealedFrozenValues;
-let idOf: (bookId: string, key: string) => string;
+let sealedOf: Awaited<ReturnType<typeof sealedKit>>["sealedOf"];
+let idOf: Awaited<ReturnType<typeof sealedKit>>["idOf"];
 beforeAll(async () => {
-	p = await createWebPrimitives();
-	const idKey = frozenValueIdKey(p, new Uint8Array(32).fill(7));
-	idOf = (bookId, key) => frozenValueId(p, idKey, bookId, key);
-	sealedOf = (records, present = []) => ({
-		idOf,
-		records: records.map(([recordId, opened]) => ({ recordId, opened })),
-		present: new Set(present),
-	});
+	({ sealedOf, idOf } = await sealedKit());
 });
 
-const payload = (
-	key: string,
-	minor: number,
-	o: Partial<FrozenValuePayload> = {},
-): FrozenValuePayload => ({
-	bookId: BOOK,
-	key,
-	minor,
-	approximate: false,
-	rateDate: "2026-10-01",
-	...o,
-});
-const opened = (pl: FrozenValuePayload): OpenedRecord => ({
-	schemaVersion: 1,
-	record: frozenValueRecord(pl),
-});
 /** A record stored under the id the device derives for (BOOK, key), holding `pl`. */
 const stored = (
 	key: string,
 	pl: FrozenValuePayload,
 ): [string, OpenedRecord] => [idOf(BOOK, key), opened(pl)];
-
-const foreign = (id: string, amount: string, day: string) =>
-	expenseRow(id, {
-		currency: "USD",
-		amount,
-		amountInUSD: amount,
-		date: at(`${day}T15:00:00Z`),
-	});
-
-function world(
-	o: { snapshot?: number; rate?: string; rateDate?: string } = {},
-) {
-	const rows = movementWorld({
-		expenses: [
-			foreign("usd10", "10", "2026-11-08"),
-			foreign("usd20", "20", "2026-11-09"),
-		],
-	});
-	const snap = rows.budgetSnapshot[0] as TableRows["budgetSnapshot"];
-	rows.budgetSnapshot = [
-		{
-			...snap,
-			frozen:
-				o.snapshot === undefined
-					? []
-					: [{ key: KEY10, minor: o.snapshot, approximate: false }],
-		},
-	];
-	rows.rates = rows.rates.map((r) => ({
-		...r,
-		rate: r.type === "blue" && o.rate ? o.rate : r.rate,
-		date: o.rateDate ? at(`${o.rateDate}T00:00:00Z`) : r.date,
-	}));
-	return new MemoryStore({ rows });
-}
 
 async function read(store: MemoryStore, sealed?: SealedFrozenValues) {
 	const load = await loadBookFrom(
@@ -353,7 +285,7 @@ describe("the upload set", () => {
 			stored(KEY10, payload(KEY10, 1_350_000)),
 			stored(KEY30, payload(KEY30, 1, { bookId: "other" })),
 		]);
-		const out = await deviceFrozenUploads(store, USER, NOW, sealed);
+		const out = await deviceFrozenUploads(store, USER, NOW, () => sealed);
 		// usd20 at 20 x 1,500 = 30,000.00; the rate is dated 2026-10-01, on or before the row.
 		expect(out).toEqual([
 			{ id: idOf(BOOK, KEY20), payload: payload(KEY20, 3_000_000) },
@@ -361,10 +293,7 @@ describe("the upload set", () => {
 	});
 
 	it("leaves out a row whose record is in the vault but did not open", async () => {
-		const out = await deviceFrozenUploads(
-			world(),
-			USER,
-			NOW,
+		const out = await deviceFrozenUploads(world(), USER, NOW, () =>
 			sealedOf([], [idOf(BOOK, KEY10)]),
 		);
 		expect(out.map((u) => u.payload.key)).toEqual([KEY20]);
@@ -373,7 +302,7 @@ describe("the upload set", () => {
 	it("flags a value made at the nearest rate, with that rate's date", async () => {
 		// The only rate is dated Nov 12, after both rows: approximate, at 1,500.
 		const store = world({ rateDate: "2026-11-12" });
-		const out = await deviceFrozenUploads(store, USER, NOW, sealedOf([]));
+		const out = await deviceFrozenUploads(store, USER, NOW, () => sealedOf([]));
 		expect(out).toEqual([
 			{
 				id: idOf(BOOK, KEY10),
@@ -396,14 +325,14 @@ describe("the upload set", () => {
 		const none = new MemoryStore({
 			rows: { ...movementWorld(), budgetBooks: [] },
 		});
-		expect(await deviceFrozenUploads(none, USER, NOW, sealedOf([]))).toEqual(
-			[],
-		);
+		expect(
+			await deviceFrozenUploads(none, USER, NOW, () => sealedOf([])),
+		).toEqual([]);
 		const out = await deviceFrozenUploads(
 			world({ snapshot: 1_400_000 }),
 			USER,
 			NOW,
-			sealedOf([]),
+			() => sealedOf([]),
 		);
 		expect(out.map((u) => u.payload.key)).toEqual([KEY20]);
 	});

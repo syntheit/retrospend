@@ -61,6 +61,7 @@ import {
 	selectedRates,
 	storeBookSource,
 } from "./budget-source";
+import type { SealedFrozenSource } from "./frozen-sealed";
 import { once, readNow, rowsIn } from "./pass-reads";
 import type { Reader } from "./port";
 
@@ -178,7 +179,7 @@ function debtSourceOf(db: Reader, pass: FigurePass | undefined): DebtSource {
 }
 
 /** The month view of the device's own rows, loaded once per pass; null without a book. */
-function monthViewReader(clock: () => Date) {
+function monthViewReader(clock: () => Date, sealed?: SealedFrozenSource) {
 	const view = async (
 		db: Reader,
 		userId: string,
@@ -203,7 +204,12 @@ function monthViewReader(clock: () => Date) {
 				: `budget.month:${userId}:${month}:${look}`,
 			async () => {
 				const now = await readNow(clock, pass);
-				const src = storeBookSource(db, { userId, pass, look });
+				const src = storeBookSource(db, {
+					userId,
+					pass,
+					look,
+					sealed: sealed?.(),
+				});
 				return monthViewFrom(monthSourceOf(db, pass, src), now, month);
 			},
 		);
@@ -217,8 +223,11 @@ function monthViewReader(clock: () => Date) {
  * each is null without a book or while a rate is missing (R14). Not stale: the
  * figure definitions in `budgetDeviceFigures` answer that before they read.
  */
-export function deviceBudgetReads(clock: () => Date): BudgetReads<Reader> {
-	const view = monthViewReader(clock);
+export function deviceBudgetReads(
+	clock: () => Date,
+	sealed?: SealedFrozenSource,
+): BudgetReads<Reader> {
+	const view = monthViewReader(clock, sealed);
 	return {
 		async month(db, userId, pass) {
 			const v = await view(db, userId, pass);
@@ -265,19 +274,24 @@ export function deviceBudgetReads(clock: () => Date): BudgetReads<Reader> {
  */
 export function budgetDeviceFigures(
 	clock: () => Date,
+	sealed?: SealedFrozenSource,
 ): FigureDefinition<Reader>[] {
-	return createBudgetFigures(deviceBudgetReads(clock)).map((figure) => ({
-		...figure,
-		compute: async (db, scope, pass) => {
-			if (budgetStatus(db, pass) === "stale") return new FigureUnavailable([]);
-			try {
-				return await figure.compute(db, scope, pass);
-			} catch (error) {
-				if (error instanceof BudgetUnreadable) return new FigureUnavailable([]);
-				throw error;
-			}
-		},
-	}));
+	return createBudgetFigures(deviceBudgetReads(clock, sealed)).map(
+		(figure) => ({
+			...figure,
+			compute: async (db, scope, pass) => {
+				if (budgetStatus(db, pass) === "stale")
+					return new FigureUnavailable([]);
+				try {
+					return await figure.compute(db, scope, pass);
+				} catch (error) {
+					if (error instanceof BudgetUnreadable)
+						return new FigureUnavailable([]);
+					throw error;
+				}
+			},
+		}),
+	);
 }
 
 /**
@@ -290,10 +304,13 @@ export async function deviceMonthView(
 	db: Reader,
 	userId: string,
 	clock: () => Date,
+	sealed?: SealedFrozenSource,
 ): Promise<MonthViewDto | null> {
 	if (budgetStatus(db) === "stale") return null;
 	try {
-		return (await monthViewReader(clock)(db, userId, undefined))?.dto ?? null;
+		return (
+			(await monthViewReader(clock, sealed)(db, userId, undefined))?.dto ?? null
+		);
 	} catch (error) {
 		if (error instanceof BudgetUnreadable) return null;
 		throw error;

@@ -14,7 +14,7 @@ import {
 import {
 	collectFrozenUploads,
 	type FrozenUpload,
-	type SealedFrozenValues,
+	type SealedFrozenSource,
 } from "./frozen-sealed";
 import type { Reader } from "./port";
 
@@ -22,15 +22,19 @@ import type { Reader } from "./port";
  * What the device valued for the first time reading the book at `now`, as an
  * upload set: the default read, the plan cost's look when it differs, and the
  * closed months' income (the plan cost reads it), like the parity harness's
- * fresh list. Empty without a book. Throws BudgetUnreadable when the budget
+ * fresh list. Empty without a book, and empty while `sealed` holds nothing
+ * (no id key, so no record id to send under). The source is read once, so both
+ * loads and the collection see the same records. Throws BudgetUnreadable when the budget
  * cannot be read (no block held): the caller decides what that means.
  */
 export async function deviceFrozenUploads(
 	db: Reader,
 	userId: string,
 	now: Date,
-	sealed: SealedFrozenValues,
+	source: SealedFrozenSource,
 ): Promise<FrozenUpload[]> {
+	const sealed = source();
+	if (!sealed) return [];
 	const looks = planLooksAsDefault(db, undefined)
 		? (["default"] as const)
 		: (["default", "plan"] as const);
