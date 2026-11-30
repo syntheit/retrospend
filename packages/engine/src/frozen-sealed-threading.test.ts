@@ -25,7 +25,7 @@ import { deviceBudgetReads, deviceMonthView } from "./budget-figures";
 import { budgetReads } from "./budget-reads";
 import type { VerdictView } from "./device/compare";
 import { createDeviceEngine } from "./device/engine";
-import { answerEnvelopeEdit } from "./device/envelope-book";
+import { answerEnvelopeEdit, type EnvelopeOp } from "./device/envelope-book";
 import { discardEnvelopeEdit } from "./device/envelope-discard";
 import { cursor, fakeDeviceApi } from "./device/fake-api";
 import type { MovementOp } from "./device/movement-book";
@@ -424,6 +424,76 @@ describe("the device engine entry", () => {
 		expect(await answered(sealedSource())).toBe("booked");
 		expect(await answered()).toBe("refused");
 		expect(await answered(none)).toBe("refused");
+	});
+
+	it("bookMovement cover: the source's Left before is the sealed number", async () => {
+		const w = worlds();
+		const answer = await engineOver(w.sealed.rows, {
+			sealed: sealedSource(),
+		}).bookMovement(
+			{
+				kind: "cover",
+				body: {
+					id: ID(3),
+					month: THIS,
+					envelopeId: "rent",
+					from: "dining",
+					amount: "1000",
+				},
+			},
+			{ budgetMoves: true },
+		);
+		if (answer.kind !== "booked") throw new Error(JSON.stringify(answer));
+		expect(
+			answer.result.envelopes.find((e) => e.id === "dining")?.before,
+		).toEqual(ars(SEALED));
+	});
+
+	describe("bookEnvelopeEdit", () => {
+		const booked = async (op: EnvelopeOp, s?: SealedFrozenSource) => {
+			const answer = await engineOver(worlds().sealed.rows, {
+				sealed: s,
+			}).bookEnvelopeEdit(op, { envelopeEdits: true });
+			if (answer.kind !== "booked") throw new Error(JSON.stringify(answer));
+			return answer;
+		};
+		// A target's answer (its need is target less Assigned) does not move with a
+		// value, so the loads are counted: the gate, the write's state before and
+		// after, and the dry run's month view before and after. Dropping the
+		// source at any of them lowers the count.
+		it("setTarget: all five loads of the book go through the source", async () => {
+			const op: EnvelopeOp = {
+				kind: "setTarget",
+				body: {
+					id: ID(41),
+					envelopeId: "dining",
+					kind: "MONTHLY",
+					target: {
+						kind: "MONTHLY",
+						amount: "300000.00",
+						mode: "REFILL",
+						cadence: "MONTH",
+					},
+				},
+			};
+			const spy = vi.fn(sealedSource());
+			await booked(op, spy);
+			expect(spy).toHaveBeenCalledTimes(5);
+		});
+
+		it("updateEnvelope: the touched envelope's Left before is the sealed number", async () => {
+			const op: EnvelopeOp = {
+				kind: "updateEnvelope",
+				body: { id: ID(42), envelopeId: "dining", name: "Eating out" },
+			};
+			const left = async (s?: SealedFrozenSource) => {
+				const answer = await booked(op, s);
+				if (!("left" in answer.result)) throw new Error("no left");
+				return answer.result.left.find((l) => l.id === "dining")?.before;
+			};
+			expect(await left(sealedSource())).toEqual(ars(SEALED));
+			expect(await left()).toEqual(ars(SNAPSHOT));
+		});
 	});
 
 	// M1 assigns into Dining and M2 moves 111,800.00 out of it. Without M1 M2 runs
