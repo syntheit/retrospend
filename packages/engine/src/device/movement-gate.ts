@@ -1,7 +1,9 @@
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { BudgetUnreadable } from "../budget-book";
 import { budgetStatus } from "../budget-gate";
+import { sealedClosesOf } from "../close-sealed";
 import { ENVELOPE_UPDATE_ENTITY } from "../envelope-edit-local";
+import { pinSealed } from "../frozen-sealed";
 import type { MovementMoment } from "../movement-kit";
 import {
 	type DeviceMovementState,
@@ -77,7 +79,11 @@ export async function movementGate(
 	who: MovementMoment,
 	on: { readonly feature: boolean; readonly engineReady: boolean },
 ): Promise<MovementGate> {
-	const gate = await bookGate(db, who, on);
+	// One read of the sealed set: the book is loaded over it and the previous
+	// month's close is asked of the same one, so a pull between the two cannot
+	// split them.
+	const sealed = pinSealed(who.sealed);
+	const gate = await bookGate(db, { ...who, sealed }, on);
 	if (!gate.open) return gate;
 	const { state } = gate;
 	if (state.style === "LIMITS") return shut("limits");
@@ -85,9 +91,17 @@ export async function movementGate(
 	const { current } = state.snapshot;
 	if (state.startMonth < current) {
 		const previous = addMonths(current, -1);
-		const closed = db
-			.list("monthCloses")
-			.some((c) => c.bookId === state.bookId && c.month === previous);
+		const sealedCloses = sealed?.()?.monthCloses;
+		// Absent: unprotected, the table. Otherwise the sealed set's, and a set
+		// that has not loaded (null) holds none: not closed, never the table.
+		const closed =
+			sealedCloses === undefined
+				? db
+						.list("monthCloses")
+						.some((c) => c.bookId === state.bookId && c.month === previous)
+				: sealedClosesOf(sealedCloses ?? undefined, state.bookId).some(
+						(c) => c.month === previous,
+					);
 		if (!closed) return shut("month_not_closed");
 	}
 	return gate;

@@ -48,10 +48,10 @@ export {
 	type ChangeMark,
 	CloseNeedsStablePeople,
 	CloseNotSettled,
+	CloseUnreadable,
 	type CloseUpdate,
 	type FundingSet,
 	type MonthClosePass,
-	type MonthCloseRecord,
 } from "./book-close";
 export type {
 	AccountTerms,
@@ -117,6 +117,14 @@ export {
 	changeKind,
 	type RowChange,
 } from "./changes";
+export {
+	type CloseSource,
+	closeGapMonths,
+	type SealedMonthCloses,
+	sealedAcksOf,
+	sealedClosesOf,
+	withCloseSource,
+} from "./close-sealed";
 export {
 	differingEnvelopeColumns,
 	ENVELOPE_COLUMNS,
@@ -209,6 +217,23 @@ export {
 	type WriteFn,
 } from "./local-db";
 export { MemoryStore, type MemoryStoreOptions } from "./memory-store";
+export {
+	CLOSE_MODES,
+	type CloseMode,
+	MONTH_CLOSE_ACK_SCHEMA_VERSION,
+	MONTH_CLOSE_SCHEMA_VERSION,
+	type MonthCloseAckPayload,
+	type MonthClosePayload,
+	type MonthCloseRecord,
+	monthCloseAckRecord,
+	monthCloseRecord,
+	PLAN_FUND_ROW_SCHEMA_VERSION,
+	type PlanFundRowPayload,
+	planFundRowRecord,
+	readMonthClose,
+	readMonthCloseAck,
+	readPlanFundRow,
+} from "./month-close-records";
 export {
 	MOVEMENT_ONLINE,
 	MovementBodyError,

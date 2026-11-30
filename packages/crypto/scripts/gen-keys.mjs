@@ -519,12 +519,120 @@ const frozenValues = {
 	ids: frozenCases,
 };
 
+// Month close ids (src/month-close.ts), from the format text at the top of that
+// file: the id key is kdf(AK, 2, "rs.ak.v1"), the message is each part's UTF-8
+// length as 4 bytes big endian, then the bytes, for the label, the book id, the
+// month as decimal text and, for a funding row, the envelope id; the id is the
+// unpadded base64url of keyed BLAKE2b-256. The framing is the frozen value
+// one: reuse the frozenMessage rule through one function over a part list.
+const monthAk = seq(32, 0x50);
+const monthIdKey = kdf(monthAk, 2, "rs.ak.v1");
+const partsMessage = (parts) =>
+	Buffer.concat(
+		parts.map((t) => {
+			const bytes = Buffer.from(t, "utf8");
+			const len = Buffer.alloc(4);
+			len.writeUInt32BE(bytes.length);
+			return Buffer.concat([len, bytes]);
+		}),
+	);
+const monthCases = [
+	["close", "a close", "clbook0000000000000000001", 202611],
+	[
+		"close",
+		"the same book, the month before",
+		"clbook0000000000000000001",
+		202610,
+	],
+	[
+		"close",
+		"the same month, another book",
+		"clbook0000000000000000002",
+		202611,
+	],
+	[
+		"ack",
+		"an ack, the close's book and month",
+		"clbook0000000000000000001",
+		202611,
+	],
+	[
+		"plan-fund",
+		"a funding batch, the close's book and month",
+		"clbook0000000000000000001",
+		202611,
+	],
+	[
+		"plan-fund",
+		"a funding row",
+		"clbook0000000000000000001",
+		202611,
+		"env-dining",
+	],
+	[
+		"plan-fund",
+		"the same row, the month before",
+		"clbook0000000000000000001",
+		202610,
+		"env-dining",
+	],
+	[
+		"plan-fund",
+		"the same row, another book",
+		"clbook0000000000000000002",
+		202611,
+		"env-dining",
+	],
+	[
+		"plan-fund",
+		"the same row, another envelope",
+		"clbook0000000000000000001",
+		202611,
+		"env-rent",
+	],
+	[
+		"close",
+		"a book id that reads as the funding label and a month",
+		"plan-fund",
+		202611,
+	],
+	["ack", "a bar and non-ASCII in the book id", "book|é", 202612],
+	["plan-fund", "a bar inside the envelope id", "b", 202601, "e|1"],
+	[
+		"plan-fund",
+		"the same text, the bar moved into the book id",
+		"b|202601",
+		202601,
+		"1",
+	],
+].map(([label, name, bookId, month, envelopeId]) => {
+	const parts = [
+		label,
+		bookId,
+		String(month),
+		...(envelopeId ? [envelopeId] : []),
+	];
+	const message = partsMessage(parts);
+	return {
+		name,
+		label,
+		bookId,
+		month,
+		...(envelopeId ? { envelopeId } : {}),
+		message: hex(message),
+		id: Buffer.from(
+			unhex(blake2b(hex(message), 32, { key: monthIdKey })),
+		).toString("base64url"),
+	};
+});
+const monthClose = { accountKey: monthAk, idKey: monthIdKey, ids: monthCases };
+
 const about =
 	"Known answers for the key hierarchy (@retrospend/crypto src/keys.ts), spike section 4.4. Regenerate with packages/crypto/scripts/gen-keys.mjs, which uses no libsodium and none of keys.ts.";
 const source =
 	"packages/crypto/scripts/gen-keys.mjs: node:crypto Argon2id, X25519 and ChaCha20-Poly1305; python3 hashlib.blake2b; hand HChaCha20, Salsa20 and Poly1305; own GF(32) check symbols and proquint. Self-checked against RFC 9106, RFC 7693, the proquint reference examples and the F1 vectors.";
 writeFileSync(
 	new URL("../vectors/keys.vectors.json", import.meta.url),
-	`${JSON.stringify({ about, source, masters, recoveryKeys, symmetricWraps, boxWraps, fingerprints, proquint: published, frozenValues }, null, "\t")}\n`,
+	`${JSON.stringify({ about, source, masters, recoveryKeys, symmetricWraps, boxWraps, fingerprints, proquint: published, frozenValues, monthClose }, null, "\t")}\n`,
 );
 console.log("wrote key vectors");

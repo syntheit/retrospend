@@ -263,4 +263,26 @@ describe("the vault entity registry", () => {
 			collectionId: "frozen-values",
 		});
 	});
+
+	it("pins the month close entries, and the registry holds exactly these entities", () => {
+		expect(VAULT_ENTITIES.monthClose).toEqual({
+			entity: 3,
+			collectionId: "month-closes",
+		});
+		expect(VAULT_ENTITIES.monthCloseAck).toEqual({
+			entity: 4,
+			collectionId: "month-close-acks",
+		});
+		expect(VAULT_ENTITIES.budgetMovement).toEqual({
+			entity: 5,
+			collectionId: "budget-movements",
+		});
+		expect(Object.keys(VAULT_ENTITIES)).toEqual([
+			"expense",
+			"frozenValue",
+			"monthClose",
+			"monthCloseAck",
+			"budgetMovement",
+		]);
+	});
 });

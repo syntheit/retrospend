@@ -17,7 +17,9 @@
  * Rent Return, Groceries Sweep into Everything else, a USD 10 row at blue,
  * and USD 20 fronted for Paz in November (held 3,090,000 at 20 x 1,545).
  */
+
 import { randomUUID } from "node:crypto";
+import { monthCloseRecalcSchema } from "@retrospend/api-contract/budget";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { monthCloseSummarySchema } from "~/lib/schemas/envelope";
 import { forUser } from "~/server/services/preview";
@@ -50,7 +52,6 @@ import {
 	type World,
 } from "./__tests__/close-world";
 import { readCheckpoint } from "./checkpoint";
-import { recalcSchema } from "./close-rows";
 import { setTargetMutation } from "./crud.mutation";
 
 const NOV_1 = new Date("2026-11-01T15:00:00Z");
@@ -82,7 +83,7 @@ type CloseRow = Awaited<ReturnType<typeof closesOf>>[number];
  * frozen tests cannot set, and a real server stamps both alike.
  */
 function recordOf(r: CloseRow, closedAt: Date): MonthCloseRecord {
-	const recalc = recalcSchema.safeParse(r.recalc);
+	const recalc = monthCloseRecalcSchema.safeParse(r.recalc);
 	return {
 		month: r.month,
 		closedAt: closedAt.toISOString(),

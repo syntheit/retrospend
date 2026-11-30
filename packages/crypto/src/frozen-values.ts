@@ -20,17 +20,16 @@
 // valuer's FreshValue (domain envelope/valuer.ts) plus the book. `key` is the
 // valuer's frozen key. The id commits to bookId and key, and the payload says
 // them again so a device checks what it opened is what it derived.
-import { toBase64Url } from "./base64url";
+
+import { derivedId, ID_HASH_BYTES, isIdText } from "./derived-ids";
 import { bad } from "./errors";
 import type { Json, OpenedRecord } from "./format";
-import { utf8Bytes } from "./keys";
-import { isBytes, KEY_BYTES, type Primitives } from "./primitives";
+import { isIsoDate } from "./payload-checks";
+import type { Primitives } from "./primitives";
 
 export const FROZEN_VALUE_SCHEMA_VERSION = 1;
 /** Bytes of the keyed hash an id is made from. */
-export const FROZEN_VALUE_ID_HASH_BYTES = 32;
-/** Longest bookId or frozen key accepted (a real key is about 100 characters). */
-const MAX_TEXT_BYTES = 1024;
+export const FROZEN_VALUE_ID_HASH_BYTES = ID_HASH_BYTES;
 
 export interface FrozenValuePayload {
 	bookId: string;
@@ -43,15 +42,6 @@ export interface FrozenValuePayload {
 	rateDate: string | null;
 }
 
-function lengthPrefixed(text: string): Uint8Array {
-	const bytes = utf8Bytes(text);
-	if (bytes.length === 0 || bytes.length > MAX_TEXT_BYTES) bad();
-	const out = new Uint8Array(4 + bytes.length);
-	new DataView(out.buffer).setUint32(0, bytes.length, false);
-	out.set(bytes, 4);
-	return out;
-}
-
 /** The record id for a value of `bookId` with frozen key `key`, under the key from `frozenValueIdKey`. */
 export function frozenValueId(
 	p: Primitives,
@@ -59,34 +49,9 @@ export function frozenValueId(
 	bookId: string,
 	key: string,
 ): string {
-	if (!isBytes(idKey) || idKey.length !== KEY_BYTES) bad();
-	const parts = [lengthPrefixed(bookId), lengthPrefixed(key)];
-	const message = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
-	let at = 0;
-	for (const part of parts) {
-		message.set(part, at);
-		at += part.length;
-	}
-	return toBase64Url(p.blake2b(message, FROZEN_VALUE_ID_HASH_BYTES, idKey));
+	return derivedId(p, idKey, [bookId, key]);
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isIsoDate = (text: unknown): text is string => {
-	if (typeof text !== "string" || !DATE.test(text)) return false;
-	const at = new Date(`${text}T00:00:00Z`);
-	// 2026-02-31 reads as March 3: only a date that prints as itself is one.
-	return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(text);
-};
-/** A text the id derivation accepts (`lengthPrefixed`), so a payload that reads is one that can be named. */
-const isText = (v: unknown): v is string => {
-	if (typeof v !== "string") return false;
-	try {
-		lengthPrefixed(v);
-		return true;
-	} catch {
-		return false;
-	}
-};
 const FIELDS = ["approximate", "bookId", "key", "minor", "rateDate"];
 
 /** The payload as the record `sealRecord` takes (schema version `FROZEN_VALUE_SCHEMA_VERSION`). `invalid_input` for a payload that would not read back. */
@@ -114,8 +79,8 @@ function readPayload(record: unknown): FrozenValuePayload | null {
 		return null;
 	}
 	if (
-		!isText(r.bookId) ||
-		!isText(r.key) ||
+		!isIdText(r.bookId) ||
+		!isIdText(r.key) ||
 		typeof r.minor !== "number" ||
 		!Number.isSafeInteger(r.minor) ||
 		typeof r.approximate !== "boolean" ||

@@ -4,12 +4,13 @@
  * late entries, recalculation) and one for the budget_dirty marks, and the
  * choice of the checkpoint a pass starts at (checkpoint.ts).
  */
+import { monthCloseRecalcSchema } from "@retrospend/api-contract/budget";
 import type {
 	CloseRowCore,
 	DirtyMark,
 } from "@retrospend/domain/envelope/book-source";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
-import { z } from "zod";
+import type { z } from "zod";
 import {
 	type MonthCloseSummary,
 	monthCloseSummarySchema,
@@ -19,16 +20,7 @@ import { readCheckpoint, type StoredCheckpoint } from "./checkpoint";
 
 type Tx = Prisma.TransactionClient;
 
-/** What a change after the late window did to today's numbers (C16). */
-export const recalcSchema = z.object({
-	changeId: z.string(),
-	at: z.string(),
-	/** The earliest closed month the change reached. */
-	earliestMonth: z.number().int(),
-	toAssign: z.number().int(),
-	envelopes: z.array(z.object({ id: z.string(), delta: z.number().int() })),
-});
-export type Recalc = z.infer<typeof recalcSchema>;
+export type Recalc = z.infer<typeof monthCloseRecalcSchema>;
 
 export type { DirtyMark };
 
@@ -54,7 +46,7 @@ export async function loadCloseRows(
 		orderBy: { month: "asc" },
 	});
 	return rows.map((r) => {
-		const recalc = recalcSchema.safeParse(r.recalc);
+		const recalc = monthCloseRecalcSchema.safeParse(r.recalc);
 		return {
 			id: r.id,
 			month: r.month,

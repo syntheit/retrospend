@@ -26,7 +26,8 @@ describe("every call site of a path that values the book", () => {
 				: d.name.endsWith(".ts") &&
 						!d.name.endsWith(".test.ts") &&
 						d.name !== "movement-test-world.ts" &&
-						d.name !== "frozen-test-world.ts"
+						d.name !== "frozen-test-world.ts" &&
+						d.name !== "book-close-test-world.ts"
 					? [join(dir, d.name)]
 					: [],
 		);
@@ -104,5 +105,61 @@ describe("every call site of a path that values the book", () => {
 			"frozen-uploads.ts",
 			"movement-snapshot.ts",
 		]);
+	});
+});
+
+// A protected account's month closes ride in the sealed set (`monthCloses` of
+// SealedFrozenSource), so every path above that hands `sealed` on already
+// hands the closes on, and none may read the store's `monthCloses` table
+// beside it. A new reader of the table is a path that would see (or miss)
+// closes the protected account does not hold there. The behavior is tested in
+// packages/engine/src/device/sealed-closes-gate.test.ts and
+// packages/engine/src/close-sealed.test.ts.
+describe("every reader of the store's monthCloses table", () => {
+	const SRC = fileURLToPath(
+		new URL("../../packages/engine/src", import.meta.url),
+	);
+	const files = (dir: string): string[] =>
+		readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+			d.isDirectory()
+				? files(join(dir, d.name))
+				: d.name.endsWith(".ts") && !d.name.endsWith(".test.ts")
+					? [join(dir, d.name)]
+					: [],
+		);
+	// A read: `list`, `get` or `rowsIn(..., "monthCloses")` on the table.
+	const READ = /(?:\.(?:list|get)\(|rowsIn\([^)]*,\s*)"monthCloses"/;
+
+	it("are the figures path and the gate's unprotected fallback, and nothing else", () => {
+		const readers = files(SRC)
+			.filter((f) => READ.test(readFileSync(f, "utf8")))
+			.map((f) => f.slice(SRC.length + 1))
+			.sort();
+		// budget-book.ts closeRowsOf: the closes' rules for every load, reached
+		//   only through storeBookSource, which takes the sealed set's closes
+		//   instead whenever `monthCloses` is present (budget-source.ts).
+		// device/movement-gate.ts: the unprotected fallback, used only when the
+		//   sealed set carries no `monthCloses`.
+		expect(readers).toEqual(["budget-book.ts", "device/movement-gate.ts"]);
+	});
+
+	it("the table's close rows are reached only through storeBookSource, which prefers the sealed set", () => {
+		const callers = files(SRC)
+			.filter((f) => /\bcloseRowsOf\(/.test(readFileSync(f, "utf8")))
+			.map((f) => f.slice(SRC.length + 1))
+			.sort();
+		// budget-book.ts defines it; budget-source.ts is the one caller.
+		expect(callers).toEqual(["budget-book.ts", "budget-source.ts"]);
+	});
+
+	it("the engine pins only the source the host's close decision made, never options.sealed itself", () => {
+		const text = readFileSync(join(SRC, "device/engine.ts"), "utf8");
+		// withCloseSource(options.sealed, ...) is the one place the raw option is read.
+		const raw = text.match(/options\.sealed\b/g) ?? [];
+		expect(raw).toHaveLength(1);
+		expect(text).toMatch(
+			/withCloseSource\(\s*options\.sealed,\s*options\.closeSource \?\? "table"/,
+		);
+		expect(text).not.toMatch(/pinSealed\(options\.sealed\)/);
 	});
 });

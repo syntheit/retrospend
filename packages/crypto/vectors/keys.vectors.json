@@ -235,5 +235,121 @@
 				"id": "O-AhVLoLIG1DlSDADSJZEmwxEmHeuxBjs7at6P1Vz4k"
 			}
 		]
+	},
+	"monthClose": {
+		"accountKey": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+		"idKey": "b07aa18616d0e194827b1ebf915388c3d2f5132e777a06f39fe689740965cba8",
+		"ids": [
+			{
+				"name": "a close",
+				"label": "close",
+				"bookId": "clbook0000000000000000001",
+				"month": 202611,
+				"message": "00000005636c6f736500000019636c626f6f6b3030303030303030303030303030303030303100000006323032363131",
+				"id": "7BiCRrTpdw_3OCc-94BSL2oGu2S1Z6-KhwIqDdF7WrI"
+			},
+			{
+				"name": "the same book, the month before",
+				"label": "close",
+				"bookId": "clbook0000000000000000001",
+				"month": 202610,
+				"message": "00000005636c6f736500000019636c626f6f6b3030303030303030303030303030303030303100000006323032363130",
+				"id": "on9AmY7axuzgK8Qp4QTr_pwaL1kBZ63HfygxrEMX7J4"
+			},
+			{
+				"name": "the same month, another book",
+				"label": "close",
+				"bookId": "clbook0000000000000000002",
+				"month": 202611,
+				"message": "00000005636c6f736500000019636c626f6f6b3030303030303030303030303030303030303200000006323032363131",
+				"id": "ftTXbbwpKHXqut7_wZUUgPS5nlCCbowNGy2RcFjBm9k"
+			},
+			{
+				"name": "an ack, the close's book and month",
+				"label": "ack",
+				"bookId": "clbook0000000000000000001",
+				"month": 202611,
+				"message": "0000000361636b00000019636c626f6f6b3030303030303030303030303030303030303100000006323032363131",
+				"id": "WZE7gk3unSY4rz1rqbM01f3dWgQLpOkimR0iQsjEr_k"
+			},
+			{
+				"name": "a funding batch, the close's book and month",
+				"label": "plan-fund",
+				"bookId": "clbook0000000000000000001",
+				"month": 202611,
+				"message": "00000009706c616e2d66756e6400000019636c626f6f6b3030303030303030303030303030303030303100000006323032363131",
+				"id": "iDV8K88K7XUktHuKxWUbnyi15pqdgT8VCpGNVl4Yj58"
+			},
+			{
+				"name": "a funding row",
+				"label": "plan-fund",
+				"bookId": "clbook0000000000000000001",
+				"month": 202611,
+				"envelopeId": "env-dining",
+				"message": "00000009706c616e2d66756e6400000019636c626f6f6b30303030303030303030303030303030303031000000063230323631310000000a656e762d64696e696e67",
+				"id": "y-eqv2Ixp7LsuJAvt3vyZtBje8-VV0_cnFyFv68nN3Q"
+			},
+			{
+				"name": "the same row, the month before",
+				"label": "plan-fund",
+				"bookId": "clbook0000000000000000001",
+				"month": 202610,
+				"envelopeId": "env-dining",
+				"message": "00000009706c616e2d66756e6400000019636c626f6f6b30303030303030303030303030303030303031000000063230323631300000000a656e762d64696e696e67",
+				"id": "IHLw0kuHSqyoNiyP40vEvK4zt4teM2Gi2RgK1sXU3-Y"
+			},
+			{
+				"name": "the same row, another book",
+				"label": "plan-fund",
+				"bookId": "clbook0000000000000000002",
+				"month": 202611,
+				"envelopeId": "env-dining",
+				"message": "00000009706c616e2d66756e6400000019636c626f6f6b30303030303030303030303030303030303032000000063230323631310000000a656e762d64696e696e67",
+				"id": "-_mMSfdbxOTDsmeMpe2gZmPDRh972i-lnYy4n5XFkHY"
+			},
+			{
+				"name": "the same row, another envelope",
+				"label": "plan-fund",
+				"bookId": "clbook0000000000000000001",
+				"month": 202611,
+				"envelopeId": "env-rent",
+				"message": "00000009706c616e2d66756e6400000019636c626f6f6b303030303030303030303030303030303030310000000632303236313100000008656e762d72656e74",
+				"id": "M94AKnOyTLBk2R0HXkUMxp44WLRaOLcVve0XpF2idSE"
+			},
+			{
+				"name": "a book id that reads as the funding label and a month",
+				"label": "close",
+				"bookId": "plan-fund",
+				"month": 202611,
+				"message": "00000005636c6f736500000009706c616e2d66756e6400000006323032363131",
+				"id": "Ieft4-cCXEp3bpl8DdLrz1pgG1yAD0pMQy1o4SxV-Ds"
+			},
+			{
+				"name": "a bar and non-ASCII in the book id",
+				"label": "ack",
+				"bookId": "book|é",
+				"month": 202612,
+				"message": "0000000361636b00000007626f6f6b7cc3a900000006323032363132",
+				"id": "Id8BMJnCT5AqKsXvPclYTg0W010CQfuTqEHl9hV_Sww"
+			},
+			{
+				"name": "a bar inside the envelope id",
+				"label": "plan-fund",
+				"bookId": "b",
+				"month": 202601,
+				"envelopeId": "e|1",
+				"message": "00000009706c616e2d66756e6400000001620000000632303236303100000003657c31",
+				"id": "GOclG-eD8WV5UTavDECgE3anBnqlzhJRzdz55-OpZF8"
+			},
+			{
+				"name": "the same text, the bar moved into the book id",
+				"label": "plan-fund",
+				"bookId": "b|202601",
+				"month": 202601,
+				"envelopeId": "1",
+				"message": "00000009706c616e2d66756e6400000008627c323032363031000000063230323630310000000131",
+				"id": "vHP0my-nTdhUyFKEYon7qTa9gY97NiJtURU7uFtzQew"
+			}
+		]
 	}
 }

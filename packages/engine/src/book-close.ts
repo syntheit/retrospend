@@ -31,7 +31,6 @@
  * place inside its window, or as a revision after it.
  */
 import { addMonths } from "@retrospend/domain/envelope/calendar";
-import type { StoredCheckpoint } from "@retrospend/domain/envelope/checkpoint";
 import {
 	type ChangeDay,
 	lateOnly,
@@ -43,20 +42,27 @@ import { loadBookFrom } from "@retrospend/domain/envelope/load-book";
 import {
 	closeCheckpoint,
 	closeSummary,
-	type MonthCloseSummary,
 	needsFunding,
 	type PlanFundRow,
 	planFundRows,
-	type Recalc,
 } from "@retrospend/domain/envelope/month-close";
 import { monthViewFrom } from "@retrospend/domain/envelope/month-read";
 import { isoDateIn, monthsFrom } from "@retrospend/domain/envelope/months";
 import { ownRowIds } from "@retrospend/domain/envelope/split-block";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { sha256Base64url } from "@retrospend/domain/sha256";
+import { BudgetUnreadable, bookOf } from "./budget-book";
 import { monthSourceOf } from "./budget-figures";
 import { storeBookSource } from "./budget-source";
+import {
+	type CloseSource,
+	closeGapMonths,
+	closeRowOf,
+	sealedClosesOf,
+	withCloseSource,
+} from "./close-sealed";
 import { pinSealed, type SealedFrozenSource } from "./frozen-sealed";
+import type { MonthCloseRecord } from "./month-close-records";
 import type { Snapshot, Store } from "./port";
 
 /** A change a device made to a ledger row of a closed month: its month and its own clock. */
@@ -67,29 +73,6 @@ export interface ChangeMark {
 	changedAt: string;
 }
 
-/**
- * A sealed close as the vault holds it (the payload fields of entity 3, less
- * the book id and mode). The one shape of an existing close and of what this
- * module returns, so a record handed back in is read as it was written.
- */
-export interface MonthCloseRecord {
-	month: MonthKey;
-	/** ISO instant of the first close. */
-	closedAt: string;
-	/** A revision of the numbers (not a version of the record): 1 at the first close. */
-	revision: number;
-	summary: MonthCloseSummary;
-	checkpoint: StoredCheckpoint | null;
-	recalc: Recalc | null;
-	lateEntries: number;
-	/**
-	 * ISO instant: the newest `changedAt` of a mark this summary already
-	 * covers. A pass counts only marks newer than it, as the server sees only
-	 * the marks a run has not yet deleted. Null: none covered.
-	 */
-	marksThrough: string | null;
-}
-
 export interface BookCloseRequest {
 	/** The device's store. Only its committed rows are read, through one snapshot. */
 	store: Store;
@@ -98,9 +81,25 @@ export interface BookCloseRequest {
 	at: Date;
 	/** A fresh id for the recalculation a revision after the window carries. */
 	changeId: string;
+	/** The device's sealed set, pinned once for the pass. */
 	sealed?: SealedFrozenSource;
-	/** Every sealed close of the book (the newest bounds what may be closed). Their checkpoints are not read: a pass runs from the book's start. */
-	closes: readonly MonthCloseRecord[];
+	/**
+	 * Where the closes are, the host's decision from the account's protection
+	 * state (`withCloseSource`, close-sealed.ts). "table" (the default): the
+	 * closes are `closes`. "sealed" (a protected account): the closes are the
+	 * sealed set's `monthCloses` (the ones that open and bind to their ids), a
+	 * set that has not loaded makes the pass unreadable (BudgetUnreadable), a
+	 * month whose close is in the vault but did not open refuses it
+	 * (`CloseUnreadable`) rather than closing over a missing close, and `closes`
+	 * must be absent.
+	 */
+	closeSource?: CloseSource;
+	/**
+	 * Every sealed close of the book, for a "table" pass (the newest bounds what
+	 * may be closed). Their checkpoints are not read: a pass runs from the
+	 * book's start.
+	 */
+	closes?: readonly MonthCloseRecord[];
 	/**
 	 * Change marks of the settled records, the device's own and those of its
 	 * other devices. Each carries the clock of the device that wrote it.
@@ -160,6 +159,18 @@ export class CloseNeedsStablePeople extends Error {
 	override readonly name = "CloseNeedsStablePeople";
 	constructor(readonly months: readonly MonthKey[]) {
 		super("a month close with shared costs needs stable person ids");
+	}
+}
+
+/**
+ * A month the sealed closes could hold a close for has one in the vault that
+ * did not open. The pass refuses: a close or revision over a missing close
+ * would take its rules from today's. The client reads `months` to say which.
+ */
+export class CloseUnreadable extends Error {
+	override readonly name = "CloseUnreadable";
+	constructor(readonly months: readonly MonthKey[]) {
+		super("a sealed month close could not be opened");
 	}
 }
 
@@ -225,21 +236,39 @@ export async function bookMonthClose(
 	req: BookCloseRequest,
 ): Promise<MonthClosePass> {
 	const db = settledSnapshot(req.store);
-	const sealed = pinSealed(req.sealed)?.();
+	const sealed = pinSealed(
+		withCloseSource(req.sealed, req.closeSource ?? "table"),
+	)?.();
 	const sources = (closes: readonly MonthCloseRecord[]) =>
 		storeBookSource(db, {
 			userId: req.userId,
 			sealed,
 			hash: sha256Base64url,
-			closes: closes.map((c) => ({
-				month: c.month,
-				summary: c.summary,
-				checkpoint: null,
-			})),
+			closes: closes.map(closeRowOf),
 		});
-	const closes = [...req.closes].sort((a, b) => a.month - b.month);
+	const bookId = bookOf(db, undefined)?.id;
+	if (bookId === undefined) return none;
+	if (req.closeSource === "sealed" && req.closes !== undefined)
+		throw new TypeError(
+			"closes come from the sealed set or the request, not both",
+		);
+	if (req.closeSource === "sealed" && !sealed?.monthCloses)
+		throw new BudgetUnreadable("The sealed month closes are not ready");
+	const closes = [
+		...(sealed?.monthCloses
+			? sealedClosesOf(sealed.monthCloses, bookId)
+			: (req.closes ?? [])),
+	].sort((a, b) => a.month - b.month);
 	const loaded = (await loadBookFrom(sources(closes), { now: req.at }))?.loaded;
 	if (!loaded) return none;
+	if (sealed?.monthCloses) {
+		const unreadable = closeGapMonths(
+			sealed.monthCloses,
+			bookId,
+			loaded.input.startMonth,
+		);
+		if (unreadable.length > 0) throw new CloseUnreadable(unreadable);
+	}
 	const state = computeBook(loaded.input);
 	const now = req.at.getTime();
 	const marks = req.marks.map((m) => ({

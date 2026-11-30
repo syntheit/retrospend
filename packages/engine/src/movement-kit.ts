@@ -32,7 +32,7 @@ export interface MovementMoment {
 	readonly now: Date;
 	/** The person whose book it is: the loader names it on the book row. */
 	readonly userId: string;
-	/** The device's sealed frozen values, so the book is valued as the budget figures value it. */
+	/** The device's sealed set (frozen values and, for a protected account, month closes), so the book is valued as the budget figures value it. */
 	readonly sealed?: SealedFrozenSource;
 }
 

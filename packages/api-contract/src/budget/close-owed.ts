@@ -51,6 +51,53 @@ export const monthCloseSummarySchema = z.object({
 	links: z.record(z.string(), z.string()).optional(),
 });
 
+/**
+ * What `month_close.checkpoint` stores (checkpoint.ts in the domain makes it):
+ * the engine state at the end of a closed month. The one schema of it: the
+ * server reads its rows with it and a device's sealed close is read with it.
+ * `approximate` defaults to empty so a row written before it existed still
+ * reads on the server; a device's reader refuses a payload that lacks it (the
+ * parse would change the value).
+ */
+export const storedCheckpointSchema = z.object({
+	v: z.literal(1),
+	month: monthKeySchema,
+	carry: z.record(z.string(), minorSchema),
+	totals: z.object({
+		moneyIn: minorSchema,
+		assigned: minorSchema,
+		overspent: minorSchema,
+		returned: minorSchema,
+		fronted: minorSchema,
+		returnedByPeople: minorSchema,
+		forgiven: minorSchema,
+		oldDebtsPaid: minorSchema,
+	}),
+	missingRates: z.array(
+		z.object({
+			currency: z.string(),
+			rateType: z.string().nullable(),
+			date: isoDateSchema,
+			rowId: z.string().optional(),
+		}),
+	),
+	/** Rows up to the month valued at the nearest rate ("≈"). */
+	approximate: z
+		.array(z.object({ rowId: z.string(), date: isoDateSchema }))
+		.default([]),
+	print: z.string(),
+});
+
+/** What `month_close.recalc` stores: what a change after the late window did to today's numbers (C16). */
+export const monthCloseRecalcSchema = z.object({
+	changeId: z.string(),
+	at: z.string(),
+	/** The earliest closed month the change reached. */
+	earliestMonth: monthKeySchema,
+	toAssign: minorSchema,
+	envelopes: z.array(z.object({ id: z.string(), delta: minorSchema })),
+});
+
 // ── Splits and money owed (P3, SPEC §5.8) ───────────────────────────────────
 
 export const participantRefSchema = z.object({

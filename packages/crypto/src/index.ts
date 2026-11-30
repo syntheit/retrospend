@@ -1,4 +1,5 @@
 export { fromBase64Url, toBase64Url } from "./base64url";
+export { isIdText } from "./derived-ids";
 export { CryptoError, type CryptoErrorCode } from "./errors";
 export {
 	ALGORITHM_XCHACHA20_POLY1305,
@@ -47,6 +48,7 @@ export {
 	generateRecoveryKey,
 	keyPairMatches,
 	masterSubkeys,
+	monthCloseIdKey,
 	normalizeRecoveryText,
 	PUBLIC_ROLES,
 	PUBLIC_WRAP_BYTES,
@@ -70,6 +72,14 @@ export {
 	WRAP_VERSION,
 	wrapKey,
 } from "./keys";
+export {
+	MONTH_CLOSE_LABELS,
+	monthCloseAckId,
+	monthCloseId,
+	planFundBatchId,
+	planFundRowId,
+} from "./month-close";
+export { isIsoDate, isIsoInstant } from "./payload-checks";
 export {
 	type Argon2Params,
 	type BoxKeyPair,
