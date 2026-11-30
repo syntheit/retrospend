@@ -43,6 +43,14 @@ export interface SealedFrozenValues {
 	present: ReadonlySet<string>;
 }
 
+/**
+ * Where a figure path gets the device's sealed values, read when it loads the
+ * book (the records change with every pull, so it is never captured).
+ * `undefined` means none held: figures are then exactly the unsealed ones.
+ * The one owner of this type; every path that threads a source imports it.
+ */
+export type SealedFrozenSource = () => SealedFrozenValues | undefined;
+
 const idOrNull = (sealed: SealedFrozenValues, bookId: string, key: string) => {
 	try {
 		return sealed.idOf(bookId, key);

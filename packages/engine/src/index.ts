@@ -186,6 +186,7 @@ export { EXPENSE_TEXT_COLUMNS, withoutText } from "./expenses";
 export {
 	collectFrozenUploads,
 	type FrozenUpload,
+	type SealedFrozenSource,
 	type SealedFrozenValues,
 	sealedFrozenOf,
 } from "./frozen-sealed";

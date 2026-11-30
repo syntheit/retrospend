@@ -22,6 +22,7 @@ import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import { fromMinor, toMinor } from "@retrospend/domain/envelope/units";
 import { IdTakenError } from "@retrospend/domain/id-taken";
 import { BudgetUnreadable } from "./budget-book";
+import type { SealedFrozenSource } from "./frozen-sealed";
 import type { DeviceMovementState } from "./movement-snapshot";
 import { InvalidInputError, type TableRows } from "./port";
 import type { Repos } from "./repos";
@@ -31,7 +32,16 @@ export interface MovementMoment {
 	readonly now: Date;
 	/** The person whose book it is: the loader names it on the book row. */
 	readonly userId: string;
+	/** The device's sealed frozen values, so the book is valued as the budget figures value it. */
+	readonly sealed?: SealedFrozenSource;
 }
+
+/** The moment of a write input, with the sealed source carried along. */
+export const momentOf = (input: MovementMoment): MovementMoment => ({
+	now: input.now,
+	userId: input.userId,
+	sealed: input.sealed,
+});
 
 /** The parsed data of a zod schema, without importing zod: the engine package does not depend on it. */
 export type Parsed<S> = S extends {
@@ -109,7 +119,7 @@ export async function stateOf(
 	who: MovementMoment,
 ): Promise<DeviceMovementState> {
 	try {
-		const state = await r.budget.movementState(who.userId, who.now);
+		const state = await r.budget.movementState(who.userId, who.now, who.sealed);
 		if (!state) throw new EnvelopeError("NO_BOOK", "start a budget first");
 		return state;
 	} catch (e) {

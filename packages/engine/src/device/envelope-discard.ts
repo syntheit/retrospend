@@ -1,4 +1,5 @@
 import { envelopeLaneOf } from "../envelope-edit-local";
+import type { MovementMoment } from "../movement-kit";
 import type { Store } from "../port";
 import { discardMovement, discardUnchecked } from "./movement-discard";
 import type { PendingEntry } from "./pending";
@@ -51,7 +52,7 @@ export async function discardEnvelopeEdit(
 	entries: readonly PendingEntry[],
 	settledPull: number,
 	clientId: string,
-	who: { readonly userId: string; readonly now: Date },
+	who: MovementMoment,
 	/** The engine cannot run the check: answer from the entries alone. */
 	checked = true,
 ): Promise<EnvelopeDiscard> {

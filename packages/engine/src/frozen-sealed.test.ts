@@ -353,7 +353,7 @@ describe("the upload set", () => {
 			stored(KEY10, payload(KEY10, 1_350_000)),
 			stored(KEY30, payload(KEY30, 1, { bookId: "other" })),
 		]);
-		const out = await deviceFrozenUploads(store, USER, NOW, sealed);
+		const out = await deviceFrozenUploads(store, USER, NOW, () => sealed);
 		// usd20 at 20 x 1,500 = 30,000.00; the rate is dated 2026-10-01, on or before the row.
 		expect(out).toEqual([
 			{ id: idOf(BOOK, KEY20), payload: payload(KEY20, 3_000_000) },
@@ -365,7 +365,7 @@ describe("the upload set", () => {
 			world(),
 			USER,
 			NOW,
-			sealedOf([], [idOf(BOOK, KEY10)]),
+			() => sealedOf([], [idOf(BOOK, KEY10)]),
 		);
 		expect(out.map((u) => u.payload.key)).toEqual([KEY20]);
 	});
@@ -373,7 +373,7 @@ describe("the upload set", () => {
 	it("flags a value made at the nearest rate, with that rate's date", async () => {
 		// The only rate is dated Nov 12, after both rows: approximate, at 1,500.
 		const store = world({ rateDate: "2026-11-12" });
-		const out = await deviceFrozenUploads(store, USER, NOW, sealedOf([]));
+		const out = await deviceFrozenUploads(store, USER, NOW, () => sealedOf([]));
 		expect(out).toEqual([
 			{
 				id: idOf(BOOK, KEY10),
@@ -396,14 +396,14 @@ describe("the upload set", () => {
 		const none = new MemoryStore({
 			rows: { ...movementWorld(), budgetBooks: [] },
 		});
-		expect(await deviceFrozenUploads(none, USER, NOW, sealedOf([]))).toEqual(
+		expect(await deviceFrozenUploads(none, USER, NOW, () => sealedOf([]))).toEqual(
 			[],
 		);
 		const out = await deviceFrozenUploads(
 			world({ snapshot: 1_400_000 }),
 			USER,
 			NOW,
-			sealedOf([]),
+			() => sealedOf([]),
 		);
 		expect(out.map((u) => u.payload.key)).toEqual([KEY20]);
 	});

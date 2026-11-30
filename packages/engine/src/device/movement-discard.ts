@@ -1,7 +1,7 @@
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { BudgetUnreadable } from "../budget-book";
 import { ENVELOPE_TARGET_ENTITY } from "../envelope-edit-local";
-import { storedRowOf } from "../movement-kit";
+import { type MovementMoment, storedRowOf } from "../movement-kit";
 import { deviceMovementState } from "../movement-snapshot";
 import type { Store } from "../port";
 import { rebookedRows } from "./movement-replay";
@@ -97,7 +97,7 @@ export async function discardMovement(
 	entries: readonly PendingEntry[],
 	settledPull: number,
 	clientId: string,
-	who: { readonly userId: string; readonly now: Date },
+	who: MovementMoment,
 ): Promise<MovementDiscard> {
 	const found = laterOf(entries, settledPull, clientId);
 	if (found.kind !== "later") return found.answer;
@@ -114,7 +114,7 @@ export async function discardMovement(
 					continue;
 				}
 				for (const change of changesOf(entry)) {
-					const state = await deviceMovementState(tx, who.userId, who.now);
+					const state = await deviceMovementState(tx, who.userId, who.now, who.sealed);
 					if (!state) {
 						dependents.add(entry.clientId);
 						continue;

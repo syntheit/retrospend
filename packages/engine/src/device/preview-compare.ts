@@ -1,5 +1,6 @@
 import type { FiguresDiff } from "@retrospend/domain/figures/diff";
 import { MissingRateError } from "@retrospend/domain/money";
+import type { SealedFrozenSource } from "../frozen-sealed";
 import type { WriteFn } from "../local-db";
 import type { Store } from "../port";
 import { createDevicePreviewRunner, deviceMutation } from "../preview";
@@ -79,6 +80,8 @@ export interface PreviewCompareDeps {
 	/** The latest finished pull, as `countsInOverlay` reads it. */
 	settledPull: number;
 	now: () => Date;
+	/** The device's sealed frozen values, so the preview's budget figures value as the screen does. */
+	sealed?: SealedFrozenSource;
 }
 
 /**
@@ -112,7 +115,7 @@ export async function previewVerdict(
 		const { id: mutationId, touches, write } = plan();
 		const runner = createDevicePreviewRunner({
 			store: deps.store,
-			figures: deviceFigures({ clock: deps.now }),
+			figures: deviceFigures({ clock: deps.now, sealed: deps.sealed }),
 			actor: { userId: deps.userId },
 		});
 		const diff = await runner.preview(

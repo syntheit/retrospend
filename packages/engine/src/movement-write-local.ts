@@ -45,6 +45,7 @@ import {
 	insertRows,
 	type MovementAnswerRows,
 	type MovementMoment,
+	momentOf,
 	MovementOnlineError,
 	minorOf,
 	movementAnswer,
@@ -109,7 +110,7 @@ export function assignEnvelope(input: AssignInput): WriteFn<MovementResult> {
 				},
 			],
 		};
-		const who: MovementMoment = { now: input.now, userId: input.userId };
+		const who = momentOf(input);
 		const state = await stateOf(r, who);
 		const again = replayedRows(
 			r,
@@ -157,7 +158,7 @@ export function moveMoney(input: MoveInput): WriteFn<MovementResult> {
 		const currency = amountCurrency(r);
 		return moveWith(
 			r,
-			{ now: input.now, userId: input.userId },
+			momentOf(input),
 			{
 				id: body.id,
 				month: body.month,
@@ -177,7 +178,7 @@ export function coverEnvelope(input: CoverInput): WriteFn<MovementResult> {
 		const currency = amountCurrency(r);
 		return moveWith(
 			r,
-			{ now: input.now, userId: input.userId },
+			momentOf(input),
 			{
 				id: body.id,
 				month: body.month,
