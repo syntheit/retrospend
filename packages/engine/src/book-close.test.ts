@@ -18,7 +18,6 @@
  * later one, after October's window. Times are ISO UTC; Buenos Aires is 3
  * hours behind, so none of them changes a day.
  */
-import { bookValuationKey } from "@retrospend/domain/envelope/book-valuation-key";
 import { describe, expect, it, vi } from "vitest";
 import {
 	type BookCloseRequest,
@@ -26,85 +25,26 @@ import {
 	CloseNeedsStablePeople,
 	CloseNotSettled,
 	type MonthClosePass,
-	type MonthCloseRecord,
 } from "./book-close";
+import {
+	ars,
+	at,
+	NOV,
+	NOV_5,
+	NOV_14,
+	OCT,
+	type Rows,
+	SEP,
+	storeOf,
+	world,
+} from "./book-close-test-world";
 import type { PendingEntry } from "./device/pending";
 import { readOverlaid } from "./device/pending";
 import { type ExpenseRow, withoutText } from "./expenses";
-import { MemoryStore } from "./memory-store";
-import {
-	expenseRow,
-	movementRow,
-	movementWorld,
-	USER,
-	ZONE,
-} from "./movement-test-world";
+import type { MemoryStore } from "./memory-store";
+import type { MonthCloseRecord } from "./month-close-records";
+import { expenseRow, movementRow, USER } from "./movement-test-world";
 import type { TableRows } from "./port";
-
-const SEP = 202609;
-const OCT = 202610;
-const NOV = 202611;
-const at = (iso: string) => new Date(iso);
-const NOV_5 = at("2026-11-05T15:00:00.000Z");
-const NOV_14 = at("2026-11-14T15:00:00.000Z");
-
-type Rows = ReturnType<typeof movementWorld>;
-
-/** The September book above; `over` changes the rows after they are built. */
-function world(
-	over: (rows: Rows) => Partial<Rows> = () => ({}),
-	extra: { expenses?: TableRows["expenses"][] } = {},
-): Rows {
-	const startDate = at("2026-09-05T03:00:00Z");
-	const base = movementWorld({
-		startedLastMonth: true,
-		movements: [
-			movementRow("m-sep", { month: SEP, amount: "300000" }),
-			movementRow("m-oct", { month: OCT, amount: "100000" }),
-		],
-		expenses: [
-			ars("sep-dining", "100000", "2026-09-12T15:00:00Z"),
-			ars("oct-dining", "50000", "2026-10-10T15:00:00Z"),
-			...(extra.expenses ?? []),
-		],
-	});
-	const periods = base.bookPeriods.map((p) => ({ ...p, fromMonth: SEP }));
-	const rows: Rows = {
-		...base,
-		budgetBooks: base.budgetBooks.map((b) => ({
-			...b,
-			startDate,
-			startMonth: SEP,
-		})),
-		bookPeriods: periods,
-		expenses: base.expenses.map((e) =>
-			e.id === "start" ? { ...e, date: startDate } : e,
-		),
-		budgetSnapshot: base.budgetSnapshot.map((s) => ({
-			...s,
-			valuationKey: bookValuationKey({
-				currency: "ARS",
-				timeZone: ZONE,
-				startDate,
-				periods,
-			}),
-		})),
-	};
-	return { ...rows, ...over(rows) };
-}
-
-/** An ARS Dining row of `amount` pesos, its home amount the same. */
-function ars(id: string, amount: string, date: string) {
-	return expenseRow(id, {
-		currency: "ARS",
-		amount,
-		homeCurrency: "ARS",
-		homeAmount: amount,
-		date: at(date),
-	});
-}
-
-const storeOf = (rows: Rows) => new MemoryStore({ rows });
 
 const put = (store: MemoryStore, ...rows: TableRows["expenses"][]) =>
 	store.transaction((tx) => {
@@ -113,7 +53,9 @@ const put = (store: MemoryStore, ...rows: TableRows["expenses"][]) =>
 
 function request(
 	store: MemoryStore,
-	over: Partial<BookCloseRequest> = {},
+	over: Partial<Omit<BookCloseRequest, "closes" | "sealedCloses">> & {
+		closes?: readonly MonthCloseRecord[];
+	} = {},
 ): BookCloseRequest {
 	return {
 		store,

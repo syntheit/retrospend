@@ -3,6 +3,7 @@ import { IdTakenError } from "@retrospend/domain/id-taken";
 import { runtimeTimeZone } from "@retrospend/domain/time-zone";
 import { deviceMonthView } from "../budget-figures";
 import { budgetStatus } from "../budget-gate";
+import type { SealedCloseSource } from "../close-sealed";
 import { NotFoundError } from "../errors";
 import { pinSealed, type SealedFrozenSource } from "../frozen-sealed";
 import { MemoryStore } from "../memory-store";
@@ -346,6 +347,13 @@ export interface DeviceEngineOptions {
 	 * or returning undefined: the book is valued from the block and fresh rates.
 	 */
 	sealed?: SealedFrozenSource;
+	/**
+	 * The device's sealed month closes, for a protected account only: the
+	 * movement gate (movements and envelope edits) reads the previous month's
+	 * close from them in place of the store's `monthCloses`. Pinned once per
+	 * operation. Absent: the store's rows, as for an unprotected account.
+	 */
+	sealedCloses?: SealedCloseSource;
 }
 
 export function createDeviceEngine(
@@ -864,6 +872,7 @@ export function createDeviceEngine(
 					userId,
 					now: new Date(now()),
 					sealed: pinSealed(options.sealed),
+					sealedCloses: pinSealed(options.sealedCloses),
 				},
 				op,
 			);
@@ -931,6 +940,7 @@ export function createDeviceEngine(
 					userId,
 					now: new Date(now()),
 					sealed: pinSealed(options.sealed),
+					sealedCloses: pinSealed(options.sealedCloses),
 				},
 				op,
 			);

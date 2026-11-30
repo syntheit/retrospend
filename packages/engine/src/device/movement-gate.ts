@@ -1,6 +1,7 @@
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { BudgetUnreadable } from "../budget-book";
 import { budgetStatus } from "../budget-gate";
+import { sealedClosesOf } from "../close-sealed";
 import { ENVELOPE_UPDATE_ENTITY } from "../envelope-edit-local";
 import type { MovementMoment } from "../movement-kit";
 import {
@@ -85,9 +86,13 @@ export async function movementGate(
 	const { current } = state.snapshot;
 	if (state.startMonth < current) {
 		const previous = addMonths(current, -1);
-		const closed = db
-			.list("monthCloses")
-			.some((c) => c.bookId === state.bookId && c.month === previous);
+		const closed = who.sealedCloses
+			? sealedClosesOf(who.sealedCloses(), state.bookId).some(
+					(c) => c.month === previous,
+				)
+			: db
+					.list("monthCloses")
+					.some((c) => c.bookId === state.bookId && c.month === previous);
 		if (!closed) return shut("month_not_closed");
 	}
 	return gate;

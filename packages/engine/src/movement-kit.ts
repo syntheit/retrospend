@@ -22,6 +22,7 @@ import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import { fromMinor, toMinor } from "@retrospend/domain/envelope/units";
 import { IdTakenError } from "@retrospend/domain/id-taken";
 import { BudgetUnreadable } from "./budget-book";
+import type { SealedCloseSource } from "./close-sealed";
 import type { SealedFrozenSource } from "./frozen-sealed";
 import type { DeviceMovementState } from "./movement-snapshot";
 import { InvalidInputError, type TableRows } from "./port";
@@ -34,6 +35,12 @@ export interface MovementMoment {
 	readonly userId: string;
 	/** The device's sealed frozen values, so the book is valued as the budget figures value it. */
 	readonly sealed?: SealedFrozenSource;
+	/**
+	 * The device's sealed month closes, for a protected account: the movement
+	 * gate reads the previous month's close from them, never from the store's
+	 * `monthCloses`. Read by the gate only, so `momentOf` does not carry it.
+	 */
+	readonly sealedCloses?: SealedCloseSource;
 }
 
 /** The moment of a write input, with the sealed source carried along. */

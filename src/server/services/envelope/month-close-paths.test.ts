@@ -136,6 +136,14 @@ const EXPECTED: Readonly<Record<string, readonly Tag[]>> = {
 	"packages/domain/src/envelope/month-close.ts": ["plan-fund-literal"],
 	// PR2: the device close counts a month's PLAN_FUND rows in the settled store and returns the rows the month needs (planFundRows); it writes nothing, and a revision never reaches the funding code (bookMonthClose's tests).
 	"packages/engine/src/book-close.ts": ["plan-fund-literal"],
+	// PR3: the ids of a close-time funding batch and its rows (planFundBatchId, planFundRowId, the "plan-fund" label); they name records, and write none.
+	"packages/crypto/src/month-close.ts": ["plan-fund-call"],
+	// PR3: the vault registry's note on entity 5, the budget movement whose schema version 1 is the funding row.
+	"packages/crypto/src/vault-entities.ts": ["plan-fund-literal"],
+	// PR3: the payload and open-time check of one sealed funding row (readPlanFundRow, planFundRowRecord); they read and build records, and write none.
+	"packages/engine/src/month-close-records.ts": ["plan-fund-literal"],
+	// PR3: the engine package's exports of the funding row's schema version.
+	"packages/engine/src/index.ts": ["plan-fund-literal"],
 };
 
 const toRecord = (m: ReadonlyMap<string, readonly Tag[]>) =>

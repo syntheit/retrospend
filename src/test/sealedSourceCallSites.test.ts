@@ -26,7 +26,8 @@ describe("every call site of a path that values the book", () => {
 				: d.name.endsWith(".ts") &&
 						!d.name.endsWith(".test.ts") &&
 						d.name !== "movement-test-world.ts" &&
-						d.name !== "frozen-test-world.ts"
+						d.name !== "frozen-test-world.ts" &&
+						d.name !== "book-close-test-world.ts"
 					? [join(dir, d.name)]
 					: [],
 		);
@@ -104,5 +105,51 @@ describe("every call site of a path that values the book", () => {
 			"frozen-uploads.ts",
 			"movement-snapshot.ts",
 		]);
+	});
+});
+
+// The sealed month close source (PR3 of slice-device-month-close.md) has one
+// reader of the store's `monthCloses` table per purpose. A protected account
+// reads its closes from the sealed records only, so a new reader of the table
+// is a path that would see (or miss) closes the protected account does not
+// hold there. The behavior is tested in
+// packages/engine/src/device/sealed-closes-gate.test.ts and
+// packages/engine/src/close-sealed.test.ts.
+describe("every reader of the store's monthCloses table", () => {
+	const SRC = fileURLToPath(
+		new URL("../../packages/engine/src", import.meta.url),
+	);
+	const files = (dir: string): string[] =>
+		readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+			d.isDirectory()
+				? files(join(dir, d.name))
+				: d.name.endsWith(".ts") && !d.name.endsWith(".test.ts")
+					? [join(dir, d.name)]
+					: [],
+		);
+	// A read: `list`, `get` or `rowsIn(..., "monthCloses")` on the table.
+	const READ = /(?:\.(?:list|get)\(|rowsIn\([^)]*,\s*)"monthCloses"/;
+
+	it("are the figures path and the gate's unprotected fallback, and nothing else", () => {
+		const readers = files(SRC)
+			.filter((f) => READ.test(readFileSync(f, "utf8")))
+			.map((f) => f.slice(SRC.length + 1))
+			.sort();
+		// budget-book.ts closeRowsOf: the closes' rules for the figures path, which
+		//   the plan leaves on the store (only the month close and the gate move).
+		// device/movement-gate.ts: the unprotected fallback, used only when the
+		//   gate's `who` carries no sealed close source.
+		expect(readers).toEqual(["budget-book.ts", "device/movement-gate.ts"]);
+	});
+
+	it("the engine hands the sealed close source to every gate it builds", () => {
+		const text = readFileSync(join(SRC, "device/engine.ts"), "utf8");
+		// Each answer's deps carry `engineReady`: the gate's own inputs.
+		const gates = [...text.matchAll(/engineReady: status === "ready",/g)];
+		const handed = [
+			...text.matchAll(/sealedCloses: pinSealed\(options\.sealedCloses\),/g),
+		];
+		expect(gates.length).toBeGreaterThan(0);
+		expect(handed.length).toBe(gates.length);
 	});
 });

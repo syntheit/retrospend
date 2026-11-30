@@ -57,11 +57,12 @@ export type SealedFrozenSource = () => SealedFrozenValues | undefined;
  * landing between two reads must not value "before" and "after" differently.
  * Each entry point that runs one operation pins the source once at its start
  * and passes the result down; the next operation pins again and sees the newer
- * records. The one owner of this rule.
+ * records. The one owner of this rule, for every sealed source (the frozen
+ * values here, the month closes in close-sealed.ts).
  */
-export const pinSealed = (
-	source: SealedFrozenSource | undefined,
-): SealedFrozenSource | undefined => {
+export const pinSealed = <T>(
+	source: (() => T | undefined) | undefined,
+): (() => T | undefined) | undefined => {
 	if (!source) return undefined;
 	const held = source();
 	return () => held;
