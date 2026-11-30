@@ -17,6 +17,9 @@
  *   come from @retrospend/domain/envelope; nothing here does money math.
  * - NEVER BEFORE THE NEWEST. A month at or before the newest sealed close is
  *   never closed: that would rewrite a past carry from today's rules.
+ * - NO PER-BLOCK KEYS. A book whose closes would carry the budget block's
+ *   keys for people and events (shared costs) is refused with
+ *   `CloseNeedsStablePeople` until K7 gives stable ids.
  * - A REVISION NEVER FUNDS. PLAN_FUND is for the current month only, and only
  *   while it has none; a late edit or a revision of a closed month produces no
  *   funding row, and the records of an update have no place for one.
@@ -141,6 +144,23 @@ export class CloseNotSettled extends Error {
 	override readonly name = "CloseNotSettled";
 }
 
+/**
+ * A month to close, or a close to compare, carries the budget block's
+ * per-block keys for people and events (p1, e1: split-block.ts, "the next
+ * pull may number them differently"). Held for others names people by them
+ * and the checkpoint print hashes them, so a close written or compared with
+ * them would flip a revision on a renumbering, or disagree with a close that
+ * holds real ids, with no amount moved. Until K7 gives stable person ids the
+ * close refuses such a book: the protected device stays blocked for it, and
+ * the client reads `months` to say which.
+ */
+export class CloseNeedsStablePeople extends Error {
+	override readonly name = "CloseNeedsStablePeople";
+	constructor(readonly months: readonly MonthKey[]) {
+		super("a month close with shared costs needs stable person ids");
+	}
+}
+
 function settledSnapshot(store: Store): Snapshot {
 	if (typeof (store as { snapshot?: unknown }).snapshot !== "function")
 		throw new CloseNotSettled("a month close reads the settled store only");
@@ -169,7 +189,14 @@ function unseenMarks(
 	return marks.filter((m) => m.fromMonth <= close.month && m.at > through);
 }
 
-/** Past the limit the marks count as one from the earliest month, stamped now (the server's trigger does the same when it collapses them). */
+/**
+ * Past the limit the marks count as one from the earliest month, stamped now
+ * (the server's trigger does the same when it collapses them). Deliberately
+ * not the server's count: this counts only the marks that reach this close and
+ * are newer than what it covers, where the server counts every unprocessed
+ * mark of the book, open-month edits included. The difference can change a
+ * revision count, never an amount.
+ */
 function collapsed(marks: readonly Mark[], now: number): Mark[] {
 	if (marks.length <= MARK_COLLAPSE_AT) return [...marks];
 	return [{ fromMonth: Math.min(...marks.map((m) => m.fromMonth)), at: now }];
@@ -228,6 +255,30 @@ export async function bookMonthClose(
 		});
 	const checkpointOf = (month: MonthKey) =>
 		closeCheckpoint(loaded, state, month);
+
+	// Never at or before the newest sealed close: a past month is not closed again from today's rules.
+	const newestSealed = closes.at(-1)?.month ?? Number.NEGATIVE_INFINITY;
+	const due =
+		current > loaded.input.startMonth
+			? monthsFrom(loaded.input.startMonth, addMonths(current, -1)).filter(
+					(m) => m > newestSealed,
+				)
+			: [];
+
+	// Fail closed on per-block keys: from the first month with a splits effect
+	// (the print covers every effect up to a month), and wherever a sealed
+	// close already lists people held for.
+	const firstEffect = Math.min(
+		Number.POSITIVE_INFINITY,
+		...loaded.input.splits.map((e) => e.month),
+	);
+	const keyed = [...new Set([...closes.map((c) => c.month), ...due])].filter(
+		(m) =>
+			m >= firstEffect ||
+			(closes.find((c) => c.month === m)?.summary.held.length ?? 0) > 0,
+	);
+	if (keyed.length > 0)
+		throw new CloseNeedsStablePeople(keyed.sort((a, b) => a - b));
 
 	const updates = reviseCloses({
 		closes,
@@ -298,14 +349,6 @@ export async function bookMonthClose(
 		return [{ kind: "refreshed", close: next }];
 	});
 
-	// Never at or before the newest sealed close: a past month is not closed again from today's rules.
-	const newestSealed = closes.at(-1)?.month ?? Number.NEGATIVE_INFINITY;
-	const due =
-		current > loaded.input.startMonth
-			? monthsFrom(loaded.input.startMonth, addMonths(current, -1)).filter(
-					(m) => m > newestSealed,
-				)
-			: [];
 	const firstCloses = due.map(
 		(month): MonthCloseRecord => ({
 			month,

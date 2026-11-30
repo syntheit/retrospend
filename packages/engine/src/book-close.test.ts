@@ -23,6 +23,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	type BookCloseRequest,
 	bookMonthClose,
+	CloseNeedsStablePeople,
 	CloseNotSettled,
 	type MonthClosePass,
 	type MonthCloseRecord,
@@ -683,5 +684,115 @@ describe("a currency with no rate", () => {
 		expect(after.updates.map((u) => [u.kind, u.close.revision])).toEqual([
 			["revised", 2],
 		]);
+	});
+});
+
+describe("shared costs: the block's keys for people and events are per block", () => {
+	/**
+	 * A USD 20 cost fronted for one person on `day` (month `month`): the
+	 * block's effect, balance and event, the person named `who` and the event
+	 * `event` (p1 and e1 in one block, p2 and e2 after a renumbering).
+	 */
+	const shared =
+		(month: number, day: string, who: string, event: string) =>
+		(rows: Rows): Partial<Rows> => ({
+			budgetSnapshot: rows.budgetSnapshot.map((snap) => ({
+				...snap,
+				splits: {
+					...snap.splits,
+					effects: [
+						{
+							eventId: event,
+							date: day,
+							month,
+							counterparty: who,
+							currency: "USD",
+							term: "FRONTED" as const,
+							minor: 3_090_000,
+							fx: 0,
+						},
+					],
+					balances: [
+						{
+							counterparty: who,
+							currency: "USD",
+							native: 2000,
+							basis: 3_090_000,
+							oldestOpen: day,
+						},
+					],
+					events: [
+						{
+							id: event,
+							kind: "FRONT" as const,
+							counterparty: who,
+							currency: "USD",
+							date: day,
+							month,
+							native: 2000,
+							value: 3_090_000,
+						},
+					],
+				},
+			})),
+		});
+
+	it("a month with a shared cost is refused, naming the months, and nothing is returned", async () => {
+		const store = storeOf(world(shared(OCT, "2026-10-12", "p1", "e1")));
+		const refused = bookMonthClose(request(store));
+		await expect(refused).rejects.toBeInstanceOf(CloseNeedsStablePeople);
+		// September closes before the cost; October, which holds it, and every later month does not.
+		await expect(refused).rejects.toMatchObject({ months: [OCT] });
+	});
+
+	it("is refused on a revision pass too: a sealed close is never recomputed from the block's keys", async () => {
+		const { closes } = await closedStore();
+		const store = storeOf(world(shared(OCT, "2026-10-12", "p1", "e1")));
+		await expect(
+			bookMonthClose(request(store, { at: NOV_14, closes })),
+		).rejects.toMatchObject({ months: [OCT] });
+	});
+
+	it("is refused when a sealed close already lists people held for, whatever the block holds", async () => {
+		const { closes } = await closedStore();
+		const held = closes.map((c) =>
+			c.month === OCT
+				? {
+						...c,
+						summary: {
+							...c.summary,
+							held: [
+								{
+									counterparty: "shadow:abc",
+									currency: "USD",
+									native: 2000,
+									held: 3_090_000,
+								},
+							],
+						},
+					}
+				: c,
+		);
+		await expect(
+			bookMonthClose(request(storeOf(world()), { at: NOV_14, closes: held })),
+		).rejects.toMatchObject({ months: [OCT] });
+	});
+
+	it("a cost in the current month leaves the closed months alone, and a renumbered block never produces a revision", async () => {
+		const first = storeOf(world(shared(NOV, "2026-11-10", "p1", "e1")));
+		const closed = await bookMonthClose(request(first));
+		expect(closed.firstCloses.map((c) => c.month)).toEqual([SEP, OCT]);
+		const closes = sealed(closed);
+		// The next pull numbers the person p2 and the event e2.
+		const renumbered = storeOf(world(shared(NOV, "2026-11-10", "p2", "e2")));
+		const again = await bookMonthClose(
+			request(renumbered, { at: NOV_14, closes }),
+		);
+		expect(again).toEqual({ firstCloses: [], updates: [], funding: null });
+	});
+
+	it("a book without shared costs closes as before", async () => {
+		const { first } = await closedStore();
+		expect(first.firstCloses.map((c) => c.month)).toEqual([SEP, OCT]);
 	});
 });

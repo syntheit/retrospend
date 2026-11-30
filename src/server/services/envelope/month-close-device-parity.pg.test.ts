@@ -162,45 +162,31 @@ const closesAfter = (
 const json = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 /** A summary with its lists in one order: the order of rows is the store's or the database's, never a figure (summaryDiffers sorts too). */
-const ordered = (summary: unknown, maskPeople: boolean) => {
+const ordered = (summary: unknown) => {
 	const s = json(summary) as {
 		envelopes: Array<{ id: string }>;
 		held: Array<{ counterparty: string; currency: string }>;
 	};
 	const by = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-	const held = s.held.map((h) =>
-		maskPeople ? { ...h, counterparty: "<person>" } : h,
-	);
 	return {
 		...s,
 		envelopes: [...s.envelopes].sort((x, y) => by(x.id, y.id)),
-		held: held.sort((x, y) =>
+		held: [...s.held].sort((x, y) =>
 			by(x.counterparty + x.currency, y.counterparty + y.currency),
 		),
 	};
 };
 
-/**
- * What the two closes must agree on; the recalculation's id differs (each side
- * mints its own). `maskPeople`: the device names a person by the budget
- * block's opaque key (p1, per block) where the server names the id, and the
- * print hashes those keys, so a book with shared costs differs there until K7
- * settles what a sealed close may hold (see the it.fails below).
- */
+/** What the two closes must agree on; the recalculation's id differs (each side mints its own). */
 function expectSameCloses(
 	device: readonly MonthCloseRecord[],
 	server: readonly CloseRow[],
-	maskPeople = false,
 ) {
 	expect(device.map((c) => c.month)).toEqual(server.map((r) => r.month));
 	device.forEach((d, i) => {
 		const s = server[i] as CloseRow;
-		expect(ordered(d.summary, maskPeople)).toEqual(
-			ordered(s.summary, maskPeople),
-		);
-		const print = (c: unknown) =>
-			maskPeople ? { ...(c as object), print: "<print>" } : c;
-		expect(print(json(d.checkpoint))).toEqual(print(s.checkpoint));
+		expect(ordered(d.summary)).toEqual(ordered(s.summary));
+		expect(json(d.checkpoint)).toEqual(s.checkpoint);
 		expect(d.revision).toBe(s.revision);
 		expect(d.lateEntries).toBe(s.lateEntries);
 		const mask = (r: unknown) =>
@@ -272,16 +258,12 @@ async function rolloverBook() {
 }
 
 describe("a first close: the device and the server close the same book the same way", () => {
-	it("October and November of the rollover book: summary, links, held for Paz, checkpoint and print", async () => {
+	it("October of the rollover book (Carry, Return, Sweep, a USD row): summary, links, checkpoint and print to the byte", async () => {
 		const { w } = await rolloverBook();
-		const dec = new Date("2026-12-02T15:00:00Z");
-		const store = await deviceAt(w, dec);
-		const device = await deviceClose(w, dec, { store });
-		expect(device.firstCloses.map((c) => c.month)).toEqual([202610, 202611]);
-		const [oct, nov] = device.firstCloses as [
-			MonthCloseRecord,
-			MonthCloseRecord,
-		];
+		const store = await deviceAt(w, NOV_2);
+		const device = await deviceClose(w, NOV_2, { store });
+		expect(device.firstCloses.map((c) => c.month)).toEqual([202610]);
+		const [oct] = device.firstCloses as [MonthCloseRecord];
 		// Hand-derived (PR0's header): Dining 30,000,000 - 11,545,000 = 18,455,000 carried.
 		expect(envelopeOf(oct, w.env.Dining as string)).toMatchObject({
 			activity: -11_545_000,
@@ -289,22 +271,26 @@ describe("a first close: the device and the server close the same book the same 
 			carried: 18_455_000,
 		});
 		expect(oct.summary.held).toEqual([]);
-		// Paz's USD 20.00 held at blue (20 x 1,545 = 30,900.00); the device's name for Paz is the block's key.
-		expect(nov.summary.held.map((h) => [h.currency, h.native, h.held])).toEqual(
-			[["USD", 2_000, 3_090_000]],
-		);
 		expect(oct.checkpoint?.print).toMatch(/^[A-Za-z0-9_-]{43}$/);
-
-		await closeAt(w, dec);
-		const server = await closesOf(w);
-		// October has no shared cost yet: equal to the byte, the print included.
-		expectSameCloses(closesAfter(device).slice(0, 1), server.slice(0, 1));
-		// November: every figure and the checkpoint equal; only the people's names and the print differ.
-		expectSameCloses(closesAfter(device), server, true);
+		await closeAt(w, NOV_2);
+		expectSameCloses(closesAfter(device), await closesOf(w));
 	});
 
-	// The gap, kept visible: this passes while the two differ and fails the day
-	// they are equal (K7), when it should become a plain equality.
+	it("a month with a shared cost is refused: the server closes November (Paz's USD 20 held at 3,090,000), the device names the month it will not close", async () => {
+		const { w } = await rolloverBook();
+		const dec = new Date("2026-12-02T15:00:00Z");
+		const store = await deviceAt(w, dec);
+		await expect(deviceClose(w, dec, { store })).rejects.toMatchObject({
+			name: "CloseNeedsStablePeople",
+			months: [202611],
+		});
+		await closeAt(w, dec);
+		expect((await closesOf(w)).map((r) => r.month)).toEqual([202610, 202611]);
+	});
+
+	// The gap, kept visible: with shared costs the device's November would hold
+	// the block's per-block keys, so it refuses. This passes while it does and
+	// fails the day the two are equal (K7), when it should become plain equality.
 	it.fails("with shared costs the device's November equals the server's to the byte, names and print included", async () => {
 		const { w } = await rolloverBook();
 		const dec = new Date("2026-12-02T15:00:00Z");

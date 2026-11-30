@@ -46,6 +46,7 @@ export {
 	type BookCloseRequest,
 	bookMonthClose,
 	type ChangeMark,
+	CloseNeedsStablePeople,
 	CloseNotSettled,
 	type CloseUpdate,
 	type FundingSet,
