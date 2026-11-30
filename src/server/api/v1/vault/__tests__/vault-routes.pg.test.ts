@@ -422,6 +422,13 @@ describe("an account without protection keys", () => {
 		const page = await pull(headers);
 		expect(page.records).toEqual([]);
 		expect(page.hasMore).toBe(false);
+		// K9-core PR1: that page's cursor has no key set, and any cursor
+		// answers 410 while there is none, over the wire as in the service.
+		await expectProblem(
+			await pullRaw(headers, `?cursor=${encodeURIComponent(page.cursor)}`),
+			410,
+			"sync_reset_required",
+		);
 	});
 });
 
@@ -467,12 +474,14 @@ describe("cursors", () => {
 	it("answers 410 sync_reset_required for another epoch and for a position the server has not reached", async () => {
 		const id = await accountWithKeys();
 		const headers = await webHeaders(id, 31);
-		const epoch = JSON.parse(
+		const real = JSON.parse(
 			Buffer.from((await pull(headers)).cursor, "base64url").toString("utf8"),
-		).e as string;
+		) as { e: string; c: string };
+		const { e: epoch, c } = real;
 		const stale = encodeCursor({
 			k: "vault",
 			e: `${epoch}-old`,
+			c,
 			t: "1",
 			s: "0",
 		});
@@ -484,6 +493,7 @@ describe("cursors", () => {
 		const ahead = encodeCursor({
 			k: "vault",
 			e: epoch,
+			c,
 			t: "9".repeat(18),
 			s: "0",
 		});
@@ -491,6 +501,32 @@ describe("cursors", () => {
 			await pullRaw(headers, `?cursor=${encodeURIComponent(ahead)}`),
 			410,
 			"sync_reset_required",
+		);
+	});
+
+	// K9-core PR1. Mutations: deleting the foreign key set check answers 200;
+	// making `c` optional answers 200 for the old cursor.
+	it("answers 410 for a cursor of another key set and 400 for a cursor with no key set field", async () => {
+		const id = await accountWithKeys();
+		const headers = await webHeaders(id, 34);
+		const real = JSON.parse(
+			Buffer.from((await pull(headers)).cursor, "base64url").toString("utf8"),
+		) as { e: string; t: string; s: string; c: string };
+		const other = encodeCursor({
+			k: "vault",
+			...real,
+			c: (BigInt(real.c) + 1000n).toString(),
+		});
+		await expectProblem(
+			await pullRaw(headers, `?cursor=${encodeURIComponent(other)}`),
+			410,
+			"sync_reset_required",
+		);
+		const old = encodeCursor({ k: "vault", e: real.e, t: real.t, s: real.s });
+		await expectProblem(
+			await pullRaw(headers, `?cursor=${encodeURIComponent(old)}`),
+			400,
+			"bad_request",
 		);
 	});
 

@@ -17,14 +17,23 @@
  * while protected through the real reset, and what a reset leaves in the feed
  * (no tombstones, the epoch kept, an old cursor still accepted).
  *
+ * K9-core PR1 (the key set in the cursor) changed some of these on purpose;
+ * each such test says so. A cursor now carries `c`, the key set's createdAt,
+ * and answers 410 for another key set and for any cursor while the account has
+ * no key set.
+ *
  * The database's own clock is not frozen (CURRENT_TIMESTAMP stamps a
  * tombstone), so a time is asserted as a time, never as a value. No money is
  * read: the records are sealed fixtures.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { userTransaction } from "~/server/db-tx";
 import { resetPasswordHash } from "~/server/services/account-security.service";
-import { encodeCursor } from "~/server/services/api-v1/cursor";
+import {
+	encodeCursor,
+	InvalidCursorError,
+} from "~/server/services/api-v1/cursor";
 import {
 	ProtectedPasswordError,
 	settleKeysForReset,
@@ -32,6 +41,7 @@ import {
 import { SyncResetRequiredError } from "~/server/services/sync/changes";
 import { until } from "~/server/services/sync/sync-test-support";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { readVaultChanges } from "./vault.service";
 import { pullVaultChanges, writeVaultRecords } from "./vault-api.service";
 import { vaultRowsOf, wrapFixtureKey } from "./vault-db-support";
 import {
@@ -127,6 +137,13 @@ const epochNow = async () =>
 		await adminDb.$queryRaw<{ epoch: string }[]>`
 			SELECT "epoch" FROM "sync_state" WHERE "id" = 1`
 	)[0]?.epoch;
+/** The key set's createdAt as the cursor carries it (microseconds), read as the owner; null with no key set. */
+const keySetMicros = async (userId: string) =>
+	(
+		await adminDb.$queryRaw<{ c: string }[]>`
+			SELECT (extract(epoch FROM "createdAt") * 1000000)::bigint::text AS "c"
+			FROM "protection_key_set" WHERE "userId" = ${userId}`
+	)[0]?.c ?? null;
 const hex = (b64url: string | null) =>
 	b64url === null ? null : Buffer.from(b64url, "base64url").toString("hex");
 
@@ -185,10 +202,10 @@ describe("the feed answers each record's latest state only", () => {
 });
 
 describe("the cursor's shape", () => {
-	// Mutations: dropping `k` from the encodeCursor call (:269), or `e` from
+	// Mutations: dropping `k` or `c` from the encodeCursor call, or `e` from
 	// the CTE's epoch, or making a mid-page cursor the cut instead of the last
-	// row's stamp.
-	it("is the sync cursor plus k: vault, with the server's epoch, and a page's own last stamp when more remain", async () => {
+	// row's stamp. PR1 added `c` (the key set's createdAt) to the shape.
+	it("is the sync cursor plus k: vault and c: the key set's createdAt, with the server's epoch, and a page's own last stamp when more remain", async () => {
 		const a = await account("OFF");
 		await a.write(a.wire("r1", 0));
 		await a.write(a.wire("r2", 0));
@@ -201,9 +218,11 @@ describe("the cursor's shape", () => {
 			(p) => p.hasMore,
 		);
 		const cursor = decode(first.cursor);
-		expect(Object.keys(cursor).sort()).toEqual(["e", "k", "s", "t"]);
+		expect(Object.keys(cursor).sort()).toEqual(["c", "e", "k", "s", "t"]);
 		expect(cursor.k).toBe("vault");
 		expect(cursor.e).toBe(await epochNow());
+		expect(cursor.c).toMatch(/^\d+$/);
+		expect(cursor.c).toBe(await keySetMicros(a.id));
 		// Mid-page: the position is the last returned row's own (txid, seq).
 		expect(first.records.map((r) => r.id)).toEqual(["r1"]);
 		expect(cursor.t).toBe(rows[0]?.txid);
@@ -214,7 +233,8 @@ describe("the cursor's shape", () => {
 		expect(last.records.map((r) => r.id)).toEqual(["r2"]);
 		expect(last.hasMore).toBe(false);
 		const done = decode(last.cursor);
-		expect(Object.keys(done).sort()).toEqual(["e", "k", "s", "t"]);
+		expect(Object.keys(done).sort()).toEqual(["c", "e", "k", "s", "t"]);
+		expect(done.c).toBe(cursor.c);
 		expect(done.s).toBe(MAX_SEQ);
 		expect(done.t).toMatch(/^\d+$/);
 		// The cut is at or past the last row's txid: nothing below it is missing.
@@ -223,16 +243,18 @@ describe("the cursor's shape", () => {
 		);
 	});
 
-	it("an account with nothing gets a cursor of the same shape, and the same cursor is accepted again", async () => {
+	it("an account with keys and nothing else gets a cursor of the same shape, and the same cursor is accepted again", async () => {
 		const a = await account("OFF");
 		const page = await a.pull();
 		expect(page.records).toEqual([]);
 		expect(Object.keys(decode(page.cursor)).sort()).toEqual([
+			"c",
 			"e",
 			"k",
 			"s",
 			"t",
 		]);
+		expect(decode(page.cursor).c).toBe(await keySetMicros(a.id));
 		expect((await a.pull(page.cursor)).records).toEqual([]);
 	});
 });
@@ -269,14 +291,44 @@ describe("a 410 has one answer for every cause", () => {
 });
 
 describe("an account without keys", () => {
-	// Mutation: adding a key-set check to readVaultChanges changes this (that
-	// is PR1's decision 3, on purpose); removing the empty-page path breaks it.
-	it("reads an empty page with a cursor, and the cursor is accepted again", async () => {
+	// Mutation: removing the empty-page path breaks the first half; the join
+	// form of the key set read ("sync_state has no row", a 500) breaks it too.
+	// PR1 changed the second half on purpose: the cursor of a keyless page
+	// carries c: null and answers 410, as does any cursor with no key set.
+	it("reads an empty page with a cursor that has no key set (c: null), and pulling with it answers 410, never an error", async () => {
 		const a = await account("none");
 		const page = await a.pull();
 		expect(page).toMatchObject({ records: [], hasMore: false });
 		expect(decode(page.cursor).e).toBe(await epochNow());
-		await expect(a.pull(page.cursor)).resolves.toMatchObject({ records: [] });
+		expect(decode(page.cursor).c).toBeNull();
+		await expect(a.pull(page.cursor)).rejects.toBeInstanceOf(
+			SyncResetRequiredError,
+		);
+		// A second keyless pull from the start is the same empty page.
+		expect(await a.pull()).toMatchObject({ records: [], hasMore: false });
+	});
+
+	// Mutation: deleting `if (after && state.keySet === null)` makes the first
+	// cursor pass (c null equals null), so only this guard catches it.
+	it("answers 410 to a cursor cut with no key set (c: null) even though it names no other key set", async () => {
+		const a = await account("none");
+		const real = decode((await a.pull()).cursor) as {
+			e: string;
+			t: string;
+			s: string;
+		};
+		await expect(
+			a.pull(encodeCursor({ k: "vault", ...real, c: null })),
+		).rejects.toBeInstanceOf(SyncResetRequiredError);
+	});
+
+	it("answers 410 to a cursor from a key set the account no longer has", async () => {
+		const a = await account("OFF");
+		const keyed = await a.pull();
+		await adminDb.protectionKeySet.deleteMany({ where: { userId: a.id } });
+		await expect(a.pull(keyed.cursor)).rejects.toBeInstanceOf(
+			SyncResetRequiredError,
+		);
 	});
 
 	it("is empty because it has no rows, not because it has no keys: a row of such an account is served", async () => {
@@ -340,8 +392,9 @@ describe("settleKeysForReset while OFF", () => {
 
 	// Mutations: replacing the DELETE FROM "vault_record" with an UPDATE that
 	// tombstones the rows (:204-211) fails the empty table; calling sync_reset()
-	// there fails the epoch compare.
-	it("deletes the rows without tombstones and keeps the epoch, so the feed shows nothing happened and an old cursor still answers", async () => {
+	// there fails the epoch compare. PR1 changed the last lines on purpose:
+	// the keys are gone, so the old cursor now answers 410.
+	it("deletes the rows without tombstones and keeps the epoch, so the feed shows no tombstone and an old cursor answers 410 (no key set)", async () => {
 		const a = await account("OFF");
 		await a.write(a.wire("live", 0), a.wire("dead", 0));
 		await a.write(a.wire("dead", 1, { tombstone: true }));
@@ -357,16 +410,18 @@ describe("settleKeysForReset while OFF", () => {
 			await adminDb.protectionKeySet.count({ where: { userId: a.id } }),
 		).toBe(0);
 		expect(await epochNow()).toBe(epoch);
-		// A device holding the old cursor is told nothing: an empty page, no 410.
-		const after = await a.pull(before.cursor);
-		expect(after.records).toEqual([]);
+		// A device holding the old cursor is told to start over: no key set now.
+		await expect(a.pull(before.cursor)).rejects.toBeInstanceOf(
+			SyncResetRequiredError,
+		);
 		// A device pulling from the start sees nothing too, not a tombstone.
 		expect((await a.pull()).records).toEqual([]);
 	});
 
-	// This is what PR1's decision 3 changes (a cursor from another key set
-	// answers 410): today the cursor does not know the key set.
-	it("accepts a cursor from the old key set after turn-on again, and serves the new key's record from it", async () => {
+	// PR1's decision 3 changed this one on purpose: it used to accept the old
+	// cursor and serve the new key's record from it. Mutation: deleting
+	// `if (after && after.c !== state.keySet)` makes the old cursor pass.
+	it("answers 410 to a cursor from the old key set after turn-on again, and serves the new key's record from the start", async () => {
 		const a = await account("OFF");
 		await a.write(a.wire("old", 0));
 		const before = await a.pullUntil(1);
@@ -374,10 +429,77 @@ describe("settleKeysForReset while OFF", () => {
 		await enableAgain(a.id);
 		const fresh = a.wire("new", 0, { key: SECOND_KEY });
 		await a.write(fresh);
-		const page = await a.pullUntil(1, before.cursor);
+		// The same position, held by a device of the old key set: refused, so
+		// it drops its copy instead of skipping what the new set wrote.
+		await expect(a.pull(before.cursor)).rejects.toBeInstanceOf(
+			SyncResetRequiredError,
+		);
+		const page = await a.pullUntil(1);
 		expect(page.records.map((r) => r.id)).toEqual(["new"]);
 		expect(hex(page.records[0]?.ciphertext ?? null)).toBe(
 			hex(fresh.ciphertext),
 		);
+		expect(decode(page.cursor).c).toBe(await keySetMicros(a.id));
+		expect(decode(page.cursor).c).not.toBe(decode(before.cursor).c);
+		// The new key set's own cursor is accepted.
+		await expect(a.pull(page.cursor)).resolves.toMatchObject({ records: [] });
+	});
+});
+
+describe("a cursor without a key set field", () => {
+	// Mutation: making `c` optional in vaultCursorSchema accepts it.
+	it("fails the strict schema as a bad cursor, never read from the start", async () => {
+		const a = await account("OFF");
+		const real = decode((await a.pull()).cursor) as {
+			e: string;
+			t: string;
+			s: string;
+		};
+		await expect(
+			a.pull(encodeCursor({ k: "vault", e: real.e, t: real.t, s: real.s })),
+		).rejects.toBeInstanceOf(InvalidCursorError);
+		await expect(
+			a.pull(encodeCursor({ k: "vault", ...real, c: "not digits" })),
+		).rejects.toBeInstanceOf(InvalidCursorError);
+	});
+});
+
+describe("the key set is read in the feed's one statement", () => {
+	// The race this closes: a reset and turn-on again between a separate key
+	// set read and the rows read would pair the new key set with the old
+	// rows. A single statement has one snapshot, so it cannot happen, and a
+	// test cannot interleave inside one statement; it pins the shape instead.
+	// Mutation: reading the key set in a second query makes the count 2.
+	it("issues exactly one statement for the epoch, the key set, the cut and the rows", async () => {
+		const a = await account("OFF");
+		await a.write(a.wire("r", 0));
+		await a.pullUntil(1);
+		const calls: string[] = [];
+		await userTransaction(a.db, a.id, async (tx) => {
+			const counted = new Proxy(tx, {
+				get(target, prop, receiver) {
+					const value = Reflect.get(target, prop, receiver);
+					if (prop !== "$queryRaw" && prop !== "$executeRaw") return value;
+					return (...args: unknown[]) => {
+						calls.push(String(prop));
+						return (value as (...a: unknown[]) => unknown).apply(target, args);
+					};
+				},
+			});
+			const page = await readVaultChanges(counted, a.id, undefined, {
+				limit: 10,
+			});
+			expect(page.records.map((r) => r.id)).toEqual(["r"]);
+			expect(decode(page.cursor).c).toBe(await keySetMicros(a.id));
+		});
+		expect(calls).toEqual(["$queryRaw"]);
+	});
+
+	// Mutation: an inner join on the key set drops the row and throws.
+	it("a keyless account with rows and a keyed account with none both read without an error", async () => {
+		const keyless = await account("none");
+		const keyed = await account("OFF");
+		await expect(keyless.pull()).resolves.toMatchObject({ records: [] });
+		await expect(keyed.pull()).resolves.toMatchObject({ records: [] });
 	});
 });

@@ -209,7 +209,7 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	},
 	"src/server/services/vault/vault.service.ts": {
 		tags: ["vault-feed"],
-		why: `${FEED}: readVaultChanges is the one read of the feed (PR1 adds the key set to the cursor here).`,
+		why: `${FEED}: readVaultChanges is the one read of the feed, and the one place the cursor's key set is read and checked (PR1).`,
 	},
 	// openRecord: the definition, the export, and the two callers.
 	"packages/crypto/src/format.ts": {
