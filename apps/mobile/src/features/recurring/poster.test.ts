@@ -316,6 +316,42 @@ describe("what stops the poster", () => {
 		expect(await readProtected(client)).toBe(true);
 	});
 
+	// PR0 of docs/roadmap/slice-k9-core.md (poster.ts readProtected): the phone
+	// has no state to read, so "has keys" stands for "protected". An account
+	// whose keys exist but whose protection is OFF (the state a K9-core PR2
+	// owner would read as OFF) counts as protected today, and the poster never
+	// plans for it. The me and state routes below answer OFF and must never be
+	// asked. Deleting `return true` after the keys call (or reading a state
+	// first) fails this test.
+	it("counts a keyed account as protected even when its protection state is OFF, and asks only the keys route", async () => {
+		const { client, outbox, confirm, keys, serverInfo } = await setup({
+			keys: "keyed",
+		});
+		const stateRoutes = {
+			me: jest.fn(async () => ({ protectionState: "OFF" })),
+			state: jest.fn(async () => ({ protectionState: "OFF" })),
+			status: jest.fn(async () => ({ protectionState: "OFF" })),
+		};
+		Object.assign(client.platform, { me: stateRoutes.me });
+		Object.assign(client.protection, {
+			state: stateRoutes.state,
+			status: stateRoutes.status,
+		});
+		expect(await readProtected(client)).toBe(true);
+		expect(keys).toHaveBeenCalledTimes(1);
+		keys.mockClear();
+		expect(await runPoster({ api: client, outbox })).toEqual({
+			status: "protected",
+		});
+		// One keys request in the run, after the server's auto-post setting.
+		expect(serverInfo).toHaveBeenCalled();
+		expect(keys).toHaveBeenCalledTimes(1);
+		for (const route of Object.values(stateRoutes))
+			expect(route).not.toHaveBeenCalled();
+		expect(await outbox.snapshot()).toEqual({ open: [], acked: [] });
+		expect(confirm).not.toHaveBeenCalled();
+	});
+
 	it("posts an income template as an auto confirm with the stamp, booked row only on the device", async () => {
 		const { client, outbox, confirm } = await setup({
 			templates: [template("t1", { direction: "IN" })],

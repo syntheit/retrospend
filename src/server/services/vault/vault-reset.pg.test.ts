@@ -18,7 +18,7 @@ import { adminDb, createTestUser } from "~/test/pg-harness";
 import { inRolledBackTransaction } from "~/test/rolled-back-sql";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 import { readVaultChanges } from "./vault.service";
-import { clearVault } from "./vault-db-support";
+import { addKeySet, clearVault } from "./vault-db-support";
 import { contextOf, type Sealer, sealer } from "./vault-test-support";
 
 const NAME = "20261116200000_sync_reset_restamps_vault";
@@ -30,7 +30,8 @@ beforeAll(async () => {
 	// A worker's database is a clone of the template: a start runs this check.
 	await checkSyncRestore();
 });
-afterAll(clearVault);
+const made: string[] = [];
+afterAll(() => clearVault(made));
 
 /** A vault row as a restore leaves it: written with the stamping trigger off, a txid above the counter. */
 async function plant(userId: string) {
@@ -55,6 +56,10 @@ const reason = async () =>
 describe("sync_reset() and vault rows from another cluster", () => {
 	it("makes a row whose txid is above the counter visible again, under a new epoch", async () => {
 		const { user, db } = await createTestUser();
+		made.push(user.id);
+		// Keyed, so the feed's key set checks pass and the epoch check is what
+		// refuses the old cursor below.
+		await addKeySet(user.id);
 		const bytes = await plant(user.id);
 		const page = () =>
 			userTransaction(db, user.id, (tx) =>
@@ -94,6 +99,7 @@ describe("sync_reset() and vault rows from another cluster", () => {
 describe("a reset never hangs behind a vault writer", () => {
 	it("gives up after its wait when an open transaction holds a vault row, and changes nothing", async () => {
 		const { user } = await createTestUser();
+		made.push(user.id);
 		const holder = new Client({ connectionString: process.env.DATABASE_URL });
 		await holder.connect();
 		try {
@@ -126,6 +132,7 @@ describe("a reset never hangs behind a vault writer", () => {
 describe("the start's restore check", () => {
 	it("sees a restore that left only a vault row above the counter, and the reset makes the row visible", async () => {
 		const { user, db } = await createTestUser();
+		made.push(user.id);
 		expect(await reason()).toBeNull();
 		const bytes = await plant(user.id);
 		// No sync_change row is involved: the vault row alone is the evidence.

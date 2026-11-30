@@ -1,4 +1,5 @@
 /** Raw reads and cleanup for the vault pg tests, as the owner (the app role is RLS-scoped). */
+import { randomBytes } from "node:crypto";
 import { adminDb } from "~/test/pg-harness";
 import { KEY_ID_HEX } from "./vault-test-support";
 
@@ -36,7 +37,32 @@ export async function vaultRowsOf(userId: string) {
 		FROM "vault_record" WHERE "userId" = ${userId} ORDER BY "txid", "seq"`;
 }
 
-/** Removes every vault row the file wrote: the rollback test needs the table empty. */
-export async function clearVault() {
-	await adminDb.$executeRaw`DELETE FROM "vault_record"`;
+/**
+ * A key set row for a user, as turning protection on leaves one (the wraps
+ * are not needed to read the feed). The feed answers 410 to any cursor while
+ * the account has none. `createdAt` is what the cursor carries, so accounts
+ * whose cursors must differ pass different times.
+ */
+export async function addKeySet(userId: string, createdAt?: Date) {
+	await adminDb.protectionKeySet.create({
+		data: {
+			userId,
+			kdfSalt: randomBytes(16),
+			kdfMemoryKiB: 65536,
+			kdfPasses: 3,
+			publicKey: randomBytes(32),
+			...(createdAt ? { createdAt } : {}),
+		},
+	});
+}
+
+/**
+ * Removes the vault rows and key sets of the users a file made, so the
+ * rollback tests find the table empty without touching another file's rows.
+ */
+export async function clearVault(userIds: readonly string[]) {
+	await adminDb.$executeRaw`DELETE FROM "vault_record" WHERE "userId" = ANY(${userIds})`;
+	await adminDb.protectionKeySet.deleteMany({
+		where: { userId: { in: [...userIds] } },
+	});
 }

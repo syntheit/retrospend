@@ -26,12 +26,22 @@ export type { VaultWrite } from "./validate";
 /**
  * The sync feed's cursor plus a kind, so a cursor of one feed is refused by
  * the other (syncCursorSchema is strict, this one needs `k`) instead of
- * skipping rows. Nothing wrote a vault cursor before K9, so there is no
- * kind-less form to keep working.
+ * skipping rows, plus `c`: the createdAt of the key set the cursor was cut
+ * under, in microseconds since the epoch as digits, or null when the account
+ * had no key set. A reset while protection is OFF and a turn-on again make a
+ * new key set whose records carry other keys; a cursor from the old one must
+ * not skip them, so it answers 410 (the server's epoch does not change on a
+ * reset). Nothing wrote a vault cursor before K9 and no client holds one, so
+ * there is no kind-less or `c`-less form to keep working: such a cursor fails
+ * this strict schema as a bad cursor (400).
  */
 const vaultCursorSchema = z.strictObject({
 	...syncCursorSchema.shape,
 	k: z.literal("vault"),
+	c: z
+		.string()
+		.regex(/^\d{1,20}$/)
+		.nullable(),
 });
 
 const MAX_SEQ = (2n ** 63n - 1n).toString();
@@ -161,6 +171,8 @@ export type VaultPage = {
 
 type PageRow = {
 	epoch: string;
+	/** The key set's createdAt as microseconds text; null with no key set. */
+	keySet: string | null;
 	xmin: string;
 	xmax: string;
 	id: string | null;
@@ -179,11 +191,15 @@ type PageRow = {
  * under the snapshot's cut. At most `limit` (1 to 1000) rows and about
  * `maxBytes` of ciphertext, always at least one row. Throws InvalidCursorError
  * for a token that is not ours and SyncResetRequiredError for one the store
- * can no longer honor: another epoch (sync_reset, a restore) or a txid this
- * cluster has not reached. The caller drops its copy and pulls from the start.
- * One statement, so the epoch, the cut and the rows are one snapshot, and a
- * row rewritten while paging shows its old version now and its new one on a
- * later page.
+ * can no longer honor: another epoch (sync_reset, a restore), a txid this
+ * cluster has not reached, a key set other than the cursor's, or any cursor
+ * while the account has no key set. The caller drops its copy and pulls from
+ * the start. With no cursor and no key set the page is empty and its cursor
+ * carries `c: null`, so pulling again with it answers 410 until keys exist.
+ * One statement, so the epoch, the key set, the cut and the rows are one
+ * snapshot (the key set is a scalar subquery, never a join: a join would
+ * return no row for an account with no keys), and a row rewritten while
+ * paging shows its old version now and its new one on a later page.
  */
 export async function readVaultChanges(
 	tx: Prisma.TransactionClient,
@@ -202,7 +218,9 @@ export async function readVaultChanges(
 	const rows = await tx.$queryRaw<PageRow[]>(Prisma.sql`
 		WITH st AS (
 			SELECT "epoch", pg_snapshot_xmin(pg_current_snapshot()) AS "xmin",
-			       pg_snapshot_xmax(pg_current_snapshot()) AS "xmax"
+			       pg_snapshot_xmax(pg_current_snapshot()) AS "xmax",
+			       (SELECT (extract(epoch FROM k."createdAt") * 1000000)::bigint::text
+			        FROM "protection_key_set" k WHERE k."userId" = ${userId}) AS "keySet"
 			FROM "sync_state" WHERE "id" = 1
 		), cand AS (
 			SELECT v."id", v."collectionId", v."entity", v."version", v."deletedAt", v."txid", v."seq",
@@ -224,7 +242,7 @@ export async function readVaultChanges(
 			FROM cand
 			WINDOW w AS (ORDER BY cand."txid", cand."seq")
 		)
-		SELECT st."epoch", st."xmin"::text AS "xmin", st."xmax"::text AS "xmax",
+		SELECT st."epoch", st."keySet", st."xmin"::text AS "xmin", st."xmax"::text AS "xmax",
 		       f."id", f."collectionId", f."entity", f."version", f."deletedAt",
 		       f."txid"::text AS "txid", f."seq"::text AS "seq", f."included",
 		       CASE WHEN f."included" THEN (
@@ -241,6 +259,10 @@ export async function readVaultChanges(
 	) {
 		throw new SyncResetRequiredError();
 	}
+	// Two checks, each alone refusing what it names: no key set at all (even
+	// a cursor cut with none), and a key set other than the cursor's.
+	if (after && state.keySet === null) throw new SyncResetRequiredError();
+	if (after && after.c !== state.keySet) throw new SyncResetRequiredError();
 	const records: VaultRecord[] = [];
 	let last: { t: string; s: string } | undefined;
 	let hasMore = false;
@@ -268,7 +290,12 @@ export async function readVaultChanges(
 			: { t: (BigInt(state.xmin) - 1n).toString(), s: MAX_SEQ };
 	return {
 		records,
-		cursor: encodeCursor({ k: "vault", e: state.epoch, ...position }),
+		cursor: encodeCursor({
+			k: "vault",
+			e: state.epoch,
+			c: state.keySet,
+			...position,
+		}),
 		hasMore,
 	};
 }

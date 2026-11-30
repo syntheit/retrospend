@@ -24,7 +24,7 @@ import {
 	type VaultRecord,
 	type VaultWrite,
 } from "./vault.service";
-import { clearVault, vaultRowsOf } from "./vault-db-support";
+import { addKeySet, clearVault, vaultRowsOf } from "./vault-db-support";
 import { type Sealer, sealer, writeOf } from "./vault-test-support";
 
 let seal: Sealer;
@@ -33,10 +33,23 @@ beforeAll(async () => {
 });
 // The rollback test of the table needs it empty, and a worker's database
 // outlives the file: leave no vault rows behind.
-afterAll(clearVault);
+const made: string[] = [];
+let keySetCount = 0;
+afterAll(() => clearVault(made));
 
+/**
+ * A user with a key set, because the feed answers 410 to any cursor while the
+ * account has none (K9-core PR1); the cursor tests below page as a keyed
+ * account does.
+ */
 async function newUser() {
 	const { user, db } = await createTestUser();
+	made.push(user.id);
+	// One second apart: the feed tells accounts' cursors apart by it.
+	await addKeySet(
+		user.id,
+		new Date(Date.UTC(2026, 0, 1) + keySetCount++ * 1000),
+	);
 	const run = <T>(work: Parameters<typeof userTransaction<T>>[2]) =>
 		userTransaction(db, user.id, work);
 	const apply = (writes: VaultWrite[]) =>
@@ -558,7 +571,11 @@ describe("isolation", () => {
 		await a.apply([a.put("shared-id", 0)]);
 		const seen = await a.readUntil(1);
 		expect(await b.read()).toMatchObject({ records: [] });
-		expect((await b.read(seen.cursor)).records).toEqual([]);
+		// A's cursor was cut under A's key set: B is told to start over, and
+		// is never served from A's position.
+		await expect(b.read(seen.cursor)).rejects.toBeInstanceOf(
+			SyncResetRequiredError,
+		);
 
 		// B's create of the same id is B's own record; A's is untouched.
 		await b.apply([b.put("shared-id", 0)]);
