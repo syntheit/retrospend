@@ -128,7 +128,7 @@ test("An account at zero opens Edit account with 0, and saving an icon keeps it 
 	const edit = await openEdit(page, name);
 	await expect(edit.getByRole("textbox", { name: "Amount" })).toHaveValue("0");
 	await edit.getByRole("button", { name: "Icon Default" }).click();
-	await page.getByRole("option", { name: /Wallet/ }).click();
+	await page.getByRole("option", { name: "Wallet", exact: true }).click();
 	await expect(page.getByText(/above zero/)).toHaveCount(0);
 	await untilSaved(page, "wealth.updateAsset", () =>
 		edit.getByRole("button", { name: "Save" }).click(),
@@ -159,16 +159,13 @@ test("An overdrawn cash account shows below zero, leaves the shares alone, and a
 	await expect(row).toContainText(/[-−]\$50\.25/);
 	await expect.poll(() => netWorth(page)).toBe(before - 1050);
 
-	// Assets by group: only the two groups above zero, shares of their sum.
-	const cash = main
-		.getByRole("listitem")
-		.filter({ hasText: /Cash and bank.*63%/ });
-	const invest = main
-		.getByRole("listitem")
-		.filter({ hasText: /Investments.*37%/ });
-	await expect(cash).toHaveCount(1);
-	await expect(invest).toHaveCount(1);
-	await expect(invest).toContainText("$4,200,000");
+	// Assets by group, in the bar's own summary: cash 7,019,449.75 and
+	// investments 4,200,000, each a share of their sum.
+	await expect(
+		main.getByRole("img", {
+			name: /Cash and bank.*\(63%\).*Investments.*\$4,200,000.*\(37%\)/,
+		}),
+	).toBeVisible();
 
 	// An emptied balance on edit is an error, not a zero and not a silent no-op.
 	const edit = await openEdit(page, name);
