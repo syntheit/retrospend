@@ -17,7 +17,7 @@ interface Held {
 }
 
 export interface DashboardLegs {
-	/** Days with a leg on or after `since`, so the chart has a point there. */
+	/** Days with a leg, so the chart has a point there. */
 	readonly days: readonly string[];
 	/** Stored-balance change of the legs on top of `held` by the end of `day`. */
 	onTop(
@@ -33,7 +33,6 @@ export interface DashboardLegs {
 export async function loadDashboardLegs(
 	db: PrismaClient,
 	userId: string,
-	since: Date,
 ): Promise<DashboardLegs> {
 	const [legs, switches] = await Promise.all([
 		db.accountLeg.findMany({
@@ -51,11 +50,8 @@ export async function loadDashboardLegs(
 			orderBy: [{ from: "asc" }, { createdAt: "asc" }],
 		}),
 	]);
-	const sinceDay = dayOf(since);
 	return {
-		days: [...new Set(legs.map((l) => dayOf(l.date)))].filter(
-			(d) => d >= sinceDay,
-		),
+		days: [...new Set(legs.map((l) => dayOf(l.date)))],
 		onTop(accountId, type, held, day) {
 			let sum = dec(0);
 			for (const leg of legs) {

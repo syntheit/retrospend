@@ -9,9 +9,11 @@ import {
 	type GroupKey,
 	RANGES,
 	type WealthAccount,
+	type WealthChange,
 	type WealthGroup,
 	type WealthPoint,
 	type WealthRange,
+	type WealthRangeView,
 	type WealthShare,
 	type WealthView,
 } from "../types";
@@ -21,7 +23,6 @@ import { moneyFromMajor, owing, shareOf, sumMoney } from "./money-dto";
 export type DashboardInput = {
 	totalNetWorth: number;
 	totalLiquidAssets: number;
-	netWorth30DaysAgo: number | null;
 	history: { date: string; amount: number | null }[];
 	assets: {
 		id: string;
@@ -87,19 +88,13 @@ const TYPE_INFO: Record<AssetTypeKey, { group: GroupKey; kind: AccountKind }> =
 		LIABILITY_MORTGAGE: { group: "liabilities", kind: "liability" },
 	};
 
-const DAYS: Record<WealthRange, number> = {
+/** Days back to each range's first day; All starts at the first point. */
+const DAYS: Record<Exclude<WealthRange, "All">, number> = {
 	"1M": 30,
 	"3M": 91,
 	"6M": 182,
 	"1Y": 365,
-};
-
-/** Days between points: daily, weekly for a year (53 points, not 366). */
-const STEP: Record<WealthRange, number> = {
-	"1M": 1,
-	"3M": 1,
-	"6M": 1,
-	"1Y": 7,
+	"3Y": 1095,
 };
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -198,52 +193,83 @@ function shares(
 }
 
 /**
- * Evenly spaced points for each range, ending today, so the chart's spacing
- * is time and not the number of updates. Each point is the last snapshot on
- * or before its day (balances hold until the next update); a day before the
- * first snapshot is a gap, never zero.
+ * One point a day, ending today, so the chart's spacing is time and not the
+ * number of updates: each is the last snapshot on or before its day
+ * (balances hold until the next update), and a day before the first
+ * snapshot is a gap, never zero. It starts at the longer of 3Y and the
+ * first snapshot, so every range is a part of it.
  */
 function series(
 	history: DashboardInput["history"],
 	today: string,
 	home: string,
-): Record<WealthRange, WealthPoint[]> {
+): WealthPoint[] {
 	// A day with an account the rates cannot value is a gap, not a lower line.
 	const points = [...history]
+		.filter((h) => h.date <= today)
 		.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0))
 		.map((h) => ({
 			date: h.date,
 			value: h.amount === null ? null : moneyFromMajor(h.amount, home),
 		}));
-	const heldOn = (day: string) =>
-		points.filter((p) => p.date <= day).at(-1)?.value ?? null;
-	const out = {} as Record<WealthRange, WealthPoint[]>;
-	for (const range of RANGES) {
-		const from = daysBefore(today, DAYS[range]);
-		const days: string[] = [];
-		for (let k = 0; ; k += STEP[range]) {
-			const day = daysBefore(today, k);
-			if (day < from) break;
-			days.unshift(day);
+	const first = points[0]?.date ?? today;
+	const threeYears = daysBefore(today, DAYS["3Y"]);
+	const start = first < threeYears ? first : threeYears;
+	const out: WealthPoint[] = [];
+	let next = 0;
+	let held: WealthPoint["value"] = null;
+	for (let day = start; day <= today; day = daysBefore(day, -1)) {
+		while (next < points.length && (points[next]?.date ?? "") <= day) {
+			held = points[next]?.value ?? null;
+			next++;
 		}
-		out[range] = days.map((date) => ({ date, value: heldOn(date) }));
+		out.push({ date: day, value: held });
 	}
 	return out;
 }
 
-function change30(
-	netWorth: Money,
-	ago: number | null,
-	home: string,
-): WealthView["change30"] {
-	if (ago == null) return null;
-	const before = moneyFromMajor(ago, home);
-	const amount = subtractMoney(netWorth, before);
-	if (before.minor === 0) return { amount, basis: null };
+/** The change as a basis: hundredths of a percent of |before|, half away from zero. */
+function basisOf(amount: Money, before: Money): number | null {
+	if (before.minor === 0) return null;
 	const ratio =
 		(BigInt(amount.minor) * 20000n) / BigInt(Math.abs(before.minor));
-	const basis = Number(ratio >= 0n ? (ratio + 1n) / 2n : (ratio - 1n) / 2n);
-	return { amount, basis };
+	return Number(ratio >= 0n ? (ratio + 1n) / 2n : (ratio - 1n) / 2n);
+}
+
+/**
+ * Each range's first day and the change over it: net worth today against
+ * the range's first day, or its first day with a value when the history is
+ * younger than the range (`since` says which). Null when nothing in the
+ * range has a value before today.
+ */
+function ranges(
+	points: WealthPoint[],
+	netWorth: Money,
+	today: string,
+): Record<WealthRange, WealthRangeView> {
+	const firstValued = points.find((p) => p.value !== null)?.date ?? today;
+	const out = {} as Record<WealthRange, WealthRangeView>;
+	for (const range of RANGES) {
+		const from =
+			range === "All" ? firstValued : daysBefore(today, DAYS[range]);
+		const base = points.find(
+			(p) => p.date >= from && p.date < today && p.value !== null,
+		);
+		let change: WealthChange | null = null;
+		if (base?.value) {
+			const amount = subtractMoney(netWorth, base.value);
+			change = { amount, basis: basisOf(amount, base.value), since: base.date };
+		}
+		out[range] = { from, change };
+	}
+	return out;
+}
+
+/** API v1's 30-day change: the 1M change, only when there is history that old. */
+function change30(month: WealthRangeView): WealthView["change30"] {
+	const c = month.change;
+	if (!c || c.since !== month.from) return null;
+	return { amount: c.amount, basis: c.basis };
 }
 
 function runway(liquid: Money, monthly: number | null, home: string) {
@@ -263,12 +289,15 @@ export function buildWealthView(input: WealthInput): WealthView {
 	const netWorth = moneyFromMajor(d.totalNetWorth, home);
 	const liquid = moneyFromMajor(d.totalLiquidAssets, home);
 	const byType = shares(assets, (a) => a.group, home, true);
+	const points = series(d.history, input.today, home);
+	const byRange = ranges(points, netWorth, input.today);
 	return {
 		home,
 		today: input.today,
 		netWorth,
-		change30: change30(netWorth, d.netWorth30DaysAgo, home),
-		series: series(d.history, input.today, home),
+		change30: change30(byRange["1M"]),
+		series: points,
+		ranges: byRange,
 		groups: groups(open, home),
 		closed: d.closedAssets.map((c) => {
 			const info = TYPE_INFO[c.type];
