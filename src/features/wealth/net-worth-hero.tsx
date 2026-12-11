@@ -40,7 +40,7 @@ export function NetWorthHero({ view }: { view: WealthView }) {
 		() => view.series.filter((p) => p.date >= from),
 		[view.series, from],
 	);
-	const long = range === "3Y" || range === "All";
+	const long = spansYears(range);
 	const cents = heroCents(view.home);
 	return (
 		<section aria-labelledby="nw-label">
@@ -96,11 +96,12 @@ export function NetWorthHero({ view }: { view: WealthView }) {
 	);
 }
 
+/** A year or more reaches back into another calendar year, so dates carry one. */
+const spansYears = (range: WealthRange) =>
+	range === "1Y" || range === "3Y" || range === "All";
+
 /** How the chart's edge ticks read on each range. */
-function rangeLabel(range: WealthRange) {
-	if (range === "1Y") return "month";
-	return range === "3Y" || range === "All" ? "year" : "day";
-}
+const rangeLabel = (range: WealthRange) => (spansYears(range) ? "year" : "day");
 
 function Change({ view, range }: { view: WealthView; range: WealthRange }) {
 	const t = useTranslations("wealthPage");
