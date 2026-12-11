@@ -593,6 +593,7 @@
 		"github": "GitHub",
 		"matrix": "Matrix",
 		"donate": "Faire un don",
-		"madeBy": "Créé par Daniel Miller"
+		"madeBy": "Créé par Daniel Miller",
+		"logoCredits": "Les logos des comptes viennent de <commons>Wikimedia Commons</commons> et de <icons>Simple Icons</icons>. Chacun appartient à son titulaire, n'apparaît que pour identifier vos comptes et n'implique aucun soutien. Les titulaires peuvent nous demander d'en retirer un."
 	}
 }
