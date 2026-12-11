@@ -3,7 +3,8 @@
 //     the paths ship in our bundle, nothing is fetched at runtime.
 //   public/images/account-logos/*.svg and src/lib/account-icons/logos.json
 //     the full-color logos, when a folder is given: its manifest.json (slug,
-//     title, countries, aliases, kind, sourceUrl, license, one row per logo) and one <slug>.svg each.
+//     title, countries, aliases, kind, sourceUrl, license, one row per logo, and `edited` when the file was changed from its source)
+//     and one <slug>.svg each.
 // Run after editing SLUGS or when the logo set changes (under tsx, which
 // reads the guard's TypeScript):
 //   pnpm exec tsx scripts/gen-account-icons.mjs [--logos <folder>]
@@ -28,14 +29,12 @@ import { normalizeSvg } from "../src/lib/account-icons/svg-normalize.ts";
 const ROOT = join(import.meta.dirname, "..");
 const ICONS = join(ROOT, "src/lib/account-icons");
 const LOGO_DIR = join(ROOT, "public/images/account-logos");
-const KINDS = ["bank", "broker", "fintech", "card"];
+const KINDS = ["bank", "broker", "fintech", "card", "wallet"];
 
 const SLUGS = [
 	// Banks
 	"hsbc",
 	"chase",
-	"bankofamerica",
-	"wellsfargo",
 	"goldmansachs",
 	"deutschebank",
 	"commerzbank",
@@ -64,7 +63,6 @@ const SLUGS = [
 	"lydia",
 	// Wallets and payments
 	"paypal",
-	"mercadopago",
 	"cashapp",
 	"venmo",
 	"zelle",
@@ -139,10 +137,9 @@ async function importLogos(folder) {
 		if (!KINDS.includes(m.kind)) fail(`kind ${m.kind} is not one of ${KINDS}`);
 		if (
 			!Array.isArray(m.countries) ||
-			m.countries.length === 0 ||
 			m.countries.some((c) => !flags.has(c))
 		)
-			fail("countries must be flag codes");
+			fail("countries must be a list of flag codes (empty for a logo of no one country)");
 		if (!Array.isArray(m.aliases)) fail("aliases must be a list");
 		if (!/^https:\/\//.test(m.sourceUrl ?? ""))
 			fail("sourceUrl must be an https URL");
@@ -176,6 +173,7 @@ async function importLogos(folder) {
 			kind: m.kind,
 			sourceUrl: m.sourceUrl,
 			license: m.license,
+			...(m.edited ? { edited: m.edited } : {}),
 			darkInk: ink.darkInk,
 			lightInk: ink.lightInk,
 		});

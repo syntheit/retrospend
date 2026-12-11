@@ -30,12 +30,12 @@ describe("the full-color logo set", () => {
 			expect(existsSync(join(DIR, `${l.slug}.svg`))).toBe(true);
 	});
 
-	it("names a source and a license for every logo, and a country that has a flag", () => {
+	it("names a source and a license for every logo, and only countries that have a flag", () => {
 		for (const l of LOGOS) {
 			expect(l.sourceUrl, l.slug).toMatch(/^https:\/\/\S+$/);
 			expect(l.license.length, l.slug).toBeGreaterThan(10);
 			expect(l.title, l.slug).not.toBe("");
-			expect(l.countries.length, l.slug).toBeGreaterThan(0);
+			if (l.edited !== undefined) expect(l.edited.length, l.slug).toBeGreaterThan(10);
 			for (const c of l.countries) expect(FLAG_CODES, l.slug).toContain(c);
 			expect(typeof l.darkInk, l.slug).toBe("boolean");
 			expect(typeof l.lightInk, l.slug).toBe("boolean");
@@ -163,7 +163,8 @@ describe("logosForPicker", () => {
 	});
 
 	it("puts the home currency's country first, each part by title (ARS)", () => {
-		expect(titles("ARS", 10)).toEqual([
+		expect(titles("ARS", 12)).toEqual([
+			"Arq",
 			"Banco Ciudad",
 			"Banco de la Nación Argentina",
 			"Banco Galicia",
@@ -172,10 +173,11 @@ describe("logosForPicker", () => {
 			"Banco Provincia",
 			"Banco Supervielle",
 			"Itaú",
+			"Mercado Pago",
 			"Santander",
 			"Ualá",
 		]);
-		expect(logosForPicker("ARS")[10]?.countries).not.toContain("ar");
+		expect(logosForPicker("ARS")[12]?.countries).not.toContain("ar");
 	});
 
 	it("puts every logo used in a euro country first for a EUR home", () => {
