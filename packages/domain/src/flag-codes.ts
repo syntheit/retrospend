@@ -1,6 +1,7 @@
 import {
 	CURRENCY_TO_COUNTRY,
 	getCountryCodeFromCurrency,
+	isEuroRegion,
 } from "./currency-country";
 import { isCrypto } from "./currency-format";
 
@@ -27,6 +28,13 @@ export function flagCodeForCurrency(currency: string): string | null {
 	const code = getCountryCodeFromCurrency(currency);
 	return code && KNOWN.has(code) ? code : null;
 }
+
+/**
+ * Whether a country belongs under a flag: the country's own, or any country
+ * that uses the euro under "eu".
+ */
+export const countryUnderFlag = (flag: string, country: string): boolean =>
+	flag === country || (flag === "eu" && isEuroRegion(country));
 
 const BY_FLAG = new Map<string, string[]>();
 for (const [currency, country] of Object.entries(CURRENCY_TO_COUNTRY)) {

@@ -15,8 +15,8 @@ import { cn } from "~/lib/cn";
 
 /**
  * The mark beside an account: a bundled logo drawn in its own color (asset
- * data, not a UI token; a near black or near white logo takes the text color
- * so it stays visible in both themes), the first letter of the name on a
+ * data, not a UI token; a logo that would vanish in a theme is drawn as a
+ * solid silhouette in the text color there, so it stays visible in both), the first letter of the name on a
  * palette color, a glyph in the text color, a country flag, or the person's
  * own picture.
  *
@@ -41,6 +41,30 @@ export function AccountMark({
 	if (icon.kind === "BRAND") {
 		const brand = brandBySlug(icon.value);
 		if (!brand) return null;
+		if (brand.type === "color") {
+			return (
+				<span
+					aria-hidden="true"
+					className={cn(base, "text-fg-2", row && "bg-raised", box)}
+				>
+					<Image
+						alt=""
+						className={cn(
+							inner,
+							"object-contain",
+							// A logo whose ink vanishes in a theme is a solid silhouette
+							// there (black or white, the text color in that theme).
+							brand.darkInk && "dark:brightness-0 dark:invert",
+							brand.lightInk && "brightness-0 dark:brightness-100",
+						)}
+						height={row ? 20 : 16}
+						src={brand.file}
+						unoptimized
+						width={row ? 20 : 16}
+					/>
+				</span>
+			);
+		}
 		const own = brandUsesOwnColor(brand.hex);
 		return (
 			<span
