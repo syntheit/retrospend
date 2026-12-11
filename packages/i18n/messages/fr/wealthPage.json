@@ -6,10 +6,19 @@
 		"1M": "1M",
 		"3M": "3M",
 		"6M": "6M",
-		"1Y": "1Y"
+		"1Y": "1Y",
+		"3Y": "3Y",
+		"All": "Tout"
 	},
 	"emptyTrend": "Ajoute un compte pour voir ton évolution.",
-	"in30Days": "en 30 jours",
+	"changeIn": {
+		"1M": "en 30 jours",
+		"3M": "en 3 mois",
+		"6M": "en 6 mois",
+		"1Y": "en 1 an",
+		"3Y": "en 3 ans"
+	},
+	"since": "depuis le {date}",
 	"assetsByGroup": "Actifs par groupe",
 	"groups": {
 		"cash": "Espèces et banque",

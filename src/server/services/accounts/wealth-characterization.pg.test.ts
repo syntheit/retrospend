@@ -11,11 +11,15 @@
  * - Credit card, ARS 842,600 owed.
  * Net worth = 1,000,000 + 2,701,927.40 - 842,600 = ARS 2,859,327.40.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { normalizeDate } from "~/lib/date";
 import { readFigures } from "~/server/figures/read";
 import { WealthService } from "~/server/services/wealth.service";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
+
+vi.mock("server-only", () => ({}));
+
+const { buildWealthView } = await import("~/features/wealth/server/view-model");
 
 type TestUser = Awaited<ReturnType<typeof createTestUser>>;
 
@@ -125,7 +129,7 @@ describe("Wealth dashboard for a user without legs (characterization)", () => {
 		expect(summary.missingRateCurrencies).toEqual([]);
 	});
 
-	it("keeps the history points and the 30-day baseline", async () => {
+	it("keeps the history points and the 30-day change", async () => {
 		const summary = await new WealthService(sofia.db).getDashboardSummary(
 			sofia.user.id,
 			"ARS",
@@ -138,7 +142,47 @@ describe("Wealth dashboard for a user without legs (characterization)", () => {
 			[daysAgo(40).toISOString().slice(0, 10), 900_000],
 			[today.toISOString().slice(0, 10), 2_859_327],
 		]);
-		expect(summary.netWorth30DaysAgo).toBeCloseTo(900_000, 2);
+		// 2,859,327.4 against 900,000: +1,959,327.4, which is 217.70% of the
+		// baseline (2.1770304...), 21,770 hundredths of a percent.
+		const view = buildWealthView({
+			home: "ARS",
+			today: today.toISOString().slice(0, 10),
+			dashboard: summary,
+			averageMonthlySpend: null,
+			rateTypes: {},
+			ratesUpdated: null,
+			hideAmounts: false,
+		});
+		expect(view.change30).toEqual({
+			amount: { minor: 195_932_740, currency: "ARS" },
+			basis: 21_770,
+		});
+	});
+
+	it("keeps history older than a year", async () => {
+		const owner = await createTestUser();
+		await adminDb.user.update({
+			where: { id: owner.user.id },
+			data: { homeCurrency: "ARS" },
+		});
+		await account(owner, {
+			name: "Old savings",
+			type: "CASH",
+			currency: "ARS",
+			rateType: "blue",
+			snapshots: [
+				[daysAgo(400), "500000"],
+				[today, "600000"],
+			],
+		});
+		const summary = await new WealthService(owner.db).getDashboardSummary(
+			owner.user.id,
+			"ARS",
+		);
+		const old = summary.history.find(
+			(h) => h.date === daysAgo(400).toISOString().slice(0, 10),
+		);
+		expect(Math.round(old?.amount ?? Number.NaN)).toBe(500_000);
 	});
 
 	it("the netWorth figure is today's Wealth total, to the minor unit", async () => {

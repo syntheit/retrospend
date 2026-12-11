@@ -15,7 +15,11 @@ export type DateStyle =
 	/** "October" */
 	| "month"
 	/** "Oct" */
-	| "monthShort";
+	| "monthShort"
+	/** "Oct 2025" (a chart tick that spans years) */
+	| "monthYear"
+	/** "Oct 21, 2025" */
+	| "shortYear";
 
 const OPTIONS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
 	short: { month: "short", day: "numeric" },
@@ -23,6 +27,8 @@ const OPTIONS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
 	long: { weekday: "long", month: "long", day: "numeric" },
 	month: { month: "long" },
 	monthShort: { month: "short" },
+	monthYear: { month: "short", year: "numeric" },
+	shortYear: { month: "short", day: "numeric", year: "numeric" },
 };
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;

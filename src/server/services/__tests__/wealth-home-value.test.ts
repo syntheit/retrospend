@@ -255,7 +255,7 @@ describe("history with an account no rate can value", () => {
 		expect(s.missingRateCurrencies).toEqual(["XYZ"]);
 	});
 
-	it("a gap gives no 30-day baseline instead of a wrong one", async () => {
+	it("a gap stays a gap in history instead of a wrong amount", async () => {
 		const { db, service } = setup(rates, [odd]);
 		const old = new Date();
 		old.setDate(old.getDate() - 40);
@@ -265,6 +265,6 @@ describe("history with an account no rate can value", () => {
 
 		const s = await service.getDashboardSummary("u", "ARS");
 
-		expect(s.netWorth30DaysAgo).toBeNull();
+		expect(s.history.find((h) => h.date === old.toISOString().slice(0, 10))?.amount).toBeNull();
 	});
 });

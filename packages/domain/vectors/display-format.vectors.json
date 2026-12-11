@@ -154,6 +154,34 @@
 			"expected": "19. Okt."
 		},
 		{
+			"name": "en-US month and year",
+			"locale": "en-US",
+			"iso": "2025-10-21",
+			"style": "monthYear",
+			"expected": "Oct 2025"
+		},
+		{
+			"name": "en-US short with year",
+			"locale": "en-US",
+			"iso": "2025-10-21",
+			"style": "shortYear",
+			"expected": "Oct 21, 2025"
+		},
+		{
+			"name": "es-AR short with year",
+			"locale": "es-AR",
+			"iso": "2025-10-21",
+			"style": "shortYear",
+			"expected": "21 de oct de 2025"
+		},
+		{
+			"name": "de month and year",
+			"locale": "de",
+			"iso": "2025-10-21",
+			"style": "monthYear",
+			"expected": "Okt. 2025"
+		},
+		{
 			"name": "the first of the month never slips to the 31st",
 			"locale": "en-US",
 			"iso": "2026-11-01",

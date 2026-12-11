@@ -6,10 +6,19 @@
 		"1M": "1M",
 		"3M": "3M",
 		"6M": "6M",
-		"1Y": "1Y"
+		"1Y": "1Y",
+		"3Y": "3Y",
+		"All": "All"
 	},
 	"emptyTrend": "Add an account to see your trend.",
-	"in30Days": "in 30 days",
+	"changeIn": {
+		"1M": "in 30 days",
+		"3M": "in 3 months",
+		"6M": "in 6 months",
+		"1Y": "in 1 year",
+		"3Y": "in 3 years"
+	},
+	"since": "since {date}",
 	"assetsByGroup": "Assets by group",
 	"groups": {
 		"cash": "Cash and bank",

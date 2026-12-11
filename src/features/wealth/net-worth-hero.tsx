@@ -2,7 +2,7 @@
 
 import { getDecimalDigits } from "@retrospend/domain/currency-format";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AllocationBar } from "~/components/charts/allocation-bar";
 import {
 	type AreaPoint,
@@ -24,18 +24,23 @@ const heroCents = (home: string) =>
 	getDecimalDigits(home) === 0 ? false : ("auto" as const);
 
 /**
- * The one hero (R3): net worth, its 30-day change, the area chart with
- * range chips and scrub, the assets by group bar, then liquid assets and
- * runway as key-value rows. Every number comes from the server view.
+ * The one hero (R3): net worth, its change over the chosen range, the area
+ * chart with range chips and scrub, the assets by group bar, then liquid
+ * assets and runway as key-value rows. Every number comes from the server view.
  */
 export function NetWorthHero({ view }: { view: WealthView }) {
 	const t = useTranslations("wealthPage");
-	const { day } = useRowDates();
+	const { day, shortYear } = useRowDates();
 	const phone = useIsMobile();
 	const [range, setRange] = useState<WealthRange>("1M");
 	const [scrub, setScrub] = useState<AreaPoint | null>(null);
 	const empty = view.groups.length === 0;
-	const points = view.series[range];
+	const { from } = view.ranges[range];
+	const points = useMemo(
+		() => view.series.filter((p) => p.date >= from),
+		[view.series, from],
+	);
+	const long = range === "3Y" || range === "All";
 	const cents = heroCents(view.home);
 	return (
 		<section aria-labelledby="nw-label">
@@ -53,9 +58,11 @@ export function NetWorthHero({ view }: { view: WealthView }) {
 					</div>
 					<div className="text-fg-2 text-small min-h-5">
 						{scrub ? (
-							<span className="text-fg font-semibold">{day(scrub.date)}</span>
+							<span className="text-fg font-semibold">
+								{long ? shortYear(scrub.date) : day(scrub.date)}
+							</span>
 						) : (
-							<Change view={view} />
+							<Change range={range} view={view} />
 						)}
 					</div>
 				</div>
@@ -77,7 +84,7 @@ export function NetWorthHero({ view }: { view: WealthView }) {
 					<NetWorthArea
 						currency={view.home}
 						height={220}
-						label={range === "1Y" ? "month" : "day"}
+						label={rangeLabel(range)}
 						onScrub={setScrub}
 						points={points}
 					/>
@@ -89,11 +96,19 @@ export function NetWorthHero({ view }: { view: WealthView }) {
 	);
 }
 
-function Change({ view }: { view: WealthView }) {
+/** How the chart's edge ticks read on each range. */
+function rangeLabel(range: WealthRange) {
+	if (range === "1Y") return "month";
+	return range === "3Y" || range === "All" ? "year" : "day";
+}
+
+function Change({ view, range }: { view: WealthView; range: WealthRange }) {
 	const t = useTranslations("wealthPage");
 	const percent = usePercent();
-	if (!view.change30 || view.groups.length === 0) return null;
-	const { amount, basis } = view.change30;
+	const { shortYear } = useRowDates();
+	const { change, from } = view.ranges[range];
+	if (!change || view.groups.length === 0) return null;
+	const { amount, basis, since } = change;
 	return (
 		<span>
 			<Money cents={heroCents(view.home)} sign="exceptZero" value={amount} />
@@ -103,7 +118,9 @@ function Change({ view }: { view: WealthView }) {
 					({percent(basis, { signed: true })})
 				</span>
 			) : null}{" "}
-			{t("in30Days")}
+			{range !== "All" && since === from
+				? t(`changeIn.${range}`)
+				: t("since", { date: shortYear(since) })}
 		</span>
 	);
 }
