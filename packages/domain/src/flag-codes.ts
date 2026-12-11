@@ -1,4 +1,7 @@
-import { getCountryCodeFromCurrency } from "./currency-country";
+import {
+	CURRENCY_TO_COUNTRY,
+	getCountryCodeFromCurrency,
+} from "./currency-country";
 import { isCrypto } from "./currency-format";
 
 /**
@@ -24,6 +27,19 @@ export function flagCodeForCurrency(currency: string): string | null {
 	const code = getCountryCodeFromCurrency(currency);
 	return code && KNOWN.has(code) ? code : null;
 }
+
+const BY_FLAG = new Map<string, string[]>();
+for (const [currency, country] of Object.entries(CURRENCY_TO_COUNTRY)) {
+	if (flagCodeForCurrency(currency) !== country) continue;
+	BY_FLAG.set(country, [...(BY_FLAG.get(country) ?? []), currency]);
+}
+
+/**
+ * The currencies whose flag this is ("ar": ARS, "eu": EUR), so the Flags
+ * search finds Argentina by typing ARS. Only listed mappings, only flags.
+ */
+export const currenciesOfFlag = (code: string): readonly string[] =>
+	BY_FLAG.get(code) ?? [];
 
 const names = new Map<string, Intl.DisplayNames | null>();
 

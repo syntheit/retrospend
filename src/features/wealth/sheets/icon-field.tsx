@@ -1,7 +1,8 @@
 "use client";
 
+import { countryName } from "@retrospend/domain/flag-codes";
 import { ChevronDown } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { PickerPopover } from "~/components/pickers/picker-popover";
 import { AccountMark } from "~/components/rows/account-mark";
@@ -9,7 +10,11 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { useToast } from "~/components/ui/toast";
-import { type AccountIcon, brandBySlug } from "~/lib/account-icons";
+import {
+	type AccountIcon,
+	brandBySlug,
+	isAccountGlyph,
+} from "~/lib/account-icons";
 import { type IconPick, IconPicker } from "./icon-picker";
 
 /** The same cap and types as the profile picture (the route checks them again). */
@@ -25,8 +30,8 @@ export type IconDraft = {
 };
 
 /**
- * The Icon field of Add and Edit account: a picker of the bundled logos, a
- * letter on a color, or the person's own picture. Nothing is saved until the
+ * The Icon field of Add and Edit account: a picker of the bundled logos,
+ * glyphs and flags, a letter on a color, or the person's own picture. Nothing is saved until the
  * sheet's Save.
  */
 export function IconField({
@@ -39,6 +44,7 @@ export function IconField({
 	onChange: (next: IconDraft) => void;
 }) {
 	const t = useTranslations("wealthPage.sheets.icon");
+	const locale = useLocale();
 	const toast = useToast();
 	const [open, setOpen] = useState(false);
 	const fileRef = useRef<HTMLInputElement>(null);
@@ -75,6 +81,9 @@ export function IconField({
 	if (icon?.kind === "BRAND") label = brandBySlug(icon.value)?.title ?? label;
 	else if (icon?.kind === "MONOGRAM") label = t("letter");
 	else if (icon?.kind === "IMAGE") label = t("image");
+	else if (icon?.kind === "GLYPH" && isAccountGlyph(icon.value))
+		label = t(`glyph.${icon.value}`);
+	else if (icon?.kind === "FLAG") label = countryName(icon.value, locale);
 
 	return (
 		<div className="flex flex-col gap-1">

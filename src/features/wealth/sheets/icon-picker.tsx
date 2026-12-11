@@ -1,6 +1,12 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { ACCOUNT_GLYPHS } from "@retrospend/api-contract/accounts";
+import {
+	countryName,
+	currenciesOfFlag,
+	FLAG_CODES,
+} from "@retrospend/domain/flag-codes";
+import { useLocale, useTranslations } from "next-intl";
 import {
 	PickerGroup,
 	PickerItem,
@@ -20,10 +26,11 @@ import {
 export type IconPick = PickedIcon | null;
 
 /**
- * The content of the icon picker: the letter on a color, a searchable list
- * of the bundled logos, and Upload image. It is the content, not the
- * trigger (put it in a PickerPopover). Chosen logos are drawn in their own
- * color; nothing here is fetched.
+ * The content of the icon picker: the letter on a color, one searchable list
+ * (the bundled logos, the glyphs, the flags by country name or currency
+ * code), and Upload image. It is the content, not the trigger (put it in a
+ * PickerPopover). Chosen logos are drawn in their own color; nothing here
+ * is fetched.
  */
 export function IconPicker({
 	name,
@@ -38,6 +45,7 @@ export function IconPicker({
 	onUpload: () => void;
 }) {
 	const t = useTranslations("wealthPage.sheets.icon");
+	const locale = useLocale();
 	const chosen = (kind: AccountIcon["kind"], v: string) =>
 		value?.kind === kind && value.value === v;
 	return (
@@ -99,6 +107,51 @@ export function IconPicker({
 							{b.title}
 						</PickerItem>
 					))}
+				</PickerGroup>
+				<PickerGroup heading={t("glyphs")}>
+					{ACCOUNT_GLYPHS.map((slug) => (
+						<PickerItem
+							key={slug}
+							keywords={[t(`glyph.${slug}`), slug]}
+							lead={
+								<AccountMark
+									icon={{ kind: "GLYPH", value: slug }}
+									name={slug}
+									size="menu"
+								/>
+							}
+							onSelect={() => onPick({ kind: "GLYPH", value: slug })}
+							selected={chosen("GLYPH", slug)}
+							selectedLabel={t("selected")}
+							value={`glyph:${slug}`}
+						>
+							{t(`glyph.${slug}`)}
+						</PickerItem>
+					))}
+				</PickerGroup>
+				<PickerGroup heading={t("flags")}>
+					{FLAG_CODES.map((code) => {
+						const name = countryName(code, locale);
+						return (
+							<PickerItem
+								key={code}
+								keywords={[name, code, ...currenciesOfFlag(code)]}
+								lead={
+									<AccountMark
+										icon={{ kind: "FLAG", value: code }}
+										name={name}
+										size="menu"
+									/>
+								}
+								onSelect={() => onPick({ kind: "FLAG", value: code })}
+								selected={chosen("FLAG", code)}
+								selectedLabel={t("selected")}
+								value={`flag:${code}`}
+							>
+								{name}
+							</PickerItem>
+						);
+					})}
 				</PickerGroup>
 			</PickerList>
 			<Button kind="secondary" onClick={onUpload}>

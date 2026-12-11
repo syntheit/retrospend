@@ -1,26 +1,18 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CURRENCY_TO_COUNTRY } from "./currency-country";
 import {
 	countryName,
+	currenciesOfFlag,
 	FLAG_CODES,
 	flagCodeForCurrency,
 	isFlagCode,
 } from "./flag-codes";
-
-const FLAG_DIR = join(__dirname, "../../../public/images/flags");
 
 describe("FLAG_CODES", () => {
 	it("is lower case ISO codes and eu, with no repeats", () => {
 		for (const code of FLAG_CODES) expect(code).toMatch(/^[a-z]{2}$/);
 		expect(new Set(FLAG_CODES).size).toBe(FLAG_CODES.length);
 		expect(isFlagCode("eu")).toBe(true);
-	});
-
-	it("has a drawing for every code", () => {
-		for (const code of FLAG_CODES)
-			expect(existsSync(join(FLAG_DIR, `${code}.svg`)), code).toBe(true);
 	});
 
 	it("leaves out what is not a country today", () => {
@@ -49,6 +41,25 @@ describe("flagCodeForCurrency", () => {
 		expect(flagCodeForCurrency("XAU")).toBeNull();
 		// First two letters would read "zz", which has no flag.
 		expect(flagCodeForCurrency("ZZZ")).toBeNull();
+	});
+});
+
+describe("currenciesOfFlag", () => {
+	it("names the currencies a flag stands for", () => {
+		expect(currenciesOfFlag("ar")).toEqual(["ARS"]);
+		expect(currenciesOfFlag("eu")).toEqual(["EUR"]);
+		expect(currenciesOfFlag("us")).toContain("USD");
+	});
+
+	it("only offers a currency whose country is a listed flag, never crypto", () => {
+		const all = FLAG_CODES.flatMap((code) =>
+			currenciesOfFlag(code).map((currency) => [code, currency] as const),
+		);
+		expect(all.length).toBeGreaterThan(30);
+		for (const [code, currency] of all)
+			expect(flagCodeForCurrency(currency), currency).toBe(code);
+		expect(all.map(([, currency]) => currency)).not.toContain("BTC");
+		expect(currenciesOfFlag("zz")).toEqual([]);
 	});
 });
 

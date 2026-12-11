@@ -237,7 +237,7 @@ export interface AccountDetail {
 	readonly inBudget: boolean | null;
 	readonly countedUnits: string;
 	readonly isLiquid: boolean;
-	/** BRAND, MONOGRAM or IMAGE; null with no icon value is the default glyph. */
+	/** BRAND, MONOGRAM, IMAGE, GLYPH or FLAG (kept as sent, a kind added later too); null with no icon value is the default glyph. */
 	readonly iconKind: string | null;
 	/**
 	 * The server's account version, the base an account write sends as

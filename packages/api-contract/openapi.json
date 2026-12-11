@@ -257,18 +257,20 @@
 													"icon": {
 														"anyOf": [
 															{
-																"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+																"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 																"properties": {
 																	"kind": {
 																		"enum": [
 																			"BRAND",
 																			"MONOGRAM",
-																			"IMAGE"
+																			"IMAGE",
+																			"GLYPH",
+																			"FLAG"
 																		],
 																		"type": "string"
 																	},
 																	"value": {
-																		"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																		"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																		"type": "string"
 																	}
 																},
@@ -695,18 +697,20 @@
 												"icon": {
 													"anyOf": [
 														{
-															"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+															"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 															"properties": {
 																"kind": {
 																	"enum": [
 																		"BRAND",
 																		"MONOGRAM",
-																		"IMAGE"
+																		"IMAGE",
+																		"GLYPH",
+																		"FLAG"
 																	],
 																	"type": "string"
 																},
 																"value": {
-																	"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																	"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																	"type": "string"
 																}
 															},
@@ -2940,18 +2944,20 @@
 																"icon": {
 																	"anyOf": [
 																		{
-																			"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+																			"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 																			"properties": {
 																				"kind": {
 																					"enum": [
 																						"BRAND",
 																						"MONOGRAM",
-																						"IMAGE"
+																						"IMAGE",
+																						"GLYPH",
+																						"FLAG"
 																					],
 																					"type": "string"
 																				},
 																				"value": {
-																					"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																					"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																					"type": "string"
 																				}
 																			},
@@ -3129,18 +3135,20 @@
 																"icon": {
 																	"anyOf": [
 																		{
-																			"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+																			"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 																			"properties": {
 																				"kind": {
 																					"enum": [
 																						"BRAND",
 																						"MONOGRAM",
-																						"IMAGE"
+																						"IMAGE",
+																						"GLYPH",
+																						"FLAG"
 																					],
 																					"type": "string"
 																				},
 																				"value": {
-																					"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																					"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																					"type": "string"
 																				}
 																			},
@@ -3318,18 +3326,20 @@
 																"icon": {
 																	"anyOf": [
 																		{
-																			"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+																			"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 																			"properties": {
 																				"kind": {
 																					"enum": [
 																						"BRAND",
 																						"MONOGRAM",
-																						"IMAGE"
+																						"IMAGE",
+																						"GLYPH",
+																						"FLAG"
 																					],
 																					"type": "string"
 																				},
 																				"value": {
-																					"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																					"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																					"type": "string"
 																				}
 																			},
@@ -3507,18 +3517,20 @@
 																"icon": {
 																	"anyOf": [
 																		{
-																			"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+																			"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 																			"properties": {
 																				"kind": {
 																					"enum": [
 																						"BRAND",
 																						"MONOGRAM",
-																						"IMAGE"
+																						"IMAGE",
+																						"GLYPH",
+																						"FLAG"
 																					],
 																					"type": "string"
 																				},
 																				"value": {
-																					"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																					"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																					"type": "string"
 																				}
 																			},
@@ -4349,18 +4361,20 @@
 										"icon": {
 											"anyOf": [
 												{
-													"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+													"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 													"properties": {
 														"kind": {
 															"enum": [
 																"BRAND",
 																"MONOGRAM",
-																"IMAGE"
+																"IMAGE",
+																"GLYPH",
+																"FLAG"
 															],
 															"type": "string"
 														},
 														"value": {
-															"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+															"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 															"type": "string"
 														}
 													},
@@ -4888,18 +4902,20 @@
 												"icon": {
 													"anyOf": [
 														{
-															"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+															"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 															"properties": {
 																"kind": {
 																	"enum": [
 																		"BRAND",
 																		"MONOGRAM",
-																		"IMAGE"
+																		"IMAGE",
+																		"GLYPH",
+																		"FLAG"
 																	],
 																	"type": "string"
 																},
 																"value": {
-																	"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																	"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																	"type": "string"
 																}
 															},
@@ -6099,18 +6115,20 @@
 												"icon": {
 													"anyOf": [
 														{
-															"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+															"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 															"properties": {
 																"kind": {
 																	"enum": [
 																		"BRAND",
 																		"MONOGRAM",
-																		"IMAGE"
+																		"IMAGE",
+																		"GLYPH",
+																		"FLAG"
 																	],
 																	"type": "string"
 																},
 																"value": {
-																	"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																	"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																	"type": "string"
 																}
 															},
@@ -8872,18 +8890,20 @@
 												"icon": {
 													"anyOf": [
 														{
-															"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+															"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 															"properties": {
 																"kind": {
 																	"enum": [
 																		"BRAND",
 																		"MONOGRAM",
-																		"IMAGE"
+																		"IMAGE",
+																		"GLYPH",
+																		"FLAG"
 																	],
 																	"type": "string"
 																},
 																"value": {
-																	"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																	"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																	"type": "string"
 																}
 															},
@@ -67162,18 +67182,20 @@
 													"icon": {
 														"anyOf": [
 															{
-																"description": "The mark shown beside the account. Absent (null) means the default glyph for its type.",
+																"description": "The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 																"properties": {
 																	"kind": {
 																		"enum": [
 																			"BRAND",
 																			"MONOGRAM",
-																			"IMAGE"
+																			"IMAGE",
+																			"GLYPH",
+																			"FLAG"
 																		],
 																		"type": "string"
 																	},
 																	"value": {
-																		"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+																		"description": "BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 																		"type": "string"
 																	}
 																},
@@ -131703,7 +131725,9 @@
 																"enum": [
 																	"BRAND",
 																	"MONOGRAM",
-																	"IMAGE"
+																	"IMAGE",
+																	"GLYPH",
+																	"FLAG"
 																],
 																"type": "string"
 															},
@@ -131711,7 +131735,7 @@
 																"type": "null"
 															}
 														],
-														"description": "Null, with a null `iconValue`, is the default glyph for its type: also what a stored icon the app can no longer draw reads as."
+														"description": "Null, with a null `iconValue`, is the default glyph for its type: also what a stored icon the app can no longer draw reads as. Kinds may grow: a kind you do not know means the default mark."
 													},
 													"iconValue": {
 														"anyOf": [
@@ -131722,7 +131746,7 @@
 																"type": "null"
 															}
 														],
-														"description": "As GET /accounts gives it as `icon.value`: a logo slug, an avatar slot, or for IMAGE the picture's URL path like /api/images/accounts/<id>-<ms>.webp."
+														"description": "As GET /accounts gives it as `icon.value`: a logo slug, an avatar slot, a glyph slug, a country code, or for IMAGE the picture's URL path like /api/images/accounts/<id>-<ms>.webp."
 													},
 													"id": {
 														"maxLength": 64,
