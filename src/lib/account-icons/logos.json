@@ -174,7 +174,7 @@
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Provincia_isologo_2017.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
 		"darkInk": false,
-		"lightInk": true
+		"lightInk": false
 	},
 	{
 		"slug": "supervielle",
@@ -508,7 +508,7 @@
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Huntington_Bancshares_Inc._logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
 		"darkInk": false,
-		"lightInk": true
+		"lightInk": false
 	},
 	{
 		"slug": "icbc",
@@ -699,7 +699,7 @@
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Regions_Financial_Corp_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
 		"darkInk": false,
-		"lightInk": true
+		"lightInk": false
 	},
 	{
 		"slug": "santander",
@@ -778,7 +778,7 @@
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_do_Sicoob.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademark}})",
 		"darkInk": false,
-		"lightInk": true
+		"lightInk": false
 	},
 	{
 		"slug": "sicredi",
@@ -947,7 +947,7 @@
 		"kind": "broker",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Wealthfront_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
-		"darkInk": true,
+		"darkInk": false,
 		"lightInk": false
 	},
 	{

@@ -115,6 +115,15 @@ describe("inkOf", () => {
 		});
 	});
 
+	it("keeps a color that is only low contrast: 1.92:1 on the dark tile is under the 2:1 it once used, over 1.6:1", async () => {
+		expect(
+			await inkOf(box(`<rect width="100" height="100" fill="#4840bb"/>`)),
+		).toEqual({
+			darkInk: false,
+			lightInk: false,
+		});
+	});
+
 	it("counts ink by area: a logo mostly visible keeps its colors", async () => {
 		// 40% black, 60% blue, on a ground left transparent (so it is no backdrop): under the 55% line.
 		const ink = await inkOf(

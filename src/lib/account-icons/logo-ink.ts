@@ -7,7 +7,7 @@ import sharp from "sharp";
  * generator and the test that holds logos.json to it. A logo is drawn in a
  * `bg-raised` tile, so the two tiles are the theme's raised color from the
  * design tokens. The ink is every pixel at least half opaque; it "vanishes"
- * in a theme when more than 55% of it, by area, has under 2:1 contrast with
+ * in a theme when more than 55% of it, by area, has under 1.6:1 contrast with
  * the tile (55% keeps a logo whose interior detail only half vanishes from
  * becoming a blob). A logo with an opaque backdrop (one dominant color
  * filling most of the picture) is drawn as it is: a silhouette of it would
@@ -24,7 +24,7 @@ const TILE = {
 	dark: fromHex(tokens.dark["color.raised"]),
 };
 const SIZE = 256;
-const MIN_CONTRAST = 2;
+const MIN_CONTRAST = 1.6;
 const VANISHES_ABOVE = 0.55;
 
 export type Ink = { darkInk: boolean; lightInk: boolean };
