@@ -52,12 +52,14 @@ export type Brand = {
 export type Logo = {
 	slug: string;
 	title: string;
-	/** Flag codes of the countries it is used in, the main one first. */
+	/** Flag codes of the countries it is used in, the main one first; none for a logo of no one country. */
 	countries: string[];
 	aliases: string[];
 	kind: string;
 	sourceUrl: string;
 	license: string;
+	/** What was changed from the source file (a fill, a deleted element), when anything was. */
+	edited?: string;
 	/** Its ink vanishes on the dark theme's tile: draw it as a silhouette there. */
 	darkInk: boolean;
 	/** The same for the light theme's tile. */
