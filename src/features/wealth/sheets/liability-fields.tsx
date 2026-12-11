@@ -111,6 +111,7 @@ export function LiabilityFields({
 				<div className="col-span-2 flex flex-col gap-1">
 					<Label htmlFor="acct-min">{t("minimum")}</Label>
 					<MoneyInput
+						ariaLabel={t("minimum")}
 						currency={currency}
 						id="acct-min"
 						onChange={(next) => state.setMinimum(next)}

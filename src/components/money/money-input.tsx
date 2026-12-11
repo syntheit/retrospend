@@ -76,6 +76,8 @@ export type MoneyInputProps = {
 	operators?: boolean;
 	/** What the field accepts beyond a positive amount (a balance: zero, below zero). */
 	parseOptions?: ParseOptions;
+	/** The field's accessible name when a sheet has two amounts ("Minimum payment"); "Amount" otherwise. */
+	ariaLabel?: string;
 	/** An empty field is an error once errors show (a balance being edited). */
 	required?: boolean;
 };
@@ -126,7 +128,7 @@ export function MoneyInput(p: MoneyInputProps) {
 					<Input
 						aria-describedby={error ? `${id}-error` : undefined}
 						aria-invalid={error ? true : undefined}
-						aria-label={t("amount")}
+						aria-label={p.ariaLabel ?? t("amount")}
 						autoComplete="off"
 						autoFocus={p.autoFocus}
 						className="text-fg placeholder:text-fg-3 h-full min-w-0 flex-1 rounded-none border-0 bg-transparent px-3 text-right text-base font-medium tabular-nums shadow-none focus-visible:ring-0 dark:bg-transparent"
