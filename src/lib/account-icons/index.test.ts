@@ -1,8 +1,11 @@
+import { ACCOUNT_GLYPHS } from "@retrospend/api-contract/accounts";
 import { describe, expect, it } from "vitest";
+import { GLYPH_ICONS } from "./glyphs";
 import {
 	BRANDS,
 	brandBySlug,
 	brandUsesOwnColor,
+	iconOf,
 	isAccountIcon,
 	markOf,
 	monogramLetter,
@@ -77,6 +80,46 @@ describe("brandUsesOwnColor", () => {
 	});
 });
 
+describe("glyph and flag icons", () => {
+	it("accept a listed glyph and a listed flag, the euro's included", () => {
+		expect(isAccountIcon("GLYPH", "car")).toBe(true);
+		expect(isAccountIcon("GLYPH", "piggy-bank")).toBe(true);
+		expect(isAccountIcon("FLAG", "ar")).toBe(true);
+		expect(isAccountIcon("FLAG", "eu")).toBe(true);
+	});
+
+	it("refuse a glyph that is not listed", () => {
+		expect(isAccountIcon("GLYPH", "Car")).toBe(false);
+		expect(isAccountIcon("GLYPH", "rocket")).toBe(false);
+		expect(isAccountIcon("GLYPH", "../car")).toBe(false);
+	});
+
+	it("refuse a flag that is not a country code, in exactly this case", () => {
+		expect(isAccountIcon("FLAG", "artsakh")).toBe(false);
+		expect(isAccountIcon("FLAG", "xx")).toBe(false);
+		expect(isAccountIcon("FLAG", "../x")).toBe(false);
+		expect(isAccountIcon("FLAG", "EU")).toBe(false);
+		expect(isAccountIcon("FLAG", "AR")).toBe(false);
+	});
+
+	it("read as none when the app cannot draw them", () => {
+		expect(iconOf({ iconKind: "GLYPH", iconValue: "rocket" })).toBeNull();
+		expect(iconOf({ iconKind: "FLAG", iconValue: "artsakh" })).toBeNull();
+		expect(iconOf({ iconKind: "GLYPH", iconValue: "car" })).toEqual({
+			kind: "GLYPH",
+			value: "car",
+		});
+		expect(iconOf({ iconKind: "FLAG", iconValue: "eu" })).toEqual({
+			kind: "FLAG",
+			value: "eu",
+		});
+	});
+
+	it("have a drawing for every glyph slug and no other", () => {
+		expect(Object.keys(GLYPH_ICONS).sort()).toEqual([...ACCOUNT_GLYPHS].sort());
+	});
+});
+
 describe("markOf", () => {
 	const stored = { kind: "BRAND", value: "revolut" } as const;
 
@@ -86,47 +129,43 @@ describe("markOf", () => {
 			["CASH", "ARS"],
 			["CASH", "BTC"],
 		] as const)
-			expect(markOf({ icon: stored, type, currency })).toEqual({
-				via: "icon",
-				icon: stored,
-			});
+			expect(markOf({ icon: stored, type, currency })).toEqual(stored);
 	});
 
 	it("a vehicle shows a car, in any currency", () => {
 		expect(markOf({ type: "VEHICLE", currency: "ARS" })).toEqual({
-			via: "car",
+			kind: "GLYPH",
+			value: "car",
 		});
 	});
 
 	it("real estate keeps its type glyph", () => {
-		expect(markOf({ type: "REAL_ESTATE", currency: "USD" })).toEqual({
-			via: "type",
-		});
+		expect(markOf({ type: "REAL_ESTATE", currency: "USD" })).toBeNull();
 	});
 
 	it("cash shows its currency's flag, the euro's included", () => {
 		expect(markOf({ type: "CASH", currency: "ARS" })).toEqual({
-			via: "flag",
-			code: "ar",
+			kind: "FLAG",
+			value: "ar",
 		});
 		expect(markOf({ type: "CASH", currency: "EUR" })).toEqual({
-			via: "flag",
-			code: "eu",
+			kind: "FLAG",
+			value: "eu",
 		});
 	});
 
-	it("cash in a crypto currency or one with no country keeps its glyph", () => {
-		expect(markOf({ type: "CASH", currency: "BTC" })).toEqual({ via: "type" });
-		expect(markOf({ type: "CASH", currency: "XAU" })).toEqual({ via: "type" });
+	it("cash in a crypto currency or one with no flag keeps its glyph", () => {
+		expect(markOf({ type: "CASH", currency: "BTC" })).toBeNull();
+		expect(markOf({ type: "CASH", currency: "XAU" })).toBeNull();
+		// Its first two letters read "zz", which has no flag file.
+		expect(markOf({ type: "CASH", currency: "ZZZ" })).toBeNull();
 	});
 
 	it("an investment in pesos keeps its glyph", () => {
-		expect(markOf({ type: "INVESTMENT", currency: "ARS" })).toEqual({
-			via: "type",
-		});
+		expect(markOf({ type: "INVESTMENT", currency: "ARS" })).toBeNull();
 	});
 
 	it("without a type it keeps the glyph", () => {
-		expect(markOf({ currency: "ARS" })).toEqual({ via: "type" });
+		expect(markOf({ currency: "ARS" })).toBeNull();
 	});
 });

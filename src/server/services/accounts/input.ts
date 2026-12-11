@@ -4,7 +4,10 @@
  * float: the services read it as typed (I21). The legacy account forms keep
  * their number fields until stream 4 rebuilds them.
  */
-import { accountRateTextSchema } from "@retrospend/api-contract";
+import {
+	ACCOUNT_ICON_KINDS,
+	accountRateTextSchema,
+} from "@retrospend/api-contract";
 import {
 	restoreText,
 	userText,
@@ -16,10 +19,10 @@ export { setAccountOrderSchema } from "@retrospend/api-contract";
 import { z } from "zod";
 import { restChoiceSchema } from "~/lib/schemas/envelope";
 import { customRateSchema } from "~/lib/schemas/rate";
-import { signedRestore } from "~/server/services/entry/input";
-import { AssetType, RecurringFrequency, TransferKind } from "~prisma";
 import { templateIdSchema } from "~/lib/schemas/recurring";
 import { accountIdSchema } from "~/lib/schemas/row-ids";
+import { signedRestore } from "~/server/services/entry/input";
+import { AssetType, RecurringFrequency, TransferKind } from "~prisma";
 
 const decimal = z
 	.string()
@@ -55,14 +58,15 @@ export const editAccountSchema = z.object({
 });
 
 /**
- * A logo or a monogram color, or null for the default glyph. An uploaded
- * picture goes through POST /api/upload/account-icon, never this.
+ * Any kind but a picture, or null for the default glyph. An uploaded picture
+ * goes through POST /api/upload/account-icon, never this. The kinds are the
+ * contract's list, so a new kind is settable here without another edit.
  */
 export const setAccountIconSchema = z.object({
 	id: accountIdSchema,
 	icon: z
 		.object({
-			kind: z.enum(["BRAND", "MONOGRAM"]),
+			kind: z.enum(ACCOUNT_ICON_KINDS).exclude(["IMAGE"]),
 			value: z.string().min(1).max(40),
 		})
 		.nullable(),

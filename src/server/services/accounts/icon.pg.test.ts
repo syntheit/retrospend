@@ -5,12 +5,14 @@
  * account leaves it alone, and neither the change nor the edit moves the
  * account's "updated" day.
  */
+import { ACCOUNT_GLYPHS, ACCOUNT_ICON_KINDS } from "@retrospend/api-contract";
 import sharp from "sharp";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCallerFactory } from "~/server/api/trpc";
 import { accountItemIn } from "~/server/services/api-v1/accounts/items";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { makeSession } from "~/test/trpc-test-utils";
+import type { AccountIconKind } from "~prisma";
 import { wealthRouter } from "../../api/routers/wealth";
 
 vi.mock("~/server/storage", async () => {
@@ -75,6 +77,36 @@ describe("setAccountIcon", () => {
 		expect(await row(id)).toMatchObject({ iconKind: null, iconValue: null });
 	});
 
+	it("refuses a glyph or a flag we do not draw at the service", async () => {
+		const { user } = await arsUser();
+		const id = await openAccount(user.id, "Cash", "CASH", "ARS", 1000);
+		for (const icon of [
+			{ kind: "GLYPH", value: "Car" },
+			{ kind: "GLYPH", value: "rocket" },
+			{ kind: "FLAG", value: "artsakh" },
+			{ kind: "FLAG", value: "xx" },
+			{ kind: "FLAG", value: "../x" },
+			{ kind: "FLAG", value: "EU" },
+		] as const) {
+			await expect(
+				setAccountIcon(adminDb, user.id, id, icon),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		}
+		expect(await row(id)).toMatchObject({ iconKind: null });
+	});
+
+	it("sets a glyph and a flag", async () => {
+		const { user } = await arsUser();
+		const id = await openAccount(user.id, "Car loan", "CASH", "ARS", 1000);
+		await setAccountIcon(adminDb, user.id, id, { kind: "GLYPH", value: "car" });
+		expect(await row(id)).toMatchObject({
+			iconKind: "GLYPH",
+			iconValue: "car",
+		});
+		await setAccountIcon(adminDb, user.id, id, { kind: "FLAG", value: "eu" });
+		expect(await row(id)).toMatchObject({ iconKind: "FLAG", iconValue: "eu" });
+	});
+
 	it("refuses a logo we do not ship, a bad color and an image path", async () => {
 		const { user } = await arsUser();
 		const id = await openAccount(user.id, "Cash", "CASH", "ARS", 1000);
@@ -134,6 +166,61 @@ describe("setAccountIcon", () => {
 			accountItemIn(tx, user.id, id),
 		);
 		expect(item.icon).toEqual({ kind: "BRAND", value: "nubank" });
+	});
+
+	it("sets, reads back and clears every kind the contract lists except a picture, through the router", async () => {
+		// A Record, so a kind added to the contract without a sample value here fails to compile.
+		const sample: Record<Exclude<AccountIconKind, "IMAGE">, string> = {
+			BRAND: "revolut",
+			MONOGRAM: "avatar-3",
+			GLYPH: ACCOUNT_GLYPHS[0],
+			FLAG: "ar",
+		};
+		const { user } = await arsUser();
+		const id = await openAccount(user.id, "Any kind", "CASH", "ARS", 1000);
+		const caller = createCallerFactory(wealthRouter)({
+			session: makeSession({ id: user.id }),
+			db: adminDb,
+		} as never);
+		const settable = ACCOUNT_ICON_KINDS.filter((k) => k !== "IMAGE");
+		expect(settable.length).toBeGreaterThan(2);
+		for (const kind of settable) {
+			const value = sample[kind as keyof typeof sample];
+			await caller.setAssetIcon({ id, icon: { kind, value } });
+			expect(await row(id)).toMatchObject({
+				iconKind: kind,
+				iconValue: value,
+			});
+			const item = await adminDb.$transaction((tx) =>
+				accountItemIn(tx, user.id, id),
+			);
+			expect(item.icon).toEqual({ kind, value });
+		}
+		await caller.setAssetIcon({ id, icon: null });
+		expect(await row(id)).toMatchObject({ iconKind: null, iconValue: null });
+	});
+
+	it("refuses a glyph or flag that is not listed, and a picture, through the router", async () => {
+		const { user } = await arsUser();
+		const id = await openAccount(user.id, "Refuse", "CASH", "ARS", 1000);
+		const caller = createCallerFactory(wealthRouter)({
+			session: makeSession({ id: user.id }),
+			db: adminDb,
+		} as never);
+		for (const icon of [
+			{ kind: "GLYPH", value: "Car" },
+			{ kind: "GLYPH", value: "rocket" },
+			{ kind: "FLAG", value: "artsakh" },
+			{ kind: "FLAG", value: "xx" },
+			{ kind: "FLAG", value: "../x" },
+			{ kind: "FLAG", value: "EU" },
+			{ kind: "IMAGE", value: "accounts/x-1.webp" },
+		] as const) {
+			await expect(
+				caller.setAssetIcon({ id, icon: icon as never }),
+			).rejects.toBeDefined();
+		}
+		expect(await row(id)).toMatchObject({ iconKind: null });
 	});
 
 	it("editing the account keeps its icon", async () => {

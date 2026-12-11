@@ -5,17 +5,20 @@ import {
 	type AccountIcon,
 	brandBySlug,
 	brandUsesOwnColor,
+	isAccountGlyph,
 	isMonogramSlot,
 	MONOGRAM_BG,
 	monogramLetter,
 } from "~/lib/account-icons";
+import { GLYPH_ICONS } from "~/lib/account-icons/glyphs";
 import { cn } from "~/lib/cn";
 
 /**
  * The mark beside an account: a bundled logo drawn in its own color (asset
  * data, not a UI token; a near black or near white logo takes the text color
  * so it stays visible in both themes), the first letter of the name on a
- * palette color, or the person's own picture.
+ * palette color, a glyph in the text color, a country flag, or the person's
+ * own picture.
  *
  * "row" is the 32px tile of a list row (the one lead the row has). "menu" is
  * the bare 16px mark in a picker or menu, in the lead slot where a flag sat.
@@ -53,6 +56,27 @@ export function AccountMark({
 				>
 					<path d={brand.path} />
 				</svg>
+			</span>
+		);
+	}
+
+	if (icon.kind === "GLYPH") {
+		if (!isAccountGlyph(icon.value)) return null;
+		const Glyph = GLYPH_ICONS[icon.value];
+		return (
+			<span
+				aria-hidden="true"
+				className={cn(base, "text-fg-2", row && "bg-raised", box)}
+			>
+				<Glyph className="size-4" strokeWidth={1.75} />
+			</span>
+		);
+	}
+
+	if (icon.kind === "FLAG") {
+		return (
+			<span aria-hidden="true" className={cn(base, row && "bg-raised", box)}>
+				<FlagMark code={icon.value} size={size} />
 			</span>
 		);
 	}

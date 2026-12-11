@@ -9,10 +9,15 @@ import {
 import { AccountMark } from "~/components/rows/account-mark";
 import { Button } from "~/components/ui/button";
 import { Tip } from "~/components/ui/tooltip";
-import { type AccountIcon, BRANDS, MONOGRAM_SLOTS } from "~/lib/account-icons";
+import {
+	type AccountIcon,
+	BRANDS,
+	MONOGRAM_SLOTS,
+	type PickedIcon,
+} from "~/lib/account-icons";
 
 /** What the picker hands back: a logo or color, or none (the default glyph). */
-export type IconPick = { kind: "BRAND" | "MONOGRAM"; value: string } | null;
+export type IconPick = PickedIcon | null;
 
 /**
  * The content of the icon picker: the letter on a color, a searchable list

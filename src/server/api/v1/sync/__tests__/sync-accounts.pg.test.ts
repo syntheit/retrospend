@@ -15,6 +15,7 @@ import {
 	until,
 } from "~/server/services/sync/sync-test-support";
 import { sealedSuite } from "~/test/pg-harness";
+import type { AccountIconKind } from "~prisma";
 import {
 	adminDb,
 	asKey,
@@ -545,7 +546,7 @@ describe("account sync routes: changes", () => {
 		const headers = await asMobile(user);
 		const make = async (
 			name: string,
-			iconKind: "BRAND" | "MONOGRAM" | "IMAGE",
+			iconKind: AccountIconKind,
 			iconValue: string,
 		) =>
 			(
@@ -566,7 +567,11 @@ describe("account sync routes: changes", () => {
 		const brand = await make("Brand", "BRAND", "revolut");
 		const monogram = await make("Monogram", "MONOGRAM", "avatar-3");
 		const removed = await make("Removed", "BRAND", "no-such-logo-slug");
-		const page = await pullUntil("accounts", headers, "", hasRows(4));
+		const glyph = await make("Glyph", "GLYPH", "piggy-bank");
+		const flag = await make("Flag", "FLAG", "eu");
+		const badGlyph = await make("Bad glyph", "GLYPH", "rocket");
+		const badFlag = await make("Bad flag", "FLAG", "artsakh");
+		const page = await pullUntil("accounts", headers, "", hasRows(8));
 		const icon = (id: string) => {
 			const row = page.items.find((r) => r.id === id);
 			return [row?.iconKind, row?.iconValue];
@@ -578,6 +583,10 @@ describe("account sync routes: changes", () => {
 		expect(icon(brand)).toEqual(["BRAND", "revolut"]);
 		expect(icon(monogram)).toEqual(["MONOGRAM", "avatar-3"]);
 		expect(icon(removed)).toEqual([null, null]);
+		expect(icon(glyph)).toEqual(["GLYPH", "piggy-bank"]);
+		expect(icon(flag)).toEqual(["FLAG", "eu"]);
+		expect(icon(badGlyph)).toEqual([null, null]);
+		expect(icon(badFlag)).toEqual([null, null]);
 	});
 
 	it("pages with limit and hasMore, each account once", async () => {

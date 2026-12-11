@@ -3,7 +3,6 @@
 import {
 	Banknote,
 	Building2,
-	Car,
 	ChartNoAxesCombined,
 	Coins,
 	CreditCard,
@@ -15,7 +14,7 @@ import type { ReactNode } from "react";
 import { Money } from "~/components/money/money";
 import { CryptoIcon } from "~/components/ui/crypto-icon";
 import { markOf } from "~/lib/account-icons";
-import { AccountMark, FlagMark } from "./account-mark";
+import { AccountMark } from "./account-mark";
 import { useRowDates } from "./dates";
 import { usePercent } from "./percent";
 import { IconTile, Row, type RowPassThrough, RowSub } from "./row";
@@ -100,25 +99,18 @@ export function AccountRow({
 		type: account.type,
 		currency: account.amount.currency,
 	});
-	const mark =
-		picked.via === "icon" ? (
-			<AccountMark icon={picked.icon} name={account.name} />
-		) : picked.via === "car" ? (
-			<IconTile icon={Car} />
-		) : picked.via === "flag" ? (
-			<IconTile>
-				<FlagMark code={picked.code} size="row" />
-			</IconTile>
-		) : account.kind === "crypto" ? (
-			<IconTile>
-				<CryptoIcon
-					className="size-5 border-0 bg-transparent"
-					currencyCode={account.amount.currency}
-				/>
-			</IconTile>
-		) : (
-			<IconTile icon={KIND_ICON[account.kind]} />
-		);
+	const mark = picked ? (
+		<AccountMark icon={picked} name={account.name} />
+	) : account.kind === "crypto" ? (
+		<IconTile>
+			<CryptoIcon
+				className="size-5 border-0 bg-transparent"
+				currencyCode={account.amount.currency}
+			/>
+		</IconTile>
+	) : (
+		<IconTile icon={KIND_ICON[account.kind]} />
+	);
 	return (
 		<Row
 			{...rest}

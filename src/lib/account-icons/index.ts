@@ -1,6 +1,6 @@
 import {
 	ACCOUNT_GLYPHS,
-	ACCOUNT_ICON_KINDS,
+	type ACCOUNT_ICON_KINDS,
 } from "@retrospend/api-contract/accounts";
 import { flagCodeForCurrency, isFlagCode } from "@retrospend/domain/flag-codes";
 import { getImageUrl } from "~/lib/image-url";
@@ -27,6 +27,11 @@ export type AccountGlyph = (typeof ACCOUNT_GLYPHS)[number];
 export const isAccountGlyph = (value: string): value is AccountGlyph =>
 	(ACCOUNT_GLYPHS as readonly string[]).includes(value);
 export type AccountIcon = { kind: AccountIconKind; value: string };
+/** An icon the person can pick: every kind but a picture, which is uploaded. */
+export type PickedIcon = {
+	kind: Exclude<AccountIconKind, "IMAGE">;
+	value: string;
+};
 
 export type Brand = {
 	slug: string;
@@ -133,27 +138,23 @@ export function iconOf(row: {
 }
 
 /**
- * What a Wealth row draws in its lead, in one place. A stored icon wins; else
- * a vehicle shows a car; else cash shows its currency's flag (a crypto
- * currency has no flag); else the glyph of the account's type ("type").
+ * The mark a Wealth row draws in its lead, or null for the glyph of its type
+ * (the row's own, and the crypto coin). A stored icon wins; else a vehicle
+ * shows a car; else cash shows its currency's flag (a crypto currency has
+ * none). The defaults are ordinary glyph and flag icons, drawn like a stored
+ * one, and never written to the account.
  */
-export type RowMark =
-	| { via: "icon"; icon: AccountIcon }
-	| { via: "car" }
-	| { via: "flag"; code: string }
-	| { via: "type" };
-
 export function markOf(account: {
 	icon?: AccountIcon | null;
 	/** The asset type key (CASH, VEHICLE, ...), not the row's folded kind. */
 	type?: string;
 	currency: string;
-}): RowMark {
-	if (account.icon) return { via: "icon", icon: account.icon };
-	if (account.type === "VEHICLE") return { via: "car" };
+}): AccountIcon | null {
+	if (account.icon) return account.icon;
+	if (account.type === "VEHICLE") return { kind: "GLYPH", value: "car" };
 	if (account.type === "CASH") {
 		const code = flagCodeForCurrency(account.currency);
-		if (code) return { via: "flag", code };
+		if (code) return { kind: "FLAG", value: code };
 	}
-	return { via: "type" };
+	return null;
 }
