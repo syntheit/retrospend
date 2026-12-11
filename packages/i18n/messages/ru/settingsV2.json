@@ -593,6 +593,7 @@
 		"github": "GitHub",
 		"matrix": "Matrix",
 		"donate": "Поддержать",
-		"madeBy": "Автор: Daniel Miller"
+		"madeBy": "Автор: Daniel Miller",
+		"logoCredits": "Логотипы счетов взяты из <commons>Wikimedia Commons</commons>, <thesvg>thesvg</thesvg> и <icons>Simple Icons</icons>. Каждый принадлежит своему владельцу, показан только для обозначения ваших счетов и не означает одобрения. Владельцы могут попросить нас удалить логотип."
 	}
 }

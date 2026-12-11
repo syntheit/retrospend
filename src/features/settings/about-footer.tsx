@@ -8,7 +8,7 @@ import { APP_VERSION } from "~/lib/version";
 const LINK =
 	"rounded-ctl text-fg-3 focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2 can-hover:hover:text-fg can-hover:hover:underline";
 
-/** About, as a quiet footer with labeled links (today's About card). */
+/** About, as a quiet footer with labeled links (today's About card), and where the account logos come from. */
 export function AboutFooter() {
 	const t = useTranslations("settingsV2.about");
 	const external = [
@@ -57,6 +57,40 @@ export function AboutFooter() {
 			>
 				{t("madeBy")}
 			</a>
+			<p className="basis-full">
+				{t.rich("logoCredits", {
+					commons: (chunks) => (
+						<a
+							className={LINK}
+							href="https://commons.wikimedia.org"
+							rel="noopener noreferrer"
+							target="_blank"
+						>
+							{chunks}
+						</a>
+					),
+					thesvg: (chunks) => (
+						<a
+							className={LINK}
+							href="https://github.com/glincker/thesvg"
+							rel="noopener noreferrer"
+							target="_blank"
+						>
+							{chunks}
+						</a>
+					),
+					icons: (chunks) => (
+						<a
+							className={LINK}
+							href="https://simpleicons.org"
+							rel="noopener noreferrer"
+							target="_blank"
+						>
+							{chunks}
+						</a>
+					),
+				})}
+			</p>
 		</footer>
 	);
 }

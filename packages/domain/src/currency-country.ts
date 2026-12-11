@@ -123,6 +123,10 @@ const EURO_REGIONS = new Set([
 	"XK",
 ]);
 
+/** Whether a country (lower or upper case code) uses the euro. */
+export const isEuroRegion = (country: string): boolean =>
+	EURO_REGIONS.has(country.toUpperCase());
+
 /**
  * The currency of the region in a locale tag ("es-AR" is ARS, "de-DE" is
  * EUR), or null when the tag has no region or no supported currency uses it.

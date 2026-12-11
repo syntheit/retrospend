@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { proxy } from "../proxy";
+import { config, proxy } from "../proxy";
 
 const req = (path: string, cookie?: string) =>
 	new NextRequest(`http://localhost:1997${path}`, {
@@ -50,5 +50,31 @@ describe("proxy security headers", () => {
 		expect(res.headers.get("content-security-policy-report-only")).toContain(
 			"require-trusted-types-for 'script'",
 		);
+	});
+});
+
+describe("proxy coverage of the bundled images", () => {
+	// The matcher is a path-to-regexp pattern whose one group is a plain regex.
+	const matches = (path: string) =>
+		config.matcher.some((m) => new RegExp(`^${m}$`).test(path));
+
+	it("runs on the logo and flag files, and skips only Next's own assets", () => {
+		expect(matches("/images/account-logos/ally.svg")).toBe(true);
+		expect(matches("/images/flags/ar.svg")).toBe(true);
+		expect(matches("/_next/static/chunk.js")).toBe(false);
+	});
+
+	it("sends the Content-Security-Policy on a logo file without a session", () => {
+		for (const path of [
+			"/images/account-logos/ally.svg",
+			"/images/flags/ar.svg",
+		]) {
+			const res = proxy(req(path));
+			expect(res.status).toBe(200);
+			const csp = res.headers.get("content-security-policy") ?? "";
+			expect(csp).toContain("default-src 'self'");
+			expect(csp).toContain("object-src 'none'");
+			expect(nonceOf(csp)).toBeTruthy();
+		}
 	});
 });

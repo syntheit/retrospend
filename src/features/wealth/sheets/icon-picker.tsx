@@ -7,6 +7,7 @@ import {
 	FLAG_CODES,
 } from "@retrospend/domain/flag-codes";
 import { useLocale, useTranslations } from "next-intl";
+import { useMemo } from "react";
 import {
 	PickerGroup,
 	PickerItem,
@@ -15,22 +16,26 @@ import {
 import { AccountMark } from "~/components/rows/account-mark";
 import { Button } from "~/components/ui/button";
 import { Tip } from "~/components/ui/tooltip";
+import { useUserSettings } from "~/hooks/use-user-settings";
 import {
 	type AccountIcon,
-	BRANDS,
+	logoCountry,
+	logosForPicker,
 	MONOGRAM_SLOTS,
 	type PickedIcon,
 } from "~/lib/account-icons";
+import { BASE_CURRENCY } from "~/lib/constants";
 
 /** What the picker hands back: a logo or color, or none (the default glyph). */
 export type IconPick = PickedIcon | null;
 
 /**
  * The content of the icon picker: the letter on a color, one searchable list
- * (the bundled logos, the glyphs, the flags by country name or currency
- * code), and Upload image. It is the content, not the trigger (put it in a
- * PickerPopover). Chosen logos are drawn in their own color; nothing here
- * is fetched.
+ * (the bundled logos by name, other name or country, the glyphs, the flags by
+ * country name or currency code), and Upload image. It is the content, not the
+ * trigger (put it in a PickerPopover). The logos used in the home currency's
+ * country come first. Logos are drawn in their own color; nothing here is
+ * fetched from outside the app.
  */
 export function IconPicker({
 	name,
@@ -46,6 +51,20 @@ export function IconPicker({
 }) {
 	const t = useTranslations("wealthPage.sheets.icon");
 	const locale = useLocale();
+	const { settings } = useUserSettings();
+	const home = settings?.homeCurrency ?? BASE_CURRENCY;
+	const logos = useMemo(
+		() =>
+			logosForPicker(home).map((logo) => {
+				const main = logoCountry(logo.countries, home);
+				return {
+					...logo,
+					names: logo.countries.map((c) => countryName(c, locale)),
+					meta: main ? countryName(main, locale) : null,
+				};
+			}),
+		[home, locale],
+	);
 	const chosen = (kind: AccountIcon["kind"], v: string) =>
 		value?.kind === kind && value.value === v;
 	return (
@@ -88,10 +107,10 @@ export function IconPicker({
 					>
 						{t("none")}
 					</PickerItem>
-					{BRANDS.map((b) => (
+					{logos.map((b) => (
 						<PickerItem
 							key={b.slug}
-							keywords={[b.title, b.slug]}
+							keywords={[b.title, b.slug, ...b.aliases, ...b.names]}
 							lead={
 								<AccountMark
 									icon={{ kind: "BRAND", value: b.slug }}
@@ -105,6 +124,9 @@ export function IconPicker({
 							value={b.slug}
 						>
 							{b.title}
+							{b.meta ? (
+								<span className="text-fg-3 text-meta ml-2">{b.meta}</span>
+							) : null}
 						</PickerItem>
 					))}
 				</PickerGroup>
