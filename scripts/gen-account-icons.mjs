@@ -156,8 +156,10 @@ async function importLogos(folder) {
 			fail(`cannot be cleaned: ${e.message}`);
 			continue;
 		}
-		for (const why of new Set(checkSvg(svg)))
-			fail(`the SVG guard refuses it: ${why}`);
+		const refused = [...new Set(checkSvg(svg))];
+		for (const why of refused) fail(`the SVG guard refuses it: ${why}`);
+		// A refused file is only listed, never rasterized.
+		if (refused.length) continue;
 		if (files.has(m.slug)) fail("the slug is repeated");
 		files.set(m.slug, svg);
 		// Computed from the file, never copied: a replaced file cannot keep stale flags.
