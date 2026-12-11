@@ -218,6 +218,32 @@ describe("entity rows", () => {
 		expect(t).toContain("-2.2% this month");
 	});
 
+	it("AccountRow lead: a flag for cash, a car for a vehicle, the type glyph otherwise", () => {
+		const base = {
+			id: "a1",
+			name: "Account",
+			kind: "cash" as const,
+			amount: { minor: 100, currency: "ARS" },
+			updated: "2026-10-18",
+		};
+		const flag = list(h(AccountRow, { account: { ...base, type: "CASH" } }));
+		expect(flag).toContain("/images/flags/ar.svg");
+		const car = list(
+			h(AccountRow, {
+				account: { ...base, kind: "property", type: "VEHICLE" },
+			}),
+		);
+		expect(car).toContain("lucide-car");
+		expect(car).not.toContain("/images/flags/");
+		const invest = list(
+			h(AccountRow, {
+				account: { ...base, kind: "invest", type: "INVESTMENT" },
+			}),
+		);
+		expect(invest).not.toContain("/images/flags/");
+		expect(invest).not.toContain("lucide-car");
+	});
+
 	it("AccountRow on Wealth: the code, then how it counts, then the day", () => {
 		const account = {
 			id: "a2",

@@ -91,3 +91,31 @@ export function AccountMark({
 		</span>
 	);
 }
+
+/**
+ * A country flag, round, from the bundled flag files. Inside the row's tile it
+ * is 20px (the size of a logo there); bare in a picker it is 16px.
+ */
+export function FlagMark({
+	code,
+	size = "row",
+}: {
+	code: string;
+	size?: "row" | "menu";
+}) {
+	const px = size === "row" ? 20 : 16;
+	return (
+		<Image
+			alt=""
+			aria-hidden="true"
+			className={cn(
+				"shrink-0 rounded-full object-cover",
+				size === "row" ? "size-5" : "size-4",
+			)}
+			height={px}
+			src={`/images/flags/${code}.svg`}
+			unoptimized
+			width={px}
+		/>
+	);
+}

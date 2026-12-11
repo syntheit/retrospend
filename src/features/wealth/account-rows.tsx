@@ -56,6 +56,7 @@ export function Rows({
 						id: a.id,
 						name: a.name,
 						kind: a.kind,
+						type: a.type,
 						icon: a.icon,
 						amount: a.amount,
 						home: a.home,

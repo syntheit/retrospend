@@ -4,6 +4,7 @@ import {
 	brandBySlug,
 	brandUsesOwnColor,
 	isAccountIcon,
+	markOf,
 	monogramLetter,
 } from "./index";
 
@@ -73,5 +74,59 @@ describe("brandUsesOwnColor", () => {
 		expect(brandUsesOwnColor("0075EB")).toBe(true);
 		expect(brandUsesOwnColor("000000")).toBe(false);
 		expect(brandUsesOwnColor("FFFFFF")).toBe(false);
+	});
+});
+
+describe("markOf", () => {
+	const stored = { kind: "BRAND", value: "revolut" } as const;
+
+	it("a stored icon wins over every default", () => {
+		for (const [type, currency] of [
+			["VEHICLE", "USD"],
+			["CASH", "ARS"],
+			["CASH", "BTC"],
+		] as const)
+			expect(markOf({ icon: stored, type, currency })).toEqual({
+				via: "icon",
+				icon: stored,
+			});
+	});
+
+	it("a vehicle shows a car, in any currency", () => {
+		expect(markOf({ type: "VEHICLE", currency: "ARS" })).toEqual({
+			via: "car",
+		});
+	});
+
+	it("real estate keeps its type glyph", () => {
+		expect(markOf({ type: "REAL_ESTATE", currency: "USD" })).toEqual({
+			via: "type",
+		});
+	});
+
+	it("cash shows its currency's flag, the euro's included", () => {
+		expect(markOf({ type: "CASH", currency: "ARS" })).toEqual({
+			via: "flag",
+			code: "ar",
+		});
+		expect(markOf({ type: "CASH", currency: "EUR" })).toEqual({
+			via: "flag",
+			code: "eu",
+		});
+	});
+
+	it("cash in a crypto currency or one with no country keeps its glyph", () => {
+		expect(markOf({ type: "CASH", currency: "BTC" })).toEqual({ via: "type" });
+		expect(markOf({ type: "CASH", currency: "XAU" })).toEqual({ via: "type" });
+	});
+
+	it("an investment in pesos keeps its glyph", () => {
+		expect(markOf({ type: "INVESTMENT", currency: "ARS" })).toEqual({
+			via: "type",
+		});
+	});
+
+	it("without a type it keeps the glyph", () => {
+		expect(markOf({ currency: "ARS" })).toEqual({ via: "type" });
 	});
 });

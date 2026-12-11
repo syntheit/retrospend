@@ -1,3 +1,5 @@
+import { getCountryCodeFromCurrency } from "@retrospend/domain/currency-country";
+import { isCrypto } from "@retrospend/domain/currency-format";
 import { getImageUrl } from "~/lib/image-url";
 import brandData from "./brands.json";
 
@@ -112,4 +114,30 @@ export function iconOf(row: {
 	return kind === "IMAGE"
 		? { kind, value: getImageUrl(value) ?? value }
 		: { kind, value };
+}
+
+/**
+ * What a Wealth row draws in its lead, in one place. A stored icon wins; else
+ * a vehicle shows a car; else cash shows its currency's flag (a crypto
+ * currency has no flag); else the glyph of the account's type ("type").
+ */
+export type RowMark =
+	| { via: "icon"; icon: AccountIcon }
+	| { via: "car" }
+	| { via: "flag"; code: string }
+	| { via: "type" };
+
+export function markOf(account: {
+	icon?: AccountIcon | null;
+	/** The asset type key (CASH, VEHICLE, ...), not the row's folded kind. */
+	type?: string;
+	currency: string;
+}): RowMark {
+	if (account.icon) return { via: "icon", icon: account.icon };
+	if (account.type === "VEHICLE") return { via: "car" };
+	if (account.type === "CASH" && !isCrypto(account.currency)) {
+		const code = getCountryCodeFromCurrency(account.currency);
+		if (code) return { via: "flag", code };
+	}
+	return { via: "type" };
 }
