@@ -42,6 +42,29 @@ describe("normalizeSvg", () => {
 			).toThrow();
 	});
 
+	it("passes a stylesheet escape on, for the guard to refuse", () => {
+		const out = normalizeSvg(
+			String.raw`<svg><style>.a{fill:\75rl(https://x)}</style><path class="a" d="${d}"/></svg>`,
+		);
+		expect(checkSvg(out)).toContain("<path> style has a backslash");
+	});
+
+	it("refuses an at-rule or a rule it cannot reproduce anywhere in the sheet", () => {
+		for (const css of [
+			"@media print{.a{fill:red}} .b{fill:blue}",
+			".b{fill:blue} @media print{.a{fill:red}}",
+			"@supports (a:b){.a{fill:red}} .b{fill:blue}",
+			"@font-face{font-family:x} .b{fill:blue}",
+			".b{fill:blue} @import 'x';",
+			".b{fill:blue} .a:hover{fill:red} .c{fill:blue}",
+			".b{fill:blue} stray .c{fill:blue}",
+		])
+			expect(() =>
+				normalizeSvg(`<svg><style>${css}</style><path class="b" d="${d}"/></svg>`),
+				css,
+			).toThrow();
+	});
+
 	it("leaves an element the guard refuses for the guard to refuse", () => {
 		const out = normalizeSvg(`<svg><text>hi</text></svg>`);
 		expect(checkSvg(out)).toContain("<text> is not an allowed element");

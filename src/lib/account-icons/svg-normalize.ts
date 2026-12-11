@@ -18,11 +18,16 @@ type Rule = { classes: string[]; tags: string[]; declarations: string };
 
 function parseStylesheet(css: string): Rule[] {
 	const rules: Rule[] = [];
-	const clean = css.replace(/\/\*[\s\S]*?\*\//g, "").trim();
-	const re = /([^{}]+)\{([^{}]*)\}/g;
-	let consumed = 0;
-	for (const m of clean.matchAll(re)) {
-		consumed += m[0].length + (m.index - consumed);
+	const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+	let at = 0;
+	for (;;) {
+		const rest = clean.slice(at);
+		if (rest.trim() === "") return rules;
+		// Only `selectors { declarations }`, back to back: an at-rule, a nested
+		// block or text between rules is something it cannot reproduce.
+		const m = /^\s*([^{}@]+)\{([^{}@]*)\}/.exec(rest);
+		if (!m) throw new Error(`the stylesheet holds more than class rules: ${rest.trim().slice(0, 40)}`);
+		at += m[0].length;
 		const rule: Rule = { classes: [], tags: [], declarations: "" };
 		for (const selector of (m[1] as string).split(",").map((s) => s.trim())) {
 			const cls = /^\.([A-Za-z_][\w-]*)$/.exec(selector)?.[1];
@@ -39,9 +44,6 @@ function parseStylesheet(css: string): Rule[] {
 			declarations: (m[2] as string).trim().replace(/;$/, ""),
 		});
 	}
-	if (consumed !== clean.length)
-		throw new Error("the stylesheet holds something other than class rules");
-	return rules;
 }
 
 const textOf = (el: SvgElement) =>
