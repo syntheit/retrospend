@@ -93,7 +93,11 @@ describe("storedBalance", () => {
 		).toEqual(usd(5025));
 		// A debt stored negative turned into an asset: the old sign is dropped.
 		expect(
-			storedBalance({ type: "LIABILITY_LOAN", storedSign: -1 }, "CASH", usd(5025)),
+			storedBalance(
+				{ type: "LIABILITY_LOAN", storedSign: -1 },
+				"CASH",
+				usd(5025),
+			),
 		).toEqual(usd(5025));
 	});
 
@@ -117,7 +121,11 @@ describe("storedBalance", () => {
 
 	it("a liability that was not one before saves positive", () => {
 		expect(
-			storedBalance({ type: "CASH", storedSign: -1 }, "LIABILITY_LOAN", usd(5025)),
+			storedBalance(
+				{ type: "CASH", storedSign: -1 },
+				"LIABILITY_LOAN",
+				usd(5025),
+			),
 		).toEqual(usd(5025));
 		expect(storedBalance(null, "LIABILITY_CREDIT_CARD", usd(5025))).toEqual(
 			usd(5025),

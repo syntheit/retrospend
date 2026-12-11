@@ -233,7 +233,10 @@ describe("buildWealthView", () => {
 		// 8,861,500 on 100,000 is 8861.5%; 3Y holds the 2020 balance on its first day.
 		const since2020 = { amount: ars(886150000), basis: 886150 };
 		expect(v.ranges.All.change).toEqual({ ...since2020, since: "2020-01-10" });
-		expect(v.ranges["3Y"].change).toEqual({ ...since2020, since: "2023-10-23" });
+		expect(v.ranges["3Y"].change).toEqual({
+			...since2020,
+			since: "2023-10-23",
+		});
 		expect(v.change30).toEqual(since2020);
 	});
 

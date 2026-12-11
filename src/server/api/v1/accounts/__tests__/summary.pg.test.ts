@@ -48,7 +48,7 @@ describe("GET /api/v1/accounts/summary", () => {
 		owner: string,
 		a: {
 			name: string;
-			type: "CASH" | "INVESTMENT" | "LIABILITY_CREDIT_CARD";
+			type: "CASH" | "INVESTMENT" | "CRYPTO" | "LIABILITY_CREDIT_CARD";
 			balance: string;
 			currency?: string;
 			isLiquid?: boolean;
@@ -147,6 +147,48 @@ describe("GET /api/v1/accounts/summary", () => {
 		expect(s.runway).toBeNull();
 		expect(s.owed).toEqual({ toYou: usd(0), youOwe: usd(0) });
 		expect(s.notTracked).toEqual(usd(4_000));
+	});
+
+	it("an overdrawn group keeps its color slot and is no slice of the allocation", async () => {
+		const owner = (await createTestUser()).user.id;
+		const headers = { ...(await sessionHeaders(owner)), ...IP };
+		await account(owner, {
+			name: "Overdrawn",
+			type: "CASH",
+			balance: "-100",
+			isLiquid: true,
+		});
+		await account(owner, {
+			name: "Broker",
+			type: "INVESTMENT",
+			balance: "400",
+		});
+		await account(owner, { name: "Coins", type: "CRYPTO", balance: "25" });
+		await account(owner, {
+			name: "Card",
+			type: "LIABILITY_CREDIT_CARD",
+			balance: "50",
+		});
+		const s = await expectBody<Summary>(
+			await call("/accounts/summary", { headers }),
+			contract.accounts.summary,
+		);
+		// 400 + 25 - 100 - 50: every account counts in net worth and liquid.
+		expect(s.netWorth).toEqual(usd(27_500));
+		expect(s.liquid).toEqual(usd(-10_000));
+		expect(s.runway).toBeNull();
+		// The positive groups keep slots 1 and 2; the overdrawn cash takes 3.
+		expect(s.groups).toEqual([
+			{ key: "cash", total: usd(-10_000), series: 3 },
+			{ key: "investments", total: usd(40_000), series: 1 },
+			{ key: "crypto", total: usd(2_500), series: 2 },
+			{ key: "liabilities", total: usd(-5_000), series: null },
+		]);
+		// 400 and 25 of 425: 94.1176% and 5.8824%, so 9412 + 588 = 10000.
+		expect(s.allocation).toEqual([
+			{ key: "investments", value: usd(40_000), share: 9412, series: 1 },
+			{ key: "crypto", value: usd(2_500), share: 588, series: 2 },
+		]);
 	});
 
 	it("shows nothing of another user's accounts", async () => {
