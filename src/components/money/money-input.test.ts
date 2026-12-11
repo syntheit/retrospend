@@ -113,10 +113,54 @@ describe("MoneyInput errors", () => {
 		expect(visibleError(bad, true)).toBe("incomplete");
 	});
 
+	it("an empty field is an error only when the field is required", () => {
+		const empty = { ok: false as const, error: "empty" as const };
+		expect(visibleError(empty, true, true)).toBe("empty");
+		expect(visibleError(empty, false, true)).toBeNull();
+		expect(visibleError(empty, true, false)).toBeNull();
+	});
+
 	it("an empty field is not an error by itself; a valid one never is", () => {
 		expect(visibleError({ ok: false, error: "empty" }, true)).toBeNull();
 		expect(
 			visibleError({ ok: true, minor: 350000, expression: true }, true),
 		).toBeNull();
+	});
+});
+
+describe("MoneyInput edits with parse options", () => {
+	const balance = { allowZero: true, allowNegative: true };
+
+	it("typing a minus gives a signed balance, a lone minus is not finished", () => {
+		expect(
+			draftEdit("-", 1, { ...en, previous: "", parseOptions: balance }),
+		).toMatchObject({
+			text: "-",
+			result: { ok: false, error: "incomplete" },
+		});
+		expect(
+			draftEdit("-1234", 5, { ...en, previous: "-123", parseOptions: balance }),
+		).toMatchObject({
+			text: "-1,234",
+			caret: 6,
+			result: { ok: true, minor: -123400, expression: false },
+		});
+	});
+
+	it("typing 0 is a balance of zero", () => {
+		expect(
+			draftEdit("0", 1, { ...ar, previous: "", parseOptions: balance }).result,
+		).toEqual({ ok: true, minor: 0, expression: false });
+	});
+
+	it("without the options the same text is still refused", () => {
+		expect(draftEdit("-1234", 5, { ...en, previous: "-123" }).result).toEqual({
+			ok: false,
+			error: "negative",
+		});
+		expect(draftEdit("0", 1, { ...en, previous: "" }).result).toEqual({
+			ok: false,
+			error: "zero",
+		});
 	});
 });
