@@ -173,6 +173,12 @@ test("An overdrawn cash account shows below zero, leaves the shares alone, and a
 	await edit.getByRole("button", { name: "Save" }).click();
 	await expect(edit.getByText("Enter an amount")).toBeVisible();
 	await expect(edit).toBeVisible();
+
+	// Switching to a liability drops the minus: what is owed is typed positive.
+	await amount.fill("-50.25");
+	await edit.getByRole("combobox", { name: "Type" }).click();
+	await page.getByRole("option", { name: "Credit card" }).click();
+	await expect(amount).toHaveValue("50.25");
 	await edit.getByRole("button", { name: "Cancel" }).click();
 	await expect(edit).toBeHidden();
 	await expect(row).toContainText(/[-−]\$50\.25/);
@@ -181,7 +187,7 @@ test("An overdrawn cash account shows below zero, leaves the shares alone, and a
 	await removeAccount(page, name);
 });
 
-test("A liability accepts zero", async ({ page }) => {
+test("A liability accepts zero and refuses below zero", async ({ page }) => {
 	test.setTimeout(180_000);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await openWealth(page);
@@ -196,6 +202,12 @@ test("A liability accepts zero", async ({ page }) => {
 	const edit = await openEdit(page, name);
 	await expect(edit.getByRole("textbox", { name: "Amount" })).toHaveValue("0");
 	await expect(edit.getByText(/above zero/)).toHaveCount(0);
+
+	// Below zero is refused with its own words, and the sheet stays open.
+	await edit.getByRole("textbox", { name: "Amount" }).fill("-5");
+	await edit.getByRole("button", { name: "Save" }).click();
+	await expect(edit.getByText("Enter zero or more")).toBeVisible();
+	await expect(edit).toBeVisible();
 	await edit.getByRole("button", { name: "Cancel" }).click();
 	await expect(edit).toBeHidden();
 
