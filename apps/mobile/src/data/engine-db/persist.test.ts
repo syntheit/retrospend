@@ -75,6 +75,26 @@ describe("round trip", () => {
 		second.persistence.close();
 	});
 
+	it("keeps an account's icon kind as the text it came as, a glyph, a flag and one it has never seen", async () => {
+		const first = boot(file());
+		const kinds = ["GLYPH", "FLAG", "SOMETHING_LATER", null] as const;
+		await first.store.transaction((tx) => {
+			for (const [i, iconKind] of kinds.entries())
+				tx.put("accounts", {
+					...fixtureRow("accounts", `acc-${i}`),
+					iconKind,
+				});
+		});
+		first.persistence.close();
+
+		const second = boot(file());
+		expect(second.loaded.wiped).toBe(false);
+		expect(
+			kinds.map((_, i) => second.store.get("accounts", `acc-${i}`)?.iconKind),
+		).toEqual([...kinds]);
+		second.persistence.close();
+	});
+
 	it("keeps an optional field absent and a deleted row deleted", async () => {
 		const first = boot(file());
 		const settings = {

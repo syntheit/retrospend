@@ -1,4 +1,10 @@
+import {
+	ACCOUNT_GLYPHS,
+	type ACCOUNT_ICON_KINDS,
+} from "@retrospend/api-contract/accounts";
+import { flagCodeForCurrency, isFlagCode } from "@retrospend/domain/flag-codes";
 import { getImageUrl } from "~/lib/image-url";
+import type { AccountIconKind as PrismaIconKind } from "~prisma";
 import brandData from "./brands.json";
 
 /**
@@ -7,10 +13,25 @@ import brandData from "./brands.json";
  *   BRAND     value is a bundled logo's slug
  *   MONOGRAM  value is an avatar palette slot; the mark is the name's first letter
  *   IMAGE     value is the uploaded file's path in the upload store
+ *   GLYPH     value is a glyph slug (ACCOUNT_GLYPHS)
+ *   FLAG      value is a flag code (FLAG_CODES, lower case)
  * Shared by the server (validation) and the client (drawing).
  */
-export type AccountIconKind = "BRAND" | "MONOGRAM" | "IMAGE";
+export type AccountIconKind = (typeof ACCOUNT_ICON_KINDS)[number];
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+/** Fails to compile when the contract's kinds and Prisma's enum differ in either direction. */
+export const KINDS_MATCH_PRISMA: Same<AccountIconKind, PrismaIconKind> = true;
+
+export type AccountGlyph = (typeof ACCOUNT_GLYPHS)[number];
+export const isAccountGlyph = (value: string): value is AccountGlyph =>
+	(ACCOUNT_GLYPHS as readonly string[]).includes(value);
 export type AccountIcon = { kind: AccountIconKind; value: string };
+/** An icon the person can pick: every kind but a picture, which is uploaded. */
+export type PickedIcon = {
+	kind: Exclude<AccountIconKind, "IMAGE">;
+	value: string;
+};
 
 export type Brand = {
 	slug: string;
@@ -69,6 +90,8 @@ export function isAccountIcon(
 	if (kind === "BRAND") return BY_SLUG.has(value);
 	if (kind === "MONOGRAM") return isMonogramSlot(value);
 	if (kind === "IMAGE") return IMAGE_PATH.test(value);
+	if (kind === "GLYPH") return isAccountGlyph(value);
+	if (kind === "FLAG") return isFlagCode(value);
 	return false;
 }
 
@@ -112,4 +135,26 @@ export function iconOf(row: {
 	return kind === "IMAGE"
 		? { kind, value: getImageUrl(value) ?? value }
 		: { kind, value };
+}
+
+/**
+ * The mark a Wealth row draws in its lead, or null for the glyph of its type
+ * (the row's own, and the crypto coin). A stored icon wins; else a vehicle
+ * shows a car; else cash shows its currency's flag (a crypto currency has
+ * none). The defaults are ordinary glyph and flag icons, drawn like a stored
+ * one, and never written to the account.
+ */
+export function markOf(account: {
+	icon?: AccountIcon | null;
+	/** The asset type key (CASH, VEHICLE, ...), not the row's folded kind. */
+	type?: string;
+	currency: string;
+}): AccountIcon | null {
+	if (account.icon) return account.icon;
+	if (account.type === "VEHICLE") return { kind: "GLYPH", value: "car" };
+	if (account.type === "CASH") {
+		const code = flagCodeForCurrency(account.currency);
+		if (code) return { kind: "FLAG", value: code };
+	}
+	return null;
 }

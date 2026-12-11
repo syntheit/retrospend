@@ -1023,6 +1023,7 @@ model AssetAccount {
   /// type. BRAND: iconValue is a bundled logo's slug. MONOGRAM: iconValue is
   /// an avatar palette slot ("avatar-3"), the first letter of the name on it.
   /// IMAGE: iconValue is the uploaded file's path in the upload store.
+  /// GLYPH: iconValue is a glyph slug. FLAG: iconValue is a lower case country code.
   iconKind         AccountIconKind?
   iconValue        String?         @db.VarChar(500)
   /// Moves by 1 when a device-editable column changes (a database trigger,
@@ -1262,6 +1263,8 @@ enum AccountIconKind {
   BRAND
   MONOGRAM
   IMAGE
+  GLYPH
+  FLAG
 }
 
 enum NumberFormat {

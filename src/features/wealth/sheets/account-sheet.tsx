@@ -50,9 +50,7 @@ function iconChange(
 	// A picture already on the account stays when nothing was picked.
 	if (now?.kind === "IMAGE") return null;
 	return {
-		pick: now
-			? { kind: now.kind as "BRAND" | "MONOGRAM", value: now.value }
-			: null,
+		pick: now ? { kind: now.kind, value: now.value } : null,
 	};
 }
 

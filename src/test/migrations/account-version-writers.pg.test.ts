@@ -8,6 +8,8 @@
  * move at all).
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CUSTOM_RATE_TYPE } from "@retrospend/domain/rate-booking";
 import { beforeAll, describe, expect, it } from "vitest";
 import { userTransaction } from "~/server/db-tx";
@@ -43,6 +45,8 @@ import { forUser } from "~/server/services/preview";
 import { createTransfer } from "~/server/services/transfers/create.mutation";
 import { deleteTransfer } from "~/server/services/transfers/delete.mutation";
 import { adminDb } from "~/test/pg-harness";
+import { inRolledBackTransaction } from "~/test/rolled-back-sql";
+import { REPO_ROOT } from "~/test/uiRules/paths";
 
 async function world() {
 	const { user, db } = await arsUser();
@@ -126,6 +130,49 @@ const CASES: Record<string, readonly Case[]> = {
 			name: "the leg trigger it restores moves balance only: an income leg",
 			run: async (w) => {
 				await usdIncome(w);
+				return {};
+			},
+		},
+	],
+	"prisma/rollback/20261211100000_account_icon_glyph_flag.sql": [
+		{
+			name: "the rollback that clears glyph and flag icons moves nothing",
+			run: async (w) => {
+				await setAccountIcon(adminDb, w.userId, w.usdA, {
+					kind: "GLYPH",
+					value: "gem",
+				});
+				await setAccountIcon(adminDb, w.userId, w.usdB, {
+					kind: "FLAG",
+					value: "us",
+				});
+				// The whole snippet, in a transaction that is rolled back: the
+				// versions it leaves are read inside it.
+				const snippet = readFileSync(
+					join(
+						REPO_ROOT,
+						"prisma/rollback/20261211100000_account_icon_glyph_flag.sql",
+					),
+					"utf8",
+				);
+				const ids = [w.usdA, w.usdB];
+				const read = async (client: import("pg").Client) =>
+					(
+						await client.query(
+							`SELECT "id", "version", "iconKind"::text AS kind FROM "asset_account" WHERE "id" = ANY($1) ORDER BY "id"`,
+							[ids],
+						)
+					).rows;
+				await inRolledBackTransaction(async (client) => {
+					const before = await read(client);
+					expect(before.map((r) => r.kind).sort()).toEqual(["FLAG", "GLYPH"]);
+					await client.query(snippet);
+					const after = await read(client);
+					expect(after.map((r) => r.kind)).toEqual([null, null]);
+					expect(after.map((r) => r.version)).toEqual(
+						before.map((r) => r.version),
+					);
+				});
 				return {};
 			},
 		},

@@ -167,6 +167,8 @@ export type AccountVM = {
 	id: string;
 	name: string;
 	kind: AccountKind;
+	/** The asset type key (CASH, VEHICLE, ...); the row's kind folds a vehicle into property. */
+	type?: string;
 	/** The mark the person chose; without one the row shows the glyph of its kind. */
 	icon?: AccountIcon | null;
 	/** Native amount; liabilities are negative. */

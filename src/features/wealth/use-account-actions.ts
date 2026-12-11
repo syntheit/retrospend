@@ -8,6 +8,7 @@ import type { AccountTarget } from "~/components/actions/registry";
 import type { ActionHandlers } from "~/components/actions/types";
 import type { MoneyValue } from "~/components/money/format";
 import { useToast } from "~/components/ui/toast";
+import type { PickedIcon } from "~/lib/account-icons";
 import { api } from "~/trpc/react";
 import { rateInput } from "./rate-input";
 import type { AssetTypeKey, WealthAccount, WealthView } from "./types";
@@ -28,10 +29,7 @@ export type AccountDraft = {
 	minimumPayment: MoneyValue | null;
 	dueDay: number | null;
 	/** Null: leave the icon alone. */
-	icon:
-		| { pick: { kind: "BRAND" | "MONOGRAM"; value: string } | null }
-		| { file: File }
-		| null;
+	icon: { pick: PickedIcon | null } | { file: File } | null;
 };
 
 /**

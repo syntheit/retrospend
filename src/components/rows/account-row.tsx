@@ -13,6 +13,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Money } from "~/components/money/money";
 import { CryptoIcon } from "~/components/ui/crypto-icon";
+import { markOf } from "~/lib/account-icons";
 import { AccountMark } from "./account-mark";
 import { useRowDates } from "./dates";
 import { usePercent } from "./percent";
@@ -93,8 +94,13 @@ export function AccountRow({
 	const foreign =
 		account.home !== undefined &&
 		account.home?.currency !== account.amount.currency;
-	const mark = account.icon ? (
-		<AccountMark icon={account.icon} name={account.name} />
+	const picked = markOf({
+		icon: account.icon,
+		type: account.type,
+		currency: account.amount.currency,
+	});
+	const mark = picked ? (
+		<AccountMark icon={picked} name={account.name} />
 	) : account.kind === "crypto" ? (
 		<IconTile>
 			<CryptoIcon
