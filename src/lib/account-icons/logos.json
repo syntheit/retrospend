@@ -1,0 +1,1001 @@
+[
+	{
+		"slug": "ally",
+		"title": "Ally",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Ally Bank",
+			"Ally Financial",
+			"Ally Invest"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Ally_Financial.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "banamex",
+		"title": "Banamex",
+		"countries": [
+			"mx"
+		],
+		"aliases": [
+			"Citibanamex",
+			"Banco Nacional de México"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_de_Banamex.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancoazteca",
+		"title": "Banco Azteca",
+		"countries": [
+			"mx"
+		],
+		"aliases": [
+			"Azteca"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Azteca.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancociudad",
+		"title": "Banco Ciudad",
+		"countries": [
+			"ar"
+		],
+		"aliases": [
+			"Banco de la Ciudad de Buenos Aires",
+			"Ciudad"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Ciudad.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "banconacion",
+		"title": "Banco de la Nación Argentina",
+		"countries": [
+			"ar"
+		],
+		"aliases": [
+			"Banco Nación",
+			"Banco Nacion",
+			"BNA"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_de_la_Nacion_Argentina.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancodobrasil",
+		"title": "Banco do Brasil",
+		"countries": [
+			"br"
+		],
+		"aliases": [
+			"BB"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_do_Brasil_logo.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancofalabella",
+		"title": "Banco Falabella",
+		"countries": [
+			"cl",
+			"pe",
+			"co"
+		],
+		"aliases": [
+			"Falabella",
+			"CMR Falabella"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Falabella_Logo.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancogalicia",
+		"title": "Banco Galicia",
+		"countries": [
+			"ar"
+		],
+		"aliases": [
+			"Galicia",
+			"Galicia Mas"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Galicia.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancohipotecario",
+		"title": "Banco Hipotecario",
+		"countries": [
+			"ar"
+		],
+		"aliases": [
+			"Hipotecario"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Hipotecario.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancomacro",
+		"title": "Banco Macro",
+		"countries": [
+			"ar"
+		],
+		"aliases": [
+			"Macro"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_macro_logo_azul.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancoprovincia",
+		"title": "Banco Provincia",
+		"countries": [
+			"ar"
+		],
+		"aliases": [
+			"Provincia",
+			"BAPRO",
+			"Banco de la Provincia de Buenos Aires"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Provincia_isologo_2017.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": true
+	},
+	{
+		"slug": "supervielle",
+		"title": "Banco Supervielle",
+		"countries": [
+			"ar"
+		],
+		"aliases": [
+			"Supervielle"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Supervielle.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bancoestado",
+		"title": "BancoEstado",
+		"countries": [
+			"cl"
+		],
+		"aliases": [
+			"Banco Estado",
+			"CuentaRUT"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_BancoEstado.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademark}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bankofcommunications",
+		"title": "Bank of Communications",
+		"countries": [
+			"cn"
+		],
+		"aliases": [
+			"BoCom",
+			"BCM"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bank_of_Communications_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "banorte",
+		"title": "Banorte",
+		"countries": [
+			"mx"
+		],
+		"aliases": [
+			"Grupo Financiero Banorte"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_de_Banorte.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademark}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "banquepopulaire",
+		"title": "Banque Populaire",
+		"countries": [
+			"fr"
+		],
+		"aliases": [
+			"BP"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banque_Populaire_2018_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bci",
+		"title": "Bci",
+		"countries": [
+			"cl"
+		],
+		"aliases": [
+			"Banco de Crédito e Inversiones",
+			"Banco BCI"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bci_Logotype.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bmo",
+		"title": "BMO",
+		"countries": [
+			"ca",
+			"us"
+		],
+		"aliases": [
+			"Bank of Montreal",
+			"BMO Harris"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:BMO_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bnz",
+		"title": "BNZ",
+		"countries": [
+			"nz"
+		],
+		"aliases": [
+			"Bank of New Zealand"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bank_of_New_Zealand_2008_new_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "boursobank",
+		"title": "BoursoBank",
+		"countries": [
+			"fr"
+		],
+		"aliases": [
+			"Boursorama",
+			"Boursorama Banque",
+			"Bourso"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Boursorama_2026.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "bradesco",
+		"title": "Bradesco",
+		"countries": [
+			"br"
+		],
+		"aliases": [
+			"Banco Bradesco"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Bradesco_logo.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "c6bank",
+		"title": "C6 Bank",
+		"countries": [
+			"br"
+		],
+		"aliases": [
+			"C6"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_C6_Bank.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-logo}})",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "capitalone",
+		"title": "Capital One",
+		"countries": [
+			"us",
+			"ca",
+			"gb"
+		],
+		"aliases": [
+			"Capital One Financial",
+			"Capital One 360"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Capital_One_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "charlesschwab",
+		"title": "Charles Schwab",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Schwab"
+		],
+		"kind": "broker",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Charles_Schwab_Corporation_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "citi",
+		"title": "Citi",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Citibank",
+			"Citigroup"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Citi.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "citizens",
+		"title": "Citizens",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Citizens Bank",
+			"Citizens Financial Group"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Citizens_Financial_Group_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "commonwealthbank",
+		"title": "Commonwealth Bank",
+		"countries": [
+			"au"
+		],
+		"aliases": [
+			"CommBank",
+			"CBA",
+			"Commonwealth Bank of Australia"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Commonwealth_Bank_Logo.svg",
+		"license": "Wikimedia Commons PD-textlogo (public domain, trademarked); copy taken from thesvg (glincker/thesvg@b115a17, public/icons/commonwealth-bank/default.svg), whose entry names this Commons file as its source",
+		"darkInk": false,
+		"lightInk": true
+	},
+	{
+		"slug": "creditmutuel",
+		"title": "Crédit Mutuel",
+		"countries": [
+			"fr"
+		],
+		"aliases": [
+			"Credit Mutuel",
+			"CIC"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Crédit_Mutuel_2022_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "desjardins",
+		"title": "Desjardins",
+		"countries": [
+			"ca"
+		],
+		"aliases": [
+			"Caisse Desjardins",
+			"Mouvement Desjardins"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Desjardins_Group_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "fidelity",
+		"title": "Fidelity Investments",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Fidelity"
+		],
+		"kind": "broker",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Fidelity_2011-09-12.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "fifththird",
+		"title": "Fifth Third Bank",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"5/3",
+			"Fifth Third",
+			"53"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Fifth_Third_Bank_logo_(2007,_horizontal).svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "huntington",
+		"title": "Huntington",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Huntington National Bank",
+			"Huntington Bancshares"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Huntington_Bancshares_Inc._logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "icbc",
+		"title": "ICBC",
+		"countries": [
+			"cn"
+		],
+		"aliases": [
+			"Industrial and Commercial Bank of China"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:ICBC_China_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "itau",
+		"title": "Itaú",
+		"countries": [
+			"br",
+			"ar",
+			"cl",
+			"uy",
+			"py",
+			"co"
+		],
+		"aliases": [
+			"Itau",
+			"Itaú Unibanco",
+			"Banco Itaú"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Itaú_logo.svg",
+		"license": "Wikimedia Commons: Public domain ({{Logo}}, {{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "kiwibank",
+		"title": "Kiwibank",
+		"countries": [
+			"nz"
+		],
+		"aliases": [
+			"Kiwi Bank"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Kiwibank_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "labanquepostale",
+		"title": "La Banque Postale",
+		"countries": [
+			"fr"
+		],
+		"aliases": [
+			"Banque Postale"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_La_Banque_postale_2022.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "lcl",
+		"title": "LCL",
+		"countries": [
+			"fr"
+		],
+		"aliases": [
+			"Crédit Lyonnais",
+			"Credit Lyonnais"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:LCL_banque_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "lendingclub",
+		"title": "LendingClub",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Lending Club"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:LendingClub_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "mufg",
+		"title": "MUFG",
+		"countries": [
+			"jp"
+		],
+		"aliases": [
+			"Mitsubishi UFJ",
+			"MUFG Bank",
+			"Bank of Tokyo-Mitsubishi UFJ"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Mitsubishi_UFJ_Financial_Group.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "natwest",
+		"title": "NatWest",
+		"countries": [
+			"gb"
+		],
+		"aliases": [
+			"National Westminster",
+			"Nat West"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Natwest_2014_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "navyfederal",
+		"title": "Navy Federal Credit Union",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Navy Federal",
+			"NFCU"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Navy_Federal_Credit_Union_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-simple}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "paypaybank",
+		"title": "PayPay Bank",
+		"countries": [
+			"jp"
+		],
+		"aliases": [
+			"Japan Net Bank"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:PayPay_Bank_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "questrade",
+		"title": "Questrade",
+		"countries": [
+			"ca"
+		],
+		"aliases": [],
+		"kind": "broker",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Questrade_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "regions",
+		"title": "Regions Bank",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Regions Financial",
+			"Regions"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Regions_Financial_Corp_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "santander",
+		"title": "Santander",
+		"countries": [
+			"ar",
+			"br",
+			"cl",
+			"co",
+			"mx",
+			"uy",
+			"es",
+			"pt",
+			"pl",
+			"gb",
+			"us",
+			"de"
+		],
+		"aliases": [
+			"Banco Santander",
+			"Santander Rio",
+			"Santander Brasil",
+			"Santander Mexico",
+			"Santander Chile",
+			"Santander Uruguay",
+			"Grupo Santander"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Santander_Logotipo.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "sbisecurities",
+		"title": "SBI Securities",
+		"countries": [
+			"jp"
+		],
+		"aliases": [
+			"SBI Sec",
+			"SBI Shoken"
+		],
+		"kind": "broker",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:SBI_SECURITIES_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "sbishinsei",
+		"title": "SBI Shinsei Bank",
+		"countries": [
+			"jp"
+		],
+		"aliases": [
+			"Shinsei Bank",
+			"SBI Niterra"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:SBI_Shinsei_Bank_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "sicoob",
+		"title": "Sicoob",
+		"countries": [
+			"br"
+		],
+		"aliases": [
+			"Cooperativa de Crédito"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_do_Sicoob.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademark}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "sicredi",
+		"title": "Sicredi",
+		"countries": [
+			"br"
+		],
+		"aliases": [],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_do_Sicredi_(2016).svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "societegenerale",
+		"title": "Société Générale",
+		"countries": [
+			"fr"
+		],
+		"aliases": [
+			"SG",
+			"Societe Generale"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo-SG-Société-Générale.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "sonybank",
+		"title": "Sony Bank",
+		"countries": [
+			"jp"
+		],
+		"aliases": [],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Sony_Bank_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "stori",
+		"title": "Stori",
+		"countries": [
+			"mx"
+		],
+		"aliases": [
+			"Stori Card"
+		],
+		"kind": "fintech",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Stori_Logo_2023.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "td",
+		"title": "TD",
+		"countries": [
+			"ca",
+			"us"
+		],
+		"aliases": [
+			"TD Bank",
+			"TD Canada Trust",
+			"Toronto-Dominion",
+			"TD Ameritrade"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Toronto-Dominion_Bank_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-ineligible}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "truist",
+		"title": "Truist",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Truist Bank",
+			"SunTrust",
+			"BB&T"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Truist_Financial_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "tsbnz",
+		"title": "TSB Bank",
+		"countries": [
+			"nz"
+		],
+		"aliases": [
+			"TSB New Zealand",
+			"TSB NZ"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:TSB_(New_Zealand)_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "usbank",
+		"title": "U.S. Bank",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"US Bank",
+			"USBank"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:US_Bank_logo_2023_color.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "uala",
+		"title": "Ualá",
+		"countries": [
+			"ar",
+			"mx",
+			"co"
+		],
+		"aliases": [
+			"Uala"
+		],
+		"kind": "fintech",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_de_Ualá.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "unionpay",
+		"title": "UnionPay",
+		"countries": [
+			"cn"
+		],
+		"aliases": [
+			"China UnionPay"
+		],
+		"kind": "card",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:UnionPay_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "wealthfront",
+		"title": "Wealthfront",
+		"countries": [
+			"us"
+		],
+		"aliases": [],
+		"kind": "broker",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Wealthfront_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "westpac",
+		"title": "Westpac",
+		"countries": [
+			"au",
+			"nz"
+		],
+		"aliases": [
+			"Westpac Banking Corporation",
+			"Westpac NZ"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Westpac_logo.svg",
+		"license": "Wikimedia Commons PD-textlogo (public domain, trademarked); copy taken from thesvg (glincker/thesvg@b115a17, public/icons/westpac/default.svg), whose entry names this Commons file as its source",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "xp",
+		"title": "XP Investimentos",
+		"countries": [
+			"br"
+		],
+		"aliases": [
+			"XP",
+			"XP Inc"
+		],
+		"kind": "broker",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_da_XP_Investimentos.svg",
+		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"darkInk": true,
+		"lightInk": false
+	},
+	{
+		"slug": "zopa",
+		"title": "Zopa",
+		"countries": [
+			"gb"
+		],
+		"aliases": [
+			"Zopa Bank"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Zopa_Corporate_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-logo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	}
+]
