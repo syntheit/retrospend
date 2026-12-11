@@ -11,9 +11,10 @@
 -- the value), so this clears the icon on those accounts (they show the default
 -- mark again), and in any account an Undo can still bring back (the undo stash
 -- of a delete, kept 24 hours), so Undelete works on the older image. A stash
--- sealed with the owner's key is a string to SQL and is left alone: an Undelete
--- of an account deleted in the last day may fail on the older image, and
--- everything else about it is unchanged. It deletes only this migration's row
+-- sealed with the owner's key is the object { "sealed": "..." } to SQL, and is
+-- left alone: on a sealed server an Undelete of an account with a glyph or flag
+-- icon deleted in the last day fails on the older image until that stash
+-- expires. Everything else about it is unchanged. It deletes only this migration's row
 -- from "_prisma_migrations", so that starting this release again applies the
 -- migration again (it adds nothing that is there already).
 -- Checked by src/test/migrations/account-icon-glyph-flag.pg.test.ts.

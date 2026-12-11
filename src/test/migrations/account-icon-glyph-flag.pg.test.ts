@@ -8,8 +8,9 @@
  *
  * Hand-derived: after the snippet a GLYPH or FLAG account has no icon, a BRAND
  * and a MONOGRAM account keep theirs, and the stash of the deleted GLYPH
- * account restores to an account with no icon. A sealed stash is a string to
- * SQL and is left as it was (the sealed suite checks that instead).
+ * account restores to an account with no icon. A sealed stash is the object
+ * { sealed } to SQL and is left as it was (the sealed suite checks that
+ * instead).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -152,22 +153,22 @@ describe("the rollback snippet", () => {
 	it("clears the icon inside an account's undo stash, so Undelete works on the older image", async () => {
 		const w = await world();
 		const snippet = read(`prisma/rollback/${NAME}.sql`);
-		const stashRow = () =>
-			adminDb.idempotencyKey.findFirstOrThrow({
-				where: { userId: w.userId, key: { endsWith: w.stash } },
-			});
-		const before = (await stashRow()).responseBody;
 		await inRolledBackTransaction(async (client) => {
+			// As stored, read with SQL: a sealed body is the object { sealed } here.
+			const stored = async () =>
+				(
+					await client.query(
+						`SELECT "responseBody" AS body FROM "idempotency_key" WHERE "userId" = $1 AND "key" LIKE '%' || $2`,
+						[w.userId, w.stash],
+					)
+				).rows[0].body as unknown;
+			const before = await stored();
 			await client.query(snippet);
 			await client.query(snippet);
-			const { rows } = await client.query(
-				`SELECT "responseBody" AS body FROM "idempotency_key" WHERE "userId" = $1 AND "key" LIKE '%' || $2`,
-				[w.userId, w.stash],
-			);
-			const body = rows[0].body as unknown;
+			const body = await stored();
 			if (sealedSuite) {
-				// A sealed body is a string to SQL: left alone, never damaged.
-				expect(typeof body).toBe("string");
+				// SQL cannot read inside it, so the snippet leaves it exactly as it was.
+				expect(Object.keys(before as object)).toEqual(["sealed"]);
 				expect(body).toEqual(before);
 			} else {
 				expect(body).toMatchObject({
