@@ -16,7 +16,7 @@ import { cn } from "~/lib/cn";
 /**
  * The mark beside an account: a bundled logo drawn in its own color (asset
  * data, not a UI token; a logo that would vanish in a theme is drawn as a
- * solid silhouette in the text color there, so it stays visible in both), the first letter of the name on a
+ * solid silhouette (the logo's shape filled with the text color) there, so it stays visible in both), the first letter of the name on a
  * palette color, a glyph in the text color, a country flag, or the person's
  * own picture.
  *
@@ -42,6 +42,9 @@ export function AccountMark({
 		const brand = brandBySlug(icon.value);
 		if (!brand) return null;
 		if (brand.type === "color") {
+			const silhouette = brand.darkInk || brand.lightInk;
+			// The silhouette shows only in the theme where the ink would vanish.
+			const maskUrl = `url(${brand.file})`;
 			return (
 				<span
 					aria-hidden="true"
@@ -52,16 +55,34 @@ export function AccountMark({
 						className={cn(
 							inner,
 							"object-contain",
-							// A logo whose ink vanishes in a theme is a solid silhouette
-							// there (black or white, the text color in that theme).
-							brand.darkInk && "dark:brightness-0 dark:invert",
-							brand.lightInk && "brightness-0 dark:brightness-100",
+							brand.darkInk && "dark:hidden",
+							brand.lightInk && "hidden dark:block",
 						)}
 						height={row ? 20 : 16}
 						src={brand.file}
 						unoptimized
 						width={row ? 20 : 16}
 					/>
+					{silhouette ? (
+						<span
+							className={cn(
+								inner,
+								"bg-current",
+								brand.darkInk && "hidden dark:block",
+								brand.lightInk && "dark:hidden",
+							)}
+							style={{
+								maskImage: maskUrl,
+								maskPosition: "center",
+								maskRepeat: "no-repeat",
+								maskSize: "contain",
+								WebkitMaskImage: maskUrl,
+								WebkitMaskPosition: "center",
+								WebkitMaskRepeat: "no-repeat",
+								WebkitMaskSize: "contain",
+							}}
+						/>
+					) : null}
 				</span>
 			);
 		}
