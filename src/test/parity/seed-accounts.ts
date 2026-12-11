@@ -31,19 +31,36 @@ interface AccountSpec {
 	minor: number;
 	rateType?: string;
 	closed?: boolean;
+	/** A mark the person picked, so the sync's icon columns carry every kind a device may meet. */
+	icon?: { kind: "GLYPH" | "FLAG" | "BRAND"; value: string };
 }
 
 const ACCOUNT_SPECS: readonly AccountSpec[] = [
-	{ type: "CASH", currency: "ARS", minor: 5_000_000 },
+	{
+		type: "CASH",
+		currency: "ARS",
+		minor: 5_000_000,
+		icon: { kind: "BRAND", value: "revolut" },
+	},
 	{ type: "INVESTMENT", currency: "USD", minor: 20_000, rateType: "official" },
-	{ type: "CASH", currency: "JPY", minor: 100_000 },
+	{
+		type: "CASH",
+		currency: "JPY",
+		minor: 100_000,
+		icon: { kind: "FLAG", value: "jp" },
+	},
 	{ type: "CASH", currency: "USD", minor: 99_900, closed: true },
 	{ type: "LIABILITY_CREDIT_CARD", currency: "ARS", minor: 2_500_000 },
 	{ type: "REAL_ESTATE", currency: "USD", minor: 8_000_000 },
 	{ type: "LIABILITY_LOAN", currency: "ARS", minor: 40_000_000 },
 	{ type: "INVESTMENT", currency: "ARS", minor: 9_000_000, rateType: "blue" },
 	{ type: "CASH", currency: "KWD", minor: 450_000 },
-	{ type: "VEHICLE", currency: "USD", minor: 1_500_000 },
+	{
+		type: "VEHICLE",
+		currency: "USD",
+		minor: 1_500_000,
+		icon: { kind: "GLYPH", value: "car" },
+	},
 ];
 
 /** The spec of the i-th account of the ledger. */
@@ -70,6 +87,8 @@ export async function seedAccounts(ctx: SeedContext): Promise<string[]> {
 			exchangeRateType: spec.rateType ?? null,
 			closedAt: spec.closed ? new Date("2026-02-01T00:00:00Z") : null,
 			createdAt: CREATED,
+			iconKind: spec.icon?.kind ?? null,
+			iconValue: spec.icon?.value ?? null,
 		});
 	}
 	if (ctx.profile.withMissingRate) {
