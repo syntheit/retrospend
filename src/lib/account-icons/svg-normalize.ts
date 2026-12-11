@@ -29,7 +29,10 @@ function parseStylesheet(css: string): Rule[] {
 			const tag = /^([A-Za-z][\w-]*)$/.exec(selector)?.[1];
 			if (cls) rule.classes.push(cls);
 			else if (tag) rule.tags.push(tag);
-			else throw new Error(`a style rule is not a plain class or name rule: ${selector}`);
+			else
+				throw new Error(
+					`a style rule is not a plain class or name rule: ${selector}`,
+				);
 		}
 		rules.push({
 			...rule,
@@ -57,7 +60,8 @@ function collectRules(nodes: SvgNode[], rules: Rule[]) {
 function clean(nodes: SvgNode[], rules: Rule[]): SvgNode[] {
 	const out: SvgNode[] = [];
 	for (const n of nodes) {
-		if (n.type === "comment" || n.type === "doctype" || n.type === "pi") continue;
+		if (n.type === "comment" || n.type === "doctype" || n.type === "pi")
+			continue;
 		if (n.type !== "element") {
 			out.push(n);
 			continue;
@@ -75,7 +79,8 @@ function clean(nodes: SvgNode[], rules: Rule[]): SvgNode[] {
 		for (const [name, value] of n.attrs) {
 			const prefix = prefixOf(name);
 			if (EDITOR_PREFIXES.includes(prefix)) continue;
-			if (prefix === "xmlns" && EDITOR_PREFIXES.includes(name.slice(6))) continue;
+			if (prefix === "xmlns" && EDITOR_PREFIXES.includes(name.slice(6)))
+				continue;
 			if (name === "xmlns:svg" || name === "xml:space") continue;
 			if (name === "class") classes = value.split(/\s+/).filter(Boolean);
 			else if (name === "style") style = value;
@@ -100,7 +105,8 @@ function clean(nodes: SvgNode[], rules: Rule[]): SvgNode[] {
 
 const escapeAttr = (v: string) =>
 	v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-const escapeText = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const escapeText = (v: string) =>
+	v.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 function write(node: SvgNode): string {
 	if (node.type === "text") return escapeText(node.text);

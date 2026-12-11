@@ -21,7 +21,9 @@ describe("the files served from public/images", () => {
 			const files = readdirSync(dir).filter((f) => f.endsWith(".svg"));
 			expect(files.length).toBeGreaterThan(50);
 			const refused = files.flatMap((f) =>
-				checkSvg(readFileSync(join(dir, f), "utf8")).map((why) => `${f}: ${why}`),
+				checkSvg(readFileSync(join(dir, f), "utf8")).map(
+					(why) => `${f}: ${why}`,
+				),
 			);
 			expect(refused).toEqual([]);
 		});
@@ -34,7 +36,11 @@ describe("checkSvg", () => {
 			`<title>x</title><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient><clipPath id="c"><rect width="5" height="5"/></clipPath></defs><g clip-path="url(#c)"><path fill="url(#g)" d="M0 0h5v5z"/><use href="#c"/><use xlink:href="#c"/></g>`,
 		);
 		expect(checkSvg(svg(`<path d="M0 0h5v5z"/>`))).toEqual([]);
-		expect(checkSvg(ok.replace("<svg ", '<svg xmlns:xlink="http://www.w3.org/1999/xlink" '))).toEqual([]);
+		expect(
+			checkSvg(
+				ok.replace("<svg ", '<svg xmlns:xlink="http://www.w3.org/1999/xlink" '),
+			),
+		).toEqual([]);
 	});
 
 	it("allows exactly the listed elements", () => {
@@ -71,7 +77,9 @@ describe("checkSvg", () => {
 
 	it("refuses a <set> even on an element that is allowed", () => {
 		expect(
-			checkSvg(svg(`<path d="M0 0"><set attributeName="href" to="#a"/></path>`)),
+			checkSvg(
+				svg(`<path d="M0 0"><set attributeName="href" to="#a"/></path>`),
+			),
 		).toContain("<set> is not an allowed element");
 	});
 
@@ -87,14 +95,18 @@ describe("checkSvg", () => {
 			const why = checkSvg(svg(`<use xlink:href="${href}"/>`));
 			expect(why, href).toContain("<use> xlink:href is not a #id reference");
 		}
-		expect(checkSvg(svg(`<use href="//evil.example/a.svg#a"/>`))).not.toEqual([]);
+		expect(checkSvg(svg(`<use href="//evil.example/a.svg#a"/>`))).not.toEqual(
+			[],
+		);
 	});
 
 	it("refuses a style element and a stylesheet import", () => {
 		expect(checkSvg(svg(`<style>.a{fill:red}</style>`))).toContain(
 			"<style> is not an allowed element",
 		);
-		expect(checkSvg(svg(`<path d="M0 0" style="@import 'x'"/>`))).not.toEqual([]);
+		expect(checkSvg(svg(`<path d="M0 0" style="@import 'x'"/>`))).not.toEqual(
+			[],
+		);
 	});
 
 	it("refuses an event handler on any element, in any case", () => {
@@ -114,9 +126,10 @@ describe("checkSvg", () => {
 			"url( #x)",
 			"url(data:image/png;base64,AAAA)",
 		])
-			expect(checkSvg(svg(`<path d="M0 0" fill="${value}"/>`)), value).not.toEqual(
-				[],
-			);
+			expect(
+				checkSvg(svg(`<path d="M0 0" fill="${value}"/>`)),
+				value,
+			).not.toEqual([]);
 		expect(
 			checkSvg(svg(`<path d="M0 0" style="fill:url(https://e.example/a)"/>`)),
 		).not.toEqual([]);
@@ -140,9 +153,7 @@ describe("checkSvg", () => {
 	it("refuses text inside drawing elements, a DOCTYPE, CDATA and other instructions", () => {
 		expect(checkSvg(svg(`<g>hello</g>`))).not.toEqual([]);
 		expect(
-			checkSvg(
-				`<!DOCTYPE svg [<!ENTITY a "x">]>${svg(`<path d="M0 0"/>`)}`,
-			),
+			checkSvg(`<!DOCTYPE svg [<!ENTITY a "x">]>${svg(`<path d="M0 0"/>`)}`),
 		).not.toEqual([]);
 		expect(checkSvg(svg(`<g><![CDATA[x]]></g>`))).not.toEqual([]);
 		expect(

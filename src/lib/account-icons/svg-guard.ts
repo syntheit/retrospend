@@ -124,7 +124,11 @@ export function parseSvg(source: string): ParsedSvg {
 		const textEnd = lt === -1 ? source.length : lt;
 		if (textEnd > i) {
 			const decoded = decode(source.slice(i, textEnd));
-			if (decoded === null) return { nodes: root, problems: ["text has an unknown or broken entity"] };
+			if (decoded === null)
+				return {
+					nodes: root,
+					problems: ["text has an unknown or broken entity"],
+				};
 			push({ type: "text", text: decoded });
 		}
 		if (lt === -1) break;
@@ -234,8 +238,10 @@ function checkValue(
 	value: string,
 	problems: string[],
 ) {
-	if (hasScheme(value)) problems.push(`${where} ${name} holds a script or data URL`);
-	if (/@import/i.test(value)) problems.push(`${where} ${name} imports a stylesheet`);
+	if (hasScheme(value))
+		problems.push(`${where} ${name} holds a script or data URL`);
+	if (/@import/i.test(value))
+		problems.push(`${where} ${name} imports a stylesheet`);
 	for (const match of value.matchAll(/url\(/gi)) {
 		const tail = value.slice(match.index);
 		if (!URL_REF.test(tail))
@@ -261,8 +267,10 @@ function checkElement(el: SvgElement, problems: string[]) {
 			if (el.name !== "title" && child.text.trim() !== "")
 				problems.push(`${where} holds text`);
 		} else if (child.type === "cdata") problems.push(`${where} holds CDATA`);
-		else if (child.type === "doctype") problems.push("a declaration inside the file");
-		else if (child.type === "pi") problems.push("a processing instruction inside the file");
+		else if (child.type === "doctype")
+			problems.push("a declaration inside the file");
+		else if (child.type === "pi")
+			problems.push("a processing instruction inside the file");
 	}
 }
 
@@ -275,8 +283,7 @@ function checkElement(el: SvgElement, problems: string[]) {
 export function checkSvg(source: string): string[] {
 	const problems: string[] = [];
 	const bytes = new TextEncoder().encode(source).length;
-	if (bytes > MAX_SVG_BYTES)
-		return [`${bytes} bytes is over ${MAX_SVG_BYTES}`];
+	if (bytes > MAX_SVG_BYTES) return [`${bytes} bytes is over ${MAX_SVG_BYTES}`];
 	const { nodes, problems: parseProblems } = parseSvg(source);
 	problems.push(...parseProblems);
 	if (parseProblems.length) return problems;

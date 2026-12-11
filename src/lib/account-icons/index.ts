@@ -122,7 +122,12 @@ const byTitle = (a: { title: string }, b: { title: string }) =>
  */
 export function logosForPicker(homeCurrency: string): PickerLogo[] {
 	const all: PickerLogo[] = [
-		...BRANDS.map(({ slug, title }) => ({ slug, title, aliases: [], countries: [] })),
+		...BRANDS.map(({ slug, title }) => ({
+			slug,
+			title,
+			aliases: [],
+			countries: [],
+		})),
 		...LOGOS,
 	].sort(byTitle);
 	const home = flagCodeForCurrency(homeCurrency);

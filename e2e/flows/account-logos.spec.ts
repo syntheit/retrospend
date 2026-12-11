@@ -1,6 +1,6 @@
-import { expect, test } from "../fixtures/sealed-guard";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { expect, test } from "../fixtures/sealed-guard";
 
 // A bundled logo is a file under public/, served straight to the browser. This
 // proves the built app sends it through the proxy, so the page's
@@ -12,7 +12,10 @@ test("a logo file is served as an SVG image with the Content-Security-Policy", a
 	request,
 }) => {
 	const logos: { slug: string }[] = JSON.parse(
-		readFileSync(join(process.cwd(), "src/lib/account-icons/logos.json"), "utf8"),
+		readFileSync(
+			join(process.cwd(), "src/lib/account-icons/logos.json"),
+			"utf8",
+		),
 	);
 	const logo = logos[0];
 	if (!logo) throw new Error("no bundled logos");

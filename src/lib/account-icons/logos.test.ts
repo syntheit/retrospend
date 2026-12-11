@@ -25,7 +25,8 @@ describe("the full-color logo set", () => {
 			.sort();
 		expect(files.length).toBeGreaterThan(50);
 		expect(LOGOS.map((l) => l.slug).sort()).toEqual(files);
-		for (const l of LOGOS) expect(existsSync(join(DIR, `${l.slug}.svg`))).toBe(true);
+		for (const l of LOGOS)
+			expect(existsSync(join(DIR, `${l.slug}.svg`))).toBe(true);
 	});
 
 	it("names a source and a license for every logo, and a country that has a flag", () => {
@@ -43,14 +44,15 @@ describe("the full-color logo set", () => {
 	it("is sorted by title and keeps every slug unique across both sets", () => {
 		const slugs = [...BRANDS, ...LOGOS].map((m) => m.slug);
 		expect(new Set(slugs).size).toBe(slugs.length);
-		for (const l of LOGOS) expect(slugs.filter((s) => s === l.slug)).toHaveLength(1);
+		for (const l of LOGOS)
+			expect(slugs.filter((s) => s === l.slug)).toHaveLength(1);
 		const sorted = [...LOGOS].sort((a, b) =>
 			a.title.localeCompare(b.title, "en", { sensitivity: "base" }),
 		);
 		expect(LOGOS.map((l) => l.slug)).toEqual(sorted.map((l) => l.slug));
-		expect(readFileSync(join(REPO_ROOT, "src/lib/account-icons/logos.json"), "utf8")).toMatch(
-			/\n$/,
-		);
+		expect(
+			readFileSync(join(REPO_ROOT, "src/lib/account-icons/logos.json"), "utf8"),
+		).toMatch(/\n$/);
 	});
 
 	it("draws a logo from its own file, with the themes it vanishes in", () => {
@@ -109,7 +111,11 @@ describe("logosForPicker", () => {
 		// Poland and Britain do not use the euro: a logo used only there is not promoted.
 		const rest = logosForPicker("EUR").slice(7);
 		expect(
-			rest.every((l) => l.countries.every((c) => !["fr", "de", "es", "pt", "it", "be"].includes(c))),
+			rest.every((l) =>
+				l.countries.every(
+					(c) => !["fr", "de", "es", "pt", "it", "be"].includes(c),
+				),
+			),
 		).toBe(true);
 	});
 
@@ -118,14 +124,17 @@ describe("logosForPicker", () => {
 		expect(plain).toEqual(titles("ZZZ", 3));
 		expect(plain).toEqual(
 			[...logosForPicker("USD")]
-				.sort((a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base" }))
+				.sort((a, b) =>
+					a.title.localeCompare(b.title, "en", { sensitivity: "base" }),
+				)
 				.slice(0, 3)
 				.map((l) => l.title),
 		);
 	});
 
 	it("names the home country on a logo used in several, else its main one", () => {
-		const santander = LOGOS.find((l) => l.slug === "santander")?.countries ?? [];
+		const santander =
+			LOGOS.find((l) => l.slug === "santander")?.countries ?? [];
 		expect(santander[0]).toBe("ar");
 		expect(logoCountry(santander, "EUR")).toBe("es");
 		expect(logoCountry(santander, "GBP")).toBe("gb");

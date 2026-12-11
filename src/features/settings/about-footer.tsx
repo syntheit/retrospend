@@ -18,7 +18,7 @@ export function AboutFooter() {
 		["donate", "https://retrospend.app/u/daniel?donate"],
 	] as const;
 	return (
-		<footer className="mt-12 flex flex-wrap gap-x-4 gap-y-1 border-line border-t pt-4 text-fg-3 text-small">
+		<footer className="border-line text-fg-3 text-small mt-12 flex flex-wrap gap-x-4 gap-y-1 border-t pt-4">
 			<span>{t("version", { version: APP_VERSION })}</span>
 			<a
 				className={LINK}

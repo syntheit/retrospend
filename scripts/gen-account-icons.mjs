@@ -125,24 +125,33 @@ const brands = SLUGS.map((slug) => {
 const logosJson = join(ICONS, "logos.json");
 
 function importLogos(folder) {
-	const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8"));
+	const manifest = JSON.parse(
+		readFileSync(join(folder, "manifest.json"), "utf8"),
+	);
 	const flags = new Set(FLAG_CODES);
 	const rows = [];
 	const files = new Map();
 	const problems = [];
 	for (const m of manifest) {
 		const fail = (why) => problems.push(`${m.slug}: ${why}`);
-		if (!/^[a-z0-9]+$/.test(m.slug ?? "")) fail("the slug is not lower case letters and digits");
+		if (!/^[a-z0-9]+$/.test(m.slug ?? ""))
+			fail("the slug is not lower case letters and digits");
 		if (!m.title) fail("no title");
 		if (!KINDS.includes(m.kind)) fail(`kind ${m.kind} is not one of ${KINDS}`);
-		if (!Array.isArray(m.countries) || m.countries.length === 0 || m.countries.some((c) => !flags.has(c)))
+		if (
+			!Array.isArray(m.countries) ||
+			m.countries.length === 0 ||
+			m.countries.some((c) => !flags.has(c))
+		)
 			fail("countries must be flag codes");
 		if (!Array.isArray(m.aliases)) fail("aliases must be a list");
-		if (!/^https:\/\//.test(m.sourceUrl ?? "")) fail("sourceUrl must be an https URL");
+		if (!/^https:\/\//.test(m.sourceUrl ?? ""))
+			fail("sourceUrl must be an https URL");
 		if (!m.license) fail("no license");
 		if (typeof m.darkInk !== "boolean" || typeof m.lightInk !== "boolean")
 			fail("darkInk and lightInk must be true or false");
-		if (brands.some((b) => b.slug === m.slug)) fail("the slug is also a Simple Icons slug");
+		if (brands.some((b) => b.slug === m.slug))
+			fail("the slug is also a Simple Icons slug");
 		let svg;
 		try {
 			svg = normalizeSvg(readFileSync(join(folder, `${m.slug}.svg`), "utf8"));
@@ -150,7 +159,8 @@ function importLogos(folder) {
 			fail(`cannot be cleaned: ${e.message}`);
 			continue;
 		}
-		for (const why of new Set(checkSvg(svg))) fail(`the SVG guard refuses it: ${why}`);
+		for (const why of new Set(checkSvg(svg)))
+			fail(`the SVG guard refuses it: ${why}`);
 		if (files.has(m.slug)) fail("the slug is repeated");
 		files.set(m.slug, svg);
 		rows.push({
@@ -168,7 +178,8 @@ function importLogos(folder) {
 	if (problems.length) throw new Error(`Not imported:\n${problems.join("\n")}`);
 	mkdirSync(LOGO_DIR, { recursive: true });
 	for (const f of readdirSync(LOGO_DIR)) rmSync(join(LOGO_DIR, f));
-	for (const [slug, svg] of files) writeFileSync(join(LOGO_DIR, `${slug}.svg`), svg);
+	for (const [slug, svg] of files)
+		writeFileSync(join(LOGO_DIR, `${slug}.svg`), svg);
 	rows.sort(byTitle);
 	writeFileSync(logosJson, `${JSON.stringify(rows, null, "\t")}\n`);
 	console.log(`wrote ${rows.length} full-color logos to ${LOGO_DIR}`);
@@ -185,5 +196,8 @@ const clash = logos.filter((l) => brands.some((b) => b.slug === l.slug));
 if (clash.length)
 	throw new Error(`Slugs in both sets: ${clash.map((l) => l.slug).join(", ")}`);
 
-writeFileSync(join(ICONS, "brands.json"), `${JSON.stringify(brands, null, "\t")}\n`);
+writeFileSync(
+	join(ICONS, "brands.json"),
+	`${JSON.stringify(brands, null, "\t")}\n`,
+);
 console.log(`wrote ${brands.length} marks to ${join(ICONS, "brands.json")}`);

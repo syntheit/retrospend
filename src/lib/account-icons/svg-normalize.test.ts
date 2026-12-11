@@ -29,9 +29,16 @@ describe("normalizeSvg", () => {
 	});
 
 	it("refuses a stylesheet it cannot turn into the same drawing", () => {
-		for (const css of [".a path{fill:red}", "@import 'x';", "#x{fill:red}", ".a:hover{fill:red}"])
+		for (const css of [
+			".a path{fill:red}",
+			"@import 'x';",
+			"#x{fill:red}",
+			".a:hover{fill:red}",
+		])
 			expect(() =>
-				normalizeSvg(`<svg><style>${css}</style><path class="a" d="${d}"/></svg>`),
+				normalizeSvg(
+					`<svg><style>${css}</style><path class="a" d="${d}"/></svg>`,
+				),
 			).toThrow();
 	});
 

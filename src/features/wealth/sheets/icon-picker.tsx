@@ -125,9 +125,7 @@ export function IconPicker({
 						>
 							{b.title}
 							{b.meta ? (
-								<span className="ml-2 text-fg-3 text-meta">
-									{b.meta}
-								</span>
+								<span className="text-fg-3 text-meta ml-2">{b.meta}</span>
 							) : null}
 						</PickerItem>
 					))}
