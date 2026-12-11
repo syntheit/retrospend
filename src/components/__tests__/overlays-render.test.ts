@@ -192,9 +192,9 @@ describe("MoneyInput", () => {
 		expect(render(h(MoneyInput, { ...show, value: "0" }))).not.toContain(
 			'role="alert"',
 		);
-		expect(render(h(MoneyInput, { ...show, value: "-5" }))).toContain(
-			"The amount must be above zero",
-		);
+		const below = render(h(MoneyInput, { ...show, value: "-5" }));
+		expect(below).toContain("Enter zero or more");
+		expect(below).not.toContain("above zero");
 	});
 
 	it("an expression shows its result; a foreign amount keeps its rates and home amount in the field", () => {

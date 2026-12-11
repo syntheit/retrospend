@@ -76,7 +76,8 @@
 			"divideByZero": "Division durch null nicht möglich",
 			"outOfRange": "Betrag ist zu groß",
 			"zero": "Betrag über null eingeben",
-			"negative": "Der Betrag muss über null liegen"
+			"negative": "Der Betrag muss über null liegen",
+			"belowZero": "Null oder mehr eingeben"
 		},
 		"operators": "Rechentasten",
 		"operator": {

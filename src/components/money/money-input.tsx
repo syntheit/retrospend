@@ -103,6 +103,9 @@ export function MoneyInput(p: MoneyInputProps) {
 			? formatMoney({ minor: result.minor, currency: p.currency }, { locale })
 			: null;
 
+	// A field that takes zero but not a minus (what is owed) says so.
+	const belowZero = error === "negative" && p.parseOptions?.allowZero;
+
 	return (
 		<div className="flex flex-col gap-1">
 			<div
@@ -144,7 +147,7 @@ export function MoneyInput(p: MoneyInputProps) {
 			) : null}
 			{error ? (
 				<span className="text-danger text-meta" id={`${id}-error`} role="alert">
-					{t(`error.${error}`, {
+					{t(`error.${belowZero ? "belowZero" : error}`, {
 						currency: p.currency,
 						decimal: decimalSeparator(locale),
 					})}

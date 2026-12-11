@@ -76,7 +76,8 @@
 			"divideByZero": "Não dá para dividir por zero",
 			"outOfRange": "Valor grande demais",
 			"zero": "Digite um valor acima de zero",
-			"negative": "O valor deve ser maior que zero"
+			"negative": "O valor deve ser maior que zero",
+			"belowZero": "Digite zero ou mais"
 		},
 		"operators": "Teclas de cálculo",
 		"operator": {

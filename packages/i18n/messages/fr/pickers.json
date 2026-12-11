@@ -76,7 +76,8 @@
 			"divideByZero": "Division par zéro impossible",
 			"outOfRange": "Montant trop élevé",
 			"zero": "Saisis un montant supérieur à zéro",
-			"negative": "Le montant doit être supérieur à zéro"
+			"negative": "Le montant doit être supérieur à zéro",
+			"belowZero": "Saisis zéro ou plus"
 		},
 		"operators": "Touches de calcul",
 		"operator": {
