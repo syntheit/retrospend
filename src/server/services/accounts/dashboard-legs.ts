@@ -50,18 +50,28 @@ export async function loadDashboardLegs(
 			orderBy: [{ from: "asc" }, { createdAt: "asc" }],
 		}),
 	]);
+	// Each leg's day is worked out once, and legs are grouped by account
+	// (still oldest first), so a day's sum walks only that account's legs.
+	const byAccount = new Map<
+		string,
+		{ day: string; leg: (typeof legs)[number] }[]
+	>();
+	for (const leg of legs) {
+		if (!leg.accountId) continue;
+		const own = byAccount.get(leg.accountId) ?? [];
+		own.push({ day: dayOf(leg.date), leg });
+		byAccount.set(leg.accountId, own);
+	}
 	return {
-		days: [...new Set(legs.map((l) => dayOf(l.date)))],
+		days: [
+			...new Set([...byAccount.values()].flatMap((l) => l.map((x) => x.day))),
+		],
 		onTop(accountId, type, held, day) {
+			const heldDay = held ? dayOf(held.date) : "";
 			let sum = dec(0);
-			for (const leg of legs) {
-				const legDay = dayOf(leg.date);
-				if (leg.accountId !== accountId || legDay > day) continue;
-				if (
-					held &&
-					legDay <= dayOf(held.date) &&
-					leg.createdAt <= held.recordedAt
-				)
+			for (const { day: legDay, leg } of byAccount.get(accountId) ?? []) {
+				if (legDay > day) break;
+				if (held && legDay <= heldDay && leg.createdAt <= held.recordedAt)
 					continue;
 				sum = sum.add(balanceEffect(type, dec(leg.amount.toString())));
 			}
