@@ -17,6 +17,27 @@
 		"lightInk": false
 	},
 	{
+		"slug": "arq",
+		"title": "Arq",
+		"countries": [
+			"ar",
+			"br",
+			"co",
+			"mx",
+			"us"
+		],
+		"aliases": [
+			"DolarApp",
+			"Arq Finance",
+			"Dolar App"
+		],
+		"kind": "fintech",
+		"sourceUrl": "https://www.arqfinance.com/",
+		"license": "Official site asset; trademark of Arq (DolarApp Inc.); used to identify the user's account (nominative use)",
+		"darkInk": false,
+		"lightInk": true
+	},
+	{
 		"slug": "banamex",
 		"title": "Banamex",
 		"countries": [
@@ -208,6 +229,23 @@
 		"lightInk": false
 	},
 	{
+		"slug": "bankofamerica",
+		"title": "Bank of America",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"BofA",
+			"BoA",
+			"Merrill"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bank_of_America_2018_logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
 		"slug": "bankofcommunications",
 		"title": "Bank of Communications",
 		"countries": [
@@ -363,7 +401,8 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Capital_One_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
-		"darkInk": true,
+		"edited": "letters removed, swoosh kept, owner request",
+		"darkInk": false,
 		"lightInk": false
 	},
 	{
@@ -472,8 +511,9 @@
 			"Fidelity"
 		],
 		"kind": "broker",
-		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Fidelity_2011-09-12.svg",
-		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"sourceUrl": "https://www.fidelity.com/",
+		"license": "Official site asset; trademark of Fidelity Investments (FMR LLC); used to identify the user's account (nominative use)",
+		"edited": "fill #FFFFFE set to Fidelity's brand green #368727",
 		"darkInk": false,
 		"lightInk": false
 	},
@@ -609,6 +649,29 @@
 		"lightInk": false
 	},
 	{
+		"slug": "mercadopago",
+		"title": "Mercado Pago",
+		"countries": [
+			"ar",
+			"br",
+			"mx",
+			"co",
+			"cl",
+			"pe",
+			"uy"
+		],
+		"aliases": [
+			"MercadoPago",
+			"MP",
+			"Mercado Libre wallet"
+		],
+		"kind": "wallet",
+		"sourceUrl": "https://www.mercadopago.com.ar/",
+		"license": "Official site asset; trademark of Mercado Pago (MercadoLibre); used to identify the user's account (nominative use)",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
 		"slug": "mufg",
 		"title": "MUFG",
 		"countries": [
@@ -669,6 +732,22 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:PayPay_Bank_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "peanut",
+		"title": "Peanut",
+		"countries": [],
+		"aliases": [
+			"Peanut wallet",
+			"peanut.me",
+			"Peanut Protocol",
+			"Squirrel Labs"
+		],
+		"kind": "wallet",
+		"sourceUrl": "https://peanut.me/",
+		"license": "Official site asset; trademark of Squirrel Labs (Peanut); used to identify the user's account (nominative use)",
 		"darkInk": false,
 		"lightInk": false
 	},
@@ -946,6 +1025,21 @@
 		"aliases": [],
 		"kind": "broker",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Wealthfront_Logo.svg",
+		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkInk": false,
+		"lightInk": false
+	},
+	{
+		"slug": "wellsfargo",
+		"title": "Wells Fargo",
+		"countries": [
+			"us"
+		],
+		"aliases": [
+			"Wells Fargo Bank"
+		],
+		"kind": "bank",
+		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Wells_Fargo_Logo_(2020).svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
 		"darkInk": false,
 		"lightInk": false
