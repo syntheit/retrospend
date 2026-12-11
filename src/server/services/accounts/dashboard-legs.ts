@@ -17,7 +17,7 @@ interface Held {
 }
 
 export interface DashboardLegs {
-	/** Days with a leg on or after `since`, so the chart has a point there. */
+	/** Days with a leg, so the chart has a point there. */
 	readonly days: readonly string[];
 	/** Stored-balance change of the legs on top of `held` by the end of `day`. */
 	onTop(
@@ -33,7 +33,6 @@ export interface DashboardLegs {
 export async function loadDashboardLegs(
 	db: PrismaClient,
 	userId: string,
-	since: Date,
 ): Promise<DashboardLegs> {
 	const [legs, switches] = await Promise.all([
 		db.accountLeg.findMany({
@@ -51,21 +50,28 @@ export async function loadDashboardLegs(
 			orderBy: [{ from: "asc" }, { createdAt: "asc" }],
 		}),
 	]);
-	const sinceDay = dayOf(since);
+	// Each leg's day is worked out once, and legs are grouped by account
+	// (still oldest first), so a day's sum walks only that account's legs.
+	const byAccount = new Map<
+		string,
+		{ day: string; leg: (typeof legs)[number] }[]
+	>();
+	for (const leg of legs) {
+		if (!leg.accountId) continue;
+		const own = byAccount.get(leg.accountId) ?? [];
+		own.push({ day: dayOf(leg.date), leg });
+		byAccount.set(leg.accountId, own);
+	}
 	return {
-		days: [...new Set(legs.map((l) => dayOf(l.date)))].filter(
-			(d) => d >= sinceDay,
-		),
+		days: [
+			...new Set([...byAccount.values()].flatMap((l) => l.map((x) => x.day))),
+		],
 		onTop(accountId, type, held, day) {
+			const heldDay = held ? dayOf(held.date) : "";
 			let sum = dec(0);
-			for (const leg of legs) {
-				const legDay = dayOf(leg.date);
-				if (leg.accountId !== accountId || legDay > day) continue;
-				if (
-					held &&
-					legDay <= dayOf(held.date) &&
-					leg.createdAt <= held.recordedAt
-				)
+			for (const { day: legDay, leg } of byAccount.get(accountId) ?? []) {
+				if (legDay > day) break;
+				if (held && legDay <= heldDay && leg.createdAt <= held.recordedAt)
 					continue;
 				sum = sum.add(balanceEffect(type, dec(leg.amount.toString())));
 			}

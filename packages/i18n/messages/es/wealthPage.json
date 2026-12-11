@@ -6,10 +6,19 @@
 		"1M": "1M",
 		"3M": "3M",
 		"6M": "6M",
-		"1Y": "1Y"
+		"1Y": "1Y",
+		"3Y": "3Y",
+		"All": "Todo"
 	},
 	"emptyTrend": "Añade una cuenta para ver tu evolución.",
-	"in30Days": "en 30 días",
+	"changeIn": {
+		"1M": "en 30 días",
+		"3M": "en 3 meses",
+		"6M": "en 6 meses",
+		"1Y": "en 1 año",
+		"3Y": "en 3 años"
+	},
+	"since": "desde el {date}",
 	"assetsByGroup": "Activos por grupo",
 	"groups": {
 		"cash": "Efectivo y bancos",

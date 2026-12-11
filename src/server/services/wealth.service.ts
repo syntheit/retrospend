@@ -170,48 +170,18 @@ export class WealthService {
 			closedAssets.map((a) => [a.id, dayString(a.closedAt)]),
 		);
 
-		const oneYearAgo = new Date(today);
-		oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-		const oneYearAgoStr = dayString(oneYearAgo);
-
-		// History reconstruction optimization
+		// The whole history: the page's longest range (All) starts at the
+		// first snapshot.
 		const snapshots = await db.assetSnapshot.findMany({
-			where: {
-				account: { userId: userId },
-				date: { gte: oneYearAgo },
-			},
+			where: { account: { userId: userId } },
 			orderBy: { date: "asc" },
 		});
-		const legs = await loadDashboardLegs(db, userId, oneYearAgo);
-
-		// Latest point before one year ago for each account that still counts
-		// in that window (an account closed before it never shows).
-		const initialPoints = await Promise.all(
-			allAssets
-				.filter((a) => (closedFrom.get(a.id) ?? "9999-12-31") > oneYearAgoStr)
-				.map((a) =>
-					db.assetSnapshot.findFirst({
-						where: { accountId: a.id, date: { lt: oneYearAgo } },
-						orderBy: { date: "desc" },
-						select: {
-							accountId: true,
-							balanceInUSD: true,
-							balance: true,
-							currency: true,
-							type: true,
-							exchangeRateType: true,
-							date: true,
-							recordedAt: true,
-						},
-					}),
-				),
-		);
+		const legs = await loadDashboardLegs(db, userId);
 
 		// One rate query per currency; per-date picks happen in memory.
 		const rateFor = await findExchangeRatesForDates(db, [
 			...allAssets.map((a) => a.currency),
 			...snapshots.flatMap((s) => (s.currency ? [s.currency] : [])),
-			...initialPoints.flatMap((p) => (p?.currency ? [p.currency] : [])),
 			targetCurrency,
 		]);
 
@@ -285,9 +255,6 @@ export class WealthService {
 			const asset = assetMap.get(snap.accountId);
 			if (asset) held.set(snap.accountId, heldSnapshot(snap, asset));
 		};
-		for (const initial of initialPoints) {
-			if (initial) hold(initial);
-		}
 
 		const snapshotsByDate = new Map<string, typeof snapshots>();
 		for (const s of snapshots) {
@@ -313,6 +280,9 @@ export class WealthService {
 
 		for (const dateStr of sortedDates) {
 			snapshotsByDate.get(dateStr)?.forEach(hold);
+			// Before any account has a snapshot there is nothing to value: no
+			// point (a gap), never a 0 the page would read as a starting balance.
+			if (held.size === 0) continue;
 
 			// Every value on this date uses the rates for this date, both the
 			// asset's own and the target currency's.
@@ -427,25 +397,12 @@ export class WealthService {
 			});
 		}
 
-		const thirtyDaysAgo = new Date(today);
-		thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-		const thirtyDaysAgoStr = thirtyDaysAgo.toISOString().split("T")[0] ?? "";
-
-		const entry30DaysAgo = history
-			.filter((h) => h.date <= thirtyDaysAgoStr)
-			.slice(-1)[0];
-
-		// Null when there is no history that old: no baseline, so no change to
-		// show (0 would make the whole net worth look like a 30-day gain).
-		const netWorth30DaysAgo: number | null = entry30DaysAgo?.amount ?? null;
-
 		return {
 			...totals,
 			weightedAPR: toFloat(weightedAPR, 15),
 			assets: assetsWithUSD,
 			history,
 			currency: targetCurrency,
-			netWorth30DaysAgo,
 			/** Currencies with no rate at all; their assets are left out of totals. */
 			missingRateCurrencies: [...missingRateCurrencies],
 			/** Closed accounts: out of every total, still part of the history. */

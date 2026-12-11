@@ -77,20 +77,38 @@ export type WealthShare = {
 	series?: number;
 };
 
-export const RANGES = ["1M", "3M", "6M", "1Y"] as const;
+export const RANGES = ["1M", "3M", "6M", "1Y", "3Y", "All"] as const;
 export type WealthRange = (typeof RANGES)[number];
 
 /** A day's net worth; null before the first snapshot (a gap, never zero). */
 export type WealthPoint = { date: string; value: MoneyValue | null };
+
+/** Net worth today against a baseline day: the amount and its basis (null from zero). */
+export type WealthChange = {
+	amount: MoneyValue;
+	basis: Basis | null;
+	/** ISO date of the baseline: the range's first day, or its first day with a value. */
+	since: string;
+};
+
+/** What a range shows: the series from `from` on, and the change over it. */
+export type WealthRangeView = {
+	/** ISO date of the range's first day. */
+	from: string;
+	/** Null with no value in the range before today. */
+	change: WealthChange | null;
+};
 
 export type WealthView = {
 	home: string;
 	/** ISO date of today on the server. */
 	today: string;
 	netWorth: MoneyValue;
-	/** The change over 30 days; null with no history that old. */
+	/** The change over 30 days (API v1): the 1M change, null with no history that old. */
 	change30: { amount: MoneyValue; basis: Basis | null } | null;
-	series: Record<WealthRange, WealthPoint[]>;
+	/** One point a day, oldest first, ending today; each range is the part from its `from` on. */
+	series: WealthPoint[];
+	ranges: Record<WealthRange, WealthRangeView>;
 	groups: WealthGroup[];
 	closed: WealthAccount[];
 	liquid: MoneyValue;

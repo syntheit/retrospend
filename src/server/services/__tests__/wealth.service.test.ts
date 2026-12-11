@@ -82,6 +82,7 @@ describe("WealthService.resolveExchangeRate", () => {
 describe("WealthService.getDashboardSummary", () => {
 	let db: ReturnType<typeof createMockDb>;
 	let service: WealthService;
+	let findLegs: ReturnType<typeof vi.fn>;
 
 	function asset(overrides: Record<string, unknown>) {
 		return {
@@ -104,8 +105,9 @@ describe("WealthService.getDashboardSummary", () => {
 		db = createMockDb();
 		useRateTable(db);
 		// No money moves and no rate type switches: today's history (M4).
+		findLegs = vi.fn().mockResolvedValue([]);
 		Object.assign(db, {
-			accountLeg: { findMany: vi.fn().mockResolvedValue([]) },
+			accountLeg: { findMany: findLegs },
 			assetRateType: { findMany: vi.fn().mockResolvedValue([]) },
 		});
 		service = new WealthService(db as never);
@@ -236,16 +238,27 @@ describe("WealthService.getDashboardSummary", () => {
 		expect(summary.history.find((h) => h.date === "2026-03-10")!.amount).toBe(42);
 	});
 
-	it("netWorth30DaysAgo is null, not 0, with no history that old", async () => {
-		db.assetAccount.findMany.mockResolvedValue([asset({ balance: 1000 })]);
+	it("a leg dated before the first snapshot gets no history point, not a 0", async () => {
+		db.assetAccount.findMany.mockResolvedValue([asset({ id: "cash", balance: 1000 })]);
+		db.assetSnapshot.findMany.mockResolvedValue([
+			{ accountId: "cash", date: new Date("2026-08-01T00:00:00Z"), balance: 1000, balanceInUSD: 1000 },
+		]);
+		findLegs.mockResolvedValue([
+			{
+				accountId: "cash",
+				amount: -50,
+				date: new Date("2026-03-01T00:00:00Z"),
+				createdAt: new Date("2026-03-01T00:00:00Z"),
+			},
+		]);
 
 		const summary = await service.getDashboardSummary("user-1", "USD");
 
-		expect(summary.totalNetWorth).toBe(1000);
-		expect(summary.netWorth30DaysAgo).toBeNull();
+		expect(summary.history.some((h) => h.date === "2026-03-01")).toBe(false);
+		expect(summary.history[0]?.date).toBe("2026-08-01");
 	});
 
-	it("netWorth30DaysAgo is the last history point at least 30 days old", async () => {
+	it("keeps history older than a year", async () => {
 		db.assetAccount.findMany.mockResolvedValue([asset({ id: "cash", balance: 1000 })]);
 		db.assetSnapshot.findMany.mockResolvedValue([
 			{ accountId: "cash", date: new Date("2020-01-10T00:00:00Z"), balance: 400, balanceInUSD: 400 },
@@ -253,7 +266,9 @@ describe("WealthService.getDashboardSummary", () => {
 
 		const summary = await service.getDashboardSummary("user-1", "USD");
 
-		expect(summary.netWorth30DaysAgo).toBe(400);
+		expect(summary.history.find((h) => h.date === "2020-01-10")?.amount).toBe(400);
+		const query = db.assetSnapshot.findMany.mock.calls[0]?.[0];
+		expect(query?.where).not.toHaveProperty("date");
 	});
 
 	describe("closed accounts", () => {

@@ -84,8 +84,8 @@ export function NetWorthArea({
 	points: AreaPoint[];
 	currency: string;
 	height?: number;
-	/** How the edge labels read: by month ("Oct") or by day ("Oct 21"). */
-	label?: "month" | "day";
+	/** How the edge labels read: by month ("Oct"), by day ("Oct 21") or by year ("Oct 2025"). */
+	label?: "month" | "day" | "year";
 	onScrub?: (point: AreaPoint | null) => void;
 	/** What the line is called when it is not net worth ("Price"). */
 	name?: string;
@@ -103,8 +103,9 @@ export function NetWorthArea({
 	const animate = useChartMotion();
 	const [active, setActive] = useState<number | null>(null);
 	const text = useMoneyText(moneyFormat);
-	const { monthShort, short } = useRowDates();
-	const fmt = label === "month" ? monthShort : short;
+	const { monthShort, monthYear, short } = useRowDates();
+	const fmt =
+		label === "month" ? monthShort : label === "year" ? monthYear : short;
 	const data = useMemo(
 		() =>
 			points.map((p) => ({

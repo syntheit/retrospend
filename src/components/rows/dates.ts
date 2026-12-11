@@ -31,6 +31,10 @@ export function useRowDates(today?: string) {
 			month: (iso: string) => f(iso, "month"),
 			/** "Oct". */
 			monthShort: (iso: string) => f(iso, "monthShort"),
+			/** "Oct 2025". */
+			monthYear: (iso: string) => f(iso, "monthYear"),
+			/** "Oct 21, 2025". */
+			shortYear: (iso: string) => f(iso, "shortYear"),
 		};
 	}, [locale, today, t]);
 }

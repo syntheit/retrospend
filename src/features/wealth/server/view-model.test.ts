@@ -34,7 +34,6 @@ const input: Input = {
 	dashboard: {
 		totalNetWorth: 8961500,
 		totalLiquidAssets: 5247500,
-		netWorth30DaysAgo: 8500000,
 		history: [
 			{ date: "2026-08-01", amount: 8000000 },
 			{ date: "2026-09-01", amount: 8500000 },
@@ -145,8 +144,12 @@ describe("buildWealthView", () => {
 		]);
 	});
 
+	/** The part of the series a range shows. */
+	const part = (v: typeof view, range: keyof typeof view.ranges) =>
+		v.series.filter((p) => p.date >= v.ranges[range].from);
+
 	it("one point per day, the balance held that day", () => {
-		const m = view.series["1M"].map((p) => [p.date, p.value?.minor ?? null]);
+		const m = part(view, "1M").map((p) => [p.date, p.value?.minor ?? null]);
 		// 2026-09-22 to 2026-10-22, both ends in: 31 days.
 		expect(m).toHaveLength(31);
 		expect(m[0]).toEqual(["2026-09-22", 850000000]);
@@ -157,35 +160,81 @@ describe("buildWealthView", () => {
 	});
 
 	it("days before the first balance are gaps, so the axis keeps its length", () => {
-		const q = view.series["3M"];
+		const q = part(view, "3M");
 		// 91 days back is 2026-07-23: 92 days in all, 9 of them before 2026-08-01.
 		expect(q).toHaveLength(92);
 		expect(q[0]).toEqual({ date: "2026-07-23", value: null });
 		expect(q[8]?.value).toBeNull();
 		expect(q[9]).toEqual({ date: "2026-08-01", value: ars(800000000) });
-		expect(view.series["6M"]).toHaveLength(183);
+		expect(part(view, "6M")).toHaveLength(183);
 	});
 
-	it("1Y: one point a week, ending today", () => {
-		const y = view.series["1Y"];
-		// 2025-10-22 back to 2026-10-22 is 365 days: 53 weekly points.
-		expect(y).toHaveLength(53);
+	it("1Y and 3Y: one point a day, ending today", () => {
+		const y = part(view, "1Y");
+		// 2025-10-22 to 2026-10-22: 366 days.
+		expect(y).toHaveLength(366);
+		expect(y[0]?.date).toBe("2025-10-22");
 		expect(y.at(-1)).toEqual({ date: "2026-10-22", value: ars(896150000) });
-		const filled = y.flatMap((p) => (p.value ? [[p.date, p.value.minor]] : []));
-		expect(filled).toEqual([
-			["2026-08-06", 800000000],
-			["2026-08-13", 800000000],
-			["2026-08-20", 800000000],
-			["2026-08-27", 800000000],
-			["2026-09-03", 850000000],
-			["2026-09-10", 850000000],
-			["2026-09-17", 850000000],
-			["2026-09-24", 850000000],
-			["2026-10-01", 870000000],
-			["2026-10-08", 870000000],
-			["2026-10-15", 870000000],
-			["2026-10-22", 896150000],
-		]);
+		// 2026-08-01 is day 283 of the year shown (Oct 22 + 283 days).
+		expect(y[282]?.value).toBeNull();
+		expect(y[283]).toEqual({ date: "2026-08-01", value: ars(800000000) });
+		expect(y[284]).toEqual({ date: "2026-08-02", value: ars(800000000) });
+		// 1095 days back is 2023-10-23 (2024 has Feb 29): 1096 days, the whole series.
+		expect(view.ranges["3Y"].from).toBe("2023-10-23");
+		expect(part(view, "3Y")).toHaveLength(1096);
+		expect(view.series).toHaveLength(1096);
+		for (let i = 1; i < view.series.length; i++) {
+			const gap =
+				Date.parse(view.series[i]?.date ?? "") -
+				Date.parse(view.series[i - 1]?.date ?? "");
+			expect(gap).toBe(86_400_000);
+		}
+	});
+
+	it("All starts at the first balance", () => {
+		expect(view.ranges.All.from).toBe("2026-08-01");
+		expect(part(view, "All")).toHaveLength(83);
+	});
+
+	it("each range's change is from its first day, or its first balance", () => {
+		const c = (r: keyof typeof view.ranges) => view.ranges[r].change;
+		// 461,500 on 8,500,000 is 5.429%.
+		expect(c("1M")).toEqual({
+			amount: ars(46150000),
+			basis: 543,
+			since: "2026-09-22",
+		});
+		// History starts 2026-08-01, inside 3M: 961,500 on 8,000,000 is 12.01875%.
+		const sinceFirst = {
+			amount: ars(96150000),
+			basis: 1202,
+			since: "2026-08-01",
+		};
+		expect(c("3M")).toEqual(sinceFirst);
+		expect(c("6M")).toEqual(sinceFirst);
+		expect(c("1Y")).toEqual(sinceFirst);
+		expect(c("3Y")).toEqual(sinceFirst);
+		expect(c("All")).toEqual(sinceFirst);
+	});
+
+	it("history older than 3Y: the series and All reach back to it", () => {
+		const v = buildWealthView({
+			...input,
+			dashboard: {
+				...input.dashboard,
+				history: [
+					{ date: "2020-01-10", amount: 100000 },
+					{ date: "2026-10-22", amount: 8961500 },
+				],
+			},
+		});
+		expect(v.series[0]).toEqual({ date: "2020-01-10", value: ars(10000000) });
+		expect(v.ranges.All.from).toBe("2020-01-10");
+		// 8,861,500 on 100,000 is 8861.5%; 3Y holds the 2020 balance on its first day.
+		const since2020 = { amount: ars(886150000), basis: 886150 };
+		expect(v.ranges.All.change).toEqual({ ...since2020, since: "2020-01-10" });
+		expect(v.ranges["3Y"].change).toEqual({ ...since2020, since: "2023-10-23" });
+		expect(v.change30).toEqual(since2020);
 	});
 
 	it("runway: liquid assets over the average month, one decimal", () => {
@@ -276,11 +325,55 @@ describe("buildWealthView", () => {
 		expect(c?.icon).toBeNull();
 	});
 
-	it("no 30-day baseline: no change", () => {
-		const v = buildWealthView({
-			...input,
-			dashboard: { ...input.dashboard, netWorth30DaysAgo: null },
+	const withHistory = (history: Input["dashboard"]["history"]) =>
+		buildWealthView({ ...input, dashboard: { ...input.dashboard, history } });
+
+	it("no balance before today: no change in any range", () => {
+		const v = withHistory([{ date: "2026-10-22", amount: 8961500 }]);
+		expect(v.change30).toBeNull();
+		for (const r of Object.values(v.ranges)) expect(r.change).toBeNull();
+	});
+
+	it("history younger than 30 days: 1M is since its first balance, no 30-day change", () => {
+		const v = withHistory([
+			{ date: "2026-10-10", amount: 8900000 },
+			{ date: "2026-10-22", amount: 8961500 },
+		]);
+		// 61,500 on 8,900,000 is 0.691%.
+		expect(v.ranges["1M"].change).toEqual({
+			amount: ars(6150000),
+			basis: 69,
+			since: "2026-10-10",
 		});
 		expect(v.change30).toBeNull();
+	});
+
+	it("a gap on the first day: the change is from the first day with a value", () => {
+		const v = withHistory([
+			{ date: "2026-09-01", amount: null },
+			{ date: "2026-10-01", amount: 8700000 },
+			{ date: "2026-10-22", amount: 8961500 },
+		]);
+		// 261,500 on 8,700,000 is 3.0057%.
+		expect(v.ranges["1M"].change).toEqual({
+			amount: ars(26150000),
+			basis: 301,
+			since: "2026-10-01",
+		});
+		expect(v.change30).toBeNull();
+	});
+
+	it("from zero there is no percent; from a debt it is over the debt's size", () => {
+		const zero = withHistory([
+			{ date: "2026-09-01", amount: 0 },
+			{ date: "2026-10-22", amount: 8961500 },
+		]);
+		expect(zero.change30).toEqual({ amount: ars(896150000), basis: null });
+		const debt = withHistory([
+			{ date: "2026-09-01", amount: -1000000 },
+			{ date: "2026-10-22", amount: 8961500 },
+		]);
+		// 9,961,500 on |-1,000,000| is 996.15%.
+		expect(debt.change30).toEqual({ amount: ars(996150000), basis: 99615 });
 	});
 });
