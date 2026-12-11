@@ -165,31 +165,55 @@ function groups(accounts: WealthAccount[], home: string): WealthGroup[] {
 	});
 }
 
-/** Totals per key over the counted assets (liabilities left out), largest first. */
+/**
+ * The series slot of each asset group: ranked by total, largest first, with
+ * a group at or below zero after every positive one. One owner: the group
+ * list's dot and API v1's groups[].series both read it, so an overdrawn
+ * group keeps a color. Liabilities have no slot (a hollow ring).
+ */
+function withSeries(list: WealthGroup[]): WealthGroup[] {
+	const ranked = list
+		.filter((g) => g.key !== "liabilities")
+		.sort((x, y) => y.total.minor - x.total.minor);
+	return list.map((g) => {
+		const slot = ranked.indexOf(g) + 1;
+		return slot > 0 ? { ...g, series: slot } : g;
+	});
+}
+
+/**
+ * Totals per key over the counted assets (liabilities left out), largest
+ * first. A slice is a key whose total is above zero: one at or below zero
+ * is not shown, and the whole is the sum of the slices, so the shares add
+ * up to 100%. `slotOf` gives a key its series slot (groups only).
+ */
 function shares(
 	assets: WealthAccount[],
 	keyOf: (a: WealthAccount) => string,
 	home: string,
-	withSeries: boolean,
+	slotOf?: (key: string) => number | undefined,
 ): WealthShare[] {
 	const byKey = new Map<string, Money[]>();
 	for (const a of assets) {
 		const v = counted(a);
 		if (v) byKey.set(keyOf(a), [...(byKey.get(keyOf(a)) ?? []), v]);
 	}
-	const whole = sumMoney(
-		assets.flatMap((a) => counted(a) ?? []),
-		home,
-	);
-	return [...byKey.entries()]
+	const slices = [...byKey.entries()]
 		.map(([key, list]) => ({ key, value: sumMoney(list, home) }))
 		.filter((s) => s.value.minor > 0)
-		.sort((x, y) => y.value.minor - x.value.minor)
-		.map((s, i) => ({
+		.sort((x, y) => y.value.minor - x.value.minor);
+	const whole = sumMoney(
+		slices.map((s) => s.value),
+		home,
+	);
+	return slices.map((s) => {
+		const series = slotOf?.(s.key);
+		return {
 			...s,
 			share: shareOf(s.value, whole),
-			...(withSeries ? { series: i + 1 } : {}),
-		}));
+			...(series ? { series } : {}),
+		};
+	});
 }
 
 /**
@@ -250,8 +274,7 @@ function ranges(
 	const firstValued = points.find((p) => p.value !== null)?.date ?? today;
 	const out = {} as Record<WealthRange, WealthRangeView>;
 	for (const range of RANGES) {
-		const from =
-			range === "All" ? firstValued : daysBefore(today, DAYS[range]);
+		const from = range === "All" ? firstValued : daysBefore(today, DAYS[range]);
 		const base = points.find(
 			(p) => p.date >= from && p.date < today && p.value !== null,
 		);
@@ -288,7 +311,14 @@ export function buildWealthView(input: WealthInput): WealthView {
 	const assets = open.filter((a) => a.group !== "liabilities");
 	const netWorth = moneyFromMajor(d.totalNetWorth, home);
 	const liquid = moneyFromMajor(d.totalLiquidAssets, home);
-	const byType = shares(assets, (a) => a.group, home, true);
+	const grouped = withSeries(groups(open, home));
+	const slots = new Map(grouped.map((g) => [g.key as string, g.series]));
+	const byType = shares(
+		assets,
+		(a) => a.group,
+		home,
+		(key) => slots.get(key),
+	);
 	const points = series(d.history, input.today, home);
 	const byRange = ranges(points, netWorth, input.today);
 	return {
@@ -298,7 +328,7 @@ export function buildWealthView(input: WealthInput): WealthView {
 		change30: change30(byRange["1M"]),
 		series: points,
 		ranges: byRange,
-		groups: groups(open, home),
+		groups: grouped,
 		closed: d.closedAssets.map((c) => {
 			const info = TYPE_INFO[c.type];
 			const amount = moneyFromMajor(c.balance, c.currency);
@@ -327,12 +357,11 @@ export function buildWealthView(input: WealthInput): WealthView {
 		allocation: byType,
 		breakdown: {
 			byType,
-			byCurrency: shares(assets, (a) => a.amount.currency, home, false),
+			byCurrency: shares(assets, (a) => a.amount.currency, home),
 			byLiquidity: shares(
 				assets,
 				(a) => (a.liquid ? "liquid" : "illiquid"),
 				home,
-				false,
 			),
 		},
 		missingRates: open.filter((a) => a.home === null).length,

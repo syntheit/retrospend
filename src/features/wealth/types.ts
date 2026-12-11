@@ -66,6 +66,8 @@ export type WealthGroup = {
 	/** Sum of the group's home values; accounts without a rate are left out. */
 	total: MoneyValue;
 	accounts: WealthAccount[];
+	/** Series slot of an asset group, largest total first, at or below zero last; none for liabilities. */
+	series?: number;
 };
 
 /** One slice of a breakdown: a group key, a currency code or "liquid"/"illiquid". */
@@ -73,7 +75,7 @@ export type WealthShare = {
 	key: string;
 	value: MoneyValue;
 	share: Basis;
-	/** Series slot (groups only), largest first. */
+	/** Series slot (groups only): the group's own, as in WealthGroup. */
 	series?: number;
 };
 

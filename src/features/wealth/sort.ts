@@ -18,14 +18,18 @@ export type WealthSort = (typeof WEALTH_SORTS)[number];
 
 export const DEFAULT_SORT: WealthSort = "value";
 
-/** What the account counts for: its home value by size (a debt by what is owed); no rate is null. */
+/**
+ * What the account counts for: its signed home value (an overdrawn asset
+ * sorts below an empty one), a debt by what is owed; no rate is null.
+ */
 function facts(a: WealthAccount): SortFacts {
 	const v = a.home === undefined ? a.amount : a.home;
 	return {
 		id: a.id,
 		name: a.name,
 		type: a.type,
-		size: v === null ? null : Math.abs(v.minor),
+		size:
+			v === null ? null : a.kind === "liability" ? Math.abs(v.minor) : v.minor,
 		updated: a.updated,
 	};
 }

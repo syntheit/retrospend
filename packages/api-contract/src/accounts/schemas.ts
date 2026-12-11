@@ -360,17 +360,17 @@ export const wealthSummarySchema = z
 				key: wealthGroupKeySchema,
 				/** Sum of the group's home values; liabilities are negative; an account with no rate is left out. */
 				total: moneySchema,
-				/** The allocation color slot; null for liabilities, which are not part of the bar. */
+				/** The group's color slot: ranked by total, largest first, a group at or below zero after the positive ones; null for liabilities, which are not part of the bar. */
 				series: z.int().min(1).nullable(),
 			}),
 		),
-		/** What you own by group (liabilities left out), largest first. */
+		/** What you own by group (liabilities left out), largest first. Only groups with a total above zero are slices, and shares are of the slices' sum, so a group at or below zero is not listed. */
 		allocation: z.array(
 			z.object({
 				key: wealthGroupKeySchema,
 				/** The group's counted value in the home currency. */
 				value: moneySchema,
-				/** Its share of everything counted, in basis points (2500 = 25%). */
+				/** Its share of the slices' sum, in basis points (2500 = 25%). */
 				share: z.int().min(0).max(10_000),
 				/** The chart color slot, 1 for the largest. */
 				series: z.int().min(1),

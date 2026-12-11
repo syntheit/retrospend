@@ -37,7 +37,6 @@ export async function wealthSummary(caller: Caller) {
 		ratesUpdated: null,
 		hideAmounts: false,
 	});
-	const slots = new Map(view.allocation.map((s) => [s.key, s.series ?? null]));
 
 	// The figures run in one transaction under RLS: Owed uses raw queries.
 	const { owed, notTracked } = await userTransaction(
@@ -80,7 +79,7 @@ export async function wealthSummary(caller: Caller) {
 		groups: view.groups.map((g) => ({
 			key: g.key,
 			total: g.total,
-			series: slots.get(g.key) ?? null,
+			series: g.series ?? null,
 		})),
 		allocation: view.allocation.map((s) => ({
 			key: s.key as (typeof view.groups)[number]["key"],

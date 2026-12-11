@@ -2524,7 +2524,7 @@
 		},
 		"/accounts/summary": {
 			"get": {
-				"description": "The figures the web Wealth page shows, worked out by the server: group totals, the allocation bar, liquid money, the runway, the 30-day change as a percent, what people owe each other and Not tracked.",
+				"description": "The figures the web Wealth page shows, worked out by the server: group totals, the allocation bar (a slice is a group with a total above zero, so an overdrawn group is left out and the shares add up to 100%; a group still has its color slot in groups), liquid money, the runway, the 30-day change as a percent, what people owe each other and Not tracked.",
 				"operationId": "getWealthSummary",
 				"responses": {
 					"200": {
