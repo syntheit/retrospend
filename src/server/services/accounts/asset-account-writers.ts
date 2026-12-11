@@ -12,6 +12,11 @@ export const WRITERS: Record<string, readonly [number, string]> = {
 		2,
 		"balance-only, trigger rollback",
 	],
+	// Rollback text that clears GLYPH and FLAG icons (an icon is not a version column).
+	"prisma/rollback/20261211100000_account_icon_glyph_flag.sql": [
+		1,
+		"icon only, rollback",
+	],
 	// create, edit, close, reopen (3 updates) and the web delete: M6a
 	"src/server/services/accounts/manage.ts": [5, "device (M6a), delete online"],
 	"src/server/services/accounts/checkpoint.ts": [1, "device (M6a)"],

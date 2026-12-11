@@ -8,6 +8,8 @@
  * move at all).
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CUSTOM_RATE_TYPE } from "@retrospend/domain/rate-booking";
 import { beforeAll, describe, expect, it } from "vitest";
 import { userTransaction } from "~/server/db-tx";
@@ -43,6 +45,7 @@ import { forUser } from "~/server/services/preview";
 import { createTransfer } from "~/server/services/transfers/create.mutation";
 import { deleteTransfer } from "~/server/services/transfers/delete.mutation";
 import { adminDb } from "~/test/pg-harness";
+import { REPO_ROOT } from "~/test/uiRules/paths";
 
 async function world() {
 	const { user, db } = await arsUser();
@@ -126,6 +129,36 @@ const CASES: Record<string, readonly Case[]> = {
 			name: "the leg trigger it restores moves balance only: an income leg",
 			run: async (w) => {
 				await usdIncome(w);
+				return {};
+			},
+		},
+	],
+	"prisma/rollback/20261211100000_account_icon_glyph_flag.sql": [
+		{
+			name: "the rollback that clears glyph and flag icons moves nothing",
+			run: async (w) => {
+				await setAccountIcon(adminDb, w.userId, w.usdA, {
+					kind: "GLYPH",
+					value: "gem",
+				});
+				await setAccountIcon(adminDb, w.userId, w.usdB, {
+					kind: "FLAG",
+					value: "us",
+				});
+				// The snippet's first statement, the one that writes the table.
+				const snippet = readFileSync(
+					join(
+						REPO_ROOT,
+						"prisma/rollback/20261211100000_account_icon_glyph_flag.sql",
+					),
+					"utf8",
+				);
+				const update = snippet.slice(snippet.indexOf("UPDATE"));
+				await adminDb.$executeRawUnsafe(update.slice(0, update.indexOf(";")));
+				const left = await adminDb.assetAccount.count({
+					where: { userId: w.userId, iconKind: { not: null } },
+				});
+				expect(left).toBe(0);
 				return {};
 			},
 		},
