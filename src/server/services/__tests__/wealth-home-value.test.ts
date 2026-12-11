@@ -258,7 +258,7 @@ describe("history with an account no rate can value", () => {
 	it("a gap stays a gap in history instead of a wrong amount", async () => {
 		const { db, service } = setup(rates, [odd]);
 		const old = new Date();
-		old.setDate(old.getDate() - 40);
+		old.setDate(old.getDate() - 400);
 		db.assetSnapshot.findMany.mockResolvedValue([
 			snapshot({ date: old, recordedAt: old, balanceInUSD: null }),
 		]);
