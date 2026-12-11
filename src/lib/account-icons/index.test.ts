@@ -31,10 +31,17 @@ describe("bundled logos", () => {
 		}
 	});
 
-	it("has no Argentine bank logos: Simple Icons does not carry them", () => {
+	it("has no Argentine bank marks among the Simple Icons: the bank logos are files", () => {
 		for (const slug of ["galicia", "santander", "bbva", "macro"]) {
-			expect(brandBySlug(slug)).toBeUndefined();
+			expect(BRANDS.some((b) => b.slug === slug)).toBe(false);
 		}
+		expect(brandBySlug("santander")?.type).toBe("color");
+		expect(brandBySlug("revolut")?.type).toBe("mono");
+	});
+
+	it("ships the payment marks the owner asked for", () => {
+		for (const slug of ["cocos", "lydia", "pix", "stripe", "square", "sumup"])
+			expect(brandBySlug(slug)?.type, slug).toBe("mono");
 	});
 
 	it("has no duplicate slugs", () => {
@@ -49,6 +56,16 @@ describe("isAccountIcon", () => {
 		expect(isAccountIcon("IMAGE", "accounts/abc123-1730000000000.webp")).toBe(
 			true,
 		);
+	});
+
+	it("accepts a full-color logo's slug and reads a removed slug as none", () => {
+		expect(isAccountIcon("BRAND", "bancogalicia")).toBe(true);
+		expect(iconOf({ iconKind: "BRAND", iconValue: "bancogalicia" })).toEqual({
+			kind: "BRAND",
+			value: "bancogalicia",
+		});
+		expect(iconOf({ iconKind: "BRAND", iconValue: "banrisul" })).toBeNull();
+		expect(iconOf({ iconKind: "BRAND", iconValue: "gone-logo" })).toBeNull();
 	});
 
 	it("refuses anything else", () => {

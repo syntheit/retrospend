@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CURRENCY_TO_COUNTRY } from "./currency-country";
 import {
 	countryName,
+	countryUnderFlag,
 	currenciesOfFlag,
 	FLAG_CODES,
 	flagCodeForCurrency,
@@ -73,5 +74,21 @@ describe("countryName", () => {
 	it("an unknown code or locale still answers", () => {
 		expect(countryName("zzz", "en")).toBe("ZZZ");
 		expect(countryName("ar", "not a locale!")).toBe("AR");
+	});
+});
+
+describe("countryUnderFlag", () => {
+	it("is the flag's own country, and every euro country under eu", () => {
+		expect(countryUnderFlag("ar", "ar")).toBe(true);
+		expect(countryUnderFlag("ar", "br")).toBe(false);
+		expect(countryUnderFlag("eu", "fr")).toBe(true);
+		expect(countryUnderFlag("eu", "de")).toBe(true);
+		expect(countryUnderFlag("eu", "eu")).toBe(true);
+	});
+
+	it("leaves out countries that do not use the euro, even in the EU", () => {
+		expect(countryUnderFlag("eu", "pl")).toBe(false);
+		expect(countryUnderFlag("eu", "gb")).toBe(false);
+		expect(countryUnderFlag("us", "fr")).toBe(false);
 	});
 });
