@@ -45,6 +45,7 @@ import { forUser } from "~/server/services/preview";
 import { createTransfer } from "~/server/services/transfers/create.mutation";
 import { deleteTransfer } from "~/server/services/transfers/delete.mutation";
 import { adminDb } from "~/test/pg-harness";
+import { inRolledBackTransaction } from "~/test/rolled-back-sql";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 
 async function world() {
@@ -145,7 +146,8 @@ const CASES: Record<string, readonly Case[]> = {
 					kind: "FLAG",
 					value: "us",
 				});
-				// The snippet's first statement, the one that writes the table.
+				// The whole snippet, in a transaction that is rolled back: the
+				// versions it leaves are read inside it.
 				const snippet = readFileSync(
 					join(
 						REPO_ROOT,
@@ -153,12 +155,24 @@ const CASES: Record<string, readonly Case[]> = {
 					),
 					"utf8",
 				);
-				const update = snippet.slice(snippet.indexOf("UPDATE"));
-				await adminDb.$executeRawUnsafe(update.slice(0, update.indexOf(";")));
-				const left = await adminDb.assetAccount.count({
-					where: { userId: w.userId, iconKind: { not: null } },
+				const ids = [w.usdA, w.usdB];
+				const read = async (client: import("pg").Client) =>
+					(
+						await client.query(
+							`SELECT "id", "version", "iconKind"::text AS kind FROM "asset_account" WHERE "id" = ANY($1) ORDER BY "id"`,
+							[ids],
+						)
+					).rows;
+				await inRolledBackTransaction(async (client) => {
+					const before = await read(client);
+					expect(before.map((r) => r.kind).sort()).toEqual(["FLAG", "GLYPH"]);
+					await client.query(snippet);
+					const after = await read(client);
+					expect(after.map((r) => r.kind)).toEqual([null, null]);
+					expect(after.map((r) => r.version)).toEqual(
+						before.map((r) => r.version),
+					);
 				});
-				expect(left).toBe(0);
 				return {};
 			},
 		},
