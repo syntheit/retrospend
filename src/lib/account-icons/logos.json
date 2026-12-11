@@ -2,6 +2,7 @@
 	{
 		"slug": "ally",
 		"title": "Ally",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -13,12 +14,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Ally_Financial.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/0/00/Ally_Financial.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "arq",
 		"title": "Arq",
+		"format": "svg",
 		"countries": [
 			"ar",
 			"br",
@@ -34,12 +37,14 @@
 		"kind": "fintech",
 		"sourceUrl": "https://www.arqfinance.com/",
 		"license": "Official site asset; trademark of Arq (DolarApp Inc.); used to identify the user's account (nominative use)",
+		"fileUrl": "https://www.arqfinance.com/_astro/logo.D534Oqrz_ZRshG1.svg",
 		"darkInk": false,
 		"lightInk": true
 	},
 	{
 		"slug": "banamex",
 		"title": "Banamex",
+		"format": "svg",
 		"countries": [
 			"mx"
 		],
@@ -50,12 +55,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_de_Banamex.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b8/Logo_de_Banamex.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancoazteca",
 		"title": "Banco Azteca",
+		"format": "svg",
 		"countries": [
 			"mx"
 		],
@@ -65,12 +72,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Azteca.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/0/0c/Logo_Banco_Azteca.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancociudad",
 		"title": "Banco Ciudad",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -81,12 +90,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Ciudad.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/4/4e/Logo_Banco_Ciudad.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "banconacion",
 		"title": "Banco de la Nación Argentina",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -98,12 +109,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_de_la_Nacion_Argentina.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/2/20/Logo_Banco_de_la_Nacion_Argentina.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancodobrasil",
 		"title": "Banco do Brasil",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -113,12 +126,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_do_Brasil_logo.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/f/fb/Banco_do_Brasil_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancofalabella",
 		"title": "Banco Falabella",
+		"format": "svg",
 		"countries": [
 			"cl",
 			"pe",
@@ -131,12 +146,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Falabella_Logo.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/e/e3/Banco_Falabella_Logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancogalicia",
 		"title": "Banco Galicia",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -147,12 +164,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Galicia.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/3/31/Logo_Banco_Galicia.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancohipotecario",
 		"title": "Banco Hipotecario",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -162,12 +181,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Hipotecario.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/0/0c/Logo_Banco_Hipotecario.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancomacro",
 		"title": "Banco Macro",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -177,12 +198,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_macro_logo_azul.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/3/38/Banco_macro_logo_azul.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancoprovincia",
 		"title": "Banco Provincia",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -194,12 +217,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Provincia_isologo_2017.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/d/d9/Banco_Provincia_isologo_2017.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "supervielle",
 		"title": "Banco Supervielle",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -209,12 +234,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Banco_Supervielle.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Logo_Banco_Supervielle.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bancoestado",
 		"title": "BancoEstado",
+		"format": "svg",
 		"countries": [
 			"cl"
 		],
@@ -225,12 +252,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_BancoEstado.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademark}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Logo_BancoEstado.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bankofamerica",
 		"title": "Bank of America",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -242,12 +271,16 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bank_of_America_2018_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkFile": "bankofamerica-dark.svg",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/3/34/Bank_of_America_2018_logo.svg",
+		"edited": "dark file: navy bands set to white for dark backgrounds, as the brand's reversed logo does",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bankofcommunications",
 		"title": "Bank of Communications",
+		"format": "svg",
 		"countries": [
 			"cn"
 		],
@@ -258,12 +291,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bank_of_Communications_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a4/Bank_of_Communications_Logo.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "banorte",
 		"title": "Banorte",
+		"format": "svg",
 		"countries": [
 			"mx"
 		],
@@ -273,12 +308,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_de_Banorte.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademark}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/5/53/Logo_de_Banorte.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "banquepopulaire",
 		"title": "Banque Populaire",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -288,12 +325,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banque_Populaire_2018_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Banque_Populaire_2018_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bci",
 		"title": "Bci",
+		"format": "svg",
 		"countries": [
 			"cl"
 		],
@@ -304,12 +343,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bci_Logotype.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/5/5f/Bci_Logotype.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bmo",
 		"title": "BMO",
+		"format": "svg",
 		"countries": [
 			"ca",
 			"us"
@@ -321,12 +362,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:BMO_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/0/03/BMO_Logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bnz",
 		"title": "BNZ",
+		"format": "svg",
 		"countries": [
 			"nz"
 		],
@@ -336,12 +379,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bank_of_New_Zealand_2008_new_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b8/Bank_of_New_Zealand_2008_new_logo.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "boursobank",
 		"title": "BoursoBank",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -353,12 +398,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_Boursorama_2026.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a5/Logo_Boursorama_2026.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bradesco",
 		"title": "Bradesco",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -368,12 +415,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Bradesco_logo.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Banco_Bradesco_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "c6bank",
 		"title": "C6 Bank",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -383,12 +432,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_C6_Bank.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-logo}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/7/77/Logo_C6_Bank.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "capitalone",
 		"title": "Capital One",
+		"format": "svg",
 		"countries": [
 			"us",
 			"ca",
@@ -401,6 +452,7 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Capital_One_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/9/98/Capital_One_logo.svg",
 		"edited": "letters and the lower swoosh tail removed, arc kept, owner request",
 		"darkInk": false,
 		"lightInk": false
@@ -408,6 +460,7 @@
 	{
 		"slug": "charlesschwab",
 		"title": "Charles Schwab",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -417,12 +470,14 @@
 		"kind": "broker",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Charles_Schwab_Corporation_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/4/4b/Charles_Schwab_Corporation_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "citi",
 		"title": "Citi",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -433,12 +488,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Citi.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/1/1b/Citi.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "citizens",
 		"title": "Citizens",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -449,12 +506,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Citizens_Financial_Group_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Citizens_Financial_Group_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "commonwealthbank",
 		"title": "Commonwealth Bank",
+		"format": "svg",
 		"countries": [
 			"au"
 		],
@@ -466,12 +525,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Commonwealth_Bank_Logo.svg",
 		"license": "Wikimedia Commons PD-textlogo (public domain, trademarked); copy taken from thesvg (glincker/thesvg@b115a17, public/icons/commonwealth-bank/default.svg), whose entry names this Commons file as its source",
+		"fileUrl": "https://raw.githubusercontent.com/glincker/thesvg/b115a17b69ff4a0c829f5180073496ef17661f22/public/icons/commonwealth-bank/default.svg",
 		"darkInk": false,
 		"lightInk": true
 	},
 	{
 		"slug": "creditmutuel",
 		"title": "Crédit Mutuel",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -482,12 +543,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Crédit_Mutuel_2022_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/2/28/Cr%C3%A9dit_Mutuel_2022_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "desjardins",
 		"title": "Desjardins",
+		"format": "svg",
 		"countries": [
 			"ca"
 		],
@@ -498,12 +561,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Desjardins_Group_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/9/9d/Desjardins_Group_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "fidelity",
 		"title": "Fidelity Investments",
+		"format": "png",
 		"countries": [
 			"us"
 		],
@@ -511,15 +576,16 @@
 			"Fidelity"
 		],
 		"kind": "broker",
-		"sourceUrl": "https://www.fidelity.com/",
-		"license": "Official site asset; trademark of Fidelity Investments (FMR LLC); used to identify the user's account (nominative use)",
-		"edited": "fill #FFFFFE set to Fidelity's brand green #368727",
+		"sourceUrl": "https://apps.apple.com/us/app/fidelity-investments/id348177453",
+		"license": "Official app icon; trademark of FMR LLC; used to identify the user's account (nominative use)",
+		"fileUrl": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/21/aa/7a/21aa7abe-7929-6fa2-9b3b-39077fcc2b0c/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/1024x1024bb.png",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "fifththird",
 		"title": "Fifth Third Bank",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -531,12 +597,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Fifth_Third_Bank_logo_(2007,_horizontal).svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b9/Fifth_Third_Bank_logo_%282007%2C_horizontal%29.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "huntington",
 		"title": "Huntington",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -547,12 +615,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Huntington_Bancshares_Inc._logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/c/ca/Huntington_Bancshares_Inc._logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "icbc",
 		"title": "ICBC",
+		"format": "svg",
 		"countries": [
 			"cn"
 		],
@@ -562,12 +632,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:ICBC_China_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/3/3f/ICBC_China_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "itau",
 		"title": "Itaú",
+		"format": "svg",
 		"countries": [
 			"br",
 			"ar",
@@ -584,12 +656,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Itaú_logo.svg",
 		"license": "Wikimedia Commons: Public domain ({{Logo}}, {{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Banco_Ita%C3%BA_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "kiwibank",
 		"title": "Kiwibank",
+		"format": "svg",
 		"countries": [
 			"nz"
 		],
@@ -599,12 +673,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Kiwibank_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Kiwibank_Logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "labanquepostale",
 		"title": "La Banque Postale",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -614,12 +690,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo_La_Banque_postale_2022.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Logo_La_Banque_postale_2022.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "lcl",
 		"title": "LCL",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -630,12 +708,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:LCL_banque_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/e/e1/LCL_banque_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "lendingclub",
 		"title": "LendingClub",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -645,12 +725,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:LendingClub_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/0/01/LendingClub_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "mercadopago",
 		"title": "Mercado Pago",
+		"format": "svg",
 		"countries": [
 			"ar",
 			"br",
@@ -668,12 +750,14 @@
 		"kind": "wallet",
 		"sourceUrl": "https://www.mercadopago.com.ar/",
 		"license": "Official site asset; trademark of Mercado Pago (MercadoLibre); used to identify the user's account (nominative use)",
+		"fileUrl": "https://http2.mlstatic.com/frontend-assets/mp-web-navigation/ui-navigation/7.9.0/mercadopago/favicon.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "mufg",
 		"title": "MUFG",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -685,12 +769,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Mitsubishi_UFJ_Financial_Group.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Mitsubishi_UFJ_Financial_Group.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "natwest",
 		"title": "NatWest",
+		"format": "svg",
 		"countries": [
 			"gb"
 		],
@@ -701,12 +787,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Natwest_2014_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/8/8e/Natwest_2014_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "navyfederal",
 		"title": "Navy Federal Credit Union",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -717,12 +805,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Navy_Federal_Credit_Union_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-simple}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/3/3c/Navy_Federal_Credit_Union_Logo.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "paypaybank",
 		"title": "PayPay Bank",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -732,12 +822,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:PayPay_Bank_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/1/1c/PayPay_Bank_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "peanut",
 		"title": "Peanut",
+		"format": "svg",
 		"countries": [],
 		"aliases": [
 			"Peanut wallet",
@@ -748,12 +840,14 @@
 		"kind": "wallet",
 		"sourceUrl": "https://peanut.me/",
 		"license": "Official site asset; trademark of Squirrel Labs (Peanut); used to identify the user's account (nominative use)",
+		"fileUrl": "https://peanut.me/_next/static/media/logo.42644c28.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "questrade",
 		"title": "Questrade",
+		"format": "svg",
 		"countries": [
 			"ca"
 		],
@@ -761,12 +855,14 @@
 		"kind": "broker",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Questrade_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/d/d9/Questrade_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "regions",
 		"title": "Regions Bank",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -777,12 +873,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Regions_Financial_Corp_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/9/93/Regions_Financial_Corp_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "santander",
 		"title": "Santander",
+		"format": "svg",
 		"countries": [
 			"ar",
 			"br",
@@ -809,12 +907,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Banco_Santander_Logotipo.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b8/Banco_Santander_Logotipo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "sbisecurities",
 		"title": "SBI Securities",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -825,12 +925,14 @@
 		"kind": "broker",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:SBI_SECURITIES_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/8/82/SBI_SECURITIES_Logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "sbishinsei",
 		"title": "SBI Shinsei Bank",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -841,12 +943,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:SBI_Shinsei_Bank_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/5/51/SBI_Shinsei_Bank_Logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "sicoob",
 		"title": "Sicoob",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -856,12 +960,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_do_Sicoob.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademark}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/5/59/Logotipo_do_Sicoob.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "sicredi",
 		"title": "Sicredi",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -869,12 +975,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_do_Sicredi_(2016).svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/2/2c/Logotipo_do_Sicredi_%282016%29.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "societegenerale",
 		"title": "Société Générale",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -885,12 +993,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logo-SG-Société-Générale.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Logo-SG-Soci%C3%A9t%C3%A9-G%C3%A9n%C3%A9rale.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "sonybank",
 		"title": "Sony Bank",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -898,12 +1008,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Sony_Bank_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/c/cc/Sony_Bank_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "stori",
 		"title": "Stori",
+		"format": "svg",
 		"countries": [
 			"mx"
 		],
@@ -913,12 +1025,14 @@
 		"kind": "fintech",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Stori_Logo_2023.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b0/Stori_Logo_2023.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "td",
 		"title": "TD",
+		"format": "svg",
 		"countries": [
 			"ca",
 			"us"
@@ -932,12 +1046,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Toronto-Dominion_Bank_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-ineligible}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a4/Toronto-Dominion_Bank_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "truist",
 		"title": "Truist",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -949,12 +1065,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Truist_Financial_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/8/8b/Truist_Financial_logo.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "tsbnz",
 		"title": "TSB Bank",
+		"format": "svg",
 		"countries": [
 			"nz"
 		],
@@ -965,12 +1083,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:TSB_(New_Zealand)_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/5/5d/TSB_%28New_Zealand%29_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "usbank",
 		"title": "U.S. Bank",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -981,12 +1101,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:US_Bank_logo_2023_color.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/f/ff/US_Bank_logo_2023_color.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "uala",
 		"title": "Ualá",
+		"format": "svg",
 		"countries": [
 			"ar",
 			"mx",
@@ -998,12 +1120,14 @@
 		"kind": "fintech",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_de_Ualá.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}}, {{Trademarked}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/4/4a/Logotipo_de_Ual%C3%A1.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "unionpay",
 		"title": "UnionPay",
+		"format": "svg",
 		"countries": [
 			"cn"
 		],
@@ -1013,12 +1137,14 @@
 		"kind": "card",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:UnionPay_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-shape}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/1/1b/UnionPay_logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "wealthfront",
 		"title": "Wealthfront",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -1026,12 +1152,14 @@
 		"kind": "broker",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Wealthfront_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/6/69/Wealthfront_Logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "wellsfargo",
 		"title": "Wells Fargo",
+		"format": "png",
 		"countries": [
 			"us"
 		],
@@ -1039,14 +1167,16 @@
 			"Wells Fargo Bank"
 		],
 		"kind": "bank",
-		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Wells_Fargo_Logo_(2020).svg",
-		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"sourceUrl": "https://www.wellsfargo.com/",
+		"license": "Official site icon; trademark of Wells Fargo; used to identify the user's account (nominative use)",
+		"fileUrl": "https://www17.wellsfargomedia.com/assets/images/icons/icon-hires_192x192.png",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "westpac",
 		"title": "Westpac",
+		"format": "svg",
 		"countries": [
 			"au",
 			"nz"
@@ -1058,12 +1188,14 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Westpac_logo.svg",
 		"license": "Wikimedia Commons PD-textlogo (public domain, trademarked); copy taken from thesvg (glincker/thesvg@b115a17, public/icons/westpac/default.svg), whose entry names this Commons file as its source",
+		"fileUrl": "https://raw.githubusercontent.com/glincker/thesvg/b115a17b69ff4a0c829f5180073496ef17661f22/public/icons/westpac/default.svg",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "xp",
 		"title": "XP Investimentos",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -1074,12 +1206,14 @@
 		"kind": "broker",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Logotipo_da_XP_Investimentos.svg",
 		"license": "Wikimedia Commons: Public domain ({{PD-textlogo}})",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/d/d2/Logotipo_da_XP_Investimentos.svg",
 		"darkInk": true,
 		"lightInk": false
 	},
 	{
 		"slug": "zopa",
 		"title": "Zopa",
+		"format": "svg",
 		"countries": [
 			"gb"
 		],
@@ -1089,6 +1223,7 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Zopa_Corporate_Logo.svg",
 		"license": "Public domain per Commons license tag {{PD-logo}}; trademark of its owner, shown only to identify the owner account",
+		"fileUrl": "https://upload.wikimedia.org/wikipedia/commons/c/cf/Zopa_Corporate_Logo.svg",
 		"darkInk": false,
 		"lightInk": false
 	}

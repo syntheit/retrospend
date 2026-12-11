@@ -34,3 +34,22 @@ describe("AccountMark with a full-color logo", () => {
 		expect(sil).not.toContain("hidden dark:block");
 	});
 });
+
+describe("AccountMark with a dark file", () => {
+	it("shows the normal file in the light theme and the dark file in the dark theme", () => {
+		const html = mark("bankofamerica");
+		const imgs = [...html.matchAll(/<img[^>]*>/g)].map((m) => m[0]);
+		expect(imgs).toHaveLength(2);
+		const [light, dark] = imgs as [string, string];
+		expect(light).toContain("bankofamerica.svg");
+		expect(light).toContain("dark:hidden");
+		expect(dark).toContain("bankofamerica-dark.svg");
+		expect(dark).toContain("hidden dark:block");
+	});
+
+	it("draws a PNG logo from its file", () => {
+		expect(mark("wellsfargo")).toContain(
+			"/images/account-logos/wellsfargo.png",
+		);
+	});
+});

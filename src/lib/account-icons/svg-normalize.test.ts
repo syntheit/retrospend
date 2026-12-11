@@ -59,8 +59,11 @@ describe("normalizeSvg", () => {
 			".b{fill:blue} .a:hover{fill:red} .c{fill:blue}",
 			".b{fill:blue} stray .c{fill:blue}",
 		])
-			expect(() =>
-				normalizeSvg(`<svg><style>${css}</style><path class="b" d="${d}"/></svg>`),
+			expect(
+				() =>
+					normalizeSvg(
+						`<svg><style>${css}</style><path class="b" d="${d}"/></svg>`,
+					),
 				css,
 			).toThrow();
 	});

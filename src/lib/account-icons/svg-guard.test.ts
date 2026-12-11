@@ -9,30 +9,40 @@ import {
 	REFUSED_ELEMENTS,
 } from "./svg-guard";
 
-const FOLDERS = ["public/images/account-logos", "public/images/flags"];
+/** The folders and the file kinds each may hold: the logos are also PNGs (png-guard.test.ts). */
+const FOLDERS: [folder: string, extensions: string][] = [
+	["public/images/account-logos", "svg|png"],
+	["public/images/flags", "svg"],
+];
 
 const svg = (inner: string, attrs = "") =>
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"${attrs}>${inner}</svg>`;
 
 describe("the files served from public/images", () => {
-	for (const folder of FOLDERS) {
+	for (const [folder, extensions] of FOLDERS) {
 		const dir = join(REPO_ROOT, folder);
 
-		it(`hold only regular lower case .svg files, no folders: ${folder}`, () => {
+		it(`hold only regular lower case ${extensions.replace("|", " or ")} files, no folders: ${folder}`, () => {
 			const entries = readdirSync(dir, { withFileTypes: true });
 			expect(entries.length).toBeGreaterThan(50);
 			const odd = entries
-				.filter((e) => !e.isFile() || !/^[a-z0-9_-]+\.svg$/.test(e.name))
+				.filter(
+					(e) =>
+						!e.isFile() ||
+						!new RegExp(`^[a-z0-9_-]+\\.(${extensions})$`).test(e.name),
+				)
 				.map((e) => e.name);
 			expect(odd).toEqual([]);
 		});
 
 		it(`pass the SVG guard: ${folder}`, () => {
-			const refused = readdirSync(dir).flatMap((f) =>
-				checkSvg(readFileSync(join(dir, f), "utf8")).map(
-					(why) => `${f}: ${why}`,
-				),
-			);
+			const refused = readdirSync(dir)
+				.filter((f) => f.endsWith(".svg"))
+				.flatMap((f) =>
+					checkSvg(readFileSync(join(dir, f), "utf8")).map(
+						(why) => `${f}: ${why}`,
+					),
+				);
 			expect(refused).toEqual([]);
 		});
 	}

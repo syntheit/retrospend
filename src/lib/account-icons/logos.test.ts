@@ -21,21 +21,32 @@ const titles = (home: string, n: number) =>
 describe("the full-color logo set", () => {
 	it("has a file for every row and a row for every file", () => {
 		// Every entry counts, so a stray file or folder breaks the agreement.
-		const files = readdirSync(DIR)
-			.map((f) => f.replace(/\.svg$/, ""))
-			.sort();
+		const files = readdirSync(DIR).sort();
 		expect(files.length).toBeGreaterThan(50);
-		expect(LOGOS.map((l) => l.slug).sort()).toEqual(files);
-		for (const l of LOGOS)
-			expect(existsSync(join(DIR, `${l.slug}.svg`))).toBe(true);
+		const expected = LOGOS.flatMap((l) => [
+			`${l.slug}.${l.format}`,
+			...(l.darkFile ? [l.darkFile] : []),
+		]).sort();
+		expect(expected).toEqual(files);
+		for (const f of expected) expect(existsSync(join(DIR, f))).toBe(true);
 	});
 
-	it("names a source and a license for every logo, and only countries that have a flag", () => {
+	it("names each file by its slug: a format of svg or png, a dark file only as <slug>-dark.svg", () => {
+		for (const l of LOGOS) {
+			expect(["svg", "png"], l.slug).toContain(l.format);
+			if (l.darkFile !== undefined)
+				expect(l.darkFile).toBe(`${l.slug}-dark.svg`);
+		}
+	});
+
+	it("names a source, a file address and a license for every logo, and only countries that have a flag", () => {
 		for (const l of LOGOS) {
 			expect(l.sourceUrl, l.slug).toMatch(/^https:\/\/\S+$/);
 			expect(l.license.length, l.slug).toBeGreaterThan(10);
 			expect(l.title, l.slug).not.toBe("");
-			if (l.edited !== undefined) expect(l.edited.length, l.slug).toBeGreaterThan(10);
+			expect(l.fileUrl, l.slug).toMatch(/^https:\/\/\S+$/);
+			if (l.edited !== undefined)
+				expect(l.edited.length, l.slug).toBeGreaterThan(10);
 			for (const c of l.countries) expect(FLAG_CODES, l.slug).toContain(c);
 			expect(typeof l.darkInk, l.slug).toBe("boolean");
 			expect(typeof l.lightInk, l.slug).toBe("boolean");
@@ -57,15 +68,22 @@ describe("the full-color logo set", () => {
 	});
 
 	it("keeps the ink flags the files give, so a replaced file cannot keep stale ones", async () => {
+		const read = (name: string) =>
+			name.endsWith(".png")
+				? readFileSync(join(DIR, name))
+				: readFileSync(join(DIR, name), "utf8");
 		for (const l of LOGOS) {
-			const ink = await inkOf(readFileSync(join(DIR, `${l.slug}.svg`), "utf8"));
+			const main = await inkOf(read(`${l.slug}.${l.format}`));
+			// The dark theme shows the dark file when there is one.
+			const dark = l.darkFile ? await inkOf(read(l.darkFile)) : main;
 			expect({
 				slug: l.slug,
 				darkInk: l.darkInk,
 				lightInk: l.lightInk,
 			}).toEqual({
 				slug: l.slug,
-				...ink,
+				darkInk: dark.darkInk,
+				lightInk: main.lightInk,
 			});
 		}
 	});
@@ -83,6 +101,14 @@ describe("the full-color logo set", () => {
 			darkInk: false,
 			lightInk: true,
 		});
+		expect(brandBySlug("fidelity")).toMatchObject({
+			file: "/images/account-logos/fidelity.png",
+		});
+		expect(brandBySlug("bankofamerica")).toMatchObject({
+			file: "/images/account-logos/bankofamerica.svg",
+			darkFile: "/images/account-logos/bankofamerica-dark.svg",
+		});
+		expect(brandBySlug("ally")).not.toHaveProperty("darkFile");
 		expect(brandBySlug("bancogalicia")).toMatchObject({
 			darkInk: false,
 			lightInk: false,
