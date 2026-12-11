@@ -175,8 +175,7 @@ export const accountIconSchema = z
 	.object({
 		kind: z.enum(ACCOUNT_ICON_KINDS),
 		value: z.string().meta({
-			description:
-				"BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
+			description: `BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: ${ACCOUNT_GLYPHS.slice(0, -1).join(", ")} or ${ACCOUNT_GLYPHS.at(-1)}. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.`,
 		}),
 	})
 	.meta({
