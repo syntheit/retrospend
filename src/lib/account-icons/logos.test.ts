@@ -10,6 +10,7 @@ import {
 	logoCountry,
 	logosForPicker,
 } from "./index";
+import { inkOf } from "./logo-ink";
 
 const DIR = join(REPO_ROOT, "public/images/account-logos");
 const titles = (home: string, n: number) =>
@@ -55,6 +56,20 @@ describe("the full-color logo set", () => {
 		).toMatch(/\n$/);
 	});
 
+	it("keeps the ink flags the files give, so a replaced file cannot keep stale ones", async () => {
+		for (const l of LOGOS) {
+			const ink = await inkOf(readFileSync(join(DIR, `${l.slug}.svg`), "utf8"));
+			expect({
+				slug: l.slug,
+				darkInk: l.darkInk,
+				lightInk: l.lightInk,
+			}).toEqual({
+				slug: l.slug,
+				...ink,
+			});
+		}
+	});
+
 	it("draws a logo from its own file, with the themes it vanishes in", () => {
 		expect(brandBySlug("ally")).toEqual({
 			type: "color",
@@ -72,6 +87,62 @@ describe("the full-color logo set", () => {
 			darkInk: false,
 			lightInk: false,
 		});
+	});
+});
+
+describe("inkOf", () => {
+	const box = (inner: string) =>
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${inner}</svg>`;
+
+	it("flags ink that vanishes in a theme, and no other", async () => {
+		expect(
+			await inkOf(box(`<rect width="100" height="100" fill="#000"/>`)),
+		).toEqual({
+			darkInk: true,
+			lightInk: false,
+		});
+		expect(
+			await inkOf(box(`<rect width="100" height="100" fill="#fff"/>`)),
+		).toEqual({
+			darkInk: false,
+			lightInk: true,
+		});
+		expect(
+			await inkOf(box(`<rect width="100" height="100" fill="#0075eb"/>`)),
+		).toEqual({
+			darkInk: false,
+			lightInk: false,
+		});
+	});
+
+	it("counts ink by area: a logo mostly visible keeps its colors", async () => {
+		// 40% black, 60% blue, on a ground left transparent (so it is no backdrop): under the 55% line.
+		const ink = await inkOf(
+			box(
+				`<rect width="40" height="50" fill="#000"/><rect x="40" width="60" height="50" fill="#0075eb"/>`,
+			),
+		);
+		expect(ink.darkInk).toBe(false);
+		// 70% black: over the line.
+		expect(
+			(
+				await inkOf(
+					box(
+						`<rect width="70" height="50" fill="#000"/><rect x="70" width="30" height="50" fill="#0075eb"/>`,
+					),
+				)
+			).darkInk,
+		).toBe(true);
+	});
+
+	it("leaves a logo with an opaque backdrop as it is", async () => {
+		expect(
+			await inkOf(
+				box(
+					`<rect width="100" height="100" fill="#000"/><rect x="35" y="35" width="30" height="30" fill="#fff"/>`,
+				),
+			),
+		).toEqual({ darkInk: false, lightInk: false });
 	});
 });
 

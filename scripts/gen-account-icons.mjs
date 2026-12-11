@@ -3,8 +3,7 @@
 //     the paths ship in our bundle, nothing is fetched at runtime.
 //   public/images/account-logos/*.svg and src/lib/account-icons/logos.json
 //     the full-color logos, when a folder is given: its manifest.json (slug,
-//     title, countries, aliases, kind, sourceUrl, license, darkInk, lightInk,
-//     one row per logo) and one <slug>.svg each.
+//     title, countries, aliases, kind, sourceUrl, license, one row per logo) and one <slug>.svg each.
 // Run after editing SLUGS or when the logo set changes (under tsx, which
 // reads the guard's TypeScript):
 //   pnpm exec tsx scripts/gen-account-icons.mjs [--logos <folder>]
@@ -22,6 +21,7 @@ import {
 import { join } from "node:path";
 import * as icons from "simple-icons";
 import { FLAG_CODES } from "../packages/domain/src/flag-codes.ts";
+import { inkOf } from "../src/lib/account-icons/logo-ink.ts";
 import { checkSvg } from "../src/lib/account-icons/svg-guard.ts";
 import { normalizeSvg } from "../src/lib/account-icons/svg-normalize.ts";
 
@@ -123,7 +123,7 @@ const brands = SLUGS.map((slug) => {
 
 const logosJson = join(ICONS, "logos.json");
 
-function importLogos(folder) {
+async function importLogos(folder) {
 	const manifest = JSON.parse(
 		readFileSync(join(folder, "manifest.json"), "utf8"),
 	);
@@ -147,8 +147,6 @@ function importLogos(folder) {
 		if (!/^https:\/\//.test(m.sourceUrl ?? ""))
 			fail("sourceUrl must be an https URL");
 		if (!m.license) fail("no license");
-		if (typeof m.darkInk !== "boolean" || typeof m.lightInk !== "boolean")
-			fail("darkInk and lightInk must be true or false");
 		if (brands.some((b) => b.slug === m.slug))
 			fail("the slug is also a Simple Icons slug");
 		let svg;
@@ -162,6 +160,12 @@ function importLogos(folder) {
 			fail(`the SVG guard refuses it: ${why}`);
 		if (files.has(m.slug)) fail("the slug is repeated");
 		files.set(m.slug, svg);
+		// Computed from the file, never copied: a replaced file cannot keep stale flags.
+		const ink = await inkOf(svg);
+		if (ink.darkInk !== m.darkInk || ink.lightInk !== m.lightInk)
+			console.log(
+				`${m.slug}: ink flags are ${ink.darkInk}/${ink.lightInk} (the manifest said ${m.darkInk}/${m.lightInk})`,
+			);
 		rows.push({
 			slug: m.slug,
 			title: m.title,
@@ -170,8 +174,8 @@ function importLogos(folder) {
 			kind: m.kind,
 			sourceUrl: m.sourceUrl,
 			license: m.license,
-			darkInk: m.darkInk,
-			lightInk: m.lightInk,
+			darkInk: ink.darkInk,
+			lightInk: ink.lightInk,
 		});
 	}
 	if (problems.length) throw new Error(`Not imported:\n${problems.join("\n")}`);
@@ -189,7 +193,7 @@ const at = process.argv.indexOf("--logos");
 const logos =
 	at === -1
 		? JSON.parse(readFileSync(logosJson, "utf8"))
-		: importLogos(process.argv[at + 1]);
+		: await importLogos(process.argv[at + 1]);
 
 const clash = logos.filter((l) => brands.some((b) => b.slug === l.slug));
 if (clash.length)

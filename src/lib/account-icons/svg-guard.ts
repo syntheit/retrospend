@@ -244,8 +244,7 @@ function checkValue(
 	if (hasScheme(value))
 		problems.push(`${where} ${name} holds a script or data URL`);
 	// CSS lets a backslash spell any letter (\75rl( is url(), so none is allowed.
-	if (value.includes("\\"))
-		problems.push(`${where} ${name} has a backslash`);
+	if (value.includes("\\")) problems.push(`${where} ${name} has a backslash`);
 	if (/@import/i.test(value))
 		problems.push(`${where} ${name} imports a stylesheet`);
 	if (FETCHING_FUNCTION.test(value))

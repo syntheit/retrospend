@@ -29,7 +29,9 @@ describe("the files served from public/images", () => {
 
 		it(`pass the SVG guard: ${folder}`, () => {
 			const refused = readdirSync(dir).flatMap((f) =>
-				checkSvg(readFileSync(join(dir, f), "utf8")).map((why) => `${f}: ${why}`),
+				checkSvg(readFileSync(join(dir, f), "utf8")).map(
+					(why) => `${f}: ${why}`,
+				),
 			);
 			expect(refused).toEqual([]);
 		});

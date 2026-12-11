@@ -26,7 +26,10 @@ function parseStylesheet(css: string): Rule[] {
 		// Only `selectors { declarations }`, back to back: an at-rule, a nested
 		// block or text between rules is something it cannot reproduce.
 		const m = /^\s*([^{}@]+)\{([^{}@]*)\}/.exec(rest);
-		if (!m) throw new Error(`the stylesheet holds more than class rules: ${rest.trim().slice(0, 40)}`);
+		if (!m)
+			throw new Error(
+				`the stylesheet holds more than class rules: ${rest.trim().slice(0, 40)}`,
+			);
 		at += m[0].length;
 		const rule: Rule = { classes: [], tags: [], declarations: "" };
 		for (const selector of (m[1] as string).split(",").map((s) => s.trim())) {
