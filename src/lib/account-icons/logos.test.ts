@@ -163,7 +163,8 @@ describe("logosForPicker", () => {
 	});
 
 	it("puts the home currency's country first, each part by title (ARS)", () => {
-		expect(titles("ARS", 10)).toEqual([
+		expect(titles("ARS", 12)).toEqual([
+			"Arq",
 			"Banco Ciudad",
 			"Banco de la Nación Argentina",
 			"Banco Galicia",
@@ -172,10 +173,11 @@ describe("logosForPicker", () => {
 			"Banco Provincia",
 			"Banco Supervielle",
 			"Itaú",
+			"Mercado Pago",
 			"Santander",
 			"Ualá",
 		]);
-		expect(logosForPicker("ARS")[10]?.countries).not.toContain("ar");
+		expect(logosForPicker("ARS")[12]?.countries).not.toContain("ar");
 	});
 
 	it("puts every logo used in a euro country first for a EUR home", () => {
