@@ -16,7 +16,8 @@ import { cn } from "~/lib/cn";
 /**
  * The mark beside an account: a bundled logo drawn in its own color (asset
  * data, not a UI token; a logo that would vanish in a theme is drawn as a
- * solid silhouette (the logo's shape filled with the text color) there, so it stays visible in both), the first letter of the name on a
+ * solid silhouette (the logo's shape filled with the text color) there, so it stays visible in both;
+ * a logo with a dark file shows that file in the dark theme), the first letter of the name on a
  * palette color, a glyph in the text color, a country flag, or the person's
  * own picture.
  *
@@ -42,47 +43,61 @@ export function AccountMark({
 		const brand = brandBySlug(icon.value);
 		if (!brand) return null;
 		if (brand.type === "color") {
-			const silhouette = brand.darkInk || brand.lightInk;
-			// The silhouette shows only in the theme where the ink would vanish.
-			const maskUrl = `url(${brand.file})`;
+			// What each theme shows: a file, plain or as a silhouette. When both
+			// themes show the same, one piece is drawn; else each piece is hidden in
+			// the other theme.
+			const light = { file: brand.file, silhouette: brand.lightInk };
+			const dark = {
+				file: brand.darkFile ?? brand.file,
+				silhouette: brand.darkInk,
+			};
+			const same =
+				light.file === dark.file && light.silhouette === dark.silhouette;
+			const piece = (
+				view: { file: string; silhouette: boolean },
+				only: "light" | "dark" | null,
+			) => {
+				const shown =
+					only === "light"
+						? "dark:hidden"
+						: only === "dark"
+							? "hidden dark:block"
+							: "";
+				if (!view.silhouette)
+					return (
+						<Image
+							alt=""
+							className={cn(inner, "object-contain", shown)}
+							height={row ? 20 : 16}
+							src={view.file}
+							unoptimized
+							width={row ? 20 : 16}
+						/>
+					);
+				const mask = `url(${view.file})`;
+				return (
+					<span
+						className={cn(inner, "bg-current", shown)}
+						style={{
+							maskImage: mask,
+							maskPosition: "center",
+							maskRepeat: "no-repeat",
+							maskSize: "contain",
+							WebkitMaskImage: mask,
+							WebkitMaskPosition: "center",
+							WebkitMaskRepeat: "no-repeat",
+							WebkitMaskSize: "contain",
+						}}
+					/>
+				);
+			};
 			return (
 				<span
 					aria-hidden="true"
 					className={cn(base, "text-fg-2", row && "bg-raised", box)}
 				>
-					<Image
-						alt=""
-						className={cn(
-							inner,
-							"object-contain",
-							brand.darkInk && "dark:hidden",
-							brand.lightInk && "hidden dark:block",
-						)}
-						height={row ? 20 : 16}
-						src={brand.file}
-						unoptimized
-						width={row ? 20 : 16}
-					/>
-					{silhouette ? (
-						<span
-							className={cn(
-								inner,
-								"bg-current",
-								brand.darkInk && "hidden dark:block",
-								brand.lightInk && "dark:hidden",
-							)}
-							style={{
-								maskImage: maskUrl,
-								maskPosition: "center",
-								maskRepeat: "no-repeat",
-								maskSize: "contain",
-								WebkitMaskImage: maskUrl,
-								WebkitMaskPosition: "center",
-								WebkitMaskRepeat: "no-repeat",
-								WebkitMaskSize: "contain",
-							}}
-						/>
-					) : null}
+					{piece(light, same ? null : "light")}
+					{same ? null : piece(dark, "dark")}
 				</span>
 			);
 		}
