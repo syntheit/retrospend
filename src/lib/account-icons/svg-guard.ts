@@ -66,6 +66,9 @@ const ATTR =
 /** An XML name after the "#": letters of any script, digits, and _ . : -. */
 const ID = String.raw`#[\p{L}_][\p{L}\p{N}_.:-]*`;
 const ID_REF = new RegExp(`^${ID}$`, "u");
+/** CSS functions that take a URL or a picture from elsewhere (url( is checked on its own). */
+const FETCHING_FUNCTION =
+	/(?<![\w])(?:image-set|image|cross-fade|element|src)\s*\(/i;
 const URL_REF = new RegExp(`^url\\(${ID}\\)`, "iu");
 
 const ENTITIES: Record<string, string> = {
@@ -240,8 +243,13 @@ function checkValue(
 ) {
 	if (hasScheme(value))
 		problems.push(`${where} ${name} holds a script or data URL`);
+	// CSS lets a backslash spell any letter (\75rl( is url(), so none is allowed.
+	if (value.includes("\\"))
+		problems.push(`${where} ${name} has a backslash`);
 	if (/@import/i.test(value))
 		problems.push(`${where} ${name} imports a stylesheet`);
+	if (FETCHING_FUNCTION.test(value))
+		problems.push(`${where} ${name} has a CSS function that fetches`);
 	for (const match of value.matchAll(/url\(/gi)) {
 		const tail = value.slice(match.index);
 		if (!URL_REF.test(tail))
@@ -278,7 +286,8 @@ function checkElement(el: SvgElement, problems: string[]) {
  * Every reason a file may not be served, or an empty list. The file must be a
  * single <svg> element, at most 60 KB, using only the allowed elements, with
  * no event handlers, no href other than "#id", no url( other than url(#id),
- * and no javascript:, vbscript: or data: value anywhere.
+ * no other CSS function that fetches, no backslash in a value, and no
+ * javascript:, vbscript: or data: value anywhere.
  */
 export function checkSvg(source: string): string[] {
 	const problems: string[] = [];

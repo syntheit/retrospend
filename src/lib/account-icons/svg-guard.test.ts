@@ -136,6 +136,33 @@ describe("checkSvg", () => {
 		expect(checkSvg(svg(`<path d="M0 0" style="fill:url(#x)"/>`))).toEqual([]);
 	});
 
+	it("refuses a CSS escape or fetching function that spells a url( another way", () => {
+		for (const style of [
+			String.raw`fill:\75rl(https://x)`,
+			String.raw`fill:u\72l(/api/x)`,
+			"background:image-set('/api/x' 1x)",
+			"background:-webkit-image-set('/api/x' 1x)",
+			"background:IMAGE-SET('/api/x' 1x)",
+			"background:image('/api/x')",
+			"background:cross-fade(url(#a), url(#b), 50%)",
+			"background:element(#a)",
+			"background:src('/api/x')",
+			"fill:URL(https://x)",
+			"fill:Url( /api/x )",
+		])
+			expect(
+				checkSvg(svg(`<path d="M0 0" style="${style}"/>`)),
+				style,
+			).not.toEqual([]);
+		// Each is refused for its own reason, not only because another check saw it.
+		expect(checkSvg(svg(`<path d="M0 0" fill="a\\b"/>`))).toContain(
+			"<path> fill has a backslash",
+		);
+		expect(
+			checkSvg(svg(`<path d="M0 0" style="background:image-set('a' 1x)"/>`)),
+		).toContain("<path> style has a CSS function that fetches");
+	});
+
 	it("refuses javascript: and data: wherever they hide in a value", () => {
 		for (const value of [
 			"javascript:alert(1)",
