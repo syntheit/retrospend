@@ -39,13 +39,12 @@ describe("the full-color logo set", () => {
 		}
 	});
 
-	it("names a source and a license for every logo, and only countries that have a flag", () => {
+	it("names a source, a file address and a license for every logo, and only countries that have a flag", () => {
 		for (const l of LOGOS) {
 			expect(l.sourceUrl, l.slug).toMatch(/^https:\/\/\S+$/);
 			expect(l.license.length, l.slug).toBeGreaterThan(10);
 			expect(l.title, l.slug).not.toBe("");
-			if (l.fileUrl !== undefined)
-				expect(l.fileUrl, l.slug).toMatch(/^https:\/\/\S+$/);
+			expect(l.fileUrl, l.slug).toMatch(/^https:\/\/\S+$/);
 			if (l.edited !== undefined)
 				expect(l.edited.length, l.slug).toBeGreaterThan(10);
 			for (const c of l.countries) expect(FLAG_CODES, l.slug).toContain(c);
