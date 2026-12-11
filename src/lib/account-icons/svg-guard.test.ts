@@ -16,14 +16,20 @@ const svg = (inner: string, attrs = "") =>
 
 describe("the files served from public/images", () => {
 	for (const folder of FOLDERS) {
+		const dir = join(REPO_ROOT, folder);
+
+		it(`hold only regular lower case .svg files, no folders: ${folder}`, () => {
+			const entries = readdirSync(dir, { withFileTypes: true });
+			expect(entries.length).toBeGreaterThan(50);
+			const odd = entries
+				.filter((e) => !e.isFile() || !/^[a-z0-9_-]+\.svg$/.test(e.name))
+				.map((e) => e.name);
+			expect(odd).toEqual([]);
+		});
+
 		it(`pass the SVG guard: ${folder}`, () => {
-			const dir = join(REPO_ROOT, folder);
-			const files = readdirSync(dir).filter((f) => f.endsWith(".svg"));
-			expect(files.length).toBeGreaterThan(50);
-			const refused = files.flatMap((f) =>
-				checkSvg(readFileSync(join(dir, f), "utf8")).map(
-					(why) => `${f}: ${why}`,
-				),
+			const refused = readdirSync(dir).flatMap((f) =>
+				checkSvg(readFileSync(join(dir, f), "utf8")).map((why) => `${f}: ${why}`),
 			);
 			expect(refused).toEqual([]);
 		});

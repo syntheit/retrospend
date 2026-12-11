@@ -19,9 +19,9 @@ const titles = (home: string, n: number) =>
 
 describe("the full-color logo set", () => {
 	it("has a file for every row and a row for every file", () => {
+		// Every entry counts, so a stray file or folder breaks the agreement.
 		const files = readdirSync(DIR)
-			.filter((f) => f.endsWith(".svg"))
-			.map((f) => f.slice(0, -4))
+			.map((f) => f.replace(/\.svg$/, ""))
 			.sort();
 		expect(files.length).toBeGreaterThan(50);
 		expect(LOGOS.map((l) => l.slug).sort()).toEqual(files);
