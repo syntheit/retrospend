@@ -18,7 +18,7 @@ export function AboutFooter() {
 		["donate", "https://retrospend.app/u/daniel?donate"],
 	] as const;
 	return (
-		<footer className="border-line text-fg-3 text-small mt-12 flex flex-wrap gap-x-4 gap-y-1 border-t pt-4">
+		<footer className="mt-12 flex flex-wrap gap-x-4 gap-y-1 border-line border-t pt-4 text-fg-3 text-small">
 			<span>{t("version", { version: APP_VERSION })}</span>
 			<a
 				className={LINK}
@@ -63,6 +63,16 @@ export function AboutFooter() {
 						<a
 							className={LINK}
 							href="https://commons.wikimedia.org"
+							rel="noopener noreferrer"
+							target="_blank"
+						>
+							{chunks}
+						</a>
+					),
+					thesvg: (chunks) => (
+						<a
+							className={LINK}
+							href="https://github.com/glincker/thesvg"
 							rel="noopener noreferrer"
 							target="_blank"
 						>
