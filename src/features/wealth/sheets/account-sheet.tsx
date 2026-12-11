@@ -1,6 +1,9 @@
 "use client";
 
-import { draftFromMinor, parseMoneyInput } from "@retrospend/domain/parse";
+import {
+	balanceParseOptions,
+	isLiability,
+} from "@retrospend/domain/accounts/places";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { MoneyInput } from "~/components/money/money-input";
@@ -18,7 +21,7 @@ import { Sheet } from "~/components/ui/sheet";
 import { Switch } from "~/components/ui/switch";
 import type { AssetTypeKey, WealthAccount } from "../types";
 import type { AccountDraft } from "../use-account-actions";
-import { balanceMinor } from "./balance";
+import { balanceStartText, balanceTextForType, readBalance } from "./balance";
 import { type IconDraft, IconField } from "./icon-field";
 import {
 	aprInvalid,
@@ -54,8 +57,6 @@ function iconChange(
 	};
 }
 
-const isLiability = (type: AssetTypeKey) => type.startsWith("LIABILITY_");
-
 /** USD is the rate table's base: it always has a value. Others need a row. */
 const hasRate = (currency: string, rateTypes: Record<string, string[]>) =>
 	currency === "USD" || (rateTypes[currency]?.length ?? 0) > 0;
@@ -85,11 +86,7 @@ export function AccountSheet({
 	const [name, setName] = useState(account?.name ?? "");
 	const [type, setType] = useState<AssetTypeKey>(account?.type ?? "CASH");
 	const [currency, setCurrency] = useState(account?.amount.currency ?? home);
-	const [text, setText] = useState(() =>
-		account?.amount.minor
-			? draftFromMinor(Math.abs(account.amount.minor), locale, currency)
-			: "",
-	);
+	const [text, setText] = useState(() => balanceStartText(account, locale));
 	const [liquid, setLiquid] = useState(account ? account.liquid : true);
 	const types = currency === home ? [] : (rateTypes[currency] ?? []);
 	const [rateType, setRateType] = useState<string | null>(
@@ -101,7 +98,6 @@ export function AccountSheet({
 		file: null,
 	});
 	const [tried, setTried] = useState(false);
-	const result = parseMoneyInput(text, locale, currency);
 	// A custom rate counts as a rate while the currency stays the same.
 	const rated =
 		hasRate(currency, rateTypes) ||
@@ -111,7 +107,7 @@ export function AccountSheet({
 
 	const submit = async () => {
 		setTried(true);
-		const minor = balanceMinor(result, !account);
+		const minor = readBalance(text, locale, currency, type, !account);
 		if (!name.trim() || minor == null || !rated) return false;
 		if (debt && aprInvalid(liability)) return false;
 		await onSave({
@@ -155,7 +151,10 @@ export function AccountSheet({
 				<div className="flex flex-col gap-1">
 					<Label htmlFor="acct-type">{t("account.type")}</Label>
 					<Select
-						onValueChange={(v) => setType(v as AssetTypeKey)}
+						onValueChange={(v) => {
+							setType(v as AssetTypeKey);
+							setText(balanceTextForType(text, v as AssetTypeKey));
+						}}
 						value={type}
 					>
 						<SelectTrigger className="w-full" id="acct-type">
@@ -186,6 +185,8 @@ export function AccountSheet({
 									: null,
 							);
 						}}
+						parseOptions={balanceParseOptions(type)}
+						required={!!account}
 						showErrors={tried}
 						value={text}
 					/>

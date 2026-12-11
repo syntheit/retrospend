@@ -8,6 +8,7 @@ import {
 	groupSeparator,
 	type MoneyInputError,
 	type MoneyInputResult,
+	type ParseOptions,
 	parseMoneyInput,
 } from "@retrospend/domain/parse";
 import { useTranslations } from "next-intl";
@@ -73,12 +74,18 @@ export function numpadDecimal(
 	};
 }
 
-/** Errors wait for blur: "12+" is incomplete while typing, not wrong. */
+/**
+ * Errors wait for blur: "12+" is incomplete while typing, not wrong. An
+ * empty field is no error unless the field is required (a balance being
+ * edited, where empty is not zero).
+ */
 export function visibleError(
 	result: MoneyInputResult,
 	touched: boolean,
+	required = false,
 ): MoneyInputError | null {
-	if (result.ok || !touched || result.error === "empty") return null;
+	if (result.ok || !touched) return null;
+	if (result.error === "empty" && !required) return null;
 	return result.error;
 }
 
@@ -90,16 +97,22 @@ export function visibleError(
 export function draftEdit(
 	raw: string,
 	at: number,
-	o: { previous: string; pasted: boolean; locale: string; currency: string },
+	o: {
+		previous: string;
+		pasted: boolean;
+		locale: string;
+		currency: string;
+		parseOptions?: ParseOptions;
+	},
 ): { text: string; caret: number; result: MoneyInputResult } {
-	const asTyped = parseMoneyInput(raw, o.locale, o.currency);
+	const asTyped = parseMoneyInput(raw, o.locale, o.currency, o.parseOptions);
 	if (o.pasted && !asTyped.ok && asTyped.error === "ambiguous")
 		return { text: raw, caret: at, result: asTyped };
 	const text = formatMoneyDraft(raw, o.locale, o.currency, o.previous);
 	return {
 		text,
 		caret: caretAfterDraft(raw, at, text, groupSeparator(o.locale)),
-		result: parseMoneyInput(text, o.locale, o.currency),
+		result: parseMoneyInput(text, o.locale, o.currency, o.parseOptions),
 	};
 }
 
@@ -138,6 +151,10 @@ export type MoneyInputProps = {
 	autoFocus?: boolean;
 	/** Phone web: the + − × ÷ row under the field while it has focus. */
 	operators?: boolean;
+	/** What the field accepts beyond a positive amount (a balance: zero, below zero). */
+	parseOptions?: ParseOptions;
+	/** An empty field is an error once errors show (a balance being edited). */
+	required?: boolean;
 };
 
 /**
@@ -152,8 +169,12 @@ export function MoneyInput(p: MoneyInputProps) {
 	const field = useDraftField(p, locale);
 	const autoId = React.useId();
 	const id = p.id ?? autoId;
-	const result = parseMoneyInput(p.value, locale, p.currency);
-	const error = visibleError(result, field.touched || !!p.showErrors);
+	const result = parseMoneyInput(p.value, locale, p.currency, p.parseOptions);
+	const error = visibleError(
+		result,
+		field.touched || !!p.showErrors,
+		p.required,
+	);
 	const preview =
 		result.ok && result.expression
 			? formatMoney({ minor: result.minor, currency: p.currency }, { locale })
@@ -195,7 +216,7 @@ export function MoneyInput(p: MoneyInputProps) {
 				{p.rows}
 				{p.home ? <HomeRow home={p.home} /> : null}
 			</div>
-			{p.operators && field.focused ? (
+			{(p.operators || p.parseOptions?.allowNegative) && field.focused ? (
 				<OperatorRow onKey={field.insert} />
 			) : null}
 			{error ? (
@@ -217,7 +238,7 @@ export function MoneyInput(p: MoneyInputProps) {
 
 /** The input's edit, paste, numpad and caret handling (MoneyInput and MoneyCell). */
 export function useDraftField(
-	p: Pick<MoneyInputProps, "value" | "currency" | "onChange">,
+	p: Pick<MoneyInputProps, "value" | "currency" | "onChange" | "parseOptions">,
 	locale: string,
 ) {
 	const ref = React.useRef<HTMLInputElement>(null);
@@ -238,6 +259,7 @@ export function useDraftField(
 			pasted: pasted.current,
 			locale,
 			currency: p.currency,
+			parseOptions: p.parseOptions,
 		});
 		pasted.current = false;
 		caret.current = edit.caret;
