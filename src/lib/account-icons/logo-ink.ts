@@ -39,8 +39,18 @@ function sized(svg: string, width: number, height: number): string {
 	);
 }
 
-export async function inkOf(svg: string): Promise<Ink> {
-	const root = /<svg\b[^>]*>/.exec(svg)?.[0] ?? "";
+/** The picture as RGBA pixels, at most 256 on a side: an SVG by its viewBox, a PNG as it is. */
+async function pixels(input: string | Buffer) {
+	if (typeof input !== "string")
+		return sharp(input)
+			.resize(SIZE, SIZE, {
+				fit: "contain",
+				background: { r: 0, g: 0, b: 0, alpha: 0 },
+			})
+			.ensureAlpha()
+			.raw()
+			.toBuffer({ resolveWithObject: true });
+	const root = /<svg\b[^>]*>/.exec(input)?.[0] ?? "";
 	const box = /\sviewBox\s*=\s*["']([^"']+)["']/.exec(root)?.[1];
 	const [, , w, h] = (box ?? "")
 		.trim()
@@ -50,12 +60,16 @@ export async function inkOf(svg: string): Promise<Ink> {
 	const scale = SIZE / Math.max(w, h);
 	const width = Math.max(1, Math.round(w * scale));
 	const height = Math.max(1, Math.round(h * scale));
-	const { data } = await sharp(Buffer.from(sized(svg, width, height)), {
-		density: 72,
-	})
+	return sharp(Buffer.from(sized(input, width, height)), { density: 72 })
 		.ensureAlpha()
 		.raw()
 		.toBuffer({ resolveWithObject: true });
+}
+
+/** Whether the ink vanishes on each theme's tile. Takes an SVG's text or a PNG's bytes. */
+export async function inkOf(input: string | Buffer): Promise<Ink> {
+	const { data, info } = await pixels(input);
+	const { width, height } = info;
 
 	let area = 0;
 	let darkHits = 0;
