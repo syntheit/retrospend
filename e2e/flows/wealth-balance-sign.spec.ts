@@ -1,6 +1,11 @@
 import { personaStorageState } from "../constants";
 import { SOFIA } from "../fixtures/personas";
-import { expect, type Page, test } from "../fixtures/sealed-guard";
+import {
+	expect,
+	type Locator,
+	type Page,
+	test,
+} from "../fixtures/sealed-guard";
 import { bannedOutputOn } from "../helpers/banned-output";
 import { gotoReady } from "../helpers/navigation";
 import { untilSaved } from "../helpers/trpc";
@@ -210,6 +215,60 @@ test("A liability accepts zero and refuses below zero", async ({ page }) => {
 	await expect(edit).toBeVisible();
 	await edit.getByRole("button", { name: "Cancel" }).click();
 	await expect(edit).toBeHidden();
+
+	await removeAccount(page, name);
+});
+
+test("Update balance refuses an empty field and takes zero and below zero", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openWealth(page);
+	const main = page.getByRole("main");
+	const name = "E2E update";
+	const row = main.getByRole("listitem").filter({ hasText: name });
+
+	await addAccount(page, name, "1000");
+	const open = async () => {
+		await main.getByRole("button", { name, exact: true }).click();
+		const sheet = page.getByRole("dialog", { name: "Update balance" });
+		await expect(sheet).toBeVisible();
+		return sheet;
+	};
+	const save = (sheet: Locator) =>
+		untilSaved(page, "wealth.updateAssetBalance", () =>
+			sheet.getByRole("button", { name: "Update balance" }).click(),
+		);
+
+	// An emptied field is an error, and the sheet stays open.
+	const empty = await open();
+	const amount = empty.getByRole("textbox", { name: "Amount" });
+	await amount.fill("");
+	await empty.getByRole("button", { name: "Update balance" }).click();
+	await expect(empty.getByText("Enter an amount")).toBeVisible();
+	await expect(empty).toBeVisible();
+
+	// Zero: no error once the field is left, then it saves.
+	await amount.fill("0");
+	await amount.press("Tab");
+	await expect(empty.getByRole("alert")).toHaveCount(0);
+	await expect(page.getByText(/above zero/)).toHaveCount(0);
+	await save(empty);
+	await expect(empty).toBeHidden();
+	await expect(row).toContainText("$0");
+
+	// Below zero on a cash account: the same.
+	const below = await open();
+	const field = below.getByRole("textbox", { name: "Amount" });
+	await expect(field).toHaveValue("0");
+	await field.fill("-50.25");
+	await field.press("Tab");
+	await expect(below.getByRole("alert")).toHaveCount(0);
+	await expect(page.getByText(/above zero/)).toHaveCount(0);
+	await save(below);
+	await expect(below).toBeHidden();
+	await expect(row).toContainText(/[-−]\$50\.25/);
 
 	await removeAccount(page, name);
 });
