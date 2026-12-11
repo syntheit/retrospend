@@ -2,6 +2,7 @@
 	{
 		"slug": "ally",
 		"title": "Ally",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -19,6 +20,7 @@
 	{
 		"slug": "arq",
 		"title": "Arq",
+		"format": "svg",
 		"countries": [
 			"ar",
 			"br",
@@ -40,6 +42,7 @@
 	{
 		"slug": "banamex",
 		"title": "Banamex",
+		"format": "svg",
 		"countries": [
 			"mx"
 		],
@@ -56,6 +59,7 @@
 	{
 		"slug": "bancoazteca",
 		"title": "Banco Azteca",
+		"format": "svg",
 		"countries": [
 			"mx"
 		],
@@ -71,6 +75,7 @@
 	{
 		"slug": "bancociudad",
 		"title": "Banco Ciudad",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -87,6 +92,7 @@
 	{
 		"slug": "banconacion",
 		"title": "Banco de la Nación Argentina",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -104,6 +110,7 @@
 	{
 		"slug": "bancodobrasil",
 		"title": "Banco do Brasil",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -119,6 +126,7 @@
 	{
 		"slug": "bancofalabella",
 		"title": "Banco Falabella",
+		"format": "svg",
 		"countries": [
 			"cl",
 			"pe",
@@ -137,6 +145,7 @@
 	{
 		"slug": "bancogalicia",
 		"title": "Banco Galicia",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -153,6 +162,7 @@
 	{
 		"slug": "bancohipotecario",
 		"title": "Banco Hipotecario",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -168,6 +178,7 @@
 	{
 		"slug": "bancomacro",
 		"title": "Banco Macro",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -183,6 +194,7 @@
 	{
 		"slug": "bancoprovincia",
 		"title": "Banco Provincia",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -200,6 +212,7 @@
 	{
 		"slug": "supervielle",
 		"title": "Banco Supervielle",
+		"format": "svg",
 		"countries": [
 			"ar"
 		],
@@ -215,6 +228,7 @@
 	{
 		"slug": "bancoestado",
 		"title": "BancoEstado",
+		"format": "svg",
 		"countries": [
 			"cl"
 		],
@@ -231,6 +245,7 @@
 	{
 		"slug": "bankofamerica",
 		"title": "Bank of America",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -242,12 +257,15 @@
 		"kind": "bank",
 		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Bank_of_America_2018_logo.svg",
 		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"darkFile": "bankofamerica-dark.svg",
+		"edited": "dark file: navy bands set to white for dark backgrounds, as the brand's reversed logo does",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "bankofcommunications",
 		"title": "Bank of Communications",
+		"format": "svg",
 		"countries": [
 			"cn"
 		],
@@ -264,6 +282,7 @@
 	{
 		"slug": "banorte",
 		"title": "Banorte",
+		"format": "svg",
 		"countries": [
 			"mx"
 		],
@@ -279,6 +298,7 @@
 	{
 		"slug": "banquepopulaire",
 		"title": "Banque Populaire",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -294,6 +314,7 @@
 	{
 		"slug": "bci",
 		"title": "Bci",
+		"format": "svg",
 		"countries": [
 			"cl"
 		],
@@ -310,6 +331,7 @@
 	{
 		"slug": "bmo",
 		"title": "BMO",
+		"format": "svg",
 		"countries": [
 			"ca",
 			"us"
@@ -327,6 +349,7 @@
 	{
 		"slug": "bnz",
 		"title": "BNZ",
+		"format": "svg",
 		"countries": [
 			"nz"
 		],
@@ -342,6 +365,7 @@
 	{
 		"slug": "boursobank",
 		"title": "BoursoBank",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -359,6 +383,7 @@
 	{
 		"slug": "bradesco",
 		"title": "Bradesco",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -374,6 +399,7 @@
 	{
 		"slug": "c6bank",
 		"title": "C6 Bank",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -389,6 +415,7 @@
 	{
 		"slug": "capitalone",
 		"title": "Capital One",
+		"format": "svg",
 		"countries": [
 			"us",
 			"ca",
@@ -408,6 +435,7 @@
 	{
 		"slug": "charlesschwab",
 		"title": "Charles Schwab",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -423,6 +451,7 @@
 	{
 		"slug": "citi",
 		"title": "Citi",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -439,6 +468,7 @@
 	{
 		"slug": "citizens",
 		"title": "Citizens",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -455,6 +485,7 @@
 	{
 		"slug": "commonwealthbank",
 		"title": "Commonwealth Bank",
+		"format": "svg",
 		"countries": [
 			"au"
 		],
@@ -472,6 +503,7 @@
 	{
 		"slug": "creditmutuel",
 		"title": "Crédit Mutuel",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -488,6 +520,7 @@
 	{
 		"slug": "desjardins",
 		"title": "Desjardins",
+		"format": "svg",
 		"countries": [
 			"ca"
 		],
@@ -504,6 +537,7 @@
 	{
 		"slug": "fidelity",
 		"title": "Fidelity Investments",
+		"format": "png",
 		"countries": [
 			"us"
 		],
@@ -511,15 +545,15 @@
 			"Fidelity"
 		],
 		"kind": "broker",
-		"sourceUrl": "https://www.fidelity.com/",
-		"license": "Official site asset; trademark of Fidelity Investments (FMR LLC); used to identify the user's account (nominative use)",
-		"edited": "fill #FFFFFE set to Fidelity's brand green #368727",
+		"sourceUrl": "https://apps.apple.com/us/app/fidelity-investments/id348177453",
+		"license": "Official app icon; trademark of FMR LLC; used to identify the user's account (nominative use)",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "fifththird",
 		"title": "Fifth Third Bank",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -537,6 +571,7 @@
 	{
 		"slug": "huntington",
 		"title": "Huntington",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -553,6 +588,7 @@
 	{
 		"slug": "icbc",
 		"title": "ICBC",
+		"format": "svg",
 		"countries": [
 			"cn"
 		],
@@ -568,6 +604,7 @@
 	{
 		"slug": "itau",
 		"title": "Itaú",
+		"format": "svg",
 		"countries": [
 			"br",
 			"ar",
@@ -590,6 +627,7 @@
 	{
 		"slug": "kiwibank",
 		"title": "Kiwibank",
+		"format": "svg",
 		"countries": [
 			"nz"
 		],
@@ -605,6 +643,7 @@
 	{
 		"slug": "labanquepostale",
 		"title": "La Banque Postale",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -620,6 +659,7 @@
 	{
 		"slug": "lcl",
 		"title": "LCL",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -636,6 +676,7 @@
 	{
 		"slug": "lendingclub",
 		"title": "LendingClub",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -651,6 +692,7 @@
 	{
 		"slug": "mercadopago",
 		"title": "Mercado Pago",
+		"format": "svg",
 		"countries": [
 			"ar",
 			"br",
@@ -674,6 +716,7 @@
 	{
 		"slug": "mufg",
 		"title": "MUFG",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -691,6 +734,7 @@
 	{
 		"slug": "natwest",
 		"title": "NatWest",
+		"format": "svg",
 		"countries": [
 			"gb"
 		],
@@ -707,6 +751,7 @@
 	{
 		"slug": "navyfederal",
 		"title": "Navy Federal Credit Union",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -723,6 +768,7 @@
 	{
 		"slug": "paypaybank",
 		"title": "PayPay Bank",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -738,6 +784,7 @@
 	{
 		"slug": "peanut",
 		"title": "Peanut",
+		"format": "svg",
 		"countries": [],
 		"aliases": [
 			"Peanut wallet",
@@ -754,6 +801,7 @@
 	{
 		"slug": "questrade",
 		"title": "Questrade",
+		"format": "svg",
 		"countries": [
 			"ca"
 		],
@@ -767,6 +815,7 @@
 	{
 		"slug": "regions",
 		"title": "Regions Bank",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -783,6 +832,7 @@
 	{
 		"slug": "santander",
 		"title": "Santander",
+		"format": "svg",
 		"countries": [
 			"ar",
 			"br",
@@ -815,6 +865,7 @@
 	{
 		"slug": "sbisecurities",
 		"title": "SBI Securities",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -831,6 +882,7 @@
 	{
 		"slug": "sbishinsei",
 		"title": "SBI Shinsei Bank",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -847,6 +899,7 @@
 	{
 		"slug": "sicoob",
 		"title": "Sicoob",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -862,6 +915,7 @@
 	{
 		"slug": "sicredi",
 		"title": "Sicredi",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -875,6 +929,7 @@
 	{
 		"slug": "societegenerale",
 		"title": "Société Générale",
+		"format": "svg",
 		"countries": [
 			"fr"
 		],
@@ -891,6 +946,7 @@
 	{
 		"slug": "sonybank",
 		"title": "Sony Bank",
+		"format": "svg",
 		"countries": [
 			"jp"
 		],
@@ -904,6 +960,7 @@
 	{
 		"slug": "stori",
 		"title": "Stori",
+		"format": "svg",
 		"countries": [
 			"mx"
 		],
@@ -919,6 +976,7 @@
 	{
 		"slug": "td",
 		"title": "TD",
+		"format": "svg",
 		"countries": [
 			"ca",
 			"us"
@@ -938,6 +996,7 @@
 	{
 		"slug": "truist",
 		"title": "Truist",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -955,6 +1014,7 @@
 	{
 		"slug": "tsbnz",
 		"title": "TSB Bank",
+		"format": "svg",
 		"countries": [
 			"nz"
 		],
@@ -971,6 +1031,7 @@
 	{
 		"slug": "usbank",
 		"title": "U.S. Bank",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -987,6 +1048,7 @@
 	{
 		"slug": "uala",
 		"title": "Ualá",
+		"format": "svg",
 		"countries": [
 			"ar",
 			"mx",
@@ -1004,6 +1066,7 @@
 	{
 		"slug": "unionpay",
 		"title": "UnionPay",
+		"format": "svg",
 		"countries": [
 			"cn"
 		],
@@ -1019,6 +1082,7 @@
 	{
 		"slug": "wealthfront",
 		"title": "Wealthfront",
+		"format": "svg",
 		"countries": [
 			"us"
 		],
@@ -1032,6 +1096,7 @@
 	{
 		"slug": "wellsfargo",
 		"title": "Wells Fargo",
+		"format": "png",
 		"countries": [
 			"us"
 		],
@@ -1039,14 +1104,15 @@
 			"Wells Fargo Bank"
 		],
 		"kind": "bank",
-		"sourceUrl": "https://commons.wikimedia.org/wiki/File:Wells_Fargo_Logo_(2020).svg",
-		"license": "Public domain per Commons license tag {{PD-textlogo}}; trademark of its owner, shown only to identify the owner account",
+		"sourceUrl": "https://www.wellsfargo.com/",
+		"license": "Official site icon; trademark of Wells Fargo; used to identify the user's account (nominative use)",
 		"darkInk": false,
 		"lightInk": false
 	},
 	{
 		"slug": "westpac",
 		"title": "Westpac",
+		"format": "svg",
 		"countries": [
 			"au",
 			"nz"
@@ -1064,6 +1130,7 @@
 	{
 		"slug": "xp",
 		"title": "XP Investimentos",
+		"format": "svg",
 		"countries": [
 			"br"
 		],
@@ -1080,6 +1147,7 @@
 	{
 		"slug": "zopa",
 		"title": "Zopa",
+		"format": "svg",
 		"countries": [
 			"gb"
 		],
