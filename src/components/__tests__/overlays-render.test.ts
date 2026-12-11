@@ -154,6 +154,49 @@ describe("MoneyInput", () => {
 		expect(html).toContain('aria-invalid="true"');
 	});
 
+	it("an empty field shows one message only when it is required", () => {
+		const plain = render(
+			h(MoneyInput, { ...base, value: "", showErrors: true }),
+		);
+		expect(plain).not.toContain('role="alert"');
+		expect(plain).not.toContain("Enter an amount");
+		const required = render(
+			h(MoneyInput, { ...base, value: "", showErrors: true, required: true }),
+		);
+		expect(required.match(/Enter an amount/g)).toHaveLength(1);
+		expect(required).toContain('aria-invalid="true"');
+	});
+
+	it("zero and a minus are errors on an expense and fine on a balance", () => {
+		const balance = { allowZero: true, allowNegative: true };
+		const show = { ...base, showErrors: true };
+		expect(render(h(MoneyInput, { ...show, value: "0" }))).toContain(
+			"Enter an amount above zero",
+		);
+		expect(render(h(MoneyInput, { ...show, value: "-12.34" }))).toContain(
+			"The amount must be above zero",
+		);
+		for (const value of ["0", "-12.34"]) {
+			const html = render(
+				h(MoneyInput, { ...show, value, parseOptions: balance }),
+			);
+			expect(html).not.toContain('role="alert"');
+			// A sign is not an expression: no result line under the field.
+			expect(html).not.toContain("text-right tabular-nums");
+		}
+	});
+
+	it("a liability balance takes zero but still refuses a minus", () => {
+		const owed = { allowZero: true, allowNegative: false };
+		const show = { ...base, showErrors: true, parseOptions: owed };
+		expect(render(h(MoneyInput, { ...show, value: "0" }))).not.toContain(
+			'role="alert"',
+		);
+		const below = render(h(MoneyInput, { ...show, value: "-5" }));
+		expect(below).toContain("Enter zero or more");
+		expect(below).not.toContain("above zero");
+	});
+
 	it("an expression shows its result; a foreign amount keeps its rates and home amount in the field", () => {
 		const html = render(
 			h(MoneyInput, {

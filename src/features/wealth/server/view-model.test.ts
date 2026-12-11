@@ -233,7 +233,10 @@ describe("buildWealthView", () => {
 		// 8,861,500 on 100,000 is 8861.5%; 3Y holds the 2020 balance on its first day.
 		const since2020 = { amount: ars(886150000), basis: 886150 };
 		expect(v.ranges.All.change).toEqual({ ...since2020, since: "2020-01-10" });
-		expect(v.ranges["3Y"].change).toEqual({ ...since2020, since: "2023-10-23" });
+		expect(v.ranges["3Y"].change).toEqual({
+			...since2020,
+			since: "2023-10-23",
+		});
 		expect(v.change30).toEqual(since2020);
 	});
 
@@ -375,5 +378,111 @@ describe("buildWealthView", () => {
 		]);
 		// 9,961,500 on |-1,000,000| is 996.15%.
 		expect(debt.change30).toEqual({ amount: ars(996150000), basis: 99615 });
+	});
+});
+
+// ARS home, USD at 1,450 ARS. Cash is overdrawn: Galicia -100,000 ARS, Wise
+// -50 USD (-72,500 ARS), CLP -1,000 with no rate. Investments 4,200,000 and
+// crypto 50,000 are above zero. Cash group: -172,500 (CLP left out).
+const overdrawn: Input = {
+	...input,
+	dashboard: {
+		...input.dashboard,
+		// 4,200,000 + 50,000 - 172,500 = 4,077,500; liquid is the cash, -172,500.
+		totalNetWorth: 4077500,
+		totalLiquidAssets: -172500,
+		assets: [
+			asset({
+				id: "galicia",
+				type: "CASH",
+				currency: "ARS",
+				balance: -100000,
+				balanceInTargetCurrency: -100000,
+				isLiquid: true,
+			}),
+			asset({
+				id: "wise",
+				type: "CASH",
+				currency: "USD",
+				balance: -50,
+				balanceInTargetCurrency: -72500,
+				isLiquid: true,
+			}),
+			asset({
+				id: "fci",
+				type: "INVESTMENT",
+				currency: "ARS",
+				balance: 4200000,
+				balanceInTargetCurrency: 4200000,
+			}),
+			asset({
+				id: "coins",
+				type: "CRYPTO",
+				currency: "ARS",
+				balance: 50000,
+				balanceInTargetCurrency: 50000,
+			}),
+			asset({
+				id: "clp",
+				type: "CASH",
+				currency: "CLP",
+				balance: -1000,
+				rateMissing: true,
+				isLiquid: true,
+			}),
+		],
+	},
+};
+
+describe("buildWealthView with an overdrawn account", () => {
+	const view = buildWealthView(overdrawn);
+	const ars = (minor: number) => ({ minor, currency: "ARS" });
+
+	it("a group at or below zero is no slice: the shares are of the slices", () => {
+		// 4,200,000 of 4,250,000 is 98.8235%, 50,000 of 4,250,000 is 1.1765%.
+		expect(view.allocation).toEqual([
+			{ key: "investments", value: ars(420000000), share: 9882, series: 1 },
+			{ key: "crypto", value: ars(5000000), share: 118, series: 2 },
+		]);
+		expect(view.allocation.reduce((sum, s) => sum + s.share, 0)).toBe(10000);
+	});
+
+	it("by currency and by liquidity, only what is above zero is a slice", () => {
+		// ARS holds -100,000 + 4,200,000 + 50,000; USD is -72,500 and left out.
+		expect(view.breakdown.byCurrency).toEqual([
+			{ key: "ARS", value: ars(415000000), share: 10000 },
+		]);
+		// Liquid is -172,500: not a slice. Illiquid is everything else.
+		expect(view.breakdown.byLiquidity).toEqual([
+			{ key: "illiquid", value: ars(425000000), share: 10000 },
+		]);
+	});
+
+	it("net worth and liquid keep every account; the runway has nothing to run on", () => {
+		expect(view.netWorth).toEqual(ars(407750000));
+		expect(view.liquid).toEqual(ars(-17250000));
+		expect(view.runway).toBeNull();
+	});
+
+	it("an overdrawn group keeps a color slot, after the groups above zero", () => {
+		expect(view.groups.map((g) => [g.key, g.total.minor, g.series])).toEqual([
+			["cash", -17250000, 3],
+			["investments", 420000000, 1],
+			["crypto", 5000000, 2],
+		]);
+	});
+
+	it("a foreign negative asset with no rate is left out and counted", () => {
+		const cash = view.groups[0];
+		expect(cash?.accounts.find((a) => a.id === "clp")?.home).toBeNull();
+		expect(cash?.total).toEqual(ars(-17250000));
+		expect(view.missingRates).toBe(1);
+	});
+
+	it("a liability never takes a slot", () => {
+		const withCard = buildWealthView(input);
+		expect(
+			withCard.groups.find((g) => g.key === "liabilities")?.series,
+		).toBeUndefined();
 	});
 });

@@ -76,7 +76,8 @@
 			"divideByZero": "No se puede dividir por cero",
 			"outOfRange": "El monto es demasiado grande",
 			"zero": "Ingresá un monto mayor a cero",
-			"negative": "El monto debe ser mayor a cero"
+			"negative": "El monto debe ser mayor a cero",
+			"belowZero": "Ingresá cero o más"
 		},
 		"operators": "Teclas de cálculo",
 		"operator": {

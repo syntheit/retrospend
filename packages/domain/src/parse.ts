@@ -13,7 +13,9 @@
  *   than the currency ("12.345" USD); a factor or divisor may ("15.99*1.0825").
  * - The home currency's symbol is accepted when the field is in the home
  *   currency ("$1,500" pasted from a shown amount); no other symbol is.
- * - The result must be positive.
+ * - The result must be positive, unless the caller allows zero or a negative
+ *   (an account balance: ParseOptions). A single leading minus is a sign,
+ *   not an expression.
  *
  * Golden cases: packages/domain/vectors/money-parse.vectors.json.
  */
@@ -52,6 +54,16 @@ export type MoneyInputError =
 	| "outOfRange"
 	| "zero"
 	| "negative";
+
+/**
+ * What a field accepts beyond an expense's positive amount. Both default to
+ * off, so every expense path is unchanged. An account balance turns them on
+ * (accounts/places.ts balanceParseOptions owns which account may).
+ */
+export interface ParseOptions {
+	allowZero?: boolean;
+	allowNegative?: boolean;
+}
 
 export type MoneyInputResult =
 	| { ok: true; minor: number; expression: boolean }
@@ -239,6 +251,7 @@ export function parseMoneyInput(
 	text: string,
 	locale: string,
 	currency: string,
+	options: ParseOptions = {},
 ): MoneyInputResult {
 	const symbols = numberSymbols(locale);
 	const tokens = tokenize(
@@ -261,11 +274,23 @@ export function parseMoneyInput(
 	}
 	const scaled = value.n * 10n ** BigInt(decimals);
 	const magnitude = roundHalfEven(scaled < 0n ? -scaled : scaled, value.d);
-	if (magnitude === 0n) return { ok: false, error: "zero" };
-	if (scaled < 0n) return { ok: false, error: "negative" };
+	if (magnitude === 0n && !options.allowZero) {
+		return { ok: false, error: "zero" };
+	}
+	const negative = scaled < 0n && magnitude > 0n;
+	if (negative && !options.allowNegative) {
+		return { ok: false, error: "negative" };
+	}
 	if (magnitude > BigInt(Number.MAX_SAFE_INTEGER)) {
 		return { ok: false, error: "outOfRange" };
 	}
-	const expression = tokens.some((t) => t.kind !== "number");
-	return { ok: true, minor: Number(magnitude), expression };
+	const [first, second] = tokens;
+	const signOnly =
+		tokens.length === 2 &&
+		first?.kind === "op" &&
+		first.op === "-" &&
+		second?.kind === "number";
+	const expression = !signOnly && tokens.some((t) => t.kind !== "number");
+	const minor = Number(magnitude);
+	return { ok: true, minor: negative ? -minor : minor, expression };
 }

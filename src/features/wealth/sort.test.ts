@@ -53,12 +53,44 @@ describe("sortAccounts", () => {
 		const list = [
 			account("No rate", { amount: money(999_999, "ARS"), home: null }),
 			account("Zero", { amount: money(0) }),
-			account("Debt", { amount: money(-50_000) }),
+			account("Debt", {
+				type: "LIABILITY_LOAN",
+				kind: "liability",
+				group: "liabilities",
+				amount: money(-50_000),
+			}),
 		];
 		expect(names(sortAccounts(list, "value", "en"))).toEqual([
 			"Debt",
 			"Zero",
 			"No rate",
+		]);
+	});
+
+	it("value: an overdrawn asset sorts below an empty one, by its signed value", () => {
+		const list = [
+			account("Overdrawn", { amount: money(-10_000_000, "ARS") }),
+			account("Empty", { amount: money(0, "ARS") }),
+			account("Full", { amount: money(5_000_000, "ARS") }),
+		];
+		expect(names(sortAccounts(list, "value", "es"))).toEqual([
+			"Full",
+			"Empty",
+			"Overdrawn",
+		]);
+	});
+
+	it("value: a foreign overdraft sorts by its home value", () => {
+		const list = [
+			account("USD overdraft", {
+				amount: money(-5_000),
+				home: money(-7_250_000, "ARS"),
+			}),
+			account("Small cash", { amount: money(100, "ARS") }),
+		];
+		expect(names(sortAccounts(list, "value", "es"))).toEqual([
+			"Small cash",
+			"USD overdraft",
 		]);
 	});
 

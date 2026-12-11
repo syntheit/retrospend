@@ -115,7 +115,6 @@ export function AccountList({
 	const t = useTranslations("wealthPage");
 	const locale = useLocale();
 	const [showClosed, setShowClosed] = useState(false);
-	const series = new Map(view.allocation.map((s) => [s.key, s.series]));
 	if (!view.groups.length && !view.closed.length)
 		return (
 			<Empty
@@ -149,7 +148,7 @@ export function AccountList({
 	return (
 		<div>
 			{shown.map((g) => (
-				<Group group={g} key={g.key} series={series.get(g.key)}>
+				<Group group={g} key={g.key} series={g.series}>
 					<Rows
 						accounts={g.accounts}
 						handlers={handlers}

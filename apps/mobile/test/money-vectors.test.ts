@@ -17,6 +17,7 @@ import {
 	draftFromMinor,
 	formatMoneyDraft,
 	groupSeparator,
+	type ParseOptions,
 	parseMoneyInput,
 } from "@retrospend/domain/parse";
 import formatVectors from "@retrospend/domain/vectors/money-format.vectors.json";
@@ -30,7 +31,7 @@ const loc = (c: {
 	numberFormat?: NumberFormatChoice;
 	homeCurrency?: string;
 }) => withMoneyContext(c.locale, c);
-type Expected = { minor: number } | { error: string };
+type Expected = { minor: number; expression?: boolean } | { error: string };
 
 interface FormatCase {
 	name: string;
@@ -61,6 +62,8 @@ interface TextCase {
 	homeCurrency?: string;
 	currency: string;
 	text: string;
+	/** What the field accepts beyond a positive amount; absent is an expense. */
+	options?: ParseOptions;
 }
 
 interface SeparatorCase {
@@ -108,10 +111,11 @@ function expectParse(
 		currency: string;
 	},
 	expected: Expected,
+	options?: ParseOptions,
 ) {
-	const result = parseMoneyInput(text, loc(c), c.currency);
+	const result = parseMoneyInput(text, loc(c), c.currency, options);
 	if ("minor" in expected) {
-		expect(result).toMatchObject({ ok: true, minor: expected.minor });
+		expect(result).toMatchObject({ ok: true, ...expected });
 	} else {
 		expect(result).toEqual({ ok: false, error: expected.error });
 	}
@@ -146,7 +150,7 @@ describe("money-parse vectors", () => {
 	});
 
 	it.each(parseCases)("$name", (c) => {
-		expectParse(c.text, c, c.expected);
+		expectParse(c.text, c, c.expected, c.options);
 	});
 
 	it.each(draftCases)("draft: $name", (c) => {

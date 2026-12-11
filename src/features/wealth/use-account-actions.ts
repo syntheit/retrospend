@@ -11,6 +11,7 @@ import { useToast } from "~/components/ui/toast";
 import type { PickedIcon } from "~/lib/account-icons";
 import { api } from "~/trpc/react";
 import { rateInput } from "./rate-input";
+import { storedBalance } from "./sheets/balance";
 import type { AssetTypeKey, WealthAccount, WealthView } from "./types";
 
 export type SheetState =
@@ -37,15 +38,6 @@ export type AccountDraft = {
  * Money, read as a number (a parse, not arithmetic).
  */
 const major = (m: MoneyValue) => Number(fromMinor(m));
-
-/**
- * A liability shows negative but is written back with the sign it was
- * stored with (the forms store debt positive, older data negative).
- */
-const stored = (a: WealthAccount, m: MoneyValue): MoneyValue =>
-	a.kind === "liability"
-		? { minor: Math.abs(m.minor) * a.storedSign, currency: m.currency }
-		: m;
 
 /**
  * Every account mutation, with its toast and Undo (R15). Today's wealth
@@ -116,14 +108,14 @@ export function useAccountActions(
 				rateType && rateType !== a.rateType ? rateType : undefined;
 			await update.mutateAsync({
 				assetId: a.id,
-				newBalance: major(stored(a, value)),
+				newBalance: major(storedBalance(a, a.type, value)),
 				exchangeRateType: changed,
 			});
 			toast.saved(t("updated", { name: a.name }), {
 				undo: () =>
 					update.mutateAsync({
 						assetId: a.id,
-						newBalance: major(stored(a, a.amount)),
+						newBalance: major(storedBalance(a, a.type, a.amount)),
 						// Back to the stored valuation (a custom rate with its rate).
 						...(changed ? rateInput(a, a.amount.currency, null) : {}),
 					}),
@@ -161,7 +153,7 @@ export function useAccountActions(
 				name: d.name,
 				type: d.type,
 				currency: d.balance.currency,
-				balance: major(a ? stored(a, d.balance) : d.balance),
+				balance: major(storedBalance(a, d.type, d.balance)),
 				...rateInput(a, d.balance.currency, d.rateType),
 				isLiquid: d.liquid,
 				interestRate: d.apr ?? undefined,
@@ -185,7 +177,7 @@ export function useAccountActions(
 						name: a.name,
 						type: a.type,
 						currency: a.amount.currency,
-						balance: major(stored(a, a.amount)),
+						balance: major(storedBalance(a, a.type, a.amount)),
 						...rateInput(a, a.amount.currency, null),
 						isLiquid: a.liquid,
 						interestRate: a.apr ?? undefined,

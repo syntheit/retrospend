@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dec } from "../precise-decimal";
 import {
 	balanceEffect,
+	balanceParseOptions,
 	cappedCounted,
 	defaultInBudget,
 	inBudget,
@@ -73,5 +74,30 @@ describe("places", () => {
 		expect(
 			cappedCounted("LIABILITY_LOAN", dec("5"), dec("1000")).toString(),
 		).toBe("0");
+	});
+
+	it("a typed balance: an asset may be zero or below, a liability zero but never below", () => {
+		for (const type of [
+			"CASH",
+			"INVESTMENT",
+			"CRYPTO",
+			"REAL_ESTATE",
+			"VEHICLE",
+		]) {
+			expect(balanceParseOptions(type)).toEqual({
+				allowZero: true,
+				allowNegative: true,
+			});
+		}
+		for (const type of [
+			"LIABILITY_LOAN",
+			"LIABILITY_CREDIT_CARD",
+			"LIABILITY_MORTGAGE",
+		]) {
+			expect(balanceParseOptions(type)).toEqual({
+				allowZero: true,
+				allowNegative: false,
+			});
+		}
 	});
 });

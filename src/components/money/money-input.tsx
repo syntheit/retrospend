@@ -4,10 +4,9 @@ import { formatMoney } from "@retrospend/domain/format";
 import {
 	decimalSeparator,
 	draftFromMinor,
-	formatMoneyDraft,
-	groupSeparator,
 	type MoneyInputError,
 	type MoneyInputResult,
+	type ParseOptions,
 	parseMoneyInput,
 } from "@retrospend/domain/parse";
 import { useTranslations } from "next-intl";
@@ -24,6 +23,7 @@ import {
 	OperatorRow,
 	RateStrip,
 } from "./money-input-chips";
+import { draftEdit, numpadDecimal, visibleError } from "./money-input-edit";
 
 export type {
 	MoneyHome,
@@ -31,77 +31,13 @@ export type {
 	MoneyRates,
 } from "./money-input-chips";
 export { MoneyInputRow } from "./money-input-chips";
+export {
+	caretAfterDraft,
+	draftEdit,
+	numpadDecimal,
+	visibleError,
+} from "./money-input-edit";
 export type { MoneyInputError, MoneyInputResult };
-
-/**
- * The caret after the draft: if the draft kept the text as typed (a typed
- * group or foreign mark the parser will call ambiguous), the caret stays
- * where it was. Otherwise as many non-group characters sit before it as
- * before the edit, so typing "1234" never jumps the caret past a comma.
- */
-export function caretAfterDraft(
-	before: string,
-	caret: number,
-	after: string,
-	group: string,
-): number {
-	if (after === before) return caret;
-	let keep = 0;
-	for (const ch of before.slice(0, caret)) if (ch !== group) keep++;
-	let i = 0;
-	for (; i < after.length && keep > 0; i++) if (after[i] !== group) keep--;
-	return i;
-}
-
-/**
- * The numpad's decimal key types "." on most layouts, which is a group
- * separator in es-AR. It always means the decimal, so it types the
- * locale's decimal separator over the selection instead. A "." from the
- * main keyboard stays as typed, so the parser can call it ambiguous.
- */
-export function numpadDecimal(
-	e: { code: string; key: string },
-	text: string,
-	start: number,
-	end: number,
-	decimal: string,
-): { text: string; caret: number } | null {
-	if (e.code !== "NumpadDecimal" || e.key === decimal) return null;
-	return {
-		text: `${text.slice(0, start)}${decimal}${text.slice(end)}`,
-		caret: start + decimal.length,
-	};
-}
-
-/** Errors wait for blur: "12+" is incomplete while typing, not wrong. */
-export function visibleError(
-	result: MoneyInputResult,
-	touched: boolean,
-): MoneyInputError | null {
-	if (result.ok || !touched || result.error === "empty") return null;
-	return result.error;
-}
-
-/**
- * One edit: a paste is read as typed first (drafting would regroup "1,23"
- * and hide that it is ambiguous here); anything else is drafted against the
- * previous text so a newly typed foreign mark stays visible.
- */
-export function draftEdit(
-	raw: string,
-	at: number,
-	o: { previous: string; pasted: boolean; locale: string; currency: string },
-): { text: string; caret: number; result: MoneyInputResult } {
-	const asTyped = parseMoneyInput(raw, o.locale, o.currency);
-	if (o.pasted && !asTyped.ok && asTyped.error === "ambiguous")
-		return { text: raw, caret: at, result: asTyped };
-	const text = formatMoneyDraft(raw, o.locale, o.currency, o.previous);
-	return {
-		text,
-		caret: caretAfterDraft(raw, at, text, groupSeparator(o.locale)),
-		result: parseMoneyInput(text, o.locale, o.currency),
-	};
-}
 
 /**
  * State for a MoneyInput that starts from a saved amount (or empty): the
@@ -138,6 +74,10 @@ export type MoneyInputProps = {
 	autoFocus?: boolean;
 	/** Phone web: the + − × ÷ row under the field while it has focus. */
 	operators?: boolean;
+	/** What the field accepts beyond a positive amount (a balance: zero, below zero). */
+	parseOptions?: ParseOptions;
+	/** An empty field is an error once errors show (a balance being edited). */
+	required?: boolean;
 };
 
 /**
@@ -152,12 +92,19 @@ export function MoneyInput(p: MoneyInputProps) {
 	const field = useDraftField(p, locale);
 	const autoId = React.useId();
 	const id = p.id ?? autoId;
-	const result = parseMoneyInput(p.value, locale, p.currency);
-	const error = visibleError(result, field.touched || !!p.showErrors);
+	const result = parseMoneyInput(p.value, locale, p.currency, p.parseOptions);
+	const error = visibleError(
+		result,
+		field.touched || !!p.showErrors,
+		p.required,
+	);
 	const preview =
 		result.ok && result.expression
 			? formatMoney({ minor: result.minor, currency: p.currency }, { locale })
 			: null;
+
+	// A field that takes zero but not a minus (what is owed) says so.
+	const belowZero = error === "negative" && p.parseOptions?.allowZero;
 
 	return (
 		<div className="flex flex-col gap-1">
@@ -195,12 +142,12 @@ export function MoneyInput(p: MoneyInputProps) {
 				{p.rows}
 				{p.home ? <HomeRow home={p.home} /> : null}
 			</div>
-			{p.operators && field.focused ? (
+			{(p.operators || p.parseOptions?.allowNegative) && field.focused ? (
 				<OperatorRow onKey={field.insert} />
 			) : null}
 			{error ? (
 				<span className="text-danger text-meta" id={`${id}-error`} role="alert">
-					{t(`error.${error}`, {
+					{t(`error.${belowZero ? "belowZero" : error}`, {
 						currency: p.currency,
 						decimal: decimalSeparator(locale),
 					})}
@@ -217,7 +164,7 @@ export function MoneyInput(p: MoneyInputProps) {
 
 /** The input's edit, paste, numpad and caret handling (MoneyInput and MoneyCell). */
 export function useDraftField(
-	p: Pick<MoneyInputProps, "value" | "currency" | "onChange">,
+	p: Pick<MoneyInputProps, "value" | "currency" | "onChange" | "parseOptions">,
 	locale: string,
 ) {
 	const ref = React.useRef<HTMLInputElement>(null);
@@ -238,6 +185,7 @@ export function useDraftField(
 			pasted: pasted.current,
 			locale,
 			currency: p.currency,
+			parseOptions: p.parseOptions,
 		});
 		pasted.current = false;
 		caret.current = edit.caret;

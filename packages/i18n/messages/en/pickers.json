@@ -76,7 +76,8 @@
 			"divideByZero": "Can't divide by zero",
 			"outOfRange": "That amount is too large",
 			"zero": "Enter an amount above zero",
-			"negative": "The amount must be above zero"
+			"negative": "The amount must be above zero",
+			"belowZero": "Enter zero or more"
 		},
 		"operators": "Math keys",
 		"operator": {

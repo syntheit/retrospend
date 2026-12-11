@@ -18,6 +18,7 @@ import {
 	draftFromMinor,
 	formatMoneyDraft,
 	groupSeparator,
+	type ParseOptions,
 	parseMoneyInput,
 } from "../src/parse";
 import formatVectors from "./money-format.vectors.json";
@@ -30,7 +31,6 @@ const loc = (c: {
 	numberFormat?: NumberFormatChoice;
 	homeCurrency?: string;
 }) => withMoneyContext(c.locale, c);
-
 
 interface FormatCase {
 	name: string;
@@ -61,7 +61,9 @@ interface ParseCase {
 	homeCurrency?: string;
 	currency: string;
 	text: string;
-	expected: { minor: number } | { error: string };
+	/** What the field accepts beyond a positive amount; absent is an expense. */
+	options?: ParseOptions;
+	expected: { minor: number; expression?: boolean } | { error: string };
 }
 
 interface DraftCase {
@@ -127,8 +129,7 @@ describe.each(["auto", "fallback"] as const)("parts path: %s", (path) => {
 
 	describe("money-format vectors", () => {
 		it.each(formatCases)("$name", (c) => {
-			const run = () =>
-				formatMoney(c.money, { locale: loc(c), ...c.options });
+			const run = () => formatMoney(c.money, { locale: loc(c), ...c.options });
 			if (c.throws) {
 				expect(run).toThrow(c.throws === "RangeError" ? RangeError : Error);
 				return;
@@ -145,9 +146,9 @@ describe.each(["auto", "fallback"] as const)("parts path: %s", (path) => {
 
 	describe("money-parse vectors", () => {
 		it.each(parseCases)("$name", (c) => {
-			const result = parseMoneyInput(c.text, loc(c), c.currency);
+			const result = parseMoneyInput(c.text, loc(c), c.currency, c.options);
 			if ("minor" in c.expected) {
-				expect(result).toMatchObject({ ok: true, minor: c.expected.minor });
+				expect(result).toMatchObject({ ok: true, ...c.expected });
 			} else {
 				expect(result).toEqual({ ok: false, error: c.expected.error });
 			}
@@ -186,17 +187,20 @@ describe.each(["auto", "fallback"] as const)("parts path: %s", (path) => {
 			expect(formatMoneyDraft(draft, loc(c), currency)).toBe(draft);
 		});
 
-		it.each(parseVectors.separators as SeparatorCase[])("separators: $locale $numberFormat", (c) => {
-			expect(decimalSeparator(loc(c))).toBe(c.decimal);
-			expect(groupSeparator(loc(c))).toBe(c.group);
-		});
+		it.each(parseVectors.separators as SeparatorCase[])(
+			"separators: $locale $numberFormat",
+			(c) => {
+				expect(decimalSeparator(loc(c))).toBe(c.decimal);
+				expect(groupSeparator(loc(c))).toBe(c.group);
+			},
+		);
 
 		it("parses what it formats: every successful parse survives a draft", () => {
 			for (const c of parseCases) {
 				if (!("minor" in c.expected)) continue;
 				const draft = formatMoneyDraft(c.text, loc(c), c.currency);
 				expect(
-					parseMoneyInput(draft, loc(c), c.currency),
+					parseMoneyInput(draft, loc(c), c.currency, c.options),
 					c.name,
 				).toMatchObject({ ok: true, minor: c.expected.minor });
 			}

@@ -1,6 +1,6 @@
 "use client";
 
-import { draftFromMinor, parseMoneyInput } from "@retrospend/domain/parse";
+import { balanceParseOptions } from "@retrospend/domain/accounts/places";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Money } from "~/components/money/money";
@@ -10,14 +10,8 @@ import { useRateFormat } from "~/components/money/use-rate-format";
 import { useRowDates } from "~/components/rows/dates";
 import { Sheet } from "~/components/ui/sheet";
 import type { WealthAccount } from "../types";
-import { balanceMinor } from "./balance";
+import { balanceStartText, readBalance } from "./balance";
 import { RateTypeChips, useRateLabel } from "./rate-type-chips";
-
-/** The amount to start from: the size of the balance (a debt is typed as owed). */
-function startText(a: WealthAccount, locale: string) {
-	const minor = Math.abs(a.amount.minor);
-	return minor ? draftFromMinor(minor, locale, a.amount.currency) : "";
-}
 
 /**
  * Update balance: the new balance in the account's currency and, when the
@@ -43,10 +37,9 @@ export function UpdateBalanceSheet({
 	const rateLabel = useRateLabel();
 	const fmt = useRateFormat();
 	const currency = account.amount.currency;
-	const [text, setText] = useState(() => startText(account, locale));
+	const [text, setText] = useState(() => balanceStartText(account, locale));
 	const [type, setType] = useState(account.rateType);
 	const [tried, setTried] = useState(false);
-	const result = parseMoneyInput(text, locale, currency);
 	const home = account.home?.currency ?? null;
 	// A type's name always carries its number (R8).
 	const named = (key: string | null) => {
@@ -66,7 +59,7 @@ export function UpdateBalanceSheet({
 			onOpenChange={onOpenChange}
 			onSubmit={async () => {
 				setTried(true);
-				const minor = balanceMinor(result);
+				const minor = readBalance(text, locale, currency, account.type);
 				if (minor == null) return false;
 				await onSave({ minor, currency }, type);
 			}}
@@ -97,6 +90,8 @@ export function UpdateBalanceSheet({
 					autoFocus
 					currency={currency}
 					onChange={(next) => setText(next)}
+					parseOptions={balanceParseOptions(account.type)}
+					required
 					showErrors={tried}
 					value={text}
 				/>
