@@ -6,6 +6,7 @@
  * stores what you owe as a positive balance, so a leg moves it the other
  * way: paying 100 into a card lowers its balance by 100.
  */
+import type { ParseOptions } from "../parse";
 import type { Decimal } from "../precise-decimal";
 
 /** Mirrors the AssetType enum of the database (prisma/schema.prisma). */
@@ -20,6 +21,15 @@ export type AssetType =
 	| "LIABILITY_MORTGAGE";
 
 export const isLiability = (type: string) => type.startsWith("LIABILITY_");
+
+/**
+ * What a typed balance may be, for the web and the phone alike. An emptied
+ * account holds zero, and an asset may sit below zero (an overdraft); a
+ * liability stores what is owed, so it takes zero but never a minus.
+ */
+export function balanceParseOptions(type: string): ParseOptions {
+	return { allowZero: true, allowNegative: !isLiability(type) };
+}
 
 /** How a leg of `worth` changes the stored balance of an account of `type`. */
 export function balanceEffect(type: AssetType, worth: Decimal): Decimal {

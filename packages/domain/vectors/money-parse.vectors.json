@@ -1,5 +1,5 @@
 {
-	"about": "Golden cases for parseMoneyInput, formatMoneyDraft, decimalSeparator and groupSeparator (@retrospend/domain/parse). Every client runs this file. parse expects either { minor } or { error }. keystrokes replays typing: each key is appended, \u232b deletes the last character, and every step calls formatMoneyDraft(text, locale, currency, previousDraft). draftFromMinor is the editable text for a saved value; it must parse back to the same minor and be a fixed point of formatMoneyDraft. \u00a0 is a no-break space, \u202f a narrow no-break space, \u2212 the minus sign, \u00d7 times, \u00f7 divide.",
+	"about": "Golden cases for parseMoneyInput, formatMoneyDraft, decimalSeparator and groupSeparator (@retrospend/domain/parse). Every client runs this file. parse expects either { minor } (and optionally expression) or { error }, and may carry options { allowZero, allowNegative } (an account balance); without options an amount must be above zero. keystrokes replays typing: each key is appended, \u232b deletes the last character, and every step calls formatMoneyDraft(text, locale, currency, previousDraft). draftFromMinor is the editable text for a saved value; it must parse back to the same minor and be a fixed point of formatMoneyDraft. \u00a0 is a no-break space, \u202f a narrow no-break space, \u2212 the minus sign, \u00d7 times, \u00f7 divide.",
 	"parse": [
 		{
 			"name": "en-US grouped",
@@ -750,9 +750,149 @@
 			"currency": "USD",
 			"text": "1 000 + 2,5",
 			"expected": { "minor": 100250 }
+		},
+		{
+			"name": "balance: zero reads as zero",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "0",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "minor": 0 }
+		},
+		{
+			"name": "balance: 0,00 in German is zero",
+			"locale": "de-DE",
+			"currency": "EUR",
+			"text": "0,00",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "minor": 0 }
+		},
+		{
+			"name": "balance: a leading minus is a sign, not an expression",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "-12.34",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "minor": -1234, "expression": false }
+		},
+		{
+			"name": "balance: es-AR negative with groups",
+			"locale": "es-AR",
+			"currency": "ARS",
+			"text": "-1.234,56",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "minor": -123456 }
+		},
+		{
+			"name": "balance: a lone minus is not finished",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "-",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "error": "incomplete" }
+		},
+		{
+			"name": "balance: a space after the minus is still a sign",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "- 5",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "minor": -500, "expression": false }
+		},
+		{
+			"name": "balance: a sum may end below zero",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "5-10",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "minor": -500, "expression": true }
+		},
+		{
+			"name": "balance: minus zero is plain zero",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "-0",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "minor": 0 }
+		},
+		{
+			"name": "balance: a result that rounds to zero is zero",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "-0.01/2",
+			"options": { "allowZero": true, "allowNegative": true },
+			"expected": { "minor": 0 }
+		},
+		{
+			"name": "balance: zero only, a minus is refused",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "-5",
+			"options": { "allowZero": true },
+			"expected": { "error": "negative" }
+		},
+		{
+			"name": "balance: zero only, a sum below zero is refused",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "5-10",
+			"options": { "allowZero": true },
+			"expected": { "error": "negative" }
+		},
+		{
+			"name": "balance: zero only still reads zero",
+			"locale": "es-AR",
+			"currency": "ARS",
+			"text": "0",
+			"options": { "allowZero": true },
+			"expected": { "minor": 0 }
+		},
+		{
+			"name": "balance: negative only, zero is refused",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "0",
+			"options": { "allowNegative": true },
+			"expected": { "error": "zero" }
+		},
+		{
+			"name": "balance: negative only reads a minus",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "-5",
+			"options": { "allowNegative": true },
+			"expected": { "minor": -500 }
+		},
+		{
+			"name": "without options a lone minus is not finished",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "-",
+			"expected": { "error": "incomplete" }
+		},
+		{
+			"name": "without options a spaced minus is still negative",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "- 5",
+			"expected": { "error": "negative" }
 		}
 	],
 	"draft": [
+		{
+			"name": "es-AR regroups behind a leading minus",
+			"locale": "es-AR",
+			"currency": "ARS",
+			"text": "-1234567,5",
+			"expected": "-1.234.567,5"
+		},
+		{
+			"name": "a lone minus stays as typed",
+			"locale": "en-US",
+			"currency": "USD",
+			"text": "-",
+			"expected": "-"
+		},
 		{
 			"name": "es-AR regroups and keeps the fraction",
 			"locale": "es-AR",
@@ -1191,10 +1331,35 @@
 		{ "locale": "fr", "decimal": ",", "group": "\u202f" },
 		{ "locale": "ru", "decimal": ",", "group": "\u00a0" },
 		{ "locale": "en-IN", "decimal": ".", "group": "," },
-		{"locale": "en-US", "numberFormat": "comma_dot", "decimal": ".", "group": ","},
-		{"locale": "es-AR", "numberFormat": "comma_dot", "decimal": ".", "group": ","},
-		{"locale": "en-US", "numberFormat": "dot_comma", "decimal": ",", "group": "."},
-		{"locale": "en-US", "numberFormat": "space_comma", "decimal": ",", "group": "\u202f"},
-		{"locale": "fr", "numberFormat": "dot_comma", "decimal": ",", "group": "."}
+		{
+			"locale": "en-US",
+			"numberFormat": "comma_dot",
+			"decimal": ".",
+			"group": ","
+		},
+		{
+			"locale": "es-AR",
+			"numberFormat": "comma_dot",
+			"decimal": ".",
+			"group": ","
+		},
+		{
+			"locale": "en-US",
+			"numberFormat": "dot_comma",
+			"decimal": ",",
+			"group": "."
+		},
+		{
+			"locale": "en-US",
+			"numberFormat": "space_comma",
+			"decimal": ",",
+			"group": "\u202f"
+		},
+		{
+			"locale": "fr",
+			"numberFormat": "dot_comma",
+			"decimal": ",",
+			"group": "."
+		}
 	]
 }
