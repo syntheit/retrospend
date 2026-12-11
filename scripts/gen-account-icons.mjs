@@ -95,7 +95,6 @@ const SLUGS = [
 	// Brokers
 	"robinhood",
 	"zerodha",
-	"cocos",
 	// Crypto exchanges, wallets and coins
 	"binance",
 	"coinbase",

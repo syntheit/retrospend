@@ -40,7 +40,7 @@ describe("bundled logos", () => {
 	});
 
 	it("ships the payment marks the owner asked for", () => {
-		for (const slug of ["cocos", "lydia", "pix", "stripe", "square", "sumup"])
+		for (const slug of ["lydia", "pix", "stripe", "square", "sumup"])
 			expect(brandBySlug(slug)?.type, slug).toBe("mono");
 	});
 
