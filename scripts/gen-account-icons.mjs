@@ -3,7 +3,7 @@
 //     the paths ship in our bundle, nothing is fetched at runtime.
 //   public/images/account-logos/*.svg|png and src/lib/account-icons/logos.json
 //     the full-color logos, when a folder is given: its manifest.json (slug,
-//     title, countries, aliases, kind, sourceUrl, license, one row per logo, and `edited` when the file was changed from its source)
+//     title, countries, aliases, kind, sourceUrl, license, one row per logo, `fileUrl` when the source file has an address, and `edited` when the file was changed from its source)
 //     and one <slug>.svg or <slug>.png each (a PNG is decoded and written
 //     again as a 256 by 256 PNG, never copied), plus an optional <slug>-dark.svg
 //     shown in the dark theme.
@@ -171,6 +171,8 @@ async function importLogos(folder) {
 		if (!/^https:\/\//.test(m.sourceUrl ?? ""))
 			fail("sourceUrl must be an https URL");
 		if (!m.license) fail("no license");
+		if (m.fileUrl !== undefined && !/^https:\/\/\S+$/.test(m.fileUrl))
+			fail("fileUrl must be an https URL");
 		if (brands.some((b) => b.slug === m.slug))
 			fail("the slug is also a Simple Icons slug");
 		const format = m.format ?? "svg";
@@ -210,6 +212,7 @@ async function importLogos(folder) {
 			sourceUrl: m.sourceUrl,
 			license: m.license,
 			...(dark ? { darkFile: `${m.slug}-dark.svg` } : {}),
+			...(m.fileUrl ? { fileUrl: m.fileUrl } : {}),
 			...(m.edited ? { edited: m.edited } : {}),
 			darkInk: ink.darkInk,
 			lightInk: ink.lightInk,

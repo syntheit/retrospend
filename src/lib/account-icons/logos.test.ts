@@ -44,6 +44,8 @@ describe("the full-color logo set", () => {
 			expect(l.sourceUrl, l.slug).toMatch(/^https:\/\/\S+$/);
 			expect(l.license.length, l.slug).toBeGreaterThan(10);
 			expect(l.title, l.slug).not.toBe("");
+			if (l.fileUrl !== undefined)
+				expect(l.fileUrl, l.slug).toMatch(/^https:\/\/\S+$/);
 			if (l.edited !== undefined)
 				expect(l.edited.length, l.slug).toBeGreaterThan(10);
 			for (const c of l.countries) expect(FLAG_CODES, l.slug).toContain(c);

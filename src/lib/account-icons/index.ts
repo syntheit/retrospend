@@ -58,6 +58,8 @@ export type Logo = {
 	kind: string;
 	sourceUrl: string;
 	license: string;
+	/** Where the source file was fetched from, when it has an address of its own. */
+	fileUrl?: string;
 	/** The file's kind. A PNG is always 256 by 256, made by the generator. */
 	format: "svg" | "png";
 	/** A second file for the dark theme (<slug>-dark.svg), when the logo has one. */
