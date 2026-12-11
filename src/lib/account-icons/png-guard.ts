@@ -54,13 +54,14 @@ export async function checkPng(png: Buffer): Promise<string[]> {
 			problems.push(`the ${type} chunk is not allowed`);
 	if (problems.length) return problems;
 	try {
+		// The size comes from the header, and a wrong one is refused before any pixel is decoded.
 		const meta = await sharp(png).metadata();
 		if (meta.format !== "png") return [`it decodes as ${meta.format}, not png`];
 		if (meta.width !== PNG_SIZE || meta.height !== PNG_SIZE)
-			problems.push(
-				`it is ${meta.width} by ${meta.height}, not ${PNG_SIZE} square`,
-			);
-		await sharp(png).raw().toBuffer();
+			return [`it is ${meta.width} by ${meta.height}, not ${PNG_SIZE} square`];
+		await sharp(png, { limitInputPixels: PNG_SIZE * PNG_SIZE })
+			.raw()
+			.toBuffer();
 	} catch (e) {
 		problems.push(`it does not decode: ${(e as Error).message}`);
 	}

@@ -27,21 +27,25 @@ const png = async (size = PNG_SIZE) =>
 			.toBuffer(),
 	);
 
-/** The file with one more chunk spliced in before IEND, with a valid CRC. */
-function withChunk(file: Buffer, type: string, data: Buffer): Buffer {
-	const crcTable = Array.from({ length: 256 }, (_, n) => {
-		let c = n;
-		for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-		return c >>> 0;
-	});
-	const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+	let c = n;
+	for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+	return c >>> 0;
+});
+const crc32 = (body: Buffer) => {
 	let crc = 0xffffffff;
 	for (const byte of body)
 		crc = (crcTable[(crc ^ byte) & 255] as number) ^ (crc >>> 8);
+	return (crc ^ 0xffffffff) >>> 0;
+};
+
+/** The file with one more chunk spliced in before IEND, with a valid CRC. */
+function withChunk(file: Buffer, type: string, data: Buffer): Buffer {
+	const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
 	const chunk = Buffer.alloc(12 + data.length);
 	chunk.writeUInt32BE(data.length, 0);
 	body.copy(chunk, 4);
-	chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + data.length);
+	chunk.writeUInt32BE(crc32(body), 8 + data.length);
 	return Buffer.concat([file.subarray(0, -12), chunk, file.subarray(-12)]);
 }
 
@@ -76,6 +80,20 @@ describe("checkPng", () => {
 				await checkPng(withChunk(plain, type, Buffer.from("k\0v"))),
 				type,
 			).toEqual([`the ${type} chunk is not allowed`]);
+	});
+
+	it("refuses a small file that declares a huge size by its size, before decoding anything", async () => {
+		const small = await png(8);
+		// Rewrite the header (width, height) and its CRC: 15000 by 15000 declared, a few hundred bytes sent.
+		const huge = Buffer.from(small);
+		huge.writeUInt32BE(15000, 16);
+		huge.writeUInt32BE(15000, 20);
+		huge.writeUInt32BE(crc32(huge.subarray(12, 29)), 29);
+		const started = Date.now();
+		expect(await checkPng(huge)).toEqual([
+			"it is 15000 by 15000, not 256 square",
+		]);
+		expect(Date.now() - started).toBeLessThan(1000);
 	});
 
 	it("refuses another size, a cut-off file and a file over the size cap", async () => {
