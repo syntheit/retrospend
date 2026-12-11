@@ -122,6 +122,23 @@ describe("the Wealth rows a pull makes", () => {
 		});
 	});
 
+	it("an icon kind the phone does not draw (glyph, flag, or one added later) is kept as the server sent it", async () => {
+		const store = new MemoryStore();
+		await store.transaction((tx) =>
+			applySyncPage(tx, "accounts", {
+				items: [
+					{ ...ACCOUNT, id: "a-glyph", iconKind: "GLYPH", iconValue: "car" },
+					{ ...ACCOUNT, id: "a-flag", iconKind: "FLAG", iconValue: "eu" },
+				],
+				...none,
+			}),
+		);
+		expect(store.get("accounts", "a-glyph")).toMatchObject({
+			iconKind: "GLYPH",
+		});
+		expect(store.get("accounts", "a-flag")).toMatchObject({ iconKind: "FLAG" });
+	});
+
 	it("a null budget flag and a null icon kind stay null, not false or a default", async () => {
 		const store = new MemoryStore();
 		await store.transaction((tx) =>
