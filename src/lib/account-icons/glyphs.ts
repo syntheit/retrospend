@@ -1,0 +1,40 @@
+import {
+	Banknote,
+	Bitcoin,
+	Briefcase,
+	Building2,
+	Car,
+	ChartLine,
+	Coins,
+	CreditCard,
+	Gem,
+	Gift,
+	GraduationCap,
+	House,
+	Landmark,
+	type LucideIcon,
+	PiggyBank,
+	Plane,
+	Wallet,
+} from "lucide-react";
+import type { AccountGlyph } from "./index";
+
+/** The drawing for each glyph slug. The Record's keys are the contract's list, so a missing one fails to compile. */
+export const GLYPH_ICONS: Record<AccountGlyph, LucideIcon> = {
+	car: Car,
+	house: House,
+	building: Building2,
+	landmark: Landmark,
+	wallet: Wallet,
+	"piggy-bank": PiggyBank,
+	banknote: Banknote,
+	coins: Coins,
+	"credit-card": CreditCard,
+	bitcoin: Bitcoin,
+	gem: Gem,
+	briefcase: Briefcase,
+	"chart-line": ChartLine,
+	"graduation-cap": GraduationCap,
+	plane: Plane,
+	gift: Gift,
+};

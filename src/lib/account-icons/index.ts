@@ -1,6 +1,10 @@
-import { getCountryCodeFromCurrency } from "@retrospend/domain/currency-country";
-import { isCrypto } from "@retrospend/domain/currency-format";
+import {
+	ACCOUNT_GLYPHS,
+	ACCOUNT_ICON_KINDS,
+} from "@retrospend/api-contract/accounts";
+import { flagCodeForCurrency, isFlagCode } from "@retrospend/domain/flag-codes";
 import { getImageUrl } from "~/lib/image-url";
+import type { AccountIconKind as PrismaIconKind } from "~prisma";
 import brandData from "./brands.json";
 
 /**
@@ -9,9 +13,19 @@ import brandData from "./brands.json";
  *   BRAND     value is a bundled logo's slug
  *   MONOGRAM  value is an avatar palette slot; the mark is the name's first letter
  *   IMAGE     value is the uploaded file's path in the upload store
+ *   GLYPH     value is a glyph slug (ACCOUNT_GLYPHS)
+ *   FLAG      value is a flag code (FLAG_CODES, lower case)
  * Shared by the server (validation) and the client (drawing).
  */
-export type AccountIconKind = "BRAND" | "MONOGRAM" | "IMAGE";
+export type AccountIconKind = (typeof ACCOUNT_ICON_KINDS)[number];
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+/** Fails to compile when the contract's kinds and Prisma's enum differ in either direction. */
+export const KINDS_MATCH_PRISMA: Same<AccountIconKind, PrismaIconKind> = true;
+
+export type AccountGlyph = (typeof ACCOUNT_GLYPHS)[number];
+export const isAccountGlyph = (value: string): value is AccountGlyph =>
+	(ACCOUNT_GLYPHS as readonly string[]).includes(value);
 export type AccountIcon = { kind: AccountIconKind; value: string };
 
 export type Brand = {
@@ -71,6 +85,8 @@ export function isAccountIcon(
 	if (kind === "BRAND") return BY_SLUG.has(value);
 	if (kind === "MONOGRAM") return isMonogramSlot(value);
 	if (kind === "IMAGE") return IMAGE_PATH.test(value);
+	if (kind === "GLYPH") return isAccountGlyph(value);
+	if (kind === "FLAG") return isFlagCode(value);
 	return false;
 }
 
@@ -135,8 +151,8 @@ export function markOf(account: {
 }): RowMark {
 	if (account.icon) return { via: "icon", icon: account.icon };
 	if (account.type === "VEHICLE") return { via: "car" };
-	if (account.type === "CASH" && !isCrypto(account.currency)) {
-		const code = getCountryCodeFromCurrency(account.currency);
+	if (account.type === "CASH") {
+		const code = flagCodeForCurrency(account.currency);
 		if (code) return { via: "flag", code };
 	}
 	return { via: "type" };

@@ -36,7 +36,7 @@ Agents can draft notes from `git log v<previous>..main`, but the maintainer edit
 
 ## Rolling back
 
-Keep the previous image tagged before each deploy. A migration is not undone by rolling back the image: restore the backup taken in step 9 if a migration must be reversed.
+Keep the previous image tagged before each deploy. A migration is not undone by rolling back the image: restore the backup taken in step 9 if a migration must be reversed. Some migrations ship a snippet in `prisma/rollback/` for rolling back the image alone; its header says when to run it. The account icon kinds (`20261211100000_account_icon_glyph_flag`) need it: run `prisma/rollback/20261211100000_account_icon_glyph_flag.sql` before starting an older image once any account has a glyph or flag icon.
 
 Once a server has run with `DATA_KEYS_WRITE` on, never roll back to an image from before the sealing floor (`SEALING_FLOOR` in `src/server/crypto/release.ts`), and never retag an older image over `:latest` or a previous-version tag you may restart from. The server refuses to start below the floor, but an image from before the check cannot. See [encryption-at-rest.md](encryption-at-rest.md).
 

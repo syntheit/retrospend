@@ -146,11 +146,11 @@ export const syncAccountSchema = z
 		closedAt: timestampSchema.nullable(),
 		iconKind: z.enum(ACCOUNT_ICON_KINDS).nullable().meta({
 			description:
-				"Null, with a null `iconValue`, is the default glyph for its type: also what a stored icon the app can no longer draw reads as.",
+				"Null, with a null `iconValue`, is the default glyph for its type: also what a stored icon the app can no longer draw reads as. Kinds may grow: a kind you do not know means the default mark.",
 		}),
 		iconValue: z.string().nullable().meta({
 			description:
-				"As GET /accounts gives it as `icon.value`: a logo slug, an avatar slot, or for IMAGE the picture's URL path like /api/images/accounts/<id>-<ms>.webp.",
+				"As GET /accounts gives it as `icon.value`: a logo slug, an avatar slot, a glyph slug, a country code, or for IMAGE the picture's URL path like /api/images/accounts/<id>-<ms>.webp.",
 		}),
 		version: accountVersionSchema.meta({
 			description:

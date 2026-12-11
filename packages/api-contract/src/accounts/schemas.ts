@@ -138,20 +138,51 @@ export const accountStateParamsSchema = z
 	.object({ id: idSchema, expectedVersion: expectedVersionSchema })
 	.meta({ id: "AccountState" });
 
-export const ACCOUNT_ICON_KINDS = ["BRAND", "MONOGRAM", "IMAGE"] as const;
+/**
+ * The icon kinds, once. The Prisma enum, the app's type and the picker follow
+ * this list (src/lib/account-icons ties it to Prisma). Kinds may grow: a
+ * client that meets one it does not know draws the default mark.
+ */
+export const ACCOUNT_ICON_KINDS = [
+	"BRAND",
+	"MONOGRAM",
+	"IMAGE",
+	"GLYPH",
+	"FLAG",
+] as const;
+
+/** The glyph slugs a GLYPH icon can name. The drawing for each lives with the client. */
+export const ACCOUNT_GLYPHS = [
+	"car",
+	"house",
+	"building",
+	"landmark",
+	"wallet",
+	"piggy-bank",
+	"banknote",
+	"coins",
+	"credit-card",
+	"bitcoin",
+	"gem",
+	"briefcase",
+	"chart-line",
+	"graduation-cap",
+	"plane",
+	"gift",
+] as const;
 
 export const accountIconSchema = z
 	.object({
 		kind: z.enum(ACCOUNT_ICON_KINDS),
 		value: z.string().meta({
 			description:
-				"BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp.",
+				"BRAND: a logo slug from the finance subset of Simple Icons (CC0), like revolut. MONOGRAM: an avatar palette slot, avatar-1 to avatar-8; the mark is the first letter of the name on that color. IMAGE: the URL path of the picture the person uploaded, like /api/images/accounts/<id>-<ms>.webp. GLYPH: a drawing slug: car, house, building, landmark, wallet, piggy-bank, banknote, coins, credit-card, bitcoin, gem, briefcase, chart-line, graduation-cap, plane or gift. FLAG: a lower case ISO 3166-1 alpha-2 country code, or eu, like ar.",
 		}),
 	})
 	.meta({
 		id: "AccountIcon",
 		description:
-			"The mark shown beside the account. Absent (null) means the default glyph for its type.",
+			"The mark shown beside the account. Absent (null) means the default glyph for its type. Kinds may grow: a kind you do not know means the default mark.",
 	});
 
 export const accountItemSchema = z
