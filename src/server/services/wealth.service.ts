@@ -280,6 +280,9 @@ export class WealthService {
 
 		for (const dateStr of sortedDates) {
 			snapshotsByDate.get(dateStr)?.forEach(hold);
+			// Before any account has a snapshot there is nothing to value: no
+			// point (a gap), never a 0 the page would read as a starting balance.
+			if (held.size === 0) continue;
 
 			// Every value on this date uses the rates for this date, both the
 			// asset's own and the target currency's.
