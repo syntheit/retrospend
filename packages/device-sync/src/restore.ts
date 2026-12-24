@@ -73,9 +73,7 @@ export function createRestore(core: Core) {
 			const record = changed.has(id) ? changed.get(id) : held.records.get(id);
 			// A cleared phone has only the mark of its head: the person decides.
 			const isMark = anyway && id === head && record?.theirs;
-			// An older version of it, where this phone wrote another.
-			const isOther = anyway && record?.bad === "altered" && record.theirs;
-			if (!record || !(isApart(record) || isMark || isOther)) continue;
+			if (!record || !(isApart(record) || isMark)) continue;
 			const { s, p, theirs } = record;
 			const row = id !== head && p && lostOf(id, p, theirs ?? null, true);
 			if (row) lost.push(row);
