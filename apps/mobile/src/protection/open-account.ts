@@ -10,13 +10,16 @@ import {
 	countToSend,
 	type Drive,
 	dropAllButRefused,
+	dropStaged,
 	durablePart,
 	markerOf,
+	type OffParts,
 	openSendOn,
 	resultOf,
 	type SendOn,
 	type SwitchParts,
 	serverClock,
+	settleOff,
 	startDrive,
 	type Timed,
 	turnOff,
@@ -43,6 +46,7 @@ import { apns } from "@/push/apns";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
 import { clearPlainCopies } from "./plain-copies";
+import { raiseHead, receiptsHere } from "./receipts";
 import { raiseReminders } from "./reminders";
 import { protectionState } from "./state";
 
@@ -204,19 +208,48 @@ export async function switchOn(account: OpenedAccount, asked: Asked) {
 	}
 }
 
+const offPartsOf = (
+	account: OpenedAccount,
+	{ host, actions }: OpenStore,
+	asked: Asked,
+): OffParts => ({
+	...partsOf(account, host, actions, {
+		...asked,
+		unsent: async () => (await asked.unsent()) + (await countUnsent(actions)),
+	}),
+	receipts: receiptsHere,
+	raiseHead,
+});
+
 export const switchOff = (
 	account: OpenedAccount,
-	{ host, cache, actions, store }: OpenStore,
+	open: OpenStore,
 	asked: Asked,
 ) =>
 	turnOff({
-		...partsOf(account, host, actions, {
-			...asked,
-			unsent: async () => (await asked.unsent()) + (await countUnsent(actions)),
-		}),
-		store,
-		confirmed: () => confirmedIn(host, cache),
+		...offPartsOf(account, open, asked),
+		store: open.store,
+		confirmed: () => confirmedIn(open.host, open.cache),
 	});
+
+/** How a turn-off that was sent and never answered ended (switch.ts). */
+export const settleLostOff = (
+	account: OpenedAccount,
+	open: OpenStore,
+	unsent: () => Promise<number>,
+) =>
+	settleOff(
+		offPartsOf(account, open, {
+			authKey: null,
+			unsent,
+			onProgress: () => undefined,
+			signal: new AbortController().signal,
+		}),
+	);
+
+/** What a turn-off that was cut short left on the server in the clear. */
+export const dropLeftStaged = ({ api }: OpenedAccount): Promise<void> =>
+	dropStaged({ api, timed: { short: timed, long }, newKey: newClientId });
 
 export { resultOf };
 

@@ -54,6 +54,14 @@ jest.mock("./open-account", () => {
 			(mockSwitch ?? actual.switchOn)(...given),
 	};
 });
+/** What the server shows of this period's end, and whether the head can be raised. */
+const mockProof = { found: false, raised: true };
+jest.mock("./receipts", () => ({
+	receiptsHere: { make: async () => null, found: async () => mockProof.found },
+	raiseHead: async () => {
+		if (!mockProof.raised) throw new TypeError("Network request failed");
+	},
+}));
 jest.mock("react-native-libsodium", () => {
 	const box: Record<string, unknown> = { __esModule: true };
 	box.ready = require("@retrospend/crypto/web")
@@ -343,6 +351,7 @@ beforeEach(async () => {
 	server.bytes = "";
 	mockHeavyLoads = 0;
 	mockOpenFails = false;
+	Object.assign(mockProof, { found: false, raised: true });
 });
 afterEach(async () => {
 	for (const close of open.splice(0)) close();
@@ -720,6 +729,94 @@ it("a store that cannot be read is an error, not an action that is gone", async 
 	await expect(
 		actionsOf({ ...app.account, store }).get("action:1"),
 	).rejects.toThrow("locked");
+});
+
+describe("a turn-off that was sent and never answered", () => {
+	const ROWS = `protectedRows:${SCOPE}:record:`;
+	/** The app starts again with the marker such a turn-off leaves, and no connection. */
+	async function unanswered() {
+		const app = startApp(server);
+		const { markerOf, durablePart } = require("@retrospend/device-account");
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+		const marker = markerOf(durablePart(app.account.store, SCOPE));
+		await marker.set({ flow: "off", sent: "k" });
+		for (const close of open.splice(0)) close();
+		await until(() => !isOpen(app));
+		server.online = false;
+		server.requests.length = 0;
+		const again = startApp(server);
+		await attached(again);
+		await until(() => isOpen(again));
+		return { app: again, marker };
+	}
+	const sync = (app: App) => app.protectedAccount.lifecycle.status().sync;
+	const lunch = (app: App) =>
+		app.api.expenses.create({
+			title: "Secret tea",
+			amount: "1",
+			currency: "ARS",
+			date: "2026-10-06",
+		});
+	const count = async (app: App, prefix: string) =>
+		(await app.account.store.keys(prefix)).length;
+
+	it("shows the rows and takes no write, and nothing leaves, until the server is asked and the head raised", async () => {
+		const { app, marker } = await unanswered();
+		expect(sync(app)).toBe("confirming");
+		expect(await titles(app)).toEqual(["Secret lunch"]);
+		const before = await count(app, ACTIONS);
+		await expect(lunch(app)).rejects.toMatchObject({
+			code: "protected_account",
+		});
+		expect(await count(app, ACTIONS)).toBe(before);
+		expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
+
+		// It says ON, but the commit may still be at work.
+		mockProof.raised = false;
+		server.online = true;
+		app.again();
+		await until(() => server.requests.includes("GET /me"));
+		await new Promise((r) => setTimeout(r, 200));
+		expect(sync(app)).toBe("confirming");
+		expect(server.requests).not.toContain("POST /vault/writes");
+
+		mockProof.raised = true;
+		app.again();
+		await until(() => sync(app) === "ok");
+		expect(await marker.get()).toBeNull();
+		await lunch(app);
+		expect((await titles(app)).sort()).toEqual(["Secret lunch", "Secret tea"]);
+	});
+
+	it("gives the rows up once the server proves that it has them", async () => {
+		const { app } = await unanswered();
+		mockProof.found = true;
+		server.protection = "OFF";
+		server.online = true;
+		app.again();
+		await until(async () => (await count(app, ROWS)) === 0);
+		await until(
+			() => app.protectionState.peek(SCOPE) === "unprotected" && !isOpen(app),
+		);
+		expect(await count(app, "protected:")).toBe(0);
+	});
+
+	it("keeps every row, and takes writes again, when the server says OFF without a proof", async () => {
+		const { app, marker } = await unanswered();
+		const rows = await count(app, ROWS);
+		server.protection = "OFF";
+		server.online = true;
+		app.again();
+		await until(async () => (await marker.get()) === null && isOpen(app));
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await count(app, ROWS)).toBe(rows);
+		await lunch(app);
+		expect(await count(app, ACTIONS)).toBeGreaterThan(0);
+		expect((await titles(app)).sort()).toEqual(["Secret lunch", "Secret tea"]);
+	});
 });
 
 describe("the password's proof", () => {

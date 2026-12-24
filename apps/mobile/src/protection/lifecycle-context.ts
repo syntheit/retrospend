@@ -42,7 +42,12 @@ export interface ProtectionLifecycle {
 	/** A readable copy, made on the phone. */
 	exportData(): Promise<{ uri: string }>;
 	status(): {
-		sync: "ok" | "syncing" | "offline" | "locked";
+		/**
+		 * `confirming`: a turn-off was sent and its answer never came. The
+		 * records can be read, and nothing can be changed until the server says
+		 * how it ended.
+		 */
+		sync: "ok" | "syncing" | "offline" | "locked" | "confirming";
 		issues: number;
 		lastSyncedAt: string | null;
 	};

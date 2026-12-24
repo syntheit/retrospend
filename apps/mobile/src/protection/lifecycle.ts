@@ -50,7 +50,18 @@ interface Session {
 	account: Account;
 	scope: string;
 	open: OpenAccount.OpenStore;
+	/** A turn-off was sent and never answered: the rows may be the server's again, so nothing here changes them. */
+	confirming: boolean;
 }
+
+/** Refused as while no store is open, so what waits in the outbox stays there. */
+const readOnly = (store: ProtectedStore): ProtectedStore => ({
+	...store,
+	write: async () => ({
+		ok: false,
+		error: { code: "protected_account", status: 409 },
+	}),
+});
 
 const failed = (detail: string): TurnResult => ({
 	ok: false,
@@ -131,8 +142,19 @@ export function createLifecycle() {
 			tell();
 			if (protectionState.saidOff(scope)) recount();
 		});
-		session = { account, scope, open: opened };
+		session = { account, scope, open: opened, confirming: false };
 		const { drive } = opened;
+		const marker = await marked(account).get();
+		if (marker?.flow === "off" && marker.sent) {
+			session.confirming = true;
+			localStore.open(scope, readOnly(opened.store));
+			invalidateReads();
+			broken.delete(scope);
+			tell();
+			void confirmOff();
+			return;
+		}
+		if (marker?.flow === "off") void heavy().dropLeftStaged(account);
 		const limit = (await opened.ready()) ? FIRST_ROUND_MS : FIRST_PULL_MS;
 		await Promise.race([
 			drive.kick(),
@@ -150,6 +172,28 @@ export function createLifecycle() {
 	/** What this phone wrote before protection came on goes through its own store, never out. */
 	async function drain({ outbox, api }: Account): Promise<void> {
 		await flushEntries(outbox, api, transportFor(api)).catch(() => undefined);
+	}
+
+	/** Asks how a turn-off without an answer ended, and follows it. Nothing changes while nobody can say. */
+	async function confirmOff(): Promise<void> {
+		const settled = await inTurn(async () => {
+			if (!session?.confirming || switching) return false;
+			const { account, scope, open } = session;
+			const end = await heavy().settleLostOff(
+				account,
+				open,
+				async () => (await account.outbox.all()).length,
+			);
+			if (end === null) return false;
+			await closeNow();
+			if (end === "off") {
+				await protectionState.turnedOff(scope);
+				await finish(account);
+				void drain(account);
+			} else await marked(account).set(null);
+			return true;
+		});
+		if (settled) await settle();
 	}
 
 	/** Makes what is open match what should be. */
@@ -205,7 +249,8 @@ export function createLifecycle() {
 		});
 		const offKeys = keySlot.subscribe(() => void settle());
 		const again = () => {
-			if (session) void session.open.drive.kick();
+			if (session?.confirming) void confirmOff();
+			else if (session) void session.open.drive.kick();
 			else void settle();
 		};
 		const off = on(again);
@@ -226,6 +271,7 @@ export function createLifecycle() {
 	/** Another phone's write shows in the feed as `vault.changed`; someone's shared cost as its own event. */
 	let seen: { scope: string; cursor: string | undefined } | null = null;
 	async function lookAtFeed(): Promise<void> {
+		if (session?.confirming) return confirmOff();
 		if (!session) return;
 		const { account, scope, open } = session;
 		const from = seen?.scope === scope ? seen.cursor : undefined;
@@ -256,7 +302,8 @@ export function createLifecycle() {
 		const release = hold(account);
 		try {
 			await settle();
-			if (session?.scope !== scopeOf(account)) return false;
+			if (session?.scope !== scopeOf(account) || session.confirming)
+				return false;
 			await session.open.drive.kick();
 			await work();
 			return true;
@@ -391,7 +438,11 @@ export function createLifecycle() {
 		if (!account || switching) return null;
 		// Another phone turned it off: `sendOn` ends that, not a switch.
 		if (protectionState.saidOff(scopeOf(account))) return null;
-		const flow = (await marked(account).get())?.flow ?? null;
+		const marker = await marked(account).get();
+		// Sent, and nobody knows how it ended: `status` says so until someone does.
+		if (marker?.flow === "off" && marker.sent && session?.confirming)
+			return null;
+		const flow = marker?.flow ?? null;
 		const now = protectionState.peek(scopeOf(account));
 		if (flow === null || flow !== (now === "protected" ? "on" : "off"))
 			return flow;
@@ -430,7 +481,10 @@ export function createLifecycle() {
 			return { uri: file.uri };
 		},
 		status: () =>
-			session?.open.drive.status() ?? {
+			(session && {
+				...session.open.drive.status(),
+				...(session.confirming && { sync: "confirming" as const }),
+			}) ?? {
 				sync: "locked",
 				issues: left?.issues ?? 0,
 				lastSyncedAt: null,
