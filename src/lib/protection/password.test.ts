@@ -247,6 +247,15 @@ describe("a prompt inside the app", () => {
 		expect(await codeOf(sessionSecret(EMAIL, PASSWORD, w.deps))).toBe(
 			"rateLimited",
 		);
+		// This browser derived something else: nothing is wrong with the password.
+		w.deps.old.move.mockRejectedValueOnce(
+			Object.assign(new Error("no"), {
+				data: { code: "BAD_REQUEST", problem: "credential_mismatch" },
+			}),
+		);
+		expect(await codeOf(sessionSecret(EMAIL, PASSWORD, w.deps))).toBe(
+			"unavailable",
+		);
 		w.deps.old.move.mockRejectedValueOnce(new TypeError("offline"));
 		expect(await codeOf(sessionSecret(EMAIL, PASSWORD, w.deps))).toBe(
 			"unavailable",

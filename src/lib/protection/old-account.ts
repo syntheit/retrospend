@@ -50,8 +50,19 @@ export const signInOldAccount = (
 	deps: OldAccountDeps = {},
 ): Promise<AuthResult> => (deps.old ?? browserSender).signIn(email, typed);
 
-const refusalCode = (error: unknown): unknown =>
-	(error as { data?: { code?: unknown } | null } | null)?.data?.code;
+/** What a refused move means. Its only plain BAD_REQUEST is the wrong password. */
+function moveRefusal(
+	error: unknown,
+): "moved" | "wrongPassword" | "rateLimited" | "unavailable" {
+	const data = (error as { data?: Record<string, unknown> | null } | null)
+		?.data;
+	// It has moved, or has keys by now.
+	if (data?.code === "CONFLICT" || data?.code === "FORBIDDEN") return "moved";
+	if (data?.code === "TOO_MANY_REQUESTS") return "rateLimited";
+	return data?.code === "BAD_REQUEST" && data.problem !== "credential_mismatch"
+		? "wrongPassword"
+		: "unavailable";
+}
 
 /**
  * Moves the signed-in account to the derived form: a fresh salt, derived twice
@@ -70,16 +81,9 @@ export function moveOldAccount(
 		try {
 			await (deps.old ?? browserSender).move(typed, made.text);
 		} catch (error) {
-			const code = refusalCode(error);
-			// It has moved, or has keys by now.
-			if (code === "CONFLICT" || code === "FORBIDDEN") return null;
-			throw new SignInSecretError(
-				code === "BAD_REQUEST"
-					? "wrongPassword"
-					: code === "TOO_MANY_REQUESTS"
-						? "rateLimited"
-						: "unavailable",
-			);
+			const why = moveRefusal(error);
+			if (why === "moved") return null;
+			throw new SignInSecretError(why);
 		}
 		await core.recordSignedIn(ports.records, made.salt);
 		return made.secret;
