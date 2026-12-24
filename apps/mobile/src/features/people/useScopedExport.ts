@@ -22,6 +22,7 @@ export function useProjectExport(projectId: string, solo = false): MenuItem[] {
 		id,
 		label,
 		icon: "Download",
+		disabledReason: exporter.locked ?? undefined,
 		onPress: () => {
 			if (exporter.busy) return;
 			void exporter.run({ kind, projectId }).then((ok) => {
@@ -63,11 +64,13 @@ export function usePersonExport(person: PersonRef): MenuItem[] {
 		{
 			id: "export-history",
 			label: t("exportHistory"),
+			disabledReason: exporter.locked ?? undefined,
 			onPress: run("person_history"),
 		},
 		{
 			id: "share-statement",
 			label: t("shareStatement"),
+			disabledReason: exporter.locked ?? undefined,
 			onPress: run("person_pdf"),
 		},
 	];

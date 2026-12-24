@@ -16,6 +16,7 @@ export function useExpensesExport(): MenuItem[] {
 		{
 			id: "export-expenses",
 			label: t("exportExpenses"),
+			disabledReason: exporter.locked ?? undefined,
 			onPress: () => {
 				if (exporter.busy) return;
 				void exporter.run("expenses").then((ok) => {

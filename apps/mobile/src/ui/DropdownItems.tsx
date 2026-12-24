@@ -1,4 +1,5 @@
 import {
+	Column,
 	Text as ComposeText,
 	DropdownMenu,
 	DropdownMenuItem,
@@ -70,7 +71,8 @@ export function DropdownPanel({
 /**
  * The items of an M3 dropdown: DM Sans labels in fg, a 20 dp leading mark in
  * fg-2 (the item's `lead` identity mark, else its `icon` glyph), and the
- * destructive item in danger with its own glyph, set apart by a hairline.
+ * destructive item in danger with its own glyph, set apart by a hairline. An
+ * item that cannot be used now is disabled, in fg-3, with its reason under it.
  */
 export function DropdownItems({
 	items,
@@ -79,20 +81,37 @@ export function DropdownItems({
 	items: MenuItem[];
 	onPick: (item: MenuItem) => void;
 }) {
-	const { color } = useTheme();
+	const { color, type } = useTheme();
 	const labelSize = useChromeTextSize(MENU.label);
+	const reasonSize = useChromeTextSize(type.small.size);
 	return (
 		<>
 			{items.map((item, index) => {
-				const tone = item.destructive ? color.danger : color.fg;
+				const reason = item.disabledReason;
+				const tone = reason
+					? color.fg3
+					: item.destructive
+						? color.danger
+						: color.fg;
+				const markTone = reason || item.destructive ? tone : color.fg2;
+				const label = (
+					<ComposeText
+						color={tone}
+						maxLines={1}
+						modifiers={[padding(MENU.itemSide, 0, MENU.itemSide, 0)]}
+						overflow="ellipsis"
+						style={{
+							fontFamily: fontFamilyFor(400),
+							fontSize: labelSize,
+						}}
+					>
+						{item.label}
+					</ComposeText>
+				);
 				const mark =
 					item.lead ??
 					(item.icon ? (
-						<Glyph
-							color={item.destructive ? color.danger : color.fg2}
-							name={item.icon}
-							size={MENU.icon}
-						/>
+						<Glyph color={markTone} name={item.icon} size={MENU.icon} />
 					) : null);
 				// A destructive item after other items starts its own group.
 				const startsGroup =
@@ -108,22 +127,28 @@ export function DropdownItems({
 						) : null}
 						<DropdownMenuItem
 							elementColors={{ textColor: tone, leadingIconColor: tone }}
+							enabled={!reason}
 							modifiers={[defaultMinSize({ minWidth: MENU.minWidth })]}
 							onClick={() => onPick(item)}
 						>
 							<DropdownMenuItem.Text>
-								<ComposeText
-									color={tone}
-									maxLines={1}
-									modifiers={[padding(MENU.itemSide, 0, MENU.itemSide, 0)]}
-									overflow="ellipsis"
-									style={{
-										fontFamily: fontFamilyFor(400),
-										fontSize: labelSize,
-									}}
-								>
-									{item.label}
-								</ComposeText>
+								{reason ? (
+									<Column>
+										{label}
+										<ComposeText
+											color={tone}
+											modifiers={[padding(MENU.itemSide, 0, MENU.itemSide, 0)]}
+											style={{
+												fontFamily: fontFamilyFor(400),
+												fontSize: reasonSize,
+											}}
+										>
+											{reason}
+										</ComposeText>
+									</Column>
+								) : (
+									label
+								)}
 							</DropdownMenuItem.Text>
 							{mark ? (
 								<DropdownMenuItem.LeadingIcon>

@@ -48,6 +48,12 @@ export interface MenuItem {
 	 * it unset on a menu of actions.
 	 */
 	selected?: boolean;
+	/**
+	 * Why the action cannot be used now. The item stays in the menu, disabled,
+	 * with this as its second line; `onPress` still runs from the row's
+	 * accessibility actions, which have no disabled state, so it must refuse too.
+	 */
+	disabledReason?: string;
 }
 
 export interface MenuProps {
