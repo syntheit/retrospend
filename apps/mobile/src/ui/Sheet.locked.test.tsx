@@ -12,6 +12,8 @@ const { act, create } = renderer;
 const mockFrame = {
 	onIsPresentedChange: undefined as undefined | ((presented: boolean) => void),
 	onDismiss: undefined as undefined | (() => void),
+	/** iOS's own word that the sheet has left. */
+	dismissed: undefined as undefined | (() => void),
 	modifiers: [] as unknown[],
 	/** `isPresented` as the native sheet was handed it, render by render. */
 	presented: [] as boolean[],
@@ -59,13 +61,16 @@ jest.mock("@expo/ui/swift-ui", () => ({
 	BottomSheet: ({
 		isPresented,
 		onIsPresentedChange,
+		onDismiss,
 		children,
 	}: {
+		onDismiss?: () => void;
 		isPresented: boolean;
 		onIsPresentedChange: (p: boolean) => void;
 		children: unknown;
 	}) => {
 		mockFrame.onIsPresentedChange = onIsPresentedChange;
+		mockFrame.dismissed = onDismiss;
 		mockFrame.presented.push(isPresented);
 		return isPresented ? children : null;
 	},
@@ -233,4 +238,18 @@ it("counts a sheet while it is up, and only then", async () => {
 	await act(async () => tree.update(at(true)));
 	await act(async () => tree.unmount());
 	expect(sheetsOpen()).toBe(before);
+});
+
+it("passes on the system's word that the sheet has left", async () => {
+	Platform.OS = "ios";
+	const left = jest.fn();
+	await act(async () => {
+		create(
+			<Sheet onClose={() => undefined} onDismissed={left} visible={false}>
+				<Text>body</Text>
+			</Sheet>,
+		);
+	});
+	act(() => mockFrame.dismissed?.());
+	expect(left).toHaveBeenCalledTimes(1);
 });

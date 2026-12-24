@@ -31,6 +31,8 @@ export type Run =
 			direction: Direction;
 			progress: Progress | null;
 			stopping: boolean;
+			/** A `send` that started with no change waiting. */
+			empty?: true;
 	  }
 	| { phase: "done"; direction: Direction; ok: true }
 	| {
@@ -88,11 +90,17 @@ export function createRunStore() {
 		for (const tell of [...listeners]) tell();
 	}
 
-	async function begin(direction: Direction, deps: RunDeps) {
+	async function begin(direction: Direction, deps: RunDeps, empty?: true) {
 		const mine = new AbortController();
 		abort = mine;
 		let switching = false;
-		set({ phase: "running", direction, progress: null, stopping: false });
+		set({
+			phase: "running",
+			direction,
+			progress: null,
+			stopping: false,
+			empty,
+		});
 		const onProgress = (progress: Progress) => {
 			if (progress.step === "finishing") switching = true;
 			if (abort === mine && run?.phase === "running") set({ ...run, progress });
@@ -204,7 +212,16 @@ export function createRunStore() {
 			if (scope === null || scope !== owner || run?.phase === "running") return;
 			offered = true;
 			choice = host;
+			// A step or an end that never showed does not stay in the way.
+			run = null;
 			set(run);
+		},
+		/** Closes the question for its go-on: true once, so two taps do not go on twice. */
+		takeChoice(host: ChoiceHost) {
+			if (choice !== host) return false;
+			choice = null;
+			set(run);
+			return true;
 		},
 		closeChoice() {
 			if (choice === null) return;
@@ -225,9 +242,12 @@ export function createRunStore() {
 			if (!(await checkPassword())) return;
 			if (run !== seen) return;
 			// Sending answers one thing only: that it still is turned off elsewhere.
-			if (seen.direction === "send" && !deps.lifecycle.turnedOffElsewhere?.())
-				return set(null);
-			await begin(seen.direction, deps);
+			const waiting =
+				seen.direction === "send"
+					? deps.lifecycle.turnedOffElsewhere?.()
+					: undefined;
+			if (seen.direction === "send" && !waiting) return set(null);
+			await begin(seen.direction, deps, waiting?.unsent === 0 || undefined);
 		},
 		/** Not once it is switching: that step is one commit. */
 		stop() {

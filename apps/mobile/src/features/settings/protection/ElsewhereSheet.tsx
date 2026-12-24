@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSignOut } from "@/features/account/useSignOut";
 import { SheetBody } from "@/features/write/parts";
@@ -12,6 +12,13 @@ import { TextAction } from "@/ui/TextAction";
 import { type ChoiceHost, protectionRun } from "./run";
 import { useProtectionRun } from "./useProtectionRun";
 import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
+
+/**
+ * How long the password step waits when the sheet tells of no dismissal: long
+ * on iOS, where it does (SheetFrame.ios), so the timer does not get there first.
+ */
+const HANDOVER_MS =
+	Platform.OS === "ios" ? 3 * SHEET_LEAVES_MS : SHEET_LEAVES_MS;
 
 /** What the server reports and what has not left the phone, said before both the choice and the password. */
 export function ElsewhereWords({ unsent }: { unsent: number }) {
@@ -43,6 +50,8 @@ export function ElsewhereSheet({
 	const unsent = useTurnedOffElsewhere();
 	const signOut = useSignOut();
 	const open = choice === host;
+	/** Goes on once: at the sheet's dismissal, or by the timer. */
+	const next = useRef<(() => void) | null>(null);
 	// The server says protected again: there is nothing left to decide.
 	useEffect(() => {
 		if (open && unsent === null) protectionRun.closeChoice();
@@ -51,16 +60,25 @@ export function ElsewhereSheet({
 	// stays, so a lock in between does not answer it.
 	useEffect(
 		() => () => {
-			if (host === "page") protectionRun.closeChoice();
+			if (host !== "page") return;
+			next.current = null;
+			protectionRun.closeChoice();
 		},
 		[host],
 	);
-	if (!open || unsent === null) return null;
 	const goOn = () => {
-		protectionRun.closeChoice();
+		if (!protectionRun.takeChoice(host)) return;
+		const go = () => {
+			clearTimeout(timer);
+			if (next.current !== go) return;
+			next.current = null;
+			onConfirm();
+		};
 		// The next sheet waits for this one to leave.
-		setTimeout(onConfirm, SHEET_LEAVES_MS);
+		const timer = setTimeout(go, HANDOVER_MS);
+		next.current = go;
 	};
+	// It stays mounted while closed, so that its dismissal is heard.
 	return (
 		<Sheet
 			detents={["large"]}
@@ -79,11 +97,12 @@ export function ElsewhereSheet({
 				</>
 			}
 			onClose={protectionRun.closeChoice}
+			onDismissed={() => next.current?.()}
 			title={t("row.title")}
-			visible
+			visible={open && unsent !== null}
 		>
 			<SheetBody>
-				<ElsewhereWords unsent={unsent} />
+				<ElsewhereWords unsent={unsent ?? 0} />
 				<TextAction
 					label={t("elsewhere.signOut")}
 					onPress={() => void signOut()}

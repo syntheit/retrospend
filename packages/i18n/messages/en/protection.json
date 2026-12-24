@@ -239,7 +239,7 @@
 		"unsent": "{count, plural, =0 {No changes on this phone are waiting to be sent.} one {# change on this phone has not been sent.} other {# changes on this phone have not been sent.}}",
 		"warning": "If you didn't turn it off, don't continue.",
 		"confirm": "Turn off here",
-		"keep": "Keep protection on",
+		"keep": "Keep it on here",
 		"signOut": "Sign out and discard",
 		"row": "The server reports protection as off.",
 		"open": "Review"
@@ -247,7 +247,7 @@
 	"send": {
 		"title": "Turn off on this phone",
 		"running": "Sending your changes",
-		"done": "Finished sending.",
+		"done": "Advanced protection is off on this phone.",
 		"changed": "The server now says protection is on, so nothing more was sent.",
 		"refused": "Some changes were refused."
 	}

@@ -1,48 +1,50 @@
 import { asKeyFlowError, enableFailureFor } from "@retrospend/crypto/client";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { keyHolderFor } from "@/protection/key-holder";
 
-/** Opening the keys with the password checks it, and is what the run proves to the server with. */
-export function usePasswordCheck() {
+const blank = (step: object | null) => ({
+	step,
+	password: "",
+	busy: false,
+	error: null as string | null,
+});
+
+/**
+ * Opening the keys with the password checks it, and is what the run proves to
+ * the server with. What is typed belongs to the one confirm step (`step`) it
+ * was typed into: however that step ends, the next one starts empty.
+ */
+export function usePasswordCheck(step: object | null) {
 	const t = useTranslations("protection");
 	const { api, baseUrl, state } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
-	const [password, setPassword] = useState("");
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	// Moves when the screen closes, so a check that ends later says nothing.
-	const asked = useRef(0);
+	const [held, setHeld] = useState(() => blank(step));
+	// Dropped in the render that sees another step, not kept unseen.
+	if (held.step !== step) setHeld(blank(step));
+	const { password, busy, error } = held.step === step ? held : blank(step);
+	/** A check that ends after its step says nothing on the next one. */
+	const update = (patch: Partial<ReturnType<typeof blank>>) =>
+		setHeld((now) => (now.step === step ? { ...now, ...patch } : now));
 	async function check(): Promise<boolean> {
 		if (busy || !api || !baseUrl || !me) return false;
-		const mine = ++asked.current;
-		setBusy(true);
-		setError(null);
+		update({ busy: true, error: null });
 		try {
 			await keyHolderFor({ baseUrl, userId: me.id }).unlock(
 				password,
 				api.protection,
 			);
-			if (asked.current !== mine) return false;
-			setPassword("");
+			update({ password: "", busy: false });
 			return true;
 		} catch (failure) {
-			if (asked.current === mine)
-				setError(t(`errors.${enableFailureFor(asKeyFlowError(failure).code)}`));
+			update({
+				busy: false,
+				error: t(`errors.${enableFailureFor(asKeyFlowError(failure).code)}`),
+			});
 			return false;
-		} finally {
-			if (asked.current === mine) setBusy(false);
 		}
 	}
-	const type = (text: string) => {
-		setPassword(text);
-		setError(null);
-	};
-	const clear = () => {
-		asked.current += 1;
-		type("");
-		setBusy(false);
-	};
-	return { password, type, clear, busy, error, check };
+	const type = (text: string) => update({ password: text, error: null });
+	return { password, type, busy, error, check };
 }

@@ -239,7 +239,7 @@
 		"unsent": "{count, plural, =0 {Auf diesem Handy wartet keine Änderung auf das Senden.} one {# Änderung auf diesem Handy wurde nicht gesendet.} other {# Änderungen auf diesem Handy wurden nicht gesendet.}}",
 		"warning": "Wenn du ihn nicht ausgeschaltet hast, fahre nicht fort.",
 		"confirm": "Hier ausschalten",
-		"keep": "Schutz anlassen",
+		"keep": "Hier eingeschaltet lassen",
 		"signOut": "Abmelden und verwerfen",
 		"row": "Laut Server ist der Schutz aus.",
 		"open": "Prüfen"
@@ -247,7 +247,7 @@
 	"send": {
 		"title": "Auf diesem Handy ausschalten",
 		"running": "Deine Änderungen werden gesendet",
-		"done": "Senden beendet.",
+		"done": "Der erweiterte Schutz ist auf diesem Handy aus.",
 		"changed": "Laut Server ist der Schutz jetzt an, daher wurde nichts mehr gesendet.",
 		"refused": "Einige Änderungen wurden abgelehnt."
 	}

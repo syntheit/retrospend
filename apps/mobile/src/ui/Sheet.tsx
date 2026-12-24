@@ -85,6 +85,8 @@ export type SheetDismiss = "close" | "done" | "none";
 interface SheetProps {
 	visible: boolean;
 	onClose: () => void;
+	/** After a closed sheet has left, where the platform says so: the next one can open then. */
+	onDismissed?: () => void;
 	title?: string;
 	/**
 	 * Heights the sheet rests at, chosen per sheet: medium for a short task
@@ -238,6 +240,7 @@ function BackItem({ label, onPress }: { label: string; onPress: () => void }) {
 export function Sheet({
 	visible,
 	onClose,
+	onDismissed,
 	title,
 	detents: wanted,
 	dismiss,
@@ -402,6 +405,7 @@ export function Sheet({
 			detents={detents}
 			locked={locked}
 			onClose={onClose}
+			onDismissed={onDismissed}
 			visible={visible}
 		>
 			{(height) => (

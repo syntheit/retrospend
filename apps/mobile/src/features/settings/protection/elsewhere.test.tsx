@@ -40,28 +40,44 @@ jest.mock("@/ui/alert", () => ({
 }));
 let mockLock = "open";
 jest.mock("@/protection/useLock", () => ({ useLock: () => mockLock }));
+const mockDismissed: (() => void)[] = [];
+/** iOS says when a sheet has left; off, only the timer is left. */
+let mockTells = true;
 // The sheet with its way out, as the header's X calls it.
 jest.mock("@/ui/Sheet", () => {
-	const { Pressable } = require("react-native");
+	const { useEffect, useRef } = require("react");
+	const { Pressable, Text } = require("react-native");
 	return {
 		Sheet: ({
 			visible,
 			children,
 			footer,
 			onClose,
+			onDismissed,
+			title,
 		}: {
 			visible?: boolean;
 			children?: unknown;
 			footer?: unknown;
 			onClose: () => void;
-		}) =>
-			visible === false
+			onDismissed?: () => void;
+			title?: string;
+		}) => {
+			if (onDismissed) mockDismissed.push(onDismissed);
+			const was = useRef(false);
+			useEffect(() => {
+				if (was.current && visible === false && mockTells) onDismissed?.();
+				was.current = visible !== false;
+			});
+			return visible === false
 				? null
 				: ([
 						<Pressable accessibilityLabel="Close" key="x" onPress={onClose} />,
+						<Text key="t">{title}</Text>,
 						children,
 						footer,
-					] as never),
+					] as never);
+		},
 		useSheetBodySize: () => ({}),
 	};
 });
@@ -138,6 +154,8 @@ let scope: string;
 beforeEach(async () => {
 	jest.clearAllMocks();
 	listeners.clear();
+	mockDismissed.length = 0;
+	mockTells = true;
 	mockPath = "/home";
 	mockLock = "open";
 	issues = [];
@@ -198,7 +216,7 @@ it("opens by itself with what the server says, the count and three choices", asy
 	expect(text).toContain("3 changes on this phone have not been sent.");
 	expect(text).toContain(WARNING);
 	for (const label of [
-		"Keep protection on",
+		"Keep it on here",
 		"Turn off here",
 		"Sign out and discard",
 	])
@@ -236,7 +254,7 @@ it("calls sendOn only after a password typed for that run", async () => {
 	expect(mockUnlock).toHaveBeenCalledWith("right horse", expect.anything());
 	expect(sendOn).toHaveBeenCalledTimes(1);
 	expect(world.toast.show).toHaveBeenCalledWith({
-		message: "Finished sending.",
+		message: "Advanced protection is off on this phone.",
 	});
 });
 
@@ -276,7 +294,7 @@ async function toPasswordFrom(tree: Tree) {
 	return tree;
 }
 
-it.each(["Keep protection on", "Close"])(
+it.each(["Keep it on here", "Close"])(
 	"%s closes the sheet, starts nothing, and it does not come back by itself",
 	async (label) => {
 		const tree = await opened();
@@ -424,10 +442,11 @@ it("is dropped on an account switch and on sign-out", async () => {
 });
 
 it("starts nothing for another account that signs in while the sheet leaves", async () => {
+	mockTells = false;
 	const tree = await opened();
 	press(tree, "Turn off here");
 	await act(async () => protectionRun.keepOnly("other"));
-	await settle();
+	await wait(3 * SHEET_LEAVES_MS + 20);
 	expect(protectionRun.get("other")).toBeNull();
 	expect(mockPush).not.toHaveBeenCalled();
 });
@@ -609,4 +628,152 @@ it("has words of its own for the question, the run and its row, in every languag
 		if (locale !== "en")
 			expect(said.filter((line) => english.includes(line))).toEqual([]);
 	}
+});
+
+const field = (tree: Tree) =>
+	tree.root.findAll(
+		(n) =>
+			n.props.accessibilityLabel === "Password" &&
+			typeof n.props.onChangeText === "function",
+	)[0]?.props.value;
+
+describe.each([
+	["on", "Turn on"],
+	["off", "Turn off"],
+	["send", "Turn off here"],
+] as const)("a password typed for %s", (direction, button) => {
+	const show = () =>
+		act(async () => {
+			protectionRun.show(scope, direction);
+		});
+	const closers: [string, (tree: Tree) => Promise<unknown>][] = [
+		["its dismissal", async (tree) => act(async () => press(tree, "Close"))],
+		[
+			"an account switch",
+			() =>
+				act(async () => {
+					protectionRun.keepOnly("other");
+					protectionRun.keepOnly(scope);
+				}),
+		],
+		["a dropped session", () => act(async () => protectionRun.drop())],
+		[
+			"another direction",
+			() =>
+				act(async () => {
+					protectionRun.show(scope, direction === "on" ? "off" : "on");
+				}),
+		],
+	];
+	if (direction === "send")
+		closers.push([
+			"the server saying protected again",
+			async () => {
+				await change(null);
+				await change({ unsent: 3 });
+			},
+		]);
+
+	it.each(closers)("is gone after %s", async (_, close) => {
+		const tree = await mount(wrap(<RunSheet />));
+		await show();
+		type(tree, "Password", "right horse");
+		await close(tree);
+		await show();
+		expect(field(tree)).toBe("");
+		expect(() => press(tree, button)).toThrow();
+		await flush();
+		expect(mockUnlock).not.toHaveBeenCalled();
+		for (const run of [turnOn, turnOff, sendOn])
+			expect(run).not.toHaveBeenCalled();
+	});
+});
+
+it("opens the password step once for two taps", async () => {
+	const tree = await opened();
+	const tap = tree.root.findAll(
+		(n) => n.props.accessibilityLabel === "Turn off here" && !!n.props.onPress,
+	)[0]?.props.onPress as () => void;
+	act(() => {
+		tap();
+		tap();
+	});
+	await settle();
+	expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+it("says nothing of sending while there is nothing to send, and what is so after", async () => {
+	pending = { unsent: 0 };
+	const run = {} as { finish: (r: TurnResult) => void };
+	sendOn.mockImplementation(
+		() =>
+			new Promise((resolve) => {
+				run.finish = resolve;
+			}),
+	);
+	const tree = await toPassword();
+	expect(words(tree)).toContain("Turn off on this phone");
+	await confirm(tree);
+	expect(words(tree)).toContain("Turning off protection");
+	expect(words(tree)).toContain("Switching off");
+	expect(words(tree)).not.toMatch(/Sending/);
+	await act(async () => run.finish({ ok: true }));
+	expect(world.toast.show).toHaveBeenCalledWith({
+		message: "Advanced protection is off on this phone.",
+	});
+});
+
+it("goes on saying sending while the changes it started with go down to none", async () => {
+	sendOn.mockImplementation(() => new Promise(() => undefined));
+	const tree = await toPassword();
+	await confirm(tree);
+	await change({ unsent: 0 });
+	expect(words(tree)).toContain("Sending your changes");
+	expect(words(tree)).toContain("Sending changes");
+});
+
+it("says on the Security row what the server reports", async () => {
+	const row = await mount(wrap(<Row />));
+	expect(words(row)).toContain("The server reports protection as off.");
+});
+
+it("opens the password step when the first sheet says it has left, and only once", async () => {
+	mockTells = false;
+	const tree = await opened();
+	press(tree, "Turn off here");
+	expect(protectionRun.get(scope)).toBeNull();
+	await act(async () => mockDismissed.at(-1)?.());
+	expect(protectionRun.get(scope)?.phase).toBe("confirm");
+	await settle();
+	await wait(3 * SHEET_LEAVES_MS);
+	expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+it("opens nothing for a dismissal that was no go-on", async () => {
+	const tree = await opened();
+	press(tree, "Keep it on here");
+	await act(async () => mockDismissed.at(-1)?.());
+	expect(protectionRun.get(scope)).toBeNull();
+	expect(mockPush).not.toHaveBeenCalled();
+});
+
+it("Review asks again when the password step never showed", async () => {
+	// No RunSheet here: the step is set and nothing shows it.
+	const tree = await mount(wrap(<ProtectionScreen />));
+	await act(async () => {
+		protectionRun.show(scope, "send");
+	});
+	press(tree, "Review");
+	expect(protectionRun.get(scope)).toBeNull();
+	expect(words(tree)).toContain(SAYS);
+});
+
+it("opens the password step by the timer where no sheet says it has left", async () => {
+	mockTells = false;
+	const tree = await opened();
+	press(tree, "Turn off here");
+	expect(protectionRun.get(scope)).toBeNull();
+	await wait(3 * SHEET_LEAVES_MS + 20);
+	expect(protectionRun.get(scope)?.phase).toBe("confirm");
+	expect(mockPush).toHaveBeenCalledTimes(1);
 });

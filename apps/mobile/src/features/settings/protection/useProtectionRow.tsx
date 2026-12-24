@@ -72,6 +72,7 @@ export function useProtectionRow() {
 				<ListRow
 					end={<NavEnd />}
 					onPress={() => openRoute("protection")}
+					sub={elsewhere ? t("elsewhere.row") : undefined}
 					title={title}
 				/>
 			),

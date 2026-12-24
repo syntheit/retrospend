@@ -79,7 +79,7 @@ export function RunSheet({
 	const { space } = useTheme();
 	const toast = useToast();
 	const { scope, run, deps } = useProtectionRun();
-	const pw = usePasswordCheck();
+	const pw = usePasswordCheck(run?.phase === "confirm" ? run : null);
 	const unsent = useTurnedOffElsewhere();
 	const exporter = useProtectedExport();
 	// These end in a toast; turning on ends on its own screen.
@@ -104,11 +104,6 @@ export function RunSheet({
 	if (!run || toasted || moot) return null;
 
 	const on = run.direction === "on";
-	const close = () => {
-		pw.clear();
-		protectionRun.close();
-	};
-
 	/** Why it ended, then what the server said protection is: never a guess. */
 	function endText(end: Ended): string {
 		if (end.ok) return t("turnOn.done");
@@ -125,7 +120,11 @@ export function RunSheet({
 
 	function title(current: Run) {
 		if (current.direction === "send")
-			return current.phase === "running" ? t("send.running") : t("send.title");
+			return current.phase !== "running"
+				? t("send.title")
+				: current.empty
+					? t("turnOff.running")
+					: t("send.running");
 		if (current.phase === "running")
 			return on ? t("turnOn.running") : t("turnOff.running");
 		return on ? t("turnOn.title") : t("turnOff.title");
@@ -134,7 +133,11 @@ export function RunSheet({
 	function body(current: Run) {
 		if (current.phase === "running")
 			return (
-				<RunSteps direction={current.direction} progress={current.progress} />
+				<RunSteps
+					direction={current.direction}
+					empty={current.empty}
+					progress={current.progress}
+				/>
 			);
 		if (current.phase === "done")
 			return <Text accessibilityRole="alert">{endText(current)}</Text>;
@@ -180,7 +183,11 @@ export function RunSheet({
 		if (current.phase === "confirm")
 			return (
 				<>
-					<Button label={tc("cancel")} onPress={close} variant="text" />
+					<Button
+						label={tc("cancel")}
+						onPress={protectionRun.close}
+						variant="text"
+					/>
 					<Button
 						busy={pw.busy}
 						disabled={pw.busy || pw.password === ""}
@@ -221,7 +228,7 @@ export function RunSheet({
 				<Button
 					label={t("row.makeNewKey")}
 					onPress={() => {
-						close();
+						protectionRun.close();
 						onMakeKey();
 					}}
 					variant="filled"
@@ -230,7 +237,7 @@ export function RunSheet({
 		const done = (
 			<Button
 				label={current.ok ? tc("done") : tc("close")}
-				onPress={close}
+				onPress={protectionRun.close}
 				variant="filled"
 			/>
 		);
@@ -256,7 +263,7 @@ export function RunSheet({
 			detents={["large"]}
 			footer={footer(run)}
 			locked={run.phase === "running" || pw.busy}
-			onClose={close}
+			onClose={protectionRun.close}
 			title={title(run)}
 			visible
 		>

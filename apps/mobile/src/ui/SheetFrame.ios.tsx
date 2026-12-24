@@ -27,6 +27,7 @@ import type { SheetFrameProps } from "./types";
 export function SheetFrame({
 	visible,
 	onClose,
+	onDismissed,
 	locked = false,
 	detents,
 	background,
@@ -60,6 +61,7 @@ export function SheetFrame({
 			<BottomSheet
 				fitToContents={!shown?.length}
 				isPresented={visible && !again}
+				onDismiss={onDismissed}
 				onIsPresentedChange={(presented) => {
 					if (presented) return;
 					// A locked sheet is not closed (the swipe is off as well). If the

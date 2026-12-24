@@ -239,7 +239,7 @@
 		"unsent": "{count, plural, =0 {Nenhuma alteração deste telefone aguarda envio.} one {# alteração deste telefone não foi enviada.} other {# alterações deste telefone não foram enviadas.}}",
 		"warning": "Se não foi você que desativou, não continue.",
 		"confirm": "Desativar aqui",
-		"keep": "Manter a proteção",
+		"keep": "Manter ativada aqui",
 		"signOut": "Sair e descartar",
 		"row": "O servidor informa que a proteção está desativada.",
 		"open": "Revisar"
@@ -247,7 +247,7 @@
 	"send": {
 		"title": "Desativar neste telefone",
 		"running": "Enviando suas alterações",
-		"done": "Envio concluído.",
+		"done": "A proteção avançada está desativada neste telefone.",
 		"changed": "O servidor agora informa que a proteção está ativada, então nada mais foi enviado.",
 		"refused": "Algumas alterações foram recusadas."
 	}
