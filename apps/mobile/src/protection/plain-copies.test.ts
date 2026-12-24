@@ -5,7 +5,7 @@ import { createReadCache, STICKY_CACHE_NAMES } from "@/data/cache";
 import { engineFileName, engineScope } from "@/data/engine-db/names";
 import { openEncrypted } from "@/data/engine-db/open";
 import { createOutbox } from "@/data/outbox";
-import { phoneStore } from "@/data/sqlite-store";
+import { phoneStore, screenChoices } from "@/data/sqlite-store";
 import type { AccountStore } from "@/data/store";
 import { captureScreen } from "@/features/feedback/screenshot";
 import { readRecents, rememberSearch } from "@/features/search/recents";
@@ -121,6 +121,7 @@ let store: AccountStore;
 let cache: ReturnType<typeof createReadCache>;
 beforeAll(async () => {
 	store = await phoneStore.createAccount(SCOPE);
+	await screenChoices.show(store);
 	cache = createReadCache(store.cache, SCOPE, undefined, {
 		build: "1",
 		sticky: STICKY_CACHE_NAMES,
@@ -134,6 +135,7 @@ async function seed() {
 	await cache.write("home.later", 1, ["x"]);
 	await cache.write(ME_CACHE.name, 1, { id: "u1" });
 	rememberSearch("Secret lunch");
+	expect(readRecents()).toContain("Secret lunch");
 	(await openEncrypted(mockPhone.deps, ENGINE))?.close();
 	exportFile("wealth.csv").create();
 	expect(await captureScreen()).toBe("cache/exports/shot.jpg");
