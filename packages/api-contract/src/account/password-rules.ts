@@ -7,6 +7,12 @@
  */
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 255;
+/**
+ * The shortest password of an account with Advanced protection keys, which it
+ * unlocks. A server that lies gets one derived value to guess against, so the
+ * password is all that stands there (protectedPasswordMeetsRules).
+ */
+export const PROTECTED_PASSWORD_MIN_LENGTH = 14;
 
 const LOWERCASE = /[a-z]/;
 const UPPERCASE = /[A-Z]/;
@@ -26,11 +32,12 @@ export const PASSWORD_CHECKS: readonly PasswordCheck[] = [
 	"number",
 ];
 
-export function passwordChecks(value: string): Record<PasswordCheck, boolean> {
+export function passwordChecks(
+	value: string,
+	minLength: number = PASSWORD_MIN_LENGTH,
+): Record<PasswordCheck, boolean> {
 	return {
-		length:
-			value.length >= PASSWORD_MIN_LENGTH &&
-			value.length <= PASSWORD_MAX_LENGTH,
+		length: value.length >= minLength && value.length <= PASSWORD_MAX_LENGTH,
 		case: LOWERCASE.test(value) && UPPERCASE.test(value),
 		number: NUMBER.test(value),
 	};
@@ -58,15 +65,27 @@ export function passwordMeetsRules(value: string): boolean {
 	return passwordFirstIssue(value) === null;
 }
 
-/** The change form can submit: current given, every rule met, both new fields match. */
+/**
+ * The same for the password of an account with keys: 14 characters or more.
+ * Turning protection on, changing that password and recovery with the recovery
+ * key all ask this, on the web and on the phone. A password set before the
+ * rule keeps signing in.
+ */
+export function protectedPasswordMeetsRules(value: string): boolean {
+	return (
+		value.length >= PROTECTED_PASSWORD_MIN_LENGTH && passwordMeetsRules(value)
+	);
+}
+
+/** The change form can submit: current given, every rule met (the longer ones for an account with keys), both new fields match. */
 export function passwordReady(input: {
 	current: string;
 	next: string;
 	confirm: string;
+	keyed?: boolean;
 }): boolean {
+	const meets = input.keyed ? protectedPasswordMeetsRules : passwordMeetsRules;
 	return (
-		input.current !== "" &&
-		passwordMeetsRules(input.next) &&
-		input.next === input.confirm
+		input.current !== "" && meets(input.next) && input.next === input.confirm
 	);
 }
