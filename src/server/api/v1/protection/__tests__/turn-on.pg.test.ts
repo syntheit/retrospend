@@ -625,6 +625,36 @@ describe("a budget with someone else in it", () => {
 	});
 });
 
+describe("a row its owner cannot read", () => {
+	it("is never deleted unsealed: the commit refuses", async () => {
+		const s = await small();
+		// A personal book whose creator is no member: the book is theirs, and
+		// row-level security hides what is in it from them.
+		const book = await adminDb.budgetBook.create({
+			data: {
+				currency: "ARS",
+				startDate: new Date("2026-01-01T00:00:00Z"),
+				startMonth: 202601,
+				createdById: s.userId,
+				groups: { create: { name: "Hidden", sortOrder: 1 } },
+			},
+		});
+		const rows = await exportAll(s.phone);
+		expect(rows.some((r) => r.table === "BudgetBook")).toBe(true);
+		expect(rows.some((r) => r.table === "EnvelopeGroup")).toBe(false);
+		await upload(s.phone, rows);
+		await expectProblem(
+			await turnOn(s.phone, await digest(rows)),
+			500,
+			"internal",
+		);
+		await untouched(s.userId);
+		expect(
+			await adminDb.envelopeGroup.count({ where: { bookId: book.id } }),
+		).toBe(1);
+	});
+});
+
 describe("who may turn it on", () => {
 	it("is refused for a token, without the flag, and for a digest that is no digest", async () => {
 		const s = await small();

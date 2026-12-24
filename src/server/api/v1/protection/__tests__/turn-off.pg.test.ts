@@ -294,7 +294,7 @@ describe("P41: on and off again", () => {
 	}, 60_000);
 });
 
-/** A protected account with a category, an expense in it and a favorite rate. */
+/** A protected account with a category, an expense in it and an empty budget. */
 async function protectedSmall() {
 	const { user } = await createTestUser();
 	await addKeys(user.id);
@@ -312,6 +312,15 @@ async function protectedSmall() {
 			exchangeRate: "1250",
 			pricingSource: "manual",
 			categoryId: category.id,
+		},
+	});
+	await adminDb.budgetBook.create({
+		data: {
+			currency: "ARS",
+			startDate: new Date("2026-01-01T00:00:00Z"),
+			startMonth: 202601,
+			createdById: user.id,
+			members: { create: { userId: user.id } },
 		},
 	});
 	const phone = await newPhone(user.id);
@@ -489,7 +498,25 @@ describe("P55: a turn-off that does not finish", () => {
 				400,
 				"bad_request",
 			],
-			// Postgres would round this one to 2 places: not stored as sent.
+			[
+				"a name no enum has",
+				change("Category", { color: "no-color" }),
+				400,
+				"bad_request",
+			],
+			[
+				"a number too large",
+				change("Expense", { amountInUSD: "99999999999.5" }),
+				400,
+				"bad_request",
+			],
+			// Stored, but as a book the account does not own alone: not read back.
+			[
+				"a book that is not personal",
+				change("BudgetBook", { isPersonal: false }),
+				400,
+				"bad_request",
+			],
 		];
 		for (const [what, rows, status, code] of cases) {
 			await stage(s.phone, rows);
@@ -546,6 +573,26 @@ describe("P55: a turn-off that does not finish", () => {
 			{ ...expense, row: { ...expense.row, title: "Second" } },
 		]);
 		expect((await res.json()).staged).toBe(1);
+	});
+
+	it("P55: refuses all three routes when the server does not offer protection", async () => {
+		const s = await protectedSmall();
+		flag.on = false;
+		try {
+			const drop = await call("/me/protection/off/rows", {
+				method: "DELETE",
+				headers: s.phone.headers,
+				idempotent: true,
+			});
+			for (const res of [
+				await stagePage(s.phone, s.rows),
+				await turnOff(s.phone, s.rows),
+				drop,
+			])
+				await expectProblem(res, 501, "not_implemented");
+		} finally {
+			flag.on = true;
+		}
 	});
 
 	it("takes no plain row and no commit while protection is off", async () => {

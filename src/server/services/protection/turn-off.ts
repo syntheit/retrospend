@@ -264,8 +264,12 @@ export async function turnProtectionOff(input: {
 			});
 		});
 	} catch (error) {
-		// A row the tables refuse (a check, a taken id): the phone's to mend.
-		if (sqlstateOf(error)?.startsWith("23"))
+		// A row the tables refuse (a check, a taken id, a number too large, a name
+		// no enum has): the phone's to mend.
+		if (
+			/^2[23]/.test(sqlstateOf(error) ?? "") ||
+			error instanceof Prisma.PrismaClientValidationError
+		)
 			throw new ProtectionSwitchError("rows_invalid");
 		throw error;
 	}
