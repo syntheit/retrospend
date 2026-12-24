@@ -1,0 +1,260 @@
+/**
+ * The undo of an envelope edit reads ids out of stored JSON
+ * (envelope_change.before, envelope.limitUndo). A row can come back from a
+ * device (turning Advanced protection off), so whatever the JSON says, the undo
+ * touches only the person's own memberships, categories, envelopes, recurring
+ * expenses and accounts. Bob is in a project the person organizes: row-level
+ * security lets an organizer write his membership and read his category, so
+ * nothing but the undo itself stands between the JSON and his rows.
+ */
+import { randomUUID } from "node:crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+import { userTransaction } from "~/server/db-tx";
+import {
+	sharedTx,
+	shareOf,
+} from "~/server/services/category/__tests__/merge-kit";
+import { adminDb, fixtureDb } from "~/test/pg-harness";
+import { augustBook, type seedUser } from "./__tests__/pg-fixture";
+import { undoChange } from "./change-undo.service";
+import { revertLimit } from "./limits.service";
+
+type Ben = Awaited<ReturnType<typeof augustBook>>;
+
+const TARGET = {
+	kind: "MONTHLY",
+	targetAmount: "10",
+	targetCurrency: null,
+	targetMode: "REFILL",
+	targetCadence: "MONTH",
+	targetMonthlyAmount: null,
+	targetDueDate: null,
+	targetRepeat: null,
+	targetTemplateId: null,
+	targetLiabilityId: null,
+	targetStartMonth: null,
+};
+
+describe("the undo of an envelope edit, whatever its stored JSON names", () => {
+	let me: Ben;
+	let bob: Awaited<ReturnType<typeof seedUser>>;
+	let mine: { id: string };
+	let bobs: { id: string };
+	let bobsEnvelope: string;
+	let bobsTemplate: string;
+
+	beforeAll(async () => {
+		me = await augustBook();
+		const other = await augustBook();
+		bob = other;
+		bobsEnvelope = other.diningEnv;
+		const split = await sharedTx(bob.user.id, bob.dining);
+		await shareOf(split.id, bob.user.id, null);
+		await shareOf(split.id, me.user.id, null);
+		const project = await fixtureDb.project.create({
+			data: {
+				name: "Trip",
+				createdById: me.user.id,
+				participants: {
+					create: [
+						{
+							participantType: "user",
+							participantId: me.user.id,
+							role: "ORGANIZER",
+						},
+						{
+							participantType: "user",
+							participantId: bob.user.id,
+							role: "EDITOR",
+						},
+					],
+				},
+			},
+			include: { participants: true },
+		});
+		const of = (id: string) =>
+			project.participants.find((p) => p.participantId === id) as {
+				id: string;
+			};
+		mine = of(me.user.id);
+		bobs = of(bob.user.id);
+		bobsTemplate = (
+			await fixtureDb.recurringTemplate.create({
+				data: {
+					userId: bob.user.id,
+					name: "Gym",
+					amount: 5,
+					currency: "USD",
+					frequency: "MONTHLY",
+					nextDueDate: new Date("2027-01-01"),
+				},
+				select: { id: true },
+			})
+		).id;
+	});
+
+	/** Plants an edit of the Dining envelope as a device could have sent it back. */
+	async function plant(kind: string, before: object) {
+		const id = randomUUID();
+		await adminDb.envelopeChange.create({
+			data: {
+				id,
+				bookId: me.bookId,
+				kind: kind as "ARCHIVE",
+				envelopeId: me.diningEnv,
+				before,
+				actorUserId: me.user.id,
+				// Newer than every other, so the newest-first rule never hides the rest.
+				createdAt: new Date(Date.now() + 60_000),
+			},
+		});
+		return id;
+	}
+	const undo = (id: string) =>
+		userTransaction(adminDb, me.user.id, (tx) =>
+			undoChange(tx, me.user.id, { id } as never, new Date()),
+		);
+	const membership = (id: string) =>
+		adminDb.projectParticipant.findUniqueOrThrow({
+			where: { id },
+			select: { budgetRouting: true, budgetEnvelopeId: true },
+		});
+	const UNTOUCHED = { budgetRouting: "CATEGORY", budgetEnvelopeId: null };
+	const moved = { movementIds: [] };
+
+	it("ARCHIVE routes only the person's own membership, and links only their own category", async () => {
+		await undo(
+			await plant("ARCHIVE", {
+				...moved,
+				links: [
+					{ categoryId: bob.dining, from: me.diningEnv, to: null },
+					{ categoryId: me.rent, from: me.diningEnv, to: null },
+				],
+				routes: [bobs.id, mine.id],
+				groupMains: [],
+			}),
+		);
+		expect(await membership(bobs.id)).toEqual(UNTOUCHED);
+		expect(await membership(mine.id)).toEqual({
+			budgetRouting: "ENVELOPE",
+			budgetEnvelopeId: me.diningEnv,
+		});
+		expect(
+			await adminDb.envelopeCategory.findMany({
+				where: { bookId: me.bookId, envelopeId: me.diningEnv },
+				select: { categoryId: true },
+				orderBy: { categoryId: "asc" },
+			}),
+		).toEqual(
+			[me.dining, me.rent].sort().map((categoryId) => ({ categoryId })),
+		);
+	});
+
+	const merge = (more: object) => ({
+		...moved,
+		links: [],
+		sources: [],
+		target: TARGET,
+		leftoverRule: "CARRY",
+		leftoverSweepToId: null,
+		rules: [],
+		routes: [],
+		sweeps: [],
+		groupMains: [],
+		payoffFrom: null,
+		...more,
+	});
+
+	it("MERGE routes only the person's own membership", async () => {
+		await adminDb.projectParticipant.updateMany({
+			where: { id: { in: [bobs.id, mine.id] } },
+			data: { budgetRouting: "CATEGORY", budgetEnvelopeId: null },
+		});
+		await adminDb.projectParticipant.update({
+			where: { id: mine.id },
+			data: { budgetRouting: "ENVELOPE", budgetEnvelopeId: me.diningEnv },
+		});
+		const rent = await adminDb.envelope.findFirstOrThrow({
+			where: { bookId: me.bookId, name: "Rent" },
+			select: { id: true },
+		});
+		await adminDb.projectParticipant.update({
+			where: { id: bobs.id },
+			data: { budgetRouting: "ENVELOPE", budgetEnvelopeId: bobsEnvelope },
+		});
+		await undo(
+			await plant(
+				"MERGE",
+				merge({
+					routes: [
+						{ id: bobs.id, from: rent.id },
+						{ id: mine.id, from: rent.id },
+					],
+				}),
+			),
+		);
+		expect((await membership(bobs.id)).budgetEnvelopeId).toBe(bobsEnvelope);
+		expect((await membership(mine.id)).budgetEnvelopeId).toBe(rent.id);
+	});
+
+	it("refuses another person's envelope, in a route, a link and a source, and changes nothing", async () => {
+		const was = await membership(mine.id);
+		const cases = [
+			merge({ routes: [{ id: mine.id, from: bobsEnvelope }] }),
+			merge({
+				links: [{ categoryId: me.rent, from: bobsEnvelope, to: null }],
+			}),
+			merge({ sources: [bobsEnvelope] }),
+			merge({ leftoverRule: "SWEEP", leftoverSweepToId: bobsEnvelope }),
+		];
+		for (const before of cases)
+			await expect(undo(await plant("MERGE", before))).rejects.toMatchObject({
+				code: "INVALID",
+			});
+		expect(await membership(mine.id)).toEqual(was);
+		await adminDb.envelopeChange.deleteMany({
+			where: { bookId: me.bookId, undoneAt: null },
+		});
+	});
+
+	it("refuses a target that follows another person's recurring expense, in both undos that restore one", async () => {
+		const target = {
+			...TARGET,
+			kind: "BILL",
+			targetAmount: null,
+			targetTemplateId: bobsTemplate,
+		};
+		await expect(
+			undo(
+				await plant("SET_TARGET", {
+					target,
+					leftoverRule: "CARRY",
+					leftoverSweepToId: null,
+				}),
+			),
+		).rejects.toMatchObject({ code: "INVALID" });
+		await adminDb.budgetBook.update({
+			where: { id: me.bookId },
+			data: { fundingSource: "TARGETS" },
+		});
+		await adminDb.envelope.update({
+			where: { id: me.diningEnv },
+			data: { limitUndo: { previousTarget: target, fundedMinor: 0 } },
+		});
+		await expect(
+			userTransaction(adminDb, me.user.id, (tx) =>
+				revertLimit(
+					tx,
+					me.user.id,
+					{ id: randomUUID(), envelopeId: me.diningEnv } as never,
+					new Date(),
+				),
+			),
+		).rejects.toMatchObject({ code: "INVALID" });
+		expect(
+			await adminDb.envelope.count({
+				where: { targetTemplateId: bobsTemplate },
+			}),
+		).toBe(0);
+	});
+});

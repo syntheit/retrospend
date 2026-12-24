@@ -39,7 +39,7 @@ import { lockBook } from "./movement-state";
 type Tx = Prisma.TransactionClient;
 
 /** budget_book.styleUndo: the last switch's previous settings and its Adjustment. */
-const styleUndoSchema = z.object({
+export const styleUndoSchema = z.object({
 	previous: stylePreviousSchema.extend({
 		startingMoneyConfirmedAt: z.coerce.date().nullable(),
 	}),

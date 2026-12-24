@@ -115,7 +115,8 @@ const lineSchema = z.object({
 	amount: z.number().int(),
 });
 
-const recordSchema = z.object({
+/** income_rule_run.record. */
+export const recordSchema = z.object({
 	rules: z.array(
 		z.object({
 			id: z.string(),

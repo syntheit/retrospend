@@ -17,6 +17,7 @@ import type {
 	UndoChangeResult,
 } from "~/lib/schemas/envelope-crud";
 import type { Prisma } from "~prisma";
+import { type IdTarget, idsIn } from "../protection/row-ids";
 import { removeAdjustment } from "./adjustment";
 import { begin, restoreLinks, writeAndList } from "./crud-shared";
 import {
@@ -66,8 +67,39 @@ async function mirrorRows(
 		}));
 }
 
+/**
+ * Refuses an edit whose stored JSON names an envelope or a group that is not
+ * in the person's book: a project's routing and an envelope's group take any
+ * that exists, and the JSON can come back from a device. Which ids `before`
+ * holds is protection/row-ids.ts's to say.
+ */
+async function requireOwnBefore(tx: Tx, s: Snapshot, before: unknown) {
+	const of = (target: IdTarget) => [
+		...new Set(
+			idsIn("EnvelopeChange.before", before).flatMap((n) =>
+				n.targets.includes(target) ? [n.id] : [],
+			),
+		),
+	];
+	const own = new Set(s.loaded.row.envelopes.map((e) => e.id));
+	const groups = of("EnvelopeGroup");
+	const ownGroups = await tx.envelopeGroup.count({
+		where: { bookId: s.loaded.row.id, id: { in: groups } },
+	});
+	if (ownGroups !== groups.length || of("Envelope").some((id) => !own.has(id)))
+		throw new EnvelopeError("INVALID", "that change cannot be undone");
+}
+
+/** The person's own memberships among these: an organizer may write everyone's, and the ids are stored JSON. */
+const ownMemberships = (userId: string, ids: readonly string[]) => ({
+	id: { in: [...ids] },
+	participantType: "user" as const,
+	participantId: userId,
+});
+
 async function undoCreate(
 	tx: Tx,
+	userId: string,
 	s: Snapshot,
 	envelopeId: string,
 	b: Before<"CREATE">,
@@ -90,7 +122,7 @@ async function undoCreate(
 			"INVALID",
 			"it has money history now: archive it instead",
 		);
-	await restoreLinks(tx, bookId, b.links);
+	await restoreLinks(tx, userId, bookId, b.links);
 	// The ledger is append-only and its rows keep their envelope: one that ever had a row is archived.
 	const everUsed = await tx.budgetMovement.count({
 		where: {
@@ -116,13 +148,14 @@ async function undoCreate(
 
 async function undoUpdate(
 	tx: Tx,
+	userId: string,
 	s: Snapshot,
 	envelopeId: string,
 	name: string | null,
 	b: Before<"UPDATE">,
 	changeId: string,
 ) {
-	await restoreLinks(tx, s.loaded.row.id, b.links);
+	await restoreLinks(tx, userId, s.loaded.row.id, b.links);
 	await tx.envelope.update({
 		where: { id: envelopeId },
 		data: {
@@ -137,6 +170,7 @@ async function undoUpdate(
 
 async function undoArchive(
 	tx: Tx,
+	userId: string,
 	s: Snapshot,
 	envelopeId: string,
 	b: Before<"ARCHIVE">,
@@ -146,9 +180,9 @@ async function undoArchive(
 		where: { id: envelopeId },
 		data: { archivedAt: null },
 	});
-	await restoreLinks(tx, s.loaded.row.id, b.links);
+	await restoreLinks(tx, userId, s.loaded.row.id, b.links);
 	await tx.projectParticipant.updateMany({
-		where: { id: { in: b.routes } },
+		where: ownMemberships(userId, b.routes),
 		data: { budgetRouting: "ENVELOPE", budgetEnvelopeId: envelopeId },
 	});
 	await tx.envelopeGroup.updateMany({
@@ -160,6 +194,7 @@ async function undoArchive(
 
 async function undoMerge(
 	tx: Tx,
+	userId: string,
 	s: Snapshot,
 	intoId: string,
 	name: string | null,
@@ -171,15 +206,15 @@ async function undoMerge(
 		where: { id: { in: b.sources } },
 		data: { archivedAt: null },
 	});
-	await restoreLinks(tx, bookId, b.links);
+	await restoreLinks(tx, userId, bookId, b.links);
 	for (const r of b.rules)
 		await tx.incomeRule.update({
 			where: { id: r.id },
 			data: { envelopeId: r.from },
 		});
 	for (const r of b.routes)
-		await tx.projectParticipant.update({
-			where: { id: r.id },
+		await tx.projectParticipant.updateMany({
+			where: ownMemberships(userId, [r.id]),
 			data: { budgetEnvelopeId: r.from },
 		});
 	for (const w of b.sweeps)
@@ -233,6 +268,7 @@ export async function undoChange(
 	const s = await begin(tx, userId, now);
 	const bookId = s.loaded.row.id;
 	const row = await loadChange(tx, bookId, input.id);
+	await requireOwnBefore(tx, s, row.before);
 	const affected = [row.envelopeId ?? ""];
 	if (row.kind === "MERGE")
 		affected.push(...parseBefore("MERGE", row.before).sources);
@@ -257,6 +293,7 @@ export async function undoChange(
 		case "CREATE":
 			rows = await undoCreate(
 				tx,
+				userId,
 				s,
 				need(),
 				parseBefore("CREATE", row.before),
@@ -266,6 +303,7 @@ export async function undoChange(
 		case "UPDATE":
 			rows = await undoUpdate(
 				tx,
+				userId,
 				s,
 				need(),
 				row.previousName,
@@ -276,6 +314,7 @@ export async function undoChange(
 		case "MERGE":
 			rows = await undoMerge(
 				tx,
+				userId,
 				s,
 				need(),
 				row.previousName,
@@ -286,6 +325,7 @@ export async function undoChange(
 		case "ARCHIVE":
 			rows = await undoArchive(
 				tx,
+				userId,
 				s,
 				need(),
 				parseBefore("ARCHIVE", row.before),
