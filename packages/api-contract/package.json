@@ -19,6 +19,9 @@
 		"./keys": "./src/keys/index.ts",
 		"./openapi": "./src/openapi.ts",
 		"./protection-allowed": "./src/protection/v1-allowed.ts",
+		"./protection-inventory": "./src/protection/inventory.ts",
+		"./protection-inventory-plain": "./src/protection/inventory-plain.ts",
+		"./protection-rows": "./src/protection/row-wire.ts",
 		"./protection-state": "./src/protection/state.ts",
 		"./openapi.json": "./openapi.json"
 	},
