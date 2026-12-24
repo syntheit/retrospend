@@ -959,6 +959,129 @@ describe("a sign-out", () => {
 });
 
 describe("protection turned off on another phone", () => {
+	const ROWS = `protectedRows:${SCOPE}:record:`;
+	const rowsOf = async (app: App) =>
+		(await app.account.store.cache.keys(ROWS)).length;
+	const waiting = (app: App) =>
+		app.protectedAccount.lifecycle.turnedOffElsewhere();
+	const saysOff = (app: App) =>
+		app.protectionState.learn(SCOPE, { protection: "OFF" });
+	const book = (app: App) =>
+		app.api.expenses.create({
+			title: "Secret tea",
+			amount: "1",
+			currency: "ARS",
+			date: "2026-10-06",
+		});
+	/** A phone in use, and a server that ended its period with everything it had. */
+	async function ended() {
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+		const { highest, period } = JSON.parse(
+			(await app.account.store.durable.get(
+				`protected:${SCOPE}:vault`,
+			)) as string,
+		);
+		const { receiptTag, fromBase64Url } =
+			require("@retrospend/crypto") as typeof Crypto;
+		const { getPrimitives } = require("@/crypto/native") as typeof Native;
+		const secret = fromBase64Url(period) as Uint8Array;
+		const tag = receiptTag(await getPrimitives(), secret, ME, highest);
+		server.receipts = [{ head: highest, tag }];
+		server.protection = "OFF";
+		server.before = async (path) => {
+			if (path === "/vault/writes") throw new TypeError("no vault");
+		};
+		await saysOff(app);
+		await until(() => waiting(app) !== null);
+		return app;
+	}
+	/** The person confirms, with or without the password. */
+	async function confirm(app: App, password = true) {
+		if (password)
+			jest.spyOn(app.keySlot, "takeProof").mockReturnValueOnce("typed");
+		const real = global.fetch;
+		global.fetch = server.fetch as typeof fetch;
+		try {
+			return await app.protectedAccount.lifecycle.sendOn(
+				() => undefined,
+				new AbortController().signal,
+			);
+		} finally {
+			global.fetch = real;
+		}
+	}
+	const posts = () => server.requests.filter((r) => r === "POST /expenses");
+
+	it("until the person decides nothing changes: it reads, takes writes and counts them, also after a restart", async () => {
+		const app = await ended();
+		expect(waiting(app)).toEqual({ unsent: 0 });
+		const rows = await rowsOf(app);
+		await book(app);
+		await until(() => waiting(app)?.unsent === 1);
+		expect((await titles(app)).sort()).toEqual(["Secret lunch", "Secret tea"]);
+		for (const close of open.splice(0)) close();
+
+		const again = await startApp(server);
+		await attached(again);
+		await until(() => isOpen(again));
+		await saysOff(again);
+		await until(() => waiting(again)?.unsent === 1);
+		expect(again.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await rowsOf(again)).toBe(rows);
+		expect(posts()).toEqual([]);
+	});
+
+	it("needs the password also with nothing to send, and then the account is an ordinary one", async () => {
+		const app = await ended();
+		expect(await confirm(app, false)).toEqual({
+			ok: false,
+			reason: "password",
+		});
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await confirm(app)).toEqual({ ok: true });
+		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		expect(waiting(app)).toBeNull();
+		expect(await rowsOf(app)).toBe(0);
+		expect(posts()).toEqual([]);
+	});
+
+	it("sends what only this phone has, once, before its own copy goes", async () => {
+		const app = await ended();
+		await book(app);
+		const rows = await rowsOf(app);
+		let atThePost = 0;
+		const { before } = server;
+		server.before = async (path) => {
+			await before(path);
+			if (path === "/expenses") atThePost = await rowsOf(app);
+		};
+		expect(await confirm(app)).toEqual({ ok: true });
+		expect(posts()).toHaveLength(1);
+		expect(atThePost).toBe(rows);
+		expect(await rowsOf(app)).toBe(0);
+	});
+
+	it("gives nothing up when the proof is gone by the time everything was sent", async () => {
+		const app = await ended();
+		await book(app);
+		const rows = await rowsOf(app);
+		const { before } = server;
+		server.before = async (path) => {
+			await before(path);
+			if (path === "/expenses") server.receipts = [];
+		};
+		expect(await confirm(app)).toEqual({
+			ok: false,
+			reason: "server_incomplete",
+		});
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await rowsOf(app)).toBe(rows);
+	});
+
 	it("the person's confirm alone sends and drops nothing: the server has to prove that it has the rows", async () => {
 		const app = await startApp(server);
 		await app.protectionState.learn(SCOPE, { protection: "ON" });
