@@ -102,6 +102,8 @@ export interface ProtectedStore {
 	/** Always one that starts after the call: a sync already on its way may have read before a write it should show. */
 	sync(): Promise<SyncResult>;
 	issues(): Promise<Issue[]>;
+	/** Lists an action that was never run as refused, for the person: `retry` runs it, `discard` lets it go. Durable before it answers. */
+	report(action: Action, error: Refusal): Promise<void>;
 	/** An action: run it again. A record: send this phone's copy, or read the server's again when there is none to send. */
 	retry(id: string): Promise<Outcome>;
 	/** An action: drop it. A record: take the server's copy at the next sync. */
