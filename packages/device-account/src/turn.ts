@@ -29,6 +29,8 @@ export type TurnResult =
 				| "password"
 				/** The person is in a budget with someone else, which cannot be protected yet. */
 				| "shared_budget"
+				/** The server says OFF and shows no proof that it has this phone's rows: everything stays here. */
+				| "server_incomplete"
 				| "failed";
 			detail?: string;
 	  };

@@ -24,6 +24,7 @@ import {
 import type { Marker, MarkerStore } from "./durable-part";
 import type { AccountHost, Timed } from "./host";
 import { personalReads, type Read } from "./reads";
+import type { Receipts } from "./receipts";
 import type { Progress, TurnOnStep, TurnResult } from "./turn";
 
 export interface SwitchParts {
@@ -163,6 +164,11 @@ function patient<P extends SwitchParts>(parts: P): P {
 	};
 }
 
+/** Another call with this key is still at work: the answer comes when it is done. */
+const RUNNING = "idempotency_in_progress";
+/** Longer than any commit runs on the server. */
+const RUNNING_TRIES = 200;
+
 /** Sends a commit until it is answered, always under one key. False: it may or may not have happened. */
 async function commit(
 	parts: SwitchParts,
@@ -175,6 +181,7 @@ async function commit(
 	report(parts, "finishing", 0, 1);
 	const idempotencyKey = parts.newKey();
 	await parts.marker.set({ flow, sent: idempotencyKey });
+	let running = 0;
 	for (let tries = 1; ; tries++) {
 		try {
 			await parts.timed.long((o) =>
@@ -186,6 +193,12 @@ async function commit(
 				status?: number;
 				code?: string;
 			};
+			if (code === RUNNING) {
+				if (++running === RUNNING_TRIES) return false;
+				tries--;
+				await parts.host.sleep(WAIT_MS);
+				continue;
+			}
 			if (code === "conflict") throw new Conflict();
 			if (status !== undefined && status < 500) throw error;
 			if (tries === TRIES) return false;
@@ -225,10 +238,13 @@ async function run(
 	{
 		work,
 		already = async () => undefined,
+		undone = async () => undefined,
 	}: {
 		work: () => Promise<boolean>;
-		/** What still has to hold when somebody else did it. */
+		/** What still has to hold when this run did not see it happen. */
 		already?: () => Promise<void>;
+		/** After a commit was sent and did not happen. */
+		undone?: () => Promise<void>;
 	},
 ): Promise<TurnResult> {
 	const goal = flow === "on" ? "ON" : "OFF";
@@ -255,8 +271,15 @@ async function run(
 	} catch (error) {
 		// With no answer nobody can say whether a commit that was sent happened.
 		const result = resultOf(error);
-		const unknown = result.reason === "offline" && (await marker.get())?.sent;
-		if (!unknown) await marker.set(null);
+		const sent = (await marker.get())?.sent;
+		const settled =
+			!sent ||
+			(result.reason !== "offline" &&
+				(await undone().then(
+					() => true,
+					() => false,
+				)));
+		if (settled) await marker.set(null);
 		// A TypeError may also be a mistake of ours: the log tells which step it was.
 		if (!(error instanceof Stop))
 			parts.host.warn(
@@ -442,8 +465,52 @@ const sendBack =
 	(rows, options) =>
 		api.protection.stageRows({ rows }, options);
 
+export interface OffParts extends SwitchParts {
+	receipts: Receipts;
+	/** Stores a batch over the newest head, so a commit or a receipt over an older one counts for nothing. */
+	raiseHead(): Promise<void>;
+}
+
+/** What only this phone has would be lost with its store. */
+async function requireSent({ unsent }: Pick<OffParts, "unsent">) {
+	if ((await unsent()) > 0) throw new Stop("unsent_changes");
+}
+
+/** That the server says OFF proves nothing: it has to show that it got this phone's rows. */
+async function requireProof(
+	parts: Pick<OffParts, "receipts" | "unsent">,
+): Promise<void> {
+	if (!(await parts.receipts.found())) throw new Stop("server_incomplete");
+	await requireSent(parts);
+}
+
+/**
+ * After a commit whose answer never came, on this run or an earlier one.
+ * `off`: it happened, and the server shows so. `on`: it did not, and never
+ * will. `kept`: the account is not protected on the server, but this phone
+ * still has something the server is not known to have. Null: nobody can say yet.
+ */
+export async function settleOff(
+	parts: OffParts,
+): Promise<"off" | "on" | "kept" | null> {
+	const now = await stateOnServer(parts);
+	if (now === null) return null;
+	try {
+		if (now === "OFF") {
+			await requireProof(parts);
+			return "off";
+		}
+		// The commit may still be at work. Over a raised head it is refused; if it
+		// was first, there is no vault to raise it in.
+		await parts.raiseHead();
+		return "on";
+	} catch (error) {
+		return error instanceof Stop ? "kept" : null;
+	}
+}
+
 export function turnOff(
-	given: SwitchParts & {
+	given: OffParts & {
 		store: ProtectedStore;
 		/** Everything the vault gave this phone (device-sync's confirmedIn). */
 		confirmed(): Promise<Confirmed>;
@@ -455,20 +522,18 @@ export function turnOff(
 	const { api, timed, store } = parts;
 	const send = parts.sendBack ?? sendBack(api);
 
-	/** What only this phone has would be lost with its store. */
-	async function requireSent() {
-		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
-	}
 	async function work(): Promise<boolean> {
 		report(parts, "checking", 0, 1);
 		const authKey = secretOf(parts);
 		await everything(parts, store);
-		await requireSent();
+		await requireSent(parts);
 		// A record this phone cannot read, or that is missing, would be lost.
 		const lost = (await store.issues()).find(({ kind }) => !HARMLESS.has(kind));
 		if (lost) throw new Stop("failed", lost.kind);
 
 		const { rows, digest, head } = await parts.confirmed();
+		// What a run that was cut short left there would be in the digest.
+		await stagedGone(parts);
 		try {
 			for (let i = 0; i < rows.length; i += STAGED_PAGE) {
 				report(parts, "reading", i, rows.length);
@@ -480,9 +545,16 @@ export function turnOff(
 				);
 			}
 			const empty = rows.every(({ table }) => table === "User");
+			const receipt = await parts.receipts.make(head.version);
 			return await commit(parts, "off", (options) =>
 				api.protection.turnOff(
-					{ authKey, head, digest, ...(empty && { nothingToRestore: true }) },
+					{
+						authKey,
+						head,
+						digest,
+						...(empty && { nothingToRestore: true }),
+						...(receipt && { receipt }),
+					},
 					options,
 				),
 			);
@@ -491,21 +563,26 @@ export function turnOff(
 			throw error;
 		}
 	}
-	return run(parts, "off", { work, already: requireSent });
+	return run(parts, "off", {
+		work,
+		async already() {
+			secretOf(parts);
+			await requireProof(parts);
+		},
+		undone: () => parts.raiseHead(),
+	});
 }
 
+type StagedParts = Pick<SwitchParts, "api" | "timed" | "newKey">;
+const stagedGone = ({ api, timed, newKey }: StagedParts): Promise<unknown> =>
+	timed.short((o) =>
+		api.protection.dropStagedRows(undefined, {
+			...o,
+			context: { idempotencyKey: newKey() },
+		}),
+	);
+
 /** Leaves no plain copy waiting on the server. With no answer it goes by itself within a day. */
-export async function dropStaged({
-	api,
-	timed,
-	newKey,
-}: Pick<SwitchParts, "api" | "timed" | "newKey">): Promise<void> {
-	await timed
-		.short((o) =>
-			api.protection.dropStagedRows(undefined, {
-				...o,
-				context: { idempotencyKey: newKey() },
-			}),
-		)
-		.catch(() => undefined);
+export async function dropStaged(parts: StagedParts): Promise<void> {
+	await stagedGone(parts).catch(() => undefined);
 }

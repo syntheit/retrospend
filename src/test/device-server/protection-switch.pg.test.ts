@@ -19,8 +19,11 @@ import {
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
 import type { Marker } from "../../../packages/device-account/src/durable-part";
+import { receiptsOf } from "../../../packages/device-account/src/receipts";
 import {
+	type OffParts,
 	type SwitchParts,
+	settleOff,
 	turnOff,
 	turnOn,
 } from "../../../packages/device-account/src/switch";
@@ -28,6 +31,10 @@ import type {
 	Progress,
 	TurnResult,
 } from "../../../packages/device-account/src/turn";
+import {
+	receiptServer,
+	standInTag,
+} from "../../../packages/device-account/test/receipt-server";
 import { bundle } from "../../../packages/device-server/build";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
@@ -454,20 +461,76 @@ describe("turning off, and the export", () => {
 		await openTransactionsEnded();
 		const phone = await openPhone(w.input);
 		expect((await phone.store.sync()).status).toBe("ok");
-		const off = async (over: Partial<SwitchParts> = {}, from = phone) =>
-			turnOff({
+		const receipts = receiptServer();
+		const secret = new Uint8Array(32).fill(1);
+		const offParts = async (
+			over: Partial<OffParts>,
+			from: typeof phone,
+		): Promise<OffParts> => {
+			const parts = {
 				// As the app calls it: through the client of a protected account.
 				...(await w.parts({
 					api: protectedClient(w.input.api, from.store, {
 						...stamps,
 						now: () => new Date(),
 					}),
-					...over,
 				})),
+				receipts: receiptsOf({
+					userId: w.userId,
+					secret: async () => secret,
+					mark: async () =>
+						JSON.parse((await from.actions.get("vault")) ?? "{}").mark ?? 0,
+					given: async () => receipts.given,
+					tag: standInTag,
+				}),
+				raiseHead: () => raiseHead(from),
+				...over,
+			};
+			const { turnOff: send } = parts.api.protection;
+			const protection = Object.assign(
+				Object.create(parts.api.protection) as typeof parts.api.protection,
+				{
+					turnOff: ((body, options) =>
+						receipts.commit(body, (rest) =>
+							send(rest, options),
+						)) as typeof send,
+				},
+			);
+			return { ...parts, api: { ...parts.api, protection } };
+		};
+		const off = async (over: Partial<OffParts> = {}, from = phone) =>
+			turnOff({
+				...(await offParts(over, from)),
 				store: from.store,
 				confirmed: () => confirmedIn(from.host, from.cache),
 			});
-		return { ...w, before, phone, off };
+		return {
+			...w,
+			before,
+			phone,
+			off,
+			settle: async (from = phone) => settleOff(await offParts({}, from)),
+		};
+	}
+	/** Stands in for device-sync's own way to store a batch with nothing in it. */
+	async function raiseHead(phone: Awaited<ReturnType<typeof openPhone>>) {
+		const id = randomUUID();
+		for (const [name, input] of [
+			[
+				"create",
+				{ id, title: "x", amount: "1", currency: "ARS", date: "2026-12-01" },
+			],
+			["delete", { params: { id }, query: {} }],
+		] as const)
+			await phone.store.write({
+				key: randomUUID(),
+				route: ["expenses", name],
+				input,
+				at: new Date().toISOString(),
+				seed: "s".repeat(43),
+			});
+		const { status, sent } = await phone.store.sync();
+		if (status !== "ok" || sent === 0) throw new TypeError("not raised");
 	}
 	const staged = (userId: string) =>
 		adminDb.protectionRestoreRow.count({ where: { userId } });
@@ -631,6 +694,58 @@ describe("turning off, and the export", () => {
 			ok: false,
 			reason: "unsent_changes",
 		});
+		expect(await w.off({ authKey: null })).toEqual({
+			ok: false,
+			reason: "password",
+		});
 		expect(await w.off()).toEqual({ ok: true });
+	}, 300_000);
+
+	it("a server restored from before protection was on says OFF and has nothing: the phone gives up nothing", async () => {
+		const w = await on();
+		await adminDb.vaultRecord.deleteMany({ where: { userId: w.userId } });
+		await adminDb.user.update({
+			where: { id: w.userId },
+			data: { protectionState: "OFF" },
+		});
+		expect(await adminDb.expense.count({ where: { userId: w.userId } })).toBe(
+			0,
+		);
+		expect(await w.off()).toEqual({ ok: false, reason: "server_incomplete" });
+		expect(await w.settle()).toBe("kept");
+	}, 240_000);
+
+	it("a commit whose answer is lost: its receipt settles it, and one that did not happen never will", async () => {
+		const w = await on();
+		const cut = (when: "before" | "after") => {
+			let gone = false;
+			w.net.before = (request) => {
+				if (when === "before" && request.url.endsWith("/me/protection/off"))
+					gone = true;
+				if (gone) throw new TypeError("Network request failed");
+			};
+			w.net.after = (request) => {
+				if (!request.url.endsWith("/me/protection/off")) return;
+				gone = true;
+				throw new TypeError("Network request failed");
+			};
+		};
+		const online = () => {
+			w.net.before = undefined;
+			w.net.after = undefined;
+		};
+		cut("before");
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		expect(w.marker()?.sent).toBeDefined();
+		expect(await w.settle()).toBeNull();
+		online();
+		expect(await stateOf(w.userId)).toBe("ON");
+		expect(await w.settle()).toBe("on");
+
+		cut("after");
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		online();
+		expect(await stateOf(w.userId)).toBe("OFF");
+		expect(await w.settle()).toBe("off");
 	}, 300_000);
 });
