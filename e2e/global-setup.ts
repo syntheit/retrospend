@@ -8,12 +8,15 @@ import {
 	TEST_USER,
 } from "./constants";
 import { assertE2eDatabase } from "./db-guard";
+import { newPasswordText } from "./fixtures/credentials";
 import { seedEnableUser } from "./fixtures/enable-user";
 import { seedKeyedUser } from "./fixtures/keyed-user";
+import { seedOldUser } from "./fixtures/old-user";
 import { seedProtectedUser } from "./fixtures/protected-user";
 import { seedE2eDatabase } from "./fixtures/seed";
 import { indexSeedCategories, snapshotSeed } from "./sealing-seed";
 
+/** `password` as typed, or already a credential text (keyed-user.ts makes its own). */
 async function signUpUser(
 	email: string,
 	password: string,
@@ -23,7 +26,14 @@ async function signUpUser(
 	const response = await fetch(`${E2E_BASE_URL}/api/auth/sign-up/email`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", Origin: E2E_BASE_URL },
-		body: JSON.stringify({ email, password, name, username }),
+		body: JSON.stringify({
+			email,
+			password: password.startsWith("rsc1:")
+				? password
+				: await newPasswordText(password),
+			name,
+			username,
+		}),
 	});
 
 	if (!response.ok) {
@@ -91,6 +101,7 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
 	// one is not a persona and has no ledger.
 	await seedKeyedUser(E2E_DATABASE_URL, signUpUser);
 	await seedEnableUser(E2E_DATABASE_URL, signUpUser);
+	await seedOldUser(E2E_DATABASE_URL, signUpUser);
 	await seedProtectedUser(E2E_DATABASE_URL);
 	console.log("E2E database seeded");
 }
