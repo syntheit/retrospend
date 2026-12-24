@@ -100,6 +100,10 @@ export async function upload(
 	rows: readonly WireRecord[],
 ): Promise<void> {
 	const seal = await sealer();
+	// A real phone waits out the 30 batches a minute; a test starts with none used.
+	await adminDb.apiRateLimit.deleteMany({
+		where: { key: `vault-writes:${phone.userId}` },
+	});
 	for (let i = 0; i === 0 || i < rows.length; i += 400) {
 		const writes: VaultWriteDto[] = [
 			writeOf(seal, phone.userId, HEAD, phone.head.version, {

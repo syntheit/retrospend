@@ -24,6 +24,7 @@ import { Prisma } from "~prisma";
 import { keptUndoFiles } from "../entry/undo-stash";
 import { deleteHiddenEvents } from "../events/feed";
 import { endSessions } from "../protection-keys/password-writes";
+import { clearAuditIds } from "./audit-ids";
 import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
@@ -169,6 +170,7 @@ export async function turnProtectionOn(input: {
 
 		return withOwnerRole(tx, async () => {
 			const files = await iconFiles(tx, userId);
+			await clearAuditIds(tx, owner);
 			await clearLinks(tx, records);
 			await deleteRows(tx, owner);
 			await deleteCopies(tx, userId, input.idempotencyKey);

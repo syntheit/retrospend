@@ -294,6 +294,105 @@ describe("turning protection on for a full account", () => {
 	});
 });
 
+describe("P40: the shared history", () => {
+	it("P40: loses the person's own category and envelope ids, whoever wrote the entry, and nothing else", async () => {
+		const s = await small();
+		const { user: bob } = await createTestUser();
+		const bobs = await fixtureDb.category.create({
+			data: { userId: bob.id, name: "Bob's", color: "blue" },
+		});
+		const share = (userId: string, categoryId: string) => ({
+			participantType: "user",
+			participantId: userId,
+			shareAmount: "5",
+			categoryId,
+			categorySource: "USER",
+		});
+		const bare = (userId: string) => ({
+			participantType: "user",
+			participantId: userId,
+			shareAmount: "5",
+		});
+		const mine = s.category.id;
+		// [who wrote it, what it held, what it must hold after]
+		const cases: [string, object, object][] = [
+			[
+				s.userId,
+				{
+					description: "Dinner",
+					categoryId: mine,
+					splitParticipants: [share(s.userId, mine), share(bob.id, bobs.id)],
+				},
+				{
+					description: "Dinner",
+					splitParticipants: [bare(s.userId), share(bob.id, bobs.id)],
+				},
+			],
+			[
+				bob.id,
+				{
+					categoryId: bobs.id,
+					splitParticipants: [share(s.userId, mine), share(bob.id, bobs.id)],
+				},
+				{
+					categoryId: bobs.id,
+					splitParticipants: [bare(s.userId), share(bob.id, bobs.id)],
+				},
+			],
+			[
+				s.userId,
+				{
+					categoryId: { old: "deleted-since", new: null },
+					notes: { old: "a", new: "b" },
+				},
+				{ notes: { old: "a", new: "b" } },
+			],
+			[
+				s.userId,
+				{ envelopeId: "archived-since", amountMinor: 750 },
+				{ amountMinor: 750 },
+			],
+			// Not the person's: Bob's own, and one of Bob's nobody can place.
+			[s.userId, { categoryId: bobs.id }, { categoryId: bobs.id }],
+			[bob.id, { categoryId: "gone-too" }, { categoryId: "gone-too" }],
+			// What a payment's undo compares with the stored row.
+			[
+				s.userId,
+				{ previous: { rows: [{ id: "r1", forgiveEnvelopeId: null }] } },
+				{ previous: { rows: [{ id: "r1", forgiveEnvelopeId: null }] } },
+			],
+		];
+		const ids: string[] = [];
+		for (const [actorId, changes] of cases)
+			ids.push(
+				(
+					await adminDb.auditLogEntry.create({
+						data: {
+							actorType: "user",
+							actorId,
+							action: "EDITED",
+							targetType: "SHARED_TRANSACTION",
+							targetId: randomUUID(),
+							changes,
+						},
+						select: { id: true },
+					})
+				).id,
+			);
+		expect((await turnOn(s.phone, s.sealed)).status).toBe(200);
+		for (const [i, [, , after]] of cases.entries())
+			expect(
+				(
+					await adminDb.auditLogEntry.findUnique({
+						where: { id: ids[i] },
+						select: { changes: true },
+					})
+				)?.changes,
+				`entry ${i}`,
+			).toEqual(after);
+	});
+});
+
 /** Resolves once `count` other backends of this database wait for a lock. */
 async function waiting(count: number) {
 	const deadline = Date.now() + 10_000;
