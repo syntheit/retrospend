@@ -29,7 +29,12 @@ import { planPush } from "~/server/services/push/recipients";
 import { runPushWorker } from "~/server/services/push/worker";
 import { computeBalance } from "~/server/services/shared-expenses/balance";
 import { fanOutEvents } from "~/server/services/webhooks/worker";
-import { adminDb, openTransactionsEnded } from "~/test/pg-harness";
+import {
+	adminDb,
+	fixtureDb,
+	fixtureNameIndex,
+	openTransactionsEnded,
+} from "~/test/pg-harness";
 import {
 	finalizeStaleProposedPayments,
 	sweepStalePayments,
@@ -484,7 +489,7 @@ describe("auto-finalize of a payment pending for more than 7 days", () => {
 		expect((await state(id)).header.status).toBe("FINALIZED");
 	});
 
-	it("leaves a payment to a protected payee pending, and still finalizes one from a protected payer", async () => {
+	it("P22: leaves a payment to a protected payee pending, and still finalizes one from a protected payer", async () => {
 		const toProtected = await pair(false);
 		const fromProtected = await pair(false);
 		const on = (id: string) =>
@@ -503,5 +508,81 @@ describe("auto-finalize of a payment pending for more than 7 days", () => {
 		expect(pending.rows.map((r) => r.status)).toEqual(["PROPOSED"]);
 		expect(await settledEntries(kept)).toHaveLength(0);
 		expect((await state(done)).header.status).toBe("FINALIZED");
+	});
+
+	it("P22: finalizing a protected payer's payment changes no row of the payer's but the shared ones", async () => {
+		const p = await pair(false);
+		const payer = p.payer.user.id;
+		const category = await fixtureDb.category.create({
+			data: {
+				userId: payer,
+				name: "Prestamos",
+				color: "teal",
+				nameIndex: await fixtureNameIndex(payer, "Prestamos"),
+			},
+		});
+		await fixtureDb.expense.create({
+			data: {
+				userId: payer,
+				title: "Cena",
+				amount: "10000",
+				currency: "ARS",
+				exchangeRate: "1355",
+				amountInUSD: "7.38",
+				date: NOW,
+				categoryId: category.id,
+			},
+		});
+		await fixtureDb.assetAccount.create({
+			data: {
+				userId: payer,
+				name: "Caja",
+				type: "CASH",
+				currency: "ARS",
+				balance: "50000",
+			},
+		});
+		const id = await pay(p, "10000");
+		await adminDb.user.update({
+			where: { id: payer },
+			data: { protectionState: "ON" },
+		});
+
+		// Every table of the schema, so one added later is covered: its rows that
+		// name the payer in any column.
+		const tables = (
+			await adminDb.$queryRaw<{ name: string }[]>`
+				SELECT table_name AS name FROM information_schema.tables
+				WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`
+		).map((t) => t.name);
+		const rowsOfPayer = async () => {
+			const out = new Map<string, string>();
+			for (const table of tables) {
+				const [row] = await adminDb.$queryRawUnsafe<{ rows: string | null }[]>(
+					`SELECT string_agg(j, E'\\n' ORDER BY j) AS rows
+					 FROM (SELECT to_jsonb(t)::text AS j FROM "${table}" t) r
+					 WHERE strpos(j, $1) > 0`,
+					payer,
+				);
+				if (row?.rows) out.set(table, row.rows);
+			}
+			return out;
+		};
+		const before = await rowsOfPayer();
+		for (const table of ["expense", "category", "asset_account"])
+			expect([...before.keys()]).toContain(table);
+
+		expect((await sweepStalePayments(NOW)).finalized).toBe(1);
+
+		expect((await state(id)).header.status).toBe("FINALIZED");
+		const after = await rowsOfPayer();
+		const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
+			(table) => before.get(table) !== after.get(table),
+		);
+		expect(changed.sort()).toEqual([
+			"audit_log_entry",
+			"payment",
+			"settlement",
+		]);
 	});
 });

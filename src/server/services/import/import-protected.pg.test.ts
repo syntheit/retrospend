@@ -118,7 +118,7 @@ function expectRefused(job: Awaited<ReturnType<typeof stored>>) {
 }
 
 describe("a protected account's import jobs", () => {
-	it("are refused before the claim: no importer call, no rows, no error text, no key", async () => {
+	it("P22: are refused before the claim: no importer call, no rows, no error text, no key", async () => {
 		const first = await queued("BANK_STATEMENT");
 		const second = await fixtureDb.importJob.create({
 			data: {
@@ -143,7 +143,7 @@ describe("a protected account's import jobs", () => {
 		).toBe(0);
 	});
 
-	it("stop when protection turns on during the importer call: nothing is stored", async () => {
+	it("P22: stop when protection turns on during the importer call: nothing is stored", async () => {
 		const { userId, jobId } = await queued("BANK_STATEMENT");
 		// Reads: before the claim, then before the result is stored.
 		let reads = 0;

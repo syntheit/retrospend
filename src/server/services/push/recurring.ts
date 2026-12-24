@@ -38,15 +38,7 @@ export async function raiseRecurringDue(
 			lt: new Date(now.getTime() + DAY_MS),
 		},
 	};
-	const owners = await db.recurringTemplate.findMany({
-		where: due,
-		distinct: ["userId"],
-		select: { userId: true },
-	});
-	const open = await unprotectedAmong(
-		db,
-		owners.map((o) => o.userId),
-	);
+	const open = await unprotectedAmong(db);
 	const templates = await db.recurringTemplate.findMany({
 		where: { ...due, userId: { in: [...open] } },
 		select: {
