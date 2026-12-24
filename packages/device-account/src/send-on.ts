@@ -65,13 +65,13 @@ function inTheirWords(
 	);
 }
 
-const valueOf = (outcome: Outcome | undefined) =>
+const answerOf = (outcome: Outcome | undefined) =>
 	outcome?.ok ? outcome.value : undefined;
 
 /** The rows an action is about: the one it names, and those its answer is. */
 function rowsOf({ action, outcome }: Pick<Entry, "action" | "outcome">) {
 	const input = isObject(action.input) ? action.input : {};
-	const value = valueOf(outcome);
+	const value = answerOf(outcome);
 	const answered = isObject(value) ? [value, ...Object.values(value)] : [];
 	return [input, input.params, ...answered].flatMap((v) =>
 		isObject(v) && typeof v.id === "string" ? [v.id] : [],
@@ -137,7 +137,7 @@ export async function sendOn(parts: SendOnParts): Promise<void> {
 	const heldKeys = new Set<string>();
 	// What an earlier run settled.
 	for (const { outcome, sentOutcome } of log.entries.values())
-		learn(words, valueOf(outcome), valueOf(sentOutcome));
+		learn(words, answerOf(outcome), answerOf(sentOutcome));
 	const hold = (entry: Entry) => {
 		heldKeys.add(entry.action.key);
 		for (const id of rowsOf(entry)) held.add(id);
@@ -180,7 +180,7 @@ export async function sendOn(parts: SendOnParts): Promise<void> {
 					context: { idempotencyKey: key },
 				}),
 			);
-			learn(words, valueOf(entry.outcome), value);
+			learn(words, answerOf(entry.outcome), value);
 			await settle({ key, outcome: { ok: true, value } });
 		} catch (error) {
 			const { status, code, data } = (error ?? {}) as Partial<Refusal>;
