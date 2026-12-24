@@ -112,8 +112,8 @@ function updateInput(
 		amount: exactAmount(body.amount, body.currency),
 		currency: body.currency,
 		description: body.description,
-		// Left out clears it. A protected caller is not shown the category (it is
-		// another person's) and may not name one, so for them left out keeps it.
+		// Left out clears it. A protected caller may not name the category (it is
+		// another person's), so for them left out keeps it.
 		categoryId:
 			body.categoryId ?? (caller.principal.protected ? undefined : null),
 		date: parseDateOnlyIn(body.date, caller.timeZone),
