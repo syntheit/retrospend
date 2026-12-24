@@ -3,14 +3,14 @@
 // client ask here and nowhere else.
 //
 // The answer comes from GET /me (`protection`, sent to the app's own sessions).
-// ON is sticky: once the phone has seen it, no later answer takes it back. The
-// phone does not yet hold back plain rows on the strength of it: a server that
-// starts saying OFF still gets the writes the app sends. That hold belongs in
-// the client factory (createAccountApi, auth/account-api.ts) and is not built;
-// until it is, only the unlock screen and the poster act on this answer. It is
-// kept in its own keystore item per account, which sign-out, an ended session,
-// an account switch and the key sweep all leave alone, because the outbox
-// outlives a session too. Only `turnedOff` clears it.
+// ON is sticky: once the phone has seen it, no later answer takes it back, and
+// the client factory (createAccountApi, auth/account-api.ts) keeps every
+// personal call on the phone. OFF only says what was true when it was heard:
+// another phone may have turned protection on since, so the factory sends
+// nothing personal on the strength of an OFF from an earlier run (`heard`). It
+// is kept in its own keystore item per account, which sign-out, an ended
+// session, an account switch and the key sweep all leave alone, because the
+// outbox outlives a session too. Only `turnedOff` clears it.
 import { isProtected } from "@retrospend/api-contract/protection-state";
 import { isSessionEnded } from "@/auth/errors";
 import { scopeIsOf } from "@/data/scope";
@@ -36,15 +36,24 @@ const itemOf = (scope: string) =>
 const readingOf = (value: unknown): Protection =>
 	isProtected(value) ? "protected" : "unprotected";
 
-/** `scope` is the account as `accountScope` (data/scope.ts) writes it. */
-export function createProtectionState(store: Store) {
+/**
+ * `scope` is the account as `accountScope` (data/scope.ts) writes it.
+ * `onProtected` runs each time a run of the app finds the account protected.
+ */
+export function createProtectionState(
+	store: Store,
+	onProtected: (scope: string) => void = () => undefined,
+) {
 	const known = new Map<string, Protection>();
+	/** When the server last answered this run of the app as this account. */
+	const heardAt = new Map<string, number>();
 	const listeners = new Set<() => void>();
 	const inTurn = serial();
 
 	function settle(scope: string, value: Protection): Protection {
 		if (known.get(scope) !== value) {
 			known.set(scope, value);
+			if (value === "protected") onProtected(scope);
 			for (const tell of [...listeners]) tell();
 		}
 		return value;
@@ -77,6 +86,7 @@ export function createProtectionState(store: Store) {
 		/** Takes a fresh GET /me answer in. */
 		learn: (scope: string, me: Answer): Promise<Protection> =>
 			inTurn(async () => {
+				heardAt.set(scope, Date.now());
 				if (me.protection !== undefined && isProtected(me.protection)) {
 					settle(scope, "protected");
 					// Not saved means asked again next time; this run already knows.
@@ -104,6 +114,23 @@ export function createProtectionState(store: Store) {
 				settle(scope, "unprotected");
 			}),
 
+		/**
+		 * The server answered a call of this account's session. Turning protection
+		 * on ends every other session, so what `learn` last heard still holds.
+		 */
+		heard(scope: string): void {
+			if (heardAt.has(scope)) heardAt.set(scope, Date.now());
+		},
+		/** A call got no answer: what was heard before it says nothing about now. */
+		unheard(scope: string): void {
+			heardAt.delete(scope);
+		},
+		/** Whether the server answered in this run, at most `ms` ago. */
+		heardWithin(scope: string, ms: number): boolean {
+			const at = heardAt.get(scope);
+			return at !== undefined && Date.now() - at <= ms;
+		},
+
 		subscribe(tell: () => void): () => void {
 			listeners.add(tell);
 			return () => {
@@ -115,7 +142,12 @@ export function createProtectionState(store: Store) {
 
 export type ProtectionState = ReturnType<typeof createProtectionState>;
 
-export const protectionState = createProtectionState(secureStore);
+export const protectionState = createProtectionState(secureStore, (scope) => {
+	// Read only here: an account without protection never loads it.
+	const { clearPlainCopies } =
+		require("./plain-copies") as typeof import("./plain-copies");
+	void clearPlainCopies(scope);
+});
 
 /**
  * Asks the server, and falls back to the last answer kept when none comes. A

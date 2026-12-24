@@ -3,9 +3,14 @@ import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
 import type { Action, PersonalStore } from "@retrospend/device-server";
+import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
+import { createMemoryStore } from "@/data/store";
+import { transportFor } from "@/data/transport";
+import { flushEntries } from "@/features/entry/queue";
 import { localStore } from "@/protection/local-store";
-import { type Protection, protectionState } from "@/protection/state";
+import { clearPlainCopies } from "@/protection/plain-copies";
+import { protectionState } from "@/protection/state";
 import { createAccountApi } from "./account-api";
 
 // The one maker of a signed-in client, with the router in it: what a protected
@@ -33,6 +38,19 @@ jest.mock("expo-crypto", () => {
 		getRandomBytesAsync: async (n: number) => new Uint8Array(randomBytes(n)),
 	};
 });
+jest.mock("@/lib/secure-store", () => {
+	const items = new Map<string, string>();
+	return {
+		secureStore: {
+			getItemAsync: async (k: string) => items.get(k) ?? null,
+			setItemAsync: async (k: string, v: string) => void items.set(k, v),
+			deleteItemAsync: async (k: string) => void items.delete(k),
+		},
+	};
+});
+jest.mock("@/protection/plain-copies", () => ({
+	clearPlainCopies: jest.fn(async () => undefined),
+}));
 jest.mock("./token-store", () => ({
 	createTokenStore: () => ({ get: async () => "token" }),
 }));
@@ -43,21 +61,45 @@ const scope = accountScope(BASE, ME);
 const routes = listContractRoutes(contract);
 
 let sent: string[];
-let protection: Protection;
-let me: () => Response;
+/** Every byte that left in a body or an address. */
+let bytes: string;
+let me: () => Response | Promise<Response>;
+let answer: (path: string) => Response;
 const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
 	const request = new Request(input, init);
 	const path = new URL(request.url).pathname;
 	sent.push(`${request.method} ${path}`);
-	return path.endsWith("/me") ? me() : Response.json({});
+	bytes += request.url + (await request.text());
+	return path.endsWith("/me") ? me() : answer(path);
 };
 const api = () =>
 	createAccountApi({
 		baseUrl: BASE,
 		meId: () => ME,
-		protection: async () => protection,
+		protection: () => protectionState.load(scope),
 		fetch: fetcher as typeof fetch,
 	});
+const offline = () => {
+	throw new Error("Network request failed");
+};
+const ASK = "GET /api/v1/me";
+const LUNCH = {
+	title: "Secret lunch",
+	amount: "1",
+	currency: "USD",
+	date: "2026-01-02",
+};
+const serverSays = (protection: "ON" | "OFF") => () =>
+	Response.json({ id: ME, protection });
+
+/** What the phone kept from an earlier run: this one has not heard the server yet. */
+async function kept(protection: "ON" | "OFF" | null) {
+	await protectionState.turnedOff(scope);
+	if (protection === "ON") await protectionState.learn(scope, { protection });
+	protectionState.unheard(scope);
+	if (protection === null)
+		jest.spyOn(protectionState, "load").mockResolvedValueOnce("unknown");
+}
 
 function openStore(owner = scope) {
 	const reads: string[] = [];
@@ -85,7 +127,9 @@ const codeOf = (call: Promise<unknown>) =>
 
 beforeEach(() => {
 	sent = [];
-	me = () => Response.json({ id: ME, protection: "OFF" });
+	bytes = "";
+	me = serverSays("OFF");
+	answer = () => Response.json({});
 });
 afterEach(() => {
 	localStore.close();
@@ -93,7 +137,7 @@ afterEach(() => {
 });
 
 it("sends every route of an account without protection, and never loads the router for it", async () => {
-	protection = "unprotected";
+	await kept("OFF");
 	const { reads, writes } = openStore();
 	const call = callOn(api());
 	for (const { key } of routes)
@@ -104,7 +148,7 @@ it("sends every route of an account without protection, and never loads the rout
 });
 
 it("P21: no personal route call leaves a protected phone, for every route of the contract", async () => {
-	protection = "protected";
+	await kept("ON");
 	const { reads, writes } = openStore();
 	const call = callOn(api());
 	const inPlace = (place: string) =>
@@ -120,18 +164,12 @@ it("P21: no personal route call leaves a protected phone, for every route of the
 });
 
 it("stamps a write with the call's key, a seed of its own and the time", async () => {
-	protection = "protected";
+	await kept("ON");
 	const { writes } = openStore();
 	const client = api();
-	const input = {
-		title: "x",
-		amount: "1",
-		currency: "USD",
-		date: "2026-01-02",
-	};
-	await client.expenses.create(input, { context: { idempotencyKey: "tap" } });
-	await client.expenses.create(input);
-	expect(writes[0]).toMatchObject({ key: "tap", input });
+	await client.expenses.create(LUNCH, { context: { idempotencyKey: "tap" } });
+	await client.expenses.create(LUNCH);
+	expect(writes[0]).toMatchObject({ key: "tap", input: LUNCH });
 	expect(writes[1]?.key).toBeTruthy();
 	expect(writes[0]?.seed).toMatch(/^[\w-]{43}$/);
 	expect(writes[1]?.seed).not.toBe(writes[0]?.seed);
@@ -139,7 +177,7 @@ it("stamps a write with the call's key, a seed of its own and the time", async (
 });
 
 it("refuses a personal route while no store is open, and never uses another account's", async () => {
-	protection = "protected";
+	await kept("ON");
 	expect(await codeOf(api().expenses.list({ limit: 1 }))).toBe(
 		"protected_account",
 	);
@@ -151,49 +189,169 @@ it("refuses a personal route while no store is open, and never uses another acco
 	expect(sent).toEqual([]);
 });
 
-describe("before the phone has been told", () => {
-	beforeEach(() => {
-		protection = "unknown";
-	});
+describe("before this run has heard the server", () => {
+	it.each([null, "OFF"] as const)(
+		"asks who it is once and then sends, with %s kept from before",
+		async (before) => {
+			await kept(before);
+			const client = api();
+			await Promise.all([
+				codeOf(client.platform.me()),
+				codeOf(client.expenses.list({ limit: 1 })),
+				codeOf(client.accounts.list({})),
+			]);
+			expect(sent[0]).toBe(ASK);
+			expect([...sent].sort()).toEqual([
+				"GET /api/v1/accounts",
+				"GET /api/v1/expenses",
+				ASK,
+			]);
+			await codeOf(client.expenses.create(LUNCH));
+			expect(sent).toHaveLength(4);
+		},
+	);
 
-	it("asks who it is once, then sends for an account without protection", async () => {
-		jest.spyOn(protectionState, "learn").mockResolvedValue("unprotected");
+	it("sends no waiting write, new write, preview or read once another phone turned protection on", async () => {
+		await kept("OFF");
+		me = serverSays("ON");
+		const outbox = createOutbox(createMemoryStore(), scope);
+		await outbox.enqueue({
+			clientId: "11111111-1111-4111-8111-111111111111",
+			entity: "expenses",
+			kind: "create",
+			targetId: "11111111-1111-4111-8111-111111111111",
+			baseVersion: null,
+			payload: { ...LUNCH, id: "11111111-1111-4111-8111-111111111111" },
+		});
 		const client = api();
-		await Promise.all([
-			codeOf(client.expenses.list({ limit: 1 })),
-			codeOf(client.accounts.list({})),
-		]);
-		expect(sent[0]).toBe("GET /api/v1/me");
-		expect([...sent].sort()).toEqual([
-			"GET /api/v1/accounts",
-			"GET /api/v1/expenses",
-			"GET /api/v1/me",
-		]);
+		for (let run = 0; run < 5; run++)
+			await flushEntries(outbox, client, transportFor(client));
+		for (const call of [
+			client.expenses.create(LUNCH),
+			client.expenses.previewCreate(LUNCH),
+			client.search.search({ q: "Secret" }),
+		])
+			expect(await codeOf(call)).toBe("protected_account");
+		expect(sent).toEqual([ASK]);
+		expect(bytes).not.toContain("Secret");
+		// It waits for the phone's own store, not in Sync issues.
+		expect(await outbox.pending()).toHaveLength(1);
 	});
 
-	it("sends nothing personal when the answer is on, or cannot be kept", async () => {
-		const { reads } = openStore();
-		const learn = jest.spyOn(protectionState, "learn");
-		for (const answer of ["protected", "unknown"] as const) {
-			learn.mockResolvedValue(answer);
-			await api().expenses.list({ limit: 1 });
-		}
-		expect(reads).toEqual(["expenses.list", "expenses.list"]);
-		expect(sent).toEqual(["GET /api/v1/me", "GET /api/v1/me"]);
-	});
-
-	it("fails as the call itself would have when nobody answers", async () => {
-		me = () => {
-			throw new Error("Network request failed");
-		};
-		expect(await codeOf(api().expenses.list({ limit: 1 }))).toBe(
+	it("sends nothing while nobody answers, and asks again at the next call", async () => {
+		await kept("OFF");
+		me = offline;
+		const client = api();
+		expect(await codeOf(client.expenses.create(LUNCH))).toBe(
 			"Network request failed",
 		);
-		expect(sent).toEqual(["GET /api/v1/me"]);
+		expect(await codeOf(client.expenses.list({ limit: 1 }))).toBe(
+			"Network request failed",
+		);
+		expect(sent).toEqual([ASK, ASK]);
 	});
 
-	it("does not ask for a route the server answers anyway", async () => {
+	it("does not ask for a shared route while nothing at all is known", async () => {
+		await kept(null);
 		await codeOf(api().currencies.list({}));
 		expect(sent).toEqual(["GET /api/v1/currencies"]);
+	});
+
+	it("gives up waiting when the caller does", async () => {
+		await kept("OFF");
+		me = () => new Promise(() => undefined);
+		const stop = new AbortController();
+		const call = codeOf(
+			api().expenses.list({ limit: 1 }, { signal: stop.signal }),
+		);
+		stop.abort();
+		expect(await call).toBe("The call was given up");
+	});
+
+	it("adds one GET /me to the first screen's wait, however many reads it makes", async () => {
+		const RTT = 40;
+		const after = (response: Response) =>
+			new Promise<Response>((done) => setTimeout(done, RTT, response));
+		await kept("OFF");
+		me = () => after(serverSays("OFF")());
+		const client = api();
+		const from = Date.now();
+		await Promise.all(
+			Array.from({ length: 8 }, () => codeOf(client.accounts.list({}))),
+		);
+		const waited = Date.now() - from;
+		expect(sent.filter((x) => x === ASK)).toHaveLength(1);
+		expect(waited).toBeGreaterThanOrEqual(RTT - 2);
+		expect(waited).toBeLessThan(RTT * 2);
+	});
+});
+
+describe("what makes the phone ask again", () => {
+	const settled = async () => {
+		await kept("OFF");
+		const client = api();
+		await client.platform.me();
+		sent = [];
+		return client;
+	};
+
+	it("a call that got no answer", async () => {
+		const client = await settled();
+		answer = offline;
+		await codeOf(client.accounts.list({}));
+		me = serverSays("ON");
+		expect(await codeOf(client.expenses.create(LUNCH))).toBe(
+			"protected_account",
+		);
+		expect(sent).toEqual(["GET /api/v1/accounts", ASK]);
+		expect(bytes).not.toContain("Secret");
+	});
+
+	it("a quiet minute before a write, which only an answer to this session ends", async () => {
+		const client = await settled();
+		const now = Date.now();
+		const clock = jest.spyOn(Date, "now");
+		clock.mockReturnValue(now + 50_000);
+		await codeOf(client.accounts.list({}));
+		clock.mockReturnValue(now + 100_000);
+		await codeOf(client.expenses.create(LUNCH));
+		expect(sent).toEqual(["GET /api/v1/accounts", "POST /api/v1/expenses"]);
+
+		// Anyone may read this, so its answer says nothing about the session.
+		clock.mockReturnValue(now + 155_000);
+		await codeOf(client.platform.serverInfo());
+		clock.mockReturnValue(now + 200_000);
+		sent = [];
+		await codeOf(client.accounts.list({}));
+		expect(sent).toEqual(["GET /api/v1/accounts"]);
+		clock.mockReturnValue(now + 300_000);
+		sent = [];
+		me = serverSays("ON");
+		expect(await codeOf(client.expenses.previewCreate(LUNCH))).toBe(
+			"protected_account",
+		);
+		expect(sent).toEqual([ASK]);
+	});
+
+	it("nothing, once the server refused one call as protected: the phone holds everything", async () => {
+		const client = await settled();
+		jest.mocked(clearPlainCopies).mockClear();
+		answer = () =>
+			Response.json(
+				{
+					type: "x",
+					title: "x",
+					status: 403,
+					code: "protected_account",
+				},
+				{ status: 403 },
+			);
+		await codeOf(client.accounts.list({}));
+		expect(protectionState.peek(scope)).toBe("protected");
+		expect(clearPlainCopies).toHaveBeenCalledWith(scope);
+		answer = () => Response.json({});
+		await codeOf(client.expenses.create(LUNCH));
+		await codeOf(client.accounts.list({}));
+		expect(sent).toEqual(["GET /api/v1/accounts"]);
 	});
 });
