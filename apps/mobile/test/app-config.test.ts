@@ -32,7 +32,7 @@ describe("app config", () => {
 		expect(config.plugins).toContain("./plugins/with-cleartext-servers");
 	});
 
-	it("builds expo-sqlite with SQLCipher, which the device engine's database needs", () => {
+	it("builds expo-sqlite with SQLCipher, which the store and the device engine's database need", () => {
 		expect(config.plugins).toContainEqual([
 			"expo-sqlite",
 			{ useSQLCipher: true },

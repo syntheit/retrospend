@@ -56,6 +56,7 @@ describe("opening", () => {
 		expect(fake.statements[0]).toEqual([
 			`PRAGMA key = "x'<key>'"`,
 			"PRAGMA cipher_version",
+			"PRAGMA busy_timeout = 5000",
 			"SELECT count(*) FROM sqlite_master",
 			"PRAGMA temp_store = MEMORY",
 			"CREATE TABLE t (x)",

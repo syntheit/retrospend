@@ -5,6 +5,7 @@ import {
 	PARKED_CATEGORY,
 	PARKED_CHAIN_LOST,
 	waitsForBudgetWrites,
+	waitsForUnreadable,
 } from "./outbox-chain";
 
 // The sync seam. The engine sends outbox entries in order through a `send`
@@ -99,6 +100,7 @@ export interface FlushOptions {
  * An entry that waits for another across rows (`chainOn`: it names a category
  * the server has not been told of) is not sent while that entry is still to
  * go; one that waits for a parked entry is picked so the flush can park it.
+ * One that waits for an entry that cannot be read is held as it is.
  * A budget movement is not sent while any write that moves the budget is ahead
  * of it, parked or not (`waitsForBudgetWrites`).
  */
@@ -111,6 +113,7 @@ function nextToSend(
 			e.state !== "conflict" &&
 			!held.has(e.targetId) &&
 			!heldBy(e, entries).open &&
+			!waitsForUnreadable(e, entries) &&
 			!entries.slice(0, i).some((before) => before.targetId === e.targetId) &&
 			!waitsForBudgetWrites(e, entries.slice(0, i)),
 	);

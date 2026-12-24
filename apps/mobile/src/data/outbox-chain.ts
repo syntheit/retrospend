@@ -17,8 +17,8 @@ import type {
 // functions over entries; outbox.ts owns the store and the order of steps.
 
 /**
- * The columns of each table that hold a person's text. The outbox is a plain
- * key-value store, so a `device` row never keeps them (design item 2). Each
+ * The columns of each table that hold a person's text. A `device` row never
+ * keeps them (design item 2): the entry's payload already has the text. Each
  * list is a copy of the engine's (EXPENSE_TEXT_COLUMNS, TEMPLATE_STRIPPED_COLUMNS,
  * ACCOUNT_TEXT_COLUMNS, TRANSFER_TEXT_COLUMNS, CATEGORY_TEXT_COLUMNS,
  * ENVELOPE_TEXT_COLUMNS):
@@ -49,6 +49,8 @@ export const PARKED_CATEGORY = "category_parked";
 export const PARKED_STAMP = "expense_changed";
 /** An entry being taken out of line: parked first, so a crash never sends it. */
 export const PARKED_DISCARDING = "discarding";
+/** An entry whose saved value cannot be read: it is listed, never sent, and holds what waits for it. */
+export const PARKED_UNREADABLE = "unreadable";
 const REPLACED = "replaced:";
 /** An entry being swapped for `clientId`: parked until the swap is done. */
 export const parkedReplacedBy = (clientId: string) => `${REPLACED}${clientId}`;
@@ -135,6 +137,43 @@ export function targetsWithEntries(
  */
 export const waitsFor = (entry: OutboxEntry, clientId: string): boolean =>
 	entry.chainOn?.includes(clientId) === true;
+
+/** What the lists show for an entry whose value cannot be read. Its key still says who it is and where it stood; its row is not known. */
+export const unreadableEntry = (
+	clientId: string,
+	seq: number,
+): OutboxEntry => ({
+	clientId,
+	entity: PARKED_UNREADABLE,
+	kind: "update",
+	// Right for a create. An entry for another row that waits for it names it.
+	targetId: clientId,
+	baseVersion: null,
+	payload: {},
+	createdAt: new Date(0).toISOString(),
+	attempts: 0,
+	networkFailures: 0,
+	serverErrors: 0,
+	state: "conflict",
+	lastError: PARKED_UNREADABLE,
+	seq,
+});
+
+export const isUnreadable = (
+	entry: Pick<OutboxEntry, "state" | "lastError">,
+): boolean =>
+	entry.state === "conflict" && entry.lastError === PARKED_UNREADABLE;
+
+/** Whether `entry` waits, by either link, for an entry that cannot be read: held as it is until that one can be. */
+export const waitsForUnreadable = (
+	entry: OutboxEntry,
+	others: readonly OutboxEntry[],
+): boolean =>
+	others.some(
+		(o) =>
+			isUnreadable(o) &&
+			(isChainedTo(entry, o.clientId) || waitsFor(entry, o.clientId)),
+	);
 
 /** The ids in `chainOn` that `entry` waits for and `others` still holds. */
 export function heldBy(

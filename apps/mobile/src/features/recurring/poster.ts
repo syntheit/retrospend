@@ -209,11 +209,14 @@ export type PosterWho = PushEnabled;
 
 export type PosterTaskOutcome =
 	| PosterOutcome
-	| { status: "skipped"; why: "nobody" | "other_account" | "app_open" };
+	| {
+			status: "skipped";
+			why: "nobody" | "unknown" | "other_account" | "app_open";
+	  };
 
 export interface PosterTaskDeps {
 	who(): Promise<PosterWho | null>;
-	/** Who is signed in on that server (the cached profile), or null. */
+	/** Who is signed in on that server (the cached profile), or null when that is not known. */
 	signedInAs(baseUrl: string): Promise<string | null>;
 	/** Drops the record of an account whose session is gone. */
 	forget(who: PosterWho): Promise<void>;
@@ -231,9 +234,12 @@ export async function runPosterTask(
 ): Promise<PosterTaskOutcome> {
 	const who = await deps.who();
 	if (!who) return { status: "skipped", why: "nobody" };
-	// Another account (or nobody) holds this server's token now: never post
-	// for the account that armed the task.
-	if ((await deps.signedInAs(who.baseUrl)) !== who.meId) {
+	const signedIn = await deps.signedInAs(who.baseUrl);
+	// The cache may have been emptied: left out until the app knows again.
+	if (signedIn === null) return { status: "skipped", why: "unknown" };
+	// Another account holds this server's token now: never post for the account
+	// that armed the task.
+	if (signedIn !== who.meId) {
 		await deps.forget(who);
 		return { status: "skipped", why: "other_account" };
 	}

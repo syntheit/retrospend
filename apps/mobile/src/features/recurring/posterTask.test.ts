@@ -93,6 +93,16 @@ describe("on Android", () => {
 		expect(await recorded()).toEqual(who);
 		expect(mockUnregister).not.toHaveBeenCalled();
 	});
+
+	it("a task that wakes while the store is not ready fails and forgets no one", async () => {
+		process.env.EXPO_PUBLIC_DEV_DEVICE_ENGINE = "1";
+		jest.spyOn(console, "warn").mockImplementationOnce(() => {});
+		await createEnabledStore(mockStore, "poster.enabled").set(who);
+		jest.spyOn(mockStore, "get").mockRejectedValueOnce(new Error("not ready"));
+		expect(await defined[0]?.[1]()).toBe(2);
+		expect(await recorded()).toEqual(who);
+		expect(mockUnregister).not.toHaveBeenCalled();
+	});
 });
 
 describe("not on Android", () => {

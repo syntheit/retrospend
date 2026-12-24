@@ -1,4 +1,6 @@
+import { createOutbox } from "@/data/outbox";
 import { PARKED_CATEGORY } from "@/data/outbox-chain";
+import { createMemoryStore } from "@/data/store";
 import { categoryKit, GIFTS } from "../../../test/categoryKit";
 import {
 	flush,
@@ -75,6 +77,23 @@ const buttons = (tree: Awaited<ReturnType<typeof mount>>) => [
 			.map((b) => b.props.accessibilityLabel as string),
 	),
 ];
+
+describe("an entry whose saved value cannot be read", () => {
+	it("is listed with Discard only, and Discard takes it off", async () => {
+		const store = createMemoryStore();
+		const outbox = createOutbox(store, "s");
+		await store.set("outbox:s:0000000001:a", "{half");
+		categoryKit(mockWrites);
+		world().local = { ...world().local, outbox };
+		const tree = await mount(<SyncIssues />);
+		expect(words(tree)).toContain("Unreadable change");
+		expect(buttons(tree)).toEqual(["Discard, Unreadable change"]);
+		await pressAsync(tree, "Discard, Unreadable change");
+		await flush();
+		expect(await store.keys("outbox:")).toEqual([]);
+		expect(words(tree)).not.toContain("Unreadable change");
+	});
+});
 
 describe("a category the server refused for its name", () => {
 	async function parkedCreate() {

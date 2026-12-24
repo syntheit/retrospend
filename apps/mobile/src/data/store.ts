@@ -10,6 +10,20 @@ export interface KeyValueStore {
 	keys(prefix: string): Promise<string[]>;
 }
 
+/**
+ * The store cannot be opened right now (the keystore is locked, or another
+ * context holds it). It says nothing about what the store holds, so nobody may
+ * read it as an empty store. The next call tries again.
+ */
+export class StoreNotReady extends Error {
+	override readonly name = "StoreNotReady";
+}
+
+/** The key is there and its value can no longer be read: not the same as no value. */
+export class ValueDamaged extends Error {
+	override readonly name = "ValueDamaged";
+}
+
 export function createMemoryStore(): KeyValueStore {
 	const map = new Map<string, string>();
 	return {

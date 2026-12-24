@@ -20,7 +20,7 @@ import { protectionState } from "./state";
  */
 export function useKeyUpkeep(
 	baseUrl: string | null,
-	status: "loading" | "signedOut" | "signedIn",
+	status: "loading" | "notReady" | "signedOut" | "signedIn",
 	userId: string | null,
 	api: RetrospendClient | null,
 ): void {

@@ -1,8 +1,7 @@
 import { parseSegment } from "./segment";
 
-jest.mock("expo-sqlite/kv-store", () => ({
-	__esModule: true,
-	default: { getItemSync: jest.fn(), setItemSync: jest.fn() },
+jest.mock("@/data/sqlite-store", () => ({
+	screenChoices: { get: jest.fn(), set: jest.fn() },
 }));
 
 describe("parseSegment", () => {

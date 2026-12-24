@@ -4,7 +4,11 @@ import { sameCategoryName } from "@retrospend/domain/category-name";
 import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
-import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
+import {
+	PARKED_CATEGORY,
+	PARKED_CHAIN_LOST,
+	PARKED_UNREADABLE,
+} from "@/data/outbox-chain";
 import type { MovementAsk } from "@/features/budget/rebaseMovement";
 import { envelopeById } from "@/features/budget/source";
 import { categoryNameValid } from "@/features/settings/categories/source";
@@ -94,8 +98,11 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 	// The entry being sent again: Android shows the loading indicator beside it.
 	const [retrying, setRetrying] = useState<string | null>(null);
 	if (entries.length === 0) return null;
+	/** Nothing of it is known but that it is there: the name says all, with no second line. */
+	const unreadable = (entry: ParkedEntry) => entry.reason === PARKED_UNREADABLE;
 	/** A delete names the row by id only: it reads as the delete it is. */
-	const name = (entry: ParkedEntry) => entry.title || td("button");
+	const name = (entry: ParkedEntry) =>
+		unreadable(entry) ? t("sync.unreadable") : entry.title || td("button");
 
 	/** The dry run as the alert's one line: the first place that moves, and how many more. */
 	function previewLine(offer: RebaseOffer): string | undefined {
@@ -261,9 +268,11 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 								</Text>
 							) : null}
 						</View>
-						<Text tone="fg2" variant="small">
-							{lineText(entry)}
-						</Text>
+						{unreadable(entry) ? null : (
+							<Text tone="fg2" variant="small">
+								{lineText(entry)}
+							</Text>
+						)}
 					</View>
 					{entry.nameTaken ? (
 						<TextField

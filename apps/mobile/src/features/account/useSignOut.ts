@@ -1,5 +1,5 @@
 import { useTranslations } from "use-intl";
-import { useSession } from "@/auth/session";
+import { type SignOutOptions, useSession } from "@/auth/session";
 import { showAlert } from "@/ui/alert";
 
 /**
@@ -12,22 +12,26 @@ export function useSignOut(afterSignOut?: () => Promise<void> | void) {
 	const t = useTranslations("mobile.account");
 	const tc = useTranslations("mobile.common");
 	const { signOut, unsyncedCount } = useSession();
-	const finish = async (options?: { discardUnsynced?: boolean }) => {
+	const finish = async (options?: SignOutOptions) => {
 		await signOut(options);
 		await afterSignOut?.();
 	};
 	return async () => {
-		const count = await unsyncedCount();
+		// Null: the outbox cannot be read, so nobody can say what is in it.
+		const count = await unsyncedCount().catch(() => null);
 		if (count === 0) {
 			await finish();
 			return;
 		}
-		showAlert(t("signOut"), t("unsynced", { count }), [
+		const told =
+			count === null ? t("unsyncedUnknown") : t("unsynced", { count });
+		showAlert(t("signOut"), told, [
 			{ text: tc("cancel"), style: "cancel" },
 			{
 				text: t("signOutDiscard"),
 				style: "destructive",
-				onPress: () => finish({ discardUnsynced: true }),
+				onPress: () =>
+					finish({ discardUnsynced: true, resetBroken: count === null }),
 			},
 		]);
 	};

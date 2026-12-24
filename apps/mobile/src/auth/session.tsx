@@ -24,7 +24,13 @@ import {
 import { useEngineSweep } from "@/data/engine-db/useEngineSweep";
 import { createOutbox, type Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
-import { createSqliteStore } from "@/data/sqlite-store";
+import {
+	createSqliteStore,
+	forgetPlainStore,
+	resetBrokenStore,
+	screenChoices,
+} from "@/data/sqlite-store";
+import { StoreNotReady } from "@/data/store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
 import { sweepExports } from "@/features/settings/security/exportFiles";
@@ -42,6 +48,8 @@ import { createTokenStore } from "./token-store";
 
 export type SessionState =
 	| { status: "loading" }
+	/** The phone's store cannot be opened yet: who is signed in is not known, and it is tried again. */
+	| { status: "notReady" }
 	| { status: "signedOut"; expired: boolean }
 	| {
 			status: "signedIn";
@@ -51,6 +59,12 @@ export type SessionState =
 	  };
 
 type Local = { cache: ReadCache; outbox: Outbox };
+
+export interface SignOutOptions {
+	discardUnsynced?: boolean;
+	/** The person was told the unsent changes cannot be read: a durable store that no longer works is made again. */
+	resetBroken?: boolean;
+}
 
 interface SessionValue {
 	state: SessionState;
@@ -64,8 +78,10 @@ interface SessionValue {
 	 * from `state.me`.
 	 */
 	refreshMe(): Promise<void>;
+	/** While the state is `notReady`: tries the store again now. */
+	retryStore(): void;
 	/** `discardUnsynced` drops the outbox; the screen asks first. */
-	signOut(options?: { discardUnsynced?: boolean }): Promise<void>;
+	signOut(options?: SignOutOptions): Promise<void>;
 	/** Null until a server is connected. */
 	api: RetrospendClient | null;
 	/** The connected server's address; null until one is connected. */
@@ -76,6 +92,7 @@ interface SessionValue {
 
 const SessionContext = createContext<SessionValue | null>(null);
 const store = createSqliteStore();
+const STORE_RETRY_MS = 1000;
 // The account's read cache answers only with what this build wrote (data/cache.ts).
 const CACHE_BINDING = {
 	build: appBuild().build,
@@ -102,6 +119,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const { connection } = useServerConnection();
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
 	const [state, setState] = useState<SessionState>({ status: "loading" });
+	const [storeTry, setStoreTry] = useState(0);
+	const retryStore = useCallback(() => setStoreTry((n) => n + 1), []);
 
 	const tokens = useMemo(
 		() => (baseUrl ? createTokenStore(baseUrl) : null),
@@ -157,6 +176,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					? createReadCache(store, accountScope(baseUrl, meId)).clear()
 					: undefined,
 			authApi?.clearLocal(),
+			screenChoices.clear(),
 		]);
 	}, []);
 
@@ -221,6 +241,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	useKeyUpkeep(baseUrl, state.status, meId, api);
 
 	useEffect(() => {
+		// A new try, after the store was not ready, starts this over.
+		void storeTry;
 		// The saved server is still being read: stay loading, so sign-in
 		// never shows for a moment on the way to Home.
 		if (connection.status === "loading") return;
@@ -229,6 +251,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			return;
 		}
 		let cancelled = false;
+		let retry: ReturnType<typeof setTimeout> | undefined;
 		clearStaleTokenOnFirstRun(store, tokens)
 			// An earlier install's keys go with its token, whatever state they are in.
 			.then((reinstalled) => (reinstalled ? keySlot.wipe(null) : undefined))
@@ -255,14 +278,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					});
 				});
 			})
-			.catch(() => {
-				// An unreadable keystore or store means signing in again.
-				if (!cancelled) setState({ status: "signedOut", expired: false });
+			.catch((error) => {
+				if (cancelled) return;
+				if (error instanceof StoreNotReady) {
+					setState({ status: "notReady" });
+					retry = setTimeout(retryStore, STORE_RETRY_MS);
+					return;
+				}
+				// An unreadable keystore means signing in again.
+				setState({ status: "signedOut", expired: false });
 			});
 		return () => {
 			cancelled = true;
+			clearTimeout(retry);
 		};
-	}, [connection.status, baseUrl, tokens, fetchMe, profileCache, forgetEnded]);
+	}, [
+		connection.status,
+		baseUrl,
+		tokens,
+		fetchMe,
+		profileCache,
+		forgetEnded,
+		storeTry,
+		retryStore,
+	]);
 
 	const finishSignIn = useCallback(
 		async (step: SignInStep) => {
@@ -330,6 +369,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						: prev,
 				);
 			},
+			retryStore,
 			unsyncedCount: async () => (await local?.outbox.all())?.length ?? 0,
 			async signOut(options) {
 				// First: removing the device needs the session this ends.
@@ -337,10 +377,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					?.disable()
 					.catch(() => undefined);
 				await authApi?.signOut();
-				if (options?.discardUnsynced) await local?.outbox.clear();
 				// No exported file outlives the session.
 				sweepExports();
-				await Promise.all([
+				// The session is gone: whatever fails to clear, the sign-out finishes.
+				const failed: unknown[] = [];
+				const settle = async (work: readonly unknown[]) => {
+					for (const result of await Promise.allSettled(work))
+						if (result.status === "rejected") failed.push(result.reason);
+				};
+				if (options?.resetBroken) await settle([resetBrokenStore()]);
+				if (options?.discardUnsynced) await settle([local?.outbox.clear()]);
+				await settle([
 					// Also when the profile never loaded: no push state outlives it.
 					baseUrl ? forgetServerPush(store, baseUrl, me?.id ?? null) : null,
 					tokens?.clear(),
@@ -349,10 +396,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					authApi?.clearLocal(),
 					// What the app recorded belongs to the person who was using it.
 					getErrorLog().clear(),
+					// So do the searches, the last settle method and the People tab.
+					screenChoices.clear(),
+					// The file an earlier build kept may still hold this account's data.
+					forgetPlainStore(),
 				]);
 				setState({ status: "signedOut", expired: false });
 				// Every key goes, even one whose set the server lost: the person asked.
-				await keySlot.wipe(null);
+				await settle([keySlot.wipe(null)]);
+				for (const reason of failed)
+					getErrorLog()
+						.record("crash", reason)
+						.catch(() => undefined);
 			},
 		}),
 		[
@@ -366,6 +421,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			fetchMe,
 			baseUrl,
 			me,
+			retryStore,
 		],
 	);
 
