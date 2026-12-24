@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createMockDb } from "~/test/mock-db";
 import { AmortizationService } from "../amortization.service";
 
+/** A zone the parts step in; these dates are made in the process's own. */
+const ZONE = "UTC";
+
 type Child = {
 	amount: string;
 	amountInUSD: string;
@@ -41,13 +44,13 @@ describe("AmortizationService", () => {
 		(db.expense.createMany.mock.calls[0]![0] as { data: Child[] }).data;
 
 	it("children inherit excludeFromAnalytics from the parent", async () => {
-		await service.syncAmortization(parent({ excludeFromAnalytics: true }), 3);
+		await service.syncAmortization(parent({ excludeFromAnalytics: true }), 3, ZONE);
 		expect(children()).toHaveLength(3);
 		expect(children().every((c) => c.excludeFromAnalytics)).toBe(true);
 	});
 
 	it("children of an included parent stay included", async () => {
-		await service.syncAmortization(parent({ excludeFromAnalytics: false }), 2);
+		await service.syncAmortization(parent({ excludeFromAnalytics: false }), 2, ZONE);
 		expect(children().every((c) => !c.excludeFromAnalytics)).toBe(true);
 	});
 
@@ -55,6 +58,7 @@ describe("AmortizationService", () => {
 		await service.syncAmortization(
 			parent({ currency: "ARS", amount: 300000, amountInUSD: 192.31, exchangeRate: 1560 }),
 			3,
+			ZONE,
 		);
 		expect(children().map((c) => c.exchangeRate)).toEqual(["1560", "1560", "1560"]);
 		// 192.31 USD = 19231 cents over 3: base 6410 and 1 left, which the first
@@ -75,6 +79,7 @@ describe("AmortizationService", () => {
 				homeAmount: "148000.00",
 			}),
 			3,
+			ZONE,
 		);
 		expect(
 			children().map((c) => [
@@ -91,13 +96,13 @@ describe("AmortizationService", () => {
 	});
 
 	it("children of a row with no booked home value book none", async () => {
-		await service.syncAmortization(parent({ rateType: "official" }), 2);
+		await service.syncAmortization(parent({ rateType: "official" }), 2, ZONE);
 		expect(children().every((c) => c.homeCurrency === undefined)).toBe(true);
 		expect(children().every((c) => c.rateType === "official")).toBe(true);
 	});
 
 	it("splits crypto in satoshis: 0.003 BTC over 3 months is 0.001 each", () => {
-		const splits = service.calculateSplits(new Date(2026, 0, 31), 0.003, 193.64, 3, "BTC");
+		const splits = service.calculateSplits(new Date(2026, 0, 31), 0.003, 193.64, 3, ZONE, "BTC");
 		expect(splits.map((s) => s.amount)).toEqual(["0.00100000", "0.00100000", "0.00100000"]);
 		// 193.64 USD = 19364 cents over 3: base 6454, 2 left for the first two.
 		expect(splits.map((s) => s.amountInUSD)).toEqual(["64.55", "64.55", "64.54"]);
@@ -105,15 +110,15 @@ describe("AmortizationService", () => {
 
 	it("splits 3-decimal and 0-decimal fiat in their own units", () => {
 		expect(
-			service.calculateSplits(new Date(), 1, 3.22, 3, "KWD").map((s) => s.amount),
+			service.calculateSplits(new Date(), 1, 3.22, 3, ZONE, "KWD").map((s) => s.amount),
 		).toEqual(["0.334", "0.333", "0.333"]);
 		expect(
-			service.calculateSplits(new Date(), 1000, 6.1, 3, "JPY").map((s) => s.amount),
+			service.calculateSplits(new Date(), 1000, 6.1, 3, ZONE, "JPY").map((s) => s.amount),
 		).toEqual(["334", "333", "333"]);
 	});
 
 	it("month dates clamp from the 31st", () => {
-		const splits = service.calculateSplits(new Date(2026, 0, 31), 4, 4, 4);
+		const splits = service.calculateSplits(new Date(2026, 0, 31), 4, 4, 4, ZONE);
 		expect(splits.map((s) => `${s.date.getMonth() + 1}/${s.date.getDate()}`)).toEqual([
 			"1/31",
 			"2/28",
@@ -130,6 +135,7 @@ describe("AmortizationService", () => {
 			"1000000.01",
 			"647.30",
 			7,
+			ZONE,
 			"ARS",
 		);
 		expect(splits.map((s) => s.amount)).toEqual([
@@ -149,14 +155,14 @@ describe("AmortizationService", () => {
 		// A stored 8 dp ARS amount of 100.005 is a half-cent tie: half even
 		// keeps 100.00 (the lower neighbor is even), half up would give 100.01.
 		// 100.00 over 3: 3333 cents x 3 + 1, so 33.34 + 33.33 + 33.33.
-		const tie = service.calculateSplits(new Date(), "100.00500000", "1.005", 3, "ARS");
+		const tie = service.calculateSplits(new Date(), "100.00500000", "1.005", 3, ZONE, "ARS");
 		expect(tie.map((s) => s.amount)).toEqual(["33.34", "33.33", "33.33"]);
 		// USD 1.005 is a tie too: 100.5 cents, half even gives 100, so 0.34 + 0.33 + 0.33.
 		expect(tie.map((s) => s.amountInUSD)).toEqual(["0.34", "0.33", "0.33"]);
 	});
 
 	it("the booked exchange rate is carried as exact text", async () => {
-		await service.syncAmortization(parent({ exchangeRate: "1545.123456" }), 2);
+		await service.syncAmortization(parent({ exchangeRate: "1545.123456" }), 2, ZONE);
 		expect(children().map((c) => c.exchangeRate)).toEqual(["1545.123456", "1545.123456"]);
 	});
 });

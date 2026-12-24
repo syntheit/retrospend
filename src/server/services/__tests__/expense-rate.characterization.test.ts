@@ -15,7 +15,7 @@ import { useRateTable } from "~/test/rate-table";
 import { ExpenseService } from "../expense.service";
 
 const DATE = new Date("2026-08-10T12:00:00Z");
-const BASE = { id: "exp-1", title: "Dinner", date: DATE };
+const BASE = { id: "exp-1", title: "Dinner", date: DATE, timeZone: "UTC" };
 
 type Stored = {
 	exchangeRate: string;

@@ -247,7 +247,10 @@ export async function createTransferIn(
 		if (change) changes.push(change);
 	}
 	if (rows.fee) {
-		const expense = await createExpenseIn(tx, userId, rows.fee.expense);
+		const expense = await createExpenseIn(tx, userId, {
+			...rows.fee.expense,
+			timeZone: input.timeZone,
+		});
 		const change = await legOf(tx, w, {
 			...rows.fee.leg,
 			expenseId: expense.id,

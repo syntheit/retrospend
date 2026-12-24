@@ -51,10 +51,14 @@ const expenseInputSchema = z.object({
  * the saved one or looked up again, so a number is enough; a typed rate keeps
  * every digit in `customRate`.
  */
-function serviceInput(input: z.infer<typeof expenseInputSchema>) {
+function serviceInput(
+	input: z.infer<typeof expenseInputSchema>,
+	timeZone: string,
+) {
 	const { exchangeRate, ...rest } = input;
 	return {
 		...rest,
+		timeZone,
 		...(exchangeRate === undefined ? {} : { exchangeRate: Number(exchangeRate) }),
 	};
 }
@@ -66,7 +70,7 @@ export const expenseRouter = createTRPCRouter({
 			const service = new ExpenseService(ctx.db);
 			return await service.updateExpense(
 				ctx.session.user.id,
-				serviceInput(input),
+				serviceInput(input, ctx.timeZone),
 			);
 		}),
 
@@ -76,7 +80,7 @@ export const expenseRouter = createTRPCRouter({
 			const service = new ExpenseService(ctx.db);
 			return await service.createExpense(
 				ctx.session.user.id,
-				serviceInput(input),
+				serviceInput(input, ctx.timeZone),
 			);
 		}),
 
@@ -125,7 +129,11 @@ export const expenseRouter = createTRPCRouter({
 		.query(async ({ ctx, input }) => {
 			const service = new ExpenseService(ctx.db);
 			const [expenses, home] = await Promise.all([
-				service.getExpensesByDate(ctx.session.user.id, input.date),
+				service.getExpensesByDate(
+					ctx.session.user.id,
+					input.date,
+					ctx.timeZone,
+				),
 				listHomeCurrency(ctx.db, ctx.session.user.id),
 			]);
 			return expenses.map((e) => expenseDto(e, home));
@@ -234,7 +242,10 @@ export const expenseRouter = createTRPCRouter({
 		)
 		.query(async ({ ctx, input }) => {
 			const service = new ExpenseService(ctx.db);
-			const match = await service.findDuplicate(ctx.session.user.id, input);
+			const match = await service.findDuplicate(ctx.session.user.id, {
+				...input,
+				timeZone: ctx.timeZone,
+			});
 			return match
 				? { isDuplicate: true, existingTitle: match.title }
 				: { isDuplicate: false, existingTitle: null };

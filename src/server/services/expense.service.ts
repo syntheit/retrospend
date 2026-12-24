@@ -19,6 +19,7 @@ import {
 	type SavedRate,
 	storedAmount,
 } from "@retrospend/domain/rate-booking";
+import { startOfDayIn, startOfNextDayIn } from "@retrospend/domain/time-zone";
 import { CUSTOM_RATE_TYPE } from "~/lib/rate-selection";
 import { userTransaction } from "~/server/db-tx";
 import { ownCategoryWhere } from "~/server/services/category/own";
@@ -50,6 +51,8 @@ export interface CreateExpenseInput {
 	rateType?: string;
 	customRate?: { base: string; value: string; home?: string };
 	date: Date;
+	/** The user's zone (userTimeZone), which `date` is a day in. */
+	timeZone: string;
 	location?: string;
 	description?: string;
 	categoryId?: string;
@@ -107,7 +110,11 @@ export async function createExpenseIn(
 
 	if (input.amortizeOver && input.amortizeOver > 1) {
 		const amortization = new AmortizationService(tx);
-		await amortization.syncAmortization(expense, input.amortizeOver);
+		await amortization.syncAmortization(
+			expense,
+			input.amortizeOver,
+			input.timeZone,
+		);
 	}
 
 	return expense;
@@ -116,6 +123,8 @@ export async function createExpenseIn(
 /** The fields the expense form saves; `restore` is set only by the undo of an edit. */
 export interface UpdateExpenseInput extends Omit<EditInput, "pricingSource"> {
 	pricingSource?: string;
+	/** The user's zone (userTimeZone), which `date` is a day in. */
+	timeZone: string;
 	/** Old forms send it; the server books its own and never reads it. */
 	amountInUSD?: number;
 	/** The figures the edit was saved with, signed, written back as they were. */
@@ -155,7 +164,11 @@ export class ExpenseService {
 						? () => this.restoredFigures(tx, userId, { ...input, restore })
 						: undefined,
 					afterWrite: (after, amortizeOver) =>
-						spread.syncAmortization({ ...after, userId }, amortizeOver),
+						spread.syncAmortization(
+							{ ...after, userId },
+							amortizeOver,
+							input.timeZone,
+						),
 				}),
 			);
 			return { ...done, row: port.written() };
@@ -239,22 +252,16 @@ export class ExpenseService {
 		);
 	}
 
-	/** The entries of a UTC day. */
-	async getExpensesByDate(userId: string, date: Date) {
-		const startOfDay = new Date(date);
-		startOfDay.setUTCHours(0, 0, 0, 0);
-
-		const endOfDay = new Date(date);
-		endOfDay.setUTCHours(23, 59, 59, 999);
-
+	/** The entries of the day `date` falls on in the user's `timeZone`. */
+	async getExpensesByDate(userId: string, date: Date, timeZone: string) {
 		return await (this.db as PrismaClient).expense.findMany({
 			where: {
 				...listedEntryWhere(userId),
 				status: "FINALIZED",
 				isAmortizedChild: false,
 				date: {
-					gte: startOfDay,
-					lte: endOfDay,
+					gte: startOfDayIn(date, timeZone),
+					lt: startOfNextDayIn(date, timeZone),
 				},
 			},
 			orderBy: {

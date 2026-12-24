@@ -126,8 +126,8 @@ async function refuseOtherHome(
 
 export interface UpdatedExpense {
 	readonly id: string;
-	/** expense.update with this input puts the expense back. */
-	readonly restore: UpdateExpenseInput;
+	/** expense.update with this input, and the zone of whoever undoes it, puts the expense back. */
+	readonly restore: Omit<UpdateExpenseInput, "timeZone">;
 }
 
 /**

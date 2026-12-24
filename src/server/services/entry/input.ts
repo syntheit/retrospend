@@ -53,9 +53,9 @@ export type ExpenseForm = z.infer<typeof expenseFormSchema>;
 
 export function toExpenseInput(
 	form: ExpenseForm,
-	timeZone?: string,
+	timeZone: string,
 ): CreateExpenseInput {
-	return toBookingInput(form, timeZone);
+	return { ...toBookingInput(form, timeZone), timeZone };
 }
 
 /**

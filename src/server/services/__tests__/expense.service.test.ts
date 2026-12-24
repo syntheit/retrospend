@@ -30,6 +30,7 @@ const BASE_INPUT = {
 	amount: 10,
 	currency: "USD",
 	date: new Date("2024-06-15"),
+	timeZone: "UTC",
 } as const;
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -182,9 +183,14 @@ describe("ExpenseService", () => {
 				...BASE_INPUT,
 				id: "exp-3",
 				amortizeOver: 3,
+				timeZone: "Asia/Tokyo",
 			});
 
-			expect(mockSyncAmortization).toHaveBeenCalledWith(parentExpense, 3);
+			expect(mockSyncAmortization).toHaveBeenCalledWith(
+				parentExpense,
+				3,
+				"Asia/Tokyo",
+			);
 		});
 
 		it("amortizeOver = 1: does NOT call AmortizationService.syncAmortization", async () => {
@@ -284,6 +290,7 @@ describe("ExpenseService", () => {
 			amount: 15,
 			currency: "USD",
 			date: new Date("2024-06-15"),
+			timeZone: "UTC",
 		};
 
 		it("updates expense when it exists", async () => {

@@ -211,6 +211,7 @@ function serverSide(): Side {
 				...first.base,
 				id: mine(id),
 				amount,
+				timeZone: "UTC",
 			});
 		},
 		async category(id, kind, excludeByDefault) {

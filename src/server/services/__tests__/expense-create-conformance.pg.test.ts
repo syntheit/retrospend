@@ -84,6 +84,7 @@ function serverAdapter(): ExpenseCreateAdapter {
 				});
 			const { value, undo } = await forUser(userId).apply(createExpense, {
 				...input,
+				timeZone: "UTC",
 				id: prefix + input.id,
 				categoryId: category && prefix + category.id,
 			});
