@@ -29,20 +29,28 @@ export const SEALED_FIELDS: ReadonlySet<string> = new Set([
 	),
 ]);
 
-/** Every sealed field anywhere in a request's input, as a path. */
-export function sealedFieldsIn(input: unknown, at = ""): string[] {
-	if (Array.isArray(input))
-		return input.flatMap((item, i) => sealedFieldsIn(item, `${at}${i}.`));
+function* sealedIn(
+	input: unknown,
+	at: string,
+): Generator<[path: string, value: unknown]> {
 	if (typeof input !== "object" || input === null || input instanceof Date)
-		return [];
-	return Object.entries(input).flatMap(([name, value]) =>
-		value === undefined
-			? []
-			: SEALED_FIELDS.has(name)
-				? [at + name]
-				: sealedFieldsIn(value, `${at}${name}.`),
-	);
+		return;
+	const inList = Array.isArray(input);
+	for (const [name, value] of Object.entries(input))
+		if (!inList && SEALED_FIELDS.has(name)) {
+			if (value !== undefined) yield [at + name, value];
+		} else yield* sealedIn(value, `${at}${name}.`);
 }
+
+/** Every sealed field anywhere in a request's input, as a path. */
+export const sealedFieldsIn = (input: unknown): string[] =>
+	[...sealedIn(input, "")].map(([path]) => path);
+
+/** The ones that say something: a null tells nobody anything. */
+export const sealedValuesIn = (input: unknown): string[] =>
+	[...sealedIn(input, "")].flatMap(([path, value]) =>
+		value === null ? [] : [path],
+	);
 
 type Fields = Readonly<Record<string, unknown>>;
 
