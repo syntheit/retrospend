@@ -5,38 +5,24 @@
  * vault routes on Postgres. Only the phone's disk is a map in memory.
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import {
-	createRetrospendClient,
-	type RetrospendClient,
-} from "@retrospend/api-client";
+import type { RetrospendClient } from "@retrospend/api-client";
+import type { PreviewResult } from "@retrospend/api-contract";
 import {
 	SEALED_TABLES,
 	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
-import { rowIdKey, setSumKey } from "@retrospend/crypto";
-import { createWebPrimitives } from "@retrospend/crypto/web";
-import { fullRow } from "@retrospend/device-db";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { handleV1Request } from "~/server/api/v1/handler";
 import {
 	accountWithKeys,
 	cleanUpVaultTests,
 	mobileHeaders,
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { bundle } from "../../../packages/device-server/build";
-import { protectedClient } from "../../../packages/device-server/src";
 import { loadHere } from "../../../packages/device-server/test/phone";
-import {
-	type FullRow,
-	type Host,
-	type Keys,
-	memoryStore,
-	openProtectedStore,
-	uploadAll,
-} from "../../../packages/device-sync/src";
 import { seedRates } from "../device-ledger";
 import { adminDb, createTestUser } from "../pg-harness";
+import { phonesOf } from "./phones";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -46,122 +32,12 @@ vi.mock("next/headers", () => ({
 const ZONE = "America/Argentina/Buenos_Aires";
 /** Today where the person is, so that a preview moves this month's figures. */
 const DAY = dayKey(new Date(), ZONE);
-const p = await createWebPrimitives();
-const accountKey = new Uint8Array(randomBytes(32));
-const idKey = rowIdKey(p, accountKey);
-const sumKey = setSumKey(p, accountKey);
-
-let code: string;
 let userId: string;
-let headers: Record<string, string>;
 /** Someone with no protection. */
 let bob: string;
-/** Every request any phone made. */
-const sent: string[] = [];
-/** What was in them, the vault's aside. */
-const bodies: string[] = [];
-
-/** The next answer to this route is lost on the way back. */
-let lose: string | null = null;
-const remote = () =>
-	createRetrospendClient({
-		baseUrl: "http://localhost:1997",
-		authHeaders: () => headers,
-		fetch: async (input, init) => {
-			const request = new Request(input, init);
-			const route = `${request.method} ${new URL(request.url).pathname}`;
-			sent.push(route);
-			if (request.method !== "GET" && !route.includes("/vault/"))
-				bodies.push(await request.clone().text());
-			const answer = await handleV1Request(request);
-			if (route !== lose) return answer;
-			lose = null;
-			throw new TypeError("Network request failed");
-		},
-	});
-
-/** The key the vault fixtures give the account (vault-test-support.ts). */
-function keysOf(): Keys {
-	const keyId = new Uint8Array(16).fill(7);
-	const key = new Uint8Array(32).fill(9);
-	return {
-		sealWith: { keyId, key },
-		find: (id) => (id.every((b, i) => b === keyId[i]) ? key : undefined),
-		idKey,
-		sumKey,
-		userId,
-	};
-}
-
-const newDisk = () => ({ actions: memoryStore(), cache: memoryStore() });
-
-/** The feed holds a write back while an older transaction is open anywhere on the server, another run's too. */
-const feedCaughtUp = () =>
-	vi.waitFor(
-		async () => {
-			const [row] = await adminDb.$queryRaw<{ held: bigint }[]>`
-				SELECT count(*) AS held FROM "vault_record"
-				WHERE "userId" = ${userId}
-				  AND "txid" >= pg_snapshot_xmin(pg_current_snapshot())`;
-			expect(Number(row?.held)).toBe(0);
-		},
-		{ timeout: 20_000, interval: 50 },
-	);
-
-/** A phone, opened on what its disk holds and synced. */
-async function phone(disk = newDisk()) {
-	const device = loadHere(code);
-	const api = remote();
-	const warned: string[] = [];
-	const host: Host = {
-		vault: {
-			changes: (q) => api.vault.changes(q),
-			writes: (w) => api.vault.writes(w),
-		},
-		keys: keysOf,
-		crypto: p,
-		...disk,
-		rows: {
-			shared: async () =>
-				(await api.sync.sharedRows()).rows as unknown as FullRow[],
-			rates: async (since) =>
-				(
-					await adminDb.exchangeRate.findMany({
-						where: since ? { updatedAt: { gt: new Date(since) } } : {},
-					})
-				).map((rate) => fullRow("ExchangeRate", rate)),
-		},
-		handlers: device.handlers,
-		newDb: device.createDeviceDb,
-		timeZone: () => ZONE,
-		now: () => Date.now(),
-		sleep: (ms) => new Promise((done) => setTimeout(done, Math.min(ms, 50))),
-		warn: (what, detail) => void warned.push(`${what}: ${detail}`),
-	};
-	if (!(await adminDb.vaultRecord.count({ where: { userId } })))
-		await uploadAll(host, []);
-	const store = await openProtectedStore(host);
-	const client: RetrospendClient = protectedClient(api, store, {
-		key: () => randomUUID(),
-		seed: async () => randomBytes(32).toString("base64url"),
-		now: () => new Date(),
-	});
-	/** "syncing" is an honest answer while the feed is held back; asked again until it is whole. */
-	const sync = () =>
-		vi.waitFor(
-			async () => {
-				await feedCaughtUp();
-				expect({ ...(await store.sync()), warned }).toMatchObject({
-					status: "ok",
-					issues: 0,
-					warned: [],
-				});
-			},
-			{ timeout: 30_000, interval: 50 },
-		);
-	await sync();
-	return { api: client, sync, store, disk };
-}
+let phones: ReturnType<typeof phonesOf>;
+const phone: ReturnType<typeof phonesOf>["phone"] = (...args) =>
+	phones.phone(...args);
 
 /** Rows of the account in every table protection empties. */
 async function plainRows(): Promise<Record<string, number>> {
@@ -185,7 +61,7 @@ async function plainRows(): Promise<Record<string, number>> {
 }
 
 beforeAll(async () => {
-	code = await bundle();
+	const device = loadHere(await bundle());
 	await seedRates();
 	userId = await accountWithKeys();
 	await adminDb.user.update({
@@ -193,11 +69,17 @@ beforeAll(async () => {
 		data: {
 			homeCurrency: "ARS",
 			defaultCurrency: "ARS",
+			defaultRateTypes: { ARS: "blue" },
 			timeZone: ZONE,
 			protectionState: "ON",
 		},
 	});
-	headers = await mobileHeaders(userId, 77);
+	phones = phonesOf({
+		userId,
+		headers: await mobileHeaders(userId, 77),
+		zone: ZONE,
+		bundle: device,
+	});
 	bob = (await createTestUser()).user.id;
 }, 120_000);
 afterAll(cleanUpVaultTests);
@@ -270,7 +152,7 @@ describe("a protected account on two phones", () => {
 		expect(edited.expense.id).toBe(id);
 
 		expect(await plainRows()).toEqual({});
-		expect([...new Set(sent)].sort()).toEqual([
+		expect([...new Set(phones.net.sent)].sort()).toEqual([
 			"GET /api/v1/sync/shared-rows",
 			"GET /api/v1/vault/changes",
 			"POST /api/v1/vault/writes",
@@ -298,6 +180,14 @@ describe("a protected account on two phones", () => {
 			groupKey: "g",
 			kind: "MONTHLY" as const,
 			isDefault,
+		});
+		// A new budget values other currencies at the first favorite rate's type.
+		const blue = await adminDb.exchangeRate.findFirstOrThrow({
+			where: { currency: "ARS", type: "blue" },
+			orderBy: { date: "desc" },
+		});
+		await one.api.settings.addFavoriteRate({
+			exchangeRateId: blue.id,
 		});
 		await one.api.budget.setup({
 			style: "EVERY_DOLLAR",
@@ -338,7 +228,7 @@ describe("a protected account on two phones", () => {
 	it("shares costs with someone who has no protection: own share, category, budget and a forgive, the same on both phones", async () => {
 		const one = await phone();
 		const { api } = one;
-		bodies.length = 0;
+		phones.net.bodies.length = 0;
 		const me = { type: "user" as const, id: userId };
 		const him = { type: "user" as const, id: bob };
 		const month = async (on = api) => (await on.budget.month({})) as object;
@@ -433,7 +323,7 @@ describe("a protected account on two phones", () => {
 		);
 		const leftAfter = moved("envelope.left")?.figureAfter;
 		// The answer is lost and the app dies.
-		lose = "POST /api/v1/budget/forgive";
+		phones.net.lose = "POST /api/v1/budget/forgive";
 		await expect(api.budget.forgive(letGo)).rejects.toThrow(
 			"Network request failed",
 		);
@@ -471,9 +361,117 @@ describe("a protected account on two phones", () => {
 		expect(rows.forgive.length).toBeGreaterThan(0);
 		for (const id of [categoryId, foodId]) {
 			expect(JSON.stringify(rows)).not.toContain(id);
-			expect(bodies.join()).not.toContain(id);
+			expect(phones.net.bodies.join()).not.toContain(id);
 		}
 		expect(await plainRows()).toEqual({});
+	}, 60_000);
+
+	it("says before a shared expense is saved or edited what it will change here, and that is what it changes on both phones", async () => {
+		const one = await phone();
+		const { api } = one;
+		const me = { type: "user" as const, id: userId };
+		const him = { type: "user" as const, id: bob };
+		const categoryId = (await api.categories.list({})).items.find(
+			(c) => c.name === "Secret bakery",
+		)?.id;
+		const dinner = (amount: string) => ({
+			id: randomUUID(),
+			amount,
+			currency: "USD",
+			description: "Dinner abroad",
+			date: DAY,
+			paidBy: me,
+			splitWith: [me, him],
+			splitMode: "EQUAL" as const,
+			categoryId,
+		});
+		const shared = (on: RetrospendClient) => on["shared-expenses"];
+
+		// By hand: USD 30.00 in two is 15.00 each, at blue 1 USD = 1,500 ARS that is
+		// ARS 22,500.00: what I spent, what he owes me, and what the budget holds
+		// for him and has less to plan with.
+		const first = dinner("30");
+		const dry = await shared(api).previewCreate(first);
+		expect(deltas(dry)).toMatchObject({
+			"spent USD": 1_500,
+			"glance.spent ARS": 2_250_000,
+			"owed.owedToYou ARS": 2_250_000,
+			"budget.heldForOthers ARS": 2_250_000,
+			"budget.notPlannedYet ARS": -2_250_000,
+		});
+		expect(dry.detail).toMatchObject({
+			kind: "sharedExpense.create",
+			// His name is the server's to give: this phone has no profile of his.
+			shares: [{ you: true }, { you: false, name: `Test ${bob.slice(0, 8)}` }],
+		});
+		phones.net.bodies.length = 0;
+		await shared(api).create(first);
+		// The dry run of a next one starts where the first one said it would end.
+		const next = await shared(api).previewCreate(dinner("30"));
+		expect(figuresOf(next, "before")).toEqual(figuresOf(dry, "after"));
+
+		// USD 40.00 now: 20.00 each, ARS 7,500.00 more.
+		const edit = { ...first, amount: "40" };
+		const dryEdit = await shared(api).previewUpdate(edit);
+		expect(deltas(dryEdit)).toMatchObject({
+			"glance.spent ARS": 750_000,
+			"owed.owedToYou ARS": 750_000,
+			"budget.heldForOthers ARS": 750_000,
+		});
+		expect(figuresOf(dryEdit, "before")).toEqual(figuresOf(dry, "after"));
+		await shared(api).update(edit);
+		const again = { ...edit, amount: "50" };
+		expect(figuresOf(await shared(api).previewUpdate(again), "before")).toEqual(
+			figuresOf(dryEdit, "after"),
+		);
+
+		await one.sync();
+		const two = await phone();
+		expect(
+			figuresOf(await shared(two.api).previewUpdate(again), "before"),
+		).toEqual(figuresOf(dryEdit, "after"));
+		expect(phones.net.bodies.join()).not.toContain(categoryId);
+		expect(await plainRows()).toEqual({});
+	}, 60_000);
+
+	it("previews an edit of a shared expense this phone has not heard of yet", async () => {
+		const one = await phone();
+		const people = [userId, bob].map((id) => ({ type: "user" as const, id }));
+		const { id } = await adminDb.sharedTransaction.create({
+			data: {
+				description: "Bus",
+				amount: "200",
+				currency: "ARS",
+				date: new Date(`${DAY}T12:00:00Z`),
+				paidByType: "user",
+				paidById: userId,
+				createdByType: "user",
+				createdById: userId,
+				splitMode: "EQUAL",
+				splitParticipants: {
+					create: people.map((p) => ({
+						participantType: p.type,
+						participantId: p.id,
+						shareAmount: "100",
+						verificationStatus: "ACCEPTED" as const,
+					})),
+				},
+			},
+		});
+		const dry = await one.api["shared-expenses"].previewUpdate({
+			id,
+			amount: "300",
+			currency: "ARS",
+			description: "Bus",
+			date: DAY,
+			paidBy: people[0] as never,
+			splitWith: people,
+			splitMode: "EQUAL",
+		});
+		expect(deltas(dry)).toMatchObject({
+			"spent ARS": 5_000,
+			"owed.owedToYou ARS": 5_000,
+		});
 	}, 60_000);
 
 	it("leaves a project out of the reports on both phones, and tells the server nothing", async () => {
@@ -488,12 +486,12 @@ describe("a protected account on two phones", () => {
 			},
 		});
 		await one.sync();
-		sent.length = 0;
+		phones.net.sent.length = 0;
 		await one.api.projects.setAnalyticsExclusion({
 			id: project.id,
 			exclude: true,
 		});
-		expect(sent).toEqual([]);
+		expect(phones.net.sent).toEqual([]);
 		expect(
 			(await one.api.projects.get({ id: project.id })).excludeFromAnalytics,
 		).toBe(true);
@@ -510,7 +508,7 @@ describe("a protected account on two phones", () => {
 
 	it("runs income rules: once however many phones apply one, and once by itself for money in", async () => {
 		const [one, two] = [await phone(), await phone()];
-		sent.length = 0;
+		phones.net.sent.length = 0;
 		const food = async (on: RetrospendClient) => {
 			const month = JSON.parse(JSON.stringify(await on.budget.month({})));
 			const all = month.groups.flatMap(
@@ -580,7 +578,7 @@ describe("a protected account on two phones", () => {
 		for (const each of [one, two, three])
 			expect(await assignedOn(each)).toBe(20_000);
 
-		expect(sent.filter((r) => /budget|income/.test(r))).toEqual([]);
+		expect(phones.net.sent.filter((r) => /budget|income/.test(r))).toEqual([]);
 		expect(await plainRows()).toEqual({});
 	}, 60_000);
 });
@@ -601,3 +599,24 @@ const foodSpent = (month: object, id: string | undefined) =>
 	envelopeIn(month, id)?.spent?.minor;
 const foodLeft = (month: object, id: string | undefined) =>
 	envelopeIn(month, id)?.left;
+
+/** What a preview says moves, by figure and currency, in minor units. */
+const deltas = (preview: PreviewResult) =>
+	Object.fromEntries(
+		preview.changes.map((c) => [`${c.id} ${c.currency}`, c.delta.minor]),
+	);
+/** Every figure of a preview on one side of the write; a currency with nothing is left out. */
+const figuresOf = (preview: PreviewResult, side: "before" | "after") =>
+	Object.fromEntries(
+		[
+			...preview.changes.map((c) => [
+				`${c.id} ${c.currency}`,
+				c[side]?.minor ?? 0,
+			]),
+			...preview.unchanged.flatMap((u) =>
+				u.lines.map((l) => [`${u.id} ${l.currency}`, l.minor]),
+			),
+		]
+			.filter(([, minor]) => minor !== 0)
+			.sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
+	);
