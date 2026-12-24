@@ -249,7 +249,7 @@ describe("an edit on newer rows", () => {
 
 it("reads the row in the input's form: the day in the action's zone, a typed rate, the months of a spread", async () => {
 	const db = newDeviceDb();
-	const client = db.client as PrismaClient;
+	const client = db.client as unknown as PrismaClient;
 	db.load([
 		wholeRow("User", {
 			id: "u",

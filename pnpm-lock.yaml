@@ -597,6 +597,9 @@ importers:
       '@retrospend/api-contract':
         specifier: workspace:*
         version: link:../api-contract
+      '@retrospend/device-sync':
+        specifier: workspace:*
+        version: link:../device-sync
       '@retrospend/domain':
         specifier: workspace:*
         version: link:../domain

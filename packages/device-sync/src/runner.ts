@@ -21,6 +21,15 @@ const MOVED_TOGETHER = new Set([
 	"MonthClose",
 ]);
 
+/** A handler broke off instead of answering. The step it was in starts over on a new database, or is refused. */
+export class BrokenRun extends Error {
+	override readonly name = "BrokenRun";
+	/** `action`: the stored action it was running, if any. */
+	constructor(readonly action?: string) {
+		super("A handler broke off");
+	}
+}
+
 export interface Ran {
 	outcome: Outcome;
 	changes: RowChange[];
@@ -36,6 +45,8 @@ export function createRunner(
 	userId: () => string,
 ) {
 	const p = host.crypto;
+	/** Actions whose handler broke off: refused from then on, so one of them cannot stop the rest. */
+	const broken = new Set<string>();
 
 	async function handle(
 		call: {
@@ -45,6 +56,7 @@ export function createRunner(
 			seed: string;
 		},
 		timeZone: string,
+		key?: string,
 	): Promise<Outcome> {
 		const full = { ...call, userId: userId(), timeZone };
 		try {
@@ -54,7 +66,9 @@ export function createRunner(
 				"A handler failed",
 				`${call.route.join(".")} ${(error as Error | null)?.name}`,
 			);
-			return refuse("internal", 500);
+			rows.giveUp();
+			if (key) broken.add(key);
+			throw new BrokenRun(key);
 		}
 	}
 
@@ -91,6 +105,8 @@ export function createRunner(
 		pass: Pass,
 	): Promise<Ran> {
 		const { action, zone, base: seen, undoes, saw } = entry;
+		if (broken.has(action.key))
+			return { outcome: refuse("internal", 500), changes: [], clashes: [] };
 		let input = action.input;
 		let clashes: Clash[] = [];
 		const edit = editOf(action.route);
@@ -103,8 +119,8 @@ export function createRunner(
 			return { outcome: target, changes: [], clashes: [] };
 		input = withNewestToken(input, undoes, pass);
 		const db = rows.db();
-		const tx = db.begin();
-		let outcome = await handle({ ...action, input }, zone);
+		const tx = rows.begin();
+		let outcome = await handle({ ...action, input }, zone, action.key);
 		const changes = outcome.ok ? db.changesSince(tx) : [];
 		if (
 			outcome.ok &&
@@ -130,5 +146,14 @@ export function createRunner(
 		return undefined;
 	}
 
-	return { handle, prints, targetOf, withNewestToken, undoneBy, run };
+	return {
+		handle,
+		/** The person asked for it again. */
+		allowAgain: (key: string) => broken.delete(key),
+		prints,
+		targetOf,
+		withNewestToken,
+		undoneBy,
+		run,
+	};
 }

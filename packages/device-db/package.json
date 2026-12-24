@@ -10,6 +10,7 @@
 	},
 	"dependencies": {
 		"@retrospend/api-contract": "workspace:*",
+		"@retrospend/device-sync": "workspace:*",
 		"@retrospend/domain": "workspace:*"
 	}
 }

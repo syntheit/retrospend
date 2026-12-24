@@ -3,6 +3,12 @@
  * server's services make. Rows come in with `load` and go out with
  * `changesSince`; nothing here reads a disk or a network.
  */
+import type {
+	DeviceTx,
+	FullRow,
+	RowChange,
+	DeviceDb as SyncedDb,
+} from "@retrospend/device-sync/types";
 import { clientOver } from "./client";
 import type { State } from "./filter";
 import { known, MODELS, modelOf, type Row, Unsupported } from "./model";
@@ -10,39 +16,11 @@ import { pkOf, Table } from "./table";
 import { storedOf, wireOf } from "./values";
 import { View } from "./view";
 
-/** One row: the model's name, its primary key as text, and every column in the inventory's wire form. */
-export interface FullRow {
-	table: string;
-	id: string;
-	row: Record<string, unknown>;
-}
-
-export interface RowChange {
-	table: string;
-	id: string;
-	before: FullRow["row"] | null;
-	after: FullRow["row"] | null;
-}
-
-declare const transaction: unique symbol;
-/** A snapshot to commit or roll back. */
-export interface DeviceTx {
-	readonly [transaction]: true;
-}
-
-export interface DeviceDb {
-	/** The Prisma-shaped client the services get. */
+/** What device-sync asks of a database (its types.ts), with the client's members, and a way to take rows out. */
+export interface DeviceDb extends SyncedDb {
 	readonly client: Record<string, unknown>;
-	/** Puts rows in as they are: no trigger, no check, no default. A held row with the same key is replaced. */
-	load(rows: Iterable<FullRow>): void;
 	/** Takes rows out as they are, for a record that was deleted elsewhere. */
 	unload(rows: Iterable<Pick<FullRow, "table" | "id">>): void;
-	begin(): DeviceTx;
-	commit(tx: DeviceTx): void;
-	/** Puts the tables back as `begin` found them. */
-	rollback(tx: DeviceTx): void;
-	/** Each row that differs from what `begin` found, whoever changed it: a write, a cascade or a trigger. */
-	changesSince(tx: DeviceTx): RowChange[];
 }
 
 export function createDeviceDb(): DeviceDb {
@@ -113,13 +91,33 @@ export function createDeviceDb(): DeviceDb {
 		return copy;
 	};
 
+	/**
+	 * A book's months are computed again after it is loaded: the marks that say
+	 * so are not synced (inventory-plain.ts, BudgetDirty), and `load` runs no
+	 * trigger.
+	 */
+	const markBook = (bookId: string) => {
+		const marks = edit("load rows", "BudgetDirty");
+		if ([...marks.by("bookId", bookId).values()].some((m) => m.fromMonth === 0))
+			return;
+		const id = marks.next();
+		marks.put(String(id), {
+			id,
+			bookId,
+			fromMonth: 0,
+			createdAt: new Date(0),
+		});
+	};
+
 	return {
 		client,
 		load(rows) {
 			for (const { table, row } of rows) {
 				const t = edit("load rows", table);
 				const stored = storedOf(t.model, row);
-				t.put(pkOf(t.model, stored), stored);
+				const key = pkOf(t.model, stored);
+				t.put(key, stored);
+				if (table === "BudgetBook") markBook(key);
 			}
 		},
 		unload(rows) {
@@ -127,19 +125,20 @@ export function createDeviceDb(): DeviceDb {
 		},
 		begin() {
 			assertIdle("begin");
-			const tx = Object.freeze({}) as DeviceTx;
+			const tx: DeviceTx = {
+				commit() {
+					assertIdle("commit");
+					snapshots.length = indexOf(tx);
+				},
+				rollback() {
+					assertIdle("roll back");
+					const at = indexOf(tx);
+					Object.assign(tables, snapshots[at]?.tables);
+					snapshots.length = at;
+				},
+			};
 			snapshots.push({ tx, tables: { ...tables } });
 			return tx;
-		},
-		commit(tx) {
-			assertIdle("commit");
-			snapshots.length = indexOf(tx);
-		},
-		rollback(tx) {
-			assertIdle("roll back");
-			const at = indexOf(tx);
-			Object.assign(tables, snapshots[at]?.tables);
-			snapshots.length = at;
 		},
 		changesSince(tx) {
 			const before = snapshots[indexOf(tx)]?.tables as State;

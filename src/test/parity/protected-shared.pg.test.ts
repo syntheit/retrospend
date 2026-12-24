@@ -125,7 +125,7 @@ async function phoneAnswers(
 		return { given, statements: query.mock.calls.length };
 	} finally {
 		query.mockRestore();
-		side.db.rollback(empty);
+		empty.rollback();
 	}
 }
 

@@ -122,6 +122,8 @@ export async function newWorld(backend: Backend) {
 			fullDisk?: boolean;
 			locked?: boolean;
 			rows?: Partial<Host["rows"]>;
+			/** Runs instead of the handlers. */
+			run?: Host["handlers"]["run"];
 		} = {};
 		let store: ProtectedStore | undefined;
 		let life = 0;
@@ -152,6 +154,9 @@ export async function newWorld(backend: Backend) {
 			return {
 				...baseHost,
 				keys: () => (faults.locked ? null : mine),
+				handlers: {
+					run: (db, call) => (faults.run ?? fakeHandlers.run)(db, call),
+				},
 				rows: { ...baseHost.rows, ...faults.rows },
 				warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 				vault: {
@@ -292,7 +297,7 @@ async function firstRows(
 ): Promise<WireRecord[]> {
 	const db = newDeviceDb();
 	db.load(shared);
-	const client = db.client as PrismaClient;
+	const client = db.client as unknown as PrismaClient;
 	const from = db.begin();
 	const at = new Date(START - 86_400_000);
 	const stamps = { createdAt: at, updatedAt: at };

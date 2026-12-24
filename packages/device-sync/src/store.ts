@@ -25,7 +25,7 @@ import { EMPTY_PLAN, fits, type Plan, planned, withChanges } from "./plan";
 import { type Pulled, pullPages } from "./pull";
 import { headId, openWire, type Payload, recordId, sealWrite } from "./records";
 import { openRows } from "./rows";
-import { createRunner, type Ran, refuse } from "./runner";
+import { BrokenRun, createRunner, type Ran, refuse } from "./runner";
 import type {
 	DeviceTx,
 	Host,
@@ -62,8 +62,15 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	};
 
 	const rows = await openRows(host, held, log);
-	const { handle, prints, targetOf, withNewestToken, undoneBy, run } =
-		createRunner(host, rows, log, () => keys().userId);
+	const {
+		handle,
+		allowAgain,
+		prints,
+		targetOf,
+		withNewestToken,
+		undoneBy,
+		run,
+	} = createRunner(host, rows, log, () => keys().userId);
 	/** Actions the server was found to hold since the app started. */
 	let sent = 0;
 
@@ -107,21 +114,35 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		await rows.confirmed();
 		const pass = new Map<string, Outcome>();
 		for (const entry of log.pending()) {
-			const tx = rows.db().begin();
+			const tx = rows.begin();
 			const { outcome } = await run(entry, pass);
 			pass.set(entry.action.key, outcome);
-			if (outcome.ok) tx.commit();
-			else tx.rollback();
+			if (outcome.ok) rows.commit(tx);
+			else rows.rollback(tx);
 		}
 		rows.viewBuilt();
 	}
 
 	// ── Reading and writing ─────────────────────────────────────────────────
 
+	/** Starts over, on a new database, when a stored action broke off: it is refused the next time. */
+	async function startingOver<T>(work: () => Promise<T>): Promise<T> {
+		for (;;)
+			try {
+				return await work();
+			} catch (error) {
+				const again =
+					error instanceof BrokenRun &&
+					log.pending().some((entry) => entry.action.key === error.action);
+				if (!again) throw error;
+			}
+	}
+
 	/** A step for a screen. It needs the keys and the rows. */
 	const answer = (work: () => Promise<Outcome>): Promise<Outcome> =>
-		step(work).catch((error) => {
+		step(() => startingOver(work)).catch((error) => {
 			if (error instanceof Locked) return refuse("locked", 423);
+			if (error instanceof BrokenRun) return refuse("internal", 500);
 			throw error;
 		});
 	/**
@@ -140,7 +161,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		answer(async () => {
 			const closed = await open();
 			if (closed) return closed;
-			const tx = rows.db().begin();
+			const tx = rows.begin();
 			try {
 				const at = new Date(host.now()).toISOString();
 				const undoes = undoneBy(call.input);
@@ -151,13 +172,14 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 					host.timeZone(),
 				);
 			} finally {
-				tx.rollback();
+				rows.rollback(tx);
 			}
 		});
 
 	async function perform(made: Omit<Entry, "n" | "outcome">): Promise<Outcome> {
 		const { action } = made;
-		const tx = rows.db().begin();
+		allowAgain(action.key);
+		const tx = rows.begin();
 		let kept = false;
 		try {
 			const { outcome, changes } = await run(made, new Map());
@@ -173,9 +195,9 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			return outcome;
 		} finally {
 			if (kept) {
-				tx.commit();
+				rows.commit(tx);
 				changed();
-			} else tx.rollback();
+			} else rows.rollback(tx);
 		}
 	}
 
@@ -298,12 +320,12 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			const writes = new Map(plan.writes).set(id, planned(h.p as Payload));
 			if (fits({ ...plan, writes }, room)) plan = { ...plan, writes };
 		}
-		if (again.length > 0 || !writable(head())) tip = rows.db().begin();
+		if (again.length > 0 || !writable(head())) tip = rows.begin();
 		const pass = new Map<string, Outcome>();
 		const settles: Settled[] = [];
 		for (const entry of pending) {
 			const { key } = entry.action;
-			let tx = rows.db().begin();
+			let tx = rows.begin();
 			let ran = await run(entry, pass);
 			let error = ran.outcome.ok ? null : ran.outcome.error;
 			if (!tip && !error) {
@@ -313,9 +335,9 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				else if (plan.writes.size === 0) error = TOO_LARGE;
 				else {
 					// The next upload starts here; what is left only fills the view.
-					tx.rollback();
-					tip = rows.db().begin();
-					tx = rows.db().begin();
+					rows.rollback(tx);
+					tip = rows.begin();
+					tx = rows.begin();
 					ran = await run(entry, pass);
 					error = ran.outcome.ok ? null : ran.outcome.error;
 				}
@@ -325,11 +347,11 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				(entry.undoes !== undefined &&
 					targetOf(entry.undoes, pass)?.ok === false);
 			pass.set(key, error ? { ok: false, error } : ran.outcome);
-			if (error) tx.rollback();
-			else tx.commit();
+			if (error) rows.rollback(tx);
+			else rows.commit(tx);
 			if (!tip) settles.push(settledAs(entry, error, ran, undone));
 		}
-		tip ??= rows.db().begin();
+		tip ??= rows.begin();
 		rows.viewBuilt();
 		const undo = [...plan.undo];
 		if (plan.writes.size === 0) {
@@ -405,7 +427,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				);
 				const upload = await step(async () => {
 					pulled += await takeIn(pages, true);
-					return prepare();
+					return startingOver(prepare);
 				});
 				if (!upload) return false;
 				await fromVault(() => host.vault.writes({ writes: upload.writes }));

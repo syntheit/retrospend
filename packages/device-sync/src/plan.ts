@@ -14,6 +14,7 @@ import {
 	toWireRow,
 	type WireRow,
 } from "@retrospend/api-contract/protection-rows";
+import { sharedLinkOf } from "@retrospend/api-contract/protection-shared-links";
 import {
 	VAULT_MAX_BATCH_BYTES,
 	VAULT_MAX_WRITES,
@@ -94,14 +95,18 @@ export function withChanges(
 		const now = held.get(id);
 		if (!writable(now)) return { code: "record_unreadable", status: 409 };
 		const known = now?.p && !now.p.deleted ? now.p : undefined;
-		const payload: Payload = after
+		// The person's own columns of a shared row: a record only while they say something.
+		const kept =
+			after &&
+			(!Object.hasOwn(SEALED_COLUMNS, table) || sharedLinkOf(table, after));
+		const payload: Payload = kept
 			? {
 					...known,
 					table,
 					row: { ...(known?.row as WireRow), ...toWireRow(table, after) },
 				}
 			: { table, id: rowId, deleted: true };
-		const same = now?.p ? sameContent(now.p, payload) : !after;
+		const same = now?.p ? sameContent(now.p, payload) : !kept;
 		if (same) writes.delete(id);
 		else writes.set(id, planned(payload));
 	}

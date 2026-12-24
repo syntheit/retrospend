@@ -75,7 +75,7 @@ describe("begin, commit and roll back", () => {
 		const tx = db.begin();
 		await client.expense.create({ data: expense("e1") });
 		await client.assetAccount.delete({ where: { id: "bank" } });
-		db.rollback(tx);
+		tx.rollback();
 		expect(await client.expense.count()).toBe(0);
 		expect(await client.assetAccount.count()).toBe(1);
 		expect(() => db.changesSince(tx)).toThrow("ended");
@@ -88,7 +88,7 @@ describe("begin, commit and roll back", () => {
 		});
 		await client.userPageSetting.delete({ where: { id: "s" } });
 		expect(db.changesSince(tx)).toEqual([]);
-		db.commit(tx);
+		tx.commit();
 	});
 
 	it("says what a delete took with it", async () => {
@@ -126,7 +126,7 @@ describe("begin, commit and roll back", () => {
 		});
 		const tx = db.begin();
 		db.load([fullRow("AssetAccount", { ...row, name: "Other" })]);
-		db.rollback(tx);
+		tx.rollback();
 		expect((await client.assetAccount.findFirst())?.name).toBe("Bank");
 	});
 });
