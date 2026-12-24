@@ -55,6 +55,7 @@
 							"session_not_fresh",
 							"wrong_password",
 							"typed_password_refused",
+							"credential_mismatch",
 							"account_not_moved",
 							"two_factor_required",
 							"wrong_two_factor_code",
