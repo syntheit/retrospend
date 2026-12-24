@@ -325,19 +325,31 @@ async function headOf(
 	tx: Tx,
 	userId: string,
 ): Promise<(BookHead & { currency: string; idle: boolean }) | null> {
-	const [b] = await tx.$queryRaw<
-		Array<{ id: string; startDate: Date; currency: string; idle: boolean }>
-	>`
-		SELECT b.id, b."startDate", b.currency,
-		       NOT EXISTS (SELECT 1 FROM income_rule r
-		                    WHERE r."bookId" = b.id AND r.active AND r."archivedAt" IS NULL)
-		   AND NOT EXISTS (SELECT 1 FROM income_rule_run x
-		                    WHERE x."bookId" = b.id AND NOT x.skipped AND x."batchId" IS NOT NULL)
-		       AS idle
-		  FROM budget_book b
-		 WHERE b."createdById" = ${userId} AND b."isPersonal" AND b."defaultEnvelopeId" IS NOT NULL
-		 LIMIT 1`;
-	return b ? { ...b, userId } : null;
+	const b = await tx.budgetBook.findFirst({
+		where: {
+			createdById: userId,
+			isPersonal: true,
+			defaultEnvelopeId: { not: null },
+		},
+		select: {
+			id: true,
+			startDate: true,
+			currency: true,
+			_count: {
+				select: {
+					incomeRules: { where: { active: true, archivedAt: null } },
+					incomeRuleRuns: { where: { skipped: false, batchId: { not: null } } },
+				},
+			},
+		},
+	});
+	if (!b) return null;
+	const { _count, ...book } = b;
+	return {
+		...book,
+		userId,
+		idle: _count.incomeRules === 0 && _count.incomeRuleRuns === 0,
+	};
 }
 
 async function previousOf(tx: Tx, expenseId: string) {

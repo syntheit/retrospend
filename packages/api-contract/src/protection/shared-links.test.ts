@@ -2,13 +2,25 @@ import { describe, expect, it } from "vitest";
 import { SEALED_COLUMNS, SEALED_COLUMNS_MODELS } from "./inventory";
 import { sharedLinkOf, withSharedLinks } from "./shared-links";
 
-const share = {
+/** A share as the route sends it to the person whose it is. */
+const sent = {
 	id: "s1",
 	transactionId: "t1",
+	participantType: "user",
+	participantId: "u1",
 	shareAmount: "12.5",
-	categoryId: "c1",
-	categorySource: "USER",
+	sharePercentage: null,
+	shareUnits: null,
+	verificationStatus: "ACCEPTED",
+	verifiedAt: null,
+	rejectionReason: null,
+	createdAt: "2026-01-01T00:00:00.000Z",
+	updatedAt: "2026-01-01T00:00:00.000Z",
+	hasUnseenChanges: true,
+	categoryId: null,
+	categorySource: null,
 };
+const share = { ...sent, categoryId: "c1", categorySource: "USER" };
 
 describe("P53: the person's links from shared costs", () => {
 	it("P53: come off a row and go back on it unchanged", () => {
@@ -17,10 +29,9 @@ describe("P53: the person's links from shared costs", () => {
 			table: "SplitParticipant",
 			row: { id: "s1", categoryId: "c1", categorySource: "USER" },
 		});
-		const bare = { ...share, categoryId: null, categorySource: null };
 		expect(
 			withSharedLinks(
-				[{ table: "SplitParticipant", id: "s1", row: bare }],
+				[{ table: "SplitParticipant", id: "s1", row: sent }],
 				link ? [link] : [],
 			),
 		).toEqual([{ table: "SplitParticipant", id: "s1", row: share }]);
@@ -44,8 +55,8 @@ describe("P53: the person's links from shared costs", () => {
 				{ table: "Settlement", row: { id: "gone", forgiveEnvelopeId: "e" } },
 			],
 		);
-		expect(first?.row).toEqual({ id: "a", budgetEnvelopeId: null });
-		expect(other?.row).toEqual({ id: "b", forgiveEnvelopeId: null });
+		expect(first?.row).toMatchObject({ id: "a", budgetEnvelopeId: null });
+		expect(other?.row).toMatchObject({ id: "b", forgiveEnvelopeId: null });
 	});
 
 	it("the user row gets its sealed settings and reads as unprotected on the phone", () => {
@@ -60,7 +71,7 @@ describe("P53: the person's links from shared costs", () => {
 			[{ table: "User", row: { id: "u", protectionState: null } }],
 			link ? [link] : [],
 		);
-		expect(row?.row).toEqual({ ...income, protectionState: "OFF" });
+		expect(row?.row).toMatchObject({ ...income, protectionState: "OFF" });
 	});
 
 	it("covers every table that has personal columns", () => {

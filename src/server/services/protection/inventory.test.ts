@@ -204,6 +204,17 @@ describe("P09: the protection inventory", () => {
 				const field = model.fields.find((f) => f.name === column);
 				expect(field && typeOf(field), `${name}.${column}`).toBe(type);
 			}
+			// A phone stores no missing value: a required column that some row comes
+			// without has a fill, and a nullable one needs none.
+			const withheld = [...nullColumnsOf(name), ...Object.keys(spec.own ?? {})];
+			const links = Object.keys(partial[name]?.cleared ?? {});
+			expect(Object.keys(spec.fill ?? {}).sort(), `${name} fill`).toEqual(
+				columnsOf(model)
+					.filter((c) => withheld.includes(c.name) && !links.includes(c.name))
+					.filter((c) => !c.optional)
+					.map((c) => c.name)
+					.sort(),
+			);
 		}
 	});
 });

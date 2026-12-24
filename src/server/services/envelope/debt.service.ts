@@ -31,7 +31,7 @@ import type {
 import { Prisma } from "~prisma";
 import { findPersonalBook } from "./inputs";
 import { forgetMonthViews } from "./month-read";
-import { loadRateRows } from "./rate-book";
+import { loadRateRows } from "./rate-rows.sql";
 import { LIABILITY_TYPES } from "./target-write";
 
 type Tx = Prisma.TransactionClient;

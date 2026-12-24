@@ -21,7 +21,15 @@ export interface SharedRowTable {
 	readonly columns: Readonly<Record<string, ColumnType>>;
 	readonly own?: Readonly<Record<string, ColumnType>>;
 	readonly hidden?: Readonly<Record<string, string>>;
+	/**
+	 * What a phone stores in a required column it was not sent, because its
+	 * tables take no missing value (completeRow). Never on the wire. The
+	 * column's default, or an empty value when it has none.
+	 */
+	readonly fill?: WireRow;
 }
+
+const NO_TIME = "1970-01-01T00:00:00.000Z";
 
 const CONTACT = "Contact details: no figure reads them";
 const ACCOUNT = "Sign-in and account administration: no figure reads it";
@@ -72,6 +80,30 @@ export const SHARED_ROW_TABLES = {
 			consentVersion: ACCOUNT,
 			consentIp: ACCOUNT,
 		},
+		fill: {
+			email: "",
+			emailVerified: false,
+			homeCurrency: "USD",
+			categoryClickBehavior: "toggle",
+			role: "USER",
+			isActive: true,
+			createdAt: NO_TIME,
+			updatedAt: NO_TIME,
+			defaultCurrency: "USD",
+			currencySymbolStyle: "standard",
+			smartCurrencyFormatting: true,
+			defaultPrivacyMode: false,
+			autoAcceptSplits: true,
+			fiscalMonthStartDay: 1,
+			defaultExpenseDateBehavior: "TODAY",
+			defaultRateTypes: {},
+			language: "en",
+			aiMode: "LOCAL",
+			aiImportEnabled: false,
+			// Every row on the phone is open, so the server's code that runs there
+			// answers as for an account whose personal rows it can read.
+			protectionState: "OFF",
+		},
 	},
 	ShadowProfile: {
 		columns: {
@@ -98,6 +130,12 @@ export const SHARED_ROW_TABLES = {
 			magicLinkId: GUEST_ACCESS,
 			sessionToken: GUEST_ACCESS,
 			lastActiveAt: "When someone else last used the app",
+		},
+		fill: {
+			email: "",
+			magicLinkId: "",
+			sessionToken: "",
+			lastActiveAt: NO_TIME,
 		},
 	},
 	Project: {
@@ -134,6 +172,7 @@ export const SHARED_ROW_TABLES = {
 			leftOn: "Date?",
 		},
 		own: { excludeFromAnalytics: "Boolean", budgetRouting: "String" },
+		fill: { excludeFromAnalytics: false, budgetRouting: "CATEGORY" },
 	},
 	BillingPeriod: {
 		columns: {
@@ -189,6 +228,7 @@ export const SHARED_ROW_TABLES = {
 			updatedAt: "DateTime",
 		},
 		own: { hasUnseenChanges: "Boolean" },
+		fill: { hasUnseenChanges: false },
 	},
 	Payment: {
 		columns: {
@@ -308,4 +348,22 @@ export function toSharedRow(
 			...Object.fromEntries(nullColumnsOf(model).map((c) => [c, null])),
 		},
 	};
+}
+
+/**
+ * A received row with every column of its table: what was sent, else the
+ * table's `fill`, else null. The sealed links are laid over it by
+ * shared-links.ts, the one caller.
+ */
+export function completeRow(
+	model: SharedRowModel,
+	row: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+	const fill = sharedRowSpec(model).fill ?? {};
+	return Object.fromEntries(
+		[...readColumnsOf(model), ...nullColumnsOf(model)].map((column) => [
+			column,
+			row[column] ?? fill[column] ?? null,
+		]),
+	);
 }

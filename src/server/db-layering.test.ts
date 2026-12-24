@@ -37,10 +37,10 @@ const HAND_BUILT_CLIENTS: Record<string, string> = {
 };
 
 describe("client layering", () => {
-	it("sets the RLS identity only in db-core.ts and db-tx.ts", () => {
+	it("sets the RLS identity only in db-core.ts and db.sql.ts", () => {
 		expect(filesMatching(/set_config\(\s*'app\.current_user_id'/)).toEqual([
 			"src/server/db-core.ts",
-			"src/server/db-tx.ts",
+			"src/server/db.sql.ts",
 		]);
 	});
 

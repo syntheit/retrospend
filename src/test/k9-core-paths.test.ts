@@ -192,13 +192,9 @@ const FEED = "the vault feed's server side";
 /** Each file with the tags it must have, and why. Keyed by file. */
 const EXPECTED: Readonly<Record<string, Expected>> = {
 	// Shared costs of a protected account.
-	"packages/api-contract/src/protection/shared-links.ts": {
-		tags: ["protection-state"],
-		why: "Writes OFF on the user row the phone's own services read: its rows are open. Reads no state.",
-	},
 	"packages/api-contract/src/protection/shared-rows.ts": {
 		tags: ["protection-state"],
-		why: "Names the column among the ones GET /sync/shared-rows never sends. Reads no state.",
+		why: "Names the column among the ones GET /sync/shared-rows never sends, and the OFF a phone's own copy of the user row holds. Reads no state.",
 	},
 	"apps/mobile/src/features/entry/WhoPanel.tsx": {
 		tags: ["protection-state"],

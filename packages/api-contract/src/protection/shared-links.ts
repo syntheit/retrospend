@@ -13,6 +13,7 @@ import {
 	type SealedColumnsModel,
 } from "./inventory";
 import { toWireRow, type WireRecord } from "./row-wire";
+import { completeRow, type SharedRow } from "./shared-rows";
 
 const SPECS: Readonly<Record<string, SealedColumns>> = SEALED_COLUMNS;
 
@@ -36,28 +37,23 @@ export function sharedLinkOf(
 }
 
 /**
- * Shared rows with the person's links laid over them, ready for the services
- * that run on the phone. This is the only place that does it. A row without a
- * link gets the empty values; a link whose row is not here (the person left
- * the project) is ignored and stays in the vault. Every row on the phone is
- * open, so the user row says protection is off: the services then answer as
- * they do for an account whose personal rows the server can read.
+ * Shared rows as the phone's database loads them: every column of the table,
+ * with the person's links laid over their own rows. This is the only place
+ * that does it. A link record holds a few columns, so it is never loaded by
+ * itself. A row without a link gets the empty values; a link whose row is not
+ * here (the person left the project) is ignored and stays in the vault.
  */
-export function withSharedLinks<
-	R extends { table: string; row: Readonly<Record<string, unknown>> },
->(rows: readonly R[], links: readonly WireRecord[]): R[] {
+export function withSharedLinks<R extends SharedRow>(
+	rows: readonly R[],
+	links: readonly WireRecord[],
+): (Omit<R, "row"> & { row: Record<string, unknown> })[] {
 	const byRow = new Map(links.map((l) => [`${l.table}:${l.row.id}`, l.row]));
-	return rows.map((r) => {
-		const spec = SPECS[r.table];
-		if (!spec) return r;
-		return {
-			...r,
-			row: {
-				...r.row,
-				...spec.cleared,
-				...byRow.get(`${r.table}:${r.row.id}`),
-				...(r.table === "User" && { protectionState: "OFF" }),
-			},
-		};
-	});
+	return rows.map((r) => ({
+		...r,
+		row: {
+			...completeRow(r.table, r.row),
+			...SPECS[r.table]?.cleared,
+			...byRow.get(`${r.table}:${r.row.id}`),
+		},
+	}));
 }
