@@ -3,8 +3,17 @@ import { expect, it } from "vitest";
 import { countUnsent } from "../../src/action-log";
 import { headId, recordId } from "../../src/records";
 import type { Issue, SetAsideRow } from "../../src/types";
+import { wholeRow } from "../fake-db";
 import { balanceOf, books, spend, titles } from "../ledger";
-import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
+import {
+	Crash,
+	type NewWorld,
+	ok,
+	type Phone,
+	p,
+	type SealedRow,
+	type World,
+} from "../world";
 
 type Choice = Extract<Issue, { kind: "set_aside" }>;
 const choices = async (phone: Phone) =>
@@ -43,6 +52,34 @@ async function agree(
 	for (const [stored, byLegs] of Object.values(await books(fresh, opened)))
 		expect(stored).toBe(byLegs);
 	return fresh;
+}
+
+const isOfTransfer = ({ table, row: r }: SealedRow) =>
+	table === "Transfer" || (table === "AccountLeg" && r.transferId !== null);
+/** A dinner somebody else paid, with this person's share. */
+function sharedCost(w: World) {
+	return [
+		wholeRow("SharedTransaction", {
+			id: "dinner",
+			description: "Dinner",
+			amount: "20",
+			currency: "ARS",
+			date: "2026-12-20T12:00:00.000Z",
+			splitMode: "EQUAL",
+			paidByType: "user",
+			paidById: "someone",
+			createdByType: "user",
+			createdById: "someone",
+		}),
+		wholeRow("SplitParticipant", {
+			id: "my-share",
+			transactionId: "dinner",
+			participantType: "user",
+			participantId: w.userId,
+			shareAmount: "10",
+			verificationStatus: "ACCEPTED",
+		}),
+	];
 }
 
 export function restoreSuite(newWorld: NewWorld) {
@@ -522,5 +559,120 @@ export function restoreSuite(newWorld: NewWorld) {
 		const [choice] = await choices(a);
 		await a.store.discard(choice?.id as string);
 		expect(await countUnsent(a.actions)).toBe(0);
+	});
+
+	it("units the budget counts already follow a transfer that is kept, and come back with one that is deleted again", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const counted = async (phone: Phone, id: string) =>
+			(await row(phone, id))?.countedUnits;
+		// Income in cash that the budget counts: 300 of what is there.
+		const leg = recordId(p, w.keys, "AccountLeg", "income");
+		await w.put({
+			[leg]: {
+				table: "AccountLeg",
+				row: {
+					id: "income",
+					userId: w.userId,
+					accountId: w.id.cash,
+					currency: "ARS",
+					amount: "0",
+					homeAmount: null,
+					homeCurrency: null,
+					date: "2026-12-01T00:00:00.000Z",
+					source: "INCOME",
+					transferId: null,
+					expenseId: null,
+					countedUnits: "300",
+					createdAt: "2026-12-01T00:00:00.000Z",
+				},
+			},
+			[recordId(p, w.keys, "AssetAccount", w.id.cash)]: {
+				table: "AssetAccount",
+				row: {
+					...(w.rows.find((r) => r.row.id === w.id.cash)?.row as object),
+					countedUnits: "300",
+				},
+			},
+		});
+		await a.sync();
+		const backup = await w.pulled();
+		await make(a, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "200",
+			counted: "120",
+		});
+		await a.sync();
+		expect(await counted(a, w.id.cash)).toBe("180");
+		await w.restore(backup);
+		await a.sync();
+		expect(await counted(a, w.id.cash)).toBe("300");
+		const [choice] = await choices(a);
+		ok(await a.store.retry(choice?.id as string));
+		await a.sync();
+		expect(await counted(a, w.id.cash)).toBe("180");
+		expect(await counted(a, w.id.bank)).toBe("120");
+		// The other way: undone elsewhere, brought back by a restore, undone again.
+		const there = await w.pulled();
+		const before = await a.rows();
+		await w.put(
+			Object.fromEntries(
+				Object.entries(before)
+					.filter(([, r]) => isOfTransfer(r))
+					.map(([record, { table, row: r }]) => [
+						record,
+						{ table, id: String(r.id), deleted: true },
+					]),
+			),
+		);
+		await a.sync();
+		await w.restore(there);
+		await a.sync();
+		const [again] = await choices(a);
+		expect(new Set(again?.rows.map((r) => r.change))).toEqual(
+			new Set(["removed"]),
+		);
+		ok(await a.store.retry(again?.id as string));
+		await a.sync();
+		expect(await counted(a, w.id.cash)).toBe("300");
+		expect(await counted(a, w.id.bank)).toBe("0");
+	});
+
+	it("the person's own link on a shared cost is a record while it says something, and is kept like any other", async () => {
+		const w = await newWorld();
+		w.shared.push(...sharedCost(w));
+		const [a, b] = await w.phones(2);
+		const id = "my-share";
+		const link = recordId(p, w.keys, "SplitParticipant", id);
+		const linked = (phone: Phone) => phone.read("test.linked", { id });
+		const backup = await w.pulled();
+		ok(await a.do("test.link", { id, categoryId: w.id.red }));
+		await a.sync();
+		await b.sync();
+		expect(await linked(b)).toBe(w.id.red);
+		expect((await b.rows())[link]?.row).toEqual({
+			id,
+			categoryId: w.id.red,
+			categorySource: "USER",
+		});
+		await w.restore(backup);
+		await a.sync();
+		expect(await linked(a)).toBe(null);
+		const [choice] = await choices(a);
+		expect(choice?.rows).toMatchObject([
+			{ table: "SplitParticipant", change: "edited" },
+		]);
+		ok(await a.store.retry(choice?.id as string));
+		await a.sync();
+		await b.sync();
+		expect(await b.issues()).toEqual([]);
+		expect(await linked(b)).toBe(w.id.red);
+		// Taken off, it says nothing any more, and there is no record of it.
+		ok(await a.do("test.link", { id, categoryId: null }));
+		await a.sync();
+		await b.sync();
+		expect(await linked(b)).toBe(null);
+		expect((await b.rows())[link]).toBeUndefined();
 	});
 }

@@ -175,6 +175,12 @@ async function transfer({ db, input, userId, at, id }: Call) {
 			toAccountId: target.id,
 			toAmount: text(amount),
 			toCurrency: target.currency,
+			...(input.counted
+				? {
+						countedFromUnits: text(input.counted),
+						countedToUnits: text(input.counted),
+					}
+				: {}),
 			createdAt: at,
 		},
 	});
@@ -195,6 +201,19 @@ async function transfer({ db, input, userId, at, id }: Call) {
 				createdAt: at,
 			},
 		});
+	// What the budget counts already moves with the money, as the real one does it.
+	for (const [accountId, sign] of [
+		[source.id, "decrement"],
+		[target.id, "increment"],
+	] as const)
+		if (input.counted)
+			await db.assetAccount.update({
+				where: { id: accountId },
+				data: {
+					countedUnits: { [sign]: text(input.counted) },
+					updatedAt: at,
+				},
+			});
 	return { id: transferId };
 }
 
@@ -350,6 +369,23 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 		});
 		return made;
 	},
+	/** The person's own category on their share of a cost others see too. */
+	"test.link": async ({ db, input }) => {
+		await db.splitParticipant.update({
+			where: { id: text(input.id) },
+			data: {
+				categoryId: orNull(input.categoryId),
+				categorySource: input.categoryId ? "USER" : null,
+			},
+		});
+		return {};
+	},
+	"test.linked": async ({ db, input }) =>
+		(
+			await db.splitParticipant.findUniqueOrThrow({
+				where: { id: text(input.id) },
+			})
+		).categoryId,
 	"accounts.create": createAccount,
 	"accounts.updateBalance": updateBalance,
 	"accounts.delete": async ({ db, input }) => {
