@@ -342,13 +342,16 @@ export const fakeHandlers: Handlers = {
 		let n = 0;
 		const client = db.client as PrismaClient;
 		try {
-			const value = await handler({
-				db: client,
-				input: input as Input,
-				userId,
-				at: new Date(at),
-				id: () => uuid(`${seed}:${n++}`),
-			});
+			// One transaction, as the services run theirs.
+			const value = await client.$transaction((tx) =>
+				handler({
+					db: tx as PrismaClient,
+					input: input as Input,
+					userId,
+					at: new Date(at),
+					id: () => uuid(`${seed}:${n++}`),
+				}),
+			);
 			return { ok: true, value };
 		} catch (error) {
 			if (!(error instanceof Refused)) throw error;

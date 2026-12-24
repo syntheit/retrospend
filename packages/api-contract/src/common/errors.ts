@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { VAULT_MAX_WRITES } from "../vault/limits";
 
 /**
  * Stable error codes. Clients branch on `code`, never on `title` or
@@ -224,7 +225,7 @@ export const problemSchema = z
 			description:
 				"On `budget_over_cap`: the most the source envelope holds, in integer minor units of the budget's currency.",
 		}),
-		conflictIds: z.array(z.string()).max(500).optional().meta({
+		conflictIds: z.array(z.string()).max(VAULT_MAX_WRITES).optional().meta({
 			description:
 				"On a vault write conflict: the ids of the records whose base version is stale. Ids only; nothing was stored.",
 		}),

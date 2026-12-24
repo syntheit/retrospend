@@ -2,10 +2,14 @@
  * What a batch of vault writes may contain, checked before any query. The
  * server never opens a record, so this is shape only: the id pattern, the
  * entity range and the sealed record's size and header, the same facts the
- * migration's CHECKs pin (20261116100000_vault_record). Sizes come from
- * @retrospend/crypto, so a format change there fails the unit test with real
+ * migration's CHECKs pin (20261116100000_vault_record). The batch limits are
+ * the contract's; a record's sizes come from @retrospend/crypto, so a format change there fails the unit test with real
  * records before it fails in production.
  */
+import {
+	VAULT_MAX_BATCH_BYTES,
+	VAULT_MAX_WRITES,
+} from "@retrospend/api-contract/vault";
 import {
 	ALGORITHM_XCHACHA20_POLY1305,
 	FORMAT_VERSION,
@@ -30,10 +34,6 @@ export type VaultWrite = {
 	ciphertext: Uint8Array | null;
 };
 
-/** More than a device pushes at once; bounds a request. */
-export const MAX_WRITES = 500;
-/** Ciphertext in one batch. A record may be 1 MiB, so the count alone allows 500 MiB. */
-export const MAX_BATCH_BYTES = 8 * 1024 * 1024;
 /** The AAD allows 0xffff (format.ts recordAad). */
 const MAX_ENTITY = 0xffff;
 /** `version` is a 32-bit column and the write is baseVersion + 1. */
@@ -69,7 +69,7 @@ export function sealedKeyIdHex(bytes: Uint8Array): string {
 
 /** Throws `VaultError("invalid_input")` for anything the table would refuse or a write cannot mean. */
 export function validateVaultWrites(writes: readonly VaultWrite[]): void {
-	if (writes.length > MAX_WRITES) bad();
+	if (writes.length > VAULT_MAX_WRITES) bad();
 	const seen = new Set<string>();
 	let bytes = 0;
 	for (const w of writes) {
@@ -93,5 +93,5 @@ export function validateVaultWrites(writes: readonly VaultWrite[]): void {
 		if (seen.has(w.id)) bad();
 		seen.add(w.id);
 	}
-	if (bytes > MAX_BATCH_BYTES) bad();
+	if (bytes > VAULT_MAX_BATCH_BYTES) bad();
 }

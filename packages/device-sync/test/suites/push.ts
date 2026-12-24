@@ -2,7 +2,10 @@
  * What a phone sends: each action once and whole, through restarts, crashes,
  * lost answers, conflicts and limits.
  */
-import type { VaultWritesDto } from "@retrospend/api-contract/vault";
+import {
+	VAULT_MAX_WRITES,
+	type VaultWritesDto,
+} from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
 import { pullPages } from "../../src/pull";
 import { headId, recordId } from "../../src/records";
@@ -341,44 +344,49 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
-	it("an action is never split across uploads, and one too large for an upload is refused with a clear code", async () => {
+	/** Rows of almost 1 MB: 27 fit in an upload. */
+	const LONG = "x".repeat(900_000);
+
+	it("an action is never split across uploads, and one just above what an upload holds is refused with a clear code", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const load = (count: number, first: string, note?: string) =>
 			a.do("imports.confirm", { count, first, note });
-		ok(await load(300, "one"));
-		ok(await load(300, "two"));
+		ok(await load(15, "one", LONG));
+		ok(await load(15, "two", LONG));
 		const sizes: number[] = [];
 		a.faults.writes = async (batch) => {
 			sizes.push(batch.writes.length);
 			return w.vault.writes(batch);
 		};
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 2 });
-		expect(sizes).toEqual([301, 301]);
+		expect(sizes).toEqual([16, 16]);
 		const tooLarge = { ok: false, error: { code: "too_large", status: 413 } };
-		expect(await load(500, "many")).toEqual(tooLarge);
-		expect(await load(9, "long", "x".repeat(1_000_000))).toEqual(tooLarge);
+		expect(await load(28, "wide", LONG)).toEqual(tooLarge);
 		expect(await load(1, "longer", "x".repeat(1_100_000))).toEqual(tooLarge);
-		expect(await a.sync()).toMatchObject({ sent: 0, issues: 0 });
-	});
+		// The head is a write too.
+		expect(await load(VAULT_MAX_WRITES, "many")).toEqual(tooLarge);
+		ok(await load(VAULT_MAX_WRITES - 1, "most"));
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
+		expect(sizes).toEqual([16, 16, VAULT_MAX_WRITES]);
+	}, 60_000);
 
 	it("an action that grew past an upload on newer rows is listed, and the ones after it still go", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
-		const big = ok(await a.do("imports.confirm", { count: 499, first: "row" }));
-		expect(big).toEqual({ count: 499 });
+		ok(await a.do("imports.confirm", { count: 2, first: "row", note: LONG }));
 		ok(await a.store.write(spend(w, "Tea", "50")));
 		// The stored action asks for more now, as one over newer rows can.
 		const [key = ""] = await a.actions.keys("action:");
 		const stored = (await a.actions.get(key)) as string;
-		await a.actions.set(key, stored.replace('"count":499', '"count":500'));
+		await a.actions.set(key, stored.replace('"count":2', '"count":28'));
 		await a.restart();
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 1 });
 		expect(await a.issues()).toMatchObject([
 			{
 				kind: "refused",
 				error: { code: "too_large" },
-				action: { input: { count: 500 } },
+				action: { input: { count: 28 } },
 			},
 		]);
 		expect(await cash(w, await w.fresh())).toBe("950");

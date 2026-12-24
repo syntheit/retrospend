@@ -117,7 +117,11 @@ export function recordAad(ctx: RecordContext, header: Uint8Array): string {
 	].join("|");
 }
 
+/** Text that JSON writes as it is: printable ASCII without a quote or backslash. */
+const PLAIN = /^[\x20\x21\x23-\x5b\x5d-\x7e]*$/;
+
 function quote(text: string): string {
+	if (PLAIN.test(text)) return `"${text}"`;
 	let out = '"';
 	for (let i = 0; i < text.length; i++) {
 		const code = text.charCodeAt(i);

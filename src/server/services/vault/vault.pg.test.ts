@@ -593,22 +593,22 @@ describe("isolation", () => {
 });
 
 describe("byte caps", () => {
-	it("refuses a batch over 8 MiB of ciphertext and stores none of it", async () => {
+	it("refuses a batch over 24 MiB of ciphertext and stores none of it", async () => {
 		const u = await newUser();
 		const big = (id: string) =>
 			u.put(id, 0, { record: { pad: "x".repeat(1_040_000) } });
-		const nine = Array.from({ length: 9 }, (_, i) => big(`b${i}`));
+		const over = Array.from({ length: 25 }, (_, i) => big(`b${i}`));
 		expect(
-			nine.reduce((n, w) => n + (w.ciphertext?.length ?? 0), 0),
-		).toBeGreaterThan(8 * 1024 * 1024);
-		expect(await outcome(u.apply(nine))).toEqual({
+			over.reduce((n, w) => n + (w.ciphertext?.length ?? 0), 0),
+		).toBeGreaterThan(24 * 1024 * 1024);
+		expect(await outcome(u.apply(over))).toEqual({
 			code: "invalid_input",
 			ids: [],
 		});
 		expect(await vaultRowsOf(u.id)).toEqual([]);
-		// Seven of them (about 7.3 MB) are inside the cap.
-		await u.apply(nine.slice(0, 7));
-		expect((await vaultRowsOf(u.id)).length).toBe(7);
+		// Twenty-four of them (about 25.0 MB) are inside the cap.
+		await u.apply(over.slice(0, 24));
+		expect((await vaultRowsOf(u.id)).length).toBe(24);
 	}, 60_000);
 
 	it("a page stops once the bytes before a row reach the cap, always keeps one row, and says more remain", async () => {
