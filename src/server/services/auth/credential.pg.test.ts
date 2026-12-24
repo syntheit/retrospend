@@ -20,6 +20,7 @@ import {
 	sessionFor,
 	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
+import { PASSWORD_CHECKING_PATHS } from "~/server/better-auth/password-tries";
 import {
 	accepts,
 	authPost,
@@ -355,6 +356,20 @@ describe("moving an old account", () => {
 		expect(log.map((l) => l.metadata)).toEqual([{ reason: "sign_in_moved" }]);
 	});
 
+	it("refuses a credential that was not made from that password, and changes nothing", async () => {
+		const a = await oldAccount();
+		const row = await stored(a.id);
+		for (const newPassword of [
+			(await deriveCredential(NEW_PASSWORD)).text,
+			madeCredential().text,
+		])
+			expect(await refusal(move(a.id, { newPassword }))).toBe(
+				"credential_mismatch",
+			);
+		expect(await stored(a.id)).toBe(row);
+		expect(await accepts(a.email, PASSWORD)).toBe(true);
+	});
+
 	it("refuses a wrong password, and counts it as a try", async () => {
 		stayInWindow(TRIES_WINDOW_MS);
 		const a = await oldAccount();
@@ -396,6 +411,7 @@ describe("moving an old account", () => {
 	it("does not overwrite a password that was reset meanwhile", async () => {
 		const a = await oldAccount();
 		const reset = await oldCredential(NEW_PASSWORD);
+		const { text } = await deriveCredential(PASSWORD);
 		const outcome = await holdCredentialLock(
 			a.id,
 			async (tx) => {
@@ -404,7 +420,7 @@ describe("moving an old account", () => {
 					data: { password: reset },
 				});
 			},
-			() => refusal(move(a.id)),
+			() => refusal(move(a.id, { newPassword: text })),
 		);
 		expect(outcome).toBe("CONFLICT");
 		expect(await stored(a.id)).toBe(reset);
@@ -494,6 +510,28 @@ describe("better-auth's own password checks", () => {
 			expect((await on(wrong)).status).toBe(400);
 			expect((await on(right)).status).toBe(200);
 		}
+	});
+
+	it("the two-factor routes name typed text on a moved account, and spend no try on it", async () => {
+		stayInWindow(TRIES_WINDOW_MS);
+		const a = await movedAccount();
+		const cookie = await webCookieFor(a.id);
+		for (const path of PASSWORD_CHECKING_PATHS) {
+			const res = await authPost(path, { password: PASSWORD }, cookie);
+			expect(res.status, path).toBe(400);
+			expect(await res.json(), path).toMatchObject({
+				code: "typed_password_refused",
+			});
+		}
+		// Five more would have used up the session's tries.
+		for (let i = 0; i < 5; i++)
+			await authPost("/two-factor/enable", { password: PASSWORD }, cookie);
+		const right = await authPost(
+			"/two-factor/enable",
+			{ password: a.secret },
+			cookie,
+		);
+		expect(right.status).toBe(200);
 	});
 });
 

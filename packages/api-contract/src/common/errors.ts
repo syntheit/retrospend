@@ -31,6 +31,9 @@ export const PROBLEM_STATUS = {
 	// carried typed text. Not a wrong password, and no try is spent: the client
 	// derives (POST /auth/prelogin) and sends the secret.
 	typed_password_refused: 400,
+	// The web's move of an account to the derived sign-in: the credential was
+	// not derived from the password beside it. Nothing changed.
+	credential_mismatch: 400,
 	// Turning on Advanced protection for an account that still signs in with
 	// the typed password. The person signs in once on the web, which moves it.
 	account_not_moved: 409,

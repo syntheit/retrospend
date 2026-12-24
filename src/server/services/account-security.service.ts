@@ -11,17 +11,10 @@ import { MOBILE_CLIENT_ID } from "~/server/api/v1/scopes";
 import { db } from "~/server/db";
 import { consumeRateLimit } from "./api-v1/rate-limit.service";
 import {
-	hasKeySet,
-	lockCredential,
-	ProtectedPasswordError,
-	endSessions,
-	type ResetBy,
-	settleKeysForReset,
-	swapCredentialHash,
-} from "./protection-keys/password-writes";
-import {
+	CredentialMismatchError,
 	checkNewPassword,
 	formOf,
+	isCredentialOf,
 	newCredential,
 	refuseTypedText,
 	type StoredCredential,
@@ -33,6 +26,15 @@ import {
 	PLAIN_RESET_ORIGINS,
 	spendResetToken,
 } from "./auth/reset-tokens";
+import {
+	endSessions,
+	hasKeySet,
+	lockCredential,
+	ProtectedPasswordError,
+	type ResetBy,
+	settleKeysForReset,
+	swapCredentialHash,
+} from "./protection-keys/password-writes";
 
 /**
  * A wrong current password is what a stolen session can try, so every try
@@ -211,8 +213,10 @@ const alreadyMoved = () =>
  * Moves an account that signs in with typed text to the derived form, with the
  * password it has: the web calls it right after a sign-in, with what was typed
  * and the credential text it derived from it. Nobody is signed out and no reset
- * link is dropped, since the password is the same. A wrong password costs a
- * try; a keyed account, one that has moved and a malformed credential cost none.
+ * link is dropped, since the password is the same: the server derives it once
+ * more and refuses a credential of another one (`credential_mismatch`), which
+ * would lock the person out. A wrong password costs a try; a keyed account, one
+ * that has moved and a malformed credential cost none.
  */
 export async function moveOwnSignIn(input: {
 	userId: string;
@@ -236,6 +240,8 @@ export async function moveOwnSignIn(input: {
 			code: "BAD_REQUEST",
 			message: WRONG_PASSWORD_MESSAGE,
 		});
+	if (!(await isCredentialOf(input.newPassword, input.currentPassword)))
+		throw new CredentialMismatchError();
 	const hashed = await newCredential(input.newPassword, "change");
 	await db.$transaction(async (tx) => {
 		const swapped = await swapCredentialHash(tx, {
@@ -270,12 +276,14 @@ export async function moveOwnSignIn(input: {
  * everything back), and every other pending link of the user goes with the
  * reset. Without a credential account the email reset still ends the
  * sessions (`continue`); the admin reset answers not found and changes nothing.
+ * `auditReason` writes the audit entry in the same transaction.
  */
 export async function resetPasswordHash(input: {
 	userId: string;
 	hashed: StoredCredential;
 	by: ResetBy;
 	token?: string;
+	auditReason?: "owner_script";
 	whenNoCredential: "continue" | "not_found";
 }): Promise<void> {
 	await db.$transaction(async (tx) => {
@@ -303,6 +311,14 @@ export async function resetPasswordHash(input: {
 		}
 		await endSessions(tx, input.userId, { endAll: true });
 		await deleteUserResetTokens(tx, input.userId);
+		if (input.auditReason)
+			await tx.eventLog.create({
+				data: {
+					eventType: "PASSWORD_RESET",
+					userId: input.userId,
+					metadata: { reason: input.auditReason },
+				},
+			});
 	});
 }
 

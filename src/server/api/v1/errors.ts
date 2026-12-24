@@ -21,6 +21,7 @@ const TITLES: Record<ProblemCode, string> = {
 	session_not_fresh: "Sign in again to do this",
 	wrong_password: "Current password is incorrect",
 	typed_password_refused: "Send the derived sign-in secret",
+	credential_mismatch: "The credential does not match the password",
 	account_not_moved: "Sign in once on the web first",
 	two_factor_required: "Two-factor code required",
 	wrong_two_factor_code: "Two-factor code is incorrect",

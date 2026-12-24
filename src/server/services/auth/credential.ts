@@ -122,6 +122,32 @@ export async function serverMadeCredential(
 }
 
 /**
+ * Whether `text` is the credential of this very password, derived here from the
+ * text's own salt and strength (it blocks the thread like the above). The move
+ * of an old account has both at hand; nothing else ever does.
+ */
+export async function isCredentialOf(
+	text: string,
+	password: string,
+): Promise<boolean> {
+	const credential = parseCredentialText(text);
+	if (!credential) return false;
+	const { kdf, secret } = credential;
+	const own = await deriveSignInSecret({ primitives }, password, kdf);
+	return timingSafeEqual(hashSecret(own), hashSecret(secret));
+}
+
+/** The credential text sent to move an account is not the one of its password. Clients see `credential_mismatch`. */
+export class CredentialMismatchError extends TRPCError {
+	constructor() {
+		super({
+			code: "BAD_REQUEST",
+			message: "The new credential does not match the password",
+		});
+	}
+}
+
+/**
  * Typed text came for an account that signs in with a derived secret. Not a
  * wrong password: clients see `typed_password_refused`, and no try is spent.
  */
