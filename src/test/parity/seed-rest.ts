@@ -185,7 +185,7 @@ async function seedBookRest(ledger: ParityLedger): Promise<void> {
 			id: randomUUID(),
 			bookId,
 			month: 202702,
-			lines: [{ envelopeId: a, minor: 1200 }],
+			lines: [{ envelopeId: a, amountMinor: 1200 }],
 			createdById: userId,
 		},
 	});

@@ -10,11 +10,11 @@ import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asMobile } from "~/server/api/v1/core/__tests__/harness";
 import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
+import { seedUser } from "~/server/services/envelope/__tests__/pg-fixture";
 import { exportAccountZip } from "~/server/services/export/account-zip";
 import {
 	addKeys,
 	cleanUpKeys,
-	type FullAccount,
 	fullAccount,
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
@@ -98,9 +98,16 @@ const stateOf = async (userId: string) =>
 
 let worlds = 100;
 /** An account and one phone of it, signed in. */
-async function world(options?: { recovery?: boolean }) {
-	const account: FullAccount = await fullAccount();
-	const { userId } = account.ledger;
+async function world({
+	bare,
+	...options
+}: {
+	recovery?: boolean;
+	/** Somebody who never made a budget and has nothing yet. */
+	bare?: boolean;
+} = {}) {
+	const full = bare ? null : await fullAccount();
+	const userId = full?.ledger.userId ?? (await seedUser()).user.id;
 	await addKeys(userId, options);
 	const session = {
 		headers: { ...(await asMobile(userId)), ...ipFor(++worlds) } as Record<
@@ -133,7 +140,7 @@ async function world(options?: { recovery?: boolean }) {
 			...over,
 		}) satisfies SwitchParts;
 	return {
-		account,
+		bobId: full?.ledger.bobId,
 		userId,
 		/** The person signed in again. */
 		async signInAgain() {
@@ -247,6 +254,40 @@ describe("turning on", () => {
 		expect(named).toEqual(
 			expect.arrayContaining(["budget.month", "accounts.netWorth"]),
 		);
+		expect(await stateOf(w.userId)).toBe("OFF");
+	}, 240_000);
+
+	it("an account with no budget and no entries turns on too", async () => {
+		const w = await world({ bare: true });
+		expect(await w.on()).toEqual({ ok: true });
+	}, 240_000);
+
+	it("two failures are not equal figures: a route that fails on both sides is named", async () => {
+		const w = await world();
+		const { handlers } = device;
+		const broken = "budget.history";
+		const host = await hostFor({
+			...w.input,
+			bundle: {
+				...device,
+				handlers: {
+					run: async (db, call) =>
+						call.route.join(".") === broken
+							? { ok: false, error: { code: "internal", status: 500 } }
+							: handlers.run(db, call),
+				},
+			},
+		});
+		const api = clientOver(async (path, input, options) => {
+			if (path.join(".") === broken)
+				throw Object.assign(new Error("x"), { status: 500, code: "internal" });
+			return callOn(w.input.api)(path, input, options);
+		});
+		expect(await w.on({ host, api })).toEqual({
+			ok: false,
+			reason: "figures_differ",
+			detail: broken,
+		});
 		expect(await stateOf(w.userId)).toBe("OFF");
 	}, 240_000);
 
@@ -388,7 +429,7 @@ describe("turning on", () => {
 
 	it("says when a budget shared with someone else stands in the way", async () => {
 		const w = await world();
-		const { bobId } = w.account.ledger;
+		const bobId = w.bobId as string;
 		await adminDb.budgetBook.create({
 			data: {
 				createdById: bobId,

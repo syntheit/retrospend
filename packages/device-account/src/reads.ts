@@ -2,6 +2,7 @@
 // from the person's own rows, so the phone's answers over the sealed copy can
 // be held against the server's. reads.test.ts fails on a personal route that
 // is neither here nor excused.
+import { BUDGET_REASON_OF } from "@retrospend/api-contract/errors";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { dayKey } from "@retrospend/domain/time-zone";
 
@@ -10,6 +11,8 @@ export interface Read {
 	input?: unknown;
 	/** Fields of the answer that are no figure, with the reason beside the read. */
 	leaveOut?: readonly string[];
+	/** The code both sides may refuse it with, for this person. */
+	refused?: string;
 }
 
 /** Personal GET routes that are not compared, and why. */
@@ -17,6 +20,33 @@ export const NOT_COMPARED: Readonly<Record<string, string>> = {
 	"currencies.rateSeries":
 		"A chart of public rates, whose history the phone does not hold",
 };
+
+/** Routes that read a budget and refuse a person who has none. */
+const NEEDS_BUDGET: ReadonlySet<string> = new Set([
+	"budget.bankCheck",
+	"budget.drafts",
+	"budget.fillFromTargets",
+	"budget.history",
+	"budget.payoffPlan",
+	"budget.payoffProjection",
+	"budget.planCost",
+	"budget.planFill",
+	"budget.rules",
+	"budget.year",
+]);
+/** The one that helps to start a budget and refuses a person who has one. */
+const NEEDS_NO_BUDGET = "budget.setupPreset";
+
+/**
+ * The refusal that is the right answer for this person, if any. Every other
+ * one fails the check even when both sides give it: two failures are not two
+ * equal figures.
+ */
+function refusalOf(route: string, hasBudget: boolean): string | undefined {
+	if (hasBudget)
+		return route === NEEDS_NO_BUDGET ? BUDGET_REASON_OF.BOOK_EXISTS : undefined;
+	return NEEDS_BUDGET.has(route) ? BUDGET_REASON_OF.NO_BOOK : undefined;
+}
 
 const MONTHS_BACK = 3;
 const SOME = 3;
@@ -64,7 +94,7 @@ export function personalReads(
 			rows.map((r) => ({ id: r.id })),
 		);
 
-	return [
+	const reads: Read[] = [
 		...[
 			"accounts.defaults",
 			"accounts.export",
@@ -195,4 +225,9 @@ export function personalReads(
 			})),
 		),
 	];
+	const hasBudget = of("BudgetBook").length > 0;
+	return reads.map((read) => {
+		const refused = refusalOf(read.route, hasBudget);
+		return refused ? { ...read, refused } : read;
+	});
 }

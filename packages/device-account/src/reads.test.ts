@@ -66,3 +66,19 @@ it("takes the newest rows and one of each kind, and the months across a new year
 		)?.input,
 	).toEqual({ to: "2026-01-14" });
 });
+
+it("expects a refusal only where this person's own budget, or having none, explains it", () => {
+	const refused = (given: WireRecord[]) =>
+		new Map(
+			personalReads(given, NOW, "UTC").flatMap((r) =>
+				r.refused ? [[r.route, r.refused]] : [],
+			),
+		);
+	expect(refused([...rows, row("BudgetBook", {})])).toEqual(
+		new Map([["budget.setupPreset", "budget_book_exists"]]),
+	);
+	const none = refused(rows);
+	expect(none.has("budget.setupPreset")).toBe(false);
+	expect(none.get("budget.history")).toBe("budget_no_book");
+	expect(none.has("accounts.netWorth")).toBe(false);
+});

@@ -292,8 +292,11 @@ async function run(
 
 // ── On ────────────────────────────────────────────────────────────────────
 
-/** An answer as a screen gets it, or the refusal's code. */
+/** An answer as a screen gets it, or the refusal's reason. */
 type Answer = { value: unknown } | { refused: string };
+/** The stable reason where a refusal has one: a budget's come under a general code. */
+const reasonOf = (code: string, data: unknown): string =>
+	(data as { reason?: string } | undefined)?.reason ?? code;
 
 async function askServer(
 	{ api, timed }: SwitchParts,
@@ -305,12 +308,13 @@ async function askServer(
 		);
 		return { value };
 	} catch (error) {
-		const { status, code } = (error ?? {}) as {
+		const { status, code, data } = (error ?? {}) as {
 			status?: number;
 			code?: string;
+			data?: unknown;
 		};
 		if (status === undefined || status === 401 || status === 429) throw error;
-		return { refused: code ?? String(status) };
+		return { refused: reasonOf(code ?? String(status), data) };
 	}
 }
 async function askPhone(
@@ -320,8 +324,11 @@ async function askPhone(
 	const outcome = await store.read({ route: route.split("."), input });
 	return outcome.ok
 		? { value: outcome.value }
-		: { refused: outcome.error.code };
+		: { refused: reasonOf(outcome.error.code, outcome.error.data) };
 }
+/** A failure is no figure to compare, unless this person is refused it rightly. */
+const isFigure = (answer: Answer, { refused }: Read): boolean =>
+	!("refused" in answer) || answer.refused === refused;
 function printOf(answer: Answer, { leaveOut = [] }: Read): string {
 	const plain = JSON.parse(JSON.stringify(answer));
 	for (const field of leaveOut) delete plain.value?.[field];
@@ -360,8 +367,12 @@ async function differing(
 		const wrong: Read[] = [];
 		for (const [i, read] of some.entries()) {
 			report(parts, "verifying", at(i), reads.length);
-			const theirs = printOf(await askServer(parts, read), read);
-			if (theirs !== printOf(await askPhone(store, read), read))
+			const theirs = await askServer(parts, read);
+			const mine = await askPhone(store, read);
+			if (
+				!isFigure(theirs, read) ||
+				printOf(theirs, read) !== printOf(mine, read)
+			)
 				wrong.push(read);
 		}
 		return wrong;
