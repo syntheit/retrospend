@@ -326,8 +326,13 @@ function shape({ summary, ...rest }: Answers): unknown {
 		if (v === null || typeof v !== "object") return v;
 		return Object.fromEntries(
 			Object.entries(v)
-				.map(([k, x]) => [k, inOrder(x)] as const)
-				.sort(([a], [b]) => (a < b ? -1 : 1)),
+				// Which envelope each category is in, by the category's id.
+				.map(([k, x]) =>
+					k === "links"
+						? [k, Object.values(x as object).sort()]
+						: [k, inOrder(x)],
+				)
+				.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
 		);
 	};
 	const all = JSON.parse(text, (key, v) =>

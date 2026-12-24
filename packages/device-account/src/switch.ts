@@ -13,16 +13,12 @@ import {
 	isRecordModel,
 	recordSpec,
 } from "@retrospend/api-contract/protection-inventory";
-import {
-	type WireRecord,
-	WireValueError,
-} from "@retrospend/api-contract/protection-rows";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
 import {
 	type Confirmed,
 	type Issue,
 	type ProtectedStore,
-	UploadError,
 	uploadAll,
 } from "@retrospend/device-sync";
 import type { Marker, MarkerStore } from "./durable-part";
@@ -79,12 +75,21 @@ function resultOf(error: unknown): Refused {
 	};
 	const reason = code && REASONS[code];
 	if (reason) return new Stop(reason).result;
-	const ours = error instanceof UploadError || error instanceof WireValueError;
-	// A call that got no answer has no status.
-	return status === undefined && !ours
+	return status === undefined && NO_ANSWER.has(code ?? name ?? "")
 		? new Stop("offline").result
 		: new Stop("failed", code ?? name).result;
 }
+/**
+ * How a call that got no answer fails: fetch's own error, device-sync's
+ * wrapping of one, and the app's time limit (withTimeout). Anything else
+ * without a status is a mistake of ours and must not read as a lost connection.
+ */
+const NO_ANSWER: ReadonlySet<string> = new Set([
+	"TypeError",
+	"AbortError",
+	"VaultFailure",
+	"unavailable",
+]);
 
 const EXPORT_PAGE = 1000;
 const STAGED_PAGE = 250;
@@ -230,7 +235,7 @@ async function run(
 	} catch (error) {
 		await marker.set(null);
 		const result = resultOf(error);
-		// "Offline" may hide a mistake of ours: the name tells them apart.
+		// A TypeError may also be a mistake of ours: the log tells which step it was.
 		if (!(error instanceof Stop))
 			parts.host.warn(
 				`Turning protection ${flow} stopped: ${result.reason}`,

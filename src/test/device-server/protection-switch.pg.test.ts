@@ -438,10 +438,23 @@ describe("turning off, and the export", () => {
 		};
 		expect(filename).toBe(w.before.export.filename);
 		const mine = await textOf(base64);
-		const theirs = await textOf(w.before.export.bytes);
-		expect(Object.keys(mine).sort()).toEqual(Object.keys(theirs).sort());
+		const {
+			"user_profile.csv": profile,
+			// Kept in the clear on the server, so no phone holds them.
+			"invite_codes.csv": _codes,
+			"notification_preferences.csv": _notices,
+			...theirs
+		} = await textOf(w.before.export.bytes);
+		const { "user_profile.csv": myProfile, ...files } = mine;
+		expect(Object.keys(files).sort()).toEqual(Object.keys(theirs).sort());
 		for (const name of Object.keys(theirs))
-			expect(mine[name], name).toBe(theirs[name]);
+			expect(files[name], name).toBe(theirs[name]);
+		// The address and the role stay on the server too.
+		const [header, values] = [profile, myProfile].map((csv) =>
+			(csv ?? "").split("\n"),
+		);
+		expect(values?.[0]).toBe(header?.[0]);
+		expect(values?.[1]).toContain(w.userId);
 		expect(mine["expenses.csv"]?.split("\n").length).toBeGreaterThan(60);
 	}, 240_000);
 

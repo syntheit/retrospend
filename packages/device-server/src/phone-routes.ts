@@ -131,10 +131,19 @@ async function links(
 	};
 }
 
-/** Everything the account holds as a zip of CSV files, made by the server's own export. It writes nothing. */
+/** Two tables of the server's export that stay in plain sight there, and no phone holds: its copy has no file for them. */
+const NOT_HERE = { findMany: async () => [] };
+const ON_SERVER: Readonly<Record<string, unknown>> = {
+	inviteCode: NOT_HERE,
+	notificationPreference: NOT_HERE,
+};
+
+/** Everything the phone holds of the account as a zip of CSV files, made by the server's own export. It writes nothing. */
 async function exportZip({ db, principal, timeZone }: V1User) {
 	const { bytes, filename } = await exportAccountZip(
-		db,
+		new Proxy(db, {
+			get: (rows, key) => ON_SERVER[key as string] ?? Reflect.get(rows, key),
+		}),
 		principal.userId,
 		timeZone,
 	);
