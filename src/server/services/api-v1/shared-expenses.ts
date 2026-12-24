@@ -112,7 +112,10 @@ function updateInput(
 		amount: exactAmount(body.amount, body.currency),
 		currency: body.currency,
 		description: body.description,
-		categoryId: body.categoryId ?? null,
+		// Left out clears it. A protected caller is not shown the category (it is
+		// another person's) and may not name one, so for them left out keeps it.
+		categoryId:
+			body.categoryId ?? (caller.principal.protected ? undefined : null),
 		date: parseDateOnlyIn(body.date, caller.timeZone),
 		paidBy: refOf(body.paidBy),
 		// Left out: the service keeps the people and splits a new amount again.

@@ -157,7 +157,7 @@ const status = async (
 
 const ref = (id: string) => ({ type: "user" as const, id });
 
-describe("P32: shared costs of a protected account", () => {
+describe("shared costs of a protected account", () => {
 	let me: string;
 	let bob: string;
 	let bobHeaders: Record<string, string>;
@@ -254,7 +254,7 @@ describe("P32: shared costs of a protected account", () => {
 		await ann("POST", "/corrections/undo", { token: asked.undo });
 	});
 
-	it("P32: refuses the caller's own category or envelope on a shared row", async () => {
+	it("refuses the caller's own category or envelope on a shared row", async () => {
 		// The rows are gone and nothing can bring one back, so an id the phone
 		// still knows names nothing: the write is refused and stores nothing.
 		const own = randomUUID();
@@ -280,6 +280,139 @@ describe("P32: shared costs of a protected account", () => {
 		expect(
 			await status(headers, "POST", "/budget/project-routing", {}),
 		).toMatchObject({ status: 403, body: { code: "protected_account" } });
+	});
+
+	/** Bob's project with these people as editors, and his expense in it with Ann. */
+	const bobsProject = async (editors: string[]) =>
+		(
+			await fixtureDb.project.create({
+				data: {
+					name: "Shared flat",
+					createdById: bob,
+					participants: {
+						create: [bob, ...editors].map((id) => ({
+							participantType: "user" as const,
+							participantId: id,
+							role: id === bob ? ("ORGANIZER" as const) : ("EDITOR" as const),
+						})),
+					},
+				},
+			})
+		).id;
+	const stored = (id: string) =>
+		adminDb.sharedTransaction.findUniqueOrThrow({
+			where: { id },
+			include: { splitParticipants: true },
+		});
+
+	it("P32: an edit by a protected editor keeps another member's categories", async () => {
+		const projectId = await bobsProject([me]);
+		const id = await theirDinner(bob, bobCategory);
+		await adminDb.sharedTransaction.update({
+			where: { id },
+			data: { projectId },
+		});
+		const bobsShare = { transactionId: id, participantId: bob };
+		await adminDb.splitParticipant.updateMany({
+			where: bobsShare,
+			data: { categoryId: bobCategory, categorySource: "USER" },
+		});
+		const shareOf = async () =>
+			(await stored(id)).splitParticipants.find((p) => p.participantId === bob);
+		const was = await shareOf();
+		const edit = {
+			...dinner({ projectId }),
+			id: undefined,
+			paidBy: ref(bob),
+			description: "Renamed",
+		};
+		await ann("POST", `/shared-expenses/${id}/preview`, edit);
+		await ann("PUT", `/shared-expenses/${id}`, edit);
+		expect(await stored(id)).toMatchObject({
+			description: "Renamed",
+			categoryId: bobCategory,
+		});
+		// A new amount writes every share again.
+		await ann("PUT", `/shared-expenses/${id}`, { ...edit, amount: "50.00" });
+		expect((await stored(id)).categoryId).toBe(bobCategory);
+		expect(await shareOf()).toMatchObject({
+			id: was?.id,
+			categoryId: bobCategory,
+			categorySource: "USER",
+		});
+		expect((await shareOf())?.shareAmount.toString()).toBe("25");
+		// Bob is not protected: left out still clears it for him.
+		expect(
+			(await status(bobHeaders, "PUT", `/shared-expenses/${id}`, edit)).status,
+		).toBe(200);
+		expect((await stored(id)).categoryId).toBeNull();
+	});
+
+	it("P32: undoes an edit made before protection without the category that is gone", async () => {
+		const cleo = (await createTestUser()).user.id;
+		const cleoHeaders = await asMobile(cleo);
+		const projectId = await bobsProject([cleo]);
+		const own = (
+			await fixtureDb.category.create({
+				data: { userId: cleo, name: "Private", color: "blue" },
+			})
+		).id;
+		const body = {
+			...dinner({ projectId }),
+			id: undefined,
+			paidBy: ref(cleo),
+			splitWith: [ref(cleo), ref(bob)],
+			categoryId: own,
+		};
+		// One she edits herself, one Bob edits: both undo tokens name her category.
+		const undos: [string, Record<string, string>, string][] = [];
+		for (const editor of [cleoHeaders, bobHeaders]) {
+			const made = await status(cleoHeaders, "POST", "/shared-expenses", body);
+			const id = made.body.id as string;
+			const edited = await status(editor, "PUT", `/shared-expenses/${id}`, {
+				...body,
+				description: "Edited",
+			});
+			expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+			undos.push([id, editor, edited.body.undo]);
+		}
+		await adminDb.category.delete({ where: { id: own } });
+		await adminDb.user.update({
+			where: { id: cleo },
+			data: { protectionState: "ON" },
+		});
+		for (const [id, editor, token] of undos) {
+			for (const path of ["/shared-expenses/undo/preview", "/shared-expenses/undo"])
+				if (path.endsWith("undo") || editor === bobHeaders) {
+					const done = await status(editor, "POST", path, { token });
+					expect(done.status, JSON.stringify(done.body)).toBe(200);
+				}
+			expect(await stored(id)).toMatchObject({
+				description: "Dinner",
+				categoryId: null,
+			});
+		}
+	});
+
+	it("writes no share category and no envelope to the shared history", async () => {
+		const id = await theirDinner(bob, bobCategory);
+		await adminDb.splitParticipant.updateMany({
+			where: { transactionId: id, participantId: bob },
+			data: { categoryId: bobCategory, categorySource: "USER" },
+		});
+		const gone = await status(bobHeaders, "DELETE", `/shared-expenses/${id}`, {
+			confirmUnsettled: true,
+		});
+		expect(gone.status, JSON.stringify(gone.body)).toBe(200);
+		const entry = await adminDb.auditLogEntry.findFirstOrThrow({
+			where: { targetId: id, action: "DELETED" },
+		});
+		const { splitParticipants } = entry.changes as Body;
+		expect(splitParticipants).toHaveLength(2);
+		for (const share of splitParticipants) {
+			expect(share).not.toHaveProperty("categoryId");
+			expect(share).not.toHaveProperty("categorySource");
+		}
 	});
 
 	it("P32: shows people and what is owed, and remembers a new person", async () => {
@@ -345,6 +478,11 @@ describe("P32: shared costs of a protected account", () => {
 		await ann("POST", "/budget/forgive/preview", input);
 		const done = await ann("POST", "/budget/forgive", input);
 		expect(done.result).toMatchObject({ charged: null, envelopeId: null });
+		const logged = await adminDb.auditLogEntry.findFirstOrThrow({
+			where: { action: "FORGIVEN", actorId: me },
+		});
+		expect(logged.changes).toMatchObject({ paymentId: input.id });
+		expect(logged.changes).not.toHaveProperty("envelopeId");
 		await ann("POST", "/budget/undo/preview", { token: done.undo });
 		await ann("POST", "/budget/undo", { token: done.undo });
 		const stored = () => adminDb.payment.count({ where: { id: input.id } });
@@ -417,7 +555,9 @@ describe("P32: shared costs of a protected account", () => {
 
 		await ann("POST", "/shared-expenses", dinner({ projectId: made.id }));
 		expect((await ann("GET", path)).name).toBe("Trip");
-		expect((await ann("GET", "/projects")).items).toHaveLength(1);
+		expect(
+			(await ann("GET", "/projects")).items.map((p: Body) => p.id),
+		).toContain(made.id);
 		await ann("GET", `${path}/summary`);
 		await ann("GET", `${path}/settle-all/plan`);
 		await ann("POST", `${path}/settle-all/preview`);

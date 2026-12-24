@@ -1,5 +1,8 @@
 /**
- * P33: own shares count on the phone as they did on the server. An account is
+ * Not yet P33 or P53: no phone code calls withSharedLinks, so this proves the
+ * rows and the overlay, not the app.
+ *
+ * Own shares count on the phone as they did on the server. An account is
  * seeded with rows everywhere (parity ledger plus seed-rest), then taken apart
  * the way protection does: its personal rows in wire form, its shared rows as
  * GET /sync/shared-rows gives them (no category, no envelope), and its links
@@ -42,7 +45,7 @@ import { seedRest } from "./seed-rest";
 
 const CLOCK = new Date("2026-10-15T15:00:00Z");
 
-/** The figures P33 names: spending, insights, owed and the budget month. */
+/** The figures that count shares: spending, insights, owed and the budget month. */
 const CALLS: [string, unknown][] = [
 	["figures.read", { ids: "spent,owed.owedToYou,owed.youOwe,netWorth" }],
 	["figures.glance", undefined],
@@ -134,7 +137,7 @@ const PROFILES = [
 	"JPY home, month from the 15th",
 ] as const;
 
-describe.each(PROFILES)("P33: %s", (name) => {
+describe.each(PROFILES)("own shares on a phone: %s", (name) => {
 	const profile = P13_PROFILES[name] as LedgerProfile;
 	const zone = profile.timeZone as string;
 	let ledger: ParityLedger;
@@ -173,7 +176,7 @@ describe.each(PROFILES)("P33: %s", (name) => {
 		vi.useRealTimers();
 	});
 
-	it("P33: spending, insights, owed and the budget month equal the server's", async () => {
+	it("spending, insights, owed and the budget month equal the server's", async () => {
 		expect(server.filter((a) => "refused" in a)).toEqual([]);
 		const { given, statements } = await phoneAnswers(
 			side,
@@ -186,7 +189,7 @@ describe.each(PROFILES)("P33: %s", (name) => {
 			expect(given[i], answer.route).toEqual(answer);
 	});
 
-	it("P33: the shared rows and the links are what makes them equal", async () => {
+	it("the shared rows and the links are what makes them equal", async () => {
 		const differing = async (without: Partial<Parts>) => {
 			const { given } = await phoneAnswers(
 				side,
@@ -209,7 +212,7 @@ describe.each(PROFILES)("P33: %s", (name) => {
 		);
 	});
 
-	it("P53: every link comes back on its row after protection takes it off", async () => {
+	it("every link comes back on its row after protection takes it off", async () => {
 		const back = withSharedLinks(parts.shared, parts.links);
 		for (const link of parts.links) {
 			const row = back.find(
