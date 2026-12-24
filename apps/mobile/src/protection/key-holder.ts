@@ -44,6 +44,7 @@ import {
 import { getPrimitives } from "@/crypto/native";
 import { engineScope } from "@/data/engine-db/names";
 import { accountScope } from "@/data/scope";
+import { destroyItem } from "@/lib/secure-items";
 import { secureStore } from "@/lib/secure-store";
 import { serial } from "./serial";
 import { type Protection, protectionState } from "./state";
@@ -215,7 +216,7 @@ export class KeySlot {
 
 	/** A delete that fails is made again by the next sweep. */
 	private erase(): Promise<void> {
-		return this.deps.store.deleteItemAsync(ITEM).catch(() => undefined);
+		return destroyItem(ITEM, this.deps.store).catch(() => undefined);
 	}
 
 	/** What the keystore holds; one that cannot be read now throws. */
@@ -381,7 +382,7 @@ export class KeySlot {
 		return this.inTurn(async () => {
 			// Keys a step before this one put back go too.
 			gone();
-			await this.deps.store.deleteItemAsync(ITEM);
+			await destroyItem(ITEM, this.deps.store);
 		});
 	}
 

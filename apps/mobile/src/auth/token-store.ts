@@ -1,4 +1,5 @@
 import { serverKey } from "@/lib/origin-key";
+import { destroyItem } from "@/lib/secure-items";
 import { secureStore } from "@/lib/secure-store";
 
 // The bearer token for API v1 lives in the platform keystore (iOS Keychain,
@@ -7,6 +8,7 @@ import { secureStore } from "@/lib/secure-store";
 // never read back for, or sent to, another.
 
 export interface TokenStore {
+	/** Null when there is none. */
 	get(): Promise<string | null>;
 	set(token: string): Promise<void>;
 	/** Rejects when the token is still there. */
@@ -20,8 +22,9 @@ export function tokenKey(baseUrl: string): string {
 export function createTokenStore(baseUrl: string): TokenStore {
 	const key = tokenKey(baseUrl);
 	return {
-		get: () => secureStore.getItemAsync(key).catch(() => null),
+		get: async () =>
+			(await secureStore.getItemAsync(key).catch(() => null)) || null,
 		set: (token) => secureStore.setItemAsync(key, token),
-		clear: () => secureStore.deleteItemAsync(key),
+		clear: () => destroyItem(key),
 	};
 }
