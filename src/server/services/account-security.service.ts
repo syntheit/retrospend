@@ -12,13 +12,11 @@ import { db } from "~/server/db";
 import { consumeRateLimit } from "./api-v1/rate-limit.service";
 import {
 	CredentialMismatchError,
-	checkNewPassword,
 	formOf,
 	isCredentialOf,
 	newCredential,
 	refuseTypedText,
 	type StoredCredential,
-	TypedPasswordError,
 	verify,
 } from "./auth/credential";
 import {
@@ -138,9 +136,9 @@ export const WRONG_PASSWORD_MESSAGE = "Current password is incorrect";
  * instead of "incorrect", and again under the credential row lock
  * (swapCredentialHash), so a concurrent enable cannot slip between the verify
  * and the write. The write replaces only the hash that was verified.
- * On an account that signs in with a derived secret, typed text in either
- * field is refused before a try is spent (`typed_password_refused`), so a
- * change never takes it back to the old form.
+ * Typed text as the new password, and as the current one of an account that
+ * signs in with a derived secret, is refused before a try is spent
+ * (`typed_password_refused`), so every change stores the derived form.
  */
 export async function changeOwnPassword(input: {
 	userId: string;
@@ -168,9 +166,7 @@ export async function changeOwnPassword(input: {
 	}
 	const checked = credential.password;
 	refuseTypedText(checked, input.currentPassword);
-	const next = checkNewPassword(input.newPassword, "change");
-	if (!next.derived && formOf(checked) !== "old")
-		throw new TypedPasswordError();
+	const hashed = newCredential(input.newPassword);
 	if (!input.tryAlreadySpent)
 		await spendPasswordTry(input.userId, input.keepSessionId);
 	const valid = await verify({
@@ -183,7 +179,6 @@ export async function changeOwnPassword(input: {
 			message: WRONG_PASSWORD_MESSAGE,
 		});
 
-	const hashed = await newCredential(input.newPassword, "change");
 	const swapped = await db.$transaction((tx) =>
 		swapCredentialHash(tx, {
 			writer: "change",
@@ -242,7 +237,7 @@ export async function moveOwnSignIn(input: {
 		});
 	if (!(await isCredentialOf(input.newPassword, input.currentPassword)))
 		throw new CredentialMismatchError();
-	const hashed = await newCredential(input.newPassword, "change");
+	const hashed = newCredential(input.newPassword);
 	await db.$transaction(async (tx) => {
 		const swapped = await swapCredentialHash(tx, {
 			writer: "move",

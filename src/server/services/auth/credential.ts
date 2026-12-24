@@ -34,10 +34,6 @@ import { deriveSignInSecret } from "@retrospend/crypto/client";
 import { TRPCError } from "@trpc/server";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { primitives } from "../protection-keys/recovery-digest";
-import {
-	acceptsTypedNewPassword,
-	type NewPasswordPath,
-} from "./typed-new-password";
 
 declare const made: unique symbol;
 /** A value for `account.password`. Only this module makes one, so a write cannot store anything else. */
@@ -100,7 +96,7 @@ const derivedRow = ({ kdf, secret }: Credential): StoredCredential =>
 export const keyedCredential = (secret: string): StoredCredential =>
 	stored(`rs2:keys:${hashSecret(secret).toString("hex")}`);
 
-/** The old form of a typed password: the phone's password change of today (typed-new-password.ts) and the owner script. */
+/** The old form of a typed password: only the owner script writes it, for going back to an older release. */
 export const oldCredential = async (
 	password: string,
 ): Promise<StoredCredential> => stored(await hashPassword(password));
@@ -170,35 +166,24 @@ export function refuseTypedText(value: string, text: string): void {
 }
 
 /**
- * Throws unless `text` can become a new password on `path`: a credential text,
- * or typed text while the path still takes it. A bare secret says nothing about
- * its salt, so nobody could derive it again, and a credential text that does
- * not parse is a client's mistake: neither is ever read as a typed password.
+ * The credential text of a new password, read. Throws for any other text: a
+ * typed password, a bare secret (it says nothing about its salt, so nobody
+ * could derive it again) and a credential text that does not parse.
  */
-export function checkNewPassword(
-	text: string,
-	path: NewPasswordPath,
-): { derived: Credential | null } {
+export function checkNewPassword(text: string): Credential {
 	const derived = parseCredentialText(text);
-	if (derived) return { derived };
+	if (derived) return derived;
 	if (isSignInSecret(text) || looksLikeCredentialText(text))
 		throw new TRPCError({
 			code: "BAD_REQUEST",
 			message: "Choose another password",
 		});
-	if (!acceptsTypedNewPassword(path)) throw new TypedPasswordError();
-	return { derived: null };
+	throw new TypedPasswordError();
 }
 
 /** What to store for a new password. Throws what `checkNewPassword` does. */
-export async function newCredential(
-	text: string,
-	path: NewPasswordPath,
-): Promise<StoredCredential> {
-	const { derived } = checkNewPassword(text, path);
-	// TEMPORARY, with typed-new-password.ts: the one place typed text is stored.
-	return derived ? derivedRow(derived) : oldCredential(text);
-}
+export const newCredential = (text: string): StoredCredential =>
+	derivedRow(checkNewPassword(text));
 
 /**
  * The work of checking `text` against a new row: one SHA-256 for a secret or a

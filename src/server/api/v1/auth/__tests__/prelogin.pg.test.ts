@@ -7,16 +7,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { contract, type PreloginResult } from "@retrospend/api-contract";
 import { fromBase64Url } from "@retrospend/crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import {
-	adminDb,
-	call,
-	createTestUser,
-	expectBody,
-	expectProblem,
-	sessionFor,
-} from "../../core/__tests__/harness";
-import { keyedHash } from "~/server/lib/keyed-hash";
 import { db } from "~/server/db";
+import { keyedHash } from "~/server/lib/keyed-hash";
 import {
 	keyedCredential,
 	newCredential,
@@ -26,6 +18,14 @@ import {
 import { readPrelogin } from "~/server/services/protection-keys/prelogin";
 import { madeCredential } from "~/test/credentials";
 import { stayInWindow } from "~/test/rate-window";
+import {
+	adminDb,
+	call,
+	createTestUser,
+	expectBody,
+	expectProblem,
+	sessionFor,
+} from "../../core/__tests__/harness";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -123,12 +123,10 @@ describe("POST /auth/prelogin", () => {
 		expect(
 			await ask(await rowOf(await oldCredential("Correct horse 1"))),
 		).toEqual({ signIn: "old", kdf: null });
-		expect(await ask(await rowOf(await newCredential(text, "change")))).toEqual(
-			{
-				signIn: "argon2id",
-				kdf,
-			},
-		);
+		expect(await ask(await rowOf(newCredential(text)))).toEqual({
+			signIn: "argon2id",
+			kdf,
+		});
 		const keyed = { signIn: "argon2id", kdf: { salt: SALT_TEXT, ...strength } };
 		expect(await ask(await rowOf(keyedCredential(secret), true))).toEqual(
 			keyed,
@@ -169,7 +167,7 @@ describe("POST /auth/prelogin", () => {
 		const emails = [
 			`nobody-${randomUUID()}@pg-test.invalid`,
 			await rowOf(await oldCredential("Correct horse 1")),
-			await rowOf(await newCredential(text, "change")),
+			await rowOf(newCredential(text)),
 			await rowOf(keyedCredential(secret), true),
 		];
 		const query = vi.spyOn(db, "$queryRaw");

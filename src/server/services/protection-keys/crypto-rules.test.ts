@@ -9,7 +9,6 @@ import {
 	CREDENTIAL_TEXT,
 	ENABLE_WRAP_ROLES,
 	enableWrapSchema,
-	newPasswordSchema,
 } from "@retrospend/api-contract";
 import {
 	ARGON2_DEFAULT,
@@ -109,19 +108,6 @@ describe("the credential text in the API contract", () => {
 			text.replace("rsc1", "rs2"),
 		])
 			expect(CREDENTIAL_TEXT.test(other), other).toBe(false);
-	});
-
-	it("is a new password the schema takes, whatever letters it holds", () => {
-		// The bytes 00 print as "A" and hold no digit; ff prints "_" and no uppercase.
-		for (const byte of [0, 0xff])
-			expect(
-				newPasswordSchema.safeParse(
-					credentialText({
-						kdf: { ...kdf, salt: toBase64Url(new Uint8Array(16).fill(byte)) },
-						secret: signInSecret(new Uint8Array(32).fill(byte)),
-					}),
-				).success,
-			).toBe(true);
 	});
 });
 

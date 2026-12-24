@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { contract, SCOPES } from "@retrospend/api-contract";
 import { describe, expect, it, vi } from "vitest";
 import { verify } from "~/server/services/auth/credential";
-import { signUpOldAccount } from "~/test/credentials";
+import { madeCredential, signUpOldAccount } from "~/test/credentials";
 import { stayInWindow } from "~/test/rate-window";
 import {
 	adminDb,
@@ -27,7 +27,7 @@ vi.mock("next/headers", () => ({
 
 const a = contract.account;
 const PASSWORD = "Correct horse 1";
-const NEW_PASSWORD = "Battery staple 2";
+const NEW = madeCredential();
 
 async function passwordUser() {
 	const { user } = await signUpOldAccount({
@@ -79,14 +79,14 @@ describe("/api/v1/me/password", () => {
 		const result = await expectBody<{ signedOut: number }>(
 			await changePassword(me.headers, {
 				currentPassword: PASSWORD,
-				newPassword: NEW_PASSWORD,
+				newPassword: NEW.text,
 			}),
 			a.changePassword,
 		);
 		expect(result.signedOut).toBeGreaterThanOrEqual(2);
 		expect(
 			await verify({
-				password: NEW_PASSWORD,
+				password: NEW.secret,
 				hash: await storedHash(id),
 			}),
 		).toBe(true);
@@ -102,23 +102,27 @@ describe("/api/v1/me/password", () => {
 		const before = await storedHash(id);
 		const res = await changePassword(me.headers, {
 			currentPassword: "Not my password 1",
-			newPassword: NEW_PASSWORD,
+			newPassword: NEW.text,
 		});
 		await expectProblem(res, 400, "bad_request");
 		expect(await storedHash(id)).toBe(before);
 		expect(await sessionExists(other)).toBe(true);
 	});
 
-	it("holds a new password to the rule", async () => {
+	it("takes no typed text as the new password, by name and at the cost of no try", async () => {
 		const id = await passwordUser();
 		const me = await mobile(id);
-		for (const newPassword of ["short1A", "alllowercase1", "NoNumbersHere"]) {
-			const res = await changePassword(me.headers, {
-				currentPassword: PASSWORD,
-				newPassword,
-			});
-			expect(res.status, newPassword).toBe(400);
-		}
+		const before = await storedHash(id);
+		for (let i = 0; i < 6; i++)
+			await expectProblem(
+				await changePassword(me.headers, {
+					currentPassword: PASSWORD,
+					newPassword: i === 0 ? "short" : `Battery staple ${i}`,
+				}),
+				400,
+				"typed_password_refused",
+			);
+		expect(await storedHash(id)).toBe(before);
 	});
 
 	it("stops after 5 wrong tries with a 429 and Retry-After", async () => {
@@ -128,7 +132,7 @@ describe("/api/v1/me/password", () => {
 		const me = await mobile(id);
 		const wrong = {
 			currentPassword: "Wrong guess 1",
-			newPassword: NEW_PASSWORD,
+			newPassword: NEW.text,
 		};
 		for (let i = 0; i < 5; i++)
 			await expectProblem(
@@ -138,7 +142,7 @@ describe("/api/v1/me/password", () => {
 			);
 		const limited = await changePassword(me.headers, {
 			currentPassword: PASSWORD,
-			newPassword: NEW_PASSWORD,
+			newPassword: NEW.text,
 		});
 		expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
 		await expectProblem(limited, 429, "rate_limited");
@@ -154,7 +158,7 @@ describe("/api/v1/me/password", () => {
 		const owner = await mobile(id);
 		const wrong = {
 			currentPassword: "Wrong guess 1",
-			newPassword: NEW_PASSWORD,
+			newPassword: NEW.text,
 		};
 		for (let i = 0; i < 5; i++)
 			await expectProblem(
@@ -170,7 +174,7 @@ describe("/api/v1/me/password", () => {
 		await expectBody(
 			await changePassword(owner.headers, {
 				currentPassword: PASSWORD,
-				newPassword: NEW_PASSWORD,
+				newPassword: NEW.text,
 			}),
 			a.changePassword,
 		);
@@ -180,7 +184,7 @@ describe("/api/v1/me/password", () => {
 
 	it("refuses every credential that is not the person's own sign-in", async () => {
 		const id = await passwordUser();
-		const body = { currentPassword: PASSWORD, newPassword: NEW_PASSWORD };
+		const body = { currentPassword: PASSWORD, newPassword: NEW.text };
 		const every = SCOPES.filter((s) => s !== "admin");
 		await expectProblem(
 			await changePassword(
@@ -219,7 +223,7 @@ describe("/api/v1/me/password", () => {
 		await expectBody(
 			await changePassword(await webCookieFor(id), {
 				currentPassword: PASSWORD,
-				newPassword: NEW_PASSWORD,
+				newPassword: NEW.text,
 			}),
 			a.changePassword,
 		);

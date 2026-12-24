@@ -109,7 +109,7 @@ function guardSignUpPassword(path: string, body: unknown) {
 	// better-auth answers a missing one itself.
 	if (typeof password !== "string") return;
 	try {
-		checkNewPassword(password, "signUp");
+		checkNewPassword(password);
 	} catch (error) {
 		throw new APIError("BAD_REQUEST", {
 			message:

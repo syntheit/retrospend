@@ -13,7 +13,7 @@ import {
 import { deriveSignInSecret } from "@retrospend/crypto/client";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import * as scrypt from "better-auth/crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	checkNewPassword,
 	formOf,
@@ -45,10 +45,6 @@ vi.mock("node:crypto", async (original) => {
 	const actual = await original<typeof import("node:crypto")>();
 	return { ...actual, createHash: vi.fn(actual.createHash) };
 });
-const typed = vi.hoisted(() => ({ accepted: true }));
-vi.mock("./typed-new-password", () => ({
-	acceptsTypedNewPassword: () => typed.accepted,
-}));
 
 const PASSWORD = "Correct horse 1";
 const SALT = "AAECAwQFBgcICQoLDA0ODw";
@@ -62,13 +58,9 @@ const TEXT = credentialText({
 const SECRET_HASH =
 	"630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd";
 
-beforeEach(() => {
-	typed.accepted = true;
-});
-
 describe("the stored forms", () => {
 	it("stores a credential text as its salt, strength and the hash of the secret", async () => {
-		const row = await newCredential(TEXT, "signUp");
+		const row = newCredential(TEXT);
 		expect(row).toBe(`rs2:argon2id:65536:3:${SALT}:${SECRET_HASH}`);
 		expect(await hash(TEXT)).toBe(row);
 		expect(formOf(row)).toBe("argon2id");
@@ -99,10 +91,7 @@ describe("the stored forms", () => {
 
 describe("verify", () => {
 	it("a new row takes its secret and nothing else", async () => {
-		for (const row of [
-			await newCredential(TEXT, "signUp"),
-			keyedCredential(SECRET),
-		]) {
+		for (const row of [newCredential(TEXT), keyedCredential(SECRET)]) {
 			expect(await verify({ hash: row, password: SECRET })).toBe(true);
 			for (const password of [
 				OTHER,
@@ -152,44 +141,28 @@ describe("verify", () => {
 });
 
 describe("what may become a new password", () => {
-	it("refuses a bare secret and a broken credential text on every path", async () => {
+	it("refuses a bare secret and a broken credential text", async () => {
 		for (const text of [SECRET, TEXT.slice(0, -1), "rsc1:Correct horse 1"]) {
-			for (const path of ["signUp", "reset", "change"] as const) {
-				expect(() => checkNewPassword(text, path)).toThrow(
-					"Choose another password",
-				);
-				await expect(newCredential(text, path)).rejects.toThrow();
-			}
+			expect(() => checkNewPassword(text)).toThrow("Choose another password");
+			expect(() => newCredential(text)).toThrow("Choose another password");
 			// better-auth's hash cannot throw, so it stores what signs nobody in.
 			expect(await hash(text)).toBe(UNUSABLE);
 		}
 	});
 
-	it("takes typed text in the old form while the path is open, and not after", async () => {
-		expect(formOf(await newCredential(PASSWORD, "change"))).toBe("old");
-		typed.accepted = false;
-		await expect(newCredential(PASSWORD, "change")).rejects.toBeInstanceOf(
-			TypedPasswordError,
-		);
-		expect(formOf(await newCredential(TEXT, "change"))).toBe("argon2id");
-	});
-
-	it("takes typed text at a password change only, never at sign-up or a reset", async () => {
-		const { acceptsTypedNewPassword } = await vi.importActual<
-			typeof import("./typed-new-password")
-		>("./typed-new-password");
-		expect(
-			(["signUp", "reset", "change"] as const).filter(acceptsTypedNewPassword),
-		).toEqual(["change"]);
-		// better-auth's sign-up stores what this answers.
-		expect(await hash(PASSWORD)).toBe(UNUSABLE);
+	it("takes no typed text, however good a password it is", async () => {
+		for (const text of [PASSWORD, "x", "Aa1".repeat(85)]) {
+			expect(() => newCredential(text)).toThrow(TypedPasswordError);
+			// better-auth's sign-up stores what this answers.
+			expect(await hash(text)).toBe(UNUSABLE);
+		}
 	});
 
 	it("names typed text on a new row, and nothing else", async () => {
 		const old = await oldCredential(PASSWORD);
 		expect(() => refuseTypedText(old, PASSWORD)).not.toThrow();
 		for (const row of [
-			await newCredential(TEXT, "change"),
+			newCredential(TEXT),
 			keyedCredential(SECRET),
 			UNUSABLE,
 		]) {
@@ -216,11 +189,7 @@ describe("equal work", () => {
 	}
 
 	it("costs an address with no account the same as a new, keyed or unusable row, for any text", async () => {
-		const rows = [
-			await newCredential(TEXT, "signUp"),
-			keyedCredential(SECRET),
-			UNUSABLE,
-		];
+		const rows = [newCredential(TEXT), keyedCredential(SECRET), UNUSABLE];
 		for (const [text, cost] of [
 			[SECRET, { scrypt: 0, sha: 1 }],
 			[OTHER, { scrypt: 0, sha: 1 }],

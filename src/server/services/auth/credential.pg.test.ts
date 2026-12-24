@@ -85,7 +85,7 @@ const oldAccount = async (password = PASSWORD) =>
 async function movedAccount() {
 	const credential = madeCredential();
 	return {
-		...(await accountWith(await newCredential(credential.text, "change"))),
+		...(await accountWith(newCredential(credential.text))),
 		...credential,
 	};
 }
@@ -137,7 +137,7 @@ describe("what a stored row lets in", () => {
 
 	it("a moved row: the derived secret, never typed text, the stored value or its hash", async () => {
 		const credential = await deriveCredential(PASSWORD);
-		const a = await accountWith(await newCredential(credential.text, "change"));
+		const a = await accountWith(newCredential(credential.text));
 		const row = await stored(a.id);
 		const hash = row.split(":").at(-1) ?? "";
 		expect(await accepts(a.email, credential.secret)).toBe(true);
@@ -198,23 +198,26 @@ describe("changing the password", () => {
 	const change = async (id: string, body: unknown) =>
 		post("/me/password", await mobile(id), body);
 
-	it("an old account keeps the old form with typed text, and moves with a credential text", async () => {
+	it("an old account takes no typed text as the new password, and moves with a credential text", async () => {
 		const a = await oldAccount();
-		const first = await change(a.id, {
-			currentPassword: PASSWORD,
-			newPassword: NEW_PASSWORD,
-		});
-		expect(first.status).toBe(200);
-		expect(formOf(await stored(a.id))).toBe("old");
-		expect(await signsIn(a.email, NEW_PASSWORD)).toBe(true);
+		const row = await stored(a.id);
+		await expectProblem(
+			await change(a.id, {
+				currentPassword: PASSWORD,
+				newPassword: NEW_PASSWORD,
+			}),
+			400,
+			"typed_password_refused",
+		);
+		expect(await stored(a.id)).toBe(row);
 
-		const second = await change(a.id, {
-			currentPassword: NEW_PASSWORD,
-			newPassword: (await deriveCredential(PASSWORD)).text,
+		const moved = await change(a.id, {
+			currentPassword: PASSWORD,
+			newPassword: (await deriveCredential(NEW_PASSWORD)).text,
 		});
-		expect(second.status).toBe(200);
+		expect(moved.status).toBe(200);
 		expect(formOf(await stored(a.id))).toBe("argon2id");
-		expect(await signsIn(a.email, PASSWORD)).toBe(true);
+		expect(await signsIn(a.email, NEW_PASSWORD)).toBe(true);
 	});
 
 	it("a moved account changes with its secret and a credential text", async () => {
@@ -244,7 +247,6 @@ describe("changing the password", () => {
 
 	it("refuses a bare secret as the new password", async () => {
 		const a = await oldAccount();
-		// The schema wants the three kinds of character, which this one has.
 		const bare = signInSecret(Uint8Array.from({ length: 32 }, (_, i) => i));
 		const res = await change(a.id, {
 			currentPassword: PASSWORD,

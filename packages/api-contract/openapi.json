@@ -87376,10 +87376,9 @@
 										"type": "string"
 									},
 									"newPassword": {
-										"description": "The new sign-in secret and how it was derived: rsc1:argon2id:<memoryKiB>:<passes>:<salt>:<secret>, with a fresh 16-byte salt and the 32-byte auth key as base64url. Only 65536 KiB with 3 passes is accepted. An account that still signs in with a typed password may also send typed text for now: 8 or more characters with a lowercase and an uppercase letter and a number.",
+										"description": "The new sign-in secret and how it was derived: rsc1:argon2id:<memoryKiB>:<passes>:<salt>:<secret>, with a fresh 16-byte salt and the 32-byte auth key as base64url. Only 65536 KiB with 3 passes is accepted. A typed password is 400 typed_password_refused.",
 										"maxLength": 255,
-										"minLength": 8,
-										"pattern": "^rsc1:argon2id:\\d+:\\d+:[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]{43}$|(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)",
+										"minLength": 1,
 										"type": "string"
 									}
 								},

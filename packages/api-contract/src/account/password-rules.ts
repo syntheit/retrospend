@@ -1,9 +1,8 @@
 /**
  * The new password rules, in one place: 8 to 255 characters, a lowercase and
- * an uppercase letter, and a number. The server holds every password write
- * to them (changePasswordSchema, the reset, sign-up). For a keyed account
- * the password is never sent, so the clients are the only place the rules are
- * enforced: web and phone import this file, and nothing else spells them.
+ * an uppercase letter, and a number. No new password is ever sent to the
+ * server, so the clients are the only place the rules are enforced: web and
+ * phone import this file, and nothing else spells them.
  */
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 255;
@@ -18,7 +17,7 @@ const LOWERCASE = /[a-z]/;
 const UPPERCASE = /[A-Z]/;
 const NUMBER = /\d/;
 
-/** The three rules as one pattern, for the schema and the OpenAPI document. */
+/** The rules but the length as one pattern. */
 export const PASSWORD_PATTERN = new RegExp(
 	`(?=.*${LOWERCASE.source})(?=.*${UPPERCASE.source})(?=.*${NUMBER.source})`,
 );
@@ -56,10 +55,9 @@ export function passwordFirstIssue(
 }
 
 /**
- * Whether a new password meets every rule. It asks the pattern the server
- * schema and the OpenAPI document use, so a client never accepts what the
- * server refuses. (The pattern reads one line, so a password with a line break
- * needs all three kinds on one line; the checks above only light up the rows.)
+ * Whether a new password meets every rule. (The pattern reads one line, so a
+ * password with a line break needs all three kinds on one line; the checks
+ * above only light up the rows.)
  */
 export function passwordMeetsRules(value: string): boolean {
 	return passwordFirstIssue(value) === null;

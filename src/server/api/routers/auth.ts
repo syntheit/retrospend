@@ -33,8 +33,8 @@ import {
 	lookupPlainResetToken,
 } from "~/server/services/auth/reset-tokens";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
-import { endAllSessions } from "~/server/services/protection-keys/password-writes";
 import { applyConfirmedEmail } from "~/server/services/profile.service";
+import { endAllSessions } from "~/server/services/protection-keys/password-writes";
 
 const rateLimiter = new InMemoryRateLimiter();
 
@@ -180,7 +180,7 @@ export const authRouter = createTRPCRouter({
 				});
 			}
 
-			const hashed = await credential.newCredential(input.newPassword, "reset");
+			const hashed = credential.newCredential(input.newPassword);
 
 			await resetPasswordHash({
 				userId: user.id,

@@ -1,12 +1,7 @@
 import * as z from "zod";
 import { v1 } from "../common/meta";
 import { idParamsSchema, idSchema, okSchema, timestampSchema } from "../core";
-import { CREDENTIAL_TEXT } from "../keys";
-import {
-	PASSWORD_MAX_LENGTH,
-	PASSWORD_MIN_LENGTH,
-	PASSWORD_PATTERN,
-} from "./password-rules";
+import { PASSWORD_MAX_LENGTH } from "./password-rules";
 
 const TAG = ["Account"];
 
@@ -14,23 +9,18 @@ const TAG = ["Account"];
 export const TWO_FACTOR_CODE_LENGTH = 6;
 
 /**
- * One schema for every new password the server accepts: a credential text
- * (keys/index.ts), or, until every client sends that, typed text that meets the
- * rules (password-rules.ts). Whether typed text is still taken is the server's
- * (services/auth/typed-new-password.ts); when it is not, this becomes
- * `credentialTextSchema`.
+ * One schema for every new password the server takes: a credential text
+ * (keys/index.ts). It has no pattern on purpose: any other text goes on to the
+ * server's own check (services/auth/credential.ts), so a client that still
+ * sends typed text hears `typed_password_refused` and not a field error.
  */
 export const newPasswordSchema = z
 	.string()
-	.min(PASSWORD_MIN_LENGTH)
+	.min(1)
 	.max(PASSWORD_MAX_LENGTH)
-	.regex(
-		new RegExp(`${CREDENTIAL_TEXT.source}|${PASSWORD_PATTERN.source}`),
-		"Use a lowercase and an uppercase letter and a number",
-	)
 	.meta({
 		description:
-			"The new sign-in secret and how it was derived: rsc1:argon2id:<memoryKiB>:<passes>:<salt>:<secret>, with a fresh 16-byte salt and the 32-byte auth key as base64url. Only 65536 KiB with 3 passes is accepted. An account that still signs in with a typed password may also send typed text for now: 8 or more characters with a lowercase and an uppercase letter and a number.",
+			"The new sign-in secret and how it was derived: rsc1:argon2id:<memoryKiB>:<passes>:<salt>:<secret>, with a fresh 16-byte salt and the 32-byte auth key as base64url. Only 65536 KiB with 3 passes is accepted. A typed password is 400 typed_password_refused.",
 	});
 
 /** The current password as a client sends it: the derived secret, or typed text for an account that has not moved. */

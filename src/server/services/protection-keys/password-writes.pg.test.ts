@@ -285,7 +285,7 @@ describe("changeOwnPassword", () => {
 			userId: a.id,
 			keepSessionId: keep,
 			currentPassword: PASSWORD,
-			newPassword: NEW_PASSWORD,
+			newPassword: NEW.text,
 		});
 
 	it("changes the password of an account without keys, as before", async () => {
@@ -295,7 +295,7 @@ describe("changeOwnPassword", () => {
 		expect(result.signedOut).toBeGreaterThanOrEqual(1);
 		expect(
 			await verify({
-				password: NEW_PASSWORD,
+				password: NEW.secret,
 				hash: await storedHash(a.id),
 			}),
 		).toBe(true);
@@ -370,7 +370,7 @@ describe("changeOwnPassword", () => {
 				userId: a.id,
 				keepSessionId: session,
 				currentPassword: "Not mine 1",
-				newPassword: NEW_PASSWORD,
+				newPassword: NEW.text,
 			});
 		for (let i = 0; i < 5; i++)
 			await expect(wrong()).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -613,7 +613,7 @@ describe("the hash writer union", () => {
 			signedOut: 0,
 		});
 		const moved = await passwordUser();
-		const row = await newCredential(madeCredential().text, "change");
+		const row = newCredential(madeCredential().text);
 		await adminDb.account.updateMany({
 			where: { userId: moved.id, providerId: "credential" },
 			data: { password: row },
@@ -1205,7 +1205,7 @@ describe("user.updateProfile with an email and a password change in one request"
 			name: "Lucía",
 			username: "someone",
 			email: `${randomUUID()}@pg-test.invalid`,
-			password: NEW_PASSWORD,
+			password: NEW.text,
 			currentPassword: PASSWORD,
 		});
 		// 3 before and 1 for the request leaves the fifth, and not the sixth.
@@ -1215,7 +1215,7 @@ describe("user.updateProfile with an email and a password change in one request"
 		);
 		expect(
 			await verify({
-				password: NEW_PASSWORD,
+				password: NEW.secret,
 				hash: await storedHash(a.id),
 			}),
 		).toBe(true);
@@ -1232,7 +1232,7 @@ describe("POST /api/v1/me/password", () => {
 				authorization: `Bearer ${await sessionFor(a.id)}`,
 				"x-forwarded-for": "198.51.100.77",
 			},
-			body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+			body: { currentPassword: PASSWORD, newPassword: NEW.text },
 			idempotent: true,
 		});
 		await expectProblem(res, 403, "protected_password");

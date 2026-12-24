@@ -83,13 +83,6 @@ describe("one rule everywhere", () => {
 		it(`agrees on ${JSON.stringify(value.slice(0, 24))} (${value.length})`, () => {
 			expect(passwordMeetsRules(value)).toBe(meets);
 			expect(passwordFirstIssue(value)).toBe(issue);
-			expect(newPasswordSchema.safeParse(value).success).toBe(meets);
-			expect(
-				changePasswordSchema.safeParse({
-					currentPassword: "old",
-					newPassword: value,
-				}).success,
-			).toBe(meets);
 		});
 	}
 
