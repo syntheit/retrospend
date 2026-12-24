@@ -31,7 +31,7 @@ import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
 import { restoreLinks } from "./links";
-import { requireOwnIds, requireOwnRefs } from "./own-rows";
+import { requireOwnRows } from "./own-rows";
 import {
 	dropPictures,
 	keepPictures,
@@ -197,8 +197,7 @@ async function prepare(
 	);
 	if ((await digestOf(staged)) !== body.digest)
 		throw new ProtectionSwitchError("stale");
-	requireOwnRefs(staged, userId);
-	await requireOwnIds(db, staged, userId);
+	await requireOwnRows(db, staged, userId);
 	const [user] = only(staged, "User");
 	if (!user) throw new ProtectionSwitchError("rows_invalid");
 	const { id: _, ...settings } = toStored("User", user);

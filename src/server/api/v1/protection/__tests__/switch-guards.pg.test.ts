@@ -192,45 +192,117 @@ describe("a refusal", () => {
 	});
 });
 
-describe("a row that could not come back", () => {
-	it("is not deleted: turning on refuses what turning off would refuse", async () => {
-		const { user: bob } = await createTestUser();
-		const bobs = await fixtureDb.category.create({
-			data: { userId: bob.id, name: "Bob's", color: "blue" },
-		});
-		const by: Record<string, (userId: string) => Promise<unknown>> = {
-			"a foreign key": (userId) =>
-				adminDb.analyticsCategoryPreference.create({
-					data: { userId, categoryId: bobs.id, isFlexible: true },
-				}),
-			"an id in JSON": (userId) =>
-				adminDb.userPageSetting.create({
-					data: {
-						userId,
-						page: "ANALYTICS",
-						settings: { categoryPreferences: { [bobs.id]: {} } },
-					},
-				}),
+describe("a row that names another person's row", () => {
+	type Named = { table: string; id: string };
+	const problemOf = async (res: Response) => {
+		const { reason, rows } = (await res.json()) as {
+			reason?: string;
+			rows?: Named[];
 		};
-		for (const [what, plant] of Object.entries(by)) {
-			const { user } = await createTestUser();
-			await addKeys(user.id);
-			await plant(user.id);
-			const phone = await newPhone(user.id);
-			const rows = await exportAll(phone);
-			await upload(phone, rows);
-			const res = await turnOn(phone, await digest(rows));
-			expect([what, res.status, await reasonOf(res)]).toEqual([
-				what,
-				400,
-				"rows_invalid",
-			]);
-			const { protectionState } = await adminDb.user.findUniqueOrThrow({
-				where: { id: user.id },
-				select: { protectionState: true },
-			});
-			expect(protectionState).toBe("OFF");
-		}
+		return { status: res.status, reason, rows };
+	};
+
+	async function bobsCategory() {
+		const { user: bob } = await createTestUser();
+		return fixtureDb.category.create({
+			data: { userId: bob.id, name: "Bob's", color: "blue" },
+			select: { id: true, name: true },
+		});
+	}
+	/** An own expense filed under someone else's category, as an old debt payment could leave it. */
+	const misfiled = (userId: string, categoryId: string) =>
+		fixtureDb.expense.create({
+			data: {
+				userId,
+				title: "Card interest",
+				amount: "12.50",
+				currency: "ARS",
+				date: new Date("2026-10-01T12:00:00Z"),
+				amountInUSD: "0.01",
+				exchangeRate: "1250",
+				pricingSource: "manual",
+				categoryId,
+			},
+			select: { id: true },
+		});
+	async function tryOn(phone: Phone) {
+		const rows = await exportAll(phone);
+		await upload(phone, rows);
+		return problemOf(await turnOn(phone, await digest(rows)));
+	}
+
+	it("is not deleted: turning on names the row, by a foreign key or by an id in JSON, and logs its table only", async () => {
+		const bobs = await bobsCategory();
+		const { user } = await createTestUser();
+		await addKeys(user.id);
+		const expense = await misfiled(user.id, bobs.id);
+		const setting = await adminDb.userPageSetting.create({
+			data: {
+				userId: user.id,
+				page: "ANALYTICS",
+				settings: { categoryPreferences: { [bobs.id]: {} } },
+			},
+			select: { id: true },
+		});
+		const phone = await newPhone(user.id);
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const refused = await tryOn(phone);
+		const lines = logged.mock.calls.flat().map(String);
+		logged.mockRestore();
+		expect(refused).toMatchObject({ status: 400, reason: "rows_invalid" });
+		expect(refused.rows).toHaveLength(2);
+		expect(refused.rows).toEqual(
+			expect.arrayContaining([
+				{ table: "Expense", id: expense.id },
+				{ table: "UserPageSetting", id: setting.id },
+			]),
+		);
+		const line = lines.find((l) => l.includes("[protection]")) ?? "";
+		expect(line).toContain("Expense");
+		expect(line).toContain("UserPageSetting");
+		for (const secret of [expense.id, setting.id, bobs.id, user.id, bobs.name])
+			expect(lines.join()).not.toContain(secret);
+		const { protectionState } = await adminDb.user.findUniqueOrThrow({
+			where: { id: user.id },
+			select: { protectionState: true },
+		});
+		expect(protectionState).toBe("OFF");
+		// Filed again, the account goes on.
+		await adminDb.expense.update({
+			where: { id: expense.id },
+			data: { categoryId: null },
+			select: { id: true },
+		});
+		await adminDb.userPageSetting.delete({ where: { id: setting.id } });
+		expect((await tryOn(phone)).status).toBe(200);
+	});
+
+	it("names 20 at most", async () => {
+		const bobs = await bobsCategory();
+		const { user } = await createTestUser();
+		await addKeys(user.id);
+		const made = new Set<string>();
+		for (let i = 0; i < 21; i++)
+			made.add((await misfiled(user.id, bobs.id)).id);
+		const { rows = [] } = await tryOn(await newPhone(user.id));
+		expect(rows).toHaveLength(20);
+		expect(new Set(rows.map((r) => r.id)).size).toBe(20);
+		expect(rows.every((r) => made.has(r.id))).toBe(true);
+	});
+
+	it("is named at turning off as well", async () => {
+		const bobs = await bobsCategory();
+		const s = await protectedSmall();
+		const expense = s.of("Expense");
+		const rows = s.rows.map((r) =>
+			r === expense ? { ...r, row: { ...r.row, categoryId: bobs.id } } : r,
+		);
+		await stage(s.phone, rows);
+		expect(await problemOf(await turnOff(s.phone, rows))).toEqual({
+			status: 400,
+			reason: "rows_invalid",
+			rows: [{ table: "Expense", id: expense.row.id }],
+		});
 	});
 });
 

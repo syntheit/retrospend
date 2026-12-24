@@ -29,7 +29,7 @@ import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
 import { recordLinks } from "./links";
-import { requireOwnIds, requireOwnRefs } from "./own-rows";
+import { requireOwnRows } from "./own-rows";
 import {
 	deletePendingFilesById,
 	listPendingFiles,
@@ -209,11 +209,10 @@ async function commitOn(
 	for (const [model, count] of held)
 		if (records.filter((r) => r.table === model).length !== count)
 			throw new Error(`${model} has rows its owner cannot read`);
-	// What turning off would refuse to write back is not deleted.
-	requireOwnRefs(records, userId);
 
 	return withOwnerRole(tx, async () => {
-		await requireOwnIds(tx, records, userId);
+		// What turning off would refuse to write back is not deleted.
+		await requireOwnRows(tx, records, userId);
 		const files = await listPendingFiles(tx, await filesOf(tx, userId));
 		await clearAuditIds(tx, owner, audit);
 		await recordLinks(tx, records, userId);
