@@ -46,6 +46,8 @@ export function sharedWorld() {
 		offline: false,
 		/** The sync brings the shared rows and cannot say it has everything. */
 		partly: false,
+		/** A write waits for this on its way to the server. */
+		road: Promise.resolve(),
 		/** The sync waits for this before it reads. */
 		gate: Promise.resolve(),
 		clock: Date.parse("2026-10-15T12:00:00Z"),
@@ -105,6 +107,7 @@ export function sharedWorld() {
 			if (!stored) return refuse("idempotency_key_unknown");
 		} else if (world.fate === "never arrives")
 			throw new TypeError("no network");
+		if (!request.headers.has(REPLAY_ONLY_HEADER)) await world.road;
 		if (stored)
 			return stored.sent === sent
 				? Response.json(stored.answer)

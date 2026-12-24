@@ -36,7 +36,7 @@ const edit = (
 	over: object = {},
 ) =>
 	api["shared-expenses"].update(
-		{ ...EXPENSE, ...over, id: "e", categoryId },
+		{ ...EXPENSE, id: "e", ...over, categoryId },
 		{ context: { idempotencyKey: key } },
 	);
 const undo = (api: RetrospendClient, token: unknown, key = "undo") =>
@@ -88,6 +88,41 @@ describe("a category on a shared expense", () => {
 		expect(world.waiting()).toEqual([]);
 		// Asked, not sent again.
 		expect(world.bodies).toHaveLength(1);
+	});
+
+	it("is still finished when the first look after a start found no network", async () => {
+		world.fate = "answer lost";
+		await failing(create(world.start()));
+		const api = world.start();
+		world.offline = true;
+		await use(api);
+		expect(category()).toBeUndefined();
+		world.offline = false;
+		await use(api);
+		expect(category()).toBe("food");
+	});
+
+	it("is not asked about, or given up, while its write is on the way", async () => {
+		const api = world.start();
+		await create(api, "other", "tap-0");
+		await use(api);
+		let arrive: () => void = () => undefined;
+		world.road = new Promise((done) => {
+			arrive = done;
+		});
+		const slow = create(api);
+		await new Promise((done) => setTimeout(done, 5));
+		// Another client of the same phone catches up meanwhile, for long.
+		world.fate = "never arrives";
+		await failing(edit(api, "fun", "edit-1", { id: "other" }));
+		world.clock += MAY_ARRIVE_MS;
+		world.asked = 0;
+		await use(api);
+		expect(world.asked).toBe(1);
+		arrive();
+		await slow;
+		await use(api);
+		expect(category()).toBe("food");
 	});
 
 	it("is finished by the outbox's retry of the same key", async () => {
