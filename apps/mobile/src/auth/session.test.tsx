@@ -396,6 +396,12 @@ describe("a store that cannot be opened yet", () => {
 		expect(statuses()).not.toContain("signedOut");
 		expect(world.sweep).not.toHaveBeenCalled();
 		expect(secrets().has(TOKEN)).toBe(true);
+		// Nor does a sign-out that nobody agreed to begin.
+		let out: string | undefined;
+		await doing(async () => {
+			out = await live.signOut();
+		});
+		expect([out, secrets().has(TOKEN)]).toEqual(["unsent", true]);
 		// Try again asks at once, without waiting for the next try.
 		world.phone.secrets.failing.get = false;
 		await doing(async () => live.retryStore());

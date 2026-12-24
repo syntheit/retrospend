@@ -148,14 +148,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// Raised whenever a session begins or ends: what an earlier one still waits
 	// for (a profile, a 401) is not about the one there is now.
 	const epoch = useRef(0);
-	/** A sign-out under way is the last word: nothing opens the session again beside it. */
-	const leaving = useRef(false);
 	const [signingOut, setSigningOut] = useState(false);
-	// The steps that make an account's store, or end a session, one after another.
+	// The steps that make an account's store, or end a session, one after another:
+	// an opening that starts during a sign-out waits for it, and finds no token.
 	const [inTurn] = useState(serial);
-	const retryStore = useCallback(() => {
-		if (!leaving.current) setStoreTry((n) => n + 1);
-	}, []);
+	const retryStore = useCallback(() => setStoreTry((n) => n + 1), []);
 
 	const tokens = useMemo(
 		() => (baseUrl ? createTokenStore(baseUrl) : null),
@@ -451,7 +448,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	/** `who`: the account the person was asked about, when the profile said. */
 	const signOut = useCallback(
 		(who: string | null, agreed: number): Promise<SignedOut> => {
-			leaving.current = true;
 			setSigningOut(true);
 			return inTurn(async (): Promise<SignedOut> => {
 				const { baseUrl, tokens, authApi, local } = latest.current;
@@ -486,7 +482,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					},
 				);
 			}).finally(() => {
-				leaving.current = false;
 				setSigningOut(false);
 			});
 		},

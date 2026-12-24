@@ -127,6 +127,14 @@ it("the server is asked once whose the token is, and not at all when this phone 
 	expect(sent.map(({ path }) => path)).toEqual(["/expenses/e1"]);
 });
 
+it("a token that was cleared is gone for everyone who holds the store", async () => {
+	const tokens = createTokenStore(BASE);
+	await tokens.set("ana");
+	expect(await tokens.get()).toBe("ana");
+	await tokens.clear();
+	expect(await tokens.get()).toBeNull();
+});
+
 it("a token that replaced the proved one has to be proved again", async () => {
 	const tokens = createTokenStore(BASE);
 	await tokens.set("ana");
@@ -143,9 +151,16 @@ it("a token that replaced the proved one has to be proved again", async () => {
 it("without an answer nothing leaves, and the profile can always be asked for", async () => {
 	await createTokenStore(BASE).set("bo");
 	online = false;
-	await write("u2");
+	const client = clientOf("u2");
+	const send = () =>
+		client.expenses.delete({ id: "e1" } as never).catch(() => undefined);
+	await send();
 	expect(sent).toEqual([]);
 	online = true;
+	// The same client asks again once there is a network.
+	await send();
+	expect(sent.map(({ path }) => path)).toEqual(["/me", "/expenses/e1"]);
+	sent = [];
 	// The session finds out who it is with the client of whoever it showed.
 	const me = await clientOf("u1").platform.me();
 	expect(me).toMatchObject({ id: "u2" });

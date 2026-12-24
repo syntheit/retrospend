@@ -12,7 +12,7 @@ import {
 	LOCK_FILE,
 	type StoreDeps,
 } from "./device-store";
-import type { SqlDriver } from "./engine-db/driver";
+import type { SqlDriver, SqlValue } from "./engine-db/driver";
 import { createOutbox } from "./outbox";
 import { createScreenChoices } from "./screen-choices";
 import { AccountGone, StoreNotReady, ValueDamaged } from "./store";
@@ -443,6 +443,52 @@ describe("damage", () => {
 		},
 	);
 
+	it.each([
+		["the disk does not answer that either", null],
+		["every page is whole", "ok"],
+	])(
+		"rows that cannot be read twice in a row are no damage when %s: nothing starts over",
+		async (_why, verdict) => {
+			const phone = await twoAccounts();
+			let failing = false;
+			const { openFile } = phone.deps;
+			const failed = () => Object.assign(new Error("not now"), { errcode: 10 });
+			phone.deps.openFile = (name) => {
+				const driver = openFile(name);
+				let dead = false;
+				return {
+					...driver,
+					all: <T extends object>(sql: string, params?: SqlValue[]) => {
+						if (dead) throw failed();
+						if (failing && sql === "PRAGMA quick_check") {
+							if (verdict === null) throw failed();
+							return [{ quick_check: verdict }] as T[];
+						}
+						return driver.all<T>(sql, params);
+					},
+					allAsync: async <T extends object>(
+						sql: string,
+						params?: SqlValue[],
+					) => {
+						if (failing) dead = true;
+						if (dead) throw failed();
+						return driver.allAsync<T>(sql, params);
+					},
+				} as SqlDriver;
+			};
+			const store = start(phone);
+			const mine = await store.accountStore(SCOPE);
+			failing = true;
+			await expect(store.signedInAs()).rejects.toThrow(StoreNotReady);
+			await expect(mine?.cache.keys("")).rejects.toThrow(StoreNotReady);
+			await expect(mine?.durable.keys("")).rejects.toThrow(StoreNotReady);
+			failing = false;
+			expect(await store.signedInAs()).toEqual(WHO);
+			expect(await mine?.cache.keys("")).toEqual([`cache:${SCOPE}:home`]);
+			expect(lost).not.toHaveBeenCalled();
+		},
+	);
+
 	it("a lock file that is missing is made again, and the accounts open", async () => {
 		const phone = await twoAccounts();
 		phone.deps.deleteFile(LOCK_FILE);
@@ -861,6 +907,9 @@ describe("moving from the files of earlier builds", () => {
 				if (sql.startsWith("DELETE")) throw new Error("in use");
 				driver.exec(sql);
 			},
+			runMany: () => {
+				throw new Error("in use");
+			},
 		}));
 		const { deleteFile } = phone.deps;
 		stuck.deps.deleteFile = (name) => name !== PLAIN_FILE && deleteFile(name);
@@ -955,6 +1004,23 @@ describe("moving from the files of earlier builds", () => {
 		});
 	});
 
+	it("an old file that can be neither emptied nor deleted is taken in once: what was sent or discarded since stays gone", async () => {
+		const phone = newPhone();
+		seedPlain(dir, OLD);
+		const { deleteFile } = phone.deps;
+		const stuck = patched(phone, PLAIN_FILE, (driver) => ({
+			exec: (sql) => {
+				if (sql.startsWith("DELETE")) throw new Error("in use");
+				driver.exec(sql);
+			},
+		}));
+		stuck.deps.deleteFile = (name) => name !== PLAIN_FILE && deleteFile(name);
+		const mine = await start(stuck).accountStore(SCOPE);
+		await mine?.durable.delete(ENTRY);
+		const again = await start(stuck).accountStore(SCOPE);
+		expect(await again?.durable.get(ENTRY)).toBeNull();
+	});
+
 	describe("the old build is used again", () => {
 		const PROFILE = {
 			"app:first-run": "x",
@@ -1045,15 +1111,21 @@ describe("moving from the files of earlier builds", () => {
 				[entryOf(SCOPE, 1, "both"), "ours"],
 				[entryOf(SCOPE, 2, "sent-there"), "ours"],
 				[`acked:${SCOPE}:0000000003:sent-here`, "ours"],
+				[entryOf(SCOPE, 4, "damaged-there"), "ours"],
 			]);
 			seedPlain(dir, {
 				...PROFILE,
 				[entryOf(SCOPE, 1, "both")]: "theirs",
 				[`acked:${SCOPE}:0000000002:sent-there`]: "theirs",
 				[entryOf(SCOPE, 3, "sent-here")]: "theirs",
+				// As a row that cannot be read arrives.
+				[entryOf(SCOPE, 4, "damaged-there")]: "",
 			});
 			const store = await start(phone).accountStore(SCOPE);
-			expect(await ids(phone, SCOPE)).toEqual(["both"]);
+			expect(await ids(phone, SCOPE)).toEqual(["both", "damaged-there"]);
+			expect(await store?.durable.get(entryOf(SCOPE, 4, "damaged-there"))).toBe(
+				"ours",
+			);
 			expect(await store?.durable.get(entryOf(SCOPE, 1, "both"))).toBe(
 				"theirs",
 			);
