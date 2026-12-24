@@ -4,10 +4,13 @@
  * sealing and the server's own code in the built bundle, on an account with a
  * row in every sealed table.
  */
+import { randomUUID } from "node:crypto";
 import { callOn, clientOver } from "@retrospend/api-client";
+import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asMobile } from "~/server/api/v1/core/__tests__/harness";
 import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
+import { exportAccountZip } from "~/server/services/export/account-zip";
 import {
 	addKeys,
 	cleanUpKeys,
@@ -26,9 +29,11 @@ import type {
 	TurnResult,
 } from "../../../packages/device-account/src/turn";
 import { bundle } from "../../../packages/device-server/build";
+import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
 import { loadHere } from "../../../packages/device-server/test/phone";
 import { confirmedIn } from "../../../packages/device-sync/src";
+import { type LedgerProfile, P13_PROFILES } from "../device-ledger";
 import {
 	dropParityRates,
 	type RateSeed,
@@ -41,6 +46,7 @@ import {
 	type Net,
 	openPhone,
 	remote,
+	stamps,
 	timed,
 } from "./phone-kit";
 
@@ -58,6 +64,11 @@ vi.mock("~/env", async (importOriginal) => {
 		}),
 	};
 });
+
+/** The one fullAccount seeds with. */
+const PROFILE = P13_PROFILES[
+	"ARS home, alias zone, official default"
+] as LedgerProfile;
 
 let device: typeof Bundle;
 let rates: RateSeed;
@@ -360,5 +371,154 @@ describe("turning on", () => {
 			}),
 		).toMatchObject({ ok: false, reason: "app_update" });
 		expect(w.net.sent).not.toContain("POST /api/v1/vault/writes");
+	}, 240_000);
+});
+
+describe("turning off, and the export", () => {
+	/** Protected, with a phone that pulled it. */
+	async function on() {
+		const w = await world();
+		const before = {
+			rows: await rowsOnServer(w),
+			export: await exportAccountZip(
+				adminDb as never,
+				w.userId,
+				PROFILE.timeZone ?? undefined,
+			),
+		};
+		expect(await w.on()).toEqual({ ok: true });
+		const phone = await openPhone(w.input);
+		expect((await phone.store.sync()).status).toBe("ok");
+		const off = async (over: Partial<SwitchParts> = {}) =>
+			turnOff({
+				// As the app calls it: through the client of a protected account.
+				...(await w.parts({
+					api: protectedClient(w.input.api, phone.store, {
+						...stamps,
+						now: () => new Date(),
+					}),
+					...over,
+				})),
+				store: phone.store,
+				confirmed: () => confirmedIn(phone.host, phone.cache),
+			});
+		return { ...w, before, phone, off };
+	}
+	const staged = (userId: string) =>
+		adminDb.protectionRestoreRow.count({ where: { userId } });
+	const textOf = async (zip: Buffer | string) => {
+		const files = await JSZip.loadAsync(zip, {
+			base64: typeof zip === "string",
+			checkCRC32: true,
+		});
+		return Object.fromEntries(
+			await Promise.all(
+				Object.values(files.files)
+					.filter((f) => !f.dir)
+					.map(
+						async (f): Promise<[string, string]> => [
+							f.name,
+							await f.async("string"),
+						],
+					),
+			),
+		);
+	};
+
+	it("P45: the export made on the phone holds what the server's held, file by file", async () => {
+		const w = await on();
+		const outcome = await w.phone.store.read({
+			route: ["phone", "export"],
+			input: undefined,
+		});
+		if (!outcome.ok) throw new Error(outcome.error.code);
+		const { base64, filename } = outcome.value as {
+			base64: string;
+			filename: string;
+		};
+		expect(filename).toBe(w.before.export.filename);
+		const mine = await textOf(base64);
+		const theirs = await textOf(w.before.export.bytes);
+		expect(Object.keys(mine).sort()).toEqual(Object.keys(theirs).sort());
+		for (const name of Object.keys(theirs))
+			expect(mine[name], name).toBe(theirs[name]);
+		expect(mine["expenses.csv"]?.split("\n").length).toBeGreaterThan(60);
+	}, 240_000);
+
+	it("gives the server every row back as it was, and this phone's later write with them", async () => {
+		const w = await on();
+		// Settled first: the first look after turning on may freeze or close.
+		const made = await w.phone.store.write({
+			key: randomUUID(),
+			route: ["expenses", "create"],
+			input: {
+				title: "Made while protected",
+				amount: "10",
+				currency: "ARS",
+				date: "2026-12-01",
+			},
+			at: new Date().toISOString(),
+			seed: "s".repeat(43),
+		});
+		expect(made.ok).toBe(true);
+		w.steps.length = 0;
+		expect(await w.off()).toEqual({ ok: true });
+		expect(await stateOf(w.userId)).toBe("OFF");
+		expect(w.marker()?.flow).toBe("off");
+		expect(await staged(w.userId)).toBe(0);
+		expect(
+			await adminDb.vaultRecord.count({ where: { userId: w.userId } }),
+		).toBe(0);
+		const byKey = (rows: unknown[]) =>
+			new Map(
+				(rows as { table: string; row: Record<string, unknown> }[]).map((r) => [
+					`${r.table} ${r.row.id ?? r.row.expenseId}`,
+					r,
+				]),
+			);
+		const now = byKey(await rowsOnServer(w));
+		for (const [key, row] of byKey(w.before.rows))
+			expect(now.get(key), key).toEqual(row);
+		const added = [...now.values()].filter(
+			(r) =>
+				(r as { row: { title?: string } }).row.title === "Made while protected",
+		);
+		expect(added).toHaveLength(1);
+		expect([...new Set(w.steps.map((s) => s.step))]).toEqual([
+			"checking",
+			"reading",
+			"finishing",
+		]);
+	}, 240_000);
+
+	it("one that stops leaves protection on and nothing staged; so do a wrong password and a write that was not sent", async () => {
+		const w = await on();
+		const refused = async (over: Partial<SwitchParts>, result: object) => {
+			expect(await w.off(over)).toEqual({ ok: false, ...result });
+			expect(await stateOf(w.userId)).toBe("ON");
+			expect(await staged(w.userId)).toBe(0);
+			expect(w.marker()).toBeNull();
+		};
+		const stop = new AbortController();
+		await refused(
+			{
+				signal: stop.signal,
+				onProgress: ({ step, done }) =>
+					step === "reading" && done > 0 && stop.abort(),
+			},
+			{ reason: "failed", detail: "stopped" },
+		);
+		await refused({ authKey: "A".repeat(43) }, { reason: "password" });
+		await refused({ authKey: null }, { reason: "password" });
+		await refused({ unsent: async () => 1 }, { reason: "unsent_changes" });
+
+		// A record this phone cannot open would be lost for good.
+		await adminDb.$executeRaw`
+			UPDATE "vault_record" SET "ciphertext" = "ciphertext" || '\\x00'::bytea, "version" = "version" + 1
+			WHERE "id" = (SELECT "id" FROM "vault_record" WHERE "userId" = ${w.userId} ORDER BY "id" LIMIT 1)
+			  AND "userId" = ${w.userId}`;
+		const result = await w.off();
+		expect(result.ok).toBe(false);
+		expect(await stateOf(w.userId)).toBe("ON");
 	}, 240_000);
 });

@@ -298,13 +298,42 @@ const confirmed = async (phone: Phone, table: string) =>
 		.filter((p) => p?.table === table && p.row)
 		.map((p) => p.row as Record<string, unknown>);
 
-/** An answer without what two accounts never share: ids, and times of writing. */
-function shape(value: unknown): unknown {
-	return JSON.parse(
-		JSON.stringify(value, (key, v) =>
-			/(^|[a-z])(id|Id|ids|Ids|At|key)$/.test(key) ? undefined : v,
-		),
+interface Answers {
+	months: unknown[];
+	summary: unknown;
+	rows: unknown;
+	recurring: unknown;
+}
+/**
+ * The answers without what two accounts never share. An envelope or category
+ * is told by its name in place of its id; other ids and the times of writing
+ * go. The summary lists its lines by id, so its order says nothing.
+ */
+function shape({ summary, ...rest }: Answers): unknown {
+	const names = new Map<string, string>();
+	JSON.stringify(rest.months, (_key, v) => {
+		if (typeof v?.id === "string" && typeof v.name === "string")
+			names.set(v.id, v.name);
+		return v;
+	});
+	let text = JSON.stringify({ rest, summary });
+	for (const [id, name] of names) text = text.replaceAll(id, name);
+	const inOrder = (v: unknown): unknown => {
+		if (Array.isArray(v))
+			return v
+				.map(inOrder)
+				.sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+		if (v === null || typeof v !== "object") return v;
+		return Object.fromEntries(
+			Object.entries(v)
+				.map(([k, x]) => [k, inOrder(x)] as const)
+				.sort(([a], [b]) => (a < b ? -1 : 1)),
+		);
+	};
+	const all = JSON.parse(text, (key, v) =>
+		/(^|[a-z])(id|Id|ids|Ids|At|key)$/.test(key) ? undefined : v,
 	);
+	return { ...all.rest, summary: inOrder(all.summary) };
 }
 
 describe("two phones that open after a month edge", () => {

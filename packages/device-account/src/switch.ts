@@ -388,15 +388,32 @@ export function turnOn(given: SwitchParts): Promise<TurnResult> {
 
 // ── Off ───────────────────────────────────────────────────────────────────
 
+type SendBack = (
+	rows: WireRecord[],
+	options: { signal?: AbortSignal; context: { idempotencyKey: string } },
+) => Promise<unknown>;
+
+/**
+ * Gives opened rows back to the server: the one call that takes a protected
+ * account's own rows off the phone, and only while the person turns it off.
+ */
+const sendBack =
+	(api: RetrospendClient): SendBack =>
+	(rows, options) =>
+		api.protection.stageRows({ rows }, options);
+
 export function turnOff(
 	given: SwitchParts & {
 		store: ProtectedStore;
 		/** Everything the vault gave this phone (device-sync's confirmedIn). */
 		confirmed(): Promise<Confirmed>;
+		/** `sendBack`, when the app's client wants to be shown that this is a turn-off. */
+		sendBack?: SendBack;
 	},
 ): Promise<TurnResult> {
 	const parts = patient(given);
 	const { api, timed, store } = parts;
+	const send = parts.sendBack ?? sendBack(api);
 
 	return run(parts, "off", async () => {
 		report(parts, "checking", 0, 1);
@@ -415,10 +432,10 @@ export function turnOff(
 			for (let i = 0; i < rows.length; i += STAGED_PAGE) {
 				report(parts, "reading", i, rows.length);
 				await timed.long((o) =>
-					api.protection.stageRows(
-						{ rows: rows.slice(i, i + STAGED_PAGE) },
-						{ ...o, context: { idempotencyKey: parts.newKey() } },
-					),
+					send(rows.slice(i, i + STAGED_PAGE), {
+						...o,
+						context: { idempotencyKey: parts.newKey() },
+					}),
 				);
 			}
 			const empty = rows.every(({ table }) => table === "User");
