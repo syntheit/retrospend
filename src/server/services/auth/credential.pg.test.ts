@@ -323,9 +323,9 @@ describe("moving an old account", () => {
 		input: { currentPassword?: string; newPassword?: string } = {},
 		sessionId: string = randomUUID(),
 	) => {
-		const session = makeSession({ id: userId });
+		const { user } = makeSession({ id: userId }) as { user: object };
 		return createCallerFactory(profileRouter)({
-			session: { ...session, session: { ...session.session, id: sessionId } },
+			session: { user, session: { id: sessionId } },
 			db: adminDb,
 			headers: new Headers(),
 		} as never).moveSignIn({

@@ -1,15 +1,16 @@
 /**
  * Turns on Advanced protection keys for an account that signs in with a
- * derived secret and has no keys yet (E2EE K1): the person's device made the keys and a new sign-in
- * secret (the auth key), and this writes them together with the new password
- * hash in one owner transaction. Nothing is sealed here; `protectionState`
+ * derived secret and has no keys yet (E2EE K1): the person's device made the
+ * keys and a new sign-in secret (the auth key), and this writes them together
+ * with the new password hash in one owner transaction. Nothing is sealed here; `protectionState`
  * stays OFF.
  *
  * What it needs first, because a stolen session must not be able to move the
  * account to a password only the thief knows: a session made in the last 10
  * minutes, the current sign-in secret (counted as a try, like a password
  * change; an account that still signs in with typed text is refused as
- * `account_not_moved`, so typed text never meets a keyed account), the two-factor code when it is on, and a verified email. The recovery auth key
+ * `account_not_moved`, so typed text never meets a keyed account), the
+ * two-factor code when it is on, and a verified email. The recovery auth key
  * rides along: only its SHA-256 is stored, so a later recovery can prove the
  * recovery key without the server being able to use it. What it does after:
  * every other session ends, pending reset links are removed (they would write
