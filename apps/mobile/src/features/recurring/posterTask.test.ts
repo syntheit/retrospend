@@ -22,6 +22,7 @@ jest.mock("expo-task-manager", () => ({
 	defineTask: (...args: unknown[]) => mockDefine(...args),
 	isTaskRegisteredAsync: () => mockRegistered(),
 }));
+jest.mock("@retrospend/api-contract", () => ({}));
 jest.mock("@retrospend/api-client", () => ({
 	createRetrospendClient: jest.fn(),
 }));

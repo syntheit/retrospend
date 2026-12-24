@@ -12,6 +12,7 @@ import {
 import { newClientId } from "@/data/ids";
 import { phoneStore } from "@/data/sqlite-store";
 import type { Protection } from "@/protection/state";
+import { withTimeout } from "./sign-in-secret";
 import { createTokenStore, type TokenStore, tokenTag } from "./token-store";
 
 export interface AccountApiInput {
@@ -26,24 +27,65 @@ export interface AccountApiInput {
 	fetch?: typeof globalThis.fetch;
 }
 
+/** How long the server may take to say whose a token is. */
+const OWNER_MS = 10_000;
+
+/** Waits for `work` no longer than the request itself does. */
+function unlessAborted(
+	work: Promise<void>,
+	signal: AbortSignal | null | undefined,
+): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const stop = () => reject(new Error("The request was aborted"));
+		if (signal?.aborted) stop();
+		signal?.addEventListener("abort", stop);
+		work
+			.then(resolve, reject)
+			.finally(() => signal?.removeEventListener("abort", stop));
+	});
+}
+
 export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	const tokens = input.tokens ?? createTokenStore(input.baseUrl);
 	const { baseUrl } = input;
 	const base = input.fetch ?? ((request, init) => fetch(request, init));
 
 	/** The last token that was proved, with whose it is. */
-	let proved: { token: string; meId: Promise<string> } | null = null;
-	/** Whose the token is: what the session wrote down, or the server's own answer. */
-	async function ownerOf(token: string): Promise<string> {
-		const who = await phoneStore.signedInAs();
-		if (who?.baseUrl === baseUrl && who.token === tokenTag(token))
-			return who.meId;
-		const asked = createRetrospendClient({
+	let proved: { token: string; meId: string } | null = null;
+	/** The question to the server that is under way. */
+	let asking: { token: string; meId: Promise<string> } | null = null;
+
+	function ask(token: string): Promise<string> {
+		if (asking?.token === token) return asking.meId;
+		const client = createRetrospendClient({
 			baseUrl,
 			authHeaders: () => ({ authorization: `Bearer ${token}` }),
 			fetch: base,
 		});
-		return (await asked.platform.me()).id;
+		const meId = withTimeout(
+			(options) => client.platform.me(undefined, options),
+			OWNER_MS,
+		).then((me) => {
+			proved = { token, meId: me.id };
+			return me.id;
+		});
+		const mine = { token, meId };
+		asking = mine;
+		const over = () => {
+			if (asking === mine) asking = null;
+		};
+		meId.then(over, over);
+		return meId;
+	}
+	/** Whose the token is: what the session wrote down, or the server's own answer. */
+	async function ownerOf(token: string): Promise<string> {
+		if (proved?.token === token) return proved.meId;
+		// Looked at by every request: the session may have learned it while a question hangs.
+		const who = await phoneStore.signedInAs();
+		if (who?.baseUrl !== baseUrl || who.token !== tokenTag(token))
+			return ask(token);
+		proved = { token, meId: who.meId };
+		return who.meId;
 	}
 	/**
 	 * The token is kept per server and the queue per account, so a request for an
@@ -51,13 +93,8 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	 * error: whoever sent it keeps what it has and tries again.
 	 */
 	async function mustBeOf(meId: string, token: string): Promise<void> {
-		if (proved?.token !== token) proved = { token, meId: ownerOf(token) };
-		const mine = proved;
-		const owner = await mine.meId.catch((error) => {
-			if (proved === mine) proved = null;
-			throw error;
-		});
-		if (owner !== meId) throw new Error("The token is another account's");
+		if ((await ownerOf(token)) !== meId)
+			throw new Error("The token is another account's");
 	}
 
 	return createRetrospendClient({
@@ -71,12 +108,12 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		},
 		fetch: async (request, init) => {
 			// The client always makes a Request. Copying it would use up its body on React Native.
-			const { url, headers } = request as Request;
+			const { url, headers, signal } = request as Request;
 			const token = headers.get("authorization")?.replace("Bearer ", "");
 			const meId = input.meId();
 			// Who it is may always be asked: that is how a session finds out.
 			if (meId && token && !new URL(url).pathname.endsWith("/api/v1/me"))
-				await mustBeOf(meId, token);
+				await unlessAborted(mustBeOf(meId, token), signal);
 			return base(request, init);
 		},
 	});

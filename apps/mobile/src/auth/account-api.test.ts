@@ -1,4 +1,9 @@
 import type { PhoneStore } from "@/data/device-store";
+import { createOutbox } from "@/data/outbox";
+import { create } from "@/data/outboxFixtures";
+import { createMemoryStore } from "@/data/store";
+import { flushOutbox } from "@/data/sync";
+import { createEntrySender, SEND_TIMEOUT_MS } from "@/features/entry/send";
 import { cipherFake } from "../../test/cipherFake";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
 import { startStore } from "../../test/storeDisk";
@@ -10,6 +15,7 @@ import { createTokenStore, tokenTag } from "./token-store";
 // never leave with another person's token. A fake client over a fake server.
 
 const BASE = "https://srv.example";
+type MockOptions = { signal?: AbortSignal };
 const mockItems = new Map<string, string>();
 const mockPhone = {} as { store: PhoneStore };
 jest.mock("@/data/sqlite-store", () => ({
@@ -25,6 +31,7 @@ jest.mock("@/lib/secure-store", () => ({
 	},
 }));
 
+jest.mock("@retrospend/api-contract", () => ({}));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
 // The real one cannot be loaded here: this one asks for the headers and calls `fetch` with a Request, as it does.
 jest.mock("@retrospend/api-client", () => ({
@@ -33,17 +40,22 @@ jest.mock("@retrospend/api-client", () => ({
 		authHeaders: () => Promise<Record<string, string>>;
 		fetch: typeof fetch;
 	}) => {
-		const call = async (path: string) => {
+		const call = async (path: string, { signal }: MockOptions = {}) => {
 			const headers = await options.authHeaders();
 			const url = `${options.baseUrl}/api/v1${path}`;
-			const response = await options.fetch(new Request(url, { headers }));
+			const response = await options.fetch(
+				new Request(url, { headers, signal }),
+			);
 			if (!response.ok)
 				throw Object.assign(new Error("problem"), { status: response.status });
 			return response.json();
 		};
 		return {
-			platform: { me: () => call("/me") },
-			expenses: { delete: ({ id }: { id: string }) => call(`/expenses/${id}`) },
+			platform: { me: (_: unknown, o?: MockOptions) => call("/me", o) },
+			expenses: {
+				delete: ({ id }: { id: string }, o?: MockOptions) =>
+					call(`/expenses/${id}`, o),
+			},
 		};
 	},
 }));
@@ -56,8 +68,16 @@ const owners: Record<string, string> = {
 	"Bearer bo": "u2",
 };
 let online: boolean;
+let hung: boolean;
+let asked: number;
 const server = (async (request: Request) => {
 	if (!online) throw new Error("Network request failed");
+	// A connection that takes the request and never answers, unless it is aborted.
+	if (hung && request.url.endsWith("/me"))
+		return new Promise((_, reject) => {
+			asked += 1;
+			request.signal.addEventListener("abort", () => reject(new Error("ab")));
+		});
 	const path = new URL(request.url).pathname.replace("/api/v1", "");
 	const token = request.headers.get("authorization");
 	sent.push({ path, token });
@@ -76,6 +96,8 @@ beforeEach(async () => {
 	mockItems.clear();
 	sent = [];
 	online = true;
+	hung = false;
+	asked = 0;
 	mockPhone.store = startStore(cipherFake(dir));
 });
 afterEach(() => removeDir(dir));
@@ -165,4 +187,100 @@ it("without an answer nothing leaves, and the profile can always be asked for", 
 	const me = await clientOf("u1").platform.me();
 	expect(me).toMatchObject({ id: "u2" });
 	expect(sent.map(({ path }) => path)).toEqual(["/me"]);
+});
+
+describe("a server that never answers whose the token is", () => {
+	beforeEach(async () => {
+		jest.useFakeTimers();
+		await createTokenStore(BASE).set("ana");
+		hung = true;
+	});
+	afterEach(() => jest.useRealTimers());
+	const remove = (
+		client: ReturnType<typeof clientOf>,
+		id: string,
+		signal?: AbortSignal,
+	) =>
+		client.expenses.delete({ id } as never, { signal } as never).then(
+			() => "sent",
+			() => "rejected",
+		);
+	const now = <T>(work: Promise<T>) => {
+		let answer: T | "waiting" = "waiting";
+		void work.then((value) => {
+			answer = value;
+		});
+		return () => answer;
+	};
+
+	it("holds nobody once the session has learned it elsewhere", async () => {
+		const client = clientOf("u1");
+		const first = now(remove(client, "e1"));
+		await jest.advanceTimersByTimeAsync(100);
+		expect([first(), asked]).toEqual(["waiting", 1]);
+		await mockPhone.store.setSignedIn({
+			baseUrl: BASE,
+			meId: "u1",
+			token: tokenTag("ana"),
+		});
+		const next = now(remove(client, "e2"));
+		await jest.advanceTimersByTimeAsync(100);
+		expect(next()).toBe("sent");
+		expect(writes().map(({ path }) => path)).toEqual(["/expenses/e2"]);
+	});
+
+	it("is given 10 seconds, and is asked again by the next request", async () => {
+		const client = clientOf("u1");
+		const first = now(remove(client, "e1"));
+		await jest.advanceTimersByTimeAsync(9_900);
+		expect(first()).toBe("waiting");
+		await jest.advanceTimersByTimeAsync(200);
+		expect(first()).toBe("rejected");
+		hung = false;
+		const next = now(remove(client, "e2"));
+		await jest.advanceTimersByTimeAsync(100);
+		expect(next()).toBe("sent");
+	});
+
+	it("a request that is aborted, before or while it waits, rejects at once, and the others go on waiting", async () => {
+		const client = clientOf("u1");
+		const stop = new AbortController();
+		const stopped = now(remove(client, "e1", stop.signal));
+		const other = now(remove(client, "e2"));
+		await jest.advanceTimersByTimeAsync(100);
+		expect(stopped()).toBe("waiting");
+		stop.abort();
+		await jest.advanceTimersByTimeAsync(0);
+		expect([stopped(), other()]).toEqual(["rejected", "waiting"]);
+		const late = now(remove(client, "e3", stop.signal));
+		await jest.advanceTimersByTimeAsync(0);
+		expect(late()).toBe("rejected");
+		expect(writes()).toEqual([]);
+	});
+
+	it("a flush ends at its own limit, or when it is stopped, and keeps the change", async () => {
+		const outbox = createOutbox(createMemoryStore(), `${BASE}|u1`);
+		await outbox.enqueue(create("e1"));
+		const flush = (signal?: AbortSignal) => {
+			const client = clientOf("u1");
+			const dispatch = (_: unknown, o: { signal: AbortSignal }) =>
+				client.expenses.delete({ id: "e1" } as never, o as never);
+			return flushOutbox(
+				outbox,
+				createEntrySender({ dispatch, undo: async () => {} } as never, {
+					signal,
+				}),
+			);
+		};
+		const limited = now(flush());
+		await jest.advanceTimersByTimeAsync(SEND_TIMEOUT_MS + 10);
+		expect(limited()).toMatchObject({ sent: 0, stopped: true });
+		const stop = new AbortController();
+		const stopped = now(flush(stop.signal));
+		await jest.advanceTimersByTimeAsync(1000);
+		stop.abort();
+		await jest.advanceTimersByTimeAsync(10);
+		expect(stopped()).toMatchObject({ sent: 0, stopped: true });
+		expect((await outbox.all()).map((e) => e.clientId)).toEqual(["e1"]);
+	});
 });
