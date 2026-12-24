@@ -94,6 +94,40 @@ it("expects a refusal only where this person's own budget, or having none, expla
 	expect(none.has("accounts.netWorth")).toBe(false);
 });
 
+it("asks for every account, and for every month since the first row and since the budget began", () => {
+	const reads = personalReads(
+		[
+			...Array.from({ length: 9 }, (_, i) =>
+				row("AssetAccount", { id: `a${i}`, type: "ASSET_BANK" }),
+			),
+			row("Expense", {
+				...LISTED,
+				title: "x",
+				// Already November in UTC, still October for the person.
+				date: "2024-11-01T01:00:00.000Z",
+				currency: "ARS",
+			}),
+			row("BudgetBook", { startMonth: 202506 }),
+		],
+		NOW,
+		"America/Argentina/Buenos_Aires",
+	);
+	const of = (route: string) =>
+		reads.filter((r) => r.route === route).map((r) => r.input);
+	expect(of("accounts.get")).toHaveLength(9);
+	expect(of("budget.monthSummary")).toEqual(
+		[202512, 202511, 202510, 202509, 202508, 202507, 202506].map((month) => ({
+			month,
+		})),
+	);
+	const months = of("figures.insightsSummary");
+	// This year's quarter as before, and each month by itself.
+	expect(months).toHaveLength(1 + 15);
+	expect(months).toContainEqual({ from: "2024-10-01", to: "2024-10-31" });
+	expect(months).toContainEqual({ from: "2025-02-01", to: "2025-02-28" });
+	expect(months).not.toContainEqual({ from: "2024-09-01", to: "2024-09-30" });
+});
+
 it("asks a budget only about the months since it began", () => {
 	const reads = personalReads(
 		[...rows, row("BudgetBook", { startMonth: 202512 })],

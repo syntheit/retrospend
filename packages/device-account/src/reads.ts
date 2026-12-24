@@ -64,7 +64,19 @@ const SOME = 3;
 type Row = Record<string, unknown>;
 const text = (value: unknown) => String(value);
 
-/** What the inputs are taken from: the person's own rows, and the days and months around today. */
+const dayOfMonth = (month: number, day: number) =>
+	`${Math.floor(month / 100)}-${String(month % 100).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+const firstOf = (month: number) => dayOfMonth(month, 1);
+const lastOf = (month: number) =>
+	dayOfMonth(
+		month,
+		new Date(Date.UTC(Math.floor(month / 100), month % 100, 0)).getUTCDate(),
+	);
+
+/**
+ * What the inputs are taken from. Lists and lookups are asked for some rows,
+ * what adds up for all: every account, and every month there ever was.
+ */
 function sampleOf(
 	records: readonly WireRecord[],
 	now: number,
@@ -91,18 +103,29 @@ function sampleOf(
 	};
 	const first = back(MONTHS_BACK);
 	const [book] = of("BudgetBook");
+	/** Every month before this one, back to `month`. */
+	const since = (month: number): number[] => {
+		const found: number[] = [];
+		for (let n = 1; back(n) >= month; n++) found.push(back(n));
+		return found;
+	};
+	const days = of("Expense").map((e) => dayOf(new Date(text(e.date))));
+	const firstDay = days.reduce((a, b) => (b < a ? b : a), today);
 	return {
 		some,
 		dayOf,
 		today,
-		from: `${Math.floor(first / 100)}-${String(first % 100).padStart(2, "0")}-01`,
+		from: firstOf(first),
 		hasBudget: book !== undefined,
 		// A budget has no month before the one it began in.
 		months: Array.from({ length: MONTHS_BACK + 1 }, (_, n) => back(n)).filter(
 			(m) => !book || m >= Number(book.startMonth),
 		),
+		budgetMonths: book ? since(Number(book.startMonth)) : [back(1)],
+		/** The months that have rows, and the ones between them. */
+		pastMonths: since(Number(firstDay.slice(0, 7).replace("-", ""))),
 		expenses: some("Expense", "date", "currency"),
-		accounts: some("AssetAccount", "updatedAt", "type"),
+		accounts: of("AssetAccount"),
 	};
 }
 type Sample = ReturnType<typeof sampleOf>;
@@ -119,7 +142,7 @@ const byId = (route: string, rows: readonly Row[]): Read[] =>
 		rows.map((r) => ({ id: r.id })),
 	);
 
-const budgetReads = ({ some, months }: Sample): Read[] => [
+const budgetReads = ({ some, months, budgetMonths }: Sample): Read[] => [
 	...plain(
 		"budget.bankCheck",
 		"budget.hiddenRows",
@@ -146,7 +169,7 @@ const budgetReads = ({ some, months }: Sample): Read[] => [
 	),
 	...each(
 		"budget.monthSummary",
-		months.slice(1).map((m) => ({ month: m })),
+		budgetMonths.map((month) => ({ month })),
 	),
 	{ route: "budget.afford", input: { amount: "100" } },
 	...each(
@@ -255,7 +278,7 @@ function expenseReads({ some, expenses, today, dayOf }: Sample): Read[] {
 	];
 }
 
-const figureReads = ({ from, today }: Sample): Read[] => [
+const figureReads = ({ from, today, pastMonths }: Sample): Read[] => [
 	...plain("figures.firstDay", "figures.glance"),
 	...withNoFilter("figures.insightsYtd"),
 	{
@@ -270,6 +293,10 @@ const figureReads = ({ from, today }: Sample): Read[] => [
 		route: "figures.insightsSummary",
 		input: { from, to: today, compare: "true" },
 	},
+	...each(
+		"figures.insightsSummary",
+		pastMonths.map((m) => ({ from: firstOf(m), to: lastOf(m) })),
+	),
 ];
 
 export function personalReads(
