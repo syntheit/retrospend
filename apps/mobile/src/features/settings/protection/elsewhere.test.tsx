@@ -708,7 +708,8 @@ it("opens the password step once for two taps", async () => {
 		tap();
 		tap();
 	});
-	await settle();
+	// Past the first tap's timer too.
+	await wait(3 * SHEET_LEAVES_MS + 20);
 	expect(mockPush).toHaveBeenCalledTimes(1);
 });
 
