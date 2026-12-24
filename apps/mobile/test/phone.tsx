@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { readdirSync } from "node:fs";
+import type { Send } from "@retrospend/api-client";
 import { IntlProvider } from "use-intl";
 import { StoreNotOpen } from "@/auth/StoreNotOpen";
 import {
@@ -74,7 +75,7 @@ function fresh() {
 		openKeys: jest.fn(async (_input?: unknown): Promise<unknown> => ({})),
 		clientOptions: null as {
 			newIdempotencyKey?: () => string;
-			fetch?: typeof fetch;
+			fetch?: Send;
 		} | null,
 		/** iOS stops taking this phone's pushes. */
 		unregister: jest.fn(async () => undefined),

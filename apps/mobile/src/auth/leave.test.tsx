@@ -708,6 +708,8 @@ describe("a session the server ends", () => {
 			new Promise((resolve) => answers.push(resolve))) as typeof fetch;
 		const call = world.clientOptions?.fetch?.(
 			new Request("https://srv.example/x"),
+			undefined,
+			{ path: ["expenses", "list"], context: {} },
 		);
 		await signOut(true);
 		await doing(async () => {
