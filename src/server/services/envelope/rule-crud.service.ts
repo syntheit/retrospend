@@ -16,6 +16,7 @@ import type {
 	IncomeRuleDto,
 	UpdateRuleInput,
 } from "~/lib/schemas/envelope-plan";
+import { ownCategoryWhere } from "~/server/services/category/own";
 import type { Prisma } from "~prisma";
 import { forgetMonthViews } from "./month-read";
 import { result } from "./movement.service";
@@ -30,7 +31,6 @@ import {
 } from "./rule.service";
 import { loadRecord, ruleColumns, toRule, toRuleDto } from "./rule-store";
 import { ruleMatches } from "./rules";
-import { ownCategoryWhere } from "~/server/services/category/own";
 
 type Tx = Prisma.TransactionClient;
 type Book = Awaited<ReturnType<typeof requireBook>>;

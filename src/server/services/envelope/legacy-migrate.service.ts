@@ -144,7 +144,7 @@ async function load(
 ): Promise<Loaded | null> {
 	const rows = await tx.budget.findMany({
 		where: { userId },
-		orderBy: [{ period: "desc" }, { createdAt: "asc" }],
+		orderBy: [{ period: "desc" }, { createdAt: "asc" }, { id: "asc" }],
 	});
 	if (rows.length === 0) return null;
 	const user = await tx.user.findUniqueOrThrow({
@@ -280,7 +280,7 @@ async function topUp(
 ) {
 	const ids = await tx.envelope.findMany({
 		where: { bookId },
-		orderBy: { sortOrder: "asc" },
+		orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
 		select: { id: true },
 	});
 	forgetMonthViews(tx);

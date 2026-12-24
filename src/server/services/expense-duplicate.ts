@@ -15,7 +15,7 @@ const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
  * An expense with the same title (any case), amount, currency and day, for
  * the duplicate warning: 50 EUR is not a duplicate of 50 USD. `amount` as
  * decimal text is compared exactly; with a `timeZone` the day is the user's,
- * not the server's. Without a `currency`, any currency matches.
+ * without one it is the UTC day. Without a `currency`, any currency matches.
  *
  * Titles may be ciphertext, so with a
  * `keyring` (the same switch as search and title suggestions, `searchesInApp`)
@@ -52,9 +52,9 @@ export async function findDuplicateExpense(
 		);
 	} else {
 		startOfDay = new Date(input.date);
-		startOfDay.setHours(0, 0, 0, 0);
+		startOfDay.setUTCHours(0, 0, 0, 0);
 		endOfDay = new Date(input.date);
-		endOfDay.setHours(23, 59, 59, 999);
+		endOfDay.setUTCHours(23, 59, 59, 999);
 	}
 
 	const { keyring } = options;

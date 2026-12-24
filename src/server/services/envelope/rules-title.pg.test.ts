@@ -24,15 +24,15 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Keyring } from "~/server/crypto/field-crypto";
-import { TextUnavailableError } from "~/server/crypto/field-open";
+import type { TextUnavailableError } from "~/server/crypto/field-open";
 import { userTransaction } from "~/server/db-tx";
 import { evictDataKeyring } from "~/server/services/keys/data-key.service";
 import { forUser } from "~/server/services/preview";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { sealedFile, sealText } from "~/test/sealed-fixture";
 import { addRow, seedUser, setupInput } from "./__tests__/pg-fixture";
-import { applyRuleToMonth } from "./rule-crud.service";
 import { runPendingRules } from "./rule.service";
+import { applyRuleToMonth } from "./rule-crud.service";
 import { setupEnvelopeBook } from "./setup.mutation";
 
 const master = vi.hoisted(() => ({ ring: undefined as Keyring | undefined }));

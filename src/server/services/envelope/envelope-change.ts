@@ -102,7 +102,7 @@ export async function assertNewChange(tx: Tx, id: string) {
 async function nextStamp(tx: Tx, bookId: string, now: Date) {
 	const last = await tx.envelopeChange.findFirst({
 		where: { bookId },
-		orderBy: { createdAt: "desc" },
+		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		select: { createdAt: true },
 	});
 	return last && last.createdAt.getTime() >= now.getTime()

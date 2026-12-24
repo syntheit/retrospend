@@ -23,7 +23,7 @@ export async function runwayStats(
 	targetCurrency: string,
 ) {
 	const today = new Date();
-	const sixMonthsAgo = addMonthsClamped(today, -6);
+	const sixMonthsAgo = addMonthsClamped(today, -6, "UTC");
 	const [oldestExpenseOverall, excludedProjectIds] = await Promise.all([
 		db.expense.findFirst({
 			where: reportSpendingWhere(userId),

@@ -44,7 +44,7 @@ function homeAndAccounts(caller: Caller) {
 		accounts: await tx.assetAccount.findMany({
 			where: { userId, closedAt: null },
 			select: { name: true, currency: true },
-			orderBy: { createdAt: "asc" },
+			orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 		}),
 	}));
 }

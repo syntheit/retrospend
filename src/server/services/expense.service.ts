@@ -21,6 +21,7 @@ import {
 } from "@retrospend/domain/rate-booking";
 import { CUSTOM_RATE_TYPE } from "~/lib/rate-selection";
 import { userTransaction } from "~/server/db-tx";
+import { ownCategoryWhere } from "~/server/services/category/own";
 import type { Prisma, PrismaClient } from "~prisma";
 import { AmortizationService } from "./amortization.service";
 import { bookContextOf, expenseEditPort } from "./entry/expense-edit.prisma";
@@ -29,7 +30,6 @@ import { findDuplicateExpense } from "./expense-duplicate";
 import { asBadRequestAsync } from "./rate-types";
 import { listedEntryWhere } from "./spending";
 import { sortByText } from "./text-order";
-import { ownCategoryWhere } from "~/server/services/category/own";
 
 /** pricingSource of a rate the user typed in by hand. */
 export const CUSTOM_PRICING_SOURCE = CUSTOM_RATE_TYPE;
@@ -239,12 +239,13 @@ export class ExpenseService {
 		);
 	}
 
+	/** The entries of a UTC day. */
 	async getExpensesByDate(userId: string, date: Date) {
 		const startOfDay = new Date(date);
-		startOfDay.setHours(0, 0, 0, 0);
+		startOfDay.setUTCHours(0, 0, 0, 0);
 
 		const endOfDay = new Date(date);
-		endOfDay.setHours(23, 59, 59, 999);
+		endOfDay.setUTCHours(23, 59, 59, 999);
 
 		return await (this.db as PrismaClient).expense.findMany({
 			where: {
