@@ -450,25 +450,66 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await titleOf(b, w.id.lunch)).toBe("Three");
 	});
 
-	it("the gap closes too when the record is changed again while the phone that closes it is offline", async () => {
+	it("a phone that could not close a gap at once still does, whatever comes in between", async () => {
+		for (const between of ["nothing", "another change", "a whole pull"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			await rename(w, b, "Dinner");
+			await b.sync();
+			await w.backend.damage(lunchIn(w));
+			await a.sync();
+			await rename(w, a, "Lunch", "99");
+			await a.sync();
+			b.faults.writes = async () => {
+				// A conflict nothing explains makes the next pull go over everything.
+				const isConflict = between === "a whole pull";
+				throw Object.assign(
+					new Error(),
+					isConflict ? { status: 409, code: "conflict" } : {},
+				);
+			};
+			await b.sync();
+			expect(await receipt(b), between).toBeNull();
+			await b.store.discard((await b.issues())[0]?.id as string);
+			if (between === "another change") {
+				await rename(w, a, "Lunch", "98");
+				await a.sync();
+				await b.sync();
+			}
+			await a.sync();
+			expect(await a.store.period.owed(), between).toEqual([lunchIn(w)]);
+			b.faults.writes = undefined;
+			await agree(w, b, a);
+		}
+	});
+
+	it("a record given up while another one is withheld is written over only once the vault adds up", async () => {
 		const w = await newWorld();
-		const [a, b] = await w.phones(2);
-		await rename(w, b, "Dinner");
-		await b.sync();
-		await w.backend.damage(lunchIn(w));
-		await a.sync();
-		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
-		await a.sync();
-		b.faults.writes = async () => {
-			throw new Error("offline");
+		const [a] = await w.phones(1);
+		await w.backend.damage(lunchIn(w), { raised: true });
+		const fresh = await w.fresh();
+		await fresh.store.discard(lunchIn(w));
+		const taxi = recordId(p, w.keys, "Expense", await buy(w, a, "Taxi", "1"));
+		// A knows nothing of the damage: the feed did not get that far.
+		const { changes } = w.vault;
+		a.faults.changes = async (q) => {
+			const page = await changes(q);
+			const records = page.records.filter((r) => r.id !== lunchIn(w));
+			return { ...page, records };
 		};
-		expect(await b.sync()).toMatchObject({ status: "offline", issues: 0 });
-		expect(await receipt(b)).toBeNull();
 		await a.sync();
-		expect(await a.store.period.owed()).toEqual([lunchIn(w)]);
-		b.faults.writes = undefined;
-		await agree(w, b, a);
-		expect(await titles(b)).toEqual([]);
+		fresh.faults.changes = async (q) => {
+			const page = await changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== taxi) };
+		};
+		for (let n = 0; n < 3; n++) await fresh.sync();
+		expect(await kinds(fresh)).toEqual(["withheld"]);
+		expect(await versionOf(w, lunchIn(w))).toBe(2);
+		a.faults.changes = fresh.faults.changes = undefined;
+		await fresh.store.retry(headId(p, w.keys));
+		await fresh.sync();
+		await agree(w, fresh, a);
+		expect(await titles(fresh)).toEqual(["Lunch", "Taxi"]);
 	});
 
 	it("two phones with the same copy put it back once", async () => {
@@ -803,6 +844,25 @@ export function givenUpSuite(newWorld: NewWorld) {
 				await one.store.read({ route: ["expenses", "get"], input: {} }),
 			).toMatchObject({ error: { code: "not_ready" } });
 		}
+	});
+
+	it("a delete that was stored under a lost head is not refused as if it had failed", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		ok(await b.do("expenses.delete", { params: { id: w.id.lunch } }));
+		b.faults.writes = async (batch) => {
+			b.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await b.sync();
+		await w.backend.damage(head);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.store.discard(head);
+		await a.sync();
+		expect(await b.sync()).toMatchObject({ sent: 1, issues: 0 });
+		expect(await titles(b)).toEqual([]);
 	});
 
 	it("of two uploads in doubt under a lost head, the stored one is not sent twice and the other one still goes", async () => {

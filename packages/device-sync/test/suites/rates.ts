@@ -232,6 +232,11 @@ export function ratesSuite(newWorld: NewWorld) {
 		await a.sync();
 		const id = await buy(w, a);
 		w.rate("1600");
+		let pulls = 0;
+		a.faults.changes = async (q) => {
+			pulls++;
+			return w.vault.changes(q);
+		};
 		for (let n = 0; n < 2; n++)
 			expect(await a.sync()).toMatchObject({
 				status: "ok",
@@ -239,6 +244,9 @@ export function ratesSuite(newWorld: NewWorld) {
 				ratesWait: true,
 			});
 		expect(await a.read("test.rates")).toEqual(["1000"]);
+		// Nothing got out, so it does not go round again.
+		expect(pulls).toBeLessThanOrEqual(4);
+		a.faults.changes = undefined;
 		await a.store.discard(head);
 		const settled = await a.sync();
 		expect(settled).toMatchObject({ status: "ok", sent: 1 });

@@ -22,7 +22,7 @@ import {
 import { sealedSize } from "@retrospend/crypto";
 import type { Times } from "./edits";
 import { type Held, sameContent, writable } from "./held";
-import { isGivenUp, type Payload, rowIdOf } from "./records";
+import { type Payload, rowIdOf } from "./records";
 import type { FullRow, Refusal, RowChange } from "./types";
 
 /** Where undo-stash.ts keeps the rows a delete took. They stay on this phone. */
@@ -95,11 +95,6 @@ export function withChanges(
 		const rowId = rowIdOf(table, (after ?? before) as WireRow);
 		const id = idOf(table, rowId);
 		const now = held.get(id);
-		// Nothing was there to delete, and the mark that says so stays.
-		if (!after && isGivenUp(now?.p)) {
-			writes.delete(id);
-			continue;
-		}
 		if (!writable(now)) return { code: "record_unreadable", status: 409 };
 		const known = now?.p && !now.p.deleted ? now.p : undefined;
 		const mended = now?.p?.mended;

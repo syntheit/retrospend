@@ -876,6 +876,27 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect((await b.rows())[link]).toBeUndefined();
 	});
 
+	it("the person's own link that was given up keeps its mark under a new one, which wins", async () => {
+		const w = await newWorld();
+		w.shared.push(...sharedCost(w));
+		const [a] = await w.phones(1);
+		const id = "my-share";
+		const link = recordId(p, w.keys, "SplitParticipant", id);
+		ok(await a.do("test.link", { id, categoryId: w.id.red }));
+		await a.sync();
+		await w.backend.damage(link);
+		const fresh = await w.fresh();
+		await fresh.store.discard(link);
+		await fresh.sync();
+		ok(await fresh.do("test.link", { id, categoryId: w.id.blue }));
+		await fresh.sync();
+		expect(await fresh.store.period.owed()).toEqual([link]);
+		await agree(w, {}, a, fresh);
+		expect(await a.issues()).toEqual([]);
+		expect(await a.read("test.linked", { id })).toBe(w.id.blue);
+		expect(await fresh.store.period.owed()).toEqual([]);
+	});
+
 	it("an edit is set aside also when the cursor was thrown away before the restore was noticed", async () => {
 		// By conflicts nothing explains, or by the person who asked to read a record again.
 		for (const how of ["conflicts", "retry"]) {

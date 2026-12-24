@@ -160,11 +160,10 @@ export function createPrepare(core: Core) {
 		await core.settle(batch);
 	}
 
-	/** The records to be written again, as many as fit. The head goes first, by itself: it says what the others add up to. */
+	/** The records to be written again, as many as fit; the head goes with every upload. */
 	function mends(): Plan["writes"] {
 		const at = idOfHead();
 		let writes: Plan["writes"] = new Map();
-		if (core.head()?.fix) return writes;
 		const room = sealedSize(headPayload(core.newName(), [], SOME));
 		for (const [id, record] of held.records) {
 			if (!record.fix || id === at) continue;
@@ -185,8 +184,10 @@ export function createPrepare(core: Core) {
 		const isMending = [...held.records.values()].some((r) => r.fix);
 		if (log.pending().length === 0 && !raise && !isMending) return null;
 		if (!writable(core.head())) return null;
-		// A record is written again only in a vault that adds up without it.
-		if (isMending && !core.head()?.fix && !core.isSound()) return null;
+		// A record is written again only in a vault that adds up without it, or
+		// under a head that is made anew: its sum could not say which version went.
+		const isNewHead = !!core.head()?.bad;
+		if (isMending && !isNewHead && !core.isSound()) return null;
 		// Alone, so what the actions do then goes on top of what every phone has.
 		const { plan, settles } = isMending
 			? { plan: { ...EMPTY_PLAN, writes: mends() }, settles: [] }

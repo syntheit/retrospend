@@ -70,7 +70,6 @@ export function take(
 	}
 	const { payload } = opened;
 	if (held?.fix === "rewrite" && held.theirs && version >= held.v) {
-		if (version === held.v && sameContent(held.theirs, payload)) return held;
 		const closed = closedAgain(held, version, payload);
 		if (closed) return closed;
 	}
