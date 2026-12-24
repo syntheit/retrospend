@@ -86,10 +86,13 @@ export function ratesSuite(newWorld: NewWorld) {
 		expect(await a.read("test.rates")).toEqual(["1000"]);
 		const task = await a.second();
 		w.rate("1600");
+		// Made before, as time passes with each action: the lease must still hold.
+		const taxi = w.action("test.priced", spend(w, "Taxi", "100"));
 		let id = "";
 		a.faults.changes = async (q) => {
 			if (!id) {
-				id = await buy(w, a);
+				const told = await a.store.write(taxi);
+				id = ok<{ expense: { id: string } }>(told).expense.id;
 				expect(await rateOf(a, id)).toBe("1600");
 			}
 			return w.vault.changes(q);
