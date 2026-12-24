@@ -62,7 +62,7 @@ export async function memoryBackend(): Promise<Backend> {
 			epoch++;
 			stored = new Map(records.map((r) => [r.id, { ...r, seq: ++seq }]));
 		},
-		async damage(id, { key, raised } = {}) {
+		async damage(id, { key, raised, silent } = {}) {
 			const old = stored.get(id) as Stored;
 			const bytes = Buffer.from(old.ciphertext as string, "base64url");
 			const at = key ? KEY_AT : bytes.length - 1;
@@ -71,7 +71,7 @@ export async function memoryBackend(): Promise<Backend> {
 				...old,
 				version: old.version + (raised ? 1 : 0),
 				ciphertext: bytes.toString("base64url"),
-				seq: ++seq,
+				seq: silent ? old.seq : ++seq,
 			});
 		},
 		async hold() {

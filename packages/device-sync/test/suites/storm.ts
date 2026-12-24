@@ -3,10 +3,14 @@
  * discard, on an honest server, while answers are lost, the app dies at any
  * step or sleeps past its lease with a background task taking over, the feed
  * is held back, uploads land between two pages, clocks jump, caches are
- * cleared, rates change and the server is restored. What must hold at the end
- * is in `verdict`.
+ * cleared, rates change and the server is restored. In half of the rounds the
+ * disk of the server also damages records, the head among them, and a new phone
+ * joins now and then, gives up what nobody here can read, and leaves again.
+ * What must hold at the end is in `verdict`, and whenever a phone would vouch
+ * for the rows in `vouch`.
  */
 import { LEASE_MS } from "../../src/lease";
+import { headId, openWire, type WireRecordDto } from "../../src/records";
 import type { Action, Issue, ProtectedStore } from "../../src/types";
 import { balanceOf, books, spend } from "../ledger";
 import { memoryBackend } from "../memory-vault";
@@ -14,6 +18,7 @@ import {
 	Crash,
 	newWorld,
 	type Phone,
+	p,
 	type SealedRow,
 	type World,
 } from "../world";
@@ -54,10 +59,30 @@ const ACCUSES: readonly Kind[] = [
 export interface Tally {
 	accused: string[];
 	refused: string[];
+	/** Receipts looked at. */
+	vouched: number;
+	/** Records still lost at the end, and whether the head is among them. */
+	lost: number;
+	headless: boolean;
 }
 
 type Dice = ReturnType<typeof dice>;
+/** Every version of a record that was ever stored, whoever wrote it. */
+interface Past {
+	/** The versions whose content each version was made from, by record. */
+	from: Map<string, Map<number, ReadonlySet<number>>>;
+	/** The rows each record has held. */
+	rows: Map<string, SealedRow["row"]>;
+}
 interface Round {
+	/** The disk of the server is failing. */
+	rots: boolean;
+	/** The damage raised a version too, which looks like meddling when there are several. */
+	raised: boolean;
+	past: Past;
+	/** Restores so far, and the one each phone has synced since. */
+	restores: number;
+	since: Map<Phone, number>;
 	w: World;
 	dice: Dice;
 	phones: readonly [Phone, Phone];
@@ -189,6 +214,7 @@ async function shown(store: ProtectedStore, id: string) {
 async function decide(r: Round, phone: Phone, keeps: number) {
 	for (const issue of await phone.issues()) {
 		if (issue.kind === "refused") continue;
+		if ("discarding" in issue && issue.discarding === "refused") continue;
 		const isKept = issue.kind === "set_aside" && r.dice.chance(keeps);
 		const lives = await survives(() =>
 			isKept ? phone.store.retry(issue.id) : phone.store.discard(issue.id),
@@ -259,17 +285,23 @@ const opened = async (w: World) => (await w.fresh()).rows();
 
 async function sync(r: Round, phone: Phone) {
 	const { dice: d } = r;
-	const isArmed = d.chance(0.25);
+	const isArmed = !r.calm && d.chance(0.25);
 	if (isArmed) phone.faults.crashIn = d.below(30);
 	const lives = await survives(async () => {
 		const { status, sent, issues } = await phone.sync();
-		note(r, phone, `sync ${status}, ${sent} sent, ${issues} listed`);
+		const listed = await phone.issues();
+		const what = listed.map(
+			(i) =>
+				`${i.kind} ${short(i.id)}${"discarding" in i ? ` ${i.discarding}` : ""}`,
+		);
+		note(r, phone, `sync ${status}, ${sent} sent, ${issues} listed ${what}`);
+		if (status === "ok") r.since.set(phone, r.restores);
 	});
 	if (!lives) note(r, phone, "died in a sync");
 	// Dead at its very last step, a sync still answers.
 	const died = !lives || (isArmed && phone.faults.crashIn === undefined);
 	phone.faults.crashIn = undefined;
-	if (died || d.chance(0.2)) await start(phone);
+	if (died || (!r.calm && d.chance(0.2))) await start(phone);
 }
 
 async function restore(r: Round, backup: Awaited<ReturnType<World["pulled"]>>) {
@@ -278,6 +310,7 @@ async function restore(r: Round, backup: Awaited<ReturnType<World["pulled"]>>) {
 	r.release = null;
 	await r.w.restore(backup);
 	r.restored = true;
+	r.restores++;
 	note(r, null, "restored");
 	await mourn(r);
 }
@@ -340,6 +373,8 @@ async function happen(
 ) {
 	const { w, dice: d } = r;
 	const phone = d.pick(r.phones);
+	if (r.rots && d.chance(0.12)) return damage(r);
+	if (r.rots && d.chance(0.06)) return visit(r);
 	const event = d.below(16);
 	if (event < 6) {
 		if (d.chance(0.15)) phone.faults.crashIn = d.below(6);
@@ -369,12 +404,130 @@ async function happen(
 	} else await decide(r, phone, 0.7);
 }
 
+/** Notes what an upload wrote, as the server stores it. */
+function remember(r: Pick<Round, "w" | "past" | "log">, writes: Writes) {
+	const { from, rows } = r.past;
+	const wrote: string[] = [];
+	for (const { id, baseVersion, ciphertext } of writes) {
+		const version = baseVersion + 1;
+		const wire = { id, version, ciphertext } as WireRecordDto;
+		const opened = openWire(p, r.w.keys, wire);
+		if (!("payload" in opened)) throw new Error("A phone wrote nonsense");
+		const { mended, row } = opened.payload;
+		const { from: copy, at } = (mended ?? {}) as { from: number; at: number };
+		const base = at === version ? copy : baseVersion;
+		const made = from.get(id) ?? new Map<number, ReadonlySet<number>>();
+		from.set(id, made.set(version, new Set([base, ...(made.get(base) ?? [])])));
+		if (row) rows.set(id, row as SealedRow["row"]);
+		const { table = "head", id: gone } = opened.payload;
+		const kept = row as SealedRow["row"] | undefined;
+		const name = `${table} ${short(String(kept?.id ?? gone ?? ""))}`;
+		wrote.push(
+			`${short(id)} v${version}${at === version ? ` from ${copy}` : ""} ${row || table === "head" ? "" : "gone "}${name}`,
+		);
+	}
+	r.log.push(`  stored ${wrote.join(", ")}`);
+}
+type Writes = Parameters<World["vault"]["writes"]>[0]["writes"];
+
+/** The disk of the server damages a record. */
+async function damage(r: Round) {
+	const { w, dice: d } = r;
+	const all = await w.pulled();
+	const head = headId(p, w.keys);
+	const id = d.chance(0.15) ? head : d.pick(all).id;
+	const isRaised = d.chance(0.2);
+	r.raised ||= isRaised;
+	const how = {
+		...(d.chance(0.25) && { key: true as const }),
+		...(isRaised && { raised: true as const }),
+		// Most broken disks tell nobody: only a pull of the whole vault sees it.
+		...((d.chance(0.5) || r.release) && { silent: true as const }),
+	};
+	await w.backend.damage(id, how);
+	note(r, null, `damaged ${short(id)} ${Object.keys(how)}`);
+}
+
+/** A new phone joins, shows what it can, may give up what it cannot read, and is gone again. */
+async function visit(r: Round, isLast = false) {
+	const { w, dice: d } = r;
+	const guest = w.phone();
+	await guest.restart();
+	const { status } = await guest.sync();
+	note(r, null, `a visit: ${status}`);
+	const isPartial = await guest.store.isPartial();
+	const all = (await w.pulled()).filter(
+		(wire) => "payload" in openWire(p, w.keys, wire),
+	);
+	const isHeadGood = all.some((wire) => wire.id === headId(p, w.keys));
+	if (
+		isPartial &&
+		(isHeadGood || !(await balanceOf(guest, w.id.cash).catch(() => "gone")))
+	)
+		throw new Error("A new phone does not show what it opened");
+	if (!r.release && !isHeadGood && !isPartial)
+		throw new Error("A new phone does not say that rows may be missing");
+	if (isLast || d.chance(0.7)) {
+		for (const issue of await guest.issues())
+			if ("discarding" in issue && issue.discarding !== "refused") {
+				note(r, null, `the visitor ${issue.discarding} ${short(issue.id)}`);
+				await guest.store.discard(issue.id);
+			}
+		await guest.sync();
+	}
+	await vouch(r, guest);
+}
+
+/** The records a phone holds as good, with their versions. */
+async function copies(phone: Phone): Promise<[id: string, version: number][]> {
+	return (await phone.cache().entries("record:")).flatMap(([key, text]) => {
+		const { v, p: payload } = JSON.parse(text);
+		return payload && !payload.givenUp
+			? [[key.slice(7), v] as [string, number]]
+			: [];
+	});
+}
+
+/** A receipt a phone would leave now lets no other phone drop anything these rows do not have. */
+async function vouch(r: Round, phone: Phone) {
+	const { w, past } = r;
+	const receipt = await phone.store.period.receiptFor();
+	const head = headId(p, w.keys);
+	// The server takes it only for the head it has.
+	const theirs = (await w.pulled()).find((x) => x.id === head);
+	if (!receipt || r.release || theirs?.version !== receipt.head) return;
+	// A host syncs first, so it knows of a restore.
+	const isGuest = !r.phones.includes(phone);
+	if (!isGuest && (r.since.get(phone) ?? 0) !== r.restores) return;
+	// What this phone would hand back.
+	const now = new Map(await copies(phone));
+	r.tally.vouched++;
+	for (const other of r.phones) {
+		// One that never saw the restored vault holds another past.
+		if (other === phone || (r.since.get(other) ?? 0) !== r.restores) continue;
+		if (!(await isWhole(other))) continue;
+		if (!(await other.store.period.fits([receipt]))) continue;
+		for (const [id, version] of await copies(other)) {
+			const at = now.get(id) ?? 0;
+			if (id === head || at === version) continue;
+			if (!past.from.get(id)?.get(at)?.has(version))
+				throw new Error(
+					`A receipt at ${receipt.head} lets go of ${short(id)}, version ${version} under ${at}`,
+				);
+		}
+	}
+}
+
 /** Notes what is said of the server, and by whom. */
 async function listen(r: Round) {
 	for (const phone of r.phones)
 		for (const { kind } of await phone.issues()) {
 			// Without its rows a phone only knows that the server is older than its mark.
 			if (kind === "older" && r.cleared.has(phone)) continue;
+			// Said of a damaged record, and of several whose versions moved.
+			const isDamage = kind === "altered" || kind === "unreadable";
+			if (r.rots && isDamage) continue;
+			if (r.raised && kind === "withheld") continue;
 			if (ACCUSES.includes(kind)) r.tally.accused.push(kind);
 		}
 }
@@ -383,20 +536,30 @@ async function listen(r: Round) {
 async function verdict(r: Round): Promise<string | null> {
 	const { w, phones } = r;
 	const fresh = await w.fresh();
+	if (r.rots && (await fresh.store.isPartial())) return headless(r);
 	const rows = await fresh.rows();
+	const lost = new Set(await fresh.store.period.owed());
+	r.tally.lost = lost.size;
 	for (const [n, phone] of phones.entries()) {
 		const { status } = await phone.sync();
 		if (status !== "ok") return `phone ${n} ends ${status}`;
 		if (JSON.stringify(await phone.rows()) !== JSON.stringify(rows))
 			return `phone ${n} has other rows`;
-		if (
-			(await balanceOf(phone, w.id.cash)) !==
-			(await balanceOf(fresh, w.id.cash))
-		)
+		// The account itself may be what was lost.
+		const cash = (one: Phone) =>
+			balanceOf(one, w.id.cash).catch(() => (lost.size > 0 ? "lost" : "gone"));
+		if ((await cash(phone)) !== (await cash(fresh)))
 			return `phone ${n} shows another balance`;
 	}
+	const about = new Set(
+		[...lost].flatMap((id) => {
+			const { id: own, expenseId, transferId } = r.past.rows.get(id) ?? {};
+			return [own, expenseId, transferId].filter(Boolean);
+		}),
+	);
+	// Without a leg that is lost the books of its account cannot be right.
 	for (const [stored, byLegs] of Object.values(await books(fresh)))
-		if (stored !== byLegs)
+		if (stored !== byLegs && lost.size === 0)
 			return `a balance is ${stored}, its legs say ${byLegs}`;
 	const issues = (await Promise.all(phones.map((x) => x.issues()))).flat();
 	const refused = new Set(
@@ -408,8 +571,22 @@ async function verdict(r: Round): Promise<string | null> {
 				`${issue.action.route.join(".")} ${issue.error.code}${r.restored ? " after a restore" : ""}`,
 			);
 	for (const one of r.saved.values()) {
+		if (about.has(one.id)) continue;
 		const said = wrongWith(one, rows, issues, refused);
 		if (said) return `${one.kind} ${one.id}: ${said}`;
+	}
+	return null;
+}
+
+/** Nobody can read the head any more: each phone still shows what it has, and none vouches for it. */
+async function headless(r: Round): Promise<string | null> {
+	r.tally.headless = true;
+	for (const [n, phone] of r.phones.entries()) {
+		await phone.sync();
+		if (await phone.store.period.receiptFor())
+			return `phone ${n} vouches for a vault without a head`;
+		if (!(await balanceOf(phone, r.w.id.cash)))
+			return `phone ${n} shows nothing`;
 	}
 	return null;
 }
@@ -457,20 +634,33 @@ export async function stormRound(
 	const w = await newWorld(backend, (n) =>
 		Uint8Array.from({ length: n }, () => d.below(256)),
 	);
+	const log: string[] = [];
+	const past: Past = { from: new Map(), rows: new Map() };
+	const store = backend.vault.writes;
+	backend.vault.writes = async (batch) => {
+		const answer = await store(batch);
+		remember({ w, past, log }, batch.writes);
+		return answer;
+	};
 	const phones = await w.phones(2);
 	const r: Round = {
 		w,
 		dice: d,
 		phones,
 		saved: new Map(),
-		tally: { accused: [], refused: [] },
+		tally: { accused: [], refused: [], vouched: 0, lost: 0, headless: false },
+		rots: d.chance(0.5),
+		raised: false,
+		past,
+		restores: 0,
+		since: new Map(),
 		calm: false,
 		inside: 0,
 		release: null,
 		restored: false,
 		cleared: new Set(),
 		tasks: [],
-		log: [],
+		log,
 	};
 	for (const phone of phones) brew(r, phone);
 	try {
@@ -480,6 +670,7 @@ export async function stormRound(
 			note(r, null, `${n}${r.release ? " held" : ""}`);
 			await Promise.all(r.tasks.splice(0));
 			await listen(r);
+			for (const phone of phones) await vouch(r, phone);
 		}
 		r.calm = true;
 		await r.release?.();
@@ -487,13 +678,22 @@ export async function stormRound(
 		for (const phone of phones) await start(phone);
 		for (let n = 0; n < 3; n++)
 			for (const phone of phones) {
-				await phone.sync();
+				await sync(r, phone);
 				await listen(r);
 				await decide(r, phone, 0.7);
-				await phone.sync();
+				await sync(r, phone);
 			}
-		for (const phone of [...phones, ...phones]) await phone.sync();
+		// Damage nobody was told of comes to light with a phone that pulls it all.
+		for (let n = 0; r.rots && n < 2; n++) {
+			await visit(r, true);
+			for (const phone of [...phones, ...phones]) {
+				await sync(r, phone);
+				await decide(r, phone, 0.7);
+			}
+		}
+		for (const phone of [...phones, ...phones]) await sync(r, phone);
 		await listen(r);
+		for (const phone of phones) await vouch(r, phone);
 		return { ...r.tally, wrong: await verdict(r), log: r.log };
 	} catch (error) {
 		return {

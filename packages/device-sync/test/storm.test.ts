@@ -15,8 +15,10 @@ const rounds = Number(process.env.STORM_ROUNDS ?? 60);
 it("whatever happens, each write is stored once, pending or listed, no undone one returns, balances equal their legs and an honest server is not accused", async () => {
 	const wrong: string[] = [];
 	const seen = new Map<string, number[]>();
+	let vouched = 0;
 	for (let seed = from; seed < from + rounds; seed++) {
 		const round = await stormRound(seed);
+		vouched += round.vouched;
 		if (round.wrong) wrong.push(`${seed}: ${round.wrong}`);
 		if (process.env.STORM_LOG)
 			appendFileSync(
@@ -28,12 +30,14 @@ it("whatever happens, each write is stored once, pending or listed, no undone on
 		for (const what of new Set([
 			...round.accused.map((kind) => `accused: ${kind}`),
 			...round.refused.map((why) => `refused: ${why}`),
+			...(round.lost > 0 ? ["with a record lost for good"] : []),
+			...(round.headless ? ["without a head at the end"] : []),
 		]))
 			seen.set(what, [...(seen.get(what) ?? []), seed]);
 	}
 	if (rounds > 60)
 		console.log(
-			`${rounds} rounds, ${wrong.length} wrong`,
+			`${rounds} rounds, ${wrong.length} wrong, ${vouched} receipts looked at`,
 			[...seen].map(
 				([what, seeds]) => `${seeds.length} ${what}: ${seeds.slice(0, 6)}`,
 			),
