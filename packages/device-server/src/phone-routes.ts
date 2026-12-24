@@ -3,6 +3,7 @@
  * own links on shared rows, which the server never sees. `setLinks` is an
  * action like any other (stored, replayed, sealed); `links` reads them back.
  */
+import { deviceAccess, put } from "@retrospend/device-db";
 import { categoryTone } from "@retrospend/domain/category-tone";
 import * as z from "zod";
 import { problem } from "~/server/api/v1/errors";
@@ -43,10 +44,14 @@ async function linkExpense(
 	if (!row) throw problem("not_found");
 	if (categoryId && !(await isOwnCategory(tx, userId, categoryId)))
 		throw problem("not_found", "No such category");
-	await tx.sharedTransaction.update({
-		where: { id },
-		// The server's own time stays: nobody else sees this change.
-		data: { categoryId, updatedAt: row.updatedAt },
+	// Not `update`, which stamps the row: nobody else sees this change, and a
+	// row with another time than the server's counts as behind (previewHere).
+	deviceAccess(tx).write((view) => {
+		const stored = view.table("SharedTransaction").rows.get(id);
+		if (stored)
+			view.statement(() =>
+				put(view, "SharedTransaction", stored, { categoryId }),
+			);
 	});
 }
 

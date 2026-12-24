@@ -553,13 +553,25 @@ describe("a protected account on two phones", () => {
 
 	it("previews an edit from the amounts and the day the server has, when somebody else changed the expense", async () => {
 		const { id } = await costOnServer();
-		const { api } = await phone();
+		const { api, sync } = await phone();
 		const shared = api["shared-expenses"];
 		const edit = { ...bus({ amount: "42" }), id };
 		const shareRows = () =>
 			phones.net.sent.filter((r) => r.endsWith("/sync/shared-rows")).length;
-		// In step: 100.00 to 21.00, and nothing is asked of the server for it.
+		// In step, also for a cost this phone filed under a category of its own:
+		// nothing is asked of the server for a preview.
+		const [category] = (await api.categories.list({})).items;
+		const filed = {
+			...bus({ amount: "10", categoryId: category?.id }),
+			id: randomUUID(),
+		};
+		await shared.create(filed);
+		await sync();
 		const asked = shareRows();
+		await shared.previewUpdate({ ...filed, amount: "20" });
+		await shared.previewUpdate({ ...filed, amount: "30" });
+		expect(shareRows()).toBe(asked);
+		// 100.00 to 21.00.
 		expect(deltas(await shared.previewUpdate(edit))).toMatchObject({
 			"spent ARS": -7_900,
 			"owed.owedToYou ARS": -7_900,
