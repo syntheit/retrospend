@@ -93,7 +93,8 @@ export async function seedParityBook(ctx: SeedContext): Promise<ParityBook> {
 	);
 	const book = await adminDb.budgetBook.findFirstOrThrow({
 		where: { createdById: ctx.userId },
-		include: { envelopes: true },
+		// Picked by position later on.
+		include: { envelopes: { orderBy: { sortOrder: "asc" } } },
 	});
 	const envelopeIds = book.envelopes.map((e) => e.id);
 	// An ARS book values its foreign rows at blue, so a rewritten blue rate is a rewrite the book reads.

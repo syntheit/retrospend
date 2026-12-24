@@ -253,6 +253,8 @@ export async function seedMore(
 	await seedMigrated(ledger);
 	await seedAccountRates(ledger.userId);
 	const { userId: me, bobId: bob, hiddenProjectId } = ledger;
+	// Found by name in the search case: a person with an account.
+	await adminDb.user.update({ where: { id: bob }, data: { name: "Bob Quiroga" } });
 	const shown = await adminDb.projectParticipant.findFirstOrThrow({
 		where: { participantId: me, projectId: { not: hiddenProjectId } },
 	});

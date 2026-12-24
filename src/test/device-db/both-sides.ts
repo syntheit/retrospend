@@ -30,9 +30,16 @@ async function atClock<T>(zone: string, work: () => Promise<T>): Promise<T> {
 	process.env.TZ = zone;
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(CLOCK);
+	// Each write has a 1 in 100 chance of deleting expired idempotency keys, on
+	// one side and not the other. Once the clock moves a month, that shows.
+	const random = Math.random;
+	const never = vi
+		.spyOn(Math, "random")
+		.mockImplementation(() => 0.01 + random() * 0.99);
 	try {
 		return await work();
 	} finally {
+		never.mockRestore();
 		vi.useRealTimers();
 		process.env.TZ = before;
 	}
