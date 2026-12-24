@@ -61,6 +61,11 @@ export async function phones(): Promise<() => DeviceSide> {
 			instanceTextKeys: refuse("Instance keys"),
 		};
 	});
+	// The server's master key stays on the server, also in the sealed suite, which sets one.
+	vi.doMock("~/server/crypto/master-key", async (original) => ({
+		...(await original<typeof import("~/server/crypto/master-key")>()),
+		getMasterKeyring: () => undefined,
+	}));
 	// Sessions, limits, idempotency and events belong to a request.
 	vi.doMock("~/server/api/v1/middleware", async () => {
 		const { implement } = await import("@orpc/server");
