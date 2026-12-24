@@ -542,6 +542,7 @@ describe("what closes the store", () => {
 		await app.protectionState.learn(SCOPE, { protection: "ON" });
 		await attached(app);
 		const handed = jest.spyOn(app.localStore, "open");
+		const closed = jest.spyOn(app.localStore, "close");
 		let wiped = false;
 		server.before = async (path) => {
 			if (path !== "/vault/changes" || wiped) return;
@@ -549,11 +550,8 @@ describe("what closes the store", () => {
 			await app.keySlot.wipe(app.slot);
 		};
 		await app.keySlot.adopt(app.account, accountKeys());
-		await until(() => wiped);
-		// The next opening comes after the end of this one.
-		await app.keySlot.adopt(app.account, accountKeys());
-		await until(() => isOpen(app));
-		expect(handed).toHaveBeenCalledTimes(1);
+		await until(() => wiped && closed.mock.calls.length > 0);
+		expect(handed).not.toHaveBeenCalled();
 	});
 
 	it("a store that does not open ends a background task without its work", async () => {
@@ -690,10 +688,16 @@ describe("plain copies of an account found protected before its store was named"
 		await app.keySlot.keepOnly(app.slot);
 		await app.keySlot.adopt(app.account, accountKeys());
 		let left: string | null = "not looked";
+		const { store } = app.account;
+		const remove = store.delete;
+		store.delete = async (key) => {
+			await new Promise((done) => setTimeout(done, 300));
+			await remove(key);
+		};
 		const { open: handOver } = app.localStore;
 		jest.spyOn(app.localStore, "open").mockImplementation((...given) => {
 			handOver(...given);
-			void app.account.store.get(COPY).then((v) => {
+			void store.get(COPY).then((v) => {
 				left = v;
 			});
 		});
