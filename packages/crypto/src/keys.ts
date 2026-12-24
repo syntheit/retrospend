@@ -84,6 +84,8 @@ export const SUBKEY_FROZEN_VALUE_ID = 1;
 export const SUBKEY_MONTH_CLOSE_ID = 2;
 /** The key that names full rows and the head record (device-sync records.ts); never reused for another key. */
 export const SUBKEY_ROW_ID = 3;
+/** The key of the checksum of the whole vault (set-sum.ts); never reused for another key. */
+export const SUBKEY_SET_SUM = 4;
 
 export const SYMMETRIC_ROLES = [
 	"ak-password",
@@ -222,6 +224,16 @@ export function monthCloseIdKey(
 export function rowIdKey(p: Primitives, accountKey: Uint8Array): Uint8Array {
 	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
 	return p.kdfDerive(accountKey, SUBKEY_ROW_ID, CONTEXT_ACCOUNT);
+}
+
+/**
+ * The key of the vault's checksum (set-sum.ts), the same on every device that
+ * holds the account key. A future AK rotation must write the head record again
+ * with a sum under the new key.
+ */
+export function setSumKey(p: Primitives, accountKey: Uint8Array): Uint8Array {
+	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
+	return p.kdfDerive(accountKey, SUBKEY_SET_SUM, CONTEXT_ACCOUNT);
 }
 
 export function masterSubkeys(p: Primitives, masterKey: Uint8Array) {

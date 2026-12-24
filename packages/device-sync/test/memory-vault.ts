@@ -16,6 +16,8 @@ export async function memoryBackend(): Promise<Backend> {
 	let stored = new Map<string, Stored>();
 	let epoch = 0;
 	let seq = 0;
+	/** The newest write the feed gives while a transaction is open. */
+	let cut = Number.POSITIVE_INFINITY;
 	const wait = () => new Promise<void>((r) => setTimeout(r, 0));
 	const backend: Backend = {
 		userId: "user_1",
@@ -27,7 +29,7 @@ export async function memoryBackend(): Promise<Backend> {
 				if (cursor && Number(from) !== epoch)
 					throw problem(410, "sync_reset_required");
 				const later = [...stored.values()]
-					.filter((r) => r.seq > Number(since))
+					.filter((r) => r.seq > Number(since) && r.seq <= cut)
 					.sort((a, b) => a.seq - b.seq);
 				const page = later.slice(0, backend.pageSize);
 				const at = page.at(-1)?.seq ?? Number(since);
@@ -56,6 +58,12 @@ export async function memoryBackend(): Promise<Backend> {
 		async restore(records) {
 			epoch++;
 			stored = new Map(records.map((r) => [r.id, { ...r, seq: ++seq }]));
+		},
+		async hold() {
+			cut = seq;
+			return async () => {
+				cut = Number.POSITIVE_INFINITY;
+			};
 		},
 		settle: wait,
 	};

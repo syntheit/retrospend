@@ -35,15 +35,16 @@ describe("where a protected account's routes are answered", () => {
 		expect(Object.keys(GROUPS).sort()).toEqual([...byGroup].sort());
 	});
 
-	it("sends what another person sees to the server", () => {
-		for (const key of [
-			"budget.forgive",
-			"budget.previewForgive",
-			"budget.unforgive",
-			"budget.previewUnforgive",
-			"entry.setDefaultRateType",
-		])
-			expect([key, placeOf(named(key))]).toEqual([key, "server"]);
+	it("sends exactly what the server answers for a protected account", () => {
+		for (const route of routes) {
+			const name = route.key.join(".");
+			const answered =
+				route.meta.scope === "public" ||
+				Object.hasOwn(V1_ALLOWED, `${route.method} ${route.path}`);
+			if (placeOf(route) === "server" || SERVER_PART[name])
+				expect([name, answered]).toEqual([name, true]);
+			else expect([name, answered]).toEqual([name, false]);
+		}
 	});
 
 	it("gives a server part only to routes the phone answers", () => {
@@ -65,19 +66,17 @@ describe("where a protected account's routes are answered", () => {
 		for (const r of routes) count[placeOf(r)]++;
 		expect(count).toMatchInlineSnapshot(`
 			{
-			  "locked": 62,
-			  "phone": 222,
-			  "server": 183,
+			  "locked": 95,
+			  "phone": 228,
+			  "server": 145,
 			}
 		`);
 	});
 
-	it("locks file import, income rules and AI, and keeps every ledger write on the phone", () => {
+	it("locks file import and AI, and keeps every ledger write on the phone", () => {
 		for (const key of [
 			"imports.upload",
 			"imports.finalize",
-			"budget.createRule",
-			"budget.applyRule",
 			"settings.aiStatus",
 			"sync.expenses",
 			"webhooks.create",
@@ -91,6 +90,8 @@ describe("where a protected account's routes are answered", () => {
 			"accounts.updateBalance",
 			"recurring.confirm",
 			"budget.assign",
+			"budget.createRule",
+			"budget.applyRule",
 			"categories.create",
 			"settings.update",
 			"search.search",

@@ -7,8 +7,11 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
-import type { VaultChangesDto } from "@retrospend/api-contract/vault";
-import { rowIdKey } from "@retrospend/crypto";
+import type {
+	VaultChangesDto,
+	VaultWriteDto,
+} from "@retrospend/api-contract/vault";
+import { rowIdKey, setSumKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import type { PrismaClient } from "~prisma";
 import { wholeRow } from "../../device-server/test/whole-row";
@@ -24,7 +27,11 @@ import {
 	type ProtectedStore,
 	uploadAll,
 } from "../src";
-import { openHeld } from "../src/held";
+import { createChecksum } from "../src/checksum";
+import { type Held, openHeld } from "../src/held";
+import { LEASE_MS } from "../src/lease";
+import { pullPages } from "../src/pull";
+import { headId, openWire, type Payload, sealWrite } from "../src/records";
 import type { Backend, Vault } from "./backend";
 import { newDeviceDb } from "./fake-db";
 import { fakeHandlers } from "./fake-handlers";
@@ -53,11 +60,13 @@ export type Phone = ReturnType<World["phone"]>;
 /** An account with two accounts, two envelopes, two categories and a due template, its vault filled by the upload. */
 export async function newWorld(backend: Backend) {
 	const { userId, vault, restore, settle } = backend;
+	const accountKey = new Uint8Array(randomBytes(32));
 	const keys: Keys = {
 		sealWith: SEAL,
 		find: (id: Uint8Array) =>
 			id.every((b, i) => b === SEAL.keyId[i]) ? SEAL.key : undefined,
-		idKey: rowIdKey(p, new Uint8Array(randomBytes(32))),
+		idKey: rowIdKey(p, accountKey),
+		sumKey: setSumKey(p, accountKey),
 		userId,
 	};
 	let clock = START;
@@ -75,11 +84,35 @@ export async function newWorld(backend: Backend) {
 		}),
 	];
 
+	/** What the server has of the rates; `rate` adds one. */
+	const rates: FullRow[] = [];
+	const rate = (value: string) => {
+		const at = tick();
+		const rateId = randomUUID();
+		rates.push({
+			table: "ExchangeRate",
+			id: rateId,
+			row: {
+				id: rateId,
+				date: at,
+				currency: "ARS",
+				type: `t${rates.length}`,
+				rate: value,
+				createdAt: at,
+				updatedAt: at,
+			},
+		});
+	};
+	rate("1000");
+
 	const baseHost = {
 		vault,
 		keys: () => keys,
 		crypto: p,
-		rows: { shared: async () => shared, rates: async () => [] as FullRow[] },
+		rows: {
+			shared: async () => shared,
+			rates: async () => [...rates],
+		},
 		handlers: fakeHandlers,
 		newDb: newDeviceDb,
 		timeZone: () => "America/Argentina/Buenos_Aires",
@@ -101,6 +134,7 @@ export async function newWorld(backend: Backend) {
 	};
 	const rows = await firstRows(shared, userId, id);
 
+	const everyPhone: { unlock(): void }[] = [];
 	/** One phone. `faults` can be changed while it runs. */
 	function phone() {
 		const actions = memoryStore();
@@ -108,10 +142,14 @@ export async function newWorld(backend: Backend) {
 		const faults: Partial<Vault> & {
 			/** Counts down over store writes and vault calls; at 0 the app stops, before that step. */
 			crashIn?: number;
-			/** The disk refuses this one write. */
+			/** Counts down over store writes; at 0 the disk refuses one and the app goes on. */
+			diskIn?: number;
+			/** The disk refuses every action. */
 			fullDisk?: boolean;
 			locked?: boolean;
 			rows?: Partial<Host["rows"]>;
+			/** Runs instead of the handlers. */
+			run?: Host["handlers"]["run"];
 		} = {};
 		let store: ProtectedStore | undefined;
 		let life = 0;
@@ -122,15 +160,18 @@ export async function newWorld(backend: Backend) {
 			return {
 				...keys,
 				idKey: keys.idKey.slice(),
+				sumKey: keys.sumKey.slice(),
 				sealWith: { ...keys.sealWith, key },
 				find: (id) => keys.find(id) && key,
 			};
 		};
 		let mine = copy();
 
-		const hostOf = (): Host => {
-			const number = ++life;
+		/** `extra`: another opener beside the app, as the background task is; faults of the disk are the app's. */
+		const hostOf = (extra = false): Host => {
+			const number = extra ? -1 : ++life;
 			const step = () => {
+				if (extra) return;
 				if (number !== life) throw new Crash("stopped");
 				if (faults.crashIn !== undefined && --faults.crashIn < 0) {
 					faults.crashIn = undefined;
@@ -138,10 +179,21 @@ export async function newWorld(backend: Backend) {
 					throw new Crash("stopped");
 				}
 			};
+			const disk = () => {
+				step();
+				if (extra) return;
+				if (faults.diskIn !== undefined && --faults.diskIn < 0) {
+					faults.diskIn = undefined;
+					throw new Error("disk full");
+				}
+			};
 			const now = cache;
 			return {
 				...baseHost,
 				keys: () => (faults.locked ? null : mine),
+				handlers: {
+					run: (db, call) => (faults.run ?? fakeHandlers.run)(db, call),
+				},
 				rows: { ...baseHost.rows, ...faults.rows },
 				warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 				vault: {
@@ -157,19 +209,24 @@ export async function newWorld(backend: Backend) {
 				actions: {
 					...actions,
 					set: async (key, value) => {
-						step();
-						if (faults.fullDisk) throw new Error("disk full");
+						disk();
+						if (faults.fullDisk && !extra) throw new Error("disk full");
 						return actions.set(key, value);
 					},
+					swap: async (key, from, to) => {
+						disk();
+						if (faults.fullDisk && !extra) throw new Error("disk full");
+						return actions.swap(key, from, to);
+					},
 					delete: async (key) => {
-						step();
+						disk();
 						return actions.delete(key);
 					},
 				},
 				cache: {
 					...now,
 					commit: async (entries) => {
-						step();
+						disk();
 						return now.commit(entries);
 					},
 				},
@@ -183,11 +240,16 @@ export async function newWorld(backend: Backend) {
 			cache: () => cache,
 			/** Starts the app again on what the phone kept. */
 			async restart(): Promise<void> {
+				// Long enough for the lease of the one that died to run out.
+				clock += LEASE_MS + 1;
 				store = await openProtectedStore(hostOf());
 			},
+			/** A second opener of the same stores. */
+			second: () => openProtectedStore(hostOf(true)),
 			/** The session ended: the key holder zeroes the keys and forgets them. */
 			lock() {
 				mine.idKey.fill(0);
+				mine.sumKey.fill(0);
 				mine.sealWith.key.fill(0);
 				faults.locked = true;
 			},
@@ -224,6 +286,7 @@ export async function newWorld(backend: Backend) {
 				);
 			},
 		};
+		everyPhone.push(self);
 		return self;
 	}
 
@@ -249,8 +312,37 @@ export async function newWorld(backend: Backend) {
 		return one;
 	}
 
+	/** Records written past any phone, with a head that speaks of them as a phone's upload would. */
+	async function put(
+		records: Record<string, Payload | VaultWriteDto>,
+		more: Payload = {},
+	) {
+		const now = new Map<string, Held>();
+		const head = headId(p, keys);
+		let last: Payload = {};
+		for (const wire of (await pullPages({ vault }, undefined)).wires) {
+			now.set(wire.id, { v: wire.version, s: wire.version, p: null });
+			const opened = wire.id === head ? openWire(p, keys, wire) : null;
+			if (opened && "payload" in opened) last = opened.payload;
+		}
+		const writes = Object.entries(records).map(([id, record]) =>
+			"ciphertext" in record
+				? (record as VaultWriteDto)
+				: sealWrite(p, keys, id, now.get(id)?.s ?? 0, record as Payload),
+		);
+		const base = now.get(head)?.s ?? 0;
+		const sum = createChecksum(p, now, () => keys).after(writes);
+		writes.push(sealWrite(p, keys, head, base, { ...last, sum, ...more }));
+		await vault.writes({ writes });
+	}
+
 	return {
 		backend,
+		put,
+		rate,
+		rates,
+		/** Every record of the vault as the feed gives it. */
+		pulled: async () => (await pullPages({ vault }, undefined)).wires,
 		userId,
 		keys,
 		vault,
@@ -260,8 +352,21 @@ export async function newWorld(backend: Backend) {
 		id,
 		rows,
 		tick,
+		/** Time passes. */
+		wait(ms: number) {
+			clock += ms;
+		},
 		action,
 		phone,
+		/** Protection turned off and on again: other keys, and an empty vault filled from the rows. */
+		async newKeySet() {
+			const next = new Uint8Array(randomBytes(32));
+			keys.idKey = rowIdKey(p, next);
+			keys.sumKey = setSumKey(p, next);
+			await restore([]);
+			await uploadAll(baseHost, rows);
+			for (const one of everyPhone) one.unlock();
+		},
 		upload: (from: readonly WireRecord[] = rows) => uploadAll(baseHost, from),
 		/** The account protected, and that many phones that have pulled it. */
 		async phones<N extends 1 | 2>(count: N) {
@@ -282,7 +387,7 @@ async function firstRows(
 ): Promise<WireRecord[]> {
 	const db = newDeviceDb();
 	db.load(shared);
-	const client = db.client as PrismaClient;
+	const client = db.client as unknown as PrismaClient;
 	const from = db.begin();
 	const at = new Date(START - 86_400_000);
 	const stamps = { createdAt: at, updatedAt: at };

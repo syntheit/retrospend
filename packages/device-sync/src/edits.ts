@@ -9,21 +9,31 @@ import type { RecordModel } from "@retrospend/api-contract/protection-inventory"
 import { toWireRow } from "@retrospend/api-contract/protection-rows";
 import { rateInputOf } from "@retrospend/domain/expense-write/put-body";
 import { dec } from "@retrospend/domain/precise-decimal";
+import { dueInstant } from "@retrospend/domain/recurring-post/template";
 import { dayKey } from "@retrospend/domain/time-zone";
-import type { Clash, DeviceDb } from "./types";
+import type { Clash, DeviceDb, RowChange } from "./types";
 
 type Row = Record<string, unknown>;
 type Fields = Record<string, unknown>;
 type Model = Record<string, (args: unknown) => Promise<unknown>>;
-type Read = (row: Row, client: Record<string, Model>) => unknown;
+type Read = (row: Row, client: Record<string, Model>, zone: string) => unknown;
 
 interface Field {
 	/** The column, or how to read it. */
 	from: string | Read;
 	/** A day of a time column, or a number written as text ("12.50" is "12.5"). */
 	as?: "day" | "number";
-	/** Leaving it out of the input changes nothing, even where the input replaces the row. */
-	quiet?: true;
+	/**
+	 * Leaving it out of the input changes nothing, even where the input replaces
+	 * the row; or only while this other field is left out too.
+	 */
+	quiet?: true | string;
+	/** Another field whose change makes the old value moot, so it is not filled in. */
+	fits?: string;
+	/** The columns of a field that is read by a function. */
+	columns?: readonly string[];
+	/** It moves without anyone editing it, so no time is kept for it. */
+	moves?: true;
 }
 
 export interface Edit {
@@ -36,6 +46,18 @@ export interface Edit {
 	/** Fields that only make sense together: they are kept or followed as one. */
 	together?: readonly (readonly string[])[];
 }
+
+/** The day a due time stands for: the one the domain stores as that time. */
+const dueDay: Read = (row, _client, zone) => {
+	const at = new Date(row.nextDueDate as string);
+	const direction = row.direction as Parameters<typeof dueInstant>[1];
+	const local = dayKey(at, zone);
+	return (
+		[at.toISOString().slice(0, 10), local].find(
+			(day) => dueInstant(day, direction, zone).getTime() === at.getTime(),
+		) ?? local
+	);
+};
 
 const number = (from: string | Read): Field => ({ from, as: "number" });
 const columns = (...names: string[]): Record<string, Field> =>
@@ -57,19 +79,25 @@ export const EDITS: Record<string, Edit> = {
 			),
 			amount: number("amount"),
 			date: { from: "date", as: "day" },
-			rateType: { from: "rateType", quiet: true },
-			customRate: number(
-				(row) =>
-					rateInputOf(row as Parameters<typeof rateInputOf>[0]).customRate
-						?.value,
-			),
+			rateType: { from: "rateType", quiet: "customRate", fits: "currency" },
+			customRate: {
+				...number(
+					(row) =>
+						rateInputOf(row as Parameters<typeof rateInputOf>[0]).customRate
+							?.value,
+				),
+				quiet: "rateType",
+				fits: "currency",
+				columns: ["homeRate"],
+			},
 			amortizeOver: {
 				from: (row, client) =>
 					row.isAmortizedParent
 						? client.expense?.count?.({ where: { parentId: row.id } })
 						: null,
+				columns: ["isAmortizedParent"],
 			},
-			expectedUpdatedAt: { from: "updatedAt", quiet: true },
+			expectedUpdatedAt: { from: "updatedAt", quiet: true, moves: true },
 		},
 		together: [["amount", "currency", "date", "rateType", "customRate"]],
 	},
@@ -79,14 +107,14 @@ export const EDITS: Record<string, Edit> = {
 		replaces: true,
 		fields: {
 			...columns("name", "type", "currency", "isLiquid", "inBudget"),
-			balance: number("balance"),
-			expectedBalance: { ...number("balance"), quiet: true },
+			balance: { ...number("balance"), moves: true },
+			expectedBalance: { ...number("balance"), quiet: true, moves: true },
 			rateType: { from: "exchangeRateType" },
 			exchangeRate: number("exchangeRate"),
 			interestRate: number("interestRate"),
 			minimumPayment: number("minimumPayment"),
 			dueDay: { from: "dueDate" },
-			expectedVersion: { from: "version", quiet: true },
+			expectedVersion: { from: "version", quiet: true, moves: true },
 		},
 		// A typed balance is checked against the balance the person saw.
 		together: [
@@ -109,10 +137,13 @@ export const EDITS: Record<string, Edit> = {
 				"autoPay",
 			),
 			amount: number("amount"),
-			amountMode: { from: (row) => String(row.amountMode).toLowerCase() },
-			nextDueDate: { from: "nextDueDate", as: "day" },
-			paused: { from: (row) => !row.isActive },
-			expectedUpdatedAt: { from: "updatedAt" },
+			amountMode: {
+				from: (row) => String(row.amountMode).toLowerCase(),
+				columns: ["amountMode"],
+			},
+			nextDueDate: { from: dueDay, columns: ["nextDueDate"] },
+			paused: { from: (row) => !row.isActive, columns: ["isActive"] },
+			expectedUpdatedAt: { from: "updatedAt", moves: true },
 		},
 		together: [["amount", "currency", "amountMode"]],
 	},
@@ -144,6 +175,48 @@ export const EDITS: Record<string, Edit> = {
 	},
 };
 
+/** The fields of an edit in the groups that are kept or followed as one. */
+function groupsOf(edit: Edit): (readonly string[])[] {
+	const grouped = new Set(edit.together?.flat());
+	const alone = Object.keys(edit.fields).filter((name) => !grouped.has(name));
+	return [...(edit.together ?? []), ...alone.map((name) => [name])];
+}
+
+/**
+ * When a row was last changed: at all (`row`), and by group of edited fields,
+ * under the first field's name. Sealed beside the row: the row's own stamp says
+ * only that something changed.
+ */
+export type Times = Record<string, string>;
+export const ROW = "row";
+
+/** What an action that ran at `at` makes of a row's times. */
+export function timesAfter(
+	{ table, before, after }: RowChange,
+	known: Times | undefined,
+	at: string,
+): Times {
+	const last = before ? known?.[ROW] : undefined;
+	const times: Times = {
+		...(before ? known : undefined),
+		[ROW]: last && last > at ? last : at,
+	};
+	const edit = Object.values(EDITS).find((e) => e.table === table);
+	if (!edit || !before || !after) return times;
+	for (const group of groupsOf(edit)) {
+		const columns = group.flatMap((name) => {
+			const { from, columns: read, moves } = edit.fields[name] as Field;
+			if (moves) return [];
+			return typeof from === "string" ? [from] : (read ?? []);
+		});
+		const moved = columns.some(
+			(c) => JSON.stringify(before[c]) !== JSON.stringify(after[c]),
+		);
+		if (moved) times[group[0] as string] = at;
+	}
+	return times;
+}
+
 export const editOf = (route: readonly string[]): Edit | undefined =>
 	Object.hasOwn(EDITS, route.join(".")) ? EDITS[route.join(".")] : undefined;
 
@@ -153,7 +226,7 @@ export async function fieldsNow(
 	db: DeviceDb,
 	input: unknown,
 	zone: string,
-): Promise<{ fields: Fields; updatedAt?: string } | null> {
+): Promise<Fields | null> {
 	const client = db.client as Record<string, Model>;
 	const model = `${edit.table[0]?.toLowerCase()}${edit.table.slice(1)}`;
 	const id = (input as Fields)[edit.id];
@@ -163,11 +236,11 @@ export async function fieldsNow(
 	const fields: Fields = {};
 	for (const [name, { from, as }] of Object.entries(edit.fields)) {
 		const value =
-			typeof from === "string" ? row[from] : await from(row, client);
+			typeof from === "string" ? row[from] : await from(row, client, zone);
 		fields[name] =
 			as === "day" ? dayKey(new Date(value as string), zone) : (value ?? null);
 	}
-	return { fields, updatedAt: row.updatedAt as string | undefined };
+	return fields;
 }
 
 function same(field: Field | undefined, a: unknown, b: unknown): boolean {
@@ -181,43 +254,46 @@ function same(field: Field | undefined, a: unknown, b: unknown): boolean {
 
 /**
  * The input to replay, given what the person saw (`base`) and what the row
- * holds now. `madeAt` against the row's `updatedAt` says which change is later;
- * a table without one keeps the order the actions reach the server in.
+ * holds now. `madeAt` against the time of the group's last change says which is
+ * later; a group without one keeps the order the actions reach the server in.
  */
 export function rebase(
 	edit: Edit,
 	input: unknown,
 	base: Fields,
-	now: { fields: Fields; updatedAt?: string },
+	now: Fields,
+	times: Times,
 	madeAt: string,
 ): { input: Fields; clashes: Clash[] } {
 	const sent = input as Fields;
 	const out = { ...sent };
 	const clashes: Clash[] = [];
-	const grouped = new Set(edit.together?.flat());
-	const groups = [
-		...(edit.together ?? []),
-		...Object.keys(edit.fields)
-			.filter((name) => !grouped.has(name))
-			.map((name) => [name]),
-	];
-	for (const group of groups) {
+	const says = (name: string) => {
+		const quiet = edit.fields[name]?.quiet;
+		const silent = quiet === true || (quiet !== undefined && !(quiet in sent));
+		return name in sent || (edit.replaces && !silent);
+	};
+	for (const group of groupsOf(edit)) {
 		const differs = (a: Fields, b: Fields) =>
 			group.filter((f) => !same(edit.fields[f], a[f], b[f]));
-		const mine = differs(sent, base).filter(
-			(f) => f in sent || (edit.replaces && !edit.fields[f]?.quiet),
-		);
-		const theirs = differs(base, now.fields);
-		if (theirs.length === 0) continue;
-		if (mine.length > 0) {
+		if (differs(base, now).length === 0) continue;
+		if (differs(sent, base).some(says)) {
 			// Said in full: a part left out of the input is what the person saw.
-			const whole = { ...(edit.replaces ? {} : base), ...sent };
-			const both = differs(whole, now.fields);
+			const whole = { ...sent };
+			for (const f of group) {
+				const { fits } = edit.fields[f] as Field;
+				const moot =
+					fits !== undefined &&
+					!same(edit.fields[fits], sent[fits], base[fits]);
+				if (!says(f) && !moot && (base[f] ?? null) !== null) whole[f] = base[f];
+			}
+			const both = differs(whole, now);
 			if (both.length === 0) continue;
-			const kept = (now.updatedAt ?? "") > madeAt ? "theirs" : "mine";
+			const kept =
+				(times[group[0] as string] ?? "") > madeAt ? "theirs" : "mine";
 			const pick = (from: Fields) =>
 				Object.fromEntries(both.map((f) => [f, from[f] ?? null]));
-			clashes.push({ kept, mine: pick(whole), theirs: pick(now.fields) });
+			clashes.push({ kept, mine: pick(whole), theirs: pick(now) });
 			if (kept === "mine") {
 				for (const f of group) if (f in whole) out[f] = whole[f];
 				continue;
@@ -225,7 +301,7 @@ export function rebase(
 		}
 		for (const f of group) {
 			if (!edit.replaces && !(f in sent)) continue;
-			const value = now.fields[f] ?? null;
+			const value = now[f] ?? null;
 			if (value === null && edit.replaces) delete out[f];
 			else out[f] = value;
 		}

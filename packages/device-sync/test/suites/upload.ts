@@ -15,7 +15,7 @@ const digest = (rows: readonly WireRecord[]) =>
 		p,
 		rows.map((r) => rowPrint(p, recordKey(r), toWireRow(r.table, r.row))),
 	);
-/** More rows than two uploads hold. */
+/** Rows of almost 1 MB each: 27 fit in an upload. */
 function many(w: World, count: number): WireRecord[] {
 	const lunch = w.rows.find((r) => r.table === "Expense")?.row as WireRow;
 	return [
@@ -25,6 +25,7 @@ function many(w: World, count: number): WireRecord[] {
 			row: {
 				...lunch,
 				id: `${w.id.lunch.slice(0, 24)}${String(n).padStart(12, "0")}`,
+				description: "x".repeat(900_000),
 			},
 		})),
 	];
@@ -34,7 +35,7 @@ export function uploadSuite(newWorld: NewWorld) {
 	it("uploads every row in batches, goes on after a failure at any batch, and reads all of it back", async () => {
 		const w = await newWorld();
 		w.backend.pageSize = 500;
-		const rows = many(w, 1100);
+		const rows = many(w, 28);
 		const { writes } = w.vault;
 		const sent: number[] = [];
 		let calls = 0;
@@ -42,7 +43,7 @@ export function uploadSuite(newWorld: NewWorld) {
 			...w.vault,
 			writes: async (batch) => {
 				calls++;
-				// The second never leaves; the third arrives and its answer is lost.
+				// The second never leaves; sent again, it arrives and its answer is lost.
 				if (calls === 2) throw new Error("offline");
 				sent.push(batch.writes.length);
 				await writes(batch);
@@ -53,8 +54,9 @@ export function uploadSuite(newWorld: NewWorld) {
 		await expect(w.upload(rows)).rejects.toThrow();
 		await expect(w.upload(rows)).rejects.toThrow();
 		const up = await w.upload(rows);
-		// 1100 rows and the first ones, each once, and the head at the end.
-		expect(sent).toEqual([499, 499, rows.length - 998 + 1]);
+		// Each row once, and the head at the end.
+		expect(sent).toHaveLength(2);
+		expect(sent.reduce((n, size) => n + size)).toBe(rows.length + 1);
 		expect(up).toMatchObject({
 			digest: digest(rows),
 			head: { version: 1 },
@@ -71,7 +73,7 @@ export function uploadSuite(newWorld: NewWorld) {
 		});
 		// Nothing is left to send.
 		await w.upload(rows);
-		expect(sent).toHaveLength(3);
+		expect(sent).toHaveLength(2);
 	}, 60_000);
 
 	it("an upload run again sends only what changed since, and takes back a row that is gone", async () => {

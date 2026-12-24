@@ -10,11 +10,13 @@ import {
 	cleanUpVaultTests,
 	mobileHeaders,
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
+import { openersSuite } from "../../../packages/device-sync/test/suites/openers";
 import { pullSuite } from "../../../packages/device-sync/test/suites/pull";
 import { pushSuite } from "../../../packages/device-sync/test/suites/push";
 import { randomSuite } from "../../../packages/device-sync/test/suites/random";
 import { replaySuite } from "../../../packages/device-sync/test/suites/replay";
 import { uploadSuite } from "../../../packages/device-sync/test/suites/upload";
+import { withheldSuite } from "../../../packages/device-sync/test/suites/withheld";
 import {
 	type Backend,
 	newWorld,
@@ -44,6 +46,7 @@ async function routes(): Promise<Backend> {
 		const { status, code, ...data } = answer;
 		throw Object.assign(new Error(String(code)), { status, code, data });
 	}
+	let held = false;
 	const backend: Backend = {
 		userId,
 		pageSize: 5,
@@ -51,7 +54,7 @@ async function routes(): Promise<Backend> {
 			changes: async ({ cursor }) => {
 				// The feed holds a write back while any transaction on the server
 				// is open, and other test runs keep some open.
-				await openTransactionsEnded();
+				if (!held) await openTransactionsEnded();
 				const from = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
 				return send<VaultChangesDto>(
 					`/vault/changes?limit=${backend.pageSize}${from}`,
@@ -71,6 +74,31 @@ async function routes(): Promise<Backend> {
 				UPDATE "protection_key_set" SET "createdAt" = "createdAt" + interval '1 second'
 				WHERE "userId" = ${userId}`;
 		},
+		async hold() {
+			await openTransactionsEnded();
+			let release: () => void = () => {};
+			const gate = new Promise<void>((r) => {
+				release = r;
+			});
+			let done: Promise<unknown> = Promise.resolve();
+			await new Promise<void>((opened) => {
+				done = adminDb.$transaction(
+					async (tx) => {
+						// A transaction holds the feed back once it has an id.
+						await tx.$queryRaw`SELECT pg_current_xact_id()::text`;
+						opened();
+						await gate;
+					},
+					{ timeout: 60_000 },
+				);
+			});
+			held = true;
+			return async () => {
+				release();
+				await done;
+				held = false;
+			};
+		},
 		async settle() {
 			await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
 		},
@@ -83,4 +111,6 @@ pullSuite(world);
 pushSuite(world);
 replaySuite(world);
 uploadSuite(world);
+withheldSuite(world);
+openersSuite(world);
 randomSuite(world, 12);

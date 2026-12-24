@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma, type PrismaClient } from "~prisma";
-import { createDeviceDb, type DeviceDb, fullRow } from "./db";
+import { createDeviceDb, type DeviceDb, fullRow, LEAST_TIMEOUT_MS } from "./db";
 
 let db: DeviceDb;
 let client: PrismaClient;
@@ -75,7 +75,7 @@ describe("begin, commit and roll back", () => {
 		const tx = db.begin();
 		await client.expense.create({ data: expense("e1") });
 		await client.assetAccount.delete({ where: { id: "bank" } });
-		db.rollback(tx);
+		tx.rollback();
 		expect(await client.expense.count()).toBe(0);
 		expect(await client.assetAccount.count()).toBe(1);
 		expect(() => db.changesSince(tx)).toThrow("ended");
@@ -88,7 +88,7 @@ describe("begin, commit and roll back", () => {
 		});
 		await client.userPageSetting.delete({ where: { id: "s" } });
 		expect(db.changesSince(tx)).toEqual([]);
-		db.commit(tx);
+		tx.commit();
 	});
 
 	it("says what a delete took with it", async () => {
@@ -126,7 +126,7 @@ describe("begin, commit and roll back", () => {
 		});
 		const tx = db.begin();
 		db.load([fullRow("AssetAccount", { ...row, name: "Other" })]);
-		db.rollback(tx);
+		tx.rollback();
 		expect((await client.assetAccount.findFirst())?.name).toBe("Bank");
 	});
 });
@@ -196,6 +196,93 @@ describe("transactions", () => {
 			client.expense.createMany({ data: [expense("a"), expense("a")] }),
 		).rejects.toMatchObject({ code: "P2002" });
 		expect(await client.expense.count()).toBe(0);
+	});
+});
+
+describe("a transaction inside a transaction", () => {
+	afterEach(() => vi.useRealTimers());
+
+	it("throws at once on the open one's client", async () => {
+		await client.$transaction(async (tx) => {
+			const nested = tx as unknown as PrismaClient;
+			expect(() => nested.$transaction(async () => 1)).toThrow(
+				"a transaction inside a transaction",
+			);
+		});
+	});
+
+	it("waits its turn on the outer client, and runs once the first throws", async () => {
+		const order: string[] = [];
+		let second: Promise<unknown> | undefined;
+		const first = client.$transaction(async (tx) => {
+			second = client.$transaction(async (later) => {
+				order.push(`second sees ${await later.expense.count()}`);
+			});
+			await tx.expense.create({ data: expense("e") });
+			await new Promise((done) => setTimeout(done, 5));
+			order.push("first ends");
+			throw new Error("no");
+		});
+		await expect(first).rejects.toThrow("no");
+		await second;
+		expect(order).toEqual(["first ends", "second sees 0"]);
+	});
+
+	it("ends one that waits for itself, drops its writes and lets the next go", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		let late: Promise<unknown> | undefined;
+		const stuck = client.$transaction(async (tx) => {
+			await tx.expense.create({ data: expense("e") });
+			await client.$transaction(async () => {});
+			late = tx.expense.create({ data: expense("late") });
+			await late;
+		});
+		const refused = expect(stuck).rejects.toMatchObject({ code: "P2028" });
+		await vi.advanceTimersByTimeAsync(LEAST_TIMEOUT_MS);
+		await refused;
+		expect(await client.$transaction((tx) => tx.expense.count())).toBe(0);
+		// The work goes on after its transaction ended, and cannot write.
+		await expect(late).rejects.toMatchObject({ code: "P2028" });
+		expect(await client.expense.count()).toBe(0);
+		expect(() => db.begin()).not.toThrow();
+	});
+});
+
+describe("decimals", () => {
+	it("are kept at the column's scale, ties away from zero, and fit the wire form", async () => {
+		const tx = db.begin();
+		await client.expense.create({
+			data: {
+				...expense("e", "0.123456785"),
+				amountInUSD: "0.125",
+				exchangeRate: "1.0000005",
+			},
+		});
+		await client.accountLeg.create({ data: leg("l", "-0.123456785") });
+		const after = db.changesSince(tx).map((c) => c.after);
+		expect(after.find((r) => r?.title === "e")).toMatchObject({
+			amount: "0.12345679",
+			amountInUSD: "0.13",
+			exchangeRate: "1.000001",
+		});
+		expect(after.find((r) => r?.source === "BALANCE_UPDATE")?.amount).toBe(
+			"-0.12345679",
+		);
+	});
+
+	it("stay at the scale when a statement adds to them", async () => {
+		const tx = db.begin();
+		await client.assetAccount.update({
+			where: { id: "bank" },
+			data: { balance: { increment: "0.123456785" } },
+		});
+		expect(db.changesSince(tx)[0]?.after?.balance).toBe("100.12345679");
+	});
+
+	it("that do not fit are refused", async () => {
+		await expect(
+			client.expense.create({ data: expense("e", "100000000000") }),
+		).rejects.toMatchObject({ code: "P2020" });
 	});
 });
 

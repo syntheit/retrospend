@@ -15,8 +15,11 @@ export const sqlFiles = (): string[] =>
 	globSync("src/server/**/*.sql.ts", { cwd: REPO_ROOT }).sort();
 export const twinOf = (sql: string) => sql.replace(/\.sql\.ts$/, ".device.ts");
 
+/** One phone: its rows, and the routers that answer from them. */
 export interface DeviceSide {
 	db: DeviceDb;
+	/** What the services get as the database. */
+	client: Record<string, unknown>;
 	routers: Routers;
 }
 
@@ -24,8 +27,11 @@ const refuse = (what: string) => () => {
 	throw new Error(`${what} on a phone`);
 };
 
-/** Loads the copy. The modules imported before keep their own. */
-export async function deviceSide(): Promise<DeviceSide> {
+/**
+ * Loads the copy once and answers a maker of phones: the newest phone made is
+ * the one the routers read. The modules imported before keep their own.
+ */
+export async function phones(): Promise<() => DeviceSide> {
 	vi.resetModules();
 	for (const sql of sqlFiles())
 		vi.doMock(
@@ -33,10 +39,17 @@ export async function deviceSide(): Promise<DeviceSide> {
 			() => import(/* @vite-ignore */ join(REPO_ROOT, twinOf(sql))),
 		);
 	const { createDeviceDb } = await import("@retrospend/device-db");
-	const device = createDeviceDb();
+	let current: DeviceDb | null = null;
+	const db = new Proxy({} as Record<string, unknown>, {
+		get: (_target, name) => {
+			// The session library asks for the data model as it is imported.
+			if (name === "_runtimeDataModel") return undefined;
+			if (!current) throw new Error("No phone yet");
+			return Reflect.get(current.client, name);
+		},
+	});
 	vi.doMock("~/server/db", async () => {
 		const { registerClient } = await import("~/server/db-tx");
-		const db = device.client;
 		registerClient(db, () => ({
 			client: db as never,
 			ready: async () => {},
@@ -67,5 +80,8 @@ export async function deviceSide(): Promise<DeviceSide> {
 	const { markEpochActive } = await import("~/server/crypto/epoch");
 	markEpochActive();
 	const { routers } = await import("./routers");
-	return { db: device, routers };
+	return () => {
+		current = createDeviceDb();
+		return { db: current, client: db, routers };
+	};
 }

@@ -184,7 +184,7 @@ describe("P09: the protection inventory", () => {
 		}
 	});
 
-	it("P32: the shared rows place every column of their tables once: sent, own or null", () => {
+	it("the shared rows place every column of their tables once: sent, own or null", () => {
 		for (const name of SHARED_ROW_MODELS) {
 			const model = schema.find((m) => m.name === name) as SchemaModel;
 			expect(Object.hasOwn(KEPT_TABLES, name), name).toBe(true);

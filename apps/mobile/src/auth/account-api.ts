@@ -38,7 +38,13 @@ export interface AccountApiInput {
 	fetch?: typeof globalThis.fetch;
 }
 
-/** Read only for an account that is protected, or might be. */
+/** Groups that say who the account is and give it its keys. None has a route the phone answers (a test holds it). */
+export const BEFORE_KNOWN: ReadonlySet<string> = new Set([
+	"platform",
+	"protection",
+]);
+
+/** Read only for an account that is protected, or cannot be told not to be. */
 const router = (): typeof DeviceServer => require("@retrospend/device-server");
 
 const stamps: DeviceServer.Stamps = {
@@ -113,7 +119,8 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	async function protectionFor(path: readonly string[]) {
 		const kept = await input.protection();
 		if (kept === "protected") return kept;
-		if (kept === "unknown" && router().goesOut(path)) return "unprotected";
+		// Who it is, and the keys at a sign-in: asked before anything is known.
+		if (BEFORE_KNOWN.has(path[0] ?? "")) return "unprotected";
 		const scope = scopeNow();
 		const fresh = isWriteRoute(path) ? QUIET_MS : Number.POSITIVE_INFINITY;
 		if (

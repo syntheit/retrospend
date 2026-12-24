@@ -44,6 +44,11 @@ function world() {
 			return none(status);
 		},
 		issues: async () => issues,
+		notes: {
+			all: async () => [],
+			set: async () => undefined,
+			delete: async () => undefined,
+		},
 		retry: async () => ({ ok: true, value: null }),
 		discard: async () => undefined,
 		onChange(listener) {

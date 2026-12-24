@@ -34,6 +34,24 @@ const DATABASE_ONLY_DEFAULTS: ReadonlySet<string> = new Set([
 	"guest_session.projectId",
 ]);
 
+/**
+ * Foreign keys a transaction may ask Postgres to check at its end instead of
+ * after each statement. Only turning protection off asks (SET CONSTRAINTS, the
+ * restore of rows that name each other), and that runs on the server. Every
+ * other write sees them checked at once, which is what a phone does.
+ */
+const CHECKED_LATER_ONLY_BY_THE_RESTORE = [
+	"account_leg_accountId_fkey",
+	"account_leg_expenseId_fkey",
+	"account_leg_transferId_fkey",
+	"budget_book_defaultEnvelopeId_id_fkey",
+	"budget_movement_revertsId_bookId_fkey",
+	"envelope_group_mainEnvelopeId_fkey",
+	"envelope_leftoverSweepToId_bookId_fkey",
+	"expense_budgetEnvelopeId_fkey",
+	"expense_parentId_fkey",
+];
+
 interface Trigger {
 	table: string;
 	name: string;
@@ -223,6 +241,20 @@ describe("constraints", () => {
 			),
 		);
 		expect(ours.sort()).toEqual(live.sort());
+	});
+});
+
+describe("deferrable foreign keys", () => {
+	it("are the ones the restore needs, and start out checked at once", async () => {
+		const deferrable = (await constraints("f")).filter((k) =>
+			k.definition.includes("DEFERRABLE"),
+		);
+		expect(deferrable.map((k) => k.name).sort()).toEqual(
+			CHECKED_LATER_ONLY_BY_THE_RESTORE,
+		);
+		expect(
+			deferrable.filter((k) => k.definition.includes("INITIALLY DEFERRED")),
+		).toEqual([]);
 	});
 });
 

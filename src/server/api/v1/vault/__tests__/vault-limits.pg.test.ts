@@ -1,11 +1,15 @@
 /**
  * What bounds POST /api/v1/vault/writes (E2EE F7b): the body cap before the
  * body is parsed (a declared length and a streamed one), a full legitimate
- * batch (500 writes, just under 8 MiB of ciphertext) going through, an
+ * batch (10,000 writes, just under 24 MiB of ciphertext) going through, an
  * all-conflict full batch finishing inside the transaction timeout, and the
  * per-account write limit.
  */
-import { contract } from "@retrospend/api-contract";
+import {
+	contract,
+	VAULT_MAX_BATCH_BYTES,
+	VAULT_MAX_WRITES,
+} from "@retrospend/api-contract";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { until } from "~/server/services/sync/sync-test-support";
 import { VAULT_WRITE_TIMEOUT_MS } from "~/server/services/vault/vault-api.service";
@@ -43,8 +47,8 @@ beforeAll(async () => {
 });
 afterAll(cleanUpVaultTests);
 
-/** 500 records of this many sealed bytes fit 8 MiB (500 x 16762 = 8,381,000 of 8,388,608). */
-const FULL_RECORD_BYTES = 58 + 261 * 64;
+/** 10,000 records of this many sealed bytes fit 24 MiB (10,000 x 2490 = 24,900,000 of 25,165,824). */
+const FULL_RECORD_BYTES = 58 + 38 * 64;
 
 /** The note length whose sealed record is exactly `bytes` long (sealed size does not depend on the place). */
 function noteLengthFor(seal: Sealer, bytes: number): number {
@@ -60,7 +64,7 @@ function fullBatch(
 	base: number,
 	note: number,
 ) {
-	return Array.from({ length: 500 }, (_, i) =>
+	return Array.from({ length: VAULT_MAX_WRITES }, (_, i) =>
 		toWire(
 			writeOf(seal, userId, ids(i), base, {
 				record: { note: "x".repeat(note) },
@@ -188,13 +192,13 @@ describe("the body cap", () => {
 		expect(res.status).not.toBe(413);
 	});
 
-	it("accepts a full batch: 500 writes, just under 8 MiB of ciphertext, and returns every record", async () => {
+	it("accepts a full batch: 10,000 writes, just under 24 MiB of ciphertext, and returns every record", async () => {
 		const id = await accountWithKeys();
 		const headers = await webHeaders(id, 63);
 		const note = noteLengthFor(seal, FULL_RECORD_BYTES);
 		const writes = fullBatch(
 			id,
-			(i) => `full-${String(i).padStart(3, "0")}`,
+			(i) => `full-${String(i).padStart(5, "0")}`,
 			0,
 			note,
 		);
@@ -203,27 +207,30 @@ describe("the body cap", () => {
 			(n, w) => n + Buffer.from(w.ciphertext as string, "base64url").length,
 			0,
 		);
-		expect(ciphertextBytes).toBeGreaterThan(8_300_000);
-		expect(ciphertextBytes).toBeLessThanOrEqual(8 * 1024 * 1024);
+		expect(ciphertextBytes).toBeGreaterThan(24_800_000);
+		expect(ciphertextBytes).toBeLessThanOrEqual(VAULT_MAX_BATCH_BYTES);
 		// A real full batch is close to the cap and under it.
-		expect(size).toBeGreaterThan(11_000_000);
+		expect(size).toBeGreaterThan(34_000_000);
 		expect(size).toBeLessThan(VAULT_WRITES_BODY_LIMIT);
 
+		const started = Date.now();
 		const res = await post(headers, writes);
+		const took = Date.now() - started;
+		expect(took).toBeLessThan(VAULT_WRITE_TIMEOUT_MS);
 		const out = await expectBody<{
 			results: { id: string; version: number }[];
 		}>(res, contract.vault.writes);
-		expect(out.results).toHaveLength(500);
+		expect(out.results).toHaveLength(VAULT_MAX_WRITES);
 		expect(out.results.every((r) => r.version === 1)).toBe(true);
-		expect((await vaultRowsOf(id)).length).toBe(500);
+		expect((await vaultRowsOf(id)).length).toBe(VAULT_MAX_WRITES);
 
-		// Pulled back in pages of about 4 MiB, every byte as sent.
+		// Pulled back in pages of 1000, every byte as sent.
 		const got = new Map<string, string | null>();
 		let cursor: string | undefined;
 		let pages = 0;
 		await until(
 			async () => (await pull(headers, "?limit=1000")).records.length,
-			(n) => n === 500 || pages++ > 40,
+			(n) => n === 1000 || pages++ > 40,
 		);
 		for (let guard = 0; guard < 20; guard++) {
 			const page: Page = await pull(
@@ -236,7 +243,7 @@ describe("the body cap", () => {
 			cursor = page.cursor;
 			if (!page.hasMore) break;
 		}
-		expect(got.size).toBe(500);
+		expect(got.size).toBe(VAULT_MAX_WRITES);
 		for (const w of writes) expect(got.get(w.id)).toBe(w.ciphertext);
 	}, 120_000);
 
@@ -244,7 +251,7 @@ describe("the body cap", () => {
 		const id = await accountWithKeys();
 		const headers = await webHeaders(id, 64);
 		const note = noteLengthFor(seal, FULL_RECORD_BYTES);
-		const ids = (i: number) => `clash-${String(i).padStart(3, "0")}`;
+		const ids = (i: number) => `clash-${String(i).padStart(5, "0")}`;
 		expect((await post(headers, fullBatch(id, ids, 0, note))).status).toBe(200);
 
 		// The same ids at base 0 again, with other bytes: each one is a conflict, none a replay.
@@ -253,10 +260,20 @@ describe("the body cap", () => {
 		const res = await post(headers, again);
 		const took = Date.now() - started;
 		await expectProblem(res.clone(), 409, "conflict");
-		expect((await res.json()).conflictIds).toHaveLength(500);
+		expect((await res.json()).conflictIds).toHaveLength(VAULT_MAX_WRITES);
 		expect(took).toBeLessThan(VAULT_WRITE_TIMEOUT_MS);
 		// Nothing changed: still version 1 everywhere.
 		expect((await vaultRowsOf(id)).every((r) => r.version === 1)).toBe(true);
+
+		// The same batch over the rows as they are, then again as a lost answer is retried.
+		const next = fullBatch(id, ids, 1, note);
+		for (const name of ["update", "replay"]) {
+			const from = Date.now();
+			expect((await post(headers, next)).status, name).toBe(200);
+			expect(Date.now() - from, name).toBeLessThan(VAULT_WRITE_TIMEOUT_MS);
+			const rows = await vaultRowsOf(id);
+			expect(rows.every((r) => r.version === 2)).toBe(true);
+		}
 	}, 120_000);
 });
 

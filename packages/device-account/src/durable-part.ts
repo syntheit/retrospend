@@ -10,6 +10,7 @@ export function durablePart(
 		get: (key) => store.get(prefix + key),
 		set: (key, value) => store.set(prefix + key, value),
 		delete: (key) => store.delete(prefix + key),
+		swap: (key, from, to) => store.swap(prefix + key, from, to),
 		keys: async (under) =>
 			(await store.keys(prefix + under)).map((key) => key.slice(prefix.length)),
 	};

@@ -11,7 +11,7 @@ import { flushEntries } from "@/features/entry/queue";
 import { localStore } from "@/protection/local-store";
 import { clearPlainCopies } from "@/protection/plain-copies";
 import { protectionState } from "@/protection/state";
-import { createAccountApi } from "./account-api";
+import { BEFORE_KNOWN, createAccountApi } from "./account-api";
 
 // The one maker of a signed-in client, with the router in it: what a protected
 // phone sends, what it answers itself, and what it does before it knows.
@@ -114,6 +114,11 @@ function openStore(owner = scope) {
 			return { ok: true, value: "here" };
 		},
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
+		notes: {
+			all: async () => [],
+			set: async () => undefined,
+			delete: async () => undefined,
+		},
 		onChange: () => () => undefined,
 	};
 	localStore.open(owner, store);
@@ -251,10 +256,19 @@ describe("before this run has heard the server", () => {
 		expect(sent).toEqual([ASK, ASK]);
 	});
 
-	it("does not ask for a shared route while nothing at all is known", async () => {
+	it("sends only the groups that say who it is without asking, and none of them has a route the phone answers", async () => {
+		await kept(null);
+		await codeOf(api().platform.serverInfo());
+		expect(sent).toEqual(["GET /api/v1/server-info"]);
+		sent = [];
 		await kept(null);
 		await codeOf(api().currencies.list({}));
-		expect(sent).toEqual(["GET /api/v1/currencies"]);
+		expect(sent).toEqual([ASK, "GET /api/v1/currencies"]);
+
+		const early = routes.filter((r) => BEFORE_KNOWN.has(r.key[0] ?? ""));
+		expect(new Set(early.map((r) => r.key[0]))).toEqual(BEFORE_KNOWN);
+		for (const route of early)
+			expect([route.key, placeOf(route)]).not.toEqual([route.key, "phone"]);
 	});
 
 	it("gives up waiting when the caller does", async () => {

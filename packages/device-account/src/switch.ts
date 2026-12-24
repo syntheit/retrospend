@@ -20,6 +20,7 @@ import {
 import { canonicalJson } from "@retrospend/crypto";
 import {
 	type Confirmed,
+	type Issue,
 	type ProtectedStore,
 	UploadError,
 	uploadAll,
@@ -82,6 +83,12 @@ function resultOf(error: unknown): Refused {
 
 const EXPORT_PAGE = 1000;
 const STAGED_PAGE = 250;
+/** Issues that say nothing of a record this phone lacks. A refused action counts as unsent. */
+const HARMLESS: ReadonlySet<Issue["kind"]> = new Set([
+	"refused",
+	"overwritten",
+	"dropped",
+]);
 const TRIES = 3;
 const WAIT_MS = 2000;
 
@@ -139,7 +146,7 @@ function patient<P extends SwitchParts>(parts: P): P {
 			},
 			rows: {
 				shared: () => direct(() => host.rows.shared()),
-				rates: (since) => direct(() => host.rows.rates(since)),
+				rates: () => direct(() => host.rows.rates()),
 			},
 		},
 	};
@@ -390,13 +397,12 @@ export function turnOff(
 		report(parts, "checking", 0, 1);
 		const authKey = secretOf(parts);
 		const { status } = await store.sync();
-		if (status === "offline") throw new Stop("offline");
-		if (status !== "ok") throw new Stop("failed", status);
+		if (status === "locked") throw new Stop("failed", status);
+		// Also "syncing": what is here is not known to be everything yet.
+		if (status !== "ok") throw new Stop("offline", status);
 		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
 		// A record this phone cannot read, or that is missing, would be lost.
-		const lost = (await store.issues()).find(
-			({ kind }) => kind !== "refused" && kind !== "overwritten",
-		);
+		const lost = (await store.issues()).find(({ kind }) => !HARMLESS.has(kind));
 		if (lost) throw new Stop("failed", lost.kind);
 
 		const { rows, digest, head } = await parts.confirmed();

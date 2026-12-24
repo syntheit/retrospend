@@ -2,12 +2,8 @@
 // the plain rows through the API client, the keys from the key holder, and the
 // server's handlers from the bundle.
 import type { RetrospendClient } from "@retrospend/api-client";
-import { withSharedLinks } from "@retrospend/api-contract/protection-shared-links";
-import {
-	SHARED_ROW_MODELS,
-	type SharedRow,
-} from "@retrospend/api-contract/protection-shared-rows";
-import { type Primitives, rowIdKey } from "@retrospend/crypto";
+import { SHARED_ROW_MODELS } from "@retrospend/api-contract/protection-shared-rows";
+import { type Primitives, rowIdKey, setSumKey } from "@retrospend/crypto";
 import type {
 	CacheStore,
 	FullRow,
@@ -52,10 +48,16 @@ export async function accountHost(
 	// The server reads a person's days in the zone they saved, as the app sends
 	// none of its own, so the phone does too.
 	let zone = cache ? (await cache.entries(ZONE))[0]?.[1] : undefined;
-	let named: { by: Uint8Array; key: Uint8Array } | null = null;
+	/** The keys derived from the account key `by`. */
+	let derived: {
+		by: Uint8Array;
+		idKey: Uint8Array;
+		sumKey: Uint8Array;
+	} | null = null;
 	const forgetKeys = () => {
-		named?.key.fill(0);
-		named = null;
+		derived?.idKey.fill(0);
+		derived?.sumKey.fill(0);
+		derived = null;
 	};
 
 	function keys(): Keys | null {
@@ -63,15 +65,21 @@ export async function accountHost(
 		if (!held) return null;
 		try {
 			const by = held.accountKey();
-			if (named?.by !== by) {
+			if (derived?.by !== by) {
 				forgetKeys();
-				named = { by, key: rowIdKey(primitives, by) };
+				derived = {
+					by,
+					idKey: rowIdKey(primitives, by),
+					sumKey: setSumKey(primitives, by),
+				};
 			}
+			const { idKey, sumKey } = derived;
 			return {
 				userId,
 				sealWith: held.sealKey(),
 				find: held.findKey,
-				idKey: (named as { key: Uint8Array }).key,
+				idKey,
+				sumKey,
 			};
 		} catch {
 			// Wiped a moment ago, or not the server's key set any more.
@@ -84,32 +92,24 @@ export async function accountHost(
 		// A newer server may send a table this app has no code for.
 		const known = rows.filter((r) => SHARED_ROW_MODELS.includes(r.table));
 		if (known.length < rows.length) parts.warn("Shared rows of a newer server");
-		// The person's own links are sealed records: device-sync lays them on.
-		const whole = withSharedLinks(known as SharedRow[], []).map((r) => ({
-			table: r.table,
-			id: String(r.row.id),
-			row: r.row,
-		}));
-		const own = whole.find((r) => r.table === "User" && r.id === userId);
+		const own = known.find((r) => r.table === "User" && r.row.id === userId);
 		const told = own?.row.timeZone;
 		if (typeof told === "string" && told !== zone) {
 			zone = told;
 			await cache?.commit([[ZONE, told]]);
 		}
-		return whole;
+		return known as unknown as FullRow[];
 	}
 
-	async function rates(since?: string): Promise<FullRow[]> {
+	async function rates(): Promise<FullRow[]> {
 		const { rates: all } = await timed((o) =>
 			api.currencies.dailyRates(undefined, o),
 		);
-		return all
-			.filter((rate) => !since || rate.updatedAt > since)
-			.map(({ unitsPerUsd, ...rate }) => ({
-				table: "ExchangeRate",
-				id: rate.id,
-				row: { ...rate, rate: unitsPerUsd, createdAt: rate.updatedAt },
-			}));
+		return all.map(({ unitsPerUsd, ...rate }) => ({
+			table: "ExchangeRate",
+			id: rate.id,
+			row: { ...rate, rate: unitsPerUsd, createdAt: rate.updatedAt },
+		}));
 	}
 
 	return {

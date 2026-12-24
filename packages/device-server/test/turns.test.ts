@@ -1,5 +1,5 @@
+import { createDeviceDb } from "@retrospend/device-db";
 import { describe, expect, it } from "vitest";
-import { createDeviceDb } from "../src/device-db";
 import { AsyncLocalStorage, leaveScopes } from "../src/stubs/async-hooks";
 import { db, withDb } from "../src/stubs/db";
 import { createTurns, Stuck, within } from "../src/turns";

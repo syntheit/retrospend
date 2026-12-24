@@ -22,8 +22,8 @@ import {
 } from "./vault.service";
 
 /**
- * A write transaction may run longer than Prisma's 5 seconds: 500 writes over
- * 8 MiB where every one conflicts is about a thousand statements. It is still
+ * A write transaction may run longer than Prisma's 5 seconds: a full batch is
+ * 24 MiB sent to the database and 10,000 rows with their triggers. It is still
  * bounded, so a stuck batch cannot hold a connection and the row locks of a
  * reset that waits behind it.
  */

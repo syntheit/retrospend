@@ -3,7 +3,7 @@
  * rows, once through /api/v1 on Postgres and once through the local router and
  * the bundle, compared as a screen gets them (the value, or the thrown error's
  * code, status, message and body). Every personal route is held to the server
- * by device-db's parity suite; this is about the way in and out.
+ * by src/test/device-db/parity.pg.test.ts; this is about the way in and out.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import {

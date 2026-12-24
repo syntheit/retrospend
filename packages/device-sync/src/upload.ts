@@ -9,6 +9,7 @@ import {
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
+import { createChecksum } from "./checksum";
 import { type Held, openHeld, sameContent } from "./held";
 import { memoryStore } from "./memory";
 import {
@@ -110,8 +111,20 @@ export async function uploadAll(
 		// After a failed upload, what the vault has is read again.
 		have = null;
 		const last = records.get(head);
-		const headPayload: Payload = { ...last?.p, phones: {} };
-		const room = planned(headPayload).bytes;
+		// Every record but the head, which speaks of older rows until the end.
+		const rowsHeld = new Map(records);
+		rowsHeld.delete(head);
+		const headPayload = (writes: Plan["writes"]): Payload => ({
+			...last?.p,
+			phones: {},
+			sum: createChecksum(p, rowsHeld, keys).after(
+				[...writes.keys()].map((id) => ({
+					id,
+					baseVersion: records.get(id)?.s ?? 0,
+				})),
+			),
+		});
+		const room = planned(headPayload(new Map())).bytes;
 		const next = new Map(wanted);
 		for (const [id, held] of records) {
 			const place = held.p && placeOf(held.p);
@@ -131,10 +144,10 @@ export async function uploadAll(
 		if (plan.writes.size === 0) {
 			if (full)
 				throw new UploadError("row_too_large", "A row is too large to seal");
-			if (last?.p) return false;
+			if (last?.p && createChecksum(p, records, keys).fits()) return false;
 		}
 		const writes = new Map(plan.writes);
-		if (!full) writes.set(head, planned(headPayload));
+		if (!full) writes.set(head, planned(headPayload(plan.writes)));
 		const sealed = [...writes].map(([id, { payload }]) =>
 			sealWrite(p, keys(), id, records.get(id)?.s ?? 0, payload),
 		);
@@ -182,12 +195,18 @@ async function vaultNow(
 	keys: () => Keys,
 ): Promise<Map<string, Held>> {
 	const held = await openHeld(memoryStore());
-	const { wires, cursor, seen } = await pullPages(host, undefined);
+	const { wires, cursor, ids } = await pullPages(host, undefined);
 	await held.takeIn(
 		wires,
 		(wire) => openWire(host.crypto, keys(), wire),
 		{ cursor, complete: true },
-		seen,
+		ids,
+		{
+			id: headId(host.crypto, keys()),
+			mark: 0,
+			uploadIn: () => undefined,
+			print: () => "",
+		},
 	);
 	return new Map(held.records);
 }

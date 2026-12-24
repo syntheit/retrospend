@@ -4,7 +4,7 @@
  * what JSON carries; a refusal is its code, message and data.
  */
 import type { Principal } from "~/server/services/api-v1/principal.service";
-import { seedIds } from "./seeded-ids";
+import { seedIds, stopSeeding } from "./seeded-ids";
 
 /** A v1 router by group and route, as both sides build it. */
 // biome-ignore lint/suspicious/noExplicitAny: each procedure is typed by its own contract
@@ -53,7 +53,7 @@ export const principalOf = (userId: string): Principal => ({
 /** A caller of `routers` that writes every answer to `log`. */
 export function callerOf(
 	routers: Routers,
-	user: { db: unknown; timeZone: string; userId: string },
+	user: { db: unknown; timeZone: string; userId: string; ledger: number },
 	log: Answer[],
 ): Call {
 	const context = {
@@ -71,7 +71,7 @@ export function callerOf(
 		const def = procedure["~orpc"];
 		const answer: Answer = { route, input: asJson(input) };
 		log.push(answer);
-		seedIds(log.length);
+		seedIds(user.ledger, log.length);
 		// A wrong input is the scenario's mistake, so it fails the run.
 		const given = await parsed(def.inputSchema, input, `${route} input`);
 		try {
@@ -96,7 +96,7 @@ export function callerOf(
 			answer.stack = e.stack;
 			return {};
 		} finally {
-			seedIds(null);
+			stopSeeding();
 		}
 	};
 }

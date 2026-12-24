@@ -131,9 +131,10 @@ describe("protection allowlist", () => {
 			"POST /budget/undo",
 			"POST /budget/undo/preview",
 		];
+		// PATCH /settings takes the plain columns of the user row and refuses the
+		// sealed ones (protected-shared.pg.test.ts).
 		const v1Blocked = [
 			"GET /settings",
-			"PATCH /settings",
 			"GET /settings/pages/{page}",
 			"PATCH /settings/pages/{page}",
 		];

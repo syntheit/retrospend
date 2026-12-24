@@ -110,9 +110,10 @@ export async function startDrive(parts: DriveParts) {
 				host.warn("A sync round failed", (error as Error | null)?.name);
 				set({ sync: "offline" });
 			}
-			failures = end === "offline" ? failures + 1 : 0;
 			// A locked store is opened by its keys, not by trying again.
-			if (end === "offline" && !closed && !again)
+			const retry = end === "offline" || end === "syncing";
+			failures = retry ? failures + 1 : 0;
+			if (retry && !closed && !again)
 				timer = setTimeout(
 					kick,
 					Math.min(FIRST_WAIT_MS * 2 ** (failures - 1), LONGEST_WAIT_MS),

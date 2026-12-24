@@ -35,6 +35,7 @@ export async function listNotificationPage(
 		unreadOnly: q.unreadOnly === "true",
 		take: q.limit + 1,
 		afterId: after?.id,
+		sharedOnly: caller.principal.protected,
 	});
 	const rows = await presentNotifications(
 		found,
@@ -58,7 +59,11 @@ export async function listNotificationPage(
 
 export async function unreadCount(caller: Caller) {
 	return {
-		count: await countUnreadNotifications(caller.db, caller.principal.userId),
+		count: await countUnreadNotifications(
+			caller.db,
+			caller.principal.userId,
+			caller.principal.protected,
+		),
 	};
 }
 
@@ -67,6 +72,7 @@ export async function readOne(caller: Caller, id: string) {
 		caller.db,
 		caller.principal.userId,
 		id,
+		caller.principal.protected,
 	);
 	if (!found) {
 		throw new TRPCError({
@@ -79,7 +85,11 @@ export async function readOne(caller: Caller, id: string) {
 
 export async function readAll(caller: Caller) {
 	return {
-		count: await markAllNotificationsRead(caller.db, caller.principal.userId),
+		count: await markAllNotificationsRead(
+			caller.db,
+			caller.principal.userId,
+			caller.principal.protected,
+		),
 	};
 }
 

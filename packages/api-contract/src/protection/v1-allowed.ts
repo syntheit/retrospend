@@ -103,6 +103,33 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 	"GET /notifications/preferences": "Settings: which notices go where",
 	"PUT /notifications/preferences": "Settings: which notices go where",
 
+	// Notices: every one is about a shared cost or project (createNotification
+	// callers), and one about a personal row from before is left out.
+	...entries(
+		[
+			"GET /notifications",
+			"GET /notifications/unread-count",
+			"POST /notifications/{id}/read",
+			"POST /notifications/read-all",
+		],
+		"Shared: in-app notices about shared costs and projects",
+	),
+
+	// Plain settings on the user row.
+	"PATCH /settings":
+		"Settings: the plain columns of the user row; a sealed one in the body is refused before a row is read",
+	"PUT /entry/default-rate-types/{homeCurrency}":
+		"Settings: the preferred rate type, a plain column of the user row",
+
+	// What the person sends to whoever runs the server.
+	"POST /feedback": "Feedback: what the person typed into the form",
+	"PUT /feedback/{id}/screenshot":
+		"Feedback: the picture the person attached to it",
+	"POST /error-reports": "Feedback: scrubbed error reports of the app",
+	"GET /invite-codes": "Invites: the codes the account made for this server",
+	"POST /invite-codes": "Invites: makes a code for this server",
+	"DELETE /invite-codes/{id}": "Invites: deletes a code the account made",
+
 	// Public rates and currency lists.
 	"GET /currencies": "Public rates: the currency list",
 	"GET /rates": "Public rates: shared exchange rates",
@@ -187,7 +214,11 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		PAYMENTS,
 	),
 	...entries(
-		["POST /budget/forgive", "POST /budget/forgive/preview", "POST /budget/unforgive"],
+		[
+			"POST /budget/forgive",
+			"POST /budget/forgive/preview",
+			"POST /budget/unforgive",
+		],
 		FORGIVE,
 	),
 

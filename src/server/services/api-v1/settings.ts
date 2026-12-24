@@ -6,9 +6,11 @@ import {
 	type PageKey,
 	type pageSettingsInputSchema,
 } from "@retrospend/api-contract";
+import { sealedFieldsIn } from "@retrospend/api-contract/protection-outgoing";
 import { fromMinor } from "@retrospend/domain/money-minor";
 import { TRPCError } from "@trpc/server";
 import * as z from "zod";
+import { problem } from "~/server/api/v1/errors";
 import {
 	type GeneralSettingsChanges,
 	type GeneralSettingsRow,
@@ -65,6 +67,9 @@ export async function patchGeneralSettings(
 	caller: Caller,
 	patch: z.infer<typeof generalSettingsPatchSchema>,
 ) {
+	// A protected account's income is on its phone only (V1_ALLOWED).
+	if (caller.principal.protected && sealedFieldsIn(patch).length > 0)
+		throw problem("protected_account");
 	const { monthlyIncome, ...rest } = patch;
 	const changes: GeneralSettingsChanges = { ...rest };
 	if (monthlyIncome === null) changes.monthlyIncome = null;

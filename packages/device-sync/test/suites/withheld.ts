@@ -1,0 +1,300 @@
+/** What a phone does when the server gives less than the vault holds, or older. */
+import { expect, it } from "vitest";
+import { headId, recordId } from "../../src/records";
+import {
+	type NewWorld,
+	ok,
+	type Phone,
+	p,
+	type Vault,
+	type World,
+} from "../world";
+
+const spend = (w: World, title: string) => ({
+	title,
+	amount: "100",
+	currency: "ARS",
+	date: "2026-12-24",
+	accountId: w.id.cash,
+});
+const kinds = async (phone: Phone) =>
+	(await phone.issues()).map((i) => i.kind).sort();
+type Records = Awaited<ReturnType<Vault["changes"]>>["records"];
+/** The vault as a server that rewrites every page gives it. */
+const giving =
+	(w: World, change: (records: Records) => Records): Vault["changes"] =>
+	async (q) => {
+		const page = await w.vault.changes(q);
+		return { ...page, records: change(page.records) };
+	};
+const made = async (phone: Phone, w: World, title: string) =>
+	ok<{ expense: { id: string } }>(
+		await phone.do("expenses.create", spend(w, title)),
+	).expense.id;
+const cash = (w: World, phone: Phone) =>
+	phone.read<string>("accounts.balance", { id: w.id.cash });
+
+export function withheldSuite(newWorld: NewWorld) {
+	it("P57: a record the server holds back is noticed and listed, by a phone that syncs and by a new one", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));
+		await a.sync();
+		const hidden = giving(w, (all) => all.filter((r) => r.id !== id));
+		const fresh = w.phone();
+		await fresh.restart();
+		for (const phone of [b, fresh]) {
+			const asked: (string | undefined)[] = [];
+			phone.faults.changes = async (q) => {
+				asked.push(q.cursor);
+				return hidden(q);
+			};
+			await phone.sync();
+			expect(await phone.issues()).toEqual([
+				{ id: headId(p, w.keys), kind: "withheld" },
+			]);
+			// The whole vault was asked for again before saying so.
+			expect(asked.slice(1)).toContain(undefined);
+			// What it holds is still shown.
+			expect(
+				await phone.read("expenses.get", { id: w.id.lunch }),
+			).toMatchObject({ title: "Lunch" });
+			// Its own writes go on, and do not cover it up.
+			await made(phone, w, "Tea");
+			expect(await phone.sync()).toMatchObject({ status: "ok", sent: 1 });
+			expect(await kinds(phone)).toEqual(["withheld"]);
+			await phone.restart();
+			expect(await kinds(phone)).toEqual(["withheld"]);
+			// Given at last, it is taken back.
+			phone.faults.changes = undefined;
+			await phone.store.retry(headId(p, w.keys));
+			expect(await phone.sync()).toMatchObject({ status: "ok", issues: 0 });
+		}
+		await b.sync();
+		expect(await b.rows()).toEqual(await (await w.fresh()).rows());
+	});
+
+	it("P57: a deletion the server holds back is noticed and listed", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
+		const old = (await w.pulled()).filter((r) => r.id === lunch);
+		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await a.sync();
+		// The row still shown as it was, or no word of it at all.
+		for (const instead of [old, []]) {
+			const phone = instead === old ? b : w.phone();
+			phone.faults.changes = giving(w, (all) =>
+				all.flatMap((r) => (r.id === lunch ? instead : [r])),
+			);
+			if (phone !== b) await phone.restart();
+			await phone.sync();
+			expect(await kinds(phone)).toEqual(["withheld"]);
+		}
+		expect(await b.read("expenses.get", { id: w.id.lunch })).toBeDefined();
+	});
+
+	it("P57: an old copy of a record beside a new head is noticed and listed", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const old = (await w.pulled()).filter((r) => r.id === account);
+		await made(a, w, "Taxi");
+		await a.sync();
+		const phone = w.phone();
+		phone.faults.changes = giving(w, (all) =>
+			all.flatMap((r) => (r.id === account ? old : [r])),
+		);
+		await phone.restart();
+		await phone.sync();
+		expect(await kinds(phone)).toEqual(["withheld"]);
+	});
+
+	it("P57: no false alarm when phones take turns, or after a restore", async () => {
+		const w = await newWorld();
+		const phones = await w.phones(2);
+		const backup = await w.pulled();
+		for (let n = 0; n < 6; n++) {
+			const [writer, reader] = n % 2 ? phones : [phones[1], phones[0]];
+			const id = await made(writer, w, `Taxi ${n}`);
+			if (n > 2) ok(await writer.do("expenses.delete", { params: { id } }));
+			ok(
+				await reader.do("categories.update", {
+					id: w.id.red,
+					name: `Red ${n}`,
+				}),
+			);
+			for (const phone of [writer, reader, writer, reader]) {
+				await phone.sync();
+				expect((await kinds(phone)).filter((k) => k !== "overwritten")).toEqual(
+					[],
+				);
+			}
+		}
+		await w.restore(backup);
+		const [a, b] = phones;
+		await a.sync();
+		expect(new Set(await kinds(a))).toEqual(new Set(["missing", "older"]));
+		for (const { id } of await a.issues()) ok(await a.store.retry(id));
+		await a.sync();
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		// The other phone holds newer versions than the ones sent again.
+		await b.sync();
+		expect(await kinds(b)).not.toContain("withheld");
+		expect(await (await w.fresh()).issues()).toEqual([]);
+	});
+
+	it("a withheld record the person accepts is not asked about again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));
+		await a.sync();
+		b.faults.changes = giving(w, (all) => all.filter((r) => r.id !== id));
+		await b.sync();
+		await b.store.discard(headId(p, w.keys));
+		ok(await b.do("categories.update", { id: w.id.red, name: "Food" }));
+		await b.sync();
+		expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
+	});
+
+	it("a feed that is behind loses, refuses and accuses nothing, and says it is syncing", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		// Another transaction stays open: nothing written from here is given.
+		const release = await w.backend.hold();
+		await made(b, w, "Tea");
+		await b.sync();
+		await made(a, w, "Taxi");
+		a.faults.writes = async (batch) => {
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
+		expect(await cash(w, a)).toBe("900");
+		expect(await a.issues()).toEqual([]);
+		await release();
+		a.faults.writes = undefined;
+		for (const phone of [a, b, a]) await phone.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await cash(w, a)).toBe("800");
+		expect(await a.rows()).toEqual(await b.rows());
+	});
+
+	it("an upload stored with its answer lost, while the feed is behind, is not taken for refused", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await made(a, w, "Taxi");
+		const release = await w.backend.hold();
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		// Every retry is a conflict that no pull explains.
+		for (let n = 0; n < 3; n++) {
+			expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
+			await a.restart();
+			expect(await cash(w, a)).toBe("900");
+		}
+		await release();
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
+		expect(await cash(w, a)).toBe("900");
+		expect(await a.actions.keys("batch:")).toEqual([]);
+	});
+
+	it("an upload stored after a restore, with its answer lost, is settled by the older head", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		for (const title of ["One", "Two", "Three"]) {
+			await made(a, w, title);
+			await a.sync();
+		}
+		await w.restore(backup);
+		await a.sync();
+		await made(a, w, "Taxi");
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		expect(await cash(w, a)).toBe("600");
+		expect(await a.sync()).toMatchObject({ sent: 1 });
+		expect(await cash(w, a)).toBe("600");
+		expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual([]);
+		await a.restart();
+		expect(await cash(w, a)).toBe("600");
+	});
+
+	it("a cleared cache and a feed without the head show no empty account and refuse nothing", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await made(a, w, "Taxi");
+		await a.sync();
+		const edit = {
+			id: w.id.lunch,
+			title: "Dinner",
+			amount: "12.5",
+			currency: "ARS",
+			date: "2026-12-23",
+		};
+		ok(await a.do("expenses.update", edit));
+		const head = headId(p, w.keys);
+		a.faults.changes = giving(w, (all) => all.filter((r) => r.id !== head));
+		await a.wipeCache();
+		for (let n = 0; n < 2; n++) {
+			expect(await a.sync()).toMatchObject({
+				status: "syncing",
+				sent: 0,
+				issues: 0,
+			});
+			expect(await a.do("expenses.get", { id: w.id.lunch })).toMatchObject({
+				error: { code: "not_ready" },
+			});
+			await a.restart();
+		}
+		a.faults.changes = undefined;
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
+		expect(await cash(w, a)).toBe("900");
+	});
+
+	it("an upload the server took and threw away is listed and sent again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await made(a, w, "One");
+		await a.sync();
+		await made(a, w, "Two");
+		a.faults.writes = async () => {
+			a.faults.writes = undefined;
+			return { results: [] };
+		};
+		await a.sync();
+		expect(await kinds(a)).toEqual(["dropped"]);
+		expect(await a.sync()).toMatchObject({ status: "ok" });
+		await b.sync();
+		expect(await cash(w, b)).toBe("800");
+		expect(await b.rows()).toEqual(await a.rows());
+		for (const { id } of await a.issues()) await a.store.discard(id);
+		expect(await a.issues()).toEqual([]);
+	});
+
+	it("another key set is another vault: its records and marks start empty, and the unsent actions go", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		for (const title of ["One", "Two"]) {
+			await made(a, w, title);
+			await a.sync();
+		}
+		await made(a, w, "Taxi");
+		// Protection was turned off and on again elsewhere, with new keys.
+		await w.newKeySet();
+		expect(await a.do("expenses.get", {})).toMatchObject({
+			error: { code: "not_ready" },
+		});
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
+		expect(await cash(w, a)).toBe("900");
+		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
+	});
+}

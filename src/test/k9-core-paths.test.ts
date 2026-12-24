@@ -309,6 +309,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state", "transport-for"],
 		why: "Asks the state owner (askProtection) before every run and posts only for an account known to be unprotected; runPoster flushes through transportFor.",
 	},
+	"packages/device-sync/src/pull.ts": {
+		tags: ["vault-feed"],
+		why: "A protected account's phone pulls its sealed records, page by page.",
+	},
+	"packages/device-sync/src/records.ts": {
+		tags: ["open-record"],
+		why: "The one place a phone opens a pulled record, bound to its place and version.",
+	},
 	"packages/device-server/src/index.ts": {
 		tags: ["protection-state"],
 		why: "The phone's router: throws protected_account for a locked route, before any request; it reads no state.",
@@ -560,7 +568,7 @@ describe("the plan's Paths lists against the search", () => {
 		);
 	});
 
-	it("openRecord has two callers (crypto self-test and bench) besides its definition and its export; the engine's three files only name it in comments", () => {
+	it("openRecord has three callers (crypto self-test and bench, and the phone's records) besides its definition and its export; the engine's three files only name it in comments", () => {
 		const users = [...found()]
 			.filter(([, tags]) => tags.includes("open-record"))
 			.map(([file]) => file)
@@ -570,6 +578,7 @@ describe("the plan's Paths lists against the search", () => {
 			"packages/crypto/src/format.ts",
 			"packages/crypto/src/index.ts",
 			"packages/crypto/src/self-test.ts",
+			"packages/device-sync/src/records.ts",
 		]);
 		for (const file of [
 			"packages/engine/src/frozen-sealed.ts",

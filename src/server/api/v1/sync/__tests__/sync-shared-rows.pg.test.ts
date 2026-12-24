@@ -72,7 +72,29 @@ async function project(owner: string, others: string[], isPublic = false) {
 			sessionToken: randomUUID(),
 		},
 	});
-	return { id: made.id, period: made.billingPeriods[0]?.id ?? "", guest: guest.id };
+	await adminDb.projectParticipant.create({
+		data: {
+			projectId: made.id,
+			participantType: "guest",
+			participantId: guest.id,
+			role: "VIEWER",
+		},
+	});
+	// Removed from the project since: only the session row is left.
+	await fixtureDb.guestSession.create({
+		data: {
+			name: "Removed",
+			email: `${randomUUID()}@guest.invalid`,
+			magicLinkId: link.id,
+			projectId: made.id,
+			sessionToken: randomUUID(),
+		},
+	});
+	return {
+		id: made.id,
+		period: made.billingPeriods[0]?.id ?? "",
+		guest: guest.id,
+	};
 }
 
 const category = async (userId: string, name: string) =>
@@ -224,7 +246,7 @@ async function seed() {
 	};
 }
 
-describe("P32: GET /sync/shared-rows", () => {
+describe("GET /sync/shared-rows", () => {
 	let s: Awaited<ReturnType<typeof seed>>;
 	let rows: SharedRow[];
 
@@ -257,7 +279,7 @@ describe("P32: GET /sync/shared-rows", () => {
 				.filter((r) => r.table === "ProjectParticipant")
 				.map((r) => r.row.participantId)
 				.sort(),
-		).toEqual([s.ann, s.bob, s.eve].sort());
+		).toEqual([s.ann, s.bob, s.eve, s.trip.guest].sort());
 		expect.soft(idsOf(rows, "GuestSession")).toEqual([s.trip.guest]);
 		expect.soft(idsOf(rows, "ShadowProfile")).toEqual([s.mySam]);
 		expect.soft(idsOf(rows, "FixRequest")).toEqual([s.ask]);

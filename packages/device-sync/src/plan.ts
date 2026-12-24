@@ -14,11 +14,13 @@ import {
 	toWireRow,
 	type WireRow,
 } from "@retrospend/api-contract/protection-rows";
+import { sharedLinkOf } from "@retrospend/api-contract/protection-shared-links";
 import {
 	VAULT_MAX_BATCH_BYTES,
 	VAULT_MAX_WRITES,
 } from "@retrospend/api-contract/vault";
 import { sealedSize } from "@retrospend/crypto";
+import type { Times } from "./edits";
 import { type Held, sameContent, writable } from "./held";
 import { type Payload, rowIdOf } from "./records";
 import type { FullRow, Refusal, RowChange } from "./types";
@@ -77,6 +79,7 @@ export function withChanges(
 	changes: readonly RowChange[],
 	idOf: (table: string, rowId: string) => string,
 	held: ReadonlyMap<string, Held>,
+	timesOf: (recordId: string) => Times,
 ): Plan | Refusal {
 	const writes = new Map(plan.writes);
 	const undo = new Map(plan.undo);
@@ -94,14 +97,22 @@ export function withChanges(
 		const now = held.get(id);
 		if (!writable(now)) return { code: "record_unreadable", status: 409 };
 		const known = now?.p && !now.p.deleted ? now.p : undefined;
-		const payload: Payload = after
+		// The person's own columns of a shared row: a record only while they say something.
+		const kept =
+			after &&
+			(!Object.hasOwn(SEALED_COLUMNS, table) || sharedLinkOf(table, after));
+		const payload: Payload = kept
 			? {
 					...known,
 					table,
+					times: timesOf(id),
 					row: { ...(known?.row as WireRow), ...toWireRow(table, after) },
 				}
-			: { table, id: rowId, deleted: true };
-		const same = now?.p ? sameContent(now.p, payload) : !after;
+			: { table, id: rowId, deleted: true, times: timesOf(id) };
+		// A row that is as it was is not sent for its times.
+		const same = now?.p
+			? sameContent({ ...now.p, times: null }, { ...payload, times: null })
+			: !kept;
 		if (same) writes.delete(id);
 		else writes.set(id, planned(payload));
 	}

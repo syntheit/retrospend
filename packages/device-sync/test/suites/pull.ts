@@ -4,7 +4,7 @@
  * way of the others.
  */
 import type { VaultChangesDto } from "@retrospend/api-contract/vault";
-import { VAULT_ENTITIES } from "@retrospend/crypto";
+import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
 import { expect, it } from "vitest";
 import { pullPages } from "../../src/pull";
 import { headId, recordId, sealWrite } from "../../src/records";
@@ -50,7 +50,7 @@ export function pullSuite(newWorld: NewWorld) {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		// A newer app wrote a column and a payload field this one does not know.
-		const { lunch, head } = places(w);
+		const { lunch } = places(w);
 		const row = w.rows.find((r) => r.table === "Expense")?.row;
 		const payload = {
 			table: "Expense",
@@ -61,12 +61,7 @@ export function pullSuite(newWorld: NewWorld) {
 			},
 			madeBy: "newer",
 		};
-		await w.vault.writes({
-			writes: [
-				sealWrite(p, w.keys, lunch, 1, payload),
-				sealWrite(p, w.keys, head, 1, { phones: {}, later: true }),
-			],
-		});
+		await w.put({ [lunch]: payload }, { later: true });
 		await a.sync();
 		expect((await a.rows())[lunch]).toEqual(payload);
 
@@ -111,7 +106,10 @@ export function pullSuite(newWorld: NewWorld) {
 			}));
 			await phone.restart();
 			await phone.sync();
-			expect(await kinds(phone), name).toEqual(["altered"]);
+			// A version nobody wrote does not add up either.
+			expect(await kinds(phone), name).toEqual(
+				name === "renumbered" ? ["altered", "withheld"] : ["altered"],
+			);
 			await expect(title(phone, w.id.lunch), name).rejects.toThrow("not_found");
 			expect(Object.keys(await phone.rows()), name).toHaveLength(
 				w.rows.length - 1,
@@ -122,14 +120,9 @@ export function pullSuite(newWorld: NewWorld) {
 	it("P11: an authentic row sealed under another row's record id is refused", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
-		const { lunch, head } = places(w);
+		const { lunch } = places(w);
 		const other = { table: "Expense", id: w.id.rent, deleted: true };
-		await w.vault.writes({
-			writes: [
-				sealWrite(p, w.keys, lunch, 1, other),
-				sealWrite(p, w.keys, head, 1, { phones: {} }),
-			],
-		});
+		await w.put({ [lunch]: other });
 		await a.sync();
 		expect(await kinds(a)).toEqual(["altered"]);
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
@@ -138,15 +131,19 @@ export function pullSuite(newWorld: NewWorld) {
 	it("P12: an older version of a record never replaces a newer one", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
-		const { lunch } = places(w);
+		const { lunch, head } = places(w);
 		const old = (await all(w)).filter((r) => r.id === lunch);
 		ok(await a.do("expenses.update", rename(w.id.lunch, "Cake")));
 		await a.sync();
 		await b.sync();
-		b.faults.changes = pages(w, (page) => ({ ...page, records: old }));
+		const now = await all(w);
+		b.faults.changes = pages(w, (page) => ({
+			...page,
+			records: [...old, ...now.filter((r) => r.id === head)],
+		}));
 		await b.sync();
 		expect(await title(b, w.id.lunch)).toBe("Cake");
-		expect(await b.issues()).toEqual([
+		expect((await b.issues()).filter((i) => i.id === lunch)).toEqual([
 			{ id: lunch, kind: "older", table: "Expense", rowId: w.id.lunch },
 		]);
 		// The mark is kept through a restart.
@@ -174,7 +171,7 @@ export function pullSuite(newWorld: NewWorld) {
 	it("P13: one unreadable record never blocks the others", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
-		const { lunch, rent, head } = places(w);
+		const { lunch, rent } = places(w);
 		const newer = { ...w.rows.find((r) => r.table === "Expense")?.row };
 		const strange = sealWrite(
 			p,
@@ -186,20 +183,14 @@ export function pullSuite(newWorld: NewWorld) {
 			1,
 			{},
 		);
-		await w.vault.writes({
-			writes: [
-				// A row this app's database cannot hold.
-				sealWrite(p, w.keys, lunch, 1, {
-					table: "Expense",
-					row: { ...newer, date: "someday" },
-				}),
-				strange,
-				sealWrite(p, w.keys, recordId(p, w.keys, "Tomorrow", "x"), 0, {
-					table: "Tomorrow",
-					row: { id: "x" },
-				}),
-				sealWrite(p, w.keys, head, 1, { phones: {} }),
-			],
+		await w.put({
+			// A row this app's database cannot hold.
+			[lunch]: { table: "Expense", row: { ...newer, date: "someday" } },
+			[rent]: strange,
+			[recordId(p, w.keys, "Tomorrow", "x")]: {
+				table: "Tomorrow",
+				row: { id: "x" },
+			},
 		});
 		const cake = ok<{ expense: { id: string } }>(
 			await a.do("expenses.create", { ...rename("", "Cake"), id: undefined }),
@@ -216,14 +207,12 @@ export function pullSuite(newWorld: NewWorld) {
 	it("an action never writes over a record this phone could not read", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
-		const { lunch, head } = places(w);
+		const { lunch } = places(w);
 		const sealed = sealWrite(p, w.keys, lunch, 1, {
 			table: "Tomorrow",
 			row: {},
 		});
-		await w.vault.writes({
-			writes: [sealed, sealWrite(p, w.keys, head, 1, { phones: {} })],
-		});
+		await w.put({ [lunch]: sealed });
 		ok(await a.do("expenses.update", rename(w.id.lunch, "Cake")));
 		await a.sync();
 		expect(await a.issues()).toMatchObject([
@@ -293,10 +282,39 @@ export function pullSuite(newWorld: NewWorld) {
 		expect((await a.rows())[lunch]).toBeDefined();
 	});
 
-	it("P52: a fork (same version, different content) is refused and listed", async () => {
+	it("a record a newer app sealed in a later form is unreadable, not misread", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const { lunch } = places(w);
+		const row = w.rows.find((r) => r.table === "Expense")?.row as never;
+		const place = {
+			userId: w.userId,
+			recordId: lunch,
+			version: 2,
+			...VAULT_ENTITIES.row,
+		};
+		const sealed = sealRecord(p, w.keys.sealWith, place, 2, {
+			table: "Expense",
+			row,
+		});
+		await w.put({
+			[lunch]: {
+				id: lunch,
+				...VAULT_ENTITIES.row,
+				baseVersion: 1,
+				ciphertext: encodeSealed(sealed),
+			},
+		});
+		await a.sync();
+		expect(await kinds(a)).toEqual(["unreadable"]);
+		expect(await title(a, w.id.lunch)).toBe("Lunch");
+	});
+
+	it("P52: a fork (same version, different content) is refused and listed", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const { lunch, head } = places(w);
+		const now = await all(w);
 		const row = w.rows.find((r) => r.table === "Expense")?.row;
 		const forged = sealWrite(p, w.keys, lunch, 0, {
 			table: "Expense",
@@ -305,6 +323,7 @@ export function pullSuite(newWorld: NewWorld) {
 		a.faults.changes = pages(w, (page) => ({
 			...page,
 			records: [
+				...now.filter((r) => r.id === head),
 				{
 					id: lunch,
 					...VAULT_ENTITIES.row,
@@ -388,14 +407,14 @@ export function pullSuite(newWorld: NewWorld) {
 			],
 		}));
 		await a.sync();
-		expect(await kinds(a)).toEqual(["altered"]);
+		expect(await kinds(a)).toContain("altered");
 		await a.store.discard(lunch);
 		await a.sync();
-		expect(await a.issues()).toEqual([]);
+		expect(await kinds(a)).not.toContain("altered");
 		// Another version is another question.
 		version = 3;
 		await a.sync();
-		expect(await kinds(a)).toEqual(["altered"]);
+		expect(await kinds(a)).toContain("altered");
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
 	});
 

@@ -216,6 +216,18 @@ const PREFERENCE_EMAIL_DEFAULTS = new Set<NotificationType>([
 ]);
 
 /**
+ * Which of a person's notices a read or a mark is about. Every notice made
+ * today is about something shared (createNotification's callers); this type
+ * named a recurring expense. For a protected account it is left out: a row
+ * from before may name one of the rows that moved.
+ */
+const PERSONAL_NOTICES: NotificationType[] = ["RECURRING_DUE"];
+const noticesOf = (userId: string, sharedOnly: boolean) => ({
+	userId,
+	...(sharedOnly ? { type: { notIn: PERSONAL_NOTICES } } : {}),
+});
+
+/**
  * A page of notifications, newest first (ties by id). `afterId` is the
  * last notification of the previous page; one that is gone or not the
  * caller's is an InvalidCursorError, never a restart from the top (which
@@ -224,7 +236,12 @@ const PREFERENCE_EMAIL_DEFAULTS = new Set<NotificationType>([
 export async function listNotifications(
 	userDb: UserDb,
 	userId: string,
-	page: { unreadOnly: boolean; take: number; afterId?: string },
+	page: {
+		unreadOnly: boolean;
+		take: number;
+		afterId?: string;
+		sharedOnly?: boolean;
+	},
 ) {
 	const after = page.afterId
 		? await userDb.notification.findFirst({
@@ -235,7 +252,7 @@ export async function listNotifications(
 	if (page.afterId && !after) throw new InvalidCursorError();
 	return userDb.notification.findMany({
 		where: {
-			userId,
+			...noticesOf(userId, page.sharedOnly === true),
 			...(page.unreadOnly ? { isRead: false } : {}),
 			...(after
 				? {
@@ -361,8 +378,14 @@ export async function presentNotifications<
 	);
 }
 
-export function countUnreadNotifications(userDb: UserDb, userId: string) {
-	return userDb.notification.count({ where: { userId, isRead: false } });
+export function countUnreadNotifications(
+	userDb: UserDb,
+	userId: string,
+	sharedOnly = false,
+) {
+	return userDb.notification.count({
+		where: { ...noticesOf(userId, sharedOnly), isRead: false },
+	});
 }
 
 /** Marks one notification read; false when the caller has no such notification. */
@@ -370,9 +393,10 @@ export async function markNotificationRead(
 	userDb: UserDb,
 	userId: string,
 	id: string,
+	sharedOnly = false,
 ): Promise<boolean> {
 	const found = await userDb.notification.findFirst({
-		where: { id, userId },
+		where: { id, ...noticesOf(userId, sharedOnly) },
 		select: { id: true },
 	});
 	if (!found) return false;
@@ -387,9 +411,10 @@ export async function markNotificationRead(
 export async function markAllNotificationsRead(
 	userDb: UserDb,
 	userId: string,
+	sharedOnly = false,
 ): Promise<number> {
 	const { count } = await userDb.notification.updateMany({
-		where: { userId, isRead: false },
+		where: { ...noticesOf(userId, sharedOnly), isRead: false },
 		data: { isRead: true },
 	});
 	return count;

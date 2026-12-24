@@ -326,7 +326,7 @@ export function createLifecycle() {
 		resumable,
 		async exportData() {
 			const outcome = await theStore()?.read({
-				route: ["device", "export"],
+				route: ["phone", "export"],
 				input: undefined,
 			});
 			if (!outcome?.ok) throw new Error("The export was not made");

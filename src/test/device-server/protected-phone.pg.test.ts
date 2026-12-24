@@ -13,7 +13,7 @@ import {
 	SEALED_TABLES,
 	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
-import { rowIdKey } from "@retrospend/crypto";
+import { rowIdKey, setSumKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { fullRow } from "@retrospend/device-db";
 import { dayKey } from "@retrospend/domain/time-zone";
@@ -28,13 +28,15 @@ import { bundle } from "../../../packages/device-server/build";
 import { protectedClient } from "../../../packages/device-server/src";
 import { loadHere } from "../../../packages/device-server/test/phone";
 import {
+	type FullRow,
 	type Host,
 	type Keys,
 	memoryStore,
 	openProtectedStore,
+	uploadAll,
 } from "../../../packages/device-sync/src";
 import { seedRates } from "../device-ledger";
-import { adminDb } from "../pg-harness";
+import { adminDb, createTestUser } from "../pg-harness";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -45,22 +47,36 @@ const ZONE = "America/Argentina/Buenos_Aires";
 /** Today where the person is, so that a preview moves this month's figures. */
 const DAY = dayKey(new Date(), ZONE);
 const p = await createWebPrimitives();
-const idKey = rowIdKey(p, new Uint8Array(randomBytes(32)));
+const accountKey = new Uint8Array(randomBytes(32));
+const idKey = rowIdKey(p, accountKey);
+const sumKey = setSumKey(p, accountKey);
 
 let code: string;
 let userId: string;
 let headers: Record<string, string>;
+/** Someone with no protection. */
+let bob: string;
 /** Every request any phone made. */
 const sent: string[] = [];
+/** What was in them, the vault's aside. */
+const bodies: string[] = [];
 
+/** The next answer to this route is lost on the way back. */
+let lose: string | null = null;
 const remote = () =>
 	createRetrospendClient({
 		baseUrl: "http://localhost:1997",
 		authHeaders: () => headers,
-		fetch: (input, init) => {
+		fetch: async (input, init) => {
 			const request = new Request(input, init);
-			sent.push(`${request.method} ${new URL(request.url).pathname}`);
-			return handleV1Request(request);
+			const route = `${request.method} ${new URL(request.url).pathname}`;
+			sent.push(route);
+			if (request.method !== "GET" && !route.includes("/vault/"))
+				bodies.push(await request.clone().text());
+			const answer = await handleV1Request(request);
+			if (route !== lose) return answer;
+			lose = null;
+			throw new TypeError("Network request failed");
 		},
 	});
 
@@ -72,12 +88,28 @@ function keysOf(): Keys {
 		sealWith: { keyId, key },
 		find: (id) => (id.every((b, i) => b === keyId[i]) ? key : undefined),
 		idKey,
+		sumKey,
 		userId,
 	};
 }
 
-/** A phone with an empty disk, opened and synced. */
-async function phone() {
+const newDisk = () => ({ actions: memoryStore(), cache: memoryStore() });
+
+/** The feed holds a write back while an older transaction is open anywhere on the server, another run's too. */
+const feedCaughtUp = () =>
+	vi.waitFor(
+		async () => {
+			const [row] = await adminDb.$queryRaw<{ held: bigint }[]>`
+				SELECT count(*) AS held FROM "vault_record"
+				WHERE "userId" = ${userId}
+				  AND "txid" >= pg_snapshot_xmin(pg_current_snapshot())`;
+			expect(Number(row?.held)).toBe(0);
+		},
+		{ timeout: 20_000, interval: 50 },
+	);
+
+/** A phone, opened on what its disk holds and synced. */
+async function phone(disk = newDisk()) {
 	const device = loadHere(code);
 	const api = remote();
 	const warned: string[] = [];
@@ -88,21 +120,14 @@ async function phone() {
 		},
 		keys: keysOf,
 		crypto: p,
-		actions: memoryStore(),
-		cache: memoryStore(),
+		...disk,
 		rows: {
-			shared: async () => [
-				fullRow(
-					"User",
-					await adminDb.user.findUniqueOrThrow({ where: { id: userId } }),
+			shared: async () =>
+				(await api.sync.sharedRows()).rows as unknown as FullRow[],
+			rates: async () =>
+				(await adminDb.exchangeRate.findMany()).map((rate) =>
+					fullRow("ExchangeRate", rate),
 				),
-			],
-			rates: async (since) =>
-				(
-					await adminDb.exchangeRate.findMany({
-						where: since ? { updatedAt: { gt: new Date(since) } } : {},
-					})
-				).map((rate) => fullRow("ExchangeRate", rate)),
 		},
 		handlers: device.handlers,
 		newDb: device.createDeviceDb,
@@ -111,23 +136,29 @@ async function phone() {
 		sleep: (ms) => new Promise((done) => setTimeout(done, Math.min(ms, 50))),
 		warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 	};
+	if (!(await adminDb.vaultRecord.count({ where: { userId } })))
+		await uploadAll(host, []);
 	const store = await openProtectedStore(host);
 	const client: RetrospendClient = protectedClient(api, store, {
 		key: () => randomUUID(),
 		seed: async () => randomBytes(32).toString("base64url"),
 		now: () => new Date(),
 	});
-	const sync = async () => {
-		const result = await store.sync();
-		expect({ ...result, warned }).toMatchObject({
-			status: "ok",
-			issues: 0,
-			warned: [],
-		});
-		return result;
-	};
+	/** "syncing" is an honest answer while the feed is held back; asked again until it is whole. */
+	const sync = () =>
+		vi.waitFor(
+			async () => {
+				await feedCaughtUp();
+				expect({ ...(await store.sync()), warned }).toMatchObject({
+					status: "ok",
+					issues: 0,
+					warned: [],
+				});
+			},
+			{ timeout: 30_000, interval: 50 },
+		);
 	await sync();
-	return { api: client, sync, store };
+	return { api: client, sync, store, disk };
 }
 
 /** Rows of the account in every table protection empties. */
@@ -165,11 +196,12 @@ beforeAll(async () => {
 		},
 	});
 	headers = await mobileHeaders(userId, 77);
+	bob = (await createTestUser()).user.id;
 }, 120_000);
 afterAll(cleanUpVaultTests);
 
 describe("a protected account on two phones", () => {
-	it("P21: creates, previews, edits, undoes and lists on one phone, shows it on the other, and leaves no personal row or request on the server", async () => {
+	it("creates, previews, edits, undoes and lists on one phone, shows it on the other, and leaves no personal row or request on the server", async () => {
 		const one = await phone();
 		const food = await one.api.categories.create({
 			name: "Secret bakery",
@@ -212,7 +244,7 @@ describe("a protected account on two phones", () => {
 		expect(onOne.items).toMatchObject([
 			{ id, title: "Secret bread", amount: { minor: 200000, currency: "ARS" } },
 		]);
-		expect((await one.sync()).sent).toBeGreaterThan(0);
+		await one.sync();
 
 		const two = await phone();
 		expect(await two.api.expenses.list(all)).toEqual(onOne);
@@ -237,6 +269,7 @@ describe("a protected account on two phones", () => {
 
 		expect(await plainRows()).toEqual({});
 		expect([...new Set(sent)].sort()).toEqual([
+			"GET /api/v1/sync/shared-rows",
 			"GET /api/v1/vault/changes",
 			"POST /api/v1/vault/writes",
 		]);
@@ -299,4 +332,245 @@ describe("a protected account on two phones", () => {
 		expect(await two.api.budget.month({})).toEqual(assigned);
 		expect(await plainRows()).toEqual({});
 	}, 60_000);
+
+	it("shares costs with someone who has no protection: own share, category, budget and a forgive, the same on both phones", async () => {
+		const one = await phone();
+		const { api } = one;
+		bodies.length = 0;
+		const me = { type: "user" as const, id: userId };
+		const him = { type: "user" as const, id: bob };
+		const month = async (on = api) => (await on.budget.month({})) as object;
+		const catalog = await api.categories.list({});
+		const categoryId = catalog.items.find(
+			(c) => c.name === "Secret bakery",
+		)?.id;
+		const foodId = JSON.stringify(await month()).match(
+			/"id":"([^"]+)"[^{}]*"name":"Secret food"/,
+		)?.[1];
+		if (!categoryId || !foodId) throw new Error("The first test makes these");
+		await api.budget.updateEnvelope({
+			id: randomUUID(),
+			envelopeId: foodId,
+			categoryIds: [categoryId],
+		});
+		const spent = async () => (await api.figures.glance()).spent.value?.minor;
+		const before = (await spent()) ?? 0;
+
+		// 3,000 in two: 1,500 each, and he owes me 1,500.
+		const dinner = await api["shared-expenses"].create({
+			amount: "3000",
+			currency: "ARS",
+			description: "Dinner",
+			date: DAY,
+			paidBy: me,
+			splitWith: [me, him],
+			splitMode: "EQUAL",
+			categoryId,
+		});
+		expect(await spent()).toBe(before + 150_000);
+		expect(
+			(await api["shared-expenses"].get({ id: dinner.id })).category,
+		).toMatchObject({ id: categoryId, name: "Secret bakery" });
+		const listed = await api.expenses.list({ limit: 50 });
+		expect(listed.items.find((i) => i.entityId === dinner.id)).toMatchObject({
+			category: { name: "Secret bakery" },
+			amount: { minor: 300_000, currency: "ARS" },
+			share: { minor: 150_000, currency: "ARS" },
+		});
+		expect(foodSpent(await month(), foodId)).toBe(150_000 + 175_000);
+
+		// His expense, 1,000 in two, filed under my own category.
+		const taxi = await adminDb.sharedTransaction.create({
+			data: {
+				description: "Taxi",
+				amount: "1000",
+				currency: "ARS",
+				date: new Date(`${DAY}T12:00:00Z`),
+				paidByType: "user",
+				paidById: bob,
+				createdByType: "user",
+				createdById: bob,
+				splitMode: "EQUAL",
+				splitParticipants: {
+					create: [me, him].map((p) => ({
+						participantType: p.type,
+						participantId: p.id,
+						shareAmount: "500",
+						verificationStatus: "ACCEPTED" as const,
+					})),
+				},
+			},
+		});
+		await one.sync();
+		await api.budget.setShareCategory({
+			transactionId: taxi.id,
+			categoryId,
+		});
+		expect(foodSpent(await month(), foodId)).toBe(150_000 + 175_000 + 50_000);
+
+		// I let 200 of it go, charged to food; the answer is lost and the app dies.
+		lose = "POST /api/v1/budget/forgive";
+		const paymentId = randomUUID();
+		await expect(
+			api.budget.forgive({
+				id: paymentId,
+				participant: him,
+				currency: "ARS",
+				amount: "200",
+				envelopeId: foodId,
+			}),
+		).rejects.toThrow("Network request failed");
+		expect(
+			await adminDb.settlement.count({ where: { paymentGroupId: paymentId } }),
+		).toBeGreaterThan(0);
+		const again = await phone(one.disk);
+		await vi.waitFor(async () =>
+			expect(foodSpent(await month(again.api), foodId)).toBe(
+				150_000 + 175_000 + 50_000 + 20_000,
+			),
+		);
+		await again.sync();
+
+		const two = await phone();
+		expect(await month(two.api)).toEqual(await month(again.api));
+		expect(await two.api.figures.glance()).toEqual(
+			await again.api.figures.glance(),
+		);
+
+		// The server holds the shared rows, and none of my links on them.
+		const rows = {
+			expense: await adminDb.sharedTransaction.findUniqueOrThrow({
+				where: { id: dinner.id },
+				include: { splitParticipants: true },
+			}),
+			taxi: await adminDb.splitParticipant.findMany({
+				where: { transactionId: taxi.id },
+			}),
+			forgive: await adminDb.settlement.findMany({
+				where: { paymentGroupId: paymentId },
+			}),
+		};
+		expect(rows.forgive.length).toBeGreaterThan(0);
+		for (const id of [categoryId, foodId]) {
+			expect(JSON.stringify(rows)).not.toContain(id);
+			expect(bodies.join()).not.toContain(id);
+		}
+		expect(await plainRows()).toEqual({});
+	}, 60_000);
+
+	it("leaves a project out of the reports on both phones, and tells the server nothing", async () => {
+		const one = await phone();
+		const project = await adminDb.project.create({
+			data: {
+				name: "Trip",
+				createdById: userId,
+				participants: {
+					create: { participantType: "user", participantId: userId },
+				},
+			},
+		});
+		await one.sync();
+		sent.length = 0;
+		await one.api.projects.setAnalyticsExclusion({
+			id: project.id,
+			exclude: true,
+		});
+		expect(sent).toEqual([]);
+		expect(
+			(await one.api.projects.get({ id: project.id })).excludeFromAnalytics,
+		).toBe(true);
+		await one.sync();
+		const two = await phone();
+		expect(
+			(await two.api.projects.get({ id: project.id })).excludeFromAnalytics,
+		).toBe(true);
+		const member = await adminDb.projectParticipant.findFirstOrThrow({
+			where: { projectId: project.id },
+		});
+		expect(member.excludeFromAnalytics).toBe(false);
+	}, 60_000);
+
+	it("runs income rules: once however many phones apply one, and once by itself for money in", async () => {
+		const [one, two] = [await phone(), await phone()];
+		sent.length = 0;
+		const food = async (on: RetrospendClient) => {
+			const month = JSON.parse(JSON.stringify(await on.budget.month({})));
+			const all = month.groups.flatMap(
+				(g: { envelopes: object[] }) => g.envelopes,
+			) as { id: string; name: string; assigned: { minor: number } }[];
+			const found = all.find((e) => e.name === "Secret food");
+			if (!found) throw new Error("The first test makes it");
+			return found;
+		};
+		const { id: envelopeId, assigned } = await food(one.api);
+		const was = assigned.minor;
+		const assignedOn = async (on: typeof one) =>
+			(await food(on.api)).assigned.minor - was;
+		const income = (title: string) => ({
+			id: randomUUID(),
+			title,
+			amount: "1000",
+			currency: "ARS",
+			date: DAY,
+		});
+		const syncAll = async () => {
+			for (const each of [one, two, one]) await each.sync();
+		};
+
+		// Money in from before the rule waits to be asked. 10% of 1,000 is 100.
+		await one.api.income.create(income("Secret salary"));
+		const ruleId = randomUUID();
+		await one.api.budget.createRule({
+			id: ruleId,
+			name: "Secret tenth",
+			match: { kind: "ANY" },
+			action: { kind: "PERCENT", basisPoints: 1000 },
+			envelopeId,
+		});
+		await syncAll();
+		expect((await two.api.budget.rules()).map((r) => r.name)).toEqual([
+			"Secret tenth",
+		]);
+		expect(await assignedOn(two)).toBe(0);
+
+		// Both apply it before either has heard of the other.
+		for (const each of [one, two]) {
+			await each.api.budget.applyRule({ batchId: randomUUID(), ruleId });
+			expect(await assignedOn(each)).toBe(10_000);
+		}
+		await syncAll();
+		for (const each of [one, two]) expect(await assignedOn(each)).toBe(10_000);
+
+		// New money in: the job that reads the verdict runs the rule, on both phones.
+		await one.api.income.create(income("Secret bonus"));
+		await syncAll();
+		for (const { store } of [one, two])
+			expect(
+				await store.write({
+					key: randomUUID(),
+					route: ["budget", "verdict"],
+					input: {},
+					at: new Date().toISOString(),
+					seed: randomBytes(32).toString("base64url"),
+					job: "close",
+				}),
+			).toMatchObject({ ok: true });
+		await syncAll();
+		// Stored, not worked out at each read: it stays when the rule is gone.
+		const three = await phone();
+		await three.api.budget.archiveRule({ id: ruleId });
+		for (const each of [one, two, three])
+			expect(await assignedOn(each)).toBe(20_000);
+
+		expect(sent.filter((r) => /budget|income/.test(r))).toEqual([]);
+		expect(await plainRows()).toEqual({});
+	}, 60_000);
 });
+
+/** What the month counts as spent in an envelope, in minor units. */
+function foodSpent(month: object, id: string | undefined): number | undefined {
+	const envelopes = JSON.parse(JSON.stringify(month)).groups.flatMap(
+		(g: { envelopes: object[] }) => g.envelopes,
+	) as { id: string; spent?: { minor: number } }[];
+	return envelopes.find((e) => e.id === id)?.spent?.minor;
+}

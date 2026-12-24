@@ -106,7 +106,7 @@
 						"items": {
 							"type": "string"
 						},
-						"maxItems": 500,
+						"maxItems": 10000,
 						"type": "array"
 					},
 					"detail": {
@@ -67609,7 +67609,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -67655,7 +67655,7 @@
 				],
 				"x-event-type": "default_rate_type.set",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -68112,7 +68112,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -68158,7 +68158,7 @@
 				],
 				"x-event-type": "feedback.error_reports_sent",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -75464,7 +75464,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -75510,7 +75510,7 @@
 				],
 				"x-event-type": "feedback.submitted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -75622,7 +75622,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -75668,7 +75668,7 @@
 				],
 				"x-event-type": "feedback.screenshot_attached",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -86241,7 +86241,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86286,7 +86286,7 @@
 					"Invite codes"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -86450,7 +86450,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86496,7 +86496,7 @@
 				],
 				"x-event-type": "invite_code.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -86572,7 +86572,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86618,7 +86618,7 @@
 				],
 				"x-event-type": "invite_code.deleted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -90430,7 +90430,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90475,7 +90475,7 @@
 					"Notifications"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -90893,7 +90893,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90939,7 +90939,7 @@
 				],
 				"x-event-type": "notification.all_marked_read",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -90996,7 +90996,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -91041,7 +91041,7 @@
 					"Notifications"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -91117,7 +91117,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -91163,7 +91163,7 @@
 				],
 				"x-event-type": "notification.marked_read",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -121341,7 +121341,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -121387,7 +121387,7 @@
 				],
 				"x-event-type": "settings.updated",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -142103,7 +142103,7 @@
 		},
 		"/vault/writes": {
 			"post": {
-				"description": "1 to 500 writes, at most 8 MiB of ciphertext in all, all or nothing. A stale base version or a taken id is 409 conflict with `conflictIds` and nothing stored. A write that is already stored exactly (same version and bytes) answers as applied, so a retry is safe. An account without protection keys is 409 protection_keys_missing. A body over about 11.3 MB is 413. Limited to 30 batches a minute per account. The event vault.changed carries record ids only.",
+				"description": "1 to 10,000 writes, at most 24 MiB of ciphertext in all, all or nothing. A stale base version or a taken id is 409 conflict with `conflictIds` and nothing stored. A write that is already stored exactly (same version and bytes) answers as applied, so a retry is safe. An account without protection keys is 409 protection_keys_missing. A body over about 36.1 MB is 413. Limited to 30 batches a minute per account. The event vault.changed carries record ids only.",
 				"operationId": "writeVaultRecords",
 				"parameters": [
 					{
@@ -142169,7 +142169,7 @@
 											],
 											"type": "object"
 										},
-										"maxItems": 500,
+										"maxItems": 10000,
 										"minItems": 1,
 										"type": "array"
 									}
