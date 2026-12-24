@@ -220,8 +220,11 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 	main().catch((error: unknown) => {
-		console.error(
-			`Scan failed: ${error instanceof Error ? error.message : "unknown error"}`,
-		);
+		// A database error can quote a value; print its code only.
+		const code =
+			typeof error === "object" && error !== null && "code" in error
+				? String((error as { code: unknown }).code)
+				: "unknown";
+		console.error(`Scan failed (${code})`);
 		process.exit(1);
 	});
