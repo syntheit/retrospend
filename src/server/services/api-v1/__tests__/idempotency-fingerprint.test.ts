@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { REDACTED, redactSecrets } from "~/lib/redact-secrets";
 
 vi.mock("~/env", () => ({ env: { BETTER_AUTH_SECRET: "test-secret" } }));
 vi.mock("~/server/db", () => ({ db: {} }));
 
-const { hashRequest, REDACTED, redactSecrets } = await import(
-	"../idempotency.service"
-);
+const { hashRequest } = await import("../idempotency.service");
 
 describe("request fingerprint", () => {
 	it("does not depend on a password", async () => {

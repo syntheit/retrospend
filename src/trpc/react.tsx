@@ -4,7 +4,7 @@ import { createRetrospendClient } from "@retrospend/api-client";
 import { ApiProvider } from "@retrospend/api-client/react";
 import { runtimeTimeZone } from "@retrospend/domain/time-zone";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { httpBatchStreamLink, loggerLink } from "@trpc/client";
+import { httpBatchStreamLink } from "@trpc/client";
 import { createTRPCReact } from "@trpc/react-query";
 import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
 import { useRouter } from "next/navigation";
@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import SuperJSON from "superjson";
 
 import type { AppRouter } from "~/server/api/root";
+import { appLoggerLink } from "./logger-link";
 import { createQueryClient } from "./query-client";
 
 let clientQueryClientSingleton: QueryClient | undefined;
@@ -64,11 +65,7 @@ function TRPCProviderInner(props: {
 	const [trpcClient] = useState(() =>
 		api.createClient({
 			links: [
-				loggerLink({
-					enabled: (op) =>
-						process.env.NODE_ENV === "development" ||
-						(op.direction === "down" && op.result instanceof Error),
-				}),
+				appLoggerLink(),
 				httpBatchStreamLink({
 					transformer: SuperJSON,
 					url: `${getBaseUrl()}/api/trpc`,
