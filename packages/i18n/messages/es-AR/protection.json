@@ -120,6 +120,8 @@
 	"errors": {
 		"wrongPassword": "Contraseña incorrecta",
 		"notMoved": "Iniciá sesión una vez en la web y probá de nuevo.",
+		"serverTooOld": "Este servidor es demasiado viejo para esta app. Pedile a la persona que lo administra que lo actualice.",
+		"answerRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contactá a la persona que administra este servidor.",
 		"wrongCode": "Ese código no funcionó",
 		"tooMany": "Demasiados intentos, esperá un minuto y probá de nuevo.",
 		"notOffered": "La protección avanzada no está disponible acá.",

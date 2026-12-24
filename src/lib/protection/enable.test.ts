@@ -306,7 +306,7 @@ describe("web enable", () => {
 		const draft = await lying.made.makeKeys("Another passphrase 8");
 		expect(
 			await code(lying.made.save(draft, { password: OLD, code: null })),
-		).toBe("failed");
+		).toBe("answerRefused");
 		expect(lying.to(ENABLE)).toHaveLength(0);
 		expect(JSON.stringify(lying.calls)).not.toContain(OLD);
 	});

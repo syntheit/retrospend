@@ -8,7 +8,8 @@
 // account, the phone app shows a text.
 //
 // Downgrade: once a sign-in with a derived secret succeeded on this device (the
-// `seen` record, records.ts), `old` is refused instead of returned.
+// `seen` record, records.ts; in a browser, an account known by its keys), `old`
+// is refused instead of returned.
 import { deriveMasterKey, masterSubkeys } from "../keys";
 import { signInSecret } from "../sign-in-secret";
 import {

@@ -188,7 +188,7 @@ describe("makeKeys", () => {
 		const bad = createEnableCallbacks(s.ports, {
 			params: { memoryKiB: 1024, passes: 1 },
 		});
-		await failsWith(bad.makeKeys("new password 1A"), "failed");
+		await failsWith(bad.makeKeys("new password 1A"), "answerRefused");
 	});
 
 	it("wipes only its own draft's keys: another draft still saves and reads back", async () => {
@@ -651,7 +651,7 @@ describe("a device that knows the account is keyed", () => {
 		const s = setup();
 		s.ports.records.state.keys = NOW.salt;
 		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		await failsWith(s.callbacks.save(draft, INPUT), "answerRefused");
 		expect(s.ports.enable).not.toHaveBeenCalled();
 		expect(s.ports.signIn).not.toHaveBeenCalled();
 	});
@@ -675,7 +675,7 @@ describe("a device that knows the account is keyed", () => {
 		expect(s.ports.records.keys.get).toHaveBeenCalledTimes(1);
 		s.ports.records.state.keys = NOW.salt;
 		s.ports.open.mockRejectedValue(new KeyFlowError("notFound"));
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		await failsWith(s.callbacks.save(draft, INPUT), "answerRefused");
 		expect(s.ports.enable).toHaveBeenCalledTimes(1);
 	});
 });
@@ -825,7 +825,9 @@ describe("the words a failure gets", () => {
 		["keyReused", "failed"],
 		["unreadable", "deviceRecordNotSaved"],
 		["notMoved", "notMoved"],
-		["serverTooOld", "failed"],
+		["serverTooOld", "serverTooOld"],
+		["downgrade", "answerRefused"],
+		["params", "answerRefused"],
 	];
 	it.each(table)("%s reads as %s", async (code, expected) => {
 		expect(enableFailureFor(code)).toBe(expected);

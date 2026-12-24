@@ -4,7 +4,9 @@
 //   seen   This address signs in with Argon2id on this server. Written once a
 //          sign-in with the derived secret succeeded, never on a prelogin
 //          answer: every address gets one, those without an account too. With
-//          it, a server that says `old` is refused (signInSecretFor).
+//          it, a server that says `old` is refused (signInSecretFor). Only the
+//          phone keeps it: a browser gets its page from that same server, so
+//          there an account with keys is what counts as seen.
 //   keys   This account has a protection key set: the salt of the set. Written
 //          by turning on, by a password change of such an account and by an
 //          answer of the keys route. With it, turning on is refused and a
@@ -19,7 +21,9 @@
 // sign-in here then succeeds with another salt than the recorded set's, which
 // is what drops the record, so nobody stays locked out of turning on or
 // changing the password. (A set rotated elsewhere drops it too; the keys route
-// writes it again.)
+// writes it again.) A lying server can bring the same about with a salt of its
+// own, so the phone's `forget` only marks the record while the account may be
+// protected (apps/mobile/src/auth/sign-in-secret.ts).
 import { fromBase64Url } from "../base64url";
 import { SALT_BYTES } from "../primitives";
 import { KeyFlowError } from "./flow";

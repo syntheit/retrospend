@@ -172,13 +172,14 @@ export function createEnableCallbacks(
 		held: Held,
 		input: { password: string; code: string | null },
 	) {
-		let keyed: boolean;
+		let keyed: string | null;
 		try {
-			keyed = (await recordedKeySet(ports.records)) !== null;
+			keyed = await recordedKeySet(ports.records);
 		} catch {
-			keyed = true;
+			// Not `unreadable`: that says the keys are saved, and nothing was sent.
+			throw new KeyFlowError("failed");
 		}
-		if (keyed) throw new KeyFlowError("downgrade");
+		if (keyed !== null) throw new KeyFlowError("downgrade");
 		const proof = await signInSecretFor(ports, input.password);
 		if (proof.form === "old") throw new KeyFlowError("notMoved");
 		// The sheet may have closed meanwhile: a wiped draft sends nothing.
