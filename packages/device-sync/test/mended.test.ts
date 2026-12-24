@@ -1,0 +1,43 @@
+/** What a phone's copy is to a version that was written without knowing it. */
+import { expect, it } from "vitest";
+import { gapAfter, mendedIn, originOf, standing } from "../src/mended";
+import type { Payload } from "../src/records";
+
+const row: Payload = { table: "Expense", row: { id: "x" } };
+const from = (copy: number, at: number, gap?: [number, number]): Payload => ({
+	...row,
+	mended: { from: copy, at, ...(gap && { gap }) },
+});
+
+it("goes on top only when it is newer than the copy that was put back", () => {
+	const put = from(5, 8, [1, 7]);
+	expect(standing({ v: 6, p: row }, 8, put)).toBe("newer");
+	// Unknown to whoever wrote it, and older all the same.
+	expect(standing({ v: 3, p: row }, 8, put)).toBe("covered");
+	expect(standing({ v: 6, p: row }, 9, put)).toBe("covered");
+	// The same copy, one it had, and none.
+	expect(standing({ v: 5, p: row }, 8, put)).toBeNull();
+	expect(standing({ v: 1, p: row }, 8, put)).toBeNull();
+	expect(standing({ v: 6, p: null }, 8, put)).toBeNull();
+	expect(standing({ v: 6, p: row }, 8, from(5, 8))).toBeNull();
+	// One that was put back itself is as old as what it was made from.
+	expect(standing({ v: 7, p: from(4, 7, [4, 6]) }, 8, put)).toBe("covered");
+});
+
+it("leaves open what neither copy had", () => {
+	expect(gapAfter({ v: 3, p: row }, 3)).toBeUndefined();
+	expect(gapAfter({ v: 2, p: row }, 3)).toEqual([2, 3]);
+	expect(gapAfter({ v: 4, p: from(2, 4, [2, 3]) }, 6)).toEqual([2, 6]);
+	expect(gapAfter({ v: 6, p: from(2, 4, [2, 3]) }, 6)).toEqual([2, 3]);
+	expect(originOf({ v: 6, p: from(2, 4) })).toBe(6);
+	expect(originOf({ v: 4, p: from(2, 4) })).toBe(2);
+});
+
+it("reads nothing from a mark that is none", () => {
+	for (const mended of [null, "x", { from: -1, at: 2 }, { from: 1 }])
+		expect(mendedIn({ ...row, mended } as Payload)).toBeNull();
+	for (const gap of [[3, 3], [4, 2], [1], "x"])
+		expect(
+			mendedIn({ ...row, mended: { from: 1, at: 2, gap } } as Payload),
+		).toEqual({ from: 1, at: 2 });
+});

@@ -10,7 +10,7 @@ import type { Core } from "./core";
 import type { Held, Merged } from "./held";
 import { mendMoney } from "./mend-money";
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
-import type { Payload } from "./records";
+import { isGivenUp, type Payload } from "./records";
 import type { Discarding, Issue } from "./types";
 
 /** `discard` of something the person cannot let go of. */
@@ -101,6 +101,29 @@ export function createMend(core: Core) {
 	}
 
 	/**
+	 * The server went back, and its versions were numbered again since: this
+	 * phone's copies are not newer than anything. What the server gave is taken,
+	 * and of a record nobody can read the copy goes on, as one of no known age.
+	 * Answers what this phone had of each that was taken.
+	 */
+	function forgetAges(
+		{ changed }: Merged,
+		after: ReadonlyMap<string, Held>,
+	): Map<string, Payload> {
+		const taken = new Map<string, Payload>();
+		for (const [id, record] of after) {
+			const { s, p, bad, theirs, fix } = record;
+			if (id === idOfHead() || !p) continue;
+			if (!bad && fix === "put_back" && theirs) {
+				changed.set(id, { v: s, s, p: theirs });
+				taken.set(id, p);
+			} else if ((bad === "altered" || bad === "unreadable") && !theirs)
+				changed.set(id, { ...record, v: 0 });
+		}
+		return taken;
+	}
+
+	/**
 	 * Somebody changed a record that had been written again without this phone's
 	 * newer copy. The change stays, and the gap closes with what this phone knew.
 	 * Answers what it had of each. Not after a restore: the numbers were used
@@ -111,6 +134,9 @@ export function createMend(core: Core) {
 		for (const [id, mine] of replaced) {
 			const [before, now] = [held.records.get(id), changed.get(id)];
 			if (!before || !now?.p || now.bad || now.fix) continue;
+			// A copy of no known age gives way, and what it had more is not lost.
+			const isAged = originOf(before) > 0 || isGivenUp(mine);
+			if (!isAged) covered.set(id, mine);
 			const isHead = id === idOfHead();
 			const how = standing(before, now.v, now.p);
 			if (how !== "covered" && !(isHead && how)) continue;
@@ -129,6 +155,7 @@ export function createMend(core: Core) {
 		discardingOf,
 		letGo,
 		putBack,
+		forgetAges,
 		closeGaps,
 		mendMoney: ({ changed }: Merged) => mendMoney(held.records, changed, idOf),
 	};

@@ -450,6 +450,72 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await titleOf(b, w.id.lunch)).toBe("Three");
 	});
 
+	it("a copy from before a restore neither goes back by itself nor closes a gap, whatever its number", async () => {
+		for (const isEdited of [false, true]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const c = await w.fresh();
+			const backup = await w.pulled();
+			await rename(w, a, "Dinner");
+			await a.sync();
+			await w.restore(backup);
+			// Version 2 again, of another history, and damaged.
+			await b.sync();
+			await rename(w, b, "Brunch");
+			await b.sync();
+			await w.backend.damage(lunchIn(w));
+			await c.sync();
+			if (isEdited) await rename(w, c, "Lunch", "99");
+			await c.sync();
+			const at = String(isEdited);
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await titleOf(await w.fresh(), w.id.lunch), at).toBe("Lunch");
+			expect(await a.issues(), at).toMatchObject([
+				{ kind: "set_aside", rows: [{ change: "edited", columns: ["title"] }] },
+			]);
+			expect(await a.store.period.owed(), at).toEqual([lunchIn(w)]);
+			// The one that has the lost version does what it should.
+			await b.sync();
+			expect(await kinds(b), at).toEqual(isEdited ? ["set_aside"] : []);
+			for (const phone of [a, b])
+				for (const { id } of await phone.issues())
+					await phone.store.discard(id);
+			await agree(w, b, a, c);
+			expect(await titleOf(a, w.id.lunch), at).toBe(
+				isEdited ? "Lunch" : "Brunch",
+			);
+		}
+	});
+
+	it("a copy from before a restore over a damaged record gives way to one from after it, and is listed then", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await rename(w, a, "Dinner");
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		await rename(w, b, "Lunch", "77");
+		await b.sync();
+		await w.backend.damage(lunchIn(w));
+		for (let n = 0; n < 2; n++) await a.sync();
+		// Better than nothing, and nobody vouches for it.
+		expect(await titleOf(await w.fresh(), w.id.lunch)).toBe("Dinner");
+		expect(await a.store.period.owed()).toEqual([lunchIn(w)]);
+		await b.sync();
+		const amount = async (phone: Phone) =>
+			(await phone.read<{ amount: string }>("expenses.get", { id: w.id.lunch }))
+				.amount;
+		expect(await amount(b)).toBe("77");
+		await a.sync();
+		expect(await a.issues()).toMatchObject([
+			{ kind: "set_aside", rows: [{ mine: { title: "Dinner" } }] },
+		]);
+		await a.store.discard((await a.issues())[0]?.id as string);
+		await agree(w, a, b);
+		expect(await amount(a)).toBe("77");
+	});
+
 	it("a phone that could not close a gap at once still does, whatever comes in between", async () => {
 		for (const between of ["nothing", "another change", "a whole pull"]) {
 			const w = await newWorld();

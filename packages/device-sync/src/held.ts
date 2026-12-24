@@ -12,7 +12,7 @@ import {
 import type { CacheStore, Issue, RecordProblem, UnreadableWhy } from "./types";
 
 export interface Held {
-	/** The version of `p`: the high-water mark. Nothing below it is accepted. */
+	/** The version of `p`: the high-water mark. Nothing below it is accepted. 0 for a copy from before a restore, whose number says nothing. */
 	v: number;
 	/** The version the server has, which a write names as its base; 0 when it has none. */
 	s: number;
@@ -22,7 +22,7 @@ export interface Held {
 	bad?: RecordProblem;
 	/** Of an unreadable one. */
 	why?: UnreadableWhy;
-	/** The server's content of version `s` when `p` is not that: refused, or to be rewritten. */
+	/** The server's content of version `s` when `p` is not that: refused, or to be written over. */
 	theirs?: Payload;
 	/** The newest version of a bad one that the head counted, when that is not `s`. */
 	counted?: number;
@@ -77,7 +77,12 @@ export function take(
 	if (version > kept.v || !kept.p) {
 		const isNewer = !isHead && standing(kept, version, payload) === "newer";
 		return isNewer
-			? { ...kept, counted: gapIn(payload)?.[1], fix: "put_back" }
+			? {
+					...kept,
+					theirs: payload,
+					counted: gapIn(payload)?.[1],
+					fix: "put_back",
+				}
 			: { v: version, s: version, p: payload };
 	}
 	return sameContent(kept.p, payload)

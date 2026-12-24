@@ -221,7 +221,12 @@ export function createSync(core: Core) {
 		restored: boolean,
 	): Promise<boolean> {
 		const isBack = restored || wentBack(merged);
-		if (isBack) await naming.takeNewName();
+		if (isBack) {
+			await naming.takeNewName();
+			const after = new Map(judging.after(merged));
+			const replaced = mend.forgetAges(merged, after);
+			await keepLostUnder({ ...merged, replaced });
+		}
 		if (verdict !== "whole") await (restored && keepLostUnder(merged));
 		else if (isBack) await adopt(merged, { restored });
 		if (!isBack)
