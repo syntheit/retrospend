@@ -129,3 +129,28 @@ it.each([
 		"refused",
 	);
 });
+
+it.each([
+	["Hi\u{1F355} pizza", "Hi\u{1F355}"],
+	["\u{1F355}\u{1F355}\u{1F355}\u{1F355}", "\u{1F355}\u{1F355}\u{1F355}"],
+	["   Lunch", "Lun"],
+	["  ", "a"],
+])(
+	"searches for the start of %j without cutting a character or asking for nothing",
+	(title, q) => {
+		const reads = personalReads(
+			[
+				row("Expense", {
+					...LISTED,
+					title,
+					date: "2026-01-02",
+					currency: "ARS",
+				}),
+			],
+			NOW,
+			"UTC",
+		);
+		for (const route of ["search.search", "expenses.titleSuggestions"])
+			expect(reads.find((r) => r.route === route)?.input).toEqual({ q });
+	},
+);

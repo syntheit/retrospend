@@ -1,6 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { memoryStore } from "@retrospend/device-sync";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { countToSend, dropAllButRefused, openSendOn } from "./send-on";
 
 // Over the real routes: src/test/device-server/send-on.pg.test.ts. Here: what
@@ -29,7 +29,8 @@ const ASIDE = {
 	parents: [],
 };
 
-async function world(rows: (readonly [string, unknown])[] | unknown[][]) {
+type Answers = Record<string, (input: unknown) => unknown>;
+async function world(rows: unknown[][], answers: Answers = {}) {
 	const actions = memoryStore();
 	for (const [key, value] of rows)
 		await actions.set(key as string, JSON.stringify(value));
@@ -41,9 +42,9 @@ async function world(rows: (readonly [string, unknown])[] | unknown[][]) {
 				new Proxy(
 					{},
 					{
-						get: (_g, name: string) => async () => {
+						get: (_g, name: string) => async (input: unknown) => {
 							sent.push(`${group}.${name}`);
-							return {};
+							return answers[`${group}.${name}`]?.(input) ?? {};
 						},
 					},
 				),
@@ -99,4 +100,61 @@ it("what the phone did by itself is not sent, and what only a phone knows is lis
 	expect(list.issues()).toMatchObject([
 		{ kind: "refused", action: { route: ["phone", "setLinks"] } },
 	]);
+});
+
+describe("a change the server has already, though the phone never heard so", () => {
+	const MINE = {
+		id: "e1",
+		title: "Lunch alone",
+		updatedAt: "2026-12-02",
+		version: 4,
+	};
+	const edit = () => {
+		const [key, value] = entry(1, "expenses.update", {
+			input: { id: "e1", title: "Lunch alone" },
+		}) as [string, object];
+		const outcome = { ok: true, value: { expense: MINE, undo: "u" } };
+		return [key, { ...value, outcome }];
+	};
+	const refuse = (status: number, code: string) => () => {
+		throw Object.assign(new Error(code), { status, code });
+	};
+
+	it("is not listed: the row is as this phone left it", async () => {
+		const w = await world([edit()], {
+			"expenses.update": refuse(409, "conflict"),
+			"expenses.get": () => ({ ...MINE, updatedAt: "later", version: 5 }),
+		});
+		const list = await w.open();
+		await list.sendAll();
+		expect(list.issues()).toEqual([]);
+		expect(await countToSend(w.actions)).toBe(0);
+	});
+
+	it("is listed when the row is another one, or is gone", async () => {
+		for (const get of [
+			() => ({ ...MINE, title: "Lunch with Ana" }),
+			refuse(404, "not_found"),
+		]) {
+			const w = await world([edit()], {
+				"expenses.update": refuse(409, "conflict"),
+				"expenses.get": get,
+			});
+			const list = await w.open();
+			await list.sendAll();
+			expect(list.issues()).toHaveLength(1);
+		}
+	});
+
+	it("a delete of a row that is gone is done", async () => {
+		const gone = entry(1, "expenses.delete", {
+			input: { params: { id: "e1" }, query: {} },
+		});
+		const w = await world([gone], {
+			"expenses.delete": refuse(404, "not_found"),
+		});
+		const list = await w.open();
+		await list.sendAll();
+		expect(list.issues()).toEqual([]);
+	});
 });

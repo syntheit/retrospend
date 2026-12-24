@@ -199,7 +199,9 @@ const accountReads = ({ some, accounts }: Sample): Read[] => [
 ];
 
 function expenseReads({ some, expenses, today, dayOf }: Sample): Read[] {
-	const title = text(expenses[0]?.title ?? "a").slice(0, 3);
+	// Whole characters: half of an emoji is another text to each side.
+	const start = [...text(expenses[0]?.title ?? "").trim()].slice(0, 3);
+	const title = start.join("") || "a";
 	const currencies = [...new Set(expenses.map((e) => e.currency))];
 	return [
 		...plain(

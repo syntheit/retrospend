@@ -227,7 +227,10 @@ describe("protection was turned off on another phone", () => {
 
 		// The two about Lunch wait for the person, with what they said.
 		expect(await countToSend(b.actions)).toBe(2);
-		const [edit, gone] = (await open()).issues();
+		const issues = (await open()).issues();
+		const about = (name: string) =>
+			issues.find((i) => "action" in i && i.action.route.at(-1) === name);
+		const [edit, gone] = [about("update"), about("delete")];
 		expect(edit).toMatchObject({
 			action: {
 				route: ["expenses", "update"],
@@ -252,6 +255,38 @@ describe("protection was turned off on another phone", () => {
 		await list.discard(edit?.id as string);
 		await list.discard(gone?.id as string);
 		expect(await countToSend(b.actions)).toBe(0);
+	});
+
+	it("an edit that reached the vault without an answer is not said to be refused", async () => {
+		const w = await protectedPerson();
+		const [a, b] = [await w.phone(), await w.phone()];
+		const mine = clientOf(w, b);
+		const listed = (await mine.expenses.list(all)).items.find(
+			(e) => e.title === "Lunch",
+		);
+		const id = listed?.id as string;
+		await mine.expenses.update({
+			id,
+			title: "Lunch alone",
+			amount: "10",
+			currency: "USD",
+			date: "2026-11-10",
+			categoryId: (await mine.expenses.get({ id })).categoryId ?? undefined,
+		});
+		w.net.after = (request) => {
+			if (request.url.endsWith("/vault/writes"))
+				throw new TypeError("connection lost");
+		};
+		await b.store.sync();
+		w.net.after = undefined;
+		await openTransactionsEnded();
+		await turnItOff(w, a);
+		const { api, open } = await ordinary(w, b);
+		expect(await countToSend(b.actions)).toBe(1);
+		const list = await open();
+		await list.sendAll();
+		expect(list.issues()).toEqual([]);
+		expect((await api.expenses.get({ id })).title).toBe("Lunch alone");
 	});
 
 	it("a server that said OFF while it is ON stops at the first change, and nothing of it is lost", async () => {

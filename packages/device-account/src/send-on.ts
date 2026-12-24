@@ -17,6 +17,7 @@
 // the server does that work again for an account it can read.
 import { callOn, type RetrospendClient } from "@retrospend/api-client";
 import { contract } from "@retrospend/api-contract";
+import { canonicalJson } from "@retrospend/crypto";
 import {
 	countUnsent,
 	type Entry,
@@ -122,6 +123,17 @@ function callOf({ action, base, outcome }: Entry): unknown {
 /** Refusals that say the server has it already: under this very id, or for this very due date. */
 const ALREADY = new Set(["id_taken", "recurring_already_posted"]);
 
+/** Moves on every write, so it says nothing about what a row holds. */
+const STAMPS = new Set(["updatedAt", "createdAt", "version"]);
+const contentOf = (row: Json) =>
+	canonicalJson(
+		JSON.parse(
+			JSON.stringify(row, (key, value) =>
+				STAMPS.has(key) ? undefined : value,
+			),
+		),
+	);
+
 /** Not an answer about the action: nothing is settled, and the same call is made again later. */
 const isNoAnswer = (status: number | undefined, code: string | undefined) =>
 	status === undefined ||
@@ -173,7 +185,7 @@ export async function openSendOn(parts: SendOnParts) {
 
 	/** Makes the call. A refusal is answered; no answer rejects. */
 	async function send(
-		{ route, key }: Pick<Entry["action"], "route" | "key">,
+		{ route, key }: Pick<Entry["action"], "route"> & { key?: string },
 		input: unknown,
 	): Promise<Outcome> {
 		try {
@@ -181,7 +193,7 @@ export async function openSendOn(parts: SendOnParts) {
 				callOn(api)(route, input, {
 					...o,
 					...(parts.signal && { signal: parts.signal }),
-					context: { idempotencyKey: key },
+					context: key ? { idempotencyKey: key } : {},
 				}),
 			);
 			return { ok: true, value };
@@ -197,6 +209,30 @@ export async function openSendOn(parts: SendOnParts) {
 				},
 			};
 		}
+	}
+
+	/**
+	 * Whether the server holds what a refused change says. An upload can have
+	 * been stored without this phone hearing so, and came back with the rows
+	 * when protection was turned off: that is no refusal to tell anyone about.
+	 */
+	async function isThere(entry: Entry, refusal: Refusal): Promise<boolean> {
+		const { route, input } = entry.action;
+		const verb = route.at(-1);
+		if (verb === "delete") return refusal.code === "not_found";
+		const get = [...route.slice(0, -1), "get"];
+		if (verb !== "update" || !routeOf(get) || !isObject(input)) return false;
+		const answer = answerOf(entry.outcome);
+		const mine = Object.values(isObject(answer) ? answer : {}).find(
+			(row): row is Json => isObject(row) && row.id === input.id,
+		);
+		if (!mine) return false;
+		const theirs = await send({ route: get }, { id: input.id });
+		return (
+			theirs.ok &&
+			isObject(theirs.value) &&
+			contentOf(theirs.value) === contentOf(mine)
+		);
 	}
 
 	/**
@@ -249,7 +285,10 @@ export async function openSendOn(parts: SendOnParts) {
 			if (outcome.ok) {
 				learn(words, answerOf(entry.outcome), outcome.value);
 				await settle({ key, outcome });
-			} else if (ALREADY.has(outcome.error.code))
+			} else if (
+				ALREADY.has(outcome.error.code) ||
+				(!isHeld && (await isThere(entry, outcome.error)))
+			)
 				await settle({ key, outcome: entry.outcome });
 			else {
 				hold(entry);
