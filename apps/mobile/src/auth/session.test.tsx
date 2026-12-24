@@ -66,6 +66,9 @@ const mockClient = () => ({
 	platform: { me: () => mockMe() },
 	protection: { keys: mockKeys, openKeys: mockOpenKeys },
 });
+jest.mock("expo-network", () => ({
+	addNetworkStateListener: () => ({ remove: () => undefined }),
+}));
 jest.mock("@retrospend/api-client", () => ({
 	// Where each call goes is account-api.test.ts; here they all go out.
 	clientOver: () => mockClient(),
