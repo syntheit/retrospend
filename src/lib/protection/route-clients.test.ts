@@ -91,10 +91,12 @@ const mobileCallers = (path: string) => {
 };
 
 describe("the phone's callers of the key routes", () => {
-	it("keys/open is read by the enable read-back and by Make new key, nothing else", () => {
+	it("keys/open is read by the enable read-back, Make new key, sign-in and the key holder, nothing else", () => {
 		expect(mobileCallers("/me/protection/keys/open")).toEqual([
 			"auth/enable.ts",
 			"auth/new-key.ts",
+			"auth/sign-in-secret.ts",
+			"protection/key-holder.ts",
 		]);
 	});
 
