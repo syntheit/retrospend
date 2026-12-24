@@ -1,7 +1,6 @@
 import type { PrismaClient } from "~prisma";
 import { assertAnotherAdminRemains } from "./admin-guard.service";
 import { DELETED_USER_SENTINEL } from "./deleted-sentinels";
-import { keptUndoFiles } from "./entry/undo-stash";
 import { findGuestSessionsByEmail } from "./guest-session-lookup";
 import { destroyDataKeysIfStored } from "./keys/data-key.service";
 import {
@@ -16,7 +15,7 @@ import {
 	handOverCreatedProjects,
 	PENDING_SETTLEMENT_SELECT,
 } from "./user-deletion-projects";
-import { removeUserFiles } from "./user-files.service";
+import { type AccountPicture, accountPictures, removeUserFiles } from "./user-files.service";
 
 export * from "./deleted-sentinels";
 export { anonymizeParticipantReferences } from "./user-deletion-ghosts";
@@ -239,7 +238,7 @@ export async function anonymizeAndDeleteUser(
 	// Feedback rows go with the user; their screenshots are files, so the
 	// paths are read first and the files removed after the commit.
 	let screenshotPaths: string[] = [];
-	let iconPaths: string[] = [];
+	let pictures: AccountPicture[] = [];
 	// Before the transaction (it cannot load keys); none, not a failure, on a lost key.
 	const guestIds = (await findGuestSessionsByEmail(db, userEmail, { skipIfKeyLost: true })).map((g) => g.id);
 	await db.$transaction(async (tx) => {
@@ -250,17 +249,7 @@ export async function anonymizeAndDeleteUser(
 				select: { screenshotPath: true },
 			})
 		).flatMap((f) => (f.screenshotPath ? [f.screenshotPath] : []));
-		// Uploaded account pictures, live and held in an undo stash.
-		const [accounts, stashes] = await Promise.all([
-			tx.assetAccount.findMany({
-				where: { userId, iconKind: "IMAGE" },
-				select: { iconValue: true },
-			}),
-			keptUndoFiles(tx, { userId }),
-		]);
-		iconPaths = [...accounts.map((a) => a.iconValue), ...stashes].filter(
-			(p): p is string => !!p,
-		);
+		pictures = await accountPictures(tx, userId);
 		// ── Pre-deletion cleanup: resolve functional dependencies ─────────────
 		await preDeletionCleanup(tx as unknown as PrismaTx, userId);
 
@@ -352,5 +341,5 @@ export async function anonymizeAndDeleteUser(
 		await tx.guestSession.deleteMany({ where: { id: { in: guestIds } } });
 	});
 	// Only once the guard passed and the delete committed; a failure leaves a file behind
-	await removeUserFiles(userId, avatarPath, screenshotPaths, iconPaths);
+	await removeUserFiles(userId, avatarPath, screenshotPaths, pictures);
 }

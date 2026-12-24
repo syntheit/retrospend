@@ -24,11 +24,11 @@ import { CsvNumber, generateCsv } from "~/lib/csv";
 import { userTransaction } from "~/server/db-tx";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import { WealthService } from "~/server/services/wealth.service";
-import { deleteFile } from "~/server/storage";
 import type { AssetType, Prisma, PrismaClient } from "~prisma";
 import { writeCheckpoint } from "./checkpoint";
 import { moveDay } from "./dates";
 import { homeCurrencyOf, lockOpenAccount } from "./ledger";
+import { deletePicture } from "./picture";
 import { switchRateType } from "./rate-type.mutation";
 
 type Db = PrismaClient;
@@ -317,7 +317,7 @@ export async function deleteAccount(db: Db, userId: string, id: string) {
 		if (row?.iconKind === "IMAGE") picture = row.iconValue;
 		return deleteAccountIn(tx, userId, id);
 	});
-	if (picture) await deleteFile(picture).catch(() => {});
+	if (picture) await deletePicture(id, picture).catch(() => {});
 	return result;
 }
 

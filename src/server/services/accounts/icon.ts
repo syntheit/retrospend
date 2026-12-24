@@ -3,7 +3,6 @@
  * changes how the account looks and nothing it counts, so it has no preview
  * and no Undo, and it leaves the account's "updated" day alone.
  */
-import { randomUUID } from "node:crypto";
 import { AVATAR_MAX_BYTES } from "@retrospend/api-contract";
 import { TRPCError } from "@trpc/server";
 import { type AccountIcon, isAccountIcon } from "~/lib/account-icons";
@@ -13,14 +12,15 @@ import {
 	INVALID_IMAGE_MESSAGE,
 	processAccountIcon,
 } from "~/server/image-processing";
-import { deleteFile, getImageUrl, uploadFile } from "~/server/storage";
+import { getImageUrl, uploadFile } from "~/server/storage";
 import type { PrismaClient } from "~prisma";
+import { deletePicture, newPicturePath } from "./picture";
 
 type AppDb = Pick<PrismaClient, "$transaction">;
 
-async function deleteQuietly(path: string) {
+async function deleteQuietly(accountId: string, path: string) {
 	try {
-		await deleteFile(path);
+		await deletePicture(accountId, path);
 	} catch (err) {
 		console.warn("Failed to delete an old account icon:", err);
 	}
@@ -92,7 +92,7 @@ export async function setAccountIcon(
 		});
 	}
 	const old = await swapIcon(db, userId, id, icon);
-	if (old) await deleteQuietly(old);
+	if (old) await deleteQuietly(id, old);
 	return icon;
 }
 
@@ -128,16 +128,16 @@ export async function replaceAccountImage(
 			message: err instanceof Error ? err.message : INVALID_IMAGE_MESSAGE,
 		});
 	}
-	const path = `accounts/${id}-${Date.now()}-${randomUUID().slice(0, 8)}.webp`;
+	const path = newPicturePath(id);
 	await uploadFile(path, processed, "image/webp");
 	let old: string | null;
 	try {
 		old = await swapIcon(db, userId, id, { kind: "IMAGE", value: path });
 	} catch (err) {
-		await deleteQuietly(path);
+		await deleteQuietly(id, path);
 		throw err;
 	}
-	if (old) await deleteQuietly(old);
+	if (old) await deleteQuietly(id, old);
 	return { kind: "IMAGE", value: getImageUrl(path) ?? path };
 }
 

@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from "node:fs";
-import { access, mkdir, rename, rm, stat } from "node:fs/promises";
+import { access, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -37,12 +37,8 @@ export async function uploadFile(
 	return path;
 }
 
-/**
- * Deletes one stored file. The path must name a file inside UPLOAD_DIR:
- * paths come from database rows, and a row a client could shape (an
- * idempotency key, say) must never reach a file outside it.
- */
-export async function deleteFile(path: string): Promise<void> {
+/** The absolute path of a stored file. Throws for one outside UPLOAD_DIR. */
+function insideUploads(path: string, what: string): string {
 	const fullPath = join(UPLOAD_DIR, path);
 	const inside = relative(UPLOAD_DIR, fullPath);
 	if (
@@ -51,7 +47,27 @@ export async function deleteFile(path: string): Promise<void> {
 		inside.startsWith(`..${sep}`) ||
 		isAbsolute(inside)
 	)
-		throw new Error("Failed to delete file: outside the upload directory");
+		throw new Error(`Failed to ${what} file: outside the upload directory`);
+	return fullPath;
+}
+
+/** A stored file's bytes, or null when it is not there. */
+export async function readUpload(path: string): Promise<Buffer | null> {
+	try {
+		return await readFile(insideUploads(path, "read"));
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw err;
+	}
+}
+
+/**
+ * Deletes one stored file. The path must name a file inside UPLOAD_DIR:
+ * paths come from database rows, and a row a client could shape (an
+ * idempotency key, say) must never reach a file outside it.
+ */
+export async function deleteFile(path: string): Promise<void> {
+	const fullPath = insideUploads(path, "delete");
 	try {
 		await rm(fullPath, { force: true });
 	} catch (err) {
