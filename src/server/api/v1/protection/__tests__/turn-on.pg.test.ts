@@ -568,6 +568,24 @@ describe("P38: a write in flight", () => {
 		).toBe(0);
 	}, 30_000);
 
+	it("P25: a writer whose snapshot is older than the commit cannot store a row after it", async () => {
+		const s = await small();
+		await writer.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+		// The snapshot: this transaction reads the state as OFF from here on.
+		await writer.query(`SELECT 1 FROM "needs_you_snooze"`);
+		expect((await turnOn(s.phone, s.sealed)).status).toBe(200);
+		await expect(
+			writer.query(
+				`INSERT INTO "needs_you_snooze" ("id", "userId", "itemId", "until") VALUES ($1, $2, 'x', now())`,
+				[randomUUID(), s.userId],
+			),
+		).rejects.toThrow(/could not serialize|Advanced protection is on/);
+		await writer.query("ROLLBACK");
+		expect(
+			await adminDb.needsYouSnooze.count({ where: { userId: s.userId } }),
+		).toBe(0);
+	});
+
 	it("P38: runs again when it loses a deadlock to a writer", async () => {
 		const s = await small();
 		const gate = new Client({ connectionString: process.env.DATABASE_URL });
