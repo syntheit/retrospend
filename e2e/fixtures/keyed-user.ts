@@ -9,8 +9,7 @@
  * as them.
  *
  * The stored password hash is the one of the sign-in secret, made here from
- * the typed password with the app's own derivation at the Argon2 floor, so a
- * sign-in takes a fraction of a second. All values are fake.
+ * the typed password with the app's own derivation. All values are fake.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -19,7 +18,7 @@ import { PrismaClient } from "~prisma";
 // JSON import Playwright's loader refuses.
 import { toBase64Url } from "../../packages/crypto/src/base64url";
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	deriveMasterKey,
 	encodeRecoveryKey,
 	masterSubkeys,
@@ -83,14 +82,14 @@ const NEWKEY_SALT = Uint8Array.from({ length: 16 }, (_, i) => 0xb0 + i);
 /** What prelogin must answer for the keyed account. */
 export const KEYED_KDF = {
 	salt: toBase64Url(SALT),
-	memoryKiB: ARGON2_FLOOR.memoryKiB,
-	passes: ARGON2_FLOOR.passes,
+	memoryKiB: ARGON2_DEFAULT.memoryKiB,
+	passes: ARGON2_DEFAULT.passes,
 } as const;
 
 /** The text sign-in must send as the password for the keyed account. */
 export async function keyedSignInSecret(): Promise<string> {
 	const p = await createWebPrimitives();
-	const master = deriveMasterKey(p, KEYED_USER.password, SALT, ARGON2_FLOOR);
+	const master = deriveMasterKey(p, KEYED_USER.password, SALT, ARGON2_DEFAULT);
 	return signInSecret(masterSubkeys(p, master).authKey);
 }
 
@@ -114,7 +113,7 @@ async function seedKeyedAccount(
 	const p = await createWebPrimitives();
 	const { authKey, wrapKey: passwordWrapKey } = masterSubkeys(
 		p,
-		deriveMasterKey(p, account.password, salt, ARGON2_FLOOR),
+		deriveMasterKey(p, account.password, salt, ARGON2_DEFAULT),
 	);
 	await signUp(
 		account.email,
@@ -147,8 +146,8 @@ async function seedKeyedAccount(
 			data: {
 				userId: user.id,
 				kdfSalt: Uint8Array.from(salt),
-				kdfMemoryKiB: ARGON2_FLOOR.memoryKiB,
-				kdfPasses: ARGON2_FLOOR.passes,
+				kdfMemoryKiB: ARGON2_DEFAULT.memoryKiB,
+				kdfPasses: ARGON2_DEFAULT.passes,
 				publicKey: Uint8Array.from(pair.publicKey),
 				recoveryHash: Uint8Array.from(
 					createHash("sha256").update(recovery.authKey).digest(),

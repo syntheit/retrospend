@@ -2,8 +2,8 @@
  * What a key change may contain, checked before any query. The server never
  * decrypts a wrap, so this is shape only: role, target, header and length, the
  * same facts the migration's CHECKs pin (20261115200000_protection_keys), and
- * the Argon2 floor, which only the service enforces so that raising it needs no
- * migration. Sizes come from @retrospend/crypto, so a format change there fails
+ * the accepted Argon2id strengths, which only the service enforces so that
+ * raising them needs no migration. Sizes come from @retrospend/crypto, so a format change there fails
  * the unit test with real wraps before it fails in production.
  */
 import { createHash, timingSafeEqual } from "node:crypto";

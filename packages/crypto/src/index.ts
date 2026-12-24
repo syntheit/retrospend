@@ -34,9 +34,8 @@ export {
 } from "./frozen-values";
 export { fromHex, toHex } from "./hex";
 export {
-	ARGON2_CEILING,
+	ARGON2_ACCEPTED,
 	ARGON2_DEFAULT,
-	ARGON2_FLOOR,
 	CROCKFORD_ALPHABET,
 	checkArgon2Params,
 	deriveMasterKey,

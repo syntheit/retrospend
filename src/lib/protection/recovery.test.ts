@@ -1,5 +1,5 @@
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	deriveMasterKey,
 	encodeRecoveryKey,
 	fromBase64Url,
@@ -112,7 +112,7 @@ function setup(script: Script = {}) {
 	};
 	const callbacks = webRecoveryCallbacks(TOKEN, {
 		deps,
-		params: ARGON2_FLOOR,
+		params: ARGON2_DEFAULT,
 	});
 	const to = (path: string) => calls.filter((c) => c.url === path);
 	return { callbacks, calls, to, deps };
@@ -226,7 +226,7 @@ describe("web recovery", () => {
 		const salt = fromBase64Url(kdf.salt) as Uint8Array;
 		expect(commit?.body.newAuthKey).toBe(
 			signInSecret(
-				masterSubkeys(p, deriveMasterKey(p, PASSWORD, salt, ARGON2_FLOOR))
+				masterSubkeys(p, deriveMasterKey(p, PASSWORD, salt, ARGON2_DEFAULT))
 					.authKey,
 			),
 		);
@@ -278,7 +278,7 @@ describe("web recovery", () => {
 						p,
 						password,
 						fromBase64Url(kdf.salt) as Uint8Array,
-						ARGON2_FLOOR,
+						ARGON2_DEFAULT,
 					),
 				).authKey,
 			);

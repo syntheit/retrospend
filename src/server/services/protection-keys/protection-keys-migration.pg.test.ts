@@ -378,8 +378,8 @@ describe("the CHECKs that pin the formats", () => {
 					label,
 				).toBe("23514");
 			}
-			// The ceiling itself and a value under the service's floor are storable:
-			// the floor is the service's, so raising it needs no migration.
+			// The CHECK's ceiling itself and a strength the service refuses are storable:
+			// the accepted list is the service's, so changing it needs no migration.
 			await insertSet(client, id, { memory: 262_144, passes: 10 });
 			await client.query(`DELETE FROM "protection_key_set"`);
 			await insertSet(client, id, { memory: 1_024, passes: 1 });

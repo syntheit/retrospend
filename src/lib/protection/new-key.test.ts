@@ -1,5 +1,5 @@
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	deriveMasterKey,
 	fromBase64Url,
 	masterSubkeys,
@@ -30,8 +30,8 @@ const PASSWORD = "Correct-horse-9-battery";
 const SALT = Uint8Array.from({ length: 16 }, (_, i) => 0x30 + i);
 const KDF = {
 	salt: toBase64Url(SALT),
-	memoryKiB: ARGON2_FLOOR.memoryKiB,
-	passes: ARGON2_FLOOR.passes,
+	memoryKiB: ARGON2_DEFAULT.memoryKiB,
+	passes: ARGON2_DEFAULT.passes,
 };
 
 let p: Primitives;
@@ -49,7 +49,7 @@ beforeAll(async () => {
 	);
 	const mine = masterSubkeys(
 		p,
-		deriveMasterKey(p, PASSWORD, SALT, ARGON2_FLOOR),
+		deriveMasterKey(p, PASSWORD, SALT, ARGON2_DEFAULT),
 	);
 	authKey = signInSecret(mine.authKey);
 	passwordWrap = toBase64Url(

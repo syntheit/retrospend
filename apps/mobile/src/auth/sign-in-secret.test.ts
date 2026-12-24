@@ -26,16 +26,16 @@ beforeAll(async () => {
 	p = await require("@/crypto/native").getPrimitives();
 });
 
-// keys.vectors.json "floor parameters, fullwidth and decomposed letters,
-// emoji": salt a0..af, 46 MiB, 1 pass. The secret is the vector's auth key
-// c7546d51...122b as unpadded base64url, written out by hand with python.
+// keys.vectors.json "fullwidth and decomposed letters, emoji": salt a0..af,
+// 64 MiB, 3 passes. The secret is the vector's auth key 8c17402b...ddcd as
+// unpadded base64url, written out by hand with python.
 const PASSWORD = "Ｐａss wörd 😀";
 const KDF: PreloginKdf = {
 	salt: "oKGio6SlpqeoqaqrrK2urw",
-	memoryKiB: 47104,
-	passes: 1,
+	memoryKiB: 65536,
+	passes: 3,
 };
-const SECRET = "x1RtUbzhdyTNY63g9nhnEdU9BPz1VuLpIHFlcwDqEis";
+const SECRET = "jBdAK2gkNbbIA3JNIN7FjVe-En4kZabfQFiy6I9J3c0";
 const BASE = "https://retrospend.app";
 const EMAIL = "Ana.Smith@Example.com";
 
@@ -101,17 +101,17 @@ describe("resolveSignInSecret", () => {
 		expect([...m.items.values()]).toEqual(["1"]);
 	});
 
-	it("refuses parameters below the floor or above the ceiling before deriving", async () => {
+	it("refuses every other strength before deriving", async () => {
 		const argon2id = jest.fn(p.argon2id);
 		const m = memory();
 		const deps = { ...m.deps(), primitives: async () => ({ ...p, argon2id }) };
-		for (const weak of [
-			{ ...KDF, memoryKiB: 19 * 1024 },
+		for (const other of [
+			{ ...KDF, memoryKiB: 46 * 1024, passes: 1 },
+			{ ...KDF, passes: 2 },
+			{ ...KDF, memoryKiB: 128 * 1024 },
 			{ ...KDF, passes: 0 },
-			{ ...KDF, memoryKiB: 300 * 1024 },
-			{ ...KDF, passes: 11 },
 		]) {
-			expect(await resolve(deps, async () => weak)).toEqual({
+			expect(await resolve(deps, async () => other)).toEqual({
 				ok: false,
 				reason: "protectionRefused",
 			});

@@ -5,7 +5,7 @@
 // thing in the answer.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	type Primitives,
 	recoveryWrapDigest,
@@ -29,7 +29,7 @@ import {
 import { createWebPrimitives } from "../src/web";
 
 const USER_ID = "0b1f2e3d-4c5b-4a69-8877-665544332211";
-const OPTIONS = { params: ARGON2_FLOOR };
+const OPTIONS = { params: ARGON2_DEFAULT };
 
 let p: Primitives;
 beforeAll(async () => {

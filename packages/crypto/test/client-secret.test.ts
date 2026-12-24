@@ -1,6 +1,6 @@
 // The shared sign-in secret flow (src/client/secret.ts) against fake ports,
-// with the F3 key vectors: the second master vector uses the floor parameters,
-// and its auth key is a known answer from a generator that shares no code
+// with the F3 key vectors: the second master vector's
+// auth key is a known answer from a generator that shares no code
 // with the package. The web and the phone run these same functions; their own
 // tests cover only how each fills in the ports.
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -97,12 +97,12 @@ describe("signInSecretFor", () => {
 		expect(r.set).toHaveBeenCalledTimes(1);
 	});
 
-	it("refuses parameters outside the floor and ceiling before the library loads or anything is derived", async () => {
+	it("refuses every other strength before the library loads or anything is derived", async () => {
 		for (const bad of [
-			{ ...KDF, memoryKiB: 1024 },
+			{ ...KDF, memoryKiB: 46 * 1024, passes: 1 },
+			{ ...KDF, passes: 2 },
+			{ ...KDF, memoryKiB: 128 * 1024 },
 			{ ...KDF, passes: 0 },
-			{ ...KDF, memoryKiB: 256 * 1024 + 1 },
-			{ ...KDF, passes: 11 },
 		]) {
 			const r = rig({ kdf: bad });
 			expect(await codeOf(signInSecretFor(r.ports, MASTER.password))).toBe(
@@ -150,9 +150,7 @@ describe("signInSecretFor", () => {
 
 		it("is unavailable for a null kdf from the keys route, which has no such answer", async () => {
 			const r = rig({ route: "keys", kdf: null });
-			expect(await codeOf(signInSecretFor(r.ports, TYPED))).toBe(
-				"unavailable",
-			);
+			expect(await codeOf(signInSecretFor(r.ports, TYPED))).toBe("unavailable");
 			expect(await codeOf(accountIsKeyed(r.ports))).toBe("unavailable");
 			expect(r.set).not.toHaveBeenCalled();
 		});

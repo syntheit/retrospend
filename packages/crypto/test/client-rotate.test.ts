@@ -1,15 +1,12 @@
 // The shared password change for a keyed account (src/client/rotate.ts)
 // against a fake server behind the ports, with the F3 key vectors: the old
-// password, salt and parameters are the second master vector (floor
-// parameters, known answers from a generator that shares no code with the
-// package); the account key and the wrap's id and nonce are the ak-password
+// password, salt and parameters are the second master vector (known
+// answers from a generator that shares no code with the package); the account key and the wrap's id and nonce are the ak-password
 // wrap vector's, sealed under the vector's own wrap key the way enable would
-// have stored it. Cheaper parameters than the default are injected where the
-// run does not depend on them.
+// have stored it.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	ARGON2_DEFAULT,
-	ARGON2_FLOOR,
 	deriveMasterKey,
 	fromBase64Url,
 	fromHex,
@@ -45,7 +42,7 @@ const OLD_KDF: Kdf = {
 const OLD_AUTH_KEY = toBase64Url(fromHex(MASTER.authKey));
 const OLD_PASSWORD = MASTER.password;
 const NEXT = "A brand new passphrase 7";
-const CHEAP = { newParams: ARGON2_FLOOR };
+const OPTIONS = { newParams: ARGON2_DEFAULT };
 
 let p: Primitives;
 let oldWrap: string;
@@ -106,7 +103,7 @@ function rig(server: Server = {}, primitives?: Primitives) {
 	const run = (
 		current = OLD_PASSWORD,
 		next = NEXT,
-		options: Parameters<typeof rotatePassword>[2] = CHEAP,
+		options: Parameters<typeof rotatePassword>[2] = OPTIONS,
 	) => rotatePassword(ports, { userId: USER_ID, current, next }, options);
 	return { ports, begins, commits, paint, prims, set, run };
 }
@@ -173,7 +170,7 @@ describe("rotatePassword", () => {
 		expect(open(sent, NEXT).accountKey()).toEqual(AK);
 	}, 60_000);
 
-	it("refuses injected parameters outside the floor, before any derivation", async () => {
+	it("refuses injected parameters of another strength, before any derivation", async () => {
 		const t = rig();
 		expect(
 			await codeOf(

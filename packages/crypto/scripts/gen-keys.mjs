@@ -339,18 +339,18 @@ const masters = [
 		passes: 3,
 	},
 	{
-		name: "floor parameters, fullwidth and decomposed letters, emoji",
+		name: "fullwidth and decomposed letters, emoji",
 		password: "Ｐａss wörd 😀",
 		salt: seq(16, 0xa0),
-		memoryKiB: 47104,
-		passes: 1,
+		memoryKiB: 65536,
+		passes: 3,
 	},
 	{
 		name: "3-byte UTF-8 and a space",
 		password: "咸辣 é€",
 		salt: seq(16, 0x40),
-		memoryKiB: 49152,
-		passes: 2,
+		memoryKiB: 65536,
+		passes: 3,
 	},
 ].map((v) => {
 	const utf8 = Buffer.from(v.password.normalize("NFKC"), "utf8");

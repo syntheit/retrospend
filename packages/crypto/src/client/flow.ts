@@ -22,7 +22,7 @@ export type Kdf = { salt: string; memoryKiB: number; passes: number };
 export const NEW_PASSWORD_PARAMS: Argon2Params = ARGON2_DEFAULT;
 
 export type KeyFlowCode =
-	/** The server's parameters are outside the allowed range (nothing was derived). */
+	/** The server's parameters are not an accepted strength (nothing was derived). */
 	| "params"
 	/** A salt, wrap or answer that is not what it must be, or a check before sending failed. */
 	| "malformed"
@@ -146,7 +146,7 @@ export async function lookupKdf(
 export const sameKdf = (a: Kdf, b: Kdf): boolean =>
 	a.salt === b.salt && a.memoryKiB === b.memoryKiB && a.passes === b.passes;
 
-/** The parameters, if they are inside the floor and ceiling (checked before any work). */
+/** The parameters, if they are an accepted strength (checked before any work). */
 export function allowedParams(params: Argon2Params): Argon2Params {
 	try {
 		return checkArgon2Params({

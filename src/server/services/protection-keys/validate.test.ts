@@ -3,8 +3,6 @@
 // and the server's idea of a valid wrap cannot drift from the client's. Every
 // refusal has an accepted twin that differs in the one thing under test.
 import {
-	ARGON2_CEILING,
-	ARGON2_FLOOR,
 	type Primitives,
 	type PublicRole,
 	type SymmetricRole,
@@ -275,28 +273,16 @@ describe("the key set", () => {
 		expect(code({ ...create, set: undefined })).toBe("invalid_input");
 	});
 
-	it("holds the Argon2 floor and ceiling", () => {
-		const atFloor = {
-			kdfMemoryKiB: ARGON2_FLOOR.memoryKiB,
-			kdfPasses: ARGON2_FLOOR.passes,
-		};
-		const atCeiling = {
-			kdfMemoryKiB: ARGON2_CEILING.memoryKiB,
-			kdfPasses: ARGON2_CEILING.passes,
-		};
-		expect(code(setWith(atFloor))).toBe("ok");
-		expect(code(setWith(atCeiling))).toBe("ok");
-		expect(code(setWith({ kdfMemoryKiB: ARGON2_FLOOR.memoryKiB - 1 }))).toBe(
-			"invalid_input",
-		);
-		expect(code(setWith({ kdfPasses: 0 }))).toBe("invalid_input");
-		expect(code(setWith({ kdfMemoryKiB: ARGON2_CEILING.memoryKiB + 1 }))).toBe(
-			"invalid_input",
-		);
-		expect(code(setWith({ kdfPasses: ARGON2_CEILING.passes + 1 }))).toBe(
-			"invalid_input",
-		);
-		expect(code(setWith({ kdfPasses: 2.5 }))).toBe("invalid_input");
+	it("takes 64 MiB with 3 passes and no other strength", () => {
+		expect(code(setWith({ kdfMemoryKiB: 65_536, kdfPasses: 3 }))).toBe("ok");
+		for (const [kdfMemoryKiB, kdfPasses] of [
+			[46 * 1024, 1],
+			[64 * 1024, 2],
+			[128 * 1024, 3],
+			[64 * 1024, 0],
+			[64 * 1024, 2.5],
+		])
+			expect(code(setWith({ kdfMemoryKiB, kdfPasses }))).toBe("invalid_input");
 	});
 
 	it("never takes a public key after the set exists, and refuses an empty change", () => {

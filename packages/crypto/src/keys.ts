@@ -60,13 +60,13 @@ import {
 } from "./primitives";
 
 export const ARGON2_DEFAULT: Argon2Params = { memoryKiB: 64 * 1024, passes: 3 };
-/** Never derive with less (OWASP: 46 MiB and one pass). Checked before any work. */
-export const ARGON2_FLOOR: Argon2Params = { memoryKiB: 46 * 1024, passes: 1 };
-/** A server cannot make a phone allocate or spin more than this. */
-export const ARGON2_CEILING: Argon2Params = {
-	memoryKiB: 256 * 1024,
-	passes: 10,
-};
+/**
+ * Every strength a client derives with and the server stores. A list and not a
+ * range: a server that could name a weaker one would get a cheaper guess at the
+ * password, and a stronger one could stall a phone. Raising the strength adds
+ * the new one here first, and drops the old one a release later.
+ */
+export const ARGON2_ACCEPTED: readonly Argon2Params[] = [ARGON2_DEFAULT];
 
 // KDF context rule: a new label is "rs." + a short purpose + ".v" + a number
 // (8 characters in all, like the ones below), and a label is never reused for
@@ -111,15 +111,13 @@ export const SYMMETRIC_WRAP_BYTES =
 export const PUBLIC_WRAP_BYTES =
 	WRAP_HEADER_BYTES + KEY_BYTES + WRAP_BINDING_BYTES + SEAL_OVERHEAD_BYTES;
 
-/** Throws `invalid_input` unless the parameters are within the floor and ceiling. */
+/** Throws `invalid_input` unless the parameters are one of `ARGON2_ACCEPTED`. */
 export function checkArgon2Params(params: Argon2Params): Argon2Params {
 	if (
-		!Number.isInteger(params.memoryKiB) ||
-		!Number.isInteger(params.passes) ||
-		params.memoryKiB < ARGON2_FLOOR.memoryKiB ||
-		params.memoryKiB > ARGON2_CEILING.memoryKiB ||
-		params.passes < ARGON2_FLOOR.passes ||
-		params.passes > ARGON2_CEILING.passes
+		!ARGON2_ACCEPTED.some(
+			(one) =>
+				one.memoryKiB === params.memoryKiB && one.passes === params.passes,
+		)
 	) {
 		bad();
 	}

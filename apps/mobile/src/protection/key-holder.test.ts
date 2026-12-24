@@ -1,9 +1,9 @@
 // The phone's keys over a map for the keystore (a new slot over the same map
 // is an app restart) and a small keys server holding a real key set, made by
-// the shared enable step with the floor's Argon2id parameters. Jest cannot load
+// the shared enable step with the default Argon2id parameters. Jest cannot load
 // the native module, so react-native-libsodium is libsodium.js (same API).
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	openRecord,
 	type Primitives,
@@ -57,7 +57,7 @@ beforeAll(async () => {
 		const made = await prepareEnable(
 			{ primitives: async () => p },
 			{ userId: ANA.userId, password: PASSWORD },
-			{ params: ARGON2_FLOOR },
+			{ params: ARGON2_DEFAULT },
 		);
 		made.wipe();
 		return made.body;

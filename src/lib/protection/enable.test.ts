@@ -1,5 +1,5 @@
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	type Primitives,
 	recoveryWrapDigest,
@@ -125,7 +125,7 @@ function setup(
 		return problem("not_found", 404);
 	});
 	const made = webEnableCallbacks(ACCOUNT, {
-		params: ARGON2_FLOOR,
+		params: ARGON2_DEFAULT,
 		deps: {
 			fetch: fetch as typeof globalThis.fetch,
 			storage: {
@@ -317,7 +317,7 @@ describe("web enable", () => {
 
 	it("says it could not be reached when the network fails", async () => {
 		const broken = webEnableCallbacks(ACCOUNT, {
-			params: ARGON2_FLOOR,
+			params: ARGON2_DEFAULT,
 			deps: {
 				fetch: (() => Promise.reject(new TypeError("offline"))) as typeof fetch,
 				storage: null,

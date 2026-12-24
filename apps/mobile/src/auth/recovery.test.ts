@@ -7,7 +7,7 @@
 // Jest cannot load the native module, so react-native-libsodium is
 // libsodium.js (same API); the native Argon2id needs a run on a phone.
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	fromHex,
 	type Primitives,
@@ -137,7 +137,7 @@ function server(
 		} as never,
 		TOKEN,
 		{ primitives: async () => real, paint: async () => {} },
-		ARGON2_FLOOR,
+		ARGON2_DEFAULT,
 	);
 	return { made, commits, ...api };
 }

@@ -4,8 +4,7 @@
 // react-native-libsodium is replaced by libsodium.js (same API); run a real
 // password change on a phone before relying on the native Argon2id.
 //
-// Old password: the vector "floor parameters, fullwidth ..." (salt a0.., 46
-// MiB, 1 pass). New password: the vector "default parameters, ASCII", whose
+// Old password: the vector "fullwidth and decomposed letters, emoji" (salt a0..). New password: the vector "default parameters, ASCII", whose
 // salt (10..1f) the test hands to the phone as its random salt, so the secret
 // and the wrap key the phone makes are the vector's, derived by hand there.
 import type { PreloginKdf } from "@retrospend/api-contract";
@@ -65,11 +64,11 @@ const EMAIL = "ana@example.com";
 
 const OLD_KDF: PreloginKdf = {
 	salt: "oKGio6SlpqeoqaqrrK2urw",
-	memoryKiB: 47104,
-	passes: 1,
+	memoryKiB: 65536,
+	passes: 3,
 };
 // The vectors' auth keys as unpadded base64url, written out by hand with python.
-const OLD_SECRET = "x1RtUbzhdyTNY63g9nhnEdU9BPz1VuLpIHFlcwDqEis";
+const OLD_SECRET = "jBdAK2gkNbbIA3JNIN7FjVe-En4kZabfQFiy6I9J3c0";
 const NEW_SECRET = "QVCQOJeb5uUBAEPp5OATFAceNSsFWELAgZaZV8JWVac";
 const NEW_SALT = "EBESExQVFhcYGRobHB0eHw";
 
@@ -554,7 +553,7 @@ describe("rotatePassword", () => {
 		}
 	});
 
-	it("refuses parameters below the floor before deriving", async () => {
+	it("refuses another strength before deriving", async () => {
 		const r = rig();
 		const a = api();
 		expect(

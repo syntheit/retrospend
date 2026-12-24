@@ -7,7 +7,7 @@
 // cannot load the native module, so react-native-libsodium is libsodium.js
 // (same API); the native Argon2id needs a run on a phone.
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	type Primitives,
 	recoveryWrapDigest,
@@ -152,7 +152,7 @@ function rig(
 				deleteItemAsync: async (k) => void items.delete(k),
 			},
 		},
-		ARGON2_FLOOR,
+		ARGON2_DEFAULT,
 	);
 	return { made, enable, openKeys, items, session };
 }

@@ -833,7 +833,7 @@ describe("POST /me/protection/password", () => {
 				})
 			).status,
 		).toBe(400);
-		// Parameters under the floor.
+		// Another strength.
 		expect(
 			(
 				await rotate(me.headers, {

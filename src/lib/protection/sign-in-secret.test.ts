@@ -8,12 +8,11 @@ import {
 	signInSecretFor,
 } from "./sign-in-secret";
 
-// The second master vector uses the floor parameters, so a derivation takes
-// a fraction of the default one. Its auth key is a known answer from a
-// generator that shares no code with the app (packages/crypto/scripts).
+// The second master vector: its auth key is a known answer from a generator
+// that shares no code with the app (packages/crypto/scripts).
 const MASTER = vectors.masters[1];
 if (!MASTER) throw new Error("vector missing");
-const FLOOR_ONLY = {
+const VECTOR_KDF = {
 	salt: toBase64Url(Uint8Array.from(Buffer.from(MASTER.salt, "hex"))),
 	memoryKiB: MASTER.memoryKiB,
 	passes: MASTER.passes,
@@ -84,7 +83,7 @@ describe("signInSecretFor", () => {
 	});
 
 	it("sends the vector's sign-in secret for a keyed account, after a paint", async () => {
-		const t = setup(() => json({ kdf: FLOOR_ONLY }));
+		const t = setup(() => json({ kdf: VECTOR_KDF }));
 		const secret = await t.run(MASTER.password);
 		expect(secret).toBe(EXPECTED);
 		expect(secret).not.toBe(MASTER.password);
@@ -96,7 +95,7 @@ describe("signInSecretFor", () => {
 			json({
 				createdAt: "2026-11-16T00:00:00.000Z",
 				version: 1,
-				kdf: FLOOR_ONLY,
+				kdf: VECTOR_KDF,
 			}),
 		);
 		expect(await t.run(MASTER.password, { signedIn: true })).toBe(EXPECTED);
@@ -122,12 +121,12 @@ describe("signInSecretFor", () => {
 		}
 	});
 
-	it("refuses parameters below the floor or above the ceiling before any derivation", async () => {
+	it("refuses every other strength before any derivation", async () => {
 		for (const bad of [
-			{ ...FLOOR_ONLY, memoryKiB: 1024 },
-			{ ...FLOOR_ONLY, passes: 0 },
-			{ ...FLOOR_ONLY, memoryKiB: 256 * 1024 + 1 },
-			{ ...FLOOR_ONLY, passes: 11 },
+			{ ...VECTOR_KDF, memoryKiB: 46 * 1024, passes: 1 },
+			{ ...VECTOR_KDF, passes: 2 },
+			{ ...VECTOR_KDF, memoryKiB: 128 * 1024 },
+			{ ...VECTOR_KDF, passes: 0 },
 		]) {
 			const t = setup(() => json({ kdf: bad }));
 			expect(await failure(t.run(MASTER.password))).toBe("params");
@@ -136,13 +135,13 @@ describe("signInSecretFor", () => {
 	});
 
 	it("refuses a salt that is not 16 bytes", async () => {
-		const t = setup(() => json({ kdf: { ...FLOOR_ONLY, salt: "AAAA" } }));
+		const t = setup(() => json({ kdf: { ...VECTOR_KDF, salt: "AAAA" } }));
 		expect(await failure(t.run(MASTER.password))).toBe("unavailable");
 	});
 
 	it("refuses a null answer for an address it saw keyed", async () => {
 		let keyed = true;
-		const t = setup(() => json({ kdf: keyed ? FLOOR_ONLY : null }));
+		const t = setup(() => json({ kdf: keyed ? VECTOR_KDF : null }));
 		await t.run(MASTER.password);
 		keyed = false;
 		expect(await failure(t.run(MASTER.password))).toBe("downgrade");
@@ -157,7 +156,7 @@ describe("signInSecretFor", () => {
 	it("refuses a network error and a server error for a recorded address", async () => {
 		let mode: "keyed" | "network" | "500" | "404" = "keyed";
 		const t = setup(() => {
-			if (mode === "keyed") return json({ kdf: FLOOR_ONLY });
+			if (mode === "keyed") return json({ kdf: VECTOR_KDF });
 			if (mode === "network") throw new TypeError("offline");
 			if (mode === "404") return json({}, 404);
 			return json({}, 500);
@@ -193,7 +192,7 @@ describe("signInSecretFor", () => {
 
 	it("signs in with the typed password again once the address is forgotten", async () => {
 		let keyed = true;
-		const t = setup(() => json({ kdf: keyed ? FLOOR_ONLY : null }));
+		const t = setup(() => json({ kdf: keyed ? VECTOR_KDF : null }));
 		await t.run(MASTER.password);
 		keyed = false;
 		expect(await failure(t.run("New-pw-1"))).toBe("downgrade");
@@ -203,7 +202,7 @@ describe("signInSecretFor", () => {
 	});
 
 	it("forgets only the address it is given", async () => {
-		const t = setup(() => json({ kdf: FLOOR_ONLY }));
+		const t = setup(() => json({ kdf: VECTOR_KDF }));
 		await t.run(MASTER.password);
 		await t.run(MASTER.password, { email: "other@example.com" });
 		await forgetKeyed("PERSON@example.com ", { storage: t.storage });
@@ -211,7 +210,7 @@ describe("signInSecretFor", () => {
 	});
 
 	it("keeps the address out of storage", async () => {
-		const t = setup(() => json({ kdf: FLOOR_ONLY }));
+		const t = setup(() => json({ kdf: VECTOR_KDF }));
 		await t.run(MASTER.password);
 		const [key, value] = [...t.storage.map][0] ?? [];
 		expect(key).toMatch(/^rs\.keyed\.[0-9a-f]{64}$/);
@@ -220,7 +219,7 @@ describe("signInSecretFor", () => {
 	});
 
 	it("still derives when storage is blocked", async () => {
-		const fetch = vi.fn(async () => json({ kdf: FLOOR_ONLY }));
+		const fetch = vi.fn(async () => json({ kdf: VECTOR_KDF }));
 		const secret = await signInSecretFor(EMAIL, MASTER.password, {
 			deps: {
 				fetch: fetch as typeof globalThis.fetch,
@@ -256,12 +255,12 @@ describe("a keyed account's typed password", () => {
 		["a network error", "network"],
 		["a body that is not a kdf", { status: 200, body: { kdf: { salt: 1 } } }],
 		[
-			"parameters below the floor",
-			{ status: 200, body: { kdf: { ...FLOOR_ONLY, memoryKiB: 1024 } } },
+			"another strength",
+			{ status: 200, body: { kdf: { ...VECTOR_KDF, memoryKiB: 1024 } } },
 		],
 		[
 			"a short salt",
-			{ status: 200, body: { kdf: { ...FLOOR_ONLY, salt: "AAAA" } } },
+			{ status: 200, body: { kdf: { ...VECTOR_KDF, salt: "AAAA" } } },
 		],
 	];
 
@@ -269,7 +268,7 @@ describe("a keyed account's typed password", () => {
 		it(`is never returned or sent, ${signedIn ? "signed in" : "signed out"}, in any server state`, async () => {
 			const storage = memoryStorage();
 			const sent: string[] = [];
-			let mode: Mode = { status: 200, body: { kdf: FLOOR_ONLY } };
+			let mode: Mode = { status: 200, body: { kdf: VECTOR_KDF } };
 			const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
 				sent.push(JSON.stringify([init?.body, init?.headers]));
 				if (mode === "network") throw new TypeError("offline");
@@ -312,13 +311,13 @@ describe("accountIsKeyed", () => {
 		});
 
 	it("is true for an account the keys route knows, and false for one without keys", async () => {
-		expect(await run(() => json({ kdf: FLOOR_ONLY }))).toBe(true);
+		expect(await run(() => json({ kdf: VECTOR_KDF }))).toBe(true);
 		expect(await run(() => json({}, 404))).toBe(false);
 	});
 
 	it("is true when the server says no keys for an address this browser saw keyed", async () => {
 		const storage = memoryStorage();
-		await run(() => json({ kdf: FLOOR_ONLY }), storage);
+		await run(() => json({ kdf: VECTOR_KDF }), storage);
 		expect(await run(() => json({}, 404), storage)).toBe(true);
 	});
 

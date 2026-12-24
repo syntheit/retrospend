@@ -1,10 +1,10 @@
 // Opening an account's keys on a device (src/client/open-keys.ts) and the
 // flows that hand them over, against a small server that holds what enable
-// sent. The account is made by the real enable step with the floor's Argon2id
+// sent. The account is made by the real enable step with the default Argon2id
 // parameters, so every wrap here is one a server would store.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	fromHex,
 	type Primitives,
@@ -50,7 +50,7 @@ beforeAll(async () => {
 	const made = await prepareEnable(
 		{ primitives: async () => p },
 		{ userId: USER, password: PASSWORD },
-		{ params: ARGON2_FLOOR },
+		{ params: ARGON2_DEFAULT },
 	);
 	body = made.body;
 	made.wipe();
@@ -287,7 +287,7 @@ describe("a flow that holds the account key hands the keys over", () => {
 						: {}),
 				},
 				{ userId: USER, current: PASSWORD, next: NEXT },
-				{ newParams: ARGON2_FLOOR },
+				{ newParams: ARGON2_DEFAULT },
 			);
 		await run(false);
 		const plainRuns = argon2id.mock.calls.length;
@@ -351,7 +351,7 @@ describe("a flow that holds the account key hands the keys over", () => {
 				newKey: () => "k",
 				adopt: async (k) => void adopted.push(k),
 			},
-			{ params: ARGON2_FLOOR },
+			{ params: ARGON2_DEFAULT },
 		);
 		const draft = await calls.makeKeys(NEXT);
 		const typed = { password: PASSWORD, code: null };

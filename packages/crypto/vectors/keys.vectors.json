@@ -14,26 +14,26 @@
 			"wrapKey": "f7ba66e82a12e35aeb30a692bb106a68004651ee8ac37b0613529571ece74b20"
 		},
 		{
-			"name": "floor parameters, fullwidth and decomposed letters, emoji",
+			"name": "fullwidth and decomposed letters, emoji",
 			"password": "Ｐａss wörd 😀",
 			"salt": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-			"memoryKiB": 47104,
-			"passes": 1,
+			"memoryKiB": 65536,
+			"passes": 3,
 			"normalizedUtf8": "506173732077c3b6726420f09f9880",
-			"masterKey": "3f8f204157508469ea592cf95a56d702b9d6315a53569ab1fc2e707249342844",
-			"authKey": "c7546d51bce17724cd63ade0f6786711d53d04fcf556e2e92071657300ea122b",
-			"wrapKey": "d7889daca9421401830327ed665c0a5399b930f68bcd09f2d0e3b21e10e5a145"
+			"masterKey": "210932b68ac522492e3bc7040fc15e6909f089bd6a05635c544d763b532b7db6",
+			"authKey": "8c17402b682435b6c803724d20dec58d57be127e2465a6df4058b2e88f49ddcd",
+			"wrapKey": "89c316836a53f8cc9c5e1f06c99631a4a2ac48bf1dff23373795140cccddce79"
 		},
 		{
 			"name": "3-byte UTF-8 and a space",
 			"password": "咸辣 é€",
 			"salt": "404142434445464748494a4b4c4d4e4f",
-			"memoryKiB": 49152,
-			"passes": 2,
+			"memoryKiB": 65536,
+			"passes": 3,
 			"normalizedUtf8": "e592b8e8bea320c3a9e282ac",
-			"masterKey": "72795d2a7aa51f0005f4e59db0923445b3d2b2116772f5995d9c672cd7115d5f",
-			"authKey": "2cc063b8664f6523d0caf8e3f00a2bcdc73474cbc73c8e2a631f4e3d999435ab",
-			"wrapKey": "017a5579ea0be726bf01178d7f612201e596b7f270f84da174e7afd3d0b1ca6e"
+			"masterKey": "47c25b7109490129c290e319940024e75cb5f4ab9862d27634023b8cfa2d2ad9",
+			"authKey": "25c18ad6b6779e9a438e591970eecc656acc34af4d12ddd15fd3f2339afbd7a5",
+			"wrapKey": "f2e8d5613a7f43b166db98db2bcc02a783fe80ad76c49c58fcdb91f2acf569c3"
 		}
 	],
 	"recoveryKeys": [
