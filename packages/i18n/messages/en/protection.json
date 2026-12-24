@@ -207,6 +207,7 @@
 		"recoveryKey": "Recovery key",
 		"lastSync": "Last sync",
 		"never": "Not yet",
+		"confirming": "Checking if protection is off",
 		"syncing": "Syncing",
 		"offline": "Offline",
 		"locked": "Locked",

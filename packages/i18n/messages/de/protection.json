@@ -207,6 +207,7 @@
 		"recoveryKey": "Wiederherstellungsschlüssel",
 		"lastSync": "Letzte Synchronisierung",
 		"never": "Noch nicht",
+		"confirming": "Wird geprüft, ob der Schutz aus ist",
 		"syncing": "Wird synchronisiert",
 		"offline": "Offline",
 		"locked": "Gesperrt",

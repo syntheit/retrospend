@@ -207,6 +207,7 @@
 		"recoveryKey": "Chave de recuperação",
 		"lastSync": "Última sincronização",
 		"never": "Ainda não",
+		"confirming": "Verificando se a proteção está desativada",
 		"syncing": "Sincronizando",
 		"offline": "Sem conexão",
 		"locked": "Bloqueado",

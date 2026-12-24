@@ -207,6 +207,7 @@
 		"recoveryKey": "Clé de récupération",
 		"lastSync": "Dernière synchronisation",
 		"never": "Pas encore",
+		"confirming": "Vérification de la désactivation",
 		"syncing": "Synchronisation",
 		"offline": "Hors ligne",
 		"locked": "Verrouillé",
