@@ -99,14 +99,18 @@ afterAll(async () => {
 /** One row per pair, rewritten in place, as the rate sync keeps it. */
 async function rate(value: string) {
 	await adminDb.exchangeRate.deleteMany({ where: { currency: "ARS" } });
-	await adminDb.exchangeRate.create({
-		data: {
-			date: new Date("2026-11-01T00:00:00Z"),
-			currency: "ARS",
-			type: "blue",
-			rate: value,
-		},
-	});
+	for (const [type, rate] of [
+		["blue", value],
+		["official", "1000"],
+	] as const)
+		await adminDb.exchangeRate.create({
+			data: {
+				date: new Date("2026-11-01T00:00:00Z"),
+				currency: "ARS",
+				type,
+				rate,
+			},
+		});
 }
 
 async function person() {

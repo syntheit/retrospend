@@ -1,0 +1,494 @@
+import {
+	type RecordModel,
+	recordSpec,
+} from "@retrospend/api-contract/protection-inventory";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import type { VaultWritesDto } from "@retrospend/api-contract/vault";
+import type * as AccountApi from "@/auth/account-api";
+import type * as Native from "@/crypto/native";
+import type * as OutboxModule from "@/data/outbox";
+import type * as SqliteStore from "@/data/sqlite-store";
+import type * as Transport from "@/data/transport";
+import type * as Queue from "@/features/entry/queue";
+import { memoryBackend } from "../../../../packages/device-sync/test/memory-vault";
+import { cipherFake } from "../../test/cipherFake";
+import { removeDir, tempDir } from "../../test/nodeSqlite";
+import type * as KeyHolder from "./key-holder";
+import type * as Lifecycle from "./lifecycle";
+import type * as LocalStore from "./local-store";
+import type * as OpenAccount from "./open-account";
+import type * as State from "./state";
+
+// The app's own path to a protected store, for real: the state's owner, the
+// key holder, the client factory, the outbox, the encrypted files, the crypto,
+// device-sync and the server's code in the bundle. The server is a vault in
+// memory and a few plain answers, and it writes down every byte it gets. A
+// new start of the app is a new set of modules over the same disk and keystore.
+
+const BASE = "https://money.example.test";
+const ME = "cuser0000000000000000000a";
+const SCOPE = `${BASE}|${ME}`;
+
+let mockPhone: ReturnType<typeof cipherFake>;
+const mockKeystore = new Map<string, string>();
+let mockHeavyLoads = 0;
+
+jest.mock("./open-account", () => {
+	mockHeavyLoads++;
+	return jest.requireActual("./open-account");
+});
+jest.mock("react-native-libsodium", () => {
+	const box: Record<string, unknown> = { __esModule: true };
+	box.ready = require("@retrospend/crypto/web")
+		.loadWebSodium()
+		.then((sodium: object) => Object.assign(box, sodium));
+	return box;
+});
+jest.mock("@/lib/secure-store", () => ({
+	secureStore: {
+		getItemAsync: async (k: string) => mockKeystore.get(k) ?? null,
+		setItemAsync: async (k: string, v: string) => void mockKeystore.set(k, v),
+		deleteItemAsync: async (k: string) => void mockKeystore.delete(k),
+	},
+}));
+const mockSecrets = {
+	get: (n: string) => mockPhone.deps.secrets.get(n),
+	set: (n: string, v: string) => mockPhone.deps.secrets.set(n, v),
+	delete: (n: string) => mockPhone.deps.secrets.delete(n),
+};
+jest.mock("@/data/engine-db/app-deps", () => ({
+	appOpenDeps: () => ({
+		secrets: mockSecrets,
+		random: (n: number) => mockPhone.deps.random(n),
+		openFile: (n: string) => mockPhone.deps.openFile(n),
+		deleteFile: (n: string) => mockPhone.deps.deleteFile(n),
+		log: () => undefined,
+	}),
+}));
+jest.mock("@/data/engine-db/keystore", () => ({ keystore: mockSecrets }));
+jest.mock("@/data/engine-db/expo-driver", () => ({
+	deleteExpoFile: (n: string) => mockPhone.deps.deleteFile(n),
+}));
+jest.mock("expo-crypto", () => {
+	const { randomBytes, randomUUID } =
+		jest.requireActual<typeof import("node:crypto")>("node:crypto");
+	return {
+		randomUUID,
+		getRandomBytesAsync: async (n: number) => new Uint8Array(randomBytes(n)),
+	};
+});
+jest.mock("expo-localization", () => ({
+	getCalendars: () => [{ timeZone: "UTC" }],
+	getLocales: () => [{ languageTag: "en", languageCode: "en" }],
+}));
+jest.mock("@/auth/token-store", () => ({
+	createTokenStore: () => ({ get: async () => "token" }),
+}));
+jest.mock("@/push/apns", () => ({
+	apns: { supported: false, schedule: async () => undefined },
+}));
+jest.setTimeout(120_000);
+
+const user = {
+	id: ME,
+	name: "Ana",
+	username: "ana",
+	homeCurrency: "ARS",
+	defaultCurrency: "ARS",
+	timeZone: "UTC",
+	createdAt: "2026-01-01T00:00:00.000Z",
+	updatedAt: "2026-01-01T00:00:00.000Z",
+};
+const RATE = {
+	id: "crate0000000000000000000a",
+	currency: "ARS",
+	type: "blue",
+	date: "2026-10-01T00:00:00.000Z",
+	unitsPerUsd: "1500",
+	updatedAt: "2026-10-01T00:00:00.000Z",
+};
+
+/** The server: what it answers, and every byte it was sent. */
+async function newServer() {
+	const { vault } = await memoryBackend();
+	const self = {
+		protection: "ON" as "ON" | "OFF",
+		online: true,
+		requests: [] as string[],
+		bytes: "",
+		vault,
+		async fetch(input: RequestInfo | URL, init?: RequestInit) {
+			if (!self.online) throw new TypeError("Network request failed");
+			const request = new Request(input, init);
+			const url = new URL(request.url);
+			const path = url.pathname.replace("/api/v1", "");
+			const body = await request.text();
+			self.requests.push(`${request.method} ${path}`);
+			self.bytes += request.url + body;
+			const answer = async () => {
+				switch (path) {
+					case "/me":
+						return { id: ME, protection: self.protection };
+					case "/vault/changes":
+						return vault.changes({
+							cursor: url.searchParams.get("cursor") ?? undefined,
+						});
+					case "/vault/writes":
+						return vault.writes(JSON.parse(body) as VaultWritesDto);
+					case "/sync/shared-rows":
+						return { rows: [{ table: "User", row: user }] };
+					case "/rates/daily":
+						return { asOf: RATE.updatedAt, rates: [RATE] };
+					case "/events":
+						return { items: [], cursor: "c", hasMore: false };
+					default:
+						return {};
+				}
+			};
+			try {
+				return Response.json(await answer(), {
+					headers: { date: new Date().toUTCString() },
+				});
+			} catch (error) {
+				const { status, code } = error as { status: number; code: string };
+				return Response.json(
+					{ type: "x", title: code, status, code },
+					{ status },
+				);
+			}
+		},
+	};
+	return self;
+}
+type Server = Awaited<ReturnType<typeof newServer>>;
+
+const accountKeys = () => ({
+	createdAt: "2026-12-24T10:00:00.000Z",
+	publicKey: new Uint8Array(32).fill(1),
+	accountKey: new Uint8Array(32).fill(2),
+	collectionKeys: [
+		{ keyId: new Uint8Array(16).fill(7), key: new Uint8Array(32).fill(9) },
+	],
+});
+
+/** The app starts: nothing of an earlier run is in memory. */
+function startApp(server: Server) {
+	jest.resetModules();
+	const { createAccountApi } =
+		require("@/auth/account-api") as typeof AccountApi;
+	const { createOutbox } = require("@/data/outbox") as typeof OutboxModule;
+	const { createSqliteStore } =
+		require("@/data/sqlite-store") as typeof SqliteStore;
+	const { keySlot, idOf } = require("./key-holder") as typeof KeyHolder;
+	const { protectedAccount } = require("./lifecycle") as typeof Lifecycle;
+	const { localStore } = require("./local-store") as typeof LocalStore;
+	const { protectionState } = require("./state") as typeof State;
+	const queue = require("@/features/entry/queue") as typeof Queue;
+	const { transportFor } = require("@/data/transport") as typeof Transport;
+	const api = createAccountApi({
+		baseUrl: BASE,
+		meId: () => ME,
+		protection: () => protectionState.load(SCOPE),
+		fetch: server.fetch as typeof fetch,
+	});
+	const outbox = createOutbox(createSqliteStore(), SCOPE);
+	const account = { baseUrl: BASE, userId: ME, api, outbox };
+	let again = () => {};
+	return {
+		account,
+		api,
+		outbox,
+		keySlot,
+		protectionState,
+		protectedAccount,
+		localStore,
+		slot: idOf(account),
+		again: () => again(),
+		/** What the session does at a start: who is signed in, and what the phone kept. */
+		async signedIn() {
+			await keySlot.keepOnly(idOf(account));
+			await protectionState.load(SCOPE);
+			await keySlot.load(idOf(account));
+			return protectedAccount.attach(account, (next) => {
+				again = next;
+				return () => undefined;
+			});
+		},
+		flush: () => queue.flushEntries(outbox, api, transportFor(api)),
+	};
+}
+type App = ReturnType<typeof startApp>;
+
+const until = async (done: () => boolean | Promise<boolean>) => {
+	for (let i = 0; i < 1500; i++) {
+		if (await done()) return;
+		await new Promise((r) => setTimeout(r, 10));
+	}
+	throw new Error("it never came");
+};
+const isOpen = (app: App) => app.localStore.of(SCOPE) !== null;
+const titles = async (app: App) =>
+	(await app.api.expenses.list({ limit: 50, filter: "range=all" })).items.map(
+		(e) => e.title,
+	);
+
+/** A whole row for the columns that matter here; the rest are empty. */
+function wholeRow(table: RecordModel, given: object): WireRecord {
+	const EMPTY: Record<string, unknown> = {
+		Boolean: false,
+		Int: 0,
+		DateTime: "1970-01-01T00:00:00.000Z",
+	};
+	const row = Object.entries(recordSpec(table).columns).map(([name, type]) => [
+		name,
+		type.endsWith("?") ? null : (EMPTY[type] ?? ""),
+	]);
+	const known = new Set(row.map(([name]) => name));
+	return {
+		table,
+		row: {
+			...Object.fromEntries(row),
+			...Object.fromEntries(
+				Object.entries(given).filter(([name]) => known.has(name)),
+			),
+		},
+	};
+}
+
+/** Fills the vault the way turning protection on does. */
+async function sealLunch(server: Server) {
+	const { getPrimitives } = require("@/crypto/native") as typeof Native;
+	const { accountHost } = require("@retrospend/device-account");
+	const { uploadAll } = require("@retrospend/device-sync");
+	const { deviceServer } = require("./local-store") as typeof LocalStore;
+	const app = startApp(server);
+	const primitives = await getPrimitives();
+	const keys = accountKeys();
+	const row = wholeRow("Expense", {
+		id: "4b0c1f0a-0000-4000-8000-000000000001",
+		userId: ME,
+		title: "Secret lunch",
+		amount: "12.5",
+		currency: "ARS",
+		date: "2026-10-05T12:00:00.000Z",
+		amountInUSD: "0",
+		exchangeRate: "1500",
+		pricingSource: "MANUAL",
+		direction: "OUT",
+		entryKind: "STANDARD",
+		status: "FINALIZED",
+		amortizeMode: "INSTALLMENTS",
+	});
+	const host = await accountHost(
+		{
+			userId: ME,
+			api: app.api,
+			timed: (run: (o: object) => unknown) => run({}),
+			primitives,
+			keys: () => ({
+				accountKey: () => keys.accountKey,
+				sealKey: () => keys.collectionKeys[0],
+				findKey: () => keys.collectionKeys[0]?.key,
+			}),
+			bundle: deviceServer(),
+			phoneZone: () => "UTC",
+			now: Date.now,
+			warn: () => undefined,
+		},
+		null,
+	);
+	await app.protectionState.learn(SCOPE, { protection: "OFF" });
+	await uploadAll(host, [
+		row,
+		wholeRow("User", { ...user, monthlyIncomeCurrency: "USD" }),
+	]);
+}
+
+let dir: string;
+let server: Server;
+const open: (() => void)[] = [];
+beforeEach(async () => {
+	dir = tempDir();
+	mockPhone = cipherFake(dir);
+	mockKeystore.clear();
+	server = await newServer();
+	await sealLunch(server);
+	mockKeystore.clear();
+	server.requests.length = 0;
+	server.bytes = "";
+	mockHeavyLoads = 0;
+});
+afterEach(async () => {
+	for (const close of open.splice(0)) close();
+	await new Promise((r) => setTimeout(r, 50));
+	removeDir(dir);
+});
+async function attached(app: App) {
+	const detach = await app.signedIn();
+	open.push(detach);
+	return detach;
+}
+
+it("P06: after an app restart the phone opens its records without asking again, also with no connection", async () => {
+	const first = startApp(server);
+	await first.protectionState.learn(SCOPE, { protection: "ON" });
+	const detach = await attached(first);
+	expect(isOpen(first)).toBe(false);
+	expect(first.protectedAccount.lifecycle.status().sync).toBe("locked");
+	await first.keySlot.adopt(first.account, accountKeys());
+	await until(() => isOpen(first));
+	expect(await titles(first)).toEqual(["Secret lunch"]);
+	detach();
+	await until(() => !isOpen(first));
+
+	server.online = false;
+	const second = startApp(server);
+	await attached(second);
+	await until(() => isOpen(second));
+	expect(await titles(second)).toEqual(["Secret lunch"]);
+	expect(server.requests.filter((r) => r.includes("/keys"))).toEqual([]);
+});
+
+it("P54: a phone with unsent plain writes sends none of them in the clear once protection came on elsewhere", async () => {
+	// Signed in and unprotected, it wrote offline.
+	const before = startApp(server);
+	await before.protectionState.learn(SCOPE, { protection: "OFF" });
+	const id = "4b0c1f0a-0000-4000-8000-0000000000aa";
+	await before.outbox.enqueue({
+		clientId: id,
+		entity: "expenses",
+		kind: "create",
+		targetId: id,
+		baseVersion: null,
+		payload: {
+			id,
+			title: "Secret taxi",
+			amount: "5",
+			currency: "ARS",
+			date: "2026-10-06",
+		},
+	});
+
+	// Protection came on elsewhere. The app starts, tries to send, and again.
+	const app = startApp(server);
+	await attached(app);
+	for (let i = 0; i < 3; i++) await app.flush();
+	expect(app.protectionState.peek(SCOPE)).toBe("protected");
+	expect(await app.outbox.pending()).toHaveLength(1);
+	expect(server.bytes).not.toContain("Secret");
+
+	// The person signs in and unlocks.
+	await app.keySlot.adopt(app.account, accountKeys());
+	await until(() => isOpen(app));
+	await until(async () => (await app.outbox.all()).length === 0);
+	expect((await titles(app)).sort()).toEqual(["Secret lunch", "Secret taxi"]);
+	await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+	await until(() => server.requests.includes("POST /vault/writes"));
+	expect(server.bytes).not.toContain("Secret");
+	expect(server.requests.filter((r) => r.includes("/expenses"))).toEqual([]);
+});
+
+it("an account without protection loads none of it", async () => {
+	server.protection = "OFF";
+	const app = startApp(server);
+	await app.protectionState.learn(SCOPE, { protection: "OFF" });
+	await attached(app);
+	app.again();
+	await app.flush();
+	expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
+	await new Promise((r) => setTimeout(r, 50));
+	expect(mockHeavyLoads).toBe(0);
+	expect(isOpen(app)).toBe(false);
+});
+
+describe("what closes the store", () => {
+	const opened = async () => {
+		const app = startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		const detach = await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => isOpen(app));
+		return { app, detach };
+	};
+
+	it("wiped keys: nothing is answered any more, and unlocking opens it again", async () => {
+		const { app } = await opened();
+		await app.keySlot.wipe(app.slot);
+		await until(() => !isOpen(app));
+		await expect(titles(app)).rejects.toMatchObject({
+			code: "protected_account",
+		});
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => isOpen(app));
+	});
+
+	it("the session's end (sign-out, another account): the engine sweep closes and deletes its file, and the unsent write stays", async () => {
+		const { app, detach } = await opened();
+		server.online = false;
+		await app.api.expenses.create({
+			title: "Secret offline",
+			amount: "1",
+			currency: "ARS",
+			date: "2026-10-06",
+		});
+		const { sweepEngineDbs } = require("@/data/engine-db/sweep");
+		detach();
+		await sweepEngineDbs(null);
+		expect(isOpen(app)).toBe(false);
+		expect(
+			[...mockPhone.files.keys()].filter((f) => f.includes("engine")),
+		).toEqual([]);
+		const { countUnsent } = require("@retrospend/device-sync/action-log");
+		const { actionsOf } = require("./open-account") as typeof OpenAccount;
+		expect(await countUnsent(actionsOf(app.account))).toBeGreaterThan(0);
+	});
+
+	it("a background task shares the app's store, opens its own when there is none, and stays out while another context has the file", async () => {
+		const { app, detach } = await opened();
+		const seen: boolean[] = [];
+		const look = async () => void seen.push(isOpen(app));
+		const files = () =>
+			mockPhone.statements.filter((s) =>
+				s.includes("PRAGMA locking_mode = EXCLUSIVE"),
+			).length;
+		const before = files();
+		expect(await app.protectedAccount.inBackground(app.account, look)).toBe(
+			true,
+		);
+		expect([files() - before, isOpen(app)]).toEqual([0, true]);
+		detach();
+		await until(() => !isOpen(app));
+		expect(await app.protectedAccount.inBackground(app.account, look)).toBe(
+			true,
+		);
+		expect([files() - before, isOpen(app)]).toEqual([1, false]);
+		expect(seen).toEqual([true, true]);
+
+		// The app runs in a JS context of its own.
+		const other = startApp(server);
+		await attached(other);
+		await until(() => isOpen(other));
+		jest.spyOn(console, "warn").mockImplementation(() => undefined);
+		const task = startApp(server);
+		expect(await task.protectedAccount.inBackground(task.account, look)).toBe(
+			false,
+		);
+		expect(seen).toHaveLength(2);
+	});
+});
+
+it("a switch the app stopped right after is finished at the next look, and one that was under way is offered again", async () => {
+	const app = startApp(server);
+	await app.protectionState.learn(SCOPE, { protection: "ON" });
+	await attached(app);
+	const { durablePart, markerOf } = require("@retrospend/device-account");
+	const { createSqliteStore } = require("@/data/sqlite-store");
+	const marker = markerOf(durablePart(createSqliteStore(), SCOPE));
+	const { resumable } = app.protectedAccount.lifecycle;
+	expect(await resumable()).toBeNull();
+	await marker.set({ flow: "off" });
+	expect(await resumable()).toBe("off");
+	await marker.set({ flow: "on", sent: "k" });
+	expect(await resumable()).toBeNull();
+	expect(await marker.get()).toBeNull();
+});

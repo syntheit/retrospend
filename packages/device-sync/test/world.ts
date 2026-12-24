@@ -25,6 +25,7 @@ import {
 	uploadAll,
 } from "../src";
 import { openHeld } from "../src/held";
+import type { Backend, Vault } from "./backend";
 import { newDeviceDb } from "./fake-db";
 import { fakeHandlers } from "./fake-handlers";
 
@@ -36,18 +37,7 @@ const SEAL = {
 	key: new Uint8Array(32).fill(9),
 };
 
-export type Vault = Host["vault"];
-
-export interface Backend {
-	userId: string;
-	vault: Vault;
-	/** Records in a page of the feed; small, so a pull has several. */
-	pageSize: number;
-	/** Puts these records back as a restored server has them. */
-	restore(records: VaultChangesDto["records"]): Promise<void>;
-	/** Long enough for a rate limit or an open transaction to end. */
-	settle(): Promise<void>;
-}
+export type { Backend, Vault };
 
 /** The app stopped: everything after it fails too. */
 export class Crash extends Error {}

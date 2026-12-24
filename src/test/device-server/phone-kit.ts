@@ -104,7 +104,7 @@ export async function hostFor(
 		...host,
 		async sleep(ms) {
 			if (ms >= 1000)
-				await adminDb.$executeRaw`DELETE FROM "api_rate_limit" WHERE "key" LIKE 'tok:%'`;
+				await adminDb.$executeRaw`DELETE FROM "api_rate_limit" WHERE "key" LIKE 'tok:%' OR "key" LIKE 'ip:%'`;
 			await new Promise((done) => setTimeout(done, Math.min(ms, 50)));
 		},
 	};
