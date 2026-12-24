@@ -11,6 +11,7 @@ import { placeOf } from "@retrospend/api-contract/protection-places";
 import { restartIds } from "@retrospend/device-db";
 import { encodeProblem, problem } from "~/server/api/v1/errors";
 import type { V1Context, V1User } from "~/server/api/v1/middleware";
+import { PREVIEW_FORGIVE } from "./links";
 import { phoneRoutes } from "./phone-routes";
 import { routers } from "./routers";
 import { leaveScopes } from "./stubs/async-hooks";
@@ -19,11 +20,13 @@ import { createTurns, within } from "./turns";
 import type { DeviceDb, HandlerCall, Handlers, Outcome } from "./types";
 import { inWorld } from "./world";
 
-const onPhone = new Map(
-	listContractRoutes(contract)
+const onPhone = new Map<string, readonly string[]>([
+	...listContractRoutes(contract)
 		.filter((route) => placeOf(route) === "phone")
-		.map((route) => [route.key.join("."), route.key]),
-);
+		.map(({ key }) => [key.join("."), key] as const),
+	// The phone's part of a preview the server answers, by the same handler.
+	[PREVIEW_FORGIVE.join("."), ["budget", "previewForgive"]],
+]);
 
 function handlerOf(route: readonly string[]) {
 	const [group, name] = onPhone.get(route.join(".")) ?? [];

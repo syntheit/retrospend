@@ -8,10 +8,13 @@ import * as z from "zod";
 import { problem } from "~/server/api/v1/errors";
 import type { V1User } from "~/server/api/v1/middleware";
 import { userTransaction } from "~/server/db-tx";
-import { isOwnCategory } from "~/server/services/category/own";
+import {
+	isOwnCategory,
+	ownCategoryWhere,
+} from "~/server/services/category/own";
 import { findPersonalBook } from "~/server/services/envelope/inputs";
-import { Prisma } from "~prisma";
-import type { LinksInput, OwnLinks, SetLinks } from "./links";
+import type { Category, Prisma } from "~prisma";
+import type { LinksInput, OwnCategory, OwnLinks, SetLinks } from "./links";
 
 type Tx = Prisma.TransactionClient;
 
@@ -20,13 +23,6 @@ const setLinksSchema = z.union([
 		expense: z.object({
 			id: z.string(),
 			categoryId: z.string().nullable(),
-			ifSaved: z
-				.object({
-					description: z.string(),
-					amount: z.string(),
-					currency: z.string(),
-				})
-				.optional(),
 		}),
 	}),
 	z.object({
@@ -41,19 +37,10 @@ const setLinksSchema = z.union([
 async function linkExpense(
 	tx: Tx,
 	userId: string,
-	{
-		id,
-		categoryId,
-		ifSaved,
-	}: Extract<SetLinks, { expense: unknown }>["expense"],
+	{ id, categoryId }: Extract<SetLinks, { expense: unknown }>["expense"],
 ) {
 	const row = await tx.sharedTransaction.findUnique({ where: { id } });
-	const isSaved =
-		!ifSaved ||
-		(row?.description === ifSaved.description &&
-			row.currency === ifSaved.currency &&
-			row.amount.equals(new Prisma.Decimal(ifSaved.amount)));
-	if (!row || !isSaved) throw problem("not_found");
+	if (!row) throw problem("not_found");
 	if (categoryId && !(await isOwnCategory(tx, userId, categoryId)))
 		throw problem("not_found", "No such category");
 	await tx.sharedTransaction.update({
@@ -92,38 +79,46 @@ async function setLinks({ db, principal }: V1User, input: unknown) {
 	return { ok: true };
 }
 
+const shownCategory = ({ id, name, icon, color }: Category): OwnCategory => ({
+	id,
+	name,
+	icon,
+	color,
+	tone: categoryTone(color),
+});
+
 async function links(
 	{ db, principal }: V1User,
-	{ expenseIds = [], projectId }: LinksInput,
+	{ expenseIds = [], projectId, waiting = {} }: LinksInput,
 ): Promise<OwnLinks> {
 	const { userId } = principal;
 	const expenses = await db.sharedTransaction.findMany({
 		where: { id: { in: [...expenseIds] } },
 		include: { category: true },
 	});
+	const own = await db.category.findMany({
+		where: ownCategoryWhere(
+			userId,
+			Object.values(waiting).filter((id) => id !== null),
+		),
+	});
 	const member = projectId
 		? await db.projectParticipant.findFirst({
 				where: { projectId, participantType: "user", participantId: userId },
 			})
 		: null;
+	const categoryOf = (id: string) =>
+		Object.hasOwn(waiting, id)
+			? own.find((category) => category.id === waiting[id])
+			: expenses.find((expense) => expense.id === id)?.category;
 	return {
 		categories: Object.fromEntries(
-			expenses.flatMap(({ id, category }) =>
-				category?.userId === userId
-					? [
-							[
-								id,
-								{
-									id: category.id,
-									name: category.name,
-									icon: category.icon,
-									color: category.color,
-									tone: categoryTone(category.color),
-								},
-							],
-						]
-					: [],
-			),
+			expenseIds.flatMap((id) => {
+				const category = categoryOf(id);
+				return category?.userId === userId
+					? [[id, shownCategory(category)]]
+					: [];
+			}),
 		),
 		excludeFromAnalytics: member?.excludeFromAnalytics ?? false,
 	};

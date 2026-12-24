@@ -410,18 +410,33 @@ describe("a protected account on two phones", () => {
 		});
 		expect(foodSpent(await month(), foodId)).toBe(150_000 + 175_000 + 50_000);
 
-		// I let 200 of it go, charged to food; the answer is lost and the app dies.
-		lose = "POST /api/v1/budget/forgive";
+		// I let 200 of it go, charged to food. The preview says so before, with the
+		// envelope only this phone knows: ARS 200.00 more spent there, and 200.00
+		// less owed to me, which the server measures.
 		const paymentId = randomUUID();
-		await expect(
-			api.budget.forgive({
-				id: paymentId,
-				participant: him,
-				currency: "ARS",
-				amount: "200",
-				envelopeId: foodId,
-			}),
-		).rejects.toThrow("Network request failed");
+		const letGo = {
+			id: paymentId,
+			participant: him,
+			currency: "ARS",
+			amount: "200",
+			envelopeId: foodId,
+		};
+		const dry = await api.budget.previewForgive(letGo);
+		const moved = (id: string) => dry.changes.find((c) => c.id === id);
+		expect(moved("envelope.left")?.delta).toEqual({
+			minor: -20_000,
+			currency: "ARS",
+		});
+		expect(moved("owed.owedToYou")?.delta.minor).toBe(-20_000);
+		expect(dry.changes.filter((c) => c.id === "owed.owedToYou")).toHaveLength(
+			1,
+		);
+		const leftAfter = moved("envelope.left")?.figureAfter;
+		// The answer is lost and the app dies.
+		lose = "POST /api/v1/budget/forgive";
+		await expect(api.budget.forgive(letGo)).rejects.toThrow(
+			"Network request failed",
+		);
 		expect(
 			await adminDb.settlement.count({ where: { paymentGroupId: paymentId } }),
 		).toBeGreaterThan(0);
@@ -432,6 +447,7 @@ describe("a protected account on two phones", () => {
 			),
 		);
 		await again.sync();
+		expect([foodLeft(await month(again.api), foodId)]).toEqual(leftAfter);
 
 		const two = await phone();
 		expect(await month(two.api)).toEqual(await month(again.api));
@@ -569,10 +585,19 @@ describe("a protected account on two phones", () => {
 	}, 60_000);
 });
 
+type Envelope = {
+	id: string;
+	spent?: { minor: number };
+	left?: { minor: number; currency: string };
+};
+const envelopeIn = (month: object, id: string | undefined) =>
+	(
+		JSON.parse(JSON.stringify(month)).groups.flatMap(
+			(g: { envelopes: object[] }) => g.envelopes,
+		) as Envelope[]
+	).find((e) => e.id === id);
 /** What the month counts as spent in an envelope, in minor units. */
-function foodSpent(month: object, id: string | undefined): number | undefined {
-	const envelopes = JSON.parse(JSON.stringify(month)).groups.flatMap(
-		(g: { envelopes: object[] }) => g.envelopes,
-	) as { id: string; spent?: { minor: number } }[];
-	return envelopes.find((e) => e.id === id)?.spent?.minor;
-}
+const foodSpent = (month: object, id: string | undefined) =>
+	envelopeIn(month, id)?.spent?.minor;
+const foodLeft = (month: object, id: string | undefined) =>
+	envelopeIn(month, id)?.left;

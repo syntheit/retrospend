@@ -15,7 +15,7 @@ export type {
 /** The part of the protected store the local router uses. */
 export type PersonalStore = Pick<
 	ProtectedStore,
-	"read" | "write" | "sync" | "notes" | "onChange"
+	"read" | "write" | "sync" | "notes" | "report" | "onChange"
 >;
 
 /** One personal route run against a device database. */

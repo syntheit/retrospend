@@ -23,6 +23,8 @@ export type CallContext = {
 	idempotencyKey?: string;
 	/** Only asks what the server answered to this key: the write never runs. */
 	replayOnly?: true;
+	/** The pass of a turn-off that is running (packages/device-server, turn-off.ts). Never sent. */
+	turnOff?: object;
 	/**
 	 * Called with the server's own `Date` header of the answer (an HTTP date),
 	 * so a caller can read the server's clock instead of the phone's.

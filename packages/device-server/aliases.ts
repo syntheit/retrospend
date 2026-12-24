@@ -57,6 +57,10 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 		never: true,
 		why: "Wakes the push and webhook workers",
 	},
+	"src/server/services/shared-expenses/audit-log.ts": {
+		use: "audit-log.ts",
+		why: "The history of shared rows, which the server writes",
+	},
 	"src/server/storage.ts": { use: "storage.ts", why: "The server's disk" },
 
 	"src/server/crypto/blind-index.ts": {
