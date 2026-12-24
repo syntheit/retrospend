@@ -7,7 +7,8 @@
 		"makeNewKey": "Créer une nouvelle clé",
 		"verifyEmailFirst": "Vérifie d’abord ton e-mail",
 		"loadFailed": "Impossible de charger",
-		"retry": "Réessayer"
+		"retry": "Réessayer",
+		"on": "Activée"
 	},
 	"enable": {
 		"back": "Retour",
@@ -138,5 +139,90 @@
 		"noKeys": "Ce serveur n'a pas de clés pour ton compte.",
 		"turnOff": "Désactiver la protection sur ce téléphone",
 		"turnOffConfirm": "Désactiver la protection sur ce téléphone ?"
+	},
+	"turnOn": {
+		"title": "Avant de l'activer",
+		"deleted": "À la fin, la copie lisible du serveur est supprimée.",
+		"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
+		"shared": "Les dépenses partagées restent visibles par le serveur et les personnes concernées.",
+		"web": "L'application web affiche seulement un avis.",
+		"key": "Sans votre mot de passe, la clé de récupération est le seul moyen de revenir.",
+		"confirm": "Activer",
+		"running": "Protection de vos données",
+		"done": "La protection avancée est activée"
+	},
+	"turnOff": {
+		"title": "Désactiver la protection avancée",
+		"readable": "Le serveur conserve de nouveau vos dépenses, budgets et Patrimoine sous forme lisible.",
+		"key": "Votre clé de récupération cesse de fonctionner.",
+		"keptData": "Vos données, chiffres et projets partagés.",
+		"keptSignIn": "Votre mot de passe et la double authentification.",
+		"confirm": "Désactiver",
+		"running": "Désactivation de la protection",
+		"done": "La protection avancée est désactivée"
+	},
+	"run": {
+		"reading": "Lecture de vos données",
+		"sealing": "Scellement des données",
+		"unsealing": "Ouverture des données",
+		"verifying": "Vérification de vos chiffres",
+		"switchingOn": "Activation",
+		"switchingOff": "Désactivation",
+		"count": "{done} sur {total}",
+		"keepOpen": "Gardez Retrospend ouvert jusqu'à la fin.",
+		"stop": "Arrêter",
+		"stopping": "Arrêt en cours",
+		"stoppedOn": "Arrêté, la protection reste désactivée.",
+		"stoppedOff": "Arrêté, la protection reste activée."
+	},
+	"reason": {
+		"unsent_changes": "Certaines modifications n'ont pas encore atteint le serveur.",
+		"offline": "Vous êtes hors ligne.",
+		"changed": "Vos données ont changé pendant l'opération.",
+		"figures_differ": "Vos chiffres ne correspondaient pas, rien n'a donc changé.",
+		"no_recovery_key": "Enregistrez d'abord une clé de récupération.",
+		"app_update": "Mettez Retrospend à jour pour continuer.",
+		"failed": "Impossible de terminer."
+	},
+	"resume": {
+		"on": "Terminer l'activation de la protection avancée ?",
+		"off": "Terminer la désactivation de la protection avancée ?",
+		"continue": "Continuer",
+		"later": "Pas maintenant"
+	},
+	"page": {
+		"recoveryKey": "Clé de récupération",
+		"lastSync": "Dernière synchronisation",
+		"never": "Pas encore",
+		"syncing": "Synchronisation",
+		"offline": "Hors ligne",
+		"locked": "Verrouillé",
+		"issues": "Problèmes de synchronisation",
+		"export": "Exporter vos données",
+		"exportFailed": "Impossible d'exporter.",
+		"shared": "Les dépenses et projets partagés sont visibles par le serveur et les personnes concernées."
+	},
+	"locked": {
+		"reason": "Indisponible avec la protection",
+		"title": "Indisponible sous protection",
+		"import": "Import CSV et IA",
+		"rules": "Règles de revenus",
+		"exports": "Exports de projets et de personnes",
+		"webhooks": "Webhooks",
+		"feedback": "Envoyer un avis",
+		"invites": "Codes d'invitation",
+		"categories": "Vos catégories dans les dépenses partagées",
+		"categoriesValue": "Affichées comme Autre"
+	},
+	"issues": {
+		"change": "Une modification",
+		"record": "Un enregistrement",
+		"refused": "Les données plus récentes ont refusé cette modification.",
+		"overwritten": "Deux téléphones ont modifié ceci et la dernière modification est restée.",
+		"unreadable": "Ce téléphone ne peut pas lire cet enregistrement.",
+		"altered": "Cet enregistrement a été modifié hors de vos appareils.",
+		"older": "Le serveur a envoyé une ancienne version de cet enregistrement.",
+		"forked": "Le serveur a une copie différente de cet enregistrement.",
+		"missing": "Le serveur n'a plus cet enregistrement."
 	}
 }

@@ -6,6 +6,7 @@ export type {
 	DeviceDb,
 	FullRow,
 	Handlers,
+	Issue,
 	Outcome,
 	ProtectedStore,
 } from "@retrospend/device-sync/types";

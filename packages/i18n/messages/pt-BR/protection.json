@@ -7,7 +7,8 @@
 		"makeNewKey": "Criar nova chave",
 		"verifyEmailFirst": "Verifique seu e-mail primeiro",
 		"loadFailed": "Não foi possível carregar",
-		"retry": "Tentar de novo"
+		"retry": "Tentar de novo",
+		"on": "Ativada"
 	},
 	"enable": {
 		"back": "Voltar",
@@ -138,5 +139,90 @@
 		"noKeys": "Este servidor não tem chaves para a sua conta.",
 		"turnOff": "Desativar a proteção neste celular",
 		"turnOffConfirm": "Desativar a proteção neste celular?"
+	},
+	"turnOn": {
+		"title": "Antes de ativar",
+		"deleted": "No final, a cópia legível do servidor é apagada.",
+		"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
+		"shared": "Despesas compartilhadas continuam visíveis para o servidor e para quem participa delas.",
+		"web": "O app web mostra apenas um aviso.",
+		"key": "Sem sua senha, a chave de recuperação é o único caminho de volta.",
+		"confirm": "Ativar",
+		"running": "Protegendo seus dados",
+		"done": "A proteção avançada está ativada"
+	},
+	"turnOff": {
+		"title": "Desativar a proteção avançada",
+		"readable": "O servidor volta a guardar suas despesas, orçamentos e Patrimônio de forma legível.",
+		"key": "Sua chave de recuperação para de funcionar.",
+		"keptData": "Seus dados, valores e projetos compartilhados.",
+		"keptSignIn": "Sua senha e a verificação em duas etapas.",
+		"confirm": "Desativar",
+		"running": "Desativando a proteção",
+		"done": "A proteção avançada está desativada"
+	},
+	"run": {
+		"reading": "Lendo seus dados",
+		"sealing": "Selando registros",
+		"unsealing": "Removendo o selo",
+		"verifying": "Conferindo seus valores",
+		"switchingOn": "Ativando",
+		"switchingOff": "Desativando",
+		"count": "{done} de {total}",
+		"keepOpen": "Mantenha o Retrospend aberto até terminar.",
+		"stop": "Parar",
+		"stopping": "Parando",
+		"stoppedOn": "Parado, a proteção continua desativada.",
+		"stoppedOff": "Parado, a proteção continua ativada."
+	},
+	"reason": {
+		"unsent_changes": "Algumas alterações ainda não chegaram ao servidor.",
+		"offline": "Você está sem conexão.",
+		"changed": "Seus dados mudaram durante o processo.",
+		"figures_differ": "Seus valores não bateram, então nada mudou.",
+		"no_recovery_key": "Salve uma chave de recuperação primeiro.",
+		"app_update": "Atualize o Retrospend para continuar.",
+		"failed": "Não foi possível concluir."
+	},
+	"resume": {
+		"on": "Concluir a ativação da proteção avançada?",
+		"off": "Concluir a desativação da proteção avançada?",
+		"continue": "Continuar",
+		"later": "Agora não"
+	},
+	"page": {
+		"recoveryKey": "Chave de recuperação",
+		"lastSync": "Última sincronização",
+		"never": "Ainda não",
+		"syncing": "Sincronizando",
+		"offline": "Sem conexão",
+		"locked": "Bloqueado",
+		"issues": "Problemas de sincronização",
+		"export": "Exportar seus dados",
+		"exportFailed": "Não foi possível exportar.",
+		"shared": "Despesas e projetos compartilhados são visíveis para o servidor e para quem participa deles."
+	},
+	"locked": {
+		"reason": "Indisponível com proteção",
+		"title": "Indisponível enquanto protegido",
+		"import": "Importação CSV e com IA",
+		"rules": "Regras de receita",
+		"exports": "Exportações de projetos e pessoas",
+		"webhooks": "Webhooks",
+		"feedback": "Enviar feedback",
+		"invites": "Códigos de convite",
+		"categories": "Suas categorias em despesas compartilhadas",
+		"categoriesValue": "Aparecem como Outros"
+	},
+	"issues": {
+		"change": "Uma alteração",
+		"record": "Um registro",
+		"refused": "Os dados mais novos recusaram esta alteração.",
+		"overwritten": "Dois telefones mudaram isto e ficou a alteração mais recente.",
+		"unreadable": "Este telefone não consegue ler este registro.",
+		"altered": "Este registro foi alterado fora dos seus dispositivos.",
+		"older": "O servidor enviou uma versão antiga deste registro.",
+		"forked": "O servidor tem uma cópia diferente deste registro.",
+		"missing": "O servidor não tem mais este registro."
 	}
 }

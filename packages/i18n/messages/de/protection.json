@@ -7,7 +7,8 @@
 		"makeNewKey": "Neuen Schlüssel erstellen",
 		"verifyEmailFirst": "Bestätige zuerst deine E-Mail-Adresse",
 		"loadFailed": "Konnte nicht geladen werden",
-		"retry": "Erneut versuchen"
+		"retry": "Erneut versuchen",
+		"on": "Ein"
 	},
 	"enable": {
 		"back": "Zurück",
@@ -138,5 +139,90 @@
 		"noKeys": "Dieser Server hat keine Schlüssel für dein Konto.",
 		"turnOff": "Schutz auf diesem Telefon ausschalten",
 		"turnOffConfirm": "Schutz auf diesem Telefon ausschalten?"
+	},
+	"turnOn": {
+		"title": "Bevor du ihn einschaltest",
+		"deleted": "Am Ende wird die lesbare Kopie auf dem Server gelöscht.",
+		"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
+		"shared": "Geteilte Kosten bleiben für den Server und die Beteiligten sichtbar.",
+		"web": "Die Web-App zeigt nur einen Hinweis.",
+		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
+		"confirm": "Einschalten",
+		"running": "Deine Daten werden geschützt",
+		"done": "Der erweiterte Schutz ist eingeschaltet"
+	},
+	"turnOff": {
+		"title": "Erweiterten Schutz ausschalten",
+		"readable": "Der Server speichert Ausgaben, Budgets und Vermögen wieder lesbar.",
+		"key": "Dein Wiederherstellungsschlüssel funktioniert nicht mehr.",
+		"keptData": "Deine Daten, Zahlen und geteilten Projekte.",
+		"keptSignIn": "Dein Passwort und die Zwei-Faktor-Anmeldung.",
+		"confirm": "Ausschalten",
+		"running": "Der Schutz wird ausgeschaltet",
+		"done": "Der erweiterte Schutz ist ausgeschaltet"
+	},
+	"run": {
+		"reading": "Deine Daten werden gelesen",
+		"sealing": "Einträge werden versiegelt",
+		"unsealing": "Einträge werden entsiegelt",
+		"verifying": "Deine Zahlen werden geprüft",
+		"switchingOn": "Wird eingeschaltet",
+		"switchingOff": "Wird ausgeschaltet",
+		"count": "{done} von {total}",
+		"keepOpen": "Lass Retrospend geöffnet, bis alles fertig ist.",
+		"stop": "Anhalten",
+		"stopping": "Wird angehalten",
+		"stoppedOn": "Angehalten, der Schutz ist weiterhin aus.",
+		"stoppedOff": "Angehalten, der Schutz ist weiterhin ein."
+	},
+	"reason": {
+		"unsent_changes": "Einige Änderungen sind noch nicht beim Server angekommen.",
+		"offline": "Du bist offline.",
+		"changed": "Deine Daten haben sich währenddessen geändert.",
+		"figures_differ": "Deine Zahlen stimmten nicht überein, daher wurde nichts geändert.",
+		"no_recovery_key": "Speichere zuerst einen Wiederherstellungsschlüssel.",
+		"app_update": "Aktualisiere Retrospend, um fortzufahren.",
+		"failed": "Konnte nicht abgeschlossen werden."
+	},
+	"resume": {
+		"on": "Einschalten des erweiterten Schutzes abschließen?",
+		"off": "Ausschalten des erweiterten Schutzes abschließen?",
+		"continue": "Fortfahren",
+		"later": "Nicht jetzt"
+	},
+	"page": {
+		"recoveryKey": "Wiederherstellungsschlüssel",
+		"lastSync": "Letzte Synchronisierung",
+		"never": "Noch nicht",
+		"syncing": "Wird synchronisiert",
+		"offline": "Offline",
+		"locked": "Gesperrt",
+		"issues": "Synchronisierungsprobleme",
+		"export": "Daten exportieren",
+		"exportFailed": "Export fehlgeschlagen.",
+		"shared": "Geteilte Ausgaben und Projekte sind für den Server und die Beteiligten sichtbar."
+	},
+	"locked": {
+		"reason": "Bei Schutz aus",
+		"title": "Mit Schutz nicht verfügbar",
+		"import": "CSV- und KI-Import",
+		"rules": "Einnahmenregeln",
+		"exports": "Projekt- und Personenexporte",
+		"webhooks": "Webhooks",
+		"feedback": "Feedback senden",
+		"invites": "Einladungscodes",
+		"categories": "Deine Kategorien in geteilten Ausgaben",
+		"categoriesValue": "Als Sonstiges angezeigt"
+	},
+	"issues": {
+		"change": "Eine Änderung",
+		"record": "Ein Eintrag",
+		"refused": "Die neueren Daten haben diese Änderung abgelehnt.",
+		"overwritten": "Zwei Telefone haben dies geändert, die spätere Änderung blieb.",
+		"unreadable": "Dieses Telefon kann den Eintrag nicht lesen.",
+		"altered": "Dieser Eintrag wurde außerhalb deiner Geräte geändert.",
+		"older": "Der Server hat eine ältere Version dieses Eintrags gesendet.",
+		"forked": "Der Server hat eine andere Kopie dieses Eintrags.",
+		"missing": "Der Server hat diesen Eintrag nicht mehr."
 	}
 }

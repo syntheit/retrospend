@@ -7,7 +7,8 @@
 		"makeNewKey": "Crear clave nueva",
 		"verifyEmailFirst": "Verificá primero tu correo",
 		"loadFailed": "No se pudo cargar",
-		"retry": "Reintentá"
+		"retry": "Reintentá",
+		"on": "Activada"
 	},
 	"enable": {
 		"back": "Atrás",
@@ -138,5 +139,90 @@
 		"noKeys": "Este servidor no tiene claves para tu cuenta.",
 		"turnOff": "Desactivar la protección en este teléfono",
 		"turnOffConfirm": "¿Desactivar la protección en este teléfono?"
+	},
+	"turnOn": {
+		"title": "Antes de activarla",
+		"deleted": "Al final se borra la copia legible del servidor.",
+		"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
+		"shared": "Los gastos compartidos siguen visibles para el servidor y las personas que participan.",
+		"web": "La aplicación web solo muestra un aviso.",
+		"key": "Sin tu contraseña, la clave de recuperación es la única forma de volver a entrar.",
+		"confirm": "Activar",
+		"running": "Protegiendo tus datos",
+		"done": "La protección avanzada está activada"
+	},
+	"turnOff": {
+		"title": "Desactivar la protección avanzada",
+		"readable": "El servidor vuelve a guardar tus gastos, presupuestos y Patrimonio de forma legible.",
+		"key": "Tu clave de recuperación deja de funcionar.",
+		"keptData": "Tus datos, cifras y proyectos compartidos.",
+		"keptSignIn": "Tu contraseña y la verificación en dos pasos.",
+		"confirm": "Desactivar",
+		"running": "Desactivando la protección",
+		"done": "La protección avanzada está desactivada"
+	},
+	"run": {
+		"reading": "Leyendo tus datos",
+		"sealing": "Sellando registros",
+		"unsealing": "Quitando el sello",
+		"verifying": "Comprobando tus cifras",
+		"switchingOn": "Activando",
+		"switchingOff": "Desactivando",
+		"count": "{done} de {total}",
+		"keepOpen": "Dejá Retrospend abierto hasta que termine.",
+		"stop": "Detener",
+		"stopping": "Deteniendo",
+		"stoppedOn": "Detenido, la protección sigue desactivada.",
+		"stoppedOff": "Detenido, la protección sigue activada."
+	},
+	"reason": {
+		"unsent_changes": "Algunos cambios aún no llegaron al servidor.",
+		"offline": "No tenés conexión.",
+		"changed": "Tus datos cambiaron durante el proceso.",
+		"figures_differ": "Tus cifras no coincidieron, así que no cambió nada.",
+		"no_recovery_key": "Primero guardá una clave de recuperación.",
+		"app_update": "Actualizá Retrospend para continuar.",
+		"failed": "No se pudo terminar."
+	},
+	"resume": {
+		"on": "¿Terminar de activar la protección avanzada?",
+		"off": "¿Terminar de desactivar la protección avanzada?",
+		"continue": "Continuar",
+		"later": "Ahora no"
+	},
+	"page": {
+		"recoveryKey": "Clave de recuperación",
+		"lastSync": "Última sincronización",
+		"never": "Todavía no",
+		"syncing": "Sincronizando",
+		"offline": "Sin conexión",
+		"locked": "Bloqueado",
+		"issues": "Problemas de sincronización",
+		"export": "Exportar tus datos",
+		"exportFailed": "No se pudo exportar.",
+		"shared": "Los gastos y proyectos compartidos son visibles para el servidor y para las personas que participan."
+	},
+	"locked": {
+		"reason": "No disponible con protección",
+		"title": "No disponible mientras está protegido",
+		"import": "Importación CSV y con IA",
+		"rules": "Reglas de ingresos",
+		"exports": "Exportaciones de proyectos y personas",
+		"webhooks": "Webhooks",
+		"feedback": "Enviar comentarios",
+		"invites": "Códigos de invitación",
+		"categories": "Tus categorías en gastos compartidos",
+		"categoriesValue": "Se muestran como Otros"
+	},
+	"issues": {
+		"change": "Un cambio",
+		"record": "Un registro",
+		"refused": "Los datos más nuevos rechazaron este cambio.",
+		"overwritten": "Dos teléfonos cambiaron esto y quedó el cambio posterior.",
+		"unreadable": "Este teléfono no puede leer este registro.",
+		"altered": "Este registro se modificó fuera de tus dispositivos.",
+		"older": "El servidor envió una versión anterior de este registro.",
+		"forked": "El servidor tiene una copia distinta de este registro.",
+		"missing": "El servidor ya no tiene este registro."
 	}
 }

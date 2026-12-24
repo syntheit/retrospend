@@ -2473,7 +2473,8 @@
 					"mcp": "Client MCP",
 					"device": "Appareil approuvé"
 				}
-			}
+			},
+			"protection": "Protection avancée"
 		},
 		"data": {
 			"title": "Données",
