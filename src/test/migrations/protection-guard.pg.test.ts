@@ -14,6 +14,7 @@ import {
 	SEALED_TABLES,
 	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createUserScopedDb } from "~/server/db";
 import {
@@ -158,6 +159,26 @@ describe("P25: a protected account", () => {
 		expect(
 			await adminDb.needsYouSnooze.count({ where: { userId: user.id } }),
 		).toBe(0);
+	});
+
+	it("P25: is refused a row by a writer whose snapshot is older than the state, however the state changed", async () => {
+		const { user } = await createTestUser();
+		const writer = new Client({ connectionString: process.env.DATABASE_URL });
+		await writer.connect();
+		try {
+			await writer.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+			// Takes the snapshot, in which the state is OFF.
+			await writer.query(`SELECT 1 FROM "needs_you_snooze"`);
+			await setProtection(user.id, "ON");
+			await expect(
+				writer.query(
+					`INSERT INTO "needs_you_snooze" ("id", "userId", "itemId", "until") VALUES ('late', $1, 'x', now())`,
+					[user.id],
+				),
+			).rejects.toThrow(/could not serialize/);
+		} finally {
+			await writer.end();
+		}
 	});
 
 	it("P25: cannot hold an income, its currency or its default accounts on the user row", async () => {
