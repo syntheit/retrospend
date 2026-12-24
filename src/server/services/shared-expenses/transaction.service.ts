@@ -21,6 +21,7 @@ import {
 } from "./project-permissions";
 import { type ParticipantRef, sameParticipant } from "./types";
 import { resolveVerification } from "./auto-accept";
+import { keptShare } from "./kept-share";
 import {
 	compareParticipants,
 	resolveSplits,
@@ -576,18 +577,12 @@ export class SharedTransactionService {
 							actor,
 							projectAutoAccept,
 						);
-						// The row is written again, so what is the person's own goes with
-						// them: the category of their share, and the id their phone's
-						// sealed link names.
-						const was = existing.splitParticipants.find((sp) =>
-							sameParticipant(sp, p),
-						);
 						return {
-							...(was && {
-								id: was.id,
-								categoryId: was.categoryId,
-								categorySource: was.categorySource,
-							}),
+							// A row there now wins over one an earlier edit removed.
+							...keptShare(
+								[...existing.splitParticipants, ...(input.keptShares ?? [])],
+								p,
+							),
 							transactionId: input.id,
 							participantType: p.participantType,
 							participantId: p.participantId,

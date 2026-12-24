@@ -8,6 +8,8 @@
  *   with `retract`, so the people on it are not told twice.
  * - sharedExpense.update: its undo is another update with the values, payer
  *   and split it had (the people on it verify again, as after any edit).
+ *   Someone the edit took off comes back with their row id and share
+ *   category (removed-shares.ts).
  * - sharedExpense.delete: confirmed with a named button, since it changes
  *   other people's balances (ADD-EXPENSE-R2: shared delete). The web keeps no
  *   Undo for it; the phone (R15) does, so a delete that asks for it
@@ -35,6 +37,7 @@ import {
 import { SharedTransactionService } from "../shared-expenses/transaction.service";
 import type { ParticipantRef } from "../shared-expenses/types";
 import { RETRACT_WINDOW_MS, retractSplitNotices } from "./notices";
+import { keepRemovedShares, takeRemovedShares } from "./removed-shares";
 import { putUndoStash, takeUndoStash } from "./undo-stash";
 import { toFloat } from "@retrospend/domain/precise-decimal";
 
@@ -42,7 +45,13 @@ type Tx = Prisma.TransactionClient;
 type Service = SharedTransactionService;
 
 export type CreateSharedInput = Parameters<Service["create"]>[0];
-export type UpdateSharedInput = Parameters<Service["update"]>[0];
+export type UpdateSharedInput = Omit<
+	Parameters<Service["update"]>[0],
+	"keptShares"
+> & {
+	/** The stash of the people the edit being undone took off (`restore` of its result). */
+	readonly removedShares?: string;
+};
 
 /** Notifications the write queued; the transport sends them once it committed. */
 export interface Deferred {
@@ -85,10 +94,11 @@ export type SharedRestore = Required<
 	readonly categoryId: string | null;
 	readonly notes: string | null;
 	readonly projectId: string | null;
+	readonly removedShares?: string;
 };
 
-/** The update that puts `id` back as it is now. */
-async function restoreOf(tx: Tx, id: string): Promise<SharedRestore> {
+/** The update that puts `id` back as it is now, and the share rows it has. */
+async function restoreOf(tx: Tx, id: string) {
 	const row = await tx.sharedTransaction.findUnique({
 		where: { id },
 		include: { splitParticipants: true },
@@ -97,7 +107,7 @@ async function restoreOf(tx: Tx, id: string): Promise<SharedRestore> {
 		throw new TRPCError({ code: "NOT_FOUND", message: "Expense not found" });
 	}
 	const mode = row.splitMode;
-	return {
+	const restore: SharedRestore = {
 		id,
 		amount: toFloat(row.amount),
 		currency: row.currency,
@@ -120,6 +130,7 @@ async function restoreOf(tx: Tx, id: string): Promise<SharedRestore> {
 						: {}),
 		})),
 	};
+	return { restore, shares: row.splitParticipants };
 }
 
 export interface CreatedShared {
@@ -167,8 +178,11 @@ export const updateSharedExpense: MoneyMutation<
 > = {
 	id: "sharedExpense.update",
 	touches: SHARED_FIGURES,
-	run: async (tx, { notify, ...input }, actor) => {
-		const restore = await restoreOf(tx, input.id);
+	run: async (tx, { notify, removedShares, ...input }, actor) => {
+		const keptShares = removedShares
+			? await takeRemovedShares(tx, actor.userId, removedShares, input.id)
+			: undefined;
+		const { restore, shares } = await restoreOf(tx, input.id);
 		const open = await tx.fixRequest.findMany({
 			where: {
 				transactionId: input.id,
@@ -178,7 +192,12 @@ export const updateSharedExpense: MoneyMutation<
 			},
 			select: { id: true, status: true },
 		});
-		await serviceFor(tx, actor.userId, { notify }).update(input);
+		// Always set here: rows a caller names are never written.
+		await serviceFor(tx, actor.userId, { notify }).update({
+			...input,
+			keptShares,
+		});
+		const dropped = await keepRemovedShares(tx, actor.userId, input.id, shares);
 		// The service answers them on a real edit; report the ones it did.
 		const now = await tx.fixRequest.findMany({
 			where: { id: { in: open.map((r) => r.id) }, status: "FIXED" },
@@ -192,7 +211,11 @@ export const updateSharedExpense: MoneyMutation<
 				previousStatus: r.status as AnsweredFix["previousStatus"],
 			}));
 		return {
-			value: { id: input.id, restore, answered },
+			value: {
+				id: input.id,
+				restore: { ...restore, ...(dropped && { removedShares: dropped }) },
+				answered,
+			},
 			undo: {
 				kind: "revert",
 				mutation: "sharedExpense.update",

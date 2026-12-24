@@ -22,7 +22,7 @@ import {
 	seedTrip,
 	type TestUser,
 } from "~/server/services/project/__tests__/trip-fixture";
-import { adminDb, sealedSuite } from "~/test/pg-harness";
+import { adminDb, fixtureDb, sealedSuite } from "~/test/pg-harness";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -59,7 +59,7 @@ async function protect(userId: string) {
 	});
 }
 
-/** API v1 answers these with ids and no names, so they never showed one. */
+/** API v1 answers these with the stored change records: ids, never names. */
 const RAW_RECORDS = ["project activity", "expense history"];
 
 describe("a protected person's category names", () => {
@@ -67,6 +67,7 @@ describe("a protected person's category names", () => {
 	let before: Record<string, string>;
 	let after: Record<string, string>;
 	let travelId: string;
+	let lodgingId: string;
 	let asOwner: string;
 
 	beforeAll(async () => {
@@ -87,6 +88,23 @@ describe("a protected person's category names", () => {
 			where: { transactionId: hotel, participantId: ana.user.id },
 			data: { categoryId: travelId, categorySource: "USER" },
 		});
+		lodgingId = (
+			await fixtureDb.category.create({
+				data: { userId: ana.user.id, name: "Lodging", color: "sky" },
+			})
+		).id;
+		// An edit that changed only the category, both Ana's own.
+		await adminDb.auditLogEntry.create({
+			data: {
+				actorType: "user",
+				actorId: ana.user.id,
+				action: "EDITED",
+				targetType: "SHARED_TRANSACTION",
+				targetId: hotel,
+				projectId: project.id,
+				changes: { categoryId: { old: lodgingId, new: travelId } },
+			},
+		});
 		await adminDb.auditLogEntry.create({
 			data: {
 				actorType: "user",
@@ -102,7 +120,15 @@ describe("a protected person's category names", () => {
 					categoryId: travelId,
 					paidByType: "user",
 					paidById: ana.user.id,
-					splitParticipants: [],
+					splitParticipants: [
+						{
+							participantType: "user",
+							participantId: ana.user.id,
+							shareAmount: 100,
+							categoryId: travelId,
+							categorySource: "USER",
+						},
+					],
 				},
 			},
 		});
@@ -127,6 +153,22 @@ describe("a protected person's category names", () => {
 			JSON.stringify(await run());
 		const id = project.id;
 		const guestHeaders = { "x-guest-token": token };
+		const viewer = { "x-viewer-link-id": link.id };
+		const history = (
+			headers: Record<string, string>,
+			user?: TestUser["user"],
+		) =>
+			json(() =>
+				createCallerFactory(auditLogRouter)(
+					contextOf(headers, user),
+				).transactionHistory({ transactionId: hotel }),
+			);
+		const feed = (headers: Record<string, string>, user?: TestUser["user"]) =>
+			json(() =>
+				createCallerFactory(auditLogRouter)(
+					contextOf(headers, user),
+				).projectActivityFeed({ projectId: id }),
+			);
 		const files = createCallerFactory(exportRouter)(
 			contextOf({}, ben.user),
 		);
@@ -150,11 +192,12 @@ describe("a protected person's category names", () => {
 					contextOf(guestHeaders),
 				).getById({ id: hotel }),
 			),
-			"a guest reading the history": json(() =>
-				createCallerFactory(auditLogRouter)(
-					contextOf(guestHeaders),
-				).transactionHistory({ transactionId: hotel }),
-			),
+			"a member reading the history": history({}, ben.user),
+			"a guest reading the history": history(guestHeaders),
+			"a viewer link reading the history": history(viewer),
+			"a member's activity": feed({}, ben.user),
+			"a guest's activity": feed(guestHeaders),
+			"a viewer link's activity": feed(viewer),
 			"the project file": json(() =>
 				files.exportProjectExpenses({ projectId: id, format: "csv" }),
 			),
@@ -183,30 +226,37 @@ describe("a protected person's category names", () => {
 		).text();
 		await protect(ana.user.id);
 		after = await readAll();
-	});
+		// Some twenty readers, each asked twice.
+	}, 60_000);
 
 	it("are in every reader's answer before, so the check can fail", () => {
 		const silent = Object.keys(before).filter(
 			(name) => !before[name]?.includes("Travel"),
 		);
 		// A name sealed at rest opens for its owner only, so there nobody else
-		// ever saw one, protection or not.
-		expect(silent).toEqual(sealedSuite ? Object.keys(before) : RAW_RECORDS);
+		// ever saw one, protection or not. The history also words the edit.
+		expect(silent).toEqual(
+			sealedSuite ? Object.keys(before) : ["project activity"],
+		);
 	});
 
 	it("the raw change records name no category of another person, before either", () => {
 		for (const name of RAW_RECORDS) {
 			expect(before[name], name).toContain('"changes":{');
 			expect(before[name], name).not.toContain(travelId);
+			expect(before[name], name).not.toContain(lodgingId);
+			// Nor where the category came from, which only goes with the id.
+			expect(before[name], name).not.toContain("categorySource");
 		}
 		expect(asOwner).toContain(travelId);
 	});
 
-	it("are in none of them after, and neither is the category's id", () => {
+	it("are in none of them after, and neither is a category's id", () => {
 		for (const [name, text] of Object.entries(after)) {
 			expect(text, name).toContain("Hotel");
 			expect(text, name).not.toContain("Travel");
 			expect(text, name).not.toContain(travelId);
+			expect(text, name).not.toContain(lodgingId);
 		}
 	});
 });
