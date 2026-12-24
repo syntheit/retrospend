@@ -485,6 +485,16 @@ it("does not leave the sheet waiting on a page that was left", async () => {
 	expect(protectionRun.getChoice(scope)).toBeNull();
 });
 
+it("opens no password step for a page that was left in between", async () => {
+	mockTells = false;
+	const tree = await mount(wrap(<ProtectionScreen />));
+	press(tree, "Review");
+	press(tree, "Turn off here");
+	await act(async () => tree.unmount());
+	await wait(3 * SHEET_LEAVES_MS + 20);
+	expect(protectionRun.get(scope)).toBeNull();
+});
+
 it("does not also ask to finish an earlier run", async () => {
 	await mount(wrap(<ResumeProtection />));
 	await flush();

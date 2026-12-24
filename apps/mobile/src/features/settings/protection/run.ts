@@ -216,13 +216,6 @@ export function createRunStore() {
 			run = null;
 			set(run);
 		},
-		/** Closes the question for its go-on: true once, so two taps do not go on twice. */
-		takeChoice(host: ChoiceHost) {
-			if (choice !== host) return false;
-			choice = null;
-			set(run);
-			return true;
-		},
 		closeChoice() {
 			if (choice === null) return;
 			choice = null;

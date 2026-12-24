@@ -50,7 +50,10 @@ export function ElsewhereSheet({
 	const unsent = useTurnedOffElsewhere();
 	const signOut = useSignOut();
 	const open = choice === host;
-	/** Goes on once: at the sheet's dismissal, or by the timer. */
+	/**
+	 * The one go-on waiting: a later tap replaces it, and only it opens the next
+	 * step, once, at the sheet's dismissal or by the timer.
+	 */
 	const next = useRef<(() => void) | null>(null);
 	// The server says protected again: there is nothing left to decide.
 	useEffect(() => {
@@ -67,7 +70,7 @@ export function ElsewhereSheet({
 		[host],
 	);
 	const goOn = () => {
-		if (!protectionRun.takeChoice(host)) return;
+		protectionRun.closeChoice();
 		const go = () => {
 			clearTimeout(timer);
 			if (next.current !== go) return;
