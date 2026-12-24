@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { contract, SCOPES } from "@retrospend/api-contract";
 import { describe, expect, it, vi } from "vitest";
 import { verify } from "~/server/services/auth/credential";
-import { auth } from "~/server/better-auth";
+import { signUpOldAccount } from "~/test/credentials";
 import { stayInWindow } from "~/test/rate-window";
 import {
 	adminDb,
@@ -30,7 +30,7 @@ const PASSWORD = "Correct horse 1";
 const NEW_PASSWORD = "Battery staple 2";
 
 async function passwordUser() {
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email: `${randomUUID()}@pg-test.invalid`,
 			password: PASSWORD,

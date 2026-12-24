@@ -16,10 +16,10 @@ import {
 } from "@retrospend/crypto";
 import { wrapKeyToPublic } from "@retrospend/crypto/k4";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { auth } from "~/server/better-auth";
 import { keyedCredential } from "~/server/services/auth/credential";
 import { applyKeyChanges } from "~/server/services/protection-keys/protection-keys.service";
 import { hashRecoveryProof } from "~/server/services/protection-keys/validate";
+import { signUpOldAccount } from "~/test/credentials";
 import { adminDb } from "~/test/pg-harness";
 import { issueLinkFor } from "~/test/reset-links";
 
@@ -32,7 +32,7 @@ export const loadPrimitives = (): Promise<Primitives> =>
 
 export async function passwordUser() {
 	const email = `${randomUUID()}@pg-test.invalid`;
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email,
 			password: PASSWORD,

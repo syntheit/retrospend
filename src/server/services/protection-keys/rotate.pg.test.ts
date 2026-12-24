@@ -24,11 +24,6 @@ import {
 	vi,
 } from "vitest";
 import {
-	keyedCredential,
-	oldCredential,
-	verify,
-} from "~/server/services/auth/credential";
-import {
 	adminDb,
 	asKey,
 	call,
@@ -37,10 +32,19 @@ import {
 	sessionFor,
 } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
-import { deriveCredential, signsIn } from "~/test/credentials";
+import {
+	keyedCredential,
+	oldCredential,
+	verify,
+} from "~/server/services/auth/credential";
+import {
+	deriveCredential,
+	signsIn,
+	signUpOldAccount,
+} from "~/test/credentials";
+import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
 import { lockCredential } from "./password-writes";
-import { stayInWindow } from "~/test/rate-window";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -86,7 +90,7 @@ afterAll(async () => {
 
 async function passwordUser() {
 	const email = `${randomUUID()}@pg-test.invalid`;
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email,
 			password: PASSWORD,

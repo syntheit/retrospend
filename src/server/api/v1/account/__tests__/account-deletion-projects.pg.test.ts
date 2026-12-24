@@ -8,15 +8,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { contract } from "@retrospend/api-contract";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { auth } from "~/server/better-auth";
 import { deleteOwnAccount } from "~/server/services/account-deletion.service";
+import { signUpOldAccount } from "~/test/credentials";
 import { adminDb } from "~/test/pg-harness";
 import { arsUser, seedRates, type TestUser } from "../../__tests__/g3-fixtures";
-import {
-	asMobile,
-	call,
-	expectBody,
-} from "../../core/__tests__/harness";
+import { asMobile, call, expectBody } from "../../core/__tests__/harness";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -31,7 +27,7 @@ vi.mock("~/server/storage", async (importOriginal) => ({
 const PASSWORD = "correct horse battery";
 
 async function passwordUser() {
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email: `${randomUUID()}@pg-test.invalid`,
 			password: PASSWORD,
@@ -49,12 +45,17 @@ async function passwordUser() {
 const forget = (id: string) => deleteOwnAccount({ id, role: "USER" }, PASSWORD);
 
 async function ghost(createdById: string, name: string) {
-	return (await adminDb.shadowProfile.create({ data: { createdById, name } })).id;
+	return (await adminDb.shadowProfile.create({ data: { createdById, name } }))
+		.id;
 }
 
 async function project(
 	createdById: string,
-	members: { type: "user" | "shadow"; id: string; role: "ORGANIZER" | "EDITOR" | "CONTRIBUTOR" }[],
+	members: {
+		type: "user" | "shadow";
+		id: string;
+		role: "ORGANIZER" | "EDITOR" | "CONTRIBUTOR";
+	}[],
 ) {
 	const made = await adminDb.project.create({
 		data: { name: "Flat", createdById, primaryCurrency: "ARS" },
@@ -116,11 +117,19 @@ describe("account deletion: projects and ghosts", () => {
 
 	/** What Ed sees between himself and a person: the net and its parts. */
 	const balanceWith = async (type: string, id: string) => {
-		const page = await expectBody<{ net: unknown; parts: unknown; scopes: unknown }>(
+		const page = await expectBody<{
+			net: unknown;
+			parts: unknown;
+			scopes: unknown;
+		}>(
 			await call(`/people/${type}/${id}`, { headers: asEd }),
 			contract.people.get,
 		);
-		return JSON.stringify({ net: page.net, parts: page.parts, scopes: page.scopes });
+		return JSON.stringify({
+			net: page.net,
+			parts: page.parts,
+			scopes: page.scopes,
+		});
 	};
 
 	it("gives ghosts in a project that goes on to its heir and leaves every balance as it was", async () => {
@@ -135,19 +144,36 @@ describe("account deletion: projects and ghosts", () => {
 		const me = { type: "user" as const, id: ed.user.id };
 		// Gus owes Ed ARS 50; Ed owes Gabi ARS 40: a debt on one side, a credit on the other.
 		await expense(flat, me, [me, { type: "shadow", id: g1 }], 100, ed.user.id);
-		await expense(flat, { type: "shadow", id: g2 }, [me, { type: "shadow", id: g2 }], 80, ed.user.id);
+		await expense(
+			flat,
+			{ type: "shadow", id: g2 },
+			[me, { type: "shadow", id: g2 }],
+			80,
+			ed.user.id,
+		);
 
-		const before = [await balanceWith("shadow", g1), await balanceWith("shadow", g2)];
+		const before = [
+			await balanceWith("shadow", g1),
+			await balanceWith("shadow", g2),
+		];
 		expect(before[0]).not.toBe(before[1]);
 
 		await forget(dana);
 
-		expect([await balanceWith("shadow", g1), await balanceWith("shadow", g2)]).toEqual(before);
+		expect([
+			await balanceWith("shadow", g1),
+			await balanceWith("shadow", g2),
+		]).toEqual(before);
 		const survivors = await adminDb.shadowProfile.findMany({
 			where: { id: { in: [g1, g2] } },
 		});
-		expect(survivors.map((g) => g.createdById)).toEqual([ed.user.id, ed.user.id]);
-		const row = await adminDb.project.findUniqueOrThrow({ where: { id: flat } });
+		expect(survivors.map((g) => g.createdById)).toEqual([
+			ed.user.id,
+			ed.user.id,
+		]);
+		const row = await adminDb.project.findUniqueOrThrow({
+			where: { id: flat },
+		});
 		expect(row.createdById).toBe(ed.user.id);
 		expect(
 			await adminDb.projectParticipant.count({
@@ -158,17 +184,35 @@ describe("account deletion: projects and ghosts", () => {
 
 	it("keeps each deleted ghost under its own sentinel, so a debt and a credit never cancel", async () => {
 		const dana = await passwordUser();
-		const [debtor, creditor] = [await ghost(dana, "Debtor"), await ghost(dana, "Creditor")];
+		const [debtor, creditor] = [
+			await ghost(dana, "Debtor"),
+			await ghost(dana, "Creditor"),
+		];
 		// No project, so nobody inherits them: Ed and Dana share two private expenses with them.
 		const me = { type: "user" as const, id: ed.user.id };
 		const dan = { type: "user" as const, id: dana };
-		const owes = await expense(null, me, [me, dan, { type: "shadow", id: debtor }], 90, dana);
-		const owed = await expense(null, { type: "shadow", id: creditor }, [me, dan, { type: "shadow", id: creditor }], 90, dana);
+		const owes = await expense(
+			null,
+			me,
+			[me, dan, { type: "shadow", id: debtor }],
+			90,
+			dana,
+		);
+		const owed = await expense(
+			null,
+			{ type: "shadow", id: creditor },
+			[me, dan, { type: "shadow", id: creditor }],
+			90,
+			dana,
+		);
 
 		await forget(dana);
 
 		const rows = await adminDb.splitParticipant.findMany({
-			where: { transactionId: { in: [owes.id, owed.id] }, participantType: "shadow" },
+			where: {
+				transactionId: { in: [owes.id, owed.id] },
+				participantType: "shadow",
+			},
 		});
 		expect(rows).toHaveLength(2);
 		expect(new Set(rows.map((r) => r.participantId)).size).toBe(2);
@@ -184,7 +228,11 @@ describe("account deletion: projects and ghosts", () => {
 		expect(payers.map((p) => p.paidById).sort()).toEqual(
 			[ed.user.id, `DELETED_SHADOW_${creditor}`].sort(),
 		);
-		expect(await adminDb.shadowProfile.count({ where: { id: { in: [debtor, creditor] } } })).toBe(0);
+		expect(
+			await adminDb.shadowProfile.count({
+				where: { id: { in: [debtor, creditor] } },
+			}),
+		).toBe(0);
 	});
 
 	it("hands a project to the other organizer when its creator is not the only one", async () => {
@@ -195,12 +243,16 @@ describe("account deletion: projects and ghosts", () => {
 			{ type: "user", id: ed.user.id, role: "EDITOR" },
 		]);
 		await forget(dana);
-		const row = await adminDb.project.findUniqueOrThrow({ where: { id: flat } });
+		const row = await adminDb.project.findUniqueOrThrow({
+			where: { id: flat },
+		});
 		expect(row.createdById).toBe(fay.user.id);
 		const roles = await adminDb.projectParticipant.findMany({
 			where: { projectId: flat, participantType: "user" },
 		});
-		expect(roles.find((r) => r.participantId === fay.user.id)?.role).toBe("ORGANIZER");
+		expect(roles.find((r) => r.participantId === fay.user.id)?.role).toBe(
+			"ORGANIZER",
+		);
 		expect(roles.some((r) => r.participantId === dana)).toBe(false);
 	});
 
@@ -211,19 +263,30 @@ describe("account deletion: projects and ghosts", () => {
 			{ type: "user", id: ed.user.id, role: "ORGANIZER" },
 			{ type: "shadow", id: g, role: "CONTRIBUTOR" },
 		]);
-		await expense(flat, { type: "user", id: ed.user.id }, [
+		await expense(
+			flat,
 			{ type: "user", id: ed.user.id },
-			{ type: "shadow", id: g },
-		], 60, ed.user.id);
+			[
+				{ type: "user", id: ed.user.id },
+				{ type: "shadow", id: g },
+			],
+			60,
+			ed.user.id,
+		);
 		const before = await balanceWith("shadow", g);
 
 		await forget(dana);
 
 		expect(await adminDb.user.count({ where: { id: dana } })).toBe(0);
-		const row = await adminDb.project.findUniqueOrThrow({ where: { id: flat } });
+		const row = await adminDb.project.findUniqueOrThrow({
+			where: { id: flat },
+		});
 		expect(row.createdById).toBe(ed.user.id);
 		expect(await balanceWith("shadow", g)).toBe(before);
-		expect((await adminDb.shadowProfile.findUniqueOrThrow({ where: { id: g } })).createdById).toBe(ed.user.id);
+		expect(
+			(await adminDb.shadowProfile.findUniqueOrThrow({ where: { id: g } }))
+				.createdById,
+		).toBe(ed.user.id);
 	});
 
 	it("deletes a project with nobody left on Retrospend, and its ghosts with it", async () => {

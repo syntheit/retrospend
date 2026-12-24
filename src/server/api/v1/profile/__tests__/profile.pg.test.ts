@@ -8,10 +8,10 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { contract } from "@retrospend/api-contract";
 import sharp from "sharp";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { stayInWindow } from "~/test/rate-window";
 import { env } from "~/env";
-import { auth } from "~/server/better-auth";
 import { uploadFile } from "~/server/storage";
+import { signUpOldAccount } from "~/test/credentials";
+import { stayInWindow } from "~/test/rate-window";
 import {
 	adminDb,
 	asMobile,
@@ -52,7 +52,7 @@ async function pngOf(background: string) {
 
 async function passwordUser() {
 	const email = `${randomUUID()}@pg-test.invalid`;
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email,
 			password: PASSWORD,

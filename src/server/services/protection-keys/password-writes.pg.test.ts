@@ -9,13 +9,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-	keyedCredential,
-	newCredential,
-	oldCredential,
-	UNUSABLE,
-	verify,
-} from "~/server/services/auth/credential";
 import { problemCode } from "~/server/api/error-formatter";
 import { adminRouter } from "~/server/api/routers/admin";
 import { authRouter } from "~/server/api/routers/auth";
@@ -28,6 +21,7 @@ import {
 	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
+import { hashToken } from "~/server/lib/tokens";
 import {
 	changeOwnPassword,
 	PasswordTriesExceededError,
@@ -35,16 +29,23 @@ import {
 	spendPasswordTry,
 } from "~/server/services/account-security.service";
 import { disableUserKeepingAnAdmin } from "~/server/services/admin-guard.service";
-import { hashToken } from "~/server/lib/tokens";
+import {
+	keyedCredential,
+	newCredential,
+	oldCredential,
+	UNUSABLE,
+	verify,
+} from "~/server/services/auth/credential";
+import { madeCredential, signsIn, signUpOldAccount } from "~/test/credentials";
 import {
 	approvedDeviceCode,
 	deviceCodeRows,
 	pollDeviceCode,
 } from "~/test/device-codes";
 import { holdCredentialLock as holdWhileWaiting } from "~/test/locks";
-import { madeCredential, signsIn } from "~/test/credentials";
-import { issueLinkFor } from "~/test/reset-links";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { stayInWindow } from "~/test/rate-window";
+import { issueLinkFor } from "~/test/reset-links";
 import { makeSession } from "~/test/trpc-test-utils";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 import {
@@ -54,7 +55,6 @@ import {
 	type SwapWriter,
 	swapCredentialHash,
 } from "./password-writes";
-import { stayInWindow } from "~/test/rate-window";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -80,12 +80,14 @@ vi.mock("~/server/lib/email-delivery", () => ({
 
 const PASSWORD = "Correct horse 1";
 const NEW_PASSWORD = "Battery staple 2";
+/** What the reset page sends for a new password, and what signs in with it after. */
+const NEW = madeCredential();
 
 type Account = { id: string; email: string };
 
 async function passwordUser(): Promise<Account> {
 	const email = `${randomUUID()}@pg-test.invalid`;
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email,
 			password: PASSWORD,
@@ -741,7 +743,7 @@ describe("resetPasswordHash lock order", () => {
 
 describe("auth.resetPassword (email reset)", () => {
 	const reset = (token: string) =>
-		publicCaller().resetPassword({ token, newPassword: NEW_PASSWORD });
+		publicCaller().resetPassword({ token, newPassword: NEW.text });
 
 	it("resets an account without keys, as before, and ends its sessions and the token", async () => {
 		const a = await passwordUser();
@@ -750,7 +752,7 @@ describe("auth.resetPassword (email reset)", () => {
 		await reset(token);
 		expect(
 			await verify({
-				password: NEW_PASSWORD,
+				password: NEW.secret,
 				hash: await storedHash(a.id),
 			}),
 		).toBe(true);
@@ -764,7 +766,7 @@ describe("auth.resetPassword (email reset)", () => {
 		await reset(token);
 		expect(
 			await verify({
-				password: NEW_PASSWORD,
+				password: NEW.secret,
 				hash: await storedHash(a.id),
 			}),
 		).toBe(true);
@@ -793,7 +795,7 @@ describe("auth.resetPassword (email reset)", () => {
 		expect(await keyRows(a.id)).toEqual({ sets: 0, wraps: 0 });
 		expect(
 			await verify({
-				password: NEW_PASSWORD,
+				password: NEW.secret,
 				hash: await storedHash(a.id),
 			}),
 		).toBe(true);
@@ -854,12 +856,12 @@ describe("auth.requestPasswordReset", () => {
 		expect(mail.sendEmail).toHaveBeenCalledTimes(1);
 		await publicCaller().resetPassword({
 			token: tokenInMail(),
-			newPassword: NEW_PASSWORD,
+			newPassword: NEW.text,
 		});
 		expect(await keyRows(a.id)).toEqual({ sets: 0, wraps: 0 });
 		expect(
 			await verify({
-				password: NEW_PASSWORD,
+				password: NEW.secret,
 				hash: await storedHash(a.id),
 			}),
 		).toBe(true);
@@ -897,7 +899,7 @@ describe("auth.requestPasswordReset", () => {
 		await expect(
 			publicCaller().resetPassword({
 				token: tokenInMail(),
-				newPassword: NEW_PASSWORD,
+				newPassword: NEW.text,
 			}),
 		).rejects.toBeInstanceOf(ProtectedPasswordError);
 		expect(await storedHash(a.id)).toBe(before);

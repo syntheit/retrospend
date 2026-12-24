@@ -8,7 +8,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { signInSecret } from "@retrospend/crypto";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { problemCode } from "~/server/api/error-formatter";
 import { adminRouter } from "~/server/api/routers/admin";
 import { authRouter } from "~/server/api/routers/auth";
@@ -49,19 +49,11 @@ vi.mock("next/headers", () => ({
 	cookies: async () => ({ get: () => undefined }),
 }));
 vi.mock("~/server/mailer", () => ({ sendEmail: vi.fn(async () => undefined) }));
-// What the web slice turns off: these tests run both ways.
-const typed = vi.hoisted(() => ({ accepted: true }));
-vi.mock("./typed-new-password", () => ({
-	acceptsTypedNewPassword: () => typed.accepted,
-}));
 
 const PASSWORD = "Correct horse 1";
 const NEW_PASSWORD = "Battery staple 2";
 const TRIES_WINDOW_MS = 15 * 60_000;
 
-beforeEach(() => {
-	typed.accepted = true;
-});
 // The rollback test of the key tables needs them empty, and a worker's database
 // outlives the file: leave no key rows behind.
 afterAll(async () => {
@@ -185,15 +177,7 @@ describe("sign-up over HTTP", () => {
 		expect(await accepts(email, PASSWORD)).toBe(false);
 	});
 
-	it("takes typed text from today's web, and the person signs in", async () => {
-		const { email, status } = await signUp(PASSWORD);
-		expect(status).toBe(200);
-		expect(formOf(await stored((await made(email))?.id ?? ""))).toBe("old");
-		expect(await signsIn(email, PASSWORD)).toBe(true);
-	});
-
-	it("creates nothing for typed text once the path is closed", async () => {
-		typed.accepted = false;
+	it("creates nothing for typed text, and asks for a reload", async () => {
 		const { email, status, text } = await signUp(PASSWORD);
 		expect(status).toBe(400);
 		expect(text).toContain("Reload the page and try again.");
@@ -272,7 +256,7 @@ describe("changing the password", () => {
 });
 
 describe("resets", () => {
-	it("the email reset stores a credential text in the new form and typed text in the old one", async () => {
+	it("the email reset stores a credential text in the new form", async () => {
 		const a = await oldAccount();
 		await publicCaller().resetPassword({
 			token: await issueLinkFor(a.id),
@@ -280,17 +264,9 @@ describe("resets", () => {
 		});
 		expect(formOf(await stored(a.id))).toBe("argon2id");
 		expect(await signsIn(a.email, NEW_PASSWORD)).toBe(true);
-		// Today's reset page, on an account that moved.
-		await publicCaller().resetPassword({
-			token: await issueLinkFor(a.id),
-			newPassword: PASSWORD,
-		});
-		expect(formOf(await stored(a.id))).toBe("old");
-		expect(await signsIn(a.email, PASSWORD)).toBe(true);
 	});
 
-	it("the email reset takes no typed text once the path is closed, and keeps the link", async () => {
-		typed.accepted = false;
+	it("the email reset takes no typed text, and keeps the link", async () => {
 		const a = await oldAccount();
 		const token = await issueLinkFor(a.id);
 		expect(

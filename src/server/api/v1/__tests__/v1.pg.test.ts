@@ -10,19 +10,20 @@ import { contract } from "@retrospend/api-contract";
 import { v1 as probe } from "@retrospend/api-contract/common";
 import { makeSignature } from "better-auth/crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { stayInWindow } from "~/test/rate-window";
 import * as z from "zod";
 import { env } from "~/env";
 import { auth } from "~/server/better-auth";
 import { pruneExpiredKeys } from "~/server/services/api-v1/idempotency.service";
+import { autoPostEnabled } from "~/server/services/recurring-auto-post";
 import { getAppSettings, updateAppSettings } from "~/server/services/settings";
+import { madeCredential } from "~/test/credentials";
 import {
 	adminDb,
 	createTestUser,
 	fixtureDb,
 	fixtureNameIndex,
 } from "~/test/pg-harness";
-import { autoPostEnabled } from "~/server/services/recurring-auto-post";
+import { stayInWindow } from "~/test/rate-window";
 import { createV1Handler, handleV1Request } from "../handler";
 import { signedIn, type V1InitialContext, v1Middleware } from "../middleware";
 import { RATE_LIMITS } from "../rate-limit";
@@ -428,7 +429,7 @@ describe("/api/v1 on Postgres", () => {
 			const signUp = await auth.api.signUpEmail({
 				body: {
 					email,
-					password: "correct horse battery",
+					password: madeCredential().text,
 					name: "Cookie",
 					username: `c${randomBytes(6).toString("hex")}`,
 				},

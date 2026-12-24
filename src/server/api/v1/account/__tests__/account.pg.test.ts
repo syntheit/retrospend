@@ -6,10 +6,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { contract, SCOPES } from "@retrospend/api-contract";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { stayInWindow } from "~/test/rate-window";
-import { auth } from "~/server/better-auth";
 import { ONLY_ADMIN_MESSAGE } from "~/server/services/account-deletion.service";
 import { deleteFile } from "~/server/storage";
+import { signUpOldAccount } from "~/test/credentials";
+import { stayInWindow } from "~/test/rate-window";
 import {
 	arsUser,
 	ref,
@@ -41,7 +41,7 @@ const a = contract.account;
 const PASSWORD = "correct horse battery";
 
 async function passwordUser(role: "USER" | "ADMIN" = "USER") {
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email: `${randomUUID()}@pg-test.invalid`,
 			password: PASSWORD,

@@ -167,13 +167,22 @@ describe("what may become a new password", () => {
 
 	it("takes typed text in the old form while the path is open, and not after", async () => {
 		expect(formOf(await newCredential(PASSWORD, "change"))).toBe("old");
-		expect(formOf(await hash(PASSWORD))).toBe("old");
 		typed.accepted = false;
 		await expect(newCredential(PASSWORD, "change")).rejects.toBeInstanceOf(
 			TypedPasswordError,
 		);
-		expect(await hash(PASSWORD)).toBe(UNUSABLE);
 		expect(formOf(await newCredential(TEXT, "change"))).toBe("argon2id");
+	});
+
+	it("takes typed text at a password change only, never at sign-up or a reset", async () => {
+		const { acceptsTypedNewPassword } = await vi.importActual<
+			typeof import("./typed-new-password")
+		>("./typed-new-password");
+		expect(
+			(["signUp", "reset", "change"] as const).filter(acceptsTypedNewPassword),
+		).toEqual(["change"]);
+		// better-auth's sign-up stores what this answers.
+		expect(await hash(PASSWORD)).toBe(UNUSABLE);
 	});
 
 	it("names typed text on a new row, and nothing else", async () => {

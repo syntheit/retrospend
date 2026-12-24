@@ -100,7 +100,7 @@ const derivedRow = ({ kdf, secret }: Credential): StoredCredential =>
 export const keyedCredential = (secret: string): StoredCredential =>
 	stored(`rs2:keys:${hashSecret(secret).toString("hex")}`);
 
-/** The old form of a typed password: today's clients (typed-new-password.ts) and the owner script. */
+/** The old form of a typed password: the phone's password change of today (typed-new-password.ts) and the owner script. */
 export const oldCredential = async (
 	password: string,
 ): Promise<StoredCredential> => stored(await hashPassword(password));
@@ -221,12 +221,8 @@ async function newRowWork(text: string): Promise<Buffer | null> {
 export async function hash(text: string): Promise<StoredCredential> {
 	const credential = parseCredentialText(text);
 	if (credential) return derivedRow(credential);
-	if (isSignInSecret(text) || looksLikeCredentialText(text)) {
-		await newRowWork(text);
-		return UNUSABLE;
-	}
-	const typed = await oldCredential(text);
-	return acceptsTypedNewPassword("signUp") ? typed : UNUSABLE;
+	await newRowWork(text);
+	return UNUSABLE;
 }
 
 /** Whether `password`, as a client sent it, signs in to the account that stores `hash`. */

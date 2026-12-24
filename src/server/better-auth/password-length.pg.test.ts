@@ -13,6 +13,7 @@ import {
 	sessionFor,
 } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
+import { signUpOldAccount } from "~/test/credentials";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -25,7 +26,7 @@ const long = (length: number) => `Aa1${"x".repeat(length - 3)}`;
 
 async function account() {
 	const email = `${randomUUID()}@pg-test.invalid`;
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email,
 			password: FIRST,
