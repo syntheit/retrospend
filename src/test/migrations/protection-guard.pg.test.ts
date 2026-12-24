@@ -279,6 +279,44 @@ describe("what must still pass", () => {
 	}, 120_000);
 });
 
+describe("an account deletion on a restored database", () => {
+	it("passes when the category goes before the expense, as the order of the constraints decides", async () => {
+		await inRolledBackTransaction(async (client) => {
+			// Cascades run in the order the constraints were made, and a restored
+			// dump makes them in another one. Made again, this one runs last.
+			const { def } = (
+				await client.query(
+					`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'expense_userId_fkey'`,
+				)
+			).rows[0];
+			await client.query(
+				`ALTER TABLE "expense" DROP CONSTRAINT "expense_userId_fkey"`,
+			);
+			await client.query(
+				`ALTER TABLE "expense" ADD CONSTRAINT "expense_userId_fkey" ${def}`,
+			);
+			await client.query(
+				`INSERT INTO "user" ("id", "name", "username", "email") VALUES ('u-gone', 'x', 'u-gone', 'u-gone@pg-test.invalid')`,
+			);
+			await client.query(
+				`INSERT INTO "category" ("id", "name", "color", "userId") VALUES ('c-gone', 'x', 'teal', 'u-gone')`,
+			);
+			await client.query(
+				`INSERT INTO "expense" ("id", "userId", "title", "amount", "currency", "date", "categoryId", "amountInUSD", "exchangeRate", "pricingSource", "updatedAt")
+				 VALUES ('e-gone', 'u-gone', 'x', 1, 'USD', now(), 'c-gone', 1, 1, 'manual', now())`,
+			);
+			await client.query(`DELETE FROM "user" WHERE "id" = 'u-gone'`);
+			expect(
+				(
+					await client.query(
+						`SELECT count(*)::int AS n FROM "expense" WHERE "id" = 'e-gone'`,
+					)
+				).rows[0].n,
+			).toBe(0);
+		});
+	});
+});
+
 describe("the rollback", () => {
 	it("takes the triggers, the functions and the check away, twice, and the migration brings them back, twice", async () => {
 		const snippet = read(`prisma/rollback/${NAME}.sql`);

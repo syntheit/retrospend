@@ -99,7 +99,7 @@ export function linkOf(model: RecordModel): [string, SealedModel] | null {
 	return link as [string, SealedModel];
 }
 
-/** Where a model's records are, or null when there can be none. */
+/** Where a model's records are. */
 async function whereOf(tx: Tx, model: RecordModel, owner: Owner): Promise<Row> {
 	if (isSealedModel(model)) return sealedWhere(sealedSpec(model), owner);
 	const link = linkOf(model);
