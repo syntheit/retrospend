@@ -182,7 +182,7 @@ describe("the client of a protected account", () => {
 		expect(asked).toHaveLength(alone.length);
 	});
 
-	it("P21: no request carries a sealed field, for every route that is sent, with every field filled in", async () => {
+	it("P21: no personal call leaves and no request carries a sealed field, for every route of the contract with every field filled in", async () => {
 		const { client, requests, sent, answers } = remote();
 		const { store } = listening();
 		answers(() => Response.json({ id: "x", rows: [], items: [] }));
@@ -192,12 +192,18 @@ describe("the client of a protected account", () => {
 			...routes.filter((r) => SERVER_PART[r.key.join(".")] === "columns"),
 		];
 		let withSealed = 0;
-		for (const route of going) {
+		for (const route of routes) {
 			const input = fullInput(route);
+			if (!going.includes(route)) {
+				await call(route.key, input, { context: {} }).catch(() => undefined);
+				continue;
+			}
 			withSealed += sealedFieldsIn(input).length > 0 ? 1 : 0;
 			await call(route.key, input, { context: {} });
-			expect(sent).toContain(route.key.join("."));
 		}
+		expect([...new Set(sent)].sort()).toEqual(
+			going.map((r) => r.key.join(".")).sort(),
+		);
 		// The four shared writes and previews, the two forgives and the settings.
 		expect(withSealed).toBe(7);
 		for (const { route, url, body } of requests) {
@@ -224,7 +230,7 @@ describe("the client of a protected account", () => {
 		expect(sent).toEqual([]);
 	});
 
-	it("P21: a sealed field of the user row never leaves, whatever comes with it", async () => {
+	it("keeps a sealed field of the user row here, whatever comes with it", async () => {
 		const fields = Object.keys(generalSettingsPatchSchema.shape);
 		expect(fields.filter((f) => SEALED_FIELDS.has(f))).toEqual([
 			"monthlyIncome",

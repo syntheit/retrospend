@@ -329,7 +329,7 @@ describe("a protected account on two phones", () => {
 		expect(await plainRows()).toEqual({});
 	}, 60_000);
 
-	it("P21: shares costs with someone who has no protection: own share, category, budget and a forgive, the same on both phones", async () => {
+	it("shares costs with someone who has no protection: own share, category, budget and a forgive, the same on both phones", async () => {
 		const one = await phone();
 		const { api } = one;
 		bodies.length = 0;

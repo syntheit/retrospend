@@ -6,7 +6,7 @@ import type { Action, PersonalStore } from "@retrospend/device-server";
 import { accountScope } from "@/data/scope";
 import { localStore } from "@/protection/local-store";
 import { type Protection, protectionState } from "@/protection/state";
-import { createAccountApi } from "./account-api";
+import { BEFORE_KNOWN, createAccountApi } from "./account-api";
 
 // The one maker of a signed-in client, with the router in it: what a protected
 // phone sends, what it answers itself, and what it does before it knows.
@@ -108,7 +108,7 @@ it("sends every route of an account without protection, and never loads the rout
 	expect([mockRouterLoads, mockBundleLoads]).toEqual([0, 0]);
 });
 
-it("P21: no personal route call leaves a protected phone, for every route of the contract", async () => {
+it("sends no phone route and no locked one of a protected account, for every route of the contract", async () => {
 	protection = "protected";
 	const { reads, writes } = openStore();
 	const call = callOn(api());
@@ -197,8 +197,19 @@ describe("before the phone has been told", () => {
 		expect(sent).toEqual(["GET /api/v1/me"]);
 	});
 
-	it("does not ask for a route the server answers anyway", async () => {
+	it("sends only the groups that say who it is without asking, and none of them has a personal route", async () => {
+		jest.spyOn(protectionState, "learn").mockResolvedValue("unprotected");
+		await codeOf(api().platform.serverInfo());
+		expect(sent).toEqual(["GET /api/v1/server-info"]);
+		sent = [];
 		await codeOf(api().currencies.list({}));
-		expect(sent).toEqual(["GET /api/v1/currencies"]);
+		expect(sent).toEqual(["GET /api/v1/me", "GET /api/v1/currencies"]);
+
+		const early = routes.filter((r) => BEFORE_KNOWN.has(r.key[0] ?? ""));
+		expect(new Set(early.map((r) => r.key[0]))).toEqual(BEFORE_KNOWN);
+		for (const route of early)
+			expect([route.key, ["phone", "locked"].includes(placeOf(route))]).toEqual(
+				[route.key, false],
+			);
 	});
 });
