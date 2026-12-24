@@ -692,7 +692,7 @@ describe("plain copies of an account found protected before its store was named"
 		const remove = store.delete;
 		store.delete = async (key) => {
 			// Longer than an opening takes.
-			await new Promise((done) => setTimeout(done, 5000));
+			if (key === COPY) await new Promise((done) => setTimeout(done, 5000));
 			await remove(key);
 		};
 		const { open: handOver } = app.localStore;
