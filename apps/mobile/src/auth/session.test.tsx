@@ -621,12 +621,17 @@ describe("a sign-out in which something cannot be cleared", () => {
 
 	it("a session the server ended still loses its token and profile, and the failure is reported", async () => {
 		const failure = new Error("damaged");
+		const other = new Error("also damaged");
 		mockForgetPush.mockRejectedValueOnce(failure);
+		mockClearChoices.mockRejectedValueOnce(other);
 		mockMe = async () => Promise.reject({ status: 401 });
 		await coldStart({ token: true, cached: true });
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
 		expect(mockKeystore.has(tokenKey(BASE))).toBe(false);
 		expect(await createReadCache(mockStore, BASE).read("me", 1)).toBeNull();
-		expect(mockRecord).toHaveBeenCalledWith("crash", failure);
+		expect(mockRecord.mock.calls).toEqual([
+			["crash", failure],
+			["crash", other],
+		]);
 	});
 });

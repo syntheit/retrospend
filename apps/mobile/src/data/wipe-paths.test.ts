@@ -1158,6 +1158,15 @@ describe("the key-value store (device-store.ts)", () => {
 			await expect(outbox.all()).rejects.toThrow("locked");
 			locked = false;
 			expect(await states(outbox)).toEqual([["a", "pending", null]]);
+			// A flush stops there too, rather than hold the entry as damaged.
+			const passing = async () => {
+				throw new Error("database is locked");
+			};
+			await expect(
+				flushOutbox({ ...outbox, markSending: passing }, async () => ({
+					status: "sent",
+				})),
+			).rejects.toThrow("locked");
 			await outbox.markSending("a");
 			expect(await states(outbox)).toEqual([["a", "sending", null]]);
 			await outbox.discard("a");
@@ -1279,9 +1288,29 @@ describe("the key-value store (device-store.ts)", () => {
 			const phone = newPhone();
 			const { store } = start(phone);
 			await store.set("outbox:1", "kept");
-			await store.set("app:probe", "");
-			phone.damage(DURABLE_FILE, "app:probe", "stuck");
-			const broken = start(phone);
+			let made = false;
+			const damaged = patched(phone, DURABLE_FILE, (driver) => {
+				let dead = false;
+				return {
+					runAsync: async (sql, params) => {
+						dead = !made && sql.startsWith("INSERT");
+						if (dead) throw new Error("SQL logic error");
+						await driver.runAsync(sql, params);
+					},
+					all: <T extends object>(
+						sql: string,
+						params?: readonly (string | number | null)[],
+					) => {
+						if (dead) throw new Error("file is not a database");
+						return driver.all<T>(sql, params);
+					},
+				};
+			});
+			damaged.deps.deleteFile = (name) => {
+				made ||= name === DURABLE_FILE;
+				return phone.deps.deleteFile(name);
+			};
+			const broken = start(damaged);
 			expect(await broken.store.keys("outbox:")).toEqual(["outbox:1"]);
 			await broken.resetBroken();
 			expect(await broken.store.keys("outbox:")).toEqual([]);
