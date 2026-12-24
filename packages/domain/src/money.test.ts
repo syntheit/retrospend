@@ -12,6 +12,7 @@ import {
 	quoteRate,
 	rateFromQuote,
 	rateFromUsdPerUnit,
+	rateLookup,
 	roundMoney,
 	toAmountString,
 	toMinorUnits,
@@ -252,5 +253,31 @@ describe("toAmountString", () => {
 		expect(toAmountString(0.000123456789, "BTC")).toBe("0.00012346");
 		expect(toAmountString(100, "BTC")).toBe("100");
 		expect(toAmountString(10, "USDT")).toBe("10");
+	});
+});
+
+describe("rateLookup", () => {
+	it("picks what pickBestRate picks from the same rows, for every date and type", () => {
+		// Two rows of one type on one day, days no type has, and unusable rates.
+		let state = 7;
+		const next = (n: number) => {
+			state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+			return (state >>> 16) % n;
+		};
+		const day = (n: number) => new Date(Date.UTC(2026, 0, 1 + n));
+		const types = ["official", "blue", "mep", "crypto", "tarjeta"];
+		for (let round = 0; round < 40; round++) {
+			const rows = Array.from({ length: next(30) }, (_, i) => ({
+				type: types[next(types.length)] as string,
+				rate: next(9) === 0 ? 0 : i + 1,
+				date: day(5 + next(20)),
+			}));
+			const lookup = rateLookup({ ARS: rows });
+			for (let n = 0; n < 30; n++)
+				for (const preferredType of [null, "blue", "mep", "none"])
+					expect(lookup("ARS", day(n), preferredType)).toEqual(
+						pickBestRate(rows, { date: day(n), preferredType }),
+					);
+		}
 	});
 });
