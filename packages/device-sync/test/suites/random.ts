@@ -299,7 +299,9 @@ async function round(
 		for (const [key, id] of created)
 			if (!left.includes(id) && !left.includes(key)) created.delete(key);
 	};
-	let release: (() => Promise<void>) | null = null;
+	let release: (() => Promise<void>) | null = null as
+		| (() => Promise<void>)
+		| null;
 	let backup = await w.pulled();
 	const events = [
 		async () => {
