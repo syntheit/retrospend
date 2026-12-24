@@ -20,6 +20,8 @@
  * merge one of the two and run again. A user whose rows collided with a
  * category created at the same moment is skipped and reported; run again.
  *
+ * Accounts with Advanced protection on are skipped and not counted.
+ *
  * Needs the app's environment: DATABASE_URL (the owner role, as the app uses),
  * BETTER_AUTH_SECRET, and DATA_MASTER_KEY or DATA_MASTER_KEY_FILE.
  *
@@ -31,15 +33,18 @@
 import { getMasterKeyring } from "../src/server/crypto/master-key";
 import { db } from "../src/server/db";
 import { backfillCategoryNameIndexes } from "../src/server/services/category-name-index.service";
+import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 
 const APPLY = process.argv.includes("--apply");
 const RECOMPUTE = process.argv.includes("--recompute");
 
 async function main() {
+	const userIds = [...(await unprotectedAmong(db))];
+	const unindexed = { nameIndex: null, userId: { in: userIds } };
 	const [missing, users] = await Promise.all([
-		db.category.count({ where: { nameIndex: null } }),
+		db.category.count({ where: unindexed }),
 		db.category.findMany({
-			where: { nameIndex: null },
+			where: unindexed,
 			distinct: ["userId"],
 			select: { userId: true },
 		}),
@@ -58,6 +63,7 @@ async function main() {
 	}
 	let done = 0;
 	const total = await backfillCategoryNameIndexes(db, masterKeyring, {
+		userIds,
 		recompute: RECOMPUTE,
 		onUser: () => {
 			done += 1;
@@ -70,7 +76,7 @@ async function main() {
 	console.log(
 		`Users skipped by a concurrent create (run again): ${total.skippedUsers}`,
 	);
-	const left = await db.category.count({ where: { nameIndex: null } });
+	const left = await db.category.count({ where: unindexed });
 	console.log(`Categories still without a name index: ${left}`);
 }
 

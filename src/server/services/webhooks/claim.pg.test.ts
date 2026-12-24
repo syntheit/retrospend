@@ -9,7 +9,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 import { CLAIM_LEASE_MS } from "./schedule";
 import { encryptSecret } from "./secret";
-import { claim, pickDue } from "./worker";
+import { pickDue } from "./pick";
+import { claim } from "./worker";
 
 const T0 = new Date("2026-10-26T15:00:00Z");
 

@@ -26,6 +26,9 @@
  * that has no rate is left alone and listed; the old rows are never changed.
  * Run `prisma migrate deploy` first (this needs the P7 migration).
  *
+ * Accounts with Advanced protection on are skipped by every mode, --rollback
+ * and --force included.
+ *
  * It runs on the app's own client (src/server/db.ts), so the old category
  * names are read and the envelope names written through the field-sealing
  * extension, never as a raw copy. After the field encryption epoch `--apply`

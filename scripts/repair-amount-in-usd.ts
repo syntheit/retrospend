@@ -7,6 +7,8 @@
  *   DATABASE_URL=... npx tsx scripts/repair-amount-in-usd.ts          # dry run
  *   DATABASE_URL=... npx tsx scripts/repair-amount-in-usd.ts --apply  # write
  *
+ * Accounts with Advanced protection on are skipped.
+ *
  * Dry run is the default. --apply runs every update in one transaction and
  * refuses to run while expense."exchangeRate" still has fewer than 6 decimals
  * (deploy the 20261021000000 migration first).
@@ -19,6 +21,7 @@ import {
 	findInconsistentExpenses,
 	type RepairFinding,
 } from "../src/server/money-repair";
+import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 import { PrismaClient } from "../generated/prisma/client";
 
 const APPLY = process.argv.includes("--apply");
@@ -117,8 +120,17 @@ async function main() {
 	console.log(`Mode: ${APPLY ? "APPLY (writes changes)" : "DRY RUN (no changes)"}`);
 	console.log("");
 
-	const [expenses, users, rates] = await Promise.all([
+	const users = await db.user.findMany({
+		select: { id: true, homeCurrency: true },
+	});
+	// A protected account's expenses are not the server's to read or change.
+	const open = await unprotectedAmong(
+		db,
+		users.map((u) => u.id),
+	);
+	const [expenses, rates] = await Promise.all([
 		db.expense.findMany({
+			where: { userId: { in: [...open] } },
 			select: {
 				id: true,
 				userId: true,
@@ -131,7 +143,6 @@ async function main() {
 				isAmortizedChild: true,
 			},
 		}),
-		db.user.findMany({ select: { id: true, homeCurrency: true } }),
 		db.exchangeRate.findMany({
 			select: { currency: true, type: true, rate: true, date: true },
 		}),

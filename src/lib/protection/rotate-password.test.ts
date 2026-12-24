@@ -183,7 +183,7 @@ function open(
 }
 
 describe("rotatePassword", () => {
-	it("proves the vector's old password, then sends a wrap the new password opens to the same account key", async () => {
+	it("P03: proves the vector's old password, then sends a wrap the new password opens to the same account key", async () => {
 		const t = setup();
 		await t.run(MASTER.password, NEXT);
 

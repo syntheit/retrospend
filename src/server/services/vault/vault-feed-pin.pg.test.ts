@@ -346,7 +346,7 @@ describe("an account without keys", () => {
 describe("a reset while protected", () => {
 	// Mutation: deleting `if (isProtected(state.protectionState)) throw`
 	// (password-writes.ts:202) lets the reset remove the keys and the rows.
-	it("is refused by the real reset: the hash, the keys, the rows and the epoch are as they were", async () => {
+	it("P05: is refused by the real reset: the hash, the keys, the rows and the epoch are as they were", async () => {
 		const a = await account("ON");
 		await adminDb.account.create({
 			data: {

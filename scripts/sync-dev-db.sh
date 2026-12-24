@@ -41,11 +41,12 @@ docker exec "$DEV_CONTAINER" psql -U "$DEV_USER" -d "$DEV_DB" \
 echo "Copying production -> dev db '$DEV_DB' (prod is read-only)..."
 
 # Plain-SQL dump with DROP-IF-EXISTS so it cleanly replaces existing dev objects,
-# piped straight into the dev container's psql.
+# piped straight into the dev container's psql. A failed COPY quotes the row it
+# stopped at, so errors print their code only.
 docker exec "$PROD_CONTAINER" sh -c \
   'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" --clean --if-exists --no-owner --no-privileges "$POSTGRES_DB"' \
 | docker exec -i "$DEV_CONTAINER" sh -c \
-  "PGPASSWORD='$DEV_PASSWORD' psql -q -v ON_ERROR_STOP=0 -U '$DEV_USER' -d '$DEV_DB'" >/dev/null
+  "PGPASSWORD='$DEV_PASSWORD' psql -q -v ON_ERROR_STOP=0 -v VERBOSITY=sqlstate -U '$DEV_USER' -d '$DEV_DB'" >/dev/null
 
 # The dump was taken with --no-privileges (keeps the restore clean), so the
 # tables came back with no grants for the app role, which the app needs for

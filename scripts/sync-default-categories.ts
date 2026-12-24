@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { db } from "../src/server/db";
 import { seedDefaultCategories } from "../src/server/services/category.service";
+import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 import { compareText } from "../src/server/services/text-order";
 
 /** One user's missing defaults, as that user, each name with its index (the sign-up write). */
@@ -10,7 +11,10 @@ export const syncUserCategories = (userId: string) =>
 async function main() {
 	console.log("Starting category sync for all users...");
 
+	// A protected account's categories are not the server's to read or change.
+	const open = await unprotectedAmong(db);
 	const users = await db.user.findMany({
+		where: { id: { in: [...open] } },
 		select: { id: true, username: true },
 	});
 

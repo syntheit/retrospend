@@ -482,7 +482,8 @@
 			"url_unreadable": "Adresse nicht lesbar",
 			"internal_error": "Serverfehler",
 			"webhook_disabled": "Webhook war aus",
-			"event_gone": "Ereignis nicht mehr gespeichert"
+			"event_gone": "Ereignis nicht mehr gespeichert",
+			"protected_account": "Erweiterter Schutz war an"
 		},
 		"edit": {
 			"title": "{name} bearbeiten",

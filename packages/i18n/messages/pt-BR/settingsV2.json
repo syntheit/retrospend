@@ -482,7 +482,8 @@
 			"url_unreadable": "Endereço ilegível",
 			"internal_error": "Erro do servidor",
 			"webhook_disabled": "O webhook estava desligado",
-			"event_gone": "Evento não é mais mantido"
+			"event_gone": "Evento não é mais mantido",
+			"protected_account": "A proteção avançada estava ativada"
 		},
 		"edit": {
 			"title": "Editar {name}",

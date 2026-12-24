@@ -2,6 +2,10 @@
 
 import { formatDistanceToNow } from "date-fns";
 import { useTranslations } from "next-intl";
+import {
+	LockedReason,
+	useProtectedAccount,
+} from "~/features/protection/protected-account";
 import { Section } from "~/components/layout/section";
 import { StatusDot } from "~/components/ui/status-dot";
 import type { StatusKind } from "~/components/ui/status-map";
@@ -41,6 +45,7 @@ function Value({ children }: { children: React.ReactNode }) {
 export function AdminOverviewStats() {
 	const t = useTranslations("admin");
 	const tp = useTranslations("adminPage");
+	const locked = useProtectedAccount();
 	const { data: workerStatus } = api.system.getWorkerStatus.useQuery(
 		undefined,
 		{ refetchInterval: 30000 },
@@ -51,7 +56,8 @@ export function AdminOverviewStats() {
 	);
 	const { data: importQueueStats } = api.importQueue.getGlobalStats.useQuery(
 		undefined,
-		{ refetchInterval: 30000 },
+		// Refused for a protected account, admin or not.
+		{ refetchInterval: 30000, enabled: !locked },
 	);
 	const { data: autoPost } = api.system.getAutoPostStatus.useQuery(undefined, {
 		refetchInterval: 60000,
@@ -134,14 +140,18 @@ export function AdminOverviewStats() {
 						{sidecarStatus?.importerAvailable ? t("enabled") : t("disabled")}
 					</Value>
 				</SettingRow>
-				<SettingRow
-					label={t("importQueue")}
-					meta={t("waiting", { count: importQueueStats?.totalQueued ?? 0 })}
-				>
-					<Value>
-						{`${importQueueStats?.currentProcessing ?? 0} / ${importQueueStats?.maxConcurrent ?? 3}`}
-					</Value>
-				</SettingRow>
+				{locked ? (
+					<SettingRow label={t("importQueue")} meta={<LockedReason />} />
+				) : (
+					<SettingRow
+						label={t("importQueue")}
+						meta={t("waiting", { count: importQueueStats?.totalQueued ?? 0 })}
+					>
+						<Value>
+							{`${importQueueStats?.currentProcessing ?? 0} / ${importQueueStats?.maxConcurrent ?? 3}`}
+						</Value>
+					</SettingRow>
+				)}
 				<SettingRow label={tp("autoPostLabel")} meta={autoPostMeta()}>
 					{autoPost && (
 						<StatusDot

@@ -1,5 +1,6 @@
 import { db } from "~/server/db";
 import { recurringItems } from "~/server/services/needs-you/activity";
+import { unprotectedAmong } from "~/server/services/protection/unprotected";
 import { resolveTimeZone } from "~/server/services/user-time-zone";
 import type { PushConfig } from "./config";
 import { enqueuePushes, type PushDraft } from "./enqueue";
@@ -18,7 +19,8 @@ import { newPushData } from "./message";
  * push on does not announce items that have been overdue for months.
  *
  * The template's name is never read: the push says that something is due,
- * and the amount when the template has a fixed one.
+ * and the amount when the template has a fixed one. A protected account's
+ * templates are not read at all.
  */
 
 const DAY_MS = 86_400_000;
@@ -28,15 +30,25 @@ export async function raiseRecurringDue(
 	config: PushConfig,
 	now = new Date(),
 ): Promise<number> {
-	const templates = await db.recurringTemplate.findMany({
-		where: {
-			isActive: true,
-			nextDueDate: {
-				gt: new Date(now.getTime() - LOOKBACK_DAYS * DAY_MS),
-				// A day ahead covers calendars east of UTC.
-				lt: new Date(now.getTime() + DAY_MS),
-			},
+	const due = {
+		isActive: true,
+		nextDueDate: {
+			gt: new Date(now.getTime() - LOOKBACK_DAYS * DAY_MS),
+			// A day ahead covers calendars east of UTC.
+			lt: new Date(now.getTime() + DAY_MS),
 		},
+	};
+	const owners = await db.recurringTemplate.findMany({
+		where: due,
+		distinct: ["userId"],
+		select: { userId: true },
+	});
+	const open = await unprotectedAmong(
+		db,
+		owners.map((o) => o.userId),
+	);
+	const templates = await db.recurringTemplate.findMany({
+		where: { ...due, userId: { in: [...open] } },
 		select: {
 			id: true,
 			userId: true,

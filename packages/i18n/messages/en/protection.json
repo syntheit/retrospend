@@ -138,5 +138,11 @@
 		"noKeys": "This server has no keys for your account.",
 		"turnOff": "Turn off protection on this phone",
 		"turnOffConfirm": "Turn off protection on this phone?"
+	},
+	"web": {
+		"title": "Your data is protected",
+		"body": "Open Retrospend on your phone to see it.",
+		"action": "Security settings",
+		"locked": "Not available while Advanced protection is on."
 	}
 }

@@ -186,6 +186,43 @@ describe("pollFeed", () => {
 		expect(found.notifications.map((n) => n.key)).toEqual(["event:3"]);
 	});
 
+	describe("when Needs you fails", () => {
+		const refusing = (code: string) => {
+			const { api } = fakeApi([
+				{ items: [event({ id: "3" })], cursor: "c3", hasMore: false },
+			]);
+			(api as { "needs-you": unknown })["needs-you"] = {
+				list: async () => {
+					throw Object.assign(new Error(code), { code, status: 403 });
+				},
+			};
+			return api;
+		};
+
+		it("still announces the events of a protected account and moves the cursor", async () => {
+			const state = createFeedState(createMemoryStore(), "s|me");
+			await state.setCursor("c2");
+			const found = await pollFeed({
+				api: refusing("protected_account"),
+				state,
+				meId: "me",
+				now: NOW,
+			});
+			expect(found.notifications.map((n) => n.key)).toEqual(["event:3"]);
+			await found.commit();
+			expect(await state.getCursor()).toBe("c3");
+		});
+
+		it("does not swallow any other refusal", async () => {
+			const state = createFeedState(createMemoryStore(), "s|me");
+			await state.setCursor("c2");
+			await expect(
+				pollFeed({ api: refusing("forbidden"), state, meId: "me", now: NOW }),
+			).rejects.toMatchObject({ code: "forbidden" });
+			expect(await state.getCursor()).toBe("c2");
+		});
+	});
+
 	it("never announces the same thing twice, and caps one run", async () => {
 		const state = createFeedState(createMemoryStore(), "s|me");
 		await state.setCursor("c0");
