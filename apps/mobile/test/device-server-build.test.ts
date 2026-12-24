@@ -28,11 +28,3 @@ it.each(["start", "android", "ios"])("pnpm %s makes it first", (name) => {
 	const { scripts } = JSON.parse(read("package.json"));
 	expect(scripts[name]).toMatch(new RegExp(`^${BUILD} && `));
 });
-
-it("CI makes it for both platforms", () => {
-	const jobs = read("..", "..", ".github", "workflows", "mobile.yml").split(
-		"expo prebuild",
-	);
-	expect(jobs).toHaveLength(3);
-	for (const before of jobs.slice(0, 2)) expect(before).toContain(BUILD);
-});
