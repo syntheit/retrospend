@@ -294,7 +294,7 @@ it.each([
 	["app_update", "Update Retrospend to continue.", "Close"],
 	[
 		"shared_budget",
-		"You're in a budget with someone else, so leave it or stop sharing it first.",
+		"A budget you share with someone can't be protected yet.",
 		"Close",
 	],
 	["failed", "Couldn't finish.", "Try again"],

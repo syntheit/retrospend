@@ -225,6 +225,16 @@ describe("after a run that ended with nobody knowing", () => {
 		expect(turnOn).toHaveBeenCalledTimes(1);
 	});
 
+	it("keeps the export and the locked list after a turn-off nobody can confirm", async () => {
+		const tree = await ended();
+		await act(async () => protectionRun.close());
+		await act(async () => protectionState.learn(doubted, { protection: "ON" }));
+		await flush();
+		expect(says(tree)).not.toMatch(NEITHER);
+		expect(json(tree)).toContain('"Export your data"');
+		expect(json(tree)).toContain('"Last sync"');
+	});
+
 	it("says neither on the Security row, which opens the page", async () => {
 		await ended();
 		await act(async () => protectionRun.close());

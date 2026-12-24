@@ -120,9 +120,7 @@ function StateRow({ known }: { known: boolean }) {
 export function ProtectionScreen() {
 	const t = useTranslations("protection");
 	const lifecycle = useLifecycle();
-	const { doubt } = useProtectionRun();
 	const known = useProtected();
-	const on = known && !doubt;
 	const newKey = useNewKey();
 	// Without the wiring there is nothing to do here: fails closed.
 	if (!lifecycle) return null;
@@ -143,11 +141,12 @@ export function ProtectionScreen() {
 								title={t("page.recoveryKey")}
 							/>
 						) : null}
-						{on ? <OnRows lifecycle={lifecycle} /> : null}
+						{/* What this phone knows, so an unconfirmed turn-off hides no export. */}
+						{known ? <OnRows lifecycle={lifecycle} /> : null}
 					</ListGroup>
 					<GroupNote>{t("enable.what.shared")}</GroupNote>
 				</Block>
-				{on ? (
+				{known ? (
 					<>
 						<SyncIssues padded />
 						<Block title={t("locked.title")}>
