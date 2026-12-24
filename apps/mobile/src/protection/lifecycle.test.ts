@@ -32,10 +32,22 @@ const SCOPE = `${BASE}|${ME}`;
 let mockPhone: ReturnType<typeof cipherFake>;
 const mockKeystore = new Map<string, string>();
 let mockHeavyLoads = 0;
+let mockOpened = 0;
+/** Stands in for a whole turn-on when a test sets it. */
+let mockSwitch: typeof OpenAccount.switchOn | null = null;
 
 jest.mock("./open-account", () => {
 	mockHeavyLoads++;
-	return jest.requireActual("./open-account");
+	const actual = jest.requireActual<typeof OpenAccount>("./open-account");
+	return {
+		...actual,
+		openAccount: (...given: Parameters<typeof actual.openAccount>) => {
+			mockOpened++;
+			return actual.openAccount(...given);
+		},
+		switchOn: (...given: Parameters<typeof actual.switchOn>) =>
+			(mockSwitch ?? actual.switchOn)(...given),
+	};
 });
 jest.mock("react-native-libsodium", () => {
 	const box: Record<string, unknown> = { __esModule: true };
@@ -425,7 +437,7 @@ describe("what closes the store", () => {
 		await until(() => isOpen(app));
 	});
 
-	it("the session's end (sign-out, another account): the engine sweep closes and deletes its file, and the unsent write stays", async () => {
+	it("the session's end (sign-out, another account): its rows leave the phone, and the unsent write stays", async () => {
 		const { app, detach } = await opened();
 		server.online = false;
 		await app.api.expenses.create({
@@ -434,49 +446,157 @@ describe("what closes the store", () => {
 			currency: "ARS",
 			date: "2026-10-06",
 		});
-		const { sweepEngineDbs } = require("@/data/engine-db/sweep");
+		const { createSqliteStore } =
+			require("@/data/sqlite-store") as typeof SqliteStore;
+		const rows = () => createSqliteStore().keys("protectedRows:");
+		expect((await rows()).length).toBeGreaterThan(0);
 		detach();
-		await sweepEngineDbs(null);
+		await until(async () => (await rows()).length === 0);
 		expect(isOpen(app)).toBe(false);
-		expect(
-			[...mockPhone.files.keys()].filter((f) => f.includes("engine")),
-		).toEqual([]);
 		const { countUnsent } = require("@retrospend/device-sync/action-log");
 		const { actionsOf } = require("./open-account") as typeof OpenAccount;
 		expect(await countUnsent(actionsOf(app.account))).toBeGreaterThan(0);
 	});
 
-	it("a background task shares the app's store, opens its own when there is none, and stays out while another context has the file", async () => {
+	it("a background task shares the app's store, opens its own when there is none, and beside an app in another context loses nothing", async () => {
 		const { app, detach } = await opened();
 		const seen: boolean[] = [];
 		const look = async () => void seen.push(isOpen(app));
-		const files = () =>
-			mockPhone.statements.filter((s) =>
-				s.includes("PRAGMA locking_mode = EXCLUSIVE"),
-			).length;
-		const before = files();
+		const before = mockOpened;
 		expect(await app.protectedAccount.inBackground(app.account, look)).toBe(
 			true,
 		);
-		expect([files() - before, isOpen(app)]).toEqual([0, true]);
+		expect([mockOpened - before, isOpen(app)]).toEqual([0, true]);
 		detach();
 		await until(() => !isOpen(app));
 		expect(await app.protectedAccount.inBackground(app.account, look)).toBe(
 			true,
 		);
-		expect([files() - before, isOpen(app)]).toEqual([1, false]);
+		expect([mockOpened - before, isOpen(app)]).toEqual([1, false]);
 		expect(seen).toEqual([true, true]);
 
-		// The app runs in a JS context of its own.
+		// The app runs in a JS context of its own, and writes while the task runs.
 		const other = startApp(server);
 		await attached(other);
 		await until(() => isOpen(other));
-		jest.spyOn(console, "warn").mockImplementation(() => undefined);
 		const task = startApp(server);
-		expect(await task.protectedAccount.inBackground(task.account, look)).toBe(
-			false,
+		const write = () =>
+			other.api.expenses.create({
+				title: "Secret tea",
+				amount: "2",
+				currency: "ARS",
+				date: "2026-10-06",
+			});
+		await Promise.all([
+			task.protectedAccount.inBackground(task.account, async () => undefined),
+			write(),
+		]);
+		await until(async () => {
+			other.again();
+			return other.protectedAccount.lifecycle.status().sync === "ok";
+		});
+		expect((await titles(other)).sort()).toEqual([
+			"Secret lunch",
+			"Secret tea",
+		]);
+	});
+});
+
+describe("the password's proof", () => {
+	const PASSWORD = "Old passphrase 1";
+	afterEach(() => {
+		mockSwitch = null;
+		jest.useRealTimers();
+	});
+
+	/** An unprotected account with keys, whose person just typed the password. */
+	async function typed() {
+		const { prepareEnable } = require("@retrospend/crypto/client");
+		const { ARGON2_FLOOR } = require("@retrospend/crypto");
+		server.protection = "OFF";
+		const app = startApp(server);
+		const { getPrimitives } = require("@/crypto/native") as typeof Native;
+		const made = await prepareEnable(
+			{ primitives: getPrimitives },
+			{ userId: ME, password: PASSWORD },
+			{ params: ARGON2_FLOOR },
 		);
-		expect(seen).toHaveLength(2);
+		const { body } = made;
+		made.wipe();
+		const set = {
+			createdAt: "2026-12-24T10:00:00.000Z",
+			version: 1,
+			kdf: body.kdf,
+		};
+		const protection = {
+			keys: async () => set,
+			openKeys: async () => ({
+				...set,
+				publicKey: body.publicKey,
+				wraps: body.wraps,
+			}),
+		};
+		await app.protectionState.learn(SCOPE, { protection: "OFF" });
+		const detach = await attached(app);
+		jest.useFakeTimers({ advanceTimers: true });
+		const type = () =>
+			app.keySlot.unlock(app.account, PASSWORD, protection as never);
+		await type();
+		return { app, detach, type, authKey: body.authKey as string };
+	}
+	const turnOn = (app: App, stop = new AbortController()) =>
+		app.protectedAccount.lifecycle.turnOn(() => undefined, stop.signal);
+	const FAILED = { ok: false, reason: "failed" } as const;
+
+	it("is there at the end of a run that takes ten minutes, works for one run, and is nowhere afterwards", async () => {
+		const { app, type, authKey } = await typed();
+		const proofs: (string | null)[] = [];
+		mockSwitch = async (_account, asked) => {
+			jest.advanceTimersByTime(10 * 60_000);
+			proofs.push(asked.authKey);
+			return FAILED;
+		};
+		expect(await turnOn(app)).toEqual(FAILED);
+		expect(await turnOn(app)).toEqual(FAILED);
+		expect(proofs).toEqual([authKey, null]);
+
+		// Typed and not used: gone a minute later.
+		await type();
+		jest.advanceTimersByTime(61_000);
+		expect(app.keySlot.takeProof(app.slot)).toBeNull();
+
+		const { inspect } =
+			jest.requireActual<typeof import("node:util")>("node:util");
+		const { readdirSync, readFileSync } =
+			jest.requireActual<typeof import("node:fs")>("node:fs");
+		const places = [
+			inspect([app.keySlot, app.protectedAccount, app.protectionState], {
+				depth: 12,
+				showHidden: true,
+			}),
+			JSON.stringify([...mockKeystore]),
+			JSON.stringify([...mockPhone.secrets.values]),
+			// The fake cipher writes what it is given.
+			...readdirSync(dir).map((f) => readFileSync(`${dir}/${f}`, "latin1")),
+		].join();
+		expect(places).toContain("retrospend.protection.keys");
+		for (const secret of [authKey, PASSWORD])
+			expect(places).not.toContain(secret);
+	});
+
+	it("is asked for again without one, and a sign-out stops the run that holds it", async () => {
+		const { app, detach } = await typed();
+		app.keySlot.takeProof(app.slot);
+		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+
+		let stopped = false;
+		mockSwitch = async (_account, { signal }) => {
+			detach();
+			stopped = signal.aborted;
+			return FAILED;
+		};
+		await turnOn(app);
+		expect(stopped).toBe(true);
 	});
 });
 
