@@ -58,14 +58,15 @@ export function pushSuite(newWorld: NewWorld) {
 		for (const action of [taxi, tea]) await a.store.report(action, error);
 		expect(told).toBe(2);
 		await a.restart();
-		expect(await a.issues()).toMatchObject(
-			[taxi, tea].map((action) => ({
+		const listed = await a.issues();
+		expect(listed).toHaveLength(2);
+		for (const action of [taxi, tea])
+			expect(listed).toContainEqual({
 				id: action.key,
 				kind: "refused",
 				action,
 				error,
-			})),
-		);
+			});
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 2 });
 		expect(await cash(w, a)).toBe("1000");
 		ok(await a.store.retry(taxi.key));
