@@ -264,12 +264,6 @@ export interface Outbox {
 	 * request leaves: its key is `${clientId}-undo-${n}`.
 	 */
 	nextUndoGeneration(clientId: string): Promise<number>;
-	/**
-	 * Sign out: the acked list goes, and so do the undo generations and the
-	 * sequence of a queue left empty. `unsent`: whether the person agreed to
-	 * lose what the server does not have.
-	 */
-	clear(unsent: "keep" | "drop"): Promise<void>;
 }
 
 const SEQ_WIDTH = 10;
@@ -782,16 +776,6 @@ export function createOutbox(
 				const n = Number((await store.get(key)) ?? "0") + 1;
 				await store.set(key, String(n));
 				return n;
-			}),
-		clear: (unsent) =>
-			serial(async () => {
-				const waiting = await keysOf(prefix);
-				const keys = await keysOf(ackedPrefix);
-				if (unsent === "drop" || waiting.length === 0)
-					keys.push(seqKey, ...waiting, ...(await keysOf(undoPrefix)));
-				await save(removed(keys), seqKey);
-				ackPulls.clear();
-				left.length = 0;
 			}),
 	};
 }

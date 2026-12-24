@@ -23,6 +23,12 @@ export function nodeDriver(path = ":memory:"): SqlDriver & {
 	raw: DatabaseSync;
 } {
 	const db = new DatabaseSync(path);
+	// A test's process dies, its machine does not: no wait for the disk.
+	try {
+		db.exec("PRAGMA synchronous = OFF");
+	} catch {
+		// Garbage: said by the first statement of whoever opened it.
+	}
 	return {
 		raw: db,
 		exec: (sql) => db.exec(sql),

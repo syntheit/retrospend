@@ -305,17 +305,6 @@ describe("acked list", () => {
 		expect(outbox.takeLeft().map((l) => l.entry.clientId)).toEqual(["e0"]);
 	});
 
-	it("clear drops both lists and the undo generations", async () => {
-		const store = createMemoryStore();
-		const outbox = createOutbox(store, "a");
-		await outbox.enqueue(create("e1", device("e1")));
-		await outbox.markSent("e1", { version: T1 });
-		await outbox.enqueue(create("e2", device("e2")));
-		await outbox.nextUndoGeneration("e1");
-		await outbox.clear("drop");
-		expect(await store.keys("")).toEqual([]);
-	});
-
 	it("keeps accounts apart", async () => {
 		const store = createMemoryStore();
 		const a = createOutbox(store, "a");

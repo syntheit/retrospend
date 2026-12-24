@@ -7,11 +7,9 @@ import {
 const { act, create } = require("react-test-renderer");
 
 const mockClear = jest.fn(async () => {});
-const mockForgetPlain = jest.fn(async () => {});
 let mockSaved: string | null = null;
 jest.mock("@/data/sqlite-store", () => ({
-	createSqliteStore: () => ({ get: async () => "x" }),
-	forgetPlainStore: () => mockForgetPlain(),
+	deviceStore: { get: async () => "x" },
 }));
 jest.mock("@/features/feedback/runtime", () => ({
 	getErrorLog: () => ({ clear: () => mockClear() }),
@@ -50,16 +48,5 @@ describe("the error log when a server is connected", () => {
 		await open("https://a.example");
 		await act(async () => value.connect("https://b.example"));
 		expect(mockClear).toHaveBeenCalledTimes(1);
-	});
-});
-
-describe("changing the server", () => {
-	it("removes the file an earlier build kept, and goes on when it cannot", async () => {
-		await open("https://a.example");
-		expect(mockForgetPlain).not.toHaveBeenCalled();
-		mockForgetPlain.mockRejectedValueOnce(new Error("in use"));
-		await act(async () => value.disconnect());
-		expect(mockForgetPlain).toHaveBeenCalledTimes(1);
-		expect(value.connection.status).toBe("none");
 	});
 });

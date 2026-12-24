@@ -22,7 +22,7 @@ jest.mock("./texts", () => ({
 }));
 
 import { apns } from "./apns";
-import { createPushControl, forgetServerPush } from "./control";
+import { createPushControl } from "./control";
 import { createEnabledStore } from "./enabled";
 import { createFeedState } from "./feed";
 
@@ -113,33 +113,19 @@ describe("push control on iOS", () => {
 	});
 });
 
-describe("push state is the account's", () => {
-	it("an ended session drops the switch and the cursor of whoever had Push on here", async () => {
+describe("a session that ended", () => {
+	it("leaves the switch, the cursor and the registration off, and asks no server", async () => {
 		const { store, enabled } = setup();
-		await enabled.set({ baseUrl: "https://s", meId: "a" });
-		const feed = createFeedState(store, "https://s|a");
+		await enabled.set({ baseUrl: "https://s", meId: "me" });
+		const feed = createFeedState(store, "https://s|me");
 		await feed.setCursor("c1");
-		await forgetServerPush(store, "https://s", null);
-		expect(await enabled.get()).toBeNull();
-		expect(await feed.getCursor()).toBeNull();
-	});
-
-	it("leaves another server's switch alone", async () => {
-		const { store, enabled } = setup();
-		await enabled.set({ baseUrl: "https://other", meId: "a" });
-		await forgetServerPush(store, "https://s", "me");
-		expect(await enabled.get()).toEqual({
-			baseUrl: "https://other",
-			meId: "a",
-		});
-	});
-
-	it("a new account on the server never inherits the last one's Push", async () => {
-		mockApns.deviceToken.mockResolvedValue(TOKEN);
-		const { control, register, enabled } = setup();
-		await enabled.set({ baseUrl: "https://s", meId: "a" });
-		await control.refresh();
-		expect(register).not.toHaveBeenCalled();
-		expect(await enabled.get()).toBeNull();
+		await store.set("push.registration.https://s|me", "{}");
+		await createPushControl({
+			store,
+			api: null,
+			who: { baseUrl: "https://s", meId: "me" },
+			sandbox: false,
+		}).disable();
+		expect(await store.keys("")).toEqual([]);
 	});
 });

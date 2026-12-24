@@ -1,3 +1,4 @@
+import type * as ExpoFiles from "expo-file-system";
 import type * as ExpoSQLite from "expo-sqlite";
 import type { SqlDriver, SqlValue } from "./driver";
 
@@ -57,4 +58,11 @@ export function deleteExpoFile(name: string): boolean {
 		// Absent already, or in use: the next open of this scope starts clean either way.
 		return false;
 	}
+}
+
+/** The names of the files in the app's database folder; none before the first database. */
+export function listExpoFiles(): string[] {
+	const { Directory } = require("expo-file-system") as typeof ExpoFiles;
+	const folder = new Directory(`file://${sqlite().defaultDatabaseDirectory}`);
+	return folder.exists ? folder.list().map((item) => item.name) : [];
 }

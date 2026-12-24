@@ -13,7 +13,7 @@ interface TestNode {
 }
 
 const mockDelete = jest.fn();
-const mockSignedOut = jest.fn(async () => true);
+const mockSignedOut = jest.fn(async () => "done");
 const mockAlert = jest.fn();
 jest.mock("@/ui/alert", () => ({
 	showAlert: (...args: unknown[]) => mockAlert(...args),
@@ -165,7 +165,7 @@ async function render() {
 beforeEach(() => {
 	for (const m of [mockDelete, mockResolve, mockForget, mockAlert])
 		m.mockReset();
-	mockSignedOut.mockReset().mockResolvedValue(true);
+	mockSignedOut.mockReset().mockResolvedValue("done");
 	mockState.current = { status: "signedIn", me: { email: "ana@example.com" } };
 	mockDelete.mockResolvedValue({ ok: true });
 	mockForget.mockResolvedValue(undefined);
@@ -198,7 +198,7 @@ describe("DeleteAccountSheet", () => {
 		const s = await render();
 		await s.remove();
 		expect(mockAlert).not.toHaveBeenCalled();
-		mockSignedOut.mockResolvedValue(false);
+		mockSignedOut.mockResolvedValue("left");
 		await s.remove();
 		expect(mockAlert).toHaveBeenCalledWith(
 			"Delete account",
@@ -249,13 +249,13 @@ describe("DeleteAccountSheet when the server refuses the call", () => {
 				refused(429, "rate_limited"),
 				"Too many tries. Wait a minute and try again.",
 			],
-			[refused(undefined), "Couldn't reach the server. Check your connection."],
+			// Nobody knows whether the server did it: no answer, one that says nothing, or one an earlier try would also get.
+			...[undefined, 500, 401, 404, 409].map((status): [unknown, string] => [
+				refused(status),
+				"The server didn't answer, so your account may or may not be deleted.",
+			]),
 			[
 				refused(400, "bad_request"),
-				"Couldn't delete the account. Check your password and try again.",
-			],
-			[
-				refused(500, "internal"),
 				"Couldn't delete the account. Check your password and try again.",
 			],
 		];

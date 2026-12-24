@@ -2,7 +2,7 @@ import { createMemoryStore, ValueDamaged } from "@/data/store";
 import {
 	clearStaleServerOnFirstRun,
 	clearStaleSession,
-	startFresh,
+	markRun,
 } from "./first-run";
 
 describe("clearStaleSession", () => {
@@ -26,15 +26,6 @@ describe("clearStaleSession", () => {
 		await expect(clearStaleSession(store, stuck)).rejects.toThrow("keystore");
 		expect(await clearStaleSession(store, async () => {})).toBe(true);
 	});
-
-	it("takes the session on the phone for nobody's once the store was wiped", async () => {
-		const store = createMemoryStore();
-		await store.set("app:first-run", "wiped");
-		const clear = jest.fn(async () => {});
-		expect(await clearStaleSession(store, clear)).toBe(true);
-		expect(clear).toHaveBeenCalledTimes(1);
-		expect(await clearStaleSession(store, clear)).toBe(false);
-	});
 });
 
 it("a marker that is there but cannot be read is not a first run: nobody is signed out", async () => {
@@ -48,7 +39,7 @@ it("a marker that is there but cannot be read is not a first run: nobody is sign
 	expect(await clearStaleSession(store, clear)).toBe(false);
 	// Nor is it written over, which would stop every sign-in.
 	const set = jest.spyOn(store, "set");
-	await startFresh(store);
+	await markRun(store);
 	expect(set).not.toHaveBeenCalled();
 	expect(await clearStaleServerOnFirstRun(store, clear)).toBe(false);
 	expect(clear).not.toHaveBeenCalled();
@@ -67,7 +58,7 @@ describe("clearStaleServerOnFirstRun", () => {
 
 	it("keeps the server once the first run is marked", async () => {
 		const store = createMemoryStore();
-		await startFresh(store);
+		await markRun(store);
 		let cleared = 0;
 		const clear = async () => {
 			cleared++;

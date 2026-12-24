@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { type CipherFake, cipherFake } from "../../test/cipherFake";
 import { nodeDriver, removeDir, tempDir } from "../../test/nodeSqlite";
-import { createDeviceStore, DURABLE_FILE } from "./device-store";
+import { fileOf, startAccount } from "../../test/storeDisk";
 import type { SqlDriver } from "./engine-db/driver";
 import { closeQuietly } from "./engine-db/open";
 import type { NewOutboxEntry, Outbox } from "./outbox";
@@ -27,13 +27,9 @@ beforeEach(() => {
 afterEach(() => removeDir(dir));
 
 /** The outbox as a new start of the app opens it. */
-const start = ({ deps }: Pick<CipherFake, "deps">) =>
+const start = async (phone: Pick<CipherFake, "deps">) =>
 	createOutbox(
-		createDeviceStore(deps, {
-			allowPlain: false,
-			process: 1,
-			report: () => undefined,
-		}).store,
+		(await startAccount(phone, SCOPE)).durable,
 		SCOPE,
 		() => new Date(T1),
 	);
@@ -54,14 +50,14 @@ async function flush(outbox: Outbox) {
 /** `entries` queued in order, with the row of one of them unable to take a write from the next start on. */
 async function withDamaged(at: number, entries: NewOutboxEntry[]) {
 	const phone = cipherFake(dir);
-	const before = start(phone);
+	const before = await start(phone);
 	for (const entry of entries) await before.enqueue(entry);
 	phone.damage(
-		DURABLE_FILE,
+		fileOf(phone, SCOPE),
 		rowOf(at, entries[at - 1]?.clientId ?? ""),
 		"stuck",
 	);
-	return { phone, outbox: start(phone) };
+	return { phone, outbox: await start(phone) };
 }
 
 describe("a row that cannot be written", () => {
@@ -75,7 +71,7 @@ describe("a row that cannot be written", () => {
 		expect((await outbox.acked()).map((e) => e.clientId)).toEqual(["a"]);
 		// Neither is sent again, in this run or the next.
 		expect(await flush(outbox)).toEqual([]);
-		expect(await flush(start(phone))).toEqual([]);
+		expect(await flush(await start(phone))).toEqual([]);
 		await outbox.discard("b");
 		expect(await outbox.all()).toEqual([]);
 	});
@@ -118,6 +114,9 @@ describe("a row that cannot be written", () => {
 		const { outbox } = await withDamaged(1, [create("a")]);
 		await flush(outbox);
 		expect(await states(outbox)).toEqual([["a", "pending", "unwritable"]]);
+		// Another phone.
+		removeDir(dir);
+		dir = tempDir();
 		const { outbox: sent } = await withDamaged(1, [
 			{ ...create("a"), attempts: 1 },
 		]);
@@ -134,7 +133,7 @@ describe("a row that cannot be written", () => {
 		await outbox.enqueue(taken as NewOutboxEntry);
 		expect(await states(outbox)).toEqual([["a", "pending", null]]);
 		expect(await flush(outbox)).toEqual(["a"]);
-		expect(await start(phone).all()).toEqual([]);
+		expect(await (await start(phone)).all()).toEqual([]);
 	});
 
 	it("nor once the same row takes a write after all", async () => {
@@ -153,14 +152,14 @@ describe("a row that cannot be written", () => {
 	it("is listed as unreadable once it cannot be read either", async () => {
 		const { phone, outbox } = await withDamaged(1, [create("a")]);
 		await flush(outbox);
-		phone.damage(DURABLE_FILE, rowOf(1, "a"), "error");
+		phone.damage(fileOf(phone, SCOPE), rowOf(1, "a"), "error");
 		expect(await states(outbox)).toEqual([["a", "conflict", "unreadable"]]);
 	});
 
 	it("is no trouble when it is the count: new entries still go last, in order", async () => {
 		const { phone } = await withDamaged(1, [create("z")]);
-		phone.damage(DURABLE_FILE, `outboxSeq:${SCOPE}`, "stuck");
-		const outbox = start(phone);
+		phone.damage(fileOf(phone, SCOPE), `outboxSeq:${SCOPE}`, "stuck");
+		const outbox = await start(phone);
 		for (const id of ["y", "x"]) await outbox.enqueue(create(id));
 		expect((await outbox.all()).map((e) => e.clientId)).toEqual([
 			"z",
@@ -175,7 +174,7 @@ describe("one change to the queue", () => {
 	/** A category, a create filed under it with two edits after it, a poster's two, and two acked writes. */
 	async function filled() {
 		const phone = cipherFake(dir);
-		const outbox = start(phone);
+		const outbox = await start(phone);
 		const poster = { origin: "poster" as const };
 		for (const entry of [
 			create("k1", booked("k1")),
@@ -193,8 +192,8 @@ describe("one change to the queue", () => {
 		return phone;
 	}
 	/** The rows of the file itself. */
-	function onDisk() {
-		const file = nodeDriver(join(dir, DURABLE_FILE));
+	function onDisk(phone: CipherFake) {
+		const file = nodeDriver(join(dir, fileOf(phone, SCOPE)));
 		const rows = file.all("SELECT key, value FROM storage ORDER BY key");
 		file.close();
 		return rows;
@@ -238,12 +237,11 @@ describe("one change to the queue", () => {
 			(o) => o.retire(["k1", "k2"]),
 			["c", "a", "b", "d", "p1", "p2", "p3"],
 		],
-		["clear", (o) => o.clear("drop"), []],
 	])(
 		"%s lands whole or not at all, whichever statement the app dies at",
 		async (_name, change, after) => {
 			const phone = await filled();
-			const before = onDisk();
+			const before = onDisk(phone);
 			let dieAt = 0;
 			for (let done = false; !done; ) {
 				dieAt += 1;
@@ -264,17 +262,19 @@ describe("one change to the queue", () => {
 						};
 					},
 				};
-				done = await change(start({ deps: dying })).then(
-					() => true,
-					() => false,
-				);
+				done = await start({ deps: dying })
+					.then(change)
+					.then(
+						() => true,
+						() => false,
+					);
 				for (const driver of open) closeQuietly(driver);
-				if (!done) expect(onDisk()).toEqual(before);
+				if (!done) expect(onDisk(phone)).toEqual(before);
 			}
 			// BEGIN, at least two rows, COMMIT.
 			expect(dieAt).toBeGreaterThan(4);
 			expect(
-				(await start(phone).all()).map(
+				(await (await start(phone)).all()).map(
 					(e) => e.clientId + (e.state === "conflict" ? "!" : ""),
 				),
 			).toEqual(after);
@@ -282,12 +282,7 @@ describe("one change to the queue", () => {
 	);
 
 	it("requeue brings back what parked with it in the same step", async () => {
-		const { deps } = await filled();
-		const { store } = createDeviceStore(deps, {
-			allowPlain: false,
-			process: 1,
-			report: () => undefined,
-		});
+		const { durable: store } = await startAccount(await filled(), SCOPE);
 		const outbox = createOutbox(store, SCOPE);
 		await outbox.markConflict("c", "conflict");
 		const parked = await states(outbox);
@@ -302,7 +297,7 @@ describe("one change to the queue", () => {
 	});
 
 	it("a rewrite keeps nothing of the old body: no sealed request, no booking", async () => {
-		const outbox = start(await filled());
+		const outbox = await start(await filled());
 		await outbox.seal("a", "ab12");
 		await outbox.rewrite(create("a"));
 		const entry = (await outbox.all()).find((e) => e.clientId === "a");
@@ -315,11 +310,7 @@ describe("what an older build left half done", () => {
 	/** A re-base stopped after it wrote the new entry in the old one's place: the edit behind it still waits for the old one. */
 	async function halfReplaced() {
 		const phone = cipherFake(dir);
-		const { store } = createDeviceStore(phone.deps, {
-			allowPlain: false,
-			process: 1,
-			report: () => undefined,
-		});
+		const { durable: store } = await startAccount(phone, SCOPE);
 		const before = createOutbox(store, SCOPE);
 		await before.enqueue(edit("u1", "e", T1));
 		await before.enqueue(edit("u2", "e", { after: "u1" }));
@@ -330,7 +321,7 @@ describe("what an older build left half done", () => {
 	}
 
 	it("is finished: the new entry goes, the edit behind it is parked", async () => {
-		const outbox = start(await halfReplaced());
+		const outbox = await start(await halfReplaced());
 		expect(await states(outbox)).toEqual([
 			["u1b", "pending", null],
 			["u2", "conflict", "expense_changed"],
@@ -340,8 +331,8 @@ describe("what an older build left half done", () => {
 
 	it("is finished although the edit behind it cannot be written", async () => {
 		const phone = await halfReplaced();
-		phone.damage(DURABLE_FILE, rowOf(2, "u2"), "stuck");
-		const outbox = start(phone);
+		phone.damage(fileOf(phone, SCOPE), rowOf(2, "u2"), "stuck");
+		const outbox = await start(phone);
 		expect(await states(outbox)).toEqual([
 			["u1b", "pending", null],
 			["u2", "pending", "unwritable"],
@@ -351,8 +342,8 @@ describe("what an older build left half done", () => {
 
 	it("is not finished by a new entry that cannot be read: the old one stays", async () => {
 		const phone = await halfReplaced();
-		phone.damage(DURABLE_FILE, rowOf(1, "u1b"));
-		expect((await states(start(phone)))[0]).toEqual([
+		phone.damage(fileOf(phone, SCOPE), rowOf(1, "u1b"));
+		expect((await states(await start(phone)))[0]).toEqual([
 			"u1",
 			"conflict",
 			"replaced:u1b",
@@ -372,30 +363,13 @@ describe("what an older build left half done", () => {
 });
 
 describe("the store's commit", () => {
-	const open = () =>
-		createDeviceStore(cipherFake(dir).deps, {
-			allowPlain: false,
-			process: 1,
-			report: () => undefined,
-		}).store;
-
-	it("refuses keys of the two files together, and writes neither", async () => {
-		const store = open();
-		await expect(
-			store.commit([
-				["outbox:1", "a"],
-				["cache:1", "b"],
-			]),
-		).rejects.toThrow("one file");
-		expect(await store.keys("outbox:")).toEqual([]);
-		expect(await store.keys("cache:")).toEqual([]);
-	});
+	const open = async () => (await startAccount(cipherFake(dir), SCOPE)).durable;
 
 	it.each([
 		["on disk", open],
-		["in memory", createMemoryStore],
+		["in memory", async () => createMemoryStore()],
 	])("sets and deletes, %s", async (_where, make) => {
-		const store = make();
+		const store = await make();
 		await store.set("a", "1");
 		await store.commit([
 			["a", null],
@@ -421,12 +395,9 @@ describe("the store's commit", () => {
 				},
 			};
 		};
-		const launch = () =>
-			createDeviceStore(
-				{ ...deps, openFile },
-				{ allowPlain: false, process: 1, report: () => undefined },
-			).store;
-		const store = launch();
+		const launch = async () =>
+			(await startAccount({ deps: { ...deps, openFile } }, SCOPE)).durable;
+		const store = await launch();
 		await store.set("a", "old");
 		room = 1;
 		await expect(
@@ -438,18 +409,14 @@ describe("the store's commit", () => {
 		room = Number.POSITIVE_INFINITY;
 		expect(await store.get("a")).toBe("old");
 		await store.set("c", "kept");
-		expect(await launch().keys("")).toEqual(["a", "c"]);
+		expect(await (await launch()).keys("")).toEqual(["a", "c"]);
 	});
 
 	it("names the damaged key, and changes nothing", async () => {
 		const phone = cipherFake(dir);
-		const { store } = createDeviceStore(phone.deps, {
-			allowPlain: false,
-			process: 1,
-			report: () => undefined,
-		});
+		const { durable: store } = await startAccount(phone, SCOPE);
 		for (const key of ["a", "b", "c"]) await store.set(key, "old");
-		phone.damage(DURABLE_FILE, "b");
+		phone.damage(fileOf(phone, SCOPE), "b");
 		await expect(
 			store.commit([
 				["a", "new"],

@@ -1,12 +1,13 @@
 import { cipherFake } from "../../test/cipherFake";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
-import { CACHE_FILE, createDeviceStore, DURABLE_FILE } from "./device-store";
+import { fileOf, startAccount } from "../../test/storeDisk";
 import { createMemoryStore, type KeyValueStore, ValueDamaged } from "./store";
 
 // `swap` and `entries` of the phone's store, on the disk and in memory. The
 // app and a background task may each have the store open in a JS context of its
 // own, so a swap has to be one step for both.
 
+const SCOPE = "https://s|u1";
 let dir: string;
 let phone: ReturnType<typeof cipherFake>;
 beforeEach(() => {
@@ -14,20 +15,15 @@ beforeEach(() => {
 	phone = cipherFake(dir);
 });
 afterEach(() => removeDir(dir));
-let process = 0;
-const start = (): KeyValueStore =>
-	createDeviceStore(phone.deps, {
-		allowPlain: false,
-		process: ++process,
-		report: () => undefined,
-	}).store;
+const start = async (): Promise<KeyValueStore> =>
+	(await startAccount(phone, SCOPE)).durable;
 
 describe.each([
 	["on the disk", start],
-	["in memory", createMemoryStore],
+	["in memory", async () => createMemoryStore()],
 ])("a store %s", (_where, make) => {
 	it("swaps a value only for the one it holds, and tells", async () => {
-		const store = make();
+		const store = await make();
 		expect(await store.swap("a", "x", "1")).toBe(false);
 		expect(await store.get("a")).toBeNull();
 		expect(await store.swap("a", null, "1")).toBe(true);
@@ -39,7 +35,7 @@ describe.each([
 	});
 
 	it("gives what a prefix holds with its values, in order, and nothing beside it", async () => {
-		const store = make();
+		const store = await make();
 		await store.commit([
 			["row:b", "2"],
 			["row:a", "1"],
@@ -58,7 +54,7 @@ describe.each([
 });
 
 it("of two contexts that take one place, one gets it and the other hears", async () => {
-	const [app, task] = [start(), start()];
+	const [app, task] = [await start(), await start()];
 	await app.set("ready", "1");
 	const took = await Promise.all([
 		app.swap("action:1", null, "app"),
@@ -72,29 +68,49 @@ it("of two contexts that take one place, one gets it and the other hears", async
 	expect(swaps).toHaveLength(2);
 });
 
-it("a protected account's rows are in the cache file, its actions in the durable one", async () => {
-	const store = start();
-	await store.commit([["protectedRows:s:record:1", "Secret lunch"]]);
-	await store.set("protected:s:action:1", "Secret taxi");
-	const held = (file: string) => {
-		const db = phone.deps.openFile(file);
-		db.exec(`PRAGMA key = "x'${phone.files.get(file)}'"`);
-		const rows = db.all<{ key: string }>("SELECT key FROM storage");
-		db.close();
-		return rows.map((r) => r.key).filter((k) => k.startsWith("protected"));
-	};
-	expect(held(CACHE_FILE)).toEqual(["protectedRows:s:record:1"]);
-	expect(held(DURABLE_FILE)).toEqual(["protected:s:action:1"]);
-});
-
-it("a damaged row does not come back cut: the cache starts over, the durable file says so", async () => {
+describe("a damaged row", () => {
 	const long = "Secret lunch ".repeat(200);
-	const store = start();
-	await store.set("protectedRows:s:record:1", long);
-	await store.set("protected:s:action:1", long);
-	phone.damage(CACHE_FILE, "protectedRows:s:record:1", "cut");
-	phone.damage(DURABLE_FILE, "protected:s:action:1", "cut");
-	const again = start();
-	expect(await again.entries("protectedRows:")).toEqual([]);
-	await expect(again.entries("protected:")).rejects.toThrow(ValueDamaged);
+
+	it("in the cache makes the file start over, empty", async () => {
+		const { cache } = await startAccount(phone, SCOPE);
+		await cache.set("row:1", long);
+		phone.damage(fileOf(phone, SCOPE, "cache"), "row:1", "cut");
+		const again = await startAccount(phone, SCOPE);
+		expect(await again.cache.entries("row:")).toEqual([]);
+	});
+
+	it.each([
+		["cut", "cut" as const],
+		["unreadable", "error" as const],
+	])(
+		"in the durable file is named by `entries` when it is %s, and the others can be read",
+		async (_what, how) => {
+			const store = await start();
+			for (const key of ["row:1", "row:2", "row:3"]) await store.set(key, long);
+			phone.damage(fileOf(phone, SCOPE), "row:2", how);
+			const again = await start();
+			await expect(again.entries("row:")).rejects.toMatchObject({
+				name: "ValueDamaged",
+				key: "row:2",
+			});
+			expect(await again.get("row:1")).toBe(long);
+			expect(await again.get("row:3")).toBe(long);
+		},
+	);
+
+	it.each(["cut", "error", "stuck"] as const)(
+		"(%s) is no other value to `swap`: it rejects like `get`, and changes nothing",
+		async (how) => {
+			await (await start()).set("row:1", long);
+			phone.damage(fileOf(phone, SCOPE), "row:1", how);
+			const store = await start();
+			// A row that only refuses a change still reads: then there is a change to refuse.
+			const froms = how === "stuck" ? [long] : [long, "other", null];
+			for (const from of froms)
+				await expect(store.swap("row:1", from, "new")).rejects.toThrow(
+					ValueDamaged,
+				);
+			expect(await store.keys("row:")).toEqual(["row:1"]);
+		},
+	);
 });

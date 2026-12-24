@@ -102,8 +102,8 @@ export function DeleteAccountSheet({
 				);
 				return;
 			}
-			// The server ends every session; what is left is clearing the phone's own.
-			const gone = await deleteAccount(async () => {
+			// Only its clear yes takes the account off this phone too.
+			const out = await deleteAccount(async () => {
 				await api.account.delete(
 					{ password: secret.secret },
 					{ context: { idempotencyKey: key.current } },
@@ -112,7 +112,7 @@ export function DeleteAccountSheet({
 				await forgetKeyed(baseUrl, email).catch(() => undefined);
 				onClose();
 			});
-			if (!gone) showAlert(t("title"), ta("signOutUnfinished"));
+			if (out === "left") showAlert(t("title"), ta("signOutUnfinished"));
 		} catch (error) {
 			const failure = deleteFailureOf(error);
 			setRefusal(
@@ -120,8 +120,8 @@ export function DeleteAccountSheet({
 					? t("onlyAdmin")
 					: failure === "rateLimited"
 						? ts("rateLimited")
-						: failure === "network"
-							? ts("network")
+						: failure === "notKnown"
+							? t("notKnown")
 							: t("error"),
 			);
 		} finally {

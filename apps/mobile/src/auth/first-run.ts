@@ -1,43 +1,38 @@
-import {
-	FIRST_RUN_KEY,
-	type KeyValueStore,
-	ValueDamaged,
-	WIPED,
-} from "@/data/store";
+import { FIRST_RUN_KEY, type KeyValueStore, ValueDamaged } from "@/data/store";
 
-// The Keychain on iOS outlives an uninstall; the SQLite store does not. A
-// phone that opens with a token and an empty store is a reinstall, and that
-// token belongs to a session the person never chose to keep: it is dropped
-// and they sign in again. The marker is written to the store on the first run.
-// A store that was wiped says so there: it keeps the server and nothing else.
+// The Keychain on iOS outlives an uninstall; the files do not. A phone that
+// opens with a token and no device file is a reinstall, and that token belongs
+// to a session the person never chose to keep: it is dropped and they sign in
+// again. The marker is written to the device file on the first run.
 
-/** The marker; one that is there and cannot be read is still a marker. */
-const markerOf = (store: Pick<KeyValueStore, "get">): Promise<string | null> =>
-	store.get(FIRST_RUN_KEY).catch((error) => {
-		if (error instanceof ValueDamaged) return "damaged";
-		throw error;
-	});
+/** Whether this install has run before; a marker that is there and cannot be read is still a marker. */
+const hasRun = (store: Pick<KeyValueStore, "get">): Promise<boolean> =>
+	store.get(FIRST_RUN_KEY).then(
+		(marker) => marker !== null,
+		(error) => {
+			if (error instanceof ValueDamaged) return true;
+			throw error;
+		},
+	);
 
 /** From here a start takes the session on the phone for the person's own. */
-export async function startFresh(store: KeyValueStore): Promise<void> {
-	const marker = await markerOf(store);
-	if (marker === null || marker === WIPED)
+export async function markRun(store: KeyValueStore): Promise<void> {
+	if (!(await hasRun(store)))
 		await store.set(FIRST_RUN_KEY, new Date().toISOString());
 }
 
 /**
- * Ends a session no person chose to keep: a reinstall's, or one that
- * outlived its store. `clearSession` drops the token and the keys; while it
- * rejects, the next start tries again. True when it did.
+ * Ends the session of an earlier install, which no person chose to keep.
+ * `clearSession` drops the token and the keys; while it rejects, the next
+ * start tries again. True when it did.
  */
 export async function clearStaleSession(
 	store: KeyValueStore,
 	clearSession: () => Promise<void>,
 ): Promise<boolean> {
-	const marker = await markerOf(store);
-	if (marker !== null && marker !== WIPED) return false;
+	if (await hasRun(store)) return false;
 	await clearSession();
-	await startFresh(store);
+	await markRun(store);
 	return true;
 }
 
@@ -51,7 +46,7 @@ export async function clearStaleServerOnFirstRun(
 	store: Pick<KeyValueStore, "get">,
 	clearServer: () => Promise<void>,
 ): Promise<boolean> {
-	if ((await markerOf(store)) !== null) return false;
+	if (await hasRun(store)) return false;
 	await clearServer();
 	return true;
 }

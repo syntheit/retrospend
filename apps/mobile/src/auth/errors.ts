@@ -45,12 +45,15 @@ export function authFailureOf(error: AuthErrorShape | null | undefined) {
 	return "unknown" as const;
 }
 
-/** Why deleting the account was refused, from the call's status and code only: the server's text is never shown. */
+/**
+ * Why the account was not deleted, from the call's status and code only: the
+ * server's text is never shown. `notKnown`: no answer, a 5xx, or one that an
+ * earlier try which went through would also get. The account may be gone.
+ */
 export type DeleteFailure =
 	| "onlyAdmin"
 	| "rateLimited"
-	| "network"
-	| "wrongPassword"
+	| "notKnown"
 	| "unknown";
 
 export function deleteFailureOf(error: unknown): DeleteFailure {
@@ -58,26 +61,10 @@ export function deleteFailureOf(error: unknown): DeleteFailure {
 		status?: unknown;
 		code?: unknown;
 	};
-	if (typeof status !== "number") return "network";
+	if (typeof status !== "number" || status >= 500) return "notKnown";
+	if ([401, 404, 409].includes(status)) return "notKnown";
 	if (status === 429) return "rateLimited";
 	// The last admin is refused as forbidden; the in-app session has the scope.
 	if (status === 403 && code === "forbidden") return "onlyAdmin";
-	if (status === 400) return "wrongPassword";
 	return "unknown";
-}
-
-/**
- * Whether the answer proves the account is still there. No answer, a 5xx and an
- * ended session (an earlier try may have done it) do not.
- */
-export function notDeleted(error: unknown): boolean {
-	const { status } = (error ?? {}) as { status?: unknown };
-	return (
-		typeof status === "number" &&
-		status >= 400 &&
-		status < 500 &&
-		status !== 401 &&
-		status !== 404 &&
-		status !== 409
-	);
 }

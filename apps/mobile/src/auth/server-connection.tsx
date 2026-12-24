@@ -11,7 +11,7 @@ import {
 	useMemo,
 	useState,
 } from "react";
-import { createSqliteStore, forgetPlainStore } from "@/data/sqlite-store";
+import { deviceStore } from "@/data/sqlite-store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { secureStore } from "@/lib/secure-store";
 import { clearStaleServerOnFirstRun } from "./first-run";
@@ -54,7 +54,7 @@ export function ServerConnectionProvider({
 				// install (a debug build) would stick. An unreadable marker keeps it.
 				const stale =
 					baseUrl !== null &&
-					(await clearStaleServerOnFirstRun(createSqliteStore(), () =>
+					(await clearStaleServerOnFirstRun(deviceStore, () =>
 						secureStore.deleteItemAsync(SERVER_URL_KEY),
 					).catch(() => false));
 				setConnection(
@@ -88,8 +88,6 @@ export function ServerConnectionProvider({
 		await getErrorLog()
 			.clear()
 			.catch(() => undefined);
-		// The file an earlier build kept belongs to the server that is left.
-		await forgetPlainStore().catch(() => undefined);
 		setConnection({ status: "none" });
 	}, []);
 
