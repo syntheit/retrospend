@@ -354,6 +354,16 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 		why: "Paths of files that must be deleted, gone with the file. Server-made names, no owner",
 		columns: cols("id store path dueAt"),
 	},
+	ProtectionReceipt: {
+		table: "protection_receipt",
+		why: "One a turn-off: a number and a random-looking tag, the proof for the person's own other phones that their rows really came back. It says nothing about the rows, and is kept as long as the account",
+		columns: cols("id userId head tag createdAt"),
+	},
+	ProtectionSharedLink: {
+		table: "protection_shared_link",
+		why: "Which shared rows had a category or envelope of the person's own when protection turned on: ids, never which one. Turning off needs it to give back a link no route would allow today, and deletes it",
+		columns: cols("userId entity rowId"),
+	},
 	ProtectionKeyWrap: {
 		table: "protection_key_wrap",
 		why: "Wrapped keys, which only the person's password or recovery key opens",

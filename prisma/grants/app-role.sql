@@ -92,6 +92,7 @@ GRANT INSERT, SELECT, UPDATE ON "payoff_plan" TO retrospend_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON "project" TO retrospend_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON "project_participant" TO retrospend_app;
 GRANT SELECT ON "protection_key_wrap" TO retrospend_app;
+GRANT SELECT ON "protection_receipt" TO retrospend_app;
 GRANT DELETE, INSERT, SELECT ON "protection_restore_row" TO retrospend_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON "push_device" TO retrospend_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON "recurring_template" TO retrospend_app;
