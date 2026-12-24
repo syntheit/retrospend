@@ -160,7 +160,7 @@ describe("turning protection on for a full account", () => {
 		await upload(phone, await exportAll(phone));
 		const rows = await openVault(phone);
 		answer = await expectBody(
-			await turnOn(phone, await digest(rows), key),
+			await turnOn(phone, await digest(rows), { key }),
 			contract.protection.turnOn,
 		);
 	}, 180_000);
@@ -271,10 +271,10 @@ describe("turning protection on for a full account", () => {
 	});
 
 	it("answers a retry of the same request again, and refuses a new one", async () => {
-		const again = await turnOn(phone, "A".repeat(43), key);
+		const again = await turnOn(phone, "A".repeat(43), { key });
 		expect(again.status).toBe(422);
 		const rows = await openVault(phone);
-		const replay = await turnOn(phone, await digest(rows), key);
+		const replay = await turnOn(phone, await digest(rows), { key });
 		expect(replay.headers.get("idempotent-replayed")).toBe("true");
 		expect(await replay.json()).toEqual(answer);
 		await expectProblem(
@@ -293,6 +293,19 @@ describe("turning protection on for a full account", () => {
 		);
 	});
 });
+
+/** Resolves once `count` other backends of this database wait for a lock. */
+async function waiting(count: number) {
+	const deadline = Date.now() + 10_000;
+	while (Date.now() < deadline) {
+		const [row] = await adminDb.$queryRaw<{ n: number }[]>`
+			SELECT count(*)::int AS n FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+		if ((row?.n ?? 0) >= count) return;
+		await new Promise((r) => setTimeout(r, 25));
+	}
+	throw new Error(`fewer than ${count} backends wait for a lock`);
+}
 
 /** A small account with keys, a category, an expense and a sealed copy of both. */
 async function small() {
@@ -354,10 +367,59 @@ describe("P36: the recovery key", () => {
 		});
 		await expectProblem(
 			await turnOn(bare.phone, bare.sealed),
-			409,
-			"protection_keys_missing",
+			404,
+			"not_found",
 		);
 		await untouched(bare.userId);
+	});
+});
+
+describe("the sign-in secret", () => {
+	const WRONG = "A".repeat(43);
+
+	it("P36: refuses a wrong one as keys/open does, and counts the try with it", async () => {
+		const s = await small();
+		await expectProblem(
+			await turnOn(s.phone, s.sealed, { authKey: WRONG }),
+			400,
+			"wrong_password",
+		);
+		for (let i = 0; i < 4; i++)
+			await expectProblem(
+				await call("/me/protection/keys/open", {
+					method: "POST",
+					headers: s.phone.headers,
+					body: { authKey: WRONG },
+				}),
+				400,
+				"wrong_password",
+			);
+		// Five tries are spent between the two routes: the right one is not read.
+		const spent = await turnOn(s.phone, s.sealed, { keepTries: true });
+		expect(spent.headers.get("retry-after")).not.toBeNull();
+		await expectProblem(spent, 429, "rate_limited");
+		await untouched(s.userId);
+	});
+
+	it("P36: refuses when the password changed between the check and the commit", async () => {
+		const s = await small();
+		const other = new Client({ connectionString: process.env.DATABASE_URL });
+		await other.connect();
+		try {
+			await other.query("BEGIN");
+			await other.query(
+				`UPDATE "account" SET "password" = 'another' WHERE "userId" = $1`,
+				[s.userId],
+			);
+			// The check reads the old hash; the commit waits for the change.
+			const answer = turnOn(s.phone, s.sealed);
+			await waiting(1);
+			await other.query("COMMIT");
+			await expectProblem(await answer, 409, "conflict");
+		} finally {
+			await other.end();
+		}
+		await untouched(s.userId);
 	});
 });
 
@@ -475,19 +537,6 @@ describe("P38: a write in flight", () => {
 	afterEach(async () => {
 		await writer.end();
 	});
-
-	/** Resolves once `count` other backends of this database wait for a lock. */
-	async function waiting(count: number) {
-		const deadline = Date.now() + 10_000;
-		while (Date.now() < deadline) {
-			const [row] = await adminDb.$queryRaw<{ n: number }[]>`
-				SELECT count(*)::int AS n FROM pg_stat_activity
-				WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-			if ((row?.n ?? 0) >= count) return;
-			await new Promise((r) => setTimeout(r, 25));
-		}
-		throw new Error(`fewer than ${count} backends wait for a lock`);
-	}
 
 	const inFlight: Record<
 		string,

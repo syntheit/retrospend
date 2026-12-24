@@ -115,7 +115,7 @@ function vaultProblem(error: VaultError) {
 }
 
 const SWITCH_PROBLEM = {
-	keys_missing: "protection_keys_missing",
+	nothing_staged: "bad_request",
 	recovery_missing: "recovery_unavailable",
 	shared_budget: "conflict",
 	wrong_state: "conflict",

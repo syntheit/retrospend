@@ -59,8 +59,14 @@ export const vaultHeadSchema = z
 
 const digestSchema = z.string().regex(KEY_TEXT);
 
+const authKeySchema = z.string().regex(KEY_TEXT).meta({
+	description:
+		"The sign-in secret you derived from your current password, base64url, 43 characters. Counted as a try, like a password change.",
+});
+
 export const turnProtectionOnSchema = z
 	.object({
+		authKey: authKeySchema,
 		head: vaultHeadSchema.meta({
 			description: "The vault's head record and the version you last wrote.",
 		}),
@@ -106,12 +112,17 @@ export const dropStagedRowsResultSchema = z
 
 export const turnProtectionOffSchema = z
 	.object({
+		authKey: authKeySchema,
 		head: vaultHeadSchema.meta({
 			description: "The vault's head record and the version you last pulled.",
 		}),
 		digest: digestSchema.meta({
 			description:
 				"The digest over every row you uploaded, computed as for turning on.",
+		}),
+		nothingToRestore: z.literal(true).optional().meta({
+			description:
+				"Send true when the account really has no rows but its settings row. Without it, a vault that holds records is not deleted for a phone that sent nothing back.",
 		}),
 	})
 	.meta({ id: "TurnProtectionOff" });
@@ -158,7 +169,7 @@ export const protectionSwitchContract = {
 			tags: TAG,
 			summary: "Turn Advanced protection on",
 			description:
-				"Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs stay readable by the server, without your own categories and envelopes. 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 protection_keys_missing without keys, 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already or you are in a budget with someone else, 501 when the server does not offer Advanced protection.",
+				"Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs stay readable by the server, without your own categories and envelopes. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already or you are in a budget with someone else, 501 when the server does not offer Advanced protection.",
 		})
 		.meta({ scope: "vault", event: "user.protection_on" })
 		.input(turnProtectionOnSchema)
@@ -196,7 +207,7 @@ export const protectionSwitchContract = {
 			tags: TAG,
 			summary: "Turn Advanced protection off",
 			description:
-				"Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, links your shared costs to your categories and envelopes again where they still exist, deletes the vault's records, signs out every other session and turns protection off. Your keys and sign-in stay as they are. 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows or cannot be stored as sent, 409 conflict when protection is off already: nothing changed in any of them. 501 when the server does not offer Advanced protection.",
+				"Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, links your shared costs to your categories and envelopes again where they still exist, deletes the vault's records, signs out every other session and turns protection off. Your keys and sign-in stay as they are. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows or cannot be stored as sent, or when only the settings row was sent back while the vault holds records and `nothingToRestore` is not set, 409 conflict when protection is off already: nothing changed in any of them. 501 when the server does not offer Advanced protection.",
 		})
 		.meta({ scope: "vault", event: "user.protection_off" })
 		.input(turnProtectionOffSchema)

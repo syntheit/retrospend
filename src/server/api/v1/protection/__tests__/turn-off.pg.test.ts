@@ -624,6 +624,31 @@ describe("P55: a turn-off that does not finish", () => {
 		}
 	});
 
+	it("P55: refuses a wrong sign-in secret, so a stolen session cannot have the vault deleted", async () => {
+		const s = await protectedSmall();
+		const vault = await vaultCount(s.userId);
+		await stage(s.phone, s.rows);
+		await expectProblem(
+			await turnOff(s.phone, s.rows, { authKey: "A".repeat(43) }),
+			400,
+			"wrong_password",
+		);
+		await stillProtected(s.userId, vault);
+	});
+
+	it("P55: refuses to delete a vault with records when no row came back, unless that is said", async () => {
+		const s = await protectedSmall();
+		const vault = await vaultCount(s.userId);
+		const settings = [s.of("User")];
+		await stage(s.phone, settings);
+		await expectProblem(await turnOff(s.phone, settings), 400, "bad_request");
+		await stillProtected(s.userId, vault);
+		expect(
+			(await turnOff(s.phone, settings, { nothingToRestore: true })).status,
+		).toBe(200);
+		expect(await vaultCount(s.userId)).toBe(0);
+	});
+
 	it("takes no plain row and no commit while protection is off", async () => {
 		const { user } = await createTestUser();
 		await addKeys(user.id);

@@ -19,6 +19,7 @@ import {
 	toHex,
 } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
+import { secretOf } from "~/server/services/protection/switch-test-support";
 import {
 	contextOf,
 	KEY,
@@ -26,7 +27,7 @@ import {
 	sealer,
 	writeOf,
 } from "~/server/services/vault/vault-test-support";
-import { openTransactionsEnded } from "~/test/pg-harness";
+import { adminDb, openTransactionsEnded } from "~/test/pg-harness";
 import { asMobile, call, expectBody } from "../../core/__tests__/harness";
 import {
 	type Page,
@@ -156,18 +157,45 @@ export async function openVault(phone: Phone): Promise<WireRecord[]> {
 	}
 }
 
+/** What a commit is sent with when a test does not say: the secret, and tries left. */
+export interface CommitOptions {
+	key?: string | true;
+	/** Another secret than the account's. */
+	authKey?: string;
+	/** Leaves the counted tries as they are; otherwise the call starts with none used. */
+	keepTries?: true;
+	nothingToRestore?: true;
+}
+
+async function commit(
+	phone: Phone,
+	path: string,
+	digestText: string,
+	options: CommitOptions,
+) {
+	if (!options.keepTries)
+		await adminDb.apiRateLimit.deleteMany({
+			where: { key: { startsWith: `pwchange:${phone.userId}` } },
+		});
+	return call(path, {
+		method: "POST",
+		headers: phone.headers,
+		body: {
+			authKey: options.authKey ?? secretOf(phone.userId),
+			head: phone.head,
+			digest: digestText,
+			...(options.nothingToRestore && { nothingToRestore: true }),
+		},
+		idempotent: options.key ?? true,
+	});
+}
+
 /** POST /me/protection/on with what this phone holds. */
 export const turnOn = (
 	phone: Phone,
 	digestText: string,
-	key: string | true = true,
-) =>
-	call("/me/protection/on", {
-		method: "POST",
-		headers: phone.headers,
-		body: { head: phone.head, digest: digestText },
-		idempotent: key,
-	});
+	options: CommitOptions = {},
+) => commit(phone, "/me/protection/on", digestText, options);
 
 /** Exports, seals, uploads, reads back and turns on. Returns the rows it opened from the vault. */
 export async function protect(phone: Phone): Promise<WireRecord[]> {
@@ -201,10 +229,8 @@ export const stagePage = (phone: Phone, rows: readonly unknown[]) =>
 	});
 
 /** POST /me/protection/off for the rows staged. */
-export const turnOff = async (phone: Phone, rows: readonly WireRecord[]) =>
-	call("/me/protection/off", {
-		method: "POST",
-		headers: phone.headers,
-		body: { head: phone.head, digest: await digest(rows) },
-		idempotent: true,
-	});
+export const turnOff = async (
+	phone: Phone,
+	rows: readonly WireRecord[],
+	options: CommitOptions = {},
+) => commit(phone, "/me/protection/off", await digest(rows), options);

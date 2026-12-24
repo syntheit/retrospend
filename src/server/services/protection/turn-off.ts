@@ -65,6 +65,24 @@ function requireOwnRows(records: readonly WireRecord[], userId: string): void {
 	}
 }
 
+/**
+ * Refuses to delete a vault that holds records for a phone that sends nothing
+ * back but the settings row every account has: a phone that could not open its
+ * vault looks like that. An account with no rows says so (`nothingToRestore`).
+ */
+async function requireRows(
+	tx: Tx,
+	staged: readonly WireRecord[],
+	headId: string,
+): Promise<void> {
+	if (staged.some((r) => r.table !== "User")) return;
+	const held = await tx.$queryRaw<{ one: number }[]>`
+		SELECT 1 AS "one" FROM "vault_record"
+		WHERE "userId" = current_setting('app.current_user_id')
+		  AND "deletedAt" IS NULL AND "id" <> ${headId} LIMIT 1`;
+	if (held.length > 0) throw new ProtectionSwitchError("nothing_staged");
+}
+
 /** The favorites whose public rate still exists; the rate sync removes old ones. */
 async function withLiveRates(
 	tx: Tx,
@@ -221,7 +239,8 @@ export async function turnProtectionOff(input: {
 }): Promise<{ signedOut: number }> {
 	const { userId, sessionId, body } = input;
 	try {
-		return await runCommit(userId, async (tx) => {
+		const proof = { authKey: body.authKey, sessionId };
+		return await runCommit(userId, proof, async (tx) => {
 			await withOwnerRole(tx, async () => {
 				await lockUser(tx, userId, "ON");
 				await lockVault(tx, userId, body.head);
@@ -229,6 +248,7 @@ export async function turnProtectionOff(input: {
 			const staged = await readStaged(tx, userId, new Date());
 			if ((await digestOf(staged)) !== body.digest)
 				throw new ProtectionSwitchError("stale");
+			if (!body.nothingToRestore) await requireRows(tx, staged, body.head.id);
 			requireOwnRows(staged, userId);
 			const records = await withLiveRates(tx, staged);
 			const [user] = only(records, "User");
