@@ -50,7 +50,7 @@ export class AmortizationService {
 
 		return amounts.map((amount, i) => ({
 			id: randomUUID(),
-			date: addMonthsClamped(startDate, i),
+			date: addMonthsClamped(startDate, i, "UTC"),
 			amount,
 			amountInUSD: amountsInUSD[i]!,
 		}));

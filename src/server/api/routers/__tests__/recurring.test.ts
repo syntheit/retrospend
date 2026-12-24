@@ -149,7 +149,7 @@ afterEach(() => {
 
 describe("month stepping", () => {
 	it("without an anchor uses the date's own day", () => {
-		const d = addMonthsClamped(local(2026, 3, 15), 1);
+		const d = addMonthsClamped(local(2026, 3, 15), 1, undefined);
 		expect([d.getMonth() + 1, d.getDate()]).toEqual([4, 15]);
 	});
 });
