@@ -212,9 +212,14 @@ export class View {
 		return row;
 	}
 
+	/** An update Prisma would send: one that names no column of the row's own is no statement, so nothing stamps it. */
 	update(m: Model, old: Row, data: Args): Row {
 		const next: Row = { ...old };
 		const named = { ...data, ...this.links(m, data) };
+		if (Object.keys(m.fields).every((name) => named[name] === undefined)) {
+			this.children(m, old, data);
+			return old;
+		}
 		for (const [name, f] of Object.entries(m.fields)) {
 			const v = named[name];
 			if (v !== undefined)
@@ -223,7 +228,7 @@ export class View {
 			if (next[name] === null && !f.optional)
 				throw invalid(`${m.name}.${name} must not be null`);
 		}
-		const kept = beforeUpdate(m, old, next);
+		const kept = beforeUpdate(m, old, next, "stamped");
 		this.replace(m, old, kept);
 		this.children(m, kept, data);
 		return kept;
@@ -315,11 +320,17 @@ export class View {
 					matching(this.table(from.name), fk.fields, fk.refs, row);
 				if (fk.onDelete === "Cascade") this.removeInto(from, kids(), held);
 				else if (fk.onDelete === "SetNull")
-					for (const kid of kids())
-						this.set(from, pkOf(from, kid), {
+					for (const kid of kids()) {
+						const nulled = {
 							...kid,
 							...Object.fromEntries(fk.fields.map((f) => [f, null])),
-						});
+						};
+						this.set(
+							from,
+							pkOf(from, kid),
+							beforeUpdate(from, kid, nulled, "unstamped"),
+						);
+					}
 				else
 					held.push(() => {
 						if (kids().length) throw foreignKeyError(from, fk);
