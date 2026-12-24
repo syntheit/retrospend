@@ -12,7 +12,6 @@ import {
 	type PosterTaskDeps,
 	posterOutboxEntry,
 	readServerAuto,
-	readProtected,
 	runPoster,
 	runPosterTask,
 } from "./poster";
@@ -29,6 +28,16 @@ jest.mock("@/data/ids", () => {
 	let n = 0;
 	return { newClientId: () => `c${n++}` };
 });
+
+const mockKeystore = new Map<string, string>();
+jest.mock("@/lib/secure-store", () => ({
+	secureStore: {
+		getItemAsync: async (k: string) => mockKeystore.get(k) ?? null,
+		setItemAsync: async (k: string, v: string) => {
+			mockKeystore.set(k, v);
+		},
+	},
+}));
 
 const STAMP = "2026-11-18T10:00:00.000Z";
 const rateRow = (id: string, day: string, unitsPerUsd: string) => ({
@@ -67,11 +76,13 @@ interface Options {
 	autoPost?: boolean;
 	/** features.autoConfirm; absent from a server before contract 1.13.0. */
 	autoConfirm?: boolean | null;
-	keys?: "none" | "keyed" | "down";
+	/** What GET /me says; absent is a server from before the field. */
+	protection?: "ON" | "OFF" | "down" | "ended";
 	now?: string;
 	confirm?: (n: number) => unknown;
 }
 
+let accounts = 0;
 async function setup(options: Options = {}) {
 	process.env.EXPO_PUBLIC_DEV_DEVICE_ENGINE = "1";
 	jest.useFakeTimers({
@@ -93,11 +104,12 @@ async function setup(options: Options = {}) {
 			confirmed: { templateUpdatedAt: ACKS[n - 1] ?? ACKS[2] },
 		};
 	});
-	const keys = jest.fn(async () => {
-		if (options.keys === "keyed") return {};
-		throw options.keys === "down"
-			? new Error("Network request failed")
-			: problem(404, "not_found");
+	const keys = jest.fn(async () => ({}));
+	const me = jest.fn(async () => {
+		if (options.protection === "down")
+			throw new Error("Network request failed");
+		if (options.protection === "ended") throw problem(401, "unauthenticated");
+		return { id: "u1", protection: options.protection };
 	});
 	const serverInfo = jest.fn(async () => ({
 		features: {
@@ -110,12 +122,14 @@ async function setup(options: Options = {}) {
 	const client = Object.assign(fake.client, {
 		recurring: { confirm },
 		protection: { keys },
-		platform: { serverInfo },
+		platform: { serverInfo, me },
 	}) as RetrospendClient;
-	const outbox = createOutbox(createMemoryStore(), "scope");
+	// An account of its own: a protection answer is kept per account.
+	accounts += 1;
+	const outbox = createOutbox(createMemoryStore(), `scope${accounts}`);
 	const engine = engineFor(client, "u1", null, undefined, outbox);
 	await engine.pull();
-	return { client, outbox, engine, confirm, keys, serverInfo, fake };
+	return { client, outbox, engine, confirm, keys, me, serverInfo, fake };
 }
 
 const open = (outbox: Outbox) => outbox.all();
@@ -296,9 +310,9 @@ describe("what stops the poster", () => {
 		expect(some).toHaveLength(1);
 	});
 
-	it("plans nothing for an account with protection keys, or one it cannot read", async () => {
-		for (const keys of ["keyed", "down"] as const) {
-			const { client, outbox, confirm } = await setup({ keys });
+	it("plans nothing for a protected account, or one the phone cannot tell about", async () => {
+		for (const protection of ["ON", "down", "ended"] as const) {
+			const { client, outbox, confirm } = await setup({ protection });
 			expect(await runPoster({ api: client, outbox })).toEqual({
 				status: "protected",
 			});
@@ -307,49 +321,23 @@ describe("what stops the poster", () => {
 		}
 	});
 
-	it("reads only a 404 on the keys as unprotected", async () => {
-		const { client, keys } = await setup();
-		expect(await readProtected(client)).toBe(false);
-		keys.mockRejectedValueOnce(problem(500, "server_error"));
-		expect(await readProtected(client)).toBe(true);
-		keys.mockResolvedValueOnce({} as never);
-		expect(await readProtected(client)).toBe(true);
+	// Keys alone do not protect an account: until protection is on its rows are
+	// plain and the phone posts for it like any other. The keys route is never
+	// asked.
+	it("posts for an account that has keys and protection off", async () => {
+		const { client, outbox, keys } = await setup({ protection: "OFF" });
+		expect(await runPoster({ api: client, outbox })).toMatchObject({
+			status: "ran",
+			queued: 1,
+		});
+		expect(keys).not.toHaveBeenCalled();
 	});
 
-	// PR0 of docs/roadmap/slice-k9-core.md (poster.ts readProtected): the phone
-	// has no state to read, so "has keys" stands for "protected". An account
-	// whose keys exist but whose protection is OFF (the state a K9-core PR2
-	// owner would read as OFF) counts as protected today, and the poster never
-	// plans for it. The me and state routes below answer OFF and must never be
-	// asked. Deleting `return true` after the keys call (or reading a state
-	// first) fails this test.
-	it("counts a keyed account as protected even when its protection state is OFF, and asks only the keys route", async () => {
-		const { client, outbox, confirm, keys, serverInfo } = await setup({
-			keys: "keyed",
-		});
-		const stateRoutes = {
-			me: jest.fn(async () => ({ protectionState: "OFF" })),
-			state: jest.fn(async () => ({ protectionState: "OFF" })),
-			status: jest.fn(async () => ({ protectionState: "OFF" })),
-		};
-		Object.assign(client.platform, { me: stateRoutes.me });
-		Object.assign(client.protection, {
-			state: stateRoutes.state,
-			status: stateRoutes.status,
-		});
-		expect(await readProtected(client)).toBe(true);
-		expect(keys).toHaveBeenCalledTimes(1);
-		keys.mockClear();
-		expect(await runPoster({ api: client, outbox })).toEqual({
-			status: "protected",
-		});
-		// One keys request in the run, after the server's auto-post setting.
-		expect(serverInfo).toHaveBeenCalled();
-		expect(keys).toHaveBeenCalledTimes(1);
-		for (const route of Object.values(stateRoutes))
-			expect(route).not.toHaveBeenCalled();
-		expect(await outbox.snapshot()).toEqual({ open: [], acked: [] });
-		expect(confirm).not.toHaveBeenCalled();
+	it("posts on the last answer kept when the server does not give one now", async () => {
+		const { client, outbox, me } = await setup({ protection: "OFF" });
+		await runPoster({ api: client, outbox });
+		me.mockRejectedValue(new Error("Network request failed"));
+		expect((await runPoster({ api: client, outbox })).status).toBe("ran");
 	});
 
 	it("posts an income template as an auto confirm with the stamp, booked row only on the device", async () => {

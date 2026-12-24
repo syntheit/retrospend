@@ -221,7 +221,8 @@ describe("the Advanced protection row", () => {
 			account: "ana@example.com",
 		});
 		expect(mockNewKeyFactory).toHaveBeenCalledWith(
-			expect.objectContaining({ userId: "me1" }),
+			// The keys it opens go to the phone's holder.
+			expect.objectContaining({ userId: "me1", adopt: expect.any(Function) }),
 			expect.anything(),
 		);
 		act(() => tap(button(tree, "Make new key")));

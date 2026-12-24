@@ -38,6 +38,13 @@ jest.mock("@/data/ids", () => {
 	return { newClientId: () => `c${n++}` };
 });
 
+jest.mock("@/lib/secure-store", () => ({
+	secureStore: {
+		getItemAsync: async () => null,
+		setItemAsync: async () => undefined,
+	},
+}));
+
 const ORIGIN = "https://money.example.test";
 const WHO = { baseUrl: ORIGIN, meId: "u1" };
 const page = (items: unknown[]) => ({
@@ -75,12 +82,8 @@ function client(gate?: Promise<void>, offline = false) {
 	});
 	const api = Object.assign(fake.client, {
 		recurring: { confirm },
-		protection: {
-			keys: async () => {
-				throw Object.assign(new Error("none"), { status: 404 });
-			},
-		},
 		platform: {
+			me: async () => ({ id: "u1", protection: "OFF" }),
 			serverInfo: async () => {
 				await gate;
 				return { features: { autoPost: true } };

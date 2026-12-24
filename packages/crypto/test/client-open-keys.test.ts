@@ -5,12 +5,12 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	ARGON2_FLOOR,
+	fromBase64Url,
 	fromHex,
 	type Primitives,
 	toBase64Url,
 	toHex,
 	unwrapKey,
-	fromBase64Url,
 	wrapKey,
 } from "../src";
 import {
@@ -101,7 +101,9 @@ const answer = (over: Partial<Answer> = {}): Answer => ({
 });
 const swapped = (role: string, change: Partial<Wrap>) =>
 	answer({
-		wraps: answer().wraps.map((w) => (w.role === role ? { ...w, ...change } : w)),
+		wraps: answer().wraps.map((w) =>
+			w.role === role ? { ...w, ...change } : w,
+		),
 	});
 
 const openAs = (given: () => unknown) =>
@@ -109,7 +111,10 @@ const openAs = (given: () => unknown) =>
 		if (authKey !== body.authKey) throw new KeyFlowError("wrongPassword");
 		return given();
 	});
-const ports = (given: () => unknown = () => answer(), kdf: Kdf | null = body.kdf) => ({
+const ports = (
+	given: () => unknown = () => answer(),
+	kdf: Kdf | null = body.kdf,
+) => ({
 	primitives: async () => p,
 	lookup: async () => ({ body: { kdf } }),
 	lookupRoute: "prelogin" as const,
@@ -249,7 +254,10 @@ describe("P07: a flow that holds the account key hands the keys over", () => {
 		let newSecret = "";
 		let kdf = body.kdf;
 		let wrapped = body.wraps.find((w) => w.role === "ak-password")?.wrapped;
-		const run = (fill: boolean, adopt = async (k: AccountKeys) => void adopted.push(k)) =>
+		const run = (
+			fill: boolean,
+			adopt = async (k: AccountKeys) => void adopted.push(k),
+		) =>
 			rotatePassword(
 				{
 					...ports(),
@@ -353,9 +361,9 @@ describe("P07: a flow that holds the account key hands the keys over", () => {
 		await calls.save(draft, typed);
 		expect(adopted).toHaveLength(1);
 		const sent = stored as unknown as EnableBody;
-		expect(toHex(adopted[0]?.collectionKeys[0]?.keyId ?? new Uint8Array())).toBe(
-			sent.wraps.find((w) => w.role === "collection-key")?.targetId,
-		);
+		expect(
+			toHex(adopted[0]?.collectionKeys[0]?.keyId ?? new Uint8Array()),
+		).toBe(sent.wraps.find((w) => w.role === "collection-key")?.targetId);
 		// The holder's copy outlives the sheet's wipe.
 		draft.wipe();
 		expect(adopted[0]?.accountKey.some((b) => b !== 0)).toBe(true);
@@ -363,7 +371,11 @@ describe("P07: a flow that holds the account key hands the keys over", () => {
 });
 
 it("P08: wiping the keys zeroes the account key and every collection key", () => {
-	const keys = openAccountKeys(p, { userId: USER, accountKey, answer: answer() });
+	const keys = openAccountKeys(p, {
+		userId: USER,
+		accountKey,
+		answer: answer(),
+	});
 	wipeAccountKeys(keys);
 	expect(
 		[keys.accountKey, ...keys.collectionKeys.map((k) => k.key)].every((b) =>

@@ -17,6 +17,7 @@ import {
 	unwrapKey,
 	wrapKey,
 } from "@retrospend/crypto";
+import type { AccountKeys } from "@retrospend/crypto/client";
 import vectors from "@retrospend/crypto/vectors/keys.vectors.json";
 import { loadWebSodium } from "@retrospend/crypto/web";
 import type { KdfLookup, RotateApi, SecretDeps } from "./sign-in-secret";
@@ -256,6 +257,54 @@ describe("rotatePassword", () => {
 		]);
 		// Still recorded as keyed.
 		expect([...r.items.values()]).toEqual(["1"]);
+	});
+
+	it("P07: asks for the wraps with the new secret once the change is done, only for an empty holder", async () => {
+		const order: string[] = [];
+		const pair = real.boxKeypair();
+		const keyId = "00112233445566778899aabbccddeeff";
+		const collection = new Uint8Array(32).fill(9);
+		const wrap = (
+			role: "private-key" | "collection-key",
+			targetId: string,
+			key: Uint8Array,
+		) => ({
+			role,
+			targetId,
+			wrapped: toBase64Url(wrapKey(real, AK, role, targetId, key)),
+		});
+		const openKeys = jest.fn(async (_body: { authKey: string }) => {
+			order.push("open");
+			return {
+				createdAt: "2026-12-24T10:00:00.000Z",
+				version: 2,
+				kdf: OLD_KDF,
+				publicKey: toBase64Url(pair.publicKey),
+				wraps: [
+					{ role: "ak-password", targetId: USER, wrapped: oldWrap() },
+					wrap("private-key", USER, pair.privateKey),
+					wrap("collection-key", keyId, collection),
+				],
+			};
+		});
+		const a = api({
+			rotate: jest.fn(async () => {
+				order.push("commit");
+				return { version: 2, signedOut: 1 };
+			}),
+		});
+		const client = { ...a.client, openKeys } as unknown as RotateApi;
+		const adopt = jest.fn(async (_keys: AccountKeys) => undefined);
+		expect(await run(rig(), client)).toEqual({ ok: true });
+		expect(openKeys).not.toHaveBeenCalled();
+		order.length = 0;
+		const r = rig();
+		expect(await run(r, client, { adopt })).toEqual({ ok: true });
+		expect(order).toEqual(["commit", "open"]);
+		expect(openKeys.mock.calls[0]?.[0]).toEqual({ authKey: NEW_SECRET });
+		const keys = adopt.mock.calls[0]?.[0];
+		expect(keys?.accountKey).toEqual(AK);
+		expect(keys?.collectionKeys[0]?.key).toEqual(collection);
 	});
 
 	it.each([
