@@ -120,12 +120,21 @@ async function recoveryAnswer() {
 	};
 }
 
-/** Says yes to everything but the lie. */
+/** An auth answer from its text: a key named __proto__ gets lost in an object. */
+const signedIn = (members: string, token?: string) =>
+	new Response(`{${members}}`, {
+		headers: {
+			"content-type": "application/json",
+			...(token && { "set-auth-token": token }),
+		},
+	});
+
+/** Says yes to everything but the lie; `page` is what it adds to an auth answer. */
 function lyingServer(
 	lie: Lie,
 	keys: Lie,
 	twoFactor = false,
-	signedIn: object = {},
+	page = "",
 ): Sent[] {
 	let enables = 0;
 	return recordFetch(async (r) => {
@@ -136,10 +145,10 @@ function lyingServer(
 				return keys();
 			case "/api/auth/sign-in/email":
 				return twoFactor
-					? { body: { twoFactorRedirect: true, ...signedIn } }
-					: { body: { user: { id: me.id }, ...signedIn }, token: "t" };
+					? signedIn(`"twoFactorRedirect": true${page}`)
+					: signedIn(`"user": {"id": "${me.id}"}${page}`, "t");
 			case "/api/auth/two-factor/verify-totp":
-				return { body: { user: { id: me.id }, ...signedIn }, token: "t" };
+				return signedIn(`"user": {"id": "${me.id}"}${page}`, "t");
 			case "/api/v1/me":
 				return meAnswer();
 			case "/api/v1/auth/recovery/begin":
@@ -236,13 +245,16 @@ describe("P56: on a phone that never saw the account, a lying server cannot get 
 	});
 
 	it("opens no page the server names in a sign-in answer, with a code or without", async () => {
-		const page = { redirect: true, url: "https://evil.example/login" };
-		for (const code of [undefined, "123456"]) {
-			newPhone();
-			lyingServer(kdf({}), NO_KEYS, code !== undefined, page);
-			await signIn(TYPED, code);
-			expect(mockOpened).not.toHaveBeenCalled();
-		}
+		const named = '"redirect": true, "url": "https://evil.example/l"';
+		// The second becomes the prototype of a copy that is made carelessly.
+		for (const page of [`, ${named}`, `, "__proto__": {${named}}`])
+			for (const code of [undefined, "123456"]) {
+				newPhone();
+				const sent = lyingServer(kdf({}), NO_KEYS, code !== undefined, page);
+				expect((await signIn(TYPED, code)).says).not.toMatch(/Couldn't/);
+				expect(sent.length).toBeGreaterThan(1);
+				expect(mockOpened).not.toHaveBeenCalled();
+			}
 	});
 
 	it("a password of 255 characters, or one that looks like a derived secret, is no different", async () => {

@@ -42,20 +42,23 @@ export interface AuthApi {
  * have), so a server could put its own page, with a password field, in front of
  * someone who just typed one. This runs before any plugin sees the answer.
  */
-function parseAnswer(text: string): unknown {
+export function parseAnswer(text: string): unknown {
 	let answer: unknown;
 	try {
-		answer = JSON.parse(text);
+		// A key named __proto__ would become the prototype of a copy, and with it
+		// the two fields taken out below.
+		answer = JSON.parse(text, (key, value) =>
+			key === "__proto__" ? undefined : value,
+		);
 	} catch {
 		return null;
 	}
-	if (typeof answer !== "object" || answer === null) return answer;
-	const {
-		redirect: _redirect,
-		url: _url,
-		...rest
-	} = answer as Record<string, unknown>;
-	return rest;
+	if (typeof answer === "object" && answer !== null) {
+		const fields = answer as Record<string, unknown>;
+		delete fields.redirect;
+		delete fields.url;
+	}
+	return answer;
 }
 
 /** How a typed password becomes the text the server checks (injected in tests). */

@@ -23,7 +23,7 @@ jest.mock("./prelogin-lookup", () => ({ preloginLookup: () => "prelogin" }));
 jest.mock("./sign-in-secret", () => ({ resolveSignInSecret: jest.fn() }));
 
 import type { PasswordUnlock } from "@retrospend/crypto/client";
-import { createAuthApi } from "./auth-api";
+import { createAuthApi, parseAnswer } from "./auth-api";
 import type { TokenStore } from "./token-store";
 
 const tokens: TokenStore = {
@@ -33,6 +33,15 @@ const tokens: TokenStore = {
 };
 
 beforeEach(() => mockSignIn.mockReset());
+
+it("an answer keeps no page to open and no prototype of the server's, at any depth", () => {
+	const page = '{"redirect": true, "url": "https://evil.example/l"}';
+	const answer = parseAnswer(
+		`{"redirect": true, "url": "x", "__proto__": ${page}, "user": {"id": "u1", "__proto__": ${page}}}`,
+	);
+	expect(JSON.stringify(answer)).toBe('{"user":{"id":"u1"}}');
+	expect(parseAnswer("not JSON")).toBeNull();
+});
 
 describe("createAuthApi signIn", () => {
 	it("sends the resolved secret instead of the typed password", async () => {

@@ -267,6 +267,7 @@ describe("what an earlier build left on the phone", () => {
 		await moved(TYPED);
 		await withOldRecord();
 		expect((await signIn(TYPED)).says).not.toMatch(FAILED);
+		expect([...mockKeystore.keys()].join()).not.toContain("_keyed_");
 		expect((await changePassword(TYPED, PLAIN)).done).toBe(true);
 		expect(paths()).toContain("/api/v1/me/password");
 

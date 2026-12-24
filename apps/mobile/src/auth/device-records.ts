@@ -17,7 +17,7 @@
 // whatever a server answers).
 //
 // Earlier builds kept `retrospend_keyed_...` by the address. Nothing reads it:
-// the keys route decides, and the record is written again.
+// the keys route decides, and the next sign-in removes it.
 import type { DeviceRecords } from "@retrospend/crypto/client";
 import { accountScope } from "@/data/scope";
 import { originOf, sha256Hex } from "@/lib/origin-key";
@@ -88,8 +88,11 @@ export function deviceRecords(
 				(email !== undefined && (await has(seenKey(baseUrl, email)))) ||
 				(userId !== undefined && (await has(sessionKey(baseUrl)))),
 			set: async () => {
-				if (email !== undefined)
+				if (email !== undefined) {
+					const address = email.trim().toLowerCase();
 					await store.setItemAsync(seenKey(baseUrl, email), "1");
+					await store.deleteItemAsync(keyOf("keyed", baseUrl, address));
+				}
 				await store.setItemAsync(sessionKey(baseUrl), "1");
 			},
 		},
