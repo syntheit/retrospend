@@ -184,7 +184,7 @@
 		"app_update": "Aktualisiere Retrospend, um fortzufahren.",
 		"failed": "Konnte nicht abgeschlossen werden.",
 		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
-		"shared_budget": "Du bist mit jemandem in einem gemeinsamen Budget, also verlasse es oder beende zuerst das Teilen."
+		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden."
 	},
 	"resume": {
 		"on": "Einschalten des erweiterten Schutzes abschließen?",

@@ -184,7 +184,7 @@
 		"app_update": "Actualiza Retrospend para continuar.",
 		"failed": "No se pudo terminar.",
 		"password": "Escribe tu contraseña actual para continuar.",
-		"shared_budget": "Estás en un presupuesto con otra persona, así que primero sal de él o deja de compartirlo."
+		"shared_budget": "Un presupuesto que compartes con alguien todavía no se puede proteger."
 	},
 	"resume": {
 		"on": "¿Terminar de activar la protección avanzada?",
