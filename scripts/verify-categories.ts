@@ -1,11 +1,16 @@
 import { db } from "../src/server/db";
+import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 import { compareText } from "../src/server/services/text-order";
 
 async function main() {
 	console.log("Verifying category counts per user...");
 
+	// A protected account's categories are not the server's to read.
+	const open = [...(await unprotectedAmong(db))];
+
 	// Get user count and category distribution
 	const userCategoryCounts = await db.category.groupBy({
+		where: { userId: { in: open } },
 		by: ["userId"],
 		_count: {
 			userId: true,
@@ -31,6 +36,7 @@ async function main() {
 	// Sample a few users' actual categories
 	console.log("\nSampling categories from first 3 users:");
 	const sampleUsers = await db.user.findMany({
+		where: { id: { in: open } },
 		select: { id: true, username: true },
 		take: 3,
 	});
@@ -52,7 +58,7 @@ async function main() {
 	}
 
 	// Check for any missing default categories
-	const totalUsers = await db.user.count();
+	const totalUsers = open.length;
 	const expectedDefaults = (await import("../src/lib/constants"))
 		.DEFAULT_CATEGORIES.length;
 

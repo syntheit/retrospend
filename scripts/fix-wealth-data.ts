@@ -24,11 +24,7 @@ async function main() {
 	console.log("----------------------------------------");
 
 	// A protected account's balances are not the server's to read or delete.
-	const users = await db.user.findMany({ select: { id: true } });
-	const open = await unprotectedAmong(
-		db,
-		users.map((u) => u.id),
-	);
+	const open = await unprotectedAmong(db);
 	const snapshots = await db.assetSnapshot.findMany({
 		include: {
 			account: {

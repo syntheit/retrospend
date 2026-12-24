@@ -2,6 +2,7 @@ import "dotenv/config";
 import { isCrypto } from "@retrospend/domain/currency-format";
 import { getBestExchangeRate } from "~/server/api/routers/shared-currency";
 import { db as prisma } from "~/server/db";
+import { unprotectedAmong } from "~/server/services/protection/unprotected";
 
 async function main() {
 	const dryRun = process.argv.includes("--dry-run");
@@ -10,8 +11,12 @@ async function main() {
 
 	console.log(`Starting wealth corruption fix. Dry run: ${dryRun}`);
 
-	// Fetch all asset accounts to know their currencies
+	// A protected account's balances are not the server's to read or change.
+	const theirs = { userId: { in: [...(await unprotectedAmong(prisma))] } };
+
+	// Fetch the asset accounts to know their currencies
 	const assets = await prisma.assetAccount.findMany({
+		where: theirs,
 		select: { id: true, currency: true },
 	});
 
@@ -28,9 +33,10 @@ async function main() {
 		}
 	}
 
-	// Fetch all snapshots
+	// Fetch their snapshots
 	console.log("Scanning asset snapshots...");
 	const snapshots = await prisma.assetSnapshot.findMany({
+		where: theirs,
 		include: {
 			account: {
 				select: { id: true, currency: true },

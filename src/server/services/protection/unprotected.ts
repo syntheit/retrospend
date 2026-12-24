@@ -2,7 +2,8 @@ import { isProtected } from "@retrospend/api-contract/protection-state";
 import type { Prisma } from "~prisma";
 
 /**
- * The ids among `userIds` whose account is unprotected (an explicit OFF), for
+ * The ids among `userIds` (left out: every account) whose account is
+ * unprotected (an explicit OFF), for
  * a batch worker that decides per event owner, or an owner script. Pass the
  * owner client or the owner transaction the caller already holds: the state is
  * not readable from the user-scoped client. An id with no user row is left
@@ -14,10 +15,10 @@ import type { Prisma } from "~prisma";
  */
 export async function unprotectedAmong(
 	tx: { user: Pick<Prisma.TransactionClient["user"], "findMany"> },
-	userIds: readonly string[],
+	userIds?: readonly string[],
 ): Promise<Set<string>> {
 	const rows = await tx.user.findMany({
-		where: { id: { in: [...new Set(userIds)] } },
+		where: userIds && { id: { in: [...new Set(userIds)] } },
 		select: { id: true, protectionState: true },
 	});
 	return new Set(

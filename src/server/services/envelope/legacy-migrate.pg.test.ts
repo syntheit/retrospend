@@ -957,6 +957,44 @@ describe("rolling a run back", () => {
 	});
 });
 
+describe("an account with Advanced protection on", () => {
+	const protect = (id: string) =>
+		adminDb.user.update({ where: { id }, data: { protectionState: "ON" } });
+	const booksOf = (userId: string) =>
+		adminDb.budgetBook.count({ where: { createdById: userId } });
+
+	it("P26: is skipped by the dry run and the apply, and the next person still moves", async () => {
+		const [on, off] = [await person(), await person()];
+		for (const p of [on, off])
+			await budget(p.user.id, { categoryId: await p.cat("Rent"), amount: 500 });
+		await protect(on.user.id);
+		const userIds = [on.user.id, off.user.id];
+		for (const apply of [false, true]) {
+			const { reports } = await migrateUsers(adminDb, { apply, userIds });
+			expect(reports.map((r) => [r.userId, r.status])).toEqual([
+				[off.user.id, "MIGRATED"],
+			]);
+		}
+		expect(await booksOf(on.user.id)).toBe(0);
+		expect(await booksOf(off.user.id)).toBe(1);
+	});
+
+	it("P26: keeps its book in a rollback, forced or not", async () => {
+		const [on, off] = [await person(), await person()];
+		const runId = `test-${randomUUID()}`;
+		for (const p of [on, off]) {
+			await budget(p.user.id, { categoryId: await p.cat("Rent"), amount: 500 });
+			await apply(p.user.id, runId);
+		}
+		await protect(on.user.id);
+		const first = await rollbackRun(adminDb, runId, { force: false });
+		expect(first).toMatchObject({ removed: [off.user.id], refused: [] });
+		const forced = await rollbackRun(adminDb, runId, { force: true });
+		expect(forced.removed).toEqual([]);
+		expect(await booksOf(on.user.id)).toBe(1);
+	});
+});
+
 describe("the expense index", () => {
 	it("exists on expense.budgetEnvelopeId", async () => {
 		const rows = await adminDb.$queryRaw<{ indexname: string }[]>`
