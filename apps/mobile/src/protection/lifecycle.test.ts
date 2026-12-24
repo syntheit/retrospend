@@ -968,6 +968,15 @@ describe("protection turned off on another phone", () => {
 		const rows = `protectedRows:${SCOPE}:record:`;
 		const before = await app.account.store.cache.keys(rows);
 		expect(before.length).toBeGreaterThan(0);
+		server.before = async (path) => {
+			if (path === "/vault/writes") throw new TypeError("offline");
+		};
+		await app.api.expenses.create({
+			title: "Secret tea",
+			amount: "1",
+			currency: "ARS",
+			date: "2026-10-06",
+		});
 		server.protection = "OFF";
 		await app.protectionState.learn(SCOPE, { protection: "OFF" });
 		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
@@ -980,6 +989,8 @@ describe("protection turned off on another phone", () => {
 					new AbortController().signal,
 				),
 			).toEqual({ ok: false, reason: "server_incomplete" });
+			// Not even a change nobody else has: it may build on rows the server lost.
+			expect(server.requests).not.toContain("POST /expenses");
 		} finally {
 			global.fetch = real;
 		}
@@ -1083,6 +1094,28 @@ describe("the password's proof", () => {
 		};
 		await turnOn(app);
 		expect(stopped).toBe(true);
+	});
+
+	it("how it ended is there before the store opens again, and the app stays on the screen all the while", async () => {
+		const { app } = await typed();
+		mockSwitch = async () => ({ ok: true });
+		let goOn = () => {};
+		const pulled = new Promise<void>((done) => {
+			goOn = done;
+		});
+		server.before = async (path) => {
+			if (path === "/vault/changes") await pulled;
+		};
+		const covered: boolean[] = [];
+		const { isOpening, subscribe } = app.protectedAccount;
+		subscribe(() => covered.push(isOpening(app.account)));
+		expect(await turnOn(app)).toEqual({ ok: true });
+		expect(isOpen(app)).toBe(false);
+		expect(isOpening(app.account)).toBe(false);
+		goOn();
+		await until(() => isOpen(app));
+		expect(covered.length).toBeGreaterThan(0);
+		expect(covered).not.toContain(true);
 	});
 
 	it("while a switch runs a background task ends at once, with nothing opened", async () => {
