@@ -3,6 +3,7 @@
 // the server went back, and what there is to say of it.
 import type { Core } from "./core";
 import { type Held, isApart, type Merged } from "./held";
+import { fromVault, VaultFailure } from "./network";
 import type { Pulled } from "./pull";
 import { openWire, type Payload } from "./records";
 import type { RecordProblem } from "./types";
@@ -82,20 +83,34 @@ export function createJudge(core: Core) {
 		const kind = held.problems.get(idOfHead())?.kind;
 		return kind === "withheld" || kind === "older";
 	};
-	/** The head the last whole pull did not add up to. */
-	let wrongHead: string | null = null;
+	/** The last whole pull that did not add up: the head it had, and where it ended. */
+	let wrong: { head: string; cursor: string } | null = null;
 	/**
 	 * Whether two looks at the whole vault, however far apart, found the same
 	 * head and records that do not add up to it. An upload between two pages
 	 * does that once; the next look then has its head, or none while the feed is
 	 * behind.
 	 */
-	function isProven(pages: Pulled, { given }: Merged): boolean {
-		if (!pages.whole || !given) return false;
-		const name = `${given.version}:${core.print(given.payload)}`;
-		const isSame = wrongHead === name;
-		wrongHead = name;
+	function isProven({ whole, cursor }: Pulled, { given }: Merged): boolean {
+		if (!whole || !given) return false;
+		const head = `${given.version}:${core.print(given.payload)}`;
+		const isSame = wrong?.head === head;
+		wrong = { head, cursor };
 		return isSame;
+	}
+	/**
+	 * After a second look: a server restored since the first one can have the
+	 * same head again, and proves nothing. It no longer knows the first one's end.
+	 */
+	async function checkFirstLook({ whole }: Pulled): Promise<void> {
+		const cursor = whole && wrong?.cursor;
+		if (!cursor) return;
+		try {
+			await fromVault(() => core.host.vault.changes({ cursor, limit: 1 }));
+		} catch (error) {
+			if (!(error instanceof VaultFailure && error.startOver)) throw error;
+			wrong = null;
+		}
 	}
 
 	/** What to say of each record this pull is about, null taking back what was said. */
@@ -115,5 +130,14 @@ export function createJudge(core: Core) {
 		return found;
 	}
 
-	return { isBehind, merge, judge, wentBack, accused, isProven, findings };
+	return {
+		isBehind,
+		merge,
+		judge,
+		wentBack,
+		accused,
+		isProven,
+		checkFirstLook,
+		findings,
+	};
 }

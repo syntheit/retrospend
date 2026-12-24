@@ -47,8 +47,9 @@ export function createSync(core: Core) {
 	const { prepare } = createPrepare(core);
 	const { adopt, keepLostUnder } = createRestore(core);
 	const period = createPeriod(core);
+	const judging = createJudge(core);
 	const { isBehind, merge, judge, wentBack, accused, isProven, findings } =
-		createJudge(core);
+		judging;
 
 	/** A step that changes a store: only while no other opener took over. */
 	const hold = <T>(work: () => Promise<T>): Promise<T> =>
@@ -267,6 +268,7 @@ export function createSync(core: Core) {
 				});
 			const pages = await pullPages(host, from, complete ? undefined : store);
 			doubts.fromStart = false;
+			await judging.checkFirstLook(pages);
 			const next = await hold(() => turn(pages, doubts, count));
 			if (next === "again") {
 				await host.sleep(waitAfter(doubts.tries));

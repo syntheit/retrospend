@@ -288,6 +288,42 @@ export function doubtSuite(newWorld: NewWorld) {
 		expect(await titles(a)).toEqual(["Dinner"]);
 	});
 
+	it("a server restored between two looks at it is not accused, though both met an upload halfway under the same head", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const all = await w.pulled();
+		const ends = [
+			headId(p, w.keys),
+			recordId(p, w.keys, "Expense", w.id.lunch),
+		];
+		const [first, last] = ends.map((id) => all.filter((r) => r.id === id));
+		const rest = all.filter((r) => !ends.includes(r.id));
+		const backup = [...(first ?? []), ...rest, ...(last ?? [])];
+		let release: (() => Promise<void>) | undefined;
+		for (let look = 0; look < 3; look++) {
+			await w.restore(backup);
+			// Another phone each time, with nothing of its own to send again.
+			const b = await w.fresh();
+			let isMet = false;
+			a.faults.changes = async (q) => {
+				const page = await w.vault.changes(q);
+				if (!isMet && page.hasMore) {
+					isMet = true;
+					release = await w.backend.hold();
+					ok(await b.do("expenses.update", lunch(w, `Dinner ${look}`)));
+					await b.sync();
+				}
+				return page;
+			};
+			await a.sync();
+			expect(isMet).toBe(true);
+			expect(await a.issues(), `look ${look}`).toEqual([]);
+			await release?.();
+		}
+		a.faults.changes = undefined;
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+	});
+
 	it("keeping a lost record writes nothing over a head this phone cannot read", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
