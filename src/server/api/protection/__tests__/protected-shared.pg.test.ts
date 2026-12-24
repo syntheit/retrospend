@@ -172,22 +172,22 @@ describe("P32: shared costs of a protected account", () => {
 		splitWith: [ref(me), ref(bob)],
 		...extra,
 	});
-	/** Bob's own expense of 30.00 split with Ann, filed under his category. */
-	const bobsDinner = async () =>
+	/** Someone's own expense of 30.00 split with Ann, filed under a category of theirs. */
+	const theirDinner = async (payer: string, categoryId?: string) =>
 		(
 			await fixtureDb.sharedTransaction.create({
 				data: {
-					description: "Bob's dinner",
+					description: "Their dinner",
 					amount: "30",
 					currency: "USD",
 					date: new Date("2026-10-06T12:00:00Z"),
-					categoryId: bobCategory,
+					categoryId,
 					paidByType: "user",
-					paidById: bob,
+					paidById: payer,
 					createdByType: "user",
-					createdById: bob,
+					createdById: payer,
 					splitParticipants: {
-						create: [me, bob].map((id) => ({
+						create: [me, payer].map((id) => ({
 							participantType: "user" as const,
 							participantId: id,
 							shareAmount: "15",
@@ -235,9 +235,12 @@ describe("P32: shared costs of a protected account", () => {
 		await ann("POST", "/shared-expenses/undo", { token: gone.undo });
 		expect((await ann("GET", path)).amount.minor).toBe(3000);
 
-		const theirs = `/shared-expenses/${await bobsDinner()}`;
+		const bobs = `/shared-expenses/${await theirDinner(bob, bobCategory)}`;
 		// Bob's category stays visible on his split, as before.
-		expect((await ann("GET", theirs)).category?.name).toBe("Bob's food");
+		expect((await ann("GET", bobs)).category?.name).toBe("Bob's food");
+		// Someone she shares nothing else with, so nothing settles against it.
+		const carl = (await createTestUser()).user.id;
+		const theirs = `/shared-expenses/${await theirDinner(carl)}`;
 		await ann("POST", `${theirs}/accept/preview`);
 		const accepted = await ann("POST", `${theirs}/accept`);
 		await ann("POST", "/shared-expenses/undo", { token: accepted.undo });
@@ -289,7 +292,7 @@ describe("P32: shared costs of a protected account", () => {
 		);
 		const { people } = await ann("GET", "/people");
 		expect(
-			people.find((p: Body) => p.key === `user:${carl}`)?.net,
+			people.find((p: Body) => p.person.key === `user:${carl}`)?.net,
 		).toEqual({ minor: 1500, currency: "USD" });
 		expect((await ann("GET", `/people/user/${carl}`)).net).toEqual({
 			minor: 1500,

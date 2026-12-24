@@ -484,7 +484,9 @@ describe("auto-finalize of a payment pending for more than 7 days", () => {
 		expect((await state(id)).header.status).toBe("FINALIZED");
 	});
 
-	it("leaves a payment to a protected payee pending, and still finalizes one from a protected payer", async () => {
+	it("finalizes a payment to a protected payee, and one from a protected payer", async () => {
+		// Shared data: what the runner reads for a protected payee is checked in
+		// api/protection/__tests__/protected-shared.pg.test.ts.
 		const toProtected = await pair(false);
 		const fromProtected = await pair(false);
 		const on = (id: string) =>
@@ -494,14 +496,12 @@ describe("auto-finalize of a payment pending for more than 7 days", () => {
 			});
 		await on(toProtected.payee.user.id);
 		await on(fromProtected.payer.user.id);
-		const kept = await pay(toProtected, "10000");
-		const done = await pay(fromProtected, "10000");
-		// Only the payer-protected payment finalizes; an earlier test leaves an over-claim.
-		expect((await sweepStalePayments(NOW)).finalized).toBe(1);
-		const pending = await state(kept);
-		expect(pending.header.status).toBe("PROPOSED");
-		expect(pending.rows.map((r) => r.status)).toEqual(["PROPOSED"]);
-		expect(await settledEntries(kept)).toHaveLength(0);
-		expect((await state(done)).header.status).toBe("FINALIZED");
+		const payments = [
+			await pay(toProtected, "10000"),
+			await pay(fromProtected, "10000"),
+		];
+		expect((await sweepStalePayments(NOW)).finalized).toBe(2);
+		for (const id of payments)
+			expect((await state(id)).header.status).toBe("FINALIZED");
 	});
 });
