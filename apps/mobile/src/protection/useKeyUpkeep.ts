@@ -25,7 +25,7 @@ export function useKeyUpkeep(
 	api: RetrospendClient | null,
 ): void {
 	useEffect(() => {
-		if (status === "loading" || status === "notReady") return;
+		if (status === "loading") return;
 		if (status === "signedOut") {
 			void keySlot.keepOnly(null);
 			return;
