@@ -53,7 +53,7 @@ describe("openapi.json", () => {
 		const syncPaths = Object.keys(doc.paths).filter((path) =>
 			path.startsWith("/sync/"),
 		);
-		const snapshots = ["/sync/settings", "/sync/shares"];
+		const snapshots = ["/sync/settings", "/sync/shared-rows", "/sync/shares"];
 		const cursorPaths = syncPaths.filter((path) => !snapshots.includes(path));
 		expect(cursorPaths).toHaveLength(21);
 		expect(syncPaths.filter((path) => snapshots.includes(path)).sort()).toEqual(

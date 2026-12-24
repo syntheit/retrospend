@@ -16,6 +16,12 @@ import {
 	DROPPED_TABLES,
 	KEPT_TABLES,
 } from "@retrospend/api-contract/protection-inventory-plain";
+import {
+	nullColumnsOf,
+	readColumnsOf,
+	SHARED_ROW_MODELS,
+	sharedRowSpec,
+} from "@retrospend/api-contract/protection-shared-rows";
 import { describe, expect, it } from "vitest";
 import { readSchema, type SchemaModel } from "~/test/prisma-schema";
 
@@ -175,6 +181,40 @@ describe("P09: the protection inventory", () => {
 		for (const why of reasons) {
 			expect(why.length).toBeGreaterThan(12);
 			expect(why).not.toContain("\u2014");
+		}
+	});
+
+	it("P32: the shared rows place every column of their tables once: sent, own or null", () => {
+		for (const name of SHARED_ROW_MODELS) {
+			const model = schema.find((m) => m.name === name) as SchemaModel;
+			expect(Object.hasOwn(KEPT_TABLES, name), name).toBe(true);
+			expect(
+				[...readColumnsOf(name), ...nullColumnsOf(name)].sort(),
+				name,
+			).toEqual(
+				columnsOf(model)
+					.map((c) => c.name)
+					.sort(),
+			);
+			const spec = sharedRowSpec(name);
+			for (const [column, type] of Object.entries({
+				...spec.columns,
+				...spec.own,
+			})) {
+				const field = model.fields.find((f) => f.name === column);
+				expect(field && typeOf(field), `${name}.${column}`).toBe(type);
+			}
+			// A phone stores no missing value: a required column that some row comes
+			// without has a fill, and a nullable one needs none.
+			const withheld = [...nullColumnsOf(name), ...Object.keys(spec.own ?? {})];
+			const links = Object.keys(partial[name]?.cleared ?? {});
+			expect(Object.keys(spec.fill ?? {}).sort(), `${name} fill`).toEqual(
+				columnsOf(model)
+					.filter((c) => withheld.includes(c.name) && !links.includes(c.name))
+					.filter((c) => !c.optional)
+					.map((c) => c.name)
+					.sort(),
+			);
 		}
 	});
 });

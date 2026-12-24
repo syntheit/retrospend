@@ -112,4 +112,11 @@ export const syncRouter = {
 			snapshots.syncShares(signedIn(context), input),
 		),
 	),
+	sharedRows: v1.sync.sharedRows.handler(
+		serve(async ({ context }) => {
+			const { body, etag } = await snapshots.syncSharedRows(signedIn(context));
+			context.resHeaders?.set("etag", etag);
+			return body;
+		}),
+	),
 };

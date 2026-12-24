@@ -287,7 +287,8 @@
 			"eachPays": "Jeder zahlt {amount}",
 			"yourShare": "Dein Anteil {amount}",
 			"youOwe": "Du schuldest {name} {amount}",
-			"paidByPerson": "Bezahlt von {name}"
+			"paidByPerson": "Bezahlt von {name}",
+			"serverSees": "Der Server kann geteilte Ausgaben sehen."
 		},
 		"extras": {
 			"add": "Hinzufügen",

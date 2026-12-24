@@ -32,6 +32,15 @@ function entries(
 	return Object.fromEntries(keys.map((key) => [key, reason]));
 }
 
+const PEOPLE = "Shared: people and what is owed between them";
+const PROJECTS = "Shared: a project, its members and their costs";
+const EXPENSES =
+	"Shared: one split expense. An own category is refused, and a preview carries shared figures only";
+const PAYMENTS =
+	"Shared: a payment between two people. A preview carries shared figures only";
+const FORGIVE =
+	"Shared: a balance let go is a row both people see. An own envelope is refused, and the budget it reads is empty";
+
 const ADMIN = "Admin: acts on the server and other accounts, reads no ledger";
 
 /**
@@ -102,6 +111,90 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 	"GET /rates/{currency}/history": "Public rates: one currency's history",
 	"GET /rates/{currency}/best": "Public rates: the best stored rate",
 	"GET /rates/sync-status": "Public rates: when the rates last synced",
+
+	// Shared costs the phone reads and writes on the server. The person's own
+	// categories and envelopes for them stay in their sealed links.
+	"GET /sync/shared-rows":
+		"Shared: the shared rows the phone computes from, without any category or envelope",
+	...entries(
+		[
+			"GET /people",
+			"POST /people",
+			"GET /people/{type}/{id}",
+			"GET /people/{type}/{id}/ledger",
+			"GET /people/{type}/{id}/settle",
+			"POST /people/{type}/{id}/remind",
+			"GET /people/{type}/{id}/payment-methods",
+			"GET /payment-methods",
+			"PUT /payment-methods",
+		],
+		PEOPLE,
+	),
+	...entries(
+		[
+			"GET /projects",
+			"POST /projects",
+			"GET /projects/{id}",
+			"PATCH /projects/{id}",
+			"DELETE /projects/{id}",
+			"POST /projects/{id}/preview",
+			"POST /projects/join",
+			"GET /projects/{id}/members",
+			"POST /projects/{id}/members",
+			"DELETE /projects/{id}/members/{type}/{personId}",
+			"PUT /projects/{id}/members/{type}/{personId}/dates",
+			"POST /projects/{id}/members/{type}/{personId}/dates/preview",
+			"GET /projects/{id}/magic-links",
+			"POST /projects/{id}/magic-links",
+			"DELETE /projects/{id}/magic-links/{linkId}",
+			"POST /projects/{id}/magic-links/reset",
+			"GET /projects/{id}/summary",
+			"GET /projects/{id}/settle-all/plan",
+			"POST /projects/{id}/settle-all",
+			"POST /projects/{id}/settle-all/preview",
+			"POST /projects/{id}/settle-all/undo",
+		],
+		PROJECTS,
+	),
+	...entries(
+		[
+			"POST /shared-expenses",
+			"POST /shared-expenses/preview",
+			"GET /shared-expenses/{id}",
+			"PUT /shared-expenses/{id}",
+			"POST /shared-expenses/{id}/preview",
+			"DELETE /shared-expenses/{id}",
+			"POST /shared-expenses/{id}/delete/preview",
+			"POST /shared-expenses/{id}/accept",
+			"POST /shared-expenses/{id}/accept/preview",
+			"POST /shared-expenses/{id}/reject",
+			"POST /shared-expenses/{id}/reject/preview",
+			"POST /shared-expenses/undo",
+			"POST /shared-expenses/{id}/fix-requests",
+			"POST /shared-expenses/{id}/fix-requests/preview",
+			"POST /corrections/undo",
+		],
+		EXPENSES,
+	),
+	...entries(
+		[
+			"POST /payments",
+			"POST /payments/preview",
+			"POST /payments/{id}/confirm",
+			"POST /payments/{id}/confirm/preview",
+			"POST /payments/undo",
+		],
+		PAYMENTS,
+	),
+	...entries(
+		["POST /budget/forgive", "POST /budget/forgive/preview", "POST /budget/unforgive"],
+		FORGIVE,
+	),
+
+	...entries(
+		["POST /budget/undo", "POST /budget/undo/preview"],
+		"Shared: takes back a balance let go. Every other budget token is refused before a row is read",
+	),
 
 	// Admin routes.
 	...entries(

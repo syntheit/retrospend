@@ -78,6 +78,12 @@ export interface FigureDefinition<Db> {
 	) => Promise<boolean>;
 	/** Checked by every preview, declared or not, so a sheet can say "Your accounts and net worth: no change" (R30). */
 	readonly inEveryPreview?: boolean;
+	/**
+	 * Reads shared rows only (people, splits, payments, projects), so the
+	 * server can still compute it for an account with Advanced protection on.
+	 * Left out, it counts as reading personal rows.
+	 */
+	readonly shared?: true;
 	/** Returns null when the number is unavailable (for example a missing rate, R14). Throws only on bugs. */
 	readonly compute: (
 		db: Db,

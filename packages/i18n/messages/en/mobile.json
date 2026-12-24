@@ -287,7 +287,8 @@
 			"eachPays": "Each pays {amount}",
 			"yourShare": "Your share {amount}",
 			"youOwe": "You owe {name} {amount}",
-			"paidByPerson": "Paid by {name}"
+			"paidByPerson": "Paid by {name}",
+			"serverSees": "The server can see split expenses."
 		},
 		"extras": {
 			"add": "Add",

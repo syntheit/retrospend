@@ -117,8 +117,20 @@ describe("protection allowlist", () => {
 	});
 
 	it("never allows the personal ledger or the settings that moved to the sealed record", () => {
+		// People, projects, shared expenses, payments and corrections are shared
+		// data (e2ee-plan-2026-12-24 part 5): what those routes read and answer is
+		// proved in protected-shared.pg.test.ts.
 		const ledgerPaths =
-			/^\/(sync|budget|expenses|figures|accounts|imports|exports|activity|income|transfers|recurring|categories|people|projects|shared-expenses|payments|insights|search|wealth)(\/|$)/;
+			/^\/(sync|budget|expenses|figures|accounts|imports|exports|activity|income|transfers|recurring|categories|insights|search|wealth)(\/|$)/;
+		// The shared rows themselves, and a balance let go (a payment both see).
+		const sharedOnLedgerPaths = [
+			"GET /sync/shared-rows",
+			"POST /budget/forgive",
+			"POST /budget/forgive/preview",
+			"POST /budget/unforgive",
+			"POST /budget/undo",
+			"POST /budget/undo/preview",
+		];
 		const v1Blocked = [
 			"GET /settings",
 			"PATCH /settings",
@@ -128,7 +140,7 @@ describe("protection allowlist", () => {
 		const v1Wrong = Object.keys(V1_ALLOWED).filter((key) => {
 			const path = key.slice(key.indexOf(" ") + 1);
 			return (
-				ledgerPaths.test(path) ||
+				(ledgerPaths.test(path) && !sharedOnLedgerPaths.includes(key)) ||
 				v1Blocked.includes(key) ||
 				/^\/settings\/(category-preferences|favorite-rates)/.test(path) ||
 				path === "/profile/stats" ||
