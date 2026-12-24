@@ -496,6 +496,44 @@ describe("two phones that open after a month edge", () => {
 	});
 });
 
+it("a payment one phone posted offline is taken back when the other had switched automatic payment off", async () => {
+	vi.setSystemTime(NOV_10);
+	await rate("1400");
+	const w = await protectedPerson();
+	const [one, two] = [await w.phone(), await w.phone()];
+	const templates = (
+		await one.read<{ items: { id: string; title: string }[] }>("recurring.list")
+	).items;
+	const rent = templates.find((t) => t.title === "Rent")?.id;
+	vi.setSystemTime(DEC_2);
+	one.hear();
+	two.hear();
+	w.net.before = () => {
+		throw new TypeError("Network request failed");
+	};
+	await one.drive.kick();
+	expect((await listed(one)).map((r) => r.title)).toContain("Rent");
+	w.net.before = undefined;
+	// Straight to the store: this phone's own round would post it first.
+	const off = await two.store.write({
+		key: randomUUID(),
+		route: ["recurring", "update"],
+		input: { id: rent, autoPay: false },
+		at: new Date().toISOString(),
+		seed: await stamps.seed(),
+	});
+	expect(off.ok).toBe(true);
+	expect((await two.store.sync()).status).toBe("ok");
+	for (const phone of [one, two, one]) await phone.drive.kick();
+	for (const phone of [one, two]) {
+		expect((await listed(phone)).map((r) => r.title).sort()).toEqual([
+			"Lunch",
+			"Salary",
+		]);
+		expect(phone.drive.status()).toMatchObject({ sync: "ok", issues: 0 });
+	}
+});
+
 describe("a phone whose clock runs ahead", () => {
 	beforeEach(async () => {
 		// November 27, 12:00 in Buenos Aires: Rent is due tomorrow.
