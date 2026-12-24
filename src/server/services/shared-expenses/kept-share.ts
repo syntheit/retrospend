@@ -8,11 +8,7 @@ import { type ParticipantRef, sameParticipant } from "./types";
 
 export type KeptShare = Pick<
 	SplitParticipant,
-	| "participantType"
-	| "participantId"
-	| "id"
-	| "categoryId"
-	| "categorySource"
+	"participantType" | "participantId" | "id" | "categoryId" | "categorySource"
 >;
 
 /** The columns `person`'s new row takes from their old one; none for a newcomer. */

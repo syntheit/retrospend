@@ -43,17 +43,17 @@ const category = async (u: TestUser, name: string) =>
 
 const rowsOf = async (transactionId: string) =>
 	new Map(
-		(
-			await adminDb.splitParticipant.findMany({ where: { transactionId } })
-		).map((r) => [
-			r.participantId,
-			{
-				id: r.id,
-				share: r.shareAmount.toString(),
-				categoryId: r.categoryId,
-				categorySource: r.categorySource,
-			},
-		]),
+		(await adminDb.splitParticipant.findMany({ where: { transactionId } })).map(
+			(r) => [
+				r.participantId,
+				{
+					id: r.id,
+					share: r.shareAmount.toString(),
+					categoryId: r.categoryId,
+					categorySource: r.categorySource,
+				},
+			],
+		),
 	);
 
 describe("a rebalance over other people's shares", () => {
