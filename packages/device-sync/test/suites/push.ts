@@ -5,7 +5,7 @@
 import type { VaultWritesDto } from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
 import { pullPages } from "../../src/pull";
-import { recordId } from "../../src/records";
+import { headId, recordId } from "../../src/records";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
 
 const spend = (w: World, title: string, amount: string) =>
@@ -271,22 +271,73 @@ export function pushSuite(newWorld: NewWorld) {
 	it("a sync the disk stopped midway leaves no stale rows on the screen", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
-		ok(await a.store.write(spend(w, "Taxi", "100")));
-		a.faults.writes = async (batch) => {
-			await w.vault.writes(batch);
-			throw new Error("the connection dropped");
-		};
-		await a.sync();
-		a.faults.writes = undefined;
-		await b.sync();
 		ok(await b.store.write(spend(w, "Tea", "50")));
 		await b.sync();
 		a.faults.fullDisk = true;
 		await expect(a.sync()).rejects.toThrow("disk full");
 		a.faults.fullDisk = false;
-		expect(await cash(w, a)).toBe("850");
+		expect(await cash(w, a)).toBe("950");
 		expect(await a.sync()).toMatchObject({ status: "ok" });
+		expect(await cash(w, a)).toBe("950");
+	});
+
+	it("a job the newer rows refuse is dropped without an issue, a person's action is not", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const move = (id: string, amount: string) => ({
+			id,
+			fromEnvelopeId: w.id.food,
+			toEnvelopeId: w.id.fun,
+			amount,
+		});
+		ok(await b.do("budget.move", move("b", "60")));
+		await b.sync();
+		const mine = w.action("budget.move", move("mine", "45"));
+		ok(await a.store.write(mine));
+		ok(await a.do("budget.move", move("job", "50"), { job: "close" }));
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 1 });
+		const [issue] = await a.issues();
+		expect(issue).toMatchObject({ id: mine.key, kind: "refused" });
+		// The same key does not run again behind the person's back.
+		expect(await a.store.write(mine)).toMatchObject({
+			error: { code: "not_enough_left" },
+		});
+		ok(
+			await b.do("budget.move", {
+				...move("back", "60"),
+				fromEnvelopeId: w.id.fun,
+				toEnvelopeId: w.id.food,
+			}),
+		);
+		await b.sync();
+		await a.sync();
+		expect(await a.store.write(mine)).toMatchObject({ ok: false });
+		// Asked to, it does.
+		ok(await a.store.retry(mine.key));
+		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
+	});
+
+	it("nothing is sent over a head record this phone cannot read, until it is set aside", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		ok(await b.store.write(spend(w, "Tea", "50")));
+		await b.sync();
+		a.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			const records = page.records.map((r) =>
+				r.id === head ? { ...r, ciphertext: null } : r,
+			);
+			return { ...page, records };
+		};
+		a.faults.writes = async () => expect.unreachable();
+		ok(await a.store.write(spend(w, "Taxi", "100")));
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 1 });
 		expect(await cash(w, a)).toBe("850");
+		a.faults.changes = a.faults.writes = undefined;
+		await a.store.discard(head);
+		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
+		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
 	it("an action is never split across uploads, and one too large for an upload is refused with a clear code", async () => {

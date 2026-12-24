@@ -7,6 +7,7 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { expect, it } from "vitest";
+import { recordId } from "../../src/records";
 import { type NewWorld, ok, p, type World } from "../world";
 
 const digest = (rows: readonly WireRecord[]) =>
@@ -102,11 +103,15 @@ export function uploadSuite(newWorld: NewWorld) {
 	it("an upload that does not read back as it was sent fails", async () => {
 		const w = await newWorld();
 		const { changes } = w.vault;
+		const hidden = recordId(p, w.keys, "Expense", w.id.lunch);
 		w.baseHost.vault = {
 			...w.vault,
 			changes: async (q) => {
 				const page = await changes(q);
-				return { ...page, records: page.records.slice(1) };
+				return {
+					...page,
+					records: page.records.filter((r) => r.id !== hidden),
+				};
 			},
 		};
 		await expect(w.upload()).rejects.toThrow("did not give back");
