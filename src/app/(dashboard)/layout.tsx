@@ -1,3 +1,4 @@
+import { isProtected } from "@retrospend/api-contract/protection-state";
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -7,6 +8,7 @@ import { RecurringModalProvider } from "~/components/recurring-modal-provider";
 import { RevisionHistoryProvider } from "~/components/revision-history-provider";
 import { AppShell } from "~/components/shell/app-shell";
 import { EntrySheetsProvider } from "~/features/entry/provider";
+import { ProtectedShell } from "~/features/protection/protected-shell";
 import { LocaleSync } from "~/i18n/locale-sync";
 import { DeviceEngineLifecycle } from "~/lib/device-engine/react";
 import { getWebSession } from "~/server/better-auth/web-session";
@@ -37,17 +39,38 @@ export default async function Layout({ children }: { children: ReactNode }) {
 		select: { language: true },
 	});
 
+	const locale = (
+		<>
+			<LocaleSync
+				cookieLocale={currentCookie}
+				dbLocale={user?.language ?? "en"}
+			/>
+			<DeviceEngineLifecycle />
+		</>
+	);
+
+	// A protected account reads its data on the phone. Nothing here may ask for
+	// it: the server refuses, so there is no settings prefetch and no app shell.
+	if (isProtected(session.user.protectionState)) {
+		return (
+			<>
+				{locale}
+				<ProtectedShell
+					isAdmin={(session.user as { role?: string }).role === "ADMIN"}
+				>
+					{children}
+				</ProtectedShell>
+			</>
+		);
+	}
+
 	// Settings used by every dashboard page. Awaited so the browser hydrates
 	// with the same settings the server rendered with.
 	await api.settings.getGeneral.prefetch();
 
 	return (
 		<HydrateClient>
-			<LocaleSync
-				cookieLocale={currentCookie}
-				dbLocale={user?.language ?? "en"}
-			/>
-			<DeviceEngineLifecycle />
+			{locale}
 			<MoneyPrefsProvider>
 				<EntrySheetsProvider>
 					<RecurringModalProvider>

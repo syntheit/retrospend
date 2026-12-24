@@ -246,6 +246,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "The protected_account problem code and its 403 status. Defines the code, reads no state.",
 	},
+	"src/app/(dashboard)/layout.tsx": {
+		tags: ["protection-state"],
+		why: "The web dashboard: isProtected on the session user swaps every page but Settings, Profile and Admin for the notice. Draws no data.",
+	},
+	"src/app/projects/[id]/page.tsx": {
+		tags: ["protection-state"],
+		why: "A signed-in protected member gets the same notice instead of the project page. Draws no data.",
+	},
 	"src/lib/device-engine/wiring.ts": {
 		tags: ["protection-state"],
 		why: "The web reader (plan: wiring.ts:11): deviceUser reads protectionState off the session user and calls isProtected. Folds into the PR2 owner.",

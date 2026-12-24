@@ -56,6 +56,20 @@ export function useAccountUser() {
 	};
 }
 
+/** Signs out and goes to the sign-in page. */
+export function useSignOut() {
+	const t = useTranslations("shell.account");
+	const router = useRouter();
+	return async () => {
+		try {
+			await authClient.signOut();
+			router.push("/login");
+		} catch (error) {
+			handleError(error, t("signOutFailed"));
+		}
+	};
+}
+
 /**
  * The account menu's entries (account.html), each shown only to the people
  * it applies to: Admin and the feedback inbox to admins, Invite codes when
@@ -63,7 +77,7 @@ export function useAccountUser() {
  */
 export function useAccountEntries() {
 	const t = useTranslations("shell.account");
-	const router = useRouter();
+	const signOut = useSignOut();
 	const { openShortcuts, openFeedback } = useShellActions();
 	const { isAdmin } = useAccountUser();
 	const { data: settings } = api.settings.getGeneral.useQuery();
@@ -73,15 +87,6 @@ export function useAccountEntries() {
 		enabled: isAdmin && feedbackOn,
 		refetchInterval: 60_000,
 	});
-
-	const signOut = async () => {
-		try {
-			await authClient.signOut();
-			router.push("/login");
-		} catch (error) {
-			handleError(error, t("signOutFailed"));
-		}
-	};
 
 	const entry = (e: AccountEntry, show = true) => (show ? e : null);
 	return {

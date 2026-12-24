@@ -129,5 +129,10 @@
 	"toast": {
 		"keysSaved": "Clés enregistrées",
 		"newKeySaved": "Nouvelle clé de récupération enregistrée"
+	},
+	"web": {
+		"title": "Tes données sont protégées",
+		"body": "Ouvre Retrospend sur ton téléphone pour les voir.",
+		"action": "Réglages de sécurité"
 	}
 }

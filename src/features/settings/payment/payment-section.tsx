@@ -2,11 +2,15 @@
 
 import { Link2, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { RowList } from "~/components/rows/row";
 import { Button } from "~/components/ui/button";
 import { Empty } from "~/components/ui/empty-state";
 import { SkeletonRows } from "~/components/ui/skeleton";
+import {
+	LockedReason,
+	useProtectedAccount,
+} from "~/features/protection/protected-account";
 import { useUserSettings } from "~/hooks/use-user-settings";
 import {
 	getMethodType,
@@ -48,6 +52,29 @@ function fromServer(rows: RouterOutputs["paymentMethod"]["list"]): Method[] {
  * the two-step method sheet.
  */
 export function PaymentSection() {
+	return useProtectedAccount() ? <LockedPayment /> : <OpenPayment />;
+}
+
+function LockedPayment() {
+	const t = useTranslations("settingsV2.payment");
+	const reason = useId();
+	return (
+		<SectionShell
+			action={
+				<Button aria-describedby={reason} disabled kind="secondary" size="sm">
+					<Plus aria-hidden="true" />
+					{t("add")}
+				</Button>
+			}
+			id="payment"
+			title={t("title")}
+		>
+			<LockedReason id={reason} />
+		</SectionShell>
+	);
+}
+
+function OpenPayment() {
 	const t = useTranslations("settingsV2.payment");
 	const save = useAutosave();
 	const guard = useSaveGuard();

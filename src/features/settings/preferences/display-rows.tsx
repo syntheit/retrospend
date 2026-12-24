@@ -21,6 +21,36 @@ import {
 
 type Theme = "light" | "dark" | "auto";
 
+/** The theme lives in this browser, so it works for a protected account too. */
+export function ThemeRow() {
+	const t = useTranslations("settingsV2.preferences");
+	const autosave = useAutosave();
+	const guard = useSaveGuard();
+	const { preference, setTheme } = useThemeContext();
+	return (
+		<SettingRow label={t("theme")}>
+			<Segmented<Theme>
+				label={t("theme")}
+				onChange={(v) =>
+					void guard("theme", () =>
+						autosave({
+							apply: async (theme: Theme) => setTheme(theme),
+							next: v,
+							prev: preference as Theme,
+						}),
+					)
+				}
+				options={[
+					{ value: "light", label: t("themeLight") },
+					{ value: "dark", label: t("themeDark") },
+					{ value: "auto", label: t("themeSystem") },
+				]}
+				value={preference as Theme}
+			/>
+		</SettingRow>
+	);
+}
+
 /** Display: theme, language (no reload), hidden Wealth balances, chart taps. */
 export function DisplayRows({
 	settings,
@@ -34,7 +64,6 @@ export function DisplayRows({
 	const guard = useSaveGuard();
 	const save = useSaveSetting(writer);
 	const router = useRouter();
-	const { preference, setTheme } = useThemeContext();
 	const language = (settings.language ?? "en") as AppLocale;
 	const click = settings.categoryClickBehavior ?? "toggle";
 
@@ -48,26 +77,7 @@ export function DisplayRows({
 
 	return (
 		<SettingRows>
-			<SettingRow label={t("theme")}>
-				<Segmented<Theme>
-					label={t("theme")}
-					onChange={(v) =>
-						void guard("theme", () =>
-							autosave({
-								apply: async (theme: Theme) => setTheme(theme),
-								next: v,
-								prev: preference as Theme,
-							}),
-						)
-					}
-					options={[
-						{ value: "light", label: t("themeLight") },
-						{ value: "dark", label: t("themeDark") },
-						{ value: "auto", label: t("themeSystem") },
-					]}
-					value={preference as Theme}
-				/>
-			</SettingRow>
+			<ThemeRow />
 			<SettingRow label={t("language")} labelFor="pf-lang">
 				<SelectField
 					id="pf-lang"
