@@ -18,6 +18,7 @@ import {
 	call,
 	expectProblem,
 	sessionFor,
+	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
 import {
 	accepts,
@@ -476,6 +477,23 @@ describe("typed text once an account has moved", () => {
 			400,
 			"typed_password_refused",
 		);
+	});
+});
+
+describe("better-auth's own password checks", () => {
+	it("the two-factor routes take the secret of a moved account and the typed password of an old one", async () => {
+		const moved = await movedAccount();
+		const old = await oldAccount();
+		for (const [a, right, wrong] of [
+			[moved, moved.secret, PASSWORD],
+			[old, PASSWORD, moved.secret],
+		] as const) {
+			const cookie = await webCookieFor(a.id);
+			const on = (password: string) =>
+				authPost("/two-factor/enable", { password }, cookie);
+			expect((await on(wrong)).status).toBe(400);
+			expect((await on(right)).status).toBe(200);
+		}
 	});
 });
 
