@@ -27,5 +27,6 @@ export function useLock(): Lock {
 	if (protection === null) return "reading";
 	if (protection !== "protected") return "open";
 	if (keys === "unread") return "reading";
-	return keys === "ready" ? "open" : "locked";
+	// Keys the server no longer knows still open what the phone holds.
+	return keys === "ready" || keys === "keySetChanged" ? "open" : "locked";
 }

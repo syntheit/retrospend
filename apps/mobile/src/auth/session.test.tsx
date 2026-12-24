@@ -242,9 +242,11 @@ describe("cold start", () => {
 // this server's account u1.
 const KEYS_ITEM = "retrospend.protection.keys";
 const MADE = "2026-12-24T10:00:00.000Z";
-const storedKeys = (userId = "u1") =>
+const storedKeys = (userId = "u1", change: string | null = null) =>
 	JSON.stringify({
 		v: 1,
+		change,
+		publicKey: "A".repeat(43),
 		account: engineScope(BASE, userId),
 		createdAt: MADE,
 		accountKey: "A".repeat(43),
@@ -254,9 +256,15 @@ const storedKeys = (userId = "u1") =>
 describe("the account's keys", () => {
 	const settle = () => act(async () => {});
 	/** A start with keys left on the phone, and what the server says of them. */
-	async function start(opts: { token: boolean; keysOf?: string }) {
+	async function start(opts: {
+		token: boolean;
+		keysOf?: string;
+		change?: string;
+		reinstalled?: boolean;
+	}) {
 		const connect = await boot({ token: opts.token, cached: opts.token });
-		mockKeystore.set(KEYS_ITEM, storedKeys(opts.keysOf));
+		if (opts.reinstalled) await mockStore.delete("app:first-run");
+		mockKeystore.set(KEYS_ITEM, storedKeys(opts.keysOf, opts.change));
 		await act(async () => {
 			connect();
 		});
@@ -300,6 +308,42 @@ describe("the account's keys", () => {
 		await start({ token: true, keysOf: "u2" });
 		expect(held()).toBe(false);
 		await start({ token: false });
+		expect(held()).toBe(false);
+	});
+
+	it("P19: stay when the session ends after the server lost the key set of a protected account", async () => {
+		let reject: (e: unknown) => void = () => {};
+		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
+		await coldStart({ token: true, cached: false });
+		mockKeys.mockRejectedValue(
+			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
+		);
+		mockMe = () => new Promise((_, r) => (reject = r));
+		const connect = await boot({ token: true, cached: false });
+		await createReadCache(mockStore, BASE).write("me", 1, { ...me, id: "u19" });
+		mockKeystore.set(KEYS_ITEM, storedKeys("u19"));
+		await act(async () => {
+			connect();
+		});
+		await settle();
+		expect(JSON.parse(mockKeystore.get(KEYS_ITEM) ?? "{}").change).toBe("set");
+		await act(async () => {
+			reject({ status: 401 });
+		});
+		await settle();
+		expect(live.state).toEqual({ status: "signedOut", expired: true });
+		expect(held()).toBe(true);
+		await start({ token: false, keysOf: "u19", change: "set" });
+		expect(held()).toBe(true);
+	});
+
+	it("P08: go on a sign-out and on a reinstall even when the server lost their key set", async () => {
+		await start({ token: true, change: "set" });
+		await act(async () => {
+			await live.signOut();
+		});
+		expect(held()).toBe(false);
+		await start({ token: false, change: "set", reinstalled: true });
 		expect(held()).toBe(false);
 	});
 

@@ -45,8 +45,10 @@ import {
 } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
 import { engineScope } from "@/data/engine-db/names";
+import { accountScope } from "@/data/scope";
 import { secureStore } from "@/lib/secure-store";
 import { serial } from "./serial";
+import { type Protection, protectionState } from "./state";
 
 export type KeyAccount = { baseUrl: string; userId: string };
 
@@ -54,8 +56,16 @@ export type KeyAccount = { baseUrl: string; userId: string };
  * `unread`: not looked yet. `none`: this phone holds no keys for the account.
  * `unreadable`: the keystore did not answer (before the first unlock since
  * boot, for example): keys may be there, so ask again later and remove nothing.
+ * `keySetChanged`: the server no longer has the key set these keys belong to
+ * (it was restored from an older copy, or it lies). The keys are kept and open
+ * what the phone holds; nothing new is sealed or synced with them.
  */
-export type KeyStatus = "unread" | "none" | "unreadable" | "ready";
+export type KeyStatus =
+	| "unread"
+	| "none"
+	| "unreadable"
+	| "ready"
+	| "keySetChanged";
 
 /**
  * The keys in use. Ask for each key when it is needed: once the holder is
@@ -63,7 +73,7 @@ export type KeyStatus = "unread" | "none" | "unreadable" | "ready";
  */
 export interface CurrentKeys {
 	accountKey(): Uint8Array;
-	/** The key new records are sealed with. Every device holds every key, so any one opens everywhere. */
+	/** The key new records are sealed with; throws while the key set is changed. Every device holds every key, so any one opens everywhere. */
 	sealKey(): RecordKey;
 	/** The key of a record's key id, in the shape `openRecord` asks for. */
 	findKey(keyId: Uint8Array): Uint8Array | undefined;
@@ -74,18 +84,30 @@ type KeysApi = Pick<RetrospendClient["protection"], "keys" | "openKeys">;
 export interface KeySlotDeps {
 	store: KeyedStore;
 	primitives: () => Promise<Primitives>;
+	/** The state owner's answer: only `unprotected` lets a server's answer cost the phone its keys. */
+	protection: (account: KeyAccount) => Promise<Protection>;
 	paint?: () => Promise<void>;
 }
 
 const ITEM = "retrospend.protection.keys";
 
-type Held = { id: string; keys: AccountKeys };
+/** What the server says differs from the keys held: the set (another one, or none), or its public key alone. */
+type Change = "set" | "publicKey";
 
-function encode({ id, keys }: Held): string {
+type Held = { id: string; keys: AccountKeys; change: Change | null };
+
+function changeOf(mine: AccountKeys, theirs: AccountKeys): Change | null {
+	if (Date.parse(mine.createdAt) !== Date.parse(theirs.createdAt)) return "set";
+	return toHex(mine.publicKey) === toHex(theirs.publicKey) ? null : "publicKey";
+}
+
+function encode({ id, keys, change }: Held): string {
 	return JSON.stringify({
 		v: 1,
 		account: id,
+		change,
 		createdAt: keys.createdAt,
+		publicKey: toBase64Url(keys.publicKey),
 		accountKey: toBase64Url(keys.accountKey),
 		collectionKeys: keys.collectionKeys.map((k) => [
 			toHex(k.keyId),
@@ -103,9 +125,15 @@ function keyBytes(text: unknown): Uint8Array {
 /** The slot's text read back, or null for anything this build did not write. */
 function decode(text: string): Held | null {
 	try {
-		const { v, account, createdAt, accountKey, collectionKeys } = JSON.parse(
-			text,
-		) as Record<string, unknown>;
+		const {
+			v,
+			account,
+			change,
+			createdAt,
+			publicKey,
+			accountKey,
+			collectionKeys,
+		} = JSON.parse(text) as Record<string, unknown>;
 		if (
 			v !== 1 ||
 			typeof account !== "string" ||
@@ -116,8 +144,10 @@ function decode(text: string): Held | null {
 			return null;
 		return {
 			id: account,
+			change: change === "set" || change === "publicKey" ? change : null,
 			keys: {
 				createdAt,
+				publicKey: keyBytes(publicKey),
 				accountKey: keyBytes(accountKey),
 				collectionKeys: collectionKeys.map(([keyId, key]) => {
 					if (!KEY_ID_HEX_PATTERN.test(keyId)) throw new Error("not a key id");
@@ -153,7 +183,8 @@ export class KeySlot {
 	};
 
 	status(id: string): KeyStatus {
-		if (this.held?.id === id) return "ready";
+		if (this.held?.id === id)
+			return this.held.change ? "keySetChanged" : "ready";
 		return this.seen?.id === id ? this.seen.status : "unread";
 	}
 
@@ -183,16 +214,21 @@ export class KeySlot {
 		return this.deps.store.deleteItemAsync(ITEM).catch(() => undefined);
 	}
 
+	/** What the keystore holds; one that cannot be read now throws. */
+	private async stored(): Promise<Held | null> {
+		const text = await this.deps.store.getItemAsync(ITEM);
+		return text === null ? null : decode(text);
+	}
+
 	load(id: string): Promise<KeyStatus> {
 		return this.inTurn(async () => {
-			if (this.held?.id === id) return "ready";
-			let text: string | null;
+			if (this.held?.id === id) return this.status(id);
+			let stored: Held | null;
 			try {
-				text = await this.deps.store.getItemAsync(ITEM);
+				stored = await this.stored();
 			} catch {
 				return this.empty(id, "unreadable");
 			}
-			const stored = text === null ? null : decode(text);
 			if (stored?.id !== id) {
 				// Another account's keys stay for the sweep: a late background task
 				// for an old account must not remove the signed-in one's.
@@ -202,24 +238,60 @@ export class KeySlot {
 			this.forget();
 			this.held = stored;
 			this.tell();
-			return "ready";
+			return this.status(id);
 		});
 	}
 
-	adopt(id: string, keys: AccountKeys): Promise<void> {
+	/**
+	 * Takes keys a flow opened. While the account is not known to be
+	 * unprotected, keys of another set never replace the ones held: those may be
+	 * the last copy there is (a server restored from before protection).
+	 */
+	adopt(account: KeyAccount, keys: AccountKeys): Promise<void> {
+		const id = idOf(account);
 		return this.inTurn(async () => {
-			if (this.signedInAs !== id) return wipeAccountKeys(keys);
-			this.forget();
-			this.held = { id, keys };
-			try {
-				await this.deps.store.setItemAsync(ITEM, encode(this.held));
-			} catch {
-				// Kept in memory only: the next start asks for the password. What an
-				// earlier key set left there must not be read as this one.
-				await this.erase();
+			let readable = true;
+			if (this.signedInAs === id && this.held?.id !== id) {
+				try {
+					const stored = await this.stored();
+					if (stored?.id === id) {
+						this.forget();
+						this.held = stored;
+					}
+				} catch {
+					readable = false;
+				}
 			}
-			this.tell();
+			const mine = this.held?.id === id ? this.held : null;
+			const change = mine && changeOf(mine.keys, keys);
+			const keep = change !== null && (await this.mayBeProtected(account));
+			// Asked last: the session may have ended during the waits above.
+			if (this.signedInAs !== id) return wipeAccountKeys(keys);
+			if (mine && keep) {
+				wipeAccountKeys(keys);
+				mine.change = change;
+				return this.save(mine);
+			}
+			this.forget();
+			this.held = { id, keys, change: null };
+			// What cannot be read is not written over: these stay in memory.
+			if (readable) await this.save(this.held, () => this.erase());
+			else this.tell();
 		});
+	}
+
+	/** Anything but a plain "off", so an account the phone cannot tell about keeps its keys. */
+	private async mayBeProtected(account: KeyAccount): Promise<boolean> {
+		return (await this.deps.protection(account)) !== "unprotected";
+	}
+
+	/** Not saved is not fatal: the keys (and what changed) hold for this run. */
+	private async save(
+		held: Held,
+		failed: () => Promise<void> = async () => undefined,
+	): Promise<void> {
+		this.tell();
+		await this.deps.store.setItemAsync(ITEM, encode(held)).catch(failed);
 	}
 
 	/**
@@ -231,11 +303,13 @@ export class KeySlot {
 		unlock: PasswordUnlock,
 		api: KeysApi,
 	): Promise<void> {
-		const id = idOf(account);
-		this.signedInAs = id;
+		this.signedInAs = idOf(account);
 		try {
 			const ports = { primitives: this.deps.primitives, ...openPort(api) };
-			await this.adopt(id, await openKeysWith(ports, unlock, account.userId));
+			await this.adopt(
+				account,
+				await openKeysWith(ports, unlock, account.userId),
+			);
 		} catch {
 			// The sign-in stands.
 		} finally {
@@ -261,7 +335,7 @@ export class KeySlot {
 			},
 			{ userId: account.userId, password },
 		);
-		await this.adopt(idOf(account), keys);
+		await this.adopt(account, keys);
 	}
 
 	current(id: string): CurrentKeys | null {
@@ -273,7 +347,11 @@ export class KeySlot {
 		};
 		return {
 			accountKey: () => live().accountKey,
-			sealKey: () => live().collectionKeys[0] as RecordKey,
+			sealKey: () => {
+				const { collectionKeys } = live();
+				if (mine.change) throw new Error("The key set changed");
+				return collectionKeys[0] as RecordKey;
+			},
 			findKey: (keyId) => {
 				const wanted = toHex(keyId);
 				return live().collectionKeys.find((k) => toHex(k.keyId) === wanted)
@@ -282,26 +360,36 @@ export class KeySlot {
 		};
 	}
 
-	/** Forgets the keys now, and the stored copy as soon as the steps before it are done. */
-	wipe(id: string): Promise<void> {
-		this.forget();
-		this.empty(id, "none");
+	/**
+	 * Forgets the keys now, whatever they are, and the stored copy as soon as the
+	 * steps before it are done. With no account: nobody is signed in any more.
+	 */
+	wipe(id: string | null): Promise<void> {
+		if (id === null) this.signedInAs = null;
+		const gone = () => {
+			this.forget();
+			if (id === null) this.tell();
+			else this.empty(id, "none");
+		};
+		gone();
 		return this.inTurn(async () => {
 			// Keys a step before this one put back go too.
-			this.forget();
+			gone();
 			await this.erase();
-			this.empty(id, "none");
 		});
 	}
 
 	/**
 	 * Asks the server whether the key set these keys belong to is still the
-	 * account's, and wipes them when it changed or is gone. No answer changes
-	 * nothing.
+	 * account's. When it is another one or gone, the keys are kept and marked
+	 * (`keySetChanged`) unless the account is known to be unprotected: only then
+	 * is nothing sealed with them, and they are wiped. The same set clears the
+	 * mark, except one about the public key, which this route does not show. No
+	 * answer changes nothing.
 	 */
-	async verify(id: string, api: Pick<KeysApi, "keys">): Promise<void> {
+	async verify(account: KeyAccount, api: Pick<KeysApi, "keys">): Promise<void> {
 		const mine = this.held;
-		if (mine?.id !== id) return;
+		if (mine?.id !== idOf(account)) return;
 		let createdAt: string | null;
 		try {
 			({ createdAt } = await callWithTimeout((o) => api.keys(undefined, o)));
@@ -309,33 +397,52 @@ export class KeySlot {
 			if (asKeyFlowError(error).code !== "notFound") return;
 			createdAt = null;
 		}
+		// A set that is gone has no date, which equals none.
+		const same =
+			Date.parse(createdAt ?? "") === Date.parse(mine.keys.createdAt);
+		const keep = same || (await this.mayBeProtected(account));
 		// Keys adopted while the server was asked are newer than its answer.
 		if (this.held !== mine) return;
-		// A set that is gone has no date, which equals none.
-		if (Date.parse(createdAt ?? "") !== Date.parse(mine.keys.createdAt))
-			await this.wipe(id);
+		if (!keep) return this.wipe(mine.id);
+		const change = same ? null : "set";
+		if (mine.change === "publicKey" || mine.change === change) return;
+		mine.change = change;
+		this.tell();
+		// Written now: a session that ends before the write zeroes these keys, and
+		// the stored copy must still carry the mark.
+		const text = encode(mine);
+		await this.inTurn(async () => {
+			if (this.held && this.held !== mine) return;
+			await this.deps.store.setItemAsync(ITEM, text).catch(() => undefined);
+		});
 	}
 
 	/**
 	 * Says who is signed in (null for nobody) and removes everyone else's keys,
 	 * an earlier install's among them. A keystore that cannot be read now is
-	 * left as it is: it may hold this account's keys.
+	 * left as it is: it may hold this account's keys. With nobody signed in,
+	 * keys whose set the server no longer has stay stored: a session the server
+	 * ended must not take the last copy. A person signing out, a reinstall
+	 * (`wipe`) and another account signing in remove those too.
 	 */
 	keepOnly(id: string | null): Promise<void> {
+		const spared = this.held?.change ? this.held.id : null;
 		this.signedInAs = id;
 		this.dropOthers();
 		return this.inTurn(async () => {
 			// A read that was under way may have brought them back.
 			this.dropOthers();
-			let text: string | null;
+			let stored: Held | null;
 			try {
-				text = await this.deps.store.getItemAsync(ITEM);
+				stored = await this.stored();
 			} catch {
 				return;
 			}
-			if (text === null) return;
-			const stored = decode(text);
-			const keep = stored !== null && stored.id === this.signedInAs;
+			const keep =
+				stored !== null &&
+				(this.signedInAs === null
+					? stored.change !== null || stored.id === spared
+					: stored.id === this.signedInAs);
 			if (stored) wipeAccountKeys(stored.keys);
 			if (!keep) await this.erase();
 		});
@@ -349,6 +456,8 @@ export const idOf = (account: KeyAccount): string =>
 export const keySlot = new KeySlot({
 	store: secureStore,
 	primitives: getPrimitives,
+	protection: ({ baseUrl, userId }) =>
+		protectionState.load(accountScope(baseUrl, userId)),
 });
 
 /** The keys of one account, over the phone's slot. */
@@ -374,7 +483,7 @@ export function keyHolderFor(
 		status: () => slot.status(id),
 		load: () => slot.load(id),
 		unlock: (password, api) => slot.unlock(account, password, api),
-		adopt: (keys) => slot.adopt(id, keys),
+		adopt: (keys) => slot.adopt(account, keys),
 		current: () => slot.current(id),
 		wipe: () => slot.wipe(id),
 		subscribe: slot.subscribe,

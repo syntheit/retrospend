@@ -225,6 +225,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 		let cancelled = false;
 		clearStaleTokenOnFirstRun(store, tokens)
+			// An earlier install's keys go with its token, whatever state they are in.
+			.then((reinstalled) => (reinstalled ? keySlot.wipe(null) : undefined))
 			.then(() =>
 				openSession({
 					tokens,
@@ -341,6 +343,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					getErrorLog().clear(),
 				]);
 				setState({ status: "signedOut", expired: false });
+				// Every key goes, even one whose set the server lost: the person asked.
+				await keySlot.wipe(null);
 			},
 		}),
 		[
