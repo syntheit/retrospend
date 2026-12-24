@@ -34,17 +34,20 @@ export type CallContext = {
 
 export type RetrospendClient = ContractRouterClient<Contract, CallContext>;
 
+/** `fetch`, or something in its place that also looks at the call. */
+export type Send = (
+	request: RequestInfo | URL,
+	init: RequestInit | undefined,
+	call: { path: readonly string[]; context: CallContext },
+) => Promise<Response>;
+
 export type ClientOptions = {
 	/** Server origin, for example https://retrospend.app. */
 	baseUrl: string;
 	/** Credentials per request: `{ authorization: "Bearer ..." }` or `{ "x-api-key": ... }`. */
 	authHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
-	fetch?: typeof globalThis.fetch;
-	/**
-	 * Called last, right before any request is handed to `fetch`, whoever made
-	 * the call. A throw keeps the request here.
-	 */
-	leaving?: (path: readonly string[], context: CallContext) => void;
+	/** Sends every request, and is told which call it is for. A throw keeps the request here. */
+	fetch?: Send;
 	/**
 	 * A fresh Idempotency-Key for a write called without one. Defaults to
 	 * `crypto.randomUUID()` where it exists (browsers, Node); React Native
@@ -134,9 +137,9 @@ export function createRetrospendClient(
 			};
 		},
 		fetch: async (request, init, callOptions, path) => {
-			options.leaving?.(path, callOptions.context);
-			const response = await problemAwareFetch(
-				options.fetch ?? globalThis.fetch,
+			const send: Send = options.fetch ?? globalThis.fetch;
+			const response = await problemAwareFetch((input, sent) =>
+				send(input, sent, { path, context: callOptions.context }),
 			)(request, init);
 			const date = response.headers.get("date");
 			if (date) callOptions.context.onServerTime?.(date);

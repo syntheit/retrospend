@@ -134,8 +134,7 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			return token ? { authorization: `Bearer ${token}` } : {};
 		},
 		// Every request made here passes, the router's and the ones around it.
-		leaving: (path, { turnOff }) => refuseRowsBack(path, scopeNow(), turnOff),
-		fetch: async (request, init) => {
+		fetch: async (request, init, { path, context }) => {
 			// The client always makes a Request. Copying it would use up its body on React Native.
 			const { url, headers, signal } = request as Request;
 			const token = headers.get("authorization")?.replace("Bearer ", "");
@@ -143,6 +142,9 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			// Who it is may always be asked: that is how a session finds out.
 			if (meId && token && !new URL(url).pathname.endsWith("/api/v1/me"))
 				await unlessAborted(mustBeOf(meId, token), signal);
+			// Last, with nothing left to wait for: the proof may have taken a while.
+			const same = input.meId() === meId;
+			refuseRowsBack(path, same ? scopeNow() : null, context.turnOff);
 			return base(request, init);
 		},
 	});

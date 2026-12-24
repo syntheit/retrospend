@@ -41,13 +41,18 @@ jest.mock("expo-crypto", () => {
 let mockToken: Promise<string> = Promise.resolve("token");
 // Whose the token is was written down by the session; account-api-token.test.ts is about when it was not.
 let mockTokenOf = "user-1";
+/** What the proof of a token waits for. */
+let mockProof: Promise<void> = Promise.resolve();
 jest.mock("@/data/sqlite-store", () => ({
 	phoneStore: {
-		signedInAs: async () => ({
-			baseUrl: "https://example.test",
-			meId: mockTokenOf,
-			token: `tag of ${await mockToken}`,
-		}),
+		signedInAs: async () => {
+			await mockProof;
+			return {
+				baseUrl: "https://example.test",
+				meId: mockTokenOf,
+				token: `tag of ${await mockToken}`,
+			};
+		},
 	},
 }));
 jest.mock("./token-store", () => ({
@@ -114,6 +119,7 @@ beforeEach(() => {
 	signedIn = ME;
 	mockToken = Promise.resolve("token");
 	mockTokenOf = ME;
+	mockProof = Promise.resolve();
 	me = () => Response.json({ id: ME, protection: "OFF" });
 });
 afterEach(() => {
@@ -283,8 +289,11 @@ describe("the rows a turn-off gives back", () => {
 			const client = api();
 			await whileTurningOff(client, scope, async (sendBack) => {
 				protection = belief;
-				for (signedIn of ["user-2", null])
+				for (signedIn of ["user-2", null]) {
+					// The phone's token is that account's own: only whose rows they are is wrong.
+					mockTokenOf = signedIn ?? ME;
 					await refused(sendBack(ROWS as never));
+				}
 			});
 			expect(sent).toEqual([]);
 		},
@@ -301,9 +310,41 @@ describe("the rows a turn-off gives back", () => {
 			const call = codeOf(sendBack(ROWS as never));
 			await new Promise((done) => setTimeout(done, 5));
 			signedIn = "user-2";
+			mockTokenOf = signedIn;
 			token("token of user 2");
 			expect(await call).toMatch(/would send/);
 		});
 		expect(sent).toEqual([]);
 	});
+
+	it.each([
+		["the turn-off ends", () => undefined],
+		[
+			"another account signs in",
+			() => {
+				signedIn = "user-2";
+			},
+		],
+	])(
+		"never leave when %s while the phone proves whose the token is",
+		async (_name, change) => {
+			protection = "protected";
+			let prove: () => void = () => undefined;
+			mockProof = new Promise((done) => {
+				prove = done;
+			});
+			let call: Promise<string> | undefined;
+			await whileTurningOff(api(), scope, async (sendBack) => {
+				call = codeOf(sendBack(ROWS as never));
+				await new Promise((done) => setTimeout(done, 5));
+				change();
+				// The second one is refused while its turn-off still runs.
+				if (signedIn !== ME) prove();
+				if (signedIn !== ME) await call;
+			});
+			prove();
+			expect(await call).toMatch(/would send/);
+			expect(sent).toEqual([]);
+		},
+	);
 });
