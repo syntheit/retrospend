@@ -15,6 +15,8 @@ out=${1:-$app/maestro-app.apk}
 export RETROSPEND_BUILD_PROFILE=e2e EXPO_PUBLIC_E2E=1
 # The commit count is unknown in a synced tree; a plain build is number 1.
 cd "$app"
+# The server's own handlers for a protected account, which Metro embeds.
+pnpm --filter @retrospend/device-server build
 # android/ is generated (continuous native generation) and never committed.
 CI=1 pnpm exec expo prebuild --platform android --clean --no-install
 (cd android && ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx4g \

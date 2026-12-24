@@ -52,6 +52,8 @@ echo "building $app_id build $RETROSPEND_BUILD_NUMBER"
 export RETROSPEND_DEFAULT_SERVER=${RETROSPEND_DEFAULT_SERVER:-https://dev.retrospend.app}
 
 cd "$app"
+# The server's own handlers for a protected account, which Metro embeds.
+pnpm --filter @retrospend/device-server build
 # android/ is generated (continuous native generation) and never committed.
 CI=1 pnpm exec expo prebuild --platform android --clean --no-install
 

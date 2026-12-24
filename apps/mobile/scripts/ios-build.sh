@@ -23,6 +23,11 @@ esac
 
 mini=${MINI:-mini}
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+
+# Here, not on the mini: it is made from src/server, whose dependencies the
+# mini does not install. The copy below takes the file along.
+(cd "$repo" && pnpm --filter @retrospend/device-server build)
+
 remote=${RS_REMOTE:-rs-ios/retrospend}
 
 ssh "$mini" "mkdir -p ~/$remote"

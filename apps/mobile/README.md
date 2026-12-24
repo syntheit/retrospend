@@ -48,6 +48,10 @@ Logs stay on the mini in `~/rs-ios/logs/`, with the API key's values scrubbed. D
 
 Xcode with an iOS simulator runtime, Nix (for Node), and CocoaPods (the script installs it with Homebrew when missing).
 
+## The server's handlers in the app
+
+An account with Advanced protection is answered on the phone by the server's own v1 handlers, bundled into `packages/device-server/dist/device-server.js` (not committed). Every build script here makes it first, and so do `pnpm start`, `android` and `ios`; running Metro any other way needs `pnpm --filter @retrospend/device-server build` first, or the import does not resolve. It needs the whole workspace installed and `prisma generate` run. The app reads the file only once a protected account is open.
+
 ## Install and update without a cable
 
 Both channels number builds with the commit count (`RETROSPEND_BUILD_NUMBER` in `app.config.ts`), so each commit that ships is newer than the last.
