@@ -1,3 +1,4 @@
+import type * as Feedback from "@/features/feedback/runtime";
 import { createDeviceStore } from "./device-store";
 import { appOpenDeps } from "./engine-db/app-deps";
 import type { KeyValueStore } from "./store";
@@ -10,6 +11,14 @@ const device = createDeviceStore(
 	),
 	// Only a development build may keep the store in a plain file.
 	__DEV__,
+	() => {
+		// Loaded here because the error log keeps its entries in this store.
+		const { getErrorLog } =
+			require("@/features/feedback/runtime") as typeof Feedback;
+		getErrorLog()
+			.record("crash", new Error("Unsent changes on this phone may be lost"))
+			.catch(() => undefined);
+	},
 );
 
 /** The app's store: one encrypted SQLite file on the phone (device-store.ts). */

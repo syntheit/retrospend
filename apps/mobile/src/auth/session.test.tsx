@@ -80,7 +80,9 @@ jest.mock("@/push/control", () => ({
 const seen: SessionState[] = [];
 const seenBaseUrls: (string | null)[] = [];
 const seenOutboxScopes: (string | undefined)[] = [];
-let signOut: () => Promise<void> = async () => {};
+let signOut: (options?: {
+	discardUnsynced?: boolean;
+}) => Promise<void> = async () => {};
 function Probe() {
 	const session = useSession();
 	signOut = session.signOut;
@@ -281,5 +283,29 @@ describe("what screens remember for the person (searches, settle method, People 
 		await coldStart({ token: true, cached: true });
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
 		expect(mockClearChoices).toHaveBeenCalled();
+	});
+});
+
+describe("unsent changes", () => {
+	const entry = `outbox:${pushScope({ baseUrl: BASE, meId: me.id })}:0000000001:c1`;
+	const waiting = async () => (await mockStore.keys("outbox:")).length;
+	beforeEach(() => mockStore.set(entry, "{}"));
+	afterEach(() => mockStore.delete(entry));
+
+	it("outlive a session the server ended and a plain sign-out", async () => {
+		mockMe = async () => Promise.reject({ status: 401 });
+		await coldStart({ token: true, cached: true });
+		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
+		expect(await waiting()).toBe(1);
+		mockMe = async () => me;
+		await coldStart({ token: true, cached: true });
+		await act(async () => signOut());
+		expect(await waiting()).toBe(1);
+	});
+
+	it("go only when the person signs out and says to drop them", async () => {
+		await coldStart({ token: true, cached: true });
+		await act(async () => signOut({ discardUnsynced: true }));
+		expect(await waiting()).toBe(0);
 	});
 });

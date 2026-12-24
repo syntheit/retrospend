@@ -73,22 +73,45 @@ function unlock(driver: SqlDriver, key: string): "ready" | "no-cipher" {
 	return "ready";
 }
 
+/** Whether the file can be read right now and holds something no plain connection opens. */
+function holdsCiphertext(deps: OpenDeps, file: string): boolean {
+	const driver = deps.openFile(file);
+	try {
+		driver.all("SELECT count(*) FROM sqlite_master");
+		return false;
+	} catch (error) {
+		if (failureKind(error) !== "notadb") throw error;
+		return true;
+	} finally {
+		closeQuietly(driver);
+	}
+}
+
 /**
  * The one way to open an encrypted database: the file named `file`, with the
  * key the keystore holds under `keyName`. A file with no key, or one the key
  * does not open, can be read by nobody: it is deleted and made again under a
- * new key. Answers "no-cipher" for a build without SQLCipher and null when
- * even a new file under a new key does not open; the caller decides what is
- * left behind then. Anything else throws, above all a keystore that cannot be
+ * new key.
+ *
+ * `onKeyGone` is for a file that is the only copy of what it holds. It is
+ * deleted only when the keystore answers that there is no key, and
+ * `onKeyGone` hears of it first. A key that is there and does not open the
+ * file throws instead, and the file stays.
+ *
+ * Answers "no-cipher" for a build without SQLCipher and null when even a new
+ * file under a new key does not open; the caller decides what is left behind
+ * then. Anything else throws, above all a keystore that cannot be
  * read right now: that does not say the key is gone, so nothing is deleted.
  */
 export async function openKeyed(
 	deps: OpenDeps,
 	file: string,
 	keyName: string,
+	onKeyGone?: () => void,
 ): Promise<SqlDriver | "no-cipher" | null> {
 	let key = await readKey(deps.secrets, keyName);
 	if (key === null) {
+		if (onKeyGone && holdsCiphertext(deps, file)) onKeyGone();
 		deps.deleteFile(file);
 		key = await createKey(deps.secrets, deps.random, keyName);
 	}
@@ -100,7 +123,7 @@ export async function openKeyed(
 			return "no-cipher";
 		} catch (error) {
 			closeQuietly(driver);
-			if (failureKind(error) !== "notadb") throw error;
+			if (onKeyGone || failureKind(error) !== "notadb") throw error;
 			deps.log("database did not open with its key, starting empty");
 			deps.deleteFile(file);
 			key = await createKey(deps.secrets, deps.random, keyName);

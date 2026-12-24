@@ -67,14 +67,21 @@ export function ServerConnectionProvider({
 			.catch(() => setConnection({ status: "none" }));
 	}, []);
 
-	const connect = useCallback(async (baseUrl: string) => {
-		await secureStore.setItemAsync(SERVER_URL_KEY, baseUrl);
-		// The recorded errors belong to the server they were recorded against.
-		await getErrorLog()
-			.clear()
-			.catch(() => undefined);
-		setConnection({ status: "connected", baseUrl });
-	}, []);
+	const wasConnected = connection.status === "connected";
+	const connect = useCallback(
+		async (baseUrl: string) => {
+			await secureStore.setItemAsync(SERVER_URL_KEY, baseUrl);
+			// The recorded errors belong to the server they were recorded against.
+			// With none, they are this phone's own: a restored backup, whose lost
+			// changes are reported before anyone can connect.
+			if (wasConnected)
+				await getErrorLog()
+					.clear()
+					.catch(() => undefined);
+			setConnection({ status: "connected", baseUrl });
+		},
+		[wasConnected],
+	);
 
 	const disconnect = useCallback(async () => {
 		await secureStore.deleteItemAsync(SERVER_URL_KEY);

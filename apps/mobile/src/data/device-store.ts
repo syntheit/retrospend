@@ -11,6 +11,10 @@ import type { KeyValueStore } from "./store";
 // the error log and the push state, in one SQLCipher file whose random key is
 // in the keystore. Earlier builds kept the same table in a plain file
 // (expo-sqlite's kv-store); the first open moves it over and removes it.
+//
+// The outbox makes it the only copy of writes the server does not have yet, so
+// it is not a cache: a write that did not reach the disk rejects, a file is
+// deleted only when its key is gone, and a loss is reported.
 
 export const STORE_FILE = "retrospend-store.db";
 export const STORE_KEY = "retrospend.store.key";
@@ -24,6 +28,7 @@ const READ = "SELECT value FROM storage WHERE key = ?";
 const WRITE =
 	"INSERT INTO storage (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value";
 const REMOVE = "DELETE FROM storage WHERE key = ?";
+const READ_KEYS = "SELECT key FROM storage";
 const READ_ALL = "SELECT key, value FROM storage WHERE value IS NOT NULL";
 
 type Entry = { key: string; value: string };
@@ -47,8 +52,11 @@ export class StoreNotReady extends Error {
 	override readonly name = "StoreNotReady";
 }
 
-async function openStoreFile(deps: OpenDeps): Promise<SqlDriver | null> {
-	const db = await openKeyed(deps, STORE_FILE, STORE_KEY);
+async function openStoreFile(
+	deps: OpenDeps,
+	onLost: () => void,
+): Promise<SqlDriver | null> {
+	const db = await openKeyed(deps, STORE_FILE, STORE_KEY, onLost);
 	if (db === null) throw new Error("A new store file did not open");
 	if (db === "no-cipher") return null;
 	db.exec(TABLE);
@@ -68,16 +76,40 @@ function withPlain<T>(deps: OpenDeps, work: (plain: SqlDriver) => T): T | null {
 	}
 }
 
+/** Every entry of the old store. When one is damaged the others are read one by one, so it costs only itself. */
+function readPlain(plain: SqlDriver, onLost: () => void): Entry[] {
+	const unlessDamaged = <T>(read: () => T): T | null => {
+		try {
+			return read();
+		} catch (error) {
+			if (failureKind(error) !== "corrupt") throw error;
+			return null;
+		}
+	};
+	return (
+		unlessDamaged(() => plain.all<Entry>(READ_ALL)) ??
+		plain.all<Entry>(READ_KEYS).flatMap(({ key }) => {
+			const row = unlessDamaged(() => plain.all<Entry>(READ, [key]));
+			if (row === null) onLost();
+			return row?.[0] ? [{ key, value: row[0].value }] : [];
+		})
+	);
+}
+
 /** Copies every entry, then reads them back the way the next start will: a new connection, the key from the keystore. */
-async function copyPlain(deps: OpenDeps, db: SqlDriver): Promise<void> {
-	const old = withPlain(deps, (plain) => plain.all<Entry>(READ_ALL)) ?? [];
+async function copyPlain(
+	deps: OpenDeps,
+	db: SqlDriver,
+	onLost: () => void,
+): Promise<void> {
+	const old = withPlain(deps, (plain) => readPlain(plain, onLost)) ?? [];
 	db.transaction(() =>
 		db.runMany(
 			WRITE,
 			old.map(({ key, value }) => [key, value]),
 		),
 	);
-	const again = await openStoreFile(deps);
+	const again = await openStoreFile(deps, onLost);
 	if (again === null) throw new Error("The copy did not open");
 	try {
 		const kept = new Map(
@@ -123,17 +155,21 @@ function removePlain(deps: OpenDeps): boolean {
  * connection and drops it when the connection closes or the app dies.
  *
  * A build without SQLCipher gets the plain file only where `allowPlain` says
- * so (development). Anywhere else it throws and leaves the files alone.
+ * so (development). Anywhere else it throws and leaves the plain file alone.
+ *
+ * `onLost` hears that entries are gone for good: the key of an existing file
+ * is gone, or an entry of the plain file is damaged.
  */
 export async function openDeviceStore(
 	deps: OpenDeps,
 	allowPlain: boolean,
+	onLost: () => void,
 ): Promise<SqlDriver> {
 	const lock = deps.openFile(LOCK_FILE);
 	try {
 		lock.exec(WAIT_FOR_LOCK);
 		lock.exec("BEGIN IMMEDIATE");
-		const db = await openStoreFile(deps);
+		const db = await openStoreFile(deps, onLost);
 		if (db === null) {
 			if (!allowPlain) throw new Error("This build has no cipher");
 			const plain = deps.openFile(PLAIN_FILE);
@@ -141,7 +177,7 @@ export async function openDeviceStore(
 			return plain;
 		}
 		try {
-			if (moved(db) === NOT_COPIED) await copyPlain(deps, db);
+			if (moved(db) === NOT_COPIED) await copyPlain(deps, db, onLost);
 			if (moved(db) === COPIED && removePlain(deps))
 				db.exec(`PRAGMA user_version = ${PLAIN_GONE}`);
 			return db;
@@ -171,17 +207,21 @@ export interface DeviceStore {
 	choices: ScreenChoices;
 }
 
+/** `reportLoss` runs once the store is open again, so it may write to it. */
 export function createDeviceStore(
 	deps: OpenDeps,
 	allowPlain: boolean,
+	reportLoss: () => void,
 ): DeviceStore {
+	let lost = false;
 	let opened: SqlDriver | null = null;
 	let opening: Promise<SqlDriver> | null = null;
 
 	async function open(): Promise<SqlDriver> {
 		try {
-			opened = await openDeviceStore(deps, allowPlain);
-			return opened;
+			opened = await openDeviceStore(deps, allowPlain, () => {
+				lost = true;
+			});
 		} catch (error) {
 			deps.log("the store is not ready", failureKind(error));
 			throw new StoreNotReady("The store cannot be opened right now");
@@ -189,6 +229,8 @@ export function createDeviceStore(
 			// A failed open is not kept: the next call tries again.
 			opening = null;
 		}
+		if (lost) reportLoss();
+		return opened;
 	}
 	const ready = async () => {
 		if (opened) return opened;
@@ -206,7 +248,7 @@ export function createDeviceStore(
 		set: async (key, value) => (await ready()).runAsync(WRITE, [key, value]),
 		delete: async (key) => (await ready()).runAsync(REMOVE, [key]),
 		keys: async (prefix) =>
-			(await (await ready()).allAsync<Entry>("SELECT key FROM storage"))
+			(await (await ready()).allAsync<Entry>(READ_KEYS))
 				.map(({ key }) => key)
 				.filter((key) => key.startsWith(prefix))
 				.sort(),
