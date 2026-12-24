@@ -48,7 +48,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await a.rows());
 	});
 
-	it("an upload whose answer was lost is settled as sent, even after another phone wrote", async () => {
+	it("P18: an upload whose answer was lost is settled as sent, even after another phone wrote", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const taxi = spend(w, "Taxi", "100");
@@ -70,7 +70,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await (await w.fresh()).rows()).toEqual(await a.rows());
 	});
 
-	it("an upload that arrives after its retry was made is still counted once", async () => {
+	it("P18: an upload that arrives after its retry was made is still counted once", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		ok(await a.store.write(spend(w, "Taxi", "100")));
@@ -92,7 +92,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
-	it("a double tap books once and gets the same answer, also after a restart and after it was sent", async () => {
+	it("P49: a double tap books once and gets the same answer, also after a restart and after it was sent", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const taxi = spend(w, "Taxi", "100");
@@ -111,7 +111,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ sent: 0 });
 	});
 
-	it("a crash before any step of a write or a sync never books twice and loses nothing", async () => {
+	it("P49: a crash before any step of a write or a sync never books twice and loses nothing", async () => {
 		let steps = 0;
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();
@@ -146,7 +146,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(steps).toBeGreaterThan(15);
 	}, 120_000);
 
-	it("unsent writes survive a session end, a failed disk write and an unreadable row", async () => {
+	it("P48: unsent writes survive a session end, a failed disk write and an unreadable row", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const taxi = spend(w, "Taxi", "100");

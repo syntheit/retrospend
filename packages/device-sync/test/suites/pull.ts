@@ -157,11 +157,13 @@ export function pullSuite(newWorld: NewWorld) {
 		// One that wrote it, and one that only pulled it.
 		const [a, b] = await w.phones(2);
 		const old = await all(w);
-		ok(await a.do("expenses.update", rename(w.id.lunch, "Cake")));
+		const cake = ok<{ expense: { id: string } }>(
+			await a.do("expenses.create", { ...rename("", "Cake"), id: undefined }),
+		).expense.id;
 		await a.sync();
 		await b.sync();
 		for (const phone of [a, b]) {
-			ok(await phone.do("expenses.update", rename(w.id.lunch, "Pie")));
+			ok(await phone.do("expenses.update", rename(cake, "Pie")));
 			phone.faults.changes = pages(w, (page) => ({ ...page, records: old }));
 			await phone.wipeCache();
 			// The old rows are not shown, and nothing is decided over them.

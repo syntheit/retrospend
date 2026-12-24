@@ -194,16 +194,16 @@ export function withheldSuite(newWorld: NewWorld) {
 			throw new Error("the connection dropped");
 		};
 		expect(await a.sync()).toMatchObject({ status: "offline" });
+		// Refused now, but it may be in the vault: nobody is told it failed.
+		a.faults.refuse = true;
+		expect(await a.sync()).toMatchObject({ issues: 0 });
+		a.faults.refuse = false;
 		// Every retry is a conflict that no pull explains.
 		for (let n = 0; n < 3; n++) {
 			expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
 			await a.restart();
 			expect(await cash(w, a)).toBe("800");
 		}
-		// Refused now, but it may be in the vault: nobody is told it failed.
-		a.faults.refuse = true;
-		expect(await a.sync()).toMatchObject({ issues: 0 });
-		a.faults.refuse = false;
 		// An older head, from a server that lags behind itself, settles nothing.
 		const now = a.faults.changes;
 		a.faults.changes = async () => ({
