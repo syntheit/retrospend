@@ -24,6 +24,10 @@ import {
 	stagedMarkOf,
 } from "../../../packages/device-account/src/durable-part";
 import {
+	personalReads,
+	type Read,
+} from "../../../packages/device-account/src/reads";
+import {
 	dropLeftStaged,
 	type OffParts,
 	type SwitchParts,
@@ -485,6 +489,56 @@ describe("turning on", () => {
 });
 
 describe("turning off, and the export", () => {
+	/** The server's answer to each of these, as an ordinary client gets it. */
+	async function answersOf(
+		w: Awaited<ReturnType<typeof world>>,
+		reads: readonly Read[],
+	) {
+		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
+		const answers = new Map<string, unknown>();
+		for (const { route, input, leaveOut = [] } of reads) {
+			const answer = await callOn(w.input.api)(route.split("."), input, {
+				context: {},
+			}).then(
+				(value) => ({ value }),
+				(error: { code?: string }) => ({ refused: error.code }),
+			);
+			const { value } = answer as { value?: Record<string, unknown> };
+			for (const field of leaveOut) delete value?.[field];
+			answers.set(`${route} ${JSON.stringify(input) ?? ""}`, answer);
+		}
+		return answers;
+	}
+	/** What the server answers whether protection is on or not: each person's balance, each project's total. */
+	async function sharedReads(
+		w: Awaited<ReturnType<typeof world>>,
+	): Promise<Read[]> {
+		const { api } = w.input;
+		const people = await api.people.list({});
+		const projects = await api.projects.list({});
+		const found = (value: unknown, is: (row: object) => boolean) => {
+			const rows = new Map<string, Record<string, unknown>>();
+			JSON.stringify(value, (_key, v) => {
+				if (v && typeof v === "object" && "id" in v && is(v))
+					rows.set(String(v.id), v);
+				return v;
+			});
+			return [...rows.values()];
+		};
+		return [
+			{ route: "people.list", input: {} },
+			{ route: "projects.list", input: {} },
+			...found(people, (r) => "type" in r).map(({ type, id }) => ({
+				route: "people.get",
+				input: { type, id },
+			})),
+			...found(projects, () => true).map(({ id }) => ({
+				route: "projects.summary",
+				input: { id },
+			})),
+		];
+	}
+
 	/** Protected, with a phone that pulled it. */
 	async function on() {
 		const w = await world();
@@ -496,8 +550,9 @@ describe("turning off, and the export", () => {
 		};
 		expect(await w.on()).toMatchObject({ reason: "offline" });
 		w.net.before = undefined;
+		const rows = await rowsOnServer(w);
 		const before = {
-			rows: await rowsOnServer(w),
+			rows,
 			export: await exportAccountZip(
 				adminDb as never,
 				w.userId,
@@ -593,6 +648,68 @@ describe("turning off, and the export", () => {
 		expect(values?.[1]).toContain(w.userId);
 		expect(mine["expenses.csv"]?.split("\n").length).toBeGreaterThan(60);
 	}, 240_000);
+
+	it.each(["/sync/shared-rows", "/rates/daily", "/vault/changes"])(
+		"waits, and does not say offline, when the request limit is used up at %s",
+		async (path) => {
+			const w = await on();
+			let isUsedUp = false;
+			w.net.before = async (request) => {
+				if (isUsedUp || !request.url.includes(path)) return;
+				isUsedUp = true;
+				await adminDb.$executeRaw`UPDATE "api_rate_limit" SET "count" = 300 WHERE "key" LIKE 'tok:%'`;
+			};
+			expect(await w.off()).toEqual({ ok: true });
+			expect(isUsedUp).toBe(true);
+		},
+		240_000,
+	);
+
+	it("P41: every figure is after turning off what it was before turning on, and people and projects are the same in between", async () => {
+		const w = await on();
+		const own = personalReads(w.before.rows as never, Date.now(), "UTC");
+		expect(await w.off()).toEqual({ ok: true });
+		// This account's figures, asked while it is an ordinary one.
+		const shared = await sharedReads(w);
+		const [mine, theirs] = [
+			await answersOf(w, own),
+			await answersOf(w, shared),
+		];
+
+		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
+		const marker = { get: async () => null, set: async () => undefined };
+		expect(await w.on({ marker })).toEqual({ ok: true });
+		// Which category a shared cost has is the person's own, and sealed now.
+		const amounts = (answers: Map<string, unknown>) =>
+			JSON.parse(
+				JSON.stringify([...answers], (key, value) =>
+					/category/i.test(key) ? undefined : value,
+				),
+			);
+		expect(amounts(await answersOf(w, shared))).toEqual(amounts(theirs));
+		await openTransactionsEnded();
+		const phone = await openPhone(w.input);
+		expect((await phone.store.sync()).status).toBe("ok");
+		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
+		expect(await w.off({ marker }, phone)).toEqual({ ok: true });
+		expect(await answersOf(w, shared)).toEqual(theirs);
+		const after = await answersOf(w, own);
+		for (const [asked, answer] of mine)
+			expect(after.get(asked), asked).toEqual(answer);
+
+		const routes = (reads: Read[]) => new Set(reads.map((r) => r.route));
+		expect(routes(shared)).toEqual(
+			new Set([
+				"people.list",
+				"projects.list",
+				"people.get",
+				"projects.summary",
+			]),
+		);
+		expect(
+			[...mine.values()].filter((a) => "value" in (a as object)).length,
+		).toBeGreaterThan(60);
+	}, 400_000);
 
 	it("gives the server every row back as it was, and this phone's later write with them", async () => {
 		const w = await on();

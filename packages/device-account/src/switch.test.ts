@@ -150,6 +150,9 @@ function world(refuse: (call: number) => number = () => 0) {
 		calls,
 		keys,
 		marker: () => marker,
+		leave: (left: Marker) => {
+			marker = left;
+		},
 		settle: () => settleOff(parts()),
 		mayBeStaged: () => mayBeStaged,
 		clean: () => dropLeftStaged(parts()),
@@ -474,6 +477,26 @@ describe("rows that were staged", () => {
 		expect(w.server.staged).toEqual([]);
 		expect(w.mayBeStaged()).toBe(false);
 	});
+});
+
+it("a turn-on that ended well leaves nothing to settle before a turn-off", async () => {
+	const w = world();
+	w.leave({ flow: "on", sent: "key" });
+	expect(await w.off()).toEqual({ ok: true });
+	expect(w.calls).not.toContain("raise");
+});
+
+it("a sync that says offline while the server answers is tried again; one without a server is not", async () => {
+	const w = world();
+	w.phone.sync = "offline";
+	const slept = w.slept.length;
+	expect(await w.off()).toMatchObject({ ok: false, reason: "offline" });
+	expect(w.slept.length).toBeGreaterThan(slept);
+
+	w.server.state = null;
+	const before = w.slept.length;
+	expect(await w.off()).toMatchObject({ ok: false, reason: "offline" });
+	expect(w.slept).toHaveLength(before);
 });
 
 describe("a commit nobody can say the end of", () => {

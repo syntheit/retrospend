@@ -491,8 +491,11 @@ async function everything(parts: SwitchParts, store: ProtectedStore) {
 		const { status } = await store.sync();
 		if (status === "ok") return;
 		if (status === "locked") throw new Stop("failed", status);
-		if (status === "offline" || tries === FEED_TRIES)
-			throw new Stop("offline", status);
+		// The store does not say why it got no answer. When the limit on requests
+		// is used up this asks once it is free again, and the next sync gets through.
+		const isLost =
+			status === "offline" && (await stateOnServer(parts)) === null;
+		if (isLost || tries === FEED_TRIES) throw new Stop("offline", status);
 		report(parts, "checking", 0, 1);
 		await parts.host.sleep(WAIT_MS);
 	}
@@ -549,6 +552,10 @@ export async function settleOff(parts: OffParts): Promise<"off" | "on" | null> {
 	}
 }
 
+/** Whether a turn-off was sent and nobody knows yet what became of it. */
+const isInDoubt = (marker: Marker | null): boolean =>
+	marker?.flow === "off" && marker.sent !== undefined;
+
 /** Goes on in the vault of a later period; false without the proof that this one ended. */
 async function startOver({ api, timed, store }: OffParts): Promise<boolean> {
 	const { receipts } = await timed.short((o) =>
@@ -563,7 +570,7 @@ async function startOver({ api, timed, store }: OffParts): Promise<boolean> {
  * happened; throws while it cannot be told.
  */
 async function settleEarlier(parts: OffParts): Promise<boolean> {
-	if (!(await parts.marker.get())?.sent) return false;
+	if (!isInDoubt(await parts.marker.get())) return false;
 	const end = await settleOff(parts);
 	if (end === "off") return true;
 	if (end === null) {
@@ -690,5 +697,5 @@ async function dropStaged(parts: StagedParts): Promise<void> {
 export async function dropLeftStaged(
 	parts: StagedParts & Pick<OffParts, "marker">,
 ): Promise<void> {
-	if (!(await parts.marker.get())?.sent) await dropStaged(parts);
+	if (!isInDoubt(await parts.marker.get())) await dropStaged(parts);
 }

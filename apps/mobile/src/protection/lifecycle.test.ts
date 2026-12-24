@@ -1235,11 +1235,25 @@ describe("the password's proof", () => {
 
 	it("P36: turning on does not start for an account whose keys were never saved: nothing is read or sent", async () => {
 		server.protection = "OFF";
-		const app = await startApp(server);
+		let app = await startApp(server);
 		await app.protectionState.learn(SCOPE, { protection: "OFF" });
 		await attached(app);
 		server.requests.length = 0;
 		// No key set, so no password can be proved either.
+		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		// A key that is made and shown, and never confirmed, is none.
+		const { prepareEnable } = require("@retrospend/crypto/client");
+		const { ARGON2_FLOOR } = require("@retrospend/crypto");
+		const { getPrimitives } = require("@/crypto/native") as typeof Native;
+		await prepareEnable(
+			{ primitives: getPrimitives },
+			{ userId: ME, password: PASSWORD },
+			{ params: ARGON2_FLOOR },
+		);
+		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		app = await startApp(server);
+		await attached(app);
+		expect(app.keySlot.current(app.slot)).toBeNull();
 		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
 		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
 		expect(await turnOn(app)).toMatchObject({ ok: false, detail: "locked" });
