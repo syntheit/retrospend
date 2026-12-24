@@ -27,6 +27,9 @@ import {
 } from "../../test/phone";
 import { fileOf, seedPlain, startStore } from "../../test/storeDisk";
 import type { SignedOut } from "./leave";
+import * as tokenStore from "./token-store";
+
+const { tokenTag } = tokenStore;
 
 // Every way an account leaves the phone, over the real session, store and disk:
 // a sign-out, a confirmed discard and an account the server deleted destroy its
@@ -703,6 +706,71 @@ describe("a session the server ends", () => {
 		expect(keyItem(MINE)).toBe(key);
 		expect(held(MINE)).toContain(UNSENT);
 		theirsStand();
+	});
+
+	it.each([
+		["signed out", () => signOut(true)],
+		[
+			"was signed out by the server, with changes waiting",
+			() => doing(async () => live.endSession()),
+		],
+	])(
+		"an answer that comes for the one who %s says nothing about who signed in since",
+		async (how, end) => {
+			await signedIn();
+			let answer: (me: unknown) => void = () => undefined;
+			world.me = () =>
+				new Promise((done) => {
+					answer = done;
+				});
+			await doing(async () => void live.refreshMe());
+			await wait(50);
+			await end();
+			expect(live.state.status).toBe("signedOut");
+
+			world.me = async () => ({ id: "u3", name: "Bo" });
+			await doing(async () => void live.signIn("bo@example.com", "typed"));
+			await wait(50);
+			await doing(async () => answer(ME));
+			await wait(200);
+			expect(live.state).toMatchObject({
+				status: "signedIn",
+				me: { id: "u3" },
+			});
+			expect(await startStore(world.phone).signedInAs()).toMatchObject({
+				meId: "u3",
+				token: tokenTag("t2"),
+			});
+			expect(await live.local?.outbox.all()).toEqual([]);
+			if (how !== "signed out") expect(held(MINE)).toContain(UNSENT);
+		},
+	);
+
+	it("a token that is replaced while the profile is asked for is never written down for the wrong person", async () => {
+		const { createTokenStore } = tokenStore;
+		let replaced = 0;
+		const made = jest
+			.spyOn(tokenStore, "createTokenStore")
+			.mockImplementation((baseUrl) => {
+				const real = createTokenStore(baseUrl);
+				// The first look still finds the old one.
+				return {
+					...real,
+					get: async () => (replaced && replaced++ > 1 ? "t2" : real.get()),
+				};
+			});
+		await signedIn();
+		world.me = async () => ({ id: "u3", name: "Bo" });
+		replaced = 1;
+		await doing(async () => live.refreshMe());
+		await wait(200);
+		replaced = 0;
+		made.mockRestore();
+		expect(live.state).toMatchObject({ me: ME });
+		expect(await startStore(world.phone).signedInAs()).toMatchObject({
+			meId: ME.id,
+			token: tokenTag("t"),
+		});
 	});
 
 	it("somebody else's sign-in that is cut off never opens the first one's account with the new token", async () => {
