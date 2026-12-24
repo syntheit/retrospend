@@ -482,7 +482,8 @@
 			"url_unreadable": "Адрес не читается",
 			"internal_error": "Ошибка сервера",
 			"webhook_disabled": "Вебхук был выключен",
-			"event_gone": "Событие больше не хранится"
+			"event_gone": "Событие больше не хранится",
+			"protected_account": "Расширенная защита была включена"
 		},
 		"edit": {
 			"title": "Изменить: {name}",

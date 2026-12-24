@@ -1,5 +1,7 @@
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { isProtectedNow } from "~/server/services/protection/now";
+import { unprotectedAmong } from "~/server/services/protection/unprotected";
 import { getAppSettings } from "~/server/services/settings";
 import type { Prisma, WebhookDelivery } from "~prisma";
 import { type DeliveryOptions, deliverOnce, eventBody } from "./deliver";
@@ -209,13 +211,21 @@ async function attempt(
 	lease: Date,
 ): Promise<void> {
 	const now = opts.now ?? new Date();
-	if (!delivery.webhook.enabled || !delivery.event) {
+	// Queued before the account turned protection on (the fan-out skips it
+	// since). Asked again here, right before the send: the account can turn it
+	// on between the pull and this attempt.
+	const isNowProtected = await isProtectedNow(delivery.userId);
+	if (isNowProtected || !delivery.webhook.enabled || !delivery.event) {
 		await db.webhookDelivery.updateMany({
 			where: { id: delivery.id, status: "PENDING", nextAttemptAt: lease },
 			data: {
 				status: "FAILED",
 				nextAttemptAt: null,
-				lastError: delivery.event ? "webhook_disabled" : "event_gone",
+				lastError: isNowProtected
+					? "protected_account"
+					: delivery.event
+						? "webhook_disabled"
+						: "event_gone",
 			},
 		});
 		return;
@@ -267,11 +277,19 @@ export async function pickDue(now: Date): Promise<DueDelivery[]> {
 		include: { webhook: { omit: { name: true, url: true } }, event: true },
 	});
 	const byId = new Map(rows.map((r) => [r.id, r]));
-	const urls = await openUrls([...new Set(rows.map((r) => r.webhookId))]);
+	// A protected account's url stays sealed: attempt() cancels its deliveries.
+	const open = await unprotectedAmong(
+		db,
+		rows.map((r) => r.userId),
+	);
+	const urls = await openUrls([
+		...new Set(rows.filter((r) => open.has(r.userId)).map((r) => r.webhookId)),
+	]);
 	return picked.flatMap((p): DueDelivery[] => {
 		const row = byId.get(p.id);
+		if (!row) return [];
 		// A webhook deleted since the read takes its deliveries with it.
-		if (!row || !urls.has(row.webhookId)) return [];
+		if (open.has(row.userId) && !urls.has(row.webhookId)) return [];
 		const url = urls.get(row.webhookId) ?? null;
 		return [
 			url === null

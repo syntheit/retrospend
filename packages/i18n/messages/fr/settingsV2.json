@@ -482,7 +482,8 @@
 			"url_unreadable": "Adresse illisible",
 			"internal_error": "Erreur du serveur",
 			"webhook_disabled": "Le webhook était désactivé",
-			"event_gone": "Événement plus conservé"
+			"event_gone": "Événement plus conservé",
+			"protected_account": "La protection avancée était activée"
 		},
 		"edit": {
 			"title": "Modifier {name}",
