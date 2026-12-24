@@ -71,6 +71,8 @@ type Script = {
 	open?: () => Response;
 	/** The answers of prelogin in turn, then the last one; a moved account by default. */
 	prelogin?: unknown[];
+	/** What GET /me answers; the account as the tab knows it by default. */
+	me?: unknown;
 	old?: OldAccountSender;
 };
 
@@ -86,6 +88,7 @@ function setup(
 	let asked = 0;
 	const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(url);
+		if (path === "/api/v1/me") return json(script.me ?? ACCOUNT);
 		const body = JSON.parse(String(init?.body)) as Sent;
 		calls.push({ url: path, init, body });
 		if (path === "/api/v1/auth/prelogin") {
@@ -392,6 +395,29 @@ describe("an account that has not moved", () => {
 			expect(t.to(ENABLE)).toHaveLength(0);
 		},
 	);
+});
+
+describe("an email changed in another tab", () => {
+	it("asks prelogin and signs in again with the address of now", async () => {
+		const signIn = vi.fn(
+			async (_email: string, _secret: string): Promise<EnableSignInStep> => ({
+				status: "signedIn",
+			}),
+		);
+		const t = setup(
+			{
+				me: { ...ACCOUNT, email: "new@example.com" },
+				enable: (n) => (n === 0 ? problem("session_not_fresh", 403) : null),
+			},
+			{ signIn, verifyCode: vi.fn() },
+		);
+		const draft = await t.made.makeKeys("A brand new passphrase 7");
+		await t.made.save(draft, { password: OLD, code: null });
+		expect(t.to("/api/v1/auth/prelogin").map((c) => c.body)).toEqual([
+			{ email: "new@example.com" },
+		]);
+		expect(signIn.mock.calls).toEqual([["new@example.com", oldSecret]]);
+	});
 });
 
 describe("the new password", () => {

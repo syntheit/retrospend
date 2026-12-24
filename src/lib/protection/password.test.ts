@@ -26,6 +26,7 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const EMAIL = "person@example.com";
 const PASSWORD = "Correct horse 1";
+const ACCOUNT = { id: "user-1", email: EMAIL };
 const OK: AuthResult = { data: { user: {} }, error: null };
 const NO: AuthResult = { data: null, error: { status: 401 } };
 const CODE: AuthResult = { data: { twoFactorRedirect: true }, error: null };
@@ -48,7 +49,7 @@ type Row =
 
 function world(start: Row = null, twoFactor = false) {
 	const store = new Map<string, string>();
-	const state = { row: start };
+	const state = { row: start, me: { ...ACCOUNT } as object };
 	/** Every request that could carry a password, as sent. */
 	const sent: { to: string; password: string }[] = [];
 	const kdfOf = (salt: string) => ({ salt, memoryKiB: 65536, passes: 3 });
@@ -58,6 +59,7 @@ function world(start: Row = null, twoFactor = false) {
 		fetch: (async (url: unknown, init?: RequestInit) => {
 			sent.push({ to: String(url), password: String(init?.body) });
 			const { row } = state;
+			if (url === "/api/v1/me") return json(state.me);
 			if (url === "/api/v1/auth/prelogin") {
 				if (row && "typed" in row) return json({ signIn: "old", kdf: null });
 				const salt = row?.salt ?? toBase64Url(new Uint8Array(16).fill(5));
@@ -213,13 +215,14 @@ describe("two tabs moving at once", () => {
 		const { fetch: ask } = w.deps;
 		w.deps.fetch = (async (url: string, init?: RequestInit) => {
 			const answer = await ask(url, init);
+			if (!url.endsWith("/prelogin")) return answer;
 			if (++told === 2) release();
 			await bothTold;
 			return answer;
 		}) as typeof fetch;
 		const both = await Promise.all([
-			sessionSecret(EMAIL, PASSWORD, w.deps),
-			sessionSecret(EMAIL, PASSWORD, w.deps),
+			sessionSecret(ACCOUNT, PASSWORD, w.deps),
+			sessionSecret(ACCOUNT, PASSWORD, w.deps),
 		]);
 		expect(w.deps.old.move).toHaveBeenCalledTimes(2);
 		const { row } = w.state;
@@ -235,26 +238,46 @@ describe("a prompt inside the app", () => {
 		await signIn(w);
 		w.sent.length = 0;
 		const { row } = w.state;
-		expect(await sessionSecret(EMAIL, PASSWORD, w.deps)).toBe(
+		expect(await sessionSecret(ACCOUNT, PASSWORD, w.deps)).toBe(
 			row && "secret" in row && row.secret,
 		);
-		expect(w.sent.map((s) => s.to)).toEqual(["/api/v1/auth/prelogin"]);
+		expect(w.sent.map((s) => s.to)).toEqual([
+			"/api/v1/me",
+			"/api/v1/auth/prelogin",
+		]);
+	});
+
+	it("asks prelogin about the address the account has now, and nothing when that is not known", async () => {
+		const w = world({ typed: PASSWORD });
+		await signIn(w);
+		w.sent.length = 0;
+		w.state.me = { ...ACCOUNT, email: "new@example.com" };
+		await sessionSecret(ACCOUNT, PASSWORD, w.deps);
+		expect(w.sent.at(-1)?.password).toContain("new@example.com");
+		for (const other of [{ ...ACCOUNT, id: "user-2" }, { id: "user-1" }, {}]) {
+			w.sent.length = 0;
+			w.state.me = other;
+			expect(await codeOf(sessionSecret(ACCOUNT, PASSWORD, w.deps))).toBe(
+				"unavailable",
+			);
+			expect(w.sent.map((s) => s.to)).toEqual(["/api/v1/me"]);
+		}
 	});
 
 	it("moves an account that has not, and says a wrong password is one", async () => {
 		const w = world({ typed: PASSWORD });
-		expect(await codeOf(sessionSecret(EMAIL, "Wrong horse 1", w.deps))).toBe(
+		expect(await codeOf(sessionSecret(ACCOUNT, "Wrong horse 1", w.deps))).toBe(
 			"wrongPassword",
 		);
 		expect(w.state.row).toEqual({ typed: PASSWORD });
-		const secret = await sessionSecret(EMAIL, PASSWORD, w.deps);
+		const secret = await sessionSecret(ACCOUNT, PASSWORD, w.deps);
 		expect(w.state.row).toMatchObject({ secret });
 	});
 
 	it("words a move the server refused for another reason", async () => {
 		const w = world({ typed: PASSWORD });
 		w.deps.old.move.mockRejectedValueOnce(refused("TOO_MANY_REQUESTS"));
-		expect(await codeOf(sessionSecret(EMAIL, PASSWORD, w.deps))).toBe(
+		expect(await codeOf(sessionSecret(ACCOUNT, PASSWORD, w.deps))).toBe(
 			"rateLimited",
 		);
 		// This browser derived something else: nothing is wrong with the password.
@@ -263,11 +286,11 @@ describe("a prompt inside the app", () => {
 				data: { code: "BAD_REQUEST", problem: "credential_mismatch" },
 			}),
 		);
-		expect(await codeOf(sessionSecret(EMAIL, PASSWORD, w.deps))).toBe(
+		expect(await codeOf(sessionSecret(ACCOUNT, PASSWORD, w.deps))).toBe(
 			"unavailable",
 		);
 		w.deps.old.move.mockRejectedValueOnce(new TypeError("offline"));
-		expect(await codeOf(sessionSecret(EMAIL, PASSWORD, w.deps))).toBe(
+		expect(await codeOf(sessionSecret(ACCOUNT, PASSWORD, w.deps))).toBe(
 			"unavailable",
 		);
 	});

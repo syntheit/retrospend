@@ -99,16 +99,17 @@ export function useNewPasswordText() {
 export function useSessionSignInSecret() {
 	const message = useMessage();
 	const { data: session } = authClient.useSession();
+	const id = session?.user.id;
 	const email = session?.user.email;
 	return useCallback(
 		(password: string) =>
-			(email
-				? sessionSecret(email, password)
+			(id && email
+				? sessionSecret({ id, email }, password)
 				: Promise.reject(new SignInSecretError("unavailable"))
 			).catch((e: unknown) => {
 				throw message(e);
 			}),
-		[email, message],
+		[id, email, message],
 	);
 }
 

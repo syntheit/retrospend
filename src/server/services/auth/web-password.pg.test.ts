@@ -71,6 +71,9 @@ const row = async () =>
 const userId = async () =>
 	(await adminDb.user.findUniqueOrThrow({ where: { email } })).id;
 
+type Account = { id: string; email: string };
+const signedIn = async (): Promise<Account> => ({ id: await userId(), email });
+
 /** One browser: what it stores, its session, and every request it makes. */
 function browser() {
 	const store = new Map<string, string>();
@@ -155,25 +158,29 @@ function browser() {
 			});
 			expect(res.status).toBe(200);
 		},
-		change: async (current: string, next: string) =>
+		change: async (current: string, next: string, account?: Account) =>
 			createCallerFactory(profileRouter)(
 				(await context()) as never,
 			).changePassword(
 				await (async () => {
 					const text = await newPasswordText(next, deps);
 					return {
-						currentPassword: await sessionSecret(email, current, deps),
+						currentPassword: await sessionSecret(
+							account ?? (await signedIn()),
+							current,
+							deps,
+						),
 						newPassword: text,
 						confirmPassword: text,
 					};
 				})(),
 			),
-		turnOn: async (current: string, next = PROTECTED) => {
+		turnOn: async (current: string, next = PROTECTED, account?: Account) => {
 			await adminDb.user.update({
 				where: { email },
 				data: { emailVerified: true },
 			});
-			const sheet = webEnableCallbacks({ id: await userId(), email }, { deps });
+			const sheet = webEnableCallbacks(account ?? (await signedIn()), { deps });
 			const draft = await sheet.makeKeys(next);
 			await sheet.save(draft, { password: current, code: null });
 			draft.wipe();
@@ -258,6 +265,21 @@ describe("a moved account", () => {
 		await b.change(PASSWORD, "Battery staple 2");
 		expect(await b.signIn()).toBe(false);
 		expect(await b.signIn("Battery staple 2")).toBe(true);
+	});
+
+	it("whose email changed while this tab was open changes its password and turns protection on", async () => {
+		await browser().signUp();
+		const b = browser();
+		await b.signIn();
+		// What the tab's cached session still says.
+		const cached = { id: await userId(), email };
+		email = `${randomUUID()}@pg-test.invalid`;
+		await adminDb.user.update({ where: { id: cached.id }, data: { email } });
+		await b.change(PASSWORD, "Battery staple 2", cached);
+		// This test's tRPC session is not the browser's, so the change ended that.
+		await b.signIn("Battery staple 2");
+		await b.turnOn("Battery staple 2", PROTECTED, cached);
+		expect(await b.signIn(PROTECTED)).toBe(true);
 	});
 
 	it("that lost its keys to a reset elsewhere is not a keyed one here any more", async () => {

@@ -23,8 +23,10 @@ import {
 	loadCore,
 	post,
 	refusal,
+	type SessionAccount,
 	type SignInSecretDeps,
 	SignInSecretError,
+	signedInEmail,
 } from "./sign-in-secret";
 
 /** What signing in again needs from the auth client; the tests pass their own. */
@@ -68,7 +70,7 @@ export type WebEnableOptions = {
 function ports(
 	core: Core,
 	deps: WebEnableDeps,
-	account: { id: string; email: string },
+	account: SessionAccount,
 ): EnablePorts {
 	const base = flowPorts(core, deps, account.email);
 	const answer = async (path: string, body: unknown, key?: string) => {
@@ -77,10 +79,15 @@ function ports(
 		return wire.body;
 	};
 	let session: SessionRefresh | undefined;
+	// The address the proof was derived for, for a sign-in with the same secret.
+	let { email } = account;
 	return {
 		primitives: base.primitives,
 		paint: base.paint,
-		prelogin: base.prelogin,
+		prelogin: async () => {
+			email = await signedInEmail(core, deps, account);
+			return flowPorts(core, deps, email).prelogin();
+		},
 		records: base.records,
 		userId: account.id,
 		newKey: deps.newKey ?? generateId,
@@ -90,7 +97,7 @@ function ports(
 		open: (body) => answer("/api/v1/me/protection/keys/open", body),
 		signIn: async (secret) => {
 			session ??= deps.session ?? (await authClientRefresh());
-			return session.signIn(normalizeEmail(account.email), secret);
+			return session.signIn(normalizeEmail(email), secret);
 		},
 		verifyCode: async (code) => {
 			session ??= deps.session ?? (await authClientRefresh());
@@ -105,7 +112,7 @@ function ports(
  * instance's `makeKeys` made.
  */
 export function webEnableCallbacks(
-	account: { id: string; email: string },
+	account: SessionAccount,
 	options: WebEnableOptions = {},
 ): EnableCallbacks {
 	const deps: WebEnableDeps = { ...defaults(), ...options.deps };

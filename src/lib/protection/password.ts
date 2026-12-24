@@ -14,7 +14,9 @@ import {
 import {
 	defaults,
 	flowPorts,
+	type SessionAccount,
 	SignInSecretError,
+	signedInEmail,
 	signInSecretFor,
 	withCore,
 } from "./sign-in-secret";
@@ -106,10 +108,13 @@ export async function signInWithPassword(
  * SignInSecretError (`wrongPassword` only from that move).
  */
 export async function sessionSecret(
-	email: string,
+	account: SessionAccount,
 	password: string,
 	deps: OldAccountDeps = {},
 ): Promise<string> {
+	const email = await withCore((core) =>
+		signedInEmail(core, { ...defaults(), ...deps }, account),
+	);
 	const answer = await signInSecretFor(email, password, { deps });
 	if (answer.form === "secret") return answer.secret;
 	const moved = await moveOldAccount(email, password, deps);

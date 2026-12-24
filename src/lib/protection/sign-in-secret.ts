@@ -130,6 +130,30 @@ export function flowPorts(
 	};
 }
 
+/** The signed-in account as this tab's cached session has it. */
+export type SessionAccount = { id: string; email: string };
+
+/**
+ * The account's address now. Another tab or the phone may have changed it since
+ * the session was cached, and prelogin answers made-up values for an address
+ * that is no longer the account's, so the right password would be a wrong one.
+ * Every signed-in prompt asks this right before it asks prelogin. Throws
+ * KeyFlowError.
+ */
+export async function signedInEmail(
+	core: Core,
+	deps: SignInSecretDeps,
+	account: SessionAccount,
+): Promise<string> {
+	const answer = await ask(core, deps, "/api/v1/me", {
+		headers: { accept: "application/json" },
+	});
+	const { id, email } = asObject(answer.missing ? null : answer.body);
+	if (id !== account.id || typeof email !== "string" || email === "")
+		throw new core.KeyFlowError("unavailable");
+	return email;
+}
+
 /** Words a flow failure as a sign-in secret failure. */
 function secretError(core: Core, error: unknown): SignInSecretError {
 	if (error instanceof SignInSecretError) return error;
