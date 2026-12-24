@@ -22,7 +22,7 @@ import {
 	seedTrip,
 	type TestUser,
 } from "~/server/services/project/__tests__/trip-fixture";
-import { adminDb, sealedSuite } from "~/test/pg-harness";
+import { adminDb, sealedSuite, fixtureDb } from "~/test/pg-harness";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -89,7 +89,7 @@ describe("a protected person's category names", () => {
 			data: { categoryId: travelId, categorySource: "USER" },
 		});
 		lodgingId = (
-			await adminDb.category.create({
+			await fixtureDb.category.create({
 				data: { userId: ana.user.id, name: "Lodging", color: "sky" },
 			})
 		).id;

@@ -13,7 +13,7 @@ import {
 	type TestUser,
 } from "~/server/api/v1/__tests__/g3-fixtures";
 import { asMobile, call } from "~/server/api/v1/core/__tests__/harness";
-import { adminDb } from "~/test/pg-harness";
+import { adminDb, fixtureDb } from "~/test/pg-harness";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -36,7 +36,7 @@ beforeAll(async () => {
 
 const category = async (u: TestUser, name: string) =>
 	(
-		await adminDb.category.create({
+		await fixtureDb.category.create({
 			data: { userId: u.user.id, name, color: "sky" },
 		})
 	).id;

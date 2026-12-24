@@ -14,7 +14,7 @@ import { forUser } from "~/server/services/preview";
 import { updateSharedExpense } from "~/server/services/entry/shared.mutation";
 import { answerShareMutation } from "~/server/services/shared-expenses/answer-share.mutation";
 import { call, expectBody } from "~/server/api/v1/core/__tests__/harness";
-import { adminDb } from "~/test/pg-harness";
+import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { DAY, makeWorld, type World } from "./expense-write-kit";
 
 vi.mock("next/headers", () => ({
@@ -362,7 +362,7 @@ describe("the undo of an edit that removed a person", () => {
 	it("leaves a category deleted since off the share it puts back", async () => {
 		const { entry } = w.callers;
 		const id = await addShared("Cena");
-		const gone = await adminDb.category.create({
+		const gone = await fixtureDb.category.create({
 			data: { userId: w.otherId, name: "Gone", color: "sky" },
 		});
 		await adminDb.splitParticipant.updateMany({
@@ -426,7 +426,7 @@ describe("the web's revert after the expense's category was deleted", () => {
 	it("goes through without the category, preview and save", async () => {
 		const { entry } = w.callers;
 		const id = await addShared("Cena");
-		const gone = await adminDb.category.create({
+		const gone = await fixtureDb.category.create({
 			data: { userId: w.userId, name: "Trips", color: "sky" },
 		});
 		await adminDb.sharedTransaction.update({
