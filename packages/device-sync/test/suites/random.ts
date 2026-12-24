@@ -291,13 +291,13 @@ async function round(
 	/** What is on no phone and not on the server any more cannot come back: a restore, then a cleared cache. */
 	const forgetLost = async () => {
 		const wires = await w.pulled();
-		const left = JSON.stringify([
+		const held = JSON.stringify([
 			wires.map((wire) => openWire(p, w.keys, wire)),
 			await Promise.all(phones.map((x) => x.rows())),
-			await Promise.all(phones.map(unsent)),
 		]);
+		const waiting = JSON.stringify(await Promise.all(phones.map(unsent)));
 		for (const [key, id] of created)
-			if (!left.includes(id) && !left.includes(key)) created.delete(key);
+			if (!held.includes(id) && !waiting.includes(key)) created.delete(key);
 	};
 	let release: (() => Promise<void>) | null = null as
 		| (() => Promise<void>)
@@ -417,8 +417,10 @@ async function decide(phones: readonly Phone[]) {
 	for (let n = 0; n < 4; n++)
 		for (const phone of phones) {
 			await phone.sync();
+			// After a cleared cache there may be no copy to send: then the server's.
+			const sends = phone === phones[0] && n < 2;
 			for (const { id, kind } of await phone.issues())
-				if (kind === "missing" || (kind === "older" && phone === phones[0]))
+				if (kind === "missing" || (kind === "older" && sends))
 					await phone.store.retry(id);
 				else if (kind !== "refused" && kind !== "overwritten")
 					await phone.store.discard(id);

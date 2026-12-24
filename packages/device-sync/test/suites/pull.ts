@@ -170,6 +170,13 @@ export function pullSuite(newWorld: NewWorld) {
 			expect(await phone.sync()).toMatchObject({ status: "syncing", sent: 0 });
 			expect(await kinds(phone)).toEqual(["older"]);
 			await expect(title(phone, w.id.lunch)).rejects.toThrow("not_ready");
+			// It has no copy to send, so only taking the server's helps.
+			const [issue] = await phone.issues();
+			ok(await phone.store.retry(issue?.id as string));
+			expect(await phone.sync()).toMatchObject({ status: "syncing" });
+			await phone.store.discard(issue?.id as string);
+			await phone.sync();
+			expect(await title(phone, w.id.lunch)).toBe("Lunch");
 		}
 	});
 

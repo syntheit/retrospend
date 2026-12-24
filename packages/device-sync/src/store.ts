@@ -147,7 +147,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const retry: ProtectedStore["retry"] = async (id) => {
 		if (held.problems.has(id)) {
 			await amend(id, (record, problem) =>
-				cannotRead(problem)
+				cannotRead(problem) || !record.p
 					? held.startOver()
 					: held.commit(new Map([[id, { ...record, send: true }]])),
 			);
