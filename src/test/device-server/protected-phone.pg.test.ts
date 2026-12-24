@@ -551,6 +551,50 @@ describe("a protected account on two phones", () => {
 		});
 	}, 60_000);
 
+	it("previews an edit from the amounts and the day the server has, when somebody else changed the expense", async () => {
+		const { id } = await costOnServer();
+		const { api } = await phone();
+		const shared = api["shared-expenses"];
+		const edit = { ...bus({ amount: "42" }), id };
+		const shareRows = () =>
+			phones.net.sent.filter((r) => r.endsWith("/sync/shared-rows")).length;
+		// In step: 100.00 to 21.00, and nothing is asked of the server for it.
+		const asked = shareRows();
+		expect(deltas(await shared.previewUpdate(edit))).toMatchObject({
+			"spent ARS": -7_900,
+			"owed.owedToYou ARS": -7_900,
+		});
+		expect(shareRows()).toBe(asked);
+
+		// He makes it 300.00: 150.00 to 21.00, what I spent and what he owes alike.
+		await adminDb.sharedTransaction.update({
+			where: { id },
+			data: {
+				amount: "300",
+				splitParticipants: {
+					updateMany: { where: {}, data: { shareAmount: "150" } },
+				},
+			},
+		});
+		expect(deltas(await shared.previewUpdate(edit))).toMatchObject({
+			"spent ARS": -12_900,
+			"glance.spent ARS": -12_900,
+			"owed.owedToYou ARS": -12_900,
+		});
+		// He moves it a year back, the amounts as they were: all of the 21.00 is new
+		// in this month.
+		await adminDb.sharedTransaction.update({
+			where: { id },
+			data: {
+				date: new Date(`${Number(DAY.slice(0, 4)) - 1}-01-15T12:00:00Z`),
+			},
+		});
+		expect(deltas(await shared.previewUpdate(edit))).toMatchObject({
+			"glance.spent ARS": 2_100,
+			"owed.owedToYou ARS": -12_900,
+		});
+	}, 60_000);
+
 	it("leaves a project out of the reports on both phones, and tells the server nothing", async () => {
 		const one = await phone();
 		const project = await adminDb.project.create({

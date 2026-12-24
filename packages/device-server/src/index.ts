@@ -212,17 +212,20 @@ async function storedAnswer(
 /**
  * The phone's part of a preview the server answered. The server took the dry
  * run, so a phone that refuses it (a row, a role or a lock it has not heard
- * of) is behind: it syncs and runs it once more.
+ * of), or that starts from another version of the expense, is behind: it syncs
+ * and runs it once more.
  */
 async function previewHere(
 	{ catchUp, read }: Phone,
 	name: string,
 	input: unknown,
+	server: PreviewResult,
 ): Promise<PreviewResult> {
 	const run = () => read(onPhone(name), input) as Promise<PreviewResult>;
 	await catchUp.settled();
 	const first = await run().catch(() => null);
-	if (first) return first;
+	if (first && first.detail?.updatedAt === server.detail?.updatedAt)
+		return first;
 	catchUp.follow();
 	await catchUp.settled();
 	return run();
@@ -248,7 +251,7 @@ async function readFromServer(
 	if (joined)
 		return joinPreviews(
 			answer as PreviewResult,
-			await previewHere(phone, name, input),
+			await previewHere(phone, name, input, answer as PreviewResult),
 			joined.detail,
 		);
 	return overlayLinks(name, answer, catchUp.links.ownLinks);

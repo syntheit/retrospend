@@ -236,7 +236,9 @@ export async function replaceSharedExpense(
 /**
  * The dry run of an edit. Its detail names what each person owes before and
  * after, from the same run as the figures, so a client can say whose share
- * moves (an amount change on a custom split moves every share).
+ * moves (an amount change on a custom split moves every share). `updatedAt` is
+ * the expense's before the edit: a protected account's phone runs this too, and
+ * compares the two to see whether it starts from the same expense.
  */
 export async function previewReplaceSharedExpense(
 	caller: LedgerCaller,
@@ -251,6 +253,7 @@ export async function previewReplaceSharedExpense(
 		...toPreviewDto(preview),
 		detail: {
 			kind: "sharedExpense.update" as const,
+			updatedAt: preview.value.changedAt?.toISOString() ?? null,
 			shares: await sharesView(caller, preview.value.shares),
 		},
 	};

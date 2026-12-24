@@ -701,9 +701,16 @@ describe("/api/v1/shared-expenses", () => {
 			after: Money | null;
 		};
 		const preview = await expectBody<
-			Preview & { detail: { kind: string; shares: Share[] } }
+			Preview & {
+				detail: { kind: string; shares: Share[]; updatedAt: string };
+			}
 		>(await post(`/shared-expenses/${made.id}/preview`, edit), c.previewUpdate);
 		expect(preview.detail.kind).toBe("sharedExpense.update");
+		// The expense's own, not the dry run's.
+		const { updatedAt } = await adminDb.sharedTransaction.findUniqueOrThrow({
+			where: { id: made.id },
+		});
+		expect(preview.detail.updatedAt).toBe(updatedAt.toISOString());
 		const shares = Object.fromEntries(
 			preview.detail.shares.map((s) => [s.id, s]),
 		);
