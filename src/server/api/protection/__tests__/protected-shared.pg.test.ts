@@ -1,0 +1,449 @@
+/**
+ * Shared costs of a protected account, through the real v1 handler on
+ * Postgres: one story in which Ann (protection on) uses every shared route the
+ * allowlist names with Bob (protection off), and what Bob sees of it.
+ *
+ * Every SQL statement a call of Ann's sends is watched. The list of tables
+ * that hold personal rows comes from the inventory, and the list of routes the
+ * story has to use from the allowlist, so a route added there without a step
+ * here fails, and so does shared code that starts to read a personal table.
+ *
+ * Money by hand: USD, equal splits of two, so a 30.00 expense is 15.00 each.
+ */
+import { randomUUID } from "node:crypto";
+import {
+	SEALED_COLUMNS,
+	SEALED_TABLES,
+} from "@retrospend/api-contract/protection-inventory";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+	adminDb,
+	asMobile,
+	call,
+	createTestUser,
+	fixtureDb,
+} from "~/server/api/v1/core/__tests__/harness";
+import { finalizeStaleProposedPayments } from "~/server/services/payments/auto-finalize";
+import { V1_ALLOWED } from "../allowed";
+
+vi.mock("next/headers", () => ({
+	headers: async () => new Headers(),
+	cookies: async () => ({ get: () => undefined }),
+}));
+
+// ── Watching the SQL ────────────────────────────────────────────────────────
+
+const statements: string[] = [];
+let watching = false;
+const realQuery = pg.Client.prototype.query;
+beforeAll(() => {
+	pg.Client.prototype.query = function (this: unknown, ...args: unknown[]) {
+		const [q] = args as [string | { text?: string }];
+		if (watching)
+			statements.push(typeof q === "string" ? q : (q?.text ?? ""));
+		return (realQuery as (...a: unknown[]) => unknown).apply(this, args);
+	} as typeof realQuery;
+});
+afterAll(() => {
+	pg.Client.prototype.query = realQuery;
+});
+
+const personalTables = Object.values(SEALED_TABLES).map((t) => t.table);
+/** The personal tables the statements since the last call name, as a table and not a column. */
+function personalReads(): string[] {
+	const seen = new Set<string>();
+	for (const text of statements)
+		for (const table of personalTables)
+			if (
+				new RegExp(
+					`(FROM|JOIN|INTO|UPDATE)\\s+("public"\\.)?"?${table}"?(?![\\w"])`,
+					"i",
+				).test(text)
+			)
+				seen.add(table);
+	return [...seen].sort();
+}
+
+/**
+ * Personal tables shared code may still name for a protected caller. They hold
+ * none of the caller's rows, so each read finds nothing or another person's:
+ * - category: the category Bob filed a split under, which Ann sees as before.
+ * - the budget tables: letting a balance go asks for the caller's budget.
+ */
+const MAY_READ = (key: string): string[] =>
+	key.includes("/budget/")
+		? [
+				"budget_book",
+				"budget_member",
+				"book_period",
+				"category",
+				"envelope",
+				"envelope_group",
+				"envelope_category",
+			]
+		: ["category"];
+
+// ── Calls ───────────────────────────────────────────────────────────────────
+
+const OWN_IP = { "x-forwarded-for": "198.51.100.95" };
+// biome-ignore lint/suspicious/noExplicitAny: answers are read by field, route by route
+type Body = any;
+const used = new Set<string>();
+
+const routeOf = (method: string, path: string) =>
+	Object.keys(V1_ALLOWED).find((key) => {
+		const [m, template = ""] = key.split(" ");
+		return (
+			m === method &&
+			new RegExp(`^${template.replace(/\{\w+\}/g, "[^/]+")}$`).test(path)
+		);
+	});
+
+/** One figure id a preview may carry for a protected account: it reads shared rows only. */
+const SHARED_FIGURE = /^(owed\.|balance\.person$|project\.|correction\.)/;
+
+let headers: Record<string, string>;
+/** A call by Ann: it must succeed, read no personal row and preview no personal figure. */
+async function ann(method: string, path: string, body?: unknown) {
+	const key = routeOf(method, path);
+	if (!key) throw new Error(`${method} ${path} is not allowed`);
+	used.add(key);
+	statements.length = 0;
+	watching = true;
+	const res = await call(path, {
+		method,
+		headers: { ...OWN_IP, ...headers },
+		...(method !== "GET" && { body: body ?? {}, idempotent: true }),
+	});
+	watching = false;
+	const text = await res.text();
+	expect(res.status, `${key}: ${text}`).toBeLessThan(300);
+	const answer: Body = text ? JSON.parse(text) : null;
+	expect(
+		personalReads().filter((t) => !MAY_READ(key).includes(t)),
+		key,
+	).toEqual([]);
+	if (Array.isArray(answer?.changes)) {
+		const ids = [
+			...answer.changes,
+			...answer.unchanged,
+			...answer.unavailable,
+		].map((f: { id: string }) => f.id);
+		expect(
+			ids.filter((id: string) => !SHARED_FIGURE.test(id)),
+			key,
+		).toEqual([]);
+	}
+	return answer;
+}
+
+const status = async (
+	who: Record<string, string>,
+	method: string,
+	path: string,
+	body: unknown,
+) => {
+	const res = await call(path, {
+		method,
+		headers: { ...OWN_IP, ...who },
+		body,
+		idempotent: true,
+	});
+	return { status: res.status, body: (await res.json()) as Body };
+};
+
+const ref = (id: string) => ({ type: "user" as const, id });
+
+describe("P32: shared costs of a protected account", () => {
+	let me: string;
+	let bob: string;
+	let bobHeaders: Record<string, string>;
+	let bobCategory: string;
+
+	const dinner = (extra: object = {}) => ({
+		id: randomUUID(),
+		description: "Dinner",
+		amount: "30.00",
+		currency: "USD",
+		date: "2026-10-05",
+		paidBy: ref(me),
+		splitMode: "EQUAL",
+		splitWith: [ref(me), ref(bob)],
+		...extra,
+	});
+	/** Bob's own expense of 30.00 split with Ann, filed under his category. */
+	const bobsDinner = async () =>
+		(
+			await fixtureDb.sharedTransaction.create({
+				data: {
+					description: "Bob's dinner",
+					amount: "30",
+					currency: "USD",
+					date: new Date("2026-10-06T12:00:00Z"),
+					categoryId: bobCategory,
+					paidByType: "user",
+					paidById: bob,
+					createdByType: "user",
+					createdById: bob,
+					splitParticipants: {
+						create: [me, bob].map((id) => ({
+							participantType: "user" as const,
+							participantId: id,
+							shareAmount: "15",
+							verificationStatus:
+								id === me ? ("PENDING" as const) : ("ACCEPTED" as const),
+						})),
+					},
+				},
+			})
+		).id;
+
+	beforeAll(async () => {
+		me = (await createTestUser()).user.id;
+		bob = (await createTestUser()).user.id;
+		bobCategory = (
+			await fixtureDb.category.create({
+				data: { userId: bob, name: "Bob's food", color: "blue" },
+			})
+		).id;
+		await adminDb.user.update({
+			where: { id: me },
+			data: { protectionState: "ON" },
+		});
+		headers = await asMobile(me);
+		bobHeaders = await asMobile(bob);
+	});
+
+	it("P32: adds, edits, deletes and answers shared expenses", async () => {
+		const add = dinner();
+		const preview = await ann("POST", "/shared-expenses/preview", add);
+		expect(preview.changes.map((c: Body) => [c.id, c.delta.minor])).toEqual([
+			["owed.owedToYou", 1500],
+		]);
+		const made = await ann("POST", "/shared-expenses", add);
+		const path = `/shared-expenses/${made.id}`;
+		expect((await ann("GET", path)).title).toBe("Dinner");
+		const edit = { ...add, id: undefined, amount: "50.00" };
+		await ann("POST", `${path}/preview`, edit);
+		const edited = await ann("PUT", path, edit);
+		expect((await ann("GET", path)).amount.minor).toBe(5000);
+		await ann("POST", "/shared-expenses/undo", { token: edited.undo });
+		expect((await ann("GET", path)).amount.minor).toBe(3000);
+		await ann("POST", `${path}/delete/preview`, { confirmUnsettled: true });
+		const gone = await ann("DELETE", path, { confirmUnsettled: true });
+		await ann("POST", "/shared-expenses/undo", { token: gone.undo });
+		expect((await ann("GET", path)).amount.minor).toBe(3000);
+
+		const theirs = `/shared-expenses/${await bobsDinner()}`;
+		// Bob's category stays visible on his split, as before.
+		expect((await ann("GET", theirs)).category?.name).toBe("Bob's food");
+		await ann("POST", `${theirs}/accept/preview`);
+		const accepted = await ann("POST", `${theirs}/accept`);
+		await ann("POST", "/shared-expenses/undo", { token: accepted.undo });
+		await ann("POST", `${theirs}/reject/preview`);
+		const rejected = await ann("POST", `${theirs}/reject`);
+		await ann("POST", "/shared-expenses/undo", { token: rejected.undo });
+		await ann("POST", `${theirs}/fix-requests/preview`);
+		const asked = await ann("POST", `${theirs}/fix-requests`);
+		await ann("POST", "/corrections/undo", { token: asked.undo });
+	});
+
+	it("P32: refuses the caller's own category or envelope on a shared row", async () => {
+		// The rows are gone and nothing can bring one back, so an id the phone
+		// still knows names nothing: the write is refused and stores nothing.
+		const own = randomUUID();
+		const before = await adminDb.sharedTransaction.count();
+		for (const path of ["/shared-expenses", "/shared-expenses/preview"]) {
+			const res = await status(headers, "POST", path, dinner({ categoryId: own }));
+			expect(res, path).toMatchObject({ status: 404 });
+		}
+		expect(await adminDb.sharedTransaction.count()).toBe(before);
+		const forgive = await status(headers, "POST", "/budget/forgive", {
+			id: randomUUID(),
+			participant: ref(bob),
+			amount: "1.00",
+			currency: "USD",
+			envelopeId: own,
+		});
+		expect(forgive.status).toBeGreaterThanOrEqual(400);
+		expect(forgive.status).toBeLessThan(500);
+		expect(await adminDb.settlement.count({ where: { toParticipantId: me } })).toBe(
+			0,
+		);
+		// The routes that only store a link are not open at all.
+		expect(
+			await status(headers, "POST", "/budget/project-routing", {}),
+		).toMatchObject({ status: 403, body: { code: "protected_account" } });
+	});
+
+	it("P32: shows people and what is owed, and remembers a new person", async () => {
+		const sam = await ann("POST", "/people", { name: "Sam" });
+		expect(sam.type).toBe("shadow");
+		// Someone new who owes her half of 30.00.
+		const carl = (await createTestUser()).user.id;
+		await ann(
+			"POST",
+			"/shared-expenses",
+			dinner({ splitWith: [ref(me), ref(carl)] }),
+		);
+		const { people } = await ann("GET", "/people");
+		expect(
+			people.find((p: Body) => p.key === `user:${carl}`)?.net,
+		).toEqual({ minor: 1500, currency: "USD" });
+		expect((await ann("GET", `/people/user/${carl}`)).net).toEqual({
+			minor: 1500,
+			currency: "USD",
+		});
+		await ann("GET", `/people/user/${bob}/ledger`);
+		await ann("GET", `/people/user/${bob}/settle`);
+		await ann("PUT", "/payment-methods", {
+			methods: [{ type: "venmo", identifier: "@ann", visibility: "PUBLIC" }],
+		});
+		expect((await ann("GET", "/payment-methods")).items).toHaveLength(1);
+		await ann("GET", `/people/user/${bob}/payment-methods`);
+	});
+
+	it("P32: records, confirms and takes back payments", async () => {
+		await ann("POST", "/shared-expenses", dinner({ amount: "100.00" }));
+		await ann("POST", `/people/user/${bob}/remind`);
+		const received = {
+			person: ref(bob),
+			direction: "incoming",
+			amount: "5.00",
+			currency: "USD",
+		};
+		await ann("POST", "/payments/preview", received);
+		const paid = await ann("POST", "/payments", received);
+		await ann("POST", "/payments/undo", { token: paid.undo });
+		const claim = await status(bobHeaders, "POST", "/payments", {
+			...received,
+			person: ref(me),
+			direction: "outgoing",
+		});
+		const id = claim.body.id;
+		await ann("POST", `/payments/${id}/confirm/preview`);
+		await ann("POST", `/payments/${id}/confirm`);
+		expect(
+			(await adminDb.payment.findUniqueOrThrow({ where: { id } })).status,
+		).toBe("FINALIZED");
+	});
+
+	it("P32: lets a balance go without a budget on the server", async () => {
+		const input = {
+			id: randomUUID(),
+			participant: ref(bob),
+			amount: "2.00",
+			currency: "USD",
+			envelopeId: null,
+		};
+		await ann("POST", "/budget/forgive/preview", input);
+		const done = await ann("POST", "/budget/forgive", input);
+		expect(done.result).toMatchObject({ charged: null, envelopeId: null });
+		await ann("POST", "/budget/unforgive", { paymentId: input.id });
+		expect(await adminDb.payment.count({ where: { id: input.id } })).toBe(0);
+	});
+
+	it("P32: runs a project from start to end", async () => {
+		const made = await ann("POST", "/projects", {
+			name: "Trip",
+			primaryCurrency: "USD",
+		});
+		const path = `/projects/${made.id}`;
+		await ann("PATCH", path, { description: "Two weeks" });
+		await ann("PUT", `${path}/analytics-exclusion`, { exclude: true });
+		await ann("POST", `${path}/members`, {
+			person: ref(bob),
+			role: "CONTRIBUTOR",
+		});
+		const sam = await ann("POST", "/people", { name: "Sam two" });
+		const samRef = { type: sam.type, id: sam.id };
+		await ann("POST", `${path}/members`, { person: samRef });
+		expect((await ann("GET", `${path}/members`)).items).toHaveLength(3);
+		const member = `${path}/members/${sam.type}/${sam.id}`;
+		await ann("POST", `${member}/dates/preview`, { joinedOn: "2026-10-01" });
+		await ann("PUT", `${member}/dates`, { joinedOn: "2026-10-01" });
+		await ann("DELETE", member);
+		const link = await ann("POST", `${path}/magic-links`, {
+			roleGranted: "CONTRIBUTOR",
+		});
+		expect((await ann("GET", `${path}/magic-links`)).items).toHaveLength(1);
+		await ann("DELETE", `${path}/magic-links/${link.id}`);
+		await ann("POST", `${path}/magic-links/reset`, { role: "VIEWER" });
+
+		await ann("POST", "/shared-expenses", dinner({ projectId: made.id }));
+		expect((await ann("GET", path)).name).toBe("Trip");
+		expect((await ann("GET", "/projects")).items).toHaveLength(1);
+		await ann("GET", `${path}/summary`);
+		await ann("GET", `${path}/settle-all/plan`);
+		await ann("POST", `${path}/settle-all/preview`);
+		const settled = await ann("POST", `${path}/settle-all`);
+		expect(settled.settled).toHaveLength(1);
+		await ann("POST", `${path}/settle-all/undo`, { token: settled.undo });
+		await ann("POST", `${path}/preview`);
+		await ann("DELETE", path);
+
+		const his = await fixtureDb.project.create({
+			data: {
+				name: "Bob's trip",
+				createdById: bob,
+				participants: {
+					create: {
+						participantType: "user",
+						participantId: bob,
+						role: "ORGANIZER",
+					},
+				},
+			},
+		});
+		const invite = await adminDb.magicLink.create({
+			data: { projectId: his.id, createdById: bob },
+		});
+		await ann("POST", "/projects/join", { linkId: invite.id });
+		await ann("GET", "/sync/shared-rows");
+	});
+
+	it("P32: finalizes a payment the protected person left unanswered, reading no personal row", async () => {
+		const claim = await status(bobHeaders, "POST", "/payments", {
+			person: ref(me),
+			direction: "outgoing",
+			amount: "3.00",
+			currency: "USD",
+		});
+		const id = claim.body.id;
+		await adminDb.settlement.updateMany({
+			where: { paymentGroupId: id },
+			data: { initiatedAt: new Date(Date.now() - 8 * 86_400_000) },
+		});
+		statements.length = 0;
+		watching = true;
+		await finalizeStaleProposedPayments();
+		watching = false;
+		expect(
+			(await adminDb.payment.findUniqueOrThrow({ where: { id } })).status,
+		).toBe("FINALIZED");
+		expect(personalReads()).toEqual([]);
+	});
+
+	it("P32: the story used every shared route the allowlist names", () => {
+		const shared = Object.entries(V1_ALLOWED)
+			.filter(([, why]) => why.startsWith("Shared:"))
+			.map(([key]) => key);
+		expect(shared.length).toBeGreaterThan(40);
+		expect(shared.filter((key) => !used.has(key))).toEqual([]);
+	});
+
+	it("leaves no personal link of the protected person on any shared row", async () => {
+		const rows = await adminDb.sharedTransaction.findMany({
+			where: { createdById: me },
+			include: { splitParticipants: { where: { participantId: me } } },
+		});
+		expect(rows.length).toBeGreaterThan(0);
+		const cleared = SEALED_COLUMNS.SplitParticipant.cleared;
+		for (const row of rows) {
+			expect(row).toMatchObject(SEALED_COLUMNS.SharedTransaction.cleared);
+			for (const share of row.splitParticipants)
+				expect(share).toMatchObject(cleared);
+		}
+	});
+});

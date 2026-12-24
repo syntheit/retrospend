@@ -436,6 +436,25 @@ describe("Add expense: coffee split with Lucía", () => {
 		act(() => tree.unmount());
 	});
 
+	it("P35: says once that the server can see a split, only with protection on", async () => {
+		const said = "The server can see split expenses.";
+		const times = (tree: Tree) => words(tree).split(said).length - 1;
+		for (const [protection, expected] of [
+			["ON", 1],
+			["OFF", 0],
+			[undefined, 0],
+		] as const) {
+			const { api } = fakeApi();
+			world.api = api;
+			world.me = { ...world.me, protection } as typeof world.me;
+			const tree = await open("expense", jest.fn());
+			// Your own expense is sealed: nothing to say until someone is on it.
+			expect(times(tree)).toBe(0);
+			press(tree, "Lucía Fernández");
+			expect(times(tree)).toBe(expected);
+		}
+	});
+
 	it("asks for the missing amount and category instead of saving", async () => {
 		const { api, calls } = fakeApi();
 		world.api = api;

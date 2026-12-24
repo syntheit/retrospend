@@ -287,7 +287,8 @@
 			"eachPays": "Каждый платит {amount}",
 			"yourShare": "Ваша доля {amount}",
 			"youOwe": "Вы должны {name} {amount}",
-			"paidByPerson": "Платил(а) {name}"
+			"paidByPerson": "Платил(а) {name}",
+			"serverSees": "Сервер видит разделённые расходы."
 		},
 		"extras": {
 			"add": "Добавить",

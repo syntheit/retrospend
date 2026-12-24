@@ -240,7 +240,7 @@ beforeEach(() => {
 });
 
 describe("EnableSheet, what changes", () => {
-	it("says what changes and what stays, and cancels", async () => {
+	it("P35: says what changes, that shared data stays visible, and what stays, and cancels", async () => {
 		const s = render();
 		expect(s.title()).toBe("Turn on Advanced protection");
 		expect(s.texts()).toEqual(
