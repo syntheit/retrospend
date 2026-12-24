@@ -9,6 +9,7 @@
 // can stop at any point and leaves the account as it was; the sealed copy it
 // leaves in the vault is what the next try goes on from.
 import { callOn, type RetrospendClient } from "@retrospend/api-client";
+import type { ProtectionSwitchReason } from "@retrospend/api-contract/errors";
 import {
 	isRecordModel,
 	recordSpec,
@@ -58,27 +59,40 @@ class Stop extends Error {
 	}
 }
 
-const REASONS: Readonly<Record<string, Refused["reason"]>> = {
-	protection_rows_changed: "changed",
-	recovery_unavailable: "no_recovery_key",
+type Reason = Refused["reason"];
+/** What a refused commit means to the person. */
+const REFUSALS: Readonly<Record<ProtectionSwitchReason, Reason>> = {
+	recovery_missing: "no_recovery_key",
+	shared_budget: "shared_budget",
+	// `run` looks where the account is first.
+	wrong_state: "changed",
+	stale: "changed",
+	nothing_staged: "changed",
+	receipt_mismatch: "changed",
+	rows_invalid: "rows_invalid",
+	receipts_full: "too_many_switches",
+};
+/** And a refusal that has a code of its own. `conflict`: another phone uploaded at the same time. */
+const CODES: Readonly<Record<string, Reason>> = {
 	wrong_password: "password",
-	// Another phone uploaded at the same time.
 	conflict: "changed",
 };
 
 /** What a failure means to the person. */
 export function resultOf(error: unknown): Refused {
 	if (error instanceof Stop) return error.result;
-	const { status, code, name } = (error ?? {}) as {
+	const { status, code, name, data } = (error ?? {}) as {
 		status?: number;
 		code?: string;
 		name?: string;
+		data?: unknown;
 	};
-	const reason = code && REASONS[code];
+	const why = reasonOf(code ?? name ?? "", data);
+	const reason = { ...CODES, ...REFUSALS }[why];
 	if (reason) return new Stop(reason).result;
 	return status === undefined && NO_ANSWER.has(code ?? name ?? "")
 		? new Stop("offline").result
-		: new Stop("failed", code ?? name).result;
+		: new Stop("failed", why).result;
 }
 /**
  * How a call that got no answer fails: fetch's own error, device-sync's
@@ -94,12 +108,25 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
 
 const EXPORT_PAGE = 1000;
 const STAGED_PAGE = 250;
-/** Issues that say nothing of a record this phone lacks. A refused action counts as unsent. */
-const HARMLESS: ReadonlySet<Issue["kind"]> = new Set([
-	"refused",
-	"overwritten",
-	"dropped",
-]);
+/**
+ * Why an issue keeps protection on; null for news. The phone alone can tell that
+ * the rows it gives back are the vault's: a record it has no good copy of, or
+ * a choice nobody made yet, would be lost with the vault.
+ */
+const KEEPS_ON: Readonly<Record<Issue["kind"], Reason | null>> = {
+	overwritten: null,
+	dropped: null,
+	refused: "sync_issues",
+	held: "sync_issues",
+	set_aside: "sync_issues",
+	altered: "sync_issues",
+	older: "sync_issues",
+	forked: "sync_issues",
+	missing: "sync_issues",
+	// A newer app may have made it, which an update can read.
+	unreadable: "app_update",
+	withheld: "server_incomplete",
+};
 const TRIES = 3;
 const WAIT_MS = 2000;
 const FEED_TRIES = 15;
@@ -200,7 +227,7 @@ async function commit(
 				await parts.host.sleep(WAIT_MS);
 				continue;
 			}
-			if (code === "conflict") throw new Conflict(reasonOf(code, data));
+			if (reasonOf(code ?? "", data) === "wrong_state") throw new Conflict();
 			if (status !== undefined && status < 500) throw error;
 			if (tries >= TRIES) return false;
 			await parts.host.sleep(WAIT_MS * tries);
@@ -224,7 +251,7 @@ async function stateOnServer({ api, timed }: SwitchParts): Promise<unknown> {
 	}
 }
 
-/** A commit refused as `conflict`; the message is the server's reason. */
+/** A commit refused because the account is where it leads already, or was when it came. */
 class Conflict extends Error {}
 
 /**
@@ -266,9 +293,6 @@ async function run(
 			return (await isThere()) ? { ok: true } : new Stop("offline").result;
 		} catch (error) {
 			if (!(error instanceof Conflict)) throw error;
-			if (error.message === "shared_budget") throw new Stop("shared_budget");
-			if (error.message !== "wrong_state")
-				throw new Stop("failed", error.message);
 			if (await isThere()) return { ok: true };
 			throw new Stop("changed");
 		}
@@ -521,16 +545,35 @@ export function turnOff(
 	const parts = patient(given);
 	const { api, timed, store } = parts;
 
+	/**
+	 * The vault's rows, when this phone is known to hold them all: pulled up to
+	 * the head, with a checksum that fits, no record it has no good copy of and
+	 * nothing of its own that is not in them. Anything else keeps protection on.
+	 */
+	async function allRows(): Promise<Confirmed> {
+		for (const { kind } of await store.issues()) {
+			const reason = KEEPS_ON[kind];
+			if (reason) throw new Stop(reason, kind);
+		}
+		await requireSent(parts);
+		return parts.confirmed();
+	}
+	/** The receipt for the rows that were staged. There is none for a head whose rows were not. */
+	async function receiptFor({ digest, head }: Confirmed) {
+		const now = await allRows();
+		if (now.digest !== digest || now.head.version !== head.version)
+			throw new Stop("changed");
+		const receipt = await store.period.receiptFor(head.version);
+		if (!receipt) throw new Stop("failed", "no_period");
+		return receipt;
+	}
+
 	async function work(): Promise<boolean> {
 		report(parts, "checking", 0, 1);
 		const authKey = secretOf(parts);
 		await everything(parts, store);
-		await requireSent(parts);
-		// A record this phone cannot read, or that is missing, would be lost.
-		const lost = (await store.issues()).find(({ kind }) => !HARMLESS.has(kind));
-		if (lost) throw new Stop("failed", lost.kind);
-
-		const { rows, digest, head } = await parts.confirmed();
+		const all = await allRows();
+		const { rows, digest, head } = all;
 		// What a run that was cut short left there would be in the digest.
 		await stagedGone(parts);
 		try {
@@ -547,8 +590,7 @@ export function turnOff(
 				}
 			});
 			const empty = rows.every(({ table }) => table === "User");
-			const receipt = await store.period.receiptFor(head.version);
-			if (!receipt) throw new Stop("failed", "no_period");
+			const receipt = await receiptFor(all);
 			return await commit(parts, "off", (options) =>
 				api.protection.turnOff(
 					{

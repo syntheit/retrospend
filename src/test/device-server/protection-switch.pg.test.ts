@@ -654,22 +654,50 @@ describe("turning off, and the export", () => {
 		await refused({ authKey: "A".repeat(43) }, { reason: "password" });
 		await refused({ authKey: null }, { reason: "password" });
 		await refused({ unsent: async () => 1 }, { reason: "unsent_changes" });
+	}, 240_000);
 
-		// A record this phone cannot open would be lost for good.
+	/** Damages one record in the vault, as a broken disk or a server that meddles would. */
+	async function damaged() {
+		const w = await on();
 		await adminDb.$executeRaw`
 			UPDATE "vault_record" SET "version" = "version" + 1,
 				"ciphertext" = set_byte("ciphertext", length("ciphertext") - 1, 255 - get_byte("ciphertext", length("ciphertext") - 1))
 			WHERE "id" = (SELECT "id" FROM "vault_record" WHERE "userId" = ${w.userId} ORDER BY "id" LIMIT 1)
 			  AND "userId" = ${w.userId}`;
+		await openTransactionsEnded();
+		return w;
+	}
+	const giveUpAll = async (phone: Awaited<ReturnType<typeof openPhone>>) => {
+		for (const { id } of await phone.store.issues())
+			await phone.store.discard(id);
+		await phone.store.sync();
+	};
+
+	it("a damaged record keeps protection on; a phone that has a good copy gives that one back", async () => {
+		const w = await damaged();
 		const fresh = await openPhone(w.input);
 		await fresh.store.sync();
-		expect(await w.off({}, fresh)).toEqual({
-			ok: false,
-			reason: "failed",
-			detail: "withheld",
-		});
+		expect(await w.off({}, fresh)).toMatchObject({ reason: "sync_issues" });
+		await w.phone.store.sync();
+		expect(await w.off()).toMatchObject({ reason: "server_incomplete" });
 		expect(await stateOf(w.userId)).toBe("ON");
-	}, 240_000);
+		expect(await staged(w.userId)).toBe(0);
+
+		await giveUpAll(w.phone);
+		expect(await w.off()).toEqual({ ok: true });
+		expect(await rowsOnServer(w)).toHaveLength(w.before.rows.length);
+	}, 300_000);
+
+	// Fails until device-sync makes the deletion for a record that was given up:
+	// today the list is empty then, the head still counts the record, and the
+	// account is turned off without it.
+	it.fails("a damaged record that was given up on a phone without a good copy: no turn-off over a head that still counts it", async () => {
+		const w = await damaged();
+		const fresh = await openPhone(w.input);
+		await fresh.store.sync();
+		await giveUpAll(fresh);
+		expect((await w.off({}, fresh)).ok).toBe(false);
+	}, 300_000);
 
 	it("another phone turned it off first: ends well, and never drops what only this one has", async () => {
 		const w = await on();

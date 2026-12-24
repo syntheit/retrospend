@@ -31,6 +31,12 @@ export type TurnResult =
 				| "shared_budget"
 				/** The server says OFF and shows no proof that it has this phone's rows: everything stays here. */
 				| "server_incomplete"
+				/** Something among the sync issues has to be settled first; `detail` is its kind. */
+				| "sync_issues"
+				/** The server cannot store a row as it is, so trying again changes nothing. */
+				| "rows_invalid"
+				/** The account was turned on and off as many times as it can be. */
+				| "too_many_switches"
 				| "failed";
 			detail?: string;
 	  };

@@ -38,6 +38,14 @@ function world(refuse: (call: number) => number = () => 0) {
 		unsent: 0,
 		raise: async () => true,
 		authKey: "k" as string | null,
+		/** How a sync ends, and what the store lists after it. */
+		sync: "ok" as string,
+		issues: [] as { id: string; kind: string }[],
+		rows: ROWS as number | "settings",
+		/** What `confirmed` answers at the nth look, when not the same as before. */
+		moved: undefined as
+			| undefined
+			| ((look: number) => { version?: number; digest?: string }),
 	};
 	let marker: Marker | null = null;
 	let sends = 0;
@@ -61,11 +69,11 @@ function world(refuse: (call: number) => number = () => 0) {
 					return { state: server.state, receipts: [] };
 				},
 				turnOff: async (
-					body: { receipt: unknown },
+					body: { receipt: unknown; nothingToRestore?: true },
 					{ context }: { context: { idempotencyKey: string } },
 				) => {
 					keys.push(context.idempotencyKey);
-					calls.push("commit");
+					calls.push(body.nothingToRestore ? "commit nothing" : "commit");
 					expect(body.receipt).toEqual({ head: HEAD, tag: "t" });
 					server.onCommit?.(++commits);
 					server.state = "OFF";
@@ -96,11 +104,14 @@ function world(refuse: (call: number) => number = () => 0) {
 		onProgress: (p: Progress) => void progress.push(p),
 		signal: new AbortController().signal,
 		store: {
-			sync: async () => ({ status: "ok" }),
-			issues: async () => [],
+			sync: async () => ({ status: phone.sync }),
+			issues: async () => phone.issues,
 			period: {
 				fits: async () => phone.fits,
-				receiptFor: async (head: number) => ({ head, tag: "t" }),
+				receiptFor: async (head: number) => {
+					calls.push("tag");
+					return { head, tag: "t" };
+				},
 				raiseHead: () => {
 					calls.push("raise");
 					return phone.raise();
@@ -108,8 +119,9 @@ function world(refuse: (call: number) => number = () => 0) {
 			},
 		} as unknown as ProtectedStore,
 	});
+	let looks = 0;
 	const rows = Array.from({ length: ROWS }, (_, i) => ({
-		table: "Expense",
+		table: i === 0 ? "User" : "Expense",
 		row: { id: String(i) },
 	})) as unknown as WireRecord[];
 	return {
@@ -124,11 +136,14 @@ function world(refuse: (call: number) => number = () => 0) {
 		off: () =>
 			turnOff({
 				...parts(),
-				confirmed: async () => ({
-					rows,
-					digest: "d",
-					head: { id: "h", version: HEAD },
-				}),
+				confirmed: async () => {
+					const { version = HEAD, digest = "d" } = phone.moved?.(++looks) ?? {};
+					return {
+						rows: phone.rows === "settings" ? rows.slice(0, 1) : rows,
+						digest,
+						head: { id: "h", version },
+					};
+				},
 			}),
 	};
 }
@@ -137,7 +152,7 @@ it("waits as long as the server says between pages, and goes on with every row",
 	expect(await w.off()).toEqual({ ok: true });
 	expect(w.slept).toEqual([42_000, 60_000]);
 	expect(w.server.staged).toHaveLength(ROWS);
-	expect(w.calls).toEqual(["drop", "commit"]);
+	expect(w.calls).toEqual(["drop", "tag", "commit"]);
 	expect(w.progress.filter((p) => p.step === "reading")).toEqual([
 		{ step: "reading", done: 0, total: ROWS },
 		{ step: "reading", done: 250, total: ROWS },
@@ -257,7 +272,7 @@ describe("a commit without an answer", () => {
 	it("that was refused raises the head at once, and stays unsettled until that worked", async () => {
 		const w = world();
 		w.server.onCommit = () => {
-			throw refusal(409, "protection_rows_changed");
+			throw refusal(409, "protection_rows_changed", { reason: "stale" });
 		};
 		expect(await w.off()).toEqual({ ok: false, reason: "changed" });
 		expect(w.calls).toContain("raise");
@@ -268,13 +283,103 @@ describe("a commit without an answer", () => {
 	});
 });
 
+describe("the tag says that this phone gave back every row of that head", () => {
+	const refused = async (w: ReturnType<typeof world>, result: object) => {
+		expect(await w.off()).toEqual({ ok: false, ...result });
+		expect(w.calls).not.toContain("tag");
+		expect(w.calls).not.toContain("commit");
+	};
+
+	it.each([
+		["offline", { reason: "offline", detail: "offline" }],
+		["locked", { reason: "failed", detail: "locked" }],
+	])(
+		"none when the phone could not pull up to the head: %s",
+		async (status, result) => {
+			const w = world();
+			w.phone.sync = status;
+			await refused(w, result);
+		},
+	);
+
+	it("none with a change that was not sent", async () => {
+		const w = world();
+		w.phone.unsent = 1;
+		await refused(w, { reason: "unsent_changes" });
+	});
+
+	it.each([
+		// A newer app may read it: an update, never giving it up.
+		["unreadable", "app_update"],
+		["altered", "sync_issues"],
+		["older", "sync_issues"],
+		["forked", "sync_issues"],
+		["missing", "sync_issues"],
+		["set_aside", "sync_issues"],
+		["held", "sync_issues"],
+		["refused", "sync_issues"],
+		["withheld", "server_incomplete"],
+	])("none with a record that is %s", async (kind, reason) => {
+		const w = world();
+		w.phone.unsent = kind === "refused" ? 1 : 0;
+		w.phone.issues = [{ id: "i", kind }];
+		await refused(w, { reason, detail: kind });
+	});
+
+	it("what is only news stands in nobody's way", async () => {
+		const w = world();
+		w.phone.issues = [
+			{ id: "a", kind: "overwritten" },
+			{ id: "b", kind: "dropped" },
+		];
+		expect(await w.off()).toEqual({ ok: true });
+	});
+
+	it.each([
+		["another head", { version: HEAD + 1 }],
+		["other rows", { digest: "e" }],
+	])(
+		"none when the phone holds %s by the time the rows are staged",
+		async (_what, now) => {
+			const w = world();
+			w.phone.moved = (look) => (look === 1 ? {} : now);
+			await refused(w, { reason: "changed" });
+		},
+	);
+
+	it("says that there is nothing to restore only when the vault holds nothing but the settings", async () => {
+		const w = world();
+		w.phone.rows = "settings";
+		expect(await w.off()).toEqual({ ok: true });
+		expect(w.calls).toContain("commit nothing");
+	});
+});
+
 it.each([
-	["wrong_state", { ok: false, reason: "changed" }],
-	["receipts_full", { ok: false, reason: "failed", detail: "receipts_full" }],
-])("a commit refused as %s", async (reason, result) => {
+	[409, "conflict", "wrong_state", { reason: "changed" }],
+	[409, "conflict", "receipts_full", { reason: "too_many_switches" }],
+	[409, "protection_rows_changed", "stale", { reason: "changed" }],
+	[400, "bad_request", "nothing_staged", { reason: "changed" }],
+	[400, "bad_request", "receipt_mismatch", { reason: "changed" }],
+	[400, "bad_request", "rows_invalid", { reason: "rows_invalid" }],
+	[409, "conflict", "shared_budget", { reason: "shared_budget" }],
+	[
+		409,
+		"recovery_unavailable",
+		"recovery_missing",
+		{ reason: "no_recovery_key" },
+	],
+	[400, "wrong_password", undefined, { reason: "password" }],
+	[
+		409,
+		"conflict",
+		"a_new_reason",
+		{ reason: "failed", detail: "a_new_reason" },
+	],
+])("a commit refused with %s %s %s", async (status, code, reason, result) => {
 	const w = world();
 	w.server.onCommit = () => {
-		throw refusal(409, "conflict", { reason });
+		throw refusal(status, code, { reason });
 	};
-	expect(await w.off()).toEqual(result);
+	expect(await w.off()).toEqual({ ok: false, ...result });
 });
