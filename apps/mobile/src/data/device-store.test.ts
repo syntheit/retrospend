@@ -478,6 +478,28 @@ describe("leaving", () => {
 		await othersStand(phone);
 	});
 
+	it("a folder that cannot be listed does not keep the key", async () => {
+		const phone = await twoAccounts();
+		const key = keyItem(phone) ?? "";
+		const { listFiles } = phone.deps;
+		let blind = false;
+		const later = start(
+			changed(phone, {
+				listFiles: () => {
+					if (blind) throw new Error("no folder");
+					return listFiles();
+				},
+			}),
+		);
+		await later.accountStore(SCOPE);
+		blind = true;
+		await later.destroyAccount(SCOPE);
+		expect(keyItem(phone)).toBe(LEFT);
+		blind = false;
+		await start(phone).sweepLeft();
+		await gone(phone, key);
+	});
+
 	it("whichever step the app dies at, the account is whole or gone, and the next start can go on", async () => {
 		let steps = 0;
 		for (let at = 1; ; at += 1) {

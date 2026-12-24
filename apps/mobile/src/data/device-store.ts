@@ -291,7 +291,15 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			// The queue first: it is what must not be read again.
 			.sort()
 			.reverse();
-	const deleteFilesOf = (scope: string) => filesOf(scope).forEach(deleteFile);
+	/** Deletes them as far as that works; true when none is left. */
+	function deleteFilesOf(scope: string): boolean {
+		try {
+			filesOf(scope).forEach(deleteFile);
+			return filesOf(scope).length === 0;
+		} catch {
+			return false;
+		}
+	}
 
 	/** Makes the account's files under a new key. Whatever files an older key left are nobody's from here on. */
 	async function makeAccount(
@@ -418,7 +426,8 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 	 */
 	async function endKey(scope: string): Promise<boolean> {
 		const name = accountKeyName(scope);
-		const tags = await tagsOf(scope);
+		// A folder that cannot be listed must not keep the key.
+		const tags = await tagsOf(scope).catch(() => []);
 		const mark = async () => {
 			try {
 				await secrets.set(name, LEFT);
@@ -450,8 +459,8 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		inTurn(async () => {
 			await forget(scope);
 			const marked = await endKey(scope);
-			deleteFilesOf(scope);
-			if (marked || filesOf(scope).length === 0)
+			const none = deleteFilesOf(scope);
+			if (marked || none)
 				await device.delete(NOTE + scope).catch(() => undefined);
 			if (!oldLeft) return;
 			oldLeft = !(await removeOld(old));
