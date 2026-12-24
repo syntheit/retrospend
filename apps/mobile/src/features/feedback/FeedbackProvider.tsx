@@ -6,12 +6,14 @@ import {
 	useMemo,
 	useState,
 } from "react";
+import { useLockedReason } from "@/protection/locked";
+import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
+import { useToast } from "@/ui/Toast";
 import { FeedbackSheet } from "./FeedbackSheet";
 import { currentScreen } from "./runtime";
 import { captureScreen, discardTempImage } from "./screenshot";
 
 /** How long the account sheet takes to leave, so it is not in the picture. */
-const SHEET_LEAVES_MS = 450;
 
 interface FeedbackApi {
 	/**
@@ -35,13 +37,20 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 		screen: string | undefined;
 	}>({ visible: false, captured: null, screen: undefined });
 
-	const open = useCallback(async (options?: { afterSheet?: boolean }) => {
-		const screen = currentScreen();
-		if (options?.afterSheet)
-			await new Promise((resolve) => setTimeout(resolve, SHEET_LEAVES_MS));
-		const captured = await captureScreen();
-		setState({ visible: true, captured, screen });
-	}, []);
+	const locked = useLockedReason("feedback.submit");
+	const toast = useToast();
+
+	const open = useCallback(
+		async (options?: { afterSheet?: boolean }) => {
+			if (locked) return toast.show({ message: locked });
+			const screen = currentScreen();
+			if (options?.afterSheet)
+				await new Promise((resolve) => setTimeout(resolve, SHEET_LEAVES_MS));
+			const captured = await captureScreen();
+			setState({ visible: true, captured, screen });
+		},
+		[locked, toast],
+	);
 
 	const value = useMemo<FeedbackApi>(
 		() => ({ open: (options) => void open(options) }),

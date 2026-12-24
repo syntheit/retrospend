@@ -20,6 +20,7 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { useChangeWords } from "./changeWords";
 import { announceEntryChange } from "./events";
+import { ProtectedIssue, useProtectionIssues } from "./ProtectedIssues";
 import { type RebaseOffer, useParkedEntries } from "./parked";
 import { isBudgetKind, type ParkedEntry, rebases } from "./parked-entry";
 import { changeLines } from "./preview";
@@ -93,7 +94,8 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 	const [typed, setTyped] = useState<Record<string, string>>({});
 	// The entry being sent again: Android shows the loading indicator beside it.
 	const [retrying, setRetrying] = useState<string | null>(null);
-	if (entries.length === 0) return null;
+	const issues = useProtectionIssues();
+	if (entries.length === 0 && issues.length === 0) return null;
 	/** A delete names the row by id only: it reads as the delete it is. */
 	const name = (entry: ParkedEntry) => entry.title || td("button");
 
@@ -247,6 +249,9 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 			<Text accessibilityRole="header" tone="attention" variant="section">
 				{t("sync.title")}
 			</Text>
+			{issues.map((issue) => (
+				<ProtectedIssue issue={issue} key={issue.id} />
+			))}
 			{entries.map((entry) => (
 				<View key={entry.clientId} style={{ gap: space[1] }}>
 					{/* One stop for what it is; Try again and Discard stay their own stops. */}

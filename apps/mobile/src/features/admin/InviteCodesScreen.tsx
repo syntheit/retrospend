@@ -4,20 +4,21 @@ import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
+import { useLockedReason } from "@/protection/locked";
 import { useTheme } from "@/theme";
 import { AddButton } from "@/ui/AddButton";
 import { GroupItem, ListGroup } from "@/ui/List";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { useToast } from "@/ui/Toast";
 import { TopBarAction } from "@/ui/TopBarAction";
-import { Block, PageState, SettingsPage } from "../settings/parts";
-import { adminAccess } from "./rules";
+import { Block, GroupNote, PageState, SettingsPage } from "../settings/parts";
 import {
 	InviteCodeList,
 	type InviteStatus,
 	readInviteCodes,
 } from "./InviteCodeList";
 import { InviteSheet } from "./InviteSheet";
+import { adminAccess } from "./rules";
 import { detailOf, useAdminRead } from "./useAdminRead";
 import { useServerSettings } from "./useServerSettings";
 
@@ -39,6 +40,8 @@ function InviteCodes({
 	const toast = useToast();
 	const { space } = useTheme();
 	const mine = scope === "mine";
+	// Your own codes come from a route a protected account does not have.
+	const locked = useLockedReason("invite-codes.create");
 	const [status, setStatus] = useState<InviteStatus>("active");
 	const [openId, setOpenId] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
@@ -57,6 +60,7 @@ function InviteCodes({
 
 	async function create() {
 		if (!api || creating) return;
+		if (mine && locked) return toast.show({ message: locked });
 		setCreating(true);
 		try {
 			const call = { context: { idempotencyKey: newClientId() } };
@@ -100,13 +104,17 @@ function InviteCodes({
 			<SettingsPage>
 				{settings}
 				<Block title={t("codes")}>
-					<InviteCodeList
-						codes={codes}
-						mine={mine}
-						onOpen={setOpenId}
-						onStatus={setStatus}
-						status={status}
-					/>
+					{mine && locked ? (
+						<GroupNote>{locked}</GroupNote>
+					) : (
+						<InviteCodeList
+							codes={codes}
+							mine={mine}
+							onOpen={setOpenId}
+							onStatus={setStatus}
+							status={status}
+						/>
+					)}
 				</Block>
 				{settings ? <View style={{ height: space[2] }} /> : null}
 			</SettingsPage>
