@@ -151,9 +151,12 @@ export function dropOld(deps: MoveDeps, keep: ReadonlySet<string>): void {
 		else {
 			const keys = plain.all<{ key: string }>("SELECT key FROM storage");
 			const going = keys.filter(({ key }) => !keep.has(key));
-			plain.runMany(
-				"DELETE FROM storage WHERE key = ?",
-				going.map(({ key }) => [key]),
+			// All or none: the text of a file that stays must be the one it had.
+			plain.transaction(() =>
+				plain.runMany(
+					"DELETE FROM storage WHERE key = ?",
+					going.map(({ key }) => [key]),
+				),
 			);
 			left = keys.length - going.length;
 		}

@@ -1076,6 +1076,55 @@ describe("moving from the files of earlier builds", () => {
 				.catch(() => undefined);
 			expect(await start(stuck).accountStore(OTHER)).toBeNull();
 		});
+
+		it("rows that can only partly be deleted all stay, so what was discarded since does not come back", async () => {
+			const phone = await twoAccounts();
+			phone.secrets.values.delete(accountKeyName(OTHER));
+			const damaged = `outbox:${SCOPE}:0000000002:damaged`;
+			seedPlain(dir, {
+				"app:first-run": "x",
+				[`outbox:${SCOPE}:0000000001:first`]: "1",
+				[damaged]: "1",
+				[`outbox:${OTHER}:0000000001:bos`]: "1",
+			});
+			const partly = patched(phone, PLAIN_FILE, (driver) => ({
+				runMany: (sql, lists) => {
+					for (const params of lists) {
+						if (params[0] === damaged) throw new Error("a damaged page");
+						driver.run(sql, params);
+					}
+				},
+			}));
+			const mine = await start(partly).accountStore(SCOPE);
+			const keys = (await mine?.durable.keys("outbox:")) ?? [];
+			expect(keys).toHaveLength(3);
+			await mine?.durable.commit(keys.map((k) => [k, null]));
+			const again = await start(partly).accountStore(SCOPE);
+			expect(await again?.durable.keys("outbox:")).toEqual([]);
+		});
+
+		it("a waiting account that leaves and signs in again in the same run does not get back what it gave up", async () => {
+			const { stuck } = await waiting();
+			const store = start(stuck);
+			// As in the running app, the device file is open by then.
+			await store.device.keys("");
+			await store.destroyAccount(OTHER).catch(() => undefined);
+			await store.createAccount(OTHER);
+			const theirs = await start(stuck).accountStore(OTHER);
+			expect(await theirs?.durable.keys("")).toEqual([]);
+		});
+
+		it("the waiting account's rows go when it leaves, and nobody else's that were taken in come back by that", async () => {
+			const { phone, stuck, mine, taken } = await waiting();
+			await mine?.durable.commit(taken.map((k) => [k, null]));
+			// The file takes changes again by the time Bo leaves.
+			const store = start(stuck);
+			await store.device.keys("");
+			Object.assign(stuck.deps, { openFile: phone.deps.openFile });
+			await store.destroyAccount(OTHER);
+			const again = await start(phone).accountStore(SCOPE);
+			expect(await again?.durable.keys("outbox:")).toEqual([]);
+		});
 	});
 
 	describe("the old build is used again", () => {

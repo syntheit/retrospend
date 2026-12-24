@@ -66,6 +66,7 @@ const FILE = /^retrospend-([0-9a-f]{32})-([0-9a-f]{16})-(queue|cache)\.db$/;
 
 /** What the old file held when it was taken in and could not be emptied, and the accounts whose rows still wait in it: of the same text only those are taken in. */
 const TAKEN = "old:taken";
+type Taken = { text: string; waiting: string[] };
 // A file's user_version once it holds all it was made with: the device file
 // from the end of the first move, an account's queue from the end of its making.
 const FILLED = 1;
@@ -252,9 +253,7 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		const first = version(db) !== FILLED && !remade;
 		const old = readOld(deps, FIRST_RUN_KEY, () => host.report("key"));
 		const mark = old && row(TAKEN);
-		const taken = mark
-			? (JSON.parse(mark) as { text: string; waiting: string[] })
-			: null;
+		const taken = mark ? (JSON.parse(mark) as Taken) : null;
 		const same = old && taken?.text === sha256Hex(old.text());
 		const news = same ? null : old;
 		const due = (old?.accounts ?? []).filter(
@@ -581,17 +580,41 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			const none = deleteFilesOf(scope);
 			if (marked || none)
 				await device.delete(NOTE + scope).catch(() => undefined);
-			dropOldOf(({ accounts }) => accounts.find((a) => a.scope === scope));
+			const waiting = await waitsNoMore(scope);
+			dropOldOf(
+				({ accounts }) => accounts.find((a) => a.scope === scope),
+				waiting,
+			);
 			return true;
 		});
-	/** Takes one account's rows out of the old file, if it is there. Throws while they are in it. */
-	function dropOldOf(whose: (old: OldStore) => OldAccount | undefined) {
+	/** Takes an account that leaves out of the old file's mark. Answers who still waits in that file, null when it has no mark. */
+	async function waitsNoMore(scope: string): Promise<string[] | null> {
+		const mark = await device.get(TAKEN).catch(() => null);
+		if (!mark) return null;
+		const taken = JSON.parse(mark) as Taken;
+		const waiting = taken.waiting.filter((other) => other !== scope);
+		await device
+			.set(TAKEN, JSON.stringify({ ...taken, waiting }))
+			.catch(() => undefined);
+		return waiting;
+	}
+	/**
+	 * Takes one account's rows out of the old file, if it is there, and with them
+	 * all that were taken in already: only those of `waiting` stay, everyone
+	 * else's when that is not known. Throws while they are in it.
+	 */
+	function dropOldOf(
+		whose: (old: OldStore) => OldAccount | undefined,
+		waiting: readonly string[] | null = null,
+	) {
 		const old = readOld(deps, FIRST_RUN_KEY);
 		if (!old) return undefined;
 		const account = whose(old);
 		const keep = [
-			...old.device.map(([key]) => key),
-			...old.accounts.flatMap((a) => (a === account ? [] : a.keys)),
+			...(waiting ? [] : old.device.map(([key]) => key)),
+			...old.accounts.flatMap((a) =>
+				a === account || waiting?.includes(a.scope) === false ? [] : a.keys,
+			),
 		];
 		dropOld(deps, new Set(keep));
 		return account;
