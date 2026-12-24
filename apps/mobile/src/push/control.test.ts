@@ -9,6 +9,7 @@ jest.mock("./apns", () => ({
 		deviceToken: jest.fn(),
 		onTokenChange: jest.fn(),
 		onTap: jest.fn(),
+		schedule: jest.fn(async () => undefined),
 	},
 }));
 jest.mock("./local", () => ({ local: { supported: false } }));
@@ -30,6 +31,7 @@ const mockApns = apns as unknown as {
 	permission: jest.Mock;
 	requestPermission: jest.Mock;
 	deviceToken: jest.Mock;
+	schedule: jest.Mock;
 };
 const TOKEN = "ab".repeat(32);
 
@@ -109,6 +111,8 @@ describe("push control on iOS", () => {
 		await control.enable();
 		await control.disable();
 		expect(remove).toHaveBeenCalledWith({ id: "d1" });
+		// The reminders this phone set for itself go too.
+		expect(mockApns.schedule).toHaveBeenCalledWith([]);
 		expect(await enabled.get()).toBeNull();
 	});
 });
@@ -122,12 +126,14 @@ describe("push state is the account's", () => {
 		await forgetServerPush(store, "https://s", null);
 		expect(await enabled.get()).toBeNull();
 		expect(await feed.getCursor()).toBeNull();
+		expect(mockApns.schedule).toHaveBeenCalledWith([]);
 	});
 
 	it("leaves another server's switch alone", async () => {
 		const { store, enabled } = setup();
 		await enabled.set({ baseUrl: "https://other", meId: "a" });
 		await forgetServerPush(store, "https://s", "me");
+		expect(mockApns.schedule).not.toHaveBeenCalled();
 		expect(await enabled.get()).toEqual({
 			baseUrl: "https://other",
 			meId: "a",
