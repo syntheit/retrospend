@@ -25,6 +25,13 @@ function wrap(db: ExpoSQLite.SQLiteDatabase): SqlDriver {
 		},
 		all: <T extends object>(sql: string, params: readonly SqlValue[] = []) =>
 			db.getAllSync<T>(sql, [...params]),
+		runAsync: async (sql, params = []) => {
+			await db.runAsync(sql, [...params]);
+		},
+		allAsync: <T extends object>(
+			sql: string,
+			params: readonly SqlValue[] = [],
+		) => db.getAllAsync<T>(sql, [...params]),
 		transaction: <T>(fn: () => T): T => {
 			let result!: T;
 			db.withTransactionSync(() => {

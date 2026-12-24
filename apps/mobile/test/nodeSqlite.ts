@@ -35,6 +35,13 @@ export function nodeDriver(path = ":memory:"): SqlDriver & {
 		},
 		all: <T extends object>(sql: string, params: readonly SqlValue[] = []) =>
 			db.prepare(sql).all(...params) as T[],
+		runAsync: async (sql, params = []) => {
+			db.prepare(sql).run(...params);
+		},
+		allAsync: async <T extends object>(
+			sql: string,
+			params: readonly SqlValue[] = [],
+		) => db.prepare(sql).all(...params) as T[],
 		transaction: (fn) => {
 			db.exec("BEGIN");
 			try {

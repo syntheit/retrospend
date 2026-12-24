@@ -17,6 +17,7 @@ const BASE = "https://srv.example";
 const me = { id: "u1", name: "Ana" };
 
 const mockStore = createMemoryStore();
+const mockClearChoices = jest.fn(async () => {});
 const mockKeystore = new Map<string, string>();
 let mockConnection: { status: string; baseUrl?: string } = {
 	status: "loading",
@@ -32,6 +33,7 @@ jest.mock("@/data/sqlite-store", () => ({
 		delete: (k: string) => mockStore.delete(k),
 		keys: (p: string) => mockStore.keys(p),
 	}),
+	screenChoices: { clear: () => mockClearChoices() },
 }));
 jest.mock("@/lib/secure-store", () => ({
 	secureStore: {
@@ -59,7 +61,10 @@ jest.mock("@retrospend/api-client", () => ({
 }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "key-1" }));
 jest.mock("./auth-api", () => ({
-	createAuthApi: () => ({ clearLocal: async () => undefined }),
+	createAuthApi: () => ({
+		clearLocal: async () => undefined,
+		signOut: async () => undefined,
+	}),
 }));
 jest.mock("@/features/feedback/runtime", () => ({
 	getErrorLog: () => ({ clear: async () => undefined }),
@@ -75,8 +80,10 @@ jest.mock("@/push/control", () => ({
 const seen: SessionState[] = [];
 const seenBaseUrls: (string | null)[] = [];
 const seenOutboxScopes: (string | undefined)[] = [];
+let signOut: () => Promise<void> = async () => {};
 function Probe() {
 	const session = useSession();
+	signOut = session.signOut;
 	seenOutboxScopes.push(session.local?.outbox.scope);
 	seen.push(session.state);
 	seenBaseUrls.push(session.baseUrl);
@@ -110,7 +117,10 @@ async function coldStart(opts: { token: boolean; cached: boolean }) {
 
 const statuses = () => seen.map((s) => s.status);
 
-beforeEach(() => mockSweep.mockClear());
+beforeEach(() => {
+	mockSweep.mockClear();
+	mockClearChoices.mockClear();
+});
 afterEach(() => {
 	jest.useRealTimers();
 	mockMe = async () => me;
@@ -254,5 +264,22 @@ describe("the device engine's files", () => {
 		});
 		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me: null });
 		expect(mockSweep).not.toHaveBeenCalled();
+	});
+});
+
+describe("what screens remember for the person (searches, settle method, People tab)", () => {
+	it("goes at sign-out, not before", async () => {
+		await coldStart({ token: true, cached: true });
+		expect(mockClearChoices).not.toHaveBeenCalled();
+		await act(async () => signOut());
+		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
+		expect(mockClearChoices).toHaveBeenCalledTimes(1);
+	});
+
+	it("goes when the session ended on the server", async () => {
+		mockMe = async () => Promise.reject({ status: 401 });
+		await coldStart({ token: true, cached: true });
+		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
+		expect(mockClearChoices).toHaveBeenCalled();
 	});
 });

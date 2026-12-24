@@ -1,8 +1,9 @@
-import { ENGINE_INDEX_NAME, engineKeyName, isEngineScope } from "./names";
+import { ENGINE_INDEX_NAME, isEngineScope } from "./names";
 
-// The engine database key lives in the platform keystore (keystore.ts), per
-// account and server, with the bearer token's accessibility class: this device
-// only, never in a backup. The index lists every scope that may hold a file or a key:
+// A database key lives in the platform keystore (keystore.ts) under a name its
+// owner picks (per account and server for the engine, one for the key-value
+// store), with the bearer token's accessibility class: this device only, never
+// in a backup. The index lists every engine scope that may hold a file or a key:
 // a scope is added before either exists, so a sweep can always find them.
 
 export interface SecretStore {
@@ -17,12 +18,12 @@ export type RandomBytes = (count: number) => Promise<Uint8Array>;
 const KEY_BYTES = 32;
 const KEY_PATTERN = /^[0-9a-f]{64}$/;
 
-/** The key saved for a scope, or null when there is none or it is not a key. */
+/** The key saved under a name, or null when there is none or it is not a key. Throws when the keystore cannot be read now. */
 export async function readKey(
 	secrets: SecretStore,
-	scope: string,
+	keyName: string,
 ): Promise<string | null> {
-	const saved = await secrets.get(engineKeyName(scope));
+	const saved = await secrets.get(keyName);
 	return saved !== null && KEY_PATTERN.test(saved) ? saved : null;
 }
 
@@ -35,7 +36,7 @@ export async function readKey(
 export async function createKey(
 	secrets: SecretStore,
 	random: RandomBytes,
-	scope: string,
+	keyName: string,
 ): Promise<string> {
 	const bytes = await random(KEY_BYTES);
 	if (bytes.length !== KEY_BYTES || bytes.every((b) => b === 0))
@@ -43,14 +44,11 @@ export async function createKey(
 	const key = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
 		"",
 	);
-	await secrets.set(engineKeyName(scope), key);
-	if ((await secrets.get(engineKeyName(scope))) !== key)
+	await secrets.set(keyName, key);
+	if ((await secrets.get(keyName)) !== key)
 		throw new Error("The keystore did not keep the key");
 	return key;
 }
-
-export const deleteKey = (secrets: SecretStore, scope: string) =>
-	secrets.delete(engineKeyName(scope));
 
 // Index changes read, change and write one value, so they run one at a time.
 let queue: Promise<unknown> = Promise.resolve();

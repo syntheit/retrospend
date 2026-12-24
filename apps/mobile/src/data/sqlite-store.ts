@@ -1,15 +1,18 @@
-import Storage from "expo-sqlite/kv-store";
+import { createDeviceStore } from "./device-store";
+import { appOpenDeps } from "./engine-db/app-deps";
 import type { KeyValueStore } from "./store";
 
-/** The app's store: expo-sqlite's key-value table (one SQLite file on the phone). */
-export function createSqliteStore(): KeyValueStore {
-	return {
-		get: (key) => Storage.getItem(key),
-		set: (key, value) => Storage.setItem(key, value),
-		delete: async (key) => {
-			await Storage.removeItem(key);
-		},
-		keys: async (prefix) =>
-			(await Storage.getAllKeys()).filter((k) => k.startsWith(prefix)).sort(),
-	};
-}
+// One store for the whole JS context: the screens, the session and the
+// background tasks share its connection. Nothing opens until the first call.
+const device = createDeviceStore(
+	appOpenDeps((what, code) =>
+		console.warn(`RetrospendStore: ${what}`, code ?? ""),
+	),
+	// Only a development build may keep the store in a plain file.
+	__DEV__,
+);
+
+/** The app's store: one encrypted SQLite file on the phone (device-store.ts). */
+export const createSqliteStore = (): KeyValueStore => device.store;
+
+export const screenChoices = device.choices;

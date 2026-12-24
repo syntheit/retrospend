@@ -85,8 +85,9 @@ export function cipherFake(
 			if (checked) return;
 			checked = true;
 			const made = files.get(name);
-			if (made === undefined) files.set(name, key ?? "plaintext");
-			else if (made !== key) throw NOT_A_DATABASE();
+			const using = key ?? "plaintext";
+			if (made === undefined) files.set(name, using);
+			else if (made !== using) throw NOT_A_DATABASE();
 		};
 		const record = (sql: string) =>
 			seen.push(sql.replace(/x'[0-9a-f]+'/, "x'<key>'"));
@@ -113,6 +114,19 @@ export function cipherFake(
 				record(sql);
 				guard();
 				inner.run(sql, params);
+			},
+			runAsync: async (sql, params) => {
+				record(sql);
+				guard();
+				inner.run(sql, params);
+			},
+			allAsync: async <T extends object>(
+				sql: string,
+				params?: readonly SqlValue[],
+			) => {
+				record(sql);
+				guard();
+				return inner.all<T>(sql, params);
 			},
 			runMany: (sql, lists) => {
 				record(sql);

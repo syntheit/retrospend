@@ -28,7 +28,7 @@ import { useEngineSweep } from "@/data/engine-db/useEngineSweep";
 import { newClientId } from "@/data/ids";
 import { createOutbox, type Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
-import { createSqliteStore } from "@/data/sqlite-store";
+import { createSqliteStore, screenChoices } from "@/data/sqlite-store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
 import { sweepExports } from "@/features/settings/security/exportFiles";
@@ -152,6 +152,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					? createReadCache(store, accountScope(baseUrl, meId)).clear()
 					: undefined,
 			authApi?.clearLocal(),
+			screenChoices.clear(),
 		]);
 	}, []);
 
@@ -326,6 +327,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					authApi?.clearLocal(),
 					// What the app recorded belongs to the person who was using it.
 					getErrorLog().clear(),
+					// So do the searches, the last settle method and the People tab.
+					screenChoices.clear(),
 				]);
 				setState({ status: "signedOut", expired: false });
 			},

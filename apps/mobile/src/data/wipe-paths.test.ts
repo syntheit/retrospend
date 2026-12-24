@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	MemoryStore,
@@ -15,6 +16,14 @@ import {
 	type DeviceEngine,
 	engineFor,
 } from "./device-engine";
+import {
+	createDeviceStore,
+	openDeviceStore,
+	PLAIN_FILE,
+	STORE_FILE,
+	STORE_KEY,
+	StoreNotReady,
+} from "./device-store";
 import type { SqlDriver } from "./engine-db/driver";
 import { engineFileName, engineKeyName, engineScope } from "./engine-db/names";
 import {
@@ -466,5 +475,305 @@ describe("the sign-out sweep (sweep.ts)", () => {
 			cursors: { expenses: "seeded-cursor" },
 			complete: true,
 		});
+	});
+});
+
+describe("the key-value store (device-store.ts)", () => {
+	const plainPath = () => join(dir, PLAIN_FILE);
+	const SECRET = "Dinner with Ana, ARS 1000";
+	const OLD: Record<string, string> = {
+		"app:first-run": "2026-10-01",
+		"cache:https://s|u1:home": SECRET.repeat(400),
+		"outbox:https://s|u1:000001": JSON.stringify({ title: SECRET }),
+		"outbox:https://s|u1:000002": "\u{1F35D} caf\u00e9",
+		"ui.search.recent": '["rent"]',
+	};
+
+	/** What the build before this one left: expo-sqlite/kv-store's own table, in a plain file. */
+	function seedPlain(entries = OLD) {
+		const plain = nodeDriver(plainPath());
+		plain.exec(
+			"CREATE TABLE IF NOT EXISTS storage (key TEXT PRIMARY KEY NOT NULL, value TEXT); PRAGMA user_version = 1",
+		);
+		plain.runMany(
+			"INSERT INTO storage (key, value) VALUES (?, ?)",
+			Object.entries(entries),
+		);
+		plain.close();
+	}
+	const start = (phone: Phone, allowPlain = false) =>
+		createDeviceStore(phone.deps, allowPlain);
+	async function contents(phone: Phone) {
+		const { store } = start(phone);
+		const all: Record<string, string | null> = {};
+		for (const key of await store.keys("")) all[key] = await store.get(key);
+		return all;
+	}
+	const noPlainFile = () => {
+		for (const suffix of ["", "-journal", "-wal", "-shm"])
+			expect(existsSync(plainPath() + suffix)).toBe(false);
+	};
+	/** The phone's drivers with some calls on one file changed. */
+	function patched(
+		phone: Phone,
+		file: string,
+		change: (driver: SqlDriver) => Partial<SqlDriver>,
+	): Phone {
+		const openFile = (name: string) => {
+			const driver = phone.deps.openFile(name);
+			return name === file ? { ...driver, ...change(driver) } : driver;
+		};
+		return { ...phone, deps: { ...phone.deps, openFile } };
+	}
+
+	it("keeps entries across starts in a file keyed from the keystore, and never opens without the key", async () => {
+		const phone = newPhone();
+		const { store } = start(phone);
+		await store.set("b", "1");
+		await store.set("b", "2");
+		await store.set("a", "3");
+		await store.set("gone", "4");
+		await store.delete("gone");
+		expect(await store.get("gone")).toBeNull();
+		expect(await contents(phone)).toEqual({ a: "3", b: "2" });
+		const key = phone.secrets.values.get(STORE_KEY);
+		expect(key).toMatch(/^[0-9a-f]{64}$/);
+		expect(phone.files.get(STORE_FILE)).toBe(key);
+		expect(phone.draws()).toBe(1);
+		noPlainFile();
+	});
+
+	describe("moving from the plain file", () => {
+		it("carries every entry over and leaves no plain file", async () => {
+			const phone = newPhone();
+			seedPlain();
+			expect(await contents(phone)).toEqual(OLD);
+			noPlainFile();
+		});
+
+		// Every step (keystore, SQL, delete) is once the last thing the app did.
+		// Deleting the plain file before the copy is committed fails here.
+		it("loses nothing whichever step the app dies at, and the next start finishes", async () => {
+			let steps = 0;
+			for (let dieAt = 1; ; dieAt += 1) {
+				removeDir(dir);
+				dir = tempDir();
+				const phone = newPhone();
+				seedPlain();
+				steps = 0;
+				const step = () => {
+					steps += 1;
+					if (steps >= dieAt) throw new Error("died");
+				};
+				const { deps } = phone;
+				const dying = {
+					...deps,
+					secrets: {
+						get: async (name: string) => {
+							step();
+							return deps.secrets.get(name);
+						},
+						set: async (name: string, value: string) => {
+							step();
+							await deps.secrets.set(name, value);
+						},
+						delete: deps.secrets.delete,
+					},
+					openFile: (name: string): SqlDriver => {
+						step();
+						const driver = deps.openFile(name);
+						return {
+							...driver,
+							exec: (sql) => {
+								step();
+								driver.exec(sql);
+							},
+							all: <T extends object>(sql: string) => {
+								step();
+								return driver.all<T>(sql);
+							},
+							runMany: (sql, lists) => {
+								driver.runMany(sql, lists.slice(0, 2));
+								step();
+								driver.runMany(sql, lists.slice(2));
+							},
+						};
+					},
+					deleteFile: (name: string) => {
+						steps += 1;
+						if (steps < dieAt) deps.deleteFile(name);
+					},
+				};
+				const survived = await openDeviceStore(dying, false).then(
+					(driver) => {
+						driver.close();
+						return true;
+					},
+					() => false,
+				);
+				expect(await contents(phone)).toEqual(OLD);
+				noPlainFile();
+				if (survived && steps < dieAt) break;
+			}
+			// The walk covered the whole move, not only its first steps.
+			expect(steps).toBeGreaterThan(25);
+		});
+
+		it("keeps the plain file when the copy does not read back whole", async () => {
+			const phone = newPhone();
+			seedPlain();
+			const lossy = patched(phone, STORE_FILE, (driver) => ({
+				runMany: (sql, lists) => driver.runMany(sql, lists.slice(1)),
+			}));
+			await expect(start(lossy).store.keys("")).rejects.toThrow(StoreNotReady);
+			expect(existsSync(plainPath())).toBe(true);
+			expect(await contents(phone)).toEqual(OLD);
+		});
+
+		it("overwrites the rows even when the file cannot be deleted, and puts them in no journal", async () => {
+			const phone = newPhone();
+			seedPlain();
+			let journal: boolean | null = null;
+			const stuck = patched(phone, PLAIN_FILE, (driver) => ({
+				exec: (sql) => {
+					if (!sql.startsWith("DELETE")) return driver.exec(sql);
+					driver.exec("BEGIN");
+					driver.exec(sql);
+					journal = existsSync(`${plainPath()}-journal`);
+					driver.exec("COMMIT");
+				},
+			}));
+			stuck.deps.deleteFile = () => {};
+			expect(await start(stuck).store.get("app:first-run")).toBe("2026-10-01");
+			expect(journal).toBe(false);
+			expect(readFileSync(plainPath()).includes("Dinner")).toBe(false);
+		});
+
+		it("does not bring back what the app deleted when the plain file outlived the first start", async () => {
+			const phone = newPhone();
+			seedPlain();
+			const stuck = patched(phone, PLAIN_FILE, (driver) => ({
+				exec: (sql) => {
+					if (sql.startsWith("DELETE")) throw new Error("in use");
+					driver.exec(sql);
+				},
+			}));
+			stuck.deps.deleteFile = () => {};
+			const { store } = start(stuck);
+			await store.delete("outbox:https://s|u1:000001");
+			await store.set("ui.search.recent", "[]");
+			const { "outbox:https://s|u1:000001": _sent, ...rest } = OLD;
+			expect(await contents(phone)).toEqual({
+				...rest,
+				"ui.search.recent": "[]",
+			});
+			// The next start also finishes the removal.
+			noPlainFile();
+		});
+	});
+
+	describe("when it cannot open", () => {
+		it("a keystore that cannot be read is not ready, wipes nothing, and opens once it can", async () => {
+			const phone = newPhone();
+			await start(phone).store.set("outbox:1", "kept");
+			const key = phone.secrets.values.get(STORE_KEY);
+			const { store } = start(phone);
+			phone.secrets.failing.get = true;
+			await expect(store.get("outbox:1")).rejects.toThrow(StoreNotReady);
+			await expect(store.set("outbox:2", "x")).rejects.toThrow(StoreNotReady);
+			await expect(store.keys("")).rejects.toThrow(StoreNotReady);
+			phone.secrets.failing.get = false;
+			expect(await store.get("outbox:1")).toBe("kept");
+			expect(phone.secrets.values.get(STORE_KEY)).toBe(key);
+		});
+
+		it("a key that is gone (a restored backup) wipes the unreadable file and starts empty under a new key", async () => {
+			const phone = newPhone();
+			await start(phone).store.set("a", "1");
+			const old = phone.secrets.values.get(STORE_KEY);
+			phone.secrets.values.delete(STORE_KEY);
+			expect(await contents(phone)).toEqual({});
+			const key = phone.secrets.values.get(STORE_KEY);
+			expect(key).not.toBe(old);
+			expect(phone.files.get(STORE_FILE)).toBe(key);
+		});
+
+		it("a release build with no cipher refuses, writes nothing and leaves the plain entries for a build that has one", async () => {
+			const phone = cipherFake(dir, { cipher: false });
+			seedPlain();
+			const before = readFileSync(plainPath());
+			await expect(start(phone).store.set("a", "1")).rejects.toThrow(
+				StoreNotReady,
+			);
+			expect(readFileSync(plainPath()).equals(before)).toBe(true);
+		});
+
+		it("a development build with no cipher goes on in the plain file", async () => {
+			const phone = cipherFake(dir, { cipher: false });
+			seedPlain();
+			const { store } = start(phone, true);
+			expect(await store.get("app:first-run")).toBe("2026-10-01");
+			await store.set("a", "1");
+			expect(await start(phone, true).store.get("a")).toBe("1");
+		});
+
+		it("the choices screens read are not an empty answer before the store is open", async () => {
+			const { store, choices } = start(newPhone());
+			expect(() => choices.get("search.recent")).toThrow(StoreNotReady);
+			await store.keys("");
+			expect(choices.get("search.recent")).toBeNull();
+		});
+	});
+
+	// Without the lock the second context finds no key either, makes its own and
+	// replaces the first one's: the first file is lost at the next start.
+	it("two JS contexts opening a new store at once end up with one key and see each other's writes", async () => {
+		const phone = newPhone();
+		seedPlain();
+		// One thread stands in for two here, so the second cannot wait its turn.
+		const { openFile } = phone.deps;
+		phone.deps.openFile = (name) => {
+			const driver = openFile(name);
+			return {
+				...driver,
+				exec: (sql) =>
+					driver.exec(sql.replace("busy_timeout = 5000", "busy_timeout = 0")),
+			};
+		};
+		const app = start(phone).store;
+		const task = start(phone).store;
+		const [first, second] = await Promise.allSettled([
+			app.set("from-app", "1"),
+			task.set("from-task", "2"),
+		]);
+		expect(first.status).toBe("fulfilled");
+		expect(second).toMatchObject({
+			status: "rejected",
+			reason: expect.any(StoreNotReady),
+		});
+		await task.set("from-task", "2");
+		expect(await app.get("from-task")).toBe("2");
+		expect(await task.get("from-app")).toBe("1");
+		expect(phone.draws()).toBe(1);
+		expect(await contents(phone)).toEqual({
+			...OLD,
+			"from-app": "1",
+			"from-task": "2",
+		});
+	});
+
+	it("sign-out's clear takes every choice a screen saved and leaves the outbox", async () => {
+		const phone = newPhone();
+		seedPlain();
+		const { store, choices } = start(phone);
+		const waiting = await store.keys("outbox:");
+		// The entry an earlier build saved is read under the same name.
+		expect(await store.get("ui.search.recent")).toBe('["rent"]');
+		expect(choices.get("search.recent")).toBe('["rent"]');
+		choices.set("settle.method", "cash");
+		choices.set("people.segment", "projects");
+		await choices.clear();
+		expect(await store.keys("ui.")).toEqual([]);
+		expect(await store.keys("outbox:")).toEqual(waiting);
 	});
 });
