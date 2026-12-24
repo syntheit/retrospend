@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { ME_CACHE } from "@/auth/restore";
 import { createReadCache, STICKY_CACHE_NAMES } from "@/data/cache";
 import { engineFileName, engineScope } from "@/data/engine-db/names";
 import { openEncrypted } from "@/data/engine-db/open";
@@ -131,6 +132,7 @@ async function seed() {
 	await cache.write("home", 1, { title: "Secret lunch" });
 	await cache.write("expenses.list", 1, [{ title: "Secret lunch" }]);
 	await cache.write("home.later", 1, ["x"]);
+	await cache.write(ME_CACHE.name, 1, { id: "u1" });
 	rememberSearch("Secret lunch");
 	(await openEncrypted(mockPhone.deps, ENGINE))?.close();
 	exportFile("wealth.csv").create();
@@ -149,7 +151,8 @@ const left = async () => ({
 	shared: { ...mockShared },
 });
 const NOTHING = {
-	cached: [`cache:${SCOPE}:home.later`],
+	// The person's own choices, and who is signed in: without it nothing opens offline.
+	cached: [`cache:${SCOPE}:home.later`, `cache:${SCOPE}:${ME_CACHE.name}`],
 	recents: [],
 	engine: false,
 	files: [],
@@ -169,7 +172,7 @@ it("removes every plain copy the moment the account is known to be protected, an
 		payload: { title: "Secret lunch" },
 	});
 	await protectionState.learn(SCOPE, { protection: "OFF" });
-	expect((await left()).cached).toHaveLength(3);
+	expect((await left()).cached).toHaveLength(4);
 
 	await protectionState.learn(SCOPE, { protection: "ON" });
 	// Nobody else asks for it: the state's owner does.
@@ -192,7 +195,7 @@ it("runs once, goes on at the next start when it was cut short, and again after 
 		.spyOn(store.cache, "delete")
 		.mockRejectedValue(new Error("full"));
 	await clearPlainCopies(SCOPE);
-	expect((await left()).cached).toHaveLength(3);
+	expect((await left()).cached).toHaveLength(4);
 	full.mockRestore();
 	warn.mockRestore();
 	await clearPlainCopies(SCOPE);

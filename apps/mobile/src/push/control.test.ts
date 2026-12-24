@@ -10,6 +10,7 @@ jest.mock("./apns", () => ({
 		unregister: jest.fn(),
 		onTokenChange: jest.fn(),
 		onTap: jest.fn(),
+		schedule: jest.fn(async () => undefined),
 	},
 }));
 jest.mock("./local", () => ({ local: { supported: false } }));

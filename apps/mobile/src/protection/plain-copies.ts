@@ -4,6 +4,7 @@
 // account protected; a mark in the store ends that, so a run that was cut
 // short goes on at the next start. The outbox is no copy: it holds the only
 // one of a write, and goes through the phone's own store from here on.
+import { ME_CACHE } from "@/auth/restore";
 import { createReadCache, STICKY_CACHE_NAMES } from "@/data/cache";
 import { sweepEngineDbs } from "@/data/engine-db/sweep";
 import type { AccountStore } from "@/data/store";
@@ -25,7 +26,8 @@ async function clear(
 	invalidateReads();
 	await createReadCache(cache, scope, undefined, {
 		build: "",
-		sticky: STICKY_CACHE_NAMES,
+		// Who is signed in stays: without it the app does not open offline.
+		sticky: [...STICKY_CACHE_NAMES, ME_CACHE.name],
 	}).dropAnswers();
 	clearRecents();
 	await sweepEngineDbs(null);

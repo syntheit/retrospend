@@ -56,7 +56,10 @@ async function signedIn() {
 	await live.local?.outbox.markSent("sent", { version: "v" });
 	await live.local?.cache.write("home", 1, { spent: 1 });
 	// What other parts of the app keep, whatever they call it.
-	await live.local?.store.durable.set(`protected:${MINE}:action:1`, "{}");
+	await live.local?.store.durable.set(
+		`protected:${MINE}:action:1`,
+		JSON.stringify({ n: 1, gone: 1 }),
+	);
 	await live.local?.store.cache.set(`protectedRows:${MINE}:record:1`, "{}");
 	secrets().set(KEYS_ITEM, storedKeys());
 	expect(held(MINE)).toContain(UNSENT);
@@ -125,6 +128,24 @@ describe("a sign-out", () => {
 		expect(keyItem(MINE)).toBe(key);
 		await live.local?.outbox.discard("mine");
 		expect(await signOut()).toBe("done");
+	});
+
+	it("counts a protected account's own changes and what a restore set aside, and asks about them", async () => {
+		const key = await signedIn();
+		await live.local?.outbox.discard("mine");
+		expect(await live.unsyncedCount()).toBe(0);
+		const durable = live.local?.store.durable;
+		await durable?.set(
+			`protected:${MINE}:action:2`,
+			JSON.stringify({ n: 2, action: { key: "k" } }),
+		);
+		await durable?.set(`protected:${MINE}:aside:a1`, JSON.stringify({}));
+		expect(await live.unsyncedCount()).toBe(2);
+		expect(await signOut()).toBe("unsent");
+		expect(await signOut(1)).toBe("unsent");
+		expect(live.state.status).toBe("signedIn");
+		expect(keyItem(MINE)).toBe(key);
+		expect(await signOut(2)).toBe("done");
 	});
 
 	it("destroys the key in the step that counts last: with a server that never answers, no save that was taken is lost", async () => {
@@ -716,7 +737,7 @@ describe("a session the server ends", () => {
 			await live.signIn("ana@example.com", "typed");
 		});
 		await doing(async () => {
-			answers[0]?.({ status: 401, ok: false } as Response);
+			answers[0]?.(new Response(null, { status: 401 }));
 			await call;
 		});
 		global.fetch = real;

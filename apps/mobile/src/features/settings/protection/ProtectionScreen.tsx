@@ -192,9 +192,9 @@ export function ProtectionScreen() {
 							<LockedList />
 						</Block>
 					</>
-				) : (
+				) : lifecycle.sendOn ? (
 					<RefusedAfterSending />
-				)}
+				) : null}
 			</SettingsPage>
 			<RunSheet onMakeKey={newKey.open} />
 			<ElsewhereSheet

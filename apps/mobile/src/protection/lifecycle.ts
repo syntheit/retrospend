@@ -406,7 +406,10 @@ export function createLifecycle() {
 			return result;
 		});
 
-	const sendOn: ProtectionLifecycle["sendOn"] = (onProgress, signal) =>
+	const sendOn: Required<ProtectionLifecycle>["sendOn"] = (
+		onProgress,
+		signal,
+	) =>
 		alone(signal, async (account, run) => {
 			const scope = scopeOf(account);
 			// The server's word alone releases nothing: the person says so here.
@@ -485,7 +488,7 @@ export function createLifecycle() {
 		outcome.ok ? { ok: true } : failed(outcome.error.code);
 	const theStore = (): ProtectedStore | null => session?.open.store ?? null;
 
-	const lifecycle: ProtectionLifecycle = {
+	const lifecycle: Required<ProtectionLifecycle> = {
 		turnOn,
 		turnOff,
 		resumable,
