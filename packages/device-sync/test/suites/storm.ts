@@ -214,12 +214,21 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 
 /** What was on no phone and not on the server any more when a restore or a cleared cache took the last copy cannot come back. */
 async function mourn(r: Round) {
-	const rows = [await opened(r.w)];
+	const onServer = await opened(r.w);
+	const rows = [onServer];
 	const texts: string[] = [];
 	const actions = new Set<string>();
+	/** Rows a phone knows were deleted. */
+	const deleted = new Set<unknown>();
 	for (const phone of r.phones) {
 		// Half a pull after a cleared cache is no copy: it may hold half a transfer.
-		if (await isWhole(phone)) rows.push(await phone.rows());
+		if (await isWhole(phone)) {
+			rows.push(await phone.rows());
+			for (const [, text] of await phone.cache().entries("record:")) {
+				const { p } = JSON.parse(text);
+				if (p?.deleted) deleted.add(p.id);
+			}
+		}
 		for (const [, text] of await phone.actions.entries("aside:"))
 			texts.push(text);
 		// An action that only names the row, an undo of it, is no copy.
@@ -229,11 +238,18 @@ async function mourn(r: Round) {
 				if (action && !sentAt) actions.add(action.key);
 			}
 	}
-	const has = ({ id, key }: Saved) =>
-		actions.has(key) ||
-		rows.some((all) => wrote(all, id) > 0) ||
-		texts.some((text) => text.includes(id));
-	for (const one of r.saved.values()) if (!has(one)) one.letGo = true;
+	const isSetAside = (id: string) => texts.some((text) => text.includes(id));
+	for (const one of r.saved.values()) {
+		const { id, key, undoneBy } = one;
+		const isHere = actions.has(key) || rows.some((all) => wrote(all, id) > 0);
+		if (!isHere && !isSetAside(id)) one.letGo = true;
+		// Nor can the word that it was undone, when a restore brought it back.
+		const isKnown =
+			wrote(onServer, id) === 0 ||
+			deleted.has(id) ||
+			undoneBy.some((k) => actions.has(k));
+		if (undoneBy.length > 0 && !isKnown && !isSetAside(id)) one.kept = true;
+	}
 }
 const isWhole = async (phone: Phone) =>
 	(await phone.cache().entries("feed")).some(
@@ -472,6 +488,7 @@ export async function stormRound(
 		for (let n = 0; n < 3; n++)
 			for (const phone of phones) {
 				await phone.sync();
+				await listen(r);
 				await decide(r, phone, 0.7);
 				await phone.sync();
 			}

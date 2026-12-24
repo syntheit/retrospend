@@ -685,6 +685,46 @@ export function restoreSuite(newWorld: NewWorld) {
 		await agree(w, {}, a);
 	});
 
+	it("a first pull cut off before and after a restore keeps nothing of the older one, and accuses nobody", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		const record = recordId(p, w.keys, "Expense", taxi.expense.id);
+		const lost = (await w.pulled()).filter((r) => r.id === record);
+		/** Goes on until a call has this many answers behind it. */
+		const cutAfter = (pages: number, first?: typeof lost) => {
+			let calls = 0;
+			a.faults.changes = async (q) => {
+				const page = await w.vault.changes(q);
+				if (++calls > pages) throw new Error("offline");
+				return first ? { ...page, records: first } : page;
+			};
+		};
+		cutAfter(1, lost);
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		// The head comes first, older than the one this phone remembers.
+		const head = headId(p, w.keys);
+		await w.restore([
+			...backup.filter((r) => r.id === head),
+			...backup.filter((r) => r.id !== head),
+		]);
+		w.backend.pageSize = 3;
+		cutAfter(2);
+		expect(await a.sync()).toMatchObject({ status: "offline", issues: 1 });
+		// Another phone goes on, past that one, before the pull does.
+		const b = await w.fresh();
+		for (const name of ["Rojo", "Azul", "Verde"]) {
+			ok(await b.do("categories.update", { id: w.id.red, name }));
+			await b.sync();
+		}
+		a.faults.changes = undefined;
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
+	});
+
 	it("a cleared phone shows no older vault until the person takes it, and then counts from there", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);

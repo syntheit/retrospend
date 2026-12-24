@@ -92,9 +92,11 @@ export function createJudge(core: Core) {
 		return false;
 	}
 
+	/** Said already. An older head on a cleared phone accuses nobody: it only remembers a newer one. */
 	const accused = () => {
 		const kind = held.problems.get(idOfHead())?.kind;
-		return kind === "withheld" || kind === "older";
+		const hasHead = !!held.records.get(idOfHead())?.p;
+		return kind === "withheld" || (kind === "older" && hasHead);
 	};
 	/** The last whole pull that did not add up: the head it had, and where it ended. */
 	let wrong: { head: string; cursor: string } | null = null;
