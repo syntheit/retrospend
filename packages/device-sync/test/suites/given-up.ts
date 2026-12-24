@@ -652,6 +652,83 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await a.store.period.owed()).toEqual([legId]);
 	});
 
+	it("an older copy of a leg is left as it is when something unknown moved the balance too", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		const rows = await b.rows();
+		const [legId, leg] = Object.entries(rows).find(
+			([, r]) => r.row.expenseId === taxi,
+		) as [string, (typeof rows)[string]];
+		const cashId = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const cash = rows[cashId] as (typeof rows)[string];
+		const other = recordId(p, w.keys, "AccountLeg", "other");
+		await w.put({
+			[legId]: { ...leg, row: { ...leg.row, amount: "-130" } } as never,
+			[other]: {
+				...leg,
+				row: { ...leg.row, id: "other", expenseId: null, amount: "-15" },
+			} as never,
+			[cashId]: { ...cash, row: { ...cash.row, balance: "855" } } as never,
+		});
+		await w.backend.damage(legId);
+		await w.backend.damage(other);
+		await a.sync();
+		expect((await a.rows())[legId]?.row.amount).toBe("-100");
+		expect(await balanceOf(a, w.id.cash)).toBe("855");
+	});
+
+	it("a leg that comes back does not move a balance that had it all along", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const taxi = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		const [legId = ""] =
+			Object.entries(await a.rows()).find(
+				([, r]) => r.row.expenseId === taxi,
+			) ?? [];
+		await w.backend.damage(legId);
+		const fresh = await w.fresh();
+		await fresh.store.discard(legId);
+		await fresh.sync();
+		await a.sync();
+		await buy(w, a, "Tea", "5");
+		await a.sync();
+		// It gets the leg, the tea and an account it cannot read in one pull.
+		await w.backend.damage(recordId(p, w.keys, "AssetAccount", w.id.cash));
+		await fresh.sync();
+		expect(await balanceOf(fresh, w.id.cash)).toBe("895");
+		await a.sync();
+		await agree(w, a, fresh);
+		expect(await balanceOf(a, w.id.cash)).toBe("895");
+	});
+
+	it("a balance the server gave stays when no leg explains it", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const type = async (phone: Phone, balance: string) =>
+			ok(await phone.do("accounts.updateBalance", { id: w.id.cash, balance }));
+		await type(a, "1500");
+		await a.sync();
+		await b.sync();
+		await type(b, "1600");
+		await b.sync();
+		const rows = await b.rows();
+		const [snapshot = ""] =
+			Object.entries(rows).find(([, r]) => r.table === "AssetSnapshot") ?? [];
+		const cashId = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const cash = rows[cashId] as (typeof rows)[string];
+		await w.put({
+			[cashId]: { ...cash, row: { ...cash.row, balance: "1601" } } as never,
+		});
+		await w.backend.damage(snapshot);
+		await a.sync();
+		expect(await balanceOf(a, w.id.cash)).toBe("1601");
+		expect(await balanceOf(await w.fresh(), w.id.cash)).toBe("1601");
+	});
+
 	it("a leg given up and its expense deleted meanwhile: the phone that has the leg takes it off the balance", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
@@ -818,13 +895,46 @@ export function givenUpSuite(newWorld: NewWorld) {
 				await a.sync();
 			} else await w.restore(good);
 			b.faults.writes = undefined;
+			// More than a page, over rows it has shown already.
+			expect(await titleOf(b, taxi)).toBe("Taxi");
+			const more: string[] = [];
+			for (let n = 0; n < 4; n++) more.push(await buy(w, a, `More ${n}`, "1"));
+			await a.sync();
 			expect(await b.sync(), how).toMatchObject({ status: "ok", issues: 0 });
+			for (const [n, id] of more.entries())
+				expect(await titleOf(b, id), how).toBe(`More ${n}`);
 			expect(await b.store.isPartial(), how).toBe(false);
 			await buy(w, b, "Tea", "50");
 			expect(await b.sync()).toMatchObject({ sent: 1 });
 			await agree(w, a, b);
-			expect(await titles(a)).toEqual(["Lunch", "Taxi", "Tea"]);
+			expect(await titles(a)).toHaveLength(7);
 		}
+	});
+
+	it("half a pull under a head that cannot be read is not shown yet", async () => {
+		const w = await newWorld();
+		await w.phones(1);
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		const all = await w.pulled();
+		const phone = w.phone();
+		let calls = 0;
+		phone.faults.changes = async () => {
+			if (++calls > 1) throw new Error("offline");
+			const first = all.filter((r) => r.id === head);
+			return {
+				records: [...first, ...all.slice(0, 3)],
+				cursor: "",
+				hasMore: true,
+			};
+		};
+		await phone.restart();
+		expect(await phone.sync()).toMatchObject({ status: "offline" });
+		expect(await phone.store.isPartial()).toBe(false);
+		phone.faults.changes = undefined;
+		await phone.wipeCache();
+		await phone.sync();
+		expect(await phone.store.isPartial()).toBe(true);
 	});
 
 	it("a vault with nothing in it, or whose head is not there yet, is not one with something missing", async () => {
