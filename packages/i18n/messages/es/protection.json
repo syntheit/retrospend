@@ -179,7 +179,8 @@
 		"stopped": "Detenido.",
 		"protected": "La protección está activada.",
 		"unprotected": "La protección está desactivada.",
-		"unknown": "No pudimos confirmar si la protección está activada."
+		"unknown": "No pudimos confirmar si la protección está activada.",
+		"sending": "Enviando cambios"
 	},
 	"reason": {
 		"unsent_changes": "Algunos cambios aún no llegaron al servidor.",
@@ -190,7 +191,8 @@
 		"app_update": "Actualiza Retrospend para continuar.",
 		"failed": "No se pudo terminar.",
 		"password": "Escribe tu contraseña actual para continuar.",
-		"shared_budget": "Un presupuesto que compartes con alguien todavía no se puede proteger."
+		"shared_budget": "Un presupuesto que compartes con alguien todavía no se puede proteger.",
+		"server_incomplete": "El servidor no tiene todos tus datos, así que no se borró nada aquí."
 	},
 	"resume": {
 		"on": "¿Terminar de activar la protección avanzada?",
@@ -234,6 +236,24 @@
 		"missing": "El servidor ya no tiene este registro.",
 		"withheld": "El servidor retiene un registro o envió una copia antigua.",
 		"dropped": "El servidor perdió un envío que dijo haber guardado, pero este teléfono todavía lo tiene.",
-		"upload": "Un envío"
+		"upload": "Un envío",
+		"held": "Este cambio espera a uno anterior."
+	},
+	"elsewhere": {
+		"says": "El servidor indica que la protección está desactivada para esta cuenta.",
+		"unsent": "{count, plural, =0 {No hay cambios pendientes de envío en este teléfono.} one {# cambio de este teléfono no se ha enviado.} other {# cambios de este teléfono no se han enviado.}}",
+		"warning": "Si no la desactivaste tú, no continúes.",
+		"confirm": "Desactivar aquí",
+		"keep": "Dejarla activada aquí",
+		"signOut": "Cerrar sesión y descartar",
+		"row": "El servidor indica que la protección está desactivada.",
+		"open": "Revisar"
+	},
+	"send": {
+		"title": "Desactivar en este teléfono",
+		"running": "Enviando tus cambios",
+		"done": "La protección avanzada está desactivada en este teléfono.",
+		"changed": "El servidor ahora indica que la protección está activada, así que no se envió nada más.",
+		"refused": "Se rechazaron algunos cambios."
 	}
 }

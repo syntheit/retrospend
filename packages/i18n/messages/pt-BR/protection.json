@@ -179,7 +179,8 @@
 		"stopped": "Parado.",
 		"protected": "A proteção está ativada.",
 		"unprotected": "A proteção está desativada.",
-		"unknown": "Não foi possível confirmar se a proteção está ativada."
+		"unknown": "Não foi possível confirmar se a proteção está ativada.",
+		"sending": "Enviando alterações"
 	},
 	"reason": {
 		"unsent_changes": "Algumas alterações ainda não chegaram ao servidor.",
@@ -190,7 +191,8 @@
 		"app_update": "Atualize o Retrospend para continuar.",
 		"failed": "Não foi possível concluir.",
 		"password": "Digite sua senha atual para continuar.",
-		"shared_budget": "Um orçamento que você compartilha com alguém ainda não pode ser protegido."
+		"shared_budget": "Um orçamento que você compartilha com alguém ainda não pode ser protegido.",
+		"server_incomplete": "O servidor não tem todos os seus dados, então nada foi apagado aqui."
 	},
 	"resume": {
 		"on": "Concluir a ativação da proteção avançada?",
@@ -234,6 +236,24 @@
 		"missing": "O servidor não tem mais este registro.",
 		"withheld": "O servidor está retendo um registro ou enviou uma cópia antiga.",
 		"dropped": "O servidor perdeu um envio que disse ter salvo, mas este telefone ainda o tem.",
-		"upload": "Um envio"
+		"upload": "Um envio",
+		"held": "Esta alteração aguarda uma anterior."
+	},
+	"elsewhere": {
+		"says": "O servidor informa que a proteção está desativada para esta conta.",
+		"unsent": "{count, plural, =0 {Nenhuma alteração deste telefone aguarda envio.} one {# alteração deste telefone não foi enviada.} other {# alterações deste telefone não foram enviadas.}}",
+		"warning": "Se não foi você que desativou, não continue.",
+		"confirm": "Desativar aqui",
+		"keep": "Manter ativada aqui",
+		"signOut": "Sair e descartar",
+		"row": "O servidor informa que a proteção está desativada.",
+		"open": "Revisar"
+	},
+	"send": {
+		"title": "Desativar neste telefone",
+		"running": "Enviando suas alterações",
+		"done": "A proteção avançada está desativada neste telefone.",
+		"changed": "O servidor agora informa que a proteção está ativada, então nada mais foi enviado.",
+		"refused": "Algumas alterações foram recusadas."
 	}
 }

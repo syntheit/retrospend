@@ -47,11 +47,17 @@ function nameOf(issue: Issue): string | null {
 	return typeof name === "string" && name !== "" ? name : null;
 }
 
-/** Why it is listed. A link whose shared write nobody can vouch for any more was never run, so nothing refused it. */
-const reasonOf = (issue: Issue) =>
-	issue.kind === "refused" && issue.error.code === "answer_expired"
-		? "unconfirmed"
-		: (issue.kind as IssueKind);
+/**
+ * Why it is listed. Nothing refused a change that waits for an earlier one, or
+ * a link whose shared write nobody can vouch for any more.
+ */
+function reasonOf(issue: Issue) {
+	if (issue.kind === "refused") {
+		if (issue.error.code === "held") return "held";
+		if (issue.error.code === "answer_expired") return "unconfirmed";
+	}
+	return issue.kind as IssueKind;
+}
 
 /** One refused change or suspect record, with the actions its kind has (issueKinds.ts). */
 export function ProtectedIssue({ issue }: { issue: Issue }) {

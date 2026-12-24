@@ -9,7 +9,9 @@ export type TurnOnStep =
 	| "reading"
 	| "sealing"
 	| "verifying"
-	| "finishing";
+	| "finishing"
+	/** Changes this phone had not sent, after protection was turned off elsewhere. */
+	| "sending";
 
 export interface Progress {
 	step: TurnOnStep;
@@ -32,6 +34,8 @@ export type TurnResult =
 				| "password"
 				/** A budget with someone else in it, whoever made it. */
 				| "shared_budget"
+				/** The server does not hold all of the person's rows, so nothing was deleted on the phone. */
+				| "server_incomplete"
 				| "failed";
 			detail?: string;
 	  };
@@ -58,6 +62,22 @@ export interface ProtectionLifecycle {
 	retry(id: string): Promise<TurnResult>;
 	discard(id: string): Promise<void>;
 	subscribe(listener: () => void): () => void;
+	// Both optional until the wiring has them; nothing shows without both.
+	/**
+	 * Not null while the server says OFF and this phone still holds the account
+	 * as protected; `unsent` counts the changes never sent, and may be 0.
+	 * `subscribe` tells of changes.
+	 */
+	turnedOffElsewhere?(): { unsent: number } | null;
+	/**
+	 * Sends those changes, after the password step. `offline` stopped partway and
+	 * calling again goes on; `changed` means the server says it is protected
+	 * after all and nothing more was sent.
+	 */
+	sendOn?(
+		onProgress: (p: Progress) => void,
+		signal: AbortSignal,
+	): Promise<TurnResult>;
 }
 
 export const ProtectionLifecycleContext =

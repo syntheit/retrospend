@@ -17,6 +17,7 @@ import { protectionRun } from "./run";
 import { useNewKey } from "./useNewKey";
 import { useProtectionRun } from "./useProtectionRun";
 import { useProtectionStatus } from "./useProtectionStatus";
+import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
 
 /**
  * The Advanced protection row of Security and its enable sheet, apart because
@@ -38,6 +39,7 @@ export function useProtectionRow() {
 	const protectedNow = useProtected();
 	const openRoute = useOpenSettingsRoute();
 	const { scope, doubt } = useProtectionRun();
+	const elsewhere = useTurnedOffElsewhere() !== null;
 	// Read when signing in again is needed: the session value changes on every state change.
 	const session = useRef({ signIn, verifyCode });
 	session.current = { signIn, verifyCode };
@@ -62,13 +64,15 @@ export function useProtectionRow() {
 		[api, baseUrl, meId, email],
 	);
 	const title = t("row.title");
-	// Neither On nor Off while nobody knows: the page asks the server again.
-	if (me && lifecycle && doubt)
+	// Neither On nor Off while nobody knows, or while the server and this phone
+	// disagree: the page says which.
+	if (me && lifecycle && (doubt || elsewhere))
 		return {
 			row: (
 				<ListRow
 					end={<NavEnd />}
 					onPress={() => openRoute("protection")}
+					sub={elsewhere ? t("elsewhere.row") : undefined}
 					title={title}
 				/>
 			),

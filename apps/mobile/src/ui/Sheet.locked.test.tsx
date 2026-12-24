@@ -1,4 +1,5 @@
 import { BackHandler, Platform, Text } from "react-native";
+import { sheetsOpen } from "./openSheets";
 import { Sheet } from "./Sheet";
 
 // A locked sheet (a job that must not be cut off is running) cannot be
@@ -11,6 +12,8 @@ const { act, create } = renderer;
 const mockFrame = {
 	onIsPresentedChange: undefined as undefined | ((presented: boolean) => void),
 	onDismiss: undefined as undefined | (() => void),
+	/** iOS's own word that the sheet has left. */
+	dismissed: undefined as undefined | (() => void),
 	modifiers: [] as unknown[],
 	/** `isPresented` as the native sheet was handed it, render by render. */
 	presented: [] as boolean[],
@@ -58,13 +61,16 @@ jest.mock("@expo/ui/swift-ui", () => ({
 	BottomSheet: ({
 		isPresented,
 		onIsPresentedChange,
+		onDismiss,
 		children,
 	}: {
+		onDismiss?: () => void;
 		isPresented: boolean;
 		onIsPresentedChange: (p: boolean) => void;
 		children: unknown;
 	}) => {
 		mockFrame.onIsPresentedChange = onIsPresentedChange;
+		mockFrame.dismissed = onDismiss;
 		mockFrame.presented.push(isPresented);
 		return isPresented ? children : null;
 	},
@@ -209,4 +215,41 @@ describe("Sheet locked, on Android", () => {
 		expect(mockFrame.mounts).toBe(1);
 		spy.mockRestore();
 	});
+});
+
+// What must not open over a sheet (the question about protection) counts them.
+it("counts a sheet while it is up, and only then", async () => {
+	const at = (visible: boolean) => (
+		<Sheet onClose={() => undefined} visible={visible}>
+			<Text>body</Text>
+		</Sheet>
+	);
+	// Sheets of the tests above stay mounted.
+	const before = sheetsOpen();
+	let tree!: { update(e: unknown): void; unmount(): void };
+	await act(async () => {
+		tree = create(at(false));
+	});
+	expect(sheetsOpen()).toBe(before);
+	await act(async () => tree.update(at(true)));
+	expect(sheetsOpen()).toBe(before + 1);
+	await act(async () => tree.update(at(false)));
+	expect(sheetsOpen()).toBe(before);
+	await act(async () => tree.update(at(true)));
+	await act(async () => tree.unmount());
+	expect(sheetsOpen()).toBe(before);
+});
+
+it("passes on the system's word that the sheet has left", async () => {
+	Platform.OS = "ios";
+	const left = jest.fn();
+	await act(async () => {
+		create(
+			<Sheet onClose={() => undefined} onDismissed={left} visible={false}>
+				<Text>body</Text>
+			</Sheet>,
+		);
+	});
+	act(() => mockFrame.dismissed?.());
+	expect(left).toHaveBeenCalledTimes(1);
 });

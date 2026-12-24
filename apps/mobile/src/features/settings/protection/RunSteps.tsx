@@ -16,14 +16,19 @@ const ROW: Record<TurnOnStep, number> = {
 	sealing: 1,
 	verifying: 2,
 	finishing: 3,
+	// Sending is one row of its own.
+	sending: 0,
 };
 
-/** E4 and O2: the steps of turning on or off, and where it is. */
+/** E4 and O2: the steps of turning on or off (or of sending), and where it is. */
 export function RunSteps({
 	direction,
+	empty,
 	progress,
 }: {
 	direction: Direction;
+	/** A `send` with nothing to send. */
+	empty?: boolean;
 	progress: Progress | null;
 }) {
 	const t = useTranslations("protection.run");
@@ -32,12 +37,15 @@ export function RunSteps({
 	const { color, size, space } = useTheme();
 	const at = progress ? ROW[progress.step] : 0;
 	const on = direction === "on";
-	const names = [
-		t("reading"),
-		on ? t("sealing") : t("unsealing"),
-		t("verifying"),
-		on ? t("switchingOn") : t("switchingOff"),
-	];
+	const names =
+		direction === "send"
+			? [empty ? t("switchingOff") : t("sending")]
+			: [
+					t("reading"),
+					on ? t("sealing") : t("unsealing"),
+					t("verifying"),
+					on ? t("switchingOn") : t("switchingOff"),
+				];
 	const current = names[at];
 	// The step is announced as it starts, its counts are not.
 	useEffect(() => {

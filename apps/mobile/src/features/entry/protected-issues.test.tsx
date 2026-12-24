@@ -93,8 +93,9 @@ it("has words for every kind, in every language and none said twice", () => {
 		) as {
 			issues: Record<string, string>;
 		};
-		expect(new Set(kinds.map((k) => words[k] || k)).size).toBe(kinds.length);
-		for (const kind of kinds) {
+		const said = [...kinds, "held"];
+		expect(new Set(said.map((k) => words[k] || k)).size).toBe(said.length);
+		for (const kind of said as IssueKind[]) {
 			expect([locale, kind, typeof words[kind]]).toEqual([
 				locale,
 				kind,
@@ -125,6 +126,23 @@ it("says a link nobody can vouch for was not confirmed, not that something refus
 	expect(json).toContain(
 		"We couldn't confirm that your category or envelope was saved.",
 	);
+	expect(json).not.toContain("The newer data refused this change.");
+});
+
+it("says of a held change that it waits for an earlier one", async () => {
+	const held = { id: "w", kind: "refused", action, error: { code: "held" } };
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider
+			value={{ ...lifecycle, issues: async () => [held] } as never}
+		>
+			<SyncIssues />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	await flush();
+	const json = JSON.stringify(
+		(tree as never as { toJSON(): unknown }).toJSON(),
+	);
+	expect(json).toContain("This change waits for an earlier one.");
 	expect(json).not.toContain("The newer data refused this change.");
 });
 

@@ -179,7 +179,8 @@
 		"stopped": "Angehalten.",
 		"protected": "Der Schutz ist an.",
 		"unprotected": "Der Schutz ist aus.",
-		"unknown": "Wir konnten nicht bestätigen, ob der Schutz an ist."
+		"unknown": "Wir konnten nicht bestätigen, ob der Schutz an ist.",
+		"sending": "Änderungen werden gesendet"
 	},
 	"reason": {
 		"unsent_changes": "Einige Änderungen sind noch nicht beim Server angekommen.",
@@ -190,7 +191,8 @@
 		"app_update": "Aktualisiere Retrospend, um fortzufahren.",
 		"failed": "Konnte nicht abgeschlossen werden.",
 		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
-		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden."
+		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden.",
+		"server_incomplete": "Der Server hat nicht alle deine Daten, daher wurde hier nichts gelöscht."
 	},
 	"resume": {
 		"on": "Einschalten des erweiterten Schutzes abschließen?",
@@ -234,6 +236,24 @@
 		"missing": "Der Server hat diesen Eintrag nicht mehr.",
 		"withheld": "Der Server hält einen Eintrag zurück oder hat eine alte Kopie gesendet.",
 		"dropped": "Der Server hat einen Upload verloren, den er als gespeichert gemeldet hatte, aber dieses Telefon hat ihn noch.",
-		"upload": "Ein Upload"
+		"upload": "Ein Upload",
+		"held": "Diese Änderung wartet auf eine frühere."
+	},
+	"elsewhere": {
+		"says": "Laut Server ist der Schutz für dieses Konto ausgeschaltet.",
+		"unsent": "{count, plural, =0 {Auf diesem Handy wartet keine Änderung auf das Senden.} one {# Änderung auf diesem Handy wurde nicht gesendet.} other {# Änderungen auf diesem Handy wurden nicht gesendet.}}",
+		"warning": "Wenn du ihn nicht ausgeschaltet hast, fahre nicht fort.",
+		"confirm": "Hier ausschalten",
+		"keep": "Hier eingeschaltet lassen",
+		"signOut": "Abmelden und verwerfen",
+		"row": "Laut Server ist der Schutz aus.",
+		"open": "Prüfen"
+	},
+	"send": {
+		"title": "Auf diesem Handy ausschalten",
+		"running": "Deine Änderungen werden gesendet",
+		"done": "Der erweiterte Schutz ist auf diesem Handy aus.",
+		"changed": "Laut Server ist der Schutz jetzt an, daher wurde nichts mehr gesendet.",
+		"refused": "Einige Änderungen wurden abgelehnt."
 	}
 }

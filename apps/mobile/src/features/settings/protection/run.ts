@@ -1,4 +1,5 @@
-// The one turn-on or turn-off under way, and whose it is. It lives outside the
+// The one turn-on, turn-off or sending under way, and whose it is (and the
+// question that leads to a sending, `choice`). It lives outside the
 // screens, so it goes on when a screen is left or the app is in the
 // background, and a screen that comes back shows where it is. It belongs to
 // the signed-in account (`keepOnly`): another account, or none, aborts and
@@ -10,7 +11,11 @@ import type {
 } from "@/protection/lifecycle-context";
 import type { Protection } from "@/protection/state";
 
-export type Direction = "on" | "off";
+/** `send`: turned off elsewhere, so this phone sends what it had not. */
+export type Direction = "on" | "off" | "send";
+
+/** Where the question shows: over the tabs, where it opens by itself, or on the protection page. */
+export type ChoiceHost = "app" | "page";
 
 export type Reason = Extract<TurnResult, { ok: false }>["reason"];
 
@@ -26,6 +31,8 @@ export type Run =
 			direction: Direction;
 			progress: Progress | null;
 			stopping: boolean;
+			/** A `send` that started with no change waiting. */
+			empty?: true;
 	  }
 	| { phase: "done"; direction: Direction; ok: true }
 	| {
@@ -35,7 +42,7 @@ export type Run =
 			reason: Reason;
 			/** The person asked to stop. */
 			stopped: boolean;
-			/** What the server said protection is, asked after the run ended. */
+			/** What the server said protection is, asked after the run ended; `send` does not ask. */
 			protection: Protection;
 	  };
 
@@ -74,26 +81,42 @@ export function createRunStore() {
 	/** The run under way; a result for any other one lands nowhere. */
 	let abort: AbortController | null = null;
 	let doubt: Doubt | null = null;
+	let choice: ChoiceHost | null = null;
+	/** The question has opened by itself for this account, in this start of the app. */
+	let offered = false;
 	const listeners = new Set<() => void>();
 	function set(next: Run | null) {
 		run = next;
 		for (const tell of [...listeners]) tell();
 	}
 
-	async function begin(direction: Direction, deps: RunDeps) {
+	async function begin(direction: Direction, deps: RunDeps, empty?: true) {
 		const mine = new AbortController();
 		abort = mine;
 		let switching = false;
-		set({ phase: "running", direction, progress: null, stopping: false });
+		set({
+			phase: "running",
+			direction,
+			progress: null,
+			stopping: false,
+			empty,
+		});
 		const onProgress = (progress: Progress) => {
 			if (progress.step === "finishing") switching = true;
 			if (abort === mine && run?.phase === "running") set({ ...run, progress });
 		};
 		let result: TurnResult;
+		const { lifecycle } = deps;
 		try {
-			result = await (direction === "on"
-				? deps.lifecycle.turnOn(onProgress, mine.signal)
-				: deps.lifecycle.turnOff(onProgress, mine.signal));
+			result =
+				direction === "on"
+					? await lifecycle.turnOn(onProgress, mine.signal)
+					: direction === "off"
+						? await lifecycle.turnOff(onProgress, mine.signal)
+						: ((await lifecycle.sendOn?.(onProgress, mine.signal)) ?? {
+								ok: false,
+								reason: "failed",
+							});
 		} catch {
 			result = { ok: false, reason: "failed" };
 		}
@@ -109,6 +132,19 @@ export function createRunStore() {
 			abort = null;
 			return set({ phase: "confirm", direction, refused: true });
 		}
+		// The server's word is what led here: it is not asked again, and nothing
+		// is in doubt (the screens say what it reports, never what protection is).
+		if (direction === "send") {
+			abort = null;
+			return set({
+				phase: "done",
+				direction,
+				ok: false,
+				reason,
+				stopped,
+				protection: "unknown",
+			});
+		}
 		const answer = await deps.readBack().catch((): Protection => "unknown");
 		if (abort !== mine) return;
 		abort = null;
@@ -122,6 +158,7 @@ export function createRunStore() {
 		abort?.abort();
 		abort = null;
 		doubt = null;
+		choice = null;
 		set(null);
 	}
 
@@ -156,10 +193,34 @@ export function createRunStore() {
 		keepOnly(scope: string | null) {
 			if (scope === owner) return;
 			owner = scope;
+			offered = false;
 			drop();
 		},
 		drop,
 		show,
+		getChoice: (scope: string | null) =>
+			scope !== null && scope === owner ? choice : null,
+		/** Opens the question by itself, once; the caller sees that nothing is in the way. */
+		offer(scope: string | null) {
+			if (scope === null || scope !== owner || offered) return;
+			offered = true;
+			choice = "app";
+			set(run);
+		},
+		/** Opens it because the person asked. */
+		choose(scope: string | null, host: ChoiceHost) {
+			if (scope === null || scope !== owner || run?.phase === "running") return;
+			offered = true;
+			choice = host;
+			// A step or an end that never showed does not stay in the way.
+			run = null;
+			set(run);
+		},
+		closeChoice() {
+			if (choice === null) return;
+			choice = null;
+			set(run);
+		},
 		/**
 		 * The confirm of the screen `seen` came from, and the only start there is.
 		 * Every run waits for the password typed for it; a screen closed or
@@ -173,7 +234,13 @@ export function createRunStore() {
 			if (seen.phase !== "confirm" || run !== seen) return;
 			if (!(await checkPassword())) return;
 			if (run !== seen) return;
-			await begin(seen.direction, deps);
+			// Sending answers one thing only: that it still is turned off elsewhere.
+			const waiting =
+				seen.direction === "send"
+					? deps.lifecycle.turnedOffElsewhere?.()
+					: undefined;
+			if (seen.direction === "send" && !waiting) return set(null);
+			await begin(seen.direction, deps, waiting?.unsent === 0 || undefined);
 		},
 		/** Not once it is switching: that step is one commit. */
 		stop() {

@@ -179,7 +179,8 @@
 		"stopped": "Stopped.",
 		"protected": "Protection is on.",
 		"unprotected": "Protection is off.",
-		"unknown": "We couldn't confirm whether protection is on."
+		"unknown": "We couldn't confirm whether protection is on.",
+		"sending": "Sending changes"
 	},
 	"reason": {
 		"unsent_changes": "Some changes have not reached the server yet.",
@@ -190,7 +191,8 @@
 		"app_update": "Update Retrospend to continue.",
 		"failed": "Couldn't finish.",
 		"password": "Enter your current password to continue.",
-		"shared_budget": "A budget you share with someone can't be protected yet."
+		"shared_budget": "A budget you share with someone can't be protected yet.",
+		"server_incomplete": "The server doesn't have all your data, so nothing was deleted here."
 	},
 	"resume": {
 		"on": "Finish turning on Advanced protection?",
@@ -234,6 +236,24 @@
 		"missing": "The server no longer has this record.",
 		"withheld": "The server is holding back a record, or sent an old copy of one.",
 		"dropped": "The server lost an upload it said it saved, but this phone still has it.",
-		"upload": "An upload"
+		"upload": "An upload",
+		"held": "This change waits for an earlier one."
+	},
+	"elsewhere": {
+		"says": "The server reports protection as turned off for this account.",
+		"unsent": "{count, plural, =0 {No changes on this phone are waiting to be sent.} one {# change on this phone has not been sent.} other {# changes on this phone have not been sent.}}",
+		"warning": "If you didn't turn it off, don't continue.",
+		"confirm": "Turn off here",
+		"keep": "Keep it on here",
+		"signOut": "Sign out and discard",
+		"row": "The server reports protection as off.",
+		"open": "Review"
+	},
+	"send": {
+		"title": "Turn off on this phone",
+		"running": "Sending your changes",
+		"done": "Advanced protection is off on this phone.",
+		"changed": "The server now says protection is on, so nothing more was sent.",
+		"refused": "Some changes were refused."
 	}
 }

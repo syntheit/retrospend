@@ -15,6 +15,7 @@ import { useTheme } from "@/theme";
 import { Button } from "./Button";
 import { Glyph } from "./Glyph";
 import { Menu } from "./Menu";
+import { holdSheet } from "./openSheets";
 import { HAIRLINE } from "./metrics";
 import { SheetFrame } from "./SheetFrame";
 import {
@@ -84,6 +85,8 @@ export type SheetDismiss = "close" | "done" | "none";
 interface SheetProps {
 	visible: boolean;
 	onClose: () => void;
+	/** After a closed sheet has left, where the platform says so: the next one can open then. */
+	onDismissed?: () => void;
 	title?: string;
 	/**
 	 * Heights the sheet rests at, chosen per sheet: medium for a short task
@@ -237,6 +240,7 @@ function BackItem({ label, onPress }: { label: string; onPress: () => void }) {
 export function Sheet({
 	visible,
 	onClose,
+	onDismissed,
 	title,
 	detents: wanted,
 	dismiss,
@@ -251,6 +255,8 @@ export function Sheet({
 	children,
 }: SheetProps) {
 	const { color, space } = useTheme();
+	// Counted while up, so nothing opens a second one over it by itself.
+	useEffect(() => (visible ? holdSheet() : undefined), [visible]);
 	// Android's back would close the sheet: while locked it is taken here.
 	useEffect(() => {
 		if (!locked || !visible || Platform.OS !== "android") return;
@@ -399,6 +405,7 @@ export function Sheet({
 			detents={detents}
 			locked={locked}
 			onClose={onClose}
+			onDismissed={onDismissed}
 			visible={visible}
 		>
 			{(height) => (

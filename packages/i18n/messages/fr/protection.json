@@ -179,7 +179,8 @@
 		"stopped": "Arrêté.",
 		"protected": "La protection est activée.",
 		"unprotected": "La protection est désactivée.",
-		"unknown": "Nous n'avons pas pu confirmer si la protection est activée."
+		"unknown": "Nous n'avons pas pu confirmer si la protection est activée.",
+		"sending": "Envoi des modifications"
 	},
 	"reason": {
 		"unsent_changes": "Certaines modifications n'ont pas encore atteint le serveur.",
@@ -190,7 +191,8 @@
 		"app_update": "Mets Retrospend à jour pour continuer.",
 		"failed": "Impossible de terminer.",
 		"password": "Saisis ton mot de passe actuel pour continuer.",
-		"shared_budget": "Un budget que tu partages avec quelqu'un ne peut pas encore être protégé."
+		"shared_budget": "Un budget que tu partages avec quelqu'un ne peut pas encore être protégé.",
+		"server_incomplete": "Le serveur n'a pas toutes tes données, rien n'a été supprimé ici."
 	},
 	"resume": {
 		"on": "Terminer l'activation de la protection avancée ?",
@@ -234,6 +236,24 @@
 		"missing": "Le serveur n'a plus cet enregistrement.",
 		"withheld": "Le serveur retient un enregistrement ou en a envoyé une ancienne copie.",
 		"dropped": "Le serveur a perdu un envoi qu'il disait avoir enregistré, mais ce téléphone l'a encore.",
-		"upload": "Un envoi"
+		"upload": "Un envoi",
+		"held": "Cette modification en attend une autre."
+	},
+	"elsewhere": {
+		"says": "Le serveur indique que la protection est désactivée pour ce compte.",
+		"unsent": "{count, plural, =0 {Aucune modification de ce téléphone n'attend d'être envoyée.} one {# modification de ce téléphone n'a pas été envoyée.} other {# modifications de ce téléphone n'ont pas été envoyées.}}",
+		"warning": "Si tu ne l'as pas désactivée, ne continue pas.",
+		"confirm": "Désactiver ici",
+		"keep": "La garder activée ici",
+		"signOut": "Se déconnecter et abandonner",
+		"row": "Le serveur indique que la protection est désactivée.",
+		"open": "Vérifier"
+	},
+	"send": {
+		"title": "Désactiver sur ce téléphone",
+		"running": "Envoi de tes modifications",
+		"done": "La protection avancée est désactivée sur ce téléphone.",
+		"changed": "Le serveur indique maintenant que la protection est activée, rien d'autre n'a été envoyé.",
+		"refused": "Certaines modifications ont été refusées."
 	}
 }
