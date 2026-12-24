@@ -60,12 +60,12 @@ export const PROTECTED_FEED_TYPES: readonly string[] = [
 ];
 
 /**
- * Whether a protected account may be told about someone else's event of
- * `type`: the allowlisted types and the shared ones, as in its feed. Personal
- * types never are. For push, whose recipients are never the actor.
+ * Whether a push of `type` may go to a protected account: only one about a
+ * thing people share, whose recipients are never the actor. The types in
+ * PROTECTED_FEED_TYPES are not asked about, because none of them pushes.
  */
 export function tellsProtected(type: string): boolean {
-	return PROTECTED_FEED_TYPES.includes(type) || isSharedEventType(type);
+	return isSharedEventType(type);
 }
 
 /** What the caller may see; the transport decides it from the principal. */

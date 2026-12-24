@@ -41,7 +41,11 @@ type Writer = Pick<
 	| "$queryRaw"
 >;
 
-/** Read in the writing transaction, so it holds for the rows it writes. */
+/**
+ * Keeps a personal push out of a protected account's queue. The account can
+ * turn protection on right after this read, so the guard that holds is the
+ * worker's own check before each send.
+ */
 async function withoutProtectedPersonal(
 	tx: Writer,
 	drafts: PushDraft[],
