@@ -7,6 +7,7 @@ import {
 	fromBase64Url,
 	PERIOD_BYTES,
 	type Primitives,
+	type ReceiptPurpose,
 	receiptTag,
 } from "../src";
 import { createWebPrimitives } from "../src/web";
@@ -47,4 +48,15 @@ it("refuses a secret of another length, no user and a version no vault gives", (
 	expect(() => receiptTag(p, period, "", 7)).toThrow();
 	for (const head of [0, -1, 1.5, Number.NaN])
 		expect(() => receiptTag(p, period, "user_1", head)).toThrow();
+});
+
+it("a turn-off without the lost records has a tag of its own, and a word nobody knows has none", () => {
+	const at = (purpose?: ReceiptPurpose) =>
+		receiptTag(p, period, "user_1", 7, purpose);
+	expect(at("turned-off")).toBe(at());
+	expect(at("turned-off-incomplete")).toBe(
+		"hiZdbVtJsNyi3L1cP6OqsDquB9t5QPt1xQlQ7lkZkfY",
+	);
+	for (const purpose of ["", "turned-on", "toString"])
+		expect(() => at(purpose as ReceiptPurpose)).toThrow();
 });
