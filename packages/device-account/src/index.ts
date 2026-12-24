@@ -1,9 +1,9 @@
 export { type Drive, type SyncStatus, startDrive } from "./drive";
 export type { Stamps } from "./due-work";
+export { durablePart } from "./durable-part";
 export {
 	type AccountHost,
 	accountHost,
-	durablePart,
 	type HostParts,
 	type Timed,
 } from "./host";

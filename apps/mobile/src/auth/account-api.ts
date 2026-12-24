@@ -18,6 +18,7 @@ import {
 import type { Me } from "@retrospend/api-contract";
 import type { ProblemCode } from "@retrospend/api-contract/errors";
 import { toBase64Url } from "@retrospend/crypto/base64url";
+import { serverClock } from "@retrospend/device-account/server-clock";
 import type * as DeviceServer from "@retrospend/device-server";
 import * as Crypto from "expo-crypto";
 import { newClientId } from "@/data/ids";
@@ -57,7 +58,11 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			const token = await tokens.get();
 			return token ? { authorization: `Bearer ${token}` } : {};
 		},
-		...(input.fetch && { fetch: input.fetch }),
+		fetch: async (request, init) => {
+			const response = await (input.fetch ?? fetch)(request, init);
+			serverClock.note(input.baseUrl, response.headers.get("date"));
+			return response;
+		},
 	});
 	const scopeNow = () => {
 		const id = input.meId();

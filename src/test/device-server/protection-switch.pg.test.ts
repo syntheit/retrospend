@@ -4,8 +4,10 @@
  * sealing and the server's own code in the built bundle, on an account with a
  * row in every sealed table.
  */
+import { callOn, clientOver } from "@retrospend/api-client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asMobile } from "~/server/api/v1/core/__tests__/harness";
+import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import {
 	addKeys,
 	cleanUpKeys,
@@ -76,12 +78,13 @@ const stateOf = async (userId: string) =>
 		})
 	).protectionState;
 
+let worlds = 100;
 /** An account and one phone of it, signed in. */
 async function world(options?: { recovery?: boolean }) {
 	const account: FullAccount = await fullAccount();
 	const { userId } = account.ledger;
 	await addKeys(userId, options);
-	const headers = await asMobile(userId);
+	const headers = { ...(await asMobile(userId)), ...ipFor(++worlds) };
 	const net: Net = { sent: [] };
 	const api = remote(() => headers, net);
 	const keys = accountKeys();
@@ -212,6 +215,7 @@ describe("turning on", () => {
 			},
 		});
 		const result = await w.on({ host });
+		console.log("P37", JSON.stringify(result).slice(0, 300));
 		expect(result).toMatchObject({ ok: false, reason: "figures_differ" });
 		const named = (result as { detail: string }).detail.split(" ");
 		expect(new Set(named)).toEqual(asked);
@@ -243,9 +247,9 @@ describe("turning on", () => {
 	it("starts over when a row changed on the way, and gives up when it never holds still", async () => {
 		const w = await world();
 		const edit = async () => {
-			await adminDb.assetAccount.updateMany({
+			await adminDb.expense.updateMany({
 				where: { userId: w.userId },
-				data: { sortOrder: { increment: 1 } },
+				data: { excludeFromAnalytics: edits % 2 === 0 },
 			});
 		};
 		let edits = 0;
@@ -338,20 +342,14 @@ describe("turning on", () => {
 			change: (row: { table: string; row: object }) => void,
 		) => {
 			w.net.sent.length = 0;
-			const { api } = w.input;
+			const real = callOn(w.input.api);
 			return w.on({
-				api: {
-					...api,
-					platform: api.platform,
-					protection: {
-						...api.protection,
-						exportRows: (async (query: never) => {
-							const page = await api.protection.exportRows(query);
-							change(page.rows[0] as never);
-							return page;
-						}) as never,
-					},
-				},
+				api: clientOver(async (path, input, options) => {
+					const answer = await real(path, input, options);
+					if (path[1] === "exportRows")
+						change((answer as { rows: never[] }).rows[0] as never);
+					return answer;
+				}),
 			});
 		};
 		expect(

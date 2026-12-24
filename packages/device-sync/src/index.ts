@@ -4,6 +4,7 @@ export * from "./types";
 export {
 	type Confirmed,
 	confirmedIn,
+	UploadError,
 	type Uploaded,
 	uploadAll,
 } from "./upload";

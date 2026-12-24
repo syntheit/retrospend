@@ -78,6 +78,7 @@ export interface KeySlotDeps {
 }
 
 const ITEM = "retrospend.protection.keys";
+const PROOF_MS = 60_000;
 
 /** What the server says differs from the keys held: the set (another one, or none), or its keys under the same date. */
 type Change = "set" | "keys";
@@ -159,6 +160,8 @@ export class KeySlot {
 	private held: Held | null = null;
 	/** What the last look found when it found no keys. */
 	private seen: { id: string; status: "none" | "unreadable" } | null = null;
+	/** From the password last typed on this phone, for the step it was asked for. */
+	private proof: { id: string; authKey: string } | null = null;
 	/** The account the app is signed in as; keys for any other are refused. */
 	private signedInAs: string | null = null;
 	private readonly listeners = new Set<() => void>();
@@ -316,10 +319,15 @@ export class KeySlot {
 		password: string,
 		api: KeysApi,
 	): Promise<void> {
+		let authKey = "";
+		const { open } = openPort(api);
 		const keys = await openKeysWithPassword(
 			{
 				primitives: this.deps.primitives,
-				...openPort(api),
+				open: (body) => {
+					authKey = body.authKey;
+					return open(body);
+				},
 				paint: this.deps.paint ?? paintFrames,
 				// The server saying it has no key set is `notFound`, apart from any
 				// other failure: the unlock screen acts on it.
@@ -331,6 +339,21 @@ export class KeySlot {
 			{ userId: account.userId, password },
 		);
 		await this.adopt(account, keys);
+		const proof = { id: idOf(account), authKey };
+		this.proof = proof;
+		setTimeout(() => {
+			if (this.proof === proof) this.proof = null;
+		}, PROOF_MS);
+	}
+
+	/**
+	 * The sign-in secret of the password just typed (`unlock`), once: turning
+	 * protection on or off proves it to the server. Null a minute later.
+	 */
+	takeProof(id: string): string | null {
+		const { proof } = this;
+		this.proof = null;
+		return proof?.id === id ? proof.authKey : null;
 	}
 
 	current(id: string): CurrentKeys | null {
@@ -360,6 +383,7 @@ export class KeySlot {
 	 * steps before it are done. With no account: nobody is signed in any more.
 	 */
 	wipe(id: string | null): Promise<void> {
+		this.proof = null;
 		if (id === null) this.signedInAs = null;
 		const gone = () => {
 			this.forget();

@@ -11,6 +11,7 @@ import { placeOf } from "@retrospend/api-contract/protection-places";
 import { restartIds } from "@retrospend/device-db";
 import { encodeProblem, problem } from "~/server/api/v1/errors";
 import type { V1Context } from "~/server/api/v1/middleware";
+import { exportAccountZip } from "~/server/services/export/account-zip";
 import { routers } from "./routers";
 import { leaveScopes } from "./stubs/async-hooks";
 import { db, withDb } from "./stubs/db";
@@ -37,6 +38,21 @@ function handlerOf(route: readonly string[]) {
 	return procedure as unknown as Parameters<typeof call>[0];
 }
 
+/** Work with no route of its own on the server, over the server's own code. It writes nothing. */
+const ON_DEVICE: Readonly<
+	Record<string, (given: HandlerCall) => Promise<unknown>>
+> = {
+	/** Everything the account holds as a zip of CSV files. */
+	"device.export": async ({ userId, timeZone }) => {
+		const { bytes, filename } = await exportAccountZip(
+			db as Parameters<typeof exportAccountZip>[0],
+			userId,
+			timeZone,
+		);
+		return { filename, base64: bytes.toString("base64") };
+	},
+};
+
 const contextOf = ({ userId, timeZone }: HandlerCall): V1Context => ({
 	headers: new Headers(),
 	user: {
@@ -59,10 +75,13 @@ const contextOf = ({ userId, timeZone }: HandlerCall): V1Context => ({
 async function outcomeOf(given: HandlerCall): Promise<Outcome> {
 	restartIds();
 	try {
-		const value = await call(handlerOf(given.route), given.input, {
-			context: contextOf(given),
-			path: [...given.route],
-		});
+		const onDevice = ON_DEVICE[given.route.join(".")];
+		const value = onDevice
+			? await onDevice(given)
+			: await call(handlerOf(given.route), given.input, {
+					context: contextOf(given),
+					path: [...given.route],
+				});
 		// What a client gets is what JSON carries.
 		return {
 			ok: true,

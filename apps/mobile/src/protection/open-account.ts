@@ -1,0 +1,231 @@
+// Opens a protected account's store on this phone. lifecycle.ts reads this
+// file only once an account is protected (or being turned on), so any other
+// account loads none of the packages behind it.
+import type { RetrospendClient } from "@retrospend/api-client";
+import { toBase64Url } from "@retrospend/crypto/base64url";
+import {
+	type AccountHost,
+	accountHost,
+	type Drive,
+	durablePart,
+	type Marker,
+	type SwitchParts,
+	serverClock,
+	startDrive,
+	type Timed,
+	trustedTime,
+	turnOff,
+	turnOn,
+} from "@retrospend/device-account";
+import {
+	type CacheStore,
+	confirmedIn,
+	type DurableStore,
+	memoryStore,
+	openProtectedStore,
+	type ProtectedStore,
+} from "@retrospend/device-sync";
+import * as Crypto from "expo-crypto";
+import { getCalendars } from "expo-localization";
+import { withTimeout } from "@/auth/sign-in-secret";
+import { getPrimitives } from "@/crypto/native";
+import { appOpenDeps } from "@/data/engine-db/app-deps";
+import { wipeScope } from "@/data/engine-db/open";
+import { newClientId } from "@/data/ids";
+import { accountScope } from "@/data/scope";
+import { createSqliteStore } from "@/data/sqlite-store";
+import { ValueDamaged } from "@/data/store";
+import { openCacheDb } from "./cache-db";
+import { idOf, keySlot } from "./key-holder";
+import { deviceServer } from "./local-store";
+import { clearPlainCopies } from "./plain-copies";
+
+export interface OpenedAccount {
+	baseUrl: string;
+	userId: string;
+	api: RetrospendClient;
+}
+
+export interface OpenStore {
+	host: AccountHost;
+	cache: CacheStore;
+	actions: DurableStore;
+	store: ProtectedStore;
+	drive: Drive;
+	/** Every row was pulled at least once, so figures can be shown. */
+	ready(): Promise<boolean>;
+	/** Resolves once nothing runs and the file is closed. */
+	close(): Promise<void>;
+}
+
+const warn = (what: string, detail?: string) =>
+	console.warn(`RetrospendProtected: ${what}`, detail ?? "");
+const COMMIT_MS = 150_000;
+const long: Timed = (run) => withTimeout(run, COMMIT_MS);
+/** A call that moves many rows on a slow connection. */
+const TRANSFER_MS = 60_000;
+const timed: Timed = (run) => withTimeout(run, TRANSFER_MS);
+
+/** The account's actions, and its marker, in the durable store. A value on a damaged page is gone (the store reported it) and does not keep the others from opening. */
+export function actionsOf({
+	baseUrl,
+	userId,
+}: Pick<OpenedAccount, "baseUrl" | "userId">): DurableStore {
+	const part = durablePart(createSqliteStore(), accountScope(baseUrl, userId));
+	return {
+		...part,
+		get: (key) =>
+			part.get(key).catch((error) => {
+				if (error instanceof ValueDamaged) return null;
+				throw error;
+			}),
+	};
+}
+
+async function hostOf(
+	{ baseUrl, userId, api }: OpenedAccount,
+	cache: CacheStore | null,
+	now: () => number,
+): Promise<AccountHost> {
+	const slot = idOf({ baseUrl, userId });
+	return accountHost(
+		{
+			userId,
+			api,
+			timed,
+			primitives: await getPrimitives(),
+			keys: () => keySlot.current(slot),
+			bundle: deviceServer(),
+			phoneZone: () => getCalendars()[0]?.timeZone ?? "UTC",
+			now,
+			warn,
+		},
+		cache,
+	);
+}
+
+const CLOCK = "clock";
+
+export async function openAccount(
+	account: OpenedAccount,
+	changed: () => void,
+	after: (store: ProtectedStore) => Promise<void>,
+): Promise<OpenStore> {
+	const { baseUrl, userId } = account;
+	// The old engine's file goes first: this store keeps its cache in its place.
+	await clearPlainCopies(accountScope(baseUrl, userId));
+	const actions = actionsOf(account);
+	const db = await openCacheDb(
+		appOpenDeps(warn),
+		idOf({ baseUrl, userId }),
+		memoryStore,
+	);
+	try {
+		const { cache } = db;
+		const host = await hostOf(account, cache, Date.now);
+		const store = await openProtectedStore({ ...host, cache, actions });
+		const clock = await actions.get(CLOCK);
+		serverClock.recall(baseUrl, clock ? JSON.parse(clock) : null);
+		const drive = await startDrive({
+			store,
+			host,
+			cache,
+			trustedNow: () => trustedTime(serverClock.last(baseUrl), Date.now()),
+			stamps: {
+				key: newClientId,
+				seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
+			},
+			changed,
+			async after() {
+				const last = serverClock.last(baseUrl);
+				if (last) await actions.set(CLOCK, JSON.stringify(last));
+				await after(store);
+			},
+		});
+		return {
+			host,
+			cache,
+			actions,
+			store,
+			drive,
+			async ready() {
+				const outcome = await store.read({
+					route: ["entry", "defaultRateTypes"],
+					input: undefined,
+				});
+				return outcome.ok || outcome.error.code !== "not_ready";
+			},
+			async close() {
+				await drive.close();
+				host.forgetKeys();
+				db.close();
+			},
+		};
+	} catch (error) {
+		db.close();
+		throw error;
+	}
+}
+
+/** Removes the account's cache file and its key. */
+export const wipeCache = ({
+	baseUrl,
+	userId,
+}: Pick<OpenedAccount, "baseUrl" | "userId">): Promise<void> =>
+	wipeScope(appOpenDeps(warn), idOf({ baseUrl, userId }));
+
+// ── Turning on and off ────────────────────────────────────────────────────
+
+const MARKER = "switch";
+
+export const markerOf = (actions: DurableStore): SwitchParts["marker"] => ({
+	async get() {
+		const value = await actions.get(MARKER);
+		return value ? (JSON.parse(value) as Marker) : null;
+	},
+	set: (marker) =>
+		marker
+			? actions.set(MARKER, JSON.stringify(marker))
+			: actions.delete(MARKER),
+});
+
+type Asked = Pick<SwitchParts, "authKey" | "unsent" | "onProgress" | "signal">;
+
+const partsOf = (
+	{ api }: OpenedAccount,
+	host: AccountHost,
+	actions: DurableStore,
+	asked: Asked,
+): SwitchParts => ({
+	...asked,
+	api,
+	host,
+	timed: { short: timed, long },
+	marker: markerOf(actions),
+	newKey: newClientId,
+});
+
+export async function switchOn(account: OpenedAccount, asked: Asked) {
+	const { baseUrl } = account;
+	// Both sides answer for the server's day, whatever this phone's clock says.
+	const host = await hostOf(account, null, () => {
+		const last = serverClock.last(baseUrl);
+		return Date.now() + (last ? last.server - last.phone : 0);
+	});
+	try {
+		return await turnOn(partsOf(account, host, actionsOf(account), asked));
+	} finally {
+		host.forgetKeys();
+	}
+}
+
+export const switchOff = (
+	account: OpenedAccount,
+	{ host, cache, actions, store }: OpenStore,
+	asked: Asked,
+) =>
+	turnOff({
+		...partsOf(account, host, actions, asked),
+		store,
+		confirmed: () => confirmedIn(host, cache),
+	});

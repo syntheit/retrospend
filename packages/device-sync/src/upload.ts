@@ -11,7 +11,13 @@ import {
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { type Held, openHeld, sameContent } from "./held";
 import { memoryStore } from "./memory";
-import { fromVault, MAX_TRIES, persist, waitAfter } from "./network";
+import {
+	fromVault,
+	MAX_TRIES,
+	persist,
+	VaultFailure,
+	waitAfter,
+} from "./network";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { pullPages } from "./pull";
 import {
@@ -25,6 +31,17 @@ import {
 } from "./records";
 import { openProtectedStore } from "./store";
 import type { CacheStore, Host, Keys, ProtectedStore } from "./types";
+
+/** Why an upload stopped, when it was not the connection. */
+export class UploadError extends Error {
+	override readonly name = "UploadError";
+	readonly code: "locked" | "row_too_large" | "not_read_back";
+	constructor(code: UploadError["code"], message: string) {
+		super(message);
+		this.code = code;
+	}
+}
+const locked = () => new UploadError("locked", "The keys are locked");
 
 /** What the vault gave this phone, and what the server checks a switch of protection by. */
 export interface Confirmed {
@@ -45,7 +62,7 @@ export async function confirmedIn(
 	cache: CacheStore,
 ): Promise<Confirmed> {
 	const keys = host.keys();
-	if (!keys) throw new Error("The keys are locked");
+	if (!keys) throw locked();
 	const p = host.crypto;
 	const id = headId(p, keys);
 	const { records } = await openHeld(cache);
@@ -70,7 +87,7 @@ export async function uploadAll(
 	// Asked for at each use, as in the store: a session end zeroes them.
 	const keys = (): Keys => {
 		const now = host.keys();
-		if (!now) throw new Error("The keys are locked");
+		if (!now) throw locked();
 		return now;
 	};
 	const head = headId(p, keys());
@@ -112,7 +129,8 @@ export async function uploadAll(
 			plan = { ...plan, writes };
 		}
 		if (plan.writes.size === 0) {
-			if (full) throw new Error("A row is too large to seal");
+			if (full)
+				throw new UploadError("row_too_large", "A row is too large to seal");
 			if (last?.p) return false;
 		}
 		const writes = new Map(plan.writes);
@@ -147,8 +165,13 @@ export async function uploadAll(
 			found.head.version > 0
 		)
 			return { store, ...found };
-		if (tries === MAX_TRIES)
-			throw new Error("The vault did not give back what was uploaded");
+		if (tries === MAX_TRIES) {
+			if (status === "offline") throw new VaultFailure(undefined);
+			throw new UploadError(
+				"not_read_back",
+				"The vault did not give back what was uploaded",
+			);
+		}
 		await host.sleep(waitAfter(tries));
 	}
 }

@@ -2,10 +2,12 @@ import { useSyncExternalStore } from "react";
 import { useSession } from "@/auth/session";
 import { accountScope } from "@/data/scope";
 import { idOf, keySlot } from "./key-holder";
+import { protectedAccount } from "./lifecycle";
 import { protectionState } from "./state";
 
 /**
- * `reading`: what the phone kept is still being read (the splash covers it).
+ * `reading`: what the phone kept is still being read, or a protected
+ * account's store is being opened (the splash covers it).
  * `locked`: protection is on and this phone holds no keys, so the unlock
  * screen stands in for the app. An account whose state the phone does not know
  * opens as it always did.
@@ -24,9 +26,14 @@ export function useLock(): Lock {
 	const keys = useSyncExternalStore(keySlot.subscribe, () =>
 		account ? keySlot.status(idOf(account)) : "none",
 	);
+	const opening = useSyncExternalStore(
+		protectedAccount.subscribe,
+		() => account !== null && protectedAccount.isOpening(account),
+	);
 	if (protection === null) return "reading";
 	if (protection !== "protected") return "open";
 	if (keys === "unread") return "reading";
 	// Keys the server no longer knows still open what the phone holds.
-	return keys === "ready" || keys === "keySetChanged" ? "open" : "locked";
+	if (keys !== "ready" && keys !== "keySetChanged") return "locked";
+	return opening ? "reading" : "open";
 }

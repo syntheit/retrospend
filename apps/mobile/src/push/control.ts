@@ -63,6 +63,7 @@ export function createPushControl(args: {
 			enabled.clear(),
 			registration.clear(),
 			feed.clear(),
+			apns.schedule([]).catch(() => undefined),
 			stopPolling().catch(() => undefined),
 		]);
 	}
@@ -97,6 +98,7 @@ export function createPushControl(args: {
 			await Promise.all([
 				enabled.clear(),
 				feed.clear(),
+				apns.schedule([]).catch(() => undefined),
 				stopPolling().catch(() => undefined),
 			]);
 		},
@@ -156,6 +158,10 @@ export async function forgetServerPush(
 		]),
 	);
 	if (onHere) {
-		await Promise.all([enabled.clear(), stopPolling().catch(() => undefined)]);
+		await Promise.all([
+			enabled.clear(),
+			apns.schedule([]).catch(() => undefined),
+			stopPolling().catch(() => undefined),
+		]);
 	}
 }

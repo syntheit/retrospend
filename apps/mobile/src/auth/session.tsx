@@ -5,6 +5,8 @@
 // sign-in screen says so. Unsynced changes (the outbox) are kept.
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { Me } from "@retrospend/api-contract";
+import { durablePart } from "@retrospend/device-account/durable-part";
+import { countUnsent, dropActions } from "@retrospend/device-sync/action-log";
 import {
 	createContext,
 	type ReactNode,
@@ -36,8 +38,11 @@ import { invalidateReads } from "@/features/read/readLedger";
 import { sweepExports } from "@/features/settings/security/exportFiles";
 import { appBuild } from "@/lib/appVersion";
 import { keySlot } from "@/protection/key-holder";
+import { protectedAccount } from "@/protection/lifecycle";
+import { ProtectionLifecycleContext } from "@/protection/lifecycle-context";
 import { protectionState } from "@/protection/state";
 import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
+import { useProtectedStore } from "@/protection/useProtectedStore";
 import { createPushControl, forgetServerPush } from "@/push/control";
 import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
@@ -59,6 +64,7 @@ export type SessionState =
 	  };
 
 type Local = { cache: ReadCache; outbox: Outbox };
+const actionsIn = ({ outbox }: Local) => durablePart(store, outbox.scope);
 
 export interface SignOutOptions {
 	discardUnsynced?: boolean;
@@ -239,6 +245,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 	}, [api, baseUrl]);
 	useKeyUpkeep(baseUrl, state.status, meId, api);
+	useProtectedStore(baseUrl, meId, api, local?.outbox);
 
 	useEffect(() => {
 		// A new try, after the store was not ready, starts this over.
@@ -341,6 +348,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		sweepExports();
 	}, []);
 
+	/** Queued for the server, and a protected account's own list. */
+	const unsyncedCount = useCallback(
+		async () =>
+			local
+				? (await local.outbox.all()).length +
+					(await countUnsent(actionsIn(local)))
+				: 0,
+		[local],
+	);
+
 	const value = useMemo<SessionValue>(
 		() => ({
 			state,
@@ -370,12 +387,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				);
 			},
 			retryStore,
-			unsyncedCount: async () => (await local?.outbox.all())?.length ?? 0,
+			unsyncedCount,
 			async signOut(options) {
 				// First: removing the device needs the session this ends.
 				await pushOf(baseUrl, me, api)
 					?.disable()
 					.catch(() => undefined);
+				// What a protected account sent already is not kept for whoever is
+				// next; what it did not goes only when the person said so.
+				const nothingUnsent = await unsyncedCount().then(
+					(count) => count === 0,
+					() => false,
+				);
 				await authApi?.signOut();
 				// No exported file outlives the session.
 				sweepExports();
@@ -387,6 +410,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				};
 				if (options?.resetBroken) await settle([resetBrokenStore()]);
 				if (options?.discardUnsynced) await settle([local?.outbox.clear()]);
+				if (local && (options?.discardUnsynced || nothingUnsent))
+					await settle([dropActions(actionsIn(local), { all: false })]);
 				await settle([
 					// Also when the profile never loaded: no push state outlives it.
 					baseUrl ? forgetServerPush(store, baseUrl, me?.id ?? null) : null,
@@ -422,11 +447,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			baseUrl,
 			me,
 			retryStore,
+			unsyncedCount,
 		],
 	);
 
 	return (
-		<SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+		<SessionContext.Provider value={value}>
+			<ProtectionLifecycleContext.Provider value={protectedAccount.lifecycle}>
+				{children}
+			</ProtectionLifecycleContext.Provider>
+		</SessionContext.Provider>
 	);
 }
 

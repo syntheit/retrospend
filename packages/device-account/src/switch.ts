@@ -13,11 +13,15 @@ import {
 	isRecordModel,
 	recordSpec,
 } from "@retrospend/api-contract/protection-inventory";
-import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import {
+	type WireRecord,
+	WireValueError,
+} from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
 import {
 	type Confirmed,
 	type ProtectedStore,
+	UploadError,
 	uploadAll,
 } from "@retrospend/device-sync";
 import type { AccountHost, Timed } from "./host";
@@ -36,8 +40,8 @@ export interface SwitchParts {
 	timed: { short: Timed; long: Timed };
 	/** Its `now` is the server's clock, so both sides answer for the same day. */
 	host: AccountHost;
-	/** The sign-in secret, from the password the person just typed. */
-	authKey: string;
+	/** The sign-in secret, from the password the person just typed; null when they typed none. */
+	authKey: string | null;
 	/** Writes only this phone has. */
 	unsent(): Promise<number>;
 	marker: {
@@ -77,17 +81,12 @@ function resultOf(error: unknown): Refused {
 	};
 	const reason = code && REASONS[code];
 	if (reason) return new Stop(reason).result;
-	// A call that got no answer has no status; the flow's own errors say so.
-	return status === undefined && !isOwn(error)
+	const ours = error instanceof UploadError || error instanceof WireValueError;
+	// A call that got no answer has no status.
+	return status === undefined && !ours
 		? new Stop("offline").result
 		: new Stop("failed", code ?? name).result;
 }
-/** Thrown by the code here and in device-sync, not by a lost connection. */
-const isOwn = (error: unknown) =>
-	error instanceof Error &&
-	/^The keys are locked|^The vault did not give back|^A row is too large|does not fit its column$/.test(
-		error.message,
-	);
 
 const EXPORT_PAGE = 1000;
 const STAGED_PAGE = 250;
@@ -102,6 +101,56 @@ function report(
 ) {
 	if (signal.aborted) throw new Stop("failed", "stopped");
 	onProgress({ step, done, total });
+}
+
+const LONGEST_WAIT_S = 60;
+
+/**
+ * The parts, with every read and upload waiting as long as the server says
+ * when it is asked too much at once: a turn-on makes some hundred calls, and
+ * one that starts over more than the server takes in a minute.
+ */
+function patient<P extends SwitchParts>(parts: P): P {
+	const { host, signal } = parts;
+	const wait =
+		(timed: Timed): Timed =>
+		async (call) => {
+			for (let tries = 1; ; tries++)
+				try {
+					return await timed(call);
+				} catch (error) {
+					const { status, data } = (error ?? {}) as {
+						status?: number;
+						data?: { retryAfter?: number };
+					};
+					const seconds = data?.retryAfter ?? 0;
+					if (
+						status !== 429 ||
+						seconds === 0 ||
+						seconds > LONGEST_WAIT_S ||
+						tries > TRIES ||
+						signal.aborted
+					)
+						throw error;
+					await host.sleep(seconds * 1000);
+				}
+		};
+	const direct = wait((call) => call({}));
+	return {
+		...parts,
+		timed: { short: wait(parts.timed.short), long: wait(parts.timed.long) },
+		host: {
+			...host,
+			vault: {
+				...host.vault,
+				changes: (q) => direct(() => host.vault.changes(q)),
+			},
+			rows: {
+				shared: () => direct(() => host.rows.shared()),
+				rates: (since) => direct(() => host.rows.rates(since)),
+			},
+		},
+	};
 }
 
 /** Sends a commit until it is answered, always under one key. False: it may or may not have happened. */
@@ -134,6 +183,12 @@ async function commit(
 			await parts.host.sleep(WAIT_MS * tries);
 		}
 	}
+}
+
+/** The commit proves it to the server, so a flow without it stops before it starts. */
+function secretOf({ authKey }: SwitchParts): string {
+	if (!authKey) throw new Stop("failed", "password");
+	return authKey;
 }
 
 /** What the server says the account is, or null with no answer. */
@@ -172,7 +227,14 @@ async function run(
 			return new Stop("offline").result;
 	} catch (error) {
 		await marker.set(null);
-		return resultOf(error);
+		const result = resultOf(error);
+		// "Offline" may hide a mistake of ours: the name tells them apart.
+		if (!(error instanceof Stop))
+			parts.host.warn(
+				`Turning protection ${flow} stopped: ${result.reason}`,
+				(error as Error | null)?.name,
+			);
+		return result;
 	}
 	await marker.set(null);
 	return { ok: true };
@@ -261,11 +323,13 @@ async function differing(
 	return [...new Set(second.map((read) => read.route))];
 }
 
-export function turnOn(parts: SwitchParts): Promise<TurnResult> {
-	const { api, host, authKey } = parts;
+export function turnOn(given: SwitchParts): Promise<TurnResult> {
+	const parts = patient(given);
+	const { api, host } = parts;
 
 	async function attempt(): Promise<boolean> {
 		report(parts, "checking", 0, 1);
+		const authKey = secretOf(parts);
 		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
 		if (!host.keys()) throw new Stop("failed", "locked");
 		// The zone the person's days are read in comes with their own row.
@@ -324,16 +388,18 @@ export function turnOn(parts: SwitchParts): Promise<TurnResult> {
 // ── Off ───────────────────────────────────────────────────────────────────
 
 export function turnOff(
-	parts: SwitchParts & {
+	given: SwitchParts & {
 		store: ProtectedStore;
 		/** Everything the vault gave this phone (device-sync's confirmedIn). */
 		confirmed(): Promise<Confirmed>;
 	},
 ): Promise<TurnResult> {
-	const { api, timed, store, authKey } = parts;
+	const parts = patient(given);
+	const { api, timed, store } = parts;
 
 	return run(parts, "off", async () => {
 		report(parts, "checking", 0, 1);
+		const authKey = secretOf(parts);
 		const { status } = await store.sync();
 		if (status === "offline") throw new Stop("offline");
 		if (status !== "ok") throw new Stop("failed", status);

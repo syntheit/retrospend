@@ -7,6 +7,7 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts",
+		"./durable-part": "./src/durable-part.ts",
 		"./keys": "./src/keys.ts",
 		"./server-clock": "./src/server-clock.ts",
 		"./turn": "./src/turn.ts"

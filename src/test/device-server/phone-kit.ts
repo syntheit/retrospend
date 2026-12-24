@@ -24,6 +24,7 @@ import {
 	memoryStore,
 	openProtectedStore,
 } from "../../../packages/device-sync/src";
+import { adminDb } from "../pg-harness";
 
 export const primitives = await createWebPrimitives();
 export const timed: Timed = (run) => run({});
@@ -80,7 +81,7 @@ export interface PhoneInput {
 	warned?: string[];
 }
 
-/** The host of a phone; retries wait a moment and no more. */
+/** The host of a phone; a wait is a moment, and one the server asked for ends its limit. */
 export async function hostFor(
 	{ userId, api, keys, bundle, now = Date.now, warned = [] }: PhoneInput,
 	cache = memoryStore(),
@@ -101,7 +102,11 @@ export async function hostFor(
 	);
 	return {
 		...host,
-		sleep: (ms) => new Promise((done) => setTimeout(done, Math.min(ms, 50))),
+		async sleep(ms) {
+			if (ms >= 1000)
+				await adminDb.$executeRaw`DELETE FROM "api_rate_limit" WHERE "key" LIKE 'tok:%'`;
+			await new Promise((done) => setTimeout(done, Math.min(ms, 50)));
+		},
 	};
 }
 

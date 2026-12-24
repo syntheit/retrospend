@@ -1,0 +1,382 @@
+// The one owner of a protected account's open store on this phone: it opens it
+// when the account is protected and its keys are here, hands it to the API
+// client (local-store.ts), keeps it current, and closes it when either ends (a
+// sign-out, another account, a session the server ended, wiped keys). It also
+// runs turning protection on and off. The screens reach it through
+// lifecycle-context.ts.
+//
+// An account without protection loads only this file: everything behind it is
+// in open-account.ts, which is read when there is a store to open.
+import type { RetrospendClient } from "@retrospend/api-client";
+import type { Outcome, ProtectedStore } from "@retrospend/device-sync/types";
+import { registerLiveEngine } from "@/data/engine-db/sweep";
+import type { Outbox } from "@/data/outbox";
+import { accountScope } from "@/data/scope";
+import { transportFor } from "@/data/transport";
+import { flushEntries } from "@/features/entry/queue";
+import { invalidateReads } from "@/features/read/readLedger";
+import { exportFile } from "@/features/settings/security/exportFiles";
+import { apns } from "@/push/apns";
+import { idOf, keySlot } from "./key-holder";
+import type { ProtectionLifecycle, TurnResult } from "./lifecycle-context";
+import { localStore } from "./local-store";
+import type * as OpenAccount from "./open-account";
+import { clearPlainCopies, forgetCleared } from "./plain-copies";
+import { raiseReminders } from "./reminders";
+import { serial } from "./serial";
+import { protectionState } from "./state";
+
+export interface Account {
+	baseUrl: string;
+	userId: string;
+	api: RetrospendClient;
+	outbox: Outbox;
+}
+
+const heavy = (): typeof OpenAccount => require("./open-account");
+
+/** How long the app waits behind the splash for a first pull. After that it opens on what it has. */
+const FIRST_PULL_MS = 20_000;
+/** How often an app on screen looks whether another phone wrote. */
+const LOOK_EVERY_MS = 60_000;
+
+interface Session {
+	account: Account;
+	scope: string;
+	open: OpenAccount.OpenStore;
+	/** Takes it out of the engine sweep's list. */
+	unlist: () => void;
+}
+
+const failed = (detail: string): TurnResult => ({
+	ok: false,
+	reason: "failed",
+	detail,
+});
+
+export function createLifecycle() {
+	const inTurn = serial();
+	const listeners = new Set<() => void>();
+	const tell = () => {
+		for (const listener of [...listeners]) listener();
+	};
+
+	let session: Session | null = null;
+	/** Whoever needs the store open: the app on screen, a background task. */
+	const holders = new Map<object, Account>();
+	/** A switch is under way: the store is its alone. */
+	let switching = false;
+	/** Accounts whose store could not be opened, until something changes. */
+	const broken = new Set<string>();
+
+	const scopeOf = (a: Account) => accountScope(a.baseUrl, a.userId);
+
+	/** Whether the account's store can be open now: protected, with keys on this phone. */
+	function canOpen(account: Account): boolean {
+		const keys = keySlot.status(idOf(account));
+		return (
+			!switching &&
+			protectionState.peek(scopeOf(account)) === "protected" &&
+			(keys === "ready" || keys === "keySetChanged")
+		);
+	}
+
+	async function closeNow(): Promise<void> {
+		const closing = session;
+		if (!closing) return;
+		session = null;
+		closing.unlist();
+		localStore.close();
+		invalidateReads();
+		tell();
+		await closing.open.close();
+	}
+
+	async function openNow(account: Account): Promise<void> {
+		const scope = scopeOf(account);
+		const opened = await heavy().openAccount(account, tell, (store) =>
+			raiseReminders(account, store),
+		);
+		session = {
+			account,
+			scope,
+			open: opened,
+			// A sweep deletes the file of an account that is gone: closed first.
+			unlist: registerLiveEngine(idOf(account), () => inTurn(closeNow)),
+		};
+		const { drive } = opened;
+		// Months close and items post before the first figure shows.
+		await drive.dueWork();
+		const first = drive.kick();
+		if (!(await opened.ready()))
+			await Promise.race([
+				first,
+				new Promise((done) => setTimeout(done, FIRST_PULL_MS)),
+			]);
+		// The keys may have gone, or the account, while this opened.
+		if (!canOpen(account)) return closeNow();
+		localStore.open(scope, drive.forClient);
+		invalidateReads();
+		broken.delete(scope);
+		tell();
+		void drain(account);
+	}
+
+	/** What this phone wrote before protection came on goes through its own store, never out. */
+	async function drain({ outbox, api }: Account): Promise<void> {
+		await flushEntries(outbox, api, transportFor(api)).catch(() => undefined);
+	}
+
+	/** Makes what is open match what should be. */
+	const settle = (): Promise<void> =>
+		inTurn(async () => {
+			const wanted = [...holders.values()].at(-1);
+			if (session && (!wanted || session.scope !== scopeOf(wanted)))
+				await closeNow();
+			if (session && !canOpen(session.account)) await closeNow();
+			if (session || !wanted || !canOpen(wanted)) return;
+			try {
+				await openNow(wanted);
+			} catch (error) {
+				console.warn(
+					"The protected store did not open",
+					(error as Error | null)?.name,
+				);
+				broken.add(scopeOf(wanted));
+				await closeNow();
+				tell();
+			}
+		});
+
+	/** Keeps the account's store open until the answer is called. */
+	function hold(account: Account): () => Promise<void> {
+		const me = {};
+		holders.set(me, account);
+		broken.delete(scopeOf(account));
+		return () => {
+			holders.delete(me);
+			return settle();
+		};
+	}
+
+	/**
+	 * Follows the signed-in account while the app runs. `on` names the outside
+	 * reasons to sync: the app comes to the front, the network returns.
+	 */
+	function attach(
+		account: Account,
+		on: (again: () => void) => () => void,
+	): () => void {
+		const release = hold(account);
+		const offState = protectionState.subscribe(() => void settle());
+		const offKeys = keySlot.subscribe(() => void settle());
+		const again = () => {
+			if (session) void session.open.drive.kick();
+			else void settle();
+		};
+		const off = on(again);
+		const look = setInterval(() => void lookAtFeed(), LOOK_EVERY_MS);
+		void settle();
+		return () => {
+			clearInterval(look);
+			off();
+			offKeys();
+			offState();
+			void release();
+		};
+	}
+
+	/** Another phone's write shows in the feed as `vault.changed`; someone's shared cost as its own event. */
+	let seen: { scope: string; cursor: string | undefined } | null = null;
+	async function lookAtFeed(): Promise<void> {
+		if (!session) return;
+		const { account, scope, open } = session;
+		const from = seen?.scope === scope ? seen.cursor : undefined;
+		try {
+			const page = await account.api.events.list({
+				...(from && { after: from }),
+				limit: 100,
+			});
+			seen = { scope, cursor: page.cursor || from };
+			if (page.items.length > 0) void open.drive.kick();
+		} catch {
+			// The next look, or the drive's own retry, finds it.
+		}
+	}
+
+	/**
+	 * One round for a background task, with the store left open until `work` is
+	 * done. False: the account is not protected, its keys are not here, or the
+	 * file is in use by the app in another JS context.
+	 */
+	async function inBackground(
+		account: Account,
+		work: () => Promise<void>,
+	): Promise<boolean> {
+		await protectionState.load(scopeOf(account));
+		await keySlot.load(idOf(account));
+		if (!canOpen(account)) return false;
+		const release = hold(account);
+		try {
+			await settle();
+			if (session?.scope !== scopeOf(account)) return false;
+			await session.open.drive.kick();
+			await work();
+			return true;
+		} finally {
+			await release();
+		}
+	}
+
+	// ── Turning on and off ──────────────────────────────────────────────────
+
+	/** Runs a switch alone: no store is open for the app and no round runs. */
+	async function alone(
+		work: (account: Account) => Promise<TurnResult>,
+	): Promise<TurnResult> {
+		const account = [...holders.values()].at(-1);
+		if (!account) return failed("signed_out");
+		if (switching) return failed("busy");
+		switching = true;
+		try {
+			return await inTurn(() => work(account));
+		} finally {
+			switching = false;
+			await settle();
+		}
+	}
+
+	const turnOn: ProtectionLifecycle["turnOn"] = (onProgress, signal) =>
+		alone(async (account) => {
+			const scope = scopeOf(account);
+			const result = await heavy().switchOn(account, {
+				authKey: keySlot.takeProof(idOf(account)),
+				unsent: async () => (await account.outbox.all()).length,
+				onProgress,
+				signal,
+			});
+			if (result.ok) {
+				await protectionState.learn(scope, { protection: "ON" });
+				await clearPlainCopies(scope);
+			}
+			return result;
+		});
+
+	const turnOff: ProtectionLifecycle["turnOff"] = (onProgress, signal) =>
+		alone(async (account) => {
+			const scope = scopeOf(account);
+			await closeNow();
+			const { openAccount, switchOff } = heavy();
+			const open = await openAccount(account, tell, async () => undefined);
+			let result: TurnResult;
+			try {
+				result = await switchOff(account, open, {
+					authKey: keySlot.takeProof(idOf(account)),
+					unsent: async () => {
+						const {
+							countUnsent,
+						} = require("@retrospend/device-sync/action-log");
+						return (
+							(await countUnsent(open.actions)) +
+							(await account.outbox.all()).length
+						);
+					},
+					onProgress,
+					signal,
+				});
+			} finally {
+				await open.close();
+			}
+			if (result.ok) await endOnPhone(account, open);
+			return result;
+		});
+
+	/** The server has the rows again and no vault: this phone's copy and its marks go. */
+	async function endOnPhone(account: Account, open: OpenAccount.OpenStore) {
+		const scope = scopeOf(account);
+		const { dropActions } = require("@retrospend/device-sync/action-log");
+		await dropActions(open.actions, { all: true });
+		await heavy().wipeCache(account);
+		await forgetCleared(scope);
+		// The server reminds again.
+		await apns.schedule([]).catch(() => undefined);
+		await protectionState.turnedOff(scope);
+		invalidateReads();
+		void drain(account);
+	}
+
+	const answered = (outcome: Outcome): TurnResult =>
+		outcome.ok ? { ok: true } : failed(outcome.error.code);
+	const theStore = (): ProtectedStore | null => session?.open.store ?? null;
+
+	const lifecycle: ProtectionLifecycle = {
+		turnOn,
+		turnOff,
+		async resumable() {
+			const account = [...holders.values()].at(-1);
+			if (!account) return null;
+			const { actionsOf, markerOf } = heavy();
+			const marker = markerOf(actionsOf(account));
+			const flow = (await marker.get())?.flow ?? null;
+			const isOn =
+				protectionState.peek(scopeOf(account)) === "protected" ? "on" : "off";
+			if (flow === null || flow !== isOn) return flow;
+			// It went through before the app stopped.
+			await marker.set(null);
+			return null;
+		},
+		async exportData() {
+			const outcome = await theStore()?.read({
+				route: ["device", "export"],
+				input: undefined,
+			});
+			if (!outcome?.ok) throw new Error("The export was not made");
+			const { filename, base64 } = outcome.value as {
+				filename: string;
+				base64: string;
+			};
+			const file = exportFile(filename);
+			file.create({ overwrite: true });
+			file.write(base64, { encoding: "base64" });
+			return { uri: file.uri };
+		},
+		status: () =>
+			session?.open.drive.status() ?? {
+				sync: "locked",
+				issues: 0,
+				lastSyncedAt: null,
+				clock: "ok",
+			},
+		issues: async () => (await theStore()?.issues()) ?? [],
+		async retry(id) {
+			const outcome = await theStore()?.retry(id);
+			if (!outcome) return failed("locked");
+			await session?.open.drive.recount();
+			return answered(outcome);
+		},
+		async discard(id) {
+			await theStore()?.discard(id);
+			await session?.open.drive.recount();
+		},
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+	};
+
+	return {
+		lifecycle,
+		attach,
+		inBackground,
+		/** Whether the account's store should be open and is not yet: nothing is shown until it is. */
+		isOpening: (account: Pick<Account, "baseUrl" | "userId">): boolean => {
+			const scope = accountScope(account.baseUrl, account.userId);
+			return !switching && !broken.has(scope) && localStore.of(scope) === null;
+		},
+		subscribe: lifecycle.subscribe,
+	};
+}
+
+export const protectedAccount = createLifecycle();
