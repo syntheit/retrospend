@@ -1,5 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { KeyValueStore } from "@/data/store";
+import { PROTECTED_ACCOUNT } from "@/features/entry/send";
 import type { NotificationPreference } from "@/features/settings/source";
 import { PUSH_KINDS, type PushKind, pushKindOf } from "./kinds";
 
@@ -151,7 +152,22 @@ export interface Poll {
 }
 
 /**
- * One poll.With no stored cursor the run only walks to the end of the feed
+ * What Needs you holds, or null for an account with Advanced protection on:
+ * the server refuses that one call, and the shared events of the same run
+ * must still be posted. Any other failure ends the run, which then retries.
+ */
+async function needsYou(api: FeedApi) {
+	try {
+		return await api["needs-you"].list();
+	} catch (error) {
+		if ((error as { code?: string } | null)?.code === PROTECTED_ACCOUNT)
+			return null;
+		throw error;
+	}
+}
+
+/**
+ * One poll. With no stored cursor the run only walks to the end of the feed
  * (what happened before push was switched on is not news). Nothing is saved
  * here: the caller posts what came back and then calls `commit`, which moves
  * the cursor (also when nothing was announced) and remembers the keys. A run
@@ -191,14 +207,15 @@ export async function pollFeed(args: {
 		if (!result.hasMore) break;
 	}
 
-	const needs = await api["needs-you"].list();
-	fresh.push(
-		...notificationsFromNeedsYou(
-			needs.items,
-			needs.today,
-			pushAllowed(prefs, "RECURRING_DUE"),
-		),
-	);
+	const needs = await needsYou(api);
+	if (needs)
+		fresh.push(
+			...notificationsFromNeedsYou(
+				needs.items,
+				needs.today,
+				pushAllowed(prefs, "RECURRING_DUE"),
+			),
+		);
 
 	const seen = new Set(await state.seen());
 	const unseen = fresh.filter(

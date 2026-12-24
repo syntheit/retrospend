@@ -25,6 +25,7 @@ import { db } from "../src/server/db";
 import { userTransaction } from "../src/server/db-tx";
 import { categoryNameIndexFor } from "../src/server/services/category-name-index.service";
 import { ensureUserKeyringWhenSealing } from "../src/server/services/keys/data-key.service";
+import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 import type { Prisma } from "../generated/prisma/client";
 
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -309,7 +310,10 @@ async function main() {
 		`\n${"=".repeat(60)}\nCategory Migration${DRY_RUN ? " (DRY RUN)" : ""}\n${"=".repeat(60)}\n`,
 	);
 
+	// A protected account's categories are not the server's to read or change.
+	const open = await unprotectedAmong(db);
 	const users = await db.user.findMany({
+		where: { id: { in: [...open] } },
 		select: { id: true, username: true },
 		orderBy: { createdAt: "asc" },
 	});

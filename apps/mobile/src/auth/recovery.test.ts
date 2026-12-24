@@ -149,7 +149,7 @@ const codeOf = async (run: Promise<unknown>): Promise<string> =>
 	);
 
 describe("phone recovery", () => {
-	it("proves the key with the token before a new password exists, then commits once without any secret text", async () => {
+	it("P04: proves the key with the token before a new password exists, then commits once without any secret text", async () => {
 		const s = server();
 		const handle = await s.made.begin(RK.text);
 		expect(s.begin).toHaveBeenCalledTimes(1);

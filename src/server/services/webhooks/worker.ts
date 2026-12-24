@@ -1,18 +1,18 @@
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { isProtectedNow } from "~/server/services/protection/now";
 import { getAppSettings } from "~/server/services/settings";
-import type { Prisma, WebhookDelivery } from "~prisma";
+import type { WebhookDelivery } from "~prisma";
 import { type DeliveryOptions, deliverOnce, eventBody } from "./deliver";
 import { FAN_OUT_BATCH, fanOutEvents } from "./fanout";
-import { type OpenedUrl, openUrls, UNREADABLE_HOST } from "./open-urls";
-import { capHostOf, runWithLimits } from "./pool";
+import { type DueDelivery, pickDue } from "./pick";
+import { runWithLimits } from "./pool";
 import {
 	AUTO_DISABLE_AFTER,
 	CLAIM_LEASE_MS,
 	PARALLEL_ATTEMPTS,
 	PER_HOST_ATTEMPTS,
 	PER_USER_ATTEMPTS,
-	PER_USER_BATCH,
 	RETENTION_DAYS,
 	retryDelayMs,
 } from "./schedule";
@@ -68,7 +68,6 @@ export type WorkerOptions = {
 	fanOut?: () => Promise<number>;
 };
 
-const ATTEMPT_BATCH = 200;
 /**
  * A sweep stops starting attempts after this long. What is running (at most
  * ten seconds each) still finishes, and the next sweep takes the rest, so
@@ -84,17 +83,6 @@ async function allowPrivateTargets(options: WorkerOptions): Promise<boolean> {
 	if (options.allowPrivate !== undefined) return options.allowPrivate;
 	return (await getAppSettings()).webhooksAllowPrivateTargets;
 }
-
-/**
- * The webhook's own name and url stay unread here: the name is not needed
- * to send, and the url is opened on its own so that one cell that cannot be
- * opened does not hide every other delivery of the batch.
- */
-type DueRow = Prisma.WebhookDeliveryGetPayload<{
-	include: { webhook: { omit: { name: true; url: true } }; event: true };
-}>;
-
-export type DueDelivery = DueRow & OpenedUrl;
 
 /**
  * Takes a delivery for this worker by moving its next attempt to a lease
@@ -209,13 +197,21 @@ async function attempt(
 	lease: Date,
 ): Promise<void> {
 	const now = opts.now ?? new Date();
-	if (!delivery.webhook.enabled || !delivery.event) {
+	// Queued before the account turned protection on (the fan-out skips it
+	// since). Asked again here, right before the send: the account can turn it
+	// on between the pull and this attempt.
+	const isNowProtected = await isProtectedNow(delivery.userId);
+	if (isNowProtected || !delivery.webhook.enabled || !delivery.event) {
 		await db.webhookDelivery.updateMany({
 			where: { id: delivery.id, status: "PENDING", nextAttemptAt: lease },
 			data: {
 				status: "FAILED",
 				nextAttemptAt: null,
-				lastError: delivery.event ? "webhook_disabled" : "event_gone",
+				lastError: isNowProtected
+					? "protected_account"
+					: delivery.event
+						? "webhook_disabled"
+						: "event_gone",
 			},
 		});
 		return;
@@ -242,43 +238,6 @@ async function attempt(
 		opts,
 	);
 	await settle(delivery, result, now, lease);
-}
-
-/**
- * The due deliveries to work on now: at most PER_USER_BATCH per account,
- * oldest first, interleaved across accounts (everyone's oldest, then
- * everyone's second oldest). Plain "oldest first" would let one account with
- * a backlog fill the batch for as long as the backlog lasts.
- */
-export async function pickDue(now: Date): Promise<DueDelivery[]> {
-	const picked = await db.$queryRaw<{ id: string }[]>`
-		SELECT "id" FROM (
-			SELECT "id", "nextAttemptAt",
-				row_number() OVER (PARTITION BY "userId" ORDER BY "nextAttemptAt", "id") AS "rank"
-			FROM "webhook_delivery"
-			WHERE "status" = 'PENDING' AND "nextAttemptAt" <= ${now}
-		) due
-		WHERE "rank" <= ${PER_USER_BATCH}
-		ORDER BY "rank", "nextAttemptAt", "id"
-		LIMIT ${ATTEMPT_BATCH}`;
-	if (picked.length === 0) return [];
-	const rows = await db.webhookDelivery.findMany({
-		where: { id: { in: picked.map((p) => p.id) } },
-		include: { webhook: { omit: { name: true, url: true } }, event: true },
-	});
-	const byId = new Map(rows.map((r) => [r.id, r]));
-	const urls = await openUrls([...new Set(rows.map((r) => r.webhookId))]);
-	return picked.flatMap((p): DueDelivery[] => {
-		const row = byId.get(p.id);
-		// A webhook deleted since the read takes its deliveries with it.
-		if (!row || !urls.has(row.webhookId)) return [];
-		const url = urls.get(row.webhookId) ?? null;
-		return [
-			url === null
-				? { ...row, url, host: UNREADABLE_HOST, urlError: true }
-				: { ...row, url, host: capHostOf(url) },
-		];
-	});
 }
 
 /**

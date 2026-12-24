@@ -8,6 +8,7 @@ import type { db as globalDb } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
 import { decodeCursor, encodeCursor } from "~/server/services/api-v1/cursor";
 import { Prisma } from "~prisma";
+import { isSharedEventType } from "./audience";
 
 /** The sort key of a feed row: the writing transaction, then the row's sequence. */
 const feedCursorSchema = z.object({
@@ -57,6 +58,15 @@ export const PROTECTED_FEED_TYPES: readonly string[] = [
 	"push_device.registered",
 	"push_device.removed",
 ];
+
+/**
+ * Whether a push of `type` may go to a protected account: only one about a
+ * thing people share, whose recipients are never the actor. The types in
+ * PROTECTED_FEED_TYPES are not asked about, because none of them pushes.
+ */
+export function tellsProtected(type: string): boolean {
+	return isSharedEventType(type);
+}
 
 /** What the caller may see; the transport decides it from the principal. */
 export type FeedAccess = {

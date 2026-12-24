@@ -198,7 +198,7 @@ describe("web recovery", () => {
 		);
 	});
 
-	it("commits with the token and no Idempotency-Key, and the body holds no password", async () => {
+	it("P04: commits with the token and no Idempotency-Key, and the body holds no password", async () => {
 		const s = setup();
 		const handle = await s.callbacks.begin(keyText);
 		await s.callbacks.finish(handle, { password: PASSWORD });

@@ -716,7 +716,7 @@ describe("auth.resetPassword (email reset)", () => {
 	it.each([
 		"email",
 		"admin",
-	] as const)("refuses an account whose protection is on with a %s link, with ProtectedPasswordError, and changes nothing", async (origin) => {
+	] as const)("P05: refuses an account whose protection is on with a %s link, with ProtectedPasswordError, and changes nothing", async (origin) => {
 		const a = await passwordUser();
 		await giveKeys(a.id, "ON");
 		const before = await storedHash(a.id);
@@ -902,7 +902,7 @@ describe("admin.resetPassword and generatePasswordResetLink", () => {
 		expect(JSON.stringify(removal[0])).not.toContain(a.email);
 	});
 
-	it("refuses an account whose protection is on, and changes nothing", async () => {
+	it("P05: refuses an account whose protection is on, and changes nothing", async () => {
 		const { caller: admin } = await adminCaller();
 		const a = await passwordUser();
 		await giveKeys(a.id, "ON");
@@ -938,7 +938,7 @@ describe("admin.resetPassword and generatePasswordResetLink", () => {
 		});
 	});
 
-	it("makes a link for an account without keys or with keys while OFF, and refuses one whose protection is on before writing a token", async () => {
+	it("P05: makes a link for an account without keys or with keys while OFF, and refuses one whose protection is on before writing a token", async () => {
 		const { caller: admin } = await adminCaller();
 		const plain = await passwordUser();
 		const keyedOff = await passwordUser();

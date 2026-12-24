@@ -16,6 +16,7 @@ import {
 	IMPORT_PRICING_SOURCES,
 	planImportDateRepair,
 } from "../src/server/import-date-repair";
+import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 
 function arg(name: string): string | undefined {
 	const i = process.argv.indexOf(name);
@@ -47,6 +48,14 @@ async function main() {
 	if (!user) {
 		console.error(`No user matches ${userArg}.`);
 		process.exit(1);
+	}
+
+	if (!(await unprotectedAmong(db, [user.id])).has(user.id)) {
+		console.error(
+			`User ${user.id} has Advanced protection on: nothing was read or changed.`,
+		);
+		process.exitCode = 1;
+		return;
 	}
 
 	const rows = await db.expense.findMany({

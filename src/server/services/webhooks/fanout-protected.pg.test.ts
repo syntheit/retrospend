@@ -11,7 +11,7 @@ import {
 	createTestUser,
 	openTransactionsEnded,
 } from "~/test/pg-harness";
-import { unprotectedAmong } from "~/server/services/protection/now";
+import { unprotectedAmong } from "~/server/services/protection/unprotected";
 import { encryptSecret } from "./secret";
 import { fanOutEvents } from "./worker";
 
@@ -65,13 +65,13 @@ describe("webhook fan-out and protection", () => {
 		expect(await deliveriesOf(a.event.id)).toHaveLength(1);
 	});
 
-	it("makes no delivery for a protected account, and still marks the event done", async () => {
+	it("P24: makes no delivery for a protected account, and still marks the event done", async () => {
 		const a = await account("ON");
 		await fanOutUntilDone(a.event.id);
 		expect(await deliveriesOf(a.event.id)).toEqual([]);
 	});
 
-	it("skips an event written before the account turned protection on", async () => {
+	it("P24: skips an event written before the account turned protection on", async () => {
 		const a = await account("OFF");
 		await adminDb.$executeRaw`UPDATE "user" SET "protectionState" = 'ON' WHERE "id" = ${a.user.id}`;
 		await fanOutUntilDone(a.event.id);

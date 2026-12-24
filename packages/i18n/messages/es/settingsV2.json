@@ -482,7 +482,8 @@
 			"url_unreadable": "No se puede leer la dirección",
 			"internal_error": "Error del servidor",
 			"webhook_disabled": "El webhook estaba apagado",
-			"event_gone": "El evento ya no se conserva"
+			"event_gone": "El evento ya no se conserva",
+			"protected_account": "La protección avanzada estaba activada"
 		},
 		"edit": {
 			"title": "Editar {name}",

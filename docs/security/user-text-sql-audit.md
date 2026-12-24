@@ -170,7 +170,7 @@ Migration files are in `prisma/migrations/`.
 | E1 | `services/keys/contact-hash-fill.ts` | ghost and guest `email` in plaintext, on the owner connection, in batches of 500 | a | Added in Revision 3 PR 3a: the flag-on start reads a readable address only to write its `emailHash`, and skips sealed cells. Nothing else is written |
 | E2 | `services/keys/contact-hash.ts` (`contactLookup`) | `shadow_profile.email` and `guest_session.email` by `emailHash` once the epoch is set, by a case-insensitive `equals` plus an exact check before it | a | Revision 3 PR 3a, 3b, 4: the only lookup. `userTextShadowEmail.test.ts` fails on any other `where` on `shadowProfile.email` |
 | E3 | `services/api-v1/retention-sweep.ts` (`sweepStaleImportFiles`) | no text: an `updateMany` on `status` and `createdAt` that sets `fileData` to null | a | Revision 3 PR 5: never a filter on `fileData`, which may be ciphertext |
-| E4 | `services/webhooks/worker.ts` (`pickDue`) | `webhook.url`, opened with the instance key on the global client | a | Revision 3 PR 2: the host is taken from the opened url, so the per-host cap still works; a url that cannot be opened ends in the terminal failure `url_unreadable` |
+| E4 | `services/webhooks/pick.ts` (`pickDue`) | `webhook.url`, opened with the instance key on the global client | a | Revision 3 PR 2: the host is taken from the opened url, so the per-host cap still works; a url that cannot be opened ends in the terminal failure `url_unreadable` |
 | E5 | `services/user-deletion-ghosts.ts` (`retireGhosts`, B15) | nothing is read: sealed ghost email and phone are set to null by a prefix test | a | See B15 |
 
 ## 4. Collation

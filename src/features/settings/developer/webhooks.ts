@@ -135,6 +135,7 @@ export const DELIVERY_ERRORS = [
 	"internal_error",
 	"webhook_disabled",
 	"event_gone",
+	"protected_account",
 ] as const;
 
 /**

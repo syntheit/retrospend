@@ -274,6 +274,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "PROTECTED_ACCOUNT classifies a recurring refusal as retry (plan: send.ts:159 and :311); it reads no state.",
 	},
+	"apps/mobile/src/push/feed.ts": {
+		tags: ["protection-state"],
+		why: "The Android poll reads a protected_account refusal of needs-you.list as no items, so shared events still post; it reads no state.",
+	},
+	"src/features/settings/developer/webhooks.ts": {
+		tags: ["protection-state"],
+		why: "The delivery log's error codes that have words, one of which is protected_account; it reads no state.",
+	},
 	"apps/mobile/src/features/recurring/poster.ts": {
 		tags: ["protection-state", "transport-for"],
 		why: "readProtected asks /me/protection/keys, so a keyed OFF account counts as protected (plan: poster.ts:46-54); runPoster flushes through transportFor. posterTask.android.ts reaches both through runPosterTask.",
