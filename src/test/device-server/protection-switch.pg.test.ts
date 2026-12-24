@@ -262,34 +262,41 @@ describe("turning on", () => {
 		expect(await w.on()).toEqual({ ok: true });
 	}, 240_000);
 
-	it("two failures are not equal figures: a route that fails on both sides is named", async () => {
-		const w = await world();
-		const { handlers } = device;
-		const broken = "budget.history";
-		const host = await hostFor({
-			...w.input,
-			bundle: {
-				...device,
-				handlers: {
-					run: async (db, call) =>
-						call.route.join(".") === broken
-							? { ok: false, error: { code: "internal", status: 500 } }
-							: handlers.run(db, call),
+	it.each([
+		["budget.history", { code: "internal", status: 500 }],
+		// Rightly refused only for a row that Activity leaves out.
+		["expenses.row", { code: "not_found", status: 404 }],
+	])(
+		"two failures are not equal figures: %s failing on both sides is named",
+		async (broken, error) => {
+			const w = await world();
+			const { handlers } = device;
+			const host = await hostFor({
+				...w.input,
+				bundle: {
+					...device,
+					handlers: {
+						run: async (db, call) =>
+							call.route.join(".") === broken
+								? { ok: false, error }
+								: handlers.run(db, call),
+					},
 				},
-			},
-		});
-		const api = clientOver(async (path, input, options) => {
-			if (path.join(".") === broken)
-				throw Object.assign(new Error("x"), { status: 500, code: "internal" });
-			return callOn(w.input.api)(path, input, options);
-		});
-		expect(await w.on({ host, api })).toEqual({
-			ok: false,
-			reason: "figures_differ",
-			detail: broken,
-		});
-		expect(await stateOf(w.userId)).toBe("OFF");
-	}, 240_000);
+			});
+			const api = clientOver(async (path, input, options) => {
+				if (path.join(".") === broken)
+					throw Object.assign(new Error("x"), error);
+				return callOn(w.input.api)(path, input, options);
+			});
+			expect(await w.on({ host, api })).toEqual({
+				ok: false,
+				reason: "figures_differ",
+				detail: broken,
+			});
+			expect(await stateOf(w.userId)).toBe("OFF");
+		},
+		240_000,
+	);
 
 	it("asks a differing answer once more, because a rate may come in between two answers", async () => {
 		const w = await world();

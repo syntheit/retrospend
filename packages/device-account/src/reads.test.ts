@@ -11,8 +11,19 @@ const row = (table: string, columns: object) =>
 		table,
 		row: { id: `${table}-1`, updatedAt: "2026", ...columns },
 	}) as never;
+/** An expense Activity has a line for. */
+const LISTED = {
+	status: "FINALIZED",
+	entryKind: "STANDARD",
+	isAmortizedChild: false,
+};
 const rows: WireRecord[] = [
-	row("Expense", { title: "Lunch", date: "2026-01-02", currency: "ARS" }),
+	row("Expense", {
+		...LISTED,
+		title: "Lunch",
+		date: "2026-01-02",
+		currency: "ARS",
+	}),
 	row("AssetAccount", { type: "LIABILITY_LOAN" }),
 	row("Envelope", { kind: "MONTHLY" }),
 	row("BudgetDraft", { kind: "PLAN" }),
@@ -75,10 +86,7 @@ it("expects a refusal only where this person's own budget, or having none, expla
 			),
 		);
 	expect(refused([...rows, row("BudgetBook", { startMonth: 202501 })])).toEqual(
-		new Map([
-			["budget.setupPreset", "budget_book_exists"],
-			["expenses.row", "not_found"],
-		]),
+		new Map([["budget.setupPreset", "budget_book_exists"]]),
 	);
 	const none = refused(rows);
 	expect(none.has("budget.setupPreset")).toBe(false);
@@ -100,4 +108,24 @@ it("asks a budget only about the months since it began", () => {
 	expect(
 		reads.filter((r) => r.route === "budget.monthSummary").map((r) => r.input),
 	).toEqual([{ month: 202512 }]);
+});
+
+it.each([
+	["an ordinary one", {}, undefined],
+	["a transfer", { entryKind: "NOT_SPENDING" }, undefined],
+	["a budget's starting money", { entryKind: "STARTING_BALANCE" }, "not_found"],
+	["an adjustment", { entryKind: "ADJUSTMENT" }, "not_found"],
+	["one part of an installment", { isAmortizedChild: true }, "not_found"],
+	["a draft", { status: "DRAFT" }, "not_found"],
+])("Activity's line for %s", (_what, marks, refused) => {
+	const expense = { title: "x", date: "2026-01-02", currency: "ARS" };
+	const reads = personalReads(
+		[row("Expense", { ...LISTED, ...expense, ...marks })],
+		NOW,
+		"UTC",
+	);
+	expect(reads.find((r) => r.route === "expenses.row")?.refused).toBe(refused);
+	expect(reads.find((r) => r.route === "expenses.get")).not.toHaveProperty(
+		"refused",
+	);
 });

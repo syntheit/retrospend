@@ -43,13 +43,20 @@ const NEEDS_NO_BUDGET = "budget.setupPreset";
  * equal figures.
  */
 function refusalOf(route: string, hasBudget: boolean): string | undefined {
-	// Activity has no line for a budget's starting money. The list and
-	// `expenses.get` still hold that row against the server's.
-	if (route === "expenses.row") return "not_found";
 	if (hasBudget)
 		return route === NEEDS_NO_BUDGET ? BUDGET_REASON_OF.BOOK_EXISTS : undefined;
 	return NEEDS_BUDGET.has(route) ? BUDGET_REASON_OF.NO_BOOK : undefined;
 }
+
+/**
+ * Whether Activity has a line for an expense, by the marks its query goes by
+ * (src/server/services/expense-list/query-parts.ts). A row this gets wrong
+ * keeps protection off; it never lets a failure pass for a figure.
+ */
+const hasLine = (e: Record<string, unknown>): boolean =>
+	e.status === "FINALIZED" &&
+	!e.isAmortizedChild &&
+	(e.entryKind === "STANDARD" || e.entryKind === "NOT_SPENDING");
 
 const MONTHS_BACK = 3;
 const SOME = 3;
@@ -177,7 +184,11 @@ export function personalReads(
 		...byId("categories.get", some("Category", "id", "kind")),
 		...byId("recurring.get", some("RecurringTemplate", "id", "direction")),
 		...byId("expenses.get", expenses),
-		...byId("expenses.row", expenses),
+		...expenses.map((e) => ({
+			route: "expenses.row",
+			input: { id: e.id },
+			...(!hasLine(e) && { refused: "not_found" }),
+		})),
 		...each("expenses.list", [
 			{ limit: 200 },
 			{ limit: 200, filter: "range=all" },
