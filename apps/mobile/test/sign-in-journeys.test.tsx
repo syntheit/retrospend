@@ -138,6 +138,25 @@ describe("an old account, then the same one moved", () => {
 		expect(proofsIn(sent)).toEqual([]);
 		expect(leaks(sent, TYPED)).toEqual([]);
 	});
+
+	it("and sends nothing of an account it has seen protected to such a server", async () => {
+		newPhone();
+		await moved(TYPED);
+		await signIn(TYPED);
+		await turnOn(TYPED, KEYED);
+		me.protection = "ON";
+		await signIn(KEYED);
+		me.protection = "OFF";
+		serve({ form: "old", typed: KEYED });
+		for (const { says } of [await signIn(KEYED), await deleteAccount(KEYED)])
+			expect(says).toContain(LOOKS_WRONG);
+		expect((await changePassword(KEYED, "Otra frase protegida 8")).done).toBe(
+			false,
+		);
+		expect(await turnOn(KEYED, "Otra frase protegida 8")).toBe("answerRefused");
+		expect(proofsIn(sent)).toEqual([]);
+		expect(leaks(sent, KEYED)).toEqual([]);
+	});
 });
 
 describe("two-factor", () => {
