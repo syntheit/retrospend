@@ -22,7 +22,10 @@ vi.mock("~/server/better-auth", () => ({
 	auth: { api: { getSession: vi.fn().mockResolvedValue(null) } },
 }));
 
-import { describeInternalError } from "~/server/api/error-formatter";
+import {
+	describeInternalError,
+	onTrpcError,
+} from "~/server/api/error-formatter";
 import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
 import { TransactionTimeoutError } from "~/server/db-tx";
 import { PreviewBusyError } from "~/server/services/preview/busy";
@@ -199,5 +202,38 @@ describe("the server's line about an unexpected failure", () => {
 		);
 		expect(line).toContain("PrismaClientKnownRequestError P2003 Expense");
 		expect(line).not.toContain("secret value");
+	});
+});
+
+describe("what the server logs of a failed procedure", () => {
+	const logged = (error: TRPCError) => {
+		const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+		onTrpcError({ error, path: "sharedTransaction.create" });
+		const lines = spy.mock.calls.map((call) => call.join(" "));
+		spy.mockRestore();
+		return lines;
+	};
+
+	it("names a write that ran out of time and its procedure, and nothing of its cause", () => {
+		const cause = new TransactionTimeoutError({
+			cause: new Error(`"Dinner with Ana" in ${PATH}`),
+		});
+		expect(
+			logged(
+				new TRPCError({
+					code: "SERVICE_UNAVAILABLE",
+					message: cause.message,
+					cause,
+				}),
+			),
+		).toEqual([
+			"[trpc] sharedTransaction.create busy: TransactionTimeoutError",
+		]);
+	});
+
+	it("says nothing of a refusal", () => {
+		expect(
+			logged(new TRPCError({ code: "NOT_FOUND", message: "Dinner" })),
+		).toEqual([]);
 	});
 });

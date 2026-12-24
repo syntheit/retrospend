@@ -103,6 +103,9 @@ export function onTrpcError({
 }) {
 	if (error.code === "INTERNAL_SERVER_ERROR")
 		console.error(describeInternalError(path, error));
+	// Not a crash, but a server where this comes often needs a look.
+	else if (error.cause instanceof TransactionTimeoutError)
+		console.error(`[trpc] ${path ?? "unknown"} busy: ${error.cause.name}`);
 }
 
 export function errorFormatter<
