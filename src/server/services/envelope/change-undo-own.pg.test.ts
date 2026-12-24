@@ -217,17 +217,37 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 		expect((await membership(mine.id)).budgetEnvelopeId).toBe(another.id);
 	});
 
-	it("refuses another person's envelope, in a route, a link and a source, and changes nothing", async () => {
+	it("refuses another person's envelope, in everything that gets written, and changes nothing", async () => {
 		const was = await membership(mine.id);
+		const { id: myGroup } = await adminDb.envelopeGroup.findFirstOrThrow({
+			where: { bookId: me.bookId },
+			select: { id: true },
+		});
 		const cases = [
 			merge({ routes: [{ id: mine.id, from: bobsEnvelope }] }),
 			merge({
 				links: [{ categoryId: me.rent, from: bobsEnvelope, to: null }],
 			}),
-			merge({ sources: [bobsEnvelope] }),
+			merge({ groupMains: [{ groupId: myGroup, from: bobsEnvelope }] }),
+			merge({
+				sweeps: [
+					{ envelopeId: bobsEnvelope, from: me.diningEnv, rule: "SWEEP" },
+				],
+			}),
 			merge({ groupMains: [{ groupId: bobsGroup, from: me.diningEnv }] }),
 			merge({ leftoverRule: "SWEEP", leftoverSweepToId: bobsEnvelope }),
 		];
+		// A plan names the stayer, so the undo would write the old one into it.
+		await adminDb.payoffPlan.create({
+			data: {
+				id: randomUUID(),
+				bookId: me.bookId,
+				strategy: "AVALANCHE",
+				extraMonthly: 0,
+				envelopeId: me.diningEnv,
+			},
+		});
+		cases.push(merge({ payoffFrom: bobsEnvelope }));
 		for (const before of cases)
 			await expect(undo(await plant("MERGE", before))).rejects.toMatchObject({
 				code: "INVALID",
@@ -235,6 +255,43 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 		expect(await membership(mine.id)).toEqual(was);
 		await adminDb.envelopeChange.deleteMany({
 			where: { bookId: me.bookId, undoneAt: null },
+		});
+	});
+
+	it("looks up what it does not write in the person's own book only", async () => {
+		// Row-level security lets a member of another budget write there; the undo
+		// is of an edit of this one.
+		const { bookId: bobsBook } = await adminDb.envelope.findUniqueOrThrow({
+			where: { id: bobsEnvelope },
+			select: { bookId: true },
+		});
+		const archivedAt = new Date("2026-09-01T00:00:00Z");
+		await adminDb.budgetMember.create({
+			data: { bookId: bobsBook, userId: me.user.id },
+		});
+		await adminDb.envelope.update({
+			where: { id: bobsEnvelope },
+			data: { archivedAt },
+		});
+		await undo(await plant("MERGE", merge({ sources: [bobsEnvelope] })));
+		await undo(
+			await plant("ARCHIVE", {
+				...moved,
+				links: [],
+				routes: [],
+				groupMains: [bobsGroup],
+			}),
+		);
+		const envelope = await adminDb.envelope.findUniqueOrThrow({
+			where: { id: bobsEnvelope },
+		});
+		expect(envelope.archivedAt).toEqual(archivedAt);
+		const group = await adminDb.envelopeGroup.findUniqueOrThrow({
+			where: { id: bobsGroup },
+		});
+		expect(group.mainEnvelopeId).toBeNull();
+		await adminDb.budgetMember.deleteMany({
+			where: { bookId: bobsBook, userId: me.user.id },
 		});
 	});
 

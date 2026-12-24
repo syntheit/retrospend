@@ -68,26 +68,46 @@ async function mirrorRows(
 }
 
 /**
- * Refuses an edit whose stored JSON names an envelope or a group that is not
- * in the person's book: a project's routing and an envelope's group take any
- * that exists, and the JSON can come back from a device. Which ids `before`
- * holds is protection/row-ids.ts's to say.
+ * Envelope and group ids of a stored edit that the undo never writes into a
+ * row. One that is gone is no reason to refuse: the envelope of a combine can
+ * have been deleted by the undo of its creation.
+ */
+const LOOKED_UP: Readonly<Record<string, string>> = {
+	"links[].to": "where a category went, for the record",
+	"sources[]": "brought back in the person's book only",
+	"groupMains[]": "given this envelope, in the person's book only",
+	payoffFrom: "asked for where it is written, if a plan still takes it",
+};
+
+const ownEnvelopes = (s: Snapshot) =>
+	new Set(s.loaded.row.envelopes.map((e) => e.id));
+
+function refuseForeign(): never {
+	throw new EnvelopeError("INVALID", "that change cannot be undone");
+}
+
+/**
+ * Refuses an edit whose undo would write an envelope or a group that is not in
+ * the person's book: a project's routing and an envelope's group take any that
+ * exists, and the JSON can come back from a device. Which ids `before` holds
+ * is protection/row-ids.ts's to say; one that is not in `LOOKED_UP` is written.
  */
 async function requireOwnBefore(tx: Tx, s: Snapshot, before: unknown) {
+	const written = idsIn("EnvelopeChange.before", before).filter(
+		(n) => !Object.hasOwn(LOOKED_UP, n.path),
+	);
 	const of = (target: IdTarget) => [
 		...new Set(
-			idsIn("EnvelopeChange.before", before).flatMap((n) =>
-				n.targets.includes(target) ? [n.id] : [],
-			),
+			written.filter((n) => n.targets.includes(target)).map((n) => n.id),
 		),
 	];
-	const own = new Set(s.loaded.row.envelopes.map((e) => e.id));
+	const own = ownEnvelopes(s);
 	const groups = of("EnvelopeGroup");
 	const ownGroups = await tx.envelopeGroup.count({
 		where: { bookId: s.loaded.row.id, id: { in: groups } },
 	});
 	if (ownGroups !== groups.length || of("Envelope").some((id) => !own.has(id)))
-		throw new EnvelopeError("INVALID", "that change cannot be undone");
+		refuseForeign();
 }
 
 /** The person's own memberships among these: an organizer may write everyone's, and the ids are stored JSON. */
@@ -186,7 +206,7 @@ async function undoArchive(
 		data: { budgetRouting: "ENVELOPE", budgetEnvelopeId: envelopeId },
 	});
 	await tx.envelopeGroup.updateMany({
-		where: { id: { in: b.groupMains } },
+		where: { id: { in: b.groupMains }, bookId: s.loaded.row.id },
 		data: { mainEnvelopeId: envelopeId },
 	});
 	return mirrorRows(tx, s, b.movementIds, changeId);
@@ -203,7 +223,7 @@ async function undoMerge(
 ) {
 	const bookId = s.loaded.row.id;
 	await tx.envelope.updateMany({
-		where: { id: { in: b.sources } },
+		where: { id: { in: b.sources }, bookId },
 		data: { archivedAt: null },
 	});
 	await restoreLinks(tx, userId, bookId, b.links);
@@ -227,11 +247,14 @@ async function undoMerge(
 			where: { id: g.groupId },
 			data: { mainEnvelopeId: g.from },
 		});
-	if (b.payoffFrom)
+	const plan = { bookId, envelopeId: intoId };
+	if (b.payoffFrom && (await tx.payoffPlan.count({ where: plan })) > 0) {
+		if (!ownEnvelopes(s).has(b.payoffFrom)) refuseForeign();
 		await tx.payoffPlan.updateMany({
-			where: { bookId, envelopeId: intoId },
+			where: plan,
 			data: { envelopeId: b.payoffFrom },
 		});
+	}
 	// The name goes back in the target's own statement, so the stayer's version moves once (a rename is an increment, which the trigger does not double).
 	await restoreTarget(
 		tx,
@@ -268,7 +291,6 @@ export async function undoChange(
 	const s = await begin(tx, userId, now);
 	const bookId = s.loaded.row.id;
 	const row = await loadChange(tx, bookId, input.id);
-	await requireOwnBefore(tx, s, row.before);
 	const affected = [row.envelopeId ?? ""];
 	if (row.kind === "MERGE")
 		affected.push(...parseBefore("MERGE", row.before).sources);
@@ -285,6 +307,7 @@ export async function undoChange(
 		if (!envelopeId) throw new EnvelopeError("INVALID", "no envelope to undo");
 		return envelopeId;
 	};
+	await requireOwnBefore(tx, s, row.before);
 	let rows: NewMovement[] = [];
 	switch (row.kind) {
 		case "SET_TARGET":

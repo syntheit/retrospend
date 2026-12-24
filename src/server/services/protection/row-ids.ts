@@ -127,7 +127,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			adjustmentId: "Expense",
 		},
 		reader:
-			"envelope/change-undo.service.ts undoChange: requireOwnBefore for envelopes and groups, restoreLinks for categories, the person's own membership in the WHERE of a route, assertOwnTarget, and row-level security for rules, movements and expenses",
+			"envelope/change-undo.service.ts undoChange: requireOwnBefore for the envelopes and groups it writes, the book in the WHERE of the ones it looks up, restoreLinks for categories, the person's own membership in the WHERE of a route, assertOwnTarget, and row-level security for rules, movements and expenses",
 	},
 	"IncomeRule.matchValue": {
 		// Also a currency code, which no row has as its id.
@@ -263,6 +263,8 @@ const at = (value: unknown, path: string): unknown[] =>
 
 export interface NamedId {
 	readonly id: string;
+	/** Where in the column it is, as `Paths` spells it. */
+	readonly path: string;
 	readonly targets: readonly IdTarget[];
 }
 
@@ -272,7 +274,7 @@ export function idsIn(column: string, value: unknown): NamedId[] {
 		([path, target]) =>
 			at(value, path)
 				.filter((id): id is string => typeof id === "string" && id !== "")
-				.map((id) => ({ id, targets: [target].flat() })),
+				.map((id) => ({ id, path, targets: [target].flat() })),
 	);
 }
 
