@@ -35,6 +35,7 @@ The repo root is the web app and also the pnpm workspace root.
 | `packages/domain` | `@retrospend/domain`: pure money, currency, date and split logic. No Node, DOM, React or Prisma imports (`boundary.test.ts`). |
 | `packages/api-contract` | `@retrospend/api-contract`: zod schemas and the oRPC contract for `/api/v1`, and the generated `openapi.json` |
 | `packages/api-client` | `@retrospend/api-client`: typed client over the contract, TanStack Query helpers, event feed |
+| `packages/device-db` | `@retrospend/device-db`: a person's rows in memory behind the Prisma calls the services make, with the database's triggers and constraints, so a phone can run the server's own code |
 | `packages/tokens` | `@retrospend/tokens`: design tokens (DTCG JSON) built into CSS, a TS theme and flat JSON |
 | `packages/i18n` | `@retrospend/i18n`: message catalogs for 7 locales, English is the source |
 | `apps/mobile` | Expo app for iOS, iPadOS and Android |
@@ -83,6 +84,8 @@ Mobile uses v1, never tRPC, because an App Store or F-Droid build lives for mont
 
 - `src/server/db-core.ts`: one `pg` pool behind Prisma's `@prisma/adapter-pg` (no query engine binary), and the one raw client every other client is built on. `src/server/db.ts` composes the app's clients with their encryption keys (E2EE D11).
 - `createUserScopedDb(userId)` runs every query in a transaction that sets `app.current_user_id` and the `retrospend_app` role, so Postgres RLS policies apply. `userTransaction()` in `src/server/db-tx.ts` does the same for explicit transactions.
+- SQL a personal route needs sits in a function of a `*.sql.ts` file, with a `*.device.ts` twin beside it that a phone runs instead (`src/server/db.sql.ts` has the locks and savepoints). The phone's client refuses raw SQL, so a statement left inside a service fails `src/test/device-db/parity.pg.test.ts`.
+- A new trigger, check, unique key or foreign key on a table a phone holds needs a port in `packages/device-db` or a reason: `src/test/device-db/catalog.pg.test.ts` reads the live catalog.
 - Every table has an RLS policy and grants in the migration that creates it (pattern: `prisma/migrations/20260303000001_security_rls`).
 - Migrations run on container start (`docker-entrypoint.sh` runs `prisma migrate deploy`). Migrations already applied in production must stay byte-identical; `src/test/migrations/applied.test.ts` checksums them.
 - The generated Prisma client goes to `generated/prisma` and is not committed. Run `pnpm prisma generate` after pulling schema changes.
