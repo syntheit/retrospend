@@ -181,11 +181,9 @@ describe("P34: a protected person's category names", () => {
 		const silent = Object.keys(before).filter(
 			(name) => !before[name]?.includes("Travel"),
 		);
-		expect(silent).toEqual([
-			...RAW_RECORDS,
-			// The log has no key for a sealed name, so it never shows one.
-			...(sealedSuite ? ["a guest reading the history"] : []),
-		]);
+		// A name sealed at rest opens for its owner only, so there nobody else
+		// ever saw one, protection or not.
+		expect(silent).toEqual(sealedSuite ? Object.keys(before) : RAW_RECORDS);
 	});
 
 	it("P34: are in none of them after, and neither is the category's id", () => {
