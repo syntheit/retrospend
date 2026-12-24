@@ -6,8 +6,8 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { contract, SCOPES } from "@retrospend/api-contract";
-import { verifyPassword } from "better-auth/crypto";
 import { describe, expect, it, vi } from "vitest";
+import { verify } from "~/server/services/auth/credential";
 import { auth } from "~/server/better-auth";
 import { stayInWindow } from "~/test/rate-window";
 import {
@@ -85,7 +85,7 @@ describe("/api/v1/me/password", () => {
 		);
 		expect(result.signedOut).toBeGreaterThanOrEqual(2);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: NEW_PASSWORD,
 				hash: await storedHash(id),
 			}),
@@ -143,7 +143,7 @@ describe("/api/v1/me/password", () => {
 		expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
 		await expectProblem(limited, 429, "rate_limited");
 		expect(
-			await verifyPassword({ password: PASSWORD, hash: await storedHash(id) }),
+			await verify({ password: PASSWORD, hash: await storedHash(id) }),
 		).toBe(true);
 	});
 
@@ -210,7 +210,7 @@ describe("/api/v1/me/password", () => {
 		);
 		await expectProblem(await changePassword({}, body), 401, "unauthenticated");
 		expect(
-			await verifyPassword({ password: PASSWORD, hash: await storedHash(id) }),
+			await verify({ password: PASSWORD, hash: await storedHash(id) }),
 		).toBe(true);
 	});
 

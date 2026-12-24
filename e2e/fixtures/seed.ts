@@ -22,8 +22,8 @@ import {
 } from "@retrospend/domain/money";
 import { resolveSplits } from "@retrospend/domain/shared-split-computation";
 import { fromWallTime, wallTime } from "@retrospend/domain/time-zone";
-import { hashPassword } from "better-auth/crypto";
 import { DEFAULT_CATEGORIES } from "~/lib/constants";
+import { oldCredential } from "~/server/services/auth/credential";
 import { allocatePayment } from "~/server/services/payments/allocate";
 import { confirmationFor } from "~/server/services/payments/confirmation";
 import { writePayment } from "~/server/services/payments/write";
@@ -124,7 +124,7 @@ async function writeUsers(db: Db): Promise<void> {
 			accountId: u.id,
 			providerId: "credential",
 			userId: u.id,
-			password: await hashPassword(u.password),
+			password: await oldCredential(u.password),
 		});
 	}
 	await db.account.createMany({ data: accounts });

@@ -5,8 +5,8 @@
  * Runs on the global client with an explicit user filter: session and account
  * rows belong to auth, not to row-level security.
  */
+import { parseCredentialText } from "@retrospend/crypto";
 import { TRPCError } from "@trpc/server";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { MOBILE_CLIENT_ID } from "~/server/api/v1/scopes";
 import { db } from "~/server/db";
 import { consumeRateLimit } from "./api-v1/rate-limit.service";
@@ -19,6 +19,15 @@ import {
 	settleKeysForReset,
 	swapCredentialHash,
 } from "./protection-keys/password-writes";
+import {
+	checkNewPassword,
+	formOf,
+	newCredential,
+	refuseTypedText,
+	type StoredCredential,
+	TypedPasswordError,
+	verify,
+} from "./auth/credential";
 import {
 	deleteUserResetTokens,
 	PLAIN_RESET_ORIGINS,
@@ -127,6 +136,9 @@ export const WRONG_PASSWORD_MESSAGE = "Current password is incorrect";
  * instead of "incorrect", and again under the credential row lock
  * (swapCredentialHash), so a concurrent enable cannot slip between the verify
  * and the write. The write replaces only the hash that was verified.
+ * On an account that signs in with a derived secret, typed text in either
+ * field is refused before a try is spent (`typed_password_refused`), so a
+ * change never takes it back to the old form.
  */
 export async function changeOwnPassword(input: {
 	userId: string;
@@ -141,8 +153,6 @@ export async function changeOwnPassword(input: {
 }): Promise<{ signedOut: number }> {
 	// A keyed account hears the real reason before any try is spent.
 	if (await hasKeySet(db, input.userId)) throw new ProtectedPasswordError();
-	if (!input.tryAlreadySpent)
-		await spendPasswordTry(input.userId, input.keepSessionId);
 
 	const credential = await db.account.findFirst({
 		where: { userId: input.userId, providerId: "credential" },
@@ -155,7 +165,13 @@ export async function changeOwnPassword(input: {
 		});
 	}
 	const checked = credential.password;
-	const valid = await verifyPassword({
+	refuseTypedText(checked, input.currentPassword);
+	const next = checkNewPassword(input.newPassword, "change");
+	if (!next.derived && formOf(checked) !== "old")
+		throw new TypedPasswordError();
+	if (!input.tryAlreadySpent)
+		await spendPasswordTry(input.userId, input.keepSessionId);
+	const valid = await verify({
 		password: input.currentPassword,
 		hash: checked,
 	});
@@ -165,7 +181,7 @@ export async function changeOwnPassword(input: {
 			message: WRONG_PASSWORD_MESSAGE,
 		});
 
-	const hashed = await hashPassword(input.newPassword);
+	const hashed = await newCredential(input.newPassword, "change");
 	const swapped = await db.$transaction((tx) =>
 		swapCredentialHash(tx, {
 			writer: "change",
@@ -188,6 +204,62 @@ export async function changeOwnPassword(input: {
 	});
 }
 
+const alreadyMoved = () =>
+	new TRPCError({ code: "CONFLICT", message: "This account has moved" });
+
+/**
+ * Moves an account that signs in with typed text to the derived form, with the
+ * password it has: the web calls it right after a sign-in, with what was typed
+ * and the credential text it derived from it. Nobody is signed out and no reset
+ * link is dropped, since the password is the same. A wrong password costs a
+ * try; a keyed account, one that has moved and a malformed credential cost none.
+ */
+export async function moveOwnSignIn(input: {
+	userId: string;
+	sessionId: string;
+	currentPassword: string;
+	newPassword: string;
+}): Promise<void> {
+	const { userId } = input;
+	if (!parseCredentialText(input.newPassword))
+		throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid credential" });
+	if (await hasKeySet(db, userId)) throw new ProtectedPasswordError();
+	const credential = await db.account.findFirst({
+		where: { userId, providerId: "credential" },
+		select: { password: true },
+	});
+	const checked = credential?.password;
+	if (!checked || formOf(checked) !== "old") throw alreadyMoved();
+	await spendPasswordTry(userId, input.sessionId);
+	if (!(await verify({ password: input.currentPassword, hash: checked })))
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message: WRONG_PASSWORD_MESSAGE,
+		});
+	const hashed = await newCredential(input.newPassword, "change");
+	await db.$transaction(async (tx) => {
+		const swapped = await swapCredentialHash(tx, {
+			writer: "move",
+			userId,
+			checked,
+			hashed,
+			sessions: { endNone: true },
+		});
+		if (!swapped.ok) {
+			if (swapped.refusal === "keys_present")
+				throw new ProtectedPasswordError();
+			throw alreadyMoved();
+		}
+		await tx.eventLog.create({
+			data: {
+				eventType: "USER_UPDATED",
+				userId,
+				metadata: { reason: "sign_in_moved" },
+			},
+		});
+	});
+}
+
 /**
  * Writes a reset password hash (the email reset and the admin reset) and ends
  * every session of the user, in one owner transaction that takes the
@@ -201,7 +273,7 @@ export async function changeOwnPassword(input: {
  */
 export async function resetPasswordHash(input: {
 	userId: string;
-	hashed: string;
+	hashed: StoredCredential;
 	by: ResetBy;
 	token?: string;
 	whenNoCredential: "continue" | "not_found";

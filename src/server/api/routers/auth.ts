@@ -1,6 +1,5 @@
 import { newPasswordSchema } from "@retrospend/api-contract";
 import { TRPCError } from "@trpc/server";
-import { hashPassword } from "better-auth/crypto";
 import crypto from "crypto";
 import { z } from "zod";
 import { env } from "~/env";
@@ -23,6 +22,7 @@ import {
 	resetPasswordHash,
 	storeEmailVerificationToken,
 } from "~/server/services/account-security.service";
+import * as credential from "~/server/services/auth/credential";
 import {
 	mayGetResetLink,
 	sendResetLink,
@@ -134,7 +134,7 @@ export const authRouter = createTRPCRouter({
 
 			// Every path runs the same single hash, so the request takes about as long
 			// for a known address as for an unknown, protected or used-up one.
-			await hashPassword(crypto.randomBytes(32).toString("hex"));
+			await credential.spendHashWork();
 
 			// Whether a link goes out is reset-request.ts's rule; a refusal, no
 			// account and a used-up address limit answer alike.
@@ -180,11 +180,11 @@ export const authRouter = createTRPCRouter({
 				});
 			}
 
-			const hashedPassword = await hashPassword(input.newPassword);
+			const hashed = await credential.newCredential(input.newPassword, "reset");
 
 			await resetPasswordHash({
 				userId: user.id,
-				hashed: hashedPassword,
+				hashed,
 				by: { kind: "email" },
 				token: input.token,
 				whenNoCredential: "continue",

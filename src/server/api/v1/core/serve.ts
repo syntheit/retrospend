@@ -19,6 +19,7 @@ import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { AdminFailureError } from "~/server/services/admin-failure";
 import { InvalidCursorError } from "~/server/services/api-v1/cursor";
+import { TypedPasswordError } from "~/server/services/auth/credential";
 import { InvalidResetTokenError } from "~/server/services/auth/reset-tokens";
 import {
 	ENVELOPE_REFUSAL,
@@ -67,6 +68,7 @@ const ENABLE_DETAIL: Record<EnableProtectionError["code"], string> = {
 	session_not_fresh: "Sign in again to turn on Advanced protection",
 	email_not_verified: "Verify your email first",
 	no_password: "Advanced protection needs an account with a password",
+	account_not_moved: "Sign in once on the web first",
 	wrong_password: "Current password is incorrect",
 	two_factor_required: "Enter your two-factor code",
 	wrong_two_factor_code: "That two-factor code is not right",
@@ -234,6 +236,9 @@ export function toProblem(error: unknown, route?: string): unknown {
 	// The password is the account's key wrap: only a client can change it.
 	if (error instanceof ProtectedPasswordError)
 		return problem("protected_password", error.message);
+	// Typed text for an account that signs in with a derived secret.
+	if (error instanceof TypedPasswordError)
+		return problem("typed_password_refused", error.message);
 	// Turning on Advanced protection: a stale session has a code of its own so
 	// the client asks for a new sign-in; the rest are the person's input.
 	if (error instanceof EnableProtectionError) return enableProblem(error);

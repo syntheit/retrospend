@@ -29,13 +29,13 @@ import {
 	RECOVERY_WRAP_ROLES,
 } from "@retrospend/api-contract";
 import { isSignInSecret } from "@retrospend/crypto";
-import { verifyPassword } from "better-auth/crypto";
 import { db } from "~/server/db";
 import type { Prisma } from "~prisma";
 import {
 	spendPasswordTry,
 	spendRecoveryTry,
 } from "../account-security.service";
+import { verify } from "../auth/credential";
 import { ReleaseError } from "./errors";
 import { hasKeySet, lockCredential } from "./password-writes";
 import { plain } from "./protection-keys.service";
@@ -190,7 +190,7 @@ export async function proveSignInSecret(
 	await spendPasswordTry(userId, proof.sessionId);
 	const checked = await readCredentialHash(userId);
 	if (!checked) throw new ReleaseError("no_password");
-	if (!(await verifyPassword({ password: proof.authKey, hash: checked }))) {
+	if (!(await verify({ password: proof.authKey, hash: checked }))) {
 		// A reset that removed the keys since the first look replaced the hash.
 		if (!(await hasKeySet(db, userId))) throw new ReleaseError("no_keys");
 		throw new ReleaseError("wrong_proof");

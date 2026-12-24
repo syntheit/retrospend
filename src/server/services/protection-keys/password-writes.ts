@@ -8,11 +8,17 @@
  * enable, rotate and the recovery commit) runs an interactive owner transaction,
  * takes the credential row lock here first and checks for a key set under it.
  * Enable takes the same lock, so a writer that waited sees the key set it
- * created. The four that follow a check share `swapCredentialHash`.
+ * created. The five that follow a check share `swapCredentialHash`. What the
+ * stored value looks like is credential.ts's.
  */
 import { isProtected } from "@retrospend/api-contract/protection-state";
 import { TRPCError } from "@trpc/server";
 import type { Prisma, PrismaClient } from "~prisma";
+import {
+	formOf,
+	type StoredCredential,
+	type StoredForm,
+} from "../auth/credential";
 import { deleteUserResetTokens } from "../auth/reset-tokens";
 
 /**
@@ -71,6 +77,8 @@ export type SwapRefusal =
 	| "keys_present"
 	/** The caller needs a keyed account and no key set exists. */
 	| "keys_missing"
+	/** The row signs in another way than the writer needs (typed or derived). */
+	| "wrong_form"
 	/** The stored hash is no longer the one the caller checked. */
 	| "hash_changed";
 
@@ -91,27 +99,43 @@ export const endAllSessions = (
  * added here (and to the test that holds one case per member) before it
  * compiles.
  */
-export const SWAP_WRITERS = ["change", "enable", "rotate", "recovery"] as const;
+export const SWAP_WRITERS = [
+	"change",
+	"enable",
+	"rotate",
+	"recovery",
+	"move",
+] as const;
 export type SwapWriter = (typeof SWAP_WRITERS)[number];
 
 /**
  * What each writer needs, decided here and nowhere else. `keys`: whether the
  * account must be without or with a key set. `sessions`: whether the caller's
- * own session stays (the person is signed in and changing it) or every
- * session ends (a recovery has no session of its own to keep).
+ * own session stays (the person is signed in and changing it), every session
+ * ends (a recovery has no session of its own to keep), or none does (a move
+ * stores the same password in the new form, so nobody was signed in with
+ * anything else). `from`: the form the row must be in. Turning on needs a
+ * derived secret, so typed text never meets a keyed row; a move needs an old one.
  */
 const SWAP_RULES: Record<
 	SwapWriter,
-	{ keys: "absent" | "present"; sessions: "keep" | "endAll" }
+	{
+		keys: "absent" | "present";
+		sessions: "keep" | "endAll" | "endNone";
+		from?: StoredForm;
+	}
 > = {
 	change: { keys: "absent", sessions: "keep" },
-	enable: { keys: "absent", sessions: "keep" },
+	enable: { keys: "absent", sessions: "keep", from: "argon2id" },
 	rotate: { keys: "present", sessions: "keep" },
 	recovery: { keys: "present", sessions: "endAll" },
+	move: { keys: "absent", sessions: "endNone", from: "old" },
 };
 
 /** Which sessions survive the write: one of them, or none. */
 export type SessionPolicy = { keep: string } | { endAll: true };
+/** A swap may also end none. */
+export type SwapSessions = SessionPolicy | { endNone: true };
 
 /**
  * The one place a user's sessions end for a security reason (a password write,
@@ -135,6 +159,20 @@ export async function endSessions(
 }
 
 /**
+ * Ends every browser session of everyone: a session with no client id. The
+ * phone app's and the device sessions carry one and stay, and so do device
+ * codes. Not for a security reason, so not `endSessions`: a script runs it once,
+ * at the release that moves old accounts at their next web sign-in
+ * (scripts/end-browser-sessions.ts).
+ */
+export async function endBrowserSessions(
+	db: Pick<PrismaClient, "session">,
+): Promise<number> {
+	const ended = await db.session.deleteMany({ where: { clientId: null } });
+	return ended.count;
+}
+
+/**
  * The one write of a password hash that follows a check. For the person's own
  * change, the turn-on of protection keys and the rotation the check is the
  * current password; for the recovery commit it is the reset token and the
@@ -144,7 +182,7 @@ export async function endSessions(
  * under the lock, and replaces the hash only if it is still `checked`, so a
  * reset or another change that committed in between is a refusal, not an
  * overwrite. On success the sessions end as `sessions` says (every other one,
- * or all), and the user's pending reset links go too when `dropResetLinks` is
+ * all, or none), and the user's pending reset links go too when `dropResetLinks` is
  * set (reset-tokens.ts). Nothing is written on a refusal, so the caller throws
  * its own error for it. A `sessions` that does not fit `writer` is a bug in the
  * caller and throws before anything is locked.
@@ -155,8 +193,8 @@ export async function swapCredentialHash(
 		writer: SwapWriter;
 		userId: string;
 		checked: string;
-		hashed: string;
-		sessions: SessionPolicy;
+		hashed: StoredCredential;
+		sessions: SwapSessions;
 		dropResetLinks?: boolean;
 	},
 ): Promise<CredentialSwap> {
@@ -165,7 +203,7 @@ export async function swapCredentialHash(
 	if (!Object.hasOwn(SWAP_RULES, input.writer))
 		throw new Error("Unknown password writer");
 	const rule = SWAP_RULES[input.writer];
-	if ((rule.sessions === "keep") !== ("keep" in sessions))
+	if (!(rule.sessions in sessions))
 		throw new Error(`The ${input.writer} writer cannot end sessions this way`);
 	const locked = await lockCredential(tx, userId);
 	if (!locked) return { ok: false, refusal: "no_credential" };
@@ -173,12 +211,16 @@ export async function swapCredentialHash(
 		return { ok: false, refusal: "keys_present" };
 	if (rule.keys === "present" && !locked.hasKeySet)
 		return { ok: false, refusal: "keys_missing" };
+	// The write below holds the row to `checked`, so its form is the row's.
+	if (rule.from && formOf(input.checked) !== rule.from)
+		return { ok: false, refusal: "wrong_form" };
 	const swapped = await tx.account.updateMany({
 		where: { userId, providerId: "credential", password: input.checked },
 		data: { password: input.hashed },
 	});
 	if (swapped.count !== 1) return { ok: false, refusal: "hash_changed" };
-	const signedOut = await endSessions(tx, userId, sessions);
+	const signedOut =
+		"endNone" in sessions ? 0 : await endSessions(tx, userId, sessions);
 	if (input.dropResetLinks) await deleteUserResetTokens(tx, userId);
 	return { ok: true, signedOut };
 }
@@ -190,7 +232,11 @@ export async function swapCredentialHash(
  * plain password, and the vault rows sealed under them go too. Anything else is
  * refused: the keys are the only way back into sealed data. The audit entry carries ids only.
  */
-export type ResetBy = { kind: "email" } | { kind: "admin"; adminId: string };
+export type ResetBy =
+	| { kind: "email" }
+	| { kind: "admin"; adminId: string }
+	/** The owner script (one-time-password.ts). It never removes keys. */
+	| { kind: "script" };
 
 export async function settleKeysForReset(
 	tx: Prisma.TransactionClient,
@@ -198,8 +244,11 @@ export async function settleKeysForReset(
 	state: KeyedState,
 	by: ResetBy,
 ): Promise<{ keysRemoved: boolean }> {
+	const protection = isProtected(state.protectionState);
+	if (by.kind === "script" && (state.hasKeySet || protection))
+		throw new ProtectedPasswordError();
 	if (!state.hasKeySet) return { keysRemoved: false };
-	if (isProtected(state.protectionState)) throw new ProtectedPasswordError();
+	if (protection) throw new ProtectedPasswordError();
 	await tx.protectionKeyWrap.deleteMany({ where: { userId } });
 	await tx.protectionKeySet.deleteMany({ where: { userId } });
 	// Records sealed under the removed keys can never be opened, and while the

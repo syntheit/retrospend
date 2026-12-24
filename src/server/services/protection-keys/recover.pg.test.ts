@@ -17,7 +17,6 @@ import {
 	wrapKey,
 } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import {
 	afterAll,
 	beforeAll,
@@ -27,6 +26,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { oldCredential, verify } from "~/server/services/auth/credential";
 import { sessionFor } from "~/server/api/v1/core/__tests__/harness";
 import {
 	RECOVERY_TRIES,
@@ -40,6 +40,7 @@ import { adminDb } from "~/test/pg-harness";
 import { approvedDeviceCode, deviceCodeRows, pollDeviceCode } from "~/test/device-codes";
 import { holdCredentialLock, holdSetLock } from "~/test/locks";
 import { stayInWindow } from "~/test/rate-window";
+import { deriveCredential, signsIn } from "~/test/credentials";
 import * as fixture from "~/test/recoverable";
 import { issueLinkFor } from "~/test/reset-links";
 import { ProtectionKeysError, ReleaseError } from "./errors";
@@ -327,6 +328,15 @@ describe("beginRecovery", () => {
 });
 
 describe("commitRecovery", () => {
+	it("leaves an account the person signs in to by typing the new password", async () => {
+		const k = await recoverable();
+		const next = await deriveCredential("Battery staple 2");
+		await commitRecovery(
+			commitBody(k, { newAuthKey: next.secret, kdf: next.kdf }).input,
+		);
+		expect(await signsIn(k.email, "Battery staple 2")).toBe(true);
+	});
+
 	it("sets the new password and wrap, ends every session, drops links and API keys, and mails after the commit", async () => {
 		const k = await recoverable();
 		const sessions = [await sessionFor(k.id), await sessionFor(k.id)];
@@ -340,7 +350,7 @@ describe("commitRecovery", () => {
 		expect(done).toEqual({ version: 2, signedOut: 2 });
 
 		expect(
-			await verifyPassword({
+			await verify({
 				password: body.newAuthKey,
 				hash: await storedHash(k.id),
 			}),
@@ -471,7 +481,7 @@ describe("commitRecovery", () => {
 		);
 		const winner = results[0] && "value" in results[0] ? a : b;
 		expect(
-			await verifyPassword({
+			await verify({
 				password: winner.newAuthKey,
 				hash: await storedHash(k.id),
 			}),
@@ -543,7 +553,7 @@ describe("commitRecovery", () => {
 		const k = await recoverable();
 		await sessionFor(k.id);
 		await seedApiKey(k.id);
-		const changed = await hashPassword("Another hash");
+		const changed = await oldCredential("Another hash");
 		const result = await holdCredentialLock(
 			k.id,
 			async (tx) => {
@@ -565,7 +575,7 @@ describe("commitRecovery", () => {
 
 	it("is 404 and writes nothing when an email reset removed the keys meanwhile, and the reset's hash stays", async () => {
 		const k = await recoverable();
-		const reset = await hashPassword("What the email reset set");
+		const reset = await oldCredential("What the email reset set");
 		const result = await holdCredentialLock(
 			k.id,
 			// Exactly what the email reset commits: the keys go, the hash is replaced, every link ends.

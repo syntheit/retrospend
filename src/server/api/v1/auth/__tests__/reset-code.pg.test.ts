@@ -18,6 +18,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { UNUSABLE } from "~/server/services/auth/credential";
 import { authRouter } from "~/server/api/routers/auth";
 import { createCallerFactory } from "~/server/api/trpc";
 import { keyedHash } from "~/server/lib/keyed-hash";
@@ -445,7 +446,7 @@ describe("POST /auth/password-reset/code", () => {
 		await expect(
 			resetPasswordHash({
 				userId: k.id,
-				hashed: "not-a-real-hash",
+				hashed: UNUSABLE,
 				by: { kind: "email" },
 				token,
 				whenNoCredential: "continue",

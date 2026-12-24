@@ -24,11 +24,11 @@
 
 import type { NewRecoveryKey } from "@retrospend/api-contract";
 import { isSignInSecret } from "@retrospend/crypto";
-import { verifyPassword } from "better-auth/crypto";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getRecoveryKeyReplacedAlertTemplate } from "~/server/email-templates";
 import { spendPasswordTry } from "../account-security.service";
+import { verify } from "../auth/credential";
 import { ProtectionKeysError, ReleaseError } from "./errors";
 import { hasKeySet, lockCredential } from "./password-writes";
 import { applyKeyChanges, type KeyChanges } from "./protection-keys.service";
@@ -89,9 +89,7 @@ export async function replaceRecoveryKey(input: {
 	await spendPasswordTry(userId, sessionId);
 	const checked = await readCredentialHash(userId);
 	if (!checked) throw new ReleaseError("no_password");
-	if (
-		!(await verifyPassword({ password: body.currentAuthKey, hash: checked }))
-	) {
+	if (!(await verify({ password: body.currentAuthKey, hash: checked }))) {
 		// Keys removed or rotated since the caller read the version replaced the
 		// hash, so the old key no longer matches it: a conflict, not a typo.
 		const version = await storedVersion(userId);

@@ -16,8 +16,8 @@ import {
 } from "@retrospend/crypto";
 import { wrapKeyToPublic } from "@retrospend/crypto/k4";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { hashPassword } from "better-auth/crypto";
 import { auth } from "~/server/better-auth";
+import { keyedCredential } from "~/server/services/auth/credential";
 import { applyKeyChanges } from "~/server/services/protection-keys/protection-keys.service";
 import { hashRecoveryProof } from "~/server/services/protection-keys/validate";
 import { adminDb } from "~/test/pg-harness";
@@ -127,7 +127,7 @@ export async function recoverable(opts: { state?: "OFF" | "ON" } = {}) {
 	});
 	await adminDb.account.updateMany({
 		where: { userId, providerId: "credential" },
-		data: { password: await hashPassword(authKeyText) },
+		data: { password: keyedCredential(authKeyText) },
 	});
 	if (opts.state === "ON")
 		await adminDb.user.update({

@@ -14,18 +14,21 @@ import { gotoReady, waitUntilReady } from "../helpers/navigation";
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test.describe("sign in with protection keys", () => {
-	test("prelogin names the keyed account's salt and the plain account has none", async ({
+	test("prelogin names the keyed account's salt, says a plain account is old, and makes a salt up for nobody", async ({
 		request,
 	}) => {
 		const ask = async (email: string) =>
-			(
-				await (
-					await request.post("/api/v1/auth/prelogin", { data: { email } })
-				).json()
-			).kdf;
-		expect(await ask(KEYED_USER.email)).toEqual(KEYED_KDF);
-		expect(await ask(TEST_USER.email)).toBeNull();
-		expect(await ask("nobody@nowhere.example")).toBeNull();
+			(await request.post("/api/v1/auth/prelogin", { data: { email } })).json();
+		expect(await ask(KEYED_USER.email)).toEqual({
+			signIn: "argon2id",
+			kdf: KEYED_KDF,
+		});
+		expect(await ask(TEST_USER.email)).toEqual({ signIn: "old", kdf: null });
+		// No account: it looks like one that has moved, with a salt of its own.
+		expect(await ask("nobody@nowhere.example")).toEqual({
+			signIn: "argon2id",
+			kdf: { ...KEYED_KDF, salt: expect.stringMatching(/^[\w-]{22}$/) },
+		});
 	});
 
 	test("the form signs a keyed account in and sends the derived secret, not the password", async ({

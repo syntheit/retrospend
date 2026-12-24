@@ -507,6 +507,9 @@ export const COMPLETENESS: Readonly<Record<string, Entry>> = {
 	"profile.getLifetimeStats": to("GET /profile/stats"),
 	"profile.getMyAvatar": to("GET /profile"),
 	"profile.getPendingEmail": to("GET /profile"),
+	"profile.moveSignIn": webOnly(
+		"takes the typed password of an account that has not moved; the app never sends one",
+	),
 	"profile.publicProfile": webOnly("the public profile web page"),
 	"profile.saveBackgroundSettings": to("PUT /profile/background"),
 	"profile.update": to("PATCH /profile"),

@@ -29,13 +29,13 @@ import type {
 	RecoveryWrapRole,
 } from "@retrospend/api-contract";
 import { isSignInSecret } from "@retrospend/crypto";
-import { hashPassword } from "better-auth/crypto";
 import { isProtected } from "@retrospend/api-contract/protection-state";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getPasswordRecoveredAlertTemplate } from "~/server/email-templates";
 import { hashToken } from "~/server/lib/tokens";
 import { deleteAllAccessTokens } from "../api-v1/token.service";
+import { keyedCredential } from "../auth/credential";
 import {
 	InvalidResetTokenError,
 	RECOVERY_ORIGINS,
@@ -158,7 +158,7 @@ export async function commitRecovery(input: Recover): Promise<RecoverResult> {
 	});
 	const checked = await readCredentialHash(userId);
 	if (!checked) throw new ReleaseError("no_password");
-	const hashed = await hashPassword(input.newAuthKey);
+	const hashed = keyedCredential(input.newAuthKey);
 	const user = await db.user.findUnique({
 		where: { id: userId },
 		select: { email: true },

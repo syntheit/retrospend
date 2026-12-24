@@ -8,8 +8,8 @@
  * sleeping.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { oldCredential, verify } from "~/server/services/auth/credential";
 import { adminRouter } from "~/server/api/routers/admin";
 import { authRouter } from "~/server/api/routers/auth";
 import { createCallerFactory } from "~/server/api/trpc";
@@ -89,7 +89,7 @@ const storedHash = async (userId: string) =>
 		})
 	).password ?? "";
 const passwordIs = async (userId: string, password: string) =>
-	verifyPassword({ password, hash: await storedHash(userId) });
+	verify({ password, hash: await storedHash(userId) });
 const rows = (userId: string) =>
 	adminDb.passwordResetToken.findMany({ where: { userId } });
 const sha256 = (value: string) =>
@@ -207,7 +207,7 @@ describe("who a token opens", () => {
 		const bBefore = await storedHash(b.id);
 		const error = await resetPasswordHash({
 			userId: b.id,
-			hashed: await hashPassword(NEW_PASSWORD),
+			hashed: await oldCredential(NEW_PASSWORD),
 			by: { kind: "email" },
 			token,
 			whenNoCredential: "continue",

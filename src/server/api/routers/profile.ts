@@ -1,4 +1,8 @@
-import { newPasswordSchema } from "@retrospend/api-contract";
+import {
+	credentialTextSchema,
+	currentPasswordSchema,
+	newPasswordSchema,
+} from "@retrospend/api-contract";
 import { fromMinorUnits } from "@retrospend/domain/money";
 import { roundedMinor } from "@retrospend/domain/money-minor";
 import { TRPCError } from "@trpc/server";
@@ -14,7 +18,10 @@ import {
 	publicProcedure,
 } from "~/server/api/trpc";
 import { db } from "~/server/db";
-import { changeOwnPassword } from "~/server/services/account-security.service";
+import {
+	changeOwnPassword,
+	moveOwnSignIn,
+} from "~/server/services/account-security.service";
 import {
 	cancelPendingEmailChange,
 	getBackgroundSettings,
@@ -207,6 +214,30 @@ export const profileRouter = createTRPCRouter({
 			});
 			return { success: true };
 		}),
+
+	/**
+	 * Web only: stores the password the person just signed in with in the form
+	 * the phone app needs. Gone when no account signs in with typed text.
+	 */
+	moveSignIn: protectedProcedure
+		.input(
+			z.object({
+				/** What was typed at the sign-in. */
+				currentPassword: currentPasswordSchema,
+				/** The credential text derived from it (`credentialText`). */
+				newPassword: credentialTextSchema,
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			await moveOwnSignIn({
+				userId: ctx.session.user.id,
+				sessionId: ctx.session.session.id,
+				currentPassword: input.currentPassword,
+				newPassword: input.newPassword,
+			});
+			return { success: true };
+		}),
+
 	getLifetimeStats: protectedProcedure.query(async ({ ctx }) => {
 		const { session, db } = ctx;
 		const userId = session.user.id;

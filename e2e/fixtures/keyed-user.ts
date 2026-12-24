@@ -13,6 +13,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { keyedCredential } from "~/server/services/auth/credential";
 import { PrismaClient } from "~prisma";
 // Deep paths: the package index also loads the known-answer self-test, whose
 // JSON import Playwright's loader refuses.
@@ -25,6 +26,7 @@ import {
 	recoverySubkeys,
 	wrapKey,
 } from "../../packages/crypto/src/keys";
+import { credentialText } from "../../packages/crypto/src/credential-text";
 import { signInSecret } from "../../packages/crypto/src/sign-in-secret";
 import { createWebPrimitives } from "../../packages/crypto/src/web";
 import { E2E_DATABASE_URL } from "../constants";
@@ -94,15 +96,16 @@ export async function keyedSignInSecret(): Promise<string> {
 }
 
 /**
- * Signs an account up through the app with the derived secret as its
- * password (so the server stores the hash and, in a sealed run, seals the
+ * Signs an account up through the app with a credential text, as a new account
+ * does (so the server stores the hash and, in a sealed run, seals the
  * name like every other sign-up), then adds its key set and the account key
  * wrapped under its password on the owner connection, which is what makes
- * prelogin answer with the parameters and a password change find a wrap.
+ * a password change find a wrap.
  * It is made the way enable makes it (the order of production): one account
  * key, wrapped under the password and under the recovery key, a real key pair
  * whose private half is wrapped under the account key, and the SHA-256 of the
- * recovery auth key stored with the set, so a recovery flow can run on it.
+ * recovery auth key stored with the set, so a recovery flow can run on it. The
+ * stored sign-in form is the keyed one, as enable leaves it.
  */
 async function seedKeyedAccount(
 	databaseUrl: string,
@@ -115,9 +118,13 @@ async function seedKeyedAccount(
 		p,
 		deriveMasterKey(p, account.password, salt, ARGON2_DEFAULT),
 	);
+	const secret = signInSecret(authKey);
 	await signUp(
 		account.email,
-		signInSecret(authKey),
+		credentialText({
+			kdf: { salt: toBase64Url(salt), ...ARGON2_DEFAULT },
+			secret,
+		}),
 		account.name,
 		account.username,
 	);
@@ -153,6 +160,10 @@ async function seedKeyedAccount(
 					createHash("sha256").update(recovery.authKey).digest(),
 				),
 			},
+		});
+		await db.account.updateMany({
+			where: { userId: user.id, providerId: "credential" },
+			data: { password: keyedCredential(secret) },
 		});
 		await db.protectionKeyWrap.createMany({
 			data: [

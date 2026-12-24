@@ -8,8 +8,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	keyedCredential,
+	newCredential,
+	oldCredential,
+	UNUSABLE,
+	verify,
+} from "~/server/services/auth/credential";
 import { problemCode } from "~/server/api/error-formatter";
 import { adminRouter } from "~/server/api/routers/admin";
 import { authRouter } from "~/server/api/routers/auth";
@@ -36,6 +42,7 @@ import {
 	pollDeviceCode,
 } from "~/test/device-codes";
 import { holdCredentialLock as holdWhileWaiting } from "~/test/locks";
+import { madeCredential, signsIn } from "~/test/credentials";
 import { issueLinkFor } from "~/test/reset-links";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 import { makeSession } from "~/test/trpc-test-utils";
@@ -115,7 +122,7 @@ async function giveKeys(userId: string, state: "OFF" | "ON" = "OFF") {
 	});
 	await adminDb.account.updateMany({
 		where: { userId, providerId: "credential" },
-		data: { password: await hashPassword("derived-sign-in-secret") },
+		data: { password: keyedCredential(madeCredential().secret) },
 	});
 	if (state === "ON")
 		await adminDb.user.update({
@@ -253,7 +260,9 @@ const resetToken = (userId: string, origin: "email" | "admin" = "email") =>
 
 /** The raw token the reset email carried: the table holds only its hash. */
 const tokenInMail = (call = -1): string => {
-	const html = String((mail.sendEmail.mock.calls as unknown as string[][]).at(call)?.[2]);
+	const html = String(
+		(mail.sendEmail.mock.calls as unknown as string[][]).at(call)?.[2],
+	);
 	return /token=([0-9a-f]+)/.exec(html)?.[1] ?? "";
 };
 const tokenRows = (userId: string) =>
@@ -283,7 +292,7 @@ describe("changeOwnPassword", () => {
 		const result = await change(a);
 		expect(result.signedOut).toBeGreaterThanOrEqual(1);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: NEW_PASSWORD,
 				hash: await storedHash(a.id),
 			}),
@@ -320,7 +329,7 @@ describe("changeOwnPassword", () => {
 	it("takes the hash it verified: a hash another writer stored while it waited is not overwritten", async () => {
 		const a = await passwordUser();
 		const other = await sessionFor(a.id);
-		const taken = await hashPassword("A reset password 3");
+		const taken = await oldCredential("A reset password 3");
 		// A keyless reset commits between the verify and the write: the key set
 		// is still absent, so only the compare-and-swap can see what changed.
 		const holder = await holdCredentialLock(a.id, async (tx) => {
@@ -375,7 +384,7 @@ describe("swapCredentialHash", () => {
 		over: Partial<Parameters<typeof swapCredentialHash>[1]> = {},
 	) => {
 		const checked = await storedHash(a.id);
-		const hashed = await hashPassword("A new hash 4");
+		const hashed = await oldCredential("A new hash 4");
 		const result = await adminDb.$transaction((tx) =>
 			swapCredentialHash(tx, {
 				writer: "change",
@@ -412,7 +421,7 @@ describe("swapCredentialHash", () => {
 		const other = await sessionFor(a.id);
 		const stored = await storedHash(a.id);
 		const { result } = await swap(a, {
-			checked: await hashPassword("What was checked once"),
+			checked: await oldCredential("What was checked once"),
 		});
 		expect(result).toEqual({ ok: false, refusal: "hash_changed" });
 		expect(await storedHash(a.id)).toBe(stored);
@@ -445,7 +454,7 @@ describe("swapCredentialHash", () => {
 				writer: "change",
 				userId: user.id,
 				checked: "x",
-				hashed: "y",
+				hashed: UNUSABLE,
 				sessions: { keep: "keep" },
 			}),
 		);
@@ -459,15 +468,18 @@ describe("swapCredentialHash", () => {
  * The change goes through changeOwnPassword in this file.
  */
 const SWAP_DRIVEN_BY: Record<SwapWriter, { file: string }> = {
-	change: { file: "src/server/services/protection-keys/password-writes.pg.test.ts" },
+	change: {
+		file: "src/server/services/protection-keys/password-writes.pg.test.ts",
+	},
 	enable: { file: "src/server/services/protection-keys/enable.pg.test.ts" },
 	rotate: { file: "src/server/services/protection-keys/rotate.pg.test.ts" },
 	recovery: { file: "src/server/services/protection-keys/recover.pg.test.ts" },
+	move: { file: "src/server/services/auth/credential.pg.test.ts" },
 };
 
 describe("the hash writer union", () => {
 	it("is the plan's writer table, and every member has a test that drives it", () => {
-		const plan = ["change", "enable", "rotate", "recovery"];
+		const plan = ["change", "enable", "rotate", "recovery", "move"];
 		expect([...SWAP_WRITERS].sort()).toEqual([...plan].sort());
 		expect(Object.keys(SWAP_DRIVEN_BY).sort()).toEqual([...plan].sort());
 		for (const driven of Object.values(SWAP_DRIVEN_BY))
@@ -480,7 +492,7 @@ describe("the hash writer union", () => {
 		sessions: Parameters<typeof swapCredentialHash>[1]["sessions"],
 	) => {
 		const checked = await storedHash(a.id);
-		const hashed = await hashPassword("A new hash 5");
+		const hashed = await oldCredential("A new hash 5");
 		const result = await adminDb
 			.$transaction((tx) =>
 				swapCredentialHash(tx, {
@@ -503,7 +515,9 @@ describe("the hash writer union", () => {
 		await giveKeys(a.id);
 		await adminDb.session.deleteMany({ where: { userId: a.id } });
 		const mine = await sessionFor(a.id);
-		const mineId = (await adminDb.session.findUniqueOrThrow({ where: { token: mine } })).id;
+		const mineId = (
+			await adminDb.session.findUniqueOrThrow({ where: { token: mine } })
+		).id;
 		await sessionFor(a.id);
 		const rotated = await swapAs(a, "rotate", { keep: mineId });
 		expect(rotated.result).toEqual({ ok: true, signedOut: 1 });
@@ -525,6 +539,9 @@ describe("the hash writer union", () => {
 			["rotate", { endAll: true }],
 			["change", { endAll: true }],
 			["enable", { endAll: true }],
+			["move", { endAll: true }],
+			["move", { keep: "x" }],
+			["change", { endNone: true }],
 		] as const) {
 			const { result } = await swapAs(a, writer, sessions);
 			expect(result, writer).toBeInstanceOf(Error);
@@ -553,20 +570,60 @@ describe("the hash writer union", () => {
 		);
 	});
 
-	it("applies each writer's key rule: recovery and rotate need keys, change and enable need none", async () => {
+	it("applies each writer's key rule: recovery and rotate need keys, change, enable and move need none", async () => {
 		const keyless = await passwordUser();
 		for (const writer of ["recovery", "rotate"] as const)
 			expect(
-				(await swapAs(keyless, writer, writer === "recovery" ? { endAll: true } : { keep: "k" })).result,
+				(
+					await swapAs(
+						keyless,
+						writer,
+						writer === "recovery" ? { endAll: true } : { keep: "k" },
+					)
+				).result,
 				writer,
 			).toEqual({ ok: false, refusal: "keys_missing" });
 		const keyed = await passwordUser();
 		await giveKeys(keyed.id);
-		for (const writer of ["change", "enable"] as const)
-			expect((await swapAs(keyed, writer, { keep: "k" })).result, writer).toEqual({
-				ok: false,
-				refusal: "keys_present",
-			});
+		for (const writer of ["change", "enable", "move"] as const)
+			expect(
+				(
+					await swapAs(
+						keyed,
+						writer,
+						writer === "move" ? { endNone: true } : { keep: "k" },
+					)
+				).result,
+				writer,
+			).toEqual({ ok: false, refusal: "keys_present" });
+	});
+
+	it("applies each writer's form rule: enable needs a derived row, move an old one", async () => {
+		const old = await passwordUser();
+		const before = await storedHash(old.id);
+		expect((await swapAs(old, "enable", { keep: "k" })).result).toEqual({
+			ok: false,
+			refusal: "wrong_form",
+		});
+		expect(await storedHash(old.id)).toBe(before);
+		expect((await swapAs(old, "move", { endNone: true })).result).toEqual({
+			ok: true,
+			signedOut: 0,
+		});
+		const moved = await passwordUser();
+		const row = await newCredential(madeCredential().text, "change");
+		await adminDb.account.updateMany({
+			where: { userId: moved.id, providerId: "credential" },
+			data: { password: row },
+		});
+		expect((await swapAs(moved, "move", { endNone: true })).result).toEqual({
+			ok: false,
+			refusal: "wrong_form",
+		});
+		expect(await storedHash(moved.id)).toBe(row);
+		expect((await swapAs(moved, "enable", { keep: "k" })).result).toMatchObject(
+			{ ok: true },
+		);
 	});
 });
 
@@ -594,7 +651,7 @@ describe("device codes end with the sessions", () => {
 		const c = await withCodes();
 		await giveKeys(c.a.id);
 		const checked = await storedHash(c.a.id);
-		const hashed = await hashPassword("A new hash 6");
+		const hashed = await oldCredential("A new hash 6");
 		const result = await adminDb.$transaction((tx) =>
 			swapCredentialHash(tx, {
 				writer: "rotate",
@@ -612,7 +669,7 @@ describe("device codes end with the sessions", () => {
 		const c = await withCodes();
 		await resetPasswordHash({
 			userId: c.a.id,
-			hashed: await hashPassword("What the reset set"),
+			hashed: await oldCredential("What the reset set"),
 			by: { kind: "email" },
 			whenNoCredential: "continue",
 		});
@@ -653,8 +710,9 @@ describe("resetPasswordHash lock order", () => {
 			async () => {
 				// A third connection: a link locked by the waiting reset would fail at once.
 				probe = await adminDb
-					.$transaction((tx) =>
-						tx.$queryRaw<{ token: string }[]>`
+					.$transaction(
+						(tx) =>
+							tx.$queryRaw<{ token: string }[]>`
 							SELECT "token" FROM "password_reset_token"
 							WHERE "token" = ${hash} FOR UPDATE NOWAIT`,
 					)
@@ -666,7 +724,7 @@ describe("resetPasswordHash lock order", () => {
 			() =>
 				resetPasswordHash({
 					userId: a.id,
-					hashed: "unused-after-the-lock-test",
+					hashed: UNUSABLE,
 					by: { kind: "email" },
 					token,
 					whenNoCredential: "continue",
@@ -691,7 +749,7 @@ describe("auth.resetPassword (email reset)", () => {
 		const token = await resetToken(a.id);
 		await reset(token);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: NEW_PASSWORD,
 				hash: await storedHash(a.id),
 			}),
@@ -705,7 +763,7 @@ describe("auth.resetPassword (email reset)", () => {
 		const token = await resetToken(a.id, "admin");
 		await reset(token);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: NEW_PASSWORD,
 				hash: await storedHash(a.id),
 			}),
@@ -713,20 +771,20 @@ describe("auth.resetPassword (email reset)", () => {
 		expect(await tokenRows(a.id)).toBe(0);
 	});
 
-	it.each([
-		"email",
-		"admin",
-	] as const)("P05: refuses an account whose protection is on with a %s link, with ProtectedPasswordError, and changes nothing", async (origin) => {
-		const a = await passwordUser();
-		await giveKeys(a.id, "ON");
-		const before = await storedHash(a.id);
-		const error = await reset(await resetToken(a.id, origin)).catch(
-			(e: unknown) => e,
-		);
-		expect(error).toBeInstanceOf(ProtectedPasswordError);
-		expect(await storedHash(a.id)).toBe(before);
-		expect(await keyRows(a.id)).toEqual({ sets: 1, wraps: 1 });
-	});
+	it.each(["email", "admin"] as const)(
+		"P05: refuses an account whose protection is on with a %s link, with ProtectedPasswordError, and changes nothing",
+		async (origin) => {
+			const a = await passwordUser();
+			await giveKeys(a.id, "ON");
+			const before = await storedHash(a.id);
+			const error = await reset(await resetToken(a.id, origin)).catch(
+				(e: unknown) => e,
+			);
+			expect(error).toBeInstanceOf(ProtectedPasswordError);
+			expect(await storedHash(a.id)).toBe(before);
+			expect(await keyRows(a.id)).toEqual({ sets: 1, wraps: 1 });
+		},
+	);
 
 	it("removes the keys of an account whose protection is OFF with the new hash, and records ids only", async () => {
 		const a = await passwordUser();
@@ -734,7 +792,7 @@ describe("auth.resetPassword (email reset)", () => {
 		await reset(await resetToken(a.id));
 		expect(await keyRows(a.id)).toEqual({ sets: 0, wraps: 0 });
 		expect(
-			await verifyPassword({
+			await verify({
 				password: NEW_PASSWORD,
 				hash: await storedHash(a.id),
 			}),
@@ -800,7 +858,7 @@ describe("auth.requestPasswordReset", () => {
 		});
 		expect(await keyRows(a.id)).toEqual({ sets: 0, wraps: 0 });
 		expect(
-			await verifyPassword({
+			await verify({
 				password: NEW_PASSWORD,
 				hash: await storedHash(a.id),
 			}),
@@ -864,12 +922,7 @@ describe("admin.resetPassword and generatePasswordResetLink", () => {
 		const { caller: admin } = await adminCaller();
 		const a = await passwordUser();
 		const result = await admin.resetPassword({ userId: a.id });
-		expect(
-			await verifyPassword({
-				password: result.newPassword,
-				hash: await storedHash(a.id),
-			}),
-		).toBe(true);
+		expect(await signsIn(a.email, result.newPassword)).toBe(true);
 	});
 
 	it("removes the keys of an account whose protection is OFF with the new hash, and records ids only", async () => {
@@ -878,12 +931,7 @@ describe("admin.resetPassword and generatePasswordResetLink", () => {
 		await giveKeys(a.id);
 		const result = await admin.resetPassword({ userId: a.id });
 		expect(await keyRows(a.id)).toEqual({ sets: 0, wraps: 0 });
-		expect(
-			await verifyPassword({
-				password: result.newPassword,
-				hash: await storedHash(a.id),
-			}),
-		).toBe(true);
+		expect(await signsIn(a.email, result.newPassword)).toBe(true);
 		const removal = (
 			await adminDb.eventLog.findMany({
 				where: { userId: a.id, eventType: "PASSWORD_RESET" },
@@ -948,16 +996,12 @@ describe("admin.resetPassword and generatePasswordResetLink", () => {
 		for (const who of [plain, keyedOff]) {
 			const link = await admin.generatePasswordResetLink({ userId: who.id });
 			expect(link.resetUrl).toContain("/auth/reset-password?token=");
-			expect(
-				await tokenRows(who.id),
-			).toBe(1);
+			expect(await tokenRows(who.id)).toBe(1);
 		}
 		await expect(
 			admin.generatePasswordResetLink({ userId: keyedOn.id }),
 		).rejects.toBeInstanceOf(ProtectedPasswordError);
-		expect(
-			await tokenRows(keyedOn.id),
-		).toBe(0);
+		expect(await tokenRows(keyedOn.id)).toBe(0);
 	});
 });
 
@@ -1168,7 +1212,7 @@ describe("user.updateProfile with an email and a password change in one request"
 			PasswordTriesExceededError,
 		);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: NEW_PASSWORD,
 				hash: await storedHash(a.id),
 			}),

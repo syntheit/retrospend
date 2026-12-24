@@ -3,7 +3,7 @@ import { keyedHash } from "~/server/lib/keyed-hash";
 import * as recovery from "~/server/services/api-v1/recovery";
 import {
 	normalizeEmail,
-	readPreloginKdf,
+	readPrelogin,
 } from "~/server/services/protection-keys/prelogin";
 import { serve } from "../core/serve";
 import { withTries } from "../core/with-tries";
@@ -38,7 +38,7 @@ export const authRouter = {
 			RATE_LIMITS.preloginPerEmail,
 			context.resHeaders,
 		);
-		return { kdf: await readPreloginKdf(input.email) };
+		return readPrelogin(input.email);
 	}),
 	requestResetCode: v1.auth.requestResetCode.handler(
 		serve(async ({ context, input }) => {

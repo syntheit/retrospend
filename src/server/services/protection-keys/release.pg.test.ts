@@ -20,7 +20,6 @@ import {
 import { wrapKeyToPublic } from "@retrospend/crypto/k4";
 import vectors from "@retrospend/crypto/vectors/keys.vectors.json";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { hashPassword } from "better-auth/crypto";
 import {
 	afterAll,
 	beforeAll,
@@ -30,6 +29,10 @@ import {
 	it,
 	vi,
 } from "vitest";
+import {
+	keyedCredential,
+	oldCredential,
+} from "~/server/services/auth/credential";
 import {
 	adminDb,
 	asKey,
@@ -173,7 +176,7 @@ async function keyed(
 	});
 	await adminDb.account.updateMany({
 		where: { userId, providerId: "credential" },
-		data: { password: await hashPassword(authKeyText) },
+		data: { password: keyedCredential(authKeyText) },
 	});
 	return { authKeyText, wraps, publicKey };
 }
@@ -458,7 +461,7 @@ describe("POST /me/protection/keys/open", () => {
 		const u = await passwordUser();
 		const k = await keyed(u.id);
 		const me = await mobile(u.id);
-		const taken = await hashPassword("a hash another writer stored");
+		const taken = await oldCredential("a hash another writer stored");
 		let release!: () => void;
 		const gate = new Promise<void>((r) => {
 			release = r;
