@@ -34,6 +34,7 @@ const TITLES: Record<ProblemCode, string> = {
 	account_changed: "Account changed",
 	category_changed: "Category changed",
 	protection_keys_missing: "Protection keys are missing",
+	protection_rows_changed: "Something changed since you last looked",
 	payload_too_large: "Upload too large",
 	idempotency_in_progress: "Request in progress",
 	idempotency_replay_unavailable: "Response not stored",

@@ -62,6 +62,9 @@ export const PROBLEM_STATUS = {
 	// A vault write from an account that has no protection key set: nothing a
 	// client sealed could ever be opened, so the server refuses to hold it.
 	protection_keys_missing: 409,
+	// Turning Advanced protection on or off: the vault or the rows are not what
+	// the client named. Nothing changed; it reads again and starts that step over.
+	protection_rows_changed: 409,
 	payload_too_large: 413,
 	idempotency_in_progress: 409,
 	idempotency_replay_unavailable: 409,

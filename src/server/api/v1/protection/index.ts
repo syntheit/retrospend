@@ -1,3 +1,4 @@
+import { IDEMPOTENCY_HEADER } from "@retrospend/api-contract/common";
 import * as protection from "~/server/services/api-v1/protection";
 import { serve } from "../core/serve";
 import { withTries } from "../core/with-tries";
@@ -44,5 +45,30 @@ export const protectionRouter = {
 				protection.newRecoveryKey(signedIn(context), input),
 			),
 		),
+	),
+	exportRows: p.exportRows.handler(
+		serve(({ context, input }) =>
+			protection.exportRows(signedIn(context), input),
+		),
+	),
+	turnOn: p.turnOn.handler(
+		serve(({ context, input }) =>
+			protection.turnOn(
+				signedIn(context),
+				input,
+				context.headers.get(IDEMPOTENCY_HEADER) ?? "",
+			),
+		),
+	),
+	stageRows: p.stageRows.handler(
+		serve(({ context, input }) =>
+			protection.stageRows(signedIn(context), input),
+		),
+	),
+	dropStagedRows: p.dropStagedRows.handler(
+		serve(({ context }) => protection.dropStagedRows(signedIn(context))),
+	),
+	turnOff: p.turnOff.handler(
+		serve(({ context, input }) => protection.turnOff(signedIn(context), input)),
 	),
 };

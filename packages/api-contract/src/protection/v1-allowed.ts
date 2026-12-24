@@ -70,6 +70,13 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		"Security: changes the account's own password and rewraps its own key, touching no data",
 	"POST /me/protection/recovery-key":
 		"Security: replaces the account's own recovery wrap and proof, touching no data",
+	"POST /me/protection/on":
+		"Security: turns the account's own protection on. A retry after a lost answer arrives when it is on already; it then replays the answer or is refused, and touches no row",
+	"POST /me/protection/off/rows":
+		"Security: holds the rows the person's own phone sends back to turn protection off, for a day at most",
+	"DELETE /me/protection/off/rows": "Security: removes those rows again",
+	"POST /me/protection/off":
+		"Security: turns the account's own protection off with the rows its phone sent back",
 	"GET /vault/changes":
 		"Vault: the account's own sealed records, which only its keys open",
 	"POST /vault/writes":

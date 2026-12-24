@@ -43,6 +43,7 @@ export const ID_DEFAULT: Record<MappedModel | JsonModel, "cuid" | "none"> = {
 	Payment: "none",
 	PaymentMethod: "cuid",
 	Project: "cuid",
+	ProtectionRestoreRow: "cuid",
 	PushDevice: "cuid",
 	RecurringTemplate: "cuid",
 	Settlement: "cuid",

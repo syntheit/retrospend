@@ -46,6 +46,10 @@ export const EVENT_TYPES = [
 	"user.deleted",
 	"user.password_changed",
 	"user.protection_keys_created",
+	"user.protection_off",
+	"user.protection_on",
+	"user.protection_rows_dropped",
+	"user.protection_rows_staged",
 	"user.recovery_key_replaced",
 	"user.session_ended",
 	// G2 ledger (S3b)

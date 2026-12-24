@@ -11,9 +11,12 @@
 --    The state is read FOR SHARE. The commit that turns protection on locks the
 --    user row FOR UPDATE before it reads a single row, so it waits for every
 --    writer that already passed this trigger, and a writer that comes later
---    waits for the commit and then reads ON. FOR KEY SHARE is not enough: the
---    commit's UPDATE changes no key column, so a writer whose snapshot is older
---    than the commit would be handed the old row version, still OFF.
+--    waits for the commit and then reads ON. FOR SHARE and not FOR KEY SHARE, so
+--    the guard does not lean on how the state was changed: after a plain UPDATE
+--    of the state, a writer with an older snapshot would be handed the old row
+--    version, still OFF, by a key share lock, and is refused by this one. The
+--    price: while a personal write is open, a change of its owner's user row
+--    waits for it.
 --
 --    SECURITY DEFINER: retrospend_app may not read "protectionState", and must
 --    not learn it.
@@ -21,9 +24,10 @@
 --    DELETE has no trigger: the commit's own deletes, their cascades and an
 --    account deletion must pass, and removing a plain row is never a leak. Their
 --    ON DELETE SET NULL does fire this trigger as an UPDATE. At turn-on the
---    state is still OFF then (it is set last); in an account deletion the owner
---    or the book is already gone, and an UPDATE whose owner is gone passes (an
---    INSERT with no owner is refused by its foreign key).
+--    state is still OFF then (it is set last). In an account deletion Postgres
+--    deletes the owner's rows, all direct children of the user row, before it
+--    empties references between them, so no update is left to refuse. An owner
+--    that is not there counts as protected.
 --
 --    "budget_dirty" holds marks written by triggers on shared tables. A mark for
 --    a protected book is dropped instead of refused: raising would fail the
@@ -83,7 +87,7 @@ BEGIN
     RETURN NEW;
   END IF;
   SELECT u."protectionState" INTO state FROM "user" u WHERE u."id" = owner_id FOR SHARE;
-  IF state = 'OFF' OR (state IS NULL AND TG_OP = 'UPDATE') THEN
+  IF state = 'OFF' THEN
     RETURN NEW;
   END IF;
   IF TG_ARGV[1] = 'skip' THEN
