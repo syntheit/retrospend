@@ -9,21 +9,24 @@ import { TRPCError } from "@trpc/server";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { MOBILE_CLIENT_ID } from "~/server/api/v1/scopes";
 import { db } from "~/server/db";
-import { consumeRateLimit } from "./api-v1/rate-limit.service";
 import {
-	hasKeySet,
-	lockCredential,
-	ProtectedPasswordError,
-	endSessions,
-	type ResetBy,
-	settleKeysForReset,
-	swapCredentialHash,
-} from "./protection-keys/password-writes";
+	consumeRateLimit,
+	giveBackRateLimit,
+} from "./api-v1/rate-limit.service";
 import {
 	deleteUserResetTokens,
 	PLAIN_RESET_ORIGINS,
 	spendResetToken,
 } from "./auth/reset-tokens";
+import {
+	endSessions,
+	hasKeySet,
+	lockCredential,
+	ProtectedPasswordError,
+	type ResetBy,
+	settleKeysForReset,
+	swapCredentialHash,
+} from "./protection-keys/password-writes";
 
 /**
  * A wrong current password is what a stolen session can try, so every try
@@ -42,6 +45,9 @@ export class PasswordTriesExceededError extends TRPCError {
 	}
 }
 
+/** One counted password try: each counter it is on, with the window it was counted in. */
+export type PasswordTry = readonly { key: string; windowStart: Date }[];
+
 /**
  * Counts one try at the current password for this session and user. The
  * password change and the Advanced protection turn-on share the counters:
@@ -50,21 +56,36 @@ export class PasswordTriesExceededError extends TRPCError {
 export async function spendPasswordTry(
 	userId: string,
 	sessionId: string,
-): Promise<void> {
-	const session = await consumeRateLimit(
+): Promise<PasswordTry> {
+	const keys = [
 		`pwchange:${userId}:${sessionId}`,
+		`pwchange:${userId}`,
+	] as const;
+	const session = await consumeRateLimit(
+		keys[0],
 		TRIES.perSession,
 		TRIES.windowMs,
 	);
 	if (!session.allowed)
 		throw new PasswordTriesExceededError(session.retryAfterSeconds);
-	const user = await consumeRateLimit(
-		`pwchange:${userId}`,
-		TRIES.perUser,
-		TRIES.windowMs,
-	);
+	const user = await consumeRateLimit(keys[1], TRIES.perUser, TRIES.windowMs);
 	if (!user.allowed)
 		throw new PasswordTriesExceededError(user.retryAfterSeconds);
+	return [
+		{ key: keys[0], windowStart: session.windowStart },
+		{ key: keys[1], windowStart: user.windowStart },
+	];
+}
+
+/**
+ * Gives back a try whose proof was right, so the owner's own successes never
+ * lock them out. Counted first and given back after, so guesses that run side
+ * by side are still counted, and never more than this one: a right proof does not
+ * hand whoever guesses beside it a fresh set of tries.
+ */
+export async function returnPasswordTry(spent: PasswordTry): Promise<void> {
+	for (const { key, windowStart } of spent)
+		await giveBackRateLimit(key, windowStart);
 }
 
 /**
