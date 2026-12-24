@@ -119,7 +119,7 @@ describe("push and protection", () => {
 		]);
 	});
 
-	it("P46: tells a protected account about a shared expense, with its share", async () => {
+	it("tells a protected account about a shared expense, with its share", async () => {
 		await protect(on.user.id);
 		const tx = await seedShare(ref(off), ref(on), "1000", "ARS");
 		await appendOutboxEvent(off.user.id, "shared_expense.created", tx.id);

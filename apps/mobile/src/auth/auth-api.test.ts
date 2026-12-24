@@ -32,7 +32,7 @@ const tokens: TokenStore = {
 beforeEach(() => mockSignIn.mockReset());
 
 describe("createAuthApi signIn", () => {
-	it("P02: sends the resolved secret instead of the typed password", async () => {
+	it("sends the resolved secret instead of the typed password", async () => {
 		const resolve = jest.fn(async () => ({
 			ok: true as const,
 			secret: "SECRET",
@@ -52,7 +52,7 @@ describe("createAuthApi signIn", () => {
 		});
 	});
 
-	it("P02: stops with the reason and sends nothing when the helper refuses", async () => {
+	it("stops with the reason and sends nothing when the helper refuses", async () => {
 		const resolve = jest.fn(async () => ({
 			ok: false as const,
 			reason: "protectionRefused" as const,

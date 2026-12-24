@@ -266,7 +266,7 @@ describe("a keyed account's typed password", () => {
 	];
 
 	for (const signedIn of [false, true]) {
-		it(`P02: is never returned or sent, ${signedIn ? "signed in" : "signed out"}, in any server state`, async () => {
+		it(`is never returned or sent, ${signedIn ? "signed in" : "signed out"}, in any server state`, async () => {
 			const storage = memoryStorage();
 			const sent: string[] = [];
 			let mode: Mode = { status: 200, body: { kdf: FLOOR_ONLY } };
