@@ -88,6 +88,18 @@ async function empty() {
 	return { userId: user.id, phone, sealed: await digest(rows) };
 }
 
+/** Resolves once a backend of this database waits for a lock. */
+const lockWaited = () =>
+	vi.waitFor(
+		async () => {
+			const [row] = await adminDb.$queryRaw<{ n: number }[]>`
+				SELECT count(*)::int AS n FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+			expect(row?.n).toBeGreaterThan(0);
+		},
+		{ timeout: 10_000 },
+	);
+
 const reasonOf = async (res: Response) =>
 	((await res.json()) as { reason?: string }).reason;
 
@@ -369,6 +381,93 @@ describe("pictures sent back", () => {
 	});
 });
 
+describe("what moves between the check of the staged rows and the commit", () => {
+	/** Turns off while another transaction holds the commit at its first lock; `change` runs meanwhile. */
+	async function heldTurnOff(
+		s: { userId: string; phone: Phone },
+		rows: readonly WireRecord[],
+		change: () => Promise<unknown>,
+	) {
+		const holder = new Client({ connectionString: process.env.DATABASE_URL });
+		await holder.connect();
+		try {
+			await holder.query("BEGIN");
+			await holder.query(`SELECT 1 FROM "user" WHERE "id" = $1 FOR SHARE`, [
+				s.userId,
+			]);
+			const answer = turnOff(s.phone, rows);
+			await lockWaited();
+			await change();
+			await holder.query("COMMIT");
+			return await answer;
+		} finally {
+			await holder.end();
+		}
+	}
+
+	it("is refused: a row staged again, one more, or one gone", async () => {
+		const s = await protectedSmall();
+		const where = { userId: s.userId };
+		const changes = {
+			again: async () => {
+				const row = await adminDb.protectionRestoreRow.findFirstOrThrow({
+					where,
+				});
+				await adminDb.protectionRestoreRow.delete({ where: { id: row.id } });
+				await adminDb.protectionRestoreRow.create({
+					data: { ...row, id: randomUUID() },
+				});
+			},
+			more: async () => {
+				const row = await adminDb.protectionRestoreRow.findFirstOrThrow({
+					where,
+				});
+				await adminDb.protectionRestoreRow.create({
+					data: { ...row, id: randomUUID(), recordKey: "another" },
+				});
+			},
+			gone: () => adminDb.protectionRestoreRow.deleteMany({ where }),
+		};
+		for (const [what, change] of Object.entries(changes)) {
+			await adminDb.protectionRestoreRow.deleteMany({ where });
+			await stage(s.phone, s.rows);
+			const res = await heldTurnOff(s, s.rows, change);
+			expect([what, res.status, await reasonOf(res)]).toEqual([
+				what,
+				409,
+				"stale",
+			]);
+		}
+		expect(await adminDb.expense.count({ where })).toBe(0);
+	});
+
+	it("is refused as stale, not as a bad row, when a favorite's public rate went", async () => {
+		const { user } = await createTestUser();
+		await addKeys(user.id);
+		const rate = await adminDb.exchangeRate.create({
+			data: {
+				date: new Date("2020-01-01"),
+				currency: "QQC",
+				rate: 2,
+				type: randomUUID().slice(0, 30),
+			},
+		});
+		await adminDb.exchangeRateFavorite.create({
+			data: { userId: user.id, exchangeRateId: rate.id, order: 1 },
+		});
+		const phone = await newPhone(user.id);
+		const rows = await protect(phone);
+		await stage(phone, rows);
+		const s = { userId: user.id, phone };
+		const res = await heldTurnOff(s, rows, () =>
+			adminDb.exchangeRate.delete({ where: { id: rate.id } }),
+		);
+		expect([res.status, await reasonOf(res)]).toEqual([409, "stale"]);
+		// Sent again it goes through, without the favorite.
+		expect((await turnOff(phone, rows)).status).toBe(200);
+	});
+});
+
 describe("the shared history", () => {
 	const entry = (actorId: string, categoryId: string) => ({
 		actorType: "user" as const,
@@ -415,15 +514,7 @@ describe("the shared history", () => {
 				s.userId,
 			]);
 			const answer = turnOn(s.phone, s.sealed);
-			await vi.waitFor(
-				async () => {
-					const [row] = await adminDb.$queryRaw<{ n: number }[]>`
-						SELECT count(*)::int AS n FROM pg_stat_activity
-						WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-					expect(row?.n).toBeGreaterThan(0);
-				},
-				{ timeout: 10_000 },
-			);
+			await lockWaited();
 			await writer.query("COMMIT");
 			expect((await answer).status).toBe(200);
 		} finally {

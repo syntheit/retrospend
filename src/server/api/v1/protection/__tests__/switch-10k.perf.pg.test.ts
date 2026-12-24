@@ -174,12 +174,14 @@ describe.skipIf(sealedSuite)(`the switch at ${EXPENSES} expenses`, () => {
 		await upload(phone, []);
 		const rows = await exportAll(phone);
 		expect(rows.length).toBeGreaterThan(EXPENSES);
-		const on = await timed(async () => turnOn(phone, await digest(rows)));
+		// The phone's own work, not the commit's.
+		const digestText = await digest(rows);
+		const on = await timed(() => turnOn(phone, digestText));
 		expect(
 			await adminDb.expense.count({ where: { userId: phone.userId } }),
 		).toBe(0);
 		await stage(phone, rows);
-		const off = await timed(() => turnOff(phone, rows));
+		const off = await timed(() => turnOff(phone, rows, { digestText }));
 		console.info(
 			`[switch] ${JSON.stringify({ expenses: EXPENSES, rows: rows.length, on, off })}`,
 		);

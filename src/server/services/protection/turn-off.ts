@@ -55,12 +55,7 @@ const only = (records: readonly WireRecord[], table: string): WireRow[] =>
  * back but the settings row every account has: a phone that could not open its
  * vault looks like that. An account with no rows says so (`nothingToRestore`).
  */
-async function requireRows(
-	tx: Tx,
-	staged: readonly WireRecord[],
-	headId: string,
-): Promise<void> {
-	if (staged.some((r) => r.table !== "User")) return;
+async function requireEmptyVault(tx: Tx, headId: string): Promise<void> {
 	const held = await tx.$queryRaw<{ one: number }[]>`
 		SELECT 1 AS "one" FROM "vault_record"
 		WHERE "userId" = current_setting('app.current_user_id')
@@ -162,9 +157,10 @@ const exact = (records: readonly WireRecord[]) =>
 /** Names the tables whose stored rows are not the ones sent. Table names only: a row must not reach a log. */
 async function requireExact(
 	sent: readonly WireRecord[],
+	sentDigest: string,
 	stored: readonly WireRecord[],
 ): Promise<void> {
-	if ((await digestOf(sent)) === (await digestOf(stored))) return;
+	if (sentDigest === (await digestOf(stored))) return;
 	const off: string[] = [];
 	for (const model of [...SEALED_MODELS, "User" as const]) {
 		const of = (rows: readonly WireRecord[]) =>
@@ -178,8 +174,12 @@ async function requireExact(
 /** What was sent, checked and ready to write. */
 interface Prepared {
 	readonly mark: StagedMark;
+	/** Nothing was staged but the settings row. */
+	readonly onlySettings: boolean;
 	/** The rows to bring back: all that were staged, but for favorites whose rate is gone. */
 	readonly records: readonly WireRecord[];
+	/** The digest of the ones that must be stored exactly. */
+	readonly exactDigest: string;
 	readonly rows: ReadonlyMap<SealedModel, StoredRow[]>;
 	readonly settings: StoredRow;
 	readonly pictures: Uploaded;
@@ -207,11 +207,14 @@ async function prepare(
 			r.table !== "ExchangeRateFavorite" ||
 			live.has(String(r.row.exchangeRateId)),
 	);
+	const exactDigest = await digestOf(exact(records));
 	// Last: a picture is on disk only for rows that passed everything else.
 	const pictures = await uploadPictures(records);
 	return {
 		mark,
+		onlySettings: staged.every((r) => r.table === "User"),
 		records,
+		exactDigest,
 		rows: storedRows(placePictures(records, pictures)),
 		settings,
 		pictures,
@@ -226,7 +229,7 @@ async function prepare(
  * since the phone pulled; the rows staged are the ones the phone digested; and
  * the rows stored are the rows staged. That the staged rows are the vault's
  * is the phone's word alone, given with the sign-in secret. The one thing the server
- * notices is a vault with records and no row back at all (`requireRows`).
+ * notices is a vault with records and no row back at all (`requireEmptyVault`).
  */
 async function commitOff(
 	tx: Tx,
@@ -240,7 +243,8 @@ async function commitOff(
 		await lockVault(tx, userId, body.head);
 	});
 	await requireStaged(tx, userId, new Date(), ready.mark);
-	if (!body.nothingToRestore) await requireRows(tx, records, body.head.id);
+	if (ready.onlySettings && !body.nothingToRestore)
+		await requireEmptyVault(tx, body.head.id);
 	const rates = ratesNamed(records);
 	if ((await liveRates(tx, rates)).size !== new Set(rates).size)
 		throw new ProtectionSwitchError("stale");
@@ -257,6 +261,7 @@ async function commitOff(
 	const owner = await withOwnerRole(tx, () => ownerOf(tx, userId));
 	await requireExact(
 		exact(records),
+		ready.exactDigest,
 		await readAllRecords(tx, owner, [...SEALED_MODELS, "User"]),
 	);
 	return withOwnerRole(tx, async () => {

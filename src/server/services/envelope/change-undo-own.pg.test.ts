@@ -41,13 +41,33 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 	let mine: { id: string };
 	let bobs: { id: string };
 	let bobsEnvelope: string;
+	let bobsGroup: string;
 	let bobsTemplate: string;
+	let bobsDebt: string;
 
 	beforeAll(async () => {
 		me = await augustBook();
 		const other = await augustBook();
 		bob = other;
 		bobsEnvelope = other.diningEnv;
+		bobsGroup = (
+			await adminDb.envelopeGroup.findFirstOrThrow({
+				where: { bookId: other.bookId },
+				select: { id: true },
+			})
+		).id;
+		bobsDebt = (
+			await fixtureDb.assetAccount.create({
+				data: {
+					userId: other.user.id,
+					name: "Card",
+					type: "LIABILITY_CREDIT_CARD",
+					currency: "USD",
+					balance: 50,
+				},
+				select: { id: true },
+			})
+		).id;
 		const split = await sharedTx(bob.user.id, bob.dining);
 		await shareOf(split.id, bob.user.id, null);
 		await shareOf(split.id, me.user.id, null);
@@ -205,6 +225,7 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 				links: [{ categoryId: me.rent, from: bobsEnvelope, to: null }],
 			}),
 			merge({ sources: [bobsEnvelope] }),
+			merge({ groupMains: [{ groupId: bobsGroup, from: me.diningEnv }] }),
 			merge({ leftoverRule: "SWEEP", leftoverSweepToId: bobsEnvelope }),
 		];
 		for (const before of cases)
@@ -217,13 +238,29 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 		});
 	});
 
-	it("refuses a target that follows another person's recurring expense, in both undos that restore one", async () => {
+	it("refuses a target that follows another person's recurring expense or debt, in both undos that restore one", async () => {
 		const target = {
 			...TARGET,
 			kind: "BILL",
 			targetAmount: null,
 			targetTemplateId: bobsTemplate,
 		};
+		await expect(
+			undo(
+				await plant("SET_TARGET", {
+					target: {
+						...target,
+						targetTemplateId: null,
+						targetLiabilityId: bobsDebt,
+					},
+					leftoverRule: "CARRY",
+					leftoverSweepToId: null,
+				}),
+			),
+		).rejects.toMatchObject({ code: "INVALID" });
+		await adminDb.envelopeChange.deleteMany({
+			where: { bookId: me.bookId, undoneAt: null },
+		});
 		await expect(
 			undo(
 				await plant("SET_TARGET", {

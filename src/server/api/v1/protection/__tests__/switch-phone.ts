@@ -169,6 +169,8 @@ export interface CommitOptions {
 	/** Leaves the counted tries as they are; otherwise the call starts with none used. */
 	keepTries?: true;
 	nothingToRestore?: true;
+	/** The digest of the rows, when the caller made it already. */
+	digestText?: string;
 	/** What a turn-off leaves; one for this phone's head when a test does not say. Null sends none. */
 	receipt?: { head: number; tag: string } | null;
 }
@@ -249,8 +251,14 @@ export const turnOff = async (
 	rows: readonly WireRecord[],
 	options: CommitOptions = {},
 ) =>
-	commit(phone, "/me/protection/off", await digest(rows), options, {
-		...(options.receipt !== null && {
-			receipt: options.receipt ?? { head: phone.head.version, tag: newTag() },
-		}),
-	});
+	commit(
+		phone,
+		"/me/protection/off",
+		options.digestText ?? (await digest(rows)),
+		options,
+		{
+			...(options.receipt !== null && {
+				receipt: options.receipt ?? { head: phone.head.version, tag: newTag() },
+			}),
+		},
+	);

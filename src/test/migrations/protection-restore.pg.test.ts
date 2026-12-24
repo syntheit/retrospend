@@ -85,8 +85,6 @@ const EMPTIED: Readonly<Record<string, string>> = {
 	envelope_wealthAccountId_fkey: "an envelope names an account at most once",
 	envelope_targetLiabilityId_fkey: "an envelope names an account at most once",
 	budget_book_startingBalanceExpenseId_fkey: "one a book",
-	envelope_group_mainEnvelopeId_fkey: "one a group, gone with the book",
-	envelope_groupId_fkey: "gone with the book in the same statement",
 };
 
 describe("the order a turn-on deletes in", () => {
