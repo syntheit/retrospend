@@ -596,6 +596,18 @@ describe("leaving", () => {
 		expect(await fresh?.durable.keys("")).toEqual([]);
 	});
 
+	it("a context that slept through a sign-out and a new sign-in works on the new files, never on the ones it still has open", async () => {
+		const phone = await twoAccounts();
+		const task = start(phone);
+		const old = await task.accountStore(SCOPE);
+		const app = start(phone);
+		await app.destroyAccount(SCOPE);
+		await app.createAccount(SCOPE);
+		const fresh = await task.accountStore(SCOPE);
+		expect(await fresh?.durable.keys("")).toEqual([]);
+		await expect(old?.durable.get(ENTRY)).rejects.toThrow(AccountGone);
+	});
+
 	it("a dead connection does not open the file again once the account has left", async () => {
 		const phone = await twoAccounts();
 		const task = start(phone);

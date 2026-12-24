@@ -329,6 +329,19 @@ describe("whatever is damaged, full or refusing", () => {
 		expect(world.wipeEngine).toHaveBeenCalledTimes(1);
 	});
 
+	it("nobody can say whose session it is: it ends, says that data may be left, and no account is touched", async () => {
+		const key = await signedIn();
+		await world.store.setSignedIn(null);
+		world.me = async () => Promise.reject(new Error("offline"));
+		await launch(5000);
+		expect(live.state).toMatchObject({ status: "signedIn", me: null });
+		expect(await signOut()).toBe("left");
+		expect(secrets().get(TOKEN) || null).toBeNull();
+		expect(keyItem(MINE)).toBe(key);
+		expect(held(MINE)).toContain(UNSENT);
+		theirsStand();
+	});
+
 	it("what another account's leaving left undone is done without the token and the keys of whoever is signed in now", async () => {
 		await signedIn();
 		const key = keyItem(OTHER) ?? "";
