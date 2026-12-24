@@ -34,6 +34,11 @@ export interface AccountApiInput {
 	meId: () => string | null;
 	/** What the phone last heard about that account's protection. */
 	protection: () => Promise<Protection>;
+	/**
+	 * The person confirmed that protection was turned off elsewhere: what only
+	 * this phone has goes out, though the account is still protected here.
+	 */
+	confirmedOff?: true;
 	/** The app adds what a 401 and a finished write mean to it. */
 	fetch?: typeof globalThis.fetch;
 }
@@ -135,6 +140,7 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	return clientOver(async (path, value, options) => {
 		if (path.join(".") === "platform.me")
 			return (await orAborted(options.signal, ask())).me;
+		if (input.confirmedOff) return send(path, value, options);
 		const protection = await orAborted(options.signal, protectionFor(path));
 		if (protection === "unprotected") return send(path, value, options);
 		const scope = scopeNow();

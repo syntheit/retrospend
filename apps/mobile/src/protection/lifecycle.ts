@@ -68,8 +68,37 @@ export function createLifecycle() {
 	/** Accounts whose store could not be opened, until something changes. */
 	const broken = new Set<string>();
 
+	/** What only this phone has, of an account the server says is not protected any more. */
+	let elsewhere: { scope: string; unsent: number } | null = null;
+	/** Refused changes of an account that is ordinary again (`sendOn`). */
+	let left: { scope: string; issues: number } | null = null;
+
 	const scopeOf = (a: Account) => accountScope(a.baseUrl, a.userId);
 	const marked = (a: Account) => markerOf(durablePart(a.store, scopeOf(a)));
+
+	const holder = () => [...holders.values()].at(-1);
+
+	/** Counts again what waits for the person; tells when it changed. */
+	async function count(): Promise<void> {
+		const account = holder();
+		const scope = account && scopeOf(account);
+		const before = JSON.stringify([elsewhere, left]);
+		const off = scope && protectionState.saidOff(scope);
+		const unsent = off
+			? (await heavy().unsentOf(account)) + (await account.outbox.all()).length
+			: 0;
+		const refused =
+			scope && protectionState.peek(scope) === "unprotected"
+				? (await durablePart(account.store, scope).keys("issue:")).length
+				: 0;
+		elsewhere = off ? { scope, unsent } : null;
+		left = scope && refused > 0 ? { scope, issues: refused } : null;
+		if (JSON.stringify([elsewhere, left]) !== before) tell();
+	}
+	const recount = () =>
+		void count().catch((error: Error) =>
+			console.warn("Unsent changes were not counted", error?.name),
+		);
 
 	/** Whether the account's store can be open now: protected, with keys on this phone. */
 	function canOpen(account: Account): boolean {
@@ -93,7 +122,10 @@ export function createLifecycle() {
 
 	async function openNow(account: Account): Promise<void> {
 		const scope = scopeOf(account);
-		const opened = await heavy().openAccount(account, tell);
+		const opened = await heavy().openAccount(account, () => {
+			tell();
+			if (protectionState.saidOff(scope)) recount();
+		});
 		session = { account, scope, open: opened };
 		const { drive } = opened;
 		// Months close and items post before the first figure shows.
@@ -121,7 +153,7 @@ export function createLifecycle() {
 	/** Makes what is open match what should be. */
 	const settle = (): Promise<void> =>
 		inTurn(async () => {
-			const wanted = [...holders.values()].at(-1);
+			const wanted = holder();
 			if (session && (!wanted || session.scope !== scopeOf(wanted)))
 				await closeNow();
 			if (session && !canOpen(session.account)) await closeNow();
@@ -160,7 +192,10 @@ export function createLifecycle() {
 		on: (again: () => void) => () => void,
 	): () => void {
 		const release = hold(account);
-		const offState = protectionState.subscribe(() => void settle());
+		const offState = protectionState.subscribe(() => {
+			recount();
+			void settle();
+		});
 		const offKeys = keySlot.subscribe(() => void settle());
 		const again = () => {
 			if (session) void session.open.drive.kick();
@@ -168,6 +203,7 @@ export function createLifecycle() {
 		};
 		const off = on(again);
 		const look = setInterval(() => void lookAtFeed(), LOOK_EVERY_MS);
+		recount();
 		void settle();
 		return () => {
 			clearInterval(look);
@@ -232,7 +268,7 @@ export function createLifecycle() {
 			run: { authKey: string | null; signal: AbortSignal },
 		) => Promise<TurnResult>,
 	): Promise<TurnResult> {
-		const account = [...holders.values()].at(-1);
+		const account = holder();
 		if (!account) return failed("signed_out");
 		if (switching) return failed("busy");
 		const stop = new AbortController();
@@ -292,6 +328,39 @@ export function createLifecycle() {
 			return result;
 		});
 
+	const sendOn: ProtectionLifecycle["sendOn"] = (onProgress, signal) =>
+		alone(signal, async (account, run) => {
+			const scope = scopeOf(account);
+			// The server's word alone releases nothing: the person says so here.
+			if (run.authKey === null) return { ok: false, reason: "password" };
+			if (!protectionState.saidOff(scope))
+				return { ok: false, reason: "changed" };
+			// Closed for the app: a write made now waits in the outbox, and goes to
+			// the server after these.
+			await closeNow();
+			const result = await heavy().sendList(account, {
+				onProgress,
+				signal: run.signal,
+			});
+			if (result.ok) {
+				// A run that stops from here on is finished at the next start.
+				await marked(account).set({ flow: "off" });
+				await protectionState.turnedOff(scope);
+				await finish(account);
+				void drain(account);
+			}
+			await count();
+			return result;
+		});
+
+	/** The refused changes of an account that is ordinary again; its own client sends them. */
+	async function leftOvers() {
+		const account = holder();
+		return account && left?.scope === scopeOf(account)
+			? heavy().listOf(account, account.api)
+			: null;
+	}
+
 	/**
 	 * What is left to do on the phone once a commit went through; also at the
 	 * next start, when the app stopped right after it.
@@ -311,8 +380,10 @@ export function createLifecycle() {
 
 	/** The flow that was under way when the app stopped, unless it went through. */
 	async function resumable(): Promise<null | "on" | "off"> {
-		const account = [...holders.values()].at(-1);
+		const account = holder();
 		if (!account || switching) return null;
+		// Another phone turned it off: `sendOn` ends that, not a switch.
+		if (protectionState.saidOff(scopeOf(account))) return null;
 		const flow = (await marked(account).get())?.flow ?? null;
 		const now = protectionState.peek(scopeOf(account));
 		if (flow === null || flow !== (now === "protected" ? "on" : "off"))
@@ -329,6 +400,13 @@ export function createLifecycle() {
 		turnOn,
 		turnOff,
 		resumable,
+		turnedOffElsewhere() {
+			const account = holder();
+			return account && elsewhere?.scope === scopeOf(account)
+				? { unsent: elsewhere.unsent }
+				: null;
+		},
+		sendOn,
 		async exportData() {
 			const outcome = await theStore()?.read({
 				route: ["phone", "export"],
@@ -347,20 +425,28 @@ export function createLifecycle() {
 		status: () =>
 			session?.open.drive.status() ?? {
 				sync: "locked",
-				issues: 0,
+				issues: left?.issues ?? 0,
 				lastSyncedAt: null,
 				clock: "ok",
 			},
-		issues: async () => (await theStore()?.issues()) ?? [],
+		issues: async () =>
+			(await theStore()?.issues()) ?? (await leftOvers())?.issues() ?? [],
 		async retry(id) {
-			const outcome = await theStore()?.retry(id);
-			if (!outcome) return failed("locked");
-			await session?.open.drive.recount();
-			return answered(outcome);
+			const list = theStore() ?? (await leftOvers());
+			if (!list) return failed("locked");
+			try {
+				return answered(await list.retry(id));
+			} catch (error) {
+				return heavy().resultOf(error);
+			} finally {
+				await session?.open.drive.recount();
+				await count();
+			}
 		},
 		async discard(id) {
-			await theStore()?.discard(id);
+			await (theStore() ?? (await leftOvers()))?.discard(id);
 			await session?.open.drive.recount();
+			await count();
 		},
 		subscribe(listener) {
 			listeners.add(listener);

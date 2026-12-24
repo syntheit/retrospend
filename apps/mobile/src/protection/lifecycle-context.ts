@@ -23,6 +23,22 @@ export interface ProtectionLifecycle {
 		signal: AbortSignal,
 	): Promise<TurnResult>;
 	resumable(): Promise<null | "on" | "off">;
+	/**
+	 * The server says protection was turned off on another phone. Nothing
+	 * follows from that until the person confirms it here (`sendOn`): until then
+	 * the account stays protected on this phone and keeps everything. `unsent`:
+	 * the person's own changes only this phone has.
+	 */
+	turnedOffElsewhere(): { unsent: number } | null;
+	/**
+	 * The person confirmed it with the password: sends the changes only this
+	 * phone has, and the account is an ordinary one here. What the server
+	 * refuses is among `issues`. Called again, it goes on where it stopped.
+	 */
+	sendOn(
+		onProgress: (p: Progress) => void,
+		signal: AbortSignal,
+	): Promise<TurnResult>;
 	/** A readable copy, made on the phone. */
 	exportData(): Promise<{ uri: string }>;
 	status(): {

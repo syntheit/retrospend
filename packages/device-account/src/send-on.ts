@@ -10,12 +10,16 @@
 // listed with its input, and so is a later one about the same thing: it is held
 // with the first, never sent alone.
 //
+// It is listed as it was sent, in the server's words, because the ledger that
+// explained the phone's own is gone by the time the person decides.
+//
 // What the phone did by itself (`job`: posting, closing, freezing) is not sent:
 // the server does that work again for an account it can read.
 import { callOn, type RetrospendClient } from "@retrospend/api-client";
 import { contract } from "@retrospend/api-contract";
 import {
 	type Entry,
+	type KeptIssue,
 	openActionLog,
 	type Settled,
 } from "@retrospend/device-sync/action-log";
@@ -34,6 +38,7 @@ export interface SendOnParts {
 	now(): number;
 	newName(): string;
 	onProgress(done: number, total: number): void;
+	signal?: AbortSignal;
 }
 
 type Json = Record<string, unknown>;
@@ -124,77 +129,189 @@ const isNoAnswer = (status: number | undefined, code: string | undefined) =>
 	code === "protected_account" ||
 	code === "idempotency_in_progress";
 
-/**
- * Sends what waits. Rejects at the first call that gets no answer, and when the
- * server says the account is protected after all; what was settled until then
- * stays settled, and another run goes on from there.
- */
-export async function sendOn(parts: SendOnParts): Promise<void> {
+/** The refusal of an action that builds on a refused one. */
+const HELD: Refusal = { code: "held", status: 424 };
+
+/** Changes of the person's own that only this phone has: not sent, or refused and undecided. One that cannot be read counts. */
+export async function countToSend(actions: DurableStore): Promise<number> {
+	let count = 0;
+	for (const key of await actions.keys("action:")) {
+		const value = await actions.get(key);
+		const entry = value && (JSON.parse(value) as Partial<Entry>);
+		if (!entry || (entry.action && !entry.action.job && !entry.sentAt)) count++;
+	}
+	for (const key of await actions.keys("issue:")) {
+		const value = await actions.get(key);
+		if (!value || (JSON.parse(value) as KeptIssue).kind === "refused") count++;
+	}
+	return count;
+}
+
+export async function openSendOn(parts: SendOnParts) {
 	const { api, timed, actions, now } = parts;
 	const log = await openActionLog(actions, now, parts.newName);
-	const words = new Map<string, string>();
-	const held = new Set<string>();
-	const heldKeys = new Set<string>();
-	// What an earlier run settled.
-	for (const { outcome, sentOutcome } of log.entries.values())
-		learn(words, answerOf(outcome), answerOf(sentOutcome));
-	const hold = (entry: Entry) => {
-		heldKeys.add(entry.action.key);
-		for (const id of rowsOf(entry)) held.add(id);
-	};
-	for (const { kind, entry } of log.issues.values())
-		if (kind === "refused" && entry) hold(entry);
+	const refused = () =>
+		[...log.issues.values()].flatMap((i) => (i.kind === "refused" ? [i] : []));
 
-	const settle = (settled: Settled) =>
-		log.settle(
-			{ id: "", base: 0, wrote: {}, settles: [settled], undo: [] },
-			now(),
-		);
-	const list = (entry: Entry, error: Refusal) => {
-		hold(entry);
-		const { action } = entry;
-		return settle({
-			key: action.key,
-			issue: { id: action.key, kind: "refused", action, error, entry },
-		});
-	};
-
-	const waiting = log.pending();
-	for (const [i, entry] of waiting.entries()) {
-		parts.onProgress(i, waiting.length);
-		const { key, route, job } = entry.action;
-		// Or listed by a run that stopped before it could mark the action.
-		if (job || log.issues.get(key)?.kind === "refused") {
-			await settle({ key });
-			continue;
-		}
-		const isHeld =
-			(entry.undoes && heldKeys.has(entry.undoes.key)) ||
-			[...texts(entry.action.input)].some((text) => held.has(text));
-		if (isHeld) {
-			await list(entry, { code: "held", status: 424 });
-			continue;
-		}
+	/** Makes the call. A refusal is answered; no answer rejects. */
+	async function send(
+		{ route, key }: Pick<Entry["action"], "route" | "key">,
+		input: unknown,
+	): Promise<Outcome> {
 		try {
 			const value = await timed((o) =>
-				callOn(api)(route, inTheirWords(words, callOf(entry)), {
+				callOn(api)(route, input, {
 					...o,
+					...(parts.signal && { signal: parts.signal }),
 					context: { idempotencyKey: key },
 				}),
 			);
-			learn(words, answerOf(entry.outcome), value);
-			await settle({ key, outcome: { ok: true, value } });
+			return { ok: true, value };
 		} catch (error) {
 			const { status, code, data } = (error ?? {}) as Partial<Refusal>;
 			if (isNoAnswer(status, code)) throw error;
-			if (ALREADY.has(code ?? ""))
-				await settle({ key, outcome: entry.outcome });
-			else
-				await list(entry, {
+			return {
+				ok: false,
+				error: {
 					code: code ?? "refused",
 					status: status as number,
 					...(data !== undefined && { data }),
-				});
+				},
+			};
 		}
+	}
+
+	/**
+	 * Sends what waits. Rejects at the first call that gets no answer, and when
+	 * the server says the account is protected after all; what was settled until
+	 * then stays settled, and another run goes on from there.
+	 */
+	async function sendAll(): Promise<void> {
+		const words = new Map<string, string>();
+		const held = new Set<string>();
+		const heldKeys = new Set<string>();
+		// What an earlier run settled.
+		for (const { outcome, sentOutcome } of log.entries.values())
+			learn(words, answerOf(outcome), answerOf(sentOutcome));
+		const hold = (entry: Entry) => {
+			heldKeys.add(entry.action.key);
+			for (const id of rowsOf(entry)) held.add(id);
+		};
+		for (const { entry } of refused()) if (entry) hold(entry);
+
+		const settle = (settled: Settled) =>
+			log.settle(
+				{ id: "", base: 0, wrote: {}, settles: [settled], undo: [] },
+				now(),
+			);
+		const waiting = log.pending();
+		for (const [i, entry] of waiting.entries()) {
+			if (parts.signal?.aborted)
+				throw Object.assign(new Error("stopped"), { name: "AbortError" });
+			parts.onProgress(i, waiting.length);
+			const { action } = entry;
+			const { key } = action;
+			// Or listed by a run that stopped before it could mark the action.
+			if (action.job || log.issues.get(key)?.kind === "refused") {
+				await settle({ key });
+				continue;
+			}
+			const input = inTheirWords(words, callOf(entry));
+			const isHeld =
+				(entry.undoes && heldKeys.has(entry.undoes.key)) ||
+				[...texts(action.input)].some((text) => held.has(text));
+			const outcome: Outcome = isHeld
+				? { ok: false, error: HELD }
+				: await send(action, input);
+			if (outcome.ok) {
+				learn(words, answerOf(entry.outcome), outcome.value);
+				await settle({ key, outcome });
+			} else if (ALREADY.has(outcome.error.code))
+				await settle({ key, outcome: entry.outcome });
+			else {
+				hold(entry);
+				await settle({
+					key,
+					issue: {
+						id: key,
+						kind: "refused",
+						// The server keeps its answer to the old key.
+						action: { ...action, input, key: parts.newName() },
+						error: outcome.error,
+						entry,
+					},
+				});
+			}
+		}
+		parts.onProgress(waiting.length, waiting.length);
+	}
+
+	/** The refused action this one was held with, while it is undecided. */
+	const holderOf = (issue: KeptIssue) => {
+		const { entry } = issue;
+		if (!entry) return undefined;
+		const used = new Set(texts(entry.action.input));
+		return refused().find(
+			(other) =>
+				other.entry &&
+				other.entry.n < entry.n &&
+				(entry.undoes?.key === other.entry.action.key ||
+					rowsOf(other.entry).some((id) => used.has(id))),
+		);
+	};
+
+	return {
+		sendAll,
+		issues: refused,
+		/** Sends a refused action once more. One that builds on another waits for that one. */
+		async retry(id: string): Promise<Outcome> {
+			const issue = refused().find((i) => i.id === id);
+			if (!issue)
+				return { ok: false, error: { code: "not_found", status: 404 } };
+			if (holderOf(issue)) return { ok: false, error: HELD };
+			const { action, entry } = issue as KeptIssue & {
+				action: Entry["action"];
+			};
+			const outcome = await send(action, action.input);
+			if (!outcome.ok && !ALREADY.has(outcome.error.code)) {
+				await log.list({
+					...issue,
+					action: { ...action, key: parts.newName() },
+					error: outcome.error,
+				});
+				return outcome;
+			}
+			// What was held with it names it as this phone did.
+			const words = new Map<string, string>();
+			if (outcome.ok) learn(words, answerOf(entry?.outcome), outcome.value);
+			for (const other of refused())
+				if (other.id !== id)
+					await log.list({
+						...other,
+						action: {
+							...other.action,
+							input: inTheirWords(words, other.action.input),
+						},
+					});
+			await log.dropIssue(id);
+			return { ok: true, value: null };
+		},
+		discard: (id: string): Promise<void> => log.dropIssue(id),
+	};
+}
+export type SendOn = Awaited<ReturnType<typeof openSendOn>>;
+
+/**
+ * What stays when the rest of the protected account goes: the refused changes
+ * the person has not decided about.
+ */
+export async function dropAllButRefused(actions: DurableStore): Promise<void> {
+	for (const key of await actions.keys("")) {
+		if (key.startsWith("issue:")) {
+			const value = await actions.get(key);
+			if (value && (JSON.parse(value) as KeptIssue).kind === "refused")
+				continue;
+		}
+		await actions.delete(key);
 	}
 }

@@ -47,6 +47,8 @@ export function createProtectionState(
 	const known = new Map<string, Protection>();
 	/** When the server last answered this run of the app as this account. */
 	const heardAt = new Map<string, number>();
+	/** Protected accounts the server last said are not. */
+	const saidOff = new Set<string>();
 	const listeners = new Set<() => void>();
 	const inTurn = serial();
 
@@ -57,6 +59,14 @@ export function createProtectionState(
 			for (const tell of [...listeners]) tell();
 		}
 		return value;
+	}
+
+	/** Notes what the server said of an account this phone holds as protected. */
+	function said(scope: string, off: boolean): void {
+		if (saidOff.has(scope) === off) return;
+		if (off) saidOff.add(scope);
+		else saidOff.delete(scope);
+		for (const tell of [...listeners]) tell();
 	}
 
 	/** What was kept, with the item's text; a keystore that cannot be read throws. */
@@ -89,6 +99,7 @@ export function createProtectionState(
 				heardAt.set(scope, Date.now());
 				if (me.protection !== undefined && isProtected(me.protection)) {
 					settle(scope, "protected");
+					said(scope, false);
 					// Not saved means asked again next time; this run already knows.
 					await store.setItemAsync(itemOf(scope), "ON").catch(() => undefined);
 					return "protected";
@@ -100,18 +111,29 @@ export function createProtectionState(
 					// ON may be written there: an OFF that cannot be checked is no answer.
 					return settle(scope, "unknown");
 				}
-				if (before !== null && isProtected(before))
-					return settle(scope, "protected");
+				if (before !== null && isProtected(before)) {
+					settle(scope, "protected");
+					if (me.protection !== undefined) said(scope, true);
+					return "protected";
+				}
 				if (before === null)
 					await store.setItemAsync(itemOf(scope), "OFF").catch(() => undefined);
 				return settle(scope, "unprotected");
 			}),
 
-		/** The one way ON is cleared: for the flow in which this phone itself turned protection off. */
+		/**
+		 * Whether the server says OFF of an account that is protected here. It
+		 * decides nothing: the person confirms it on this phone, or nothing
+		 * changes (lifecycle.ts `sendOn`).
+		 */
+		saidOff: (scope: string): boolean => saidOff.has(scope),
+
+		/** The one way ON is cleared: this phone itself turned protection off, or the person confirmed here that another one did. */
 		turnedOff: (scope: string): Promise<void> =>
 			inTurn(async () => {
 				await store.setItemAsync(itemOf(scope), "OFF");
 				settle(scope, "unprotected");
+				said(scope, false);
 			}),
 
 		/**

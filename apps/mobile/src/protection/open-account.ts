@@ -7,9 +7,14 @@ import {
 	type AccountHost,
 	accountHost,
 	cachePart,
+	countToSend,
 	type Drive,
+	dropAllButRefused,
 	durablePart,
 	markerOf,
+	openSendOn,
+	resultOf,
+	type SendOn,
 	type SwitchParts,
 	serverClock,
 	startDrive,
@@ -18,6 +23,7 @@ import {
 	turnOff,
 	turnOn,
 } from "@retrospend/device-account";
+import type { TurnResult } from "@retrospend/device-account/turn";
 import {
 	type CacheStore,
 	confirmedIn,
@@ -25,9 +31,10 @@ import {
 	openProtectedStore,
 	type ProtectedStore,
 } from "@retrospend/device-sync";
-import { countUnsent, dropActions } from "@retrospend/device-sync/action-log";
+import { countUnsent } from "@retrospend/device-sync/action-log";
 import * as Crypto from "expo-crypto";
 import { getCalendars } from "expo-localization";
+import { createAccountApi } from "@/auth/account-api";
 import { withTimeout } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
 import { newClientId } from "@/data/ids";
@@ -38,6 +45,7 @@ import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
 import { clearPlainCopies } from "./plain-copies";
 import { raiseReminders } from "./reminders";
+import { protectionState } from "./state";
 
 export interface OpenedAccount {
 	baseUrl: string;
@@ -163,9 +171,9 @@ export async function openAccount(
 	};
 }
 
-/** Protection was turned off: the actions, the marks and the rows go, and the server reminds again. */
+/** Protection was turned off: the actions, the marks and the rows go, and the server reminds again. A change the server refused stays until the person decides. */
 export async function forgetAccount(account: OpenedAccount): Promise<void> {
-	await dropActions(actionsOf(account), { all: true });
+	await dropAllButRefused(actionsOf(account));
 	const rows = rowsOf(account);
 	await rows.commit(
 		(await rows.entries("")).map(([key]): [string, null] => [key, null]),
@@ -218,3 +226,57 @@ export const switchOff = (
 		store,
 		confirmed: () => confirmedIn(host, cache),
 	});
+
+export { resultOf };
+
+// ── Protection was turned off on another phone ──────────────────────────────
+
+/** The person's own changes that only this phone has. */
+export const unsentOf = (account: OpenedAccount): Promise<number> =>
+	countToSend(actionsOf(account));
+
+/** The list of changes as the server is told of them, through `api`. */
+export const listOf = (
+	account: OpenedAccount,
+	api: RetrospendClient,
+	asked: Partial<Pick<SwitchParts, "onProgress" | "signal">> = {},
+): Promise<SendOn> =>
+	openSendOn({
+		api,
+		timed,
+		actions: actionsOf(account),
+		now: Date.now,
+		newName: newClientId,
+		onProgress: (done, total) =>
+			asked.onProgress?.({ step: "sending", done, total }),
+		...(asked.signal && { signal: asked.signal }),
+	});
+
+/**
+ * Sends them, now that the person confirmed it. The server is asked once more
+ * first; it saying ON again, then or to any of the calls, ends this with the
+ * account protected and the rest unsent.
+ */
+export async function sendList(
+	account: OpenedAccount,
+	asked: Pick<SwitchParts, "onProgress" | "signal">,
+): Promise<TurnResult> {
+	const { baseUrl, userId } = account;
+	const scope = accountScope(baseUrl, userId);
+	const api = createAccountApi({
+		baseUrl,
+		meId: () => userId,
+		protection: async () => "protected",
+		confirmedOff: true,
+	});
+	try {
+		await api.platform.me(undefined, { signal: asked.signal });
+		if (protectionState.saidOff(scope))
+			await (await listOf(account, api, asked)).sendAll();
+	} catch (error) {
+		if (protectionState.saidOff(scope)) return resultOf(error);
+	}
+	return protectionState.saidOff(scope)
+		? { ok: true }
+		: { ok: false, reason: "changed" };
+}

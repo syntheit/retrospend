@@ -4,7 +4,9 @@ export type TurnOnStep =
 	| "reading"
 	| "sealing"
 	| "verifying"
-	| "finishing";
+	| "finishing"
+	/** Changes this phone still had, after protection was turned off elsewhere. */
+	| "sending";
 
 export interface Progress {
 	step: TurnOnStep;

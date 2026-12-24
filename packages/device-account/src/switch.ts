@@ -66,7 +66,7 @@ const REASONS: Readonly<Record<string, Refused["reason"]>> = {
 };
 
 /** What a failure means to the person. */
-function resultOf(error: unknown): Refused {
+export function resultOf(error: unknown): Refused {
 	if (error instanceof Stop) return error.result;
 	const { status, code, name } = (error ?? {}) as {
 		status?: number;

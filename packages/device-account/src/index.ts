@@ -15,9 +15,16 @@ export {
 } from "./host";
 export type { CurrentKeys } from "./keys";
 export { NOT_COMPARED, personalReads, type Read } from "./reads";
+export {
+	countToSend,
+	dropAllButRefused,
+	openSendOn,
+	type SendOn,
+} from "./send-on";
 export { serverClock, trustedTime } from "./server-clock";
 export {
 	dropStaged,
+	resultOf,
 	type SwitchParts,
 	turnOff,
 	turnOn,
