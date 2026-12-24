@@ -129,5 +129,11 @@
 	"toast": {
 		"keysSaved": "Keys saved",
 		"newKeySaved": "New recovery key saved"
+	},
+	"unlock": {
+		"title": "Unlock Retrospend",
+		"submit": "Unlock",
+		"unlocking": "Unlocking",
+		"useRecoveryKey": "Use recovery key"
 	}
 }

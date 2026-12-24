@@ -95,6 +95,10 @@ export async function getMe(
 		createdAt: createdAt.toISOString(),
 		twoFactorEnabled: user.twoFactorEnabled ?? false,
 		canInvite: await isAllowAllUsersToGenerateInvitesEnabled(),
+		// The app's own sessions only: a token learns nothing new about the account.
+		...((principal.kind === "web" || principal.kind === "mobile") && {
+			protection: principal.protected ? ("ON" as const) : ("OFF" as const),
+		}),
 		principal: {
 			kind: principal.kind,
 			scopes: principal.scopes,

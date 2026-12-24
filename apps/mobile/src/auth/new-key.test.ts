@@ -47,6 +47,7 @@ const KDF = {
 	memoryKiB: MASTER.memoryKiB,
 	passes: MASTER.passes,
 };
+const KEY_ID = "00112233445566778899aabbccddeeff";
 const AUTH = toBase64Url(fromHex(MASTER.authKey));
 
 const refusal = (status: number, code?: string) =>
@@ -54,7 +55,9 @@ const refusal = (status: number, code?: string) =>
 
 type Sent = { currentAuthKey: string; wrappedRecoveryKey: string };
 
-function rig(over: { store?: boolean; hang?: "commit" } = {}) {
+function rig(
+	over: { store?: boolean; hang?: "commit"; adopt?: jest.Mock } = {},
+) {
 	let wrap: Uint8Array = new Uint8Array(SYMMETRIC_WRAP_BYTES).fill(7);
 	const pair = real.boxKeypair();
 	const hung = { commit: 0 };
@@ -62,6 +65,7 @@ function rig(over: { store?: boolean; hang?: "commit" } = {}) {
 	const openKeys = jest.fn(async (body: { authKey: string }, _o?: unknown) => {
 		if (body.authKey !== AUTH) throw refusal(400, "wrong_password");
 		return {
+			createdAt: "2026-11-19T10:00:00Z",
 			version: 4,
 			kdf: KDF,
 			publicKey: toBase64Url(pair.publicKey),
@@ -86,6 +90,11 @@ function rig(over: { store?: boolean; hang?: "commit" } = {}) {
 						wrapKey(real, AK, "private-key", USER, pair.privateKey),
 					),
 				},
+				{
+					role: "collection-key",
+					targetId: KEY_ID,
+					wrapped: toBase64Url(wrapKey(real, AK, "collection-key", KEY_ID, AK)),
+				},
 			],
 			recoveryWrapDigest: toBase64Url(recoveryWrapDigest(real, wrap)),
 		};
@@ -103,6 +112,7 @@ function rig(over: { store?: boolean; hang?: "commit" } = {}) {
 			api: { keys, openKeys, newRecoveryKey } as never,
 			userId: USER,
 			newKey: () => "idem-1",
+			adopt: over.adopt,
 		},
 		{ primitives: async () => real, paint: async () => {} },
 	);
@@ -134,6 +144,15 @@ describe("phone Make new key", () => {
 		expect(wire).not.toContain(draft.keyText);
 		// One open to make the key, one to read it back.
 		expect(r.openKeys).toHaveBeenCalledTimes(2);
+	});
+
+	it("P07: gives the phone's key holder the keys the password opened", async () => {
+		const adopt = jest.fn(
+			async (_keys: { accountKey: Uint8Array }) => undefined,
+		);
+		await rig({ adopt }).made.makeKey(MASTER.password);
+		expect(adopt).toHaveBeenCalledTimes(1);
+		expect(adopt.mock.calls[0]?.[0].accountKey).toEqual(AK);
 	});
 
 	it("says a wrong password as wrongPassword and sends nothing", async () => {

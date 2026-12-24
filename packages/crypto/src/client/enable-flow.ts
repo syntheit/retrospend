@@ -25,6 +25,7 @@ import {
 	KeyFlowError,
 	mayHaveCommitted,
 } from "./flow";
+import type { AdoptKeys } from "./open-keys";
 
 /** The enable route's body: the prepared body plus the person's proof. */
 export type EnableRequest = EnableBody & {
@@ -74,6 +75,8 @@ export interface EnablePorts extends Pick<FlowPorts, "primitives" | "paint"> {
 	record: KeyedRecord;
 	/** A new Idempotency-Key for each send. */
 	newKey(): string;
+	/** The device's key holder, when it has one: it gets the keys once they read back. */
+	adopt?: AdoptKeys;
 }
 
 /** Where a draft stands with the server. */
@@ -213,7 +216,7 @@ export function createEnableCallbacks(
 	 * keys" nor "could not ask", is `readBackFailed`; an answer that never came
 	 * (`unavailable`, `serverError`, `rateLimited`) is thrown as it is, so it can be asked again.
 	 */
-	async function readBack(held: Held): Promise<"match" | "absent"> {
+	async function readBack(held: Held): Promise<{ answer: unknown } | "absent"> {
 		let answer: unknown;
 		try {
 			answer = await ports.open({ authKey: held.prepared.body.authKey });
@@ -228,7 +231,7 @@ export function createEnableCallbacks(
 		} catch {
 			throw new KeyFlowError("readBackFailed");
 		}
-		return "match";
+		return { answer };
 	}
 
 	/** The server holds the keys: remember it on this device, then read them back. */
@@ -242,8 +245,13 @@ export function createEnableCallbacks(
 			held.recorded = true;
 		}
 		// Keys that are gone after the server accepted them are not ours.
-		if ((await readBack(held)) === "absent")
-			throw new KeyFlowError("readBackFailed");
+		const read = await readBack(held);
+		if (read === "absent") throw new KeyFlowError("readBackFailed");
+		try {
+			await ports.adopt?.(held.prepared.openKeys(read.answer));
+		} catch {
+			// The keys are saved and checked; an empty holder asks for the password.
+		}
 	}
 
 	return {
@@ -284,7 +292,7 @@ export function createEnableCallbacks(
 			try {
 				if (held.phase === "unknown") {
 					// The last send may have committed: look before sending anything.
-					if ((await readBack(held)) === "match") held.phase = "stored";
+					if ((await readBack(held)) !== "absent") held.phase = "stored";
 					else {
 						held.idempotencyKey = ports.newKey();
 						held.phase = "unsent";

@@ -1,0 +1,454 @@
+// The phone's keys over a map for the keystore (a new slot over the same map
+// is an app restart) and a small keys server holding a real key set, made by
+// the shared enable step with the floor's Argon2id parameters. Jest cannot load
+// the native module, so react-native-libsodium is libsodium.js (same API).
+import {
+	ARGON2_FLOOR,
+	openRecord,
+	type Primitives,
+	sealRecord,
+	toBase64Url,
+	toHex,
+} from "@retrospend/crypto";
+import {
+	type AccountKeys,
+	type EnableBody,
+	type KeyFlowError,
+	type PasswordUnlock,
+	prepareEnable,
+	signInSecretFor,
+} from "@retrospend/crypto/client";
+import { loadWebSodium } from "@retrospend/crypto/web";
+
+jest.mock("@retrospend/api-contract", () =>
+	jest.requireActual(
+		"../../../../packages/api-contract/src/account/password-rules",
+	),
+);
+jest.mock("@/lib/secure-store", () => ({ secureStore: {} }));
+
+type Module = typeof import("./key-holder");
+let h: Module;
+let real: Primitives;
+let p: Primitives;
+const argon2id = jest.fn();
+let body: EnableBody;
+
+jest.setTimeout(120_000);
+
+const ANA = { baseUrl: "https://money.example.test", userId: "u-ana" };
+const BO = { baseUrl: "https://money.example.test", userId: "u-bo" };
+const PASSWORD = "Old passphrase 1";
+const MADE = "2026-12-24T10:00:00.000Z";
+const MADE_AGAIN = "2026-12-25T10:00:00.000Z";
+
+beforeAll(async () => {
+	const sodium = await loadWebSodium();
+	jest.doMock("react-native-libsodium", () => ({ ...sodium }));
+	h = require("./key-holder") as Module;
+	real = await require("@/crypto/native").getPrimitives();
+	argon2id.mockImplementation(real.argon2id);
+	p = { ...real, argon2id: argon2id as unknown as Primitives["argon2id"] };
+	const made = await prepareEnable(
+		{ primitives: async () => p },
+		{ userId: ANA.userId, password: PASSWORD },
+		{ params: ARGON2_FLOOR },
+	);
+	body = made.body;
+	made.wipe();
+});
+beforeEach(() => {
+	argon2id.mockClear();
+});
+
+const refusal = (status: number, code: string) =>
+	Object.assign(new Error("x"), { status, code });
+
+/** The keys routes: what the account's key set answers. */
+function server() {
+	const at = { createdAt: MADE, gone: false, publicKey: body.publicKey };
+	const keys = jest.fn(async () => {
+		if (at.gone) throw refusal(404, "not_found");
+		return { createdAt: at.createdAt, version: 1, kdf: body.kdf };
+	});
+	const openKeys = jest.fn(async ({ authKey }: { authKey: string }) => {
+		if (authKey !== body.authKey) throw refusal(400, "wrong_password");
+		return {
+			createdAt: at.createdAt,
+			version: 1,
+			kdf: body.kdf,
+			publicKey: at.publicKey,
+			wraps: body.wraps.filter((w) => w.role !== "ak-recovery"),
+		};
+	});
+	return { at, keys, openKeys, api: { keys, openKeys } as never };
+}
+
+/** One phone: its keystore, and a slot per app start. */
+function phone() {
+	const items = new Map<string, string>();
+	const fail = { read: false, write: false };
+	const store = {
+		getItemAsync: jest.fn(async (k: string) => {
+			if (fail.read) throw new Error("User interaction is not allowed");
+			return items.get(k) ?? null;
+		}),
+		setItemAsync: async (k: string, v: string) => {
+			if (fail.write) throw new Error("full");
+			items.set(k, v);
+		},
+		deleteItemAsync: async (k: string) => {
+			items.delete(k);
+		},
+	};
+	const start = () =>
+		new h.KeySlot({
+			store,
+			primitives: async () => p,
+			paint: async () => undefined,
+		});
+	return { items, fail, store, start };
+}
+
+/** A phone whose app is signed in as Ana and holds her keys. */
+async function unlocked() {
+	const ph = phone();
+	const s = server();
+	const slot = ph.start();
+	await slot.keepOnly(h.idOf(ANA));
+	const ana = h.keyHolderFor(ANA, slot);
+	await ana.unlock(PASSWORD, s.api);
+	return { ...ph, s, slot, ana };
+}
+
+const CTX = {
+	userId: ANA.userId,
+	collectionId: "c1",
+	entity: 1,
+	recordId: "r1",
+	version: 1,
+};
+const zeroed = (bytes: Uint8Array) => bytes.every((b) => b === 0);
+
+describe("P06: the keys after a restart", () => {
+	it("a record sealed before the app stopped opens after it starts, with no password and no server", async () => {
+		const { ana, start, s } = await unlocked();
+		const keys = ana.current();
+		if (!keys) throw new Error("no keys");
+		const sealed = sealRecord(p, keys.sealKey(), CTX, 1, { title: "Coffee" });
+		argon2id.mockClear();
+		s.keys.mockClear();
+		s.openKeys.mockClear();
+
+		const again = h.keyHolderFor(ANA, start());
+		expect(again.status()).toBe("unread");
+		expect(again.current()).toBeNull();
+		expect(await again.load()).toBe("ready");
+		const now = again.current();
+		if (!now) throw new Error("no keys");
+		expect(openRecord(p, now.findKey, CTX, sealed).record).toEqual({
+			title: "Coffee",
+		});
+		expect(toHex(now.accountKey())).toBe(toHex(keys.accountKey()));
+		expect(argon2id).not.toHaveBeenCalled();
+		expect(s.keys).not.toHaveBeenCalled();
+		expect(s.openKeys).not.toHaveBeenCalled();
+	});
+
+	it("finds a key by its id and nothing for an id it does not hold", async () => {
+		const { ana } = await unlocked();
+		const keys = ana.current();
+		const seal = keys?.sealKey();
+		expect(toHex(seal?.keyId ?? new Uint8Array())).toBe(
+			body.wraps.find((w) => w.role === "collection-key")?.targetId,
+		);
+		expect(keys?.findKey(seal?.keyId.slice() ?? new Uint8Array())).toBe(
+			seal?.key,
+		);
+		expect(keys?.findKey(new Uint8Array(16))).toBeUndefined();
+	});
+
+	it("tells keys that cannot be read now from keys that are not here, and keeps them", async () => {
+		const { fail, start, items } = await unlocked();
+		const again = h.keyHolderFor(ANA, start());
+		fail.read = true;
+		expect(await again.load()).toBe("unreadable");
+		expect(items.size).toBe(1);
+		fail.read = false;
+		expect(await again.load()).toBe("ready");
+		expect(await h.keyHolderFor(ANA, phone().start()).load()).toBe("none");
+	});
+
+	it("reads an item it did not write as no keys", async () => {
+		const { items, start } = await unlocked();
+		const [name, text] = [...items][0] as [string, string];
+		const good = JSON.parse(text);
+		for (const bad of [
+			"{",
+			"null",
+			JSON.stringify({ ...good, v: 2 }),
+			JSON.stringify({ ...good, accountKey: "AAAA" }),
+			JSON.stringify({ ...good, collectionKeys: [] }),
+			JSON.stringify({
+				...good,
+				collectionKeys: [["abcd", good.collectionKeys[0][1]]],
+			}),
+		]) {
+			items.set(name, bad);
+			expect(await h.keyHolderFor(ANA, start()).load()).toBe("none");
+		}
+	});
+
+	it("names no account in the keystore", async () => {
+		const { items } = await unlocked();
+		expect(JSON.stringify([...items])).not.toContain(ANA.userId);
+		expect(JSON.stringify([...items])).not.toContain("money.example");
+	});
+
+	it("keeps the keys for this run when they cannot be stored, and leaves no older set behind", async () => {
+		const { ana, fail, items, s, start } = await unlocked();
+		fail.write = true;
+		await ana.unlock(PASSWORD, s.api);
+		expect(ana.status()).toBe("ready");
+		expect(items.size).toBe(0);
+		expect(await h.keyHolderFor(ANA, start()).load()).toBe("none");
+	});
+});
+
+describe("P07: opening the keys with the password", () => {
+	it("costs one Argon2id run and one counted try, and tells who listens", async () => {
+		const ph = phone();
+		const s = server();
+		const slot = ph.start();
+		await slot.keepOnly(h.idOf(ANA));
+		const ana = h.keyHolderFor(ANA, slot);
+		expect(await ana.load()).toBe("none");
+		const tell = jest.fn();
+		ana.subscribe(tell);
+		await ana.unlock(PASSWORD, s.api);
+		expect(ana.status()).toBe("ready");
+		expect(tell).toHaveBeenCalled();
+		expect(argon2id).toHaveBeenCalledTimes(1);
+		expect(s.openKeys).toHaveBeenCalledTimes(1);
+	});
+
+	it("a wrong password says so and keeps nothing", async () => {
+		const ph = phone();
+		const slot = ph.start();
+		await slot.keepOnly(h.idOf(ANA));
+		const ana = h.keyHolderFor(ANA, slot);
+		await ana.load();
+		await expect(ana.unlock("Wrong 1", server().api)).rejects.toMatchObject({
+			code: "wrongPassword",
+		});
+		expect(ana.status()).toBe("none");
+		expect(ph.items.size).toBe(0);
+	});
+
+	it("a public key that does not match the private key is refused", async () => {
+		const ph = phone();
+		const s = server();
+		s.at.publicKey = toBase64Url(real.boxKeypair().publicKey);
+		const slot = ph.start();
+		await slot.keepOnly(h.idOf(ANA));
+		const ana = h.keyHolderFor(ANA, slot);
+		const refused = await ana
+			.unlock(PASSWORD, s.api)
+			.catch((e: unknown) => (e as KeyFlowError).code);
+		expect(refused).toBe("malformed");
+		expect(ana.current()).toBeNull();
+		expect(ph.items.size).toBe(0);
+	});
+
+	it("a finished sign-in fills it from its own derivation: one run in all, and the derivation is wiped", async () => {
+		const ph = phone();
+		const s = server();
+		const slot = ph.start();
+		await slot.keepOnly(null);
+		const kept: PasswordUnlock[] = [];
+		const secret = await signInSecretFor(
+			{
+				primitives: async () => p,
+				lookup: async () => ({ body: { kdf: body.kdf } }),
+				lookupRoute: "prelogin",
+				record: { has: async () => false, set: async () => undefined },
+			},
+			PASSWORD,
+			(u) => kept.push(u),
+		);
+		expect(secret).toBe(body.authKey);
+		const unlock = kept[0] as PasswordUnlock;
+		await slot.openAtSignIn(ANA, unlock, s.api);
+		expect(h.keyHolderFor(ANA, slot).status()).toBe("ready");
+		expect(argon2id).toHaveBeenCalledTimes(1);
+		expect(zeroed(unlock.wrapKey)).toBe(true);
+	});
+
+	it("a sign-in whose keys cannot be opened still stands, and its derivation is wiped", async () => {
+		const slot = phone().start();
+		const unlock: PasswordUnlock = {
+			secret: "wrong",
+			wrapKey: new Uint8Array(32).fill(7),
+			kdf: body.kdf,
+			wipe() {
+				this.wrapKey.fill(0);
+			},
+		};
+		await expect(
+			slot.openAtSignIn(ANA, unlock, server().api),
+		).resolves.toBeUndefined();
+		expect(h.keyHolderFor(ANA, slot).current()).toBeNull();
+		expect(zeroed(unlock.wrapKey)).toBe(true);
+	});
+});
+
+describe("P08: the keys go with the session", () => {
+	it("nobody signed in (a sign-out, a session the server ended, a reinstall) leaves none in memory or in the keystore", async () => {
+		const { ana, slot, items, start } = await unlocked();
+		const keys = ana.current();
+		const accountKey = keys?.accountKey() as Uint8Array;
+		const sealKey = keys?.sealKey().key as Uint8Array;
+		const tell = jest.fn();
+		ana.subscribe(tell);
+		const swept = slot.keepOnly(null);
+		// Gone from memory at once, whatever the keystore takes.
+		expect(ana.current()).toBeNull();
+		await swept;
+		expect(zeroed(accountKey)).toBe(true);
+		expect(zeroed(sealKey)).toBe(true);
+		expect(ana.current()).toBeNull();
+		expect(ana.status()).not.toBe("ready");
+		expect(tell).toHaveBeenCalled();
+		expect(items.size).toBe(0);
+
+		// The Keychain outlives an uninstall: a first start that is signed out
+		// finds the earlier install's keys and removes them.
+		const left = await unlocked();
+		await left.start().keepOnly(null);
+		expect(left.items.size).toBe(0);
+		expect(await h.keyHolderFor(ANA, start()).load()).toBe("none");
+	});
+
+	it("another account signing in removes the first one's, and never reads them", async () => {
+		const { slot, items, start, ana } = await unlocked();
+		expect(await h.keyHolderFor(BO, start()).load()).toBe("none");
+		// A look for another account (a late background task) removes nothing.
+		expect(items.size).toBe(1);
+		await slot.keepOnly(h.idOf(BO));
+		expect(items.size).toBe(0);
+		expect(ana.current()).toBeNull();
+		const sameIdElsewhere = { ...ANA, baseUrl: "https://other.example.test" };
+		const kept = await unlocked();
+		expect(await h.keyHolderFor(sameIdElsewhere, kept.start()).load()).toBe(
+			"none",
+		);
+	});
+
+	it("the signed-in account's own stay", async () => {
+		const { slot, items, ana } = await unlocked();
+		await slot.keepOnly(h.idOf(ANA));
+		expect(items.size).toBe(1);
+		expect(ana.status()).toBe("ready");
+	});
+
+	it("a keystore that cannot be read now is not taken for an empty or foreign one", async () => {
+		const { fail, items, start } = await unlocked();
+		fail.read = true;
+		await start().keepOnly(null);
+		expect(items.size).toBe(1);
+	});
+
+	it("keys used after a wipe throw instead of handing out zeros", async () => {
+		const { ana } = await unlocked();
+		const keys = ana.current();
+		await ana.wipe();
+		expect(() => keys?.sealKey()).toThrow("wiped");
+		expect(() => keys?.accountKey()).toThrow("wiped");
+		expect(() => keys?.findKey(new Uint8Array(16))).toThrow("wiped");
+	});
+
+	it("an unlock or a hand-over that finishes after the sign-out keeps nothing", async () => {
+		const { slot, items, s } = await unlocked();
+		const ana = h.keyHolderFor(ANA, slot);
+		let answer: () => void = () => undefined;
+		const gate = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		const honest = s.openKeys.getMockImplementation();
+		s.openKeys.mockImplementation(async (b) => {
+			await gate;
+			if (!honest) throw new Error("no answer");
+			return honest(b);
+		});
+		const unlocking = ana.unlock(PASSWORD, s.api);
+		await slot.keepOnly(null);
+		answer();
+		await unlocking;
+		expect(ana.current()).toBeNull();
+		expect(items.size).toBe(0);
+
+		const late: AccountKeys = {
+			createdAt: MADE,
+			accountKey: new Uint8Array(32).fill(1),
+			collectionKeys: [
+				{ keyId: new Uint8Array(16), key: new Uint8Array(32).fill(2) },
+			],
+		};
+		await ana.adopt(late);
+		expect(items.size).toBe(0);
+		expect(zeroed(late.accountKey)).toBe(true);
+		expect(zeroed(late.collectionKeys[0]?.key ?? late.accountKey)).toBe(true);
+	});
+
+	it("a read under way when the session ends does not bring the keys back", async () => {
+		const { start, items } = await unlocked();
+		const slot = start();
+		const ana = h.keyHolderFor(ANA, slot);
+		const reading = ana.load();
+		await slot.keepOnly(null);
+		await reading;
+		expect(ana.current()).toBeNull();
+		expect(items.size).toBe(0);
+	});
+
+	it("a key set that changed or is gone wipes them; the same set, or no answer, does not", async () => {
+		const { ana, slot, items, s } = await unlocked();
+		const id = h.idOf(ANA);
+		await slot.verify(id, s.api);
+		// The same instant written another way is the same set.
+		s.at.createdAt = "2026-12-24T10:00:00Z";
+		await slot.verify(id, s.api);
+		s.keys.mockRejectedValueOnce(new Error("Network request failed"));
+		await slot.verify(id, s.api);
+		s.keys.mockRejectedValueOnce(refusal(404, "route_missing"));
+		await slot.verify(id, s.api);
+		expect(ana.status()).toBe("ready");
+
+		s.at.createdAt = MADE_AGAIN;
+		await slot.verify(id, s.api);
+		expect(ana.status()).toBe("none");
+		expect(items.size).toBe(0);
+
+		const other = await unlocked();
+		other.s.at.gone = true;
+		await other.slot.verify(id, other.s.api);
+		expect(other.ana.status()).toBe("none");
+		expect(other.items.size).toBe(0);
+	});
+
+	it("an old answer about the key set does not wipe keys adopted meanwhile", async () => {
+		const { ana, slot, s } = await unlocked();
+		let answer: () => void = () => undefined;
+		s.keys.mockImplementationOnce(async () => {
+			await new Promise<void>((resolve) => {
+				answer = resolve;
+			});
+			throw refusal(404, "not_found");
+		});
+		const asking = slot.verify(h.idOf(ANA), s.api);
+		await ana.unlock(PASSWORD, s.api);
+		answer();
+		await asking;
+		expect(ana.status()).toBe("ready");
+	});
+});

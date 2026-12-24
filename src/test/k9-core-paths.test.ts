@@ -57,6 +57,8 @@
  *   runPoster (poster.ts), so it is not listed by file below. A new reader that
  *   uses another word (a tRPC `protection.status` hook in a web component, a
  *   store field) is not found: that is the limit of a text search.
+ *   Since the phone has one state owner (apps/mobile/src/protection/state.ts),
+ *   poster.ts asks it instead, and the files that hand its answer on are listed.
  * - transportFor: the plan says about 30 call sites. The search finds 26 calls
  *   in 13 files plus the transport.ts definition; queue.ts names it in two
  *   comments only. Every call passes an api (api, app.api or device.api).
@@ -268,7 +270,35 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	},
 	"apps/mobile/src/features/recurring/poster.ts": {
 		tags: ["protection-state", "transport-for"],
-		why: "readProtected asks /me/protection/keys, so a keyed OFF account counts as protected (plan: poster.ts:46-54); runPoster flushes through transportFor. posterTask.android.ts reaches both through runPosterTask.",
+		why: "Asks the state owner (askProtection) before every run and posts only for an account known to be unprotected; runPoster flushes through transportFor.",
+	},
+	"apps/mobile/src/protection/state.ts": {
+		tags: ["protection-state"],
+		why: "The phone's one owner of the state: learns it from GET /me, keeps ON until turnedOff.",
+	},
+	"apps/mobile/src/protection/key-holder.ts": {
+		tags: ["protection-state"],
+		why: "The phone's key holder asks /me/protection/keys and keys/open for the account's own key set; it reads no state.",
+	},
+	"apps/mobile/src/protection/useKeyUpkeep.ts": {
+		tags: ["protection-state"],
+		why: "Has the state owner read what it kept when an account is signed in.",
+	},
+	"apps/mobile/src/protection/useLock.ts": {
+		tags: ["protection-state"],
+		why: "Reads the state owner to decide whether the unlock screen shows.",
+	},
+	"apps/mobile/src/auth/session.tsx": {
+		tags: ["protection-state"],
+		why: "Gives every fresh GET /me to the state owner, and passes the owner's answer to the account's API client.",
+	},
+	"apps/mobile/src/features/recurring/posterTask.android.ts": {
+		tags: ["protection-state"],
+		why: "Passes the state owner's answer to the account's API client; the run itself asks through runPoster.",
+	},
+	"apps/mobile/src/push/background.android.ts": {
+		tags: ["protection-state"],
+		why: "Passes the state owner's answer to the account's API client; the poll itself reads no state.",
 	},
 	"packages/domain/src/recurring-post/plan.ts": {
 		tags: ["protection-state"],
@@ -495,17 +525,17 @@ describe("the plan's Paths lists against the search", () => {
 		}
 	});
 
-	it("the plan's protection state readers: five are found by name; posterTask.android.ts is not, and reaches readProtected through runPosterTask", () => {
+	it("the plan's protection state readers: all found by name, and the poster asks the phone's state owner", () => {
 		for (const file of [
 			"src/lib/device-engine/wiring.ts",
 			"src/lib/device-engine/host.ts",
 			"packages/engine/src/device/engine.ts",
 			"apps/mobile/src/features/entry/send.ts",
 			"apps/mobile/src/features/recurring/poster.ts",
+			"apps/mobile/src/features/recurring/posterTask.android.ts",
 		])
 			expect(tagsOf(file), file).toContain("protection-state");
 		const task = "apps/mobile/src/features/recurring/posterTask.android.ts";
-		expect(tagsOf(task)).toEqual([]);
 		const text = readFileSync(join(process.cwd(), task), "utf8");
 		expect(text).toMatch(/\brunPosterTask\(/);
 		const poster = readFileSync(
@@ -513,7 +543,7 @@ describe("the plan's Paths lists against the search", () => {
 			"utf8",
 		);
 		expect(poster).toMatch(/runPosterTask[\s\S]*deps\.run\(who\)/);
-		expect(poster).toMatch(/await readProtected\(api\)/);
+		expect(poster).toMatch(/await askProtection\(/);
 	});
 
 	it("transportFor has 26 call sites in 13 files plus its definition, every one taking an api", () => {
