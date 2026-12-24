@@ -343,8 +343,11 @@ it("P06: after an app restart the phone opens its records without asking again, 
 
 	server.online = false;
 	const second = startApp(server);
+	const from = Date.now();
 	await attached(second);
 	await until(() => isOpen(second));
+	// It does not wait for a first pull it had before.
+	expect(Date.now() - from).toBeLessThan(10_000);
 	expect(await titles(second)).toEqual(["Secret lunch"]);
 	expect(server.requests.filter((r) => r.includes("/keys"))).toEqual([]);
 });

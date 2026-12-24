@@ -15,7 +15,8 @@
  *   Gym      ARS 9,000, asks first, due November 30: never posted by anyone
  *   Lunch    USD 10 spent on November 10: 14,000.00 ARS at first sight
  *   a rule   10% of any income goes to Dining
- * On December 2 the rate has been rewritten to 1,600.
+ * On November 11 the rate is rewritten to 1,600, and the phones hear of it.
+ * They open again on December 2.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -317,9 +318,14 @@ describe("two phones that open after a month edge", () => {
 		const server = remote(() => serverHeaders);
 		await server.budget.month({});
 
-		// December 2, and the sync rewrote the rate.
-		vi.setSystemTime(DEC_2);
+		vi.setSystemTime(NOV_10 + 24 * HOUR);
 		await rate("1600");
+		for (const phone of [one, two]) {
+			phone.hear();
+			await phone.drive.kick();
+		}
+
+		vi.setSystemTime(DEC_2);
 		await sweepRecurringAutoPost(new Date());
 		const theirs = {
 			months: [
@@ -417,9 +423,12 @@ describe("two phones that open after a month edge", () => {
 		await one.drive.kick();
 		const spent = async (phone: Phone) => {
 			const month = await phone.read("budget.month", { month: 202611 });
-			return JSON.stringify(month).match(
-				/"name":"Dining"[^{}]*?"spent":\{"minor":(-?\d+)/,
-			)?.[1];
+			let found: number | undefined;
+			JSON.stringify(month, (_key, v) => {
+				if (v?.name === "Dining" && v.spent) found = v.spent.minor;
+				return v;
+			});
+			return found;
 		};
 		w.net.before = () => {
 			throw new TypeError("Network request failed");
@@ -442,7 +451,7 @@ describe("two phones that open after a month edge", () => {
 		await one.drive.kick();
 		// USD 15 at 1,400: 21,000.00.
 		const shown = await spent(one);
-		expect(shown).toBe("2100000");
+		expect(shown).toBe(2_100_000);
 
 		await rate("1600");
 		w.net.before = undefined;
