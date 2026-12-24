@@ -524,16 +524,14 @@ describe("what a hostile phone sends back", () => {
 		// Other test files upload at the same time: only this account's count.
 		const files = async () => {
 			const names = await readdir(env.UPLOAD_DIR, { recursive: true });
-			return names.filter(
-				(n) => n.includes(String(good.row.id)) || n.includes("escaped"),
-			);
+			return names.filter((n) => n.includes(String(good.row.id)));
 		};
 		const pictureOf = async (accountId: unknown) => ({
 			table: "AccountPicture",
 			row: { accountId, image: await image() },
 		});
 		const bad = account(s.userId, {
-			id: "../escaped",
+			id: `../${good.row.id}`,
 			iconKind: "IMAGE",
 		});
 		const cases = [
