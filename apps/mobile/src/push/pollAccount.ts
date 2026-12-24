@@ -28,7 +28,7 @@ export async function pollAccount(
 		pollFeed({ api, state: createFeedState(store, scope), meId });
 	let found: Poll | null = null;
 	await protectedAccount.inBackground(
-		{ baseUrl, userId: meId, api, outbox: createOutbox(store, scope) },
+		{ baseUrl, userId: meId, api, store, outbox: createOutbox(store, scope) },
 		async () => {
 			found = await look();
 		},

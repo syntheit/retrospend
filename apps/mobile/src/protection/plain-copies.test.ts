@@ -10,7 +10,7 @@ import { readRecents, rememberSearch } from "@/features/search/recents";
 import { exportFile } from "@/features/settings/security/exportFiles";
 import { cipherFake } from "../../test/cipherFake";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
-import { clearPlainCopies, forgetCleared } from "./plain-copies";
+import { clearPlainCopies, copiesAreIn, forgetCleared } from "./plain-copies";
 import { protectionState } from "./state";
 
 // Protection comes on, here or on another phone: every plain copy this phone
@@ -152,6 +152,7 @@ const NOTHING = {
 
 it("removes every plain copy the moment the account is known to be protected, and keeps the unsent writes and the person's own choices", async () => {
 	await seed();
+	copiesAreIn(SCOPE, store);
 	const outbox = createOutbox(store, SCOPE);
 	await outbox.enqueue({
 		clientId: "e1",

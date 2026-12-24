@@ -32,8 +32,7 @@ import { withTimeout } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
 import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
-import { createSqliteStore } from "@/data/sqlite-store";
-import { ValueDamaged } from "@/data/store";
+import { type KeyValueStore, ValueDamaged } from "@/data/store";
 import { apns } from "@/push/apns";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
@@ -44,6 +43,8 @@ export interface OpenedAccount {
 	baseUrl: string;
 	userId: string;
 	api: RetrospendClient;
+	/** The signed-in account's own store. */
+	store: KeyValueStore;
 }
 
 export interface OpenStore {
@@ -70,8 +71,9 @@ const timed: Timed = (run) => withTimeout(run, TRANSFER_MS);
 export function actionsOf({
 	baseUrl,
 	userId,
-}: Pick<OpenedAccount, "baseUrl" | "userId">): DurableStore {
-	const part = durablePart(createSqliteStore(), accountScope(baseUrl, userId));
+	store,
+}: Omit<OpenedAccount, "api">): DurableStore {
+	const part = durablePart(store, accountScope(baseUrl, userId));
 	return {
 		...part,
 		get: (key) =>
@@ -85,8 +87,9 @@ export function actionsOf({
 const rowsOf = ({
 	baseUrl,
 	userId,
-}: Pick<OpenedAccount, "baseUrl" | "userId">): CacheStore =>
-	cachePart(createSqliteStore(), accountScope(baseUrl, userId));
+	store,
+}: Omit<OpenedAccount, "api">): CacheStore =>
+	cachePart(store, accountScope(baseUrl, userId));
 
 async function hostOf(
 	{ baseUrl, userId, api }: OpenedAccount,
@@ -160,18 +163,13 @@ export async function openAccount(
 	};
 }
 
-/** The confirmed rows: they can be pulled again. */
-export async function dropRows(account: OpenedAccount): Promise<void> {
+/** Protection was turned off: the actions, the marks and the rows go, and the server reminds again. */
+export async function forgetAccount(account: OpenedAccount): Promise<void> {
+	await dropActions(actionsOf(account), { all: true });
 	const rows = rowsOf(account);
 	await rows.commit(
 		(await rows.entries("")).map(([key]): [string, null] => [key, null]),
 	);
-}
-
-/** Protection was turned off: the actions, the marks and the rows go, and the server reminds again. */
-export async function forgetAccount(account: OpenedAccount): Promise<void> {
-	await dropActions(actionsOf(account), { all: true });
-	await dropRows(account);
 	await apns.schedule([]).catch(() => undefined);
 }
 

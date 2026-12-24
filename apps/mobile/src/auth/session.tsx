@@ -6,7 +6,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { Me } from "@retrospend/api-contract";
 import { durablePart } from "@retrospend/device-account/durable-part";
-import { countUnsent, dropActions } from "@retrospend/device-sync/action-log";
+import { countUnsent } from "@retrospend/device-sync/action-log";
 import {
 	createContext,
 	type ReactNode,
@@ -245,7 +245,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 	}, [api, baseUrl]);
 	useKeyUpkeep(baseUrl, state.status, meId, api);
-	useProtectedStore(baseUrl, meId, api, local?.outbox);
+	useProtectedStore(baseUrl, meId, api, local?.outbox, store);
 
 	useEffect(() => {
 		// A new try, after the store was not ready, starts this over.
@@ -393,12 +393,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				await pushOf(baseUrl, me, api)
 					?.disable()
 					.catch(() => undefined);
-				// What a protected account sent already is not kept for whoever is
-				// next; what it did not goes only when the person said so.
-				const nothingUnsent = await unsyncedCount().then(
-					(count) => count === 0,
-					() => false,
-				);
 				await authApi?.signOut();
 				// No exported file outlives the session.
 				sweepExports();
@@ -410,8 +404,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				};
 				if (options?.resetBroken) await settle([resetBrokenStore()]);
 				if (options?.discardUnsynced) await settle([local?.outbox.clear()]);
-				if (local && (options?.discardUnsynced || nothingUnsent))
-					await settle([dropActions(actionsIn(local), { all: false })]);
 				await settle([
 					// Also when the profile never loaded: no push state outlives it.
 					baseUrl ? forgetServerPush(store, baseUrl, me?.id ?? null) : null,

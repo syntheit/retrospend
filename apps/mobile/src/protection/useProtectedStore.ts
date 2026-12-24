@@ -3,6 +3,7 @@ import { addNetworkStateListener } from "expo-network";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import type { Outbox } from "@/data/outbox";
+import type { KeyValueStore } from "@/data/store";
 import { protectedAccount } from "./lifecycle";
 
 /** Follows the signed-in account: its protected store is open while it can be (lifecycle.ts), and syncs when the app comes back or the network does. */
@@ -11,11 +12,12 @@ export function useProtectedStore(
 	userId: string | null,
 	api: RetrospendClient | null,
 	outbox: Outbox | undefined,
+	store: KeyValueStore,
 ): void {
 	useEffect(() => {
 		if (!baseUrl || !userId || !api || !outbox) return;
 		return protectedAccount.attach(
-			{ baseUrl, userId, api, outbox },
+			{ baseUrl, userId, api, outbox, store },
 			(again) => {
 				const app = AppState.addEventListener("change", (next) => {
 					if (next === "active") again();
@@ -29,5 +31,5 @@ export function useProtectedStore(
 				};
 			},
 		);
-	}, [baseUrl, userId, api, outbox]);
+	}, [baseUrl, userId, api, outbox, store]);
 }

@@ -12,7 +12,7 @@ import { durablePart, markerOf } from "@retrospend/device-account/durable-part";
 import type { Outcome, ProtectedStore } from "@retrospend/device-sync/types";
 import type { Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
-import { createSqliteStore } from "@/data/sqlite-store";
+import type { KeyValueStore } from "@/data/store";
 import { transportFor } from "@/data/transport";
 import { flushEntries } from "@/features/entry/queue";
 import { invalidateReads } from "@/features/read/readLedger";
@@ -21,7 +21,7 @@ import { idOf, keySlot } from "./key-holder";
 import type { ProtectionLifecycle, TurnResult } from "./lifecycle-context";
 import { localStore } from "./local-store";
 import type * as OpenAccount from "./open-account";
-import { clearPlainCopies, forgetCleared } from "./plain-copies";
+import { clearPlainCopies, copiesAreIn, forgetCleared } from "./plain-copies";
 import { serial } from "./serial";
 import { protectionState } from "./state";
 
@@ -30,6 +30,8 @@ export interface Account {
 	userId: string;
 	api: RetrospendClient;
 	outbox: Outbox;
+	/** The signed-in account's own store: its actions, its rows and its queue. */
+	store: KeyValueStore;
 }
 
 const heavy = (): typeof OpenAccount => require("./open-account");
@@ -67,8 +69,7 @@ export function createLifecycle() {
 	const broken = new Set<string>();
 
 	const scopeOf = (a: Account) => accountScope(a.baseUrl, a.userId);
-	const marked = (a: Account) =>
-		markerOf(durablePart(createSqliteStore(), scopeOf(a)));
+	const marked = (a: Account) => markerOf(durablePart(a.store, scopeOf(a)));
 
 	/** Whether the account's store can be open now: protected, with keys on this phone. */
 	function canOpen(account: Account): boolean {
@@ -142,6 +143,7 @@ export function createLifecycle() {
 	function hold(account: Account): () => Promise<void> {
 		const me = {};
 		holders.set(me, account);
+		copiesAreIn(scopeOf(account), account.store);
 		broken.delete(scopeOf(account));
 		return () => {
 			holders.delete(me);
@@ -174,13 +176,7 @@ export function createLifecycle() {
 			offState();
 			// The person left: a switch stops, unless it is at its one last step.
 			switching?.abort();
-			const scope = scopeOf(account);
-			const wasOpen = session?.scope === scope;
-			void release().then(async () => {
-				const held = [...holders.values()].some((a) => scopeOf(a) === scope);
-				// The round that ran while the session ended may have kept rows since.
-				if (wasOpen && !held) await heavy().dropRows(account);
-			});
+			void release();
 		};
 	}
 

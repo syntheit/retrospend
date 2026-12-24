@@ -5,7 +5,7 @@
 // there (push/background.android.ts). Neither uses a Google service.
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { ProtectedStore } from "@retrospend/device-sync/types";
-import { createSqliteStore } from "@/data/sqlite-store";
+import type { KeyValueStore } from "@/data/store";
 import { apns } from "@/push/apns";
 import { createEnabledStore, pushScope } from "@/push/enabled";
 import { pushAllowed } from "@/push/feed";
@@ -17,6 +17,8 @@ export interface ReminderAccount {
 	baseUrl: string;
 	userId: string;
 	api: RetrospendClient;
+	/** The account's store, which says whether Push is on. */
+	store: KeyValueStore;
 }
 
 type Item = {
@@ -60,12 +62,12 @@ export function remindersOf(
 
 /** Schedules the coming reminders in place of the ones before. Nothing without Push on, or with this kind switched off. */
 export async function raiseReminders(
-	{ baseUrl, userId, api }: ReminderAccount,
+	{ baseUrl, userId, api, store: kept }: ReminderAccount,
 	store: Pick<ProtectedStore, "read">,
 	now = new Date(),
 ): Promise<void> {
 	if (!apns.supported) return;
-	const on = await createEnabledStore(createSqliteStore()).get();
+	const on = await createEnabledStore(kept).get();
 	if (!on || pushScope(on) !== pushScope({ baseUrl, meId: userId }))
 		return apns.schedule([]);
 	const { preferences } = await api.notifications.getPreferences();

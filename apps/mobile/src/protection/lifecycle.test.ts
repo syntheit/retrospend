@@ -29,6 +29,7 @@ import type * as State from "./state";
 const BASE = "https://money.example.test";
 const ME = "cuser0000000000000000000a";
 const SCOPE = `${BASE}|${ME}`;
+const ACTIONS = `protected:${SCOPE}:action:`;
 
 let mockPhone: ReturnType<typeof cipherFake>;
 const mockKeystore = new Map<string, string>();
@@ -207,8 +208,9 @@ function startApp(server: Server) {
 		protection: () => protectionState.load(SCOPE),
 		fetch: server.fetch as typeof fetch,
 	});
-	const outbox = createOutbox(createSqliteStore(), SCOPE);
-	const account = { baseUrl: BASE, userId: ME, api, outbox };
+	const store = createSqliteStore();
+	const outbox = createOutbox(store, SCOPE);
+	const account = { baseUrl: BASE, userId: ME, api, outbox, store };
 	let again = () => {};
 	return {
 		account,
@@ -527,7 +529,7 @@ describe("what closes the store", () => {
 		await until(() => isOpen(app));
 	});
 
-	it("the session's end (sign-out, another account): its rows leave the phone, and the unsent write stays", async () => {
+	it("the session's end (sign-out, another account): nothing is answered any more, and the unsent write stays", async () => {
 		const { app, detach } = await opened();
 		server.online = false;
 		await app.api.expenses.create({
@@ -536,13 +538,8 @@ describe("what closes the store", () => {
 			currency: "ARS",
 			date: "2026-10-06",
 		});
-		const { createSqliteStore } =
-			require("@/data/sqlite-store") as typeof SqliteStore;
-		const rows = () => createSqliteStore().keys("protectedRows:");
-		expect((await rows()).length).toBeGreaterThan(0);
 		detach();
-		await until(async () => (await rows()).length === 0);
-		expect(isOpen(app)).toBe(false);
+		await until(() => !isOpen(app));
 		const { countUnsent } = require("@retrospend/device-sync/action-log");
 		const { actionsOf } = require("./open-account") as typeof OpenAccount;
 		expect(await countUnsent(actionsOf(app.account))).toBeGreaterThan(0);
@@ -588,6 +585,48 @@ describe("what closes the store", () => {
 			"Secret tea",
 		]);
 	});
+});
+
+it("one damaged row never hides the unsent actions around it", async () => {
+	const app = startApp(server);
+	await app.protectionState.learn(SCOPE, { protection: "ON" });
+	await attached(app);
+	await app.keySlot.adopt(app.account, accountKeys());
+	await until(() => isOpen(app));
+	server.online = false;
+	const has = async () => (await app.account.store.keys(ACTIONS)).length;
+	const at: Record<string, string> = {};
+	for (const title of ["Secret one", "Secret two", "Secret three"]) {
+		const before = new Set(await app.account.store.keys(ACTIONS));
+		await app.api.expenses.create({
+			title,
+			amount: "1",
+			currency: "ARS",
+			date: "2026-10-06",
+		});
+		const [added] = (await app.account.store.keys(ACTIONS)).filter(
+			(k) => !before.has(k),
+		);
+		at[title] = added as string;
+	}
+	expect(await has()).toBeGreaterThanOrEqual(3);
+
+	// The app is killed, and a page of the file goes bad.
+	const { DURABLE_FILE } = require("@/data/device-store");
+	mockPhone.damage(DURABLE_FILE, at["Secret two"] as string);
+	jest.spyOn(console, "warn").mockImplementation(() => undefined);
+	const again = startApp(server);
+	await attached(again);
+	await until(() => isOpen(again));
+	expect((await titles(again)).sort()).toEqual([
+		"Secret lunch",
+		"Secret one",
+		"Secret three",
+	]);
+	// The lost one still counts as something only this phone had.
+	const { countUnsent } = require("@retrospend/device-sync/action-log");
+	const { actionsOf } = require("./open-account") as typeof OpenAccount;
+	expect(await countUnsent(actionsOf(again.account))).toBeGreaterThanOrEqual(3);
 });
 
 describe("the password's proof", () => {

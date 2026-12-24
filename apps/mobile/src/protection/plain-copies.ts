@@ -6,7 +6,7 @@
 // one of a write, and goes through the phone's own store from here on.
 import { createReadCache, STICKY_CACHE_NAMES } from "@/data/cache";
 import { sweepEngineDbs } from "@/data/engine-db/sweep";
-import { createSqliteStore } from "@/data/sqlite-store";
+import type { KeyValueStore } from "@/data/store";
 import { invalidateReads } from "@/features/read/readLedger";
 import { clearRecents } from "@/features/search/recents";
 import { sweepExports } from "@/features/settings/security/exportFiles";
@@ -14,9 +14,10 @@ import { RetrospendSurfaces } from "../../modules/surfaces";
 
 const markOf = (scope: string) => `protection.cleared:${scope}`;
 const running = new Map<string, Promise<void>>();
+/** The store of each account that is open in this run of the app. */
+const stores = new Map<string, KeyValueStore>();
 
-async function clear(scope: string): Promise<void> {
-	const store = createSqliteStore();
+async function clear(scope: string, store: KeyValueStore): Promise<void> {
 	if ((await store.get(markOf(scope))) !== null) return;
 	invalidateReads();
 	await createReadCache(store, scope, undefined, {
@@ -24,7 +25,6 @@ async function clear(scope: string): Promise<void> {
 		sticky: STICKY_CACHE_NAMES,
 	}).dropAnswers();
 	clearRecents();
-	// The old engine's file is also where the protected store keeps its cache.
 	await sweepEngineDbs(null);
 	RetrospendSurfaces?.clearShared?.();
 	// Exported files, and the pictures of screens taken for a report.
@@ -32,11 +32,22 @@ async function clear(scope: string): Promise<void> {
 	await store.set(markOf(scope), "1");
 }
 
-/** Resolves once nothing is left. A part that fails is tried again at the next start. */
+/** Names the store an account's copies are in (lifecycle.ts, for whoever is signed in). */
+export function copiesAreIn(scope: string, store: KeyValueStore): void {
+	stores.set(scope, store);
+}
+
+/**
+ * Resolves once nothing is left. A part that fails is tried again at the next
+ * start. An account whose store is not named yet is cleared before its
+ * protected store opens, which asks again.
+ */
 export function clearPlainCopies(scope: string): Promise<void> {
+	const store = stores.get(scope);
+	if (!store) return Promise.resolve();
 	let work = running.get(scope);
 	if (!work) {
-		work = clear(scope)
+		work = clear(scope, store)
 			.catch((error: Error) =>
 				console.warn("Plain copies were not all removed", error?.name),
 			)
@@ -47,5 +58,6 @@ export function clearPlainCopies(scope: string): Promise<void> {
 }
 
 /** Protection was turned off on this phone: the next time it comes on starts over. */
-export const forgetCleared = (scope: string): Promise<void> =>
-	createSqliteStore().delete(markOf(scope));
+export async function forgetCleared(scope: string): Promise<void> {
+	await stores.get(scope)?.delete(markOf(scope));
+}

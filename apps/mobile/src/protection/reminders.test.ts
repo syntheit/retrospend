@@ -13,9 +13,6 @@ jest.mock("@/push/apns", () => ({
 	},
 }));
 let mockEnabled: string | null;
-jest.mock("@/data/sqlite-store", () => ({
-	createSqliteStore: () => ({ get: async () => mockEnabled }),
-}));
 jest.mock("@/lib/language-pref", () => ({ getLanguagePref: () => "en" }));
 
 const NOW = new Date(2026, 11, 24, 10, 0);
@@ -35,6 +32,7 @@ const raise = (items: object[], push = true) =>
 		{
 			baseUrl: BASE,
 			userId: "u1",
+			store: { get: async () => mockEnabled } as never,
 			api: {
 				notifications: {
 					getPreferences: async () => ({
