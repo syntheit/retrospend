@@ -56,7 +56,9 @@ export function createMend(core: Core) {
 		// It opened, and is not what this phone wrote there: a real older version.
 		if (record.theirs) return "takes_servers";
 		const isHead = id === idOfHead();
-		if (!isAhead(record) || !(isHead || core.isSound())) return "refused";
+		// A phone that does not have all rows yet sends nothing.
+		const isOpen = isHead ? held.feed().complete : core.isSound();
+		if (!isAhead(record) || !isOpen) return "refused";
 		if (record.p) return "puts_back";
 		// The head has the period and the checksum: nobody can make up another.
 		return isHead ? "refused" : "gives_up";

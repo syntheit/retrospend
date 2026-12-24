@@ -8,6 +8,7 @@ import { expect, it } from "vitest";
 import { pullPages } from "../../src/pull";
 import { headId, recordId, sealWrite } from "../../src/records";
 import type { Issue } from "../../src/types";
+import { wholeRow } from "../fake-db";
 import { balanceOf, books, spend, titles } from "../ledger";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
 
@@ -771,6 +772,59 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await balanceOf(a, w.id.cash)).toBe("895");
 	});
 
+	it("counted units come back right beside an account that is older than the transfers since", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const legId = recordId(p, w.keys, "AccountLeg", "income");
+		const cashId = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const cash = (await a.rows())[cashId];
+		await w.put({
+			[legId]: {
+				table: "AccountLeg",
+				row: wholeRow("AccountLeg", {
+					id: "income",
+					userId: w.userId,
+					accountId: w.id.cash,
+					currency: "ARS",
+					amount: "300",
+					countedUnits: "300",
+					source: "INCOME",
+					date: "2026-12-20T00:00:00.000Z",
+				}).row as never,
+			},
+			[cashId]: {
+				...cash,
+				row: { ...cash?.row, balance: "1300", countedUnits: "300" },
+			} as never,
+		});
+		const move = async (phone: Phone, counted: string) => {
+			const input = {
+				from: w.id.cash,
+				to: w.id.bank,
+				amount: counted,
+				counted,
+			};
+			ok(await phone.do("transfers.create", input));
+			await phone.sync();
+		};
+		await move(a, "30");
+		await b.sync();
+		await move(a, "50");
+		// B has the account before the second transfer, and the income goes and
+		// comes back beside it.
+		await w.backend.damage(cashId);
+		await w.backend.damage(legId);
+		const units = async (phone: Phone, id: string) =>
+			(await phone.rows())[recordId(p, w.keys, "AssetAccount", id)]?.row
+				.countedUnits;
+		await b.sync();
+		expect(await units(b, w.id.cash)).toBe("220");
+		for (const phone of [a, b, a]) await phone.sync();
+		await agree(w, a, b);
+		expect(await units(b, w.id.cash)).toBe("220");
+		expect(await units(b, w.id.bank)).toBe("80");
+	});
+
 	it("a balance the server gave stays when no leg explains it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
@@ -974,6 +1028,57 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await b.sync()).toMatchObject({ sent: 1 });
 			await agree(w, a, b);
 			expect(await titles(a)).toHaveLength(7);
+		}
+	});
+
+	it("a phone that lost its rows shows what it can too, whatever it knew of the head before it was damaged", async () => {
+		for (const how of [
+			"cleared after a restore",
+			"cut off in its first pull",
+		]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const head = headId(p, w.keys);
+			const backup = await w.pulled();
+			let phone = a;
+			if (how === "cleared after a restore") {
+				await buy(w, a, "Taxi", "100");
+				await a.sync();
+				await w.restore(backup);
+				await a.wipeCache();
+				await a.sync();
+				expect(await kinds(a)).toEqual(["older"]);
+				// The person has not decided: nothing older is shown.
+				expect(await a.store.isPartial()).toBe(false);
+			} else {
+				phone = w.phone();
+				let calls = 0;
+				phone.faults.changes = async (q) => {
+					if (++calls > 1) throw new Error("offline");
+					const page = await w.vault.changes(q);
+					const own = backup.filter((r) => r.id === head);
+					return { ...page, records: [...own, ...page.records] };
+				};
+				await phone.restart();
+				expect(await phone.sync()).toMatchObject({ status: "offline" });
+				phone.faults.changes = undefined;
+			}
+			// Under the version it has read, it would still add up.
+			await w.backend.damage(head, { raised: true });
+			for (let n = 0; n < 3; n++) await phone.sync();
+			expect(await phone.store.isPartial(), how).toBe(true);
+			expect(await titleOf(phone, w.id.lunch), how).toBe("Lunch");
+			// It has nothing it could vouch for the vault with.
+			expect((await about(phone, head)).discarding, how).toBe("refused");
+			// Nor is what it shows gone while more is on its way.
+			let calls = 0;
+			phone.faults.changes = async (q) => {
+				if (++calls > 1) throw new Error("offline");
+				return { ...(await w.vault.changes(q)), hasMore: true };
+			};
+			expect(await phone.sync()).toMatchObject({ status: "offline" });
+			expect(await phone.store.isPartial(), how).toBe(true);
+			expect(await titleOf(phone, w.id.lunch), how).toBe("Lunch");
 		}
 	});
 

@@ -93,8 +93,13 @@ export function createSync(core: Core) {
 			([record, kind]) => (held.problems.get(record)?.kind ?? null) !== kind,
 		);
 		const feed = held.feed();
-		const { bad, p } = (changed.get(id) ?? held.records.get(id)) || {};
-		const partial = isEnd && !complete && !!bad && !p;
+		// Without its rows of before, or before they are all here, a phone cannot
+		// tell what is missing under a head it cannot read.
+		const { bad, p, theirs } = changed.get(id) ?? held.records.get(id) ?? {};
+		const isUnread = (bad === "altered" || bad === "unreadable") && !theirs;
+		const partial = isEnd
+			? isUnread && !(complete && p)
+			: !!feed.partial && !complete;
 		const { bad: badHead, p: head } = changed.get(id) ?? core.head() ?? {};
 		const knows =
 			complete && head && !badHead
