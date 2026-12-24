@@ -37,6 +37,9 @@ jest.mock("@/auth/enable", () => ({
 	phoneEnableCallbacks: (...a: unknown[]) =>
 		(mockEnableFactory as (...a: unknown[]) => unknown)(...a),
 }));
+jest.mock("@/auth/prelogin-lookup", () => ({
+	preloginLookup: () => "prelogin",
+}));
 const mockSheet = jest.fn();
 jest.mock("./EnableSheet", () => ({
 	EnableSheet: (props: Record<string, unknown>) => {

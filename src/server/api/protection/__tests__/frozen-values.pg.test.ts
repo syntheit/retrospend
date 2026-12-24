@@ -383,6 +383,8 @@ const NO_SAMPLE: Record<string, string> = {
 		"identity: a password with a strength rule, reads no ledger",
 	"profile.changePassword":
 		"identity: a password with a strength rule, reads no ledger",
+	"profile.moveSignIn":
+		"identity: a credential text the sample cannot make, reads no ledger",
 	"POST /me/password":
 		"identity: a password with a strength rule, reads no ledger",
 	"PUT /profile/avatar": "identity: a picture upload, reads no ledger",

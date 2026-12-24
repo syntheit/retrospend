@@ -27,6 +27,16 @@ export const PROBLEM_STATUS = {
 	// Turning on Advanced protection only: the typed current password is wrong,
 	// or the two-factor code is missing or wrong. Other routes keep bad_request.
 	wrong_password: 400,
+	// The account signs in with a secret derived on the device and the request
+	// carried typed text. Not a wrong password, and no try is spent: the client
+	// derives (POST /auth/prelogin) and sends the secret.
+	typed_password_refused: 400,
+	// The web's move of an account to the derived sign-in: the credential was
+	// not derived from the password beside it. Nothing changed.
+	credential_mismatch: 400,
+	// Turning on Advanced protection for an account that still signs in with
+	// the typed password. The person signs in once on the web, which moves it.
+	account_not_moved: 409,
 	two_factor_required: 400,
 	wrong_two_factor_code: 400,
 	// Password recovery with the recovery key (public routes under
@@ -206,7 +216,9 @@ export const problemIssueSchema = z.object({
  * protection adds three 403 codes:
  * `protected_account` (the route is not cleared for the account),
  * `protected_password` (the password is changed with the keys, through the
- * protection routes) and `session_not_fresh` (sign in again). Recovery adds
+ * protection routes) and `session_not_fresh` (sign in again). Sign-in adds
+ * `typed_password_refused` (derive the sign-in secret, never send the typed
+ * password) and `account_not_moved` (sign in once on the web first). Recovery adds
  * `invalid_token` (the reset link is not usable), `wrong_recovery_key` and
  * `recovery_unavailable` (keys made before the recovery proof existed).
  */

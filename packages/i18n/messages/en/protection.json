@@ -120,6 +120,9 @@
 	},
 	"errors": {
 		"wrongPassword": "Wrong password",
+		"notMoved": "Sign in once on the web, then try again.",
+		"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
+		"answerRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		"wrongCode": "That code didn't work",
 		"tooMany": "Too many tries, wait a minute and try again.",
 		"notOffered": "Advanced protection is not available here.",

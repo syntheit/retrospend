@@ -357,6 +357,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "Tells a screen whether the account is protected, to lock what needs the server.",
 	},
+	"apps/mobile/src/auth/device-records.ts": {
+		tags: ["protection-state"],
+		why: "Asks the state owner before it forgets a recorded key set: the record of an account that is protected, or may be, stays.",
+	},
+	"apps/mobile/src/auth/session-secret.ts": {
+		tags: ["protection-state"],
+		why: "Every prompt of a signed-in phone asks GET /me for the address first, and gives that fresh answer to the state owner.",
+	},
 	"apps/mobile/src/auth/session.tsx": {
 		tags: ["protection-state"],
 		why: "Gives every fresh GET /me to the state owner, and passes the owner's answer to the account's API client.",

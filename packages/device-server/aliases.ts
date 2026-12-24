@@ -92,6 +92,10 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 		never: true,
 		why: "Every tRPC router, for routes the server answers",
 	},
+	"src/server/services/auth/credential.ts": {
+		never: true,
+		why: "Sign-in checks; serve.ts asks whether an error is one of theirs",
+	},
 	"src/server/services/auth/reset-tokens.ts": {
 		never: true,
 		why: "Password resets; serve.ts asks whether an error is one of theirs",

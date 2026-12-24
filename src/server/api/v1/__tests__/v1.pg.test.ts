@@ -16,6 +16,7 @@ import { auth } from "~/server/better-auth";
 import { pruneExpiredKeys } from "~/server/services/api-v1/idempotency.service";
 import { autoPostEnabled } from "~/server/services/recurring-auto-post";
 import { getAppSettings, updateAppSettings } from "~/server/services/settings";
+import { madeCredential } from "~/test/credentials";
 import {
 	adminDb,
 	createTestUser,
@@ -428,7 +429,7 @@ describe("/api/v1 on Postgres", () => {
 			const signUp = await auth.api.signUpEmail({
 				body: {
 					email,
-					password: "correct horse battery",
+					password: madeCredential().text,
 					name: "Cookie",
 					username: `c${randomBytes(6).toString("hex")}`,
 				},

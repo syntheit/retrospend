@@ -4,44 +4,72 @@ import { useTranslations } from "next-intl";
 import { useCallback } from "react";
 import { authClient } from "~/lib/auth-client";
 import {
+	newPasswordText,
+	type SignInAttempt,
+	sessionSecret,
+	signInWithPassword,
+} from "./password";
+import {
 	accountIsKeyed,
 	PasswordRotationError,
 	rotatePassword,
 	SignInSecretError,
-	signInSecretFor,
 } from "./sign-in-secret";
-
-/** Whether a rejection of the hooks below is the refusal of a keyed address answered with no keys. */
-export const isDowngradeRefusal = (e: unknown): boolean =>
-	e instanceof Error &&
-	e.cause instanceof SignInSecretError &&
-	e.cause.code === "downgrade";
 
 /** The sign-in form words a refusal as a sign-in; the prompts inside the app say what they could not check. */
 function useMessage(
 	namespace: "signInSecret" | "passwordCheck" = "passwordCheck",
 ) {
 	const t = useTranslations(`settingsV2.${namespace}`);
+	const field = useTranslations("settingsV2.password");
 	return useCallback(
-		(error: unknown): Error =>
-			// The cause lets a caller offer a way out of a refusal (the sign-in form).
-			new Error(
-				error instanceof SignInSecretError ? t(error.code) : t("unavailable"),
-				{ cause: error },
-			),
+		(error: unknown): Error => {
+			const code =
+				error instanceof SignInSecretError ? error.code : "unavailable";
+			const text =
+				code === "wrongPassword"
+					? field("wrong")
+					: code === "weakPassword"
+						? field("weak")
+						: t(code);
+			return new Error(text, { cause: error });
+		},
+		[field, t],
+	);
+}
+
+/**
+ * What to say when the server took a request for a typed password
+ * (`typed_password_refused`): this page is older than the server, or the
+ * account's sign-in changed under it. Null for anything else. Reads a tRPC
+ * error and a better-auth one.
+ */
+export function useReloadMessage() {
+	const t = useTranslations("settingsV2.passwordCheck");
+	return useCallback(
+		(error: unknown): string | null => {
+			const e = error as {
+				code?: unknown;
+				data?: { problem?: unknown } | null;
+			} | null;
+			return e?.code === "typed_password_refused" ||
+				e?.data?.problem === "typed_password_refused"
+				? t("reload")
+				: null;
+		},
 		[t],
 	);
 }
 
 /**
- * For the sign-in form: the text to send as the password for a typed address.
- * Rejects with an Error whose message is ready to show.
+ * Signs in with what was typed (signInWithPassword), for the sign-in and
+ * sign-up forms. Rejects with an Error whose message is ready to show.
  */
-export function useSignInSecret() {
+export function useSignInWithPassword() {
 	const message = useMessage("signInSecret");
 	return useCallback(
-		(email: string, password: string) =>
-			signInSecretFor(email, password).catch((e: unknown) => {
+		(email: string, password: string): Promise<SignInAttempt> =>
+			signInWithPassword(email, password).catch((e: unknown) => {
 				throw message(e);
 			}),
 		[message],
@@ -49,30 +77,45 @@ export function useSignInSecret() {
 }
 
 /**
- * For prompts inside the app (two-factor, email change, account deletion):
- * the same, for the signed-in address, with the parameters read from the keys
- * route. Rejects with an Error whose message is ready to show.
+ * A new password as the text to send (newPasswordText), for sign-up, reset and
+ * change. Rejects with an Error whose message is ready to show.
  */
-export function useSessionSignInSecret() {
+export function useNewPasswordText() {
 	const message = useMessage();
-	const { data: session } = authClient.useSession();
-	const email = session?.user.email;
 	return useCallback(
 		(password: string) =>
-			(email
-				? signInSecretFor(email, password, { signedIn: true })
-				: Promise.reject(new SignInSecretError("unavailable"))
-			).catch((e: unknown) => {
+			newPasswordText(password).catch((e: unknown) => {
 				throw message(e);
 			}),
-		[email, message],
+		[message],
 	);
 }
 
 /**
- * For the password change: whether the signed-in account has keys, so the
- * sheet can say so without sending the typed password. Rejects with an Error
- * whose message is ready to show.
+ * For prompts inside the app (two-factor, email change, password change,
+ * account deletion): the signed-in account's sign-in secret (sessionSecret).
+ * Rejects with an Error whose message is ready to show.
+ */
+export function useSessionSignInSecret() {
+	const message = useMessage();
+	const { data: session } = authClient.useSession();
+	const id = session?.user.id;
+	const email = session?.user.email;
+	return useCallback(
+		(password: string) =>
+			(id && email
+				? sessionSecret({ id, email }, password)
+				: Promise.reject(new SignInSecretError("unavailable"))
+			).catch((e: unknown) => {
+				throw message(e);
+			}),
+		[id, email, message],
+	);
+}
+
+/**
+ * For the password change: whether the signed-in account has keys, which it
+ * then rotates. Rejects with an Error whose message is ready to show.
  */
 export function useAccountIsKeyed() {
 	const message = useMessage();

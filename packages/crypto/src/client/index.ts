@@ -2,6 +2,7 @@
 // refuse a downgrade, change the password of a keyed account. Platform code
 // fills in the ports (flow.ts) and maps KeyFlowError to its own wording.
 
+export { makeCredential, type NewCredential } from "./credential";
 export {
 	type EnableBody,
 	type EnableInput,
@@ -38,12 +39,11 @@ export {
 	couldNotAsk,
 	type FlowPorts,
 	type Kdf,
-	type KeyedRecord,
 	type KeyFlowCode,
 	KeyFlowError,
 	type LookupAnswer,
-	type LookupRoute,
 	lookupKdf,
+	lookupSignIn,
 	mayHaveCommitted,
 	NEW_PASSWORD_PARAMS,
 } from "./flow";
@@ -84,6 +84,11 @@ export {
 	readOpenAnswer,
 	wipeAccountKeys,
 } from "./open-keys";
+export {
+	type DeviceRecords,
+	recordedKeySet,
+	recordSignedIn,
+} from "./records";
 export {
 	beginRecovery,
 	finishRecovery,
@@ -157,5 +162,6 @@ export {
 	accountIsKeyed,
 	deriveSignInSecret,
 	type PasswordUnlock,
+	type SignInAnswer,
 	signInSecretFor,
 } from "./secret";

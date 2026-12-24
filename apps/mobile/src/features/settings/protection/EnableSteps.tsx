@@ -1,10 +1,11 @@
 import {
-	passwordMeetsRules,
+	protectedPasswordMeetsRules,
 	TWO_FACTOR_CODE_LENGTH,
 } from "@retrospend/api-contract";
 import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { NotReadyNotice } from "@/features/protection/NotReadyNotice";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { ChangeList } from "@/ui/ChangeList";
@@ -64,7 +65,7 @@ export function WhatStep() {
 
 /** Whether E2 can continue: the new password meets the rules and is typed twice alike. */
 export function passwordStepReady(next: string, confirm: string): boolean {
-	return passwordMeetsRules(next) && next === confirm;
+	return protectedPasswordMeetsRules(next) && next === confirm;
 }
 
 /** E2: the new password, with its rules, typed twice. Recovery's R4 is the same step with its own sentence (`body`). */
@@ -100,7 +101,7 @@ export function PasswordStep({
 				secure
 				value={next}
 			/>
-			<PasswordRules value={next} />
+			<PasswordRules keyed value={next} />
 			<TextField
 				autoComplete="new-password"
 				disabled={disabled}
@@ -202,6 +203,7 @@ export function ConfirmYouStep({
 	onCode,
 	disabled,
 	error,
+	notReady,
 }: {
 	password: string;
 	code: string;
@@ -210,6 +212,8 @@ export function ConfirmYouStep({
 	onCode: (value: string) => void;
 	disabled: boolean;
 	error: string | null;
+	/** The server says the account still signs in with the typed password. */
+	notReady: boolean;
 }) {
 	const t = useTranslations("protection.enable.confirmYou");
 	const ts = useTranslations("mobile.signIn");
@@ -236,7 +240,7 @@ export function ConfirmYouStep({
 					value={code}
 				/>
 			) : null}
-			<StepError text={error} />
+			{notReady ? <NotReadyNotice /> : <StepError text={error} />}
 		</View>
 	);
 }

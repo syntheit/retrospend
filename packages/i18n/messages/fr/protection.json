@@ -120,6 +120,9 @@
 	},
 	"errors": {
 		"wrongPassword": "Mot de passe incorrect",
+		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
+		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
+		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",
 		"wrongCode": "Ce code n’a pas fonctionné",
 		"tooMany": "Trop de tentatives, attends une minute et réessaie.",
 		"notOffered": "La protection avancée n’est pas disponible ici.",

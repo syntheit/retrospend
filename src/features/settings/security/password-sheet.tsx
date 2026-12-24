@@ -1,15 +1,20 @@
 "use client";
 
 import { passwordReady } from "@retrospend/api-contract";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Sheet } from "~/components/ui/sheet";
 import { useToast } from "~/components/ui/toast";
+import { KEYS_STATUS_KEY, readKeysStatus } from "~/lib/protection/keys-status";
 import {
 	useAccountIsKeyed,
+	useNewPasswordText,
+	useReloadMessage,
 	useRotatePassword,
+	useSessionSignInSecret,
 } from "~/lib/protection/use-sign-in-secret";
 import { api } from "~/trpc/react";
 import { PasswordRules } from "../protection/password-rules";
@@ -27,6 +32,18 @@ export function PasswordSheet({
 	const change = api.profile.changePassword.useMutation();
 	const isKeyed = useAccountIsKeyed();
 	const rotate = useRotatePassword();
+	const signInSecret = useSessionSignInSecret();
+	const newPasswordText = useNewPasswordText();
+	const reloadMessage = useReloadMessage();
+	// Which rules to show. Until it is known the shorter ones stand, and the
+	// rotation still refuses a password that is too short for it.
+	const keyed =
+		useQuery({
+			queryKey: KEYS_STATUS_KEY,
+			queryFn: () => readKeysStatus(),
+			enabled: open,
+			retry: false,
+		}).data === "keyed";
 	const [current, setCurrent] = useState("");
 	const [next, setNext] = useState("");
 	const [confirm, setConfirm] = useState("");
@@ -63,20 +80,23 @@ export function PasswordSheet({
 		<Sheet
 			onOpenChange={onOpenChange}
 			onSubmit={async () => {
-				// A keyed account's password is not what the server checks, so the
-				// typed one is never sent for it: the browser derives and rewraps.
+				// Neither password is sent. With keys the browser rewraps them too.
 				if (await isKeyed()) {
 					await rotate(current, next);
 					toast.saved(t("changed"));
 					return;
 				}
+				const credential = await newPasswordText(next);
+				const secret = await signInSecret(current);
 				try {
 					await change.mutateAsync({
-						currentPassword: current,
-						newPassword: next,
-						confirmPassword: confirm,
+						currentPassword: secret,
+						newPassword: credential,
+						confirmPassword: credential,
 					});
 				} catch (e) {
+					const reload = reloadMessage(e);
+					if (reload) throw new Error(reload);
 					// An account with Advanced protection keeps its password until
 					// the key set can change with it (K0 decision 6).
 					if (
@@ -89,7 +109,7 @@ export function PasswordSheet({
 				toast.saved(t("changed"));
 			}}
 			open={open}
-			submitDisabled={!passwordReady({ current, next, confirm })}
+			submitDisabled={!passwordReady({ current, next, confirm, keyed })}
 			submitLabel={t("submit")}
 			title={t("title")}
 		>
@@ -102,7 +122,7 @@ export function PasswordSheet({
 					"current-password",
 				)}
 				{field("pw-new", t("new"), next, setNext, "new-password")}
-				<PasswordRules value={next} />
+				<PasswordRules keyed={keyed} value={next} />
 				{field("pw-confirm", t("confirm"), confirm, setConfirm, "new-password")}
 				{confirm !== "" && confirm !== next && (
 					<p className="text-danger text-meta">{t("mismatch")}</p>

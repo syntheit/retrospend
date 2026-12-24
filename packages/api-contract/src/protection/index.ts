@@ -1,5 +1,8 @@
 import * as z from "zod";
-import { TWO_FACTOR_CODE_LENGTH } from "../account/security";
+import {
+	currentPasswordSchema,
+	TWO_FACTOR_CODE_LENGTH,
+} from "../account/security";
 import { v1 } from "../common/meta";
 import { timestampSchema } from "../core";
 import {
@@ -17,10 +20,8 @@ const TAG = ["Advanced protection"];
 
 export const enableProtectionSchema = z
 	.object({
-		currentPassword: z.string().min(1).max(255).meta({
-			description:
-				"The password you sign in with now, typed. Counted as a try, like a password change.",
-		}),
+		// The text rule of every other password field, so typed text gets its own code.
+		currentPassword: currentPasswordSchema,
 		authKey: z.string().regex(KEY_TEXT).meta({
 			description:
 				"The new sign-in secret: the 32-byte auth key as base64url, 43 characters. It replaces the password for sign-in; the typed password never leaves the device again.",
@@ -190,7 +191,7 @@ export const protectionContract = {
 			tags: TAG,
 			summary: "Create your protection keys and a new sign-in secret",
 			description:
-				"Needs a session made in the last 10 minutes (403 session_not_fresh), the current password (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 501 when the server does not offer Advanced protection.",
+				"Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
 		})
 		.meta({ scope: "account:security", event: "user.protection_keys_created" })
 		.input(enableProtectionSchema)

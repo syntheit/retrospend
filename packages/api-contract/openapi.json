@@ -54,6 +54,9 @@
 							"protected_password",
 							"session_not_fresh",
 							"wrong_password",
+							"typed_password_refused",
+							"credential_mismatch",
+							"account_not_moved",
 							"two_factor_required",
 							"wrong_two_factor_code",
 							"invalid_token",
@@ -14831,7 +14834,7 @@
 		},
 		"/auth/prelogin": {
 			"post": {
-				"description": "Public, and answered the same way with or without credentials. Call it before signing in. It reveals that an address has Advanced protection keys; it does not say whether an address has an account. Writes nothing, so it needs no Idempotency-Key.",
+				"description": "Public, and answered the same way with or without credentials. Call it before signing in. It does not say whether an address has Advanced protection keys. An address with no account looks like one that has moved; old says that an account exists and has not moved. Writes nothing, so it needs no Idempotency-Key.",
 				"operationId": "prelogin",
 				"requestBody": {
 					"content": {
@@ -14890,10 +14893,19 @@
 													"type": "null"
 												}
 											],
-											"description": "Null for an account without Advanced protection keys and for an address with no account: the typed password is the sign-in secret. Otherwise the client derives the sign-in secret with Argon2id from the password and these values."
+											"description": "The Argon2id salt and strength to derive the sign-in secret with. Null exactly when signIn is old."
+										},
+										"signIn": {
+											"description": "argon2id: derive the sign-in secret from the password with kdf and send that. old: the account still signs in with the typed password, until its next sign-in on the web. An address with no account answers argon2id with made-up values, never old.",
+											"enum": [
+												"argon2id",
+												"old"
+											],
+											"type": "string"
 										}
 									},
 									"required": [
+										"signIn",
 										"kdf"
 									],
 									"type": "object"
@@ -87230,7 +87242,7 @@
 							"schema": {
 								"properties": {
 									"password": {
-										"description": "Your account password. An account without one (social sign-in only) cannot be deleted here.",
+										"description": "What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 										"maxLength": 255,
 										"minLength": 1,
 										"type": "string"
@@ -87359,15 +87371,15 @@
 							"schema": {
 								"properties": {
 									"currentPassword": {
+										"description": "What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 										"maxLength": 255,
 										"minLength": 1,
 										"type": "string"
 									},
 									"newPassword": {
-										"description": "8 or more characters with a lowercase and an uppercase letter and a number.",
+										"description": "The new sign-in secret and how it was derived: rsc1:argon2id:<memoryKiB>:<passes>:<salt>:<secret>, with a fresh 16-byte salt and the 32-byte auth key as base64url. Only 65536 KiB with 3 passes is accepted. A typed password is 400 typed_password_refused.",
 										"maxLength": 255,
-										"minLength": 8,
-										"pattern": "(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)",
+										"minLength": 1,
 										"type": "string"
 									}
 								},
@@ -87478,7 +87490,7 @@
 		},
 		"/me/protection/enable": {
 			"post": {
-				"description": "Needs a session made in the last 10 minutes (403 session_not_fresh), the current password (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 501 when the server does not offer Advanced protection.",
+				"description": "Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
 				"operationId": "enableAdvancedProtection",
 				"parameters": [
 					{
@@ -87502,7 +87514,7 @@
 										"type": "string"
 									},
 									"currentPassword": {
-										"description": "The password you sign in with now, typed. Counted as a try, like a password change.",
+										"description": "What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 										"maxLength": 255,
 										"minLength": 1,
 										"type": "string"
@@ -99903,6 +99915,7 @@
 							"schema": {
 								"properties": {
 									"currentPassword": {
+										"description": "What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 										"maxLength": 255,
 										"minLength": 1,
 										"type": "string"

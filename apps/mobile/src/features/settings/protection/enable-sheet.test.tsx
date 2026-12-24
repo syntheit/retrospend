@@ -279,7 +279,7 @@ describe("EnableSheet, new password", () => {
 		await s.press("Continue");
 		expect(s.title()).toBe("Set a new password");
 		expect(s.disabled("Continue")).toBe(true);
-		s.type("New password", "short");
+		s.type("New password", "Abcdefghij123");
 		s.type("Confirm new password", "short");
 		expect(s.disabled("Continue")).toBe(true);
 		s.type("New password", PASSWORD);
@@ -542,6 +542,25 @@ describe("EnableSheet, confirm it is you", () => {
 			expect(s.disabled("Save keys")).toBe(false);
 		},
 	);
+
+	it("shows the notice, and no way to the web, for an account that has not moved; trying again clears it", async () => {
+		saveKeys.mockRejectedValueOnce(new EnableFailure("notMoved"));
+		const s = render();
+		await toConfirmYou(s);
+		s.type("Password", "old password");
+		await s.press("Save keys");
+		expect(s.texts()).toContain("Not ready for the app");
+		expect(s.texts().join(" ")).toContain(
+			"Don't enter your password on the web",
+		);
+		expect(s.texts()).not.toContain("Sign in once on the web, then try again.");
+		saveKeys.mockRejectedValueOnce(new EnableFailure("serverTooOld"));
+		await s.press("Save keys");
+		expect(s.texts()).not.toContain("Not ready for the app");
+		expect(s.texts()).toContain(
+			"This server is too old for this app. Ask the person who runs it to update.",
+		);
+	});
 
 	it("reads anything that is not an EnableFailure as a plain failure", async () => {
 		saveKeys.mockRejectedValue(new Error("boom"));

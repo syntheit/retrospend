@@ -66,6 +66,7 @@ export const TRPC_ALLOWED: Readonly<Record<string, string>> = {
 	"user.deleteAccount": "Identity: leaving must stay possible",
 	"profile.update": "Identity: name, username and email",
 	"profile.changePassword": "Identity: password",
+	"profile.moveSignIn": "Identity: password; refused for an account with keys",
 	"profile.getPendingEmail": "Identity: a pending email change",
 	"profile.cancelPendingEmailChange": "Identity: a pending email change",
 	"profile.getMyAvatar": "Identity: the profile picture",

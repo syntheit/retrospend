@@ -6,6 +6,7 @@
  * open recovery and never the plain reset. Expiry is driven by the `now` the
  * service takes, never by sleeping.
  */
+
 import { randomBytes } from "node:crypto";
 import { contract } from "@retrospend/api-contract";
 import { type Primitives, RESET_CODE_LENGTH } from "@retrospend/crypto";
@@ -23,6 +24,7 @@ import { createCallerFactory } from "~/server/api/trpc";
 import { keyedHash } from "~/server/lib/keyed-hash";
 import { hashToken } from "~/server/lib/tokens";
 import { resetPasswordHash } from "~/server/services/account-security.service";
+import { UNUSABLE } from "~/server/services/auth/credential";
 import {
 	InvalidResetTokenError,
 	issueResetCode,
@@ -37,15 +39,16 @@ import {
 	resolveRecoveryToken,
 	spendResetToken,
 } from "~/server/services/auth/reset-tokens";
+import { madeCredential } from "~/test/credentials";
 import { stayInWindow } from "~/test/rate-window";
-import { issueLinkFor } from "~/test/reset-links";
 import {
 	commitBody,
 	loadPrimitives,
-	passwordUser,
 	recoverable as makeRecoverable,
+	passwordUser,
 	storedHash,
 } from "~/test/recoverable";
+import { issueLinkFor } from "~/test/reset-links";
 import {
 	adminDb,
 	call,
@@ -189,7 +192,7 @@ const plainReset = (token: string) =>
 		db: adminDb,
 		headers: new Headers({ "x-forwarded-for": nextIp() }),
 		session: null,
-	} as never).resetPassword({ token, newPassword: "Battery staple 2" });
+	} as never).resetPassword({ token, newPassword: madeCredential().text });
 
 async function expectUnusable(res: Response) {
 	await expectProblem(res, 404, "invalid_token");
@@ -273,7 +276,9 @@ describe("POST /auth/password-reset", () => {
 		expect(sent.map((c) => c[0])).toEqual([keyed.email]);
 		expect(await codeRows(plain.id)).toHaveLength(0);
 		expect(await codeRows(noProof.id)).toHaveLength(0);
-		expect(await codeRows(spent.id)).toHaveLength(RESET_REQUESTS_PER_ADDRESS.limit);
+		expect(await codeRows(spent.id)).toHaveLength(
+			RESET_REQUESTS_PER_ADDRESS.limit,
+		);
 	});
 
 	it("does not wait for the mail server: a stuck mailer gives the same fast answer", async () => {
@@ -347,9 +352,9 @@ describe("POST /auth/password-reset", () => {
 		expect(await codeRows(bystander.id)).toHaveLength(0);
 		expect(mail.sendEmail.mock.calls.map((c) => c[0])).toEqual([victim.email]);
 		for (const id of [victim.id, bystander.id]) {
-			expect(await adminDb.idempotencyKey.count({ where: { userId: id } })).toBe(
-				0,
-			);
+			expect(
+				await adminDb.idempotencyKey.count({ where: { userId: id } }),
+			).toBe(0);
 			expect(await adminDb.apiEvent.count({ where: { userId: id } })).toBe(0);
 		}
 		expect(spies.keyring).not.toHaveBeenCalled();
@@ -375,7 +380,9 @@ describe("POST /auth/password-reset/code", () => {
 		const k = await recoverable();
 		const code = await codeFor(k);
 		// Read the way a recovery key is: lower case, a hyphen and a space.
-		const typed = `${code.slice(0, 4)}-${code.slice(4)}`.toLowerCase().replace("-", " - ");
+		const typed = `${code.slice(0, 4)}-${code.slice(4)}`
+			.toLowerCase()
+			.replace("-", " - ");
 		const body = await expectBody<{ token: string }>(
 			await redeem(k.email, typed),
 			routes.redeemResetCode,
@@ -445,7 +452,7 @@ describe("POST /auth/password-reset/code", () => {
 		await expect(
 			resetPasswordHash({
 				userId: k.id,
-				hashed: "not-a-real-hash",
+				hashed: UNUSABLE,
 				by: { kind: "email" },
 				token,
 				whenNoCredential: "continue",
@@ -536,9 +543,9 @@ describe("POST /auth/password-reset/code", () => {
 		for (let i = 0; i < RESET_CODE_TRIES.limit; i++)
 			await expectUnusable(await redeem(email, wrongCode()));
 		await expectProblem(await redeem(email, wrongCode()), 429, "rate_limited");
-		expect(await triesOf(`reset-code:address:${keyedHash("resetAddress", email)}`)).toBe(
-			RESET_CODE_TRIES.limit + 1,
-		);
+		expect(
+			await triesOf(`reset-code:address:${keyedHash("resetAddress", email)}`),
+		).toBe(RESET_CODE_TRIES.limit + 1);
 		expect(
 			await adminDb.apiRateLimit.count({ where: { key: { contains: email } } }),
 		).toBe(0);
@@ -583,7 +590,9 @@ describe("POST /auth/password-reset/code", () => {
 		const code = await codeFor(k);
 		const [row] = await codeRows(k.id);
 		if (!row?.codeHash) throw new Error("no code row");
-		await adminDb.passwordResetToken.deleteMany({ where: { token: row.token } });
+		await adminDb.passwordResetToken.deleteMany({
+			where: { token: row.token },
+		});
 		await adminDb.passwordResetToken.create({
 			data: {
 				token: randomBytes(16).toString("hex"),
@@ -646,7 +655,9 @@ describe("POST /auth/password-reset/code", () => {
 		const victim = await recoverable();
 		const bystander = await recoverable();
 		const cookie = await webCookieFor(bystander.id);
-		const bearer = { authorization: `Bearer ${await sessionFor(bystander.id)}` };
+		const bearer = {
+			authorization: `Bearer ${await sessionFor(bystander.id)}`,
+		};
 		const code = await codeFor(victim);
 		spies.keyring.mockClear();
 		spies.zone.mockClear();
@@ -671,9 +682,9 @@ describe("POST /auth/password-reset/code", () => {
 		expect(await userTries(bystander.id)).toBe(0);
 
 		for (const id of [victim.id, bystander.id]) {
-			expect(await adminDb.idempotencyKey.count({ where: { userId: id } })).toBe(
-				0,
-			);
+			expect(
+				await adminDb.idempotencyKey.count({ where: { userId: id } }),
+			).toBe(0);
 			expect(await adminDb.apiEvent.count({ where: { userId: id } })).toBe(0);
 		}
 		expect(spies.keyring).not.toHaveBeenCalled();

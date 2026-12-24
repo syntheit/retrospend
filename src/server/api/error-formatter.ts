@@ -7,6 +7,10 @@ import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { AdminFailureError } from "~/server/services/admin-failure";
+import {
+	CredentialMismatchError,
+	TypedPasswordError,
+} from "~/server/services/auth/credential";
 import { envelopeRefusalOf } from "~/server/services/envelope/refusal-map";
 import { RateOutOfRangeError } from "~/server/services/payments/rate-band";
 import { PreviewBusyError } from "~/server/services/preview/busy";
@@ -30,6 +34,8 @@ export function problemCode(error: TRPCError) {
 	if (error.cause instanceof PreviewBusyError) return "preview_busy";
 	if (error instanceof ProtectedAccountError) return "protected_account";
 	if (error instanceof ProtectedPasswordError) return "protected_password";
+	if (error instanceof TypedPasswordError) return "typed_password_refused";
+	if (error instanceof CredentialMismatchError) return "credential_mismatch";
 	if (error instanceof RateOutOfRangeError) return "rate_out_of_range";
 	if (error instanceof AdminFailureError) return error.problem;
 	if (error instanceof ShareAnswerRefusedError) return error.problem;

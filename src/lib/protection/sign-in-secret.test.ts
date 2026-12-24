@@ -1,19 +1,24 @@
 import { toBase64Url } from "@retrospend/crypto";
 import { describe, expect, it, vi } from "vitest";
 import vectors from "../../../packages/crypto/vectors/keys.vectors.json";
+import { deviceRecords, forgetAddress } from "./device-records";
 import {
 	accountIsKeyed,
-	forgetKeyed,
 	SignInSecretError,
 	signInSecretFor,
 } from "./sign-in-secret";
 
-// The second master vector uses the floor parameters, so a derivation takes
-// a fraction of the default one. Its auth key is a known answer from a
-// generator that shares no code with the app (packages/crypto/scripts).
+// The web's side of asking what to sign in with: the routes, the words of each
+// failure and this browser's records. What the answers mean is the core's
+// (packages/crypto/test/client-secret.test.ts); what the forms do with them is
+// password.test.ts.
+
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 const MASTER = vectors.masters[1];
 if (!MASTER) throw new Error("vector missing");
-const FLOOR_ONLY = {
+const KDF = {
 	salt: toBase64Url(Uint8Array.from(Buffer.from(MASTER.salt, "hex"))),
 	memoryKiB: MASTER.memoryKiB,
 	passes: MASTER.passes,
@@ -21,6 +26,9 @@ const FLOOR_ONLY = {
 const EXPECTED = toBase64Url(
 	Uint8Array.from(Buffer.from(MASTER.authKey, "hex")),
 );
+const TYPED = MASTER.password;
+const MOVED = { signIn: "argon2id", kdf: KDF };
+const OLD = { signIn: "old", kdf: null };
 const EMAIL = "Person@Example.com";
 
 const json = (body: unknown, status = 200) =>
@@ -29,8 +37,8 @@ const json = (body: unknown, status = 200) =>
 		headers: { "content-type": "application/json" },
 	});
 
-function memoryStorage(initial: Record<string, string> = {}) {
-	const map = new Map(Object.entries(initial));
+function memoryStorage() {
+	const map = new Map<string, string>();
 	return {
 		map,
 		getItem: (k: string) => map.get(k) ?? null,
@@ -39,295 +47,134 @@ function memoryStorage(initial: Record<string, string> = {}) {
 	};
 }
 
-function setup(answer: () => Response | Promise<Response>) {
+function setup(answer: () => Response) {
 	const fetch = vi.fn(async (..._args: Parameters<typeof globalThis.fetch>) =>
 		answer(),
 	);
 	const storage = memoryStorage();
-	const paint = vi.fn(async () => {});
+	const deps = {
+		fetch: fetch as typeof globalThis.fetch,
+		storage,
+		paint: async () => {},
+	};
 	return {
 		fetch,
 		storage,
-		paint,
-		run: (
-			password: string,
-			options: { signedIn?: boolean; email?: string } = {},
-		) =>
-			signInSecretFor(options.email ?? EMAIL, password, {
-				signedIn: options.signedIn,
-				deps: { fetch: fetch as typeof globalThis.fetch, storage, paint },
-			}),
+		run: (password = TYPED, email = EMAIL) =>
+			signInSecretFor(email, password, { deps }),
+		keyed: () => accountIsKeyed(EMAIL, { deps }),
 	};
 }
 
-const failure = async (p: Promise<unknown>) => {
-	try {
-		await p;
-	} catch (e) {
-		return e instanceof SignInSecretError ? e.code : "other";
-	}
-	return "none";
-};
+const failure = (run: Promise<unknown>) =>
+	run.then(
+		() => "none",
+		(e: unknown) => (e instanceof SignInSecretError ? e.code : "other"),
+	);
 
 describe("signInSecretFor", () => {
-	it("sends the typed password for an account without keys", async () => {
-		const t = setup(() => json({ kdf: null }));
-		expect(await t.run("Plain-pw-1")).toBe("Plain-pw-1");
-		expect(t.paint).not.toHaveBeenCalled();
-		// The address goes lowercased in the body; the call is the public prelogin.
+	it("asks prelogin with the lowercased address and derives the vector's secret", async () => {
+		const t = setup(() => json(MOVED));
+		expect(await t.run()).toMatchObject({ form: "secret", secret: EXPECTED });
+		expect(t.fetch).toHaveBeenCalledTimes(1);
 		const [url, init] = t.fetch.mock.calls[0] ?? [];
 		expect(url).toBe("/api/v1/auth/prelogin");
 		expect(JSON.parse(String(init?.body))).toEqual({
 			email: "person@example.com",
 		});
-		expect(t.storage.map.size).toBe(0);
 	});
 
-	it("sends the vector's sign-in secret for a keyed account, after a paint", async () => {
-		const t = setup(() => json({ kdf: FLOOR_ONLY }));
-		const secret = await t.run(MASTER.password);
-		expect(secret).toBe(EXPECTED);
-		expect(secret).not.toBe(MASTER.password);
-		expect(t.paint).toHaveBeenCalledTimes(1);
+	it("says old for an account that has not moved", async () => {
+		expect(await setup(() => json(OLD)).run()).toEqual({ form: "old" });
 	});
 
-	it("takes the parameters from the keys route when signed in", async () => {
-		const t = setup(() =>
-			json({
-				createdAt: "2026-11-16T00:00:00.000Z",
-				version: 1,
-				kdf: FLOOR_ONLY,
-			}),
-		);
-		expect(await t.run(MASTER.password, { signedIn: true })).toBe(EXPECTED);
-		expect(t.fetch.mock.calls[0]?.[0]).toBe("/api/v1/me/protection/keys");
-	});
-
-	it("sends the typed password when the keys route says there are none", async () => {
-		const t = setup(() => json({ title: "Not found" }, 404));
-		expect(await t.run("Plain-pw-1", { signedIn: true })).toBe("Plain-pw-1");
-	});
-
-	it("is unavailable, never no keys, when the keys route answers a null kdf or the answer is not the expected shape", async () => {
-		for (const [body, signedIn] of [
-			[{ kdf: null }, true],
-			[{}, true],
-			[{}, false],
-			[{ kdf: "keys" }, false],
-		] as const) {
-			const t = setup(() => json(body));
-			expect(await failure(t.run("Plain-pw-1", { signedIn }))).toBe(
+	it("words each failure, and never falls back", async () => {
+		for (const [answer, code] of [
+			[() => json({}, 404), "unavailable"],
+			[() => json({}, 500), "unavailable"],
+			[() => json({}, 429), "rateLimited"],
+			[() => json({ kdf: null }), "unavailable"],
+			[() => new Response("<html>"), "unavailable"],
+			[() => json({ ...MOVED, kdf: { ...KDF, memoryKiB: 1024 } }), "params"],
+			[() => json({ ...MOVED, kdf: { ...KDF, salt: "AAAA" } }), "unavailable"],
+			[
+				() => {
+					throw new TypeError("offline");
+				},
 				"unavailable",
-			);
-		}
-	});
-
-	it("refuses parameters below the floor or above the ceiling before any derivation", async () => {
-		for (const bad of [
-			{ ...FLOOR_ONLY, memoryKiB: 1024 },
-			{ ...FLOOR_ONLY, passes: 0 },
-			{ ...FLOOR_ONLY, memoryKiB: 256 * 1024 + 1 },
-			{ ...FLOOR_ONLY, passes: 11 },
-		]) {
-			const t = setup(() => json({ kdf: bad }));
-			expect(await failure(t.run(MASTER.password))).toBe("params");
-			expect(t.paint).not.toHaveBeenCalled();
-		}
-	});
-
-	it("refuses a salt that is not 16 bytes", async () => {
-		const t = setup(() => json({ kdf: { ...FLOOR_ONLY, salt: "AAAA" } }));
-		expect(await failure(t.run(MASTER.password))).toBe("unavailable");
-	});
-
-	it("refuses a null answer for an address it saw keyed", async () => {
-		let keyed = true;
-		const t = setup(() => json({ kdf: keyed ? FLOOR_ONLY : null }));
-		await t.run(MASTER.password);
-		keyed = false;
-		expect(await failure(t.run(MASTER.password))).toBe("downgrade");
-		// The same address in another case is the same account.
-		expect(
-			await failure(t.run(MASTER.password, { email: "  person@example.COM " })),
-		).toBe("downgrade");
-		// Another address is unaffected.
-		expect(await t.run("pw", { email: "other@example.com" })).toBe("pw");
-	});
-
-	it("refuses a network error and a server error for a recorded address", async () => {
-		let mode: "keyed" | "network" | "500" | "404" = "keyed";
-		const t = setup(() => {
-			if (mode === "keyed") return json({ kdf: FLOOR_ONLY });
-			if (mode === "network") throw new TypeError("offline");
-			if (mode === "404") return json({}, 404);
-			return json({}, 500);
-		});
-		await t.run(MASTER.password);
-		mode = "network";
-		expect(await failure(t.run(MASTER.password))).toBe("unavailable");
-		mode = "500";
-		expect(await failure(t.run(MASTER.password))).toBe("unavailable");
-		mode = "404";
-		expect(await failure(t.run(MASTER.password))).toBe("downgrade");
-	});
-
-	it("falls back to the typed password only for an unrecorded address on a server with no prelogin route", async () => {
-		const t = setup(() => json({}, 404));
-		expect(await t.run("Plain-pw-1")).toBe("Plain-pw-1");
-	});
-
-	it("reports a rate limit as its own failure, never as a network error or a fallback", async () => {
-		const t = setup(() => json({ title: "Too many requests" }, 429));
-		expect(await failure(t.run("Plain-pw-1"))).toBe("rateLimited");
-		expect(await failure(t.run("Plain-pw-1", { signedIn: true }))).toBe(
-			"rateLimited",
-		);
-	});
-
-	it("never falls back on an error, even for an unrecorded address", async () => {
-		const t = setup(() => json({}, 500));
-		expect(await failure(t.run("Plain-pw-1"))).toBe("unavailable");
-		const malformed = setup(() => json({ kdf: { salt: 1 } }));
-		expect(await failure(malformed.run("Plain-pw-1"))).toBe("unavailable");
-	});
-
-	it("signs in with the typed password again once the address is forgotten", async () => {
-		let keyed = true;
-		const t = setup(() => json({ kdf: keyed ? FLOOR_ONLY : null }));
-		await t.run(MASTER.password);
-		keyed = false;
-		expect(await failure(t.run("New-pw-1"))).toBe("downgrade");
-		await forgetKeyed(EMAIL, { storage: t.storage });
-		expect(t.storage.map.size).toBe(0);
-		expect(await t.run("New-pw-1")).toBe("New-pw-1");
-	});
-
-	it("forgets only the address it is given", async () => {
-		const t = setup(() => json({ kdf: FLOOR_ONLY }));
-		await t.run(MASTER.password);
-		await t.run(MASTER.password, { email: "other@example.com" });
-		await forgetKeyed("PERSON@example.com ", { storage: t.storage });
-		expect(t.storage.map.size).toBe(1);
-	});
-
-	it("keeps the address out of storage", async () => {
-		const t = setup(() => json({ kdf: FLOOR_ONLY }));
-		await t.run(MASTER.password);
-		const [key, value] = [...t.storage.map][0] ?? [];
-		expect(key).toMatch(/^rs\.keyed\.[0-9a-f]{64}$/);
-		expect(value).toBe("1");
-		expect(JSON.stringify([...t.storage.map])).not.toMatch(/person|example/i);
+			],
+		] as [() => Response, string][])
+			expect(await failure(setup(answer).run())).toBe(code);
 	});
 
 	it("still derives when storage is blocked", async () => {
-		const fetch = vi.fn(async () => json({ kdf: FLOOR_ONLY }));
-		const secret = await signInSecretFor(EMAIL, MASTER.password, {
+		const blocked = () => {
+			throw new Error("blocked");
+		};
+		const answer = await signInSecretFor(EMAIL, MASTER.password, {
 			deps: {
-				fetch: fetch as typeof globalThis.fetch,
-				storage: {
-					removeItem: () => {
-						throw new Error("blocked");
-					},
-					getItem: () => {
-						throw new Error("blocked");
-					},
-					setItem: () => {
-						throw new Error("blocked");
-					},
-				},
+				fetch: (async () => json(MOVED)) as typeof globalThis.fetch,
+				storage: { getItem: blocked, setItem: blocked, removeItem: blocked },
 				paint: async () => {},
 			},
 		});
-		expect(secret).toBe(EXPECTED);
+		expect(answer).toMatchObject({ form: "secret", secret: EXPECTED });
+		if (answer.form === "secret") await answer.accepted();
 	});
 });
 
-// What every prompt in password-prompts.test.ts relies on: whatever the server
-// does to a keyed account, the typed password is neither returned for sending
-// nor sent in a request of its own.
-describe("a keyed account's typed password", () => {
-	const TYPED = MASTER.password;
-	type Mode = { status: number; body: unknown } | "network";
-	const states: [string, Mode][] = [
-		["a null answer", { status: 200, body: { kdf: null } }],
-		["a missing route", { status: 404, body: {} }],
-		["a server error", { status: 500, body: {} }],
-		["a rate limit", { status: 429, body: {} }],
-		["a network error", "network"],
-		["a body that is not a kdf", { status: 200, body: { kdf: { salt: 1 } } }],
-		[
-			"parameters below the floor",
-			{ status: 200, body: { kdf: { ...FLOOR_ONLY, memoryKiB: 1024 } } },
-		],
-		[
-			"a short salt",
-			{ status: 200, body: { kdf: { ...FLOOR_ONLY, salt: "AAAA" } } },
-		],
-	];
+describe("this browser's record", () => {
+	it("is the key set's salt, under a hash of the address in any case, and nothing after a sign-in", async () => {
+		const storage = memoryStorage();
+		const mine = deviceRecords(storage, " person@example.COM ");
+		await mine.seen.set();
+		expect(storage.map.size).toBe(0);
+		await mine.keys.set(KDF.salt);
+		expect([...storage.map.keys()]).toEqual([
+			expect.stringMatching(/^rs\.keyed\.[0-9a-f]{64}$/),
+		]);
+		expect(await deviceRecords(storage, EMAIL).keys.get()).toBe(KDF.salt);
+		const other = deviceRecords(storage, "other@example.com");
+		expect(await other.keys.get()).toBeNull();
+	});
 
-	for (const signedIn of [false, true]) {
-		it(`is never returned or sent, ${signedIn ? "signed in" : "signed out"}, in any server state`, async () => {
-			const storage = memoryStorage();
-			const sent: string[] = [];
-			let mode: Mode = { status: 200, body: { kdf: FLOOR_ONLY } };
-			const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
-				sent.push(JSON.stringify([init?.body, init?.headers]));
-				if (mode === "network") throw new TypeError("offline");
-				return json(mode.body, mode.status);
-			});
-			const run = () =>
-				signInSecretFor(EMAIL, TYPED, {
-					signedIn,
-					deps: {
-						fetch: fetch as unknown as typeof globalThis.fetch,
-						storage,
-						paint: async () => {},
-					},
-				});
-			// The first keyed answer records the address.
-			expect(await run()).toBe(EXPECTED);
-			for (const [name, state] of states) {
-				mode = state;
-				const out = await run().then(
-					(text) => text,
-					(e: unknown) => (e instanceof SignInSecretError ? e.code : "other"),
-				);
-				expect(out, name).not.toBe(TYPED);
-				expect(["downgrade", "unavailable", "params", "rateLimited"]).toContain(
-					out,
-				);
-			}
-			expect(sent.join("\n")).not.toContain(TYPED);
-		});
-	}
+	it("refuses old for an account known by its keys, and an earlier build's 1 does not", async () => {
+		const t = setup(() => json(OLD));
+		await deviceRecords(t.storage, EMAIL).seen.set();
+		await deviceRecords(t.storage, EMAIL).keys.set("1");
+		expect(await t.run()).toEqual({ form: "old" });
+		await deviceRecords(t.storage, EMAIL).keys.set(KDF.salt);
+		expect(await failure(t.run())).toBe("downgrade");
+		expect(await t.run("x", "other@example.com")).toEqual({ form: "old" });
+	});
+
+	it("is gone once the account is deleted, for this address only", async () => {
+		const storage = memoryStorage();
+		for (const email of [EMAIL, "other@example.com"])
+			await deviceRecords(storage, email).keys.set(KDF.salt);
+		await forgetAddress(EMAIL, storage);
+		expect(storage.map.size).toBe(1);
+		expect(await deviceRecords(storage, EMAIL).keys.get()).toBeNull();
+	});
 });
 
 describe("accountIsKeyed", () => {
-	const run = (answer: () => Response, storage = memoryStorage()) =>
-		accountIsKeyed(EMAIL, {
-			deps: {
-				fetch: (async () => answer()) as typeof globalThis.fetch,
-				storage,
-			},
-		});
-
-	it("is true for an account the keys route knows, and false for one without keys", async () => {
-		expect(await run(() => json({ kdf: FLOOR_ONLY }))).toBe(true);
-		expect(await run(() => json({}, 404))).toBe(false);
-	});
-
-	it("is true when the server says no keys for an address this browser saw keyed", async () => {
-		const storage = memoryStorage();
-		await run(() => json({ kdf: FLOOR_ONLY }), storage);
-		expect(await run(() => json({}, 404), storage)).toBe(true);
+	it("asks the keys route, and records the set it names", async () => {
+		const keyed = setup(() => json({ version: 1, kdf: KDF }));
+		expect(await keyed.keyed()).toBe(true);
+		expect(keyed.fetch.mock.calls[0]?.[0]).toBe("/api/v1/me/protection/keys");
+		expect([...keyed.storage.map.values()]).toEqual([KDF.salt]);
+		const none = setup(() => json({}, 404));
+		expect(await none.keyed()).toBe(false);
+		expect(none.storage.map.size).toBe(0);
 	});
 
 	it("refuses to answer when the server cannot be asked", async () => {
-		expect(
-			await failure(run(() => json({}, 500)) as unknown as Promise<unknown>),
-		).toBe("unavailable");
-		expect(
-			await failure(run(() => json({}, 429)) as unknown as Promise<unknown>),
-		).toBe("rateLimited");
+		expect(await failure(setup(() => json({}, 500)).keyed())).toBe(
+			"unavailable",
+		);
+		expect(await failure(setup(() => json({}, 429)).keyed())).toBe(
+			"rateLimited",
+		);
 	});
 });

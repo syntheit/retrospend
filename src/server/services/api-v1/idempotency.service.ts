@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { IDEMPOTENCY_TTL_MS } from "@retrospend/api-contract/common";
+import { redactSecrets } from "~/lib/redact-secrets";
 import { db, type db as globalDb } from "~/server/db";
 import { keyedHash } from "~/server/lib/keyed-hash";
 import { keptUndoFiles } from "~/server/services/entry/undo-stash";
@@ -77,38 +78,10 @@ async function describeFiles(value: unknown): Promise<unknown> {
 }
 
 /**
- * Fields that hold a secret the person typed (currentPassword, password) or the
- * sign-in secret derived from it (authKey) or a one-time code (totpCode, E2EE K1). Wraps and public keys are
- * ciphertext and public values, so they stay in the keyed fingerprint.
+ * Fingerprint of a request: the same key must come with the same request. It
+ * never depends on a password (redactSecrets); the key still binds to the rest
+ * of the body and to which fields were sent.
  */
-const SECRET_FIELD = /password|authkey|totp/i;
-
-/** Stands in for a secret in a fingerprint. */
-export const REDACTED = "[redacted]";
-
-/**
- * The input with every secret field, at any depth, replaced by a marker, so
- * the stored fingerprint never depends on a password. The key still binds
- * to the rest of the body and to which fields were sent.
- */
-export function redactSecrets(value: unknown): unknown {
-	if (Array.isArray(value)) return value.map(redactSecrets);
-	// Only plain objects: a File or a Date is described later as it is.
-	const proto =
-		value && typeof value === "object"
-			? Object.getPrototypeOf(value)
-			: undefined;
-	if (proto === Object.prototype || proto === null) {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value as object))
-			out[k] =
-				SECRET_FIELD.test(k) && v !== undefined ? REDACTED : redactSecrets(v);
-		return out;
-	}
-	return value;
-}
-
-/** Fingerprint of a request: the same key must come with the same request. */
 export async function hashRequest(
 	method: string,
 	path: string,

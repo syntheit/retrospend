@@ -284,7 +284,7 @@
 		"confirm": "Confirmá la nueva contraseña",
 		"rules": "Requisitos de la contraseña",
 		"check": {
-			"length": "8 caracteres o más",
+			"length": "{min} caracteres o más",
 			"case": "Una letra minúscula y una mayúscula",
 			"number": "Un número"
 		},
@@ -330,14 +330,12 @@
 	},
 	"signInSecret": {
 		"unavailable": "No se pudo comprobar cómo iniciar tu sesión. Probá de nuevo.",
-		"downgrade": "El servidor omitió la protección de esta cuenta, así que se detuvo el inicio de sesión.",
+		"downgrade": "El servidor pidió el inicio de sesión anterior de esta cuenta, así que se detuvo el inicio de sesión.",
 		"params": "Los ajustes de protección del servidor no están permitidos, así que se detuvo el inicio de sesión.",
-		"resetAction": "Restablecí mi contraseña",
-		"resetTitle": "¿Iniciar sesión con tu nueva contraseña?",
-		"resetBody": "Este navegador dejará de esperar protección para esta cuenta.",
 		"rateLimited": "Demasiados intentos. Probá de nuevo en un minuto."
 	},
 	"passwordCheck": {
+		"reload": "Recargá la página y probá de nuevo.",
 		"unavailable": "No se pudo comprobar tu contraseña. Probá de nuevo.",
 		"downgrade": "El servidor omitió la protección de esta cuenta.",
 		"params": "Los ajustes de protección del servidor no están permitidos.",

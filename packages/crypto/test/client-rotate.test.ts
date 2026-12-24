@@ -1,15 +1,12 @@
 // The shared password change for a keyed account (src/client/rotate.ts)
 // against a fake server behind the ports, with the F3 key vectors: the old
-// password, salt and parameters are the second master vector (floor
-// parameters, known answers from a generator that shares no code with the
-// package); the account key and the wrap's id and nonce are the ak-password
+// password, salt and parameters are the second master vector (known
+// answers from a generator that shares no code with the package); the account key and the wrap's id and nonce are the ak-password
 // wrap vector's, sealed under the vector's own wrap key the way enable would
-// have stored it. Cheaper parameters than the default are injected where the
-// run does not depend on them.
+// have stored it.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	ARGON2_DEFAULT,
-	ARGON2_FLOOR,
 	deriveMasterKey,
 	fromBase64Url,
 	fromHex,
@@ -31,6 +28,10 @@ import {
 import { wrapKeyWithNonce } from "../src/keys";
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
+import { fakeRecords } from "./fake-records";
+
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 const MASTER = vectors.masters[1];
 const WRAP = vectors.symmetricWraps.find((w) => w.role === "ak-password");
@@ -45,7 +46,7 @@ const OLD_KDF: Kdf = {
 const OLD_AUTH_KEY = toBase64Url(fromHex(MASTER.authKey));
 const OLD_PASSWORD = MASTER.password;
 const NEXT = "A brand new passphrase 7";
-const CHEAP = { newParams: ARGON2_FLOOR };
+const OPTIONS = { newParams: ARGON2_DEFAULT };
 
 let p: Primitives;
 let oldWrap: string;
@@ -77,7 +78,7 @@ function rig(server: Server = {}, primitives?: Primitives) {
 	const commits: { body: CommitBody; key: string }[] = [];
 	const paint = vi.fn(async () => {});
 	const prims = vi.fn(async () => primitives ?? p);
-	const set = vi.fn(async () => {});
+	const records = fakeRecords({ keys: OLD_KDF.salt });
 	const ports: RotatePorts = {
 		primitives: prims,
 		paint,
@@ -85,8 +86,7 @@ function rig(server: Server = {}, primitives?: Primitives) {
 			server.noKeys
 				? { missing: true as const }
 				: { body: { kdf: server.keys ? server.keys() : OLD_KDF } },
-		lookupRoute: "keys",
-		record: { has: async () => false, set },
+		records,
 		begin: async (body) => {
 			const n = begins.push(body) - 1;
 			if (server.begin) return server.begin(n, body);
@@ -106,9 +106,9 @@ function rig(server: Server = {}, primitives?: Primitives) {
 	const run = (
 		current = OLD_PASSWORD,
 		next = NEXT,
-		options: Parameters<typeof rotatePassword>[2] = CHEAP,
+		options: Parameters<typeof rotatePassword>[2] = OPTIONS,
 	) => rotatePassword(ports, { userId: USER_ID, current, next }, options);
-	return { ports, begins, commits, paint, prims, set, run };
+	return { ports, begins, commits, paint, prims, records, run };
 }
 
 const codeOf = async (promise: Promise<unknown>) => {
@@ -160,7 +160,9 @@ describe("rotatePassword", () => {
 		expect(wire).not.toContain(NEXT);
 		expect(wire).not.toContain(MASTER.password);
 		// Recorded as keyed afterwards.
-		expect(t.set).toHaveBeenCalledTimes(1);
+		expect(t.records.keys.set.mock.calls).toEqual([
+			[t.commits[0]?.body.kdf.salt],
+		]);
 	});
 
 	it("makes the new key set with the default Argon2id parameters unless a test says otherwise", async () => {
@@ -173,7 +175,7 @@ describe("rotatePassword", () => {
 		expect(open(sent, NEXT).accountKey()).toEqual(AK);
 	}, 60_000);
 
-	it("refuses injected parameters outside the floor, before any derivation", async () => {
+	it("refuses injected parameters of another strength, before any derivation", async () => {
 		const t = rig();
 		expect(
 			await codeOf(
@@ -191,7 +193,7 @@ describe("rotatePassword", () => {
 		expect(await codeOf(t.run("not the password"))).toBe("wrongPassword");
 		expect(t.begins).toHaveLength(1);
 		expect(t.commits).toHaveLength(0);
-		expect(t.set).not.toHaveBeenCalled();
+		expect(t.records.keys.set).not.toHaveBeenCalled();
 	});
 
 	describe("before sending", () => {
@@ -351,7 +353,7 @@ describe("rotatePassword", () => {
 			expect(await codeOf(t.run())).toBe("conflict");
 			expect(t.begins).toHaveLength(2);
 			expect(t.commits).toHaveLength(2);
-			expect(t.set).not.toHaveBeenCalled();
+			expect(t.records.keys.set).not.toHaveBeenCalled();
 		});
 
 		it("is the only failure that is run again", async () => {
@@ -394,11 +396,9 @@ describe("rotatePassword", () => {
 		}
 	});
 
-	it("is still done when the keyed record cannot be written", async () => {
+	it("is still done when the record of the keys cannot be written", async () => {
 		const t = rig();
-		t.ports.record.set = async () => {
-			throw new Error("keystore");
-		};
+		t.records.keys.set.mockRejectedValue(new Error("keystore"));
 		await t.run();
 		expect(t.commits).toHaveLength(1);
 	});

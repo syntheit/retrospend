@@ -4,8 +4,7 @@
 // react-native-libsodium is replaced by libsodium.js (same API); run a real
 // password change on a phone before relying on the native Argon2id.
 //
-// Old password: the vector "floor parameters, fullwidth ..." (salt a0.., 46
-// MiB, 1 pass). New password: the vector "default parameters, ASCII", whose
+// Old password: the vector "fullwidth and decomposed letters, emoji" (salt a0..). New password: the vector "default parameters, ASCII", whose
 // salt (10..1f) the test hands to the phone as its random salt, so the secret
 // and the wrap key the phone makes are the vector's, derived by hand there.
 import type { PreloginKdf } from "@retrospend/api-contract";
@@ -32,9 +31,9 @@ jest.mock("@retrospend/api-contract", () => {
 	);
 	return {
 		...rules,
-		passwordMeetsRules: (value: string) =>
+		protectedPasswordMeetsRules: (value: string) =>
 			value === "correct horse battery staple" ||
-			rules.passwordMeetsRules(value),
+			rules.protectedPasswordMeetsRules(value),
 	};
 });
 
@@ -61,15 +60,14 @@ const AK_VECTOR = vector(vectors.symmetricWraps[0]);
 const USER = AK_VECTOR.id;
 const AK = fromHex(AK_VECTOR.key);
 const BASE = "https://retrospend.app";
-const EMAIL = "ana@example.com";
 
 const OLD_KDF: PreloginKdf = {
 	salt: "oKGio6SlpqeoqaqrrK2urw",
-	memoryKiB: 47104,
-	passes: 1,
+	memoryKiB: 65536,
+	passes: 3,
 };
 // The vectors' auth keys as unpadded base64url, written out by hand with python.
-const OLD_SECRET = "x1RtUbzhdyTNY63g9nhnEdU9BPz1VuLpIHFlcwDqEis";
+const OLD_SECRET = "jBdAK2gkNbbIA3JNIN7FjVe-En4kZabfQFiy6I9J3c0";
 const NEW_SECRET = "QVCQOJeb5uUBAEPp5OATFAceNSsFWELAgZaZV8JWVac";
 const NEW_SALT = "EBESExQVFhcYGRobHB0eHw";
 
@@ -187,10 +185,9 @@ function api(
 }
 
 /** A keys route answering `{ kdf }`, or what `ask` makes of it. */
-const keysAnswering = (kdf: () => Promise<PreloginKdf | null>): KdfLookup => ({
-	route: "keys",
-	ask: async () => ({ kdf: await kdf() }),
-});
+const keysAnswering =
+	(kdf: () => Promise<PreloginKdf | null>): KdfLookup =>
+	async () => ({ kdf: await kdf() });
 
 function run(
 	r: Rig,
@@ -202,7 +199,6 @@ function run(
 		{
 			api: client,
 			baseUrl: BASE,
-			email: EMAIL,
 			userId: USER,
 			current: OLD.password,
 			next: NEW.password,
@@ -256,7 +252,9 @@ describe("rotatePassword", () => {
 			"wrappedAccountKey",
 		]);
 		// Still recorded as keyed.
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 	});
 
 	it("asks for the wraps with the new secret once the change is done, only for an empty holder", async () => {
@@ -308,9 +306,9 @@ describe("rotatePassword", () => {
 	});
 
 	it.each([
-		["too short", "Abcdef1"],
-		["without a number", "Abcdefghij"],
-		["without an uppercase letter", "abcdefg1h"],
+		["under 14 characters", "Abcdefghij123"],
+		["without a number", "Abcdefghijklmnop"],
+		["without an uppercase letter", "abcdefghijklmno1"],
 		["over 255 characters", `Aa1${"x".repeat(253)}`],
 	])(
 		"refuses a new password %s before deriving anything",
@@ -524,7 +522,7 @@ describe("rotatePassword", () => {
 		for (const body of [null, {}, { kdf: null }, { kdf: "keys" }]) {
 			const r = rig();
 			const a = api();
-			const lookup: KdfLookup = { route: "keys", ask: async () => body };
+			const lookup: KdfLookup = async () => body;
 			expect(await run(r, a.client, { lookup })).toEqual({
 				ok: false,
 				reason: "network",
@@ -554,7 +552,7 @@ describe("rotatePassword", () => {
 		}
 	});
 
-	it("refuses parameters below the floor before deriving", async () => {
+	it("refuses another strength before deriving", async () => {
 		const r = rig();
 		const a = api();
 		expect(

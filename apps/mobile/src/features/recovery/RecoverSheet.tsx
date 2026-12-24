@@ -1,4 +1,4 @@
-import { passwordMeetsRules } from "@retrospend/api-contract";
+import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import {
 	asKeyFlowError,
 	endsRecoveryHandle,
@@ -56,7 +56,7 @@ export function RecoverSheet(props: RecoverSheetProps) {
 		null,
 		recoverInitialState,
 	);
-	const rulesMet = passwordMeetsRules(state.password);
+	const rulesMet = protectedPasswordMeetsRules(state.password);
 	const view = recoverView(state, { rulesMet });
 	const life = useEnableLifecycle<RecoveryHandle>({
 		open: props.visible,

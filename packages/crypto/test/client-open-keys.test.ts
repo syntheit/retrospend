@@ -1,10 +1,10 @@
 // Opening an account's keys on a device (src/client/open-keys.ts) and the
 // flows that hand them over, against a small server that holds what enable
-// sent. The account is made by the real enable step with the floor's Argon2id
+// sent. The account is made by the real enable step with the default Argon2id
 // parameters, so every wrap here is one a server would store.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	fromHex,
 	type Primitives,
@@ -31,6 +31,10 @@ import {
 	wipeAccountKeys,
 } from "../src/client";
 import { createWebPrimitives } from "../src/web";
+import { fakeRecords } from "./fake-records";
+
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 const USER = "0b1f2e3d-4c5b-4a69-8877-665544332211";
 const PASSWORD = "Old passphrase 1";
@@ -50,7 +54,7 @@ beforeAll(async () => {
 	const made = await prepareEnable(
 		{ primitives: async () => p },
 		{ userId: USER, password: PASSWORD },
-		{ params: ARGON2_FLOOR },
+		{ params: ARGON2_DEFAULT },
 	);
 	body = made.body;
 	made.wipe();
@@ -116,9 +120,9 @@ const ports = (
 	kdf: Kdf | null = body.kdf,
 ) => ({
 	primitives: async () => p,
-	lookup: async () => ({ body: { kdf } }),
-	lookupRoute: "prelogin" as const,
-	record: { has: async () => false, set: async () => {} },
+	lookup: async () => (kdf ? { body: { kdf } } : { missing: true as const }),
+	prelogin: async () => ({ body: { signIn: "argon2id", kdf } }),
+	records: fakeRecords(),
 	open: openAs(given),
 });
 
@@ -158,10 +162,10 @@ describe("P07: a password opens the account's keys", () => {
 	it("reuses a sign-in's derivation: one run gives the secret and the keys, and a wiped one opens nothing", async () => {
 		const kept: PasswordUnlock[] = [];
 		const at = ports();
-		const secret = await signInSecretFor(at as FlowPorts, PASSWORD, (u) => {
+		const signIn = await signInSecretFor(at as FlowPorts, PASSWORD, (u) => {
 			kept.push(u);
 		});
-		expect(secret).toBe(body.authKey);
+		expect(signIn).toMatchObject({ form: "secret", secret: body.authKey });
 		const unlock = kept[0] as PasswordUnlock;
 		expectKeys(await openKeysWith(at, unlock, USER));
 		expect(argon2id).toHaveBeenCalledTimes(1);
@@ -261,7 +265,6 @@ describe("a flow that holds the account key hands the keys over", () => {
 			rotatePassword(
 				{
 					...ports(),
-					lookupRoute: "keys",
 					begin: async () => ({
 						version: 1,
 						kdf: body.kdf,
@@ -287,7 +290,7 @@ describe("a flow that holds the account key hands the keys over", () => {
 						: {}),
 				},
 				{ userId: USER, current: PASSWORD, next: NEXT },
-				{ newParams: ARGON2_FLOOR },
+				{ newParams: ARGON2_DEFAULT },
 			);
 		await run(false);
 		const plainRuns = argon2id.mock.calls.length;
@@ -309,7 +312,7 @@ describe("a flow that holds the account key hands the keys over", () => {
 		const adopted: AccountKeys[] = [];
 		const at = ports();
 		await prepareNewRecoveryKey(
-			{ ...at, lookupRoute: "keys", adopt: async (k) => void adopted.push(k) },
+			{ ...at, adopt: async (k) => void adopted.push(k) },
 			{ userId: USER, password: PASSWORD },
 		);
 		expectKeys(adopted[0]);
@@ -325,7 +328,8 @@ describe("a flow that holds the account key hands the keys over", () => {
 			{
 				primitives: async () => p,
 				userId: USER,
-				record: { has: async () => false, set: async () => {} },
+				prelogin: ports().prelogin,
+				records: fakeRecords(),
 				enable: async (sent) => {
 					stored = sent;
 				},
@@ -351,7 +355,7 @@ describe("a flow that holds the account key hands the keys over", () => {
 				newKey: () => "k",
 				adopt: async (k) => void adopted.push(k),
 			},
-			{ params: ARGON2_FLOOR },
+			{ params: ARGON2_DEFAULT },
 		);
 		const draft = await calls.makeKeys(NEXT);
 		const typed = { password: PASSWORD, code: null };
@@ -412,23 +416,13 @@ describe("nothing derived or opened outlives its use", () => {
 		expect(w.left()).toBe(0);
 	});
 
-	it("a sign-in secret asked for without the rest leaves nothing, and so does one whose record cannot be written", async () => {
+	it("a sign-in secret asked for without the rest leaves nothing", async () => {
 		const w = watched();
 		const at = { ...ports(), primitives: async () => w.q };
-		expect(await signInSecretFor(at, PASSWORD)).toBe(body.authKey);
-		expect(w.left()).toBe(0);
-		const keep = vi.fn();
-		const record = {
-			has: async () => false,
-			set: async () => {
-				throw new Error("full");
-			},
-		};
-		expect(
-			await codeOf(signInSecretFor({ ...at, record }, PASSWORD, keep)),
-		).toBe("unreadable");
-		expect(keep).not.toHaveBeenCalled();
-		expect(w.made).toHaveLength(6);
+		expect(await signInSecretFor(at, PASSWORD)).toMatchObject({
+			secret: body.authKey,
+		});
+		expect(w.made).toHaveLength(3);
 		expect(w.left()).toBe(0);
 	});
 });

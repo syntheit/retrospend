@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { v1 } from "../common/meta";
 import { idSchema, okSchema } from "../core";
-import { accountSecurityContract } from "./security";
+import { accountSecurityContract, currentPasswordSchema } from "./security";
 
 export * from "./password-rules";
 export * from "./security";
@@ -39,10 +39,8 @@ export const accountDeletionPreviewSchema = z
 
 export const deleteAccountSchema = z
 	.object({
-		password: z.string().min(1).max(255).meta({
-			description:
-				"Your account password. An account without one (social sign-in only) cannot be deleted here.",
-		}),
+		// An account without a password (social sign-in only) cannot be deleted here.
+		password: currentPasswordSchema,
 	})
 	.meta({ id: "DeleteAccount" });
 

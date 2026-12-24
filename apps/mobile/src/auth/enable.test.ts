@@ -7,13 +7,17 @@
 // cannot load the native module, so react-native-libsodium is libsodium.js
 // (same API); the native Argon2id needs a run on a phone.
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	type Primitives,
 	recoveryWrapDigest,
 	toBase64Url,
 } from "@retrospend/crypto";
-import { failureCode, isFinalFailure } from "@retrospend/crypto/client";
+import {
+	deriveSignInSecret,
+	failureCode,
+	isFinalFailure,
+} from "@retrospend/crypto/client";
 import { loadWebSodium } from "@retrospend/crypto/web";
 import type { SignInStep } from "./auth-api";
 import type { PhoneEnableInput, SignInAgain } from "./enable";
@@ -43,12 +47,23 @@ beforeAll(async () => {
 	jest.doMock("react-native-libsodium", () => ({ ...sodium }));
 	h = require("./enable") as Enable;
 	real = await require("@/crypto/native").getPrimitives();
+	oldSecret = await deriveSignInSecret(
+		{ primitives: async () => real },
+		OLD,
+		NOW,
+	);
 });
 
 const USER = "0b1f2e3d-4c5b-4a69-8877-665544332211";
 const EMAIL = "ana@example.com";
 const BASE = "https://retrospend.app";
 const OLD = "my old password";
+/** What prelogin answers before the account is keyed, and what OLD derives to. */
+const NOW = {
+	salt: toBase64Url(new Uint8Array(16).fill(7)),
+	...ARGON2_DEFAULT,
+};
+let oldSecret: string;
 const NEW = "A brand new passphrase 7";
 
 const refusal = (status: number, code?: string) =>
@@ -131,6 +146,8 @@ function rig(
 		baseUrl: BASE,
 		email: EMAIL,
 		userId: USER,
+		me: async () => ({ id: USER, email: EMAIL }),
+		prelogin: async () => ({ signIn: "argon2id", kdf: NOW }),
 		session: () => session,
 		newKey: (() => {
 			let n = 0;
@@ -143,6 +160,7 @@ function rig(
 		{
 			primitives: async () => real,
 			paint: async () => {},
+			protection: async () => "unprotected",
 			store: {
 				getItemAsync: async (k) => {
 					if (script.unreadable) throw new Error("keystore");
@@ -152,7 +170,7 @@ function rig(
 				deleteItemAsync: async (k) => void items.delete(k),
 			},
 		},
-		ARGON2_FLOOR,
+		ARGON2_DEFAULT,
 	);
 	return { made, enable, openKeys, items, session };
 }
@@ -166,7 +184,7 @@ const code = async (run: Promise<unknown>) =>
 	);
 
 describe("phone enable", () => {
-	it("P01: sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
+	it("P01: sends the current sign-in secret and the keys once, then reads them back with the new sign-in secret", async () => {
 		const r = rig();
 		const draft = await r.made.makeKeys(NEW);
 		expect(r.enable).not.toHaveBeenCalled();
@@ -178,7 +196,7 @@ describe("phone enable", () => {
 			context: { idempotencyKey: "idem-1" },
 			signal: expect.anything(),
 		});
-		expect(body.currentPassword).toBe(OLD);
+		expect(body.currentPassword).toBe(oldSecret);
 		expect("totpCode" in body).toBe(false);
 		expect(body.wraps).toHaveLength(4);
 		expect(JSON.stringify(body)).not.toContain(NEW);
@@ -189,8 +207,19 @@ describe("phone enable", () => {
 			expect.anything(),
 		);
 		// Recorded as keyed in the keystore, under a hash of the address.
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 		expect([...r.items.keys()][0]).not.toContain("ana");
+	});
+
+	it("makes no keys for a password under 14 characters", async () => {
+		const r = rig();
+		await expect(r.made.makeKeys("Abcdefghij123")).rejects.toMatchObject({
+			code: "failed",
+		});
+		const draft = await r.made.makeKeys("Abcdefghij1234");
+		draft.wipe();
 	});
 
 	it("gives the phone's key holder the keys once they read back", async () => {
@@ -241,7 +270,9 @@ describe("phone enable", () => {
 		expect(c).toBe("checkFailed");
 		expect(isFinalFailure(c as "checkFailed")).toBe(true);
 		// The keys are on the server: this phone remembers it.
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 	});
 
 	it("is final when the read-back is refused for the new sign-in secret", async () => {
@@ -283,7 +314,9 @@ describe("phone enable", () => {
 		).toBe("failed");
 		await r.made.save(draft, { password: OLD, code: "222222" });
 		expect(r.enable).toHaveBeenCalledTimes(1);
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 	});
 
 	it("C: a gateway 502 after the commit is read back when saved again, never sent under the used key", async () => {
@@ -294,7 +327,9 @@ describe("phone enable", () => {
 		).toBe("failed");
 		await r.made.save(draft, { password: OLD, code: "222222" });
 		expect(r.enable).toHaveBeenCalledTimes(1);
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 	});
 
 	it("sends nothing from a phone that holds the keyed record, or whose keystore cannot be read", async () => {
@@ -311,7 +346,7 @@ describe("phone enable", () => {
 		const draft = await lying.made.makeKeys(NEW);
 		expect(
 			await code(lying.made.save(draft, { password: OLD, code: null })),
-		).toBe("failed");
+		).toBe("answerRefused");
 		expect(lying.enable).not.toHaveBeenCalled();
 
 		const broken = rig({ unreadable: true });
@@ -383,12 +418,12 @@ describe("an old session", () => {
 		};
 	};
 
-	it("signs in again with the typed password and sends the same request again", async () => {
+	it("signs in again through the session with the secret it has, and sends the same request again", async () => {
 		const s = session({ status: "signedIn" });
 		const r = rig({ enable: stale, session: s });
 		const draft = await r.made.makeKeys(NEW);
 		await r.made.save(draft, { password: OLD, code: null });
-		expect(s.calls).toEqual([`signIn ${EMAIL} ${OLD}`]);
+		expect(s.calls).toEqual([`signIn ${EMAIL} ${oldSecret}`]);
 		const calls = r.enable.mock.calls as [
 			Sent,
 			{ context: { idempotencyKey: string } },
@@ -406,7 +441,7 @@ describe("an old session", () => {
 		const r = rig({ enable: stale, session: s });
 		const draft = await r.made.makeKeys(NEW);
 		await r.made.save(draft, { password: OLD, code: "123456" });
-		expect(s.calls).toEqual([`signIn ${EMAIL} ${OLD}`, "verify 123456"]);
+		expect(s.calls).toEqual([`signIn ${EMAIL} ${oldSecret}`, "verify 123456"]);
 	});
 
 	it.each([

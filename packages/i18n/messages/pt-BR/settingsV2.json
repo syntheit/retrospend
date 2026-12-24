@@ -284,7 +284,7 @@
 		"confirm": "Confirme a nova senha",
 		"rules": "Regras da senha",
 		"check": {
-			"length": "8 caracteres ou mais",
+			"length": "{min} caracteres ou mais",
 			"case": "Uma letra minúscula e uma maiúscula",
 			"number": "Um número"
 		},
@@ -330,14 +330,12 @@
 	},
 	"signInSecret": {
 		"unavailable": "Não foi possível verificar como entrar na sua conta. Tente de novo.",
-		"downgrade": "O servidor omitiu a proteção desta conta, então a entrada foi interrompida.",
+		"downgrade": "O servidor pediu a entrada antiga desta conta, então a entrada foi interrompida.",
 		"params": "As configurações de proteção do servidor não são permitidas, então a entrada foi interrompida.",
-		"resetAction": "Redefini minha senha",
-		"resetTitle": "Entrar com sua nova senha?",
-		"resetBody": "Este navegador deixará de esperar proteção para esta conta.",
 		"rateLimited": "Muitas tentativas. Tente de novo em um minuto."
 	},
 	"passwordCheck": {
+		"reload": "Recarregue a página e tente de novo.",
 		"unavailable": "Não foi possível verificar sua senha. Tente de novo.",
 		"downgrade": "O servidor omitiu a proteção desta conta.",
 		"params": "As configurações de proteção do servidor não são permitidas.",

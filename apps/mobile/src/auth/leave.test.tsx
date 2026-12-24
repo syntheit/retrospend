@@ -972,19 +972,20 @@ describe("what outlives an account on this phone", () => {
 		expect(await protectionState.load(MINE)).toBe("protected");
 	});
 
-	it("that its email signs in with keys: a server that says it has none gets no password", async () => {
-		const { keyedRecordKey, markKeyed, resolveSignInSecret } =
-			jest.requireActual("./sign-in-secret");
+	it("that its email signs in with a derived secret: a server that says it does not is refused", async () => {
+		const { deviceRecords } = jest.requireActual("./device-records");
+		const { resolveSignInSecret } = jest.requireActual("./sign-in-secret");
+		const { secureStore } = require("@/lib/secure-store");
+		const account = { baseUrl: BASE, email: "ana@example.com" };
 		await signedIn();
-		await markKeyed(BASE, "ana@example.com");
+		await deviceRecords(account, { store: secureStore }).seen.set();
 		expect(await signOut(true)).toBe("done");
-		expect(secrets().get(keyedRecordKey(BASE, "ana@example.com"))).toBe("1");
 		const answer = await resolveSignInSecret({
-			baseUrl: BASE,
-			email: "ana@example.com",
+			...account,
 			password: "typed",
-			lookup: { route: "prelogin", ask: async () => ({ kdf: null }) },
+			prelogin: async () => ({ signIn: "old", kdf: null }),
 		});
-		expect(answer).toMatchObject({ ok: false });
+		// An address the phone does not know gets "notMoved" for the same answer.
+		expect(answer).toEqual({ ok: false, reason: "protectionRefused" });
 	});
 });

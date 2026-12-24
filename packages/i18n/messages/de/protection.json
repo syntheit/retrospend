@@ -120,6 +120,9 @@
 	},
 	"errors": {
 		"wrongPassword": "Falsches Passwort",
+		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
+		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
+		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
 		"wrongCode": "Dieser Code hat nicht funktioniert",
 		"tooMany": "Zu viele Versuche, warte eine Minute und versuche es erneut.",
 		"notOffered": "Erweiterter Schutz ist hier nicht verfügbar.",

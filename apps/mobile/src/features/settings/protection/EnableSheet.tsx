@@ -110,6 +110,7 @@ export function EnableSheet({
 	const [code, setCode] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [notReady, setNotReady] = useState(false);
 	const [final, setFinal] = useState(false);
 	// Moves when the sheet closes, so a copy or save started before is stale.
 	const session = useRef(0);
@@ -129,6 +130,7 @@ export function EnableSheet({
 		setCode("");
 		setBusy(false);
 		setError(null);
+		setNotReady(false);
 		setFinal(false);
 	}
 
@@ -145,6 +147,7 @@ export function EnableSheet({
 
 	function go(to: EnableStep) {
 		setError(null);
+		setNotReady(false);
 		setStep(to);
 	}
 
@@ -169,6 +172,7 @@ export function EnableSheet({
 
 	/** A refusal: its words, and a final one leaves only Close. */
 	function fail(code: FailureCode) {
+		if (code === "notMoved") return setNotReady(true);
 		setError(t(`errors.${code}`));
 		setFinal(isFinalFailure(code));
 	}
@@ -207,6 +211,7 @@ export function EnableSheet({
 			return;
 		setBusy(true);
 		setError(null);
+		setNotReady(false);
 		const sent = await life.run(() =>
 			save(draft, { password, code: twoFactor ? code : null }),
 		);
@@ -283,6 +288,7 @@ export function EnableSheet({
 					keySaved={keySaved}
 					keyText={keyText}
 					next={{ value: next, again, set: setNext, setAgain }}
+					notReady={notReady}
 					onType={(i, v) => {
 						setTyped((was) => (i === 0 ? [v, was[1]] : [was[0], v]));
 						setWrong([false, false]);

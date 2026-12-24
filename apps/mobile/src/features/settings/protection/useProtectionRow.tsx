@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { phoneEnableCallbacks } from "@/auth/enable";
+import { preloginLookup } from "@/auth/prelogin-lookup";
 import { useSession } from "@/auth/session";
 import { getPrimitives } from "@/crypto/native";
 import { useOpenSettingsRoute } from "@/layout/settingsPath";
@@ -55,6 +56,8 @@ export function useProtectionRow() {
 							baseUrl,
 							email,
 							userId: meId,
+							me: (o) => api.platform.me(undefined, o),
+							prelogin: (address) => preloginLookup(baseUrl, address)(),
 							session: () => session.current,
 							adopt: keyHolderFor({ baseUrl, userId: meId }).adopt,
 						},

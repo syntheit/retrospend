@@ -34,6 +34,12 @@ import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import { getClientIp, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
 import { sendEmail } from "~/server/mailer";
 import { logEventAsync } from "~/server/services/audit.service";
+import {
+	checkNewPassword,
+	hash,
+	TypedPasswordError,
+	verify,
+} from "~/server/services/auth/credential";
 import { seedDefaultCategories } from "~/server/services/category.service";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { isInviteOnlyEnabled } from "~/server/services/settings";
@@ -89,6 +95,27 @@ function guardApiKeyRequest(path: string, body: unknown) {
 	if (path === "/api-key/create" && fields.prefix !== undefined) {
 		throw new APIError("BAD_REQUEST", {
 			message: "API keys use the rsk_ prefix",
+		});
+	}
+}
+
+/**
+ * A sign-up whose password the server would not store as a usable one is
+ * refused before anything is created (services/auth/credential.ts).
+ */
+function guardSignUpPassword(path: string, body: unknown) {
+	if (path !== "/sign-up/email") return;
+	const { password } = (body ?? {}) as { password?: unknown };
+	// better-auth answers a missing one itself.
+	if (typeof password !== "string") return;
+	try {
+		checkNewPassword(password);
+	} catch (error) {
+		throw new APIError("BAD_REQUEST", {
+			message:
+				error instanceof TypedPasswordError
+					? "Reload the page and try again."
+					: "Choose another password",
 		});
 	}
 }
@@ -198,6 +225,9 @@ export const auth = betterAuth({
 		// that the change and reset routes accepted up to 255 characters.
 		minPasswordLength: PASSWORD_MIN_LENGTH,
 		maxPasswordLength: PASSWORD_MAX_LENGTH,
+		// The one owner of what is stored and how it is checked: sign-in, sign-up
+		// and the two-factor routes that ask for the password.
+		password: { hash, verify },
 	},
 	// Our own services are the only writers of the password hash (they check
 	// for Advanced protection keys under a row lock). better-auth's own
@@ -220,6 +250,7 @@ export const auth = betterAuth({
 	],
 	hooks: {
 		before: createAuthMiddleware(async (context) => {
+			guardSignUpPassword(context.path, context.body);
 			const requestHeaders = context.request?.headers ?? context.headers;
 			const guarded = requestHeaders
 				? await guardScopedSessions(

@@ -1,7 +1,6 @@
 import { isProtected } from "@retrospend/api-contract/protection-state";
 import { EVENT_LOG_TYPES } from "@retrospend/api-contract";
 import { TRPCError } from "@trpc/server";
-import { hashPassword } from "better-auth/crypto";
 import crypto from "crypto";
 import { z } from "zod";
 import { env } from "~/env";
@@ -26,6 +25,7 @@ import { getAiUsageSummary } from "~/server/services/ai-access.service";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { deleteFile, getStorageSize } from "~/server/storage";
 import { logEventAsync } from "~/server/services/audit.service";
+import { serverMadeCredential } from "~/server/services/auth/credential";
 import { makeAdminResetLink } from "~/server/services/auth/reset-request";
 import { ProtectedPasswordError } from "~/server/services/protection-keys/password-writes";
 import { resetPasswordHash } from "~/server/services/account-security.service";
@@ -200,11 +200,10 @@ export const adminRouter = createTRPCRouter({
 				select: { email: true, username: true },
 			});
 			const newPassword = generatePassword();
-			const hashedPassword = await hashPassword(newPassword);
 
 			await resetPasswordHash({
 				userId: input.userId,
-				hashed: hashedPassword,
+				hashed: await serverMadeCredential(newPassword),
 				by: { kind: "admin", adminId: session.user.id },
 				whenNoCredential: "not_found",
 			});

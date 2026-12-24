@@ -5,25 +5,34 @@
  * Runs on the global client with an explicit user filter: session and account
  * rows belong to auth, not to row-level security.
  */
+import { parseCredentialText } from "@retrospend/crypto";
 import { TRPCError } from "@trpc/server";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { MOBILE_CLIENT_ID } from "~/server/api/v1/scopes";
 import { db } from "~/server/db";
 import { consumeRateLimit } from "./api-v1/rate-limit.service";
 import {
-	hasKeySet,
-	lockCredential,
-	ProtectedPasswordError,
-	endSessions,
-	type ResetBy,
-	settleKeysForReset,
-	swapCredentialHash,
-} from "./protection-keys/password-writes";
+	CredentialMismatchError,
+	formOf,
+	isCredentialOf,
+	newCredential,
+	refuseTypedText,
+	type StoredCredential,
+	verify,
+} from "./auth/credential";
 import {
 	deleteUserResetTokens,
 	PLAIN_RESET_ORIGINS,
 	spendResetToken,
 } from "./auth/reset-tokens";
+import {
+	endSessions,
+	hasKeySet,
+	lockCredential,
+	ProtectedPasswordError,
+	type ResetBy,
+	settleKeysForReset,
+	swapCredentialHash,
+} from "./protection-keys/password-writes";
 
 /**
  * A wrong current password is what a stolen session can try, so every try
@@ -127,6 +136,9 @@ export const WRONG_PASSWORD_MESSAGE = "Current password is incorrect";
  * instead of "incorrect", and again under the credential row lock
  * (swapCredentialHash), so a concurrent enable cannot slip between the verify
  * and the write. The write replaces only the hash that was verified.
+ * Typed text as the new password, and as the current one of an account that
+ * signs in with a derived secret, is refused before a try is spent
+ * (`typed_password_refused`), so every change stores the derived form.
  */
 export async function changeOwnPassword(input: {
 	userId: string;
@@ -141,8 +153,6 @@ export async function changeOwnPassword(input: {
 }): Promise<{ signedOut: number }> {
 	// A keyed account hears the real reason before any try is spent.
 	if (await hasKeySet(db, input.userId)) throw new ProtectedPasswordError();
-	if (!input.tryAlreadySpent)
-		await spendPasswordTry(input.userId, input.keepSessionId);
 
 	const credential = await db.account.findFirst({
 		where: { userId: input.userId, providerId: "credential" },
@@ -155,7 +165,11 @@ export async function changeOwnPassword(input: {
 		});
 	}
 	const checked = credential.password;
-	const valid = await verifyPassword({
+	refuseTypedText(checked, input.currentPassword);
+	const hashed = newCredential(input.newPassword);
+	if (!input.tryAlreadySpent)
+		await spendPasswordTry(input.userId, input.keepSessionId);
+	const valid = await verify({
 		password: input.currentPassword,
 		hash: checked,
 	});
@@ -165,7 +179,6 @@ export async function changeOwnPassword(input: {
 			message: WRONG_PASSWORD_MESSAGE,
 		});
 
-	const hashed = await hashPassword(input.newPassword);
 	const swapped = await db.$transaction((tx) =>
 		swapCredentialHash(tx, {
 			writer: "change",
@@ -188,6 +201,66 @@ export async function changeOwnPassword(input: {
 	});
 }
 
+const alreadyMoved = () =>
+	new TRPCError({ code: "CONFLICT", message: "This account has moved" });
+
+/**
+ * Moves an account that signs in with typed text to the derived form, with the
+ * password it has: the web calls it right after a sign-in, with what was typed
+ * and the credential text it derived from it. Nobody is signed out and no reset
+ * link is dropped, since the password is the same: the server derives it once
+ * more and refuses a credential of another one (`credential_mismatch`), which
+ * would lock the person out. A wrong password costs a try; a keyed account, one
+ * that has moved and a malformed credential cost none.
+ */
+export async function moveOwnSignIn(input: {
+	userId: string;
+	sessionId: string;
+	currentPassword: string;
+	newPassword: string;
+}): Promise<void> {
+	const { userId } = input;
+	if (!parseCredentialText(input.newPassword))
+		throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid credential" });
+	if (await hasKeySet(db, userId)) throw new ProtectedPasswordError();
+	const credential = await db.account.findFirst({
+		where: { userId, providerId: "credential" },
+		select: { password: true },
+	});
+	const checked = credential?.password;
+	if (!checked || formOf(checked) !== "old") throw alreadyMoved();
+	await spendPasswordTry(userId, input.sessionId);
+	if (!(await verify({ password: input.currentPassword, hash: checked })))
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message: WRONG_PASSWORD_MESSAGE,
+		});
+	if (!(await isCredentialOf(input.newPassword, input.currentPassword)))
+		throw new CredentialMismatchError();
+	const hashed = newCredential(input.newPassword);
+	await db.$transaction(async (tx) => {
+		const swapped = await swapCredentialHash(tx, {
+			writer: "move",
+			userId,
+			checked,
+			hashed,
+			sessions: { endNone: true },
+		});
+		if (!swapped.ok) {
+			if (swapped.refusal === "keys_present")
+				throw new ProtectedPasswordError();
+			throw alreadyMoved();
+		}
+		await tx.eventLog.create({
+			data: {
+				eventType: "USER_UPDATED",
+				userId,
+				metadata: { reason: "sign_in_moved" },
+			},
+		});
+	});
+}
+
 /**
  * Writes a reset password hash (the email reset and the admin reset) and ends
  * every session of the user, in one owner transaction that takes the
@@ -198,12 +271,14 @@ export async function changeOwnPassword(input: {
  * everything back), and every other pending link of the user goes with the
  * reset. Without a credential account the email reset still ends the
  * sessions (`continue`); the admin reset answers not found and changes nothing.
+ * `auditReason` writes the audit entry in the same transaction.
  */
 export async function resetPasswordHash(input: {
 	userId: string;
-	hashed: string;
+	hashed: StoredCredential;
 	by: ResetBy;
 	token?: string;
+	auditReason?: "owner_script";
 	whenNoCredential: "continue" | "not_found";
 }): Promise<void> {
 	await db.$transaction(async (tx) => {
@@ -231,6 +306,14 @@ export async function resetPasswordHash(input: {
 		}
 		await endSessions(tx, input.userId, { endAll: true });
 		await deleteUserResetTokens(tx, input.userId);
+		if (input.auditReason)
+			await tx.eventLog.create({
+				data: {
+					eventType: "PASSWORD_RESET",
+					userId: input.userId,
+					metadata: { reason: input.auditReason },
+				},
+			});
 	});
 }
 

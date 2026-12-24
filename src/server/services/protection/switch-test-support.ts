@@ -1,7 +1,7 @@
 /** Accounts for the tests that turn protection on and off: a full ledger with a row in every sealed table. */
+import { keyedCredential } from "~/server/services/auth/credential";
 import { signInSecret, wrapKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { hashPassword } from "better-auth/crypto";
 import { P13_PROFILES } from "~/test/device-ledger";
 import {
 	type ParityLedger,
@@ -108,7 +108,7 @@ export async function addKeys(
 			userId,
 			accountId: userId,
 			providerId: "credential",
-			password: await hashPassword(secret),
+			password: keyedCredential(secret),
 		},
 	});
 	if (!recovery)

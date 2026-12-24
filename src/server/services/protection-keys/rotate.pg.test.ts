@@ -14,7 +14,6 @@ import {
 	wrapKey,
 } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import {
 	afterAll,
 	beforeAll,
@@ -33,9 +32,19 @@ import {
 	sessionFor,
 } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
+import {
+	keyedCredential,
+	oldCredential,
+	verify,
+} from "~/server/services/auth/credential";
+import {
+	deriveCredential,
+	signsIn,
+	signUpOldAccount,
+} from "~/test/credentials";
+import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
 import { lockCredential } from "./password-writes";
-import { stayInWindow } from "~/test/rate-window";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -81,7 +90,7 @@ afterAll(async () => {
 
 async function passwordUser() {
 	const email = `${randomUUID()}@pg-test.invalid`;
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email,
 			password: PASSWORD,
@@ -147,7 +156,7 @@ async function keyed(userId: string, opts: { state?: "OFF" | "ON" } = {}) {
 	});
 	await adminDb.account.updateMany({
 		where: { userId, providerId: "credential" },
-		data: { password: await hashPassword(authKeyText) },
+		data: { password: keyedCredential(authKeyText) },
 	});
 	if (opts.state === "ON")
 		await adminDb.user.update({
@@ -468,7 +477,7 @@ describe("POST /me/protection/password/begin", () => {
 		it("answers conflict and no wrap when only the hash changed", async () => {
 			const u = await passwordUser();
 			const k = await keyed(u.id);
-			const taken = await hashPassword("a hash another writer stored");
+			const taken = await oldCredential("a hash another writer stored");
 			const res = await beginBehind(u.id, k.authKeyText, async (tx) => {
 				await tx.account.updateMany({
 					where: { userId: u.id, providerId: "credential" },
@@ -483,7 +492,7 @@ describe("POST /me/protection/password/begin", () => {
 			const u = await passwordUser();
 			const k = await keyed(u.id);
 			const wraps = await wrapRows(u.id);
-			const reset = await hashPassword("A reset password 3");
+			const reset = await oldCredential("A reset password 3");
 			const res = await beginBehind(u.id, k.authKeyText, async (tx) => {
 				await tx.protectionKeyWrap.deleteMany({ where: { userId: u.id } });
 				await tx.protectionKeySet.deleteMany({ where: { userId: u.id } });
@@ -536,7 +545,7 @@ describe("POST /me/protection/password", () => {
 		expect(await signsInWith(u.email, r.newAuthKey)).toBe(true);
 		expect(await signsInWith(u.email, k.authKeyText)).toBe(false);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: r.newAuthKey,
 				hash: await storedHash(u.id),
 			}),
@@ -634,6 +643,23 @@ describe("POST /me/protection/password", () => {
 		const r = rotationOf(u.id, k.authKeyText);
 		await expectBody(await rotate(me.headers, r.body), route.rotatePassword);
 		expect(await signsInWith(u.email, r.newAuthKey)).toBe(true);
+	});
+
+	it("leaves an account the person signs in to by typing the new password", async () => {
+		const u = await passwordUser();
+		const k = await keyed(u.id);
+		const me = await mobile(u.id);
+		const next = await deriveCredential("Battery staple 2");
+		const { body } = rotationOf(u.id, k.authKeyText);
+		await expectBody(
+			await rotate(me.headers, {
+				...body,
+				newAuthKey: next.secret,
+				kdf: next.kdf,
+			}),
+			route.rotatePassword,
+		);
+		expect(await signsIn(u.email, "Battery staple 2")).toBe(true);
 	});
 
 	it("counts a wrong current key as a try and changes nothing, then stops at the limit", async () => {
@@ -833,7 +859,7 @@ describe("POST /me/protection/password", () => {
 				})
 			).status,
 		).toBe(400);
-		// Parameters under the floor.
+		// Another strength.
 		expect(
 			(
 				await rotate(me.headers, {
@@ -946,7 +972,7 @@ describe("POST /me/protection/password", () => {
 		const me = await mobile(u.id);
 		const other = await sessionFor(u.id);
 		const before = await wrapRows(u.id);
-		const taken = await hashPassword("a hash another writer stored");
+		const taken = await oldCredential("a hash another writer stored");
 		// Another writer holds the credential lock and changes only the hash; the
 		// key set and its version stay as they were.
 		const holder = await holdCredentialLock(u.id, async (tx) => {
@@ -973,7 +999,7 @@ describe("POST /me/protection/password", () => {
 		const k = await keyed(u.id);
 		const me = await mobile(u.id);
 		const other = await sessionFor(u.id);
-		const reset = await hashPassword("A reset password 3");
+		const reset = await oldCredential("A reset password 3");
 		// The reset (allowed while OFF) holds the lock, removes the keys and writes
 		// a plain hash. The rotation checked the old key before it, so its
 		// verify passes and only the transaction can see what changed.
@@ -1031,13 +1057,13 @@ describe("POST /me/protection/password", () => {
 		const winner = x.status === 200 ? ra : rb;
 		const loser = x.status === 200 ? rb : ra;
 		expect(
-			await verifyPassword({
+			await verify({
 				password: winner.newAuthKey,
 				hash: await storedHash(u.id),
 			}),
 		).toBe(true);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: loser.newAuthKey,
 				hash: await storedHash(u.id),
 			}),

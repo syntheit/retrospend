@@ -3,10 +3,10 @@
  * /api/v1 (POST /me/deletion).
  */
 import { TRPCError } from "@trpc/server";
-import { verifyPassword } from "better-auth/crypto";
 import { db } from "~/server/db";
 import { isOnlyActiveAdmin, LastAdminError } from "./admin-guard.service";
 import { consumeRateLimit } from "./api-v1/rate-limit.service";
+import { refuseTypedText, verify } from "./auth/credential";
 import {
 	anonymizeAndDeleteUser,
 	previewAccountDeletion,
@@ -47,7 +47,8 @@ export class DeleteTriesExceededError extends TRPCError {
  * Deletes the account of an already-authenticated caller. The last active
  * admin is refused before anything else (the server could be left with none;
  * the locked guard inside anonymizeAndDeleteUser holds the same line under a
- * race); another admin may delete their own account. Then the tries are
+ * race); another admin may delete their own account. Typed text for an account
+ * that signs in with a derived secret is refused next, then the tries are
  * counted (5 in 15 minutes per user), then the account password is checked,
  * then the account goes. Re-authentication is the password, so an account
  * with none (social sign-in only) cannot be deleted here.
@@ -62,14 +63,6 @@ export async function deleteOwnAccount(
 ): Promise<void> {
 	if (await isLastAdminAccount(user)) throw onlyAdminError();
 
-	const tries = await consumeRateLimit(
-		`acctdel:${user.id}`,
-		TRIES.limit,
-		TRIES.windowMs,
-	);
-	if (!tries.allowed)
-		throw new DeleteTriesExceededError(tries.retryAfterSeconds);
-
 	const credentialAccount = await db.account.findFirst({
 		where: { userId: user.id, providerId: "credential" },
 	});
@@ -79,7 +72,17 @@ export async function deleteOwnAccount(
 			message: "Cannot verify identity for this account type",
 		});
 	}
-	const isValid = await verifyPassword({
+	refuseTypedText(credentialAccount.password, password);
+
+	const tries = await consumeRateLimit(
+		`acctdel:${user.id}`,
+		TRIES.limit,
+		TRIES.windowMs,
+	);
+	if (!tries.allowed)
+		throw new DeleteTriesExceededError(tries.retryAfterSeconds);
+
+	const isValid = await verify({
 		password,
 		hash: credentialAccount.password,
 	});

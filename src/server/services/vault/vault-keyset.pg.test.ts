@@ -8,6 +8,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { UNUSABLE } from "~/server/services/auth/credential";
 import { resetPasswordHash } from "~/server/services/account-security.service";
 import { settleKeysForReset } from "~/server/services/protection-keys/password-writes";
 import { adminDb, createTestUser } from "~/test/pg-harness";
@@ -233,7 +234,7 @@ describe("a reset while protection is OFF", () => {
 		await writeVaultRecords(db, id, [wire(id, "x1")]);
 		await resetPasswordHash({
 			userId: id,
-			hashed: "new-hash",
+			hashed: UNUSABLE,
 			by: { kind: "email" },
 			whenNoCredential: "continue",
 		});
@@ -242,7 +243,7 @@ describe("a reset while protection is OFF", () => {
 		const account = await adminDb.account.findFirstOrThrow({
 			where: { userId: id, providerId: "credential" },
 		});
-		expect(account.password).toBe("new-hash");
+		expect(account.password).toBe(UNUSABLE);
 	});
 
 	it("keeps the rows when protection is on, because the reset is refused", async () => {

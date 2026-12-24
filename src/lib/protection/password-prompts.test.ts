@@ -1,33 +1,41 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Every web prompt that sends a typed password the server checks must send the
-// sign-in secret instead (src/lib/protection/sign-in-secret.ts), or an account
-// with Advanced protection keys could not use it, and a prompt that skipped the
-// helper would send the typed password to a server that may be lying about the
-// keys.
+// No web form sends a typed password: what leaves is a derived secret or a
+// credential text, and typed text goes only from old-account.ts, for an account
+// that has not moved yet.
 //
-// What is a behavior test and what is not. The helper's behavior (a keyed
-// account's typed password never leaves, in any server state) is tested in
-// sign-in-secret.test.ts and rotate-password.test.ts against a recording
-// fetch. Rendering the prompts is not practical here (the repo has no DOM
-// environment or component test setup and no new dependency may be added),
-// so this file checks the other half, that each prompt sends only what the
-// helper returned, by reading the source with a small scanner (not one regex
-// per call site): every object-literal entry named *password* in a prompt is
-// found, in single or multiple lines, shorthand or not, and its value must be
-// the helper's result. The scanner's own tests below show it flags the forms
-// a regex missed (`password: password`, shorthand, multiline), and the
-// inventory finds a password field by its autocomplete, not only by type.
+// What is a behavior test and what is not. What each helper sends is tested in
+// password.test.ts, sign-in-secret.test.ts, enable.test.ts and
+// rotate-password.test.ts against a recording server. Rendering the prompts is
+// not practical here (the repo has no DOM environment or component test setup
+// and no new dependency may be added), so this file checks the other half, that
+// each prompt sends only what a helper returned, by reading the source with a
+// small scanner (not one regex per call site): every object-literal entry named
+// *password* in a file is found, in single or multiple lines, shorthand or not,
+// and its value must be the helper's result. The scanner's own tests below show
+// it flags the forms a regex missed (`password: password`, shorthand,
+// multiline), and the inventory finds a password field by its autocomplete, not
+// only by type.
 const ROOT = join(import.meta.dirname, "../..");
 
-function sources(dir: string): string[] {
-	return readdirSync(dir).flatMap((name) => {
-		const path = join(dir, name);
-		if (statSync(path).isDirectory())
-			return name === "__tests__" || name === "docs" ? [] : sources(path);
-		return /\.tsx$/.test(name) && !/\.test\./.test(name) ? [path] : [];
+const SKIPPED = new Set([
+	"__tests__",
+	"docs",
+	"node_modules",
+	"ios",
+	"android",
+]);
+
+function files(dir: string, kind: RegExp): string[] {
+	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+		const path = join(dir, entry.name);
+		if (entry.isDirectory())
+			return SKIPPED.has(entry.name) || entry.name.startsWith(".")
+				? []
+				: files(path, kind);
+		return kind.test(entry.name) && !/\.test\./.test(entry.name) ? [path] : [];
 	});
 }
 
@@ -40,15 +48,15 @@ const CHECKING_PROMPTS = [
 	"features/settings/security/two-factor-sheets.tsx",
 ];
 
-/**
- * Password fields that are not that: a new password (sign-up, reset), and
- * the change-password sheet, which sends nothing typed for an account with
- * keys: rotatePassword derives the secrets in the browser (K2).
- */
-const NOT_CHECKING = [
+/** Forms that set a new password, as a credential text. */
+const SETTING_FORMS = [
 	"app/(site)/signup/_components/signup-form.tsx",
 	"features/recovery/plain-reset-form.tsx",
 	"features/settings/security/password-sheet.tsx",
+];
+
+/** Password fields that send nothing themselves. */
+const NOT_SENDING = [
 	// The enable sheet's new password becomes keys in the browser (makeKeys) and
 	// is dropped. Its Confirm it's you step only hands the typed text to the
 	// sheet's `save` callback and sends nothing itself. What `save` sends is
@@ -143,11 +151,10 @@ function passwordEntries(source: string): Entry[] {
 	return out;
 }
 
-/** What each checking prompt sends, key and value as written: the helper's result and nothing typed. */
+/** What each form sends, key and value as written: a helper's result and nothing typed. */
 const SENDS: Record<string, Entry[]> = {
-	"app/(site)/login/_components/login-form.tsx": [
-		{ key: "password", value: "secret" },
-	],
+	// It hands what was typed to signInWithPassword and sends nothing itself.
+	"app/(site)/login/_components/login-form.tsx": [],
 	"features/profile/email-sheet.tsx": [
 		{ key: "currentPassword", value: "await signInSecret(password)" },
 	],
@@ -162,40 +169,71 @@ const SENDS: Record<string, Entry[]> = {
 		{ key: "password", value: "await signInSecret(password)" },
 		{ key: "password", value: "await signInSecret(password)" },
 	],
+	// signupError's, which only checks the form, then useCreateAccount's below.
+	"app/(site)/signup/_components/signup-form.tsx": [
+		{ key: "password", value: "password" },
+		{ key: "confirmPassword", value: "confirmPassword" },
+		{ key: "password", value: "password" },
+	],
+	"features/recovery/plain-reset-form.tsx": [
+		{ key: "newPassword", value: "await newPasswordText(password)" },
+	],
+	"features/settings/security/password-sheet.tsx": [
+		{ key: "currentPassword", value: "secret" },
+		{ key: "newPassword", value: "credential" },
+		{ key: "confirmPassword", value: "credential" },
+	],
 };
 
-describe("enable callbacks", () => {
-	const CORE = "../packages/crypto/src/client/enable-flow.ts";
-	const ADAPTER = "lib/protection/enable.ts";
+describe("typed text", () => {
+	const OLD_ACCOUNT = "lib/protection/old-account.ts";
+	const CLIENT = "../packages/crypto/src/client";
+	/** Everything but type literals, whose fields scan as entries too. */
+	const sent = (path: string) =>
+		passwordEntries(read(path)).filter((e) => !/^string\b/.test(e.value));
 
-	it("put the typed password in one request, built after the keyed record was checked", () => {
-		const core = read(CORE);
-		// (Type literals with a password field also scan as entries; only the request is a send.)
-		expect(
-			passwordEntries(core).filter(
-				(e) => e.key === "currentPassword" && e.value === "input.password",
-			),
-		).toEqual([{ key: "currentPassword", value: "input.password" }]);
-		// Behavior is tested in packages/crypto/test/client-enable-flow.test.ts
-		// ("a device that knows the account is keyed"); this keeps the one
-		// request from moving above the check unnoticed.
-		expect(core.indexOf("ports.record.has()")).toBeGreaterThan(-1);
-		expect(core.indexOf("ports.record.has()")).toBeLessThan(
-			core.lastIndexOf("currentPassword:"),
-		);
+	it("leaves from old-account.ts, in the sign-in and the move of an old account", () => {
+		expect(sent(OLD_ACCOUNT)).toEqual([
+			{ key: "password", value: "typed" },
+			{ key: "currentPassword", value: "typed" },
+			{ key: "newPassword", value: "credential" },
+		]);
 	});
 
-	it("send the web adapter's typed password nowhere but through the shared callbacks and the sign-in helper", () => {
-		// The adapter hands the typed password to the shared callbacks and to the
-		// sign-in helper (which refuses a keyed address); it builds no request of its own with one.
-		const adapter = read(ADAPTER);
-		// The one field is the sign-in secret the helper returned, as in the sign-in form.
-		expect(passwordEntries(adapter)).toEqual([
-			{ key: "password", value: "secret" },
+	it("leaves from no other file of src/lib, and only the web imports that one", () => {
+		const others: Record<string, Entry[]> = {};
+		for (const path of files(join(ROOT, "lib"), /\.tsx?$/)) {
+			const name = relative(ROOT, path);
+			const found = name === OLD_ACCOUNT ? [] : sent(name);
+			if (found.length > 0) others[name] = found;
+		}
+		expect(others).toEqual({
+			// The secrets better-auth's client gets.
+			"lib/protection/enable.ts": [{ key: "password", value: "secret" }],
+			"lib/protection/password.ts": [{ key: "password", value: "secret" }],
+		});
+		const importers = [
+			...files(ROOT, /\.tsx?$/),
+			...files(join(ROOT, "../packages"), /\.tsx?$/),
+			...files(join(ROOT, "../apps/mobile"), /\.tsx?$/),
+		]
+			.filter((path) =>
+				/from "[^"]*old-account"/.test(readFileSync(path, "utf8")),
+			)
+			.map((path) => relative(ROOT, path))
+			.sort();
+		expect(importers).toEqual([
+			"lib/protection/enable.ts",
+			"lib/protection/password.ts",
 		]);
-		expect(adapter).toMatch(
-			/secret = await signInSecretFor\(account\.email, password,/,
-		);
+	});
+
+	it("never goes from the shared enable callbacks: the proof is the derived secret", () => {
+		expect(sent(`${CLIENT}/enable-flow.ts`)).toEqual([
+			{ key: "currentPassword", value: "proof.secret" },
+			// The new password, handed to prepareEnable, which makes the keys.
+			{ key: "password", value: "password" },
+		]);
 	});
 });
 
@@ -256,38 +294,37 @@ describe("web password prompts", () => {
 		// has the other literal in the file too).
 		const field =
 			/type="password"|autoComplete="(?:current|new)-password"|,\s*["'](?:current|new)-password["']/;
-		const found = sources(ROOT)
+		const found = files(ROOT, /\.tsx$/)
 			.filter((p) => field.test(read(relative(ROOT, p))))
 			.map((p) => relative(ROOT, p))
 			.sort();
-		expect(found).toEqual([...CHECKING_PROMPTS, ...NOT_CHECKING].sort());
-	});
-
-	it("each checking prompt sends what the helper returned and nothing typed", () => {
-		expect(Object.keys(SENDS).sort()).toEqual([...CHECKING_PROMPTS].sort());
-		for (const path of CHECKING_PROMPTS)
-			expect(passwordEntries(read(path)), path).toEqual(SENDS[path]);
-		// The sign-in form's `secret` is only ever the helper's result.
-		const login = read(CHECKING_PROMPTS[0] ?? "");
-		expect(login).toMatch(/secret = await signInSecret\(address, password\)/);
-		expect(login.match(/\bsecret =/g)).toHaveLength(1);
-	});
-
-	it("each checking prompt gets its helper from the hook, not from the sign-in module", () => {
-		for (const path of CHECKING_PROMPTS)
-			expect(read(path), path).toMatch(
-				/const signInSecret = use(Session)?SignInSecret\(\)/,
-			);
-	});
-
-	it("offers the way out of a stale keyed record on the form and clears it after a reset", () => {
-		const login = read("app/(site)/login/_components/login-form.tsx");
-		expect(login).toContain("isDowngradeRefusal(e)");
-		expect(login).toMatch(/forgetKeyed\(staleFor\)[\s\S]*await signIn\(\)/);
-		expect(login).toContain("ConfirmationDialog");
-		expect(read("features/recovery/plain-reset-form.tsx")).toMatch(
-			/onSuccess: async \(\{ email \}\) => \{\s*await forgetKeyed\(email\)/,
+		expect(found).toEqual(
+			[...CHECKING_PROMPTS, ...SETTING_FORMS, ...NOT_SENDING].sort(),
 		);
+	});
+
+	it("each form sends what a helper returned and nothing typed", () => {
+		const forms = [...CHECKING_PROMPTS, ...SETTING_FORMS];
+		expect(Object.keys(SENDS).sort()).toEqual([...forms].sort());
+		for (const path of forms)
+			expect(passwordEntries(read(path)), path).toEqual(SENDS[path]);
+		// The two helpers' results that go through a variable.
+		const sheet = read("features/settings/security/password-sheet.tsx");
+		expect(sheet).toContain("const credential = await newPasswordText(next);");
+		expect(sheet).toContain("const secret = await signInSecret(current);");
+		const signUp = read("app/(site)/signup/_components/use-create-account.ts");
+		expect(
+			passwordEntries(signUp).filter((e) => !/^string\b/.test(e.value)),
+		).toEqual([{ key: "password", value: "credential" }]);
+		expect(signUp).toContain("credential = await newPasswordText(password);");
+		expect(signUp.match(/\bcredential =/g)).toHaveLength(1);
+	});
+
+	it("the prompts inside the app get their secret from the hook", () => {
+		for (const path of [...CHECKING_PROMPTS.slice(1), SETTING_FORMS[2] ?? ""])
+			expect(read(path), path).toContain(
+				"const signInSecret = useSessionSignInSecret();",
+			);
 	});
 
 	it("asks whether the account is keyed before the password change sends anything, and rotates the keyed ones", () => {
@@ -297,15 +334,25 @@ describe("web password prompts", () => {
 		);
 	});
 
-	it("shows the reset action only for the address that got the answer", () => {
+	it("does what is left of the sign-in before leaving the page, on both code steps", () => {
 		const login = read("app/(site)/login/_components/login-form.tsx");
-		expect(login).toContain("staleFor === email.trim().toLowerCase()");
-		expect(login).toContain("forgetKeyed(staleFor)");
+		expect(login.match(/await finishWithCode\(\)/g)).toHaveLength(2);
+		expect(login).toMatch(
+			/await afterCode\.current\?\.\(\);\s*window\.location\.href/,
+		);
 	});
 
-	it("forgets the keyed record once the account is deleted", () => {
+	it("says to reload where the server names a typed password", () => {
+		for (const path of [
+			...CHECKING_PROMPTS.slice(1),
+			...SETTING_FORMS.slice(1),
+		])
+			expect(read(path), path).toMatch(/reloadMessage\(/);
+	});
+
+	it("forgets the address once the account is deleted", () => {
 		expect(read("features/settings/danger/delete-account-sheet.tsx")).toMatch(
-			/mutateAsync\([\s\S]*?\);[\s\S]*?await forgetKeyed\(email\)/,
+			/mutateAsync\([\s\S]*?\);[\s\S]*?await forgetAddress\(email\)/,
 		);
 	});
 

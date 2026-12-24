@@ -39,9 +39,12 @@ const mockApi = {
 	},
 };
 const mockState = {
-	current: { status: "signedIn", me: { email: "ana@example.com" } } as {
+	current: {
+		status: "signedIn",
+		me: { id: "u1", email: "ana@example.com" },
+	} as {
 		status: string;
-		me: { email: string } | null;
+		me: { id: string; email: string } | null;
 	},
 };
 jest.mock("@/auth/session", () => ({
@@ -52,10 +55,11 @@ jest.mock("@/auth/session", () => ({
 		deleteAccount: mockDeleteAccount,
 	}),
 }));
-jest.mock("@/auth/sign-in-secret", () => ({
-	keysLookup: () => "lookup",
-	resolveSignInSecret: (...args: unknown[]) => mockResolve(...args),
-	forgetKeyed: (...args: unknown[]) => mockForget(...args),
+jest.mock("@/auth/session-secret", () => ({
+	resolveSessionSecret: (...args: unknown[]) => mockResolve(...args),
+}));
+jest.mock("@/auth/device-records", () => ({
+	forgetAccount: (...args: unknown[]) => mockForget(...args),
 }));
 jest.mock("@/data/ids", () => ({ newClientId: () => "key-1" }));
 jest.mock("@/theme", () => ({
@@ -166,7 +170,10 @@ beforeEach(() => {
 	for (const m of [mockDelete, mockResolve, mockForget, mockAlert])
 		m.mockReset();
 	mockSignedOut.mockReset().mockResolvedValue("done");
-	mockState.current = { status: "signedIn", me: { email: "ana@example.com" } };
+	mockState.current = {
+		status: "signedIn",
+		me: { id: "u1", email: "ana@example.com" },
+	};
 	mockDelete.mockResolvedValue({ ok: true });
 	mockForget.mockResolvedValue(undefined);
 });
@@ -177,19 +184,20 @@ describe("DeleteAccountSheet", () => {
 		const s = await render();
 		await s.remove();
 		expect(mockResolve).toHaveBeenCalledWith({
+			api: mockApi,
 			baseUrl: "https://retrospend.app",
-			email: "ana@example.com",
+			userId: "u1",
 			password: "typed pw",
-			lookup: "lookup",
 		});
 		expect(mockDelete).toHaveBeenCalledWith(
 			{ password: "SECRET" },
 			{ context: { idempotencyKey: "key-1" } },
 		);
-		expect(mockForget).toHaveBeenCalledWith(
-			"https://retrospend.app",
-			"ana@example.com",
-		);
+		expect(mockForget).toHaveBeenCalledWith({
+			baseUrl: "https://retrospend.app",
+			userId: "u1",
+			email: "ana@example.com",
+		});
 		expect(mockSignedOut).toHaveBeenCalled();
 	});
 
@@ -212,8 +220,20 @@ describe("DeleteAccountSheet", () => {
 		await s.remove();
 		expect(mockDelete).not.toHaveBeenCalled();
 		expect(s.texts()).toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
+	});
+});
+
+describe("DeleteAccountSheet for an account that has not moved", () => {
+	it("shows the notice and deletes nothing; closing drops it", async () => {
+		mockResolve.mockResolvedValue({ ok: false, reason: "notMoved" });
+		const s = await render();
+		await s.remove();
+		expect(mockDelete).not.toHaveBeenCalled();
+		expect(s.texts()).toContain("Not ready for the app");
+		await s.setVisible(false);
+		expect(s.texts()).not.toContain("Not ready for the app");
 	});
 });
 
@@ -224,12 +244,12 @@ describe("DeleteAccountSheet closing", () => {
 		await s.remove();
 		expect(s.typed()).toBe("typed pw");
 		expect(s.texts()).toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
 		await s.setVisible(false);
 		expect(s.typed()).toBe("");
 		expect(s.texts()).not.toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
 	});
 });

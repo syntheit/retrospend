@@ -124,7 +124,10 @@ describe("auth.verifyEmail", () => {
 
 describe("profile.update direct email change", () => {
 	it("migrates guest data for the new address when email is off", async () => {
-		mockDb.account.findFirst.mockResolvedValue({ password: "hash" });
+		mockDb.account.findFirst.mockResolvedValue({
+			// An old row: the stand-in verifyPassword above accepts it.
+			password: `${"0".repeat(32)}:${"0".repeat(128)}`,
+		});
 		mockDb.user.findFirst.mockResolvedValue(null);
 		mockDb.user.update.mockResolvedValue({
 			id: "user-1",

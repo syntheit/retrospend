@@ -1,6 +1,6 @@
 // The enable sheet's two callbacks (makeKeys and save), built once for the web
 // and the phone over the same ports. A platform supplies how to ask its server,
-// where the "keyed" record lives and how to sign in again; this makes the keys,
+// where its records live and how to sign in again; this makes the keys,
 // keeps each draft's secrets out of the sheet, sends them, reads them back and
 // words every failure as an EnableFailure. Nothing here touches the network or
 // storage.
@@ -13,6 +13,9 @@
 // stored and a new send (a new Idempotency-Key) is allowed; anything else is
 // final. A read-back that could not be made is not an answer: saving again
 // makes it again and sends nothing.
+//
+// The current password goes as the sign-in secret, never as typed. An account
+// that still signs in with typed text ends as `notMoved` before anything is sent.
 import { type EnableBody, type PreparedEnable, prepareEnable } from "./enable";
 import { EnableFailure, enableFailureFor } from "./enable-failure";
 import type { KeyDraft } from "./enable-lifecycle";
@@ -20,14 +23,15 @@ import {
 	asKeyFlowError,
 	couldNotAsk,
 	type FlowPorts,
-	type KeyedRecord,
 	type KeyFlowCode,
 	KeyFlowError,
 	mayHaveCommitted,
 } from "./flow";
 import type { AdoptKeys } from "./open-keys";
+import { recordCall, recordedKeySet } from "./records";
+import { signInSecretFor } from "./secret";
 
-/** The enable route's body: the prepared body plus the person's proof. */
+/** The enable route's body: the prepared body plus the person's proof (`currentPassword` is the current sign-in secret). */
 export type EnableRequest = EnableBody & {
 	currentPassword: string;
 	totpCode?: string;
@@ -45,7 +49,8 @@ export type EnableSignInStep =
 			kind: "rejected" | "rateLimited" | "unreachable" | "other";
 	  };
 
-export interface EnablePorts extends Pick<FlowPorts, "primitives" | "paint"> {
+export interface EnablePorts
+	extends Pick<FlowPorts, "primitives" | "paint" | "prelogin" | "records"> {
 	/** The signed-in account's id: the wraps are bound to it. */
 	userId: string;
 	/**
@@ -61,18 +66,11 @@ export interface EnablePorts extends Pick<FlowPorts, "primitives" | "paint"> {
 	open(body: { authKey: string }): Promise<unknown>;
 	/**
 	 * Signs in again in place for a session the server finds too old: the
-	 * password step (the account has no keys yet, so the typed password is what
-	 * sign-in sends) ...
+	 * password step, with the sign-in secret as it is to be sent ...
 	 */
-	signIn(password: string): Promise<EnableSignInStep>;
+	signIn(secret: string): Promise<EnableSignInStep>;
 	/** ... and the two-factor code step, when the first answered `twoFactor`. */
 	verifyCode(code: string): Promise<EnableSignInStep>;
-	/**
-	 * Whether this device holds the "keyed" record: a device that knows the
-	 * account has keys never sends its typed password (a throw reads as yes).
-	 * `set` is called as soon as the server has the keys, and a throw is final.
-	 */
-	record: KeyedRecord;
 	/** A new Idempotency-Key for each send. */
 	newKey(): string;
 	/** The device's key holder, when it has one: it gets the keys once they read back. */
@@ -94,7 +92,7 @@ type Held = {
 	phase: Phase;
 	/** Sends made so far (a conflict only means "ours may be stored" after an earlier one). */
 	sends: number;
-	/** The keyed record was written. */
+	/** The record of the keys was written. */
 	recorded: boolean;
 	/** Its keys are gone: nothing may be sent with it. */
 	wiped: boolean;
@@ -140,14 +138,14 @@ export function createEnableCallbacks(
 ): EnableCallbacks {
 	const drafts = new WeakMap<KeyDraft, Held>();
 
-	async function signInAgain(input: { password: string; code: string | null }) {
-		let step = await ports.signIn(input.password);
+	async function signInAgain(secret: string, code: string | null) {
+		let step = await ports.signIn(secret);
 		let stage: "password" | "code" = "password";
 		if (step.status === "twoFactor") {
 			// The sheet asks for the code whenever it is on, so a missing one is a wrong one.
-			if (!input.code) throw new KeyFlowError("wrongCode");
+			if (!code) throw new KeyFlowError("wrongCode");
 			stage = "code";
-			step = await ports.verifyCode(input.code);
+			step = await ports.verifyCode(code);
 		}
 		if (step.status === "error")
 			throw new KeyFlowError(signInFailure(step, stage));
@@ -155,49 +153,46 @@ export function createEnableCallbacks(
 	}
 
 	/** The enable call, once more after signing in again when the session was too old (nothing was stored then). */
-	async function sendEnable(
-		request: EnableRequest,
-		idempotencyKey: string,
-		input: { password: string; code: string | null },
-	) {
+	async function sendEnable(request: EnableRequest, idempotencyKey: string) {
 		try {
 			await ports.enable(request, idempotencyKey);
 		} catch (error) {
 			if (asKeyFlowError(error).code !== "sessionNotFresh") throw error;
-			await signInAgain(input);
+			await signInAgain(request.currentPassword, request.totpCode ?? null);
 			await ports.enable(request, idempotencyKey);
 		}
 	}
 
 	/**
-	 * The one send of a draft. A device that holds the keyed record, or whose
-	 * record cannot be read, refuses first: the server may be lying that the
-	 * account has no keys, and the typed password must not travel to it.
+	 * The one send of a draft. A device that knows the account by its keys, or
+	 * whose record cannot be read, refuses first: a second key set would replace
+	 * the one that opens the data.
 	 */
 	async function send(
 		held: Held,
 		input: { password: string; code: string | null },
 	) {
-		let keyed: boolean;
+		let keyed: string | null;
 		try {
-			keyed = await ports.record.has();
+			keyed = await recordedKeySet(ports.records);
 		} catch {
-			keyed = true;
+			// Not `unreadable`: that says the keys are saved, and nothing was sent.
+			throw new KeyFlowError("failed");
 		}
-		if (keyed) throw new KeyFlowError("downgrade");
-		// The sheet may have closed while the record was read: a wiped draft
-		// sends nothing.
+		if (keyed !== null) throw new KeyFlowError("downgrade");
+		const proof = await signInSecretFor(ports, input.password);
+		if (proof.form === "old") throw new KeyFlowError("notMoved");
+		// The sheet may have closed meanwhile: a wiped draft sends nothing.
 		if (held.wiped) throw new KeyFlowError("failed");
 		const earlier = held.sends++;
 		try {
 			await sendEnable(
 				{
 					...held.prepared.body,
-					currentPassword: input.password,
+					currentPassword: proof.secret,
 					...(input.code ? { totpCode: input.code } : {}),
 				},
 				held.idempotencyKey,
-				input,
 			);
 		} catch (error) {
 			const code = asKeyFlowError(error).code;
@@ -237,11 +232,8 @@ export function createEnableCallbacks(
 	/** The server holds the keys: remember it on this device, then read them back. */
 	async function finish(held: Held) {
 		if (!held.recorded) {
-			try {
-				await ports.record.set();
-			} catch {
-				throw new KeyFlowError("unreadable");
-			}
+			const { salt } = held.prepared.body.kdf;
+			await recordCall(() => ports.records.keys.set(salt));
 			held.recorded = true;
 		}
 		// Keys that are gone after the server accepted them are not ours.

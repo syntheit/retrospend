@@ -186,7 +186,7 @@ export async function openKeysWith(
  * `downgrade` when the server says the account has no keys.
  */
 export async function openKeysWithPassword(
-	ports: OpenPorts & Pick<FlowPorts, "paint" | "lookup" | "lookupRoute">,
+	ports: OpenPorts & Pick<FlowPorts, "paint" | "lookup">,
 	input: { userId: string; password: string },
 ): Promise<AccountKeys> {
 	const kdf = await lookupKdf(ports);

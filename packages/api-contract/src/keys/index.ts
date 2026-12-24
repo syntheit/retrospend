@@ -8,6 +8,15 @@ import * as z from "zod";
 /** 32 bytes as unpadded base64url (the sign-in secret, a public key). */
 export const KEY_TEXT = /^[A-Za-z0-9_-]{43}$/;
 
+/**
+ * The credential text a client sends where it sets a password: the label, the
+ * strength, the salt and the sign-in secret. @retrospend/crypto's
+ * credential-text.ts owns the format; the server parses with it, and a server
+ * test pins this pattern to what it prints.
+ */
+export const CREDENTIAL_TEXT =
+	/^rsc1:argon2id:\d+:\d+:[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]{43}$/;
+
 /** The wrap text of a symmetric wrap; the server checks the bytes. */
 export const WRAP_TEXT = /^[A-Za-z0-9_-]{1,512}$/;
 
@@ -57,6 +66,12 @@ export const preloginKdfSchema = z
 	.meta({ id: "PreloginKdf" });
 
 export type PreloginKdf = z.infer<typeof preloginKdfSchema>;
+
+/** A new sign-in secret and how it was derived, as one text (`credentialText` in @retrospend/crypto). */
+export const credentialTextSchema = z.string().regex(CREDENTIAL_TEXT).meta({
+	description:
+		"The new sign-in secret and how it was derived: rsc1:argon2id:<memoryKiB>:<passes>:<salt>:<secret>, with a fresh 16-byte salt and the 32-byte auth key as base64url. Only 65536 KiB with 3 passes is accepted.",
+});
 
 export const enableWrapSchema = z
 	.object({

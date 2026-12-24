@@ -8,7 +8,7 @@
 // a new password, the ways to get back in with the recovery key made, shown
 // and confirmed, then Confirm it's you, then done.
 import {
-	passwordMeetsRules,
+	protectedPasswordMeetsRules,
 	TWO_FACTOR_CODE_LENGTH,
 } from "@retrospend/api-contract";
 import {
@@ -83,7 +83,10 @@ export type EnableAction =
 export function newPasswordReady(
 	state: Pick<EnableState, "password" | "confirm">,
 ): boolean {
-	return passwordMeetsRules(state.password) && state.password === state.confirm;
+	return (
+		protectedPasswordMeetsRules(state.password) &&
+		state.password === state.confirm
+	);
 }
 
 /** Nothing can be typed, tried or changed: it is working, or it failed for good. */

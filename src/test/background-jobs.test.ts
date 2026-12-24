@@ -98,6 +98,8 @@ const BOOT: Record<string, string> = {
 	[`${S}/keys/floor.ts`]: "checks settings and key rows",
 	[`${S}/keys/field-encryption-start.ts`]:
 		"checks key rows, and hashes the address of a contact that has no hash yet",
+	[`${S}/auth/old-rows.ts`]:
+		"counts the accounts that still sign in with the typed password, and logs the number alone",
 	[`${S}/sync/restore.ts`]:
 		"after a restore only: lists every row's id in the sync log, and restamps every sealed record so phones pull it again, without opening or changing its content",
 };

@@ -8,7 +8,7 @@
 // exported as runKnownAnswerTests for the benchmark screen) before relying
 // on it.
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	CryptoError,
 	deriveMasterKey,
 	encodeRecoveryKey,
@@ -29,6 +29,9 @@ import { runKnownAnswerTests } from "@retrospend/crypto/dev";
 import { unwrapKeyFromPublic, wrapKeyToPublic } from "@retrospend/crypto/k4";
 import vectors from "@retrospend/crypto/vectors/keys.vectors.json";
 import { loadWebSodium } from "@retrospend/crypto/web";
+
+// Every derivation is a full Argon2id run (64 MiB, 3 passes).
+jest.setTimeout(60_000);
 
 let p: Primitives;
 
@@ -96,7 +99,7 @@ describe("crypto vectors on the phone toolchain", () => {
 		const salt = p.randomBytes(16);
 		const { wrapKey: pwKey } = masterSubkeys(
 			p,
-			deriveMasterKey(p, "caf\u00e9 passphrase", salt, ARGON2_FLOOR),
+			deriveMasterKey(p, "caf\u00e9 passphrase", salt, ARGON2_DEFAULT),
 		);
 		const ak = p.randomBytes(32);
 		const recoveryKey = p.randomBytes(32);
@@ -170,7 +173,7 @@ describe("crypto vectors on the phone toolchain", () => {
 				},
 			},
 			{ recoveryKeyText: rk.text, password: master.password },
-			{ params: ARGON2_FLOOR },
+			{ params: ARGON2_DEFAULT },
 		);
 		expect(proofs).toEqual([text(hex(rk.authKey))]);
 		expect(body.recoveryAuthKey).toBe(text(hex(rk.authKey)));

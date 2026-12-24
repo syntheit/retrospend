@@ -1,5 +1,5 @@
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	deriveMasterKey,
 	fromBase64Url,
 	masterSubkeys,
@@ -14,6 +14,9 @@ import { KeyFlowError } from "@retrospend/crypto/client";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { webNewKeyCallbacks } from "./new-key";
+
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 // The web's side of Make new key: the routes and bodies it sends, the
 // Idempotency-Key, and the read-back it asks for. The flow itself (the key made
@@ -30,8 +33,8 @@ const PASSWORD = "Correct-horse-9-battery";
 const SALT = Uint8Array.from({ length: 16 }, (_, i) => 0x30 + i);
 const KDF = {
 	salt: toBase64Url(SALT),
-	memoryKiB: ARGON2_FLOOR.memoryKiB,
-	passes: ARGON2_FLOOR.passes,
+	memoryKiB: ARGON2_DEFAULT.memoryKiB,
+	passes: ARGON2_DEFAULT.passes,
 };
 
 let p: Primitives;
@@ -49,7 +52,7 @@ beforeAll(async () => {
 	);
 	const mine = masterSubkeys(
 		p,
-		deriveMasterKey(p, PASSWORD, SALT, ARGON2_FLOOR),
+		deriveMasterKey(p, PASSWORD, SALT, ARGON2_DEFAULT),
 	);
 	authKey = signInSecret(mine.authKey);
 	passwordWrap = toBase64Url(

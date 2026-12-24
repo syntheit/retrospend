@@ -3,12 +3,13 @@
  * signed up through the app and owns one project made through the app, so a
  * sealed run seals both like any other text; then the state is set on the
  * owner connection, since the app cannot turn it on yet. It holds no keys, so
- * it signs in with the typed password. Not a persona: no ledger, and no other
+ * it signs in like any other account. Not a persona: no ledger, and no other
  * flow signs in as it.
  */
 import { Pool } from "pg";
 import { E2E_BASE_URL } from "../constants";
 import { assertE2eDatabase } from "../db-guard";
+import { newPasswordText } from "./credentials";
 
 export const PROTECTED_USER = {
 	name: "Protected E2E User",
@@ -38,7 +39,10 @@ async function post(
 
 export async function seedProtectedUser(databaseUrl: string): Promise<void> {
 	assertE2eDatabase(databaseUrl);
-	const signedUp = await post("/api/auth/sign-up/email", PROTECTED_USER);
+	const signedUp = await post("/api/auth/sign-up/email", {
+		...PROTECTED_USER,
+		password: await newPasswordText(PROTECTED_USER.password),
+	});
 	const cookie = signedUp.headers
 		.getSetCookie()
 		.map((c) => c.split(";")[0])
