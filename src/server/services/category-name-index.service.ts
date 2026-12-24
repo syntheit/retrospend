@@ -21,6 +21,7 @@
  */
 import { trimmedCategoryName } from "@retrospend/domain/category-name";
 import type { db as globalDb } from "~/server/db";
+import { inSavepoint } from "~/server/db.sql";
 import { userTransaction } from "~/server/db-tx";
 import { Prisma } from "~prisma";
 import { blindIndex, blindIndexTag } from "../crypto/blind-index";
@@ -96,33 +97,34 @@ export async function categoryNameIndexesFor(
 	masterKeyring: Keyring | null | undefined = getMasterKeyring(),
 ): Promise<(string | null)[]> {
 	if (!masterKeyring || names.length === 0) return names.map(() => null);
-	await tx.$executeRaw`SAVEPOINT category_name_index`;
-	try {
-		// While sealing, the key is made before the transaction, never in it.
-		const keyring = sealing()
-			? await dataKeyringInTransaction(tx, masterKeyring)
-			: await getOrCreateDataKeyring(tx, masterKeyring);
-		const indexes = names.map((name) =>
-			keyring ? computeCategoryNameIndex(keyring, name) : null,
-		);
-		await tx.$executeRaw`RELEASE SAVEPOINT category_name_index`;
-		return indexes;
-	} catch (error) {
-		// Only what a broken key store looks like. no_user (no signed-in
-		// transaction) is a programming error and must surface.
-		const fallback =
-			error instanceof FieldCryptoError ||
-			(error instanceof DataKeyError &&
-				(error.code === "keystore_missing" ||
-					error.code === "keystore_grants_missing" ||
-					error.code === "keystore_lost"));
-		if (!fallback) throw error;
-		await tx.$executeRaw`ROLLBACK TO SAVEPOINT category_name_index`;
-		console.warn(
-			`Category name index skipped, the key store gave no usable key (${error.code})`,
-		);
-		return names.map(() => null);
-	}
+	return inSavepoint<(string | null)[]>(
+		tx,
+		"category_name_index",
+		async () => {
+			// While sealing, the key is made before the transaction, never in it.
+			const keyring = sealing()
+				? await dataKeyringInTransaction(tx, masterKeyring)
+				: await getOrCreateDataKeyring(tx, masterKeyring);
+			return names.map((name) =>
+				keyring ? computeCategoryNameIndex(keyring, name) : null,
+			);
+		},
+		(error) => {
+			// Only what a broken key store looks like. no_user (no signed-in
+			// transaction) is a programming error and must surface.
+			const fallback =
+				error instanceof FieldCryptoError ||
+				(error instanceof DataKeyError &&
+					(error.code === "keystore_missing" ||
+						error.code === "keystore_grants_missing" ||
+						error.code === "keystore_lost"));
+			if (!fallback) throw error;
+			console.warn(
+				`Category name index skipped, the key store gave no usable key (${error.code})`,
+			);
+			return names.map(() => null);
+		},
+	);
 }
 
 export type CategoryNameIndexBackfill = {

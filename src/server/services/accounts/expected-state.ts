@@ -8,8 +8,10 @@
  * same state waits for the first to commit, then reads what it left and is
  * refused. A preview skips the lock: it writes nothing.
  */
+import { dec } from "@retrospend/domain/precise-decimal";
+import { lockRows } from "~/server/db.sql";
 import { inPreview } from "~/server/db-tx";
-import { Prisma } from "~prisma";
+import type { Prisma } from "~prisma";
 
 type Tx = Prisma.TransactionClient;
 
@@ -34,20 +36,21 @@ export async function requireAccountState(
 ): Promise<void> {
 	const { expectedVersion, expectedBalance } = expected;
 	if (expectedVersion === undefined && expectedBalance === undefined) return;
-	// "balance" = text::numeric is a number compare: "1000" equals 1000.00000000.
-	const rows = await tx.$queryRaw<
-		{ version: number; balanceMatches: boolean | null }[]
-	>`
-		SELECT "version",
-		       ${expectedBalance === undefined ? Prisma.sql`NULL::boolean` : Prisma.sql`"balance" = ${expectedBalance}::numeric`} AS "balanceMatches"
-		FROM "asset_account"
-		WHERE "id" = ${id} AND "userId" = ${userId}
-		${inPreview() ? Prisma.empty : Prisma.sql`FOR UPDATE`}`;
-	const row = rows[0];
+	// A preview writes nothing, so it takes no lock.
+	const [row] = inPreview()
+		? await tx.assetAccount.findMany({
+				where: { id, userId },
+				select: { version: true, balance: true },
+			})
+		: await lockRows(tx, "AssetAccount", { by: "id", in: [id], userId }, [
+				"version",
+				"balance",
+			]);
 	if (!row) return;
 	if (expectedVersion !== undefined && row.version !== expectedVersion)
 		throw stale();
-	if (expectedBalance !== undefined && row.balanceMatches !== true)
+	// As numbers: "1000" is 1000.00000000.
+	if (expectedBalance !== undefined && !dec(row.balance).eq(expectedBalance))
 		throw stale();
 }
 

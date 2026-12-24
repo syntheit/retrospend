@@ -1,6 +1,7 @@
 import type { db as globalDb } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
 import { Prisma } from "~prisma";
+import { knownUserIds } from "./people/known-users.sql";
 import {
 	dateIdOf,
 	olderThan,
@@ -190,29 +191,13 @@ export async function searchPeople(
 	page: Page<{ name: string; participantType: string; id: string }>,
 ): Promise<PersonHitRow[]> {
 	const match = foldedMatcher(q);
-	const known = await userTransaction(
-		db,
-		userId,
-		(tx) => tx.$queryRaw<{ id: string }[]>`
-			SELECT u."id" FROM "user" u
-			WHERE u."id" <> ${userId}
-				AND (
-					EXISTS (
-						SELECT 1 FROM "split_participant" me
-						JOIN "split_participant" them ON them."transactionId" = me."transactionId"
-						WHERE me."participantType" = 'user' AND me."participantId" = ${userId}
-							AND them."participantType" = 'user' AND them."participantId" = u."id")
-					OR EXISTS (
-						SELECT 1 FROM "project_participant" me
-						JOIN "project_participant" them ON them."projectId" = me."projectId"
-						WHERE me."participantType" = 'user' AND me."participantId" = ${userId}
-							AND them."participantType" = 'user' AND them."participantId" = u."id")
-				)`,
+	const known = await userTransaction(db, userId, (tx) =>
+		knownUserIds(tx, userId),
 	);
 	const users = await usersMatching(
 		db,
 		userId,
-		known.map((k) => k.id),
+		known,
 		(u) => match(u.name) || match(u.username),
 	);
 	const shadows = await shadowsMatching(db, userId, (s) => match(s.name));

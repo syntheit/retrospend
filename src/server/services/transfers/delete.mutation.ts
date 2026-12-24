@@ -9,6 +9,7 @@ import { dec } from "@retrospend/domain/envelope/units";
 import { TRPCError } from "@trpc/server";
 import type { MoneyMutation } from "~/server/services/preview/types";
 import type { Prisma } from "~prisma";
+import { capCounted, releaseCounted } from "../accounts/counted.sql";
 import { type AccountChange, reverseLegs } from "../accounts/ledger";
 import { recordedBudgetEnvelope } from "./budget-side";
 import { type CreateTransferInput, TRANSFER_FIGURES } from "./create.mutation";
@@ -85,13 +86,11 @@ export async function deleteTransferIn(
 	}
 	if (transfer.toAccountId && transfer.countedToUnits.gt(0)) {
 		// The counted units may have moved on since; never below zero.
-		await tx.$executeRaw`UPDATE "asset_account"
-			SET "countedUnits" = GREATEST(0, "countedUnits" - ${transfer.countedToUnits})
-			WHERE "id" = ${transfer.toAccountId}`;
+		await releaseCounted(tx, transfer.toAccountId, transfer.countedToUnits);
 	}
 	// Never more counted than an account holds (the cap the leg trigger applies).
 	for (const id of [transfer.fromAccountId, transfer.toAccountId]) {
-		if (id) await tx.$executeRaw`SELECT account_cap_counted(${id})`;
+		if (id) await capCounted(tx, id);
 	}
 	await tx.transfer.delete({ where: { id: transfer.id } });
 	if (transfer.feeExpenseId) {

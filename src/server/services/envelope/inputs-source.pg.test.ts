@@ -26,7 +26,7 @@ import { adminDb } from "~/test/pg-harness";
 import { Prisma } from "~prisma";
 import { seedUser, setupInput } from "./__tests__/pg-fixture";
 import { prismaBudgetInputs } from "./inputs-source";
-import { loadRateRows } from "./rate-book";
+import { loadRateRows } from "./rate-rows.sql";
 import { setupEnvelopeBook } from "./setup.mutation";
 
 const byKey = (g: {

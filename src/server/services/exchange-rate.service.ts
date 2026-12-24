@@ -10,6 +10,11 @@ import {
 } from "~/server/services/admin-failure";
 import { IntegrationService } from "~/server/services/integration.service";
 import { Prisma } from "~prisma";
+import {
+	type LatestRatesFilter,
+	type RateRow,
+	selectLatestRates,
+} from "./latest-rates.sql";
 
 type AppDb = typeof globalDb;
 
@@ -19,55 +24,18 @@ type AppDb = typeof globalDb;
  * data with no RLS; `rate` is returned as exact decimal text, never a float.
  */
 
-export type RateRow = {
-	id: string;
-	currency: string;
-	type: string;
-	date: Date;
-	rate: string;
-	createdAt: Date;
-	updatedAt: Date;
-};
+export type { RateRow };
 
 /** Decimal text without exponent or trailing zeros ("1450.25", "0.000011"). */
 function plain(value: Prisma.Decimal | string): string {
 	return dec(value).toFixed();
 }
 
-/**
- * The newest rate per (currency, type) on or before `onOrBefore` (all
- * dates when absent), sorted by currency then type, starting after `after`.
- */
-export async function listLatestRates(filter: {
-	currency?: string;
-	type?: string;
-	onOrBefore?: Date;
-	after?: { currency: string; type: string } | null;
-	take: number;
-}): Promise<RateRow[]> {
-	const where = [
-		filter.currency ? Prisma.sql`"currency" = ${filter.currency}` : null,
-		filter.type ? Prisma.sql`"type" = ${filter.type}` : null,
-		filter.onOrBefore ? Prisma.sql`"date" <= ${filter.onOrBefore}` : null,
-	].filter((c): c is Prisma.Sql => c !== null);
-	const after = filter.after
-		? Prisma.sql`WHERE ("currency", "type") > (${filter.after.currency}, ${filter.after.type})`
-		: Prisma.empty;
-	// exchange_rate is global data with no owner and no RLS. Raw SQL cannot run
-	// as a user outside a transaction, so this reads on the global client
-	// explicitly instead of the caller's scoped one.
-	const rows = await globalDb.$queryRaw<RateRow[]>`
-		SELECT * FROM (
-			SELECT DISTINCT ON ("currency", "type")
-				"id", "currency", "type", "date", "rate"::text AS "rate",
-				"createdAt", "updatedAt"
-			FROM "exchange_rate"
-			${where.length > 0 ? Prisma.sql`WHERE ${Prisma.join(where, " AND ")}` : Prisma.empty}
-			ORDER BY "currency", "type", "date" DESC
-		) latest
-		${after}
-		ORDER BY "currency", "type"
-		LIMIT ${filter.take}`;
+/** Newest stored rate per currency and type (latest-rates.sql.ts), with the rate as plain text. */
+export async function listLatestRates(
+	filter: LatestRatesFilter,
+): Promise<RateRow[]> {
+	const rows = await selectLatestRates(filter);
 	return rows.map((r) => ({ ...r, rate: plain(r.rate) }));
 }
 

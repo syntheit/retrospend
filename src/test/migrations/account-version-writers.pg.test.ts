@@ -41,10 +41,12 @@ import {
 import { setDebtTerms } from "~/server/services/envelope/debt.service";
 import { addIncome } from "~/server/services/income/add.mutation";
 import { moveIn } from "~/server/services/income/move-in.mutation";
+import { capCounted, releaseCounted } from "~/server/services/accounts/counted.sql";
 import { forUser } from "~/server/services/preview";
 import { createTransfer } from "~/server/services/transfers/create.mutation";
 import { deleteTransfer } from "~/server/services/transfers/delete.mutation";
 import { adminDb } from "~/test/pg-harness";
+import { Prisma } from "~prisma";
 import { inRolledBackTransaction } from "~/test/rolled-back-sql";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 
@@ -418,6 +420,20 @@ const CASES: Record<string, readonly Case[]> = {
 					toAccountId: w.usdB,
 					fromAmount: "40",
 				});
+				return {};
+			},
+		},
+	],
+	"src/server/services/accounts/counted.sql.ts": [
+		{
+			name: "giving counted units back and capping them move neither version",
+			run: async (w) => {
+				await adminDb.assetAccount.update({
+					where: { id: w.usdA },
+					data: { countedUnits: "60" },
+				});
+				await releaseCounted(adminDb, w.usdA, new Prisma.Decimal("40"));
+				await capCounted(adminDb, w.usdA);
 				return {};
 			},
 		},
