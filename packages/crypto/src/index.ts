@@ -1,5 +1,5 @@
 export { fromBase64Url, toBase64Url } from "./base64url";
-export { isIdText } from "./derived-ids";
+export { derivedId, isIdText } from "./derived-ids";
 export { CryptoError, type CryptoErrorCode } from "./errors";
 export {
 	ALGORITHM_XCHACHA20_POLY1305,
@@ -21,6 +21,7 @@ export {
 	readHeader,
 	recordAad,
 	type SealedHeader,
+	sealedSize,
 	sealRecord,
 } from "./format";
 export {
@@ -61,6 +62,7 @@ export {
 	recoveryGroups,
 	recoverySubkeys,
 	recoveryWrapDigest,
+	rowIdKey,
 	SYMMETRIC_ROLES,
 	SYMMETRIC_WRAP_BYTES,
 	type SymmetricRole,

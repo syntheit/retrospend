@@ -82,6 +82,8 @@ export const SUBKEY_RECOVERY_AUTH = 2;
 export const SUBKEY_FROZEN_VALUE_ID = 1;
 /** The key that names month closes, acks and plan funding records (month-close.ts); never reused for another key. */
 export const SUBKEY_MONTH_CLOSE_ID = 2;
+/** The key that names full rows and the head record (device-sync records.ts); never reused for another key. */
+export const SUBKEY_ROW_ID = 3;
 
 export const SYMMETRIC_ROLES = [
 	"ak-password",
@@ -209,6 +211,17 @@ export function monthCloseIdKey(
 ): Uint8Array {
 	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
 	return p.kdfDerive(accountKey, SUBKEY_MONTH_CLOSE_ID, CONTEXT_ACCOUNT);
+}
+
+/**
+ * The key that names full rows and the head record: the same on every device
+ * that holds the account key, and not the key of any other family. It derives
+ * from AK, so a future AK rotation must carry the old id key: otherwise every
+ * row would be uploaded again under a new id beside its old record.
+ */
+export function rowIdKey(p: Primitives, accountKey: Uint8Array): Uint8Array {
+	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
+	return p.kdfDerive(accountKey, SUBKEY_ROW_ID, CONTEXT_ACCOUNT);
 }
 
 export function masterSubkeys(p: Primitives, masterKey: Uint8Array) {

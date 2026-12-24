@@ -23,6 +23,7 @@
 		"./protection-inventory-plain": "./src/protection/inventory-plain.ts",
 		"./protection-rows": "./src/protection/row-wire.ts",
 		"./protection-state": "./src/protection/state.ts",
+		"./vault": "./src/vault/index.ts",
 		"./openapi.json": "./openapi.json"
 	},
 	"scripts": {

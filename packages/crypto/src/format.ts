@@ -163,11 +163,11 @@ export function canonicalJson(value: Json, depth = 0): string {
 		.join(",")}}`;
 }
 
+const paddedLength = (bytes: number) =>
+	Math.floor(bytes / PAD_BUCKET_BYTES) * PAD_BUCKET_BYTES + PAD_BUCKET_BYTES;
+
 function pad(body: Uint8Array): Uint8Array {
-	const total =
-		Math.floor(body.length / PAD_BUCKET_BYTES) * PAD_BUCKET_BYTES +
-		PAD_BUCKET_BYTES;
-	const out = new Uint8Array(total);
+	const out = new Uint8Array(paddedLength(body.length));
 	out.set(body);
 	out[body.length] = 0x80;
 	return out;
@@ -179,6 +179,14 @@ function unpad(padded: Uint8Array): Uint8Array | null {
 	while (end > 0 && padded[end - 1] === 0) end--;
 	if (end === 0 || padded[end - 1] !== 0x80) return null;
 	return padded.subarray(0, end - 1);
+}
+
+/** The bytes `sealRecord` makes of `record`, or Infinity when it would refuse it as too large. */
+export function sealedSize(record: { [key: string]: Json }): number {
+	const body = 2 + canonicalJson(record).length;
+	return body >= MAX_PLAINTEXT_BYTES
+		? Number.POSITIVE_INFINITY
+		: HEADER_BYTES + paddedLength(body) + TAG_BYTES;
 }
 
 /**
