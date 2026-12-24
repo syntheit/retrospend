@@ -115,10 +115,12 @@ export async function openRows(
 		viewBuilt() {
 			state = "view";
 		},
-		/** What was run up to `tip` is confirmed now. */
+		/** What was run up to `tip` is confirmed now; what came after it runs again when the view is next used. */
 		confirm(tip: DeviceTx) {
-			base = tip;
-			state = "view";
+			tip.rollback();
+			base.commit();
+			base = db.begin();
+			state = "rows";
 		},
 		/** The next use loads everything again. */
 		forget() {

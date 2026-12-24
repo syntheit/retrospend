@@ -25,7 +25,12 @@ export const fullRow = (table: string, row: Row): FullRow["row"] =>
 
 export function newDeviceDb(): DeviceDb {
 	const { db, load, state } = createDeviceDb();
-	const taken = new WeakMap<DeviceTx, typeof state>();
+	const open: { tx: DeviceTx; at: typeof state }[] = [];
+	const indexOf = (tx: DeviceTx) => {
+		const n = open.findIndex((s) => s.tx === tx);
+		if (n < 0) throw new Error("This snapshot has ended");
+		return n;
+	};
 	return {
 		client: db,
 		load(rows) {
@@ -40,15 +45,19 @@ export function newDeviceDb(): DeviceDb {
 		begin() {
 			const at = { ...state };
 			const tx: DeviceTx = {
-				commit() {},
-				rollback: () => void Object.assign(state, at),
+				commit() {
+					open.length = indexOf(tx);
+				},
+				rollback() {
+					open.length = indexOf(tx);
+					Object.assign(state, at);
+				},
 			};
-			taken.set(tx, at);
+			open.push({ tx, at });
 			return tx;
 		},
 		changesSince(tx) {
-			const from = taken.get(tx);
-			if (!from) throw new Error("Not a snapshot of this database");
+			const from = open[indexOf(tx)]?.at as typeof state;
 			const out: RowChange[] = [];
 			for (const [table, now] of Object.entries(state)) {
 				const old = from[table] as Table;
