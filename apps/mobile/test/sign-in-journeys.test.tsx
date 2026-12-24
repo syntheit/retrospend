@@ -446,6 +446,21 @@ describe("an email changed somewhere else while the app runs", () => {
 		},
 	);
 
+	it("an account that is protected counts as one with keys on a phone that has no record of them", async () => {
+		newPhone();
+		await moved(TYPED);
+		me.protection = "ON";
+		await signIn(TYPED);
+		expect(remembered().keys).toBeNull();
+		me.protection = "OFF";
+		sent.length = 0;
+		expect((await changePassword(TYPED, KEYED)).says).toContain(
+			"no protection keys now",
+		);
+		expect(await turnOn(TYPED, KEYED)).toBe("answerRefused");
+		expect(proofsIn(sent)).toEqual([]);
+	});
+
 	it("nor does it bring back the notice for an account this phone signed in to with a secret", async () => {
 		newPhone();
 		await moved(TYPED);
