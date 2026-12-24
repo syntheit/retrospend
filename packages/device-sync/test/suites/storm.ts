@@ -205,7 +205,8 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			const one = r.saved.get(rowId);
 			// Dropped, or its deletion kept: the person wants it gone.
 			if (one && isKept === (change === "removed")) one.letGo = true;
-			else if (one && change === "added") one.kept = true;
+			// Kept, or its deletion dropped: they want it, though they undid it once.
+			else if (one && change !== "edited") one.kept = true;
 		}
 	}
 }
