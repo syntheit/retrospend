@@ -17,7 +17,7 @@ import type { Keys } from "./types";
 
 type Records = Iterable<readonly [id: string, held: Pick<Held, "s">]>;
 
-/** Versions of one damaged record that are tried. */
+/** Versions of damaged records that are tried. */
 const MOST_TRIED = 5000;
 
 export function createChecksum(p: Primitives, keys: () => Keys) {
@@ -55,10 +55,10 @@ export function createChecksum(p: Primitives, keys: () => Keys) {
 	/**
 	 * The versions the head counts for records nobody could open. Whatever
 	 * damaged such a record may have changed its version too, which then proves
-	 * nothing, and the vault only seems not to add up. Tried: that each was the
-	 * copy this phone has, or the version before; or, for a single one, any that
-	 * came before. Empty when the versions given are right, and null when these
-	 * records do not explain what is missing.
+	 * nothing, and the vault only seems not to add up. Each may be at the version
+	 * given, the one before, or the one this phone has a copy of; a single one at
+	 * any before. Empty when the versions given are right, and null when these
+	 * records do not explain the difference, or there are too many to say.
 	 */
 	function counted(
 		head: Payload,
@@ -75,22 +75,25 @@ export function createChecksum(p: Primitives, keys: () => Keys) {
 		const wanted = text(told(head));
 		let rest = own(records);
 		for (const [id, { s }] of hurt) rest = subtractSums(rest, term(id, s));
-		const addedUp = (versions: number[]) => {
-			let sum = rest;
-			for (const [i, [id]] of hurt.entries())
-				sum = addSums(sum, term(id, versions[i] ?? 0));
-			return text(sum) === wanted
-				? new Map(hurt.map(([id], i) => [id, versions[i] ?? 0]))
-				: null;
+		const maybe = hurt.map(([, h]) =>
+			hurt.length === 1
+				? [...Array(Math.min(h.s, MOST_TRIED)).keys()].reverse()
+				: [...new Set([h.s, h.s - 1, ...(h.p ? [h.v] : [])])],
+		);
+		let tried = 0;
+		/** The versions of the records from `at` on that make up the difference. */
+		const search = (at: number, sum: Uint8Array): number[] | null => {
+			const [id] = hurt[at] ?? [];
+			if (!id) return text(sum) === wanted ? [] : null;
+			for (const version of maybe[at] ?? []) {
+				if (++tried > MOST_TRIED) return null;
+				const found = search(at + 1, addSums(sum, term(id, version)));
+				if (found) return [version, ...found];
+			}
+			return null;
 		};
-		const asHeld = addedUp(hurt.map(([, h]) => (h.p ? h.v : h.s - 1)));
-		if (asHeld || hurt.length > 1) return asHeld;
-		const top = hurt[0]?.[1].s ?? 0;
-		for (let v = 0; v < top && v < MOST_TRIED; v++) {
-			const found = addedUp([v]);
-			if (found) return found;
-		}
-		return null;
+		const found = search(0, rest);
+		return found && new Map(hurt.map(([id], n) => [id, found[n] ?? 0]));
 	}
 
 	return {

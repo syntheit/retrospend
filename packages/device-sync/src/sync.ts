@@ -11,20 +11,18 @@
 // second look at the whole vault, the server is holding something back, and the
 // person is told.
 
-import type { Batch } from "./action-log";
 import { isBack } from "./aside";
 import type { Core } from "./core";
 import { Locked } from "./core";
 import type { Held, Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
 import { createMend } from "./mend";
-import { mendedIn } from "./mended";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
 import { createPeriod, isOtherPeriod, periodIn } from "./period";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
-import type { Payload } from "./records";
 import { createRestore } from "./restore";
+import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
 import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
 
@@ -51,6 +49,7 @@ export function createSync(core: Core) {
 	const { host, log, held, rows, keys, idOfHead } = core;
 	const { prepare } = createPrepare(core);
 	const { adopt, keepLostUnder } = createRestore(core);
+	const { settleKnown } = createSettling(core);
 	const period = createPeriod(core);
 	const mend = createMend(core);
 	const judging = createJudge(core);
@@ -65,37 +64,6 @@ export function createSync(core: Core) {
 		});
 
 	// ── What the server has ─────────────────────────────────────────────────
-
-	/** Settles every upload a head speaks about: stored, or never to be. */
-	async function settleKnown() {
-		for (;;) {
-			const stored = core.storedBatch();
-			if (!stored) break;
-			await core.settle(stored);
-		}
-		const given = held.feed().head;
-		for (const batch of [...log.batches.values()])
-			if (given && given.version > batch.base)
-				await (isUnderLostHead(batch, given.payload)
-					? core.settle(batch)
-					: log.forget(batch.id));
-	}
-
-	/**
-	 * A head written again from an older copy cannot name the uploads of the one
-	 * that was lost. One of them is stored when a row holds what it wrote: an
-	 * upload is stored whole or not at all.
-	 */
-	function isUnderLostHead({ base, wrote }: Batch, head: Payload): boolean {
-		const mended = mendedIn(head);
-		if (!mended || base + 1 <= mended.from || base + 1 >= mended.at)
-			return false;
-		return Object.entries(wrote).some(([id, { version, print }]) => {
-			const now = held.records.get(id);
-			const isIt = id !== idOfHead() && now?.p && now.v === version;
-			return isIt && core.print(now.p as Payload) === print;
-		});
-	}
 
 	/** Stores a merged pull; answers how many rows have content this phone did not write. */
 	async function takeIn(

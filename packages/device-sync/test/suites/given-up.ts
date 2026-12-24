@@ -33,6 +33,13 @@ const receipt = (phone: Phone, head?: number) =>
 const lunchIn = (w: World) => recordId(p, w.keys, "Expense", w.id.lunch);
 const versionOf = async (w: World, id: string) =>
 	(await w.pulled()).find((r) => r.id === id)?.version;
+/** A head as an app with a later schema seals it. */
+const later = (w: World, version: number) => {
+	const place = { userId: w.userId, recordId: headId(p, w.keys), version };
+	return encodeSealed(
+		sealRecord(p, w.keys.sealWith, { ...place, ...VAULT_ENTITIES.head }, 2, {}),
+	);
+};
 /** The issue of a record. */
 const about = async (phone: Phone, id: string) =>
 	(await phone.issues()).find((i) => i.id === id) as Extract<
@@ -200,11 +207,6 @@ export function givenUpSuite(newWorld: NewWorld) {
 			"a later schema": later,
 			"a table it does not know": sealed({ table: "Tomorrow", row: {} }),
 			"a payload it does not know": sealed({ table: "Expense", tomorrow: 1 }),
-			"a header it does not know": (version: number) => {
-				const bytes = Buffer.from(sealed({})(version), "base64url");
-				bytes[0] = 9;
-				return bytes.toString("base64url");
-			},
 		};
 		let version = 1;
 		for (const [name, make] of Object.entries(newer)) {
@@ -243,6 +245,30 @@ export function givenUpSuite(newWorld: NewWorld) {
 			why: "missing_key",
 			discarding: "gives_up",
 		});
+	});
+
+	it("a header of a form this app does not know may be a newer app's as well as damage, and is never given up", async () => {
+		const w = await newWorld();
+		await w.phones(1);
+		for (const at of [0, 1]) {
+			const phone = w.phone();
+			phone.faults.changes = async (q) => {
+				const page = await w.vault.changes(q);
+				const records = page.records.map((r) => {
+					if (r.id !== lunchIn(w)) return r;
+					const bytes = Buffer.from(r.ciphertext as string, "base64url");
+					bytes[at] = 9;
+					return { ...r, ciphertext: bytes.toString("base64url") };
+				});
+				return { ...page, records };
+			};
+			await phone.restart();
+			await phone.sync();
+			expect(await about(phone, lunchIn(w))).toMatchObject({
+				why: "newer_app",
+				discarding: "refused",
+			});
+		}
 	});
 
 	// ── Putting back and giving up ──────────────────────────────────────────
@@ -533,12 +559,9 @@ export function givenUpSuite(newWorld: NewWorld) {
 			if (how === "damaged") await w.backend.damage(head);
 			else
 				await w.restore(
-					good.map((r) => {
-						if (r.id !== head) return r;
-						const bytes = Buffer.from(r.ciphertext as string, "base64url");
-						bytes[0] = 9;
-						return { ...r, ciphertext: bytes.toString("base64url") };
-					}),
+					good.map((r) =>
+						r.id === head ? { ...r, ciphertext: later(w, r.version) } : r,
+					),
 				);
 			const b = w.phone();
 			b.faults.writes = async () => expect.unreachable();
@@ -598,24 +621,87 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
-	it("an upload named only by a lost head is not sent twice", async () => {
+	it("of two uploads in doubt under a lost head, the stored one is not sent twice and the other one still goes", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const head = headId(p, w.keys);
+		const before = await w.pulled();
 		await buy(w, b, "Tea", "50");
 		b.faults.writes = async (batch) => {
 			await w.vault.writes(batch);
 			throw new Error("the connection dropped");
 		};
 		await b.sync();
+		// The next one has the first in it again, and more, and never gets there.
+		await buy(w, b, "Taxi", "100");
+		await rename(w, b, "Dinner");
+		const { changes } = w.vault;
+		const old = await w.pulled();
+		b.faults.changes = async () => ({
+			records: before,
+			cursor: "",
+			hasMore: false,
+		});
+		b.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await b.sync();
+		expect(old).toHaveLength(before.length + 2);
 		b.faults.writes = undefined;
+		b.faults.changes = changes;
 		await w.backend.damage(head);
 		await a.sync();
 		await a.sync();
 		await a.store.discard(head);
 		await a.sync();
-		expect(await b.sync()).toMatchObject({ sent: 1, issues: 0 });
-		expect(await titles(await w.fresh())).toEqual(["Lunch", "Tea"]);
-		expect(await balanceOf(b, w.id.cash)).toBe("950");
+		expect(await b.sync()).toMatchObject({ issues: 0 });
+		expect(await titles(await w.fresh())).toEqual(["Dinner", "Taxi", "Tea"]);
+		expect(await balanceOf(b, w.id.cash)).toBe("850");
 	});
+
+	it("of two uploads in doubt under a lost head the one that wrote more is the stored one, wherever the app dies: an undo that never got there still goes", async () => {
+		for (let crashIn = 0; crashIn < 18; crashIn++) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const head = headId(p, w.keys);
+			const before = await w.pulled();
+			await rename(w, b, "Dinner");
+			const { undo } = ok<{ undo: string }>(
+				await b.do("expenses.create", spend(w, "Tea", "50")),
+			);
+			b.faults.writes = async (batch) => {
+				await w.vault.writes(batch);
+				throw new Error("the connection dropped");
+			};
+			await b.sync();
+			// The next one has the first in it again, and takes the tea back.
+			ok(await b.do("expenses.undo", { token: undo }));
+			const { changes } = w.vault;
+			b.faults.changes = async () => ({
+				records: before,
+				cursor: "",
+				hasMore: false,
+			});
+			b.faults.writes = async () => {
+				throw new Error("offline");
+			};
+			await b.sync();
+			b.faults.writes = undefined;
+			b.faults.changes = changes;
+			await w.backend.damage(head);
+			await a.sync();
+			await a.sync();
+			await a.store.discard(head);
+			await a.sync();
+			b.faults.crashIn = crashIn;
+			await b.sync().catch(() => undefined);
+			b.faults.crashIn = undefined;
+			await b.restart();
+			await b.sync();
+			expect(await b.issues(), String(crashIn)).toEqual([]);
+			const fresh = await w.fresh();
+			expect(await titles(fresh), String(crashIn)).toEqual(["Dinner"]);
+			expect(await balanceOf(fresh, w.id.cash)).toBe("1000");
+		}
+	}, 120_000);
 }
