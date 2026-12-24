@@ -62,6 +62,15 @@ function isProblem(body: unknown): body is Problem {
 	);
 }
 
+/** The error a call throws for a problem body: from the server, or from a phone that answered itself. */
+export function problemError(body: Problem, status: number) {
+	return new ORPCError(body.code, {
+		status,
+		message: body.detail ?? body.title,
+		data: body,
+	});
+}
+
 /**
  * oRPC only parses `application/json` bodies, so relabel problem+json
  * (same JSON, RFC 9457 media type) before the link reads it.
@@ -100,8 +109,7 @@ export function createRetrospendClient(
 		url: `${options.baseUrl.replace(/\/$/, "")}${API_PREFIX}`,
 		headers: async ({ context }, path) => {
 			const key =
-				context.idempotencyKey ??
-				(isWriteRoute(path) ? newKey() : undefined);
+				context.idempotencyKey ?? (isWriteRoute(path) ? newKey() : undefined);
 			return {
 				...(await options.authHeaders?.()),
 				...(key ? { [IDEMPOTENCY_HEADER]: key } : {}),
@@ -116,13 +124,30 @@ export function createRetrospendClient(
 			return response;
 		},
 		customErrorResponseBodyDecoder: (body, response) =>
-			isProblem(body)
-				? new ORPCError(body.code, {
-						status: response.status,
-						message: body.detail ?? body.title,
-						data: body,
-					})
-				: null,
+			isProblem(body) ? problemError(body, response.status) : null,
 	});
 	return createORPCClient(link);
 }
+
+/** One call as a client makes it: the contract path, the input and the call's options. */
+export type RouteCall = (
+	path: readonly string[],
+	input: unknown,
+	options: { context: CallContext; signal?: AbortSignal },
+) => Promise<unknown>;
+
+/** A client whose every call goes to `answer`, for a caller that picks where each one goes. */
+export function clientOver(answer: RouteCall): RetrospendClient {
+	return createORPCClient<RetrospendClient>({
+		call: (path, input, options) => answer(path, input, options) as never,
+	});
+}
+
+/** The call `client` makes for a route: what `clientOver`'s `answer` passes on to. */
+export const callOn =
+	(client: RetrospendClient): RouteCall =>
+	(path, input, options) => {
+		let node: unknown = client;
+		for (const key of path) node = (node as Record<string, unknown>)[key];
+		return (node as (...call: unknown[]) => Promise<unknown>)(input, options);
+	};

@@ -3,8 +3,9 @@
  * client and code that is handed the caller's reach the same rows. Outside a
  * run it throws.
  */
-import type { db as serverDb } from "~/server/db";
+
 import { markEpochActive } from "~/server/crypto/epoch";
+import type { db as serverDb } from "~/server/db";
 import { registerClient } from "~/server/db-tx";
 import { neverFunction, neverValue } from "./never";
 

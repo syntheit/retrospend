@@ -3,36 +3,76 @@ import vm from "node:vm";
 import type * as Bundle from "../src/bundle";
 
 /**
- * Every global the bundle may use that ECMAScript does not define, and who puts
- * it on the phone. Hermes itself has no Buffer, process, structuredClone,
- * TransformStream or crypto. A name goes here only once the app is known to
- * have it before this bundle loads.
+ * What the app has besides the language, and who puts it there. Hermes has no
+ * Buffer, process or crypto, so the bundle brings its own (aliases.ts). A name
+ * goes here only once the app is known to have it before this file loads.
  */
-export const PHONE_GLOBALS = {
+const HOST = {
 	console,
 	/** React Native. */
 	setTimeout,
 	clearTimeout,
-	Headers,
+	AbortController,
 	Blob,
 	File,
-	AbortController,
-	performance,
+	Headers,
+	Response,
+	fetch: () => {
+		throw new Error("The device server made a request");
+	},
+	navigator: {},
 	/** Hermes. */
-	TextEncoder,
-	/** Hermes (React Native 0.88). */
 	TextDecoder,
+	TextEncoder,
+	atob,
+	/** Expo: its Metro polyfills (expo/virtual/streams.js) and expo/src/winter. */
 	TransformStream,
-	/** Expo (expo/src/winter). */
 	URL,
 	URLSearchParams,
 };
 
-export function loadOnPhone(
-	code: string,
-	more: Record<string, unknown> = {},
-): { bundle: typeof Bundle; context: vm.Context } {
-	const context = vm.createContext({ ...PHONE_GLOBALS, ...more });
+/** The language's own globals Hermes has. Left out: WeakRef, FinalizationRegistry, SharedArrayBuffer, Atomics, WebAssembly and Iterator. */
+const LANGUAGE = [
+	...["Array", "BigInt", "Boolean", "Date", "Error", "Function", "Map", "Math"],
+	...["Number", "Object", "Promise", "Proxy", "Reflect", "RegExp", "Set"],
+	...["String", "Symbol", "WeakMap", "WeakSet", "JSON", "Intl", "globalThis"],
+	...["EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError"],
+	...["URIError", "AggregateError", "ArrayBuffer", "DataView", "Float32Array"],
+	...["Float64Array", "Int8Array", "Int16Array", "Int32Array", "Uint8Array"],
+	...["Uint8ClampedArray", "Uint16Array", "Uint32Array", "BigInt64Array"],
+	...["BigUint64Array", "NaN", "Infinity", "undefined", "isNaN", "isFinite"],
+	...["parseInt", "parseFloat", "encodeURI", "encodeURIComponent"],
+	...["decodeURI", "decodeURIComponent", "eval", "escape", "unescape"],
+];
+/** The parts of Intl Hermes has. */
+const INTL = [
+	"Collator",
+	"DateTimeFormat",
+	"NumberFormat",
+	"getCanonicalLocales",
+];
+
+export const PHONE_GLOBALS: ReadonlySet<string> = new Set([
+	...LANGUAGE,
+	...Object.keys(HOST),
+	// CommonJS, and a function's own.
+	"module",
+	"exports",
+	"arguments",
+]);
+
+export function loadOnPhone(code: string): {
+	bundle: typeof Bundle;
+	context: vm.Context;
+} {
+	const context = vm.createContext({ ...HOST });
+	vm.runInContext(
+		`for (const name of Object.getOwnPropertyNames(globalThis))
+			if (!${JSON.stringify([...PHONE_GLOBALS])}.includes(name)) delete globalThis[name];
+		for (const name of Object.getOwnPropertyNames(Intl))
+			if (!${JSON.stringify(INTL)}.includes(name)) delete Intl[name];`,
+		context,
+	);
 	const module = { exports: {} };
 	vm.runInContext(`(function (module, exports) {${code}\n})`, context, {
 		filename: "device-server.js",

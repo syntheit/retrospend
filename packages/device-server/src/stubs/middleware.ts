@@ -5,8 +5,8 @@
  */
 import { implement } from "@orpc/server";
 import { contract } from "@retrospend/api-contract";
-import type { V1Context, V1User } from "~/server/api/v1/middleware";
 import { problem } from "~/server/api/v1/errors";
+import type { V1Context, V1User } from "~/server/api/v1/middleware";
 
 export const v1 = implement(contract).$context<V1Context>();
 

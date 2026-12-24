@@ -3,14 +3,15 @@
  * the input and the output against the contract, as it does on the server, and
  * a failure takes the same way out: the server's problem body and status.
  */
-import { call, type Router } from "@orpc/server";
+
 import { toORPCError } from "@orpc/client";
+import { call, type Router } from "@orpc/server";
 import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
-import { restartIds } from "../../device-db/src/client";
 import { encodeProblem, problem } from "~/server/api/v1/errors";
 import type { V1Context } from "~/server/api/v1/middleware";
+import { restartIds } from "../../device-db/src/client";
 import { routers } from "./routers";
 import { db, withDb } from "./stubs/db";
 import type { HandlerCall, HandlerDb, Handlers, Outcome } from "./types";

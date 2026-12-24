@@ -8,7 +8,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./bundle": {
-			"types": "./src/bundle.ts",
+			"types": "./src/bundle.d.ts",
 			"default": "./dist/device-server.js"
 		}
 	},

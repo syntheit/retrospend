@@ -3,7 +3,10 @@ import type {
 	KeyQuery,
 	RowKey,
 } from "~/server/services/expense-list/query-parts";
-import { byKeyDesc, type CursorKey } from "~/server/services/expense-list/search";
+import {
+	byKeyDesc,
+	type CursorKey,
+} from "~/server/services/expense-list/search";
 import type { Prisma } from "~prisma";
 import { allKeys } from "../../../device-db/src/expense-list-query";
 

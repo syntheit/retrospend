@@ -15,7 +15,8 @@ export class Buffer extends Uint8Array {
 		value: string | ArrayLike<number> | Iterable<number>,
 		encoding: unknown = "utf8",
 	): Buffer {
-		if (typeof value !== "string") return new Buffer(Uint8Array.from(value));
+		if (typeof value !== "string")
+			return new Buffer(Uint8Array.from(value as ArrayLike<number>));
 		if (encoding === "utf8") return new Buffer(new TextEncoder().encode(value));
 		// Node drops what it cannot read; so an empty buffer, which matches nothing.
 		if (encoding === "base64url")

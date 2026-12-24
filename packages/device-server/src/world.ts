@@ -48,6 +48,7 @@ PinnedDate.prototype = RealDate.prototype;
 PinnedDate.now = now;
 PinnedDate.parse = RealDate.parse;
 PinnedDate.UTC = RealDate.UTC;
+
 export { PinnedDate as Date };
 
 function randomUUID(): string {

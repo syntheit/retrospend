@@ -26,9 +26,7 @@ export function supportedTimeZone(value: unknown): string | undefined {
 	const canonical = new Intl.DateTimeFormat("en-US", {
 		timeZone: zone,
 	}).resolvedOptions().timeZone;
-	return canonical === "UTC" || isListed(canonical)
-		? canonical
-		: undefined;
+	return canonical === "UTC" || isListed(canonical) ? canonical : undefined;
 }
 
 export function defaultTimeZone(): string {

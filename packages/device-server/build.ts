@@ -13,7 +13,13 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build, type ESTree, type Plugin, parseSync, type Rolldown } from "vite";
+import {
+	build,
+	type ESTree,
+	type Plugin,
+	parseSync,
+	type Rolldown,
+} from "vite";
 import { ALIASES, type Alias, GLOBALS } from "./aliases";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -77,7 +83,9 @@ function aliasing(
 				? null
 				: await this.resolve(id, importer, { ...options, skipSelf: true });
 			const file = found && path.relative(root, found.id);
-			const name = [node ?? id, file ?? ""].find((n) => Object.hasOwn(aliases, n));
+			const name = [node ?? id, file ?? ""].find((n) =>
+				Object.hasOwn(aliases, n),
+			);
 			const alias = name === undefined ? undefined : aliases[name];
 			if (name === undefined || !alias) {
 				if (found) return found;

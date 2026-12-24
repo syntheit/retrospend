@@ -15,4 +15,5 @@ function createDeviceDb(): DeviceRows {
 }
 
 ({ handlers, createDeviceDb }) satisfies typeof import("./bundle");
+
 export { createDeviceDb, handlers };

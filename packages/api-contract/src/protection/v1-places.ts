@@ -54,15 +54,24 @@ export const GROUPS: Readonly<Record<string, { place: Place; why: string }>> = {
 	"billing-periods": { place: "server", why: "Shared projects" },
 	corrections: { place: "server", why: "Shared costs" },
 	notifications: { place: "server", why: "Notices about shared costs only" },
-	"payment-methods": { place: "server", why: "Shown to the people who pay you" },
+	"payment-methods": {
+		place: "server",
+		why: "Shown to the people who pay you",
+	},
 	payments: { place: "server", why: "Payments between people" },
 	people: { place: "server", why: "What is owed between people" },
 	projects: { place: "server", why: "Shared projects" },
 	"shared-expenses": { place: "server", why: "Shared costs" },
 
-	exports: { place: "locked", why: "The server builds the file from the ledger" },
+	exports: {
+		place: "locked",
+		why: "The server builds the file from the ledger",
+	},
 	feedback: { place: "locked", why: REFUSED },
-	imports: { place: "locked", why: "The server reads the file (CSV and AI import)" },
+	imports: {
+		place: "locked",
+		why: "The server reads the file (CSV and AI import)",
+	},
 	"invite-codes": { place: "locked", why: REFUSED },
 	sync: { place: "locked", why: "Plain rows, for the engine this replaces" },
 	webhooks: { place: "locked", why: "Would send personal events out" },
