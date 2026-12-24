@@ -225,7 +225,7 @@ export class CsvService {
 	async importExpensesFromRows(
 		userId: string,
 		incoming: ImportExpenseRow[],
-		options: { timeZone?: string } = {},
+		options: { timeZone: string },
 	) {
 		const tz = options.timeZone;
 		// The text is stored cleaned; the duplicate check also reads the file's own.
@@ -406,7 +406,7 @@ export class CsvService {
 								isAmortizedParent: true,
 							},
 						});
-						await amortizationService.syncAmortization(expense, duration);
+						await amortizationService.syncAmortization(expense, duration, tz);
 					}
 				},
 			);

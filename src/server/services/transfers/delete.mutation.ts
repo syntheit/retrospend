@@ -77,7 +77,7 @@ export async function deleteTransferIn(
 	}
 	const recreate = await recreateInput(tx, transfer);
 	const restore = await stashTransfer(tx, userId, transfer);
-	const accounts = await reverseLegs(tx, { transferId: transfer.id });
+	const accounts = await reverseLegs(tx, userId, { transferId: transfer.id });
 	if (transfer.fromAccountId && transfer.countedFromUnits.gt(0)) {
 		await tx.assetAccount.update({
 			where: { id: transfer.fromAccountId },

@@ -29,6 +29,7 @@ const BASE = {
 	id: "exp-1",
 	title: "Dinner",
 	date: new Date("2026-08-10T12:00:00Z"),
+	timeZone: "UTC",
 };
 
 function createdData(db: ReturnType<typeof createMockDb>) {

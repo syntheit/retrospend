@@ -373,17 +373,21 @@ describe("a pending import committed after the merge", () => {
 		const gone = await category(made, "Gone");
 		await run(made, gone.id, null);
 		const service = new CsvService(createUserScopedDb(made));
-		await service.importExpensesFromRows(made, [
-			{
-				title: "Imported",
-				amount: 10,
-				currency: "USD",
-				date: new Date("2026-10-20T12:00:00Z"),
-				exchangeRate: 1,
-				amountInUSD: 10,
-				categoryId: gone.id,
-			},
-		]);
+		await service.importExpensesFromRows(
+			made,
+			[
+				{
+					title: "Imported",
+					amount: 10,
+					currency: "USD",
+					date: new Date("2026-10-20T12:00:00Z"),
+					exchangeRate: 1,
+					amountInUSD: 10,
+					categoryId: gone.id,
+				},
+			],
+			{ timeZone: "UTC" },
+		);
 		await expect(
 			fixtureDb.expense.findFirstOrThrow({
 				where: { userId: made, title: "Imported" },

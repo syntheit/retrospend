@@ -26,9 +26,10 @@ export type RecurringFrequency =
  * Adds months to a date, landing on `anchorDay` (default: the date's own day)
  * or the last day of the target month when that month is shorter. Jan 31 + 1
  * is Feb 28 (or 29), and Feb 28 + 1 with anchor 31 is back to Mar 31. The day
- * is read, and the time of day kept, in `timeZone`. It has no default: the
- * same code runs on a server and on a phone, so the process's own zone (what
- * undefined means) is only right for a day that was made in it.
+ * is read, and the time of day kept, in `timeZone` (where DST skips that time,
+ * the first instant of the day). It has no default: the same code runs on a
+ * server and on a phone, so the process's own zone (what undefined means) is
+ * only right for a day that was made in it.
  */
 export function addMonthsClamped(
 	date: Date,
@@ -39,10 +40,11 @@ export function addMonthsClamped(
 	const wall = wallTime(date, timeZone);
 	const month = wall.month + months;
 	const lastDay = new Date(Date.UTC(wall.year, month + 1, 0)).getUTCDate();
-	return fromWallTime(
-		{ ...wall, month, day: Math.min(anchorDay ?? wall.day, lastDay) },
-		timeZone,
-	);
+	const day = Math.min(anchorDay ?? wall.day, lastDay);
+	const at = fromWallTime({ ...wall, month, day }, timeZone);
+	return timeZone && wallTime(at, timeZone).day !== day
+		? startOfWallDayIn({ year: wall.year, month, day }, timeZone)
+		: at;
 }
 
 /**

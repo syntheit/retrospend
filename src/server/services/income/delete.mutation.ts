@@ -152,7 +152,7 @@ export async function deleteIncomeIn(
 	};
 	// Use my plan's batch goes back first; the undo plans again only if asked.
 	if (row.planBatchId) await undoPlan(tx, userId, row.planBatchId);
-	const accounts = await reverseLegs(tx, { expenseId: row.id });
+	const accounts = await reverseLegs(tx, userId, { expenseId: row.id });
 	await tx.expense.delete({ where: { id: row.id } });
 	forgetMonthViews(tx);
 	if (template)
