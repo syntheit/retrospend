@@ -6,7 +6,7 @@ import {
 	isWriteMethod,
 	publicWriteProblem,
 } from "@retrospend/api-contract/common";
-import { V1_ALLOWED } from "~/server/api/protection/allowed";
+import { V1_ALLOWED, V1_PUBLIC } from "~/server/api/protection/allowed";
 import { isAllowed } from "~/server/api/protection/guard";
 import type { db as globalDb } from "~/server/db";
 import {
@@ -93,12 +93,12 @@ const authenticate = os
 
 		// Advanced protection, deny by default. After the scope check so a
 		// missing scope still says so, before the keyring, the zone and the
-		// idempotency record: a refusal writes nothing. Public routes have no
-		// personal data to protect.
+		// idempotency record: a refusal writes nothing. The public scope alone does
+		// not open a route: it has to be on the public list, with its reason.
 		if (
 			principal?.protected &&
-			scope !== "public" &&
-			!isAllowed(V1_ALLOWED, routeKey(route))
+			!isAllowed(V1_ALLOWED, routeKey(route)) &&
+			!isAllowed(V1_PUBLIC, routeKey(route))
 		)
 			throw problem("protected_account");
 

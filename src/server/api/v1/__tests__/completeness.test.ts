@@ -3,9 +3,14 @@
  * v1 routes that do its job or a written reason it has none. Zero
  * unexplained rows. Reasons live in scripts/api-v1-completeness.map.ts.
  */
+import { contract, listContractRoutes } from "@retrospend/api-contract";
 import { describe, expect, it } from "vitest";
 import { appRouter } from "~/server/api/root";
-import { TRPC_ALLOWED, V1_ALLOWED } from "~/server/api/protection/allowed";
+import {
+	TRPC_ALLOWED,
+	V1_ALLOWED,
+	V1_PUBLIC,
+} from "~/server/api/protection/allowed";
 import {
 	buildReport,
 	formatReport,
@@ -72,15 +77,22 @@ describe("protection allowlist", () => {
 		expect(Object.keys(V1_ALLOWED).filter((k) => !routes.has(k))).toEqual([]);
 	});
 
-	it("gives every entry a reason in words, with no em dash", () => {
-		for (const list of [TRPC_ALLOWED, V1_ALLOWED])
+	it("P20: gives every entry a reason in words, with no em dash", () => {
+		for (const list of [TRPC_ALLOWED, V1_ALLOWED, V1_PUBLIC])
 			for (const [key, reason] of Object.entries(list)) {
 				expect(reason.trim().length, key).toBeGreaterThan(8);
 				expect(reason, key).not.toContain("\u2014");
 			}
 	});
 
-	it("pins the public procedures, so a new one is reviewed, and allows each", () => {
+	it("P20: lists exactly the v1 routes that answer without a session", () => {
+		const open = listContractRoutes(contract)
+			.filter((r) => r.meta.scope === "public")
+			.map((r) => `${r.method} ${r.path}`);
+		expect(Object.keys(V1_PUBLIC).sort()).toEqual(open.sort());
+	});
+
+	it("P20: pins the public procedures, so a new one is reviewed, and allows each", () => {
 		const registry = (
 			appRouter as unknown as {
 				_def: {
