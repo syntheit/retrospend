@@ -96,16 +96,21 @@ describe("an entry whose saved value cannot be read", () => {
 });
 
 describe("an entry whose row cannot be written", () => {
-	it("is listed after a flush went past it, with Discard only", async () => {
+	it.each([
+		["a send that cannot be counted never leaves", false],
+		["an answer that cannot be noted is not called unsent", true],
+	])("is listed with Discard only: %s", async (_name, sent) => {
 		const store = createMemoryStore();
 		let stuck = false;
 		const outbox = createOutbox(
 			{
 				...store,
-				set: async (key, value) => {
-					if (stuck && key.startsWith("outbox:"))
-						throw new ValueDamaged("page");
-					await store.set(key, value);
+				commit: async (entries) => {
+					// The ack takes the entry out; counting the send writes it.
+					const [key, value] = [...entries].at(-1) ?? [""];
+					const out = value === null || key.startsWith("discarded:");
+					if (stuck && out === sent) throw new ValueDamaged(key);
+					await store.commit(entries);
 				},
 			},
 			"s",
@@ -122,10 +127,14 @@ describe("an entry whose row cannot be written", () => {
 		});
 		stuck = true;
 		await send({ ...kit, outbox });
-		expect(kit.categories.create).not.toHaveBeenCalled();
+		expect(kit.categories.create).toHaveBeenCalledTimes(sent ? 1 : 0);
 		const tree = await mount(<SyncIssues />);
 		expect(words(tree)).toContain("Gifts");
-		expect(words(tree)).toContain("Still can't send it. Try again later.");
+		const unsent = "Still can't send it. Try again later.";
+		if (sent) {
+			expect(words(tree)).toContain("This may have been saved.");
+			expect(words(tree)).not.toContain(unsent);
+		} else expect(words(tree)).toContain(unsent);
 		expect(buttons(tree)).toEqual(["Discard, Gifts"]);
 	});
 });

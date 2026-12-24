@@ -457,12 +457,8 @@ describe("a save the phone could not keep", () => {
 			const outbox = createOutbox(
 				{
 					...store,
-					set: async (k, v) => {
-						await store.set(k, v);
-						await look();
-					},
-					delete: async (k) => {
-						await store.delete(k);
+					commit: async (entries) => {
+						await store.commit(entries);
 						await look();
 					},
 				},
@@ -478,7 +474,8 @@ describe("a save the phone could not keep", () => {
 				replaceId: ID,
 			});
 			await add();
-			expect(seen.every((s) => s.kept >= 1 && s.sendable <= 1)).toBe(true);
+			expect(seen).not.toEqual([]);
+			expect(seen.every((s) => s.kept === 1 && s.sendable === 1)).toBe(true);
 			const left = await outbox.all();
 			expect(left.map((e) => e.clientId)).toEqual([id]);
 			expect(left[0]?.payload).toMatchObject({ amount: "999" });

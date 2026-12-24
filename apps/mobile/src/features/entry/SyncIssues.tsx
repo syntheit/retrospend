@@ -9,6 +9,7 @@ import {
 	PARKED_CHAIN_LOST,
 	PARKED_UNREADABLE,
 	UNWRITABLE,
+	UNWRITABLE_SENT,
 } from "@/data/outbox-chain";
 import type { MovementAsk } from "@/features/budget/rebaseMovement";
 import { envelopeById } from "@/features/budget/source";
@@ -68,8 +69,9 @@ function lineOf(
 	if (entry.reason === PARKED_CHAIN_LOST) return "sync.lost";
 	// An envelope edit whose change id the server holds was most likely saved (its answer was lost past the replay window): the next pull shows it.
 	if (
-		entry.reason === PARKED_BUDGET_ID_REUSED &&
-		isEnvelopeEntry({ entity: entry.entity })
+		entry.reason === UNWRITABLE_SENT ||
+		(entry.reason === PARKED_BUDGET_ID_REUSED &&
+			isEnvelopeEntry({ entity: entry.entity }))
 	)
 		return "sync.maybeSaved";
 	return "sync.refused";

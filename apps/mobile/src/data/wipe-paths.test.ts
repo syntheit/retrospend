@@ -990,9 +990,9 @@ describe("the key-value store (device-store.ts)", () => {
 			const outbox = createOutbox(
 				{
 					...store,
-					set: async (key, value) => {
-						if (full && key.endsWith(":b")) throw new Error("disk is full");
-						await store.set(key, value);
+					commit: async (entries) => {
+						if (full) throw new Error("disk is full");
+						await store.commit(entries);
 					},
 				},
 				SCOPE,
@@ -1022,7 +1022,7 @@ describe("the key-value store (device-store.ts)", () => {
 			const outbox = createOutbox(start(phone).store, SCOPE);
 			await expect(outbox.rewrite(entry("a"))).rejects.toThrow(ValueDamaged);
 			expect(await states(outbox)).toEqual([
-				["a", "pending", null],
+				["a", "pending", "unwritable"],
 				["b", "pending", null],
 			]);
 		});
@@ -1073,10 +1073,10 @@ describe("the key-value store (device-store.ts)", () => {
 			const outbox = createOutbox(
 				{
 					...store,
-					set: async (key, value) => {
-						if (stuck && key.startsWith("acked:"))
-							throw new ValueDamaged("page");
-						await store.set(key, value);
+					commit: async (entries) => {
+						const acked = [...entries].find(([k]) => k.startsWith("acked:"));
+						if (stuck && acked) throw new ValueDamaged(acked[0]);
+						await store.commit(entries);
 					},
 				},
 				SCOPE,
@@ -1093,7 +1093,10 @@ describe("the key-value store (device-store.ts)", () => {
 			stuck = true;
 			expect((await flush()).sent).toBe(1);
 			expect(sent).toEqual(["a", "free"]);
-			expect(await states(outbox)).toEqual([["a", "sending", "unwritable"]]);
+			// The server took it, so nothing may call it unsent.
+			expect(await states(outbox)).toEqual([
+				["a", "sending", "unwritable_sent"],
+			]);
 			stuck = false;
 			await flush();
 			expect(sent).toEqual(["a", "free", "a"]);
@@ -1102,17 +1105,8 @@ describe("the key-value store (device-store.ts)", () => {
 
 		it("rewriting a waiting entry is one write, and parks what was chained on the old body", async () => {
 			const { store } = start(newPhone());
-			const sets: string[] = [];
-			const outbox = createOutbox(
-				{
-					...store,
-					set: async (key, value) => {
-						if (key.endsWith(":a")) sets.push(value);
-						await store.set(key, value);
-					},
-				},
-				SCOPE,
-			);
+			const commit = jest.spyOn(store, "commit");
+			const outbox = createOutbox(store, SCOPE);
 			await outbox.enqueue(entry("a"));
 			await outbox.enqueue(
 				entry("b", {
@@ -1121,9 +1115,9 @@ describe("the key-value store (device-store.ts)", () => {
 					baseVersion: { after: "a" },
 				}),
 			);
-			sets.length = 0;
+			commit.mockClear();
 			await outbox.rewrite(entry("a", { payload: { title: "new" } }));
-			expect(sets).toHaveLength(1);
+			expect(commit).toHaveBeenCalledTimes(1);
 			expect((await outbox.all())[0]?.payload).toEqual({ title: "new" });
 			expect(await states(outbox)).toEqual([
 				["a", "pending", null],
