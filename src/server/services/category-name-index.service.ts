@@ -35,11 +35,12 @@ import {
 
 export const CATEGORY_NAME_INDEX_LABEL = "retrospend category name index v1";
 
-export function computeCategoryNameIndex(
+export const computeCategoryNameIndex = (
 	keyring: Keyring,
 	name: string,
-): string {
-	const text = trimmedCategoryName(name);
+): string => indexOfText(keyring, trimmedCategoryName(name));
+
+function indexOfText(keyring: Keyring, text: string): string {
 	return `${blindIndexTag(keyring, CATEGORY_NAME_INDEX_LABEL)}:${blindIndex(keyring, CATEGORY_NAME_INDEX_LABEL, text)}`;
 }
 
@@ -90,10 +91,38 @@ export async function categoryNameIndexFor(
 }
 
 /** `categoryNameIndexFor` for several names at once, with one key load: all null or none. */
-export async function categoryNameIndexesFor(
+export const categoryNameIndexesFor = (
 	tx: Prisma.TransactionClient,
 	names: readonly string[],
 	masterKeyring: Keyring | null | undefined = getMasterKeyring(),
+): Promise<(string | null)[]> =>
+	indexesOf(tx, names, masterKeyring, computeCategoryNameIndex);
+
+/**
+ * The indexes of an account's categories written back together, in order. Of
+ * two old names that differ only by edge spaces the first gets the index, and
+ * the other none, as the backfill leaves them. While sealing, a name is stored
+ * only beside an index, so the other gets one of its exact text: no trimmed
+ * name has that, so it still stands in nobody's way.
+ */
+export async function restoredNameIndexes(
+	tx: Prisma.TransactionClient,
+	names: readonly string[],
+	masterKeyring: Keyring | null | undefined = getMasterKeyring(),
+): Promise<(string | null)[]> {
+	const indexes = await categoryNameIndexesFor(tx, names, masterKeyring);
+	const taken = new Set<string>();
+	const claimed = indexes.map((index) => claimNameIndex(taken, index));
+	if (!sealing() || claimed.every((index) => index !== null)) return claimed;
+	const exact = await indexesOf(tx, names, masterKeyring, indexOfText);
+	return claimed.map((index, i) => index ?? exact[i] ?? null);
+}
+
+async function indexesOf(
+	tx: Prisma.TransactionClient,
+	names: readonly string[],
+	masterKeyring: Keyring | null | undefined,
+	compute: (keyring: Keyring, name: string) => string,
 ): Promise<(string | null)[]> {
 	if (!masterKeyring || names.length === 0) return names.map(() => null);
 	await tx.$executeRaw`SAVEPOINT category_name_index`;
@@ -103,7 +132,7 @@ export async function categoryNameIndexesFor(
 			? await dataKeyringInTransaction(tx, masterKeyring)
 			: await getOrCreateDataKeyring(tx, masterKeyring);
 		const indexes = names.map((name) =>
-			keyring ? computeCategoryNameIndex(keyring, name) : null,
+			keyring ? compute(keyring, name) : null,
 		);
 		await tx.$executeRaw`RELEASE SAVEPOINT category_name_index`;
 		return indexes;
@@ -123,6 +152,20 @@ export async function categoryNameIndexesFor(
 		);
 		return names.map(() => null);
 	}
+}
+
+/**
+ * `index`, or null when a row before it took it: two old names that differ only
+ * by edge spaces are one name here, and only one row may hold the index. The
+ * other stays without, as it was, until someone renames or merges it.
+ */
+function claimNameIndex(
+	taken: Set<string>,
+	index: string | null,
+): string | null {
+	if (index === null || taken.has(index)) return null;
+	taken.add(index);
+	return index;
 }
 
 export type CategoryNameIndexBackfill = {
@@ -188,12 +231,14 @@ export async function backfillCategoryNameIndexForUser(
 		let updated = 0;
 		let conflicts = 0;
 		for (const row of todo) {
-			const nameIndex = computeCategoryNameIndex(keyring, row.name);
-			if (taken.has(nameIndex)) {
+			const nameIndex = claimNameIndex(
+				taken,
+				computeCategoryNameIndex(keyring, row.name),
+			);
+			if (nameIndex === null) {
 				conflicts += 1;
 				continue;
 			}
-			taken.add(nameIndex);
 			await tx.category.update({
 				where: { id: row.id, userId },
 				data: { nameIndex },
