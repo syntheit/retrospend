@@ -124,10 +124,13 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			if (error instanceof Locked) return refuse("locked", 423);
 			throw error;
 		});
-	/** Makes the database hold the view, or says why it cannot. */
+	/**
+	 * Makes the database hold the view, or says why it cannot. A vault without a
+	 * head is not an empty account: the feed is behind, or the server hides it.
+	 */
 	async function open(): Promise<Outcome | null> {
 		keys();
-		if (!held.feed().complete || !rows.hasShared()) return NOT_READY;
+		if (!held.feed().complete || !head() || !rows.hasShared()) return NOT_READY;
 		await settleKnown();
 		await ensureView();
 		return null;
@@ -285,7 +288,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	async function prepare(): Promise<Upload | null> {
 		const pending = log.pending();
 		const again = [...held.records].filter(([, h]) => h.send && h.p);
-		if (pending.length === 0 && again.length === 0) return null;
+		if (!head() || (pending.length === 0 && again.length === 0)) return null;
 		await rows.confirmed();
 		const room = headBytes();
 		let plan = EMPTY_PLAN;
