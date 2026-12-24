@@ -493,7 +493,13 @@ it("a sync that says offline while the server answers is tried again; one withou
 	expect(await w.off()).toMatchObject({ ok: false, reason: "offline" });
 	expect(w.slept.length).toBeGreaterThan(slept);
 
-	w.server.state = null;
+	// The connection goes with the sync itself.
+	Object.defineProperty(w.phone, "sync", {
+		get() {
+			w.server.state = null;
+			return "offline";
+		},
+	});
 	const before = w.slept.length;
 	expect(await w.off()).toMatchObject({ ok: false, reason: "offline" });
 	expect(w.slept).toHaveLength(before);
