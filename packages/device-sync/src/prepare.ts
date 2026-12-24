@@ -3,10 +3,11 @@
 // the version the server has, so an upload made over old rows is refused as a
 // whole. The head names the last upload each phone got in, and carries a
 // checksum of every record.
-import { sealedSize } from "@retrospend/crypto";
+import { type KnownUploads, sealedSize } from "@retrospend/crypto";
 import type { Batch, Entry, Settled } from "./action-log";
 import type { Core } from "./core";
-import { writable } from "./held";
+import { countsAfter, newWriter, together } from "./counts";
+import { isApart, writable } from "./held";
 import { isKeep } from "./keep";
 import { mendedPayload } from "./mend";
 import { newPeriod, periodIn } from "./period";
@@ -14,6 +15,9 @@ import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { type Payload, sealWrite } from "./records";
 import { newPass, type Pass, type Ran } from "./runner";
 import type { Refusal } from "./types";
+
+/** For the size of a head. */
+const SOME = { writer: "x".repeat(11), count: Number.MAX_SAFE_INTEGER };
 
 export const TOO_LARGE: Refusal = { code: "too_large", status: 413 };
 
@@ -30,10 +34,36 @@ interface Gathered {
 export function createPrepare(core: Core) {
 	const { host, p, log, held, rows, runner, checksum, keys, idOfHead } = core;
 
+	/**
+	 * What this phone may say it knew. After a restore that includes uploads the
+	 * server lost: another phone would vouch for their rows, so it is said once
+	 * the person has decided about each of them, and nothing is on its way back.
+	 */
+	function passedOn(): KnownUploads {
+		const isOpen =
+			log.asides().length > 0 ||
+			log.pending().some(({ action }) => isKeep(action.route)) ||
+			[...held.records.values()].some(isApart);
+		return isOpen ? {} : (held.feed().knows ?? {});
+	}
+	/**
+	 * The number of this phone's next upload. One that was tried and not
+	 * confirmed is used again: had it been stored, this one would be refused, and
+	 * after a restore this phone has another name.
+	 */
+	async function nextCount(): Promise<{ writer: string; count: number }> {
+		const vault = log.vault();
+		const writer = vault?.writer ?? newWriter(p);
+		if (vault && !vault.writer) await log.setVault({ ...vault, writer });
+		const known = together(vault?.knows, held.feed().knows);
+		return { writer, count: (known[writer] ?? 0) + 1 };
+	}
+
 	/** The head of an upload, on the head the server has now. */
 	function headPayload(
 		batch: string,
 		writes: Iterable<{ id: string; baseVersion: number }>,
+		own: { writer: string; count: number },
 	): Payload {
 		const head = core.head();
 		// A damaged head is written over from this phone's copy. When that is not of
@@ -47,6 +77,10 @@ export function createPrepare(core: Core) {
 			...mark,
 			period: periodIn(head?.p) ?? log.vault()?.period ?? newPeriod(p),
 			phones: { ...phones, [log.phone()]: batch },
+			counts: countsAfter(head?.p, passedOn(), {
+				...own,
+				at: (head?.s ?? 0) + 1,
+			}),
 			sum: checksum.after(last, held.records, writes),
 		};
 	}
@@ -85,7 +119,7 @@ export function createPrepare(core: Core) {
 	/** Runs the pending actions until an upload is full. */
 	async function gather(): Promise<Gathered> {
 		rows.confirmed();
-		const room = sealedSize(headPayload(core.newName(), []));
+		const room = sealedSize(headPayload(core.newName(), [], SOME));
 		const pass = newPass();
 		const settles: Settled[] = [];
 		let plan = EMPTY_PLAN;
@@ -131,7 +165,7 @@ export function createPrepare(core: Core) {
 		const at = idOfHead();
 		let writes: Plan["writes"] = new Map();
 		if (core.head()?.fix) return writes;
-		const room = sealedSize(headPayload(core.newName(), []));
+		const room = sealedSize(headPayload(core.newName(), [], SOME));
 		for (const [id, record] of held.records) {
 			if (!record.fix || id === at) continue;
 			const next = new Map(writes).set(id, planned(mendedPayload(record)));
@@ -179,7 +213,7 @@ export function createPrepare(core: Core) {
 		}));
 		const writes = new Map(plan.writes).set(
 			at,
-			planned(headPayload(id, versions)),
+			planned(headPayload(id, versions, await nextCount())),
 		);
 		const wrote: Batch["wrote"] = {};
 		const sealed = [...writes].map(([record, { payload }]) => {

@@ -14,6 +14,7 @@
 import { isBack } from "./aside";
 import type { Core } from "./core";
 import { Locked } from "./core";
+import { learned, newWriter } from "./counts";
 import type { Held, Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
 import { createMend } from "./mend";
@@ -21,6 +22,7 @@ import { fromVault, persist, VaultFailure, waitAfter } from "./network";
 import { createPeriod, isOtherPeriod, periodIn } from "./period";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
+import type { Payload } from "./records";
 import { createRestore } from "./restore";
 import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
@@ -37,13 +39,16 @@ interface Doubts {
 	fromStart: boolean;
 	/** The upload the server said it stored, until a head shows it. */
 	answered: string | null;
-	/** A head above this version is wanted, whatever else there is to send. */
-	raiseOver: number | null;
+	/** A head that counts an upload made since is wanted, whatever else there is to send. */
+	raise: Raise | null;
 	/** The server was restored since the last pull that was taken in. */
 	restored: boolean;
 	/** What the phone holds is not known to be up to date. */
 	behind: boolean;
 }
+
+/** This phone's counter when it was asked to raise the head. */
+type Raise = { writer?: string; count: number };
 
 export function createSync(core: Core) {
 	const { host, log, held, rows, keys, idOfHead } = core;
@@ -71,10 +76,11 @@ export function createSync(core: Core) {
 		{ cursor }: Pulled,
 		complete: boolean,
 		verdict: Verdict,
-		/** The pull is over: this is not one of its first pages. */
-		isEnd: boolean,
+		/** `isEnd`: the pull is over, this is not one of its first pages. `wentBack`: the vault does not follow from what is held. */
+		{ isEnd, wentBack }: { isEnd: boolean; wentBack: boolean },
 	): Promise<number> {
 		const id = idOfHead();
+		const before = core.head()?.p;
 		const { changed, given } = merged;
 		const fresh = [...changed].filter(
 			([record, now]) =>
@@ -86,6 +92,11 @@ export function createSync(core: Core) {
 		const feed = held.feed();
 		const { bad, p } = (changed.get(id) ?? held.records.get(id)) || {};
 		const partial = isEnd && !complete && !!bad && !p;
+		const { bad: badHead, p: head } = changed.get(id) ?? core.head() ?? {};
+		const knows =
+			complete && head && !badHead
+				? learned(feed.knows, before, head, { next: !wentBack })
+				: feed.knows;
 		const isNews = changed.size + said.length > 0 || feed.cursor !== cursor;
 		const isOther = feed.complete !== complete || !!feed.partial !== partial;
 		if (isNews || isOther)
@@ -95,12 +106,13 @@ export function createSync(core: Core) {
 				complete,
 				...(given ? { head: given } : {}),
 				...(partial && { partial }),
+				...(knows && { knows }),
 			});
 		// Rows of the pages before were stored and never put in the database.
 		if (isOther) rows.forget();
 		if (partial) core.changed();
 		if (!complete) return fresh.length;
-		await noteHead();
+		await noteHead(before, !wentBack);
 		const wrote = core.storedBatch()?.wrote ?? {};
 		await settleKnown();
 		if (fresh.length > 0) {
@@ -115,19 +127,32 @@ export function createSync(core: Core) {
 			.length;
 	}
 
-	/** Remembers the accepted head beyond the cache. */
-	async function noteHead() {
+	/** Remembers the accepted head, and what it knows, beyond the cache. */
+	async function noteHead(before: Payload | null | undefined, next: boolean) {
 		const vault = log.vault();
 		const { v = 0, p: head } = core.head() ?? {};
 		if (!vault || !head || v === 0) return;
 		const period = periodIn(head);
 		await log.setVault({
+			...vault,
 			head: idOfHead(),
 			mark: v,
 			highest: Math.max(vault.highest, v),
+			userId: keys().userId,
+			knows: learned(vault.knows, before, head, { next }),
 			...(period ? { period } : {}),
-			...(vault.left ? { left: vault.left } : {}),
 		});
+	}
+
+	/**
+	 * The server went back: from here on this phone counts under a new name, so
+	 * no upload of it says that the ones the server lost are in there too.
+	 * Before anything of the restore is stored: a crash must not forget it.
+	 */
+	async function takeNewName() {
+		const vault = log.vault();
+		if (vault?.writer)
+			await log.setVault({ ...vault, writer: newWriter(core.p) });
 	}
 
 	/** Lists the records the database did not take. */
@@ -198,6 +223,16 @@ export function createSync(core: Core) {
 		});
 	}
 
+	/** Whether a head was confirmed that counts an upload of this phone made since. */
+	function isRaised(from: Raise): boolean {
+		const now = ownCount();
+		return now.count > (now.writer === from.writer ? from.count : 0);
+	}
+	const ownCount = (): Raise => {
+		const { writer } = log.vault() ?? {};
+		return { writer, count: held.feed().knows?.[writer ?? ""] ?? 0 };
+	};
+
 	/** One pull is in: takes it in when it adds up, and answers what to send, `again` for another pull, or null at the end. */
 	async function turn(
 		pages: Pulled,
@@ -232,8 +267,10 @@ export function createSync(core: Core) {
 		if (verdict === "wrong" && !accused() && !isProven(pages, merged))
 			return again(true);
 		const { restored } = doubts;
+		const isBack = restored || wentBack(merged);
+		if (isBack) await takeNewName();
 		if (verdict !== "whole") await (restored && keepLostUnder(merged));
-		else if (restored || wentBack(merged)) await adopt(merged, { restored });
+		else if (isBack) await adopt(merged, { restored });
 		await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
 		if (verdict === "whole" && merged.given)
 			mend.putBack(
@@ -244,7 +281,8 @@ export function createSync(core: Core) {
 		mend.mendMoney(merged);
 		// A first pull that met no head it adds up to may hold half an upload.
 		const isWhole = held.feed().complete || verdict !== "unknown";
-		count(await takeIn(merged, pages, isWhole, verdict, true));
+		const how = { isEnd: true, wentBack: isBack };
+		count(await takeIn(merged, pages, isWhole, verdict, how));
 		doubts.restored = false;
 		doubts.behind = !core.ready();
 		if (doubts.behind) return null;
@@ -255,15 +293,13 @@ export function createSync(core: Core) {
 			core.changed();
 		} else if (doubts.answered) doubts.tries = 0;
 		doubts.answered = null;
-		const { raiseOver } = doubts;
-		const isLow =
-			raiseOver !== null && (log.vault()?.highest ?? 0) <= raiseOver;
+		const isLow = doubts.raise !== null && !isRaised(doubts.raise);
 		return core.runner.startingOver(() => prepare(isLow));
 	}
 
 	async function run(
 		count: (pulled: number) => void,
-		raiseOver: number | null,
+		raise: Raise | null,
 	): Promise<"ok" | "syncing"> {
 		if (!(await hold(isInVault))) return "syncing";
 		const ratesWait = await pullPlain();
@@ -271,7 +307,7 @@ export function createSync(core: Core) {
 			tries: 0,
 			fromStart: false,
 			answered: null,
-			raiseOver,
+			raise,
 			restored: false,
 			behind: false,
 		};
@@ -281,7 +317,12 @@ export function createSync(core: Core) {
 			const store = (page: Pulled) =>
 				hold(async () => {
 					const merged = merge(page, false);
-					count(await takeIn(merged, page, false, "unknown", false));
+					count(
+						await takeIn(merged, page, false, "unknown", {
+							isEnd: false,
+							wentBack: false,
+						}),
+					);
 				});
 			const pages = await pullPages(host, from, complete ? undefined : store);
 			doubts.fromStart = false;
@@ -329,7 +370,7 @@ export function createSync(core: Core) {
 		return "syncing";
 	}
 
-	async function once(raiseOver: number | null = null): Promise<SyncResult> {
+	async function once(raise: Raise | null = null): Promise<SyncResult> {
 		const before = core.sent();
 		let pulled = 0;
 		const result = (status: SyncResult["status"]): SyncResult => ({
@@ -355,7 +396,7 @@ export function createSync(core: Core) {
 			const count = (n: number) => {
 				pulled += n;
 			};
-			return result(await run(count, raiseOver));
+			return result(await run(count, raise));
 		} catch (error) {
 			return result(await stopped(error).catch(stopped));
 		} finally {
@@ -363,10 +404,16 @@ export function createSync(core: Core) {
 		}
 	}
 
+	const readReceipts = (receipts: readonly Receipt[]) =>
+		core.step(async () => {
+			await core.upToDate();
+			return period.read(receipts);
+		});
+
 	let syncing: Promise<SyncResult> | null = null;
 	let next: Promise<SyncResult> | null = null;
-	const start = (raiseOver?: number) => {
-		syncing = once(raiseOver).finally(() => {
+	const start = (raise?: Raise) => {
+		syncing = once(raise).finally(() => {
 			syncing = null;
 		});
 		return syncing;
@@ -414,6 +461,7 @@ export function createSync(core: Core) {
 		mend,
 		/** At the person's word: the server's copies hold, and what they lack is set aside. */
 		async takeServers(): Promise<void> {
+			await takeNewName();
 			const changed: Merged["changed"] = new Map();
 			const given = held.feed().head;
 			const merged: Merged = { changed, given, replaced: new Map() };
@@ -441,27 +489,26 @@ export function createSync(core: Core) {
 					await core.upToDate();
 					return period.owed();
 				}),
-			fits: (receipts: readonly Receipt[]) =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.fits(receipts);
-				}),
+			read: readReceipts,
+			fits: async (receipts: readonly Receipt[]) =>
+				(await readReceipts(receipts)) === "whole",
 			async startOver(receipts: readonly Receipt[]): Promise<boolean> {
 				let isDone = false;
 				await between(async () => {
 					// Checked where the rows are dropped, whatever the host asked before.
-					isDone = period.fits(receipts);
+					isDone = period.read(receipts) === "whole";
 					if (isDone) await period.leave();
 				});
 				return isDone;
 			},
 			async raiseHead(): Promise<boolean> {
-				let from = 0;
+				await core.step(core.upToDate);
+				let from = ownCount();
 				const { status } = await inTurn(() => {
-					from = log.vault()?.highest ?? 0;
+					from = ownCount();
 					return start(from);
 				});
-				return status === "ok" && (log.vault()?.highest ?? 0) > from;
+				return status === "ok" && isRaised(from);
 			},
 		},
 	};

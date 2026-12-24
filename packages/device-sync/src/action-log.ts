@@ -22,6 +22,7 @@
 // add an action: a number is taken with one atomic swap, and whoever finds it
 // taken reads what is there first. Everything else is changed only under the
 // lease (lease.ts), and only over what this opener read.
+import type { KnownUploads } from "@retrospend/crypto";
 import type { Aside } from "./aside";
 import {
 	keysOf,
@@ -100,6 +101,12 @@ export interface Vault {
 	period?: string;
 	/** The periods this phone has left: a head of one of them is an old vault served again. */
 	left?: string[];
+	/** The account, for a receipt read without its keys. */
+	userId?: string;
+	/** The name this phone counts its uploads under (counts.ts). */
+	writer?: string;
+	/** Every upload this phone ever knew of in the period, also when its rows are gone from the cache. */
+	knows?: KnownUploads;
 	/** The server has the vault of another period: nothing is dropped, and nothing sent. */
 	isOther?: true;
 }

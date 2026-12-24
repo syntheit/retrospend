@@ -19,7 +19,7 @@ import type { Action, Host, Issue, Outcome, ProtectedStore } from "./types";
 const NOT_READY = refuse("not_ready", 503);
 const DONE: Outcome = { ok: true, value: null };
 /** Room for the head record of an account with many phones, when a write is measured. */
-const HEAD_ROOM = planned({ phones: { x: "x".repeat(4096) } }).bytes;
+const HEAD_ROOM = planned({ phones: { x: "x".repeat(6144) } }).bytes;
 
 export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const core = await openCore(host);

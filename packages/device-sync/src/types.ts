@@ -122,8 +122,10 @@ export type SyncResult = {
 /** What the phone that turned protection off left with the server: the period ended on purpose, at this head. */
 export interface Receipt {
 	head: number;
-	/** `receiptTag` of the crypto package. */
+	/** `receiptTag` of the crypto package, over the other two. */
 	tag: string;
+	/** The uploads it knew of, sealed (`sealKnownUploads`): always RECEIPT_KNOWS_CHARS characters, which the server only keeps. */
+	knows: string;
 }
 
 /** Provided by packages/device-sync. */
@@ -164,8 +166,8 @@ export interface ProtectedStore {
 		/** Its secret, 32 bytes as base64url, and the highest head this phone confirmed in it, whatever a restore did since. Null before the first pull. */
 		known(): Promise<{ secret: string; head: number } | null>;
 		/**
-		 * The receipt for turning protection off with the rows of this head, the
-		 * highest one unless it is named. It says that these rows are all that any
+		 * The receipt for turning protection off with the rows of this head, the one
+		 * this phone is in step with unless it is named. It says that these rows are all that any
 		 * phone had confirmed, so it is null unless this phone is in step with that
 		 * head: the records add up to it, nothing waits to be sent or decided, and
 		 * nothing is owed.
@@ -173,7 +175,15 @@ export interface ProtectedStore {
 		receiptFor(head?: number): Promise<Receipt | null>;
 		/** The ids of the records another phone may have a newer copy of than the vault: given up, or put back from an older one. */
 		owed(): Promise<string[]>;
-		/** Whether one of them says that this phone's period ended, no earlier than this phone last saw it. */
+		/**
+		 * What they say of this phone's period. `whole`: it ended on purpose, and the
+		 * phone that turned it off handed back all that this one knew of.
+		 * `incomplete`: it ended on purpose, but that phone did not know of an upload
+		 * this one knows, or said itself that records were lost; the rows stay until
+		 * the person decides. Null: nothing. It needs no account key.
+		 */
+		read(receipts: readonly Receipt[]): Promise<"whole" | "incomplete" | null>;
+		/** Whether one of them reads as `whole`. */
 		fits(receipts: readonly Receipt[]): Promise<boolean>;
 		/**
 		 * Goes on with the vault the server has now: drops the confirmed rows, and

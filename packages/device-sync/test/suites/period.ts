@@ -1,5 +1,10 @@
 /** Protection turned off and on again elsewhere: whose vault this is, and what a receipt allows. */
-import { receiptTag } from "@retrospend/crypto";
+import {
+	type KnownUploads,
+	type ReceiptPurpose,
+	receiptTag,
+	sealKnownUploads,
+} from "@retrospend/crypto";
 import { expect, it } from "vitest";
 import { uploadAll } from "../../src";
 import { dropActions } from "../../src/action-log";
@@ -13,6 +18,37 @@ const kinds = async (phone: Phone) =>
 	(await phone.issues()).map((i) => i.kind).sort();
 const buy = async (w: World, phone: Phone, title: string, amount: string) =>
 	ok(await phone.do("expenses.create", spend(w, title, amount)));
+const secretOf = (known: { secret: string } | null) =>
+	Uint8Array.from(Buffer.from(known?.secret as string, "base64url"));
+/** A receipt as a phone would leave it, with any content. */
+const withKnows = (
+	secret: Uint8Array,
+	userId: string,
+	head: number,
+	knows: string,
+	purpose?: ReceiptPurpose,
+): Receipt => ({
+	head,
+	knows,
+	tag: receiptTag(p, secret, userId, { head, knows }, purpose),
+});
+const made = (
+	secret: Uint8Array,
+	userId: string,
+	head: number,
+	known: KnownUploads,
+	purpose?: ReceiptPurpose,
+) =>
+	withKnows(
+		secret,
+		userId,
+		head,
+		sealKnownUploads(p, secret, userId, known),
+		purpose,
+	);
+const decideAll = async (phone: Phone) => {
+	for (const { id } of await phone.issues()) await phone.store.discard(id);
+};
 /** One phone turns protection off and leaves its receipt; then it is turned on again. `keys`: with another key set. */
 async function offAndOn(w: World, by: Phone, keys: "same" | "new") {
 	const receipt = (await by.store.period.receiptFor()) as Receipt;
@@ -80,20 +116,12 @@ export function periodSuite(newWorld: NewWorld) {
 			b.faults.writes = async () => expect.unreachable();
 			const bad: Receipt[] = [
 				early,
-				{ head: 99, tag: early.tag },
-				{ head: 0, tag: "" },
-				{ head: 99, tag: receiptTag(p, new Uint8Array(32), w.userId, 99) },
-				// Turned off without lost records: not a whole one.
-				{
-					head: 99,
-					tag: receiptTag(
-						p,
-						Buffer.from(own?.secret as string, "base64url"),
-						w.userId,
-						99,
-						"turned-off-incomplete",
-					),
-				},
+				{ ...early, head: 99 },
+				{ ...early, tag: "" },
+				made(new Uint8Array(32), w.userId, 99, {}),
+				made(secretOf(own), "user_2", 99, {}),
+				// The tag is right, and what it covers cannot be read.
+				withKnows(secretOf(own), w.userId, 99, "x".repeat(1419)),
 			];
 			for (let n = 0; n < 2; n++) {
 				expect(await b.sync()).toMatchObject({
@@ -101,6 +129,9 @@ export function periodSuite(newWorld: NewWorld) {
 					otherPeriod: true,
 				});
 				expect(await b.store.period.fits(bad)).toBe(false);
+				// The first is true, and knows less than this phone.
+				expect(await b.store.period.read(bad)).toBe("incomplete");
+				expect(await b.store.period.read(bad.slice(1))).toBeNull();
 				expect(await b.store.period.startOver(bad)).toBe(false);
 				expect(await b.issues()).toMatchObject([
 					{ kind: "held", action: { input: { title: "Taxi" } } },
@@ -163,27 +194,6 @@ export function periodSuite(newWorld: NewWorld) {
 		await a.wipeCache();
 		await a.sync();
 		expect(await a.store.period.known()).toEqual(known);
-		// So a receipt made on what the restore left does not fit.
-		const fresh = await w.fresh();
-		const low = (await fresh.store.period.receiptFor()) as Receipt;
-		expect(low.head).toBe(1);
-		expect(await a.store.period.fits([low])).toBe(false);
-		const { userId } = w;
-		const secret = Uint8Array.from(
-			Buffer.from(known?.secret as string, "base64url"),
-		);
-		const high = { head: 3, tag: receiptTag(p, secret, userId, 3) };
-		// Nor has this phone the rows of that head any more: it raises one first.
-		for (const { id } of await a.issues()) await a.store.discard(id);
-		expect(await a.store.period.receiptFor()).toBeNull();
-		expect(await a.store.period.raiseHead()).toBe(true);
-		expect((await a.store.period.receiptFor())?.head).toBe(4);
-		expect(await a.store.period.fits([low, high])).toBe(false);
-		expect(
-			await a.store.period.fits([
-				{ head: 4, tag: receiptTag(p, secret, userId, 4) },
-			]),
-		).toBe(true);
 	});
 
 	it("a head is raised in turn with the syncs around it, never beside one", async () => {
@@ -287,5 +297,236 @@ export function periodSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await a.sync()).toMatchObject({ status: "ok" });
 		expect(await a.store.period.raiseHead()).toBe(false);
+	});
+
+	// ── What a receipt knew ─────────────────────────────────────────────────
+
+	it("a phone that knew nothing of a restore turns off: the one that lost uploads in it reads incomplete, though the head is higher", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		for (let n = 0; n < 5; n++) {
+			await buy(w, b, `Only on B ${n}`, "1");
+			await b.sync();
+		}
+		expect((await b.store.period.known())?.head).toBe(6);
+		await w.restore(backup);
+		for (let n = 0; n < 7; n++) {
+			await buy(w, a, `A ${n}`, "1");
+			await a.sync();
+		}
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		expect(receipt.head).toBe(8);
+		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		expect(await b.store.period.startOver([receipt])).toBe(false);
+		expect((await titles(b)).filter((t) => t.startsWith("Only"))).toHaveLength(
+			5,
+		);
+		// Awake, it sets them aside, and once that is settled A knows of it too.
+		await b.sync();
+		for (const { id } of await b.issues()) ok(await b.store.retry(id));
+		for (const phone of [b, b, a]) await phone.sync();
+		await buy(w, b, "Tea", "1");
+		for (const phone of [b, a, b]) await phone.sync();
+		const next = (await a.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([next])).toBe("whole");
+	});
+
+	it("two phones that learned of the same restore: the one turns off at once, without raising the head, and the other follows", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		for (let n = 0; n < 5; n++) {
+			await buy(w, a, `x${n}`, "1");
+			await a.sync();
+		}
+		await b.sync();
+		await w.restore(backup);
+		for (const phone of [a, b]) {
+			await phone.sync();
+			expect(await phone.store.period.receiptFor()).toBeNull();
+			await decideAll(phone);
+		}
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		expect(receipt.head).toBe(1);
+		expect(await b.store.period.read([receipt])).toBe("whole");
+		// Also one that slept through all of it.
+		const c = await w.fresh();
+		expect(await c.store.period.read([receipt])).toBe("whole");
+	});
+
+	it("a phone that slept through a restore reads whole when the one that turns off knew all it knows", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi", "1");
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		await a.sync();
+		await decideAll(a);
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([receipt])).toBe("whole");
+	});
+
+	it("an open choice after a restore is not passed on as known", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		const d = await w.fresh();
+		// A writes on without deciding about the taxi.
+		await a.sync();
+		for (const title of ["One", "Two", "Three"]) {
+			await buy(w, a, title, "1");
+			await a.sync();
+		}
+		expect((await a.issues()).map((i) => i.kind)).toEqual(["set_aside"]);
+		await d.sync();
+		const early = (await d.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([early])).toBe("incomplete");
+		// While it is on its way back it is still open.
+		ok(await a.store.retry((await a.issues())[0]?.id as string));
+		await a.sync();
+		await d.sync();
+		const between = (await d.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([between])).toBe("incomplete");
+		await buy(w, a, "Four", "1");
+		await a.sync();
+		await d.sync();
+		expect(await titles(d)).toContain("Taxi");
+		const late = (await d.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([late])).toBe("whole");
+	});
+
+	it("a phone with a cleared cache does not vouch for rows it did not pull since", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		await a.wipeCache();
+		await a.sync();
+		await decideAll(a);
+		await a.sync();
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		expect(receipt.head).toBe(1);
+		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		// For somebody else's receipt it still remembers.
+		const fresh = await w.fresh();
+		const theirs = (await fresh.store.period.receiptFor()) as Receipt;
+		expect(await a.store.period.read([theirs])).toBe("incomplete");
+	});
+
+	it("a counter that fell out of the 32 reads incomplete for a phone that slept, and one that was awake follows", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		// A phone after another is new, writes once and is gone.
+		const awake = await w.fresh();
+		for (let n = 0; n < 33; n++) {
+			const guest = await w.fresh();
+			await buy(w, guest, `Guest ${n}`, "1");
+			await guest.sync();
+			await awake.sync();
+		}
+		const receipt = (await awake.store.period.receiptFor()) as Receipt;
+		expect(receipt.knows).toHaveLength(1419);
+		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		expect(await awake.store.period.read([receipt])).toBe("whole");
+		const last = await w.fresh();
+		const theirs = (await last.store.period.receiptFor()) as Receipt;
+		expect(await awake.store.period.read([theirs])).toBe("whole");
+		// Awake again, it knows that all of it is in there.
+		await b.sync();
+		expect(await b.store.period.read([theirs])).toBe("whole");
+	}, 60_000);
+
+	it("a phone without any account key reads whole and incomplete", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		const early = (await a.store.period.receiptFor()) as Receipt;
+		await buy(w, b, "Tea", "1");
+		await b.sync();
+		await a.sync();
+		const late = (await a.store.period.receiptFor()) as Receipt;
+		const said = made(
+			secretOf(await a.store.period.known()),
+			w.userId,
+			9,
+			{},
+			"turned-off-incomplete",
+		);
+		// The session ended, and a reset deleted the key set.
+		b.lock();
+		for (const start of [() => b.restart(), () => b.wipeCache()]) {
+			await start();
+			expect(await b.store.period.read([early])).toBe("incomplete");
+			expect(await b.store.period.read([late, early])).toBe("whole");
+			expect(await b.store.period.read([said])).toBe("incomplete");
+			expect(await b.store.period.fits([said, early])).toBe(false);
+			expect(await b.store.period.read([])).toBeNull();
+		}
+	});
+
+	it("a head is raised by one upload after a restore, however far it went back", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		for (let n = 0; n < 6; n++) {
+			await buy(w, a, `x${n}`, "1");
+			await a.sync();
+		}
+		await w.restore(backup);
+		await a.sync();
+		await decideAll(a);
+		const shown = (await a.store.period.receiptFor()) as Receipt;
+		let uploads = 0;
+		a.faults.writes = async (batch) => {
+			uploads++;
+			return w.vault.writes(batch);
+		};
+		expect(await a.store.period.raiseHead()).toBe(true);
+		expect(uploads).toBe(1);
+		expect(await a.store.period.fits([shown])).toBe(false);
+		const next = (await a.store.period.receiptFor()) as Receipt;
+		expect(await a.store.period.fits([next])).toBe(true);
+	});
+
+	it("an upload only another phone saw before the server lost it is not taken for the same one sent again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi", "100");
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		// A never knew that it was stored.
+		await a.sync();
+		const c = await w.fresh();
+		expect(await titles(c)).toContain("Taxi");
+		const receipt = (await c.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		await b.sync();
+		expect(await b.issues()).toEqual([]);
+		await buy(w, b, "Tea", "1");
+		await b.sync();
+		await c.sync();
+		const next = (await c.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([next])).toBe("whole");
 	});
 }

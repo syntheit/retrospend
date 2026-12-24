@@ -1,7 +1,7 @@
 // The confirmed records: what this phone last accepted from the vault, by
 // record id, with the marks that refuse a step back. Kept in the cache store,
 // one entry per record, so a restart does not pull again.
-import { canonicalJson } from "@retrospend/crypto";
+import { canonicalJson, type KnownUploads } from "@retrospend/crypto";
 import { gapIn, standing, withGap } from "./mended";
 import {
 	type Opened,
@@ -119,6 +119,8 @@ export interface Feed {
 	complete: boolean;
 	/** The whole vault was given, with a head this phone cannot read and has no copy of. */
 	partial?: true;
+	/** The uploads whose rows these are, or were before the person decided (counts.ts): what this phone can vouch for. */
+	knows?: KnownUploads;
 	/**
 	 * The newest head the server gave that this phone opened, also one older than
 	 * its mark: the only word on what the server has stored.
