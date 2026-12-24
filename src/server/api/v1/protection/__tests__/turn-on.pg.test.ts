@@ -728,6 +728,43 @@ describe("P38: a write in flight", () => {
 		).toBe(0);
 	}, 30_000);
 
+	it("does not keep another person's shared write waiting: an event for the account goes in", async () => {
+		const s = await small();
+		const job = await fixtureDb.exportJob.create({
+			data: {
+				userId: s.userId,
+				kind: "x",
+				params: {},
+				timeZone: "UTC",
+				expiresAt: new Date(Date.now() + 60_000),
+			},
+			select: { id: true },
+		});
+		await writer.query("BEGIN");
+		await writer.query(
+			`SELECT 1 FROM "export_job" WHERE "id" = $1 FOR UPDATE`,
+			[job.id],
+		);
+		const answer = turnOn(s.phone, s.sealed);
+		await waiting(1);
+		// The commit holds all its locks here. Its foreign key reads the user row.
+		await adminDb.$transaction(async (tx) => {
+			await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
+			await tx.apiEvent.create({
+				data: {
+					userId: s.userId,
+					actorUserId: "somebody-else",
+					type: "shared_expense.updated",
+					payload: { ids: {}, amounts: [], truncated: false },
+					sourceEventId: randomUUID(),
+				},
+				select: { id: true },
+			});
+		});
+		await writer.query("COMMIT");
+		expect((await answer).status).toBe(200);
+	});
+
 	it("P25: a writer whose snapshot is older than the commit cannot store a row after it", async () => {
 		const s = await small();
 		await writer.query("BEGIN ISOLATION LEVEL REPEATABLE READ");

@@ -65,12 +65,16 @@ export async function runCommit<T>(
  * for each writer that already passed it, and every later one waits for the
  * commit. Staging a row holds it as a writer does (`SHARE`). Refuses unless the
  * account is in state `from`.
+ *
+ * NO KEY UPDATE and not UPDATE: it stops a share lock all the same, but not the
+ * key share a foreign key takes, so another person's shared write, which stores
+ * an event or a notice for this account, does not wait for the commit.
  */
 export async function lockUser(
 	tx: Tx,
 	userId: string,
 	from: "ON" | "OFF",
-	strength: "UPDATE" | "SHARE" = "UPDATE",
+	strength: "NO KEY UPDATE" | "SHARE" = "NO KEY UPDATE",
 ): Promise<void> {
 	const [user] = await tx.$queryRaw<{ state: string }[]>`
 		SELECT "protectionState"::text AS "state" FROM "user"
