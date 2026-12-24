@@ -15,6 +15,7 @@ import { TextAction } from "@/ui/TextAction";
 import { EnableSheet } from "./EnableSheet";
 import { protectionRun } from "./run";
 import { useNewKey } from "./useNewKey";
+import { useProtectionRun } from "./useProtectionRun";
 import { useProtectionStatus } from "./useProtectionStatus";
 
 /**
@@ -23,7 +24,8 @@ import { useProtectionStatus } from "./useProtectionStatus";
  * server says it offers protection (a flag that has not loaded, or is off,
  * shows nothing), so the row fails closed. Then: loading, could not load with
  * Try again, off (Turn on, or the reason it cannot be turned on yet) or keys
- * ready. The row reads again whenever the sheet closes.
+ * ready, which opens the protection page: turning on is a button there. The
+ * row reads again whenever the sheet closes or hands over to the page.
  */
 export function useProtectionRow() {
 	const t = useTranslations("protection");
@@ -35,6 +37,7 @@ export function useProtectionRow() {
 	const lifecycle = useLifecycle();
 	const protectedNow = useProtected();
 	const openRoute = useOpenSettingsRoute();
+	const { scope } = useProtectionRun();
 	// Read when signing in again is needed: the session value changes on every state change.
 	const session = useRef({ signIn, verifyCode });
 	session.current = { signIn, verifyCode };
@@ -75,8 +78,8 @@ export function useProtectionRow() {
 
 	/** To the protection page, with the screen that says what turning on does. */
 	const turnOn = () => {
-		protectionRun.show("on");
-		openRoute("protection");
+		// Refused when the account changed while the last sheet left.
+		if (protectionRun.show(scope, "on")) openRoute("protection");
 	};
 	const verified = me.emailVerified;
 	const row =
@@ -92,8 +95,8 @@ export function useProtectionRow() {
 			/>
 		) : status === "keyed" && lifecycle ? (
 			<ListRow
-				end={<NavEnd value={t("row.turnOn")} />}
-				onPress={turnOn}
+				end={<NavEnd value={t("row.off")} />}
+				onPress={() => openRoute("protection")}
 				sub={t("row.keysReady")}
 				title={title}
 			/>
@@ -135,6 +138,8 @@ export function useProtectionRow() {
 						lifecycle
 							? () => {
 									setOpen(false);
+									// The account has keys now.
+									void reload();
 									// The next sheet waits for this one to leave.
 									setTimeout(turnOn, SHEET_LEAVES_MS);
 								}
