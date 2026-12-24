@@ -12,8 +12,9 @@
  * nobody has anymore (a category deleted since) goes when the person wrote the
  * entry or the share was theirs. Another person's id always stays.
  */
-import type { Prisma } from "~prisma";
-import type { Owner } from "./records";
+import { db, type db as globalDb } from "~/server/db";
+import { Prisma } from "~prisma";
+import { type Owner, ownerOf } from "./records";
 
 type Tx = Prisma.TransactionClient;
 type Json = Record<string, unknown>;
@@ -84,33 +85,74 @@ export function withoutOwnIds(
 	return next;
 }
 
-/**
- * Takes the ids out of every entry, on the owner connection, before the
- * categories and envelopes go. Raw SQL both ways: the sealed text in `changes`
- * stays the ciphertext it is.
- */
-export async function clearAuditIds(tx: Tx, owner: Owner): Promise<void> {
-	const { userId, books } = owner;
-	const mine = await tx.$queryRaw<{ id: string }[]>`
+/** An entry written after a search began is looked at again: no transaction of the app is open this long. */
+const SEARCH_MARGIN_MS = 60 * 60 * 1000;
+
+/** The person's categories and envelopes. */
+async function ownIds(
+	db: Pick<typeof globalDb, "$queryRaw">,
+	{ userId, books }: Owner,
+): Promise<string[]> {
+	const mine = await db.$queryRaw<{ id: string }[]>`
 		SELECT "id" FROM "category" WHERE "userId" = ${userId}
 		UNION ALL
 		SELECT "id" FROM "envelope" WHERE "bookId" = ANY(${[...books]}::text[])`;
-	const own = new Set(mine.map((r) => r.id));
+	return mine.map((r) => r.id);
+}
+
+const names = (own: readonly string[]) => Prisma.sql`EXISTS (
+	SELECT 1 FROM unnest(${PATHS}::jsonpath[]) p,
+		jsonb_path_query("changes", p) v
+	WHERE v #>> '{}' = ANY(${[...own]}::text[]))`;
+
+/** The entries found before the locks, and the time from which the log is read again under them. */
+export interface AuditSearch {
+	readonly entries: readonly string[];
+	readonly since: Date;
+}
+
+/**
+ * Finds the entries that name a category or an envelope of the person's,
+ * whoever wrote them. It reads the whole server's log, so it runs before the
+ * commit takes a lock.
+ */
+export async function findAuditEntries(userId: string): Promise<AuditSearch> {
+	const since = new Date(Date.now() - SEARCH_MARGIN_MS);
+	const own = await ownIds(db, await ownerOf(db, userId));
+	const found = await db.$queryRaw<{ id: string }[]>`
+		SELECT "id" FROM "audit_log_entry" WHERE ${names(own)}`;
+	return { entries: found.map((r) => r.id), since };
+}
+
+/**
+ * Takes the ids out of every entry, on the owner connection, before the
+ * categories and envelopes go: the ones the search found, the person's own, and
+ * what was written since it began, each read through an index. The set of
+ * categories and envelopes is the one the search used, or the digest would have
+ * refused. Raw SQL both ways: the sealed text in `changes` stays the
+ * ciphertext it is.
+ */
+export async function clearAuditIds(
+	tx: Tx,
+	owner: Owner,
+	search: AuditSearch,
+): Promise<void> {
+	const { userId } = owner;
+	const own = new Set(await ownIds(tx, owner));
+	const since = await tx.$queryRaw<{ id: string }[]>`
+		SELECT "id" FROM "audit_log_entry"
+		WHERE "timestamp" >= ${search.since.toISOString()}::timestamp AND ${names([...own])}
+		UNION
+		SELECT "id" FROM "audit_log_entry"
+		WHERE "actorType" = 'user' AND "actorId" = ${userId}`;
+	const ids = [...new Set([...search.entries, ...since.map((r) => r.id)])];
 	const entries = await tx.$queryRaw<
 		{ id: string; authored: boolean; changes: Json }[]
 	>`
-		SELECT a."id", a."changes",
-		       (a."actorType" = 'user' AND a."actorId" = ${userId}) AS "authored"
-		FROM "audit_log_entry" a
-		WHERE jsonb_typeof(a."changes") = 'object'
-		  AND (
-		    (a."actorType" = 'user' AND a."actorId" = ${userId})
-		    OR EXISTS (
-		      SELECT 1 FROM unnest(${PATHS}::jsonpath[]) p,
-		        jsonb_path_query(a."changes", p) v
-		      WHERE v #>> '{}' = ANY(${[...own]}::text[])
-		    )
-		  )`;
+		SELECT "id", "changes",
+		       ("actorType" = 'user' AND "actorId" = ${userId}) AS "authored"
+		FROM "audit_log_entry"
+		WHERE "id" = ANY(${ids}::text[]) AND jsonb_typeof("changes") = 'object'`;
 	if (entries.length === 0) return;
 	const namedIn = (node: Json) =>
 		Object.keys(SEALED_KEYS).flatMap((key) => idsOf(node[key]));
@@ -134,8 +176,9 @@ export async function clearAuditIds(tx: Tx, owner: Owner): Promise<void> {
 			? []
 			: [{ id, changes: next }];
 	});
+	// The ids twice: the recordset alone tells the planner nothing, and it reads the whole log.
 	await tx.$executeRaw`
 		UPDATE "audit_log_entry" a SET "changes" = v."changes"
 		FROM jsonb_to_recordset(${JSON.stringify(changed)}::jsonb) AS v("id" text, "changes" jsonb)
-		WHERE a."id" = v."id"`;
+		WHERE a."id" = v."id" AND a."id" = ANY(${changed.map((c) => c.id)}::text[])`;
 }

@@ -32,15 +32,6 @@ export async function fullAccount(seed = 3): Promise<FullAccount> {
 		clocks: [CLOCK],
 	});
 	const links = await seedRest(ledger);
-	// The parity seed files Bob's own expenses under this person's categories,
-	// which no route allows a contributor: a turn-off would not either.
-	await adminDb.sharedTransaction.updateMany({
-		where: {
-			createdById: ledger.bobId,
-			categoryId: { in: [...ledger.categoryIds] },
-		},
-		data: { categoryId: null },
-	});
 	return { ledger, links };
 }
 

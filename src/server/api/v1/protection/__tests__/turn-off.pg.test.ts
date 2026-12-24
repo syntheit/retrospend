@@ -56,6 +56,7 @@ import {
 	turnOff,
 	upload,
 } from "./switch-phone";
+import { ENVELOPE, protectedSmall } from "./switch-small";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -355,71 +356,6 @@ describe("P41: on and off again", () => {
 		expect((await settingsOf(userId)).protectionState).toBe("ON");
 	}, 60_000);
 });
-
-/** A protected account with a category, an expense in it and an empty budget. */
-async function protectedSmall() {
-	const { user } = await createTestUser();
-	await addKeys(user.id);
-	const category = await fixtureDb.category.create({
-		data: { userId: user.id, name: "Food", color: "teal" },
-	});
-	await fixtureDb.expense.create({
-		data: {
-			userId: user.id,
-			title: "Lunch",
-			amount: "12.50",
-			currency: "ARS",
-			date: new Date("2026-12-01T12:00:00Z"),
-			amountInUSD: "0.01",
-			exchangeRate: "1250",
-			pricingSource: "manual",
-			categoryId: category.id,
-		},
-	});
-	await adminDb.budgetBook.create({
-		data: {
-			currency: "ARS",
-			startDate: new Date("2026-01-01T00:00:00Z"),
-			startMonth: 202601,
-			createdById: user.id,
-			members: { create: { userId: user.id } },
-		},
-	});
-	const phone = await newPhone(user.id);
-	const rows = await protect(phone);
-	const of = (table: string) =>
-		rows.find((r) => r.table === table) as WireRecord;
-	return { userId: user.id, phone, rows, of };
-}
-
-/** An envelope with nothing set, in wire form; its id and book are the test's. */
-const ENVELOPE = {
-	groupId: null,
-	name: "Home",
-	icon: null,
-	color: null,
-	kind: "MONTHLY",
-	sortOrder: 1,
-	targetAmount: null,
-	targetMode: "REFILL",
-	targetCadence: "MONTH",
-	targetMonthlyAmount: null,
-	targetCurrency: null,
-	targetDueDate: null,
-	targetRepeat: null,
-	targetStartMonth: null,
-	targetTemplateId: null,
-	targetLiabilityId: null,
-	leftoverRule: "CARRY",
-	leftoverSweepToId: null,
-	wealthAccountId: null,
-	wealthDedicated: false,
-	limitUndo: null,
-	archivedAt: null,
-	version: 0,
-	createdAt: "2026-01-01T00:00:00.000Z",
-	updatedAt: "2026-01-01T00:00:00.000Z",
-};
 
 /** Protection is on, the vault is whole and no plain row came back. */
 async function stillProtected(userId: string, vault: number) {

@@ -12,6 +12,7 @@ import { env } from "~/env";
 import { problem } from "~/server/api/v1/errors";
 import { userTransaction } from "~/server/db-tx";
 import { exportRows as readRows } from "~/server/services/protection/export";
+import { readProtectionState } from "~/server/services/protection/receipts";
 import {
 	dropStaged,
 	stageRows as stage,
@@ -129,6 +130,10 @@ export async function readKeys(caller: Caller) {
 		},
 	};
 }
+
+/** The state and the receipts. Not behind the flag: a phone must be able to check an OFF on any server. */
+export const readState = (caller: Caller) =>
+	readProtectionState(caller.db, caller.principal.userId);
 
 /** The rows a phone seals before turning protection on. Refused once it is on: the route is not on the protected list. */
 export function exportRows(caller: Caller, query: ProtectionRowsQuery) {

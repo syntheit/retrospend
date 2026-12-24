@@ -24,6 +24,13 @@ type Row = Record<string, unknown>;
 /** How long an uploaded picture may wait for its turn-off to commit. */
 const COMMIT_WAIT_MS = 60 * 60 * 1000;
 
+/**
+ * Most pixels of a picture sent back (one of 7,000 by 7,000). What the server
+ * exported is 256 by 256; this leaves room for one a phone took meanwhile, and
+ * none for a small file that decodes into gigabytes.
+ */
+const MAX_PIXELS = 50_000_000;
+
 /** The pictures of the person's accounts, in account order. */
 export async function readPictures(
 	tx: Tx,
@@ -58,35 +65,54 @@ export async function withoutPicturePath(row: Row): Promise<Row> {
 	return { ...row, iconKind: image ? "IMAGE" : null, iconValue: null };
 }
 
-/** The pictures of a turn-off, uploaded and waiting: by account id. */
+/** The pictures of a turn-off, uploaded and waiting: where each account's is. */
 export interface Uploaded {
-	readonly paths: ReadonlyMap<string, { image: unknown; path: string }>;
+	readonly paths: ReadonlyMap<string, string>;
 	readonly pendingIds: readonly string[];
 }
+
+/**
+ * The staged pictures by account, or `rows_invalid`: every account that shows a
+ * picture needs one and every picture an account that shows it. Asked before a
+ * single one is decoded, so nobody has the server decode pictures no account wants.
+ */
+function picturesByAccount(
+	records: readonly WireRecord[],
+): ReadonlyMap<string, string> {
+	const images = new Map(
+		records
+			.filter((r) => r.table === "AccountPicture")
+			.map(({ row }) => [String(row.accountId), String(row.image)]),
+	);
+	const wanted = records.filter(showsPicture);
+	if (
+		images.size !== wanted.length ||
+		wanted.some((r) => !images.has(String(r.row.id)))
+	)
+		throw new ProtectionSwitchError("rows_invalid");
+	return images;
+}
+
+const showsPicture = (r: WireRecord) =>
+	r.table === "AssetAccount" && r.row.iconKind === "IMAGE";
 
 /** Uploads the staged pictures before the commit. Each path is listed for deletion first, so none outlives a turn-off that fails. */
 export async function uploadPictures(
 	records: readonly WireRecord[],
 ): Promise<Uploaded> {
-	const files: (PendingFile & {
-		accountId: string;
-		image: unknown;
-		bytes: Buffer;
-	})[] = [];
-	for (const { row } of records) {
-		const accountId = String(row.accountId);
+	const files: (PendingFile & { accountId: string; bytes: Buffer })[] = [];
+	for (const [accountId, image] of picturesByAccount(records)) {
 		try {
 			files.push({
 				store: "upload",
 				path: newPicturePath(accountId),
-				bytes: await processAccountIcon(
-					Buffer.from(String(row.image), "base64"),
-				),
-				image: row.image,
+				bytes: await processAccountIcon(Buffer.from(image, "base64"), {
+					maxPixels: MAX_PIXELS,
+				}),
 				accountId,
 			});
 		} catch {
-			// No picture, or an id that cannot name a file.
+			// No picture, one too large, or an id that cannot name a file.
 			throw new ProtectionSwitchError("rows_invalid");
 		}
 	}
@@ -98,52 +124,27 @@ export async function uploadPictures(
 	for (const { path, bytes } of files)
 		await uploadFile(path, bytes, "image/webp");
 	return {
-		paths: new Map(
-			files.map(({ accountId, image, path }) => [accountId, { image, path }]),
-		),
+		paths: new Map(files.map(({ accountId, path }) => [accountId, path])),
 		pendingIds,
 	};
 }
 
-/**
- * The account rows with the paths of their uploaded pictures, inside the commit.
- * Every row with a picture needs one, and every picture its row; the uploaded
- * ones must still be what is staged and still be listed (`stale`).
- */
-export function placePictures(
+/** The account rows with the paths of their uploaded pictures. */
+export const placePictures = (
 	records: readonly WireRecord[],
 	uploaded: Uploaded,
-): WireRecord[] {
-	const staged = records.filter((r) => r.table === "AccountPicture");
-	const wanted = records.filter(
-		(r) => r.table === "AssetAccount" && r.row.iconKind === "IMAGE",
-	);
-	const ids = new Set(staged.map((r) => r.row.accountId));
-	if (
-		ids.size !== wanted.length ||
-		wanted.some((r) => !ids.has(r.row.id as string))
-	)
-		throw new ProtectionSwitchError("rows_invalid");
-	if (
-		staged.length !== uploaded.paths.size ||
-		staged.some(
-			({ row }) =>
-				uploaded.paths.get(String(row.accountId))?.image !== row.image,
-		)
-	)
-		throw new ProtectionSwitchError("stale");
-	return records.map((r) =>
-		r.table === "AssetAccount" && r.row.iconKind === "IMAGE"
+): WireRecord[] =>
+	records.map((r) =>
+		showsPicture(r)
 			? {
 					...r,
 					row: {
 						...r.row,
-						iconValue: uploaded.paths.get(String(r.row.id))?.path ?? null,
+						iconValue: uploaded.paths.get(String(r.row.id)) ?? null,
 					},
 				}
 			: r,
 	);
-}
 
 /** The pictures are in use from this commit on: they leave the list, on the owner connection. */
 export async function keepPictures(tx: Tx, uploaded: Uploaded): Promise<void> {

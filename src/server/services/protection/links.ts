@@ -1,13 +1,20 @@
 /**
- * The person's own choices on shared rows, put back at turn-off: the category
- * of a shared expense and of their share, how a project counts for them, and
- * the envelope of a balance they let go. The ids come from a client, so each
- * link is held to the rule of the route that sets it, asked of that rule's one
- * owner. A shared row that is gone, that is someone else's to file, or that has
- * a value again, is passed over.
+ * The person's own choices on shared rows: the category of a shared expense and
+ * of their share, how a project counts for them, and the envelope of a balance
+ * they let go. Turning on takes them off the rows and keeps which rows had one
+ * (`recordLinks`): ids, never the category. Turning off puts them back.
+ *
+ * The ids come back from a client, so a link is accepted for a row that was
+ * linked when protection turned on, or where the route that sets such a link
+ * would allow it now, asked of that rule's one owner. The first alone would
+ * lose what was filed while protected; the second alone would lose the links of
+ * someone who is a viewer now, left the project or is off the split. A category
+ * chosen while protected follows the same rule. A shared row that is gone, that is
+ * someone else's to file, or that has a value again, is passed over.
  */
 import {
 	recordSpec,
+	SEALED_COLUMNS,
 	SEALED_COLUMNS_MODELS,
 	type SealedColumnsModel,
 } from "@retrospend/api-contract/protection-inventory";
@@ -122,7 +129,7 @@ async function shares(
 	return allowed;
 }
 
-/** Whose row it is, for the UPDATE. The expense's rule is asked above. */
+/** Whose row it is, for the UPDATE of one that was not recorded. The expense's rule is asked above. */
 const OWN_ROW: Record<Link, (userId: string) => Prisma.Sql> = {
 	SharedTransaction: () => Prisma.sql`TRUE`,
 	SplitParticipant: (userId) =>
@@ -146,10 +153,11 @@ const sqlType = (type: string | undefined) =>
 async function write(
 	tx: Tx,
 	model: Link,
-	table: string,
 	rows: readonly WireRow[],
 	userId: string,
+	recorded: ReadonlySet<string>,
 ): Promise<void> {
+	const { table } = columnsSpec(model);
 	const { columns, refs } = recordSpec(model);
 	const names = Object.keys(columns).filter((c) => c !== "id");
 	const [link] = Object.keys(refs);
@@ -167,24 +175,65 @@ async function write(
 					.join(", "),
 			)})
 		WHERE t."id" = v."id" AND t.${Prisma.raw(`"${link}"`)} IS NULL
-		  AND ${OWN_ROW[model](userId)}`;
+		  AND (t."id" = ANY(${[...recorded]}::text[]) OR (${OWN_ROW[model](userId)}))`;
 }
 
-/** Puts every allowed link back, on the owner connection. */
+/**
+ * Keeps which shared rows are linked to a category or an envelope of the
+ * person's, from the rows that were just digested, on the owner connection. A
+ * membership is not kept: it is the person's own row as long as it exists.
+ */
+export async function recordLinks(
+	tx: Tx,
+	records: readonly WireRecord[],
+	userId: string,
+): Promise<void> {
+	await tx.protectionSharedLink.deleteMany({ where: { userId } });
+	await tx.protectionSharedLink.createMany({
+		data: records
+			.filter(
+				({ table }) =>
+					table in SEALED_COLUMNS &&
+					columnsSpec(table as SealedColumnsModel).rows === "link",
+			)
+			.map(({ table, row }) => ({
+				userId,
+				entity: table,
+				rowId: String(row.id),
+			})),
+	});
+}
+
+/** Puts every accepted link back and forgets the recorded ones, on the owner connection. */
 export async function restoreLinks(
 	tx: Tx,
 	records: readonly WireRecord[],
 	userId: string,
 ): Promise<void> {
+	const linked = await tx.protectionSharedLink.findMany({
+		where: { userId },
+		select: { entity: true, rowId: true },
+	});
 	for (const model of SEALED_COLUMNS_MODELS) {
 		if (model === "User") continue;
+		const recorded = new Set(
+			linked.filter((l) => l.entity === model).map((l) => l.rowId),
+		);
 		const sent = records.filter((r) => r.table === model).map((r) => r.row);
-		const rows =
+		const asked = sent.filter((r) => !recorded.has(String(r.id)));
+		const allowed =
 			model === "SharedTransaction"
-				? await sharedExpenses(tx, sent, userId)
+				? await sharedExpenses(tx, asked, userId)
 				: model === "SplitParticipant"
-					? await shares(tx, sent, userId)
-					: sent;
-		await write(tx, model, columnsSpec(model).table, rows, userId);
+					? await shares(tx, asked, userId)
+					: asked;
+		await write(
+			tx,
+			model,
+			[...sent.filter((r) => recorded.has(String(r.id))), ...allowed],
+			userId,
+			recorded,
+		);
 	}
+	await tx.protectionSharedLink.deleteMany({ where: { userId } });
 }

@@ -4,7 +4,11 @@
  * writes them into their tables (turn-off.ts). They leave at that commit, at
  * an abort, or after a day.
  */
-import type { StageProtectionRows } from "@retrospend/api-contract";
+import { createHash } from "node:crypto";
+import {
+	AVATAR_MAX_BYTES,
+	type StageProtectionRows,
+} from "@retrospend/api-contract";
 import { isRecordModel } from "@retrospend/api-contract/protection-inventory";
 import {
 	recordKey,
@@ -34,7 +38,13 @@ function checked(given: StageProtectionRows["rows"][number]): WireRecord {
 	)
 		throw new ProtectionSwitchError("rows_invalid");
 	try {
-		return { table, row: toWireRow(table, row) };
+		const record = { table, row: toWireRow(table, row) };
+		if (
+			table === "AccountPicture" &&
+			Buffer.byteLength(String(record.row.image), "base64") > AVATAR_MAX_BYTES
+		)
+			throw new ProtectionSwitchError("rows_invalid");
+		return record;
 	} catch (error) {
 		if (error instanceof WireValueError)
 			throw new ProtectionSwitchError("rows_invalid");
@@ -81,32 +91,66 @@ export async function stageRows(
 	});
 }
 
-/** The caller's staged rows that have not expired; only one model's when `only` names it. */
+/** What was staged when it was read: how many rows and a digest of their ids. A row sent again gets a new id, and none is ever changed. */
+export interface StagedMark {
+	readonly count: number;
+	readonly ids: string;
+}
+
+/** The caller's staged rows that have not expired, and their mark. */
 export async function readStaged(
 	tx: Prisma.TransactionClient,
 	userId: string,
 	now: Date,
-	only?: "AccountPicture",
-): Promise<WireRecord[]> {
-	const out: WireRecord[] = [];
-	let after: string | undefined;
+): Promise<{ records: WireRecord[]; mark: StagedMark }> {
+	const records: WireRecord[] = [];
+	const ids: string[] = [];
 	for (;;) {
+		const after = ids.at(-1);
 		const batch = await tx.protectionRestoreRow.findMany({
 			where: {
 				userId,
 				expiresAt: { gt: now },
 				...(after && { id: { gt: after } }),
-				...(only && { recordKey: { startsWith: `["${only}",` } }),
 			},
 			orderBy: { id: "asc" },
 			take: READ_BATCH,
 			select: { id: true, userId: true, rowText: true },
 		});
-		for (const { rowText } of batch)
-			out.push(JSON.parse(rowText) as { table: never; row: WireRow });
-		after = batch.at(-1)?.id;
-		if (batch.length < READ_BATCH) return out;
+		for (const { id, rowText } of batch) {
+			ids.push(id);
+			records.push(JSON.parse(rowText) as { table: never; row: WireRow });
+		}
+		if (batch.length < READ_BATCH) break;
 	}
+	const text = ids.sort().join(",");
+	return {
+		records,
+		mark: {
+			count: ids.length,
+			ids: createHash("sha256").update(text).digest("hex"),
+		},
+	};
+}
+
+/**
+ * Refuses (`stale`) unless the caller's staged rows are the ones that were
+ * read. Asked under the commit's lock, which staging waits for, instead of
+ * reading them all again.
+ */
+export async function requireStaged(
+	tx: Prisma.TransactionClient,
+	userId: string,
+	now: Date,
+	mark: StagedMark,
+): Promise<void> {
+	const [held] = await tx.$queryRaw<StagedMark[]>`
+		SELECT count(*)::int AS "count",
+		       encode(sha256(convert_to(coalesce(string_agg("id", ',' ORDER BY "id" COLLATE "C"), ''), 'UTF8')), 'hex') AS "ids"
+		FROM "protection_restore_row"
+		WHERE "userId" = ${userId} AND "expiresAt" > ${now.toISOString()}::timestamp`;
+	if (held?.count !== mark.count || held.ids !== mark.ids)
+		throw new ProtectionSwitchError("stale");
 }
 
 /** An abort: protection stays on, and no plain copy is left. */

@@ -1,0 +1,474 @@
+/**
+ * The smaller guards of turning protection on and off: how often a right secret
+ * may be used, what is decoded and what is deleted, what is read of the shared
+ * history under the locks, and what a refusal says. The two big flows are in
+ * turn-on.pg.test.ts and turn-off.pg.test.ts.
+ */
+import { randomUUID } from "node:crypto";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { Client } from "pg";
+import sharp from "sharp";
+import {
+	afterAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	type Mock,
+	vi,
+} from "vitest";
+import { createUserScopedDb } from "~/server/db";
+import { userTransaction, withOwnerRole } from "~/server/db-tx";
+import { processAccountIcon } from "~/server/image-processing";
+import {
+	clearAuditIds,
+	findAuditEntries,
+} from "~/server/services/protection/audit-ids";
+import {
+	addKeys,
+	cleanUpKeys,
+} from "~/server/services/protection/switch-test-support";
+import { fixtureNameIndex, sealedSuite } from "~/test/pg-harness";
+import { stayInWindow } from "~/test/rate-window";
+import {
+	adminDb,
+	createTestUser,
+	expectProblem,
+	fixtureDb,
+} from "../../core/__tests__/harness";
+import { givePicture, picture, uploadExists } from "./switch-copies";
+import {
+	digest,
+	exportAll,
+	newPhone,
+	type Phone,
+	protect,
+	stage,
+	stagePage,
+	turnOff,
+	turnOn,
+	upload,
+} from "./switch-phone";
+import { protectedSmall } from "./switch-small";
+
+vi.setConfig({ testTimeout: 60_000 });
+
+vi.mock("next/headers", () => ({
+	headers: async () => new Headers(),
+	cookies: async () => ({ get: () => undefined, getAll: () => [] }),
+}));
+vi.mock("~/env", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("~/env")>();
+	return {
+		...actual,
+		env: new Proxy(actual.env, {
+			get: (target, key) =>
+				key === "ADVANCED_PROTECTION_ENABLED" ? true : Reflect.get(target, key),
+		}),
+	};
+});
+vi.mock("~/server/image-processing", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("~/server/image-processing")>();
+	return { ...actual, processAccountIcon: vi.fn(actual.processAccountIcon) };
+});
+
+afterAll(cleanUpKeys);
+
+const WINDOW_MS = 15 * 60_000;
+const WRONG = "A".repeat(43);
+
+/** An account with nothing in it, its rows sealed and uploaded. */
+async function empty() {
+	const { user } = await createTestUser();
+	await addKeys(user.id);
+	const phone = await newPhone(user.id);
+	const rows = await exportAll(phone);
+	await upload(phone, rows);
+	return { userId: user.id, phone, sealed: await digest(rows) };
+}
+
+const reasonOf = async (res: Response) =>
+	((await res.json()) as { reason?: string }).reason;
+
+describe("the tries of a right secret", () => {
+	const stale = (phone: Phone, authKey?: string) =>
+		turnOn(phone, WRONG, { keepTries: true, ...(authKey && { authKey }) });
+
+	it("a right secret gets its try back, so stale commits never lock the person out", async () => {
+		stayInWindow(WINDOW_MS);
+		const s = await empty();
+		for (let i = 0; i < 7; i++)
+			await expectProblem(await stale(s.phone), 409, "protection_rows_changed");
+		expect(
+			await adminDb.apiRateLimit.findMany({
+				where: { key: { startsWith: `pwchange:${s.userId}` } },
+				select: { count: true },
+			}),
+		).toEqual([{ count: 0 }, { count: 0 }]);
+		expect((await turnOn(s.phone, s.sealed, { keepTries: true })).status).toBe(
+			200,
+		);
+	});
+
+	it("gives back only its own try: wrong ones beside it stay counted", async () => {
+		stayInWindow(WINDOW_MS);
+		const s = await empty();
+		for (let i = 0; i < 4; i++) {
+			await expectProblem(await stale(s.phone, WRONG), 400, "wrong_password");
+			await expectProblem(await stale(s.phone), 409, "protection_rows_changed");
+		}
+		await expectProblem(await stale(s.phone, WRONG), 400, "wrong_password");
+		const spent = await stale(s.phone);
+		expect(Number(spent.headers.get("retry-after"))).toBeGreaterThan(0);
+		await expectProblem(spent, 429, "rate_limited");
+	});
+
+	it("stops at 20 commits of one account in 15 minutes, over all its sessions", async () => {
+		stayInWindow(WINDOW_MS);
+		const s = await empty();
+		const other = { ...s.phone, headers: (await newPhone(s.userId)).headers };
+		for (let i = 0; i < 20; i++)
+			await expectProblem(
+				await stale(i % 2 ? s.phone : other),
+				409,
+				"protection_rows_changed",
+			);
+		const over = await turnOn(s.phone, s.sealed, { keepTries: true });
+		expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
+		await expectProblem(over, 429, "rate_limited");
+		// A guesser cannot use the person's commits up: only a right secret counts.
+		const t = await empty();
+		await stale(t.phone, WRONG);
+		expect(
+			await adminDb.apiRateLimit.count({
+				where: { key: `protection-switch:${t.userId}` },
+			}),
+		).toBe(0);
+	});
+});
+
+describe("a refusal", () => {
+	it("says why with a stable reason, also where the code is the same", async () => {
+		const s = await empty();
+		expect(await reasonOf(await turnOn(s.phone, WRONG))).toBe("stale");
+		expect(await reasonOf(await turnOff(s.phone, []))).toBe("wrong_state");
+		const { user: other } = await createTestUser();
+		const book = await adminDb.budgetBook.create({
+			data: {
+				currency: "ARS",
+				startDate: new Date("2026-01-01T00:00:00Z"),
+				startMonth: 202601,
+				createdById: s.userId,
+				members: { create: [{ userId: s.userId }, { userId: other.id }] },
+			},
+		});
+		const shared = await turnOn(s.phone, s.sealed);
+		expect([shared.status, await reasonOf(shared)]).toEqual([
+			409,
+			"shared_budget",
+		]);
+		await adminDb.budgetBook.delete({ where: { id: book.id } });
+		expect((await turnOn(s.phone, s.sealed)).status).toBe(200);
+		const again = await turnOn(s.phone, s.sealed);
+		expect([again.status, await reasonOf(again)]).toEqual([409, "wrong_state"]);
+		const p = await protectedSmall();
+		await stage(p.phone, [p.of("User")]);
+		expect(await reasonOf(await turnOff(p.phone, [p.of("User")]))).toBe(
+			"nothing_staged",
+		);
+	});
+});
+
+describe("a row that could not come back", () => {
+	it("is not deleted: turning on refuses what turning off would refuse", async () => {
+		const { user: bob } = await createTestUser();
+		const bobs = await fixtureDb.category.create({
+			data: { userId: bob.id, name: "Bob's", color: "blue" },
+		});
+		const by: Record<string, (userId: string) => Promise<unknown>> = {
+			"a foreign key": (userId) =>
+				adminDb.analyticsCategoryPreference.create({
+					data: { userId, categoryId: bobs.id, isFlexible: true },
+				}),
+			"an id in JSON": (userId) =>
+				adminDb.userPageSetting.create({
+					data: {
+						userId,
+						page: "ANALYTICS",
+						settings: { categoryPreferences: { [bobs.id]: {} } },
+					},
+				}),
+		};
+		for (const [what, plant] of Object.entries(by)) {
+			const { user } = await createTestUser();
+			await addKeys(user.id);
+			await plant(user.id);
+			const phone = await newPhone(user.id);
+			const rows = await exportAll(phone);
+			await upload(phone, rows);
+			const res = await turnOn(phone, await digest(rows));
+			expect([what, res.status, await reasonOf(res)]).toEqual([
+				what,
+				400,
+				"rows_invalid",
+			]);
+			const { protectionState } = await adminDb.user.findUniqueOrThrow({
+				where: { id: user.id },
+				select: { protectionState: true },
+			});
+			expect(protectionState).toBe("OFF");
+		}
+	});
+});
+
+describe("two old category names that differ by an edge space", () => {
+	it("come back, one with the name index and one without, as the backfill leaves them", async () => {
+		const { user } = await createTestUser();
+		await addKeys(user.id);
+		// Saved before names were trimmed, and passed over by the backfill since.
+		const old = await fixtureDb.category.create({
+			data: { userId: user.id, name: "Food ", color: "blue" },
+		});
+		await adminDb.category.update({
+			where: { id: old.id },
+			data: { nameIndex: null },
+			select: { id: true },
+		});
+		await fixtureDb.category.create({
+			data: {
+				userId: user.id,
+				name: "Food",
+				color: "teal",
+				nameIndex: await fixtureNameIndex(user.id, "Food"),
+			},
+		});
+		const phone = await newPhone(user.id);
+		const rows = await protect(phone);
+		await stage(phone, rows);
+		const res = await turnOff(phone, rows);
+		expect(res.status, await res.text()).toBe(200);
+		const stored = await createUserScopedDb(user.id).category.findMany({
+			where: { userId: user.id },
+			select: { name: true, nameIndex: true },
+			orderBy: { id: "asc" },
+		});
+		expect(stored.map((c) => c.name).sort()).toEqual(["Food", "Food "]);
+		// Without a key there is no index; with sealing on every name needs one, and
+		// the two differ. In between (a key, no sealing) the second has none:
+		// category-name-index.pg.test.ts.
+		const indexes = stored.map((c) => c.nameIndex);
+		expect(new Set(indexes).size).toBe(sealedSuite ? 2 : 1);
+		expect(indexes.includes(null)).toBe(!sealedSuite);
+	});
+});
+
+describe("pictures sent back", () => {
+	const decoded = processAccountIcon as Mock<typeof processAccountIcon>;
+	beforeEach(() => {
+		decoded.mockClear();
+	});
+
+	const account = (userId: string, row: object) =>
+		({
+			table: "AssetAccount",
+			row: {
+				id: randomUUID(),
+				userId,
+				name: "Cash",
+				type: "CASH",
+				currency: "ARS",
+				balance: "1",
+				exchangeRate: null,
+				exchangeRateType: null,
+				isLiquid: false,
+				interestRate: null,
+				minimumPayment: null,
+				dueDate: null,
+				inBudget: null,
+				countedUnits: "0",
+				closedAt: null,
+				iconKind: null,
+				iconValue: null,
+				version: 0,
+				createdAt: "2026-01-01T00:00:00.000Z",
+				updatedAt: "2026-01-01T00:00:00.000Z",
+				...row,
+			},
+		}) as unknown as WireRecord;
+	const pictureOf = (of: WireRecord, image: Buffer) =>
+		({
+			table: "AccountPicture",
+			row: { accountId: of.row.id, image: image.toString("base64") },
+		}) as unknown as WireRecord;
+
+	it("are matched to the accounts that show one before any is decoded", async () => {
+		const s = await protectedSmall();
+		const shows = account(s.userId, { iconKind: "IMAGE" });
+		const plain = account(s.userId, {});
+		const image = await picture();
+		const rows = [
+			...s.rows,
+			shows,
+			plain,
+			pictureOf(shows, image),
+			// Nobody asked for this one.
+			pictureOf(plain, image),
+		];
+		await stage(s.phone, rows);
+		const res = await turnOff(s.phone, rows);
+		expect([res.status, await reasonOf(res)]).toEqual([400, "rows_invalid"]);
+		expect(decoded).not.toHaveBeenCalled();
+	});
+
+	it("are refused before they are kept when larger than an upload may be, and by their pixels before they are decoded", async () => {
+		const s = await protectedSmall();
+		const shows = account(s.userId, { iconKind: "IMAGE" });
+		const large = pictureOf(shows, Buffer.alloc(5 * 1024 * 1024 + 1));
+		const res = await stagePage(s.phone, [large]);
+		expect([res.status, await reasonOf(res)]).toEqual([400, "rows_invalid"]);
+		const bomb = await sharp({
+			create: { width: 9000, height: 9000, channels: 3, background: "#123456" },
+		})
+			.png({ compressionLevel: 9 })
+			.toBuffer();
+		expect(bomb.length).toBeLessThan(1024 * 1024);
+		const rows = [...s.rows, shows, pictureOf(shows, bomb)];
+		await stage(s.phone, rows);
+		const off = await turnOff(s.phone, rows);
+		expect([off.status, await reasonOf(off)]).toEqual([400, "rows_invalid"]);
+		expect(decoded).toHaveBeenCalledTimes(1);
+	});
+
+	it("turning on deletes no picture of another account that a row names", async () => {
+		const accountOf = async (userId: string) =>
+			(
+				await fixtureDb.assetAccount.create({
+					data: {
+						userId,
+						name: "Cash",
+						type: "CASH",
+						currency: "ARS",
+						balance: 1,
+					},
+					select: { id: true },
+				})
+			).id;
+		const { user: bob } = await createTestUser();
+		const bobs = await givePicture(bob.id, await accountOf(bob.id));
+		const { user } = await createTestUser();
+		await addKeys(user.id);
+		await adminDb.assetAccount.update({
+			where: { id: await accountOf(user.id) },
+			data: { iconKind: "IMAGE", iconValue: bobs },
+			select: { id: true },
+		});
+		await protect(await newPhone(user.id));
+		expect(await uploadExists(bobs)).toBe(true);
+		expect(await adminDb.pendingFile.count({ where: { path: bobs } })).toBe(0);
+	});
+});
+
+describe("the shared history", () => {
+	const entry = (actorId: string, categoryId: string) => ({
+		actorType: "user" as const,
+		actorId,
+		action: "EDITED" as const,
+		targetType: "SHARED_TRANSACTION" as const,
+		targetId: randomUUID(),
+		changes: { categoryId, currency: "ARS" },
+	});
+
+	async function withCategory() {
+		const { user } = await createTestUser();
+		await addKeys(user.id);
+		const category = await fixtureDb.category.create({
+			data: { userId: user.id, name: "Food", color: "teal" },
+		});
+		const phone = await newPhone(user.id);
+		const rows = await exportAll(phone);
+		await upload(phone, rows);
+		return {
+			userId: user.id,
+			categoryId: category.id,
+			phone,
+			sealed: await digest(rows),
+		};
+	}
+
+	it("loses an id also from an entry somebody commits after it was searched", async () => {
+		const s = await withCategory();
+		const { user: bob } = await createTestUser();
+		const id = randomUUID();
+		const writer = new Client({ connectionString: process.env.DATABASE_URL });
+		await writer.connect();
+		try {
+			// The search cannot see it, and the commit waits for this transaction.
+			await writer.query("BEGIN");
+			const e = entry(bob.id, s.categoryId);
+			await writer.query(
+				`INSERT INTO "audit_log_entry" ("id", "actorType", "actorId", "action", "targetType", "targetId", "changes")
+				 VALUES ($1, 'user', $2, 'EDITED', 'SHARED_TRANSACTION', $3, $4)`,
+				[id, bob.id, e.targetId, JSON.stringify(e.changes)],
+			);
+			await writer.query(`SELECT 1 FROM "user" WHERE "id" = $1 FOR SHARE`, [
+				s.userId,
+			]);
+			const answer = turnOn(s.phone, s.sealed);
+			await vi.waitFor(
+				async () => {
+					const [row] = await adminDb.$queryRaw<{ n: number }[]>`
+						SELECT count(*)::int AS n FROM pg_stat_activity
+						WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+					expect(row?.n).toBeGreaterThan(0);
+				},
+				{ timeout: 10_000 },
+			);
+			await writer.query("COMMIT");
+			expect((await answer).status).toBe(200);
+		} finally {
+			await writer.end();
+		}
+		expect(
+			(await adminDb.auditLogEntry.findUniqueOrThrow({ where: { id } }))
+				.changes,
+		).toEqual({ currency: "ARS" });
+	});
+
+	it("is read through its indexes under the locks, whatever its size", async () => {
+		const s = await withCategory();
+		const timestamp = new Date("2026-01-01T00:00:00Z");
+		await adminDb.auditLogEntry.createMany({
+			data: Array.from({ length: 5_000 }, () => ({
+				...entry("a stranger", randomUUID()),
+				timestamp,
+			})),
+		});
+		const { id } = await adminDb.auditLogEntry.create({
+			data: { ...entry("a stranger", s.categoryId), timestamp },
+			select: { id: true },
+		});
+		await adminDb.$executeRaw`ANALYZE "audit_log_entry"`;
+		const search = await findAuditEntries(s.userId);
+		expect(search.entries).toEqual([id]);
+		const read = await userTransaction(adminDb, s.userId, (tx) =>
+			withOwnerRole(tx, async () => {
+				const counted = async () => {
+					const [row] = await tx.$queryRaw<{ n: number }[]>`
+						SELECT (seq_tup_read + coalesce(idx_tup_fetch, 0))::int AS n
+						FROM pg_stat_xact_user_tables WHERE relname = 'audit_log_entry'`;
+					return row?.n ?? 0;
+				};
+				const before = await counted();
+				await clearAuditIds(tx, { userId: s.userId, books: [] }, search);
+				return (await counted()) - before;
+			}),
+		);
+		expect(read).toBeGreaterThan(0);
+		expect(read).toBeLessThan(500);
+		expect(
+			(await adminDb.auditLogEntry.findUniqueOrThrow({ where: { id } }))
+				.changes,
+		).toEqual({ currency: "ARS" });
+	});
+});
