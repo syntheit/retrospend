@@ -64,6 +64,7 @@ export function createPrepare(core: Core) {
 		const { error } = outcome;
 		if (action.job) host.warn("A job had nothing to do", error.code);
 		// What was set aside is still listed when it cannot be kept.
+		if (isKeep(action.route)) host.warn("A choice was not kept", error.code);
 		return action.job || undone || isKeep(action.route)
 			? { key }
 			: { key, issue: { id: key, kind: "refused", action, error, entry } };

@@ -112,6 +112,14 @@ export async function areThere(
 	return true;
 }
 
+export async function isAnyThere(
+	db: DeviceDb,
+	rows: readonly { table: string; key: Row }[],
+): Promise<boolean> {
+	for (const row of rows) if (await areThere(db, [row])) return true;
+	return false;
+}
+
 /** Runs one choice. Nothing of it stays when it is refused: the caller rolls back. */
 export async function keepRows(
 	db: DeviceDb,

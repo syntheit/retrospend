@@ -491,6 +491,22 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("990");
 	});
 
+	it("an undo of what the restore took has nothing left to do, and is not listed as refused", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		ok(await a.do("expenses.undo", { token: taxi.undo }));
+		await w.restore(backup);
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 1 });
+		const [choice] = await choices(a);
+		await a.store.discard(choice?.id as string);
+		await agree(w, {}, a, b);
+		expect(await a.issues()).toEqual([]);
+		expect(await titles(a)).toEqual(["Lunch"]);
+	});
+
 	it("a crash at any step after a restore loses nothing and lists nothing twice", async () => {
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();
@@ -527,6 +543,81 @@ export function restoreSuite(newWorld: NewWorld) {
 			if (unused) break;
 		}
 	}, 120_000);
+
+	it("an expense that was edited since is one choice with its leg, and a lost account goes again with what was in it", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await make(a, "expenses.update", {
+			...lunch(w, { title: "Cab", amount: "100", date: "2026-12-24" }),
+			id: taxi.expense.id,
+		});
+		await a.sync();
+		const spent = await w.pulled();
+		await w.restore(backup);
+		await a.sync();
+		expect((await choices(a)).map(tablesOf)).toEqual([
+			["AccountLeg", "Expense"],
+		]);
+		await w.restore(spent);
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+
+		await b.sync();
+		ok(await b.do("accounts.delete", { id: w.id.cash }));
+		await b.sync();
+		await w.restore(spent);
+		await b.sync();
+		const [gone, ...rest] = await choices(b);
+		expect(rest).toEqual([]);
+		// Its leg is taken out first, which moves the balance: nobody's doing.
+		ok(await b.store.retry(gone?.id as string));
+		await agree(w, {}, b, a);
+		expect(Object.keys(await books(a))).toEqual([w.id.bank]);
+	});
+
+	it("an account deleted here is not deleted again once somebody spent from it", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		ok(await a.do("accounts.delete", { id: w.id.cash }));
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		await make(b, "expenses.create", spend(w, "Tea", "5"));
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(await a.store.retry(choice?.id as string)).toMatchObject({
+			error: { code: "changed_since" },
+		});
+		expect(await balanceOf(a, w.id.cash)).toBe("995");
+	});
+
+	it("half a first pull after a cleared cache offers nothing to keep, and takes no older vault by itself", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "expenses.update", lunch(w, { title: "Dinner" }));
+		await a.sync();
+		const record = recordId(p, w.keys, "Expense", w.id.lunch);
+		const dinner = (await w.pulled()).filter((r) => r.id === record);
+		let calls = 0;
+		a.faults.changes = async (q) => {
+			if (++calls > 1) throw new Error("offline");
+			const page = await w.vault.changes(q);
+			return { ...page, records: dinner, hasMore: true };
+		};
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		a.faults.changes = undefined;
+		await w.restore(backup);
+		for (let n = 0; n < 2; n++) {
+			expect(await a.sync()).toMatchObject({ status: "syncing" });
+			expect((await a.issues()).map((i) => i.kind)).toEqual(["older"]);
+		}
+	});
 
 	it("a cleared phone shows no older vault until the person takes it, and then counts from there", async () => {
 		const w = await newWorld();
