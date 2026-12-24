@@ -1,0 +1,383 @@
+// Turning protection on and off (e2ee-plan-2026-12-24, part 6): the phone's
+// side of the two commits. Nothing here changes what the phone believes or
+// keeps; the lifecycle does, once a commit is known to have happened.
+//
+// On, while the account is still plain: read everything the way the server
+// answers it, seal every row, upload them, read them back into a fresh store,
+// and hold the server's own code over that copy against the server's answers.
+// Only then the commit, which checks that nothing moved. Everything before it
+// can stop at any point and leaves the account as it was; the sealed copy it
+// leaves in the vault is what the next try goes on from.
+import { callOn, type RetrospendClient } from "@retrospend/api-client";
+import {
+	isRecordModel,
+	recordSpec,
+} from "@retrospend/api-contract/protection-inventory";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { canonicalJson } from "@retrospend/crypto";
+import {
+	type Confirmed,
+	type ProtectedStore,
+	uploadAll,
+} from "@retrospend/device-sync";
+import type { AccountHost, Timed } from "./host";
+import { personalReads, type Read } from "./reads";
+import type { Progress, TurnOnStep, TurnResult } from "./turn";
+
+/** What survives a restart: which flow was under way, and its commit's key once that may have been sent. */
+export interface Marker {
+	flow: "on" | "off";
+	sent?: string;
+}
+
+export interface SwitchParts {
+	api: RetrospendClient;
+	/** `long` is for a commit, which rewrites the whole account. */
+	timed: { short: Timed; long: Timed };
+	/** Its `now` is the server's clock, so both sides answer for the same day. */
+	host: AccountHost;
+	/** The sign-in secret, from the password the person just typed. */
+	authKey: string;
+	/** Writes only this phone has. */
+	unsent(): Promise<number>;
+	marker: {
+		get(): Promise<Marker | null>;
+		set(marker: Marker | null): Promise<void>;
+	};
+	newKey(): string;
+	onProgress(progress: Progress): void;
+	signal: AbortSignal;
+}
+
+type Refused = Extract<TurnResult, { ok: false }>;
+
+/** Ends a flow with its result. `detail` is a code or names of tables and routes. */
+class Stop extends Error {
+	readonly result: Refused;
+	constructor(reason: Refused["reason"], detail?: string) {
+		super(reason);
+		this.result = { ok: false, reason, ...(detail && { detail }) };
+	}
+}
+
+const REASONS: Readonly<Record<string, Refused["reason"]>> = {
+	protection_rows_changed: "changed",
+	recovery_unavailable: "no_recovery_key",
+	// Another phone uploaded at the same time.
+	conflict: "changed",
+};
+
+/** What a failure means to the person. */
+function resultOf(error: unknown): Refused {
+	if (error instanceof Stop) return error.result;
+	const { status, code, name } = (error ?? {}) as {
+		status?: number;
+		code?: string;
+		name?: string;
+	};
+	const reason = code && REASONS[code];
+	if (reason) return new Stop(reason).result;
+	// A call that got no answer has no status; the flow's own errors say so.
+	return status === undefined && !isOwn(error)
+		? new Stop("offline").result
+		: new Stop("failed", code ?? name).result;
+}
+/** Thrown by the code here and in device-sync, not by a lost connection. */
+const isOwn = (error: unknown) =>
+	error instanceof Error &&
+	/^The keys are locked|^The vault did not give back|^A row is too large|does not fit its column$/.test(
+		error.message,
+	);
+
+const EXPORT_PAGE = 1000;
+const STAGED_PAGE = 250;
+const TRIES = 3;
+const WAIT_MS = 2000;
+
+function report(
+	{ signal, onProgress }: SwitchParts,
+	step: TurnOnStep,
+	done: number,
+	total: number,
+) {
+	if (signal.aborted) throw new Stop("failed", "stopped");
+	onProgress({ step, done, total });
+}
+
+/** Sends a commit until it is answered, always under one key. False: it may or may not have happened. */
+async function commit(
+	parts: SwitchParts,
+	flow: Marker["flow"],
+	send: (options: {
+		signal?: AbortSignal;
+		context: { idempotencyKey: string };
+	}) => Promise<unknown>,
+): Promise<boolean> {
+	report(parts, "finishing", 0, 1);
+	const idempotencyKey = parts.newKey();
+	await parts.marker.set({ flow, sent: idempotencyKey });
+	for (let tries = 1; ; tries++) {
+		try {
+			await parts.timed.long((o) =>
+				send({ ...o, context: { idempotencyKey } }),
+			);
+			return true;
+		} catch (error) {
+			const { status, code } = (error ?? {}) as {
+				status?: number;
+				code?: string;
+			};
+			// Only the commit answers this one for a budget with another member.
+			if (code === "conflict") throw new Stop("failed", "shared_budget");
+			if (status !== undefined && status < 500) throw error;
+			if (tries === TRIES) return false;
+			await parts.host.sleep(WAIT_MS * tries);
+		}
+	}
+}
+
+/** What the server says the account is, or null with no answer. */
+async function stateOnServer({ api, timed }: SwitchParts): Promise<unknown> {
+	try {
+		const me = await timed.short((o) => api.platform.me(undefined, o));
+		return (me as { protection?: unknown }).protection;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Runs a flow. The marker outlives it only while its commit may have happened
+ * unseen: the next run asks the server about that first.
+ */
+async function run(
+	parts: SwitchParts,
+	flow: Marker["flow"],
+	work: () => Promise<boolean>,
+): Promise<TurnResult> {
+	const goal = flow === "on" ? "ON" : "OFF";
+	const { marker } = parts;
+	try {
+		const before = await marker.get();
+		if (before?.flow === flow && before.sent) {
+			const now = await stateOnServer(parts);
+			if (now === null) return new Stop("offline").result;
+			if (now === goal) {
+				await marker.set(null);
+				return { ok: true };
+			}
+		}
+		await marker.set({ flow });
+		if (!(await work()) && (await stateOnServer(parts)) !== goal)
+			return new Stop("offline").result;
+	} catch (error) {
+		await marker.set(null);
+		return resultOf(error);
+	}
+	await marker.set(null);
+	return { ok: true };
+}
+
+// ── On ────────────────────────────────────────────────────────────────────
+
+/** An answer as a screen gets it, or the refusal's code. */
+type Answer = { value: unknown } | { refused: string };
+
+async function askServer(
+	{ api, timed }: SwitchParts,
+	{ route, input }: Read,
+): Promise<Answer> {
+	try {
+		const value = await timed.short((o) =>
+			callOn(api)(route.split("."), input, { ...o, context: {} }),
+		);
+		return { value };
+	} catch (error) {
+		const { status, code } = (error ?? {}) as {
+			status?: number;
+			code?: string;
+		};
+		if (status === undefined || status === 401 || status === 429) throw error;
+		return { refused: code ?? String(status) };
+	}
+}
+async function askPhone(
+	store: ProtectedStore,
+	{ route, input }: Read,
+): Promise<Answer> {
+	const outcome = await store.read({ route: route.split("."), input });
+	return outcome.ok
+		? { value: outcome.value }
+		: { refused: outcome.error.code };
+}
+const printOf = (answer: Answer) =>
+	canonicalJson(JSON.parse(JSON.stringify(answer)));
+
+/** A table or column of a newer server: this app would leave it behind. */
+function requireKnown({ table, row }: { table: string; row: object }) {
+	if (!isRecordModel(table)) throw new Stop("app_update", table);
+	const { columns } = recordSpec(table);
+	if (Object.keys(row).some((column) => !Object.hasOwn(columns, column)))
+		throw new Stop("app_update", table);
+}
+
+async function exported({ api, timed }: SwitchParts): Promise<WireRecord[]> {
+	const rows: WireRecord[] = [];
+	let cursor: string | undefined;
+	do {
+		const page = await timed.short((o) =>
+			api.protection.exportRows({ cursor, limit: EXPORT_PAGE }, o),
+		);
+		page.rows.forEach(requireKnown);
+		rows.push(...(page.rows as WireRecord[]));
+		cursor = page.nextCursor ?? undefined;
+	} while (cursor);
+	return rows;
+}
+
+/** The routes whose answers differ, asked twice: a rate or a shared cost may come in between two answers. */
+async function differing(
+	parts: SwitchParts,
+	store: ProtectedStore,
+	reads: readonly Read[],
+): Promise<string[]> {
+	const wrongOf = async (some: readonly Read[], at: (i: number) => number) => {
+		const wrong: Read[] = [];
+		for (const [i, read] of some.entries()) {
+			report(parts, "verifying", at(i), reads.length);
+			const theirs = await askServer(parts, read);
+			if (printOf(theirs) !== printOf(await askPhone(store, read)))
+				wrong.push(read);
+		}
+		return wrong;
+	};
+	const first = await wrongOf(reads, (i) => i);
+	if (first.length === 0) return [];
+	await store.sync();
+	const second = await wrongOf(first, () => reads.length);
+	return [...new Set(second.map((read) => read.route))];
+}
+
+export function turnOn(parts: SwitchParts): Promise<TurnResult> {
+	const { api, host, authKey } = parts;
+
+	async function attempt(): Promise<boolean> {
+		report(parts, "checking", 0, 1);
+		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
+		if (!host.keys()) throw new Stop("failed", "locked");
+		// The zone the person's days are read in comes with their own row.
+		await host.rows.shared();
+
+		// Reading writes on the server: months close and values freeze. It
+		// happens now, so that nothing moves between the export and the commit.
+		const warm = personalReads([], host.now(), host.timeZone());
+		for (const [i, read] of warm.entries()) {
+			report(parts, "reading", i, warm.length + 1);
+			await askServer(parts, read);
+		}
+		report(parts, "reading", warm.length, warm.length + 1);
+		const rows = await exported(parts);
+
+		let sealed = 0;
+		report(parts, "sealing", 0, rows.length);
+		const copy = await uploadAll(
+			{
+				...host,
+				vault: {
+					...host.vault,
+					async writes(batch) {
+						const answer = await host.vault.writes(batch);
+						sealed = Math.min(sealed + batch.writes.length, rows.length);
+						report(parts, "sealing", sealed, rows.length);
+						return answer;
+					},
+				},
+			},
+			rows,
+		);
+
+		const reads = personalReads(rows, host.now(), host.timeZone());
+		const wrong = await differing(parts, copy.store, reads);
+		if (wrong.length > 0) throw new Stop("figures_differ", wrong.join(" "));
+
+		const { head, digest } = copy;
+		return commit(parts, "on", (options) =>
+			api.protection.turnOn({ authKey, head, digest }, options),
+		);
+	}
+
+	return run(parts, "on", async () => {
+		for (let tries = 1; ; tries++)
+			try {
+				return await attempt();
+			} catch (error) {
+				// The first look at a month wrote, or another client did.
+				if (resultOf(error).reason !== "changed" || tries === TRIES)
+					throw error;
+			}
+	});
+}
+
+// ── Off ───────────────────────────────────────────────────────────────────
+
+export function turnOff(
+	parts: SwitchParts & {
+		store: ProtectedStore;
+		/** Everything the vault gave this phone (device-sync's confirmedIn). */
+		confirmed(): Promise<Confirmed>;
+	},
+): Promise<TurnResult> {
+	const { api, timed, store, authKey } = parts;
+
+	return run(parts, "off", async () => {
+		report(parts, "checking", 0, 1);
+		const { status } = await store.sync();
+		if (status === "offline") throw new Stop("offline");
+		if (status !== "ok") throw new Stop("failed", status);
+		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
+		// A record this phone cannot read, or that is missing, would be lost.
+		const lost = (await store.issues()).find(
+			({ kind }) => kind !== "refused" && kind !== "overwritten",
+		);
+		if (lost) throw new Stop("failed", lost.kind);
+
+		const { rows, digest, head } = await parts.confirmed();
+		try {
+			for (let i = 0; i < rows.length; i += STAGED_PAGE) {
+				report(parts, "reading", i, rows.length);
+				await timed.long((o) =>
+					api.protection.stageRows(
+						{ rows: rows.slice(i, i + STAGED_PAGE) },
+						{ ...o, context: { idempotencyKey: parts.newKey() } },
+					),
+				);
+			}
+			const empty = rows.every(({ table }) => table === "User");
+			return await commit(parts, "off", (options) =>
+				api.protection.turnOff(
+					{ authKey, head, digest, ...(empty && { nothingToRestore: true }) },
+					options,
+				),
+			);
+		} catch (error) {
+			await dropStaged(parts);
+			throw error;
+		}
+	});
+}
+
+/** Leaves no plain copy waiting on the server. With no answer it goes by itself within a day. */
+export async function dropStaged({
+	api,
+	timed,
+	newKey,
+}: Pick<SwitchParts, "api" | "timed" | "newKey">): Promise<void> {
+	await timed
+		.short((o) =>
+			api.protection.dropStagedRows(undefined, {
+				...o,
+				context: { idempotencyKey: newKey() },
+			}),
+		)
+		.catch(() => undefined);
+}

@@ -45,9 +45,11 @@ import { getPrimitives } from "@/crypto/native";
 import { engineScope } from "@/data/engine-db/names";
 import { accountScope } from "@/data/scope";
 import { secureStore } from "@/lib/secure-store";
+import type { CurrentKeys } from "./keys";
 import { serial } from "./serial";
 import { type Protection, protectionState } from "./state";
 
+export type { CurrentKeys };
 export type KeyAccount = { baseUrl: string; userId: string };
 
 /**
@@ -64,18 +66,6 @@ export type KeyStatus =
 	| "unreadable"
 	| "ready"
 	| "keySetChanged";
-
-/**
- * The keys in use. Ask for each key when it is needed: once the holder is
- * wiped every one of these throws, so nothing is ever sealed with a zeroed key.
- */
-export interface CurrentKeys {
-	accountKey(): Uint8Array;
-	/** The key new records are sealed with; throws while the key set is changed. Every device holds every key, so any one opens everywhere. */
-	sealKey(): RecordKey;
-	/** The key of a record's key id, in the shape `openRecord` asks for. */
-	findKey(keyId: Uint8Array): Uint8Array | undefined;
-}
 
 type KeysApi = Pick<RetrospendClient["protection"], "keys" | "openKeys">;
 

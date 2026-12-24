@@ -30,6 +30,7 @@
 		"@retrospend/api-contract": "workspace:*",
 		"@retrospend/crypto": "workspace:*",
 		"@retrospend/device-server": "workspace:*",
+		"@retrospend/device-sync": "workspace:*",
 		"@retrospend/domain": "workspace:*",
 		"@retrospend/engine": "workspace:*",
 		"@retrospend/i18n": "workspace:*",
