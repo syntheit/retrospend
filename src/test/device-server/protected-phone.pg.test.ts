@@ -1,0 +1,300 @@
+/**
+ * A protected account on two phones, end to end: the app's client
+ * (protectedClient), the store of packages/device-sync, the server's handlers
+ * in the built bundle over packages/device-db, real sealing, and the real
+ * vault routes on Postgres. Only the phone's disk is a map in memory.
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+	createRetrospendClient,
+	type RetrospendClient,
+} from "@retrospend/api-client";
+import {
+	SEALED_TABLES,
+	type SealedTable,
+} from "@retrospend/api-contract/protection-inventory";
+import { rowIdKey } from "@retrospend/crypto";
+import { createWebPrimitives } from "@retrospend/crypto/web";
+import { fullRow } from "@retrospend/device-db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { handleV1Request } from "~/server/api/v1/handler";
+import {
+	accountWithKeys,
+	cleanUpVaultTests,
+	mobileHeaders,
+} from "~/server/api/v1/vault/__tests__/vault-route-support";
+import { bundle } from "../../../packages/device-server/build";
+import { protectedClient } from "../../../packages/device-server/src";
+import { loadOnPhone } from "../../../packages/device-server/test/phone";
+import {
+	type Host,
+	type Keys,
+	memoryStore,
+	openProtectedStore,
+} from "../../../packages/device-sync/src";
+import { seedRates } from "../device-ledger";
+import { adminDb } from "../pg-harness";
+
+vi.mock("next/headers", () => ({
+	headers: async () => new Headers(),
+	cookies: async () => ({ get: () => undefined }),
+}));
+
+const ZONE = "America/Argentina/Buenos_Aires";
+const DAY = "2026-10-14";
+const p = await createWebPrimitives();
+const idKey = rowIdKey(p, new Uint8Array(randomBytes(32)));
+
+let code: string;
+let userId: string;
+let headers: Record<string, string>;
+/** Every request any phone made. */
+const sent: string[] = [];
+
+const remote = () =>
+	createRetrospendClient({
+		baseUrl: "http://localhost:1997",
+		authHeaders: () => headers,
+		fetch: (input, init) => {
+			const request = new Request(input, init);
+			sent.push(`${request.method} ${new URL(request.url).pathname}`);
+			return handleV1Request(request);
+		},
+	});
+
+/** The key the vault fixtures give the account (vault-test-support.ts). */
+function keysOf(): Keys {
+	const keyId = new Uint8Array(16).fill(7);
+	const key = new Uint8Array(32).fill(9);
+	return {
+		sealWith: { keyId, key },
+		find: (id) => (id.every((b, i) => b === keyId[i]) ? key : undefined),
+		idKey,
+		userId,
+	};
+}
+
+/** A phone with an empty disk, opened and synced. */
+async function phone() {
+	const { bundle: device } = loadOnPhone(code);
+	const api = remote();
+	const warned: string[] = [];
+	const host: Host = {
+		vault: {
+			changes: (q) => api.vault.changes(q),
+			writes: (w) => api.vault.writes(w),
+		},
+		keys: keysOf,
+		crypto: p,
+		actions: memoryStore(),
+		cache: memoryStore(),
+		rows: {
+			shared: async () => [
+				fullRow(
+					"User",
+					await adminDb.user.findUniqueOrThrow({ where: { id: userId } }),
+				),
+			],
+			rates: async (since) =>
+				(
+					await adminDb.exchangeRate.findMany({
+						where: since ? { updatedAt: { gt: new Date(since) } } : {},
+					})
+				).map((rate) => fullRow("ExchangeRate", rate)),
+		},
+		handlers: device.handlers,
+		newDb: device.createDeviceDb,
+		timeZone: () => ZONE,
+		now: () => Date.now(),
+		sleep: (ms) => new Promise((done) => setTimeout(done, Math.min(ms, 50))),
+		warn: (what, detail) => void warned.push(`${what}: ${detail}`),
+	};
+	const store = await openProtectedStore(host);
+	const client: RetrospendClient = protectedClient(api, store, {
+		key: () => randomUUID(),
+		seed: async () => randomBytes(32).toString("base64url"),
+		now: () => new Date(),
+	});
+	const sync = async () => {
+		const result = await store.sync();
+		expect({ ...result, warned }).toMatchObject({
+			status: "ok",
+			issues: 0,
+			warned: [],
+		});
+		return result;
+	};
+	await sync();
+	return { api: client, sync, store };
+}
+
+/** Rows of the account in every table protection empties. */
+async function plainRows(): Promise<Record<string, number>> {
+	const where = {
+		user: { userId },
+		creator: { createdById: userId },
+		book: { book: { createdById: userId } },
+	};
+	const found: Record<string, number> = {};
+	for (const [model, spec] of Object.entries<SealedTable>(SEALED_TABLES)) {
+		const table = (
+			adminDb as unknown as Record<
+				string,
+				{ count(args: object): Promise<number> }
+			>
+		)[(model[0] as string).toLowerCase() + model.slice(1)];
+		const rows = await table?.count({ where: where[spec.owner] });
+		if (rows !== 0) found[model] = rows ?? -1;
+	}
+	return found;
+}
+
+beforeAll(async () => {
+	code = await bundle();
+	await seedRates();
+	userId = await accountWithKeys();
+	await adminDb.user.update({
+		where: { id: userId },
+		data: {
+			homeCurrency: "ARS",
+			defaultCurrency: "ARS",
+			timeZone: ZONE,
+			protectionState: "ON",
+		},
+	});
+	headers = await mobileHeaders(userId, 77);
+}, 120_000);
+afterAll(cleanUpVaultTests);
+
+describe("a protected account on two phones", () => {
+	it("P21: creates, previews, edits, undoes and lists on one phone, shows it on the other, and leaves no personal row or request on the server", async () => {
+		const one = await phone();
+		const food = await one.api.categories.create({
+			name: "Secret bakery",
+			color: "emerald",
+		});
+		const categoryId = food.id;
+		await one.api.accounts.create({
+			name: "Secret stash",
+			type: "CASH",
+			currency: "ARS",
+			balance: "1000",
+		} as never);
+
+		const bread = {
+			title: "Secret bread",
+			amount: "1500.5",
+			currency: "ARS",
+			date: DAY,
+			categoryId,
+		};
+		const all = { limit: 50, filter: "range=all" } as const;
+		const preview = await one.api.expenses.previewCreate(bread);
+		expect(preview.changes.length).toBeGreaterThan(0);
+		expect((await one.api.expenses.list(all)).items).toEqual([]);
+
+		const made = await one.api.expenses.create(bread);
+		const { id } = made.expense;
+		const edited = await one.api.expenses.update({
+			...bread,
+			id,
+			amount: "2000",
+		} as never);
+		const wrong = await one.api.expenses.create({
+			...bread,
+			title: "Secret mistake",
+		});
+		await one.api.expenses.undo({ token: wrong.undo as string });
+
+		const onOne = await one.api.expenses.list(all);
+		expect(onOne.items).toMatchObject([
+			{ id, title: "Secret bread", amount: { minor: 200000, currency: "ARS" } },
+		]);
+		expect((await one.sync()).sent).toBeGreaterThan(0);
+
+		const two = await phone();
+		expect(await two.api.expenses.list(all)).toEqual(onOne);
+		expect(await two.api.accounts.list({})).toEqual(
+			await one.api.accounts.list({}),
+		);
+		expect(await two.api.figures.glance()).toEqual(
+			await one.api.figures.glance(),
+		);
+
+		// Back the other way: an undo of the first phone's edit is an edit here.
+		await two.api.expenses.update({ ...bread, id, amount: "1750" } as never);
+		await two.sync();
+		await one.sync();
+		expect(await one.api.expenses.list(all)).toEqual(
+			await two.api.expenses.list(all),
+		);
+		expect((await one.api.expenses.list(all)).items[0]?.amount.minor).toBe(
+			175000,
+		);
+		expect(edited.expense.id).toBe(id);
+
+		expect(await plainRows()).toEqual({});
+		expect([...new Set(sent)].sort()).toEqual([
+			"GET /api/v1/vault/changes",
+			"POST /api/v1/vault/writes",
+		]);
+		const records = await adminDb.vaultRecord.findMany({ where: { userId } });
+		expect(records.length).toBeGreaterThan(3);
+		const kept = await adminDb.idempotencyKey.findMany({ where: { userId } });
+		const events = await adminDb.apiEvent.findMany({
+			where: { actorUserId: userId },
+		});
+		const bytes = records
+			.map((r) => Buffer.from(r.ciphertext ?? []).toString("latin1"))
+			.join();
+		const text = JSON.stringify([kept, events], (_key, v) =>
+			typeof v === "bigint" ? v.toString() : v,
+		);
+		expect(bytes + text).not.toContain("Secret");
+	}, 60_000);
+
+	it("sets up a budget, assigns, undoes and reads the month the same on both phones", async () => {
+		const one = await phone();
+		const envelope = (key: string, name: string, isDefault = false) => ({
+			key,
+			name,
+			groupKey: "g",
+			kind: "NORMAL" as const,
+			isDefault,
+		});
+		await one.api.budget.setup({
+			style: "EVERY_DOLLAR",
+			currency: "ARS",
+			startingMoney: "100000",
+			groups: [{ key: "g", name: "Secret needs", role: null }],
+			envelopes: [
+				envelope("a", "Secret food"),
+				envelope("b", "Everything else", true),
+			],
+		} as never);
+		const month = () => one.api.budget.month({});
+		const before = await month();
+		const food = JSON.stringify(before).match(
+			/"id":"([^"]+)"[^{}]*"name":"Secret food"/,
+		)?.[1];
+		expect(food).toBeTruthy();
+		const assign = (amount: string) =>
+			one.api.budget.assign({
+				batchId: randomUUID(),
+				month: before?.month,
+				mode: "add",
+				items: [{ id: randomUUID(), envelopeId: food, amount }],
+			} as never);
+		await assign("300");
+		const assigned = await month();
+		expect(assigned).not.toEqual(before);
+		const more = await assign("50");
+		await one.api.budget.undo({ token: more.undo as string });
+		expect(await month()).toEqual(assigned);
+
+		await one.sync();
+		const two = await phone();
+		expect(await two.api.budget.month({})).toEqual(assigned);
+		expect(await plainRows()).toEqual({});
+	}, 60_000);
+});
