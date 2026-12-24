@@ -2,6 +2,7 @@
 // setup). The tRPC hooks and the v1 queries are stand-ins that note what would
 // be asked for on load, and the server's own allowlists say whether it may be.
 import protection from "@retrospend/i18n/messages/en/protection.json";
+import settingsV2 from "@retrospend/i18n/messages/en/settingsV2.json";
 import { createElement as h, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "~/components/ui/__tests__/render";
@@ -157,6 +158,7 @@ const { AdminOverviewStats } = await import(
 
 const PAGE = "THE-PAGE";
 const notice = protection.web;
+const preferences = settingsV2.preferences;
 const page = () => h("p", null, PAGE);
 const shell = (child: ReactNode, isAdmin = false) =>
 	render(h(ProtectedShell, { isAdmin, children: child }));
@@ -241,27 +243,26 @@ describe("P43: a protected account gets one notice, not broken pages", () => {
 
 	it("P43: a protected member of a project gets the notice, and nothing is prefetched", async () => {
 		state.path = "/projects/x";
-		const route = async () =>
+		const route = async (search: Record<string, string> = {}) =>
 			render(
 				await ProjectRoute({
 					params: Promise.resolve({ id: "x" }),
-					searchParams: Promise.resolve({}),
+					searchParams: Promise.resolve(search),
 				}),
 			);
 		const html = await route();
 		expect(html).toContain(notice.title);
 		expect(html).not.toContain("data-project");
 		expect(state.prefetch).not.toHaveBeenCalled();
-		// An invite link is the shared page, as before.
-		const invited = render(
-			await ProjectRoute({
-				params: Promise.resolve({ id: "x" }),
-				searchParams: Promise.resolve({ invite: "t" }),
-			}),
-		);
-		expect(invited).toContain("data-shared");
+		// Invite and resume links too: the shared page would join by account.
+		for (const search of [{ invite: "t" }, { guestResume: "t" }]) {
+			const linked = await route(search);
+			expect(linked).toContain(notice.title);
+			expect(linked).not.toContain("data-shared");
+		}
 		state.protectionState = "OFF";
 		expect(await route()).toContain("data-project");
+		expect(await route({ invite: "t" })).toContain("data-shared");
 	});
 
 	it("P43: Settings and Profile ask only for allowed routes on load", () => {
@@ -282,7 +283,7 @@ describe("P43: a protected account gets one notice, not broken pages", () => {
 		state.role = "ADMIN";
 		shell(h(AdminPanel), true);
 		const stats = shell(h(AdminOverviewStats), true);
-		expect(stats).toContain(notice.body);
+		expect(stats).toContain(notice.locked);
 		expect(state.trpc).toContain("admin.getBackupStatus");
 		expect(notAllowed()).toEqual([]);
 	});
@@ -299,17 +300,47 @@ describe("P44: settings the server refuses are locked, with the reason", () => {
 			"data",
 			"developer",
 		])
-			expect(section(html, id), id).toContain(notice.body);
+			expect(section(html, id), id).toContain(notice.locked);
+		// The phone has no screen for these, so no section sends people there.
+		expect(html).not.toContain(notice.body);
 		for (const id of ["categories", "payment"])
 			expect(section(html, id), id).toMatch(/<button[^>]*disabled=""/);
 		const data = section(html, "data").match(/<button[^>]*>/g) ?? [];
-		expect(data).toHaveLength(4);
+		// Four downloads and Open import.
+		expect(data).toHaveLength(5);
+		expect(section(html, "data")).not.toContain('href="/import"');
 		for (const button of data) expect(button).toContain('disabled=""');
 		expect(section(html, "developer")).toMatch(
 			/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*New webhook/,
 		);
+		const rows = section(html, "preferences").split("<li").slice(1);
+		const rowOf = (label: string) =>
+			rows.find((r) => r.includes(`>${label}</`)) ?? "";
+		const controls = (row: string) => row.match(/<button[^>]*>/g) ?? [];
+		for (const key of [
+			"homeCurrency",
+			"defaultCurrency",
+			"numberFormat",
+			"smart",
+			"monthStart",
+			"language",
+			"timeZone",
+			"hideBalances",
+			"chartTap",
+			"expenseDate",
+			"aiImport",
+			"import",
+		] as const) {
+			const found = controls(rowOf(preferences[key]));
+			expect(found.length, key).toBeGreaterThan(0);
+			for (const control of found)
+				expect(control, key).toContain('disabled=""');
+		}
 		// The theme is this browser's own, so it stays usable.
-		expect(section(html, "preferences")).toContain('role="radiogroup"');
+		const theme = controls(rowOf(preferences.theme));
+		expect(theme).toHaveLength(3);
+		for (const control of theme) expect(control).not.toContain('disabled=""');
+		expect(state.trpc).not.toContain("settings.getAiStatus");
 		expect(state.trpc).not.toContain("settings.getGeneral");
 		expect(state.trpc).not.toContain("categories.getAll");
 		expect(state.trpc).not.toContain("paymentMethod.list");
@@ -319,7 +350,7 @@ describe("P44: settings the server refuses are locked, with the reason", () => {
 	it("P44: the same page asks for them when the account is not protected", () => {
 		state.protectionState = "OFF";
 		const html = render(h(SettingsPage));
-		expect(html).not.toContain(notice.body);
+		expect(html).not.toContain(notice.locked);
 		expect(state.trpc).toEqual(
 			expect.arrayContaining([
 				"settings.getGeneral",

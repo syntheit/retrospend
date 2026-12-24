@@ -44,7 +44,7 @@ export function CurrencyField({
 	const name = currencyName(value, locale, "");
 	const trigger = (
 		<Button
-			aria-label={`${label}: ${value}`}
+			aria-label={value ? `${label}: ${value}` : label}
 			className={cn(
 				className ?? CONTROL_MIN_WIDTH,
 				"max-w-full justify-between",
@@ -54,7 +54,7 @@ export function CurrencyField({
 			kind="secondary"
 		>
 			<span className="flex min-w-0 items-center gap-2">
-				<CurrencyFlag className="size-4" currencyCode={value} />
+				{value && <CurrencyFlag className="size-4" currencyCode={value} />}
 				<span className="truncate">
 					{value}
 					{name && <span className="text-fg-2 max-md:hidden"> · {name}</span>}

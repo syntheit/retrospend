@@ -29,12 +29,10 @@ export default async function Page({
 	const { id } = await params;
 	const member =
 		session?.user.isActive === true &&
-		!search.invite &&
-		!search.guestResume &&
 		(await isProjectMember(db, id, session.user.id));
-	if (!member) return <SharedProjectPage id={id} />;
-	// A protected member gets the notice the dashboard shows (no page under it).
-	if (isProtected(session.user.protectionState)) {
+	// A protected member gets the notice the dashboard shows (no page under it),
+	// invite and resume links too: the shared page would call a refused route.
+	if (member && isProtected(session.user.protectionState)) {
 		return (
 			<ProtectedShell
 				isAdmin={(session.user as { role?: string }).role === "ADMIN"}
@@ -43,6 +41,8 @@ export default async function Page({
 			</ProtectedShell>
 		);
 	}
+	if (!member || search.invite || search.guestResume)
+		return <SharedProjectPage id={id} />;
 	// The member's settings (number format) are in the page before it hydrates,
 	// as in the dashboard layout, so amounts do not change after first paint.
 	await api.settings.getGeneral.prefetch();

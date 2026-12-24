@@ -24,7 +24,7 @@ export function LockedReason({
 	const t = useTranslations("protection.web");
 	return (
 		<p className={cn("text-fg-2 text-small", className)} id={id}>
-			{t("body")}
+			{t("locked")}
 		</p>
 	);
 }

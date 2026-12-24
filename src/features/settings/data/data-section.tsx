@@ -109,10 +109,21 @@ export function DataSection() {
 				{row("wealth", "csv")}
 				{row("all", "zip")}
 				<SettingRow label={t("import")}>
-					<Link className={TEXT_LINK} href="/import">
-						{t("openImport")}
-						<ChevronRight aria-hidden="true" className="size-4" />
-					</Link>
+					{locked ? (
+						<Button
+							aria-describedby={reason}
+							disabled
+							kind="secondary"
+							size="sm"
+						>
+							{t("openImport")}
+						</Button>
+					) : (
+						<Link className={TEXT_LINK} href="/import">
+							{t("openImport")}
+							<ChevronRight aria-hidden="true" className="size-4" />
+						</Link>
+					)}
 				</SettingRow>
 			</SettingRows>
 		</SectionShell>

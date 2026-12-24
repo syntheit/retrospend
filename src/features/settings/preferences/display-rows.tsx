@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useThemeContext } from "~/components/theme-provider";
 import { Segmented } from "~/components/ui/segmented";
 import { Switch } from "~/components/ui/switch";
@@ -51,21 +51,29 @@ export function ThemeRow() {
 	);
 }
 
-/** Display: theme, language (no reload), hidden Wealth balances, chart taps. */
+/**
+ * Display: theme, language (no reload), hidden Wealth balances, chart taps.
+ * With no settings (protected account) all but the theme are off.
+ */
 export function DisplayRows({
 	settings,
 	writer,
 }: {
-	settings: GeneralSettings;
+	settings: GeneralSettings | null;
 	writer: GeneralSettingsApi;
 }) {
 	const t = useTranslations("settingsV2.preferences");
+	const locale = useLocale();
+	const locked = !settings;
 	const autosave = useAutosave();
 	const guard = useSaveGuard();
 	const save = useSaveSetting(writer);
 	const router = useRouter();
-	const language = (settings.language ?? "en") as AppLocale;
-	const click = settings.categoryClickBehavior ?? "toggle";
+	// The page's own language is readable without the settings.
+	const language = (
+		settings ? (settings.language ?? "en") : locale
+	) as AppLocale;
+	const click = settings?.categoryClickBehavior ?? "toggle";
 
 	// The cookie picks the locale next-intl renders; a refresh re-renders the
 	// server parts in it without reloading the page.
@@ -80,6 +88,7 @@ export function DisplayRows({
 			<ThemeRow />
 			<SettingRow label={t("language")} labelFor="pf-lang">
 				<SelectField
+					disabled={locked}
 					id="pf-lang"
 					onChange={(v) =>
 						void guard("language", () =>
@@ -97,10 +106,15 @@ export function DisplayRows({
 					value={language}
 				/>
 			</SettingRow>
-			<TimeZoneRow timeZone={settings.timeZone} writer={writer} />
+			<TimeZoneRow
+				locked={locked}
+				timeZone={settings?.timeZone ?? null}
+				writer={writer}
+			/>
 			<SettingRow label={t("hideBalances")} labelFor="pf-privacy">
 				<Switch
-					checked={settings.defaultPrivacyMode ?? false}
+					checked={settings?.defaultPrivacyMode ?? false}
+					disabled={locked}
 					id="pf-privacy"
 					onCheckedChange={(on) =>
 						void save("defaultPrivacyMode", on, { fallback: false })
@@ -109,6 +123,7 @@ export function DisplayRows({
 			</SettingRow>
 			<SettingRow label={t("chartTap")} labelFor="pf-click">
 				<SelectField
+					disabled={locked}
 					id="pf-click"
 					onChange={(v) =>
 						void save("categoryClickBehavior", v, { fallback: "toggle" })
@@ -117,7 +132,7 @@ export function DisplayRows({
 						{ value: "navigate", label: t("chartTapOpen") },
 						{ value: "toggle", label: t("chartTapHide") },
 					]}
-					value={click}
+					value={locked ? ("" as const) : click}
 				/>
 			</SettingRow>
 		</SettingRows>
@@ -129,16 +144,20 @@ export function DefaultRows({
 	settings,
 	writer,
 }: {
-	settings: GeneralSettings;
+	settings: GeneralSettings | null;
 	writer: GeneralSettingsApi;
 }) {
 	const t = useTranslations("settingsV2.preferences");
+	const locked = !settings;
 	const save = useSaveSetting(writer);
 	const utils = api.useUtils();
-	const { data: ai } = api.settings.getAiStatus.useQuery();
+	// Refused for a protected account, so not asked.
+	const { data: ai } = api.settings.getAiStatus.useQuery(undefined, {
+		enabled: !locked,
+	});
 	const providerLine = useProviderLine(ai);
-	const date = settings.defaultExpenseDateBehavior ?? "TODAY";
-	const mode = settings.aiMode ?? "LOCAL";
+	const date = settings?.defaultExpenseDateBehavior ?? "TODAY";
+	const mode = settings?.aiMode ?? "LOCAL";
 	const setMode = async (aiMode: "LOCAL" | "EXTERNAL") => {
 		await save("aiMode", aiMode, { fallback: "LOCAL" });
 		await utils.settings.getAiStatus.invalidate();
@@ -163,15 +182,24 @@ export function DefaultRows({
 						void save("defaultExpenseDateBehavior", v, { fallback: "TODAY" })
 					}
 					options={[
-						{ value: "TODAY", label: t("expenseDateToday") },
-						{ value: "LAST_USED", label: t("expenseDateLast") },
+						{
+							value: "TODAY",
+							label: t("expenseDateToday"),
+							disabled: locked,
+						},
+						{
+							value: "LAST_USED",
+							label: t("expenseDateLast"),
+							disabled: locked,
+						},
 					]}
-					value={date}
+					value={locked ? ("" as const) : date}
 				/>
 			</SettingRow>
 			<SettingRow label={t("aiImport")} labelFor="pf-ai-import">
 				<Switch
-					checked={settings.aiImportEnabled ?? false}
+					checked={settings?.aiImportEnabled ?? false}
+					disabled={locked}
 					id="pf-ai-import"
 					onCheckedChange={(on) => void setImportOn(on)}
 				/>
@@ -181,14 +209,15 @@ export function DefaultRows({
 					label={t("import")}
 					onChange={(v) => void setMode(v)}
 					options={[
-						{ value: "LOCAL", label: t("importLocal") },
+						{ value: "LOCAL", label: t("importLocal"), disabled: locked },
 						{
 							value: "EXTERNAL",
 							label: t("importExternal"),
-							disabled: mode !== "EXTERNAL" && !ai?.externalAvailable,
+							disabled:
+								locked || (mode !== "EXTERNAL" && !ai?.externalAvailable),
 						},
 					]}
-					value={mode}
+					value={locked ? ("" as const) : mode}
 				/>
 			</SettingRow>
 		</SettingRows>

@@ -133,6 +133,7 @@
 	"web": {
 		"title": "Deine Daten sind geschützt",
 		"body": "Öffne Retrospend auf deinem Telefon, um sie zu sehen.",
-		"action": "Sicherheitseinstellungen"
+		"action": "Sicherheitseinstellungen",
+		"locked": "Nicht verfügbar, solange der erweiterte Schutz an ist."
 	}
 }

@@ -46,6 +46,7 @@ test("a protected account sees one notice, opens Security settings and signs out
 		page.getByRole("button", { name: "Change password" }),
 	).toBeVisible();
 	await expect(page.getByRole("button", { name: "New webhook" })).toBeDisabled();
+	await expect(page.getByRole("button", { name: "Open import" })).toBeDisabled();
 	await page.waitForLoadState("networkidle");
 	expect(refused).toEqual([]);
 
@@ -67,7 +68,7 @@ test("a protected account sees one notice, opens Security settings and signs out
 				await save("project");
 				await gotoReady(shot, "/settings");
 				await save("settings");
-				for (const id of ["categories", "security", "developer", "data"]) {
+				for (const id of ["payment", "categories", "security", "developer", "data"]) {
 					await shot.locator(`#${id}`).scrollIntoViewIfNeeded();
 					await shot.locator(`#${id}`).evaluate((el) => el.scrollIntoView());
 					await save(`settings-${id}`);

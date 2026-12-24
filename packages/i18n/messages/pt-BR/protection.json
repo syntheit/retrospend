@@ -133,6 +133,7 @@
 	"web": {
 		"title": "Seus dados estão protegidos",
 		"body": "Abra o Retrospend no seu telefone para vê-los.",
-		"action": "Ajustes de segurança"
+		"action": "Ajustes de segurança",
+		"locked": "Indisponível enquanto a proteção avançada está ativada."
 	}
 }
