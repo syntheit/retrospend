@@ -415,10 +415,7 @@ export function createDeviceStore(
 		try {
 			return op(db);
 		} catch (error) {
-			if (!answers(db)) {
-				drop(db);
-				store.get(key).catch(() => undefined);
-			}
+			if (!answers(db)) store.get(key).catch(() => undefined);
 			throw error;
 		}
 	}

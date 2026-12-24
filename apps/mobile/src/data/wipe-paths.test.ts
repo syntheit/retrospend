@@ -753,6 +753,9 @@ describe("the key-value store (device-store.ts)", () => {
 				{ status: "rejected", reason: expect.any(ValueDamaged) },
 				{ status: "fulfilled", value: "3" },
 			]);
+			const file = nodeDriver(join(dir, STORE_FILE));
+			expect(file.all("SELECT key FROM aside")).toEqual([{ key: "outbox:2" }]);
+			file.close();
 			await damaged.set("outbox:4", "4");
 			expect(await damaged.keys("outbox:")).toEqual([
 				"outbox:1",
@@ -849,6 +852,10 @@ describe("the key-value store (device-store.ts)", () => {
 					["filed", "pending", null],
 					["free", "pending", null],
 				]);
+			// Nothing writes over what may be read again some day.
+			await outbox.requeue("bad");
+			await outbox.discard("bad");
+			expect((await outbox.all())[0]?.lastError).toBe("unreadable");
 			// The damaged count is found again: the new entry goes last.
 			await outbox.enqueue(entry("new"));
 			const sent: string[] = [];
@@ -874,6 +881,18 @@ describe("the key-value store (device-store.ts)", () => {
 			const outbox = createOutbox(store, "s");
 			phone.secrets.failing.get = true;
 			await expect(outbox.all()).rejects.toThrow(StoreNotReady);
+			// Also when it stops being ready half way through the list.
+			const midway = createOutbox(
+				{
+					...store,
+					keys: async () => ["outbox:s:0000000001:a"],
+					get: async () => {
+						throw new StoreNotReady("locked");
+					},
+				},
+				"s",
+			);
+			await expect(midway.all()).rejects.toThrow(StoreNotReady);
 		});
 
 		it("a damaged entry in the plain file does not stop the others moving, and is reported", async () => {
