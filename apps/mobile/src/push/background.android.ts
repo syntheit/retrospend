@@ -1,15 +1,12 @@
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
-import { createAccountApi } from "@/auth/account-api";
 import { ME_CACHE } from "@/auth/restore";
 import { createReadCache } from "@/data/cache";
-import { createOutbox } from "@/data/outbox";
 import { createSqliteStore } from "@/data/sqlite-store";
-import { protectedAccount } from "@/protection/lifecycle";
-import { protectionState } from "@/protection/state";
 import { createEnabledStore, pushScope } from "./enabled";
-import { createFeedState, type Poll, pollFeed } from "./feed";
+import { createFeedState } from "./feed";
 import { local } from "./local";
+import { pollAccount } from "./pollAccount";
 import { runPoll } from "./runPoll";
 import { channelDefs, makeTranslator, postFor } from "./texts";
 
@@ -43,31 +40,7 @@ TaskManager.defineTask(POLL_TASK, async () => {
 					stopPolling().catch(() => undefined),
 				]);
 			},
-			async poll(enabled) {
-				const { baseUrl, meId } = enabled;
-				const scope = pushScope(enabled);
-				const api = createAccountApi({
-					baseUrl,
-					meId: () => meId,
-					protection: () => protectionState.load(scope),
-				});
-				let found: Poll | undefined;
-				const look = async () => {
-					found = await pollFeed({
-						api,
-						state: createFeedState(store, scope),
-						meId,
-					});
-				};
-				// A protected account's recurring items are read from its own store,
-				// open for as long as that takes. With none the shared events still go.
-				await protectedAccount.inBackground(
-					{ baseUrl, userId: meId, api, outbox: createOutbox(store, scope) },
-					look,
-				);
-				if (!found) await look();
-				return found as unknown as Poll;
-			},
+			poll: (enabled) => pollAccount(enabled, store),
 			local,
 			translate: makeTranslator,
 			channels: channelDefs,

@@ -76,7 +76,7 @@ it("reminds in the morning of the due day of what waits for the person, soonest 
 	expect(remindersOf(many, NOW)).toHaveLength(50);
 });
 
-it("schedules them with the words of the server's push, and no title or amount", async () => {
+it("P46: on iOS they are scheduled ahead, with the words of the server's push, and no title or amount", async () => {
 	await raise([item({ direction: "in" })]);
 	expect(mockScheduled).toHaveLength(1);
 	expect(mockScheduled[0]).toMatchObject([

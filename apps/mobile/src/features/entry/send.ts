@@ -165,6 +165,8 @@ const STORE_CLOSED: readonly string[] = [
 	"locked",
 	"not_ready",
 ];
+export const isStoreClosed = (error: unknown): boolean =>
+	STORE_CLOSED.includes((error as { code?: string } | null)?.code ?? "");
 /** The server's typed answers to a recurring write that name why it did not book. */
 export const RECURRING_ALREADY_POSTED = problem("recurring_already_posted");
 export const RECURRING_NOT_DUE = problem("recurring_not_due");
@@ -343,7 +345,7 @@ export function classify(
 		status === 429 ||
 		code === "missing_scope" ||
 		code === "idempotency_in_progress" ||
-		STORE_CLOSED.includes(code ?? "")
+		isStoreClosed(error)
 	) {
 		return { status: "retry", reason, kind: "network" };
 	}

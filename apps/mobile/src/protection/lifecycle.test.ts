@@ -10,6 +10,7 @@ import type * as OutboxModule from "@/data/outbox";
 import type * as SqliteStore from "@/data/sqlite-store";
 import type * as Transport from "@/data/transport";
 import type * as Queue from "@/features/entry/queue";
+import type * as PollAccount from "@/push/pollAccount";
 import { memoryBackend } from "../../../../packages/device-sync/test/memory-vault";
 import { cipherFake } from "../../test/cipherFake";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
@@ -126,6 +127,7 @@ async function newServer() {
 	const self = {
 		protection: "ON" as "ON" | "OFF",
 		online: true,
+		events: [] as object[],
 		requests: [] as string[],
 		bytes: "",
 		vault,
@@ -152,7 +154,9 @@ async function newServer() {
 					case "/rates/daily":
 						return { asOf: RATE.updatedAt, rates: [RATE] };
 					case "/events":
-						return { items: [], cursor: "c", hasMore: false };
+						return { items: self.events, cursor: "c", hasMore: false };
+					case "/notifications/preferences":
+						return { preferences: [] };
 					default:
 						return {};
 				}
@@ -268,7 +272,7 @@ function wholeRow(table: RecordModel, given: object): WireRecord {
 }
 
 /** Fills the vault the way turning protection on does. */
-async function sealLunch(server: Server) {
+async function sealLunch(server: Server, more: WireRecord[] = []) {
 	const { getPrimitives } = require("@/crypto/native") as typeof Native;
 	const { accountHost } = require("@retrospend/device-account");
 	const { uploadAll } = require("@retrospend/device-sync");
@@ -313,6 +317,7 @@ async function sealLunch(server: Server) {
 	await uploadAll(host, [
 		row,
 		wholeRow("User", { ...user, monthlyIncomeCurrency: "USD" }),
+		...more,
 	]);
 }
 
@@ -400,6 +405,92 @@ it("P54: a phone with unsent plain writes sends none of them in the clear once p
 	await until(() => server.requests.includes("POST /vault/writes"));
 	expect(server.bytes).not.toContain("Secret");
 	expect(server.requests.filter((r) => r.includes("/expenses"))).toEqual([]);
+});
+
+describe("the Android poll of a protected account", () => {
+	const day = (n: number) =>
+		new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+	/** What two runs post; the first only finds the feed's end. */
+	async function polled(app: App) {
+		const { pollAccount } = require("@/push/pollAccount") as typeof PollAccount;
+		const { createSqliteStore } =
+			require("@/data/sqlite-store") as typeof SqliteStore;
+		const poll = () =>
+			pollAccount(
+				{ baseUrl: BASE, meId: ME },
+				createSqliteStore(),
+				server.fetch as typeof fetch,
+			);
+		const first = await poll();
+		await first.commit();
+		server.events = [
+			{
+				id: "ev1",
+				cursor: "c2",
+				type: "payment.recorded",
+				occurredAt: new Date().toISOString(),
+				actorUserId: "bob",
+				entity: { type: "payment", id: "p1" },
+				data: { ids: {}, amounts: [], truncated: false },
+			},
+		];
+		const second = await poll();
+		return [...first.notifications, ...second.notifications]
+			.map((n) => n.key)
+			.sort();
+	}
+	const template = (over: object) =>
+		wholeRow("RecurringTemplate", {
+			userId: ME,
+			name: "Secret gym",
+			amount: "9000",
+			currency: "ARS",
+			frequency: "MONTHLY",
+			isActive: true,
+			direction: "OUT",
+			...over,
+		});
+
+	it("P46: announces what others did and the recurring items that wait for the person, and posts the others itself", async () => {
+		await sealLunch(server, [
+			template({
+				id: "gym",
+				amountMode: "ASK",
+				nextDueDate: `${day(-1)}T00:00:00.000Z`,
+			}),
+			template({
+				id: "rent",
+				name: "Secret rent",
+				amountMode: "FIXED",
+				autoPay: true,
+				nextDueDate: `${day(-1)}T00:00:00.000Z`,
+			}),
+			template({
+				id: "later",
+				amountMode: "ASK",
+				nextDueDate: `${day(5)}T00:00:00.000Z`,
+			}),
+		]);
+		server.protection = "ON";
+		const app = startApp(server);
+		await app.keySlot.keepOnly(app.slot);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		server.bytes = "";
+		expect(await polled(app)).toEqual([
+			"event:ev1",
+			`recurring:gym:${day(-1)}`,
+		]);
+		expect(isOpen(app)).toBe(false);
+		expect(server.bytes).not.toContain("Secret");
+	});
+
+	it("still announces what others did on a phone without the keys", async () => {
+		const app = startApp(server);
+		await app.keySlot.keepOnly(app.slot);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		expect(await polled(app)).toEqual(["event:ev1"]);
+	});
 });
 
 it("an account without protection loads none of it", async () => {
