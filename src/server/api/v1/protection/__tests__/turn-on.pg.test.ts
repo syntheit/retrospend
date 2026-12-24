@@ -31,6 +31,7 @@ import {
 } from "vitest";
 import {
 	addKeys,
+	cleanUpKeys,
 	type FullAccount,
 	fullAccount,
 } from "~/server/services/protection/switch-test-support";
@@ -114,6 +115,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => {
 	await dropParityRates(rates);
+	await cleanUpKeys();
 });
 
 describe("turning protection on for a full account", () => {

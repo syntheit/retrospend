@@ -12,7 +12,7 @@ import { adminDb } from "~/test/pg-harness";
 import { Prisma } from "~prisma";
 import { applyKeyChanges } from "../protection-keys/protection-keys.service";
 import { hashRecoveryProof } from "../protection-keys/validate";
-import { wrapFixtureKey } from "../vault/vault-db-support";
+import { clearVault, wrapFixtureKey } from "../vault/vault-db-support";
 
 export interface FullAccount {
 	ledger: ParityLedger;
@@ -47,6 +47,16 @@ export const setProtection = (userId: string, state: "ON" | "OFF") =>
 		},
 	});
 
+const keyed: string[] = [];
+
+/** Removes the vault rows and keys these tests made: the rollback tests of those tables need them empty. */
+export async function cleanUpKeys(): Promise<void> {
+	await clearVault(keyed);
+	await adminDb.protectionKeyWrap.deleteMany({
+		where: { userId: { in: keyed } },
+	});
+}
+
 /**
  * A key set as enable leaves one: the recovery wrap with its proof, unless
  * `recovery` is false, and the collection key the vault fixtures seal under.
@@ -55,6 +65,7 @@ export async function addKeys(
 	userId: string,
 	{ recovery = true }: { recovery?: boolean } = {},
 ): Promise<void> {
+	keyed.push(userId);
 	const p = await createWebPrimitives();
 	const wrap = (role: "ak-password" | "ak-recovery" | "private-key") => ({
 		role,
