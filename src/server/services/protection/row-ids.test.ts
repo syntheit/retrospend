@@ -30,7 +30,7 @@ import { limitUndoSchema } from "../envelope/limits.service";
 import { recordSchema } from "../envelope/rule-store";
 import { styleUndoSchema } from "../envelope/style.service";
 import { PageSettingsSchema } from "../user-settings";
-import { idsIn, OPAQUE, ROW_IDS } from "./row-ids";
+import { idsIn, idsOfRow, OPAQUE, ROW_IDS } from "./row-ids";
 
 /** What each JSON column's reader parses it with. */
 const READ_WITH: Record<string, readonly z.ZodType[]> = {
@@ -178,6 +178,31 @@ describe("the ids a sealed row names", () => {
 		}
 		for (const name of Object.keys(OPAQUE))
 			expect(known.has(name.split(" ")[0] as string), name).toBe(true);
+	});
+
+	it("leaves history out of what refuses a switch, and only history names a membership", () => {
+		const history = Object.entries(ROW_IDS).filter(([, v]) => v.history);
+		expect(history.map(([column]) => column).sort()).toEqual([
+			"EnvelopeChange.before",
+			"MonthClose.checkpoint",
+			"MonthClose.recalc",
+			"MonthClose.summary",
+		]);
+		const memberships = Object.entries(ROW_IDS).filter(([, v]) =>
+			Object.values(v.paths).flat().includes("ProjectParticipant"),
+		);
+		expect(memberships.every(([, v]) => v.history)).toBe(true);
+		const named = (model: "EnvelopeChange" | "MonthClose", row: object) =>
+			idsOfRow(model, row as never).map((n) => n.id);
+		expect(
+			named("EnvelopeChange", {
+				envelopeId: "e1",
+				before: { sources: ["e2"] },
+			}),
+		).toEqual(["e1"]);
+		expect(named("MonthClose", { summary: { links: { c1: "e1" } } })).toEqual(
+			[],
+		);
 	});
 
 	it("reads keys, values, lists and nested ones, and nothing from another shape", () => {

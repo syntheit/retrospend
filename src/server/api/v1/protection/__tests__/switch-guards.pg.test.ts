@@ -10,6 +10,7 @@ import { Client } from "pg";
 import sharp from "sharp";
 import {
 	afterAll,
+	beforeAll,
 	beforeEach,
 	describe,
 	expect,
@@ -20,6 +21,8 @@ import {
 import { createUserScopedDb } from "~/server/db";
 import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { processAccountIcon } from "~/server/image-processing";
+import { updateEnvelopeMutation } from "~/server/services/envelope/crud.mutation";
+import { forUser } from "~/server/services/preview";
 import {
 	clearAuditIds,
 	findAuditEntries,
@@ -27,7 +30,13 @@ import {
 import {
 	addKeys,
 	cleanUpKeys,
+	fullAccount,
 } from "~/server/services/protection/switch-test-support";
+import {
+	dropParityRates,
+	type RateSeed,
+	seedParityRates,
+} from "~/test/parity/rates";
 import { fixtureNameIndex, sealedSuite } from "~/test/pg-harness";
 import { stayInWindow } from "~/test/rate-window";
 import {
@@ -73,7 +82,14 @@ vi.mock("~/server/image-processing", async (importOriginal) => {
 	return { ...actual, processAccountIcon: vi.fn(actual.processAccountIcon) };
 });
 
-afterAll(cleanUpKeys);
+let rates: RateSeed;
+beforeAll(async () => {
+	rates = await seedParityRates(30);
+}, 60_000);
+afterAll(async () => {
+	await dropParityRates(rates);
+	await cleanUpKeys();
+});
 
 const WINDOW_MS = 15 * 60_000;
 const WRONG = "A".repeat(43);
@@ -275,6 +291,56 @@ describe("a row that names another person's row", () => {
 		});
 		await adminDb.userPageSetting.delete({ where: { id: setting.id } });
 		expect((await tryOn(phone)).status).toBe(200);
+	});
+
+	it("lets the person through once they took the link off: history that names it is no reason", async () => {
+		const { ledger } = await fullAccount(31);
+		const { userId, bookId, bobCategory, envelopeIds } = ledger;
+		await addKeys(userId);
+		const phone = await newPhone(userId);
+		// Linked before the server asked whose category it is. A closed month and the
+		// edit below then name it for good; no screen can change those.
+		const link = await adminDb.envelopeCategory.create({
+			data: {
+				bookId,
+				envelopeId: envelopeIds[1] as string,
+				categoryId: bobCategory,
+			},
+			select: { id: true, envelopeId: true },
+		});
+		const close = await adminDb.monthClose.findFirstOrThrow({
+			where: { bookId },
+			select: { id: true, summary: true },
+		});
+		await adminDb.monthClose.update({
+			where: { id: close.id },
+			data: {
+				summary: {
+					...(close.summary as object),
+					links: { [bobCategory]: link.envelopeId },
+				},
+			},
+		});
+		expect(await tryOn(phone)).toMatchObject({
+			status: 400,
+			rows: [{ table: "EnvelopeCategory", id: link.id }],
+		});
+		const own = await adminDb.envelopeCategory.findMany({
+			where: { envelopeId: link.envelopeId, id: { not: link.id } },
+			select: { categoryId: true },
+		});
+		const changeId = randomUUID();
+		await forUser(userId).apply(updateEnvelopeMutation, {
+			id: changeId,
+			envelopeId: link.envelopeId,
+			categoryIds: own.map((c) => c.categoryId),
+		});
+		const change = await adminDb.envelopeChange.findUniqueOrThrow({
+			where: { id: changeId },
+			select: { before: true },
+		});
+		expect(JSON.stringify(change.before)).toContain(bobCategory);
+		expect(await tryOn(phone)).toMatchObject({ status: 200 });
 	});
 
 	it("names 20 at most", async () => {

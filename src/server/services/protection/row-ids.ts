@@ -3,8 +3,8 @@
  * column, in a list, or in a plain text column. The inventory's `refs` cover
  * the rest. A row can come back from a client, and code that reads it later
  * trusts these ids as it trusts the row, so turning protection off refuses one
- * that is another person's (own-rows.ts), and each reader that writes by one
- * asks again whose it is (`reader` says which, and how).
+ * that is another person's (own-rows.ts), unless it is `history`, and each
+ * reader that writes by one asks again whose it is (`reader` says which, and how).
  *
  * row-ids.test.ts walks the inventory and the readers' own schemas: a new JSON
  * column, a new key inside one, or a new id column fails until it is listed
@@ -30,6 +30,12 @@ export interface RowIds {
 	readonly paths: Paths;
 	/** Who reads the ids, and what keeps a foreign one harmless there. */
 	readonly reader: string;
+	/**
+	 * A record of what was, which no screen can change: another person's id in it
+	 * never refuses a switch, or an account whose budget once named one could
+	 * never turn protection on. Its reader has to be safe with any id.
+	 */
+	readonly history?: true;
 }
 
 const TARGET: Paths = {
@@ -103,6 +109,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 		reader: "envelope/change-undo.service.ts undoChange: requireOwnBefore",
 	},
 	"EnvelopeChange.before": {
+		history: true,
 		paths: {
 			"links[].categoryId": "Category",
 			"links[].from": "Envelope",
@@ -150,6 +157,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"envelope/rule.service.ts: liveOnly keeps the book's own envelopes, and a movement's foreign key names the book",
 	},
 	"MonthClose.summary": {
+		history: true,
 		paths: {
 			"envelopes[].id": "Envelope",
 			"envelopes[].sweepToId": "Envelope",
@@ -159,6 +167,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 		reader: CLOSE,
 	},
 	"MonthClose.checkpoint": {
+		history: true,
 		paths: {
 			"carry.{}": "Envelope",
 			"missingRates[].rowId": "Expense",
@@ -167,6 +176,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 		reader: `${CLOSE}; sync/budget-block.ts asks for the person's own expenses`,
 	},
 	"MonthClose.recalc": {
+		history: true,
 		paths: { "envelopes[].id": "Envelope" },
 		reader: CLOSE,
 	},
@@ -279,11 +289,12 @@ export function idsIn(column: string, value: unknown): NamedId[] {
 }
 
 const COLUMNS_OF = Object.keys(ROW_IDS).reduce((byModel, key) => {
+	if (ROW_IDS[key]?.history) return byModel;
 	const [model = "", column = ""] = key.split(".");
 	return byModel.set(model, [...(byModel.get(model) ?? []), column]);
 }, new Map<string, string[]>());
 
-/** Every id a whole row names outside the inventory's `refs`. */
+/** Every id a whole row names outside the inventory's `refs`, but for what is history. */
 export const idsOfRow = (model: RecordModel, row: WireRow): NamedId[] =>
 	(COLUMNS_OF.get(model) ?? []).flatMap((column) =>
 		idsIn(`${model}.${column}`, row[column]),

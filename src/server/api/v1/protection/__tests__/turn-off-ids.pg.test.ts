@@ -122,9 +122,10 @@ async function withValue(column: string, value: WireValue) {
 	return { status: res.status, reason: body.reason };
 }
 
-it("refuses another person's id at every path that names a row", async () => {
+it("refuses another person's id at every path of a row a person can edit", async () => {
 	const accepted: string[] = [];
-	for (const [column, { paths }] of Object.entries(ROW_IDS))
+	for (const [column, { paths, history }] of Object.entries(ROW_IDS)) {
+		if (history) continue;
 		for (const [path, named] of Object.entries(paths))
 			for (const target of [named].flat()) {
 				const value = valueWith(path, await foreignId(target as IdTarget));
@@ -134,6 +135,7 @@ it("refuses another person's id at every path that names a row", async () => {
 						`${column} ${path} ${target}: ${answer.status} ${answer.reason}`,
 					);
 			}
+	}
 	expect(accepted).toEqual([]);
 	const user = await adminDb.user.findUniqueOrThrow({
 		where: { id: account.ledger.userId },
@@ -176,4 +178,110 @@ it("takes the person's own membership, an own row and an id nobody has anymore",
 	expect((await call("/budget/month", { headers: phone.headers })).status).toBe(
 		200,
 	);
+});
+
+it("takes history that names another person's rows, and the undo of it changes none of them", async () => {
+	const { ledger } = await fullAccount(23);
+	const { userId, bobId, bobCategory, envelopeIds, bookId } = ledger;
+	const [mine = ""] = envelopeIds.slice(1);
+	await addKeys(userId);
+	// The person may write Bob's membership here: only the undo stands before it.
+	const project = await adminDb.project.create({
+		data: {
+			name: "Trip",
+			createdById: userId,
+			participants: {
+				create: [
+					{ participantType: "user", participantId: userId, role: "ORGANIZER" },
+					{ participantType: "user", participantId: bobId, role: "EDITOR" },
+				],
+			},
+		},
+		include: { participants: true },
+	});
+	const bobs = project.participants.find((p) => p.participantId === bobId)
+		?.id as string;
+	const foreign = {
+		envelope: await foreignId("Envelope"),
+		group: await foreignId("EnvelopeGroup"),
+		expense: await foreignId("Expense"),
+	};
+	const owner = await newPhone(userId);
+	await call("/budget/month", { headers: owner.headers });
+	const sealed = await protect(owner);
+
+	const id = randomUUID();
+	const change = sealed.find((r) => r.table === "EnvelopeChange") as WireRecord;
+	const planted: WireRecord = {
+		...change,
+		row: {
+			...change.row,
+			id,
+			kind: "ARCHIVE",
+			envelopeId: mine,
+			previousName: null,
+			before: {
+				links: [{ categoryId: bobCategory, from: mine, to: null }],
+				movementIds: [],
+				routes: [bobs],
+				groupMains: [foreign.group],
+			},
+			createdAt: "2027-01-01T00:00:00.000Z",
+			undoneAt: null,
+		},
+	};
+	const sent = sealed
+		.map((r): WireRecord => {
+			if (r.table === "Envelope" && r.row.id === mine)
+				return {
+					...r,
+					row: { ...r.row, archivedAt: "2026-12-01T00:00:00.000Z" },
+				};
+			if (r.table !== "MonthClose") return r;
+			const summary = r.row.summary as { [key: string]: WireValue };
+			return {
+				...r,
+				row: {
+					...r.row,
+					summary: {
+						...summary,
+						links: { [bobCategory]: foreign.envelope },
+					},
+					checkpoint: valueWith("approximate[].rowId", foreign.expense),
+					recalc: valueWith("envelopes[].id", foreign.envelope),
+				},
+			};
+		})
+		.concat(planted);
+	/** Everything of the two others that the planted ids could reach, as text. */
+	const others = async () => {
+		const rows = await Promise.all([
+			adminDb.$queryRaw`SELECT p::text FROM "project_participant" p WHERE "id" = ${bobs}`,
+			adminDb.$queryRaw`SELECT c::text FROM "category" c WHERE "id" = ${bobCategory}`,
+			adminDb.$queryRaw`SELECT e::text FROM "envelope" e WHERE "id" = ${foreign.envelope}`,
+			adminDb.$queryRaw`SELECT g::text FROM "envelope_group" g WHERE "id" = ${foreign.group}`,
+			adminDb.$queryRaw`SELECT x::text FROM "expense" x WHERE "id" = ${foreign.expense}`,
+			adminDb.$queryRaw`SELECT l::text FROM "envelope_category" l WHERE "categoryId" = ${bobCategory} ORDER BY 1`,
+		]);
+		return JSON.stringify(rows);
+	};
+	const before = await others();
+	await stage(owner, sent);
+	const off = await turnOff(owner, sent);
+	expect(off.status, await off.text()).toBe(200);
+	const undo = await call(`/budget/changes/${id}/undo`, {
+		method: "POST",
+		headers: owner.headers,
+		idempotent: true,
+		body: { id },
+	});
+	expect(undo.status, await undo.text()).toBe(200);
+	// It did its work on the person's own envelope.
+	expect(
+		await adminDb.envelope.findUniqueOrThrow({
+			where: { id: mine },
+			select: { archivedAt: true, bookId: true },
+		}),
+	).toEqual({ archivedAt: null, bookId });
+	expect(await others()).toBe(before);
 });

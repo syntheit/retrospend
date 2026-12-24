@@ -9,15 +9,15 @@
 import { PROBLEM_MAX_ROWS } from "@retrospend/api-contract/common";
 import {
 	recordSpec,
-	SEALED_COLUMNS,
 	SEALED_TABLES,
+	type SealedModel,
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { db as globalDb } from "~/server/db";
 import { Prisma } from "~prisma";
 import { ProtectionSwitchError } from "./errors";
 import { keyOf } from "./records";
-import { type IdTarget, idsOfRow } from "./row-ids";
+import { idsOfRow } from "./row-ids";
 
 /** The ids of the set, by model. */
 function idsByModel(records: readonly WireRecord[]) {
@@ -48,25 +48,16 @@ function foreignRefs(
 	);
 }
 
-/** Which of these ids a table holds as another person's row. */
+/** Which of these ids a table holds: outside the set, so another person's. */
 async function heldByOthers(
 	db: Pick<typeof globalDb, "$queryRaw">,
-	target: IdTarget,
+	target: SealedModel,
 	named: readonly string[],
-	userId: string,
 ): Promise<Set<string>> {
-	const { table } =
-		target === "ProjectParticipant"
-			? SEALED_COLUMNS[target]
-			: SEALED_TABLES[target];
-	// A membership with no choice on it has no record, and is still the person's own.
-	const own =
-		target === "ProjectParticipant"
-			? Prisma.sql` AND NOT ("participantType" = 'user' AND "participantId" = ${userId})`
-			: Prisma.empty;
+	const { table } = SEALED_TABLES[target];
 	const found = await db.$queryRaw<{ id: string }[]>`
 		SELECT "id" FROM ${Prisma.raw(`"${table}"`)}
-		WHERE "id" = ANY(${[...named]}::text[])${own}`;
+		WHERE "id" = ANY(${[...named]}::text[])`;
 	return new Set(found.map((r) => r.id));
 }
 
@@ -79,13 +70,15 @@ async function foreignIds(
 	db: Pick<typeof globalDb, "$queryRaw">,
 	records: readonly WireRecord[],
 	ids: ReadonlyMap<string, ReadonlySet<unknown>>,
-	userId: string,
 ): Promise<WireRecord[]> {
-	const named = new Map<IdTarget, Map<string, Set<WireRecord>>>();
+	const named = new Map<SealedModel, Map<string, Set<WireRecord>>>();
 	for (const record of records)
 		for (const { id, targets } of idsOfRow(record.table, record.row))
 			for (const target of targets) {
-				if (ids.get(target)?.has(id)) continue;
+				// A membership has no record of its own when nothing is chosen on it, and
+				// only history names one (row-ids.test.ts).
+				if (target === "ProjectParticipant" || ids.get(target)?.has(id))
+					continue;
 				const byId = named.get(target) ?? new Map<string, Set<WireRecord>>();
 				named.set(
 					target,
@@ -94,7 +87,7 @@ async function foreignIds(
 			}
 	const out: WireRecord[] = [];
 	for (const [target, byId] of named)
-		for (const id of await heldByOthers(db, target, [...byId.keys()], userId))
+		for (const id of await heldByOthers(db, target, [...byId.keys()]))
 			out.push(...(byId.get(id) ?? []));
 	return out;
 }
@@ -113,7 +106,7 @@ export async function requireOwnRows(
 	const foreign = [
 		...new Set([
 			...foreignRefs(records, ids, userId),
-			...(await foreignIds(db, records, ids, userId)),
+			...(await foreignIds(db, records, ids)),
 		]),
 	];
 	if (foreign.length === 0) return;
