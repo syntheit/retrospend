@@ -4,6 +4,8 @@
  */
 import type { VaultWritesDto } from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
+import { wholeRow } from "../../../device-server/test/whole-row";
+import { countUnsent, dropActions } from "../../src/action-log";
 import { pullPages } from "../../src/pull";
 import { headId, recordId } from "../../src/records";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -16,6 +18,13 @@ const spend = (w: World, title: string, amount: string) =>
 		date: "2026-12-24",
 		accountId: w.id.cash,
 	});
+const LUNCH_EDIT = {
+	title: "Lunch",
+	amount: "12.50",
+	currency: "ARS",
+	date: "2026-12-23",
+	excludeFromAnalytics: false,
+};
 const cash = (w: World, phone: Phone) =>
 	phone.read<string>("accounts.balance", { id: w.id.cash });
 /** The app dies wherever it is; the next start goes on with what it kept. */
@@ -409,5 +418,56 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.rows()).toEqual(before);
 		expect(await cash(w, a)).toBe("1000");
 		expect(a.warned.join()).not.toMatch(/Lunch|1000|EUR/);
+	});
+
+	it("counts what only this phone has, and removes it but keeps the mark of the newest vault", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const lunch = (title: string) => ({ ...LUNCH_EDIT, id: w.id.lunch, title });
+		expect(await countUnsent(a.actions)).toBe(0);
+		ok(await a.do("expenses.update", lunch("Mine")));
+		expect(await countUnsent(a.actions)).toBe(1);
+		ok(await b.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await b.sync();
+		await a.sync();
+		// Refused by the newer rows and still undecided.
+		expect(await a.issues()).toMatchObject([{ kind: "refused" }]);
+		expect(await countUnsent(a.actions)).toBe(1);
+		await dropActions(a.actions, { all: false });
+		expect(await countUnsent(a.actions)).toBe(0);
+		expect(await a.actions.keys("")).toEqual(["head", "phone"]);
+		await dropActions(a.actions, { all: true });
+		expect(await a.actions.keys("")).toEqual([]);
+	});
+
+	it("new rates wait until what was made at the old ones is sent", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const rate = (value: string, updatedAt: string) => [
+			wholeRow("ExchangeRate", {
+				id: "rate",
+				currency: "ARS",
+				type: "blue",
+				rate: value,
+				updatedAt,
+			}),
+		];
+		let served = rate("1400", "2026-12-24T00:00:00.000Z");
+		a.faults.rows = { rates: async () => served };
+		await a.restart();
+		await a.sync();
+		const seen: string[] = [];
+		a.faults.writes = async (batch) => {
+			const [held] = JSON.parse(
+				(await a.cache().entries("plain:rates"))[0]?.[1] ?? "[]",
+			);
+			seen.push(held.row.rate);
+			return w.vault.writes(batch);
+		};
+		served = rate("1600", "2026-12-25T00:00:00.000Z");
+		ok(await a.do("expenses.create", { ...LUNCH_EDIT, title: "Taxi" }));
+		await a.sync();
+		expect(seen).toEqual(["1400"]);
+		expect((await a.cache().entries("plain:rates"))[0]?.[1]).toContain("1600");
 	});
 }

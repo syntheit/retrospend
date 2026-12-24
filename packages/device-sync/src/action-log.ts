@@ -53,6 +53,33 @@ export interface Batch {
 
 export type ActionLog = Awaited<ReturnType<typeof openActionLog>>;
 
+/** Writes only this phone has: not sent yet, or refused and undecided. One that cannot be read counts. */
+export async function countUnsent(store: DurableStore): Promise<number> {
+	let unsent = 0;
+	const count = async (prefix: string, done: (value: never) => boolean) => {
+		for (const key of await store.keys(prefix)) {
+			const value = await store.get(key);
+			if (value === null || !done(JSON.parse(value) as never)) unsent++;
+		}
+	};
+	await count("action:", (entry: Entry) => entry.sentAt !== undefined);
+	await count("issue:", (issue: Issue) => issue.kind !== "refused");
+	return unsent;
+}
+
+/**
+ * Removes the actions: the person signed out, or (`all`) turned protection
+ * off. `phone` and `head` outlive a sign-out, as the mark is what tells an
+ * older vault; a vault that is made again starts its versions at 1.
+ */
+export async function dropActions(
+	store: DurableStore,
+	{ all }: { all: boolean },
+): Promise<void> {
+	for (const prefix of all ? [""] : ["action:", "batch:", "issue:", "undo:"])
+		for (const key of await store.keys(prefix)) await store.delete(key);
+}
+
 const numbered = (n: number) => `action:${String(n).padStart(12, "0")}`;
 
 export async function openActionLog(

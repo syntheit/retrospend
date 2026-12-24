@@ -367,16 +367,22 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		await settle(batch);
 	}
 
-	/** The rows the server still owns, and rates newer than the last one held. */
-	async function pullPlain() {
-		const since = rows
-			.plainRows("rates")
+	/**
+	 * The rows the server still owns. New rates wait until nothing is pending
+	 * (answers whether they do): a pending action runs again at every upload,
+	 * and a foreign value it froze must come out as the person saw it.
+	 */
+	async function pullPlain(): Promise<boolean> {
+		const held = rows.plainRows("rates");
+		const shared = await fromVault(() => host.rows.shared());
+		const wait = held.length > 0 && log.pending().length > 0;
+		const since = held
 			.map(({ row }) => String(row.updatedAt))
 			.sort()
 			.at(-1);
-		const shared = await fromVault(() => host.rows.shared());
-		const newer = await fromVault(() => host.rows.rates(since));
+		const newer = wait ? [] : await fromVault(() => host.rows.rates(since));
 		if (await step(() => rows.keepPlain(shared, newer))) changed();
+		return wait;
 	}
 
 	async function syncOnce(): Promise<SyncResult> {
@@ -390,7 +396,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		});
 		try {
 			keys();
-			await pullPlain();
+			const ratesWait = await pullPlain();
 			await persist(host, async () => {
 				keys();
 				const { cursor, complete } = held.feed();
@@ -412,6 +418,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				await step(() => accept(upload));
 				return true;
 			});
+			if (ratesWait) await pullPlain();
 		} catch (error) {
 			if (!(error instanceof VaultFailure)) {
 				// A step stopped midway: records may be in that the rows lack.

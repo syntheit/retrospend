@@ -18,27 +18,58 @@ import {
 	headId,
 	openWire,
 	type Payload,
+	type Picture,
+	pictureId,
 	placeOf,
 	recordId,
 	rowIdOf,
 	sealWrite,
 } from "./records";
 import { openProtectedStore } from "./store";
-import type { Host, Keys, ProtectedStore } from "./types";
+import type { CacheStore, Host, Keys, ProtectedStore } from "./types";
 
-export interface Uploaded {
+/** What the vault gave this phone, and what the server checks a switch of protection by. */
+export interface Confirmed {
+	rows: WireRecord[];
+	pictures: Picture[];
+	/** `rowsDigest` of the rows. */
+	digest: string;
+	/** The head record; version 0 when there is none. */
+	head: { id: string; version: number };
+}
+export interface Uploaded extends Confirmed {
 	/** Reads only what the vault gave back. */
 	store: ProtectedStore;
-	/** `rowsDigest` of the rows read back, equal to that of the rows given. */
-	digest: string;
-	rows: number;
-	headVersion: number;
+}
+
+/** Everything confirmed in a store's cache; pending actions are not in it. */
+export async function confirmedIn(
+	host: Pick<Host, "crypto" | "keys">,
+	cache: CacheStore,
+): Promise<Confirmed> {
+	const keys = host.keys();
+	if (!keys) throw new Error("The keys are locked");
+	const p = host.crypto;
+	const id = headId(p, keys);
+	const { records } = await openHeld(cache);
+	const payloads = [...records.values()].flatMap((h) => (h.p ? [h.p] : []));
+	const rows = payloads.filter((x) => x.row) as unknown as WireRecord[];
+	return {
+		rows,
+		pictures: payloads.filter((x) => x.file) as unknown as Picture[],
+		digest: rowsDigest(
+			p,
+			rows.map((r) => rowPrint(p, recordKey(r), r.row)),
+		),
+		head: { id, version: records.get(id)?.v ?? 0 },
+	};
 }
 
 /** `rows`: every sealed-class row of the account, from the export route. */
 export async function uploadAll(
 	host: Omit<Host, "actions" | "cache">,
 	rows: readonly WireRecord[],
+	pictures: readonly Picture[] = [],
 ): Promise<Uploaded> {
 	const p = host.crypto;
 	// Asked for at each use, as in the store: a session end zeroes them.
@@ -59,6 +90,8 @@ export async function uploadAll(
 		given.push(rowPrint(p, recordKey({ table, row: wire }), wire));
 	}
 	const expected = rowsDigest(p, given);
+	for (const picture of pictures)
+		wanted.set(pictureId(p, keys(), picture.file), { ...picture });
 
 	let have: Map<string, Held> | null = null;
 	await persist(host, async () => {
@@ -113,17 +146,16 @@ export async function uploadAll(
 			cache,
 		});
 		const { status, issues } = await store.sync();
-		const { records } = await openHeld(cache);
-		const found = [...records.values()].flatMap(({ p: payload }) =>
-			payload?.row ? [payload as unknown as WireRecord] : [],
-		);
-		const digest = rowsDigest(
-			p,
-			found.map((r) => rowPrint(p, recordKey(r), r.row)),
-		);
-		const headVersion = records.get(head)?.v ?? 0;
-		if (status === "ok" && issues === 0 && digest === expected && headVersion)
-			return { store, digest, rows: found.length, headVersion };
+		const found = await confirmedIn(host, cache);
+		const back = new Map(found.pictures.map((x) => [x.file, x.data]));
+		if (
+			status === "ok" &&
+			issues === 0 &&
+			found.digest === expected &&
+			found.head.version > 0 &&
+			pictures.every((x) => back.get(x.file) === x.data)
+		)
+			return { store, ...found };
 		if (tries === MAX_TRIES)
 			throw new Error("The vault did not give back what was uploaded");
 		await host.sleep(waitAfter(tries));
