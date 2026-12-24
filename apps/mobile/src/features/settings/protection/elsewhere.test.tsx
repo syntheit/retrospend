@@ -560,6 +560,16 @@ it("says on the page that changes were refused, once protection is off on this p
 	expect(words(tree)).toContain("Some changes were refused.");
 });
 
+it("says nothing of refused changes on a page whose wiring cannot send", async () => {
+	pending = null;
+	await protectionState.turnedOff(scope);
+	issues = [{ id: "a", kind: "refused", error: { code: "x" } }];
+	const over = { ...lifecycle, sendOn: undefined };
+	const tree = await mount(wrap(<ProtectionScreen />, over));
+	await flush();
+	expect(words(tree)).not.toContain("Some changes were refused.");
+});
+
 it("has words for the count in every language", () => {
 	for (const locale of SUPPORTED_LOCALES) {
 		const { elsewhere } = require(
