@@ -119,7 +119,7 @@ async function phoneAnswers(
 			...withSharedLinks(parts.shared, parts.links).map(asFull),
 			...parts.rates,
 		]);
-		const given = await answers(side.routers, side.db.client, userId, timeZone);
+		const given = await answers(side.routers, side.client, userId, timeZone);
 		return { given, statements: query.mock.calls.length };
 	} finally {
 		query.mockRestore();

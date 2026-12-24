@@ -30,6 +30,8 @@ let answer: "comes" | "is lost" | "never asked" | "refuses";
 /** What the phone knows of the server: its rows at the last sync. */
 let synced: Map<string, Row>;
 let offline: boolean;
+/** The sync brings the shared rows and cannot say it has everything. */
+let partly: boolean;
 let clock: number;
 
 beforeEach(() => {
@@ -40,6 +42,7 @@ beforeEach(() => {
 	bodies = [];
 	answer = "comes";
 	offline = false;
+	partly = false;
 	clock = Date.parse("2026-10-15T12:00:00Z");
 });
 
@@ -53,7 +56,7 @@ function start(): RetrospendClient {
 				pulled: 0,
 				sent: 0,
 				issues: 0,
-				status: offline ? "offline" : "ok",
+				status: offline ? "offline" : partly ? "syncing" : "ok",
 			};
 		},
 		read: async ({ input }) => {
@@ -201,6 +204,20 @@ describe("a category on a shared expense", () => {
 		await api["shared-expenses"].update({ ...edit, categoryId: "work" });
 		await use(start());
 		expect(linked.get("e")).toBe("work");
+		expect(links()).toEqual([]);
+	});
+
+	it("is linked by a sync that brought the row and not yet everything, which never drops one", async () => {
+		partly = true;
+		await create(start());
+		expect(linked.get("e")).toBe("food");
+		answer = "never asked";
+		await expect(create(start(), "f", "tap-2")).rejects.toThrow();
+		clock += MAY_ARRIVE_MS;
+		await use(start());
+		expect(links()).toHaveLength(1);
+		partly = false;
+		await use(start());
 		expect(links()).toEqual([]);
 	});
 

@@ -140,22 +140,25 @@ async function phone(disk = newDisk()) {
 	};
 	if (!(await adminDb.vaultRecord.count({ where: { userId } })))
 		await uploadAll(host, []);
-	await feedCaughtUp();
 	const store = await openProtectedStore(host);
 	const client: RetrospendClient = protectedClient(api, store, {
 		key: () => randomUUID(),
 		seed: async () => randomBytes(32).toString("base64url"),
 		now: () => new Date(),
 	});
-	const sync = async () => {
-		const result = await store.sync();
-		expect({ ...result, warned }).toMatchObject({
-			status: "ok",
-			issues: 0,
-			warned: [],
-		});
-		return result;
-	};
+	/** "syncing" is an honest answer while the feed is held back; asked again until it is whole. */
+	const sync = () =>
+		vi.waitFor(
+			async () => {
+				await feedCaughtUp();
+				expect({ ...(await store.sync()), warned }).toMatchObject({
+					status: "ok",
+					issues: 0,
+					warned: [],
+				});
+			},
+			{ timeout: 30_000, interval: 50 },
+		);
 	await sync();
 	return { api: client, sync, store, disk };
 }
@@ -243,7 +246,7 @@ describe("a protected account on two phones", () => {
 		expect(onOne.items).toMatchObject([
 			{ id, title: "Secret bread", amount: { minor: 200000, currency: "ARS" } },
 		]);
-		expect((await one.sync()).sent).toBeGreaterThan(0);
+		await one.sync();
 
 		const two = await phone();
 		expect(await two.api.expenses.list(all)).toEqual(onOne);
@@ -462,7 +465,6 @@ describe("a protected account on two phones", () => {
 		const project = await adminDb.project.create({
 			data: {
 				name: "Trip",
-				type: "TRIP",
 				createdById: userId,
 				participants: {
 					create: { participantType: "user", participantId: userId },
@@ -488,6 +490,82 @@ describe("a protected account on two phones", () => {
 			where: { projectId: project.id },
 		});
 		expect(member.excludeFromAnalytics).toBe(false);
+	}, 60_000);
+
+	it("runs income rules: once however many phones apply one, and once by itself for money in", async () => {
+		const [one, two] = [await phone(), await phone()];
+		sent.length = 0;
+		const food = async (on: RetrospendClient) => {
+			const month = JSON.parse(JSON.stringify(await on.budget.month({})));
+			const all = month.groups.flatMap(
+				(g: { envelopes: object[] }) => g.envelopes,
+			) as { id: string; name: string; assigned: { minor: number } }[];
+			const found = all.find((e) => e.name === "Secret food");
+			if (!found) throw new Error("The first test makes it");
+			return found;
+		};
+		const { id: envelopeId, assigned } = await food(one.api);
+		const was = assigned.minor;
+		const assignedOn = async (on: typeof one) =>
+			(await food(on.api)).assigned.minor - was;
+		const income = (title: string) => ({
+			id: randomUUID(),
+			title,
+			amount: "1000",
+			currency: "ARS",
+			date: DAY,
+		});
+		const syncAll = async () => {
+			for (const each of [one, two, one]) await each.sync();
+		};
+
+		// Money in from before the rule waits to be asked. 10% of 1,000 is 100.
+		await one.api.income.create(income("Secret salary"));
+		const ruleId = randomUUID();
+		await one.api.budget.createRule({
+			id: ruleId,
+			name: "Secret tenth",
+			match: { kind: "ANY" },
+			action: { kind: "PERCENT", basisPoints: 1000 },
+			envelopeId,
+		});
+		await syncAll();
+		expect((await two.api.budget.rules()).map((r) => r.name)).toEqual([
+			"Secret tenth",
+		]);
+		expect(await assignedOn(two)).toBe(0);
+
+		// Both apply it before either has heard of the other.
+		for (const each of [one, two]) {
+			await each.api.budget.applyRule({ batchId: randomUUID(), ruleId });
+			expect(await assignedOn(each)).toBe(10_000);
+		}
+		await syncAll();
+		for (const each of [one, two]) expect(await assignedOn(each)).toBe(10_000);
+
+		// New money in: the job that reads the verdict runs the rule, on both phones.
+		await one.api.income.create(income("Secret bonus"));
+		await syncAll();
+		for (const { store } of [one, two])
+			expect(
+				await store.write({
+					key: randomUUID(),
+					route: ["budget", "verdict"],
+					input: {},
+					at: new Date().toISOString(),
+					seed: randomBytes(32).toString("base64url"),
+					job: "close",
+				}),
+			).toMatchObject({ ok: true });
+		await syncAll();
+		// Stored, not worked out at each read: it stays when the rule is gone.
+		const three = await phone();
+		await three.api.budget.archiveRule({ id: ruleId });
+		for (const each of [one, two, three])
+			expect(await assignedOn(each)).toBe(20_000);
+
+		expect(sent.filter((r) => /budget|income/.test(r))).toEqual([]);
+		expect(await plainRows()).toEqual({});
 	}, 60_000);
 });
 

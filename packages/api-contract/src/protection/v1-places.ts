@@ -21,19 +21,9 @@ type Entry = { place: "phone" | "locked"; why: string };
 
 const NOT_USED =
 	"About shared costs, but not cleared (v1-allowed.ts); the app does not call it";
-const RULES: Entry = {
-	place: "locked",
-	why: "Automatic income rules do not run without the server",
-};
 
 /** Single routes that are not where their group is, and why. */
 export const ROUTES: Readonly<Record<string, Entry>> = {
-	"budget.createRule": RULES,
-	"budget.updateRule": RULES,
-	"budget.reorderRules": RULES,
-	"budget.archiveRule": RULES,
-	"budget.applyRule": RULES,
-	"budget.previewApplyRule": RULES,
 	"budget.previewUnforgive": { place: "locked", why: NOT_USED },
 	"budget.export": {
 		place: "locked",

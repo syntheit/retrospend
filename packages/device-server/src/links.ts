@@ -155,9 +155,10 @@ export function createLinks(
 
 		/**
 		 * Stores the links that were noted, after a sync brought the rows. One
-		 * whose row does not come belongs to a write the server never took.
+		 * whose row does not come belongs to a write the server never took;
+		 * `isWhole` says the sync gave everything there is.
 		 */
-		async settle(): Promise<void> {
+		async settle(isWhole: boolean): Promise<void> {
 			for (const [name, value] of await notes.all()) {
 				if (name.startsWith(UNDO)) {
 					if ((value as UndoNote).expires < now()) await notes.delete(name);
@@ -169,7 +170,8 @@ export function createLinks(
 				const refusal = await act(name, link);
 				// No keys or no rows yet: later.
 				if (refusal?.status === 423 || refusal?.status === 503) return;
-				if (refusal?.status === 404 && now() < at + MAY_ARRIVE_MS) continue;
+				const mayCome = !isWhole || now() < at + MAY_ARRIVE_MS;
+				if (refusal?.status === 404 && mayCome) continue;
 				await notes.delete(name);
 			}
 		},

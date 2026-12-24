@@ -5,16 +5,8 @@ import { placeOf } from "@retrospend/api-contract/protection-places";
 import { expect, it } from "vitest";
 import { ELSEWHERE, PHONE_ROUTES } from "./phone-routes";
 
-const LOCKED =
-	"Automatic income rules are locked; the parity suite runs them all the same";
 /** Compared though the router does not answer them on the phone, and why. */
 const EXTRA: Record<string, string> = {
-	"budget.applyRule": LOCKED,
-	"budget.previewApplyRule": LOCKED,
-	"budget.createRule": LOCKED,
-	"budget.updateRule": LOCKED,
-	"budget.reorderRules": LOCKED,
-	"budget.archiveRule": LOCKED,
 	"entry.setDefaultRateType": "A plain column of the user row: the server's",
 };
 /** Answered on the phone and tested elsewhere. */

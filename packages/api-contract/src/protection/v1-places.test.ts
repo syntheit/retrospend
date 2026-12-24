@@ -66,19 +66,17 @@ describe("where a protected account's routes are answered", () => {
 		for (const r of routes) count[placeOf(r)]++;
 		expect(count).toMatchInlineSnapshot(`
 			{
-			  "locked": 101,
-			  "phone": 222,
+			  "locked": 95,
+			  "phone": 228,
 			  "server": 145,
 			}
 		`);
 	});
 
-	it("locks file import, income rules and AI, and keeps every ledger write on the phone", () => {
+	it("locks file import and AI, and keeps every ledger write on the phone", () => {
 		for (const key of [
 			"imports.upload",
 			"imports.finalize",
-			"budget.createRule",
-			"budget.applyRule",
 			"settings.aiStatus",
 			"sync.expenses",
 			"webhooks.create",
@@ -92,6 +90,8 @@ describe("where a protected account's routes are answered", () => {
 			"accounts.updateBalance",
 			"recurring.confirm",
 			"budget.assign",
+			"budget.createRule",
+			"budget.applyRule",
 			"categories.create",
 			"settings.update",
 			"search.search",

@@ -160,9 +160,12 @@ function openPhone(
 		behind.running ??= (async () => {
 			const since = behind.since;
 			const synced = await store.sync().catch(() => null);
-			if (synced?.status !== "ok") return;
-			await links.settle();
-			if (behind.since === since) behind.since = 0;
+			if (!synced) return;
+			// The rows a link is about come with every sync that got anywhere; only a
+			// whole one can say that a row is not coming.
+			const isWhole = synced.status === "ok";
+			await links.settle(isWhole);
+			if (isWhole && behind.since === since) behind.since = 0;
 		})().finally(() => {
 			behind.running = null;
 		});
