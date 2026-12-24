@@ -302,18 +302,19 @@ describe("category name index", () => {
 
 	it("gives two old names that are one name one index when they are written back, and while sealing one each", async () => {
 		const a = await createTestUser();
-		const names = ["Food", "Rent", "Food ", " Food"];
+		// The one with an edge space comes first: ids are random, so either may.
+		const names = ["Food ", "Rent", "Food", " Food"];
 		const restored = () =>
 			a.db.$transaction((tx) => restoredNameIndexes(tx, names, master));
 		const ring = await ringOf(a);
 		const [food, rent] = ["Food", "Rent"].map((n) =>
 			computeCategoryNameIndex(ring, n),
 		);
-		expect(await restored()).toEqual([food, rent, null, null]);
+		expect(await restored()).toEqual([null, rent, food, null]);
 		setSealingForTests(() => true);
 		try {
 			const sealed = await restored();
-			expect(sealed.slice(0, 2)).toEqual([food, rent]);
+			expect(sealed.slice(1, 3)).toEqual([rent, food]);
 			// None is missing, none repeats: the unique key and the seal both hold.
 			expect(sealed).not.toContain(null);
 			expect(new Set(sealed).size).toBe(4);

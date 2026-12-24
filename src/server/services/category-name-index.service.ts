@@ -99,11 +99,12 @@ export const categoryNameIndexesFor = (
 	indexesOf(tx, names, masterKeyring, computeCategoryNameIndex);
 
 /**
- * The indexes of an account's categories written back together, in order. Of
- * two old names that differ only by edge spaces the first gets the index, and
- * the other none, as the backfill leaves them. While sealing, a name is stored
- * only beside an index, so the other gets one of its exact text: no trimmed
- * name has that, so it still stands in nobody's way.
+ * The indexes of an account's categories written back together, in the order of
+ * `names`. Of two old names that differ only by edge spaces one gets the index
+ * and the other none, as the backfill leaves them; here it is the one without
+ * edge spaces, whichever comes first. While sealing, a name is stored only
+ * beside an index, so the other gets one of its exact text: with its edge
+ * spaces, no trimmed name has that, so it still stands in nobody's way.
  */
 export async function restoredNameIndexes(
 	tx: Prisma.TransactionClient,
@@ -112,7 +113,11 @@ export async function restoredNameIndexes(
 ): Promise<(string | null)[]> {
 	const indexes = await categoryNameIndexesFor(tx, names, masterKeyring);
 	const taken = new Set<string>();
-	const claimed = indexes.map((index) => claimNameIndex(taken, index));
+	const claimed: (string | null)[] = names.map(() => null);
+	for (const trimmed of [true, false])
+		for (const [i, name] of names.entries())
+			if ((trimmedCategoryName(name) === name) === trimmed)
+				claimed[i] = claimNameIndex(taken, indexes[i] ?? null);
 	if (!sealing() || claimed.every((index) => index !== null)) return claimed;
 	const exact = await indexesOf(tx, names, masterKeyring, indexOfText);
 	return claimed.map((index, i) => index ?? exact[i] ?? null);

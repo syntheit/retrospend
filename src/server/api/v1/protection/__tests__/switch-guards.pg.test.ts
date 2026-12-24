@@ -409,23 +409,14 @@ describe("what moves between the check of the staged rows and the commit", () =>
 		const s = await protectedSmall();
 		const where = { userId: s.userId };
 		const changes = {
-			again: async () => {
-				const row = await adminDb.protectionRestoreRow.findFirstOrThrow({
-					where,
-				});
-				await adminDb.protectionRestoreRow.delete({ where: { id: row.id } });
-				await adminDb.protectionRestoreRow.create({
-					data: { ...row, id: randomUUID() },
-				});
-			},
-			more: async () => {
-				const row = await adminDb.protectionRestoreRow.findFirstOrThrow({
-					where,
-				});
-				await adminDb.protectionRestoreRow.create({
-					data: { ...row, id: randomUUID(), recordKey: "another" },
-				});
-			},
+			// Sending a row again replaces it by one with a new id.
+			again: () => adminDb.$executeRaw`
+				UPDATE "protection_restore_row" SET "id" = ${randomUUID()}
+				WHERE "id" = (SELECT min("id") FROM "protection_restore_row" WHERE "userId" = ${s.userId})`,
+			more: () => adminDb.$executeRaw`
+				INSERT INTO "protection_restore_row" ("id", "userId", "recordKey", "rowText", "expiresAt")
+				SELECT ${randomUUID()}, "userId", 'another', "rowText", "expiresAt"
+				FROM "protection_restore_row" WHERE "userId" = ${s.userId} LIMIT 1`,
 			gone: () => adminDb.protectionRestoreRow.deleteMany({ where }),
 		};
 		for (const [what, change] of Object.entries(changes)) {

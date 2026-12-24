@@ -194,8 +194,8 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 			where: { id: mine.id },
 			data: { budgetRouting: "ENVELOPE", budgetEnvelopeId: me.diningEnv },
 		});
-		const rent = await adminDb.envelope.findFirstOrThrow({
-			where: { bookId: me.bookId, name: "Rent" },
+		const another = await adminDb.envelope.findFirstOrThrow({
+			where: { bookId: me.bookId, id: { not: me.diningEnv } },
 			select: { id: true },
 		});
 		await adminDb.projectParticipant.update({
@@ -207,14 +207,14 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 				"MERGE",
 				merge({
 					routes: [
-						{ id: bobs.id, from: rent.id },
-						{ id: mine.id, from: rent.id },
+						{ id: bobs.id, from: another.id },
+						{ id: mine.id, from: another.id },
 					],
 				}),
 			),
 		);
 		expect((await membership(bobs.id)).budgetEnvelopeId).toBe(bobsEnvelope);
-		expect((await membership(mine.id)).budgetEnvelopeId).toBe(rent.id);
+		expect((await membership(mine.id)).budgetEnvelopeId).toBe(another.id);
 	});
 
 	it("refuses another person's envelope, in a route, a link and a source, and changes nothing", async () => {

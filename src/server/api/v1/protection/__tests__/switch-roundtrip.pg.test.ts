@@ -464,7 +464,12 @@ describe("an awkward account", () => {
 	});
 
 	it("keeps which rows were linked while protection is on, by id only, and forgets it after", () => {
-		const links = [...(on.get("protection_shared_link")?.values() ?? [])];
+		// Other files of the run leave protected accounts of their own.
+		const linksIn = (dump: Dump) =>
+			[...(dump.get("protection_shared_link")?.values() ?? [])].filter(
+				(l) => l.userId === account.ledger.userId,
+			);
+		const links = linksIn(on);
 		expect(links.filter((l) => l.entity === "SharedTransaction").length).toBe(
 			[...(before.get("shared_transaction")?.values() ?? [])].filter((r) =>
 				(account.ledger.categoryIds as readonly (string | null)[]).includes(
@@ -494,7 +499,7 @@ describe("an awkward account", () => {
 			),
 		);
 		expect([...new Set(named)]).toEqual([]);
-		expect(after.get("protection_shared_link")?.size).toBe(0);
+		expect(linksIn(after)).toEqual([]);
 	});
 });
 

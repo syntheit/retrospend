@@ -60,6 +60,8 @@ const STRINGS: Record<string, string[]> = {
 	date: ["2026-11-10T15:00:00.000Z", "2026-11-10"],
 	timeZone: ["America/Argentina/Buenos_Aires"],
 	rateType: ["blue"],
+	// 32 bytes as base64url, in the one form that encodes back to itself.
+	tag: ["A".repeat(43)],
 };
 
 function stringFormat(def: Def): string | null {
