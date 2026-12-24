@@ -57,7 +57,8 @@ export const ID_DEFAULT: Record<MappedModel | JsonModel, "cuid" | "none"> = {
 
 const BASE = 36;
 const COUNTER_SPAN = BASE ** 4;
-let counter = randomBytes(4).readUInt32BE() % COUNTER_SPAN;
+/** Drawn on first use: a phone loads this file for `cuidOf` and has no randomness outside a run. */
+let counter: number | undefined;
 
 /** The cuid shape of a time, a counter and 8 random bytes. A device makes its row ids with it (packages/device-db). */
 export function cuidOf(at: number, count: number, random: Uint8Array): string {
@@ -74,6 +75,7 @@ export function cuidOf(at: number, count: number, random: Uint8Array): string {
  * same millisecond differ, so no host fingerprint is needed.
  */
 export function newCuid(): string {
+	counter ??= randomBytes(4).readUInt32BE();
 	counter = (counter + 1) % COUNTER_SPAN;
 	return cuidOf(Date.now(), counter, randomBytes(8));
 }

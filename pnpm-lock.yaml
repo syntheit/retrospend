@@ -612,6 +612,12 @@ importers:
       '@retrospend/crypto':
         specifier: workspace:*
         version: link:../crypto
+      '@retrospend/device-db':
+        specifier: workspace:*
+        version: link:../device-db
+      '@retrospend/device-sync':
+        specifier: workspace:*
+        version: link:../device-sync
       '@retrospend/domain':
         specifier: workspace:*
         version: link:../domain

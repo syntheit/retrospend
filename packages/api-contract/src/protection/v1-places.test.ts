@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { listContractRoutes } from "../common/meta";
 import { contract } from "../index";
 import { V1_ALLOWED } from "./v1-allowed";
-import { GROUPS, LOCKED_ROUTES, placeOf, placesOf } from "./v1-places";
+import { GROUPS, placeOf, placesOf, ROUTES } from "./v1-places";
 
 const routes = listContractRoutes(contract);
 const named = (key: string) => {
@@ -21,18 +21,29 @@ describe("where a protected account's routes are answered", () => {
 
 	it("names no route or group the contract does not have, and no group that places nothing", () => {
 		const keys = new Set(routes.map((r) => r.key.join(".")));
-		expect(Object.keys(LOCKED_ROUTES).filter((k) => !keys.has(k))).toEqual([]);
+		expect(Object.keys(ROUTES).filter((k) => !keys.has(k))).toEqual([]);
 		const byGroup = new Set(
 			routes
 				.filter(
 					(r) =>
 						r.meta.scope !== "public" &&
 						!Object.hasOwn(V1_ALLOWED, `${r.method} ${r.path}`) &&
-						!Object.hasOwn(LOCKED_ROUTES, r.key.join(".")),
+						!Object.hasOwn(ROUTES, r.key.join(".")),
 				)
 				.map((r) => r.key[0]),
 		);
 		expect(Object.keys(GROUPS).sort()).toEqual([...byGroup].sort());
+	});
+
+	it("sends what another person sees to the server", () => {
+		for (const key of [
+			"budget.forgive",
+			"budget.previewForgive",
+			"budget.unforgive",
+			"budget.previewUnforgive",
+			"entry.setDefaultRateType",
+		])
+			expect([key, placeOf(named(key))]).toEqual([key, "server"]);
 	});
 
 	it("locks a route in no list and one in two", () => {
@@ -50,8 +61,8 @@ describe("where a protected account's routes are answered", () => {
 		expect(count).toMatchInlineSnapshot(`
 			{
 			  "locked": 61,
-			  "phone": 226,
-			  "server": 175,
+			  "phone": 221,
+			  "server": 180,
 			}
 		`);
 	});

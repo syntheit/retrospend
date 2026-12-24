@@ -263,6 +263,7 @@ describe("a run", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		warn.mockClear();
 		const broken = {
+			...device.createDeviceDb(),
 			client: new Proxy(
 				{},
 				{

@@ -9,7 +9,7 @@
  * - "phone": personal. The phone answers from its own rows; no request is made.
  * - "locked": refused on the phone with `protected_account`.
  *
- * A route is placed by its own entry (public, V1_ALLOWED or LOCKED_ROUTES),
+ * A route is placed by its own entry (public, V1_ALLOWED or ROUTES),
  * else by its group. v1-places.test.ts fails on a route, or a group, in none
  * or in two. A route in none is locked, so a forgotten one never leaves.
  */
@@ -18,24 +18,50 @@ import { V1_ALLOWED } from "./v1-allowed";
 
 export type Place = "server" | "phone" | "locked";
 
-const RULES = "Automatic income rules do not run without the server";
-const REFUSED = "Not cleared for a protected account (v1-allowed.ts)";
+type Entry = { place: Place; why: string };
 
-/** Single routes that are locked although their group is not, and why. */
-export const LOCKED_ROUTES: Readonly<Record<string, string>> = {
+const REFUSED = "Not cleared for a protected account (v1-allowed.ts)";
+const RULES: Entry = {
+	place: "locked",
+	why: "Automatic income rules do not run without the server",
+};
+const FORGIVE: Entry = {
+	place: "server",
+	why: "Writes a payment the other person sees",
+};
+
+/** Single routes that are not where their group is, and why. */
+export const ROUTES: Readonly<Record<string, Entry>> = {
 	"budget.createRule": RULES,
 	"budget.updateRule": RULES,
 	"budget.reorderRules": RULES,
 	"budget.archiveRule": RULES,
 	"budget.applyRule": RULES,
 	"budget.previewApplyRule": RULES,
-	"budget.export": "A zip the server builds; the phone has its own export",
-	"profile.stats": "Sums the ledger on the server, for the web's profile page",
-	"settings.aiStatus": "AI import reads titles on the server",
+	"budget.forgive": FORGIVE,
+	"budget.previewForgive": FORGIVE,
+	"budget.unforgive": FORGIVE,
+	"budget.previewUnforgive": FORGIVE,
+	"budget.export": {
+		place: "locked",
+		why: "A zip the server builds; the phone has its own export",
+	},
+	"entry.setDefaultRateType": {
+		place: "server",
+		why: "A preference on the user row, which stays plain",
+	},
+	"profile.stats": {
+		place: "locked",
+		why: "Sums the ledger on the server, for the web's profile page",
+	},
+	"settings.aiStatus": {
+		place: "locked",
+		why: "AI import reads titles on the server",
+	},
 };
 
 /** Every group with a route that has no entry of its own. */
-export const GROUPS: Readonly<Record<string, { place: Place; why: string }>> = {
+export const GROUPS: Readonly<Record<string, Entry>> = {
 	accounts: { place: "phone", why: "Balances and net worth" },
 	budget: { place: "phone", why: "Envelopes, limits and movements" },
 	categories: { place: "phone", why: "Category names" },
@@ -83,7 +109,8 @@ export function placesOf(route: ContractEntry): Place[] {
 	if (route.meta.scope === "public") own.push("server");
 	if (Object.hasOwn(V1_ALLOWED, `${route.method} ${route.path}`))
 		own.push("server");
-	if (Object.hasOwn(LOCKED_ROUTES, route.key.join("."))) own.push("locked");
+	const entry = ROUTES[route.key.join(".")];
+	if (entry) own.push(entry.place);
 	if (own.length > 0) return own;
 	const group = GROUPS[route.key[0] as keyof typeof GROUPS];
 	return group ? [group.place] : [];

@@ -20,7 +20,7 @@ import {
 	parseSync,
 	type Rolldown,
 } from "vite";
-import { ALIASES, type Alias, GLOBALS } from "./aliases";
+import { ALIASES, type Alias, GLOBALS, twinOf } from "./aliases";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
@@ -88,6 +88,8 @@ function aliasing(
 			);
 			const alias = name === undefined ? undefined : aliases[name];
 			if (name === undefined || !alias) {
+				const twin = file && twinOf(file);
+				if (twin) return path.join(root, twin);
 				if (found) return found;
 				missing.add(`${node ?? id} from ${path.relative(root, importer)}`);
 				return { id, external: true };

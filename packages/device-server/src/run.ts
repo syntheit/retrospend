@@ -8,12 +8,12 @@ import { call, ORPCError, type Router } from "@orpc/server";
 import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
+import { restartIds } from "@retrospend/device-db";
 import { encodeProblem, problem } from "~/server/api/v1/errors";
 import type { V1Context } from "~/server/api/v1/middleware";
-import { restartIds } from "../../device-db/src/client";
 import { routers } from "./routers";
 import { db, withDb } from "./stubs/db";
-import type { HandlerCall, HandlerDb, Handlers, Outcome } from "./types";
+import type { DeviceDb, HandlerCall, Handlers, Outcome } from "./types";
 import { inWorld } from "./world";
 
 const onPhone = new Map(
@@ -89,7 +89,7 @@ async function outcomeOf(given: HandlerCall): Promise<Outcome> {
 let last: Promise<unknown> = Promise.resolve();
 
 export const handlers: Handlers = {
-	run(device: HandlerDb, given: HandlerCall): Promise<Outcome> {
+	run(device: DeviceDb, given: HandlerCall): Promise<Outcome> {
 		const mine = last.then(() =>
 			inWorld(given.at, given.seed, () =>
 				withDb(device.client as object, () => outcomeOf(given)),

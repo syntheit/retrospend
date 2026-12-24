@@ -10,7 +10,15 @@
  * - `never`: a module no personal route may run. Every name it exports is
  *   there and throws when used.
  * - `package`, `of`: another package, found as a dependency of `of`.
+ *
+ * One rule needs no line: a file of SQL functions, `X.sql.ts`, is its twin
+ * `X.device.ts` here (src/test/device-db/twins.test.ts keeps the pairs equal).
  */
+export const twinOf = (file: string): string | null =>
+	/^src\/server\/.*\.sql\.ts$/.test(file)
+		? file.replace(/\.sql\.ts$/, ".device.ts")
+		: null;
+
 export type Alias = { why: string } & (
 	| { use: string }
 	| { never: true }
@@ -46,15 +54,6 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 		why: "Wakes the push and webhook workers",
 	},
 	"src/server/storage.ts": { use: "storage.ts", why: "The server's disk" },
-
-	"src/server/services/expense-list/query.ts": {
-		use: "expense-list-query.ts",
-		why: "One UNION in SQL; packages/device-db has its twin",
-	},
-	"src/server/services/expense-list/search-scan.ts": {
-		use: "search-scan.ts",
-		why: "Scans in SQL batches; packages/device-db has its twin",
-	},
 
 	"src/server/crypto/blind-index.ts": {
 		never: true,
