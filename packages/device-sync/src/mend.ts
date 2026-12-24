@@ -65,7 +65,14 @@ export function createMend(core: Core) {
 	/** Marks a damaged record at the person's word: the next upload writes over it. */
 	async function letGo(id: string, record: Held): Promise<void> {
 		const fix = record.p ? "put_back" : "give_up";
-		const changed: Merged["changed"] = new Map([[id, { ...record, fix }]]);
+		// A head of the same number may be one from before a restore. What it counts
+		// tells: when that is not what is held, its version says nothing.
+		const isOther =
+			id === idOfHead() &&
+			!!record.p &&
+			!checksum.counted(record.p, held.records);
+		const now: Held = { ...record, fix, ...(isOther && { v: 0 }) };
+		const changed: Merged["changed"] = new Map([[id, now]]);
 		mendMoney(held.records, changed, idOf);
 		await held.commit(changed, new Map([[id, null]]));
 	}
@@ -96,7 +103,8 @@ export function createMend(core: Core) {
 	/**
 	 * Somebody changed a record that had been written again without this phone's
 	 * newer copy. The change stays, and the gap closes with what this phone knew.
-	 * Answers what it had of each.
+	 * Answers what it had of each. Not after a restore: the numbers were used
+	 * again since, and restore.ts sets aside whatever was lost.
 	 */
 	function closeGaps({ changed, replaced }: Merged): Map<string, Payload> {
 		const covered = new Map<string, Payload>();

@@ -548,6 +548,31 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await titles(a)).toEqual(["Lunch", "Taxi", "Tea"]);
 	});
 
+	it("a head of the same number from before a restore is not taken for the damaged one", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await w.restore(backup);
+		await buy(w, b, "Tea", "50");
+		await b.sync();
+		expect(await versionOf(w, head)).toBe(2);
+		await w.backend.damage(head);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.store.discard(head);
+		for (const phone of [a, b, a, b])
+			expect(await phone.sync()).toMatchObject({ status: "ok" });
+		for (const phone of [a, b, await w.fresh()])
+			expect(await kinds(phone)).not.toContain("withheld");
+		// What A had alone is listed, and nobody vouches for the lost head.
+		expect((await kinds(a)).filter((k) => k !== "set_aside")).toEqual([]);
+		expect(await titles(b)).toEqual(["Lunch", "Tea"]);
+		expect(await b.store.period.owed()).toEqual([head]);
+		expect(await receipt(b)).toBeNull();
+	});
+
 	it("a new phone that cannot read the head shows every record it could open as possibly incomplete, sends nothing, and goes on once the head is back", async () => {
 		for (const how of ["damaged", "of a newer app"]) {
 			const w = await newWorld();

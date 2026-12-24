@@ -14,15 +14,15 @@
 import { isBack } from "./aside";
 import type { Core } from "./core";
 import { Locked } from "./core";
-import { learned, newWriter } from "./counts";
+import { learned } from "./counts";
 import type { Held, Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
 import { createMend } from "./mend";
+import { createNaming, type Raise } from "./naming";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
-import { createPeriod, isOtherPeriod, periodIn } from "./period";
+import { createPeriod, isOtherPeriod } from "./period";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
-import type { Payload } from "./records";
 import { createRestore } from "./restore";
 import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
@@ -47,14 +47,12 @@ interface Doubts {
 	behind: boolean;
 }
 
-/** This phone's counter when it was asked to raise the head. */
-type Raise = { writer?: string; count: number };
-
 export function createSync(core: Core) {
 	const { host, log, held, rows, keys, idOfHead } = core;
 	const { prepare } = createPrepare(core);
 	const { adopt, keepLostUnder } = createRestore(core);
 	const { settleKnown } = createSettling(core);
+	const naming = createNaming(core);
 	const period = createPeriod(core);
 	const mend = createMend(core);
 	const judging = createJudge(core);
@@ -112,7 +110,7 @@ export function createSync(core: Core) {
 		if (isOther) rows.forget();
 		if (partial) core.changed();
 		if (!complete) return fresh.length;
-		await noteHead(before, !wentBack);
+		await naming.noteHead(before, !wentBack);
 		const wrote = core.storedBatch()?.wrote ?? {};
 		await settleKnown();
 		if (fresh.length > 0) {
@@ -125,34 +123,6 @@ export function createSync(core: Core) {
 				await log.dropAside(aside.id);
 		return fresh.filter(([record, now]) => wrote[record]?.version !== now?.v)
 			.length;
-	}
-
-	/** Remembers the accepted head, and what it knows, beyond the cache. */
-	async function noteHead(before: Payload | null | undefined, next: boolean) {
-		const vault = log.vault();
-		const { v = 0, p: head } = core.head() ?? {};
-		if (!vault || !head || v === 0) return;
-		const period = periodIn(head);
-		await log.setVault({
-			...vault,
-			head: idOfHead(),
-			mark: v,
-			highest: Math.max(vault.highest, v),
-			userId: keys().userId,
-			knows: learned(vault.knows, before, head, { next }),
-			...(period ? { period } : {}),
-		});
-	}
-
-	/**
-	 * The server went back: from here on this phone counts under a new name, so
-	 * no upload of it says that the ones the server lost are in there too.
-	 * Before anything of the restore is stored: a crash must not forget it.
-	 */
-	async function takeNewName() {
-		const vault = log.vault();
-		if (vault?.writer)
-			await log.setVault({ ...vault, writer: newWriter(core.p) });
 	}
 
 	/** Lists the records the database did not take. */
@@ -223,15 +193,25 @@ export function createSync(core: Core) {
 		});
 	}
 
-	/** Whether a head was confirmed that counts an upload of this phone made since. */
-	function isRaised(from: Raise): boolean {
-		const now = ownCount();
-		return now.count > (now.writer === from.writer ? from.count : 0);
+	/** Decides what this phone's own copies are to the vault's, before anything is stored. Answers whether the server went back. */
+	async function sortOut(
+		merged: Merged,
+		verdict: Verdict,
+		restored: boolean,
+	): Promise<boolean> {
+		const isBack = restored || wentBack(merged);
+		if (isBack) await naming.takeNewName();
+		if (verdict !== "whole") await (restored && keepLostUnder(merged));
+		else if (isBack) await adopt(merged, { restored });
+		if (!isBack)
+			await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
+		if (verdict === "whole" && merged.given) {
+			const after = new Map(judging.after(merged));
+			mend.putBack(merged, after, merged.given.payload);
+		}
+		mend.mendMoney(merged);
+		return isBack;
 	}
-	const ownCount = (): Raise => {
-		const { writer } = log.vault() ?? {};
-		return { writer, count: held.feed().knows?.[writer ?? ""] ?? 0 };
-	};
 
 	/** One pull is in: takes it in when it adds up, and answers what to send, `again` for another pull, or null at the end. */
 	async function turn(
@@ -266,19 +246,7 @@ export function createSync(core: Core) {
 		const verdict = judge(merged);
 		if (verdict === "wrong" && !accused() && !isProven(pages, merged))
 			return again(true);
-		const { restored } = doubts;
-		const isBack = restored || wentBack(merged);
-		if (isBack) await takeNewName();
-		if (verdict !== "whole") await (restored && keepLostUnder(merged));
-		else if (isBack) await adopt(merged, { restored });
-		await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
-		if (verdict === "whole" && merged.given)
-			mend.putBack(
-				merged,
-				new Map(judging.after(merged)),
-				merged.given.payload,
-			);
-		mend.mendMoney(merged);
+		const isBack = await sortOut(merged, verdict, doubts.restored);
 		// A first pull that met no head it adds up to may hold half an upload.
 		const isWhole = held.feed().complete || verdict !== "unknown";
 		const how = { isEnd: true, wentBack: isBack };
@@ -293,7 +261,7 @@ export function createSync(core: Core) {
 			core.changed();
 		} else if (doubts.answered) doubts.tries = 0;
 		doubts.answered = null;
-		const isLow = doubts.raise !== null && !isRaised(doubts.raise);
+		const isLow = doubts.raise !== null && !naming.isRaised(doubts.raise);
 		return core.runner.startingOver(() => prepare(isLow));
 	}
 
@@ -461,7 +429,7 @@ export function createSync(core: Core) {
 		mend,
 		/** At the person's word: the server's copies hold, and what they lack is set aside. */
 		async takeServers(): Promise<void> {
-			await takeNewName();
+			await naming.takeNewName();
 			const changed: Merged["changed"] = new Map();
 			const given = held.feed().head;
 			const merged: Merged = { changed, given, replaced: new Map() };
@@ -503,12 +471,12 @@ export function createSync(core: Core) {
 			},
 			async raiseHead(): Promise<boolean> {
 				await core.step(core.upToDate);
-				let from = ownCount();
+				let from = naming.ownCount();
 				const { status } = await inTurn(() => {
-					from = ownCount();
+					from = naming.ownCount();
 					return start(from);
 				});
-				return status === "ok" && isRaised(from);
+				return status === "ok" && naming.isRaised(from);
 			},
 		},
 	};
