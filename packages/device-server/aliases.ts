@@ -1,0 +1,114 @@
+/**
+ * Everything the phone's bundle takes from somewhere other than the server
+ * does, each with its reason. build.ts reads this file and nothing else does:
+ * a Node module, or a server-only service a personal route starts to import,
+ * fails the build until it has a line here. So does a line nothing needs.
+ *
+ * Keys are a file from the repo root, or a package as it is imported.
+ * - `use`: a file of src/stubs that stands in. A name it does not have fails
+ *   the build.
+ * - `never`: a module no personal route may run. Every name it exports is
+ *   there and throws when used.
+ * - `package`, `of`: another package, found as a dependency of `of`.
+ */
+export type Alias = { why: string } & (
+	| { use: string }
+	| { never: true }
+	| { package: string; of: string }
+);
+
+export const ALIASES: Readonly<Record<string, Alias>> = {
+	"server-only": { use: "empty.ts", why: "Throws outside a server build" },
+	"node:async_hooks": { use: "async-hooks.ts", why: "Node" },
+	"node:crypto": { use: "crypto.ts", why: "Node" },
+
+	"generated/prisma/client.ts": {
+		use: "prisma.ts",
+		why: "The Postgres client and its query compiler",
+	},
+	"@prisma/client/runtime/client": {
+		package: "@prisma/client-runtime-utils",
+		of: "@prisma/client",
+		why: "Decimal, Sql and the errors, without the Node client around them",
+	},
+	"src/server/db.ts": { use: "db.ts", why: "Connects to Postgres" },
+	"src/env.js": { use: "env.ts", why: "Checks the server's settings" },
+	"src/server/api/v1/middleware.ts": {
+		use: "middleware.ts",
+		why: "Sessions, scopes, limits and idempotency belong to a request",
+	},
+	"src/server/services/events/scope.ts": {
+		use: "event-scope.ts",
+		why: "The event feed, which wakes push and webhooks",
+	},
+	"src/server/services/events/notify.ts": {
+		never: true,
+		why: "Wakes the push and webhook workers",
+	},
+	"src/server/storage.ts": { use: "storage.ts", why: "The server's disk" },
+
+	"src/server/services/expense-list/query.ts": {
+		use: "expense-list-query.ts",
+		why: "One UNION in SQL; packages/device-db has its twin",
+	},
+	"src/server/services/expense-list/search-scan.ts": {
+		use: "search-scan.ts",
+		why: "Scans in SQL batches; packages/device-db has its twin",
+	},
+
+	"src/server/crypto/blind-index.ts": {
+		never: true,
+		why: "Hashes made with the server's keys",
+	},
+	"src/server/crypto/field-crypto.ts": {
+		never: true,
+		why: "Seals text under the server's keys",
+	},
+	"src/server/crypto/field-open.ts": {
+		use: "field-open.ts",
+		why: "Opens text sealed under the server's keys",
+	},
+	"src/server/crypto/master-key.ts": {
+		use: "master-key.ts",
+		why: "Seals text under the server's key",
+	},
+	"src/server/services/keys/data-key.service.ts": {
+		use: "data-key.ts",
+		why: "Seals text under keys the server holds",
+	},
+
+	"src/server/services/api-v1/rate-sync.ts": {
+		never: true,
+		why: "Shared rates, answered by the server",
+	},
+	"src/server/services/api-v1/trpc-bridge.ts": {
+		never: true,
+		why: "Every tRPC router, for routes the server answers",
+	},
+	"src/server/services/auth/reset-tokens.ts": {
+		never: true,
+		why: "Password resets; serve.ts asks whether an error is one of theirs",
+	},
+	"src/server/services/envelope/envelope-export.ts": {
+		never: true,
+		why: "A zip (jszip), for a locked route",
+	},
+	"src/server/services/notification-text.ts": {
+		never: true,
+		why: "The words of notices the server sends",
+	},
+	"src/server/services/notifications.ts": {
+		never: true,
+		why: "Notices about shared costs, which the server books",
+	},
+};
+
+/** What the server's code finds as a global, and the file and name that stand in. */
+export const GLOBALS: Readonly<Record<string, readonly [string, string]>> = {
+	Buffer: ["stubs/buffer.ts", "Buffer"],
+	Date: ["world.ts", "Date"],
+	"Math.random": ["world.ts", "random"],
+	crypto: ["world.ts", "crypto"],
+	"globalThis.crypto": ["world.ts", "crypto"],
+	process: ["stubs/process.ts", "process"],
+};

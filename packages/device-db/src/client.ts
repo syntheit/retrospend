@@ -22,6 +22,10 @@ type Args = Record<string, unknown>;
 
 /** A text id in cuid's order: time, a counter, then random, so ids sort as rows were made. */
 let made = 0;
+/** Starts the counter over, so a run made again from the same seed makes the same ids (device-server's run). */
+export function restartIds(): void {
+	made = 0;
+}
 export function newId(): string {
 	const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12));
 	const at = Date.now().toString(36).slice(-8).padStart(8, "0");

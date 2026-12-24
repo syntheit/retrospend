@@ -52,9 +52,9 @@ function utf8(text: string): number[] {
 	return out;
 }
 
-/** The 32 digest bytes of the text's UTF-8. */
-export function sha256Bytes(text: string): number[] {
-	const bytes = utf8(text);
+/** The 32 digest bytes of a text's UTF-8, or of the bytes themselves. */
+export function sha256Bytes(input: string | readonly number[]): number[] {
+	const bytes = typeof input === "string" ? utf8(input) : [...input];
 	const bits = bytes.length * 8;
 	bytes.push(0x80);
 	while (bytes.length % 64 !== 56) bytes.push(0);

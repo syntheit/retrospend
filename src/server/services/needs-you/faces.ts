@@ -8,7 +8,7 @@ import {
 	DELETED_GUEST_SENTINEL,
 	isDeletedShadow,
 	DELETED_USER_SENTINEL,
-} from "~/server/services/user-deletion.service";
+} from "~/server/services/deleted-sentinels";
 import { getImageUrl } from "~/server/storage";
 import type { Prisma } from "~prisma";
 import type { NeedsYouFace, PersonKey } from "./types";
