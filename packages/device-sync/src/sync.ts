@@ -21,18 +21,13 @@ import { createMend } from "./mend";
 import { createNaming, type Raise } from "./naming";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
 import { createPeriod, isOtherPeriod } from "./period";
+import { createPlain } from "./plain";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
 import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
-import type {
-	FullRow,
-	Issue,
-	Receipt,
-	RecordProblem,
-	SyncResult,
-} from "./types";
+import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
 
 /** Pulls made again, with a wait, before the feed is taken as it is. */
 const MAX_DOUBTS = 4;
@@ -58,22 +53,23 @@ interface Doubts {
 
 export function createSync(core: Core) {
 	const { host, log, held, rows, keys, idOfHead } = core;
-	const { prepare } = createPrepare(core);
-	const { adopt, keepLostUnder } = createRestore(core);
-	const { settleKnown } = createSettling(core);
-	const naming = createNaming(core);
-	const period = createPeriod(core);
-	const mend = createMend(core);
-	const judging = createJudge(core);
-	const { isBehind, merge, judge, wentBack, accused, isProven, findings } =
-		judging;
-
 	/** A step that changes a store: only while no other opener took over. */
 	const hold = <T>(work: () => Promise<T>): Promise<T> =>
 		core.step(async () => {
 			await core.lease.renew();
 			return work();
 		});
+
+	const { prepare } = createPrepare(core);
+	const { adopt, keepLostUnder } = createRestore(core);
+	const { settleKnown } = createSettling(core);
+	const naming = createNaming(core);
+	const pullPlain = createPlain(core, hold);
+	const period = createPeriod(core);
+	const mend = createMend(core);
+	const judging = createJudge(core);
+	const { isBehind, merge, judge, wentBack, accused, isProven, findings } =
+		judging;
 
 	// ── What the server has ─────────────────────────────────────────────────
 
@@ -183,35 +179,6 @@ export function createSync(core: Core) {
 		const { isOther: _was, ...vault } = now;
 		await log.setVault(isOther ? { ...vault, isOther } : vault);
 		core.changed();
-	}
-
-	/**
-	 * The rows the server still owns, and its rates. Something pending was priced
-	 * with the ones there are, and what the person was told has to come out again
-	 * when it is sent: other rates wait for that.
-	 */
-	async function pullPlain(): Promise<"in step" | "wait" | "failed"> {
-		const shared = await fromVault(() => host.rows.shared());
-		await core.step(core.catchUp);
-		const isPriced = log.rates() !== null && log.pending().length > 0;
-		const rates = isPriced ? "wait" : await askedRates();
-		return hold(async () => {
-			const isShared = await rows.keepShared(shared);
-			const use = typeof rates === "string" ? rates : await log.useOther(rates);
-			if (use === "used") rows.forget();
-			if (isShared || use === "used") core.changed();
-			return use === "used" || use === "same" ? "in step" : use;
-		});
-	}
-	/** Without them a sync still pulls and sends: the ones in use go on. */
-	async function askedRates(): Promise<FullRow[] | "failed"> {
-		try {
-			return await fromVault(() => host.rows.rates());
-		} catch (error) {
-			if (!(error instanceof VaultFailure)) throw error;
-			host.warn("The rates could not be asked for", String(error.status));
-			return "failed";
-		}
 	}
 
 	/** Decides what this phone's own copies are to the vault's, before anything is stored. Answers whether the server went back. */
