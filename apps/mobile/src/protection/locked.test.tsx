@@ -1,3 +1,6 @@
+import { contract } from "@retrospend/api-contract";
+import { listContractRoutes } from "@retrospend/api-contract/common";
+import { placeOf } from "@retrospend/api-contract/protection-places";
 import { mount, renderHook, world } from "../../test/harness";
 import { accountScope } from "../data/scope";
 import {
@@ -21,15 +24,23 @@ jest.mock("@/auth/server-connection", () => ({
 }));
 jest.mock("@/auth/token-store", () => ({ createTokenStore: jest.fn() }));
 
-it("takes what is locked from the route split", () => {
+it("locks exactly the routes the router refuses, for every route of the contract", () => {
+	for (const route of listContractRoutes(contract)) {
+		const name = route.key.join(".");
+		expect([name, lockedRoute(name)]).toEqual([
+			name,
+			placeOf(route) === "locked",
+		]);
+	}
+	// Placed by V1_ALLOWED and by being public, not by a group.
+	expect(lockedRoute("platform.me")).toBe(false);
+	expect(lockedRoute("platform.serverInfo")).toBe(false);
+	expect(lockedRoute("nothing.here")).toBe(true);
 	for (const feature of LOCKED_FEATURES)
 		expect([feature.route, lockedRoute(feature.route)]).toEqual([
 			feature.route,
 			true,
 		]);
-	expect(lockedRoute("expenses.create")).toBe(false);
-	expect(lockedRoute("payments.create")).toBe(false);
-	expect(lockedRoute("nothing.here")).toBe(true);
 });
 
 it("lists every locked feature with its reason", async () => {
@@ -38,7 +49,9 @@ it("lists every locked feature with its reason", async () => {
 		(tree as never as { toJSON(): unknown }).toJSON(),
 	);
 	expect(json).toContain("CSV and AI import");
-	expect(json).toContain("Income rules");
+	expect(json).toContain("Invite codes");
+	// They run on the phone.
+	expect(json).not.toContain("ncome rules");
 	expect(json).toContain("Off while protected");
 });
 
