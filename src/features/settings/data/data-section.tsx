@@ -3,9 +3,13 @@
 import { ChevronRight, Download } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { useToast } from "~/components/ui/toast";
+import {
+	LockedReason,
+	useProtectedAccount,
+} from "~/features/protection/protected-account";
 import { formatDateOnly } from "~/lib/date";
 import { api } from "~/trpc/react";
 import { SectionShell } from "../section-shell";
@@ -43,6 +47,8 @@ function zip(base64: string) {
 export function DataSection() {
 	const t = useTranslations("settingsV2.data");
 	const toast = useToast();
+	const locked = useProtectedAccount();
+	const reason = useId();
 	const expenses = api.expense.exportCsv.useMutation();
 	const utils = api.useUtils();
 	const wealth = api.wealth.exportCsv.useMutation();
@@ -81,7 +87,8 @@ export function DataSection() {
 			meta={t(`formats.${format}`)}
 		>
 			<Button
-				disabled={busy !== null && busy !== kind}
+				aria-describedby={locked ? reason : undefined}
+				disabled={locked || (busy !== null && busy !== kind)}
 				kind="secondary"
 				loading={busy === kind}
 				onClick={() => void run(kind)}
@@ -95,16 +102,28 @@ export function DataSection() {
 
 	return (
 		<SectionShell id="data" title={t("title")}>
+			{locked && <LockedReason id={reason} />}
 			<SettingRows>
 				{row("expenses", "csv")}
 				{row("budgets", "zip")}
 				{row("wealth", "csv")}
 				{row("all", "zip")}
 				<SettingRow label={t("import")}>
-					<Link className={TEXT_LINK} href="/import">
-						{t("openImport")}
-						<ChevronRight aria-hidden="true" className="size-4" />
-					</Link>
+					{locked ? (
+						<Button
+							aria-describedby={reason}
+							disabled
+							kind="secondary"
+							size="sm"
+						>
+							{t("openImport")}
+						</Button>
+					) : (
+						<Link className={TEXT_LINK} href="/import">
+							{t("openImport")}
+							<ChevronRight aria-hidden="true" className="size-4" />
+						</Link>
+					)}
 				</SettingRow>
 			</SettingRows>
 		</SectionShell>

@@ -776,7 +776,7 @@ describe("an admin link", () => {
 });
 
 describe("better-auth's own reset paths", () => {
-	it("stay off, so no other writer of a reset exists", async () => {
+	it("P05: stay off, so no other writer of a reset exists", async () => {
 		const a = await passwordUser();
 		const before = await storedHash(a.id);
 		const token = await issueLinkFor(a.id, "email");

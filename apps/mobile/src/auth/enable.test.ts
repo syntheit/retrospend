@@ -77,6 +77,7 @@ function rig(
 		spoil?: (answer: Record<string, unknown>) => void;
 		open?: () => unknown;
 		session?: SignInAgain;
+		adopt?: PhoneEnableInput["adopt"];
 	} = {},
 	items = new Map<string, string>(),
 ) {
@@ -135,6 +136,7 @@ function rig(
 			let n = 0;
 			return () => `idem-${++n}`;
 		})(),
+		adopt: script.adopt,
 	};
 	const made = h.phoneEnableCallbacks(
 		input,
@@ -164,7 +166,7 @@ const code = async (run: Promise<unknown>) =>
 	);
 
 describe("phone enable", () => {
-	it("sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
+	it("P01: sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
 		const r = rig();
 		const draft = await r.made.makeKeys(NEW);
 		expect(r.enable).not.toHaveBeenCalled();
@@ -191,6 +193,18 @@ describe("phone enable", () => {
 		expect([...r.items.keys()][0]).not.toContain("ana");
 	});
 
+	it("gives the phone's key holder the keys once they read back", async () => {
+		const adopt = jest.fn(async (_keys: unknown) => undefined);
+		const r = rig({ adopt });
+		const draft = await r.made.makeKeys(NEW);
+		expect(adopt).not.toHaveBeenCalled();
+		await r.made.save(draft, { password: OLD, code: null });
+		expect(adopt).toHaveBeenCalledTimes(1);
+		expect(adopt.mock.calls[0]?.[0]).toMatchObject({
+			createdAt: "2026-11-19T10:00:00Z",
+		});
+	});
+
 	it("sends the code when there is one, and after a server failure reads back first and sends under a new Idempotency-Key", async () => {
 		const r = rig({
 			enable: (n) => {
@@ -214,7 +228,7 @@ describe("phone enable", () => {
 		expect(r.openKeys).toHaveBeenCalledTimes(2);
 	});
 
-	it("is a final error when the server answers another ak-recovery digest", async () => {
+	it("P01: is a final error when the server answers another ak-recovery digest", async () => {
 		const r = rig({
 			spoil: (a) => {
 				const d = fromBase64Url(a.recoveryWrapDigest as string) as Uint8Array;
@@ -242,7 +256,7 @@ describe("phone enable", () => {
 		);
 	});
 
-	it("is not final when the read-back gets no answer: saving again reads back and sends nothing", async () => {
+	it("P01: is not final when the read-back gets no answer: saving again reads back and sends nothing", async () => {
 		let answered = false;
 		const r = rig({
 			open: () => {

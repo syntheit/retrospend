@@ -109,6 +109,10 @@ export const meSchema = z
 		twoFactorEnabled: z.boolean(),
 		/** Whether invite codes are on for members: the setting the web's Invite codes entry follows. */
 		canInvite: z.boolean(),
+		protection: z.enum(["ON", "OFF"]).optional().meta({
+			description:
+				"Whether Advanced protection is on. Only the web and mobile apps' own sessions get it: absent for an API key or an authorized device.",
+		}),
 		createdAt: z.iso.datetime({ offset: true }),
 		principal: principalSchema,
 	})

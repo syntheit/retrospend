@@ -54,11 +54,9 @@ export {
 	type NewKeyInput,
 	type NewKeyPasswordInput,
 	type NewKeyPorts,
-	type OpenAnswer,
 	type PreparedNewKey,
 	type PreparedNewKeyFromPassword,
 	prepareNewRecoveryKey,
-	readOpenAnswer,
 } from "./new-key";
 export {
 	createNewKeyCallbacks,
@@ -75,6 +73,17 @@ export {
 	newKeyReducer,
 	newKeyView,
 } from "./new-key-model";
+export {
+	type AccountKeys,
+	type AdoptKeys,
+	type OpenAnswer,
+	type OpenPorts,
+	openAccountKeys,
+	openKeysWith,
+	openKeysWithPassword,
+	readOpenAnswer,
+	wipeAccountKeys,
+} from "./open-keys";
 export {
 	beginRecovery,
 	finishRecovery,
@@ -144,4 +153,9 @@ export {
 	readBeginAnswer,
 	rotatePassword,
 } from "./rotate";
-export { accountIsKeyed, deriveSignInSecret, signInSecretFor } from "./secret";
+export {
+	accountIsKeyed,
+	deriveSignInSecret,
+	type PasswordUnlock,
+	signInSecretFor,
+} from "./secret";

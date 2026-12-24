@@ -71,6 +71,10 @@ function freshWorld() {
 		/** `isInternetReachable` of the network state. */
 		reachable: true as boolean | null,
 		toast: { show: jest.fn(), dismiss: jest.fn() },
+		/** `useSession().state.status`. */
+		status: "signedIn" as "signedIn" | "signedOut",
+		signOut: jest.fn(async () => undefined),
+		unsynced: 0,
 		/** Client ids: a counter by default; a test may fix one. */
 		nextId: () => `${DEFAULT_ID}${String(++counter).padStart(12, "0")}`,
 	};
@@ -93,8 +97,10 @@ jest.mock("@/auth/session", () => ({
 		api: mockWorld().api,
 		baseUrl: mockWorld().baseUrl,
 		local: mockWorld().local,
+		signOut: mockWorld().signOut,
+		unsyncedCount: async () => mockWorld().unsynced,
 		state: {
-			status: "signedIn",
+			status: mockWorld().status,
 			me: mockWorld().me,
 			offline: false,
 			offlineSince: null,

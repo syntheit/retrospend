@@ -21,6 +21,7 @@ import {
 	sameKdf,
 	secretBin,
 } from "./flow";
+import { type AdoptKeys, handOver, type OpenPorts } from "./open-keys";
 
 /** What the begin route answers: the version, the kdf the proof was made for and the wrapped account key. */
 export type BeginAnswer = {
@@ -69,6 +70,11 @@ export interface RotatePorts extends FlowPorts {
 	commit(body: CommitBody, idempotencyKey: string): Promise<void>;
 	/** A fresh Idempotency-Key for each commit. */
 	newKey(): string;
+	/**
+	 * For a device whose key holder is empty: the keys route and the holder.
+	 * Asked once, after the commit, with the new sign-in secret (a counted try).
+	 */
+	fill?: Pick<OpenPorts, "open"> & { adopt: AdoptKeys };
 }
 
 export type RotateInput = {
@@ -154,6 +160,11 @@ async function rotateOnce(
 			},
 			ports.newKey(),
 		);
+		await handOver(p, ports.fill?.adopt, {
+			userId: input.userId,
+			accountKey,
+			answer: () => ports.fill?.open({ authKey: newAuthKey }),
+		});
 	} finally {
 		bin.wipeAll();
 	}

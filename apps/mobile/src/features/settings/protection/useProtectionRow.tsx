@@ -5,6 +5,7 @@ import { phoneNewKeyCallbacks } from "@/auth/new-key";
 import { useSession } from "@/auth/session";
 import { getPrimitives } from "@/crypto/native";
 import { secureStore } from "@/lib/secure-store";
+import { keyHolderFor } from "@/protection/key-holder";
 import { ListRow, NavEnd } from "@/ui/List";
 import { Skeleton } from "@/ui/Skeleton";
 import { TextAction } from "@/ui/TextAction";
@@ -43,6 +44,7 @@ export function useProtectionRow() {
 							email,
 							userId: meId,
 							session: () => session.current,
+							adopt: keyHolderFor({ baseUrl, userId: meId }).adopt,
 						},
 						{ primitives: getPrimitives, store: secureStore },
 					)
@@ -52,13 +54,17 @@ export function useProtectionRow() {
 	// One set of callbacks for the sheet's life, like the enable sheet's.
 	const newKeyCallbacks = useMemo(
 		() =>
-			api && meId
+			api && baseUrl && meId
 				? phoneNewKeyCallbacks(
-						{ api: api.protection, userId: meId },
+						{
+							api: api.protection,
+							userId: meId,
+							adopt: keyHolderFor({ baseUrl, userId: meId }).adopt,
+						},
 						{ primitives: getPrimitives },
 					)
 				: null,
-		[api, meId],
+		[api, baseUrl, meId],
 	);
 	if (!me || status === "hidden") return { row: null, sheet: null };
 

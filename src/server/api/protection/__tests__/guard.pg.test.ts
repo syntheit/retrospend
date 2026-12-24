@@ -24,6 +24,7 @@ import {
 	apiKeyFor,
 	call,
 	createTestUser,
+	sessionFor,
 	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
@@ -173,6 +174,30 @@ describe("API v1", () => {
 		expect((await call("/me", { headers: { "x-api-key": key } })).status).toBe(
 			200,
 		);
+	});
+
+	it("GET /me says ON or OFF to the web and mobile apps' own sessions, and nothing to an API key or an authorized device", async () => {
+		const read = async (headers: Record<string, string>) => {
+			const res = await call("/me", { headers });
+			expect(res.status).toBe(200);
+			return (await res.json()) as Record<string, unknown>;
+		};
+		for (const state of ["ON", "OFF"] as const) {
+			const { id, cookie } = await account(state);
+			const bearer = async (extra?: { scopes: string; clientId: string }) => ({
+				authorization: `Bearer ${await sessionFor(id, extra)}`,
+			});
+			expect((await read({ cookie })).protection).toBe(state);
+			expect((await read(await bearer())).protection).toBe(state);
+			const device = await read(
+				await bearer({ scopes: "read", clientId: "retrospend-cli" }),
+			);
+			expect(device.principal).toMatchObject({ kind: "device" });
+			expect(device).not.toHaveProperty("protection");
+			const key = await read({ "x-api-key": await apiKeyFor(id, ["read"]) });
+			expect(key.principal).toMatchObject({ kind: "apiKey" });
+			expect(key).not.toHaveProperty("protection");
+		}
 	});
 
 	it("keeps a missing scope a missing_scope, not a protection refusal", async () => {

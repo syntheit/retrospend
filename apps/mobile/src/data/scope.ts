@@ -7,3 +7,7 @@
 export function accountScope(baseUrl: string, meId: string): string {
 	return `${baseUrl}|${meId}`;
 }
+
+/** Whether `scope` is this account's, on whichever server it names. */
+export const scopeIsOf = (scope: string, meId: string): boolean =>
+	scope === accountScope(scope.slice(0, scope.lastIndexOf("|")), meId);

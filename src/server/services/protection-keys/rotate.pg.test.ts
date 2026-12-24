@@ -513,7 +513,7 @@ describe("POST /me/protection/password/begin", () => {
 });
 
 describe("POST /me/protection/password", () => {
-	it("swaps the hash, salt and wrap, bumps the version, ends other sessions and reset links, records and mails", async () => {
+	it("P03: swaps the hash, salt and wrap, bumps the version, ends other sessions and reset links, records and mails", async () => {
 		const u = await passwordUser();
 		const k = await keyed(u.id);
 		const me = await mobile(u.id);

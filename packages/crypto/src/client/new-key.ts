@@ -6,25 +6,23 @@
 // Every key made here is wiped before it returns or throws; what is left is
 // text, and the key text for the person to write down.
 import { fromBase64Url } from "../base64url";
-import { deriveMasterKey, unwrapKey } from "../keys";
 import type { Primitives } from "../primitives";
-import { signInSecret } from "../sign-in-secret";
 import {
-	allowedParams,
 	asKeyFlowError,
-	binMasterSubkeys,
 	checkKeyPair,
 	type FlowPorts,
-	findWrap,
-	type Kdf,
 	KeyFlowError,
 	lookupKdf,
-	readKdf,
-	readSalt,
-	sameKdf,
 	secretBin,
 } from "./flow";
+import {
+	type AdoptKeys,
+	handOver,
+	openPasswordWrap,
+	readOpenAnswer,
+} from "./open-keys";
 import { makeRecoveryKey } from "./recovery-key";
+import { derivePasswordUnlock } from "./secret";
 
 /** What the new recovery key route takes, less the current sign-in secret. */
 export type NewKeyBody = {
@@ -86,34 +84,6 @@ export function makeNewRecoveryKey(
 	}
 }
 
-/** What the keys route answers: the version, the kdf the proof was made for and the wraps (ak-password is the one read). */
-export type OpenAnswer = {
-	version: number;
-	kdf: Kdf;
-	passwordWrap: string;
-	/** base64url: the key pair the account key must open before a new recovery key wraps it. */
-	publicKey: string;
-	privateKeyWrap: string;
-};
-
-/** The keys route's answer from the port, unread until now. Another shape is "unavailable". */
-export function readOpenAnswer(body: unknown): OpenAnswer {
-	const { version, kdf, wraps, publicKey } =
-		typeof body === "object" && body !== null
-			? (body as Record<string, unknown>)
-			: ({} as Record<string, unknown>);
-	const answerKdf = readKdf(kdf);
-	if (!answerKdf || !Number.isInteger(version) || typeof publicKey !== "string")
-		throw new KeyFlowError("unavailable");
-	return {
-		version: version as number,
-		kdf: answerKdf,
-		passwordWrap: findWrap(wraps, "ak-password"),
-		publicKey,
-		privateKeyWrap: findWrap(wraps, "private-key"),
-	};
-}
-
 export interface NewKeyPorts
 	extends Pick<FlowPorts, "primitives" | "paint" | "lookup" | "lookupRoute"> {
 	/**
@@ -122,6 +92,8 @@ export interface NewKeyPorts
 	 * KeyFlowError with the code `classifyRefusal` gives.
 	 */
 	open(body: { authKey: string }): Promise<unknown>;
+	/** The device's key holder, when it has one: it gets the keys this opens. */
+	adopt?: AdoptKeys;
 }
 
 export type NewKeyPasswordInput = {
@@ -151,29 +123,15 @@ export async function prepareNewRecoveryKey(
 	try {
 		const keys = await lookupKdf(ports);
 		if (!keys) throw new KeyFlowError("downgrade");
-		// Everything the server sent is checked before the library loads.
-		const params = allowedParams(keys);
-		const salt = readSalt(keys.salt);
+		const unlock = await derivePasswordUnlock(ports, input.password, keys);
 		const p = await ports.primitives();
 		const bin = secretBin(p);
 		try {
-			await ports.paint?.();
-			const mine = binMasterSubkeys(
-				p,
-				bin,
-				deriveMasterKey(p, input.password, salt, params),
-			);
-			const currentAuthKey = signInSecret(mine.authKey);
-			const opened = readOpenAnswer(
-				await ports.open({ authKey: currentAuthKey }),
-			);
-			// The proof was made for the salt and parameters the first lookup gave:
-			// an answer with others is a key set that changed in between.
-			if (!sameKdf(opened.kdf, keys)) throw new KeyFlowError("conflict");
-			const wrap = fromBase64Url(opened.passwordWrap);
-			if (!wrap) throw new KeyFlowError("malformed");
+			const currentAuthKey = unlock.secret;
+			const answer = await ports.open({ authKey: currentAuthKey });
+			const opened = readOpenAnswer(answer);
 			const accountKey = bin.keep(
-				unwrapKey(p, mine.wrapKey, "ak-password", input.userId, wrap),
+				openPasswordWrap(p, unlock, input.userId, opened),
 			);
 			const privateKeyWrap = fromBase64Url(opened.privateKeyWrap);
 			const publicKey = fromBase64Url(opened.publicKey);
@@ -185,11 +143,17 @@ export async function prepareNewRecoveryKey(
 				publicKey,
 				baseVersion: opened.version,
 			});
+			await handOver(p, ports.adopt, {
+				userId: input.userId,
+				accountKey,
+				answer: () => answer,
+			});
 			return {
 				body: { currentAuthKey, ...made.body },
 				recoveryKeyText: made.recoveryKeyText,
 			};
 		} finally {
+			unlock.wipe();
 			bin.wipeAll();
 		}
 	} catch (error) {

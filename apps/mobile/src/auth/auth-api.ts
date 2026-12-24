@@ -7,6 +7,7 @@
 
 import { expoClient } from "@better-auth/expo/client";
 import { TWO_FACTOR_CODE_LENGTH } from "@retrospend/api-contract";
+import type { PasswordUnlock } from "@retrospend/crypto/client";
 import { createAuthClient } from "better-auth/client";
 import { twoFactorClient } from "better-auth/client/plugins";
 import { serverKey } from "@/lib/origin-key";
@@ -25,6 +26,11 @@ export interface AuthApi {
 	signIn(email: string, password: string): Promise<SignInStep>;
 	/** The 6-digit authenticator code, or a backup code. */
 	verifyCode(code: string): Promise<SignInStep>;
+	/**
+	 * What the password of the sign-in that just finished opens, once, for the
+	 * caller to use and wipe; null for an account without keys.
+	 */
+	takeUnlock(): PasswordUnlock | null;
 	signOut(): Promise<void>;
 	/** Forget the Expo client's cookie and session data on this phone. */
 	clearLocal(): Promise<void>;
@@ -59,6 +65,14 @@ export function createAuthApi(
 		},
 	});
 
+	// Held from the password step until the sign-in is done, which with
+	// two-factor is a second step later. Never past the next attempt.
+	let pending: PasswordUnlock | null = null;
+	const dropPending = () => {
+		pending?.wipe();
+		pending = null;
+	};
+
 	async function step(
 		run: () => Promise<{
 			data: unknown;
@@ -81,17 +95,23 @@ export function createAuthApi(
 
 	return {
 		signIn: async (email, password) => {
+			dropPending();
 			// Prelogin and Argon2id first when the account has protection keys.
 			const result = await resolveSecret({
 				baseUrl,
 				email,
 				password,
 				lookup: preloginLookup(baseUrl, email),
+				keep: (unlock) => {
+					pending = unlock;
+				},
 			});
 			if (!result.ok) return { status: "error", reason: result.reason };
-			return step(() =>
+			const done = await step(() =>
 				client.signIn.email({ email, password: result.secret }),
 			);
+			if (done.status === "error") dropPending();
+			return done;
 		},
 		verifyCode: (code) => {
 			const clean = code.replace(/\s/g, "");
@@ -102,6 +122,11 @@ export function createAuthApi(
 					: client.twoFactor.verifyTotp({ code: clean }),
 			);
 		},
+		takeUnlock() {
+			const unlock = pending;
+			pending = null;
+			return unlock;
+		},
 		async signOut() {
 			try {
 				await client.signOut();
@@ -110,6 +135,7 @@ export function createAuthApi(
 			}
 		},
 		async clearLocal() {
+			dropPending();
 			// The same "empty" value the Expo client writes itself on sign out.
 			await secureStore.setItemAsync(`${storagePrefix}_cookie`, "{}");
 			await secureStore.setItemAsync(`${storagePrefix}_session_data`, "{}");

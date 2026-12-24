@@ -10,6 +10,7 @@ import {
 	rotatePassword,
 } from "@/auth/sign-in-secret";
 import { newClientId } from "@/data/ids";
+import { keyHolderFor } from "@/protection/key-holder";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet } from "@/ui/Sheet";
@@ -109,6 +110,9 @@ export function PasswordSheet({
 				return;
 			}
 			if (keyed) {
+				// The keys stay the same: only an empty holder is filled, since
+				// that costs another counted password try.
+				const holder = keyHolderFor({ baseUrl, userId });
 				const done = await rotatePassword({
 					api: api.protection,
 					baseUrl,
@@ -118,6 +122,7 @@ export function PasswordSheet({
 					next,
 					lookup: keysLookup(api),
 					newKey: newClientId,
+					...(holder.status() !== "ready" && { adopt: holder.adopt }),
 				});
 				if (!done.ok) {
 					const words = rotateRefusal(done.reason);

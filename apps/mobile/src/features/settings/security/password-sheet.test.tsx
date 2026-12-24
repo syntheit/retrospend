@@ -42,6 +42,10 @@ jest.mock("@/auth/sign-in-secret", () => ({
 	isKeyedAccount: (...args: unknown[]) => mockKeyed(...args),
 	rotatePassword: (...args: unknown[]) => mockRotate(...args),
 }));
+const mockHolder = { status: jest.fn(() => "ready"), adopt: jest.fn() };
+jest.mock("@/protection/key-holder", () => ({
+	keyHolderFor: () => mockHolder,
+}));
 jest.mock("@/data/ids", () => ({ newClientId: () => "key-1" }));
 const mockToast = { show: jest.fn(), dismiss: jest.fn() };
 jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
@@ -230,6 +234,15 @@ describe("PasswordSheet", () => {
 			expect(mockToast.show).toHaveBeenCalledWith({
 				message: "Password changed. Your other devices are signed out.",
 			});
+		});
+
+		it("fills a key holder that has no keys, and leaves a full one alone", async () => {
+			mockRotate.mockResolvedValue({ ok: true });
+			mockHolder.status.mockReturnValueOnce("none");
+			await filled().submit();
+			expect(mockRotate.mock.calls[0]?.[0].adopt).toBe(mockHolder.adopt);
+			await filled().submit();
+			expect(mockRotate.mock.calls[1]?.[0]).not.toHaveProperty("adopt");
 		});
 
 		it("keeps a refusal in the sheet in the words for its reason", async () => {

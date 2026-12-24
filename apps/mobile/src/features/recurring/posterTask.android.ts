@@ -1,15 +1,14 @@
-import { createRetrospendClient } from "@retrospend/api-client";
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import { AppState } from "react-native";
+import { createAccountApi } from "@/auth/account-api";
 import { ME_CACHE } from "@/auth/restore";
-import { createTokenStore } from "@/auth/token-store";
 import { createReadCache } from "@/data/cache";
 import { deviceFlagOn } from "@/data/deviceWrites";
-import { newClientId } from "@/data/ids";
 import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
 import { createSqliteStore } from "@/data/sqlite-store";
+import { protectionState } from "@/protection/state";
 import { createEnabledStore } from "@/push/enabled";
 import { type PosterOutcome, type PosterWho, runPosterTask } from "./poster";
 import { postForAccount } from "./posterAccount";
@@ -32,17 +31,13 @@ export const outboxFor = (who: PosterWho) =>
 
 function postFor(who: PosterWho): Promise<PosterOutcome> {
 	return postForAccount(who, {
-		makeClient: () => {
-			const tokens = createTokenStore(who.baseUrl);
-			return createRetrospendClient({
+		makeClient: () =>
+			createAccountApi({
 				baseUrl: who.baseUrl,
-				newIdempotencyKey: newClientId,
-				authHeaders: async (): Promise<Record<string, string>> => {
-					const token = await tokens.get();
-					return token ? { authorization: `Bearer ${token}` } : {};
-				},
-			});
-		},
+				meId: () => who.meId,
+				protection: () =>
+					protectionState.load(accountScope(who.baseUrl, who.meId)),
+			}),
 		makeOutbox: () => outboxFor(who),
 	});
 }

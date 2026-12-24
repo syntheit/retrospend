@@ -43,6 +43,16 @@ const text = new Map(
 const withText = (pattern: RegExp) =>
 	[...text].filter(([, body]) => pattern.test(body)).map(([name]) => name);
 
+describe("one maker of the signed-in API client", () => {
+	it("only account-api.ts makes one; the other two callers run before there is an account", () => {
+		expect(withText(/\bcreateRetrospendClient\b/).sort()).toEqual([
+			"src/auth/account-api.ts",
+			"src/auth/prelogin-lookup.ts",
+			"src/auth/public-api.ts",
+		]);
+	});
+});
+
 describe("one owner of the transport", () => {
 	it("only transport.ts picks API v1; send.ts defines it", () => {
 		expect(withText(/\bapiTransport\b/).sort()).toEqual([

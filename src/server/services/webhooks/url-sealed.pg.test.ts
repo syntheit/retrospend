@@ -50,6 +50,7 @@ import {
 	unsealAll,
 	writeCell,
 } from "~/test/sealed-fixture";
+import { pickDue } from "./pick";
 import { MAX_ATTEMPTS, PER_HOST_ATTEMPTS } from "./schedule";
 import { encryptSecret } from "./secret";
 import {
@@ -59,7 +60,7 @@ import {
 	listWebhookPage,
 	updateWebhook,
 } from "./service";
-import { pickDue, processDueDeliveries, runWebhookWorker } from "./worker";
+import { processDueDeliveries, runWebhookWorker } from "./worker";
 
 const master = vi.hoisted(() => ({ ring: undefined as Keyring | undefined }));
 vi.mock("~/server/crypto/master-key", async (importOriginal) => ({

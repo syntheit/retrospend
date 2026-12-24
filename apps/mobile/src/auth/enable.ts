@@ -6,6 +6,7 @@
 // old, and keeps the keystore record. It throws KeyFlowError and nothing else.
 import type { RetrospendClient } from "@retrospend/api-client";
 import {
+	type AdoptKeys,
 	createEnableCallbacks,
 	type EnableCallbacks,
 	type EnablePorts,
@@ -17,6 +18,7 @@ import { paintFrames } from "./paint";
 import {
 	callWithTimeout,
 	keyedRecord,
+	openPort,
 	type SecretDeps,
 	withTimeout,
 } from "./sign-in-secret";
@@ -37,6 +39,8 @@ export type PhoneEnableInput = {
 	session: () => SignInAgain;
 	/** A fresh Idempotency-Key for each draft. */
 	newKey?: () => string;
+	/** The phone's key holder: it gets the keys once the server read them back. */
+	adopt?: AdoptKeys;
 };
 
 export type PhoneEnableDeps = Pick<SecretDeps, "primitives" | "store"> & {
@@ -83,7 +87,8 @@ function ports(input: PhoneEnableInput, deps: PhoneEnableDeps): EnablePorts {
 				input.api.enable(body, { ...o, context: { idempotencyKey } }),
 			);
 		},
-		open: (body) => callWithTimeout((o) => input.api.openKeys(body, o)),
+		...openPort(input.api),
+		adopt: input.adopt,
 		signIn: (password) =>
 			timedStep(() => input.session().signIn(input.email, password)),
 		verifyCode: (code) => timedStep(() => input.session().verifyCode(code)),

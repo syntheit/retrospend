@@ -4,7 +4,7 @@ import {
 	type AudienceEvent,
 	copyToOtherParties,
 } from "~/server/services/events/audience";
-import { unprotectedAmong } from "~/server/services/protection/now";
+import { unprotectedAmong } from "~/server/services/protection/unprotected";
 import type { Prisma } from "~prisma";
 
 /**
