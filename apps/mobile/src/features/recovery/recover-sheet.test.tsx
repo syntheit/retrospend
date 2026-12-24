@@ -178,7 +178,7 @@ describe("RecoverSheet, the new password", () => {
 		const tree = await show();
 		await toPassword(tree);
 		expect(disabled(tree, "Set password")).toBe(true);
-		fillPasswords(tree, "short", "short");
+		fillPasswords(tree, "Abcdefghij123", "Abcdefghij123");
 		expect(disabled(tree, "Set password")).toBe(true);
 		fillPasswords(tree, PASSWORD, "Battery staple 3");
 		expect(disabled(tree, "Set password")).toBe(true);

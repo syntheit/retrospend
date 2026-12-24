@@ -213,7 +213,9 @@ describe("phone enable", () => {
 
 	it("makes no keys for a password under 14 characters", async () => {
 		const r = rig();
-		expect(await code(r.made.makeKeys("Abcdefghij123"))).toBe("failed");
+		await expect(r.made.makeKeys("Abcdefghij123")).rejects.toMatchObject({
+			code: "failed",
+		});
 		const draft = await r.made.makeKeys("Abcdefghij1234");
 		draft.wipe();
 	});
