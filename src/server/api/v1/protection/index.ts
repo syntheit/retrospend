@@ -53,10 +53,12 @@ export const protectionRouter = {
 	),
 	turnOn: p.turnOn.handler(
 		serve(({ context, input }) =>
-			protection.turnOn(
-				signedIn(context),
-				input,
-				context.headers.get(IDEMPOTENCY_HEADER) ?? "",
+			withTries(context, () =>
+				protection.turnOn(
+					signedIn(context),
+					input,
+					context.headers.get(IDEMPOTENCY_HEADER) ?? "",
+				),
 			),
 		),
 	),
@@ -69,6 +71,8 @@ export const protectionRouter = {
 		serve(({ context }) => protection.dropStagedRows(signedIn(context))),
 	),
 	turnOff: p.turnOff.handler(
-		serve(({ context, input }) => protection.turnOff(signedIn(context), input)),
+		serve(({ context, input }) =>
+			withTries(context, () => protection.turnOff(signedIn(context), input)),
+		),
 	),
 };

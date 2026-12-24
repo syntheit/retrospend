@@ -5,9 +5,13 @@
 import type { VaultHead } from "@retrospend/api-contract";
 import { db } from "~/server/db";
 import { isSerializationFailure } from "~/server/db-contention";
-import { userTransaction } from "~/server/db-tx";
+import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { Prisma } from "~prisma";
 import { primitives } from "../protection-keys/recovery-digest";
+import {
+	proveSignInSecret,
+	requireSameSecret,
+} from "../protection-keys/release";
 import { ProtectionSwitchError } from "./errors";
 
 type Tx = Prisma.TransactionClient;
@@ -17,23 +21,38 @@ export const COMMIT_TIMEOUT_MS = 120_000;
 const TRIES = 3;
 
 /**
- * Runs a commit, whole, again when it lost a deadlock: it locks many rows that
+ * Runs a commit for a caller who proved the sign-in secret, the way keys/open
+ * asks for it: a stolen session must not be able to delete the plain rows, or
+ * the vault. The proof is checked before the transaction, because hashing is
+ * slow, and the credential is locked first inside it.
+ *
+ * The transaction runs, whole, again when it lost a deadlock: it locks many rows that
  * other writers hold in their own order. READ COMMITTED on purpose: each
  * statement after the user row's lock must see what the writers it waited for
  * committed, where a snapshot would show the rows as they were.
  */
 export async function runCommit<T>(
 	userId: string,
+	proof: { authKey: string; sessionId: string },
 	work: (tx: Tx) => Promise<T>,
 ): Promise<T> {
+	const checked = await proveSignInSecret(userId, proof);
 	// Loaded before the transaction: nothing slow runs under the locks for the first time.
 	await primitives();
 	for (let attempt = 1; ; attempt++) {
 		try {
-			return await userTransaction(db, userId, work, {
-				timeout: COMMIT_TIMEOUT_MS,
-				isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-			});
+			return await userTransaction(
+				db,
+				userId,
+				async (tx) => {
+					await withOwnerRole(tx, () => requireSameSecret(tx, userId, checked));
+					return work(tx);
+				},
+				{
+					timeout: COMMIT_TIMEOUT_MS,
+					isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+				},
+			);
 		} catch (error) {
 			if (attempt >= TRIES || !isSerializationFailure(error)) throw error;
 		}
@@ -46,12 +65,16 @@ export async function runCommit<T>(
  * for each writer that already passed it, and every later one waits for the
  * commit. Staging a row holds it as a writer does (`SHARE`). Refuses unless the
  * account is in state `from`.
+ *
+ * NO KEY UPDATE and not UPDATE: it stops a share lock all the same, but not the
+ * key share a foreign key takes, so another person's shared write, which stores
+ * an event or a notice for this account, does not wait for the commit.
  */
 export async function lockUser(
 	tx: Tx,
 	userId: string,
 	from: "ON" | "OFF",
-	strength: "UPDATE" | "SHARE" = "UPDATE",
+	strength: "NO KEY UPDATE" | "SHARE" = "NO KEY UPDATE",
 ): Promise<void> {
 	const [user] = await tx.$queryRaw<{ state: string }[]>`
 		SELECT "protectionState"::text AS "state" FROM "user"
@@ -70,10 +93,8 @@ export async function lockVault(
 	userId: string,
 	head: VaultHead,
 ): Promise<void> {
-	const keys = await tx.$queryRaw<{ one: number }[]>`
-		SELECT 1 AS "one" FROM "protection_key_set"
-		WHERE "userId" = ${userId} FOR UPDATE`;
-	if (keys.length === 0) throw new ProtectionSwitchError("keys_missing");
+	await tx.$executeRaw`
+		SELECT 1 FROM "protection_key_set" WHERE "userId" = ${userId} FOR UPDATE`;
 	const found = await tx.$queryRaw<{ one: number }[]>`
 		SELECT 1 AS "one" FROM "vault_record"
 		WHERE "userId" = ${userId} AND "id" = ${head.id}

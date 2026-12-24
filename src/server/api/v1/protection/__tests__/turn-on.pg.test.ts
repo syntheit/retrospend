@@ -160,7 +160,7 @@ describe("turning protection on for a full account", () => {
 		await upload(phone, await exportAll(phone));
 		const rows = await openVault(phone);
 		answer = await expectBody(
-			await turnOn(phone, await digest(rows), key),
+			await turnOn(phone, await digest(rows), { key }),
 			contract.protection.turnOn,
 		);
 	}, 180_000);
@@ -271,10 +271,10 @@ describe("turning protection on for a full account", () => {
 	});
 
 	it("answers a retry of the same request again, and refuses a new one", async () => {
-		const again = await turnOn(phone, "A".repeat(43), key);
+		const again = await turnOn(phone, "A".repeat(43), { key });
 		expect(again.status).toBe(422);
 		const rows = await openVault(phone);
-		const replay = await turnOn(phone, await digest(rows), key);
+		const replay = await turnOn(phone, await digest(rows), { key });
 		expect(replay.headers.get("idempotent-replayed")).toBe("true");
 		expect(await replay.json()).toEqual(answer);
 		await expectProblem(
@@ -293,6 +293,118 @@ describe("turning protection on for a full account", () => {
 		);
 	});
 });
+
+describe("P40: the shared history", () => {
+	it("P40: loses the person's own category and envelope ids, whoever wrote the entry, and nothing else", async () => {
+		const s = await small();
+		const { user: bob } = await createTestUser();
+		const bobs = await fixtureDb.category.create({
+			data: { userId: bob.id, name: "Bob's", color: "blue" },
+		});
+		const share = (userId: string, categoryId: string) => ({
+			participantType: "user",
+			participantId: userId,
+			shareAmount: "5",
+			categoryId,
+			categorySource: "USER",
+		});
+		const bare = (userId: string) => ({
+			participantType: "user",
+			participantId: userId,
+			shareAmount: "5",
+		});
+		const mine = s.category.id;
+		// [who wrote it, what it held, what it must hold after]
+		const cases: [string, object, object][] = [
+			[
+				s.userId,
+				{
+					description: "Dinner",
+					categoryId: mine,
+					splitParticipants: [share(s.userId, mine), share(bob.id, bobs.id)],
+				},
+				{
+					description: "Dinner",
+					splitParticipants: [bare(s.userId), share(bob.id, bobs.id)],
+				},
+			],
+			[
+				bob.id,
+				{
+					categoryId: bobs.id,
+					splitParticipants: [share(s.userId, mine), share(bob.id, bobs.id)],
+				},
+				{
+					categoryId: bobs.id,
+					splitParticipants: [bare(s.userId), share(bob.id, bobs.id)],
+				},
+			],
+			[
+				s.userId,
+				{
+					categoryId: { old: "deleted-since", new: null },
+					notes: { old: "a", new: "b" },
+				},
+				{ notes: { old: "a", new: "b" } },
+			],
+			[
+				s.userId,
+				{ envelopeId: "archived-since", amountMinor: 750 },
+				{ amountMinor: 750 },
+			],
+			// Not the person's: Bob's own, and one of Bob's nobody can place.
+			[s.userId, { categoryId: bobs.id }, { categoryId: bobs.id }],
+			[bob.id, { categoryId: "gone-too" }, { categoryId: "gone-too" }],
+			// What a payment's undo compares with the stored row.
+			[
+				s.userId,
+				{ previous: { rows: [{ id: "r1", forgiveEnvelopeId: null }] } },
+				{ previous: { rows: [{ id: "r1", forgiveEnvelopeId: null }] } },
+			],
+		];
+		const ids: string[] = [];
+		for (const [actorId, changes] of cases)
+			ids.push(
+				(
+					await adminDb.auditLogEntry.create({
+						data: {
+							actorType: "user",
+							actorId,
+							action: "EDITED",
+							targetType: "SHARED_TRANSACTION",
+							targetId: randomUUID(),
+							changes,
+						},
+						select: { id: true },
+					})
+				).id,
+			);
+		expect((await turnOn(s.phone, s.sealed)).status).toBe(200);
+		for (const [i, [, , after]] of cases.entries())
+			expect(
+				(
+					await adminDb.auditLogEntry.findUnique({
+						where: { id: ids[i] },
+						select: { changes: true },
+					})
+				)?.changes,
+				`entry ${i}`,
+			).toEqual(after);
+	});
+});
+
+/** Resolves once `count` other backends of this database wait for a lock. */
+async function waiting(count: number) {
+	const deadline = Date.now() + 10_000;
+	while (Date.now() < deadline) {
+		const [row] = await adminDb.$queryRaw<{ n: number }[]>`
+			SELECT count(*)::int AS n FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+		if ((row?.n ?? 0) >= count) return;
+		await new Promise((r) => setTimeout(r, 25));
+	}
+	throw new Error(`fewer than ${count} backends wait for a lock`);
+}
 
 /** A small account with keys, a category, an expense and a sealed copy of both. */
 async function small() {
@@ -354,10 +466,59 @@ describe("P36: the recovery key", () => {
 		});
 		await expectProblem(
 			await turnOn(bare.phone, bare.sealed),
-			409,
-			"protection_keys_missing",
+			404,
+			"not_found",
 		);
 		await untouched(bare.userId);
+	});
+});
+
+describe("the sign-in secret", () => {
+	const WRONG = "A".repeat(43);
+
+	it("P36: refuses a wrong one as keys/open does, and counts the try with it", async () => {
+		const s = await small();
+		await expectProblem(
+			await turnOn(s.phone, s.sealed, { authKey: WRONG }),
+			400,
+			"wrong_password",
+		);
+		for (let i = 0; i < 4; i++)
+			await expectProblem(
+				await call("/me/protection/keys/open", {
+					method: "POST",
+					headers: s.phone.headers,
+					body: { authKey: WRONG },
+				}),
+				400,
+				"wrong_password",
+			);
+		// Five tries are spent between the two routes: the right one is not read.
+		const spent = await turnOn(s.phone, s.sealed, { keepTries: true });
+		expect(spent.headers.get("retry-after")).not.toBeNull();
+		await expectProblem(spent, 429, "rate_limited");
+		await untouched(s.userId);
+	});
+
+	it("P36: refuses when the password changed between the check and the commit", async () => {
+		const s = await small();
+		const other = new Client({ connectionString: process.env.DATABASE_URL });
+		await other.connect();
+		try {
+			await other.query("BEGIN");
+			await other.query(
+				`UPDATE "account" SET "password" = 'another' WHERE "userId" = $1`,
+				[s.userId],
+			);
+			// The check reads the old hash; the commit waits for the change.
+			const answer = turnOn(s.phone, s.sealed);
+			await waiting(1);
+			await other.query("COMMIT");
+			await expectProblem(await answer, 409, "conflict");
+		} finally {
+			await other.end();
+		}
+		await untouched(s.userId);
 	});
 });
 
@@ -476,19 +637,6 @@ describe("P38: a write in flight", () => {
 		await writer.end();
 	});
 
-	/** Resolves once `count` other backends of this database wait for a lock. */
-	async function waiting(count: number) {
-		const deadline = Date.now() + 10_000;
-		while (Date.now() < deadline) {
-			const [row] = await adminDb.$queryRaw<{ n: number }[]>`
-				SELECT count(*)::int AS n FROM pg_stat_activity
-				WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-			if ((row?.n ?? 0) >= count) return;
-			await new Promise((r) => setTimeout(r, 25));
-		}
-		throw new Error(`fewer than ${count} backends wait for a lock`);
-	}
-
 	const inFlight: Record<
 		string,
 		(s: Awaited<ReturnType<typeof small>>) => [string, unknown[]]
@@ -579,6 +727,43 @@ describe("P38: a write in flight", () => {
 			await adminDb.needsYouSnooze.count({ where: { userId: s.userId } }),
 		).toBe(0);
 	}, 30_000);
+
+	it("does not keep another person's shared write waiting: an event for the account goes in", async () => {
+		const s = await small();
+		const job = await fixtureDb.exportJob.create({
+			data: {
+				userId: s.userId,
+				kind: "x",
+				params: {},
+				timeZone: "UTC",
+				expiresAt: new Date(Date.now() + 60_000),
+			},
+			select: { id: true },
+		});
+		await writer.query("BEGIN");
+		await writer.query(
+			`SELECT 1 FROM "export_job" WHERE "id" = $1 FOR UPDATE`,
+			[job.id],
+		);
+		const answer = turnOn(s.phone, s.sealed);
+		await waiting(1);
+		// The commit holds all its locks here. Its foreign key reads the user row.
+		await adminDb.$transaction(async (tx) => {
+			await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
+			await tx.apiEvent.create({
+				data: {
+					userId: s.userId,
+					actorUserId: "somebody-else",
+					type: "shared_expense.updated",
+					payload: { ids: {}, amounts: [], truncated: false },
+					sourceEventId: randomUUID(),
+				},
+				select: { id: true },
+			});
+		});
+		await writer.query("COMMIT");
+		expect((await answer).status).toBe(200);
+	});
 
 	it("P25: a writer whose snapshot is older than the commit cannot store a row after it", async () => {
 		const s = await small();

@@ -24,6 +24,7 @@ import { Prisma } from "~prisma";
 import { keptUndoFiles } from "../entry/undo-stash";
 import { deleteHiddenEvents } from "../events/feed";
 import { endSessions } from "../protection-keys/password-writes";
+import { clearAuditIds } from "./audit-ids";
 import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
@@ -147,8 +148,9 @@ export async function turnProtectionOn(input: {
 	idempotencyKey: string;
 	body: TurnProtectionOn;
 }): Promise<{ signedOut: number }> {
-	const { userId, body } = input;
-	const done = await runCommit(userId, async (tx) => {
+	const { userId, sessionId, body } = input;
+	const proof = { authKey: body.authKey, sessionId };
+	const done = await runCommit(userId, proof, async (tx) => {
 		const { owner, held } = await withOwnerRole(tx, async () => {
 			await lockUser(tx, userId, "OFF");
 			await lockVault(tx, userId, body.head);
@@ -168,11 +170,12 @@ export async function turnProtectionOn(input: {
 
 		return withOwnerRole(tx, async () => {
 			const files = await iconFiles(tx, userId);
+			await clearAuditIds(tx, owner);
 			await clearLinks(tx, records);
 			await deleteRows(tx, owner);
 			await deleteCopies(tx, userId, input.idempotencyKey);
 			const signedOut = await endSessions(tx, userId, {
-				keep: input.sessionId,
+				keep: sessionId,
 			});
 			await tx.user.update({
 				where: { id: userId },
