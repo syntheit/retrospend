@@ -4,8 +4,7 @@
  * a failure takes the same way out: the server's problem body and status.
  */
 
-import { toORPCError } from "@orpc/client";
-import { call, type Router } from "@orpc/server";
+import { call, ORPCError, type Router } from "@orpc/server";
 import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
@@ -67,17 +66,21 @@ async function outcomeOf(given: HandlerCall): Promise<Outcome> {
 			ok: true,
 			value: value === undefined ? value : JSON.parse(JSON.stringify(value)),
 		};
-	} catch (thrown) {
-		const error = toORPCError(thrown);
-		const body = encodeProblem(error);
-		// The body hides what went wrong inside; the kind of error helps, its text may hold a title.
+	} catch (error) {
+		// Anything else is `internal`, as the API answers it. The words stay here:
+		// they may hold a title.
+		const known =
+			error instanceof ORPCError
+				? (error as ORPCError<string, unknown>)
+				: problem("internal");
+		const body = encodeProblem(known);
 		if (body.code === "internal")
-			console.warn(
-				`[device server] ${given.route.join(".")}: ${(thrown as Error)?.name}`,
-			);
+			console.warn(`[device server] ${given.route.join(".")}`, {
+				error: error instanceof Error ? error.name : typeof error,
+			});
 		return {
 			ok: false,
-			error: { code: body.code, status: error.status, data: body },
+			error: { code: body.code, status: known.status, data: body },
 		};
 	}
 }

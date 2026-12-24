@@ -272,6 +272,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state", "transport-for"],
 		why: "Asks the state owner (askProtection) before every run and posts only for an account known to be unprotected; runPoster flushes through transportFor.",
 	},
+	"apps/mobile/src/auth/account-api.ts": {
+		tags: ["protection-state"],
+		why: "Asks the state before every request: a protected account's personal routes go to the phone's own store, and one the phone was never told about is asked first.",
+	},
+	"apps/mobile/src/data/useDeviceEngine.ts": {
+		tags: ["protection-state"],
+		why: "Starts the old device engine, its comparisons and the poster only for an account known to be unprotected.",
+	},
 	"apps/mobile/src/protection/state.ts": {
 		tags: ["protection-state"],
 		why: "The phone's one owner of the state: learns it from GET /me, keeps ON until turnedOff.",

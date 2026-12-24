@@ -591,9 +591,6 @@ importers:
 
   packages/device-server:
     dependencies:
-      '@orpc/client':
-        specifier: 1.15.7
-        version: 1.15.7
       '@retrospend/api-client':
         specifier: workspace:*
         version: link:../api-client

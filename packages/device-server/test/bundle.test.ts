@@ -284,6 +284,8 @@ describe("a run", () => {
 			error: { code: "internal", status: 500 },
 		});
 		expect(JSON.stringify([outcome, warn.mock.calls])).not.toContain("Bread");
-		expect(warn).toHaveBeenCalledWith("[device server] expenses.list: Error");
+		expect(warn).toHaveBeenCalledWith("[device server] expenses.list", {
+			error: "Error",
+		});
 	});
 });

@@ -16,7 +16,6 @@
 		"build": "tsx build.ts"
 	},
 	"dependencies": {
-		"@orpc/client": "1.15.7",
 		"@retrospend/api-client": "workspace:*",
 		"@retrospend/api-contract": "workspace:*",
 		"@retrospend/crypto": "workspace:*",

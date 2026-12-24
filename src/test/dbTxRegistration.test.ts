@@ -16,6 +16,8 @@ const REGISTER_CLIENT: Record<string, string> = {
 	"src/server/db-tx.ts": "defines it",
 	"src/server/db-core.ts":
 		"registers the global and scoped clients it builds on the sealing extension",
+	"packages/device-server/src/stubs/db.ts":
+		"the phone's bundle: registers the in-memory database of the run in progress, whose rows are open text",
 	"src/server/db-tx.test.ts": "registers fake clients to unit-test the guard",
 	"src/server/services/__tests__/category-name-index.pg.test.ts":
 		"wraps a real test client to force an index race through userTransaction",
