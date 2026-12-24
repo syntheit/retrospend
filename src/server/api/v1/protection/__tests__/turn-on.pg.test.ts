@@ -634,6 +634,7 @@ async function untouched(userId: string, expenses = 1) {
 	expect(await adminDb.expense.count({ where: { userId } })).toBe(expenses);
 }
 
+// Not labeled P36: the server knows that a recovery key exists, not that the person confirmed it.
 describe("the recovery key", () => {
 	it("refuses an account with no keys, or keys without a recovery wrap or proof", async () => {
 		const s = await small();

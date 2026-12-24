@@ -6,7 +6,15 @@
  *
  * P41: every row comes back. P53: so does every link from a shared cost to the
  * person's own categories and envelopes, also where no route would let them
- * file it today.
+ * file it today. The known exceptions, all of them:
+ * - an uploaded account picture is encoded again and gets a new path;
+ * - a favorite whose public rate is gone is left out (turn-off.pg.test.ts);
+ * - the history of shared costs loses the ids of the person's categories and
+ *   envelopes for good (services/protection/audit-ids.ts);
+ * - somebody else's expense in no project, filed under a category of the
+ *   person's who is no longer on its split, loses that category: they cannot
+ *   read the expense, so it is neither sealed nor recorded. No figure of theirs
+ *   counts it, but it has no category if they are added again.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -625,5 +633,47 @@ describe("P41: the budget of someone who is a viewer now", () => {
 		await stage(phone, rows);
 		expect((await turnOff(phone, rows)).status).toBe(200);
 		expect(await month()).toEqual(before);
+	});
+});
+
+describe("the link that does not come back", () => {
+	it("is of an expense the person can no longer read: not sealed, not recorded, and without its category after", async () => {
+		const { ledger } = await fullAccount(80);
+		const { userId, bobId, categoryIds } = ledger;
+		const { id } = await fixtureDb.sharedTransaction.create({
+			data: {
+				description: "Bob's alone now",
+				amount: 10,
+				currency: "ARS",
+				date: new Date("2026-10-01T12:00:00Z"),
+				categoryId: categoryIds[0],
+				paidByType: "user",
+				paidById: bobId,
+				createdByType: "user",
+				createdById: bobId,
+				splitParticipants: {
+					create: {
+						participantType: "user",
+						participantId: bobId,
+						shareAmount: 10,
+					},
+				},
+			},
+			select: { id: true },
+		});
+		await addKeys(userId);
+		const phone = await newPhone(userId);
+		const rows = await protect(phone);
+		expect(rows.some((r) => r.row.id === id)).toBe(false);
+		expect(
+			await adminDb.protectionSharedLink.count({ where: { rowId: id } }),
+		).toBe(0);
+		await stage(phone, rows);
+		expect((await turnOff(phone, rows)).status).toBe(200);
+		const after = await adminDb.sharedTransaction.findUniqueOrThrow({
+			where: { id },
+			select: { categoryId: true },
+		});
+		expect(after.categoryId).toBeNull();
 	});
 });
