@@ -66,6 +66,7 @@ export {
 	SYMMETRIC_ROLES,
 	SYMMETRIC_WRAP_BYTES,
 	type SymmetricRole,
+	setSumKey,
 	unwrapKey,
 	WRAP_BINDING_BYTES,
 	WRAP_HEADER_BYTES,
@@ -99,6 +100,7 @@ export {
 	wipe,
 } from "./primitives";
 export { rowPrint, rowsDigest } from "./row-digest";
+export { addSums, EMPTY_SUM, recordTerm, subtractSums } from "./set-sum";
 export {
 	isSignInSecret,
 	SIGN_IN_SECRET_LENGTH,
