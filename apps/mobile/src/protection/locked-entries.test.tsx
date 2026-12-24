@@ -356,6 +356,17 @@ it("P44: no module calls a locked route, or opens a door to one, without an entr
 	expect(found.filter((f) => !listed.has(f))).toEqual([]);
 });
 
+it("says why on the Send feedback row of Settings itself, not only on the switch under it", async () => {
+	const row = (tree: Tree) =>
+		tree.root.findAll((n) => n.props.title === "Send feedback")[0]?.props;
+	await signIn("ON");
+	const locked = row(await show(Settings));
+	expect([locked?.sub, locked?.onPress]).toEqual([REASON, undefined]);
+	await signIn("OFF");
+	const open = row(await show(Settings));
+	expect([open?.sub, typeof open?.onPress]).toEqual([undefined, "function"]);
+});
+
 it("shows error reports off and disabled while protected, and keeps the choice", async () => {
 	const state = (tree: Tree) =>
 		tree.root.findAll((n) => n.props.accessibilityLabel === "switch")[0]?.props;

@@ -344,6 +344,28 @@ describe("turning off", () => {
 		expect(turnOff).not.toHaveBeenCalled();
 	});
 
+	it("says nothing of a check that fails after Cancel on the screen opened again", async () => {
+		let fail!: (e: Error) => void;
+		mockUnlock.mockReturnValueOnce(
+			new Promise<void>((_, reject) => {
+				fail = reject;
+			}),
+		);
+		const tree = await open("off");
+		type(tree, "Password", "wrong horse");
+		await press(tree, "Turn off");
+		await press(tree, "Cancel");
+		await act(async () => {
+			protectionRun.show(scope, "off");
+		});
+		await act(async () => fail(new Error("wrong")));
+		expect(words(tree)).not.toContain("Couldn't finish");
+		type(tree, "Password", "right horse");
+		expect(button(tree, "Turn off")?.props.accessibilityState).toEqual({
+			disabled: false,
+		});
+	});
+
 	it("starts nothing when the screen is gone while the keys are opening", async () => {
 		await openingWhile((tree) => act(async () => tree.unmount()));
 		expect(turnOff).not.toHaveBeenCalled();
