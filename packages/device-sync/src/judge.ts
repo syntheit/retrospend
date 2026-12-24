@@ -34,16 +34,29 @@ export function createJudge(core: Core) {
 			wires,
 			(wire) => openWire(p, keys(), wire),
 			isLast && whole ? ids : null,
-			{
-				id: idOfHead(),
-				mark: log.vault()?.mark ?? 0,
-				wroteBy: (payload) => {
-					const phones = payload.phones as Payload | undefined;
-					return log.batches.get(String(phones?.[log.phone()]))?.wrote;
-				},
-				print: core.print,
-			},
+			{ id: idOfHead(), mark: log.vault()?.mark ?? 0 },
 		);
+
+	/**
+	 * The head names an upload of this phone that is not settled yet: a record
+	 * under a version that upload wrote holds what it wrote. Any other content is
+	 * not from this vault. Only once the pull is whole, as a head seen in an
+	 * earlier one may be from before a restore.
+	 */
+	function refuseForeign({ changed, given, replaced }: Merged): void {
+		const phones = given?.payload.phones as Payload | undefined;
+		const batch = log.batches.get(String(phones?.[log.phone()]));
+		for (const [id, mine] of Object.entries(batch?.wrote ?? {})) {
+			// Of a first pull it may have come with an earlier page.
+			const now = changed.get(id) ?? held.records.get(id);
+			if (!now?.p || now.bad || now.s !== mine.version) continue;
+			if (core.print(now.p) === mine.print) continue;
+			const before = held.feed().complete ? held.records.get(id) : undefined;
+			const { v, p: had } = before ?? { v: 0, p: null };
+			changed.set(id, { v, p: had, s: now.s, bad: "altered" });
+			replaced.delete(id);
+		}
+	}
 	/** The held records as they will be. */
 	function* after({ changed }: Merged): Generator<[string, Held]> {
 		for (const [id, record] of held.records)
@@ -133,6 +146,7 @@ export function createJudge(core: Core) {
 	return {
 		isBehind,
 		merge,
+		refuseForeign,
 		judge,
 		wentBack,
 		accused,

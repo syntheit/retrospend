@@ -205,12 +205,7 @@ async function vaultNow(
 		wires,
 		(wire) => openWire(host.crypto, keys(), wire),
 		ids,
-		{
-			id: headId(host.crypto, keys()),
-			mark: 0,
-			wroteBy: () => undefined,
-			print: () => "",
-		},
+		{ id: headId(host.crypto, keys()), mark: 0 },
 	);
 	const found = new Map<string, Held>();
 	for (const [id, record] of changed) if (record) found.set(id, record);

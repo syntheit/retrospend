@@ -48,6 +48,7 @@ const ACCUSES: readonly Kind[] = [
 	"missing",
 	"withheld",
 	"dropped",
+	"held",
 ];
 /** What a round came to beyond its checks; each is counted and explained. */
 export interface Tally {

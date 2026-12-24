@@ -324,6 +324,55 @@ export function doubtSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 	});
 
+	it("a first pull after a cleared cache that goes on with nothing new is not taken for another period", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await buy(w, a, "Taxi");
+		let calls = 0;
+		a.faults.changes = async (q) => {
+			if (++calls === 2) throw new Error("offline");
+			const page = await w.vault.changes(q);
+			// The head is still held back, and later nothing else comes.
+			return calls === 1
+				? { ...page, records: page.records.slice(0, 1), hasMore: true }
+				: { ...page, records: [], hasMore: false };
+		};
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		const next = await a.sync();
+		expect(next).toMatchObject({ status: "syncing", issues: 0 });
+		expect(next.otherPeriod).toBeUndefined();
+		a.faults.changes = undefined;
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
+	});
+
+	it("a head seen before a restore says nothing of the records after it", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		ok(await a.do("expenses.update", lunch(w, "Mine")));
+		losesAnswer(w, a);
+		await a.sync();
+		// The first pull after a cleared cache gets as far as the head.
+		const head = (await w.pulled()).filter((r) => r.id === headId(p, w.keys));
+		let calls = 0;
+		a.faults.changes = async (q) => {
+			if (++calls === 2) throw new Error("offline");
+			return { ...(await w.vault.changes(q)), records: head, hasMore: true };
+		};
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		a.faults.changes = undefined;
+		await w.restore(backup);
+		ok(await b.do("expenses.update", lunch(w, "Theirs")));
+		await b.sync();
+		await a.sync();
+		expect(await kinds(a)).toEqual(["overwritten"]);
+		await a.sync();
+		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
+	});
+
 	it("keeping a lost record writes nothing over a head this phone cannot read", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);

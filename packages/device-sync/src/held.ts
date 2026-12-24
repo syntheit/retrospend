@@ -88,11 +88,6 @@ export interface HeadFacts {
 	id: string;
 	/** The highest version seen, which outlives the cache. */
 	mark: number;
-	/** What the upload of this phone that a head names wrote. */
-	wroteBy(
-		head: Payload,
-	): Record<string, { version: number; print: string }> | undefined;
-	print(payload: Payload): string;
 }
 
 export type HeldRecords = Awaited<ReturnType<typeof openHeld>>;
@@ -176,26 +171,12 @@ export async function openHeld(cache: CacheStore) {
 		for (const [{ id, version }, content] of opened)
 			if (id === head.id && "payload" in content)
 				given = { version, payload: content.payload };
-		const wrote = (given && head.wroteBy(given.payload)) ?? {};
 		for (const [{ id, version }, content] of opened) {
 			let before = changed.get(id) ?? records.get(id);
 			if (!before && id === head.id && head.mark > 0)
 				before = { v: head.mark, s: 0, p: null };
-			let after = take(before, version, content);
-			// The head says this phone wrote that version, and it wrote another one.
-			const mine = wrote[id];
-			if (
-				"payload" in content &&
-				mine?.version === version &&
-				mine.print !== head.print(content.payload)
-			)
-				after = {
-					v: before?.v ?? 0,
-					p: before?.p ?? null,
-					s: version,
-					bad: "altered",
-				};
-			else if (before?.p && after.p !== before.p) replaced.set(id, before.p);
+			const after = take(before, version, content);
+			if (before?.p && after.p !== before.p) replaced.set(id, before.p);
 			changed.set(id, after);
 		}
 		for (const [id, { bad: _bad, theirs: _theirs, ...held }] of seen

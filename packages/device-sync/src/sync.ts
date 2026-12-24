@@ -213,7 +213,10 @@ export function createSync(core: Core) {
 		doubts.restored ||= pages.restored;
 		if (isBehind(pages)) return again(false);
 		const merged = merge(pages, true);
-		const isOther = isOtherPeriod(log.vault(), merged.given?.payload);
+		judging.refuseForeign(merged);
+		// Without a head yet there is nothing to tell a period by.
+		const { given } = merged;
+		const isOther = !!given && isOtherPeriod(log.vault(), given.payload);
 		await markOther(isOther);
 		if (isOther) {
 			// Of a first pull some pages are stored already: they are not ours.
