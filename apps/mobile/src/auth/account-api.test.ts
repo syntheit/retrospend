@@ -77,6 +77,7 @@ function openStore(owner = scope) {
 			set: async () => undefined,
 			delete: async () => undefined,
 		},
+		report: async () => undefined,
 		onChange: () => () => undefined,
 	};
 	localStore.open(owner, store);

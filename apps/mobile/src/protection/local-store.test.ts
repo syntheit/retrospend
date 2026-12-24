@@ -13,6 +13,7 @@ function fakeStore() {
 			set: async () => undefined,
 			delete: async () => undefined,
 		},
+		report: async () => undefined,
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
