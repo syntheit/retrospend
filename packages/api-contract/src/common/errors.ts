@@ -69,6 +69,7 @@ export const PROBLEM_STATUS = {
 	payload_too_large: 413,
 	idempotency_in_progress: 409,
 	idempotency_replay_unavailable: 409,
+	idempotency_key_unknown: 404,
 	idempotency_key_reused: 422,
 	missing_rate: 422,
 	overpay: 422,

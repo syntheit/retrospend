@@ -9,6 +9,7 @@ import {
 	isWriteMethod,
 	PROBLEM_CONTENT_TYPE,
 	type Problem,
+	REPLAY_ONLY_HEADER,
 } from "@retrospend/api-contract";
 
 /**
@@ -20,6 +21,8 @@ import {
  */
 export type CallContext = {
 	idempotencyKey?: string;
+	/** Only asks what the server answered to this key: the write never runs. */
+	replayOnly?: true;
 	/**
 	 * Called with the server's own `Date` header of the answer (an HTTP date),
 	 * so a caller can read the server's clock instead of the phone's.
@@ -120,6 +123,7 @@ export function createRetrospendClient(
 			return {
 				...(await options.authHeaders?.()),
 				...(key ? { [IDEMPOTENCY_HEADER]: key } : {}),
+				...(context.replayOnly ? { [REPLAY_ONLY_HEADER]: "true" } : {}),
 			};
 		},
 		fetch: async (request, init, callOptions) => {

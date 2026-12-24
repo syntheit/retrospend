@@ -532,6 +532,10 @@ describe("/api/v1 on Postgres", () => {
 	});
 
 	describe("idempotency", () => {
+		const problemOf = async (res: Response) => [
+			res.status,
+			((await res.json()) as { code?: string }).code,
+		];
 		const write = (key: string | undefined, body: unknown, token: string) =>
 			call(
 				"/probe/categories",
@@ -614,6 +618,64 @@ describe("/api/v1 on Postgres", () => {
 					where: { userId: alice.user.id, name: "Committed once" },
 				}),
 			).resolves.toBe(1);
+		});
+
+		it("answers a replay-only request from the record alone, and never runs it", async () => {
+			const authorization = `Bearer ${await sessionFor(alice.user.id)}`;
+			const key = randomUUID();
+			const name = "Asked about";
+			const send = (body: object, extra: Record<string, string> = {}) =>
+				call(
+					"/probe/categories",
+					{
+						method: "POST",
+						headers: { authorization, "idempotency-key": key, ...extra },
+						body,
+					},
+					probeHandler,
+				);
+			const ask = (body: object = { name }) =>
+				send(body, { "idempotency-replay-only": "true" });
+			const made = () =>
+				fixtureDb.category.count({ where: { userId: alice.user.id, name } });
+
+			for (let i = 0; i < 2; i++)
+				expect(await problemOf(await ask())).toEqual([
+					404,
+					"idempotency_key_unknown",
+				]);
+			expect(await made()).toBe(0);
+			// Asking claimed nothing: the write itself still runs.
+			const first = await send({ name });
+			expect(first.status).toBe(201);
+			const told = await ask();
+			expect(told.headers.get("idempotent-replayed")).toBe("true");
+			expect(await told.json()).toEqual(await first.json());
+			expect(await problemOf(await ask({ name: "Other" }))).toEqual([
+				422,
+				"idempotency_key_reused",
+			]);
+
+			await adminDb.idempotencyKey.updateMany({
+				where: { userId: alice.user.id, key },
+				data: { expiresAt: new Date(Date.now() - 1000) },
+			});
+			expect(await problemOf(await ask())).toEqual([
+				404,
+				"idempotency_key_unknown",
+			]);
+			expect(await made()).toBe(1);
+		});
+
+		it("refuses replay-only where no response is kept, instead of running", async () => {
+			const authorization = `Bearer ${await sessionFor(alice.user.id)}`;
+			const headers = { authorization, "idempotency-replay-only": "true" };
+			const body = { email: alice.user.email };
+			for (const answer of [
+				await call("/probe/categories", { headers }, probeHandler),
+				await call("/auth/prelogin", { method: "POST", headers, body }),
+			])
+				expect(await problemOf(answer)).toEqual([400, "bad_request"]);
 		});
 
 		it("keeps no copy of a response over the size cap", async () => {

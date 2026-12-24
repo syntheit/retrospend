@@ -38,6 +38,7 @@ const TITLES: Record<ProblemCode, string> = {
 	payload_too_large: "Upload too large",
 	idempotency_in_progress: "Request in progress",
 	idempotency_replay_unavailable: "Response not stored",
+	idempotency_key_unknown: "No such request",
 	idempotency_key_reused: "Idempotency-Key reused",
 	missing_rate: "No rate for that currency",
 	overpay: "More than is owed",

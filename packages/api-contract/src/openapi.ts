@@ -169,7 +169,7 @@ export async function generateOpenApiDocument() {
 		info: {
 			title: "Retrospend API",
 			version: CONTRACT_VERSION,
-			description: `The public Retrospend API. Errors are RFC 9457 problem+json with a stable \`code\`. Every write needs an \`Idempotency-Key\`.\n\n${PROTECTION_OVERVIEW}`,
+			description: `The public Retrospend API. Errors are RFC 9457 problem+json with a stable \`code\`. Every write needs an \`Idempotency-Key\`; with \`Idempotency-Replay-Only: true\` beside it nothing runs, and the answer says what became of the write that had that key.\n\n${PROTECTION_OVERVIEW}`,
 		},
 		servers: [{ url: API_PREFIX }],
 		commonSchemas: {

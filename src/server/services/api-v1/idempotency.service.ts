@@ -18,12 +18,20 @@ export const MAX_STORED_RESPONSE_BYTES = 64 * 1024;
 
 const PRUNE_PROBABILITY = 0.01;
 
-export type IdempotencyStart =
-	| { kind: "started"; id: string }
+/** What a key's row says about a request that carries it. */
+type Stored =
 	| { kind: "replay"; status: number; body: unknown }
 	| { kind: "reused" }
 	| { kind: "in_progress" }
 	| { kind: "replay_unavailable" };
+export type IdempotencyStart = { kind: "started"; id: string } | Stored;
+
+interface IdempotentRequest {
+	userId: string;
+	key: string;
+	requestHash: string;
+	now?: Date;
+}
 
 /** JSON with sorted object keys, so equal bodies hash equally. */
 function canonicalJson(value: unknown): string {
@@ -130,7 +138,7 @@ function isUniqueViolation(error: unknown): boolean {
  */
 export async function startIdempotentRequest(
 	userDb: UserDb,
-	input: { userId: string; key: string; requestHash: string; now?: Date },
+	input: IdempotentRequest,
 	attempt = 0,
 ): Promise<IdempotencyStart> {
 	const now = input.now ?? new Date();
@@ -152,9 +160,7 @@ export async function startIdempotentRequest(
 		if (!isUniqueViolation(error)) throw error;
 	}
 
-	const existing = await userDb.idempotencyKey.findUnique({
-		where: { userId_key: { userId: input.userId, key: input.key } },
-	});
+	const existing = await rowOf(userDb, input);
 	if (!existing || existing.expiresAt <= now) {
 		if (attempt > 0) return { kind: "in_progress" };
 		if (existing) {
@@ -164,6 +170,27 @@ export async function startIdempotentRequest(
 		}
 		return startIdempotentRequest(userDb, input, attempt + 1);
 	}
+	return storedIn(existing, input);
+}
+
+const rowOf = (userDb: UserDb, { userId, key }: IdempotentRequest) =>
+	userDb.idempotencyKey.findUnique({ where: { userId_key: { userId, key } } });
+
+/** What became of a request with this key, without claiming the key. */
+export async function findIdempotentRequest(
+	userDb: UserDb,
+	input: IdempotentRequest,
+): Promise<Stored | { kind: "unknown" }> {
+	const existing = await rowOf(userDb, input);
+	return existing && existing.expiresAt > (input.now ?? new Date())
+		? storedIn(existing, input)
+		: { kind: "unknown" };
+}
+
+function storedIn(
+	existing: NonNullable<Awaited<ReturnType<typeof rowOf>>>,
+	input: IdempotentRequest,
+): Stored {
 	if (existing.requestHash !== input.requestHash) return { kind: "reused" };
 	if (!existing.completedAt || existing.status === null)
 		return { kind: "in_progress" };
