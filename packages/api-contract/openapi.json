@@ -67609,7 +67609,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -67655,7 +67655,7 @@
 				],
 				"x-event-type": "default_rate_type.set",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -68112,7 +68112,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -68158,7 +68158,7 @@
 				],
 				"x-event-type": "feedback.error_reports_sent",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -75464,7 +75464,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -75510,7 +75510,7 @@
 				],
 				"x-event-type": "feedback.submitted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -75622,7 +75622,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -75668,7 +75668,7 @@
 				],
 				"x-event-type": "feedback.screenshot_attached",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -86241,7 +86241,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86286,7 +86286,7 @@
 					"Invite codes"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -86450,7 +86450,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86496,7 +86496,7 @@
 				],
 				"x-event-type": "invite_code.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -86572,7 +86572,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86618,7 +86618,7 @@
 				],
 				"x-event-type": "invite_code.deleted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -90414,7 +90414,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90459,7 +90459,7 @@
 					"Notifications"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -90877,7 +90877,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90923,7 +90923,7 @@
 				],
 				"x-event-type": "notification.all_marked_read",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -90980,7 +90980,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -91025,7 +91025,7 @@
 					"Notifications"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -91101,7 +91101,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -91147,7 +91147,7 @@
 				],
 				"x-event-type": "notification.marked_read",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -121325,7 +121325,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -121371,7 +121371,7 @@
 				],
 				"x-event-type": "settings.updated",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}

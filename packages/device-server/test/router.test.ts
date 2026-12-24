@@ -1,9 +1,22 @@
 import { callOn, createRetrospendClient } from "@retrospend/api-client";
 import { contract, generalSettingsPatchSchema } from "@retrospend/api-contract";
-import { listContractRoutes } from "@retrospend/api-contract/common";
-import { SEALED_COLUMNS } from "@retrospend/api-contract/protection-inventory";
-import { placeOf } from "@retrospend/api-contract/protection-places";
+import {
+	API_PREFIX,
+	listContractRoutes,
+	PROBLEM_CONTENT_TYPE,
+} from "@retrospend/api-contract/common";
+import { V1_ALLOWED } from "@retrospend/api-contract/protection-allowed";
+import {
+	SEALED_FIELDS,
+	sealedFieldsIn,
+} from "@retrospend/api-contract/protection-outgoing";
+import {
+	placeOf,
+	SERVER_PART,
+} from "@retrospend/api-contract/protection-places";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { sampleInput } from "~/server/api/protection/__tests__/sample-input";
+import { isAllowed } from "~/server/api/protection/guard";
 import { encodeProblem, problem } from "~/server/api/v1/errors";
 import { mintUndo } from "~/server/services/api-v1/undo";
 import { bundle } from "../build";
@@ -28,24 +41,53 @@ beforeAll(async () => {
 const routes = listContractRoutes(contract);
 const inPlace = (place: string) => routes.filter((r) => placeOf(r) === place);
 
+type Sent = { route: string; url: URL; body: unknown };
+
+/** A server that answers a protected account as the real one does: only what V1_ALLOWED names. */
 function remote() {
+	const requests: Sent[] = [];
 	const sent: string[] = [];
-	const bodies: unknown[] = [];
-	let answer: () => Response = () => Response.json({});
+	let answer: (route: string) => Response = () => Response.json({});
 	const client = createRetrospendClient({
 		baseUrl: "https://example.test",
 		newIdempotencyKey: () => "remote-key",
 		fetch: async (input, init) => {
 			const request = new Request(input as Request, init);
-			sent.push(`${request.method} ${new URL(request.url).pathname}`);
-			if (request.body) bodies.push(await request.json());
-			return answer();
+			const url = new URL(request.url);
+			const path = url.pathname.slice(API_PREFIX.length);
+			const route = routes.find(
+				(r) =>
+					r.method === request.method &&
+					new RegExp(`^${(r.path ?? "").replace(/\{\w+\}/g, "[^/]+")}$`).test(
+						path,
+					),
+			);
+			const type = request.headers.get("content-type") ?? "";
+			const body = type.includes("json")
+				? await request.json()
+				: await request.text();
+			const name = route?.key.join(".") ?? `${request.method} ${path}`;
+			requests.push({ route: name, url, body });
+			sent.push(name);
+			const allowed =
+				route?.meta.scope === "public" ||
+				isAllowed(V1_ALLOWED, `${route?.method} ${route?.path}`);
+			if (!allowed)
+				return Response.json(encodeProblem(problem("protected_account")), {
+					status: 403,
+					headers: { "content-type": PROBLEM_CONTENT_TYPE },
+				});
+			return answer(name);
 		},
 	});
-	const answers = (next: () => Response) => {
-		answer = next;
+	return {
+		client,
+		requests,
+		sent,
+		answers(next: typeof answer) {
+			answer = next;
+		},
 	};
-	return { client, sent, bodies, answers };
 }
 
 let made = 0;
@@ -60,6 +102,11 @@ function listening() {
 	const asked: { how: string; route: string; key?: string }[] = [];
 	const store: PersonalStore = {
 		read: async ({ route }) => {
+			if (route.join(".") === "phone.links")
+				return {
+					ok: true,
+					value: { categories: {}, excludeFromAnalytics: false },
+				};
 			asked.push({ how: "read", route: route.join(".") });
 			return { ok: true, value: "read here" };
 		},
@@ -74,6 +121,35 @@ function listening() {
 	return { store, asked };
 }
 
+/** Fills every field that names something of the person's own. */
+const MARK = "SEALED";
+const hints = Object.fromEntries(
+	[...SEALED_FIELDS].map((name) => [name, `${MARK}-${name}`]),
+);
+/** An input with every optional field of the contract filled in. */
+function fullInput(route: (typeof routes)[number]): unknown {
+	const name = route.key.join(".");
+	const picture = new File(["x"], "x.png", { type: "image/png" });
+	if (name === "profile.setAvatar") return { file: picture };
+	const { inputSchema } = route.procedure["~orpc"];
+	const made = sampleInput(inputSchema, hints, true);
+	if (made.ok) return made.input;
+	// The checks of these want more than a sample (a password, a key); no field of theirs is sealed.
+	const shape = (inputSchema as { shape?: object } | undefined)?.shape ?? {};
+	return Object.fromEntries(Object.keys(shape).map((field) => [field, "x"]));
+}
+/** The sealed fields of a request that say something. */
+const filled = (fields: { body: unknown; query: object }) =>
+	sealedFieldsIn(fields).filter(
+		(path) =>
+			path
+				.split(".")
+				.reduce<unknown>(
+					(at, key) => (at as Record<string, unknown>)?.[key],
+					fields,
+				) !== null,
+	);
+
 const failure = (call: Promise<unknown>) =>
 	call.then(
 		() => null,
@@ -81,51 +157,93 @@ const failure = (call: Promise<unknown>) =>
 	);
 
 describe("the client of a protected account", () => {
-	it("P21: no personal route call leaves a protected phone, for every route of the contract", async () => {
+	it("answers personal routes here and refuses locked ones, with no request, for every route of the contract", async () => {
 		const { client, sent } = remote();
 		const { store, asked } = listening();
 		const call = callOn(protectedClient(client, store, stamps));
-		// The server's part of a route in two parts has its own tests below.
-		const go = (key: readonly string[]) =>
-			call(key, { monthlyIncome: null, token: "x" }, { context: {} });
+		const go = (route: (typeof routes)[number]) =>
+			call(route.key, fullInput(route), { context: {} });
 
-		for (const { key } of inPlace("phone"))
-			expect(await go(key)).toMatch(/here$/);
+		const alone = inPlace("phone").filter(
+			(r) => SERVER_PART[r.key.join(".")] !== "columns",
+		);
+		for (const route of alone) expect(await go(route)).toMatch(/here$/);
 		expect(sent).toEqual([]);
 		expect(asked.map((a) => a.route)).toEqual(
-			inPlace("phone").map((r) => r.key.join(".")),
+			alone.map((r) => r.key.join(".")),
 		);
 
-		for (const { key } of inPlace("locked"))
-			expect([key, (await failure(go(key)))?.code]).toEqual([
-				key,
+		for (const route of inPlace("locked"))
+			expect([route.key, (await failure(go(route)))?.code]).toEqual([
+				route.key,
 				"protected_account",
 			]);
 		expect(sent).toEqual([]);
-		expect(asked).toHaveLength(inPlace("phone").length);
+		expect(asked).toHaveLength(alone.length);
+	});
+
+	it("P21: no request carries a sealed field, for every route that is sent, with every field filled in", async () => {
+		const { client, requests, sent, answers } = remote();
+		const { store } = listening();
+		answers(() => Response.json({ id: "x", rows: [], items: [] }));
+		const call = callOn(protectedClient(client, store, stamps));
+		const going = [
+			...inPlace("server"),
+			...routes.filter((r) => SERVER_PART[r.key.join(".")] === "columns"),
+		];
+		let withSealed = 0;
+		for (const route of going) {
+			const input = fullInput(route);
+			withSealed += sealedFieldsIn(input).length > 0 ? 1 : 0;
+			await call(route.key, input, { context: {} });
+			expect(sent).toContain(route.key.join("."));
+		}
+		// The four shared writes and previews, the two forgives and the settings.
+		expect(withSealed).toBe(7);
+		for (const { route, url, body } of requests) {
+			const fields = { body, query: Object.fromEntries(url.searchParams) };
+			expect([route, filled(fields)]).toEqual([route, []]);
+			expect(`${url} ${JSON.stringify(body)}`).not.toContain(MARK);
+		}
+	});
+
+	it("throws on a sealed field it does not know what to do with, at any depth, and sends nothing", async () => {
+		const { client, sent } = remote();
+		const { store } = listening();
+		const api = protectedClient(client, store, stamps);
+		for (const call of [
+			api.projects.create({ name: "Trip", accountId: "a" } as never),
+			api.payments.record({ parts: [{ envelopeId: "e" }] } as never),
+			api.people.list({ categoryId: "c" } as never),
+			protectedClient(client, null, stamps).projects.update({
+				id: "p",
+				budgetRouting: "ENVELOPE",
+			} as never),
+		])
+			expect((await failure(call))?.name).toBe("SealedFieldError");
+		expect(sent).toEqual([]);
 	});
 
 	it("P21: a sealed field of the user row never leaves, whatever comes with it", async () => {
 		const fields = Object.keys(generalSettingsPatchSchema.shape);
-		const sealed = fields.filter((f) =>
-			Object.hasOwn(SEALED_COLUMNS.User.columns, f),
-		);
-		expect(sealed).toEqual(["monthlyIncome"]);
-		const { client, bodies } = remote();
+		expect(fields.filter((f) => SEALED_FIELDS.has(f))).toEqual([
+			"monthlyIncome",
+		]);
+		const { client, requests } = remote();
 		const { store, asked } = listening();
 		const api = protectedClient(client, store, stamps);
 		const all = Object.fromEntries(fields.map((f) => [f, `my ${f}`]));
 		await api.settings.update(all as never);
 		const { monthlyIncome: _own, ...plain } = all;
-		expect(bodies).toEqual([plain]);
+		expect(requests.map((r) => r.body)).toEqual([plain]);
 		expect(asked).toMatchObject([{ how: "write", route: "settings.update" }]);
 
 		await api.settings.update({ monthlyIncome: null });
-		expect(bodies).toHaveLength(1);
+		expect(requests).toHaveLength(1);
 	});
 
 	it("changes the server's half of the settings first, and nothing here when that is refused", async () => {
-		const { client, bodies, answers } = remote();
+		const { client, requests, answers } = remote();
 		const { asked, store } = listening();
 		const income = { minor: 500, currency: "ARS" };
 		const written: unknown[] = [];
@@ -156,7 +274,7 @@ describe("the client of a protected account", () => {
 		expect(written).toEqual([{ key: "tap", input: { monthlyIncome: income } }]);
 		expect(await api.settings.update({ language: "es" })).toEqual(both);
 		expect(written).toHaveLength(1);
-		expect(bodies).toEqual([
+		expect(requests.map((r) => r.body)).toEqual([
 			{ language: "es" },
 			{ language: "es" },
 			{ language: "es" },
@@ -200,10 +318,7 @@ describe("the client of a protected account", () => {
 
 		await failure(api.budget.previewUndo({ token: servers }));
 		await failure(api.budget.undo({ token: servers }));
-		expect(sent).toEqual([
-			"POST /api/v1/budget/undo/preview",
-			"POST /api/v1/budget/undo",
-		]);
+		expect(sent).toEqual(["budget.previewUndo", "budget.undo"]);
 		expect(asked).toHaveLength(7);
 	});
 
@@ -213,7 +328,7 @@ describe("the client of a protected account", () => {
 		const api = protectedClient(client, store, stamps);
 		await failure(api.platform.me());
 		await failure(api.people.list({}));
-		expect(sent).toEqual(["GET /api/v1/me", "GET /api/v1/people"]);
+		expect(sent).toEqual(["platform.me", "people.list"]);
 		expect(asked).toEqual([]);
 	});
 

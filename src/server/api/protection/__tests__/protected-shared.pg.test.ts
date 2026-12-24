@@ -447,6 +447,56 @@ describe("P32: shared costs of a protected account", () => {
 		await ann("GET", "/sync/shared-rows");
 	});
 
+	it("reads and marks notices about shared things, and none that named a recurring expense", async () => {
+		await adminDb.notification.deleteMany({ where: { userId: me } });
+		const notice = (type: "EXPENSE_SPLIT" | "RECURRING_DUE") => ({
+			userId: me,
+			type,
+			title: "",
+			body: "",
+			data: {},
+		});
+		const shared = await adminDb.notification.create({
+			data: notice("EXPENSE_SPLIT"),
+		});
+		const personal = await adminDb.notification.create({
+			data: notice("RECURRING_DUE"),
+		});
+		const listed = await ann("GET", "/notifications");
+		expect(listed.items.map((n: { id: string }) => n.id)).toEqual([shared.id]);
+		expect(await ann("GET", "/notifications/unread-count")).toEqual({
+			count: 1,
+		});
+		expect(
+			await status(headers, "POST", `/notifications/${personal.id}/read`, {}),
+		).toMatchObject({ status: 404 });
+		await ann("POST", `/notifications/${shared.id}/read`);
+		expect(await ann("POST", "/notifications/read-all")).toEqual({ count: 0 });
+	});
+
+	it("takes the plain settings of a protected account and refuses its income before a row is read", async () => {
+		expect(
+			await ann("PATCH", "/settings", { language: "es", numberFormat: null }),
+		).toMatchObject({ language: "es", monthlyIncome: null });
+		expect(
+			await ann("PUT", "/entry/default-rate-types/ARS", { rateType: "blue" }),
+		).toMatchObject({ items: [{ homeCurrency: "ARS", rateType: "blue" }] });
+		statements.length = 0;
+		watching = true;
+		const refused = await status(headers, "PATCH", "/settings", {
+			language: "en",
+			monthlyIncome: { minor: 100, currency: "USD" },
+		});
+		watching = false;
+		expect(refused).toMatchObject({
+			status: 403,
+			body: { code: "protected_account" },
+		});
+		expect(statements.join("\n")).not.toMatch(/UPDATE\s+("public"\.)?"user"/i);
+		const row = await adminDb.user.findUniqueOrThrow({ where: { id: me } });
+		expect([row.language, row.monthlyIncome]).toEqual(["es", null]);
+	});
+
 	it("P32: finalizes a payment the protected person left unanswered, reading no personal row", async () => {
 		const claim = await status(bobHeaders, "POST", "/payments", {
 			person: ref(me),

@@ -153,18 +153,8 @@ function openPhone(
 		() => stamps.now().getTime(),
 	);
 
-	let behind = behindOf.get(store) as Behind;
-	if (!behind) {
-		behind = { since: 0, running: null };
-		behindOf.set(store, behind);
-		// The app may have died between a server's answer and its link.
-		void links.waiting().then(
-			(waiting) => {
-				if (waiting) behind.since++;
-			},
-			() => undefined,
-		);
-	}
+	const known = behindOf.get(store);
+	const behind: Behind = known ?? { since: 0, running: null };
 	/** Reads back what the server took, then stores the links that waited for it. Tried again at the next call until it works. */
 	const catchUp = (): Promise<void> => {
 		behind.running ??= (async () => {
@@ -178,6 +168,17 @@ function openPhone(
 		});
 		return behind.running;
 	};
+	if (!known) {
+		behindOf.set(store, behind);
+		// The app may have died between a server's answer and its link.
+		void links
+			.waiting()
+			.then((waiting) => {
+				if (waiting) behind.since++;
+				return waiting ? catchUp() : undefined;
+			})
+			.catch(() => undefined);
+	}
 	const afterServerWrite = async () => {
 		behind.since++;
 		// One already running may have read before the write.
@@ -216,7 +217,10 @@ function openPhone(
 			const { status } = error as { status?: number };
 			if (status !== undefined && NOT_STORED_STATUSES.includes(status))
 				await linked?.refused();
-			else linked?.unknown();
+			else {
+				linked?.unknown();
+				if (route.changesRows) behind.since++;
+			}
 			throw error;
 		}
 		await linked?.taken((told ?? {}) as Fields);
