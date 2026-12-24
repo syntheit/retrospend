@@ -18,6 +18,9 @@ import {
 	webEnableCallbacks,
 } from "./enable";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 // The web's side of turning on protection: the routes and bodies it sends, the
 // Idempotency-Key, the read-back it asks for, signing in again for an old
 // session, and the record. The flow itself (checks before sending, the

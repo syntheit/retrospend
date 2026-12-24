@@ -28,6 +28,9 @@ import { wrapKeyWithNonce } from "../src/keys";
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 // A spy over the package's own wipe, passing through, to see the one wipe the
 // core does itself (when the primitives cannot load, no bin exists yet).
 vi.mock("../src/primitives", async (importOriginal) => {

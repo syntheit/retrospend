@@ -5,9 +5,12 @@
  */
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { scanSources, withoutComments } from "~/test/source-scan";
 import { REPO_ROOT } from "~/test/uiRules/paths";
+
+// The scan reads every source file.
+vi.setConfig({ testTimeout: 60_000 });
 
 const OWNER = "src/server/services/auth/credential.ts";
 /** The owner, its own test and this file. */

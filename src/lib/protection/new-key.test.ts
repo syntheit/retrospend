@@ -15,6 +15,9 @@ import { createWebPrimitives } from "@retrospend/crypto/web";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { webNewKeyCallbacks } from "./new-key";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 // The web's side of Make new key: the routes and bodies it sends, the
 // Idempotency-Key, and the read-back it asks for. The flow itself (the key made
 // from the password, the check before sending, never sending again blind) is

@@ -28,6 +28,9 @@ import {
 } from "../src/client";
 import { createWebPrimitives } from "../src/web";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 const USER_ID = "0b1f2e3d-4c5b-4a69-8877-665544332211";
 const OPTIONS = { params: ARGON2_DEFAULT };
 

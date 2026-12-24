@@ -29,6 +29,9 @@ import {
 	verify,
 } from "./credential";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 // Real implementations, counted.
 vi.mock("better-auth/crypto", async (original) => {
 	const actual = await original<typeof import("better-auth/crypto")>();

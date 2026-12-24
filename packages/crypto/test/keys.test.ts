@@ -41,6 +41,9 @@ import { unwrapKeyFromPublic, wrapKeyToPublic } from "../src/k4";
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 let p: Primitives;
 beforeAll(async () => {
 	p = await createWebPrimitives();

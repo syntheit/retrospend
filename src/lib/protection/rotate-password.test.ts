@@ -23,6 +23,9 @@ import {
 	type SignInSecretDeps,
 } from "./sign-in-secret";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 // The web's side of the password change for a keyed account: what goes over
 // the wire (the routes, the bodies, the Idempotency-Key), how each answer is
 // worded, and the record. The flow itself (the checks before sending, the

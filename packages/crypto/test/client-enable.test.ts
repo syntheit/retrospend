@@ -27,6 +27,9 @@ import {
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 const MASTER = vectors.masters[1];
 const RK = vectors.recoveryKeys[2];
 if (!MASTER || !RK) throw new Error("vector missing");

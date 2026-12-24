@@ -32,6 +32,9 @@ import {
 } from "../src/client";
 import { createWebPrimitives } from "../src/web";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 const USER = "0b1f2e3d-4c5b-4a69-8877-665544332211";
 const PASSWORD = "Old passphrase 1";
 const NEXT = "New passphrase 2";

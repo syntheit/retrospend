@@ -8,6 +8,9 @@ import {
 	signInSecretFor,
 } from "./sign-in-secret";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 // The second master vector: its auth key is a known answer from a generator
 // that shares no code with the app (packages/crypto/scripts).
 const MASTER = vectors.masters[1];

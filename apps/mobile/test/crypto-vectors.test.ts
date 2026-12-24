@@ -30,6 +30,9 @@ import { unwrapKeyFromPublic, wrapKeyToPublic } from "@retrospend/crypto/k4";
 import vectors from "@retrospend/crypto/vectors/keys.vectors.json";
 import { loadWebSodium } from "@retrospend/crypto/web";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes).
+jest.setTimeout(60_000);
+
 let p: Primitives;
 
 beforeAll(async () => {

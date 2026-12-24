@@ -7,6 +7,9 @@ import type { Primitives } from "@retrospend/crypto";
 import { loadWebSodium } from "@retrospend/crypto/web";
 import type { KdfLookup, SecretDeps } from "./sign-in-secret";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes).
+jest.setTimeout(60_000);
+
 // The contract's runtime is ESM, so these tests get the real password rules
 // file (it imports nothing) in its place.
 jest.mock("@retrospend/api-contract", () =>
