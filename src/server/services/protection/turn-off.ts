@@ -51,9 +51,10 @@ const only = (records: readonly WireRecord[], table: string): WireRow[] =>
 	records.filter((r) => r.table === table).map((r) => r.row);
 
 /**
- * Refuses to delete a vault that holds records for a phone that sends nothing
- * back but the settings row every account has: a phone that could not open its
- * vault looks like that. An account with no rows says so (`nothingToRestore`).
+ * Asked when a phone sends nothing back but the settings row every account has:
+ * refuses to delete a vault that holds records, since a phone that could not
+ * open its vault looks like that. An account with no rows says so
+ * (`nothingToRestore`).
  */
 async function requireEmptyVault(tx: Tx, headId: string): Promise<void> {
 	const held = await tx.$queryRaw<{ one: number }[]>`

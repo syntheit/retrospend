@@ -400,6 +400,12 @@ async function seedPastLinks({ ledger }: FullAccount) {
 		},
 		data: { categoryId: income.id, categorySource: "USER" },
 	});
+	// Bob's share under the person's category, which no route does today: a
+	// category goes with its rows wherever it is, so it must come back there too.
+	await adminDb.splitParticipant.updateMany({
+		where: { transactionId: ids["Bob's, a viewer now"], participantId: bobId },
+		data: { categoryId: category, categorySource: "USER" },
+	});
 	return ids;
 }
 

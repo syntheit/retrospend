@@ -64,10 +64,10 @@ export async function readProtectionState(
 		where: { id: userId },
 		select: { protectionState: true },
 	});
-	// Read after the state, so OFF is never answered without the receipt that came with it.
+	// Read after the state, so OFF is never answered without the receipt that came
+	// with it. Row-level security shows the person's own and no other.
 	const receipts = await userTransaction(userDb, userId, (tx) =>
 		tx.protectionReceipt.findMany({
-			where: { userId },
 			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 			select: { head: true, tag: true, createdAt: true },
 		}),
