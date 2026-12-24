@@ -138,7 +138,7 @@ it("sends every route of an account without protection, and never loads the rout
 	expect([mockRouterLoads, mockBundleLoads]).toEqual([0, 0]);
 });
 
-it("sends no phone route and no locked one of a protected account, for every route of the contract", async () => {
+it("P21: no personal route call leaves a protected phone, nor a locked one, for every route of the contract", async () => {
 	protection = "protected";
 	const { reads, writes } = openStore();
 	const call = callOn(api());
