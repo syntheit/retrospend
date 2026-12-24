@@ -82,7 +82,7 @@ describe("push and protection", () => {
 		});
 	});
 
-	it("does not read a protected account's recurring templates", async () => {
+	it("P23: does not read a protected account's recurring templates", async () => {
 		for (const u of [on, off])
 			await fixtureDb.recurringTemplate.create({
 				data: {
@@ -107,7 +107,7 @@ describe("push and protection", () => {
 		expect(drafted).not.toContain(on.user.id);
 	});
 
-	it("queues a shared push for a protected account, never a personal one", async () => {
+	it("P23: queues a shared push for a protected account, never a personal one", async () => {
 		await protect(on.user.id);
 		await queue(
 			[on, off].flatMap((u) => [personal(u.user.id), shared(u.user.id)]),
@@ -119,7 +119,7 @@ describe("push and protection", () => {
 		]);
 	});
 
-	it("tells a protected account about a shared expense, with its share", async () => {
+	it("P46: tells a protected account about a shared expense, with its share", async () => {
 		await protect(on.user.id);
 		const tx = await seedShare(ref(off), ref(on), "1000", "ARS");
 		await appendOutboxEvent(off.user.id, "shared_expense.created", tx.id);
@@ -132,7 +132,7 @@ describe("push and protection", () => {
 		]);
 	});
 
-	it("cancels a personal push queued before protection, and sends the shared one", async () => {
+	it("P23: cancels a personal push queued before protection, and sends the shared one", async () => {
 		await queue([personal(on.user.id), shared(on.user.id)]);
 		await protect(on.user.id);
 		const { sent, senders } = recordingSenders();

@@ -164,7 +164,7 @@ const code = async (run: Promise<unknown>) =>
 	);
 
 describe("phone enable", () => {
-	it("sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
+	it("P01: sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
 		const r = rig();
 		const draft = await r.made.makeKeys(NEW);
 		expect(r.enable).not.toHaveBeenCalled();
@@ -214,7 +214,7 @@ describe("phone enable", () => {
 		expect(r.openKeys).toHaveBeenCalledTimes(2);
 	});
 
-	it("is a final error when the server answers another ak-recovery digest", async () => {
+	it("P01: is a final error when the server answers another ak-recovery digest", async () => {
 		const r = rig({
 			spoil: (a) => {
 				const d = fromBase64Url(a.recoveryWrapDigest as string) as Uint8Array;
@@ -242,7 +242,7 @@ describe("phone enable", () => {
 		);
 	});
 
-	it("is not final when the read-back gets no answer: saving again reads back and sends nothing", async () => {
+	it("P01: is not final when the read-back gets no answer: saving again reads back and sends nothing", async () => {
 		let answered = false;
 		const r = rig({
 			open: () => {

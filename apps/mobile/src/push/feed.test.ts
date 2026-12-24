@@ -199,7 +199,7 @@ describe("pollFeed", () => {
 			return api;
 		};
 
-		it("still announces the events of a protected account and moves the cursor", async () => {
+		it("P46: still announces the events of a protected account and moves the cursor", async () => {
 			const state = createFeedState(createMemoryStore(), "s|me");
 			await state.setCursor("c2");
 			const found = await pollFeed({

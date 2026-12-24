@@ -92,7 +92,7 @@ describe("resolveSignInSecret", () => {
 		expect(m.items.size).toBe(0);
 	});
 
-	it("derives the vector's sign-in secret for a keyed account and records it", async () => {
+	it("P02: derives the vector's sign-in secret for a keyed account and records it", async () => {
 		const m = memory();
 		expect(await resolve(m.deps(), async () => KDF)).toEqual({
 			ok: true,
@@ -137,7 +137,7 @@ describe("resolveSignInSecret", () => {
 			return m;
 		}
 
-		it("refuses a null answer, never the typed password", async () => {
+		it("P02: refuses a null answer, never the typed password", async () => {
 			const m = await recorded();
 			expect(await resolve(m.deps(), async () => null)).toEqual({
 				ok: false,
@@ -145,7 +145,7 @@ describe("resolveSignInSecret", () => {
 			});
 		});
 
-		it("refuses a network error", async () => {
+		it("P02: refuses a network error", async () => {
 			const m = await recorded();
 			expect(
 				await resolve(m.deps(), async () => {
@@ -154,7 +154,7 @@ describe("resolveSignInSecret", () => {
 			).toEqual({ ok: false, reason: "network" });
 		});
 
-		it("refuses a 404 and a 500", async () => {
+		it("P02: refuses a 404 and a 500", async () => {
 			const m = await recorded();
 			expect(
 				await resolve(m.deps(), async () => {

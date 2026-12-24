@@ -160,7 +160,7 @@ const code = async (run: Promise<unknown>) =>
 	);
 
 describe("web enable", () => {
-	it("sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
+	it("P01: sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
 		const t = setup();
 		const draft = await t.made.makeKeys("A brand new passphrase 7");
 		expect(t.calls).toHaveLength(0);
@@ -207,7 +207,7 @@ describe("web enable", () => {
 		expect(t.to(OPEN)).toHaveLength(2);
 	});
 
-	it("is a final error when the server answers another ak-recovery digest", async () => {
+	it("P01: is a final error when the server answers another ak-recovery digest", async () => {
 		const t = setup({
 			spoil: (answer) => {
 				const d = fromBase64Url(
@@ -233,7 +233,7 @@ describe("web enable", () => {
 		);
 	});
 
-	it("is not final when the read-back gets no answer: saving again reads back and sends nothing", async () => {
+	it("P01: is not final when the read-back gets no answer: saving again reads back and sends nothing", async () => {
 		let answer = false;
 		const t = setup({
 			open: () => {

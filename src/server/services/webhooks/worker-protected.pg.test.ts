@@ -80,7 +80,7 @@ describe("webhook deliveries queued before protection", () => {
 		vi.clearAllMocks();
 	});
 
-	it("cancels them without opening the url or the secret, and sends everyone else's", async () => {
+	it("P24: cancels them without opening the url or the secret, and sends everyone else's", async () => {
 		const [on, off] = [await queued(), await queued()];
 		await protect(on.user.id);
 
@@ -104,7 +104,7 @@ describe("webhook deliveries queued before protection", () => {
 		).toMatchObject({ enabled: true, consecutiveFailures: 0 });
 	});
 
-	it("cancels one whose account turned protection on after it was pulled", async () => {
+	it("P24: cancels one whose account turned protection on after it was pulled", async () => {
 		const real =
 			await vi.importActual<typeof import("./open-urls")>("./open-urls");
 		const late = await queued();
