@@ -19,6 +19,8 @@ const REGISTER_CLIENT: Record<string, string> = {
 	"src/server/db-tx.test.ts": "registers fake clients to unit-test the guard",
 	"src/server/services/__tests__/category-name-index.pg.test.ts":
 		"wraps a real test client to force an index race through userTransaction",
+	"src/test/parity/protected-shared.pg.test.ts":
+		"runs the services over a phone's in-memory database, whose rows are open text and never reach Postgres",
 };
 
 const ALLOW_UNREGISTERED: Record<string, string> = {
