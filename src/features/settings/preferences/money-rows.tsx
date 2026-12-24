@@ -117,7 +117,8 @@ export function MoneyRows({
 			</SettingRow>
 			<SettingRow label={t("smart")} labelFor="pf-smart" meta={t("smartMeta")}>
 				<Switch
-					checked={!locked && (settings.smartCurrencyFormatting ?? true)}
+					// Unreadable while locked: the default, not a made-up "off".
+					checked={settings?.smartCurrencyFormatting ?? true}
 					disabled={locked}
 					id="pf-smart"
 					onCheckedChange={(on) =>

@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
 	v1: [] as string[],
 	prefetch: vi.fn(),
 	feedback: false,
+	member: true,
 }));
 
 const user = () => ({
@@ -95,7 +96,7 @@ vi.mock("~/server/db", () => ({
 	db: { user: { findUnique: async () => ({ language: "en" }) } },
 }));
 vi.mock("~/server/services/project/page-view", () => ({
-	isProjectMember: async () => true,
+	isProjectMember: async () => state.member,
 }));
 vi.mock("~/trpc/server", () => ({
 	api: { settings: { getGeneral: { prefetch: state.prefetch } } },
@@ -175,6 +176,7 @@ beforeEach(() => {
 	state.v1 = [];
 	state.prefetch.mockClear();
 	state.feedback = false;
+	state.member = true;
 });
 
 describe("P43: a protected account gets one notice, not broken pages", () => {
@@ -264,6 +266,11 @@ describe("P43: a protected account gets one notice, not broken pages", () => {
 			expect(linked).toContain(notice.title);
 			expect(linked).not.toContain("data-shared");
 		}
+		// An invite to a project the account is not in; other visits are public.
+		state.member = false;
+		expect(await route({ invite: "t" })).toContain(notice.title);
+		expect(await route()).toContain("data-shared");
+		state.member = true;
 		state.protectionState = "OFF";
 		expect(await route()).toContain("data-project");
 		expect(await route({ invite: "t" })).toContain("data-shared");
@@ -340,6 +347,10 @@ describe("P44: settings the server refuses are locked, with the reason", () => {
 			for (const control of found)
 				expect(control, key).toContain('disabled=""');
 		}
+		// Unread switches show their defaults.
+		expect(rowOf(preferences.smart)).toContain('aria-checked="true"');
+		expect(rowOf(preferences.hideBalances)).toContain('aria-checked="false"');
+		expect(rowOf(preferences.aiImport)).toContain('aria-checked="false"');
 		// The theme is this browser's own, so it stays usable.
 		const theme = controls(rowOf(preferences.theme));
 		expect(theme).toHaveLength(3);

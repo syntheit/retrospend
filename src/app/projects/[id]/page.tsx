@@ -30,9 +30,14 @@ export default async function Page({
 	const member =
 		session?.user.isActive === true &&
 		(await isProjectMember(db, id, session.user.id));
-	// A protected member gets the notice the dashboard shows (no page under it),
-	// invite and resume links too: the shared page would call a refused route.
-	if (member && isProtected(session.user.protectionState)) {
+	// A protected member, or a protected account opening an invite, gets the
+	// notice the dashboard shows (no page under it): the project page and a join
+	// by account would both call refused routes.
+	if (
+		session?.user.isActive &&
+		isProtected(session.user.protectionState) &&
+		(member || search.invite)
+	) {
 		return (
 			<ProtectedShell
 				isAdmin={(session.user as { role?: string }).role === "ADMIN"}

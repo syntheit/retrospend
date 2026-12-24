@@ -35,9 +35,20 @@ test("a protected account sees one notice, opens Security settings and signs out
 	browser,
 }) => {
 	test.setTimeout(240_000);
+	// A refused v1 call is a 403. tRPC's batch stream answers 200 whatever each
+	// call got, so its bodies are read for the refusal's code.
 	const refused: string[] = [];
+	let trpcRead = 0;
 	page.on("response", (res) => {
 		if (res.status() === 403) refused.push(new URL(res.url()).pathname);
+	});
+	await page.route("**/api/trpc/**", async (route) => {
+		const response = await route.fetch();
+		const body = await response.text();
+		trpcRead++;
+		if (body.includes("protected_account"))
+			refused.push(new URL(route.request().url()).pathname);
+		await route.fulfill({ response, body });
 	});
 
 	await loginAs(page, PROTECTED_USER.email, PROTECTED_USER.password);
@@ -53,7 +64,10 @@ test("a protected account sees one notice, opens Security settings and signs out
 	await expect(page.getByRole("button", { name: "New webhook" })).toBeDisabled();
 	await expect(page.getByRole("button", { name: "Open import" })).toBeDisabled();
 	await page.waitForLoadState("networkidle");
+	expect(trpcRead).toBeGreaterThan(0);
 	expect(refused).toEqual([]);
+	// Signing out would cut a read still on its way through the route.
+	await page.unrouteAll({ behavior: "ignoreErrors" });
 
 	if (SHOTS) {
 		const storageState = await page.context().storageState();
