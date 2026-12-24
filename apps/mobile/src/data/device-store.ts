@@ -6,7 +6,12 @@ import {
 	WAIT_FOR_LOCK,
 } from "./engine-db/open";
 import { readKey } from "./engine-db/secrets";
-import { type KeyValueStore, StoreNotReady, ValueDamaged } from "./store";
+import {
+	FIRST_RUN_KEY,
+	type KeyValueStore,
+	StoreNotReady,
+	ValueDamaged,
+} from "./store";
 
 // The app's key-value store on disk: two SQLCipher files behind one interface,
 // each with a random key in the keystore. `durable` holds the only copy of
@@ -23,6 +28,7 @@ const CACHE_KEY = "retrospend.cache.key";
 /** The file expo-sqlite/kv-store used, in the same folder. */
 export const PLAIN_FILE = "ExpoSQLiteStorage";
 const LOCK_FILE = "retrospend-store-lock.db";
+const PROBE = "app:probe";
 
 const CHOICES = "ui.";
 
@@ -38,7 +44,7 @@ export const FILE_OF: Readonly<Record<string, "cache" | "durable">> = {
 	"discarded:": "durable",
 	"push.": "durable",
 	"poster.enabled": "durable",
-	"app:first-run": "durable",
+	[FIRST_RUN_KEY]: "durable",
 };
 const inCache = (key: string) =>
 	Object.keys(FILE_OF).some((p) => FILE_OF[p] === "cache" && key.startsWith(p));
@@ -326,7 +332,7 @@ export interface DeviceStore {
 	/**
 	 * Makes the durable file again, empty, when it no longer works; one that
 	 * does is left as it is. Only for the person who was told that unsent
-	 * changes may be lost and signs out all the same.
+	 * changes are dropped and signs out all the same.
 	 */
 	resetBroken(): Promise<void>;
 }
@@ -419,9 +425,16 @@ export function createDeviceStore(
 				finishMove(deps, db);
 			}),
 		async resetBroken() {
-			const list = () => durable((db) => db.allAsync(KEYS));
+			// A list alone comes from the key index, and says nothing of the rows.
+			const probe = () =>
+				durable(async (db) => {
+					await db.allAsync(KEYS);
+					await db.runAsync(WRITE, [PROBE, ""]);
+					await db.allAsync(READ, [PROBE]);
+					await db.runAsync(REMOVE, [PROBE]);
+				});
 			try {
-				await list();
+				await probe();
 			} catch (error) {
 				if (!isBroken(error)) throw error;
 				await closed(async () => {
@@ -429,7 +442,9 @@ export function createDeviceStore(
 					removePlain(deps);
 					deps.deleteFile(DURABLE_FILE);
 				});
-				await list();
+				// Without it the next start takes the phone for a reinstall and drops the saved server.
+				await store.set(FIRST_RUN_KEY, new Date().toISOString());
+				await probe();
 			}
 		},
 	};

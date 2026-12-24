@@ -20,6 +20,7 @@ const me = { id: "u1", name: "Ana" };
 const mockStore = createMemoryStore();
 const mockClearChoices = jest.fn(async () => {});
 const mockForgetPlain = jest.fn(async () => {});
+const mockForgetPush = jest.fn(async () => {});
 const mockResetBroken = jest.fn(async () => {});
 const mockRecord = jest.fn(async (_kind: string, _error: unknown) => {});
 const mockKeystore = new Map<string, string>();
@@ -100,7 +101,7 @@ jest.mock("@/features/settings/security/exportFiles", () => ({
 }));
 jest.mock("@/push/control", () => ({
 	createPushControl: () => null,
-	forgetServerPush: async () => undefined,
+	forgetServerPush: () => mockForgetPush(),
 }));
 
 const seen: SessionState[] = [];
@@ -565,6 +566,8 @@ describe("a store that cannot be opened yet", () => {
 			await jest.advanceTimersByTimeAsync(2500);
 		});
 		expect(seen.at(-1)).toEqual({ status: "notReady" });
+		// Not "nothing waits": nobody can say, so a sign-out asks first.
+		await expect(live.unsyncedCount()).rejects.toThrow(StoreNotReady);
 		expect(statuses()).not.toContain("signedOut");
 		expect(mockSweep).not.toHaveBeenCalled();
 		expect(mockKeystore.has(tokenKey(BASE))).toBe(true);
@@ -607,14 +610,23 @@ describe("a sign-out in which something cannot be cleared", () => {
 		]);
 	});
 
-	it("makes a broken store again only when the person was told", async () => {
+	it("makes a broken store again only when the person said to drop what waits", async () => {
 		await coldStart({ token: true, cached: true });
-		await act(async () => live.signOut({ discardUnsynced: true }));
+		await act(async () => live.signOut());
 		expect(mockResetBroken).not.toHaveBeenCalled();
 		await coldStart({ token: true, cached: true });
-		await act(async () =>
-			live.signOut({ discardUnsynced: true, resetBroken: true }),
-		);
+		await act(async () => live.signOut({ discardUnsynced: true }));
 		expect(mockResetBroken).toHaveBeenCalledTimes(1);
+	});
+
+	it("a session the server ended still loses its token and profile, and the failure is reported", async () => {
+		const failure = new Error("damaged");
+		mockForgetPush.mockRejectedValueOnce(failure);
+		mockMe = async () => Promise.reject({ status: 401 });
+		await coldStart({ token: true, cached: true });
+		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
+		expect(mockKeystore.has(tokenKey(BASE))).toBe(false);
+		expect(await createReadCache(mockStore, BASE).read("me", 1)).toBeNull();
+		expect(mockRecord).toHaveBeenCalledWith("crash", failure);
 	});
 });

@@ -2,8 +2,17 @@ import type { Me } from "@retrospend/api-contract";
 import { createReadCache } from "@/data/cache";
 import { createMemoryStore } from "@/data/store";
 import { authFailureOf, isSessionEnded } from "./errors";
-import { endSession, type FetchMe, openSession, restoreSession } from "./restore";
+import {
+	endSession,
+	type FetchMe,
+	openSession,
+	restoreSession,
+} from "./restore";
 import type { TokenStore } from "./token-store";
+
+jest.mock("@/features/feedback/runtime", () => ({
+	getErrorLog: () => ({ record: async () => undefined }),
+}));
 
 const me = { id: "u1", name: "Ana" } as Me;
 
@@ -36,6 +45,27 @@ function setup(
 		token: () => current,
 	};
 }
+
+describe("endSession", () => {
+	it("clears the token and the profile whatever else fails", async () => {
+		const s = setup("t", { ok: false, reason: "unauthorized" }, async () => {
+			throw new Error("damaged");
+		});
+		await s.profileCache.write("me", 1, me);
+		expect(await s.run()).toEqual({ status: "signedOut", expired: true });
+		expect(s.token()).toBeNull();
+		expect(await s.profileCache.read("me", 1)).toBeNull();
+	});
+
+	it("clears the token when the profile cannot be read", async () => {
+		const s = setup("t", { ok: false, reason: "unauthorized" });
+		s.profileCache.read = async () => {
+			throw new Error("damaged");
+		};
+		expect(await s.run()).toEqual({ status: "signedOut", expired: true });
+		expect(s.token()).toBeNull();
+	});
+});
 
 describe("restoreSession", () => {
 	it("is signed out with no token", async () => {
@@ -189,10 +219,17 @@ describe("openSession", () => {
 	});
 
 	it("ends the session when the server says 401 after the optimistic open", async () => {
-		const o = open("t", async () => ({ ok: false, reason: "unauthorized" }), true);
+		const o = open(
+			"t",
+			async () => ({ ok: false, reason: "unauthorized" }),
+			true,
+		);
 		const opening = await o.run();
 		expect(opening.first.status).toBe("signedIn");
-		expect(await opening.settled).toEqual({ status: "signedOut", expired: true });
+		expect(await opening.settled).toEqual({
+			status: "signedOut",
+			expired: true,
+		});
 		expect(o.token()).toBeNull();
 		expect(await o.profileCache.read("me", 1)).toBeNull();
 	});
@@ -255,7 +292,10 @@ describe("openSession", () => {
 		});
 		await jest.advanceTimersByTimeAsync(4100);
 		answer({ ok: false, reason: "unauthorized" });
-		expect(await result?.settled).toEqual({ status: "signedOut", expired: true });
+		expect(await result?.settled).toEqual({
+			status: "signedOut",
+			expired: true,
+		});
 		expect(o.token()).toBeNull();
 	});
 });

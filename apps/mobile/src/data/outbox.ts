@@ -13,6 +13,7 @@ import {
 	parkedReplacedBy,
 	replacementOf,
 	stampedBy,
+	UNWRITABLE,
 	unreadableEntry,
 	waitsFor,
 	withoutDeviceText,
@@ -178,7 +179,8 @@ export interface Outbox {
 	pending(): Promise<OutboxEntry[]>;
 	/**
 	 * Everything, for the "waiting to sync" count and a future conflict UI. An
-	 * entry whose value cannot be read is in the list as `unreadableEntry`.
+	 * entry whose value cannot be read is in the list as `unreadableEntry`, and
+	 * one whose row could not be written has the error `UNWRITABLE`.
 	 */
 	all(): Promise<OutboxEntry[]>;
 	/** A send is about to leave: counted first, so a crash leaves the trace. */
@@ -290,6 +292,16 @@ export function createOutbox(
 	// A discard or replace that a crash cut short is finished before the first
 	// operation of a run. If that fails the entries stay parked, never sent.
 	let recovered = false;
+	// Entries whose row cannot be written: found out by trying, so a new run tries again.
+	const stuck = new Set<string>();
+	/** A step of sending `clientId`; a row that cannot be written is listed as such from then on. */
+	const step = <T>(clientId: string, work: () => Promise<T>): Promise<T> =>
+		serial(() =>
+			work().catch((error) => {
+				if (error instanceof ValueDamaged) stuck.add(clientId);
+				throw error;
+			}),
+		);
 	const serial = <T>(task: () => Promise<T>): Promise<T> => {
 		const next = queue.then(async () => {
 			if (!recovered) {
@@ -387,7 +399,12 @@ export function createOutbox(
 		const entries: OutboxEntry[] = [];
 		for (const key of await keysOf(prefix)) {
 			const entry = await listed(key);
-			if (entry) entries.push(entry);
+			if (entry)
+				entries.push(
+					stuck.has(entry.clientId)
+						? { ...entry, lastError: UNWRITABLE }
+						: entry,
+				);
 		}
 		return entries;
 	}
@@ -511,6 +528,9 @@ export function createOutbox(
 			...entry,
 			state: "conflict",
 			lastError: PARKED_DISCARDING,
+		}).catch((error) => {
+			// A row that cannot be written is not sent either.
+			if (!(error instanceof ValueDamaged)) throw error;
 		});
 		await finishDiscard(key, entry);
 	}
@@ -548,9 +568,9 @@ export function createOutbox(
 	async function rewrite(input: NewOutboxEntry) {
 		const key = await keyFor(input.clientId);
 		if (!key || !(await read(key))) return null;
-		await forDependents(input.clientId, () => chainLost);
 		const entry = fresh(input);
 		await write(key, entry);
+		await forDependents(input.clientId, () => chainLost);
 		return entry;
 	}
 
@@ -578,7 +598,13 @@ export function createOutbox(
 			state: "conflict",
 			lastError: parkedReplacedBy(input.clientId),
 		});
-		await write(next, entry);
+		try {
+			await write(next, entry);
+		} catch (error) {
+			// Nothing took its place: back in line, as it was.
+			await write(key, old).catch(() => undefined);
+			throw error;
+		}
 		await finishReplace(key, old.targetId, input.clientId);
 		return entry;
 	}
@@ -667,17 +693,18 @@ export function createOutbox(
 				(await load()).filter((e) => e.state !== "conflict" || isUnreadable(e)),
 			),
 		markSending: (clientId) =>
-			serial(() =>
+			step(clientId, () =>
 				update(clientId, (e) => ({
 					state: "sending",
 					attempts: e.attempts + 1,
 				})),
 			),
-		markSent: (clientId, answer) => serial(() => settle(clientId, answer)),
+		markSent: (clientId, answer) =>
+			step(clientId, () => settle(clientId, answer)),
 		seal: (clientId, bytes) =>
 			serial(() => update(clientId, () => ({ sealed: bytes }))),
 		markFailed: (clientId, error, kind = "network") =>
-			serial(() =>
+			step(clientId, () =>
 				update(clientId, (e) => ({
 					state: "failed",
 					lastError: error,
@@ -686,7 +713,7 @@ export function createOutbox(
 				})),
 			),
 		markConflict: (clientId, error, detail) =>
-			serial(async () => {
+			step(clientId, async () => {
 				await update(clientId, () => ({
 					state: "conflict",
 					lastError: error,
@@ -727,9 +754,9 @@ export function createOutbox(
 				);
 			}),
 		discard: (clientId) => serial(() => discard(clientId)),
-		dropRetired: (clientId) => serial(() => dropRetired(clientId)),
+		dropRetired: (clientId) => step(clientId, () => dropRetired(clientId)),
 		markLater: (clientId) =>
-			serial(() =>
+			step(clientId, () =>
 				update(clientId, (e) => ({
 					state: "pending",
 					lastError: null,

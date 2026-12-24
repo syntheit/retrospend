@@ -51,6 +51,11 @@ export const PARKED_STAMP = "expense_changed";
 export const PARKED_DISCARDING = "discarding";
 /** An entry whose saved value cannot be read: it is listed, never sent, and holds what waits for it. */
 export const PARKED_UNREADABLE = "unreadable";
+/**
+ * An entry that reads, but whose row cannot be written: no send of it can be
+ * counted, so it is held, not parked (its state stays as it was).
+ */
+export const UNWRITABLE = "unwritable";
 const REPLACED = "replaced:";
 /** An entry being swapped for `clientId`: parked until the swap is done. */
 export const parkedReplacedBy = (clientId: string) => `${REPLACED}${clientId}`;

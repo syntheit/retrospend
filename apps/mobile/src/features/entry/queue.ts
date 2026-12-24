@@ -194,15 +194,17 @@ export interface SaveInput {
 async function writeCreate(
 	{ outbox, api, write }: SaveInput,
 	put: (entry: NewOutboxEntry) => Promise<unknown>,
+	/** The waiting entry this one takes the place of. */
+	replaceId?: string,
 ): Promise<void> {
 	const clientId = String(write.body.id);
 	// Under the dev flag the device books it first, over the writes still waiting.
 	const engine = deviceWrites(api);
 	const writes = write.entity === "expenses" ? engine : null;
-	const booked = await writes?.book({
-		kind: "create",
-		body: write.body as unknown as WriteBody,
-	});
+	const booked = await writes?.book(
+		{ kind: "create", body: write.body as unknown as WriteBody },
+		replaceId === undefined ? [] : [replaceId],
+	);
 	// Whatever the entity, one that names a category the phone has not sent waits for it.
 	const chain = await chainOnFor(
 		outbox,
@@ -253,14 +255,17 @@ export async function replaceEntry(
 		const old = (await outbox.all()).find((e) => e.clientId === replaceId);
 		if (!old || (deviceWrites(api) !== null && old.attempts > 0)) return false;
 		// The composer keeps the entry's id, unless the person changed its kind.
-		await writeCreate(input, (entry) =>
-			entry.clientId === replaceId
-				? outbox.rewrite(entry)
-				: outbox.replace(replaceId, {
-						...entry,
-						chainOn: entry.chainOn ?? [],
-					}),
-		);
+		const put = async (entry: NewOutboxEntry) => {
+			const written =
+				entry.clientId === replaceId
+					? await outbox.rewrite(entry)
+					: await outbox.replace(replaceId, {
+							...entry,
+							chainOn: entry.chainOn ?? [],
+						});
+			if (!written) throw new Error("The waiting entry cannot be replaced");
+		};
+		await writeCreate(input, put, replaceId);
 		return true;
 	});
 	return found ? outcomeOf(input) : null;

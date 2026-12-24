@@ -25,13 +25,12 @@ it("signs out at once with nothing waiting", async () => {
 	expect(world.signOut).toHaveBeenCalledWith(undefined);
 });
 
-it("a count drops the changes on confirm, and never touches a working store", async () => {
+it("a count drops the changes on confirm", async () => {
 	const { text, confirm } = await ask(2);
 	expect(text).toContain("2 changes");
 	await confirm();
 	expect(world.signOut).toHaveBeenCalledWith({
 		discardUnsynced: true,
-		resetBroken: false,
 	});
 });
 
@@ -42,6 +41,5 @@ it("says changes may be lost when they cannot be counted, and only the confirm s
 	await confirm();
 	expect(world.signOut).toHaveBeenCalledWith({
 		discardUnsynced: true,
-		resetBroken: true,
 	});
 });

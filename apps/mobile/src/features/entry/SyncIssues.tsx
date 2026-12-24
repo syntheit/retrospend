@@ -8,6 +8,7 @@ import {
 	PARKED_CATEGORY,
 	PARKED_CHAIN_LOST,
 	PARKED_UNREADABLE,
+	UNWRITABLE,
 } from "@/data/outbox-chain";
 import type { MovementAsk } from "@/features/budget/rebaseMovement";
 import { envelopeById } from "@/features/budget/source";
@@ -49,8 +50,10 @@ function lineOf(
 	| "sync.changed"
 	| "sync.lost"
 	| "sync.maybeSaved"
+	| "sync.retryFailed"
 	| "sync.refused" {
 	if (entry.gone) return "sync.deleted";
+	if (entry.reason === UNWRITABLE) return "sync.retryFailed";
 	if (entry.reason === PARKED_CATEGORY) return "sync.waiting";
 	if (entry.reason === PARKED_BUDGET_MONTH_CLOSED) return "sync.monthClosed";
 	if (

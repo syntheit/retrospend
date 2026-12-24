@@ -1,6 +1,6 @@
 import { createOutbox } from "@/data/outbox";
 import { PARKED_CATEGORY } from "@/data/outbox-chain";
-import { createMemoryStore } from "@/data/store";
+import { createMemoryStore, ValueDamaged } from "@/data/store";
 import { categoryKit, GIFTS } from "../../../test/categoryKit";
 import {
 	flush,
@@ -92,6 +92,41 @@ describe("an entry whose saved value cannot be read", () => {
 		await flush();
 		expect(await store.keys("outbox:")).toEqual([]);
 		expect(words(tree)).not.toContain("Unreadable change");
+	});
+});
+
+describe("an entry whose row cannot be written", () => {
+	it("is listed after a flush went past it, with Discard only", async () => {
+		const store = createMemoryStore();
+		let stuck = false;
+		const outbox = createOutbox(
+			{
+				...store,
+				set: async (key, value) => {
+					if (stuck && key.startsWith("outbox:"))
+						throw new ValueDamaged("page");
+					await store.set(key, value);
+				},
+			},
+			"s",
+		);
+		const kit = categoryKit(mockWrites);
+		world().local = { ...world().local, outbox };
+		await outbox.enqueue({
+			clientId: GIFTS,
+			entity: "categories",
+			kind: "create",
+			targetId: GIFTS,
+			baseVersion: null,
+			payload: { id: GIFTS, name: "Gifts", color: "pink" },
+		});
+		stuck = true;
+		await send({ ...kit, outbox });
+		expect(kit.categories.create).not.toHaveBeenCalled();
+		const tree = await mount(<SyncIssues />);
+		expect(words(tree)).toContain("Gifts");
+		expect(words(tree)).toContain("Still can't send it. Try again later.");
+		expect(buttons(tree)).toEqual(["Discard, Gifts"]);
 	});
 });
 

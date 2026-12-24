@@ -41,6 +41,7 @@ import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
 import { createPushControl, forgetServerPush } from "@/push/control";
 import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
+import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
 import { clearStaleTokenOnFirstRun } from "./first-run";
 import { endSession, type FetchMe, ME_CACHE, openSession } from "./restore";
@@ -60,12 +61,6 @@ export type SessionState =
 
 type Local = { cache: ReadCache; outbox: Outbox };
 
-export interface SignOutOptions {
-	discardUnsynced?: boolean;
-	/** The person was told the unsent changes cannot be read: a durable store that no longer works is made again. */
-	resetBroken?: boolean;
-}
-
 interface SessionValue {
 	state: SessionState;
 	signIn(email: string, password: string): Promise<SignInStep>;
@@ -80,8 +75,8 @@ interface SessionValue {
 	refreshMe(): Promise<void>;
 	/** While the state is `notReady`: tries the store again now. */
 	retryStore(): void;
-	/** `discardUnsynced` drops the outbox; the screen asks first. */
-	signOut(options?: SignOutOptions): Promise<void>;
+	/** `discardUnsynced` drops the outbox, and a store that no longer works with it; the screen asks first. */
+	signOut(options?: { discardUnsynced?: boolean }): Promise<void>;
 	/** Null until a server is connected. */
 	api: RetrospendClient | null;
 	/** The connected server's address; null until one is connected. */
@@ -165,7 +160,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		const { authApi, local, baseUrl } = latest.current;
 		sweepExports();
 		if (!baseUrl) return;
-		await Promise.all([
+		await clearAll([
 			// The server already dropped this session's devices; stop polling here.
 			forgetServerPush(store, baseUrl, meId),
 			local
@@ -368,7 +363,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				);
 			},
 			retryStore,
-			unsyncedCount: async () => (await local?.outbox.all())?.length ?? 0,
+			unsyncedCount: async () => {
+				// Whose outbox it is cannot be read either: not the same as nothing waiting.
+				if (state.status === "notReady")
+					throw new StoreNotReady("The store is not open yet");
+				return (await local?.outbox.all())?.length ?? 0;
+			},
 			async signOut(options) {
 				// First: removing the device needs the session this ends.
 				await pushOf(baseUrl, me, api)
@@ -377,35 +377,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				await authApi?.signOut();
 				// No exported file outlives the session.
 				sweepExports();
+				// What the app recorded belongs to the person who was using it. First,
+				// so what fails below is still there to report.
+				await clearAll([getErrorLog().clear()]);
 				// The session is gone: whatever fails to clear, the sign-out finishes.
-				const failed: unknown[] = [];
-				const settle = async (work: readonly unknown[]) => {
-					for (const result of await Promise.allSettled(work))
-						if (result.status === "rejected") failed.push(result.reason);
-				};
-				if (options?.resetBroken) await settle([resetBrokenStore()]);
-				if (options?.discardUnsynced) await settle([local?.outbox.clear()]);
-				await settle([
+				if (options?.discardUnsynced) {
+					await clearAll([resetBrokenStore()]);
+					await clearAll([local?.outbox.clear()]);
+				}
+				await clearAll([
 					// Also when the profile never loaded: no push state outlives it.
 					baseUrl ? forgetServerPush(store, baseUrl, me?.id ?? null) : null,
 					tokens?.clear(),
 					profileCache?.clear(),
 					local?.cache.clear(),
 					authApi?.clearLocal(),
-					// What the app recorded belongs to the person who was using it.
-					getErrorLog().clear(),
-					// So do the searches, the last settle method and the People tab.
+					// The searches, the last settle method and the People tab.
 					screenChoices.clear(),
 					// The file an earlier build kept may still hold this account's data.
 					forgetPlainStore(),
 				]);
 				setState({ status: "signedOut", expired: false });
 				// Every key goes, even one whose set the server lost: the person asked.
-				await settle([keySlot.wipe(null)]);
-				for (const reason of failed)
-					getErrorLog()
-						.record("crash", reason)
-						.catch(() => undefined);
+				await clearAll([keySlot.wipe(null)]);
 			},
 		}),
 		[

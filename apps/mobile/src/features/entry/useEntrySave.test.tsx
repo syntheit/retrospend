@@ -485,6 +485,45 @@ describe("a save the phone could not keep", () => {
 		},
 	);
 
+	it.each(["rewrite", "replace"] as const)(
+		"is said when %s finds nothing to replace",
+		async (how) => {
+			const { api } = fakeApi({ "expenses.create": NO_ANSWER });
+			await (await setup(write(), { api })).add();
+			failing({ [how]: async () => null });
+			const next = write();
+			const id = how === "rewrite" ? ID : "other-id";
+			const { add, onDone } = await setup(
+				{ ...next, body: { ...next.body, id } } as PendingWrite,
+				{ api, replaceId: ID },
+			);
+			await add();
+			expect(lastToast().message).toBe("Couldn't save. Try again.");
+			expect(onDone).not.toHaveBeenCalled();
+		},
+	);
+
+	it("books a replacement as if the entry it replaces were not there", async () => {
+		const book = jest.fn(async (..._a: unknown[]) => null);
+		mockDeviceWrites.mockReturnValue({
+			book,
+			pullsBegun: () => 1,
+			chainOnCategory: async () => [],
+			refresh: async () => undefined,
+		});
+		const { api } = fakeApi({ "expenses.create": NO_ANSWER });
+		await world.local.outbox.enqueue({
+			clientId: ID,
+			entity: "expenses",
+			kind: "create",
+			targetId: ID,
+			baseVersion: null,
+			payload: write().body,
+		});
+		await (await setup(write(), { api, replaceId: ID })).add();
+		expect(book.mock.calls[0]?.[1]).toEqual([ID]);
+	});
+
 	it("leaves an entry that was sent meanwhile to Activity", async () => {
 		const { api, calls } = fakeApi();
 		const { add, onDone } = await setup(write(), { api, replaceId: "gone" });

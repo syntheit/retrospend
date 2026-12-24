@@ -1,4 +1,4 @@
-import { type KeyValueStore, ValueDamaged } from "@/data/store";
+import { FIRST_RUN_KEY, type KeyValueStore, ValueDamaged } from "@/data/store";
 import type { TokenStore } from "./token-store";
 
 // The Keychain on iOS outlives an uninstall; the SQLite store does not. A
@@ -6,11 +6,9 @@ import type { TokenStore } from "./token-store";
 // token belongs to a session the person never chose to keep: it is dropped
 // and they sign in again. The marker is written to the store on the first run.
 
-const MARKER = "app:first-run";
-
 /** A marker that is there and cannot be read is still a marker. */
 const marked = (store: Pick<KeyValueStore, "get">): Promise<boolean> =>
-	store.get(MARKER).then(
+	store.get(FIRST_RUN_KEY).then(
 		(value) => value !== null,
 		(error) => {
 			if (error instanceof ValueDamaged) return true;
@@ -25,7 +23,7 @@ export async function clearStaleTokenOnFirstRun(
 ): Promise<boolean> {
 	if (await marked(store)) return false;
 	await tokens.clear();
-	await store.set(MARKER, new Date().toISOString());
+	await store.set(FIRST_RUN_KEY, new Date().toISOString());
 	return true;
 }
 

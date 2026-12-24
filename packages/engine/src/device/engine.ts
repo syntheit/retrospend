@@ -163,9 +163,11 @@ export interface DeviceEngine extends DeviceReads {
 	 * The result is what the outbox entry keeps (`device`); nothing is stored
 	 * or shown. Null when the device cannot book it (not ready, a pull began
 	 * during it, or a refusal such as "Sync first"): the entry then carries no
-	 * device booking and the server books it alone.
+	 * device booking and the server books it alone. `replacing` leaves unsent
+	 * entries out, as for `bookMovement`: a waiting create that is saved again
+	 * is booked as if the entry it replaces were not there.
 	 */
-	book(op: WriteOp): Promise<BookedWrite | null>;
+	book(op: WriteOp, replacing?: readonly string[]): Promise<BookedWrite | null>;
 	/**
 	 * The refusal `book(op)` met, for a screen that shows it instead of writing
 	 * online: the domain's own error (name taken, id taken, "Sync first"), run
@@ -799,13 +801,18 @@ export function createDeviceEngine(
 		}
 	}
 
-	async function book(op: WriteOp): Promise<BookedWrite | null> {
+	async function book(
+		op: WriteOp,
+		replacing: readonly string[] = [],
+	): Promise<BookedWrite | null> {
 		lastBooked.set(targetOf(op), now());
 		try {
 			await ready;
 			if (disposed || status !== "ready") return null;
 			const begun = pullsBegun;
-			const entries = options.pending?.entries() ?? [];
+			const entries = (options.pending?.entries() ?? []).filter(
+				(e) => !replacing.includes(e.clientId),
+			);
 			const booked = await readOverlaid(
 				store,
 				entries,

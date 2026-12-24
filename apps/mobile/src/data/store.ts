@@ -10,6 +10,9 @@ export interface KeyValueStore {
 	keys(prefix: string): Promise<string[]>;
 }
 
+/** The key that says this install has run before (auth/first-run.ts): a store without it is a reinstall's. */
+export const FIRST_RUN_KEY = "app:first-run";
+
 /**
  * The store cannot be opened right now (the keystore is locked, or another
  * context holds it). It says nothing about what the store holds, so nobody may

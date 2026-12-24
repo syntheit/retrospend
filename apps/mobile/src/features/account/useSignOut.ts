@@ -1,5 +1,5 @@
 import { useTranslations } from "use-intl";
-import { type SignOutOptions, useSession } from "@/auth/session";
+import { useSession } from "@/auth/session";
 import { showAlert } from "@/ui/alert";
 
 /**
@@ -12,7 +12,7 @@ export function useSignOut(afterSignOut?: () => Promise<void> | void) {
 	const t = useTranslations("mobile.account");
 	const tc = useTranslations("mobile.common");
 	const { signOut, unsyncedCount } = useSession();
-	const finish = async (options?: SignOutOptions) => {
+	const finish = async (options?: { discardUnsynced?: boolean }) => {
 		await signOut(options);
 		await afterSignOut?.();
 	};
@@ -30,8 +30,7 @@ export function useSignOut(afterSignOut?: () => Promise<void> | void) {
 			{
 				text: t("signOutDiscard"),
 				style: "destructive",
-				onPress: () =>
-					finish({ discardUnsynced: true, resetBroken: count === null }),
+				onPress: () => finish({ discardUnsynced: true }),
 			},
 		]);
 	};

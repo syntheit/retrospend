@@ -86,6 +86,9 @@ export function cipherFake(
 	const remove = (name: string) => {
 		const had = existsSync(join(dir, name));
 		files.delete(name);
+		// Its damaged pages go with it.
+		for (const row of [...damaged.keys()])
+			if (row.startsWith(`${name}\0`)) damaged.delete(row);
 		for (const suffix of ["", "-journal", "-wal", "-shm"])
 			rmSync(join(dir, name + suffix), { force: true });
 		return had;

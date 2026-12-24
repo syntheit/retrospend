@@ -8,6 +8,7 @@ import {
 } from "@retrospend/engine";
 import type { DeviceApi } from "@retrospend/engine/device";
 import { fixtureRow } from "@retrospend/engine/fixtures";
+import { clearStaleServerOnFirstRun } from "@/auth/first-run";
 import { entryOutbox } from "@/features/entry/send";
 import { cipherFake } from "../../test/cipherFake";
 import { expense, fakeDeviceApi } from "../../test/deviceApi";
@@ -983,6 +984,122 @@ describe("the key-value store (device-store.ts)", () => {
 			expect(await createOutbox(start(phone).store, SCOPE).acked()).toEqual([]);
 		});
 
+		it("a replacement that cannot be written leaves the old entry in line, as it was", async () => {
+			const { store } = start(newPhone());
+			let full = false;
+			const outbox = createOutbox(
+				{
+					...store,
+					set: async (key, value) => {
+						if (full && key.endsWith(":b")) throw new Error("disk is full");
+						await store.set(key, value);
+					},
+				},
+				SCOPE,
+			);
+			await outbox.enqueue(entry("a"));
+			const [before] = await outbox.all();
+			full = true;
+			await expect(outbox.replace("a", entry("b"))).rejects.toThrow("full");
+			expect(await outbox.all()).toEqual([before]);
+			full = false;
+			await outbox.replace("a", entry("b"));
+			expect(await states(outbox)).toEqual([["b", "pending", null]]);
+		});
+
+		it("a rewrite that fails has parked nothing", async () => {
+			const phone = newPhone();
+			const first = createOutbox(start(phone).store, SCOPE);
+			await first.enqueue(entry("a"));
+			await first.enqueue(
+				entry("b", {
+					kind: "update",
+					targetId: "a",
+					baseVersion: { after: "a" },
+				}),
+			);
+			phone.damage(DURABLE_FILE, `outbox:${SCOPE}:0000000001:a`, "stuck");
+			const outbox = createOutbox(start(phone).store, SCOPE);
+			await expect(outbox.rewrite(entry("a"))).rejects.toThrow(ValueDamaged);
+			expect(await states(outbox)).toEqual([
+				["a", "pending", null],
+				["b", "pending", null],
+			]);
+		});
+
+		it("an entry whose row cannot be written is held and listed, and the others go", async () => {
+			const phone = newPhone();
+			const first = createOutbox(start(phone).store, SCOPE);
+			await first.enqueue(entry("a"));
+			await first.enqueue(
+				entry("b", {
+					kind: "update",
+					targetId: "a",
+					baseVersion: { after: "a" },
+				}),
+			);
+			await first.enqueue(entry("filed", { chainOn: ["a"] }));
+			await first.enqueue(entry("free"));
+			phone.damage(DURABLE_FILE, `outbox:${SCOPE}:0000000001:a`, "stuck");
+			const outbox = createOutbox(start(phone).store, SCOPE);
+			const sent: string[] = [];
+			const flush = () =>
+				flushOutbox(entryOutbox(outbox), async (e) => {
+					sent.push(e.clientId);
+					return { status: "sent", version: "v" };
+				});
+			expect(await flush()).toMatchObject({ sent: 1, stopped: false });
+			// Its send could not be counted, so it never left; nor did what waits for it.
+			expect(sent).toEqual(["free"]);
+			const left = [
+				["a", "pending", "unwritable"],
+				["b", "pending", null],
+				["filed", "pending", null],
+			];
+			expect(await states(outbox)).toEqual(left);
+			await flush();
+			expect(sent).toEqual(["free"]);
+			// Discard is the way out.
+			await outbox.discard("a");
+			expect(await states(outbox)).toEqual([
+				["b", "conflict", "chain_lost"],
+				["filed", "conflict", "chain_lost"],
+			]);
+		});
+
+		it("an answer that cannot be noted holds its entry, which goes again under the same key", async () => {
+			const { store } = start(newPhone());
+			let stuck = false;
+			const outbox = createOutbox(
+				{
+					...store,
+					set: async (key, value) => {
+						if (stuck && key.startsWith("acked:"))
+							throw new ValueDamaged("page");
+						await store.set(key, value);
+					},
+				},
+				SCOPE,
+			);
+			const device = { bookedAt: 1, changes: [], changed: [] };
+			await outbox.enqueue(entry("a", { device }));
+			await outbox.enqueue(entry("free"));
+			const sent: string[] = [];
+			const flush = () =>
+				flushOutbox(outbox, async (e) => {
+					sent.push(e.clientId);
+					return { status: "sent", version: "v" };
+				});
+			stuck = true;
+			expect((await flush()).sent).toBe(1);
+			expect(sent).toEqual(["a", "free"]);
+			expect(await states(outbox)).toEqual([["a", "sending", "unwritable"]]);
+			stuck = false;
+			await flush();
+			expect(sent).toEqual(["a", "free", "a"]);
+			expect(await outbox.all()).toEqual([]);
+		});
+
 		it("rewriting a waiting entry is one write, and parks what was chained on the old body", async () => {
 			const { store } = start(newPhone());
 			const sets: string[] = [];
@@ -1148,9 +1265,27 @@ describe("the key-value store (device-store.ts)", () => {
 			await broken.resetBroken();
 			// Empty, also of what the plain file still held.
 			expect(await broken.store.keys("outbox:")).toEqual([]);
+			// The next start is no reinstall: the saved server stays.
+			const dropServer = jest.fn(async () => {});
+			await clearStaleServerOnFirstRun(start(phone).store, dropServer);
+			expect(dropServer).not.toHaveBeenCalled();
 			await broken.store.set("outbox:2", "new");
 			expect(await start(phone).store.keys("outbox:")).toEqual(["outbox:2"]);
 			noPlainFile();
+		});
+
+		// The key index still lists everything when the rows' own pages are gone.
+		it("the same for a file that lists its keys but takes no new row", async () => {
+			const phone = newPhone();
+			const { store } = start(phone);
+			await store.set("outbox:1", "kept");
+			await store.set("app:probe", "");
+			phone.damage(DURABLE_FILE, "app:probe", "stuck");
+			const broken = start(phone);
+			expect(await broken.store.keys("outbox:")).toEqual(["outbox:1"]);
+			await broken.resetBroken();
+			expect(await broken.store.keys("outbox:")).toEqual([]);
+			expect(await broken.store.keys("app:")).toEqual(["app:first-run"]);
 		});
 
 		it("no key and a file the system will not let us read yet wipes nothing", async () => {

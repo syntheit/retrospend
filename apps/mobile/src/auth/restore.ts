@@ -1,5 +1,6 @@
 import type { Me } from "@retrospend/api-contract";
 import type { ReadCache } from "@/data/cache";
+import { clearAll } from "./clearAll";
 import type { TokenStore } from "./token-store";
 
 // Opening the app with a token on the phone. The server decides whether the
@@ -37,13 +38,13 @@ export async function endSession(deps: {
 	/** The account when the caller knows it. */
 	meId?: string | null;
 }): Promise<void> {
-	const meId =
-		deps.meId ??
-		(await deps.profileCache.read<Me>(ME_CACHE.name, ME_CACHE.schema))?.data
-			.id ??
-		null;
-	await deps.ended?.(meId);
-	await Promise.all([deps.tokens.clear(), deps.profileCache.clear()]);
+	const cached = deps.meId
+		? null
+		: await deps.profileCache
+				.read<Me>(ME_CACHE.name, ME_CACHE.schema)
+				.catch(() => null);
+	await clearAll([deps.ended?.(deps.meId ?? cached?.data.id ?? null)]);
+	await clearAll([deps.tokens.clear(), deps.profileCache.clear()]);
 }
 
 export async function restoreSession(deps: {
