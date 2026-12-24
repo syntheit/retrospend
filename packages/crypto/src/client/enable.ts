@@ -31,6 +31,7 @@ import {
 	NEW_PASSWORD_PARAMS,
 	secretBin,
 } from "./flow";
+import { type AccountKeys, openAccountKeys } from "./open-keys";
 import { makeRecoveryKey } from "./recovery-key";
 
 export type EnableWrap = {
@@ -60,6 +61,8 @@ export type PreparedEnable = {
 	 * KeyFlowError("readBackFailed") on any difference.
 	 */
 	readBack(answer: unknown): void;
+	/** The account's keys out of the same answer, for the device to keep. The caller owns and wipes them. */
+	openKeys(answer: unknown): AccountKeys;
 	/** Wipes the account key and the private key this holds. Safe to call again; nothing reads back after it. */
 	wipe(): void;
 };
@@ -193,6 +196,14 @@ export async function prepareEnable(
 					},
 					answer,
 				);
+			},
+			openKeys: (answer) => {
+				if (wiped) throw new KeyFlowError("failed");
+				return openAccountKeys(p, {
+					userId: input.userId,
+					accountKey,
+					answer,
+				});
 			},
 			wipe: () => {
 				wiped = true;

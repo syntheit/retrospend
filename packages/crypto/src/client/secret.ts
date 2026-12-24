@@ -12,11 +12,12 @@
 // with no route (a null answer) falls back. The record is written after the
 // server's keyed answer was derived from; a refusal sends nothing anyway, so
 // a refused first attempt needs no record.
-import { deriveMasterKey, masterSubkeys } from "../keys";
+import { deriveMasterKey } from "../keys";
 import { signInSecret } from "../sign-in-secret";
 import {
 	allowedParams,
 	asKeyFlowError,
+	binMasterSubkeys,
 	type FlowPorts,
 	type Kdf,
 	KeyFlowError,
@@ -26,14 +27,28 @@ import {
 } from "./flow";
 
 /**
- * The sign-in secret for a password and a kdf. Every key made (the master key
- * and both subkeys) is wiped before this returns or throws.
+ * What one Argon2id run over a typed password gives: the sign-in secret, and
+ * the key that opens the account key's password wrap. Whoever holds one owns
+ * it and wipes it; a wiped one opens nothing.
  */
-export async function deriveSignInSecret(
+export type PasswordUnlock = {
+	readonly secret: string;
+	readonly wrapKey: Uint8Array;
+	/** The values it was derived with: a wrap made for others is another key set. */
+	readonly kdf: Kdf;
+	wipe(): void;
+};
+
+/**
+ * Derives both halves of a password at once, so signing in and opening the
+ * keys share the run. The master key and the auth key are wiped before this
+ * returns, and everything is before it throws.
+ */
+export async function derivePasswordUnlock(
 	ports: Pick<FlowPorts, "primitives" | "paint">,
 	password: string,
 	kdf: Kdf,
-): Promise<string> {
+): Promise<PasswordUnlock> {
 	// Checked before the library loads and before any work.
 	const params = allowedParams(kdf);
 	const salt = readSalt(kdf.salt);
@@ -41,16 +56,30 @@ export async function deriveSignInSecret(
 	const bin = secretBin(p);
 	try {
 		await ports.paint?.();
-		const master = bin.keep(deriveMasterKey(p, password, salt, params));
-		const { authKey, wrapKey } = masterSubkeys(p, master);
-		bin.keep(authKey);
-		bin.keep(wrapKey);
-		return signInSecret(authKey);
+		const mine = binMasterSubkeys(
+			p,
+			bin,
+			deriveMasterKey(p, password, salt, params),
+		);
+		const secret = signInSecret(mine.authKey);
+		const wrapKey = mine.wrapKey.slice();
+		return { secret, wrapKey, kdf, wipe: () => p.wipe(wrapKey) };
 	} catch (error) {
 		throw asKeyFlowError(error);
 	} finally {
 		bin.wipeAll();
 	}
+}
+
+/** The sign-in secret alone. Every key made is wiped before this returns or throws. */
+export async function deriveSignInSecret(
+	ports: Pick<FlowPorts, "primitives" | "paint">,
+	password: string,
+	kdf: Kdf,
+): Promise<string> {
+	const unlock = await derivePasswordUnlock(ports, password, kdf);
+	unlock.wipe();
+	return unlock.secret;
 }
 
 async function recorded(ports: FlowPorts): Promise<boolean> {
@@ -74,11 +103,14 @@ async function mark(ports: FlowPorts): Promise<void> {
  * password is never sent after a failure: `downgrade` for a recorded account
  * the server now says has no keys, `unreadable` when the record cannot be
  * read or written, `rateLimited` and `unavailable` for the server, `params`
- * and `malformed` for an answer that is not safe to derive from.
+ * and `malformed` for an answer that is not safe to derive from. A caller that
+ * goes on to open the keys passes `keep` and gets the whole derivation, to
+ * wipe; without it only the text survives.
  */
 export async function signInSecretFor(
 	ports: FlowPorts,
 	password: string,
+	keep?: (unlock: PasswordUnlock) => void,
 ): Promise<string> {
 	// Nothing to derive; the server refuses an empty password either way.
 	if (password === "") return password;
@@ -89,9 +121,16 @@ export async function signInSecretFor(
 		if (wasKeyed) throw new KeyFlowError("downgrade");
 		return password;
 	}
-	const secret = await deriveSignInSecret(ports, password, kdf);
-	await mark(ports);
-	return secret;
+	const unlock = await derivePasswordUnlock(ports, password, kdf);
+	try {
+		await mark(ports);
+	} catch (error) {
+		unlock.wipe();
+		throw error;
+	}
+	if (keep) keep(unlock);
+	else unlock.wipe();
+	return unlock.secret;
 }
 
 /**
