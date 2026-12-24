@@ -24,8 +24,8 @@ import { lockSettledSplits } from "../corrections/locks";
 import {
 	assertProjectInvolvement,
 	assertRelationship,
-	lockPair,
 } from "./access";
+import { lockPair } from "./locks.sql";
 import {
 	allocatePayment,
 	plannedSettlements,

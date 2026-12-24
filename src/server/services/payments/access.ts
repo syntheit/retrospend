@@ -1,7 +1,7 @@
 /**
- * Who may record a payment with whom, and the pair lock. Every function
- * takes the open transaction, so a preview reads and locks exactly what the
- * write would (mutation files may not reach the global db).
+ * Who may record a payment with whom. Every function takes the open
+ * transaction, so a preview reads exactly what the write would (mutation files
+ * may not reach the global db). The pair lock is in locks.sql.ts.
  */
 import { TRPCError } from "@trpc/server";
 import { resolveClaimAliases } from "~/server/services/shared-expenses/identity";
@@ -9,28 +9,6 @@ import type { ParticipantRef } from "~/server/services/shared-expenses/types";
 import type { Prisma, PrismaClient } from "~prisma";
 
 type Tx = Prisma.TransactionClient | PrismaClient;
-
-/**
- * Serializes payment writes between `me` and `other`: taken first in the
- * transaction that reads the balance and writes rows, a second concurrent
- * payment between the same two people waits until the first commits, so its
- * balance read sees it and the over-payment cap holds. Keyed on the
- * unordered pair, so payments in either direction share one lock; released
- * on commit or rollback.
- */
-export async function lockPair(
-	tx: Pick<PrismaClient, "$executeRaw">,
-	me: ParticipantRef,
-	other: ParticipantRef,
-): Promise<void> {
-	const pairKey = [
-		`${me.participantType}:${me.participantId}`,
-		`${other.participantType}:${other.participantId}`,
-	]
-		.sort()
-		.join("|");
-	await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('settlement-pair'), hashtext(${pairKey}))`;
-}
 
 /** `me` and `ref` must share at least one expense (and a shadow must exist). */
 export async function assertRelationship(

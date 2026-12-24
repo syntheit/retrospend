@@ -21,7 +21,7 @@ import {
 } from "~/server/services/shared-expenses/settlement-groups";
 import type { ParticipantRef } from "~/server/services/shared-expenses/types";
 import type { Settlement } from "~prisma";
-import { lockPair } from "./access";
+import { lockPair } from "./locks.sql";
 import { PAYMENT_FIGURES } from "./record.mutation";
 import { personKey } from "./view";
 import { logGroupAction, updateGroup } from "./write";
