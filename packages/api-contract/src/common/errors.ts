@@ -177,6 +177,32 @@ export const BUDGET_REASON_OF = {
 	UNDO_NEWER_FIRST: "budget_undo_newer_first",
 } as const satisfies Record<string, BudgetReason>;
 
+/**
+ * Why turning Advanced protection on or off was refused: the `reason` beside
+ * `code`, which alone cannot tell the two conflicts apart. Nothing changed in
+ * any of them.
+ */
+export const PROTECTION_SWITCH_REASONS = [
+	/** 409 recovery_unavailable: the key set has no recovery key, so a forgotten password would lose everything. */
+	"recovery_missing",
+	/** 409 conflict: the person is in a budget with someone else, which names their own categories and accounts. */
+	"shared_budget",
+	/** 409 conflict: the account is in the state asked for already. */
+	"wrong_state",
+	/** 409 protection_rows_changed: the vault or the rows are not what the device named. Read again. */
+	"stale",
+	/** 400: only the settings row came back while the vault holds records, and `nothingToRestore` was not set. */
+	"nothing_staged",
+	/** 400: a row does not fit the inventory, names a row that is not the person's, or cannot be stored as sent. */
+	"rows_invalid",
+	/** 400: the receipt names another vault head than the commit. */
+	"receipt_mismatch",
+	/** 409 conflict: the account holds as many receipts as are kept. Turning on is refused first, so nobody is left unable to turn off. */
+	"receipts_full",
+] as const;
+
+export type ProtectionSwitchReason = (typeof PROTECTION_SWITCH_REASONS)[number];
+
 export const PROBLEM_CODES = Object.keys(PROBLEM_STATUS) as ProblemCode[];
 
 /** Media type of every error response (RFC 9457). */
@@ -199,8 +225,8 @@ export const problemIssueSchema = z.object({
  * RFC 9457 problem details plus the extension members we use: the stable
  * `code`, field `errors` for validation failures, `requiredScope` for
  * missing_scope, `retryAfter` (seconds) for rate_limited, `conflictIds` for
- * a vault write conflict, and `reason` (with `availableMinor` on
- * budget_over_cap) for a refused budget write. Advanced
+ * a vault write conflict, and `reason` for a refused budget write (with
+ * `availableMinor` on budget_over_cap) or a refused switch of protection. Advanced
  * protection adds three 403 codes:
  * `protected_account` (the route is not cleared for the account),
  * `protected_password` (the password is changed with the keys, through the
@@ -219,10 +245,13 @@ export const problemSchema = z
 		errors: z.array(problemIssueSchema).optional(),
 		requiredScope: z.string().optional(),
 		retryAfter: z.int().optional(),
-		reason: z.enum(BUDGET_REASONS).optional().meta({
-			description:
-				"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status.",
-		}),
+		reason: z
+			.enum([...BUDGET_REASONS, ...PROTECTION_SWITCH_REASONS])
+			.optional()
+			.meta({
+				description:
+					"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch or receipts_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
+			}),
 		availableMinor: z.int().optional().meta({
 			description:
 				"On `budget_over_cap`: the most the source envelope holds, in integer minor units of the budget's currency.",

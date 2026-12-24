@@ -28,15 +28,15 @@ import { OverpayError } from "~/server/services/payments/procedures";
 import { RateOutOfRangeError } from "~/server/services/payments/rate-band";
 import { PreviewBusyError } from "~/server/services/preview/busy";
 import {
+	ProtectionSwitchError,
+	type ProtectionSwitchRefusal,
+} from "~/server/services/protection/errors";
+import {
 	EnableProtectionError,
 	ProtectionKeysError,
 	ReleaseError,
 	RotatePasswordError,
 } from "~/server/services/protection-keys/errors";
-import {
-	ProtectionSwitchError,
-	type ProtectionSwitchRefusal,
-} from "~/server/services/protection/errors";
 import { ProtectedPasswordError } from "~/server/services/protection-keys/password-writes";
 import { ShareAnswerRefusedError } from "~/server/services/shared-expenses/answer-guard";
 import { SyncResetRequiredError } from "~/server/services/sync/changes";
@@ -121,6 +121,8 @@ const SWITCH_PROBLEM = {
 	wrong_state: "conflict",
 	stale: "protection_rows_changed",
 	rows_invalid: "bad_request",
+	receipt_mismatch: "bad_request",
+	receipts_full: "conflict",
 } as const satisfies Record<ProtectionSwitchRefusal, ProblemCode>;
 
 const RECURRING_PROBLEM = {
@@ -215,9 +217,7 @@ export function toProblem(error: unknown, route?: string): unknown {
 	const categoryWrite = [
 		error,
 		(error as { cause?: unknown } | null)?.cause,
-	].find(
-		(e) => e instanceof CategoryChangedError || e instanceof IdTakenError,
-	);
+	].find((e) => e instanceof CategoryChangedError || e instanceof IdTakenError);
 	if (categoryWrite instanceof CategoryChangedError)
 		return problem("category_changed", categoryWrite.message);
 	if (categoryWrite instanceof IdTakenError)
@@ -249,7 +249,9 @@ export function toProblem(error: unknown, route?: string): unknown {
 	// stored; a batch with no key set to open it is refused.
 	if (error instanceof VaultError) return vaultProblem(error);
 	if (error instanceof ProtectionSwitchError)
-		return problem(SWITCH_PROBLEM[error.code], error.message);
+		return problem(SWITCH_PROBLEM[error.code], error.message, {
+			reason: error.code,
+		});
 	if (error instanceof TRPCError) {
 		// The tRPC middleware answers a unique violation as CONFLICT; v1 keeps
 		// the finer code (a taken id) from the database error it carries.
