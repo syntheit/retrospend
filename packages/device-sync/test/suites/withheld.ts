@@ -183,6 +183,9 @@ export function withheldSuite(newWorld: NewWorld) {
 	it("an upload stored with its answer lost, while the feed is behind, is not taken for refused", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
+		const old = await w.pulled();
+		await made(a, w, "Coffee");
+		await a.sync();
 		await made(a, w, "Taxi");
 		const release = await w.backend.hold();
 		a.faults.writes = async (batch) => {
@@ -195,11 +198,31 @@ export function withheldSuite(newWorld: NewWorld) {
 		for (let n = 0; n < 3; n++) {
 			expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
 			await a.restart();
-			expect(await cash(w, a)).toBe("900");
+			expect(await cash(w, a)).toBe("800");
 		}
+		// Refused now, but it may be in the vault: nobody is told it failed.
+		a.faults.refuse = true;
+		expect(await a.sync()).toMatchObject({ issues: 0 });
+		a.faults.refuse = false;
+		// An older head, from a server that lags behind itself, settles nothing.
+		const now = a.faults.changes;
+		a.faults.changes = async () => ({
+			records: old,
+			cursor: "",
+			hasMore: false,
+		});
+		await a.sync();
+		a.faults.changes = now;
+		expect((await kinds(a)).filter((k) => k === "refused")).toEqual([]);
 		await release();
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
-		expect(await cash(w, a)).toBe("900");
+		expect(await a.sync()).toMatchObject({ sent: 1 });
+		for (const { id, kind } of await a.issues()) {
+			expect(["older", "missing"]).toContain(kind);
+			await a.store.retry(id);
+		}
+		await a.sync();
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await cash(w, a)).toBe("800");
 		expect(await a.actions.keys("batch:")).toEqual([]);
 	});
 
@@ -207,10 +230,14 @@ export function withheldSuite(newWorld: NewWorld) {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const backup = await w.pulled();
+		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const first: Records[] = [];
 		for (const title of ["One", "Two", "Three"]) {
+			first.push((await w.pulled()).filter((r) => r.id === account));
 			await made(a, w, title);
 			await a.sync();
 		}
+		const [, before] = first;
 		await w.restore(backup);
 		await a.sync();
 		await made(a, w, "Taxi");
@@ -221,7 +248,17 @@ export function withheldSuite(newWorld: NewWorld) {
 		};
 		await a.sync();
 		expect(await cash(w, a)).toBe("600");
+		// The same version from before the restore is not what this phone uploaded.
+		a.faults.changes = giving(w, (all) =>
+			all.flatMap((r) => (r.id === account ? (before ?? []) : [r])),
+		);
 		expect(await a.sync()).toMatchObject({ sent: 1 });
+		expect((await a.issues()).find((i) => i.id === account)?.kind).toBe(
+			"forked",
+		);
+		a.faults.changes = undefined;
+		await a.store.discard(account);
+		await a.sync();
 		expect(await cash(w, a)).toBe("600");
 		expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual([]);
 		await a.restart();

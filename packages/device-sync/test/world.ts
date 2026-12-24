@@ -161,6 +161,8 @@ export async function newWorld(backend: Backend) {
 			/** The disk refuses every action. */
 			fullDisk?: boolean;
 			locked?: boolean;
+			/** Every handler refuses, as after a change this phone cannot see the reason of. */
+			refuse?: boolean;
 			rows?: Partial<Host["rows"]>;
 		} = {};
 		let store: ProtectedStore | undefined;
@@ -204,6 +206,12 @@ export async function newWorld(backend: Backend) {
 				...baseHost,
 				keys: () => (faults.locked ? null : mine),
 				rows: { ...baseHost.rows, ...faults.rows },
+				handlers: {
+					run: async (db, one) =>
+						faults.refuse
+							? { ok: false, error: { code: "moody", status: 409 } }
+							: fakeHandlers.run(db, one),
+				},
 				warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 				vault: {
 					changes: async (q) => {

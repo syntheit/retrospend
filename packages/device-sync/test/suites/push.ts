@@ -271,6 +271,28 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
+	it("an undo works after a crash at any step of the sync that sent the action", async () => {
+		for (let crashIn = 0; ; crashIn++) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const gone = ok<{ undo: string }>(
+				await a.do("expenses.delete", { params: { id: w.id.lunch } }),
+			);
+			a.faults.crashIn = crashIn;
+			await dies(a.sync());
+			const unused = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			await a.restart();
+			ok(await a.do("expenses.undo", { token: gone.undo }));
+			expect(await a.sync(), `step ${crashIn}`).toMatchObject({ issues: 0 });
+			const lunch = { id: w.id.lunch };
+			expect(await (await w.fresh()).read("expenses.get", lunch)).toMatchObject(
+				{ title: "Lunch" },
+			);
+			if (unused) break;
+		}
+	}, 60_000);
+
 	it("a sync the disk stopped at any write leaves no stale rows on the screen", async () => {
 		for (let diskIn = 0; ; diskIn++) {
 			const w = await newWorld();
@@ -285,7 +307,10 @@ export function pushSuite(newWorld: NewWorld) {
 			);
 			a.faults.diskIn = undefined;
 			// The pull is in or it is not; the write shows once either way.
-			expect(["900", "850"], `write ${diskIn}`).toContain(await cash(w, a));
+			const shown = await cash(w, a);
+			expect(["900", "850"], `write ${diskIn}`).toContain(shown);
+			await a.restart();
+			expect(await cash(w, a), `write ${diskIn}`).toBe(shown);
 			expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 			expect(await cash(w, a), `write ${diskIn}`).toBe("850");
 			expect(await a.rows()).toEqual(await (await w.fresh()).rows());
@@ -358,6 +383,7 @@ export function pushSuite(newWorld: NewWorld) {
 	it("an action is never split across uploads, and one just above what an upload holds is refused with a clear code", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
+		w.backend.pageSize = 1000;
 		const load = (count: number, first: string, note?: string) =>
 			a.do("imports.confirm", { count, first, note });
 		ok(await load(15, "one", LONG));
@@ -377,7 +403,7 @@ export function pushSuite(newWorld: NewWorld) {
 		ok(await load(VAULT_MAX_WRITES - 1, "most"));
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
 		expect(sizes).toEqual([16, 16, VAULT_MAX_WRITES]);
-	}, 60_000);
+	}, 120_000);
 
 	it("an action that grew past an upload on newer rows is listed, and the ones after it still go", async () => {
 		const w = await newWorld();

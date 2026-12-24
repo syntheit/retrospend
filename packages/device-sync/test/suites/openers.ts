@@ -81,6 +81,17 @@ export function openersSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
+	it("the app shows what the background task pulled, without a sync of its own", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		expect(await cash(w, a)).toBe("1000");
+		ok(await b.store.write(spend(w, "Taxi", "100")));
+		await b.sync();
+		const task = await a.second();
+		await task.sync();
+		expect(await cash(w, a)).toBe("900");
+	});
+
 	it("an opener that slept through its lease gives way to the one that went on", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
@@ -97,6 +108,8 @@ export function openersSuite(newWorld: NewWorld) {
 			return answer;
 		};
 		expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
+		// It did not put its old rows over the newer ones in the cache.
+		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
 		expect(await cash(w, a)).toBe("850");
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		await b.sync();

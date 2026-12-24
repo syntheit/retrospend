@@ -161,10 +161,13 @@ export function pullSuite(newWorld: NewWorld) {
 		await a.sync();
 		await b.sync();
 		for (const phone of [a, b]) {
+			ok(await phone.do("expenses.update", rename(w.id.lunch, "Pie")));
 			phone.faults.changes = pages(w, (page) => ({ ...page, records: old }));
 			await phone.wipeCache();
-			await phone.sync();
+			// The old rows are not shown, and nothing is decided over them.
+			expect(await phone.sync()).toMatchObject({ status: "syncing", sent: 0 });
 			expect(await kinds(phone)).toEqual(["older"]);
+			await expect(title(phone, w.id.lunch)).rejects.toThrow("not_ready");
 		}
 	});
 
@@ -368,12 +371,18 @@ export function pullSuite(newWorld: NewWorld) {
 	it("a first pull that was cut off goes on where it stopped", async () => {
 		const w = await newWorld();
 		await w.upload();
+		const head = (await all(w)).find(
+			(r) => r.id === headId(p, w.keys),
+		) as VaultChangesDto["records"][number];
 		const phone = w.phone();
 		const asked: (string | undefined)[] = [];
 		phone.faults.changes = async (q) => {
 			asked.push(q.cursor);
 			if (asked.length === 2) throw new Error("offline");
-			return w.vault.changes(q);
+			// The head comes with the first page here: still not all of it.
+			const page = await w.vault.changes(q);
+			const rest = page.records.filter((r) => r.id !== head.id);
+			return { ...page, records: asked.length === 1 ? [head, ...rest] : rest };
 		};
 		await phone.restart();
 		expect(await phone.sync()).toMatchObject({ status: "offline" });
