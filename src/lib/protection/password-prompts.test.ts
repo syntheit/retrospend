@@ -169,11 +169,11 @@ const SENDS: Record<string, Entry[]> = {
 		{ key: "password", value: "await signInSecret(password)" },
 		{ key: "password", value: "await signInSecret(password)" },
 	],
-	// The first is signupError's, which only checks the form.
+	// signupError's, which only checks the form, then useCreateAccount's below.
 	"app/(site)/signup/_components/signup-form.tsx": [
 		{ key: "password", value: "password" },
 		{ key: "confirmPassword", value: "confirmPassword" },
-		{ key: "password", value: "credential" },
+		{ key: "password", value: "password" },
 	],
 	"features/recovery/plain-reset-form.tsx": [
 		{ key: "newPassword", value: "await newPasswordText(password)" },
@@ -312,8 +312,11 @@ describe("web password prompts", () => {
 		const sheet = read("features/settings/security/password-sheet.tsx");
 		expect(sheet).toContain("const credential = await newPasswordText(next);");
 		expect(sheet).toContain("const secret = await signInSecret(current);");
-		const signUp = read("app/(site)/signup/_components/signup-form.tsx");
-		expect(signUp).toContain("credential = await newPassword(password);");
+		const signUp = read("app/(site)/signup/_components/use-create-account.ts");
+		expect(
+			passwordEntries(signUp).filter((e) => !/^string\b/.test(e.value)),
+		).toEqual([{ key: "password", value: "credential" }]);
+		expect(signUp).toContain("credential = await newPasswordText(password);");
 		expect(signUp.match(/\bcredential =/g)).toHaveLength(1);
 	});
 
