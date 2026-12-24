@@ -529,6 +529,7 @@ describe("auto-finalize of a payment pending for more than 7 days", () => {
 				currency: "ARS",
 				exchangeRate: "1355",
 				amountInUSD: "7.38",
+				pricingSource: "MANUAL",
 				date: NOW,
 				categoryId: category.id,
 			},
@@ -579,9 +580,12 @@ describe("auto-finalize of a payment pending for more than 7 days", () => {
 		const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
 			(table) => before.get(table) !== after.get(table),
 		);
+		// The payment, its rows, its audit entry, and the triggers' own copies of
+		// those rows (payment_tx_note): all shared with the payee.
 		expect(changed.sort()).toEqual([
 			"audit_log_entry",
 			"payment",
+			"payment_tx_note",
 			"settlement",
 		]);
 	});
