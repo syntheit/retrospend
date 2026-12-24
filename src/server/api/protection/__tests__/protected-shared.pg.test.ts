@@ -239,7 +239,7 @@ describe("P32: shared costs of a protected account", () => {
 
 		const bobs = `/shared-expenses/${await theirDinner(bob, bobCategory)}`;
 		// Bob's category stays visible on his split, as before.
-		expect((await ann("GET", bobs)).category?.name).toBe("Bob's food");
+		expect((await ann("GET", bobs)).category?.id).toBe(bobCategory);
 		// Someone she shares nothing else with, so nothing settles against it.
 		const carl = (await createTestUser()).user.id;
 		const theirs = `/shared-expenses/${await theirDinner(carl)}`;
