@@ -401,8 +401,7 @@ describe("a protected account on two phones", () => {
 		});
 		expect(dry.detail).toMatchObject({
 			kind: "sharedExpense.create",
-			// His name is the server's to give: this phone has no profile of his.
-			shares: [{ you: true }, { you: false, name: `Test ${bob.slice(0, 8)}` }],
+			shares: [{ you: true }, { you: false }],
 		});
 		phones.net.bodies.length = 0;
 		await shared(api).create(first);
@@ -434,8 +433,23 @@ describe("a protected account on two phones", () => {
 		expect(await plainRows()).toEqual({});
 	}, 60_000);
 
-	it("previews an edit of a shared expense this phone has not heard of yet", async () => {
+	it("previews with a person, and an edit of an expense, this phone has not heard of yet", async () => {
 		const one = await phone();
+		const carl = (await createTestUser()).user.id;
+		const lunch = await one.api["shared-expenses"].previewCreate({
+			amount: "100",
+			currency: "ARS",
+			description: "Lunch",
+			date: DAY,
+			paidBy: { type: "user", id: userId },
+			splitWith: [userId, carl].map((id) => ({ type: "user" as const, id })),
+			splitMode: "EQUAL",
+		});
+		expect(deltas(lunch)).toMatchObject({ "spent ARS": 5_000 });
+		// The name is the server's to give.
+		expect(lunch.detail).toMatchObject({
+			shares: [{ you: true }, { name: `Test ${carl.slice(0, 8)}` }],
+		});
 		const people = [userId, bob].map((id) => ({ type: "user" as const, id }));
 		const { id } = await adminDb.sharedTransaction.create({
 			data: {
