@@ -45,6 +45,7 @@ jest.mock("@/data/engine-db/keystore", () => ({
 }));
 jest.mock("@/data/engine-db/expo-driver", () => ({
 	deleteExpoFile: (n: string) => mockPhone.deps.deleteFile(n),
+	listExpoFiles: () => mockPhone.deps.listFiles(),
 }));
 jest.mock("@/lib/secure-store", () => {
 	const items = new Map<string, string>();
