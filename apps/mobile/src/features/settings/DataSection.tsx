@@ -32,7 +32,7 @@ export function DataSection() {
 					{own ? (
 						<ListRow
 							end={own.busy ? <LoadingIndicator size={space[6]} /> : undefined}
-							onPress={own.busy ? undefined : () => void own.run()}
+							onPress={own.busy ? undefined : own.run}
 							title={tp("export")}
 						/>
 					) : null}
