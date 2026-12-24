@@ -287,7 +287,7 @@ describe("the account's keys", () => {
 		mockKeys.mockReset().mockResolvedValue({ createdAt: MADE });
 	});
 
-	it("P06: stay on the phone for the signed-in account", async () => {
+	it("stay on the phone for the signed-in account", async () => {
 		await start({ token: true });
 		expect(mockKeys).toHaveBeenCalledTimes(1);
 		expect(held()).toBe(true);
@@ -320,7 +320,7 @@ describe("the account's keys", () => {
 		expect(held()).toBe(false);
 	});
 
-	it("P19: stay when the session ends after the server lost the key set of a protected account", async () => {
+	it("P08: stay when the session ends after the server lost the key set of a protected account", async () => {
 		let reject: (e: unknown) => void = () => {};
 		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
 		await coldStart({ token: true, cached: false });
@@ -346,7 +346,7 @@ describe("the account's keys", () => {
 		expect(held()).toBe(true);
 	});
 
-	it("P08: go on a sign-out and on a reinstall even when the server lost their key set", async () => {
+	it("go on a sign-out and on a reinstall even when the server lost their key set", async () => {
 		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
 		mockKeys.mockRejectedValue(
 			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
@@ -366,13 +366,13 @@ describe("the account's keys", () => {
 		expect(held()).toBe(false);
 	});
 
-	it("P08: go when the server says the key set changed", async () => {
+	it("go when the server says the key set changed", async () => {
 		mockKeys.mockResolvedValue({ createdAt: "2026-12-25T10:00:00.000Z" });
 		await start({ token: true });
 		expect(held()).toBe(false);
 	});
 
-	it("P47: a sign-out keeps the answer that protection is on, and the server cannot take it back", async () => {
+	it("a sign-out keeps the answer that protection is on, and the server cannot take it back", async () => {
 		mockMe = async () => ({ ...me, id: "u9", protection: "ON" });
 		await coldStart({ token: true, cached: false });
 		await act(async () => {
@@ -386,7 +386,7 @@ describe("the account's keys", () => {
 		expect(await next.learn(scope, { protection: "OFF" })).toBe("protected");
 	});
 
-	it("P07: a sign-in opens them with its own derivation before the app shows, and a failure there does not stop it", async () => {
+	it("a sign-in opens them with its own derivation before the app shows, and a failure there does not stop it", async () => {
 		await start({ token: false });
 		const wipe = jest.fn();
 		mockUnlock = {
@@ -409,7 +409,7 @@ describe("the account's keys", () => {
 		expect(wipe).toHaveBeenCalled();
 	});
 
-	it("P08: wipes the derivation of a sign-in that could not read the profile", async () => {
+	it("wipes the derivation of a sign-in that could not read the profile", async () => {
 		await start({ token: false });
 		const wipe = jest.fn();
 		mockUnlock = { wipe } as unknown as PasswordUnlock;
@@ -423,7 +423,7 @@ describe("the account's keys", () => {
 		expect(mockOpenKeys).not.toHaveBeenCalled();
 	});
 
-	it("P08: wipes the derivation when the profile cannot be stored", async () => {
+	it("wipes the derivation when the profile cannot be stored", async () => {
 		await start({ token: false });
 		const wipe = jest.fn();
 		mockUnlock = { wipe } as unknown as PasswordUnlock;
@@ -439,7 +439,7 @@ describe("the account's keys", () => {
 		expect(wipe).toHaveBeenCalledTimes(1);
 	});
 
-	it("P08: wipes the derivation when the server is changed on the two-factor step", async () => {
+	it("wipes the derivation when the server is changed on the two-factor step", async () => {
 		const connect = await boot({ token: false, cached: false });
 		await act(async () => {
 			connect();

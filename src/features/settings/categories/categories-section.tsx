@@ -4,13 +4,17 @@ import { categoryTone } from "@retrospend/domain/category-tone";
 import { ChevronDown, Plus } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ActionArea, ActionMenu } from "~/components/actions/action-menu";
 import { Row, RowList, RowSub } from "~/components/rows/row";
 import { Button } from "~/components/ui/button";
 import { CategoryTile } from "~/components/ui/category-badge";
 import { Empty } from "~/components/ui/empty-state";
 import { SkeletonRows } from "~/components/ui/skeleton";
+import {
+	LockedReason,
+	useProtectedAccount,
+} from "~/features/protection/protected-account";
 import { useCategoryName } from "~/hooks/use-category-name";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { useAutosave } from "../autosave";
@@ -34,6 +38,29 @@ const FIRST = 8;
  * on Close, whose tooltip then takes the first Escape.
  */
 export function CategoriesSection() {
+	return useProtectedAccount() ? <LockedCategories /> : <OpenCategories />;
+}
+
+function LockedCategories() {
+	const t = useTranslations("settingsV2.categories");
+	const reason = useId();
+	return (
+		<SectionShell
+			action={
+				<Button aria-describedby={reason} disabled kind="secondary" size="sm">
+					<Plus aria-hidden="true" />
+					{t("add")}
+				</Button>
+			}
+			id="categories"
+			title={t("title")}
+		>
+			<LockedReason id={reason} />
+		</SectionShell>
+	);
+}
+
+function OpenCategories() {
 	const t = useTranslations("settingsV2.categories");
 	const { data, isLoading, isError, refetch } =
 		api.categories.getAll.useQuery();

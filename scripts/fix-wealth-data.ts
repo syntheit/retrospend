@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { PrismaClient } from "../generated/prisma/client";
+import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -22,6 +23,8 @@ async function main() {
 	);
 	console.log("----------------------------------------");
 
+	// A protected account's balances are not the server's to read or delete.
+	const open = await unprotectedAmong(db);
 	const snapshots = await db.assetSnapshot.findMany({
 		include: {
 			account: {
@@ -34,6 +37,7 @@ async function main() {
 		where: {
 			// Basic filter to reduce dataset (e.g. at least 100 USD)
 			balanceInUSD: { gt: 100 },
+			userId: { in: [...open] },
 		},
 	});
 

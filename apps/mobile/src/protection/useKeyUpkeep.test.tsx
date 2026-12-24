@@ -50,7 +50,7 @@ const signedIn = () =>
 const comeBack = (next: string) => act(async () => back?.(next));
 
 describe("useKeyUpkeep", () => {
-	it("P06: reads the kept protection answer and the keys at the start", async () => {
+	it("reads the kept protection answer and the keys at the start", async () => {
 		mockStatus = "ready";
 		await signedIn();
 		expect(mockLoadState).toHaveBeenCalledWith(`${BASE}|u1`);
@@ -61,7 +61,7 @@ describe("useKeyUpkeep", () => {
 		);
 	});
 
-	it("P06: reads the keys again when the app comes back and the keystore had not answered, and only then", async () => {
+	it("reads the keys again when the app comes back and the keystore had not answered, and only then", async () => {
 		mockStatus = "unreadable";
 		const { unmount } = await signedIn();
 		expect(mockSlot.load).toHaveBeenCalledTimes(1);

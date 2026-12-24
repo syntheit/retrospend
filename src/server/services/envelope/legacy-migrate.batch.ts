@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { loadEpoch } from "~/server/crypto/epoch";
 import { sealing } from "~/server/crypto/sealing";
 import { userTransaction } from "~/server/db-tx";
+import { unprotectedAmong } from "~/server/services/protection/unprotected";
 import type { PrismaClient } from "~prisma";
 import {
 	emptyReport,
@@ -78,7 +79,11 @@ async function migrateOne(
 	}
 }
 
-/** Everyone with old budgets, one at a time, in id order. */
+/**
+ * Everyone with old budgets, one at a time, in id order. A protected account
+ * is skipped, in a dry run too; asked right before each person, since a run
+ * over everyone takes a while.
+ */
 export async function migrateUsers(
 	client: Client,
 	options: BatchOptions,
@@ -102,6 +107,7 @@ export async function migrateUsers(
 	});
 	const reports: MigrationReport[] = [];
 	for (const { id } of users) {
+		if (!(await unprotectedAmong(client, [id])).has(id)) continue;
 		const report = await migrateOne(client, id, {
 			apply: options.apply,
 			now,
@@ -196,7 +202,7 @@ async function changesSince(client: Client, b: BookRow): Promise<string[]> {
  *
  * The next budget read moves a person with old budgets in again. A book the
  * person changed since stays unless `force`, and the report lists what force
- * would lose.
+ * would lose. A protected account's book stays, `force` or not.
  */
 export async function rollbackRun(
 	client: Client,
@@ -223,6 +229,8 @@ export async function rollbackRun(
 		orderBy: { id: "asc" },
 	});
 	for (const b of books) {
+		const owner = b.createdById;
+		if (!(await unprotectedAmong(client, [owner])).has(owner)) continue;
 		const changes = await changesSince(client, b);
 		if (changes.length > 0 && !opts.force) {
 			out.refused.push({ userId: b.createdById, changes });

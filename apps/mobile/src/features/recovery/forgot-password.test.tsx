@@ -391,7 +391,7 @@ describe("Forgot password, the choices", () => {
 		expect(mockRouter.back).toHaveBeenCalledTimes(1);
 	});
 
-	it("P07: opened from the unlock screen, a finished recovery signs this phone out", async () => {
+	it("opened from the unlock screen, a finished recovery signs this phone out", async () => {
 		world.status = "signedIn";
 		const tree = await show();
 		await toChoices(tree, true);

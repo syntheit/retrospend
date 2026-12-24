@@ -482,7 +482,8 @@
 			"url_unreadable": "Address can't be read",
 			"internal_error": "Server error",
 			"webhook_disabled": "Webhook was off",
-			"event_gone": "Event no longer kept"
+			"event_gone": "Event no longer kept",
+			"protected_account": "Advanced protection was on"
 		},
 		"edit": {
 			"title": "Edit {name}",

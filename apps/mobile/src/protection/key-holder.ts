@@ -89,14 +89,20 @@ export interface KeySlotDeps {
 
 const ITEM = "retrospend.protection.keys";
 
-/** What the server says differs from the keys held: the set (another one, or none), or its public key alone. */
-type Change = "set" | "publicKey";
+/** What the server says differs from the keys held: the set (another one, or none), or its keys under the same date. */
+type Change = "set" | "keys";
 
 type Held = { id: string; keys: AccountKeys; change: Change | null };
 
+/** The keys name the set, not its date: the same keys under another date are the same set. */
 function changeOf(mine: AccountKeys, theirs: AccountKeys): Change | null {
-	if (Date.parse(mine.createdAt) !== Date.parse(theirs.createdAt)) return "set";
-	return toHex(mine.publicKey) === toHex(theirs.publicKey) ? null : "publicKey";
+	const sameKeys =
+		toHex(mine.publicKey) === toHex(theirs.publicKey) &&
+		toHex(mine.accountKey) === toHex(theirs.accountKey);
+	if (sameKeys) return null;
+	return Date.parse(mine.createdAt) === Date.parse(theirs.createdAt)
+		? "keys"
+		: "set";
 }
 
 function encode({ id, keys, change }: Held): string {
@@ -142,7 +148,7 @@ function decode(text: string): Held | null {
 			return null;
 		return {
 			id: account,
-			change: change === "set" || change === "publicKey" ? change : null,
+			change: change === "set" || change === "keys" ? change : null,
 			keys: {
 				createdAt,
 				publicKey: keyBytes(publicKey),
@@ -383,7 +389,7 @@ export class KeySlot {
 	 * account's. When it is another one or gone, the keys are kept and marked
 	 * (`keySetChanged`) unless the account is known to be unprotected: only then
 	 * is nothing sealed with them, and they are wiped. The same set clears the
-	 * mark, except one about the public key, which this route does not show. No
+	 * mark, except one about the keys, which this route does not show. No
 	 * answer changes nothing.
 	 */
 	async verify(account: KeyAccount, api: Pick<KeysApi, "keys">): Promise<void> {
@@ -404,7 +410,7 @@ export class KeySlot {
 		if (this.held !== mine) return;
 		if (!keep) return this.wipe(mine.id);
 		const change = same ? null : "set";
-		if (mine.change === "publicKey" || mine.change === change) return;
+		if (mine.change === "keys" || mine.change === change) return;
 		mine.change = change;
 		this.tell();
 		// Written now: a session that ends before the write zeroes these keys, and

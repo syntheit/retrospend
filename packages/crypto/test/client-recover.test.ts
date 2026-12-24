@@ -160,7 +160,7 @@ const codeOf = async (promise: Promise<unknown>) => {
 };
 
 describe("recoverAccount", () => {
-	it("sends the vector proof and returns the vector-derived sign-in secret, kdf and version", async () => {
+	it("P04: sends the vector proof and returns the vector-derived sign-in secret, kdf and version", async () => {
 		const r = rig(scripted().prims);
 		const body = await run(r.ports);
 		expect(r.begins).toEqual([
@@ -183,7 +183,7 @@ describe("recoverAccount", () => {
 		]);
 	});
 
-	it("rewraps the same account key under the new password, bound to the account", async () => {
+	it("P04: rewraps the same account key under the new password, bound to the account", async () => {
 		const body = await run(rig(scripted().prims).ports);
 		const wrapped = fromBase64Url(body.wrappedAccountKey) as Uint8Array;
 		const wrapKeyBytes = fromHex(MASTER.wrapKey);

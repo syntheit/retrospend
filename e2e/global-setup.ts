@@ -10,6 +10,7 @@ import {
 import { assertE2eDatabase } from "./db-guard";
 import { seedEnableUser } from "./fixtures/enable-user";
 import { seedKeyedUser } from "./fixtures/keyed-user";
+import { seedProtectedUser } from "./fixtures/protected-user";
 import { seedE2eDatabase } from "./fixtures/seed";
 import { indexSeedCategories, snapshotSeed } from "./sealing-seed";
 
@@ -90,5 +91,6 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
 	// one is not a persona and has no ledger.
 	await seedKeyedUser(E2E_DATABASE_URL, signUpUser);
 	await seedEnableUser(E2E_DATABASE_URL, signUpUser);
+	await seedProtectedUser(E2E_DATABASE_URL);
 	console.log("E2E database seeded");
 }

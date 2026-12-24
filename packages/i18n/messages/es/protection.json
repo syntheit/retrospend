@@ -138,5 +138,11 @@
 		"noKeys": "Este servidor no tiene claves para tu cuenta.",
 		"turnOff": "Desactivar la protección en este teléfono",
 		"turnOffConfirm": "¿Desactivar la protección en este teléfono?"
+	},
+	"web": {
+		"title": "Tus datos están protegidos",
+		"body": "Abre Retrospend en tu teléfono para verlos.",
+		"action": "Ajustes de seguridad",
+		"locked": "No disponible mientras la protección avanzada está activada."
 	}
 }

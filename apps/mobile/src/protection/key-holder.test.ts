@@ -4,6 +4,7 @@
 // the native module, so react-native-libsodium is libsodium.js (same API).
 import {
 	ARGON2_FLOOR,
+	fromBase64Url,
 	openRecord,
 	type Primitives,
 	sealRecord,
@@ -34,6 +35,8 @@ let real: Primitives;
 let p: Primitives;
 const argon2id = jest.fn();
 let body: EnableBody;
+/** Another key set the same password opens. */
+let otherBody: EnableBody;
 
 jest.setTimeout(120_000);
 
@@ -50,13 +53,17 @@ beforeAll(async () => {
 	real = await require("@/crypto/native").getPrimitives();
 	argon2id.mockImplementation(real.argon2id);
 	p = { ...real, argon2id: argon2id as unknown as Primitives["argon2id"] };
-	const made = await prepareEnable(
-		{ primitives: async () => p },
-		{ userId: ANA.userId, password: PASSWORD },
-		{ params: ARGON2_FLOOR },
-	);
-	body = made.body;
-	made.wipe();
+	const enable = async () => {
+		const made = await prepareEnable(
+			{ primitives: async () => p },
+			{ userId: ANA.userId, password: PASSWORD },
+			{ params: ARGON2_FLOOR },
+		);
+		made.wipe();
+		return made.body;
+	};
+	body = await enable();
+	otherBody = await enable();
 });
 beforeEach(() => {
 	argon2id.mockClear();
@@ -67,19 +74,24 @@ const refusal = (status: number, code: string) =>
 
 /** The keys routes: what the account's key set answers. */
 function server() {
-	const at = { createdAt: MADE, gone: false, publicKey: body.publicKey };
+	const at = {
+		createdAt: MADE,
+		gone: false,
+		body,
+		publicKey: null as string | null,
+	};
 	const keys = jest.fn(async () => {
 		if (at.gone) throw refusal(404, "not_found");
-		return { createdAt: at.createdAt, version: 1, kdf: body.kdf };
+		return { createdAt: at.createdAt, version: 1, kdf: at.body.kdf };
 	});
 	const openKeys = jest.fn(async ({ authKey }: { authKey: string }) => {
-		if (authKey !== body.authKey) throw refusal(400, "wrong_password");
+		if (authKey !== at.body.authKey) throw refusal(400, "wrong_password");
 		return {
 			createdAt: at.createdAt,
 			version: 1,
-			kdf: body.kdf,
-			publicKey: at.publicKey,
-			wraps: body.wraps.filter((w) => w.role !== "ak-recovery"),
+			kdf: at.body.kdf,
+			publicKey: at.publicKey ?? at.body.publicKey,
+			wraps: at.body.wraps.filter((w) => w.role !== "ak-recovery"),
 		};
 	});
 	return { at, keys, openKeys, api: { keys, openKeys } as never };
@@ -133,7 +145,7 @@ const CTX = {
 };
 const zeroed = (bytes: Uint8Array) => bytes.every((b) => b === 0);
 
-describe("P06: the keys after a restart", () => {
+describe("the keys after a restart", () => {
 	it("a record sealed before the app stopped opens after it starts, with no password and no server", async () => {
 		const { ana, start, s } = await unlocked();
 		const keys = ana.current();
@@ -248,7 +260,7 @@ describe("P07: opening the keys with the password", () => {
 		expect(ph.items.size).toBe(0);
 	});
 
-	it("P47: a server with no key set for the account is told apart from any other failure", async () => {
+	it("a server with no key set for the account is told apart from any other failure", async () => {
 		const s = server();
 		const slot = phone().start();
 		await slot.keepOnly(h.idOf(ANA));
@@ -322,8 +334,8 @@ describe("P07: opening the keys with the password", () => {
 	});
 });
 
-describe("P08: the keys go with the session", () => {
-	it("nobody signed in (a sign-out, a session the server ended, a reinstall) leaves none in memory or in the keystore", async () => {
+describe("the keys go with the session", () => {
+	it("P08: nobody signed in (a sign-out, a session the server ended, a reinstall) leaves none in memory or in the keystore", async () => {
 		const { ana, slot, items, start } = await unlocked();
 		const keys = ana.current();
 		const accountKey = keys?.accountKey() as Uint8Array;
@@ -349,7 +361,7 @@ describe("P08: the keys go with the session", () => {
 		expect(await h.keyHolderFor(ANA, start()).load()).toBe("none");
 	});
 
-	it("another account signing in removes the first one's, and never reads them", async () => {
+	it("P08: another account signing in removes the first one's, and never reads them", async () => {
 		const { slot, items, start, ana } = await unlocked();
 		expect(await h.keyHolderFor(BO, start()).load()).toBe("none");
 		// A look for another account (a late background task) removes nothing.
@@ -387,7 +399,7 @@ describe("P08: the keys go with the session", () => {
 		expect(() => keys?.findKey(new Uint8Array(16))).toThrow("wiped");
 	});
 
-	it("an unlock or a hand-over that finishes after the sign-out keeps nothing", async () => {
+	it("P08: an unlock or a hand-over that finishes after the sign-out keeps nothing", async () => {
 		const { slot, items, s } = await unlocked();
 		const ana = h.keyHolderFor(ANA, slot);
 		let answer: () => void = () => undefined;
@@ -421,7 +433,7 @@ describe("P08: the keys go with the session", () => {
 		expect(zeroed(late.collectionKeys[0]?.key ?? late.accountKey)).toBe(true);
 	});
 
-	it("a read under way when the session ends does not bring the keys back", async () => {
+	it("P08: a read under way when the session ends does not bring the keys back", async () => {
 		const { start, items } = await unlocked();
 		const slot = start();
 		const ana = h.keyHolderFor(ANA, slot);
@@ -473,7 +485,7 @@ describe("P08: the keys go with the session", () => {
 	});
 });
 
-describe("P19: no server answer takes a protected account's keys", () => {
+describe("no server answer takes a protected account's keys", () => {
 	const LOST = [
 		["is gone", (s: ReturnType<typeof server>) => (s.at.gone = true)],
 		[
@@ -543,6 +555,7 @@ describe("P19: no server answer takes a protected account's keys", () => {
 		const { ana, slot, s, items, start } = await lost();
 		const mine = toHex(ana.current()?.accountKey() ?? new Uint8Array());
 		s.at.gone = false;
+		s.at.body = otherBody;
 		s.at.createdAt = MADE_AGAIN;
 		await ana.unlock(PASSWORD, s.api);
 		expect(ana.status()).toBe("keySetChanged");
@@ -565,7 +578,7 @@ describe("P19: no server answer takes a protected account's keys", () => {
 		const keys = (publicKey: Uint8Array): AccountKeys => ({
 			createdAt: MADE,
 			publicKey,
-			accountKey: new Uint8Array(32).fill(4),
+			accountKey: (ana.current()?.accountKey() ?? new Uint8Array(32)).slice(),
 			collectionKeys: [sealed().key],
 		});
 		const foreign = keys(new Uint8Array(32).fill(5));
@@ -576,6 +589,39 @@ describe("P19: no server answer takes a protected account's keys", () => {
 		expect(ana.status()).toBe("keySetChanged");
 		await ana.unlock(PASSWORD, s.api);
 		expect(ana.status()).toBe("ready");
+	});
+
+	it("the same keys under another date are the same set: the mark goes and the date is updated", async () => {
+		const { ana, slot, s, items } = await lost();
+		expect(ana.status()).toBe("keySetChanged");
+		s.at.gone = false;
+		s.at.createdAt = MADE_AGAIN;
+		await slot.verify(ANA, s.api);
+		// The date alone cannot tell; opening the set can.
+		expect(ana.status()).toBe("keySetChanged");
+		await ana.unlock(PASSWORD, s.api);
+		expect(ana.status()).toBe("ready");
+		expect(JSON.parse([...items.values()][0] ?? "{}")).toMatchObject({
+			change: null,
+			createdAt: MADE_AGAIN,
+		});
+		await slot.verify(ANA, s.api);
+		expect(ana.status()).toBe("ready");
+	});
+
+	it("the same public key with another account key is not the same set", async () => {
+		const { ana, slot, says, items } = await unlocked();
+		says.protection = "protected";
+		const publicKey = fromBase64Url(
+			JSON.parse([...items.values()][0] ?? "{}").publicKey,
+		) as Uint8Array;
+		await slot.adopt(ANA, {
+			createdAt: MADE,
+			publicKey,
+			accountKey: new Uint8Array(32).fill(4),
+			collectionKeys: [sealed().key],
+		});
+		expect(ana.status()).toBe("keySetChanged");
 	});
 
 	it("a stored copy that cannot be read is not written over by a new unlock", async () => {
@@ -590,7 +636,7 @@ describe("P19: no server answer takes a protected account's keys", () => {
 		expect([...items.values()][0]).toBe(before);
 	});
 
-	it("a session the server ends after the set went missing leaves the stored copy, now and at the next start", async () => {
+	it("P08: a session the server ends after the set went missing leaves the stored copy, now and at the next start", async () => {
 		const { ana, slot, items, start } = await lost();
 		await slot.keepOnly(null);
 		expect(ana.current()).toBeNull();
@@ -626,7 +672,7 @@ describe("P19: no server answer takes a protected account's keys", () => {
 		expect(items.size).toBe(1);
 	});
 
-	it("P08: a sign-out or a reinstall, and another account, still wipe them", async () => {
+	it("a sign-out or a reinstall, and another account, still wipe them", async () => {
 		const out = await lost();
 		const accountKey = out.ana.current()?.accountKey() as Uint8Array;
 		await out.slot.wipe(null);

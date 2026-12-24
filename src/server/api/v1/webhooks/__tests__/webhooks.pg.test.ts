@@ -273,6 +273,26 @@ describe("/api/v1/webhooks", () => {
 			);
 		});
 
+		it("P24: refuses the test delivery of a protected account, and sends and logs nothing", async () => {
+			const { id, headers, webhook } = await fresh();
+			await adminDb.user.update({
+				where: { id },
+				data: { protectionState: "ON" },
+			});
+			received = [];
+			await expectProblem(
+				await call(`/webhooks/${webhook.id}/test`, {
+					method: "POST",
+					headers,
+					idempotent: true,
+				}),
+				403,
+				"protected_account",
+			);
+			expect(received).toEqual([]);
+			expect(await deliveriesOf(webhook.id)).toEqual([]);
+		});
+
 		it("refuses a malformed event filter and more than ten webhooks", async () => {
 			const bad = await call("/webhooks", {
 				method: "POST",

@@ -176,7 +176,7 @@ describe("API v1", () => {
 		);
 	});
 
-	it("P07: GET /me says ON or OFF to the web and mobile apps' own sessions, and nothing to an API key or an authorized device", async () => {
+	it("GET /me says ON or OFF to the web and mobile apps' own sessions, and nothing to an API key or an authorized device", async () => {
 		const read = async (headers: Record<string, string>) => {
 			const res = await call("/me", { headers });
 			expect(res.status).toBe(200);

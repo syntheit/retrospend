@@ -256,6 +256,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "The protected_account problem code and its 403 status. Defines the code, reads no state.",
 	},
+	"src/app/(dashboard)/layout.tsx": {
+		tags: ["protection-state"],
+		why: "The web dashboard: isProtected on the session user swaps every page but Settings, Profile and Admin for the notice. Draws no data.",
+	},
+	"src/app/projects/[id]/page.tsx": {
+		tags: ["protection-state"],
+		why: "A signed-in protected member gets the same notice instead of the project page. Draws no data.",
+	},
 	"src/lib/device-engine/wiring.ts": {
 		tags: ["protection-state"],
 		why: "The web reader (plan: wiring.ts:11): deviceUser reads protectionState off the session user and calls isProtected. Folds into the PR2 owner.",
@@ -275,6 +283,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	"apps/mobile/src/features/entry/send.ts": {
 		tags: ["protection-state"],
 		why: "PROTECTED_ACCOUNT classifies a recurring refusal as retry (plan: send.ts:159 and :311); it reads no state.",
+	},
+	"apps/mobile/src/push/feed.ts": {
+		tags: ["protection-state"],
+		why: "The Android poll reads a protected_account refusal of needs-you.list as no items, so shared events still post; it reads no state.",
+	},
+	"src/features/settings/developer/webhooks.ts": {
+		tags: ["protection-state"],
+		why: "The delivery log's error codes that have words, one of which is protected_account; it reads no state.",
 	},
 	"apps/mobile/src/features/recurring/poster.ts": {
 		tags: ["protection-state", "transport-for"],

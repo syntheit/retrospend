@@ -327,7 +327,7 @@ describe("POST /auth/recovery/begin", () => {
 });
 
 describe("POST /auth/recovery", () => {
-	it("sets the new password with no Idempotency-Key, ends every session and API key, and spends the link", async () => {
+	it("P04: sets the new password with no Idempotency-Key, ends every session and API key, and spends the link", async () => {
 		const k = await recoverable();
 		await sessionFor(k.id);
 		await sessionFor(k.id);

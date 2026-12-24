@@ -217,7 +217,7 @@ function run(
 const isWiped = (b: Uint8Array) => b.every((x) => x === 0);
 
 describe("rotatePassword", () => {
-	it("opens the old wrap, sends the new secret, kdf and a wrap the new password opens", async () => {
+	it("P03: opens the old wrap, sends the new secret, kdf and a wrap the new password opens", async () => {
 		const r = rig();
 		const a = api();
 		expect(await run(r, a.client)).toEqual({ ok: true });
@@ -259,7 +259,7 @@ describe("rotatePassword", () => {
 		expect([...r.items.values()]).toEqual(["1"]);
 	});
 
-	it("P07: asks for the wraps with the new secret once the change is done, only for an empty holder", async () => {
+	it("asks for the wraps with the new secret once the change is done, only for an empty holder", async () => {
 		const order: string[] = [];
 		const pair = real.boxKeypair();
 		const keyId = "00112233445566778899aabbccddeeff";

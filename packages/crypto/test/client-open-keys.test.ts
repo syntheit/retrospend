@@ -247,7 +247,7 @@ describe("P07: a key set that does not hold together is refused", () => {
 	});
 });
 
-describe("P07: a flow that holds the account key hands the keys over", () => {
+describe("a flow that holds the account key hands the keys over", () => {
 	it("a password change opens them with the new secret after the commit, with no extra Argon2id run", async () => {
 		const adopted: AccountKeys[] = [];
 		const events: string[] = [];
@@ -370,7 +370,7 @@ describe("P07: a flow that holds the account key hands the keys over", () => {
 	});
 });
 
-describe("P08: nothing derived or opened outlives its use", () => {
+describe("nothing derived or opened outlives its use", () => {
 	/** The primitives, remembering every key they hand out. */
 	function watched() {
 		const made: Uint8Array[] = [];
@@ -433,7 +433,7 @@ describe("P08: nothing derived or opened outlives its use", () => {
 	});
 });
 
-it("P08: wiping the keys zeroes the account key and every collection key", () => {
+it("wiping the keys zeroes the account key and every collection key", () => {
 	const keys = openAccountKeys(p, {
 		userId: USER,
 		accountKey,
