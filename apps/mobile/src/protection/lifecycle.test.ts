@@ -495,11 +495,12 @@ describe("the Android poll of a protected account", () => {
 	});
 });
 
-it("an account without protection loads none of it", async () => {
+it("an account without protection loads none of it, also with keys on the phone", async () => {
 	server.protection = "OFF";
 	const app = startApp(server);
 	await app.protectionState.learn(SCOPE, { protection: "OFF" });
 	await attached(app);
+	await app.keySlot.adopt(app.account, accountKeys());
 	app.again();
 	await app.flush();
 	expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
@@ -724,6 +725,22 @@ describe("the password's proof", () => {
 		};
 		await turnOn(app);
 		expect(stopped).toBe(true);
+	});
+
+	it("while a switch runs a background task ends at once, with nothing opened", async () => {
+		const { app } = await typed();
+		let ended: unknown;
+		mockSwitch = async (account) => {
+			// The commit went through, and the phone just heard so.
+			await app.protectionState.learn(SCOPE, { protection: "ON" });
+			ended = await Promise.race([
+				app.protectedAccount.inBackground(account as never, async () => {}),
+				new Promise((done) => setTimeout(() => done("waits"), 500)),
+			]);
+			return FAILED;
+		};
+		await turnOn(app);
+		expect(ended).toBe(false);
 	});
 });
 
