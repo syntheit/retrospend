@@ -201,9 +201,9 @@
 		}
 	},
 	"info": {
-		"description": "The public Retrospend API. Errors are RFC 9457 problem+json with a stable `code`. Every write needs an `Idempotency-Key`.\n\nAccounts with Advanced protection.\n\nAn account with Advanced protection on can call only the operations marked `x-protected-account: { allowed: true }`. Every other operation answers 403 with the code `protected_account`. A public operation is allowed.\n\nFor an account with Advanced protection on, GET /events returns only the event types that carry no personal ids or amounts, plus the bare copies of other people's shared writes. For every account, `vault.changed` events reach only callers that hold the `vault` scope.\n\nSealed records move through GET /vault/changes and POST /vault/writes. The server stores them and cannot open them.\n\nAn account with protection keys changes its password with POST /me/protection/password/begin and POST /me/protection/password. POST /me/password answers 403 `protected_password` for it. A change that needs a recent sign-in answers 403 `session_not_fresh`.\n\nPOST /auth/prelogin tells a client whether to derive the sign-in secret from the password before it signs in.\n\nA person who forgot the password of an account with protection keys sets a new one with the recovery key, from the link in the reset email: POST /auth/recovery/check, POST /auth/recovery/begin and POST /auth/recovery. They are public, take the token from the link, and ignore any session sent with them. An unusable link is 404 `invalid_token`, a wrong recovery key 400 `wrong_recovery_key`, and keys made before the recovery proof existed 409 `recovery_unavailable`. A successful recovery signs out every session and deletes the account's API keys.\n\nA phone has no link to open. POST /auth/password-reset mails an 8-character code (the same answer for every address), and POST /auth/password-reset/code swaps it for a recovery token that the three recovery routes accept in place of a link's token. The token opens recovery with the recovery key only, never the plain password reset. A code gets 5 tries an hour per account, and the sixth is 429.\n\nAn account with protection keys makes a new recovery key with POST /me/protection/recovery-key, which needs the current sign-in secret and replaces the recovery wrap and proof together; the old recovery key stops working when it commits.",
+		"description": "The public Retrospend API. Errors are RFC 9457 problem+json with a stable `code`. Every write needs an `Idempotency-Key`.\n\nAccounts with Advanced protection.\n\nAn account with Advanced protection on can call only the operations marked `x-protected-account: { allowed: true }`. Every other operation answers 403 with the code `protected_account`. A public operation is allowed.\n\nFor an account with Advanced protection on, GET /events returns only the event types that carry no personal ids or amounts, plus the bare copies of other people's shared writes. For every account, `vault.changed` events reach only callers that hold the `vault` scope.\n\nSealed records move through GET /vault/changes and POST /vault/writes. The server stores them and cannot open them.\n\nAn account with protection keys changes its password with POST /me/protection/password/begin and POST /me/protection/password. POST /me/password answers 403 `protected_password` for it. A change that needs a recent sign-in answers 403 `session_not_fresh`.\n\nTurning protection on: read every row with GET /me/protection/rows, seal and upload them, then POST /me/protection/on with the vault's head and a digest of the rows. Turning it off: send the opened rows with POST /me/protection/off/rows, then POST /me/protection/off. Both commits happen whole or not at all; 409 `protection_rows_changed` means something moved since you looked.\n\nPOST /auth/prelogin tells a client whether to derive the sign-in secret from the password before it signs in.\n\nA person who forgot the password of an account with protection keys sets a new one with the recovery key, from the link in the reset email: POST /auth/recovery/check, POST /auth/recovery/begin and POST /auth/recovery. They are public, take the token from the link, and ignore any session sent with them. An unusable link is 404 `invalid_token`, a wrong recovery key 400 `wrong_recovery_key`, and keys made before the recovery proof existed 409 `recovery_unavailable`. A successful recovery signs out every session and deletes the account's API keys.\n\nA phone has no link to open. POST /auth/password-reset mails an 8-character code (the same answer for every address), and POST /auth/password-reset/code swaps it for a recovery token that the three recovery routes accept in place of a link's token. The token opens recovery with the recovery key only, never the plain password reset. A code gets 5 tries an hour per account, and the sixth is 429.\n\nAn account with protection keys makes a new recovery key with POST /me/protection/recovery-key, which needs the current sign-in secret and replaces the recovery wrap and proof together; the old recovery key stops working when it commits.",
 		"title": "Retrospend API",
-		"version": "1.20.0"
+		"version": "1.21.0"
 	},
 	"openapi": "3.1.1",
 	"paths": {
@@ -88035,6 +88035,429 @@
 					"allowed": true
 				},
 				"x-required-scope": "account:security"
+			}
+		},
+		"/me/protection/off": {
+			"post": {
+				"description": "Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, links your shared costs to your categories and envelopes again where they still exist, deletes the vault's records, signs out every other session and turns protection off. Your keys and sign-in stay as they are. 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows or cannot be stored as sent, 409 conflict when protection is off already: nothing changed in any of them. 501 when the server does not offer Advanced protection.",
+				"operationId": "turnProtectionOff",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "Idempotency-Key",
+						"required": true,
+						"schema": {
+							"maxLength": 255,
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"digest": {
+										"description": "The digest over every row you uploaded, computed as for turning on.",
+										"pattern": "^[A-Za-z0-9_-]{43}$",
+										"type": "string"
+									},
+									"head": {
+										"description": "The vault's head record and the version you last pulled.",
+										"properties": {
+											"id": {
+												"pattern": "^[A-Za-z0-9_-]{1,64}$",
+												"type": "string"
+											},
+											"version": {
+												"maximum": 9007199254740991,
+												"minimum": 1,
+												"type": "integer"
+											}
+										},
+										"required": [
+											"id",
+											"version"
+										],
+										"type": "object"
+									}
+								},
+								"required": [
+									"head",
+									"digest"
+								],
+								"type": "object"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"signedOut": {
+											"description": "How many other sessions the change signed out.",
+											"maximum": 9007199254740991,
+											"minimum": 0,
+											"type": "integer"
+										},
+										"state": {
+											"const": "OFF"
+										}
+									},
+									"required": [
+										"state",
+										"signedOut"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Turn Advanced protection off",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-event-type": "user.protection_off",
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			}
+		},
+		"/me/protection/off/rows": {
+			"delete": {
+				"description": "Removes every row you sent back. Protection stays on and the vault is untouched. 501 when the server does not offer Advanced protection.",
+				"operationId": "dropStagedProtectionRows",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "Idempotency-Key",
+						"required": true,
+						"schema": {
+							"maxLength": 255,
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"removed": {
+											"maximum": 9007199254740991,
+											"minimum": 0,
+											"type": "integer"
+										}
+									},
+									"required": [
+										"removed"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Stop turning protection off",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-event-type": "user.protection_rows_dropped",
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			},
+			"post": {
+				"description": "1 to 500 opened rows, in the form GET /me/protection/rows gave them. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory, 409 conflict when protection is off, 501 when the server does not offer Advanced protection.",
+				"operationId": "stageProtectionRows",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "Idempotency-Key",
+						"required": true,
+						"schema": {
+							"maxLength": 255,
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"rows": {
+										"items": {
+											"properties": {
+												"row": {
+													"additionalProperties": {},
+													"description": "Every column of the row: decimals and big integers as text, times as ISO instants in UTC.",
+													"propertyNames": {
+														"type": "string"
+													},
+													"type": "object"
+												},
+												"table": {
+													"description": "The name of the table, as the protection inventory has it.",
+													"maxLength": 64,
+													"minLength": 1,
+													"type": "string"
+												}
+											},
+											"required": [
+												"table",
+												"row"
+											],
+											"type": "object"
+										},
+										"maxItems": 500,
+										"minItems": 1,
+										"type": "array"
+									}
+								},
+								"required": [
+									"rows"
+								],
+								"type": "object"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"expiresAt": {
+											"description": "When the rows of this upload are removed.",
+											"format": "date-time",
+											"type": "string"
+										},
+										"staged": {
+											"description": "How many rows wait for the commit now, over all uploads.",
+											"maximum": 9007199254740991,
+											"minimum": 0,
+											"type": "integer"
+										}
+									},
+									"required": [
+										"staged",
+										"expiresAt"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Send back rows before turning protection off",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-event-type": "user.protection_rows_staged",
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
 			}
 		},
 		"/me/protection/on": {

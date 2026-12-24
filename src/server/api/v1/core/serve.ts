@@ -120,6 +120,7 @@ const SWITCH_PROBLEM = {
 	shared_budget: "conflict",
 	wrong_state: "conflict",
 	stale: "protection_rows_changed",
+	rows_invalid: "bad_request",
 } as const satisfies Record<ProtectionSwitchRefusal, ProblemCode>;
 
 const RECURRING_PROBLEM = {

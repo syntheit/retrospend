@@ -179,3 +179,32 @@ export async function protect(phone: Phone): Promise<WireRecord[]> {
 	);
 	return rows;
 }
+
+/** Sends opened rows back in pages. */
+export async function stage(
+	phone: Phone,
+	rows: readonly WireRecord[],
+): Promise<void> {
+	for (let i = 0; i < rows.length; i += 500)
+		await expectBody(
+			await stagePage(phone, rows.slice(i, i + 500)),
+			contract.protection.stageRows,
+		);
+}
+
+export const stagePage = (phone: Phone, rows: readonly unknown[]) =>
+	call("/me/protection/off/rows", {
+		method: "POST",
+		headers: phone.headers,
+		body: { rows },
+		idempotent: true,
+	});
+
+/** POST /me/protection/off for the rows staged. */
+export const turnOff = async (phone: Phone, rows: readonly WireRecord[]) =>
+	call("/me/protection/off", {
+		method: "POST",
+		headers: phone.headers,
+		body: { head: phone.head, digest: await digest(rows) },
+		idempotent: true,
+	});

@@ -3,6 +3,8 @@ import type {
 	NewRecoveryKey,
 	ProtectionRowsQuery,
 	RotatePassword,
+	StageProtectionRows,
+	TurnProtectionOff,
 	TurnProtectionOn,
 } from "@retrospend/api-contract";
 import { toBase64Url } from "@retrospend/crypto";
@@ -10,6 +12,11 @@ import { env } from "~/env";
 import { problem } from "~/server/api/v1/errors";
 import { userTransaction } from "~/server/db-tx";
 import { exportRows as readRows } from "~/server/services/protection/export";
+import {
+	dropStaged,
+	stageRows as stage,
+} from "~/server/services/protection/staging";
+import { turnProtectionOff } from "~/server/services/protection/turn-off";
 import { turnProtectionOn } from "~/server/services/protection/turn-on";
 import { enableProtection } from "~/server/services/protection-keys/enable";
 import { replaceRecoveryKey } from "~/server/services/protection-keys/new-recovery-key";
@@ -143,4 +150,27 @@ export async function turnOn(
 		body,
 	});
 	return { state: "ON" as const, signedOut };
+}
+
+/** Holds opened rows until the commit of turnOff. */
+export async function stageRows(caller: Caller, body: StageProtectionRows) {
+	if (!env.ADVANCED_PROTECTION_ENABLED) throw problem("not_implemented");
+	const done = await stage(caller.db, caller.principal.userId, body.rows);
+	return { ...done, expiresAt: done.expiresAt.toISOString() };
+}
+
+export async function dropStagedRows(caller: Caller) {
+	if (!env.ADVANCED_PROTECTION_ENABLED) throw problem("not_implemented");
+	return { removed: await dropStaged(caller.db, caller.principal.userId) };
+}
+
+/** Writes the staged rows back and turns protection off. */
+export async function turnOff(caller: Caller, body: TurnProtectionOff) {
+	if (!env.ADVANCED_PROTECTION_ENABLED) throw problem("not_implemented");
+	const { signedOut } = await turnProtectionOff({
+		userId: caller.principal.userId,
+		sessionId: caller.principal.tokenId,
+		body,
+	});
+	return { state: "OFF" as const, signedOut };
 }

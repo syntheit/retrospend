@@ -199,6 +199,7 @@ Server-side encryption of user text at rest is built behind `DATA_KEYS_WRITE` (o
 5. Title search stays in its two services (`src/server/services/search.service.ts` and `expense-list/search.ts`), so a client-side path can replace them.
 6. Plaintext length is validated in zod. No new tight `VarChar` limits on user text.
 7. The sidecar copies text it is given, never composes it.
+8. Every table and column is in the protection inventory (`packages/api-contract/src/protection/inventory.ts` and `inventory-plain.ts`): sealed, rebuilt, kept or dropped, with a reason. A new sealed table also gets the `protection_guard` trigger in its migration, and a foreign key that points forward in the inventory's order is `DEFERRABLE`; tests fail until all three agree.
 
 Preferred, for the same reason:
 - Money math stays in pure `@retrospend/domain` functions over loaded rows.
@@ -235,4 +236,5 @@ Preferred, for the same reason:
 | Recurring auto-post runs in the app; the sidecar keeps only its heartbeat | The sidecar then never holds the master key, and posting uses the same confirm code, undo and events as a manual confirm. With the device engine flag the phone posts auto-pay expenses and income as well (app open, Android background), under the same setting, with the row only as the sweep books income. |
 | JSON copies (undo stashes, replayed responses, import rows, audit text) are sealed too | They held the same text as the columns in plaintext, so sealing the columns alone would not have changed what a dump shows. |
 | No matching of category names across people (D19) | The creator's category name is under the creator's key, and the server never compares names across users. A shared expense routes by the viewer's own category or envelope rules. |
+| Turning Advanced protection on or off is one transaction, with a digest of every row compared before anything is deleted, and a database trigger instead of a transitional state | A state between ON and OFF would need every reader and writer to know it. The trigger's share lock on the user row waits out writers in flight and stays as the guard afterwards. |
 | Wording is "encrypted at rest; the server holds the keys", never "end-to-end" | The server opens every cell it needs, and no audit exists yet. |

@@ -60,4 +60,15 @@ export const protectionRouter = {
 			),
 		),
 	),
+	stageRows: p.stageRows.handler(
+		serve(({ context, input }) =>
+			protection.stageRows(signedIn(context), input),
+		),
+	),
+	dropStagedRows: p.dropStagedRows.handler(
+		serve(({ context }) => protection.dropStagedRows(signedIn(context))),
+	),
+	turnOff: p.turnOff.handler(
+		serve(({ context, input }) => protection.turnOff(signedIn(context), input)),
+	),
 };

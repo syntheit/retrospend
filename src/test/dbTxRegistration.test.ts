@@ -29,6 +29,10 @@ const ALLOW_UNREGISTERED: Record<string, string> = {
 
 const AS_OWNER: Record<string, string> = {
 	"src/server/db-tx.ts": "defines it",
+	"src/server/services/protection/staging.ts":
+		"reads the state under a lock, which the app role may not read",
+	"src/server/services/protection/turn-off.ts":
+		"sets the state, deletes the vault and links shared rows by the caller's own membership",
 	"src/server/services/protection/turn-on.ts":
 		"locks and deletes the rows it digested, and sets the state, which the app role may not touch",
 };

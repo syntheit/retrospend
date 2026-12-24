@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { v1 } from "../common/meta";
+import { timestampSchema } from "../core";
 import { KEY_TEXT } from "../keys";
 
 const TAG = ["Advanced protection"];
@@ -79,6 +80,53 @@ export const turnProtectionOnResultSchema = z
 	})
 	.meta({ id: "TurnProtectionOnResult" });
 
+/** Most rows one upload carries. */
+export const PROTECTION_MAX_STAGED_ROWS = 500;
+
+export const stageProtectionRowsSchema = z
+	.object({
+		rows: z.array(protectionRowSchema).min(1).max(PROTECTION_MAX_STAGED_ROWS),
+	})
+	.meta({ id: "StageProtectionRows" });
+
+export const stageProtectionRowsResultSchema = z
+	.object({
+		staged: z.int().min(0).meta({
+			description: "How many rows wait for the commit now, over all uploads.",
+		}),
+		expiresAt: timestampSchema.meta({
+			description: "When the rows of this upload are removed.",
+		}),
+	})
+	.meta({ id: "StageProtectionRowsResult" });
+
+export const dropStagedRowsResultSchema = z
+	.object({ removed: z.int().min(0) })
+	.meta({ id: "DropStagedRowsResult" });
+
+export const turnProtectionOffSchema = z
+	.object({
+		head: vaultHeadSchema.meta({
+			description: "The vault's head record and the version you last pulled.",
+		}),
+		digest: digestSchema.meta({
+			description:
+				"The digest over every row you uploaded, computed as for turning on.",
+		}),
+	})
+	.meta({ id: "TurnProtectionOff" });
+
+export const turnProtectionOffResultSchema = z
+	.object({
+		state: z.literal("OFF"),
+		signedOut: z.int().min(0).meta({
+			description: "How many other sessions the change signed out.",
+		}),
+	})
+	.meta({ id: "TurnProtectionOffResult" });
+
+export type StageProtectionRows = z.infer<typeof stageProtectionRowsSchema>;
+export type TurnProtectionOff = z.infer<typeof turnProtectionOffSchema>;
 export type VaultHead = z.infer<typeof vaultHeadSchema>;
 export type TurnProtectionOn = z.infer<typeof turnProtectionOnSchema>;
 export type ProtectionRowsQuery = z.infer<typeof protectionRowsQuerySchema>;
@@ -115,4 +163,42 @@ export const protectionSwitchContract = {
 		.meta({ scope: "vault", event: "user.protection_on" })
 		.input(turnProtectionOnSchema)
 		.output(turnProtectionOnResultSchema),
+	stageRows: v1
+		.route({
+			method: "POST",
+			path: "/me/protection/off/rows",
+			operationId: "stageProtectionRows",
+			tags: TAG,
+			summary: "Send back rows before turning protection off",
+			description:
+				"1 to 500 opened rows, in the form GET /me/protection/rows gave them. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory, 409 conflict when protection is off, 501 when the server does not offer Advanced protection.",
+		})
+		.meta({ scope: "vault", event: "user.protection_rows_staged" })
+		.input(stageProtectionRowsSchema)
+		.output(stageProtectionRowsResultSchema),
+	dropStagedRows: v1
+		.route({
+			method: "DELETE",
+			path: "/me/protection/off/rows",
+			operationId: "dropStagedProtectionRows",
+			tags: TAG,
+			summary: "Stop turning protection off",
+			description:
+				"Removes every row you sent back. Protection stays on and the vault is untouched. 501 when the server does not offer Advanced protection.",
+		})
+		.meta({ scope: "vault", event: "user.protection_rows_dropped" })
+		.output(dropStagedRowsResultSchema),
+	turnOff: v1
+		.route({
+			method: "POST",
+			path: "/me/protection/off",
+			operationId: "turnProtectionOff",
+			tags: TAG,
+			summary: "Turn Advanced protection off",
+			description:
+				"Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, links your shared costs to your categories and envelopes again where they still exist, deletes the vault's records, signs out every other session and turns protection off. Your keys and sign-in stay as they are. 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows or cannot be stored as sent, 409 conflict when protection is off already: nothing changed in any of them. 501 when the server does not offer Advanced protection.",
+		})
+		.meta({ scope: "vault", event: "user.protection_off" })
+		.input(turnProtectionOffSchema)
+		.output(turnProtectionOffResultSchema),
 };

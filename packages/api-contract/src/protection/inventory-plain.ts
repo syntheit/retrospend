@@ -428,4 +428,10 @@ export const DROPPED_TABLES: Readonly<Record<string, DroppedTable>> = {
 			"lastError sentAt createdAt",
 		),
 	},
+	ProtectionRestoreRow: {
+		table: "protection_restore_row",
+		as: "dropped",
+		why: "Rows on their way back while protection is turned off: gone at the commit, at an abort or after a day",
+		columns: cols("id userId recordKey rowText expiresAt"),
+	},
 };

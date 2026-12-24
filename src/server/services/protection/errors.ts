@@ -8,13 +8,16 @@ export type ProtectionSwitchRefusal =
 	/** The account is already in the state asked for. */
 	| "wrong_state"
 	/** The vault or the rows are not what the phone named. Nothing changed. */
-	| "stale";
+	| "stale"
+	/** A row that does not fit the inventory, names a row that is not there, or is not stored as sent. */
+	| "rows_invalid";
 
 const MESSAGES: Record<ProtectionSwitchRefusal, string> = {
 	keys_missing: "The account has no protection keys",
 	recovery_missing: "Set up a recovery key first",
 	shared_budget: "A budget shared with someone cannot be protected yet",
 	wrong_state: "Advanced protection is already in that state",
+	rows_invalid: "The rows do not fit together",
 	stale: "Something changed since your device last looked. Read again.",
 };
 
