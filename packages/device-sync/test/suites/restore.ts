@@ -1,0 +1,496 @@
+/** What a phone does after the server was restored: what is lost is set aside, and the person keeps or discards it. */
+import { expect, it } from "vitest";
+import { countUnsent } from "../../src/action-log";
+import { headId, recordId } from "../../src/records";
+import type { Issue, SetAsideRow } from "../../src/types";
+import { balanceOf, books, spend, titles } from "../ledger";
+import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
+
+type Choice = Extract<Issue, { kind: "set_aside" }>;
+const choices = async (phone: Phone) =>
+	(await phone.issues()).filter((i): i is Choice => i.kind === "set_aside");
+const tablesOf = ({ rows }: { rows: SetAsideRow[] }) =>
+	rows.map((r) => r.table).sort();
+const make = async (phone: Phone, route: string, input: object) =>
+	ok<{ id: string; expense: { id: string }; undo: string }>(
+		await phone.do(route, input),
+	);
+const lunch = (w: World, over: object) => ({
+	id: w.id.lunch,
+	title: "Lunch",
+	amount: "12.5",
+	currency: "ARS",
+	date: "2026-12-23",
+	...over,
+});
+const row = async (phone: Phone, id: string) =>
+	Object.values(await phone.rows()).find((r) => r.row.id === id)?.row;
+const withTitle = async (phone: Phone, title: string) =>
+	(await choices(phone)).find(({ rows }) =>
+		rows.some((r) => (r.mine ?? r.was)?.title === title),
+	) as Choice;
+/** Both phones and the vault hold the same rows, and every balance is what its legs say. */
+async function agree(
+	w: World,
+	opened: Record<string, number>,
+	...all: Phone[]
+) {
+	for (const phone of [...all, ...all]) await phone.sync();
+	const fresh = await w.fresh();
+	expect(await fresh.issues()).toEqual([]);
+	for (const phone of all)
+		expect(await phone.rows()).toEqual(await fresh.rows());
+	for (const [stored, byLegs] of Object.values(await books(fresh, opened)))
+		expect(stored).toBe(byLegs);
+	return fresh;
+}
+
+export function restoreSuite(newWorld: NewWorld) {
+	it("P19: After a server restore (410) every record the phone holds is present or listed", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const cake = await make(a, "expenses.create", spend(w, "Cake", "30"));
+		await a.sync();
+		await make(a, "expenses.update", lunch(w, { title: "Dinner" }));
+		await make(a, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "100",
+		});
+		ok(await a.do("categories.update", { id: w.id.red, name: "Rojo" }));
+		await a.sync();
+		await b.sync();
+		const before = await a.rows();
+
+		await w.restore(backup);
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 4 });
+		const listed = new Map(
+			(await choices(a)).flatMap(({ rows }) => rows.map((r) => [r.record, r])),
+		);
+		const now = await a.rows();
+		expect(now).toEqual(await (await w.fresh()).rows());
+		for (const [id, { table, row: had }] of Object.entries(before)) {
+			const lost = listed.get(id);
+			if (lost) expect(lost.mine, table).toEqual(had);
+			// A balance follows from its legs, which are listed.
+			else if (table === "AssetAccount")
+				expect(now[id]?.row.name).toBe(had.name);
+			else expect(now[id]?.row, table).toEqual(had);
+		}
+		expect(listed.has(recordId(p, w.keys, "Expense", cake.expense.id))).toBe(
+			true,
+		);
+		// Still so after a restart and a cleared cache: this is the only copy.
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ issues: 4 });
+
+		// Kept, everything is as it was, on the other phone too.
+		for (const { id } of await choices(a)) ok(await a.store.retry(id));
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 4, issues: 0 });
+		await b.sync();
+		expect(await b.issues()).toEqual([]);
+		const fresh = await agree(w, {}, a, b);
+		expect(await titles(fresh)).toEqual(["Cake", "Dinner"]);
+		expect(await balanceOf(fresh, w.id.cash)).toBe("870");
+		expect(await balanceOf(fresh, w.id.bank)).toBe("1100");
+		expect((await row(fresh, w.id.red))?.name).toBe("Rojo");
+	});
+
+	it("a write after a restore, with no choice made, is booked on the balance the server has", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "100",
+		});
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		await make(a, "expenses.create", spend(w, "Tea", "5"));
+		await a.sync();
+		const fresh = await w.fresh();
+		expect(await books(fresh)).toEqual({
+			[w.id.cash]: [995, 995],
+			[w.id.bank]: [1000, 1000],
+		});
+		// The transfer and its two legs are one choice, and no balance is in it.
+		const [choice, ...rest] = await choices(a);
+		expect(rest).toEqual([]);
+		expect(tablesOf(choice as Choice)).toEqual([
+			"AccountLeg",
+			"AccountLeg",
+			"Transfer",
+		]);
+		await a.store.discard(choice?.id as string);
+		expect(await a.issues()).toEqual([]);
+		await agree(w, {}, a);
+		expect(await balanceOf(a, w.id.bank)).toBe("1000");
+	});
+
+	it("two phones that keep everything book it once, on the balance as it is now", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await make(b, "expenses.create", spend(w, "Base", "1"));
+		await b.sync();
+		await a.sync();
+		const backup = await w.pulled();
+		await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await b.sync();
+		await make(b, "expenses.create", spend(w, "Tea", "10"));
+		await b.sync();
+		await w.restore(backup);
+		// The first phone never saw the tea.
+		await a.sync();
+		for (const { id } of await choices(a)) ok(await a.store.retry(id));
+		await make(a, "expenses.create", spend(w, "Beer", "3"));
+		// The other one keeps the same before it hears of that.
+		b.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await b.sync();
+		for (const { id } of await choices(b)) ok(await b.store.retry(id));
+		// Shown at once, before anything is sent.
+		expect(await balanceOf(b, w.id.cash)).toBe("889");
+		b.faults.writes = undefined;
+		await a.sync();
+		await b.sync();
+		const fresh = await agree(w, {}, a, b);
+		expect(await titles(fresh)).toEqual([
+			"Base",
+			"Beer",
+			"Lunch",
+			"Taxi",
+			"Tea",
+		]);
+		// 1000 - 1 - 100 - 10 - 3.
+		expect(await balanceOf(fresh, w.id.cash)).toBe("886");
+		expect([...(await a.issues()), ...(await b.issues())]).toEqual([]);
+	});
+
+	it("what one phone kept, or deleted again, the other is not asked about", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await make(a, "expenses.create", spend(w, "Tea", "10"));
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		await a.sync();
+		await b.sync();
+		expect(await choices(b)).toHaveLength(2);
+		for (const { id } of await choices(a)) ok(await a.store.retry(id));
+		await a.sync();
+		ok(await a.do("expenses.delete", { params: { id: taxi.expense.id } }));
+		await a.sync();
+		await b.sync();
+		expect(await b.issues()).toEqual([]);
+		await agree(w, {}, a, b);
+		expect(await balanceOf(b, w.id.cash)).toBe("990");
+	});
+
+	it("an expense whose account and category are gone too brings them, and each of its account's is booked once", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const account = await make(a, "accounts.create", {
+			name: "Wallet",
+			balance: "500",
+		});
+		const category = await make(a, "categories.create", { name: "Trips" });
+		for (const [title, amount] of [
+			["Taxi", "100"],
+			["Tea", "50"],
+		] as const)
+			await make(a, "expenses.create", {
+				...spend(w, title, amount),
+				accountId: account.id,
+				categoryId: category.id,
+			});
+		await a.sync();
+		expect(await balanceOf(a, account.id)).toBe("350");
+		await w.restore(backup);
+		await a.sync();
+		expect(await choices(a)).toHaveLength(4);
+		const opened = { [account.id]: 500 };
+
+		ok(await a.store.retry((await withTitle(a, "Taxi")).id));
+		expect(await balanceOf(a, account.id)).toBe("400");
+		await agree(w, opened, a);
+		expect(await row(a, category.id)).toMatchObject({ name: "Trips" });
+		// The account and the category are there now, so only the tea is left.
+		expect((await choices(a)).map(tablesOf)).toEqual([
+			["AccountLeg", "Expense"],
+		]);
+		ok(await a.store.retry((await withTitle(a, "Tea")).id));
+		await agree(w, opened, a);
+		expect(await balanceOf(a, account.id)).toBe("350");
+	});
+
+	it("a typed balance comes back as the difference it made, with the balance recorded that day", async () => {
+		for (const type of ["CASH", "LIABILITY_LOAN"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { id } = await make(a, "accounts.create", {
+				name: "Loan",
+				balance: "1000",
+				type,
+			});
+			await a.sync();
+			await b.sync();
+			const backup = await w.pulled();
+			ok(await a.do("accounts.updateBalance", { id, balance: "1200" }));
+			await a.sync();
+			await w.restore(backup);
+			// Spent since: 30 less in hand, or 30 more owed.
+			await b.sync();
+			await make(b, "expenses.create", {
+				...spend(w, "Tea", "30"),
+				accountId: id,
+			});
+			await b.sync();
+			await a.sync();
+			const [choice] = await choices(a);
+			expect(tablesOf(choice as Choice)).toEqual([
+				"AccountLeg",
+				"AssetSnapshot",
+			]);
+			ok(await a.store.retry(choice?.id as string));
+			const fresh = await agree(w, {}, a, b);
+			const now = type === "CASH" ? "1170" : "1230";
+			expect(await balanceOf(fresh, id)).toBe(now);
+			const recorded = Object.values(await fresh.rows()).find(
+				(r) => r.table === "AssetSnapshot",
+			)?.row;
+			// The tea was bought after it was recorded, so it is not in it; its worth in USD follows.
+			expect(recorded).toMatchObject({ balance: "1200", balanceInUSD: "120" });
+		}
+	});
+
+	it("a kept edit goes on the row as it is now: its money whole, its other fields alone, and what it covered is told", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.update", lunch(w, { amount: "99" }));
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		await make(
+			b,
+			"expenses.update",
+			lunch(w, { title: "Dinner", amount: "50", currency: "USD" }),
+		);
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(choice?.rows).toMatchObject([
+			{
+				change: "edited",
+				columns: ["amount", "currency"],
+				was: { amount: "50" },
+			},
+		]);
+		// Changed once more after it was listed: that is not what was shown.
+		await make(
+			b,
+			"expenses.update",
+			lunch(w, { title: "Dinner", amount: "70", currency: "USD" }),
+		);
+		await b.sync();
+		await a.sync();
+		ok(await a.store.retry(choice?.id as string));
+		await a.sync();
+		expect(await a.issues()).toMatchObject([
+			{
+				kind: "overwritten",
+				clashes: [
+					{ kept: "mine", mine: { amount: "99" }, theirs: { amount: "70" } },
+				],
+			},
+		]);
+		await agree(w, {}, a, b);
+		// 99 in ARS as it was, never 99 USD; the title is the other phone's.
+		expect(await row(b, w.id.lunch)).toMatchObject({
+			title: "Dinner",
+			amount: "99",
+			currency: "ARS",
+		});
+	});
+
+	it("an edit the other phone wrote over since the restore is set aside, though the server's version is newer", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.update", lunch(w, { title: "Dinner" }));
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		for (const amount of ["20", "30", "40"]) {
+			await make(b, "expenses.update", lunch(w, { amount }));
+			await b.sync();
+		}
+		expect(await a.sync()).toMatchObject({ issues: 1 });
+		const [choice] = await choices(a);
+		expect(choice?.rows).toMatchObject([
+			{ change: "edited", columns: ["title"], mine: { title: "Dinner" } },
+		]);
+		ok(await a.store.retry(choice?.id as string));
+		await agree(w, {}, a, b);
+		expect(await row(b, w.id.lunch)).toMatchObject({
+			title: "Dinner",
+			amount: "40",
+		});
+	});
+
+	it("a deletion the server lost is listed: kept it deletes again, but never a row that was changed since", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await b.sync();
+		const backup = await w.pulled();
+		for (const id of [taxi.expense.id, w.id.lunch])
+			ok(await a.do("expenses.delete", { params: { id } }));
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		await make(b, "expenses.update", lunch(w, { title: "Dinner" }));
+		await b.sync();
+		await a.sync();
+		expect(await titles(a)).toEqual(["Dinner", "Taxi"]);
+		const gone = await withTitle(a, "Taxi");
+		expect(gone.rows.map((r) => r.change)).toEqual(["removed", "removed"]);
+		ok(await a.store.retry(gone.id));
+		await agree(w, {}, a, b);
+		expect(await balanceOf(b, w.id.cash)).toBe("1000");
+		// It was listed against the row as it was then; the other phone goes on.
+		await make(b, "expenses.update", lunch(w, { title: "Supper" }));
+		await b.sync();
+		await a.sync();
+		const [kept] = await choices(a);
+		expect(await a.store.retry(kept?.id as string)).toMatchObject({
+			error: { code: "changed_since" },
+		});
+		expect(await choices(a)).toHaveLength(1);
+		await a.store.discard(kept?.id as string);
+		await agree(w, {}, a, b);
+		expect(await titles(a)).toEqual(["Supper"]);
+	});
+
+	it("a choice kept offline that the newer rows refuse is listed again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const [choice] = await choices(a);
+		ok(await a.store.retry(choice?.id as string));
+		expect(await a.issues()).toEqual([]);
+		await b.sync();
+		await make(b, "expenses.update", lunch(w, { title: "Dinner" }));
+		await b.sync();
+		expect(await a.sync()).toMatchObject({ sent: 0, issues: 1 });
+		expect((await choices(a)).map((c) => c.id)).toEqual([choice?.id]);
+		expect(await titles(a)).toEqual(["Dinner"]);
+	});
+
+	it("another phone's head never vouches for an upload the restore erased", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		// The other phone sees it stored; then the server is restored to before it.
+		await b.sync();
+		await w.restore(backup);
+		ok(await b.do("categories.update", { id: w.id.red, name: "Rojo" }));
+		await b.sync();
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
+		expect(await titles(await w.fresh())).toEqual(["Lunch", "Taxi"]);
+		await b.sync();
+		expect(await b.issues()).toEqual([]);
+		await agree(w, {}, a, b);
+		expect(await balanceOf(b, w.id.cash)).toBe("900");
+	});
+
+	it("a crash at any step after a restore loses nothing and lists nothing twice", async () => {
+		for (let crashIn = 0; ; crashIn++) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			await make(a, "expenses.create", spend(w, "Taxi", "100"));
+			await a.sync();
+			await make(a, "expenses.create", spend(w, "Tea", "10"));
+			await w.restore(backup);
+			a.faults.crashIn = crashIn;
+			const dies = async (work: () => Promise<unknown>) => {
+				try {
+					await work();
+				} catch (error) {
+					if (!(error instanceof Crash)) throw error;
+					await a.restart();
+					await work();
+				}
+			};
+			await dies(async () => {
+				await a.sync();
+				for (const { id } of await choices(a)) ok(await a.store.retry(id));
+				await a.sync();
+			});
+			const unused = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			// It may have died as the last thing it did.
+			await a.restart();
+			await a.sync();
+			expect(await a.issues(), `step ${crashIn}`).toEqual([]);
+			const fresh = await agree(w, {}, a);
+			expect(await titles(fresh)).toEqual(["Lunch", "Taxi", "Tea"]);
+			expect(await balanceOf(fresh, w.id.cash)).toBe("890");
+			if (unused) break;
+		}
+	}, 120_000);
+
+	it("a cleared phone shows no older vault until the person takes it, and then counts from there", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await w.restore(backup);
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ status: "syncing", issues: 1 });
+		const head = headId(p, w.keys);
+		expect(await a.issues()).toEqual([{ id: head, kind: "older" }]);
+		await a.store.discard(head);
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		await make(a, "expenses.create", spend(w, "Tea", "5"));
+		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
+		await agree(w, {}, a);
+	});
+
+	it("what is set aside counts as unsent until it is decided", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		expect(await countUnsent(a.actions)).toBe(0);
+		await w.restore(backup);
+		await a.sync();
+		expect(await countUnsent(a.actions)).toBe(1);
+		const [choice] = await choices(a);
+		await a.store.discard(choice?.id as string);
+		expect(await countUnsent(a.actions)).toBe(0);
+	});
+}

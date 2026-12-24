@@ -242,43 +242,6 @@ export function pullSuite(newWorld: NewWorld) {
 		expect(await title(await w.fresh(), w.id.lunch)).toBe("Cake");
 	});
 
-	it("P19: after a server restore every record the phone holds is present or listed, and can be sent again", async () => {
-		const w = await newWorld();
-		const [a, b] = await w.phones(2);
-		const { lunch, head } = places(w);
-		const backup = await all(w);
-		const cake = ok<{ expense: { id: string } }>(
-			await a.do("expenses.create", { ...rename("", "Cake"), id: undefined }),
-		).expense.id;
-		await a.sync();
-		ok(await a.do("expenses.update", rename(w.id.lunch, "Dinner")));
-		await a.sync();
-		const before = await a.rows();
-
-		await w.restore(backup);
-		await a.sync();
-		expect(await a.rows()).toEqual(before);
-		const made = recordId(p, w.keys, "Expense", cake);
-		const listed = Object.fromEntries(
-			(await a.issues()).map((i) => [i.id, i.kind]),
-		);
-		expect(listed).toEqual({
-			[lunch]: "older",
-			[made]: "missing",
-			[head]: "older",
-		});
-
-		for (const id of Object.keys(listed)) ok(await a.store.retry(id));
-		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
-		const fresh = await w.fresh();
-		expect(await fresh.rows()).toEqual(before);
-		await b.sync();
-		expect(await b.rows()).toEqual(before);
-		// The mark came down with the head, so a cleared cache finds nothing wrong.
-		await a.wipeCache();
-		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
-	});
-
 	it("taking the server's copy after a restore drops this phone's", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
@@ -424,6 +387,8 @@ export function pullSuite(newWorld: NewWorld) {
 				},
 			],
 		}));
+		// It takes two looks at the whole vault to say it does not add up.
+		await a.sync();
 		await a.sync();
 		expect(await kinds(a)).toContain("altered");
 		await a.store.discard(lunch);

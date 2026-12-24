@@ -9,7 +9,7 @@ import {
 } from "@retrospend/api-contract/protection-inventory";
 import { toWireRow } from "@retrospend/api-contract/protection-rows";
 import { createDeviceDb } from "../../device-db/src/client";
-import type { Row, Table } from "../../device-db/src/table";
+import { modelOf, type Row, type Table } from "../../device-db/src/table";
 import type { DeviceDb, DeviceTx, FullRow, RowChange } from "../src/types";
 
 const json = (row: Row) =>
@@ -22,6 +22,27 @@ export const fullRow = (table: string, row: Row): FullRow["row"] =>
 	isRecordModel(table) && Object.hasOwn(SEALED_TABLES, table)
 		? toWireRow(table, row)
 		: json(row);
+
+/** A stored row for a test that names only the columns it cares about; the rest are the schema's defaults. */
+export function wholeRow(
+	table: string,
+	columns: { id: string } & FullRow["row"],
+): FullRow {
+	const rest = Object.entries(modelOf(table).fields).map(([name, field]) => [
+		name,
+		field.default?.value ??
+			(field.type === "DateTime" && !field.optional
+				? "1970-01-01T00:00:00.000Z"
+				: field.list
+					? []
+					: null),
+	]);
+	return {
+		table,
+		id: columns.id,
+		row: { ...Object.fromEntries(rest), ...columns },
+	};
+}
 
 export function newDeviceDb(): DeviceDb {
 	const { db, load, state } = createDeviceDb();

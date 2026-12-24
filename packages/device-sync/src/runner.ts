@@ -7,6 +7,7 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
 import type { ActionLog, Entry } from "./action-log";
+import { LEG_MOVES } from "./derived";
 import {
 	editOf,
 	fieldsNow,
@@ -15,6 +16,7 @@ import {
 	type Times,
 	timesAfter,
 } from "./edits";
+import { isKeep, type KeepInput, keepRows } from "./keep";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -26,11 +28,19 @@ export const refuse = (code: string, status: number): Outcome => ({
 
 /** Rows many actions move at once. A handler's own checks guard them in an undo. */
 const MOVED_TOGETHER = new Set([
-	"AssetAccount",
-	"AssetSnapshot",
+	...Object.keys(LEG_MOVES),
 	"BudgetBook",
 	"MonthClose",
 ]);
+
+/** A handler broke off instead of answering. The step it was in starts over on a new database, or is refused. */
+export class BrokenRun extends Error {
+	override readonly name = "BrokenRun";
+	/** `action`: the stored action it was running, if any. */
+	constructor(readonly action?: string) {
+		super("A handler broke off");
+	}
+}
 
 export interface Ran {
 	outcome: Outcome;
@@ -57,6 +67,8 @@ export function createRunner(
 	},
 ) {
 	const p = host.crypto;
+	/** Actions whose handler broke off: refused from then on, so one of them cannot stop the rest. */
+	const broken = new Set<string>();
 	const idOf = ({ table, before, after }: RowChange) =>
 		records.idOf(
 			table,
@@ -71,6 +83,7 @@ export function createRunner(
 			seed: string;
 		},
 		timeZone: string,
+		key?: string,
 	): Promise<Outcome> {
 		const full = { ...call, userId: userId(), timeZone };
 		try {
@@ -80,7 +93,9 @@ export function createRunner(
 				"A handler failed",
 				`${call.route.join(".")} ${(error as Error | null)?.name}`,
 			);
-			return refuse("internal", 500);
+			rows.giveUp();
+			if (key) broken.add(key);
+			throw new BrokenRun(key);
 		}
 	}
 
@@ -135,6 +150,13 @@ export function createRunner(
 		pass: Pass,
 	): Promise<Ran> {
 		const { action, zone, base: seen, undoes, saw } = entry;
+		const stopped = (outcome: Outcome): Ran => ({
+			outcome,
+			changes: [],
+			clashes: [],
+			times: new Map(),
+		});
+		if (broken.has(action.key)) return stopped(refuse("internal", 500));
 		let input = action.input;
 		let clashes: Clash[] = [];
 		const edit = editOf(action.route);
@@ -153,12 +175,19 @@ export function createRunner(
 				));
 		}
 		const target = undoes && targetOf(undoes, pass);
-		if (target && !target.ok)
-			return { outcome: target, changes: [], clashes: [], times: new Map() };
+		if (target && !target.ok) return stopped(target);
 		input = withNewestToken(input, undoes, pass);
 		const db = rows.db();
-		const tx = db.begin();
-		let outcome = await handle({ ...action, input }, zone);
+		const tx = rows.begin();
+		let outcome: Outcome;
+		if (isKeep(action.route)) {
+			({ outcome, clashes } = await keepRows(
+				db,
+				input as KeepInput,
+				action.at,
+			));
+			if (!outcome.ok) host.warn("A choice was not kept", outcome.error.code);
+		} else outcome = await handle({ ...action, input }, zone, action.key);
 		const changes = outcome.ok ? db.changesSince(tx) : [];
 		tx.commit();
 		const times = new Map<string, Times>();
@@ -194,6 +223,19 @@ export function createRunner(
 		return { outcome, changes, clashes, times };
 	}
 
+	/** Runs a step again, on a new database, when a stored action broke off: it is refused the next time. */
+	async function startingOver<T>(work: () => Promise<T>): Promise<T> {
+		for (;;)
+			try {
+				return await work();
+			} catch (error) {
+				const again =
+					error instanceof BrokenRun &&
+					log.pending().some((entry) => entry.action.key === error.action);
+				if (!again) throw error;
+			}
+	}
+
 	/** The action whose token an input carries. */
 	function undoneBy(input: unknown): Entry["undoes"] {
 		const token = (input as { token?: unknown } | null)?.token;
@@ -206,5 +248,15 @@ export function createRunner(
 		return undefined;
 	}
 
-	return { handle, prints, targetOf, withNewestToken, undoneBy, run };
+	return {
+		handle,
+		/** The person asked for it again. */
+		allowAgain: (key: string) => broken.delete(key),
+		startingOver,
+		prints,
+		targetOf,
+		withNewestToken,
+		undoneBy,
+		run,
+	};
 }

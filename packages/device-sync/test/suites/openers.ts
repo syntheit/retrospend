@@ -33,7 +33,7 @@ export function openersSuite(newWorld: NewWorld) {
 		]);
 		answers.forEach(ok);
 		expect(answers[3]).toEqual(answers[2]);
-		expect(await a.actions.keys("action:")).toHaveLength(3);
+		expect(await a.kept()).toHaveLength(3);
 		expect(await cash(w, a)).toBe("843");
 		await a.restart();
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 3 });
@@ -133,35 +133,22 @@ export function openersSuite(newWorld: NewWorld) {
 		await a.restart();
 		expect(await a.actions.keys("undo:")).toEqual([]);
 		expect(ok(await a.store.write(taxi))).toEqual(first);
-		expect(await a.actions.keys("action:")).toHaveLength(3);
+		expect(await a.kept()).toHaveLength(3);
 		w.wait(KEEP_SENT_MS);
 		await a.restart();
-		expect(await a.actions.keys("action:")).toHaveLength(1);
+		expect(await a.kept()).toHaveLength(1);
 		expect(await a.sync()).toMatchObject({ sent: 1 });
 	});
 
-	it("new rates join the ones held, and only those are asked for", async () => {
+	it("the rates are the server's in whole: a new one joins, one it dropped goes", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		expect(await a.read("test.rates")).toEqual(["1000"]);
-		const asked: (string | undefined)[] = [];
-		a.faults.rows = {
-			rates: async (since) => {
-				asked.push(since);
-				return w.baseHost.rows.rates(since);
-			},
-		};
-		await a.restart();
 		w.rate("1100");
 		await a.sync();
-		w.rate("1200");
+		expect(await a.read("test.rates")).toEqual(["1000", "1100"]);
+		w.rates.shift();
 		await a.sync();
-		expect(await a.read("test.rates")).toEqual(["1000", "1100", "1200"]);
-		await a.sync();
-		expect(new Set(asked).size).toBe(3);
-		expect([...asked].sort()).toEqual(asked);
-		expect(asked).not.toContain(undefined);
-		await a.restart();
-		expect(await a.read("test.rates")).toEqual(["1000", "1100", "1200"]);
+		expect(await a.read("test.rates")).toEqual(["1100"]);
 	});
 }

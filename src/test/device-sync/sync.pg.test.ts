@@ -15,6 +15,7 @@ import { pullSuite } from "../../../packages/device-sync/test/suites/pull";
 import { pushSuite } from "../../../packages/device-sync/test/suites/push";
 import { randomSuite } from "../../../packages/device-sync/test/suites/random";
 import { replaySuite } from "../../../packages/device-sync/test/suites/replay";
+import { restoreSuite } from "../../../packages/device-sync/test/suites/restore";
 import { uploadSuite } from "../../../packages/device-sync/test/suites/upload";
 import { withheldSuite } from "../../../packages/device-sync/test/suites/withheld";
 import {
@@ -110,6 +111,7 @@ const world = async () => newWorld(await routes());
 pullSuite(world);
 pushSuite(world);
 replaySuite(world);
+restoreSuite(world);
 uploadSuite(world);
 withheldSuite(world);
 openersSuite(world);

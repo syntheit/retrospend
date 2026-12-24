@@ -411,7 +411,7 @@ export function pushSuite(newWorld: NewWorld) {
 		ok(await a.do("imports.confirm", { count: 2, first: "row", note: LONG }));
 		ok(await a.store.write(spend(w, "Tea", "50")));
 		// The stored action asks for more now, as one over newer rows can.
-		const [key = ""] = await a.actions.keys("action:");
+		const [key = ""] = await a.kept();
 		const stored = (await a.actions.get(key)) as string;
 		await a.actions.set(key, stored.replace('"count":2', '"count":28'));
 		await a.restart();
@@ -446,7 +446,7 @@ export function pushSuite(newWorld: NewWorld) {
 		).toMatchObject({
 			error: { code: "not_sealed" },
 		});
-		expect(await a.actions.keys("action:")).toEqual([]);
+		expect(await a.kept()).toEqual([]);
 		expect(await a.sync()).toMatchObject({ sent: 0, issues: 0 });
 		expect(await a.rows()).toEqual(before);
 		expect(await cash(w, a)).toBe("1000");

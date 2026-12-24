@@ -7,10 +7,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
-import type {
-	VaultChangesDto,
-	VaultWriteDto,
-} from "@retrospend/api-contract/vault";
+import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import { rowIdKey, setSumKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import type { PrismaClient } from "~prisma";
@@ -31,7 +28,8 @@ import { type Held, openHeld } from "../src/held";
 import { LEASE_MS } from "../src/lease";
 import { pullPages } from "../src/pull";
 import { headId, openWire, type Payload, sealWrite } from "../src/records";
-import { newDeviceDb } from "./fake-db";
+import type { Backend, Vault } from "./backend";
+import { newDeviceDb, wholeRow } from "./fake-db";
 import { fakeHandlers } from "./fake-handlers";
 
 export const p = await createWebPrimitives();
@@ -42,23 +40,7 @@ const SEAL = {
 	key: new Uint8Array(32).fill(9),
 };
 
-export type Vault = Host["vault"];
-
-export interface Backend {
-	userId: string;
-	vault: Vault;
-	/** Records in a page of the feed; small, so a pull has several. */
-	pageSize: number;
-	/** Puts these records back as a restored server has them. */
-	restore(records: VaultChangesDto["records"]): Promise<void>;
-	/**
-	 * Opens a transaction that holds the feed back: until the answer is called,
-	 * nothing written from now on is given to anybody.
-	 */
-	hold(): Promise<() => Promise<void>>;
-	/** Long enough for a rate limit or an open transaction to end. */
-	settle(): Promise<void>;
-}
+export type { Backend, Vault };
 
 /** The app stopped: everything after it fails too. */
 export class Crash extends Error {}
@@ -90,11 +72,12 @@ export async function newWorld(backend: Backend) {
 	};
 
 	const shared: FullRow[] = [
-		{
-			table: "User",
+		wholeRow("User", {
 			id: userId,
-			row: { id: userId, name: "A", username: "a", email: "a@x.invalid" },
-		},
+			name: "A",
+			username: "a",
+			email: "a@x.invalid",
+		}),
 	];
 
 	/** What the server has of the rates; `rate` adds one. */
@@ -124,8 +107,7 @@ export async function newWorld(backend: Backend) {
 		crypto: p,
 		rows: {
 			shared: async () => shared,
-			rates: async (since?: string) =>
-				rates.filter((r) => !since || String(r.row.updatedAt) > since),
+			rates: async () => [...rates],
 		},
 		handlers: fakeHandlers,
 		newDb: newDeviceDb,
@@ -158,12 +140,16 @@ export async function newWorld(backend: Backend) {
 			crashIn?: number;
 			/** Counts down over store writes; at 0 the disk refuses one and the app goes on. */
 			diskIn?: number;
+			/** Runs before each write to a store and each call to the vault: the app may sleep there. */
+			nap?: () => Promise<void>;
 			/** The disk refuses every action. */
 			fullDisk?: boolean;
 			locked?: boolean;
 			/** Every handler refuses, as after a change this phone cannot see the reason of. */
 			refuse?: boolean;
 			rows?: Partial<Host["rows"]>;
+			/** Runs instead of the handlers. */
+			run?: Host["handlers"]["run"];
 		} = {};
 		let store: ProtectedStore | undefined;
 		let life = 0;
@@ -210,15 +196,17 @@ export async function newWorld(backend: Backend) {
 					run: async (db, one) =>
 						faults.refuse
 							? { ok: false, error: { code: "moody", status: 409 } }
-							: fakeHandlers.run(db, one),
+							: (faults.run ?? fakeHandlers.run)(db, one),
 				},
 				warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 				vault: {
 					changes: async (q) => {
+						if (!extra) await faults.nap?.();
 						step();
 						return (faults.changes ?? vault.changes)(q);
 					},
 					writes: async (w) => {
+						if (!extra) await faults.nap?.();
 						step();
 						return (faults.writes ?? vault.writes)(w);
 					},
@@ -226,16 +214,19 @@ export async function newWorld(backend: Backend) {
 				actions: {
 					...actions,
 					set: async (key, value) => {
+						if (!extra) await faults.nap?.();
 						disk();
 						if (faults.fullDisk && !extra) throw new Error("disk full");
 						return actions.set(key, value);
 					},
 					swap: async (key, from, to) => {
+						if (!extra) await faults.nap?.();
 						disk();
 						if (faults.fullDisk && !extra) throw new Error("disk full");
 						return actions.swap(key, from, to);
 					},
 					delete: async (key) => {
+						if (!extra) await faults.nap?.();
 						disk();
 						return actions.delete(key);
 					},
@@ -243,6 +234,7 @@ export async function newWorld(backend: Backend) {
 				cache: {
 					...now,
 					commit: async (entries) => {
+						if (!extra) await faults.nap?.();
 						disk();
 						return now.commit(entries);
 					},
@@ -282,6 +274,13 @@ export async function newWorld(backend: Backend) {
 			get store() {
 				if (!store) throw new Error("The app is not open");
 				return store;
+			},
+			/** The keys of the actions it keeps; a number may also be a mark (action-log.ts). */
+			async kept(): Promise<string[]> {
+				const all = await actions.entries("action:");
+				return all.flatMap(([key, value]) =>
+					"action" in JSON.parse(value) ? [key] : [],
+				);
 			},
 			sync: () => self.store.sync(),
 			issues: (): Promise<Issue[]> => self.store.issues(),
@@ -348,7 +347,11 @@ export async function newWorld(backend: Backend) {
 				: sealWrite(p, keys, id, now.get(id)?.s ?? 0, record as Payload),
 		);
 		const base = now.get(head)?.s ?? 0;
-		const sum = createChecksum(p, now, () => keys).after(writes);
+		const sum = createChecksum(p, () => keys).after(
+			last.sum ? last : null,
+			now,
+			writes,
+		);
 		writes.push(sealWrite(p, keys, head, base, { ...last, sum, ...more }));
 		await vault.writes({ writes });
 	}
@@ -357,6 +360,7 @@ export async function newWorld(backend: Backend) {
 		backend,
 		put,
 		rate,
+		rates,
 		/** Every record of the vault as the feed gives it. */
 		pulled: async () => (await pullPages({ vault }, undefined)).wires,
 		userId,
@@ -403,7 +407,7 @@ async function firstRows(
 ): Promise<WireRecord[]> {
 	const db = newDeviceDb();
 	db.load(shared);
-	const client = db.client as PrismaClient;
+	const client = db.client as unknown as PrismaClient;
 	const from = db.begin();
 	const at = new Date(START - 86_400_000);
 	const stamps = { createdAt: at, updatedAt: at };

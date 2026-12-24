@@ -1,22 +1,37 @@
 // The durable list of actions: the only copy of a write the server does not
 // have yet. Every change of it is one stored value, or a series that ends the
-// same when it is run again after a crash:
+// same when it is run again after a crash (stored-keys.ts marks each):
 //
-//   action:<number>   an action, its first outcome, and when it was sent; or a
-//                     mark that it is gone, so its number is not used again
-//   batch:<id>        an upload whose answer is not known, and what it settles
+//   action:<number>   an action, its first outcome, and when it was sent; or
+//                     what is left of one that is gone, so that its number is
+//                     not used again and its key answers the same; or a mark
+//                     that other rates hold from here on
+//   batch:<id>        an upload no head has spoken of yet, and what it settles
 //   issue:<key>       an action the newer rows refused, or one that overwrote
+//   aside:<id>        rows this phone had and a restored server does not
+//                     (aside.ts), until the person keeps or discards them
 //   undo:<id>         an undo copy a sent action left (undo-stash.ts), kept
 //                     here because it holds a deleted row and expires in a day
+//   rates:<id>        the rates in use: the pending actions were priced with them
+//   note:<key>        what the router keeps for itself (packages/device-server)
 //   phone             this phone's name in the head record
-//   last              the last upload the server said it stored
 //   vault             which vault these belong to, and the highest version of
 //                     its head this phone has seen
 //
 // The app and a background task may have the stores open at once. Either may
 // add an action: a number is taken with one atomic swap, and whoever finds it
 // taken reads what is there first. Everything else is changed only under the
-// lease (lease.ts).
+// lease (lease.ts), and only over what this opener read.
+import type { Aside } from "./aside";
+import {
+	keysOf,
+	type NamesMarked,
+	namesMarked,
+	openStored,
+	STORED,
+	type StoredName,
+	storedKey,
+} from "./stored-keys";
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
 
 /** Sent actions answer a retry of their key and an undo for this long. */
@@ -39,10 +54,14 @@ export interface Entry {
 	sentOutcome?: Outcome;
 	sentAt?: number;
 }
-/** An action that was refused or undone: only its number and key are left. */
+/** An action that was refused or undone: its number, its key and what that key answers. */
 interface Gone {
 	n: number;
 	gone: number;
+	key?: string;
+	outcome?: Outcome;
+	/** Not an action: from this number on, these rates hold. */
+	rates?: string;
 }
 
 /** A refused action keeps its entry, so trying again still knows what it was based on. */
@@ -59,14 +78,14 @@ export interface Batch {
 	id: string;
 	/** The head version it was made on: it can only be stored while the server has that one. */
 	base: number;
+	/** It had nothing for the server, so it is settled as it is. */
+	local?: true;
 	/** The version and content it gives each record, the head among them. */
 	wrote: Record<string, { version: number; print: string }>;
 	settles: Settled[];
 	/** Undo copies written or used up. */
 	undo: [id: string, row: FullRow["row"] | null][];
 }
-/** The last upload the server said it stored, until the feed gives it back. */
-export type LastSent = Pick<Batch, "id" | "base" | "wrote">;
 
 interface Vault {
 	/** The id of the vault's head record: another key set has another one. */
@@ -76,71 +95,135 @@ interface Vault {
 
 export type ActionLog = Awaited<ReturnType<typeof openActionLog>>;
 
-const numbered = (n: number) => `action:${String(n).padStart(12, "0")}`;
+/** Whether an unsent-marked entry is settled after all. A new name of that mark has to say. */
+const SETTLED: Record<NamesMarked<"unsent">, (value: never) => boolean> = {
+	action: (entry: Entry | Gone) =>
+		"gone" in entry || entry.sentAt !== undefined,
+	issue: (issue: Issue) => issue.kind !== "refused",
+	aside: () => false,
+};
+
+/** What only this phone has: writes not sent yet, or refused or set aside and undecided. One that cannot be read counts. */
+export async function countUnsent(
+	store: Pick<DurableStore, "get" | "keys">,
+): Promise<number> {
+	let unsent = 0;
+	for (const name of namesMarked("unsent"))
+		for (const key of await keysOf(store, name)) {
+			const value = await store.get(key);
+			if (value === null || !SETTLED[name](JSON.parse(value) as never))
+				unsent++;
+		}
+	return unsent;
+}
+
+/**
+ * Removes the actions: the person signed out, or (`all`) turned protection
+ * off. `phone` and `vault` outlive a sign-out, as the mark is what tells an
+ * older vault; a vault that is made again starts its versions at 1.
+ */
+export async function dropActions(
+	store: Pick<DurableStore, "keys" | "delete">,
+	{ all }: { all: boolean },
+): Promise<void> {
+	const names = (Object.keys(STORED) as StoredName[]).filter(
+		(name) => STORED[name] !== "kept",
+	);
+	const keys = all
+		? await store.keys("")
+		: (await Promise.all(names.map((name) => keysOf(store, name)))).flat();
+	for (const key of keys) await store.delete(key);
+}
+
+const numbered = (n: number) => String(n).padStart(12, "0");
+
+const KEEP = "keep:";
+/** The action that puts a set-aside choice back has this key. */
+export const keepKeyOf = (asideId: string) => KEEP + asideId;
+/** The choice an action puts back, or null for any other action. */
+const keptBy = (key: string) =>
+	key.startsWith(KEEP) ? key.slice(KEEP.length) : null;
 
 export async function openActionLog(
-	store: DurableStore,
+	durable: DurableStore,
 	now: () => number,
 	newName: () => string,
 ) {
+	const store = openStored(durable);
 	const entries = new Map<string, Entry>();
+	/** What the key of an action that is gone answers. */
+	const answers = new Map<string, Outcome>();
 	const batches = new Map<string, Batch>();
 	const issues = new Map<string, KeptIssue>();
+	const asides = new Map<string, Aside>();
 	const undo = new Map<string, FullRow["row"]>();
 	let number = 0;
 	let phone = "";
-	let last: LastSent | null = null;
 	let vault: Vault | null = null;
+	/** The rates that hold after the last number read. */
+	let rates: { id: string; rows: FullRow[] } | null = null;
 
-	const read = async <T>(key: string): Promise<T | null> => {
-		const value = await store.get(key);
-		return value === null ? null : (JSON.parse(value) as T);
-	};
-	const put = (key: string, value: unknown) =>
-		store.set(key, JSON.stringify(value));
-	async function all<T>(prefix: string): Promise<[string, T][]> {
-		const out: [string, T][] = [];
-		for (const key of await store.keys(prefix)) {
-			const value = await read<T>(key);
-			if (value !== null) out.push([key.slice(prefix.length), value]);
-		}
-		return out;
+	/** Takes in what a number holds. */
+	function learn(entry: Entry | Gone): void {
+		number = Math.max(number, entry.n);
+		if (!("gone" in entry)) entries.set(entry.action.key, entry);
+		else if (entry.key && entry.outcome) answers.set(entry.key, entry.outcome);
+	}
+	async function useRates(id: string | undefined): Promise<void> {
+		if (!id || id === rates?.id) return;
+		const rows = await store.read<FullRow[]>("rates", id);
+		if (rows) rates = { id, rows };
 	}
 
 	async function load(): Promise<void> {
 		const at = now();
-		for (const map of [entries, batches, issues, undo]) map.clear();
+		for (const map of [entries, answers, batches, issues, asides, undo])
+			map.clear();
 		// Two first openers: one name wins, both use it.
-		await store.swap("phone", null, newName());
-		phone = (await store.get("phone")) as string;
-		last = await read<LastSent>("last");
-		vault = await read<Vault>("vault");
+		await store.add("phone", undefined, newName());
+		phone = (await store.read<string>("phone")) as string;
+		vault = await store.read<Vault>("vault");
 		number = 0;
-		for (const [, entry] of await all<Entry | Gone>("action:")) {
-			number = Math.max(number, entry.n);
-			const done = "gone" in entry ? entry.gone : entry.sentAt;
-			if (done && done < at - KEEP_SENT_MS)
-				await store.delete(numbered(entry.n));
-			else if (!("gone" in entry)) entries.set(entry.action.key, entry);
-		}
-		for (const [id, batch] of await all<Batch>("batch:"))
+		// Before the actions: an upload settled in between is then only settled
+		// again, and never missed while its actions still look unsent.
+		for (const [id, batch] of await store.all<Batch>("batch"))
 			batches.set(id, batch);
-		for (const [id, issue] of await all<KeptIssue>("issue:"))
+		const numbers = await store.all<Entry | Gone>("action");
+		const inUse = numbers
+			.flatMap(([, e]) => ("gone" in e && e.rates) || [])
+			.at(-1);
+		for (const [id, entry] of numbers) {
+			learn(entry);
+			const done = "gone" in entry ? entry.gone : entry.sentAt;
+			if (!done || done >= at - KEEP_SENT_MS) continue;
+			// The newest number tells every opener where the list ends.
+			if (id === numbers.at(-1)?.[0]) continue;
+			if ("gone" in entry && entry.rates && entry.rates === inUse) continue;
+			await store.delete("action", id);
+			if (!("gone" in entry)) entries.delete(entry.action.key);
+		}
+		await useRates(inUse);
+		for (const [id, issue] of await store.all<KeptIssue>("issue"))
 			issues.set(id, issue);
-		for (const [id, row] of await all<FullRow["row"]>("undo:"))
+		for (const [id, aside] of await store.all<Aside>("aside"))
+			asides.set(id, aside);
+		for (const [id, row] of await store.all<FullRow["row"]>("undo"))
 			if (Date.parse(String(row.expiresAt)) > at) undo.set(id, row);
-			else await store.delete(`undo:${id}`);
+			else await store.delete("undo", id);
 	}
 
 	/** Reads the actions another opener added. */
 	async function catchUp(): Promise<void> {
 		for (;;) {
-			const entry = await read<Entry | Gone>(numbered(number + 1));
+			const next = numbered(number + 1);
+			const entry = await store.read<Entry | Gone>("action", next);
 			if (!entry) return;
-			number = entry.n;
-			if (!("gone" in entry)) entries.set(entry.action.key, entry);
+			learn(entry);
+			if ("gone" in entry) await useRates(entry.rates);
 		}
 	}
+
+	const pending = () => [...entries.values()].filter((e) => !e.sentAt);
 
 	/** What a stored batch changes, in memory; answers how many actions it sent. */
 	function apply(batch: Pick<Batch, "settles" | "undo">, at: number): number {
@@ -152,22 +235,36 @@ export async function openActionLog(
 			if (outcome) {
 				if (!entry.sentAt) sent++;
 				entries.set(key, { ...entry, sentOutcome: outcome, sentAt: at });
-			} else entries.delete(key);
+				asides.delete(keptBy(key) ?? "");
+			} else {
+				entries.delete(key);
+				answers.set(key, answerOf(entry, issue));
+			}
 		}
 		for (const [id, row] of batch.undo)
 			if (row) undo.set(id, row);
 			else undo.delete(id);
 		return sent;
 	}
+	const answerOf = (entry: Entry, issue: KeptIssue | undefined): Outcome =>
+		issue?.kind === "refused"
+			? { ok: false, error: issue.error }
+			: entry.outcome;
+
+	async function forget(id: string): Promise<void> {
+		await store.delete("batch", id);
+		batches.delete(id);
+	}
 
 	await load();
 	return {
 		phone: () => phone,
 		entries: entries as ReadonlyMap<string, Entry>,
+		answers: answers as ReadonlyMap<string, Outcome>,
 		batches: batches as ReadonlyMap<string, Batch>,
 		issues: issues as ReadonlyMap<string, KeptIssue>,
 		undo: undo as ReadonlyMap<string, FullRow["row"]>,
-		pending: () => [...entries.values()].filter((e) => !e.sentAt),
+		pending,
 		load,
 		catchUp,
 		apply,
@@ -177,14 +274,42 @@ export async function openActionLog(
 
 		vault: () => vault,
 		async setVault(next: Vault): Promise<void> {
-			await put("vault", next);
+			await store.put("vault", undefined, next);
 			vault = next;
 		},
-		last: () => last,
-		async setLast(next: LastSent | null): Promise<void> {
-			if (next) await put("last", next);
-			else await store.delete("last");
-			last = next;
+		notes: {
+			all: () => store.all<unknown>("note"),
+			set: (key: string, value: unknown) => store.set("note", key, value),
+			delete: (key: string) => store.delete("note", key),
+		},
+
+		/** The rates in use, and a name for them; null before the first. */
+		rates: () => rates,
+		/**
+		 * Puts other rates in use, unless something is pending: it was priced with
+		 * the ones there are, and is run again until it is sent. The change takes a
+		 * number as an action does, so a write that got in first, by any opener,
+		 * keeps its rates, and one that comes after knows of the new ones.
+		 */
+		async useOther(rows: FullRow[]): Promise<"same" | "used" | "wait"> {
+			if (rates && JSON.stringify(rates.rows) === JSON.stringify(rows))
+				return "same";
+			await catchUp();
+			if (rates && pending().length > 0) return "wait";
+			const id = newName();
+			await store.add("rates", id, rows);
+			const n = number + 1;
+			const mark: Gone = { n, gone: now(), rates: id };
+			if (!(await store.add("action", numbered(n), mark))) {
+				await store.delete("rates", id);
+				await catchUp();
+				return "wait";
+			}
+			number = n;
+			rates = { id, rows };
+			for (const key of await durable.keys(storedKey("rates", "")))
+				if (key !== storedKey("rates", id)) await durable.delete(key);
+			return "used";
 		},
 
 		/**
@@ -193,49 +318,60 @@ export async function openActionLog(
 		 */
 		async add(entry: Omit<Entry, "n">): Promise<boolean> {
 			const kept: Entry = { ...entry, n: number + 1 };
-			const text = JSON.stringify(kept);
-			if (!(await store.swap(numbered(kept.n), null, text))) {
+			if (!(await store.add("action", numbered(kept.n), kept))) {
 				await catchUp();
 				return false;
 			}
-			number = kept.n;
-			entries.set(entry.action.key, kept);
+			learn(kept);
 			return true;
 		},
 		/** Before the upload leaves, so a lost answer can still be settled. */
 		async sending(batch: Batch): Promise<void> {
-			await put(`batch:${batch.id}`, batch);
+			await store.put("batch", batch.id, batch);
 			batches.set(batch.id, batch);
 		},
 		/** The batch can never be stored any more. */
-		async forget(id: string): Promise<void> {
-			await store.delete(`batch:${id}`);
-			batches.delete(id);
-		},
+		forget,
 		/** The server has the batch. Safe to run again: the batch goes last. Answers how many actions it sent. */
 		async settle(batch: Batch, at: number): Promise<number> {
 			const before = new Map(entries);
 			const sent = apply(batch, at);
-			for (const { key, issue } of batch.settles) {
+			for (const { key, issue, outcome: isSent } of batch.settles) {
 				const entry = before.get(key);
-				if (issue && entry) await put(`issue:${key}`, issue);
+				const kept = isSent && keptBy(key);
+				if (kept) await store.delete("aside", kept);
 				if (!entry) continue;
-				const after = entries.get(key) ?? { n: entry.n, gone: at };
-				await put(numbered(entry.n), after satisfies Entry | Gone);
+				if (issue) await store.put("issue", key, issue);
+				const { n } = entry;
+				const outcome = answerOf(entry, issue);
+				const after = entries.get(key) ?? { n, gone: at, key, outcome };
+				await store.put("action", numbered(n), after satisfies Entry | Gone);
 			}
 			for (const [id, row] of batch.undo)
-				if (row) await put(`undo:${id}`, row);
-				else await store.delete(`undo:${id}`);
-			if (batches.has(batch.id)) await this.forget(batch.id);
+				if (row) await store.put("undo", id, row);
+				else await store.delete("undo", id);
+			if (batches.has(batch.id)) await forget(batch.id);
 			return sent;
 		},
 		async list(issue: KeptIssue): Promise<void> {
-			await put(`issue:${issue.id}`, issue);
+			await store.put("issue", issue.id, issue);
 			issues.set(issue.id, issue);
 		},
 		async dropIssue(id: string): Promise<void> {
-			await store.delete(`issue:${id}`);
+			await store.delete("issue", id);
 			issues.delete(id);
+		},
+
+		/** Undecided: not the ones an action is putting back. */
+		asides: () =>
+			[...asides.values()].filter(({ id }) => !entries.has(keepKeyOf(id))),
+		async setAside(aside: Aside): Promise<void> {
+			await store.put("aside", aside.id, aside);
+			asides.set(aside.id, aside);
+		},
+		async dropAside(id: string): Promise<void> {
+			await store.delete("aside", id);
+			asides.delete(id);
 		},
 	};
 }

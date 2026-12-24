@@ -75,7 +75,7 @@ async function createExpense({ db, input, userId, at, id }: Call) {
 				currency: text(input.currency),
 				amount: `-${input.amount}`,
 				date: at,
-				source: "FEE",
+				source: "INCOME",
 				createdAt: at,
 			},
 		});
@@ -271,6 +271,64 @@ async function updateCategory({ db, input }: Call) {
 	return { id };
 }
 
+async function createAccount({ db, input, userId, at, id }: Call) {
+	const accountId = id();
+	await db.assetAccount.create({
+		data: {
+			id: accountId,
+			userId,
+			name: text(input.name),
+			type: input.type === "LIABILITY_LOAN" ? "LIABILITY_LOAN" : "CASH",
+			currency: "ARS",
+			balance: text(input.balance),
+			countedUnits: "0",
+			createdAt: at,
+			updatedAt: at,
+		},
+	});
+	return { id: accountId };
+}
+
+/** A typed balance: the difference is a leg the trigger leaves alone, so the handler writes the account and the day's snapshot. */
+async function updateBalance({ db, input, userId, at, id }: Call) {
+	const accountId = text(input.id);
+	const account = await db.assetAccount.findUniqueOrThrow({
+		where: { id: accountId },
+	});
+	const day = new Date(`${at.toISOString().slice(0, 10)}T00:00:00.000Z`);
+	const balance = text(input.balance);
+	const isOwed = account.type.startsWith("LIABILITY_");
+	const more = Number(balance) - Number(account.balance);
+	await db.accountLeg.create({
+		data: {
+			id: id(),
+			userId,
+			accountId,
+			currency: account.currency,
+			amount: String(isOwed ? -more : more),
+			date: day,
+			source: "BALANCE_UPDATE",
+			createdAt: at,
+		},
+	});
+	await db.assetAccount.update({
+		where: { id: accountId },
+		data: { balance, updatedAt: at },
+	});
+	const row = {
+		balance,
+		balanceInUSD: String(Number(balance) / 10),
+		currency: account.currency,
+		recordedAt: at,
+	};
+	await db.assetSnapshot.upsert({
+		where: { accountId_date: { accountId, date: day } },
+		update: row,
+		create: { id: id(), accountId, userId, date: day, ...row },
+	});
+	return { id: accountId };
+}
+
 const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 	"expenses.create": createExpense,
 	"expenses.update": updateExpense,
@@ -279,6 +337,26 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 		return { id, undo: await removeExpense(call, id) };
 	},
 	"expenses.undo": undo,
+	/** Priced with the newest rate the phone has, which the row keeps. */
+	"test.priced": async (call) => {
+		const [newest] = await call.db.exchangeRate.findMany({
+			orderBy: { date: "desc" },
+			take: 1,
+		});
+		const made = await createExpense(call);
+		await call.db.expense.update({
+			where: { id: made.expense.id },
+			data: { exchangeRate: newest?.rate.toFixed(), updatedAt: call.at },
+		});
+		return made;
+	},
+	"accounts.create": createAccount,
+	"accounts.updateBalance": updateBalance,
+	"categories.create": async ({ db, input, userId, id }) => {
+		const data = { id: id(), userId, name: text(input.name), color: "blue" };
+		await db.category.create({ data: { ...data, color: "blue" } });
+		return { id: data.id };
+	},
 	"transfers.create": transfer,
 	"budget.move": moveMoney,
 	"categories.update": updateCategory,

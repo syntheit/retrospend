@@ -377,9 +377,26 @@ it("keeps a time for each group a change touched, and none for a balance that mo
 	expect(
 		timesAfter(change("Expense", before, later), { row: LATE }, EARLY),
 	).toEqual({ row: LATE, amount: EARLY });
-	expect(timesAfter(change("Expense", null, later), known, LATE)).toEqual({
+	expect(timesAfter(change("Expense", null, later), undefined, LATE)).toEqual({
 		row: LATE,
 	});
+	// A row that is there again says when it was deleted.
+	expect(timesAfter(change("Expense", null, later), known, LATE)).toEqual({
+		row: LATE,
+		deleted: EARLY,
+	});
+	// A column no edit names has a time of its own.
+	expect(
+		timesAfter(
+			change(
+				"Expense",
+				{ status: "a", title: "x" },
+				{ status: "b", title: "x" },
+			),
+			known,
+			LATE,
+		),
+	).toEqual({ ...known, row: LATE, status: LATE });
 	expect(
 		timesAfter(
 			change(

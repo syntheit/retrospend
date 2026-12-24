@@ -58,10 +58,10 @@ export function uploadSuite(newWorld: NewWorld) {
 		expect(sent).toHaveLength(2);
 		expect(sent.reduce((n, size) => n + size)).toBe(rows.length + 1);
 		expect(up).toMatchObject({
-			rows: rows.length,
 			digest: digest(rows),
-			headVersion: 1,
+			head: { version: 1 },
 		});
+		expect(up.rows).toHaveLength(rows.length);
 		expect(
 			await up.store.read({
 				route: ["accounts", "balance"],
@@ -88,10 +88,10 @@ export function uploadSuite(newWorld: NewWorld) {
 			);
 		const up = await w.upload(rows);
 		expect(up).toMatchObject({
-			rows: rows.length,
 			digest: digest(rows),
-			headVersion: 2,
+			head: { version: 2 },
 		});
+		expect(up.rows).toHaveLength(rows.length);
 		const [a] = [await w.fresh()];
 		expect(Object.keys(await a.rows())).toHaveLength(rows.length);
 		ok(

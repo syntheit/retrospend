@@ -5,7 +5,7 @@
  * real ones.
  */
 import type { VaultChangesDto } from "@retrospend/api-contract/vault";
-import type { Backend } from "./world";
+import type { Backend } from "./backend";
 
 type Stored = VaultChangesDto["records"][number] & { seq: number };
 

@@ -134,13 +134,13 @@ export function withheldSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		const [a, b] = phones;
 		await a.sync();
-		expect(new Set(await kinds(a))).toEqual(new Set(["missing", "older"]));
+		expect(new Set(await kinds(a))).toEqual(new Set(["set_aside"]));
 		for (const { id } of await a.issues()) ok(await a.store.retry(id));
 		await a.sync();
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		// The other phone holds newer versions than the ones sent again.
 		await b.sync();
-		expect(await kinds(b)).not.toContain("withheld");
+		expect((await kinds(b)).filter((k) => k !== "overwritten")).toEqual([]);
 		expect(await (await w.fresh()).issues()).toEqual([]);
 	});
 
@@ -226,7 +226,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await a.actions.keys("batch:")).toEqual([]);
 	});
 
-	it("an upload stored after a restore, with its answer lost, is settled by the older head", async () => {
+	it("an upload stored after a restore, with its answer lost, is settled by the head that names it", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const backup = await w.pulled();
@@ -247,22 +247,24 @@ export function withheldSuite(newWorld: NewWorld) {
 			throw new Error("the connection dropped");
 		};
 		await a.sync();
-		expect(await cash(w, a)).toBe("600");
+		expect(await cash(w, a)).toBe("900");
+		// The first three are set aside, and this one is made on what is left.
+		expect(await kinds(a)).toEqual(["set_aside", "set_aside", "set_aside"]);
 		// The same version from before the restore is not what this phone uploaded.
 		a.faults.changes = giving(w, (all) =>
 			all.flatMap((r) => (r.id === account ? (before ?? []) : [r])),
 		);
 		expect(await a.sync()).toMatchObject({ sent: 1 });
 		expect((await a.issues()).find((i) => i.id === account)?.kind).toBe(
-			"forked",
+			"altered",
 		);
 		a.faults.changes = undefined;
-		await a.store.discard(account);
+		ok(await a.store.retry(account));
 		await a.sync();
-		expect(await cash(w, a)).toBe("600");
+		expect(await cash(w, a)).toBe("900");
 		expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual([]);
 		await a.restart();
-		expect(await cash(w, a)).toBe("600");
+		expect(await cash(w, a)).toBe("900");
 	});
 
 	it("a cleared cache and a feed without the head show no empty account and refuse nothing", async () => {

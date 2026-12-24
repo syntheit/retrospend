@@ -2,14 +2,16 @@
 // confirmed rows with the pending actions run on top. `base` is the confirmed
 // rows alone, one rollback away.
 import { SEALED_COLUMNS } from "@retrospend/api-contract/protection-inventory";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { withSharedLinks } from "@retrospend/api-contract/protection-shared-links";
+import type { SharedRow } from "@retrospend/api-contract/protection-shared-rows";
 import type { ActionLog } from "./action-log";
 import type { Held, HeldRecords } from "./held";
 import { UNDO_TABLE } from "./plan";
 import { placeOf } from "./records";
 import type { DeviceTx, FullRow, Host } from "./types";
 
-const PLAIN = "plain:";
-type PlainRows = "shared" | "rates";
+const SHARED = "plain:shared";
 
 const rowOf = (record: Held | undefined): FullRow | null => {
 	const place = record?.p && placeOf(record.p);
@@ -29,22 +31,28 @@ export async function openRows(
 	held: HeldRecords,
 	log: ActionLog,
 ) {
-	/** Rows the server still owns, as JSON lists. */
-	const plain = new Map<string, string>();
+	/** The shared rows, as a JSON list; the rates are the action log's (log.rates). */
+	let shared: string | null = null;
+	/** The rates the database holds. */
+	let ratesIn: string | undefined;
 	/** Records the database did not take. */
 	const refused = new Set<string>();
 	let db = host.newDb();
-	let base = db.begin();
 	/** `rows`: only good for a rollback to the confirmed rows. `none`: nothing to rely on. */
 	let state: "view" | "rows" | "none" = "none";
 
-	const plainRows = (name: PlainRows) =>
-		JSON.parse(plain.get(PLAIN + name) ?? "[]") as FullRow[];
+	/** The database each open snapshot is of: one that was given up has nothing left to commit or roll back. */
+	const databaseOf = new WeakMap<DeviceTx, typeof db>();
+	const isCurrent = (tx: DeviceTx) => databaseOf.get(tx) === db;
+	function begin(): DeviceTx {
+		const tx = db.begin();
+		databaseOf.set(tx, db);
+		return tx;
+	}
+	let base = begin();
 
 	async function load(): Promise<void> {
-		plain.clear();
-		for (const [key, value] of await host.cache.entries(PLAIN))
-			plain.set(key, value);
+		shared = (await host.cache.entries(SHARED))[0]?.[1] ?? null;
 		state = "none";
 	}
 
@@ -66,8 +74,8 @@ export async function openRows(
 	/** A new database with every confirmed row. */
 	function reload() {
 		refused.clear();
-		const shared = plainRows("shared");
-		const at = new Map(shared.map((r) => [`${r.table}:${r.id}`, r]));
+		const rows = JSON.parse(shared ?? "[]") as SharedRow[];
+		const at = new Map(rows.map((r) => [`${r.table}:${r.row.id}`, r]));
 		const own = new Map<string, FullRow>();
 		for (const [id, record] of held.records) {
 			const row = rowOf(record);
@@ -76,15 +84,21 @@ export async function openRows(
 			else {
 				// The person's own columns of a row that others see too.
 				const whole = at.get(`${row.table}:${row.id}`);
-				if (whole) own.set(id, { ...row, row: { ...whole.row, ...row.row } });
+				const [linked] = whole
+					? withSharedLinks([whole], [row as unknown as WireRecord])
+					: [];
+				if (linked) own.set(id, { ...linked, id: row.id });
 			}
 		}
 		db = host.newDb();
-		db.load(plainRows("rates"));
-		db.load(shared);
+		db.load(log.rates()?.rows ?? []);
+		ratesIn = log.rates()?.id;
+		db.load(
+			withSharedLinks(rows, []).map((r) => ({ ...r, id: String(r.row.id) })),
+		);
 		fill(own);
 		db.load([...log.undo].map(([id, row]) => ({ table: UNDO_TABLE, id, row })));
-		base = db.begin();
+		base = begin();
 		state = "rows";
 	}
 
@@ -99,7 +113,7 @@ export async function openRows(
 		state = "none";
 		base.rollback();
 		fill(rows);
-		base = db.begin();
+		base = begin();
 		state = "rows";
 	}
 
@@ -107,7 +121,7 @@ export async function openRows(
 	function confirmed() {
 		if (state === "none") return reload();
 		base.rollback();
-		base = db.begin();
+		base = begin();
 		state = "rows";
 	}
 
@@ -116,6 +130,25 @@ export async function openRows(
 		load,
 		refused: refused as ReadonlySet<string>,
 		db: () => db,
+		begin,
+		commit(tx: DeviceTx) {
+			if (isCurrent(tx)) tx.commit();
+		},
+		rollback(tx: DeviceTx) {
+			if (isCurrent(tx)) tx.rollback();
+		},
+		/**
+		 * Gives the database up: a run that broke off in it may have left a
+		 * transaction open for good. The next use loads the stored rows into a new
+		 * one, and what still holds a snapshot of the old one changes nothing.
+		 */
+		giveUp() {
+			db = host.newDb();
+			base = begin();
+			state = "none";
+		},
+		/** Other rates hold since the database was filled. */
+		isPricedOld: () => state !== "none" && ratesIn !== log.rates()?.id,
 		isView: () => state === "view",
 		confirmed,
 		refresh: (ids: readonly string[]) =>
@@ -124,33 +157,17 @@ export async function openRows(
 		viewBuilt() {
 			state = "view";
 		},
-		/** What was run up to `tip` is confirmed now; what came after it runs again when the view is next used. */
-		confirm(tip: DeviceTx) {
-			tip.rollback();
-			base.commit();
-			base = db.begin();
-			state = "rows";
-		},
 		/** The next use loads everything again. */
 		forget() {
 			state = "none";
 		},
-		plainRows,
-		hasShared: () => plain.has(`${PLAIN}shared`),
-		/** Keeps what the server gave; answers whether the shared rows or a rate changed. */
-		async keepPlain(shared: FullRow[], newer: FullRow[]): Promise<boolean> {
-			const next = JSON.stringify(shared);
-			if (next === plain.get(`${PLAIN}shared`) && newer.length === 0)
-				return false;
-			const rates = new Map(
-				[...plainRows("rates"), ...newer].map((r) => [r.id, r]),
-			);
-			const entries: [string, string][] = [
-				[`${PLAIN}shared`, next],
-				[`${PLAIN}rates`, JSON.stringify([...rates.values()])],
-			];
-			await host.cache.commit(entries);
-			for (const [key, value] of entries) plain.set(key, value);
+		hasShared: () => shared !== null,
+		/** Keeps the shared rows the server gave; answers whether they changed. */
+		async keepShared(given: FullRow[]): Promise<boolean> {
+			const next = JSON.stringify(given);
+			if (next === shared) return false;
+			await host.cache.commit([[SHARED, next]]);
+			shared = next;
 			state = "none";
 			return true;
 		},

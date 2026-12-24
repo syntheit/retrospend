@@ -1,44 +1,48 @@
-// Pulling, replaying and uploading.
-//
-// An upload runs the pending actions again over the confirmed rows; `tip` is
-// the snapshot after the ones it carries, which are confirmed when the server
-// has stored them. It also writes the head record on the version this phone last
-// saw, so an upload made over old rows is refused as a whole. The head names the
-// last upload each phone got in, and carries a checksum of every record.
+// Pulling, settling and uploading.
 //
 // The server's answers are not proof. What an upload came to is decided only by
 // a head this phone opened: it is stored when the head names it, and never will
 // be when the head is past the version it was made on and does not. Until such
-// a head was seen, it stays in doubt.
-import { sealedSize } from "@retrospend/crypto";
-import type { Batch, Entry, LastSent, Settled } from "./action-log";
+// a head was seen it stays in doubt, and its actions stay pending; an upload
+// that was answered is no different from one whose answer was lost.
+//
+// Pulled rows are taken in only when they add up to the head that came with
+// them, so the rows never show half of an upload. When they do not after a
+// second look at the whole vault, the server is holding something back, and the
+// person is told.
+import { isBack } from "./aside";
 import type { Core } from "./core";
 import { Locked } from "./core";
-import { type Held, writable } from "./held";
-import { LeaseLost } from "./lease";
+import { type Held, isApart, type Merged } from "./held";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
-import { EMPTY_PLAN, fits, planned } from "./plan";
+import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
-import { openWire, type Payload, sealWrite } from "./records";
-import { newPass, type Ran } from "./runner";
-import type { DeviceTx, Refusal, SyncResult } from "./types";
+import { openWire, type Payload } from "./records";
+import { createRestore } from "./restore";
+import { LeaseLost } from "./stored-keys";
+import type { RecordProblem, SyncResult } from "./types";
 
 /** Pulls made again, with a wait, before the feed is taken as it is. */
 const MAX_DOUBTS = 4;
-export const TOO_LARGE: Refusal = { code: "too_large", status: 413 };
 
-interface Upload {
-	batch: Batch;
-	writes: ReturnType<typeof sealWrite>[];
-	stored: Map<string, Held>;
-	tip: DeviceTx;
-	headVersion: number;
+/** What one sync still wonders about. */
+interface Doubts {
+	/** Pulls made again so far. */
+	tries: number;
+	/** The next pull goes over the whole vault. */
+	fromStart: boolean;
+	/** The upload the server said it stored, until a head shows it. */
+	answered: string | null;
+	/** The server was restored since the last pull that was taken in. */
+	restored: boolean;
+	/** What the phone holds is not known to be up to date. */
+	behind: boolean;
 }
 
 export function createSync(core: Core) {
-	const { host, p, log, held, rows, runner, checksum, keys, idOfHead } = core;
-	/** Actions the server was found to hold since the app started. */
-	let sent = 0;
+	const { host, p, log, held, rows, checksum, keys, idOfHead } = core;
+	const { prepare } = createPrepare(core);
+	const { adopt, keepLostUnder } = createRestore(core);
 
 	/** A step that changes a store: only while no other opener took over. */
 	const hold = <T>(work: () => Promise<T>): Promise<T> =>
@@ -47,278 +51,169 @@ export function createSync(core: Core) {
 			return work();
 		});
 
-	const headPayload = (
-		batch: string,
-		writes: Iterable<{ id: string; baseVersion: number }>,
-	): Payload => {
-		const last = core.head()?.p;
-		const phones = last?.phones as Payload | undefined;
-		return {
-			...last,
-			phones: { ...phones, [log.phone()]: batch },
-			sum: checksum.after(writes),
-		};
-	};
-	const headBytes = () => sealedSize(headPayload(core.newName(), []));
-
 	// ── What the server has ─────────────────────────────────────────────────
-
-	async function settle(batch: Batch) {
-		sent += await log.settle(batch, host.now());
-		core.changed();
-	}
 
 	/** Settles every upload a head speaks about: stored, or never to be. */
 	async function settleKnown() {
-		const stored = core.storedBatch();
-		if (stored) {
-			// Its undo copies are not in the database.
-			rows.forget();
-			await settle(stored);
+		for (;;) {
+			const stored = core.storedBatch();
+			if (!stored) break;
+			await core.settle(stored);
 		}
 		const given = held.feed().head;
 		for (const batch of [...log.batches.values()])
 			if (given && given.version > batch.base) await log.forget(batch.id);
 	}
 
-	/** The last upload the server said it stored, and has not shown yet. */
-	function unshown(): LastSent | null {
-		const last = log.last();
-		const given = held.feed().head;
-		const shown = (given?.payload.phones as Payload | undefined)?.[log.phone()];
-		return last && shown !== last.id ? last : null;
-	}
 	/**
 	 * Every upload writes the head, so a pull that gives records without it is
 	 * not up to date: the feed holds back what was written since the oldest open
 	 * transaction. Nothing is missing or withheld yet.
 	 */
 	function isBehind({ ids, whole }: Pulled): boolean {
-		const stored = !held.feed().complete && held.records.has(idOfHead());
-		return (whole || ids.size > 0) && !ids.has(idOfHead()) && !stored;
+		const isStored =
+			!whole && !held.feed().complete && held.records.has(idOfHead());
+		return (whole || ids.size > 0) && !ids.has(idOfHead()) && !isStored;
 	}
+
+	const merge = ({ wires, ids, whole }: Pulled, isLast: boolean): Merged =>
+		held.merge(
+			wires,
+			(wire) => openWire(p, keys(), wire),
+			isLast && whole ? ids : null,
+			{
+				id: idOfHead(),
+				mark: log.vault()?.mark ?? 0,
+				wroteBy: (payload) => {
+					const phones = payload.phones as Payload | undefined;
+					return log.batches.get(String(phones?.[log.phone()]))?.wrote;
+				},
+				print: core.print,
+			},
+		);
+	/** The held records as they will be. */
+	function* after({ changed }: Merged): Generator<[string, Held]> {
+		for (const [id, record] of held.records)
+			if (!changed.has(id)) yield [id, record];
+		for (const [id, record] of changed) if (record) yield [id, record];
+	}
+
 	/**
-	 * The server showed a head that does not name the upload it said it stored.
-	 * When only that one is gone it is sent again; after a restore that lost more,
-	 * the person decides over the records that are listed.
+	 * Whether the records are the ones the server's head speaks of. `unknown`:
+	 * its head could not be opened, or the person accepted the vault as it is.
 	 */
-	async function answerDropped(last: LastSent) {
-		const given = held.feed().head;
-		if (!given) return;
-		if (given.version >= last.base)
-			await log.list({ id: `dropped:${last.id}`, kind: "dropped" });
-		if (given.version === last.base) {
-			const again = new Map<string, Held>();
-			for (const [id, { version }] of Object.entries(last.wrote)) {
-				const record = held.records.get(id);
-				if (record?.v === version && record.s === version - 1)
-					again.set(id, { ...record, send: true });
-			}
-			await held.commit(
-				again,
-				new Map([...again.keys()].map((id) => [id, null])),
-			);
+	function judge(merged: Merged): "whole" | "wrong" | "unknown" {
+		const id = idOfHead();
+		const head = merged.changed.get(id) ?? held.records.get(id);
+		const { given } = merged;
+		if (!head || given?.version !== head.s || head.aside === head.s)
+			return "unknown";
+		return checksum.fits(given.payload, after(merged)) ? "whole" : "wrong";
+	}
+
+	/**
+	 * Whether the vault that adds up is another one than this phone has: older,
+	 * or gone on from an older one. Another content of a record under the very
+	 * head this phone holds is not that: no phone wrote both.
+	 */
+	function wentBack(merged: Merged): boolean {
+		const before = held.records.get(idOfHead());
+		const head = merged.changed.get(idOfHead()) ?? before;
+		const isMoved = head?.p !== before?.p;
+		for (const [id, record] of after(merged))
+			if (
+				isApart(record) &&
+				(isMoved || id === idOfHead() || record.bad !== "forked")
+			)
+				return true;
+		return false;
+	}
+
+	const accused = () => {
+		const kind = held.problems.get(idOfHead())?.kind;
+		return kind === "withheld" || kind === "older";
+	};
+	/** The head the last whole pull did not add up to. */
+	let wrongHead: string | null = null;
+	/**
+	 * Whether two looks at the whole vault, however far apart, found the same
+	 * head and records that do not add up to it. An upload between two pages
+	 * does that once; the next look then has its head, or none while the feed is
+	 * behind.
+	 */
+	function isProven(pages: Pulled, { given }: Merged): boolean {
+		if (!pages.whole || !given) return false;
+		const name = `${given.version}:${core.print(given.payload)}`;
+		const isSame = wrongHead === name;
+		wrongHead = name;
+		return isSame;
+	}
+
+	/** What to say of each record this pull is about, null taking back what was said. */
+	function findings(merged: Merged, verdict: ReturnType<typeof judge>) {
+		const found = new Map<string, RecordProblem | null>();
+		const head = idOfHead();
+		for (const id of merged.changed.keys()) found.set(id, null);
+		for (const [id, record] of after(merged)) {
+			const { bad, aside, s } = record;
+			if (!bad) continue;
+			// Not said of a head nobody could open: it may explain them.
+			if (isApart(record) && verdict === "unknown") found.delete(id);
+			else found.set(id, aside === s ? null : bad);
 		}
-		await log.setLast(null);
-		core.changed();
+		if (verdict === "wrong") found.set(head, found.get(head) ?? "withheld");
+		else if (!found.has(head)) found.set(head, null);
+		return found;
 	}
 
-	const listsWithheld = () =>
-		held.problems.get(idOfHead())?.kind === "withheld";
-	/** Lists, or takes back, that the records are not the ones the head speaks of. */
-	async function tellWithheld() {
-		const whole = checksum.fits();
-		if (whole === !listsWithheld()) return;
-		const found = whole ? null : "withheld";
-		await held.commit(new Map(), new Map([[idOfHead(), found]]));
-		core.changed();
-	}
-
-	/** Takes in pulled pages; answers how many rows have new content. */
+	/** Stores a merged pull; answers how many rows have content this phone did not write. */
 	async function takeIn(
-		{ wires, cursor, ids: seen, whole }: Pulled,
+		merged: Merged,
+		{ cursor }: Pulled,
 		complete: boolean,
+		verdict: ReturnType<typeof judge>,
 	): Promise<number> {
 		const id = idOfHead();
-		let ids: string[] = [];
-		if (wires.length > 0 || whole || !held.feed().complete) {
-			const last = log.last();
-			const taken = await held.takeIn(
-				wires,
-				(wire) => openWire(p, keys(), wire),
-				{ cursor, complete },
-				whole ? seen : null,
-				{
-					id,
-					mark: log.vault()?.mark ?? 0,
-					uploadIn: (payload) => {
-						const named = (payload.phones as Payload | undefined)?.[
-							log.phone()
-						];
-						return named === last?.id
-							? (last ?? undefined)
-							: log.batches.get(String(named));
-					},
-					print: core.print,
-				},
-			);
-			ids = taken.filter((changedId) => changedId !== id);
-			const now = core.head();
-			if (now?.p && now.v !== log.vault()?.mark)
-				await log.setVault({ head: id, mark: now.v });
-		}
-		if (!complete) return ids.length;
+		const { changed, given } = merged;
+		const fresh = [...changed].filter(
+			([record, now]) =>
+				record !== id && now?.p !== held.records.get(record)?.p,
+		);
+		await held.commit(changed, findings(merged, verdict), {
+			vault: id,
+			cursor,
+			complete,
+			...(given ? { head: given } : {}),
+		});
+		if (!complete) return fresh.length;
+		const mark = core.head()?.p ? core.head()?.v : undefined;
+		if (mark && mark !== log.vault()?.mark)
+			await log.setVault({ head: id, mark });
+		const wrote = core.storedBatch()?.wrote ?? {};
 		await settleKnown();
-		if (ids.length > 0) {
-			rows.refresh(ids);
+		if (fresh.length > 0) {
+			rows.refresh(fresh.map(([record]) => record));
 			await listRefused();
 			core.changed();
 		}
-		return ids.length;
+		for (const aside of log.asides())
+			if (isBack(aside, (record) => held.records.get(record)?.p))
+				await log.dropAside(aside.id);
+		return fresh.filter(([record, now]) => wrote[record]?.version !== now?.v)
+			.length;
 	}
 
 	/** Lists the records the database did not take. */
 	async function listRefused() {
 		const bad = new Map<string, Held>();
+		const found = new Map<string, RecordProblem | null>();
 		for (const id of rows.refused) {
 			const record = held.records.get(id);
-			if (record && !record.bad) bad.set(id, { ...record, bad: "unreadable" });
+			if (!record || record.bad) continue;
+			bad.set(id, { ...record, bad: "unreadable" });
+			found.set(id, record.aside === record.s ? null : "unreadable");
 		}
-		if (bad.size > 0)
-			await held.commit(
-				bad,
-				new Map(
-					[...bad].map(([id, r]) => [
-						id,
-						r.aside === r.s ? null : "unreadable",
-					]),
-				),
-			);
-	}
-
-	// ── What the phone sends ────────────────────────────────────────────────
-
-	const settledAs = (
-		entry: Entry,
-		error: Refusal | null,
-		{ outcome, clashes }: Ran,
-		undone: boolean,
-	): Settled => {
-		const { action } = entry;
-		const { key } = action;
-		if (!error)
-			return clashes.length > 0
-				? {
-						key,
-						outcome,
-						issue: { id: key, kind: "overwritten", action, clashes },
-					}
-				: { key, outcome };
-		if (action.job) host.warn("A job had nothing to do", error.code);
-		return action.job || undone
-			? { key }
-			: { key, issue: { id: key, kind: "refused", action, error, entry } };
-	};
-
-	/** Whether a later pending action took this one back. */
-	const isUndone = (key: string): boolean =>
-		log.pending().some((u) => u.undoes?.key === key && !isUndone(u.action.key));
-
-	/**
-	 * Runs the pending actions again over the confirmed rows and gathers what
-	 * fits in one upload, whole actions only and in order. Null when there is
-	 * nothing to send.
-	 */
-	async function prepare(): Promise<Upload | null> {
-		await log.catchUp();
-		const pending = log.pending();
-		const again = [...held.records].filter(([, h]) => h.send && h.p);
-		if (pending.length === 0 && again.length === 0) return null;
-		rows.confirmed();
-		const room = headBytes();
-		let plan = EMPTY_PLAN;
-		let tip: DeviceTx | null = null;
-		// Copies to send again go alone: they are rows as they are.
-		for (const [id, h] of again) {
-			const writes = new Map(plan.writes).set(id, planned(h.p as Payload));
-			if (fits({ ...plan, writes }, room)) plan = { ...plan, writes };
-		}
-		if (again.length > 0 || !writable(core.head())) tip = rows.db().begin();
-		const pass = newPass();
-		const settles: Settled[] = [];
-		for (const entry of pending) {
-			const { key } = entry.action;
-			let tx = rows.db().begin();
-			let ran = await runner.run(entry, pass);
-			let error = ran.outcome.ok ? null : ran.outcome.error;
-			if (!tip && !error) {
-				const next = core.added(plan, ran.changes, ran.times);
-				if ("code" in next) error = next;
-				else if (fits(next, room)) plan = next;
-				else if (plan.writes.size === 0) error = TOO_LARGE;
-				else {
-					// The next upload starts here; what is left only fills the view.
-					tx.rollback();
-					tip = rows.db().begin();
-					tx = rows.db().begin();
-					ran = await runner.run(entry, pass);
-					error = ran.outcome.ok ? null : ran.outcome.error;
-				}
-			}
-			const undone =
-				isUndone(key) ||
-				(entry.undoes !== undefined &&
-					runner.targetOf(entry.undoes, pass)?.ok === false);
-			if (error) ran = { ...ran, outcome: { ok: false, error } };
-			core.keep(pass, key, ran, tx);
-			// Refused, and perhaps stored already: a head has to say so first.
-			if (!tip && !(error && log.inDoubt(key)))
-				settles.push(settledAs(entry, error, ran, undone));
-		}
-		tip ??= rows.db().begin();
-		core.viewRan(pending.at(-1)?.n ?? 0);
-		rows.viewBuilt();
-		const undo = [...plan.undo];
-		if (plan.writes.size === 0) {
-			// Nothing for the server: undone, refused or already done.
-			rows.confirm(tip);
-			if (settles.length > 0)
-				await settle({ id: "", base: 0, wrote: {}, settles, undo });
-			return null;
-		}
-		const id = core.newName();
-		const at = idOfHead();
-		const baseOf = (recordId: string) => held.records.get(recordId)?.s ?? 0;
-		const versions = [...plan.writes.keys()]
-			.filter((recordId) => recordId !== at)
-			.map((recordId) => ({ id: recordId, baseVersion: baseOf(recordId) }));
-		const writes = new Map(plan.writes).set(
-			at,
-			planned(headPayload(id, versions)),
-		);
-		const stored = new Map<string, Held>();
-		const wrote: Batch["wrote"] = {};
-		const sealed = [...writes].map(([recordId, { payload }]) => {
-			const from = baseOf(recordId);
-			stored.set(recordId, { v: from + 1, s: from + 1, p: payload });
-			wrote[recordId] = { version: from + 1, print: core.print(payload) };
-			return sealWrite(p, keys(), recordId, from, payload);
-		});
-		const batch = { id, base: baseOf(at), wrote, settles, undo };
-		await log.sending(batch);
-		return { batch, writes: sealed, stored, tip, headVersion: batch.base + 1 };
-	}
-
-	async function accept({ batch, stored, tip, headVersion }: Upload) {
-		// The head goes in with the rows, so a crash from here on settles by it.
-		await held.commit(
-			stored,
-			new Map([...stored.keys()].map((id) => [id, null])),
-		);
-		rows.confirm(tip);
-		await log.setVault({ head: idOfHead(), mark: headVersion });
-		await log.setLast({ id: batch.id, base: batch.base, wrote: batch.wrote });
-		await settle(batch);
+		if (bad.size > 0) await held.commit(bad, found);
 	}
 
 	// ── One sync ────────────────────────────────────────────────────────────
@@ -332,82 +227,129 @@ export function createSync(core: Core) {
 		}
 		if (log.vault()?.head === id) return;
 		for (const batch of [...log.batches.values()]) await log.forget(batch.id);
-		await log.setLast(null);
 		await log.setVault({ head: id, mark: 0 });
 	}
 
-	/** The rows the server still owns, and rates newer than the last one held. */
-	async function pullPlain() {
-		const since = rows
-			.plainRows("rates")
-			.map(({ row }) => String(row.updatedAt))
-			.sort()
-			.at(-1);
+	/**
+	 * The rows the server still owns, and its rates. Something pending was priced
+	 * with the ones there are, and what the person was told has to come out again
+	 * when it is sent: other rates wait for that. Answers whether they do.
+	 */
+	async function pullPlain(): Promise<boolean> {
 		const shared = await fromVault(() => host.rows.shared());
-		const newer = await fromVault(() => host.rows.rates(since));
-		if (await hold(() => rows.keepPlain(shared, newer))) core.changed();
+		await core.step(core.catchUp);
+		const isPriced = log.rates() !== null && log.pending().length > 0;
+		const rates = isPriced ? null : await fromVault(() => host.rows.rates());
+		return hold(async () => {
+			const isShared = await rows.keepShared(shared);
+			const use = rates ? await log.useOther(rates) : "wait";
+			if (use === "used") rows.forget();
+			if (isShared || use === "used") core.changed();
+			return use === "wait";
+		});
+	}
+
+	/** One pull is in: takes it in when it adds up, and answers what to send, `again` for another pull, or null at the end. */
+	async function turn(
+		pages: Pulled,
+		doubts: Doubts,
+		count: (pulled: number) => void,
+	): Promise<Upload | "again" | null> {
+		/** Pull once more, the last time over the whole vault. */
+		const again = (fromStart: boolean) => {
+			doubts.behind = doubts.tries === MAX_DOUBTS;
+			if (doubts.behind) return null;
+			doubts.tries++;
+			doubts.fromStart = fromStart || doubts.tries === MAX_DOUBTS;
+			return "again" as const;
+		};
+		doubts.restored ||= pages.restored;
+		if (isBehind(pages)) return again(false);
+		const merged = merge(pages, true);
+		const verdict = judge(merged);
+		if (verdict === "wrong" && !accused() && !isProven(pages, merged))
+			return again(true);
+		const { restored } = doubts;
+		if (verdict !== "whole") await (restored && keepLostUnder(merged));
+		else if (restored || wentBack(merged)) await adopt(merged, { restored });
+		count(await takeIn(merged, pages, true, verdict));
+		doubts.restored = false;
+		doubts.behind = !core.ready();
+		if (doubts.behind) return null;
+		if (doubts.answered && log.batches.has(doubts.answered)) {
+			if (!pages.whole) return again(false);
+			// Every upload before this pull is in it, and this one is not.
+			await log.list({ id: `dropped:${doubts.answered}`, kind: "dropped" });
+			core.changed();
+		} else if (doubts.answered) doubts.tries = 0;
+		doubts.answered = null;
+		return core.runner.startingOver(prepare);
 	}
 
 	async function run(
 		count: (pulled: number) => void,
 	): Promise<"ok" | "syncing"> {
 		await hold(bindVault);
-		await pullPlain();
-		let doubts = 0;
-		let behind = false;
+		const ratesWait = await pullPlain();
+		const doubts: Doubts = {
+			tries: 0,
+			fromStart: false,
+			answered: null,
+			restored: false,
+			behind: false,
+		};
 		await persist(host, async () => {
 			const { cursor, complete } = held.feed();
+			const from = doubts.fromStart ? undefined : cursor;
 			const store = (page: Pulled) =>
-				hold(async () => count(await takeIn(page, false)));
-			const pages = await pullPages(host, cursor, complete ? undefined : store);
-			const next = await hold(async (): Promise<Upload | null | "again"> => {
-				const mayDoubt = doubts < MAX_DOUBTS;
-				/** Pull once more; the last time over the whole vault. */
-				const again = async (whole: boolean) => {
-					doubts++;
-					if (whole || doubts === MAX_DOUBTS) await held.startOver();
-					return "again" as const;
-				};
-				if (isBehind(pages)) {
-					behind = true;
-					return mayDoubt ? again(false) : null;
-				}
-				const accused = listsWithheld();
-				count(await takeIn(pages, true));
-				const last = unshown();
-				if (last && pages.ids.has(idOfHead())) {
-					if (!pages.whole && mayDoubt) return again(true);
-					await answerDropped(last);
-				} else if (!last && log.last()) await log.setLast(null);
-				// Before the server is accused: everything once more.
-				if (!accused && mayDoubt && !checksum.fits()) return again(true);
-				await tellWithheld();
-				behind = !core.ready();
-				if (behind) return null;
-				const upload = await prepare();
-				if (upload || !unshown()) return upload;
-				behind = true;
-				return mayDoubt ? again(false) : null;
-			});
+				hold(async () => {
+					const merged = merge(page, false);
+					count(await takeIn(merged, page, false, "unknown"));
+				});
+			const pages = await pullPages(host, from, complete ? undefined : store);
+			doubts.fromStart = false;
+			const next = await hold(() => turn(pages, doubts, count));
 			if (next === "again") {
-				await host.sleep(waitAfter(doubts));
+				await host.sleep(waitAfter(doubts.tries));
 				return true;
 			}
 			if (!next) return false;
+			// The step before may have outlived the lease: whoever went on from
+			// there may be sending the same actions.
+			await hold(async () => {});
 			await fromVault(() => host.vault.writes({ writes: next.writes }));
-			await hold(() => accept(next));
+			doubts.answered = next.id;
 			return true;
 		});
-		return behind ? "syncing" : "ok";
+		if (ratesWait && log.pending().length === 0) await pullPlain();
+		return doubts.behind ? "syncing" : "ok";
+	}
+
+	/** What a sync that stopped came to. */
+	async function stopped(error: unknown): Promise<SyncResult["status"]> {
+		if (!(error instanceof VaultFailure)) {
+			// A step stopped midway, or another opener went on from here.
+			core.markStale();
+			if (error instanceof Locked) return "locked";
+			if (error instanceof LeaseLost) return "syncing";
+			throw error;
+		}
+		host.warn("Sync stopped", error.code ?? String(error.status));
+		if (error.code === "protection_keys_missing") return "locked";
+		if (!error.conflict) return "offline";
+		// Conflicts that no pull explains: the feed is behind, or a version is
+		// known wrong. The next pull goes over everything.
+		await hold(() => held.startOver());
+		return "syncing";
 	}
 
 	async function once(): Promise<SyncResult> {
-		const before = sent;
+		const before = core.sent();
 		let pulled = 0;
 		const result = (status: SyncResult["status"]): SyncResult => ({
 			pulled,
-			sent: sent - before,
-			issues: held.problems.size + log.issues.size,
+			sent: core.sent() - before,
+			issues: core.issues().length,
 			status,
 		});
 		let mine = false;
@@ -421,55 +363,71 @@ export function createSync(core: Core) {
 				return true;
 			});
 			if (!mine) return result("syncing");
-			return result(
-				await run((n) => {
-					pulled += n;
-				}),
-			);
+			const count = (n: number) => {
+				pulled += n;
+			};
+			return result(await run(count));
 		} catch (error) {
-			if (!(error instanceof VaultFailure)) {
-				// A step stopped midway, or another opener went on from here.
-				core.markStale();
-				if (error instanceof Locked) return result("locked");
-				if (error instanceof LeaseLost) return result("syncing");
-				throw error;
-			}
-			host.warn("Sync stopped", error.code ?? String(error.status));
-			if (error.code === "protection_keys_missing") return result("locked");
-			if (!error.conflict) return result("offline");
-			// Conflicts that no pull explains: the feed is behind, or a version is
-			// known wrong. The next pull goes over everything.
-			await hold(() => held.startOver());
-			return result("syncing");
+			return result(await stopped(error).catch(stopped));
 		} finally {
 			if (mine) await core.lease.release().catch(() => undefined);
 		}
 	}
 
 	let syncing: Promise<SyncResult> | null = null;
+	let next: Promise<SyncResult> | null = null;
+	const start = () => {
+		syncing = once().finally(() => {
+			syncing = null;
+		});
+		return syncing;
+	};
 	return {
+		/** One runs at a time; everyone who asks meanwhile shares the one after it. */
 		sync(): Promise<SyncResult> {
-			syncing ??= once().finally(() => {
-				syncing = null;
-			});
-			return syncing;
+			if (!syncing && !next) return start();
+			next ??= (syncing ?? Promise.resolve())
+				.catch(() => undefined)
+				.then(() => {
+					next = null;
+					return start();
+				});
+			return next;
 		},
-		/** Runs a change of the held records between two syncs, this opener's and any other's. */
+		/** Runs a change of what is held between two syncs, this opener's and any other's. */
 		async between(work: () => Promise<void>): Promise<void> {
 			await persist(host, async () => {
 				await syncing?.catch(() => undefined);
-				const done = await core.step(async () => {
-					const taken = await core.lease.take();
-					if (!taken) return false;
-					if (!taken.fresh || core.isStale()) await core.reload();
-					await work();
-					await core.lease.release();
-					return true;
-				});
+				const done = await core
+					.step(async () => {
+						const taken = await core.lease.take();
+						if (!taken) return false;
+						if (!taken.fresh || core.isStale()) await core.reload();
+						await work();
+						await core.lease.release();
+						return true;
+					})
+					.catch((error) => {
+						core.markStale();
+						if (error instanceof LeaseLost) return false;
+						throw error;
+					});
 				if (!done) await host.sleep(waitAfter(1));
 				return !done;
 			});
 			core.changed();
+		},
+		/** At the person's word: the server's copies hold, and what they lack is set aside. */
+		async takeServers(): Promise<void> {
+			const changed: Merged["changed"] = new Map();
+			const given = held.feed().head;
+			const merged: Merged = { changed, given, replaced: new Map() };
+			await adopt(merged, { restored: false, anyway: true });
+			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
+			await held.startOver(changed, new Map(found));
+			const head = core.head();
+			if (head?.p) await log.setVault({ head: idOfHead(), mark: head.s });
+			rows.forget();
 		},
 	};
 }

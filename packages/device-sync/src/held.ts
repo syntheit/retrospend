@@ -17,12 +17,12 @@ export interface Held {
 	s: number;
 	/** The newest content this phone accepted. */
 	p: Payload | null;
-	/** The server's version `s` is not one this phone could take in, so nothing is written over it. */
+	/** Version `s` is not one this phone took in, so nothing is written over it or built on `p`. */
 	bad?: RecordProblem;
+	/** The content of a refused version `s`, when it opened. */
+	theirs?: Payload;
 	/** A bad version the person has set aside: not listed again, and may be written over. */
 	aside?: number;
-	/** The person asked to send this copy again. */
-	send?: true;
 }
 
 export const sameContent = (a: Payload, b: Payload) =>
@@ -32,32 +32,27 @@ export const sameContent = (a: Payload, b: Payload) =>
 export const writable = (held: Held | undefined) =>
 	!held?.bad || held.aside === held.s;
 
-/**
- * What a record from the feed does to what is held. `problem` null clears an
- * earlier one. A refused record never touches the content that is held.
- */
+/** The server's copy is not the one this phone holds: older, another one, or none. */
+export const isApart = ({ bad, p }: Held) =>
+	p !== null && (bad === "older" || bad === "forked" || bad === "missing");
+
+/** What a record from the feed does to what is held. A refused one never touches the content that is held. */
 export function take(
 	held: Held | undefined,
 	version: number,
-	open: () => Opened,
-): { held: Held; problem: RecordProblem | null } {
+	opened: Opened,
+): Held {
 	const kept: Held = { v: 0, p: null, ...held, s: version };
 	delete kept.bad;
-	if (version < kept.v) return { held: kept, problem: "older" };
-	const refuse = (bad: RecordProblem) => ({
-		held: { ...kept, bad },
-		problem: kept.aside === version ? null : bad,
-	});
-	const opened = open();
-	if ("bad" in opened) return refuse(opened.bad);
+	delete kept.theirs;
+	if ("bad" in opened) return { ...kept, bad: opened.bad };
+	const { payload } = opened;
+	if (version < kept.v) return { ...kept, bad: "older", theirs: payload };
 	if (version > kept.v || !kept.p)
-		return {
-			held: { v: version, s: version, p: opened.payload },
-			problem: null,
-		};
-	return sameContent(kept.p, opened.payload)
-		? { held: { v: version, s: version, p: kept.p }, problem: null }
-		: refuse("forked");
+		return { v: version, s: version, p: payload };
+	return sameContent(kept.p, payload)
+		? { v: version, s: version, p: kept.p }
+		: { ...kept, bad: "forked", theirs: payload };
 }
 
 const RECORD = "record:";
@@ -78,15 +73,25 @@ export interface Feed {
 	head?: { version: number; payload: Payload };
 }
 
+/** Pulled pages over the held records, before anything is stored. */
+export interface Merged {
+	/** The records it touches; null is gone. */
+	changed: Map<string, Held | null>;
+	/** The newest head opened so far. */
+	given: Feed["head"];
+	/** Records a newer version replaced, with what this phone had. */
+	replaced: Map<string, Payload>;
+}
+
 /** What taking in a page needs to know about the head record. */
 export interface HeadFacts {
 	id: string;
 	/** The highest version seen, which outlives the cache. */
 	mark: number;
-	/** The upload of this phone that a head names, with what it wrote. */
-	uploadIn(
+	/** What the upload of this phone that a head names wrote. */
+	wroteBy(
 		head: Payload,
-	): { wrote: Record<string, { version: number; print: string }> } | undefined;
+	): Record<string, { version: number; print: string }> | undefined;
 	print(payload: Payload): string;
 }
 
@@ -154,67 +159,54 @@ export async function openHeld(cache: CacheStore) {
 		await load();
 	}
 
-	/**
-	 * Takes in pages of the feed as one step. `seen`: every id the vault has, so
-	 * what is held and not among them is missing. Answers the ids whose content
-	 * is new.
-	 */
-	async function takeIn(
+	/** Pages of the feed over what is held; stores nothing. `seen`: every id the vault has, so what is held and not among them is not there. */
+	function merge(
 		wires: readonly WireRecordDto[],
 		open: (wire: WireRecordDto) => Opened,
-		next: Pick<Feed, "cursor" | "complete">,
 		seen: ReadonlySet<string> | null,
 		head: HeadFacts,
-	): Promise<string[]> {
-		const after = new Map<string, Held | null>();
-		const found = new Map<string, RecordProblem | null>();
+	): Merged {
+		const changed = new Map<string, Held | null>();
+		const replaced = new Map<string, Payload>();
+		const opened = wires.map((wire): [WireRecordDto, Opened] => [
+			wire,
+			open(wire),
+		]);
 		let given = feed.head;
-		for (const wire of wires) {
-			const opened = wire.id === head.id ? open(wire) : null;
-			if (opened && "payload" in opened)
-				given = { version: wire.version, payload: opened.payload };
-		}
-		const wrote = (given && head.uploadIn(given.payload)?.wrote) ?? {};
-		for (const wire of wires) {
-			let before = after.get(wire.id) ?? records.get(wire.id);
-			if (!before && wire.id === head.id && head.mark > 0)
+		for (const [{ id, version }, content] of opened)
+			if (id === head.id && "payload" in content)
+				given = { version, payload: content.payload };
+		const wrote = (given && head.wroteBy(given.payload)) ?? {};
+		for (const [{ id, version }, content] of opened) {
+			let before = changed.get(id) ?? records.get(id);
+			if (!before && id === head.id && head.mark > 0)
 				before = { v: head.mark, s: 0, p: null };
-			const mine = wrote[wire.id];
-			const opened = open.bind(null, wire);
-			if (mine && before && before.v > mine.version) {
-				// After a restore an upload of this phone's writes lower versions than
-				// it holds. The head says that one is in: its own rows are the mark.
-				before = { ...before, v: mine.version - 1 };
-				const content = opened();
-				if (
-					wire.version === mine.version &&
-					"payload" in content &&
-					head.print(content.payload) !== mine.print
-				) {
-					after.set(wire.id, { ...before, s: wire.version, bad: "forked" });
-					found.set(wire.id, "forked");
-					continue;
-				}
-			}
-			const { held, problem } = take(before, wire.version, opened);
-			after.set(wire.id, held);
-			found.set(wire.id, problem);
+			let after = take(before, version, content);
+			// The head says this phone wrote that version, and it wrote another one.
+			const mine = wrote[id];
+			if (
+				"payload" in content &&
+				mine?.version === version &&
+				mine.print !== head.print(content.payload)
+			)
+				after = {
+					v: before?.v ?? 0,
+					p: before?.p ?? null,
+					s: version,
+					bad: "altered",
+				};
+			else if (before?.p && after.p !== before.p) replaced.set(id, before.p);
+			changed.set(id, after);
 		}
-		for (const [id, { bad: _bad, ...held }] of seen ? records : []) {
+		for (const [id, { bad: _bad, theirs: _theirs, ...held }] of seen
+			? records
+			: []) {
 			if (seen?.has(id)) continue;
-			// A bad record this phone never had a copy of is simply gone.
-			after.set(id, held.v ? { ...held, s: 0 } : null);
-			found.set(id, held.v ? "missing" : null);
+			// One it never had a copy of, or never showed, is simply gone.
+			const had = feed.complete && held.p;
+			changed.set(id, had ? { ...held, s: 0, bad: "missing" } : null);
 		}
-		const changed = [...after]
-			.filter(([id, held]) => held?.p !== records.get(id)?.p)
-			.map(([id]) => id);
-		await commit(after, found, {
-			vault: head.id,
-			...next,
-			...(given ? { head: given } : {}),
-		});
-		return changed;
+		return { changed, given, replaced };
 	}
 
 	await load();
@@ -226,6 +218,6 @@ export async function openHeld(cache: CacheStore) {
 		commit,
 		startOver,
 		bind,
-		takeIn,
+		merge,
 	};
 }

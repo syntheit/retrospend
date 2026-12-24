@@ -2,6 +2,8 @@
 // (docs/roadmap/e2ee-plan-2026-12-24.md, "Frozen interfaces"). This file owns
 // them; device-db, device-server and the app import them from here. A name may
 // gain a field and never lose or change one.
+
+import type { RecordModel } from "@retrospend/api-contract/protection-inventory";
 import type {
 	VaultChangesDto,
 	VaultWritesDto,
@@ -88,7 +90,8 @@ export type SyncResult = {
 	 * `offline`: the server did not take everything; call again later.
 	 * `syncing`: what the phone holds is not known to be up to date: the server's
 	 * feed is behind, no head record was opened yet, or another opener of the
-	 * same stores is syncing. Nothing is dropped; call again.
+	 * same stores is syncing. Nothing is dropped, and what was sent is only
+	 * counted once the feed shows it; call again.
 	 */
 	status: "ok" | "offline" | "locked" | "syncing";
 };
@@ -99,12 +102,23 @@ export interface ProtectedStore {
 	read(call: { route: readonly string[]; input: unknown }): Promise<Outcome>;
 	/** Durable before it answers; the same key gives the same outcome. */
 	write(action: Action): Promise<Outcome>;
+	/** Always one that starts after the call: a sync already on its way may have read before a write it should show. */
 	sync(): Promise<SyncResult>;
 	issues(): Promise<Issue[]>;
-	/** An action: run it again. A record: send this phone's copy, or read the server's again when there is none to send. */
+	/**
+	 * Run a refused action again, keep what was set aside, or read a record
+	 * again. A record the server went back on is kept: this phone's change of it
+	 * is made again on the server's copy. A refusal leaves the issue.
+	 */
 	retry(id: string): Promise<Outcome>;
-	/** An action: drop it. A record: take the server's copy at the next sync. */
+	/** Drop a refused action or what was set aside. A record: take the server's copy at the next sync. */
 	discard(id: string): Promise<void>;
+	/** What the router must still know after a restart. Durable before `set` and `delete` answer. */
+	notes: {
+		all(): Promise<[key: string, value: unknown][]>;
+		set(key: string, value: unknown): Promise<void>;
+		delete(key: string): Promise<void>;
+	};
 	/** Confirmed or pending rows changed: refresh the screens. */
 	onChange(listener: () => void): () => void;
 }
@@ -113,6 +127,8 @@ export interface ProtectedStore {
  * What the person has to know or decide.
  * - `refused`: the newer rows refuse the action; its input is kept.
  * - `overwritten`: for information: two phones changed the same field.
+ * - `set_aside`: the server was restored and no longer has these rows, which
+ *   this phone does: one choice, to keep or to discard whole.
  * - `unreadable`: made by a newer app or under a key this phone lacks.
  * - `altered`: not what a phone of this account sealed for that place.
  * - `older`: the server went back to an older version than this phone holds.
@@ -122,7 +138,9 @@ export interface ProtectedStore {
  *   it holds one back, or gave an old copy of one.
  * - `dropped`: the server said it stored this phone's last upload and does not
  *   have it. For information: it is sent again.
- * For the last seven the phone keeps the copy it holds, if any.
+ * For the last seven the phone keeps the copy it holds, if any. `older`,
+ * `forked` and `missing` are only said of a vault that does not add up, or of
+ * a cleared phone: a restored one that does is `set_aside`.
  */
 export type RecordProblem =
 	| "unreadable"
@@ -135,7 +153,25 @@ export type RecordProblem =
 export type Issue =
 	| { id: string; kind: "refused"; action: Action; error: Refusal }
 	| { id: string; kind: "overwritten"; action: Action; clashes: Clash[] }
+	| { id: string; kind: "set_aside"; at: string; rows: SetAsideRow[] }
 	| { id: string; kind: RecordProblem; table?: string; rowId?: string };
+
+/** One row the server lost, or lost a change of. */
+export interface SetAsideRow {
+	/** The record's id in the vault. */
+	record: string;
+	table: RecordModel;
+	rowId: string;
+	/** What the server lost: the row, a change of `columns`, or that it was deleted. */
+	change: "added" | "edited" | "removed";
+	/** The row as this phone had it; null when it was deleted. */
+	mine: FullRow["row"] | null;
+	/** The row as the server had it when the loss was found; null when it had none. */
+	was: FullRow["row"] | null;
+	columns?: string[];
+	/** When the actions ran whose work is lost here, in order. */
+	madeAt: string[];
+}
 
 /** Fields two phones both changed, as the contract names them. The later change stays. A deleted row is `{deleted: true}`. */
 export interface Clash {
@@ -198,10 +234,10 @@ export interface Host {
 	crypto: Primitives;
 	actions: DurableStore;
 	cache: CacheStore;
-	/** Plain data the server still owns: the person's own User row and shared rows, and rates with an `updatedAt` after `since`. */
+	/** Plain data the server still owns: the person's own User row and shared rows, and every rate it prices with. */
 	rows: {
 		shared(): Promise<FullRow[]>;
-		rates(since?: string): Promise<FullRow[]>;
+		rates(): Promise<FullRow[]>;
 	};
 	handlers: Handlers;
 	/** An empty database. It marks the budget of a book it is given as needing computing again: those marks are not synced. */

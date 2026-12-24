@@ -259,9 +259,9 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(rent).toHaveLength(1);
 		expect(await b.actions.keys("issue:")).toEqual([]);
 		// A job with nothing to do is not even kept.
-		const before = await b.actions.keys("action:");
+		const before = await b.kept();
 		ok(await b.do("recurring.post", job, { job: "post" }));
-		expect(await b.actions.keys("action:")).toEqual(before);
+		expect(await b.kept()).toEqual(before);
 	});
 
 	const undoOf = (value: { undo?: string; redo?: string }) => ({
