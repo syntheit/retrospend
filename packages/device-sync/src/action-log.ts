@@ -365,6 +365,8 @@ export async function openActionLog(
 			return sent;
 		},
 		async list(issue: KeptIssue): Promise<void> {
+			// Listed without the lease: over whatever another opener said of it.
+			await store.read("issue", issue.id);
 			await store.put("issue", issue.id, issue);
 			issues.set(issue.id, issue);
 		},

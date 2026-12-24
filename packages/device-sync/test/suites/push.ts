@@ -49,6 +49,34 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await a.rows());
 	});
 
+	it("lists an action it is told of without running it, through a restart, until the person decides", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const [taxi, tea] = [spend(w, "Taxi", "100"), spend(w, "Tea", "50")];
+		const error = { code: "answer_expired", status: 409 };
+		let told = 0;
+		a.store.onChange(() => told++);
+		for (const action of [taxi, tea]) await a.store.report(action, error);
+		expect(told).toBe(2);
+		await a.restart();
+		const listed = await a.issues();
+		expect(listed).toHaveLength(2);
+		for (const action of [taxi, tea])
+			expect(listed).toContainEqual({
+				id: action.key,
+				kind: "refused",
+				action,
+				error,
+			});
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 2 });
+		expect(await cash(w, a)).toBe("1000");
+		ok(await a.store.retry(taxi.key));
+		await a.store.discard(tea.key);
+		expect(await a.issues()).toEqual([]);
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
+		expect(await cash(w, a)).toBe("900");
+	});
+
 	it("P18: an upload whose answer was lost is settled as sent, even after another phone wrote", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

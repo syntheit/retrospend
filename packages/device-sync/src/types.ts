@@ -119,6 +119,8 @@ export interface ProtectedStore {
 	/** Always one that starts after the call: a sync already on its way may have read before a write it should show. */
 	sync(): Promise<SyncResult>;
 	issues(): Promise<Issue[]>;
+	/** Lists an action that was never run as refused, for the person: `retry` runs it, `discard` lets it go. Durable before it answers. */
+	report(action: Action, error: Refusal): Promise<void>;
 	/**
 	 * Run a refused action again, keep what was set aside, or read a record
 	 * again. A record the server went back on is kept: this phone's change of it
@@ -137,8 +139,8 @@ export interface ProtectedStore {
 	period: {
 		/** Its secret, 32 bytes as base64url, and the highest head this phone confirmed in it, whatever a restore did since. Null before the first pull. */
 		known(): Promise<{ secret: string; head: number } | null>;
-		/** The receipt for turning protection off now, or null when `known` is. */
-		receiptFor(): Promise<Receipt | null>;
+		/** The receipt for turning protection off with the rows of this head, the highest one unless it is named. Null when `known` is. */
+		receiptFor(head?: number): Promise<Receipt | null>;
 		/** Whether one of them says that this phone's period ended, no earlier than this phone last saw it. */
 		fits(receipts: readonly Receipt[]): Promise<boolean>;
 		/**

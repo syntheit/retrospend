@@ -247,6 +247,11 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		read,
 		write,
 		sync,
+		report: async (action, error) => {
+			const issue: Issue = { id: action.key, kind: "refused", action, error };
+			await core.step(() => log.list(issue));
+			core.changed();
+		},
 		issues: async () => core.issues(),
 		retry,
 		discard,

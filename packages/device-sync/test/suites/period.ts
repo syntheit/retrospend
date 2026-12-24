@@ -160,6 +160,7 @@ export function periodSuite(newWorld: NewWorld) {
 		);
 		const high = { head: 3, tag: receiptTag(p, secret, userId, 3) };
 		expect(await a.store.period.receiptFor()).toEqual(high);
+		expect((await a.store.period.receiptFor(2))?.head).toBe(2);
 		expect(await a.store.period.fits([low, high])).toBe(true);
 	});
 

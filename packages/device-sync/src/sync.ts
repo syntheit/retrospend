@@ -183,12 +183,18 @@ export function createSync(core: Core) {
 			([record, now]) =>
 				record !== id && now?.p !== held.records.get(record)?.p,
 		);
-		await held.commit(changed, findings(merged, verdict), {
-			vault: id,
-			cursor,
-			complete,
-			...(given ? { head: given } : {}),
-		});
+		const said = [...findings(merged, verdict)].filter(
+			([record, kind]) => (held.problems.get(record)?.kind ?? null) !== kind,
+		);
+		const feed = held.feed();
+		const isNews = changed.size + said.length > 0 || feed.cursor !== cursor;
+		if (isNews || feed.complete !== complete)
+			await held.commit(changed, new Map(said), {
+				vault: id,
+				cursor,
+				complete,
+				...(given ? { head: given } : {}),
+			});
 		if (!complete) return fresh.length;
 		await noteHead();
 		const wrote = core.storedBatch()?.wrote ?? {};
@@ -482,7 +488,8 @@ export function createSync(core: Core) {
 		},
 		period: {
 			known: () => core.step(async () => period.known()),
-			receiptFor: () => core.step(async () => period.receiptFor()),
+			receiptFor: (head?: number) =>
+				core.step(async () => period.receiptFor(head)),
 			fits: (receipts: readonly Receipt[]) =>
 				core.step(async () => period.fits(receipts)),
 			async startOver(receipts: readonly Receipt[]): Promise<boolean> {

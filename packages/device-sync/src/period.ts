@@ -62,9 +62,10 @@ export function createPeriod(core: Core) {
 	return {
 		known,
 		fits,
-		receiptFor(): Receipt | null {
+		receiptFor(given?: number): Receipt | null {
 			const own = known();
-			return own && { head: own.head, tag: tagAt(own.secret, own.head) };
+			const head = given ?? own?.head;
+			return own && head ? { head, tag: tagAt(own.secret, head) } : null;
 		},
 		/** Leaves the period for whatever vault the server has. The actions stay pending. */
 		async leave(): Promise<void> {
