@@ -24,10 +24,11 @@ export interface RowChange {
 	after: FullRow["row"] | null;
 }
 
-declare const transaction: unique symbol;
-/** A snapshot to commit or roll back. */
+/** A snapshot to keep the writes since, or to undo them. */
 export interface DeviceTx {
-	readonly [transaction]: true;
+	commit(): void;
+	/** Puts the tables back as `begin` found them. */
+	rollback(): void;
 }
 
 export interface DeviceDb {
@@ -38,12 +39,16 @@ export interface DeviceDb {
 	/** Takes rows out as they are, for a record that was deleted elsewhere. */
 	unload(rows: Iterable<Pick<FullRow, "table" | "id">>): void;
 	begin(): DeviceTx;
-	commit(tx: DeviceTx): void;
-	/** Puts the tables back as `begin` found them. */
-	rollback(tx: DeviceTx): void;
 	/** Each row that differs from what `begin` found, whoever changed it: a write, a cascade or a trigger. */
 	changesSince(tx: DeviceTx): RowChange[];
 }
+
+/**
+ * The least time a transaction gets. The server's own limits (5 and 15 s) are
+ * for a pool that others wait for; a slow phone alone may need longer, and this
+ * only has to end one that would never.
+ */
+export const LEAST_TIMEOUT_MS = 30_000;
 
 export function createDeviceDb(): DeviceDb {
 	const tables: State = Object.fromEntries(
@@ -72,24 +77,61 @@ export function createDeviceDb(): DeviceDb {
 		},
 	});
 
-	/** Interactive transactions take turns, so two never write over each other. */
+	/** Runs `work` on a view of its own and publishes it, unless it fails or takes too long. */
+	const transact = async (
+		work: (tx: unknown) => Promise<unknown>,
+		timeout: number,
+	): Promise<unknown> => {
+		const before = { ...tables };
+		const view = new View({ ...tables });
+		let ended = false;
+		const usable = () => {
+			// Work that outlived its transaction writes to nothing and is told so.
+			if (ended) throw known("P2028", "The transaction has already ended", {});
+			return view;
+		};
+		const tx = clientOver({ view: usable, write: (run) => run(usable()) });
+		tx.$transaction = () => {
+			throw new Unsupported(
+				"a transaction inside a transaction: pass the open one on",
+			);
+		};
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<never>((_resolve, reject) => {
+			timer = setTimeout(
+				() =>
+					reject(
+						known("P2028", `A transaction took more than ${timeout} ms`, {}),
+					),
+				timeout,
+			);
+		});
+		open += 1;
+		try {
+			const out = await Promise.race([work(tx), late]);
+			publish(view, before);
+			return out;
+		} finally {
+			ended = true;
+			open -= 1;
+			clearTimeout(timer);
+		}
+	};
+
+	/**
+	 * Interactive transactions take turns, so two never write over each other.
+	 * One that throws or runs out of time lets the next one go. A service that
+	 * waits for this client inside a transaction waits for itself, and fails
+	 * when that transaction's time is up; it must use the client it was given.
+	 */
 	let last: Promise<unknown> = Promise.resolve();
-	client.$transaction = (work: unknown) => {
+	client.$transaction = (work: unknown, options?: { timeout?: number }) => {
 		if (typeof work !== "function")
 			return Promise.reject(new Unsupported("$transaction([...])"));
-		const mine = last.then(async () => {
-			open += 1;
-			try {
-				const before = { ...tables };
-				const view = new View({ ...tables });
-				const tx = clientOver({ view: () => view, write: (run) => run(view) });
-				const out: unknown = await work(tx);
-				publish(view, before);
-				return out;
-			} finally {
-				open -= 1;
-			}
-		});
+		const timeout = Math.max(options?.timeout ?? 0, LEAST_TIMEOUT_MS);
+		const mine = last.then(() =>
+			transact(work as (tx: unknown) => Promise<unknown>, timeout),
+		);
 		last = mine.catch(() => undefined);
 		return mine;
 	};
@@ -127,19 +169,20 @@ export function createDeviceDb(): DeviceDb {
 		},
 		begin() {
 			assertIdle("begin");
-			const tx = Object.freeze({}) as DeviceTx;
+			const tx: DeviceTx = {
+				commit() {
+					assertIdle("commit");
+					snapshots.length = indexOf(tx);
+				},
+				rollback() {
+					assertIdle("roll back");
+					const at = indexOf(tx);
+					Object.assign(tables, snapshots[at]?.tables);
+					snapshots.length = at;
+				},
+			};
 			snapshots.push({ tx, tables: { ...tables } });
 			return tx;
-		},
-		commit(tx) {
-			assertIdle("commit");
-			snapshots.length = indexOf(tx);
-		},
-		rollback(tx) {
-			assertIdle("roll back");
-			const at = indexOf(tx);
-			Object.assign(tables, snapshots[at]?.tables);
-			snapshots.length = at;
 		},
 		changesSince(tx) {
 			const before = snapshots[indexOf(tx)]?.tables as State;

@@ -27,5 +27,5 @@ export const selectLatestRates: typeof sql.selectLatestRates = async ({
 		distinct: ["currency", "type"],
 		take,
 	});
-	return rows.map((r) => ({ ...r, rate: r.rate.toFixed() }));
+	return rows.map((r) => ({ ...r, rate: String(r.rate) }));
 };
