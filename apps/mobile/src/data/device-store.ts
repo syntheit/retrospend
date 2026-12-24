@@ -256,6 +256,19 @@ function answers(db: SqlDriver): boolean {
 
 type Op<T> = (db: SqlDriver) => Promise<T>;
 
+/** Runs `work` in one transaction. The file's queue runs nothing beside it. */
+async function inTransaction(db: SqlDriver, work: () => Promise<void>) {
+	await db.runAsync("BEGIN IMMEDIATE");
+	try {
+		await work();
+		await db.runAsync("COMMIT");
+	} catch (error) {
+		// It fails only when SQLite has rolled back by itself, or the connection is dead.
+		await db.runAsync("ROLLBACK").catch(() => undefined);
+		throw error;
+	}
+}
+
 /**
  * One file's calls, one at a time, so nothing runs beside a reopen. A call
  * whose connection died is tried once more on a new one, after `onDead`; when
@@ -293,7 +306,7 @@ function createQueue(
 	const run = <T>(op: Op<T>): Promise<T> =>
 		queued(async () => {
 			const done = (await attempt(op)) ?? (await attempt(op));
-			if (!done) throw new ValueDamaged("The value cannot be read or changed");
+			if (!done) throw new ValueDamaged(null);
 			return done.value;
 		});
 	/** Runs `work` in its turn with no connection open. */
@@ -356,7 +369,12 @@ export function createDeviceStore(
 
 	let chosen: Map<string, string> | null = null;
 	let reported = false;
-	async function run<T>(key: string, op: Op<T>): Promise<T> {
+	/** `at` answers the key `op` was at, for the one that turns out damaged. */
+	async function run<T>(
+		key: string,
+		op: Op<T>,
+		at: () => string | null = () => key,
+	): Promise<T> {
 		if (inCache(key)) {
 			if (!chosen) {
 				const rows = await cache((db) =>
@@ -372,13 +390,34 @@ export function createDeviceStore(
 		try {
 			return await durable(op);
 		} catch (error) {
+			if (!(error instanceof ValueDamaged)) throw error;
 			// Once a run: every later call on the key says the same.
-			if (error instanceof ValueDamaged && !reported) {
-				reported = true;
-				host.report("value");
-			}
-			throw error;
+			if (!reported) host.report("value");
+			reported = true;
+			throw new ValueDamaged(at());
 		}
+	}
+
+	async function commit(entries: Iterable<[string, string | null]>) {
+		const changes = [...entries];
+		const first = changes[0]?.[0];
+		if (first === undefined) return;
+		if (changes.some(([key]) => inCache(key) !== inCache(first)))
+			throw new Error("One commit writes one file");
+		let at: string | null = null;
+		await run(
+			first,
+			(db) =>
+				inTransaction(db, async () => {
+					for (const [key, value] of changes) {
+						at = key;
+						if (value === null) await db.runAsync(REMOVE, [key]);
+						else await db.runAsync(WRITE, [key, value]);
+					}
+					at = null;
+				}),
+			() => at,
+		);
 	}
 
 	const store: KeyValueStore = {
@@ -391,8 +430,9 @@ export function createDeviceStore(
 				if (value && value.length > 1000) await db.allAsync(ANY_READ);
 				return value;
 			}),
-		set: (key, value) => run(key, (db) => db.runAsync(WRITE, [key, value])),
-		delete: (key) => run(key, (db) => db.runAsync(REMOVE, [key])),
+		set: (key, value) => commit([[key, value]]),
+		delete: (key) => commit([[key, null]]),
+		commit,
 		keys: async (prefix) =>
 			(await run(prefix, (db) => db.allAsync<Entry>(KEYS)))
 				.map(({ key }) => key)

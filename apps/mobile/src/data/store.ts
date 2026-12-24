@@ -8,6 +8,8 @@ export interface KeyValueStore {
 	delete(key: string): Promise<void>;
 	/** Every key that starts with the prefix, in ascending order. */
 	keys(prefix: string): Promise<string[]>;
+	/** All of the entries or none; null deletes. When it rejects, nothing changed. */
+	commit(entries: Iterable<[key: string, value: string | null]>): Promise<void>;
 }
 
 /** The key that says this install has run before (auth/first-run.ts): a store without it is a reinstall's. */
@@ -22,21 +24,31 @@ export class StoreNotReady extends Error {
 	override readonly name = "StoreNotReady";
 }
 
-/** The key is there and its value can no longer be read: not the same as no value. */
+/**
+ * The value can no longer be read or changed: not the same as no value. `key`
+ * is the one it is about, null when the store cannot tell which of a commit's.
+ */
 export class ValueDamaged extends Error {
 	override readonly name = "ValueDamaged";
+	readonly key: string | null;
+	constructor(key: string | null) {
+		super("The value cannot be read or changed");
+		this.key = key;
+	}
 }
 
 export function createMemoryStore(): KeyValueStore {
 	const map = new Map<string, string>();
+	const commit: KeyValueStore["commit"] = async (entries) => {
+		for (const [key, value] of entries)
+			if (value === null) map.delete(key);
+			else map.set(key, value);
+	};
 	return {
 		get: async (key) => map.get(key) ?? null,
-		set: async (key, value) => {
-			map.set(key, value);
-		},
-		delete: async (key) => {
-			map.delete(key);
-		},
+		set: (key, value) => commit([[key, value]]),
+		delete: (key) => commit([[key, null]]),
+		commit,
 		keys: async (prefix) =>
 			[...map.keys()].filter((k) => k.startsWith(prefix)).sort(),
 	};

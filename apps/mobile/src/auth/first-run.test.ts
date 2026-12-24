@@ -24,7 +24,7 @@ it("a marker that is there but cannot be read is not a first run: nobody is sign
 	const store = {
 		...createMemoryStore(),
 		get: async () => {
-			throw new ValueDamaged("page");
+			throw new ValueDamaged("app:first-run");
 		},
 	};
 	const clear = jest.fn(async () => {});
