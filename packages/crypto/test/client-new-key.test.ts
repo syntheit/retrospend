@@ -338,7 +338,6 @@ describe("prepareNewRecoveryKey (password in)", () => {
 				server.missing
 					? { missing: true as const }
 					: { body: { kdf: server.kdf ? server.kdf() : KDF } },
-			lookupRoute: "keys" as const,
 			open: vi.fn(async (body: { authKey: string }) => {
 				opens.push(body);
 				if (server.open) return server.open(body);

@@ -9,6 +9,8 @@ import type { KeyFlowCode } from "./flow";
 export const FAILURE_CODES = [
 	"wrongPassword",
 	"wrongCode",
+	/** The account still signs in with typed text: it signs in once on the web first. Nothing was sent. */
+	"notMoved",
 	"tooMany",
 	"notOffered",
 	"failed",
@@ -61,7 +63,9 @@ const FAILURE_FOR_FLOW: Record<KeyFlowCode, FailureCode> = {
 	unreadable: "deviceRecordNotSaved",
 	params: "failed",
 	malformed: "failed",
+	notMoved: "notMoved",
 	downgrade: "failed",
+	serverTooOld: "failed",
 	unavailable: "failed",
 	notFound: "failed",
 	serverError: "failed",

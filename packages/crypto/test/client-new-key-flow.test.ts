@@ -94,7 +94,6 @@ function setup(
 		userId: USER_ID,
 		primitives: async () => p,
 		lookup: async () => ({ body: { kdf: KDF } }),
-		lookupRoute: "keys",
 		open: vi.fn(async (body: { authKey: string }) => {
 			opens.push(body);
 			const normal = () => {
