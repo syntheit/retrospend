@@ -178,7 +178,9 @@ interface Entry {
 	/** The control's words. */
 	control: string;
 	Screen: () => React.ReactNode;
-	/** The modules it goes through to a locked route. */
+	/** Its own row, on a screen that says the reason in more than one place. */
+	own?: (props: Record<string, unknown>) => boolean;
+	/** The modules it goes through to a locked route (CALLS). */
 	through: string[];
 }
 
@@ -194,24 +196,28 @@ const ENTRIES: Entry[] = [
 	{
 		name: "Send feedback in Settings",
 		control: "Send feedback",
+		own: (props) => props.title === "Send feedback",
 		Screen: Settings,
 		through: ["features/settings/SettingsScreen.tsx", FEEDBACK],
 	},
 	{
 		name: "the error reports switch",
 		control: "switch",
+		own: (props) => props.label === "Send error reports to my server",
 		Screen: Settings,
 		through: ["features/feedback/flush.ts"],
 	},
 	{
 		name: "Export everything",
 		control: "Everything",
+		own: (props) => props.title === "Everything",
 		Screen: DataSection,
 		through: ["features/settings/DataSection.tsx", EXPORT],
 	},
 	{
 		name: "Export expenses in Data",
 		control: "Expenses",
+		own: (props) => props.title === "Expenses",
 		Screen: DataSection,
 		through: [],
 	},
@@ -311,12 +317,17 @@ const pressAll = (tree: Tree, control: string) =>
 			(n.props.onClick as (event: object) => void)({});
 	});
 
-describe.each(ENTRIES)("P44: $name", ({ control, Screen }) => {
+describe.each(ENTRIES)("P44: $name", ({ control, own, Screen }) => {
+	const said = (tree: Tree) =>
+		own
+			? textOf(tree.root.findAll((n) => own(n.props))[0] as TestNode)
+			: words(tree);
+
 	it("stays, says why and sends nothing while protected", async () => {
 		await signIn("ON");
 		const tree = await show(Screen);
 		expect(has(tree, control)).toBe(true);
-		expect(words(tree)).toContain(REASON);
+		expect(said(tree)).toContain(REASON);
 		await pressAll(tree, control);
 		await flush();
 		expect(called.filter((r) => LOCKED.includes(r))).toEqual([]);
@@ -331,29 +342,71 @@ describe.each(ENTRIES)("P44: $name", ({ control, Screen }) => {
 	});
 });
 
+/**
+ * Every module that calls a locked route or opens a door to one, with each
+ * call: another one in a module that is already here is a new way in too.
+ */
+const CALLS: Record<string, string[]> = {
+	"src/features/account/AccountScreen.tsx": ["useFeedback"],
+	"src/features/admin/InviteCodesScreen.tsx": [
+		"invite-codes.create",
+		"invite-codes.list",
+	],
+	"src/features/admin/InviteSheet.tsx": ["invite-codes.delete"],
+	"src/features/feedback/FeedbackProvider.tsx": ["useFeedback"],
+	"src/features/feedback/flush.ts": ["feedback.submitErrorReports"],
+	"src/features/feedback/sendFeedback.ts": [
+		"feedback.attachScreenshot",
+		"feedback.submit",
+	],
+	"src/features/people/useExpensesExport.ts": ["useDataExport"],
+	"src/features/people/usePersonMenu.ts": ["useDataExport"],
+	"src/features/people/useScopedExport.ts": ["useDataExport", "useDataExport"],
+	"src/features/settings/DataSection.tsx": ["useDataExport"],
+	"src/features/settings/SettingsScreen.tsx": ["useFeedback"],
+	"src/features/settings/security/useDataExport.ts": [
+		"exports.getJob",
+		"exports.request",
+		"useDataExport",
+	],
+	"src/features/wealth/WealthView.tsx": ["useDataExport"],
+};
+const NO_ENTRY = [
+	// Holds the sheet; its own test is below.
+	"src/features/feedback/FeedbackProvider.tsx",
+	// Exports the open accounts, which the phone answers itself.
+	"src/features/wealth/WealthView.tsx",
+];
+
 it("P44: no module calls a locked route, or opens a door to one, without an entry above", () => {
-	const src = join(__dirname, "..");
-	const calls = LOCKED.map((route) => {
-		const [group, name] = route.split(".") as [string, string];
-		return new RegExp(`(\\.|\\[")${group}("\\])?\\s*\\.${name}\\b`);
-	});
-	const doors = [...calls, /\buseDataExport\(\)/, /\buseFeedback\(\)/];
-	const found = readdirSync(src, { recursive: true })
-		.map(String)
-		.filter((f) => /\.tsx?$/.test(f) && !/\.test\.|\.d\.ts/.test(f))
-		.filter((f) => {
-			const text = readFileSync(join(src, f), "utf8");
-			return doors.some((door) => door.test(text));
-		});
-	expect(found.length).toBeGreaterThan(5);
-	const listed = new Set([
-		...ENTRIES.flatMap((e) => e.through),
-		// Holds the sheet; its own test is below.
-		"features/feedback/FeedbackProvider.tsx",
-		// Exports the open accounts, which the phone answers itself.
-		"features/wealth/WealthView.tsx",
-	]);
-	expect(found.filter((f) => !listed.has(f))).toEqual([]);
+	const app = join(__dirname, "../..");
+	const doors: [string, RegExp][] = [
+		...LOCKED.map((route): [string, RegExp] => {
+			const [group, name] = route.split(".") as [string, string];
+			return [
+				route,
+				new RegExp(`(\\.|\\[")${group}("\\])?\\s*\\.${name}\\b`, "g"),
+			];
+		}),
+		["useDataExport", /\buseDataExport\(\)/g],
+		["useFeedback", /\buseFeedback\(\)/g],
+	];
+	const found: Record<string, string[]> = {};
+	for (const root of ["src", "app"])
+		for (const file of readdirSync(join(app, root), { recursive: true })) {
+			const path = join(root, String(file));
+			if (!/\.tsx?$/.test(path) || /\.test\.|\.d\.ts/.test(path)) continue;
+			const text = readFileSync(join(app, path), "utf8");
+			const calls = doors.flatMap(([name, door]) =>
+				Array.from(text.matchAll(door), () => name),
+			);
+			if (calls.length > 0) found[path] = calls.sort();
+		}
+	expect(found).toEqual(CALLS);
+	const entered = ENTRIES.flatMap((e) => e.through.map((f) => `src/${f}`));
+	expect([...new Set([...entered, ...NO_ENTRY])].sort()).toEqual(
+		Object.keys(CALLS).sort(),
+	);
 });
 
 it("says why on the Send feedback row of Settings itself, not only on the switch under it", async () => {
