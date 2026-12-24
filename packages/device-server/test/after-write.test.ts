@@ -1,7 +1,7 @@
 /** After a write to the server the phone reads back what changed there, with a sync that began after it. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { createRetrospendClient } from "@retrospend/api-client";
-import { rowIdKey } from "@retrospend/crypto";
+import { rowIdKey, setSumKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { expect, it } from "vitest";
 import {
@@ -38,10 +38,12 @@ it("shows the new home currency when it was changed from ARS to EUR while a sync
 	let gate: Promise<void> | null = null;
 	let reads = 0;
 	const key = new Uint8Array(32).fill(9);
+	const accountKey = new Uint8Array(randomBytes(32));
 	const keys: Keys = {
 		sealWith: { key, keyId: new Uint8Array(16).fill(7) },
 		find: () => key,
-		idKey: rowIdKey(p, new Uint8Array(randomBytes(32))),
+		idKey: rowIdKey(p, accountKey),
+		sumKey: setSumKey(p, accountKey),
 		userId,
 	};
 	const host: Host = {

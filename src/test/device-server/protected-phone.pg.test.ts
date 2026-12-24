@@ -13,7 +13,7 @@ import {
 	SEALED_TABLES,
 	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
-import { rowIdKey } from "@retrospend/crypto";
+import { rowIdKey, setSumKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { fullRow } from "@retrospend/device-db";
 import { dayKey } from "@retrospend/domain/time-zone";
@@ -47,7 +47,9 @@ const ZONE = "America/Argentina/Buenos_Aires";
 /** Today where the person is, so that a preview moves this month's figures. */
 const DAY = dayKey(new Date(), ZONE);
 const p = await createWebPrimitives();
-const idKey = rowIdKey(p, new Uint8Array(randomBytes(32)));
+const accountKey = new Uint8Array(randomBytes(32));
+const idKey = rowIdKey(p, accountKey);
+const sumKey = setSumKey(p, accountKey);
 
 let code: string;
 let userId: string;
@@ -86,6 +88,7 @@ function keysOf(): Keys {
 		sealWith: { keyId, key },
 		find: (id) => (id.every((b, i) => b === keyId[i]) ? key : undefined),
 		idKey,
+		sumKey,
 		userId,
 	};
 }

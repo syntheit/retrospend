@@ -1,0 +1,154 @@
+/** The app and a background task with the same stores open, and what stays in them. */
+import { expect, it } from "vitest";
+import { KEEP_SENT_MS } from "../../src/action-log";
+import { LEASE_MS } from "../../src/lease";
+import { type NewWorld, ok, type Phone, type World } from "../world";
+
+const spend = (w: World, title: string, amount: string) =>
+	w.action("expenses.create", {
+		title,
+		amount,
+		currency: "ARS",
+		date: "2026-12-24",
+		accountId: w.id.cash,
+	});
+const cash = (w: World, phone: Phone) =>
+	phone.read<string>("accounts.balance", { id: w.id.cash });
+
+export function openersSuite(newWorld: NewWorld) {
+	it("two openers that write at once keep both actions, and one key books once", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const task = await a.second();
+		const [taxi, tea, pie] = [
+			spend(w, "Taxi", "100"),
+			spend(w, "Tea", "50"),
+			spend(w, "Pie", "7"),
+		];
+		const answers = await Promise.all([
+			a.store.write(taxi),
+			task.write(tea),
+			a.store.write(pie),
+			task.write(pie),
+		]);
+		answers.forEach(ok);
+		expect(answers[3]).toEqual(answers[2]);
+		expect(await a.actions.keys("action:")).toHaveLength(3);
+		expect(await cash(w, a)).toBe("843");
+		await a.restart();
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 3 });
+		expect(await cash(w, await w.fresh())).toBe("843");
+	});
+
+	it("an action decided on rows another opener changed meanwhile is decided again", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const task = await a.second();
+		const move = (id: string) =>
+			w.action("budget.move", {
+				id,
+				fromEnvelopeId: w.id.food,
+				toEnvelopeId: w.id.fun,
+				amount: "60",
+			});
+		// 100 held: only one of the two fits.
+		const answers = await Promise.all([
+			a.store.write(move("a")),
+			task.write(move("b")),
+		]);
+		expect(answers.filter((o) => o.ok)).toHaveLength(1);
+		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
+	});
+
+	it("only one opener syncs at a time, and the other knows the outcome after", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const task = await a.second();
+		ok(await a.store.write(spend(w, "Taxi", "100")));
+		let posts = 0;
+		a.faults.writes = async (batch) => {
+			posts++;
+			expect(await task.sync()).toMatchObject({ status: "syncing", sent: 0 });
+			ok(await task.write(spend(w, "Tea", "50")));
+			a.faults.writes = undefined;
+			return w.vault.writes(batch);
+		};
+		await a.sync();
+		expect(posts).toBe(1);
+		expect(await task.sync()).toMatchObject({ status: "ok" });
+		expect(await cash(w, a)).toBe("850");
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 0 });
+		expect(await cash(w, await w.fresh())).toBe("850");
+	});
+
+	it("an opener that slept through its lease gives way to the one that went on", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const task = await a.second();
+		ok(await a.store.write(spend(w, "Taxi", "100")));
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			const answer = await w.vault.writes(batch);
+			// Asleep here for longer than the lease; the task settles it and goes on.
+			for (let ms = 0; ms <= LEASE_MS; ms += 60_000) w.tick();
+			expect(await task.sync()).toMatchObject({ status: "ok", sent: 1 });
+			ok(await task.write(spend(w, "Tea", "50")));
+			expect(await task.sync()).toMatchObject({ status: "ok", sent: 1 });
+			return answer;
+		};
+		expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
+		expect(await cash(w, a)).toBe("850");
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		await b.sync();
+		expect(await cash(w, b)).toBe("850");
+		expect(await a.rows()).toEqual(await b.rows());
+	});
+
+	it("sent actions are dropped after a month, unsent ones never, and an undo copy after a day", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const taxi = spend(w, "Taxi", "100");
+		const first = ok(await a.store.write(taxi));
+		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await a.sync();
+		ok(await a.store.write(spend(w, "Tea", "50")));
+		expect(await a.actions.keys("undo:")).toHaveLength(1);
+		w.wait(23 * 60 * 60 * 1000);
+		await a.restart();
+		expect(await a.actions.keys("undo:")).toHaveLength(1);
+		w.wait(2 * 60 * 60 * 1000);
+		await a.restart();
+		expect(await a.actions.keys("undo:")).toEqual([]);
+		expect(ok(await a.store.write(taxi))).toEqual(first);
+		expect(await a.actions.keys("action:")).toHaveLength(3);
+		w.wait(KEEP_SENT_MS);
+		await a.restart();
+		expect(await a.actions.keys("action:")).toHaveLength(1);
+		expect(await a.sync()).toMatchObject({ sent: 1 });
+	});
+
+	it("new rates join the ones held, and only those are asked for", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		expect(await a.read("test.rates")).toEqual(["1000"]);
+		const asked: (string | undefined)[] = [];
+		a.faults.rows = {
+			rates: async (since) => {
+				asked.push(since);
+				return w.baseHost.rows.rates(since);
+			},
+		};
+		await a.restart();
+		w.rate("1100");
+		await a.sync();
+		w.rate("1200");
+		await a.sync();
+		expect(await a.read("test.rates")).toEqual(["1000", "1100", "1200"]);
+		await a.sync();
+		expect(new Set(asked).size).toBe(3);
+		expect([...asked].sort()).toEqual(asked);
+		expect(asked).not.toContain(undefined);
+		await a.restart();
+		expect(await a.read("test.rates")).toEqual(["1000", "1100", "1200"]);
+	});
+}

@@ -73,6 +73,15 @@ function linkOf(route: string, input: Fields, id: string): SetLinks | null {
 }
 
 const LINK = "link:";
+/** How long a write whose answer was lost may still reach the server: until then a row that is not there says nothing. */
+export const MAY_ARRIVE_MS = 10 * 60 * 1000;
+interface LinkNote {
+	link: SetLinks;
+	at: number;
+}
+/** The row a link is about. */
+const rowOf = (link: SetLinks) =>
+	"expense" in link ? link.expense.id : link.forgive.paymentId;
 const UNDO = "undo-link:";
 const UNDO_MS = 24 * 60 * 60 * 1000;
 const undoKey = (token: string) => UNDO + sha256Hex(token);
@@ -110,9 +119,22 @@ export function createLinks(
 	/** Writes on their way: their notes are theirs to settle. */
 	const inFlight = new Set<string>();
 
+	const store = (key: string, link: SetLinks) =>
+		notes.set(LINK + key, { link, at: now() } satisfies LinkNote);
 	async function note(key: string, link: SetLinks) {
 		inFlight.add(key);
-		await notes.set(LINK + key, link);
+		await store(key, link);
+	}
+	/** The server took a write of this row: what waited about it before is over. */
+	async function stands(key: string, link: SetLinks) {
+		for (const [name, value] of await notes.all())
+			if (
+				name.startsWith(LINK) &&
+				name !== LINK + key &&
+				rowOf((value as LinkNote).link) === rowOf(link)
+			)
+				await notes.delete(name);
+		await store(key, link);
 	}
 	const drop = async (key: string) => {
 		await notes.delete(LINK + key);
@@ -133,7 +155,7 @@ export function createLinks(
 
 		/**
 		 * Stores the links that were noted, after a sync brought the rows. One
-		 * whose row is not there belongs to a write the server never took.
+		 * whose row does not come belongs to a write the server never took.
 		 */
 		async settle(): Promise<void> {
 			for (const [name, value] of await notes.all()) {
@@ -143,9 +165,11 @@ export function createLinks(
 				}
 				const key = name.slice(LINK.length);
 				if (!name.startsWith(LINK) || inFlight.has(key)) continue;
-				const refusal = await act(name, value as SetLinks);
-				// No keys or no rows yet: later. Any other answer is final.
+				const { link, at } = value as LinkNote;
+				const refusal = await act(name, link);
+				// No keys or no rows yet: later.
 				if (refusal?.status === 423 || refusal?.status === 503) return;
+				if (refusal?.status === 404 && now() < at + MAY_ARRIVE_MS) continue;
 				await notes.delete(name);
 			}
 		},
@@ -172,7 +196,7 @@ export function createLinks(
 						await rememberUndo(told.redo, {
 							expense: { id, categoryId: before },
 						});
-						await notes.set(LINK + key, link);
+						await stands(key, link);
 						inFlight.delete(key);
 					},
 					refused: () => drop(key),
@@ -207,7 +231,7 @@ export function createLinks(
 					if (unsure) await note(key, unsure);
 				},
 				taken: async (told) => {
-					if (link) await notes.set(LINK + key, link);
+					if (link) await stands(key, link);
 					if (isEdit)
 						await rememberUndo(told.undo, {
 							expense: { id, categoryId: before },

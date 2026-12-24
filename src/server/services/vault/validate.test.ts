@@ -3,13 +3,15 @@
 // it fails in production, and the server's idea of a valid record cannot drift
 // from the client's. Every refusal has an accepted twin that differs in the
 // one thing under test.
+import {
+	VAULT_MAX_BATCH_BYTES,
+	VAULT_MAX_WRITES,
+} from "@retrospend/api-contract/vault";
 import { MAX_PLAINTEXT_BYTES } from "@retrospend/crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { VaultError } from "./errors";
 import {
 	isSealedShape,
-	MAX_BATCH_BYTES,
-	MAX_WRITES,
 	type VaultWrite,
 	validateVaultWrites,
 } from "./validate";
@@ -138,29 +140,29 @@ describe("validateVaultWrites", () => {
 		).toBe("invalid_input");
 	});
 
-	it("caps the batch at 500 writes", () => {
+	it("caps the batch at 10,000 writes", () => {
 		const many = (n: number) =>
 			Array.from({ length: n }, (_, i) => one({ id: `r${i}` }));
-		expect(code(() => validateVaultWrites(many(MAX_WRITES)))).toBe("ok");
-		expect(code(() => validateVaultWrites(many(MAX_WRITES + 1)))).toBe(
+		expect(code(() => validateVaultWrites(many(VAULT_MAX_WRITES)))).toBe("ok");
+		expect(code(() => validateVaultWrites(many(VAULT_MAX_WRITES + 1)))).toBe(
 			"invalid_input",
 		);
 	});
 
-	it("caps the ciphertext of a batch at 8 MiB, exactly", () => {
-		// 8 MiB is 32 records of 58 bytes each plus 131043 buckets of 64.
-		const sizes = [...Array.from({ length: 31 }, () => 58 + 4095 * 64), 0];
-		sizes[31] = MAX_BATCH_BYTES - sizes.reduce((a, b) => a + b, 0);
-		expect(sizes.reduce((a, b) => a + b, 0)).toBe(MAX_BATCH_BYTES);
+	it("caps the ciphertext of a batch at 24 MiB, exactly", () => {
+		// 24 MiB is 96 records of 58 bytes each plus 393129 buckets of 64.
+		const sizes = [...Array.from({ length: 95 }, () => 58 + 4095 * 64), 0];
+		sizes[95] = VAULT_MAX_BATCH_BYTES - sizes.reduce((a, b) => a + b, 0);
+		expect(sizes.reduce((a, b) => a + b, 0)).toBe(VAULT_MAX_BATCH_BYTES);
 		const batch = (last: number) =>
 			sizes.map((size, i) =>
-				one({ id: `r${i}`, ciphertext: shaped(i === 31 ? last : size) }),
+				one({ id: `r${i}`, ciphertext: shaped(i === 95 ? last : size) }),
 			);
-		expect(code(() => validateVaultWrites(batch(sizes[31] as number)))).toBe(
+		expect(code(() => validateVaultWrites(batch(sizes[95] as number)))).toBe(
 			"ok",
 		);
 		expect(
-			code(() => validateVaultWrites(batch((sizes[31] as number) + 64))),
+			code(() => validateVaultWrites(batch((sizes[95] as number) + 64))),
 		).toBe("invalid_input");
 	});
 });

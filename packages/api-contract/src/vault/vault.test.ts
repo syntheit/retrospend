@@ -5,6 +5,7 @@ import { isScope, isSessionScope, parseScopeList } from "../common/scopes";
 import {
 	VAULT_MAX_CIPHERTEXT_CHARS,
 	VAULT_MAX_RECORD_BYTES,
+	VAULT_MAX_WRITES,
 	vaultChangesQuerySchema,
 	vaultContract,
 	vaultWriteSchema,
@@ -44,7 +45,10 @@ describe("vault contract", () => {
 		});
 		expect(parsed.conflictIds).toEqual(["a", "b"]);
 		expect(() =>
-			problemSchema.parse({ ...parsed, conflictIds: Array(501).fill("a") }),
+			problemSchema.parse({
+				...parsed,
+				conflictIds: Array(VAULT_MAX_WRITES + 1).fill("a"),
+			}),
 		).toThrow();
 	});
 
@@ -100,7 +104,9 @@ describe("vault contract", () => {
 			vaultWritesSchema.safeParse({ writes: Array(500).fill(write) }).success,
 		).toBe(true);
 		expect(
-			vaultWritesSchema.safeParse({ writes: Array(501).fill(write) }).success,
+			vaultWritesSchema.safeParse({
+				writes: Array(VAULT_MAX_WRITES + 1).fill(write),
+			}).success,
 		).toBe(false);
 	});
 

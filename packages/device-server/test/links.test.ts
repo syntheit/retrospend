@@ -6,7 +6,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { createRetrospendClient } from "@retrospend/api-client";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type PersonalStore, protectedClient } from "../src";
-import type { SetLinks } from "../src/links";
+import { MAY_ARRIVE_MS, type SetLinks } from "../src/links";
 import { memoryNotes } from "./notes";
 
 const EXPENSE = {
@@ -30,6 +30,7 @@ let answer: "comes" | "is lost" | "never asked" | "refuses";
 /** What the phone knows of the server: its rows at the last sync. */
 let synced: Map<string, Row>;
 let offline: boolean;
+let clock: number;
 
 beforeEach(() => {
 	server = new Map();
@@ -39,6 +40,7 @@ beforeEach(() => {
 	bodies = [];
 	answer = "comes";
 	offline = false;
+	clock = Date.parse("2026-10-15T12:00:00Z");
 });
 
 /** The app started: a new store over what outlived the last one. */
@@ -104,7 +106,7 @@ function start(): RetrospendClient {
 	return protectedClient(remote, store, {
 		key: () => `0000000${++made}-0000-4000-8000-000000000000`,
 		seed: async () => "seed",
-		now: () => new Date("2026-10-15T12:00:00Z"),
+		now: () => new Date(clock),
 	});
 }
 const create = (api: RetrospendClient, id = "e", key = "tap") =>
@@ -157,7 +159,9 @@ describe("a category on a shared expense", () => {
 	it("is dropped when the server never took the write, or refused it", async () => {
 		answer = "never asked";
 		await expect(create(start())).rejects.toThrow();
+		await use(start());
 		expect(links()).toHaveLength(1);
+		clock += MAY_ARRIVE_MS;
 		await use(start());
 		expect(links()).toEqual([]);
 		answer = "refuses";
@@ -174,6 +178,30 @@ describe("a category on a shared expense", () => {
 		offline = false;
 		await use(api);
 		expect(linked.get("e")).toBe("food");
+	});
+
+	it("is kept when the server takes the write only after the phone had looked", async () => {
+		answer = "never asked";
+		await expect(create(start())).rejects.toThrow();
+		await use(start());
+		server.set("e", EXPENSE);
+		await use(start());
+		expect(linked.get("e")).toBe("food");
+	});
+
+	it("is not changed back by an earlier edit whose answer was lost", async () => {
+		await create(start());
+		const edit = { ...EXPENSE, id: "e", amount: "20" };
+		const api = start();
+		answer = "never asked";
+		await expect(
+			api["shared-expenses"].update({ ...edit, categoryId: "fun" }),
+		).rejects.toThrow();
+		answer = "comes";
+		await api["shared-expenses"].update({ ...edit, categoryId: "work" });
+		await use(start());
+		expect(linked.get("e")).toBe("work");
+		expect(links()).toEqual([]);
 	});
 
 	it("changes with an edit only if the server has the edit", async () => {

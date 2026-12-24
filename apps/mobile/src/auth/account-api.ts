@@ -30,7 +30,7 @@ export interface AccountApiInput {
 	fetch?: typeof globalThis.fetch;
 }
 
-/** Groups that say who the account is and give it its keys. None has a personal route (a test holds it). */
+/** Groups that say who the account is and give it its keys. None has a route the phone answers (a test holds it). */
 export const BEFORE_KNOWN: ReadonlySet<string> = new Set([
 	"platform",
 	"protection",

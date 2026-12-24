@@ -7,8 +7,10 @@ export interface Pulled {
 	/** What was not stored yet. */
 	wires: WireRecordDto[];
 	cursor: string;
-	/** Every record id the vault has, when the pull went over all of it. */
-	seen: ReadonlySet<string> | null;
+	/** Every record id the pull gave, stored or not. */
+	ids: ReadonlySet<string>;
+	/** The pull went over the whole vault. */
+	whole: boolean;
 }
 
 /**
@@ -23,17 +25,18 @@ export async function pullPages(
 	onPage?: (page: Pulled) => Promise<void>,
 ): Promise<Pulled> {
 	let cursor = from;
-	let seen = from === undefined ? new Set<string>() : null;
+	let ids = new Set<string>();
+	let whole = from === undefined;
 	let wires: WireRecordDto[] = [];
 	for (;;) {
 		try {
 			const page = await fromVault(() => host.vault.changes({ cursor }));
 			wires.push(...page.records);
-			for (const { id } of page.records) seen?.add(id);
+			for (const { id } of page.records) ids.add(id);
 			cursor = page.cursor;
-			if (!page.hasMore) return { wires, cursor, seen };
+			if (!page.hasMore) return { wires, cursor, ids, whole };
 			if (onPage) {
-				await onPage({ wires, cursor, seen: null });
+				await onPage({ wires, cursor, ids, whole: false });
 				wires = [];
 			}
 		} catch (error) {
@@ -41,7 +44,8 @@ export async function pullPages(
 			if (!(error instanceof VaultFailure && error.startOver) || !cursor)
 				throw error;
 			cursor = undefined;
-			seen = new Set();
+			ids = new Set();
+			whole = true;
 			wires = [];
 		}
 	}

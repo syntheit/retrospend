@@ -197,7 +197,7 @@ describe("before the phone has been told", () => {
 		expect(sent).toEqual(["GET /api/v1/me"]);
 	});
 
-	it("sends only the groups that say who it is without asking, and none of them has a personal route", async () => {
+	it("sends only the groups that say who it is without asking, and none of them has a route the phone answers", async () => {
 		jest.spyOn(protectionState, "learn").mockResolvedValue("unprotected");
 		await codeOf(api().platform.serverInfo());
 		expect(sent).toEqual(["GET /api/v1/server-info"]);
@@ -208,8 +208,6 @@ describe("before the phone has been told", () => {
 		const early = routes.filter((r) => BEFORE_KNOWN.has(r.key[0] ?? ""));
 		expect(new Set(early.map((r) => r.key[0]))).toEqual(BEFORE_KNOWN);
 		for (const route of early)
-			expect([route.key, ["phone", "locked"].includes(placeOf(route))]).toEqual(
-				[route.key, false],
-			);
+			expect([route.key, placeOf(route)]).not.toEqual([route.key, "phone"]);
 	});
 });

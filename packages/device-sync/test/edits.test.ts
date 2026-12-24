@@ -1,9 +1,11 @@
 /** The field rules of an edit made on older rows, and the list of edit routes held to the contract. */
 import { contract } from "@retrospend/api-contract";
+import { dueInstant } from "@retrospend/domain/recurring-post/template";
 import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "~prisma";
 import { wholeRow } from "../../device-server/test/whole-row";
-import { EDITS, fieldsNow, rebase } from "../src/edits";
+import { EDITS, fieldsNow, rebase, timesAfter } from "../src/edits";
+import type { RowChange } from "../src/types";
 import { newDeviceDb } from "./fake-db";
 
 interface Procedure {
@@ -74,9 +76,12 @@ describe("the edit routes", () => {
 
 const EARLY = "2026-12-24T10:00:00.000Z";
 const LATE = "2026-12-24T11:00:00.000Z";
-const at = (fields: object, updatedAt = EARLY) => ({
+/** The row now, with every group last changed at one time. */
+const at = (fields: object, changedAt = EARLY) => ({
 	fields: fields as Record<string, unknown>,
-	updatedAt,
+	times: Object.fromEntries(
+		Object.keys(fields).map((name) => [name, changedAt]),
+	),
 });
 type EditName = "expenses.update" | "accounts.update" | "recurring.update";
 const merge = (
@@ -84,7 +89,15 @@ const merge = (
 	input: object,
 	base: object,
 	now: ReturnType<typeof at>,
-) => rebase(EDITS[route] as never, input, base as never, now, LATE);
+) =>
+	rebase(
+		EDITS[route] as never,
+		input,
+		base as never,
+		now.fields,
+		now.times,
+		LATE,
+	);
 
 const taxi = {
 	title: "Taxi",
@@ -161,6 +174,29 @@ describe("an edit on newer rows", () => {
 			rateType: "custom",
 			customRate: "1500",
 		});
+	});
+
+	it("a clash keeps the rate the person saw, unless they changed the currency", () => {
+		const { rateType: _r, customRate: _c, ...plain } = taxi;
+		const theirs = at({ ...taxi, amount: "99", rateType: "mep" });
+		const amount = merge(
+			"expenses.update",
+			{ ...plain, amount: "20" },
+			taxi,
+			theirs,
+		);
+		expect(amount.input).toMatchObject({ amount: "20", rateType: "blue" });
+		const typed = { ...taxi, rateType: "custom", customRate: "1500" };
+		expect(
+			merge("expenses.update", { ...plain, amount: "20" }, typed, theirs).input,
+		).toMatchObject({ rateType: "custom", customRate: "1500" });
+		const euro = merge(
+			"expenses.update",
+			{ ...plain, currency: "EUR" },
+			taxi,
+			theirs,
+		);
+		expect(euro.input).not.toHaveProperty("rateType");
 	});
 
 	it("a rate type left out is not a choice, a cleared field is", () => {
@@ -291,12 +327,72 @@ it("reads the row in the input's form: the day in the action's zone, a typed rat
 		{ id: "e" },
 		"America/Argentina/Buenos_Aires",
 	);
-	expect(now?.fields).toMatchObject({
+	expect(now).toMatchObject({
 		amount: "300.1",
 		date: "2026-12-23",
 		customRate: "1500.5",
 		amortizeOver: 3,
 	});
-	expect(now?.fields.expectedUpdatedAt).toBe(now?.updatedAt);
+	expect(now?.expectedUpdatedAt).toBeDefined();
 	expect(await fieldsNow(edit, db, { id: "gone" }, "UTC")).toBeNull();
+});
+
+it("reads a due day as the domain stores it: income in UTC, a bill in the action's zone", async () => {
+	const zone = "America/Argentina/Buenos_Aires";
+	const edit = EDITS["recurring.update"] as never;
+	for (const direction of ["IN", "OUT"] as const) {
+		const db = newDeviceDb();
+		db.load([
+			wholeRow("User", {
+				id: "u",
+				name: "A",
+				username: "a",
+				email: "a@x.invalid",
+			}),
+		]);
+		await (db.client as unknown as PrismaClient).recurringTemplate.create({
+			data: {
+				id: "r",
+				userId: "u",
+				name: "Rent",
+				amount: "1",
+				frequency: "MONTHLY",
+				direction,
+				nextDueDate: dueInstant("2026-12-01", direction, zone),
+			},
+		});
+		const now = await fieldsNow(edit, db, { id: "r" }, zone);
+		expect(now?.nextDueDate, direction).toBe("2026-12-01");
+	}
+});
+
+it("keeps a time for each group a change touched, and none for a balance that moved", () => {
+	const known = { row: EARLY, title: EARLY, amount: EARLY };
+	const before = { title: "Taxi", amount: "1", location: null, updatedAt: "a" };
+	const change = (table: string, b: object | null, a: object | null) =>
+		({ table, id: "x", before: b, after: a }) as RowChange;
+	const later = { ...before, amount: "2", updatedAt: "b" };
+	expect(timesAfter(change("Expense", before, later), known, LATE)).toEqual({
+		row: LATE,
+		title: EARLY,
+		amount: LATE,
+	});
+	// An action made earlier that arrives later does not make the row look older.
+	expect(
+		timesAfter(change("Expense", before, later), { row: LATE }, EARLY),
+	).toEqual({ row: LATE, amount: EARLY });
+	expect(timesAfter(change("Expense", null, later), known, LATE)).toEqual({
+		row: LATE,
+	});
+	expect(
+		timesAfter(
+			change(
+				"AssetAccount",
+				{ balance: "1", version: 1 },
+				{ balance: "2", version: 2 },
+			),
+			undefined,
+			LATE,
+		),
+	).toEqual({ row: LATE });
 });

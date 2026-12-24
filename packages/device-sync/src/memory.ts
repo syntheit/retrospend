@@ -13,6 +13,11 @@ export function memoryStore(): DurableStore & CacheStore {
 		delete: async (key) => {
 			map.delete(key);
 		},
+		swap: async (key, from, to) => {
+			if ((map.get(key) ?? null) !== from) return false;
+			map.set(key, to);
+			return true;
+		},
 		keys: async (prefix) => under(prefix).map(([key]) => key),
 		entries: async (prefix) => under(prefix),
 		commit: async (entries) => {

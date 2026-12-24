@@ -7,7 +7,12 @@
 import { expect, it } from "vitest";
 import type { PrismaClient } from "~prisma";
 import { headId, openWire } from "../../src/records";
-import type { Action, DeviceDb, Outcome } from "../../src/types";
+import type {
+	Action,
+	DeviceDb,
+	Outcome,
+	ProtectedStore,
+} from "../../src/types";
 import { fullRow, newDeviceDb } from "../fake-db";
 import { fakeHandlers } from "../fake-handlers";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -58,23 +63,25 @@ async function serial(w: World, order: readonly Told[]) {
 	db.load(w.rows.map((r) => ({ table: r.table, id: "", row: r.row })));
 	const client = db.client as PrismaClient;
 	const came = new Map<string, Outcome>();
+	/** When each field of each expense was last changed, by anything. */
+	const changed = new Map<string, string>();
 	for (const { action, edit, undoes } of order) {
 		let given = action.input;
 		if (edit) {
 			const { id } = action.input as { id: string };
 			const stored = await client.expense.findUniqueOrThrow({ where: { id } });
-			const row = fullRow("Expense", stored) as unknown as Expense & {
-				updatedAt: string;
-			};
+			const row = fullRow("Expense", stored) as unknown as Expense;
 			const mine = (action.input as Expense)[edit.field];
 			const theirsIsLater =
-				row[edit.field] !== edit.was && row.updatedAt > action.at;
+				row[edit.field] !== edit.was &&
+				(changed.get(`${id}:${edit.field}`) ?? "") > action.at;
 			given = input(theirsIsLater ? row : { ...row, [edit.field]: mine });
 		}
 		if (undoes) {
 			const target = came.get(undoes);
 			given = { token: target?.ok && (target.value as { undo: string }).undo };
 		}
+		const tx = db.begin();
 		const out = await fakeHandlers.run(db, {
 			...action,
 			input: given,
@@ -83,6 +90,14 @@ async function serial(w: World, order: readonly Told[]) {
 		});
 		ok(out);
 		came.set(action.key, out);
+		for (const { table, id, before, after } of db.changesSince(tx)) {
+			if (table !== "Expense") continue;
+			for (const field of ["title", "amount", "location"])
+				if (before && after && before[field] !== after[field])
+					changed.set(`${id}:${field}`, action.at);
+				else if (!before || !after) changed.delete(`${id}:${field}`);
+		}
+		tx.commit();
 	}
 	return db
 		.changesSince(start)
@@ -97,11 +112,25 @@ const byId = (rows: readonly { table: string; row: unknown }[]) =>
 		rows.map(({ table, row }) => [`${table}:${(row as Expense).id}`, row]),
 	);
 
-async function round(w: World, seed: number): Promise<void> {
+/** What may go wrong around the phones, beside crashes and lost answers. */
+interface Weather {
+	/** The feed held back, caches cleared, a second opener, new rates. */
+	storms: boolean;
+	/** The server restored from an older copy: rows are lost, and the person decides. */
+	restores: boolean;
+}
+
+async function round(
+	w: World,
+	seed: number,
+	{ storms, restores }: Weather,
+): Promise<void> {
 	const { chance, below, pick } = dice(seed);
 	const phones = await w.phones(2);
 	const told = new Map<string, Told>();
 	const answered = new Set<string>();
+	/** Expenses made, by the action's key. */
+	const created = new Map<string, string>();
 	/** What the server took, in its order. */
 	const order: string[] = [];
 	const head = headId(p, w.keys);
@@ -159,7 +188,7 @@ async function round(w: World, seed: number): Promise<void> {
 		phones.map((x) => [x, []]),
 	);
 
-	const act = async (phone: Phone) => {
+	const act = async (phone: Phone, through?: ProtectedStore) => {
 		const n = ++serialNumber;
 		const expenses = Object.values(await phone.rows())
 			.filter((r) => r.table === "Expense")
@@ -240,17 +269,77 @@ async function round(w: World, seed: number): Promise<void> {
 		told.set(made.action.key, made);
 		// The outbox asks again with the same key until it has an answer.
 		let out: Outcome | undefined;
-		while (!out) out = await step(phone, () => phone.store.write(made.action));
+		while (!out)
+			out = through
+				? await through.write(made.action)
+				: await step(phone, () => phone.store.write(made.action));
 		if (!out.ok) return;
 		answered.add(made.action.key);
+		if (
+			made.action.route[1] === "create" &&
+			made.action.route[0] === "expenses"
+		)
+			created.set(
+				made.action.key,
+				(out.value as { expense: { id: string } }).expense.id,
+			);
 		const { undo } = out.value as { undo?: string };
 		if (undo && !made.undoes)
 			undos.get(phone)?.push({ key: made.action.key, undo });
 	};
 
+	/** What is on no phone and not on the server any more cannot come back: a restore, then a cleared cache. */
+	const forgetLost = async () => {
+		const wires = await w.pulled();
+		const left = JSON.stringify([
+			wires.map((wire) => openWire(p, w.keys, wire)),
+			await Promise.all(phones.map((x) => x.rows())),
+			await Promise.all(phones.map(unsent)),
+		]);
+		for (const [key, id] of created)
+			if (!left.includes(id) && !left.includes(key)) created.delete(key);
+	};
+	let release: (() => Promise<void>) | null = null as
+		| (() => Promise<void>)
+		| null;
+	let backup = await w.pulled();
+	const events = [
+		async () => {
+			release ??= await w.backend.hold();
+		},
+		async () => {
+			await release?.();
+			release = null;
+		},
+		async (phone: Phone) => {
+			await phone.wipeCache();
+			if (restores) await forgetLost();
+		},
+		async () => w.rate(String(1000 + below(500))),
+		// The background task, beside the app: it writes, and tries to sync too.
+		async (phone: Phone) => {
+			const task = await phone.second();
+			await Promise.all([act(phone, task), task.sync(), phone.sync()]);
+			await act(phone);
+			await task.sync();
+		},
+		async () => {
+			if (!restores) return;
+			// A restored server has no transaction open.
+			await release?.();
+			release = null;
+			if (chance(0.5)) backup = await w.pulled();
+			else {
+				await w.restore(backup);
+				await forgetLost();
+			}
+		},
+	];
+
 	for (let n = 0; n < 24; n++) {
 		const [phone, other] = chance(0.5) ? phones : [phones[1], phones[0]];
-		if (chance(0.6)) await act(phone);
+		if (storms && chance(0.25)) await pick(events)(phone);
+		else if (chance(0.6)) await act(phone);
 		else if (chance(0.3)) {
 			// The app may die in the write while its sync is under way.
 			const syncing = phone.sync().catch((error) => {
@@ -258,13 +347,40 @@ async function round(w: World, seed: number): Promise<void> {
 			});
 			await Promise.all([syncing, other.sync(), act(phone)]);
 		} else await step(phone, () => phone.sync());
+		if (restores) continue;
+		// Never a word against the server: only what the two phones did to each other.
+		for (const one of phones)
+			for (const { kind } of await one.issues())
+				expect(["refused", "overwritten"]).toContain(kind);
 	}
 	calm = true;
+	await release?.();
+	if (restores) await decide(phones);
 	for (const phone of [...phones, ...phones, ...phones])
 		expect(await phone.sync()).toMatchObject({ status: "ok" });
 
 	const vault = await (await w.fresh()).rows();
 	for (const phone of phones) expect(await phone.rows()).toEqual(vault);
+	if (restores) {
+		// What the server lost comes back from the phones, or is listed.
+		const here = JSON.stringify(vault);
+		const kept = JSON.stringify(
+			(await Promise.all(phones.map((x) => x.issues()))).flat(),
+		);
+		const gone = new Set(
+			[...told.values()].flatMap(({ action, undoes }) =>
+				action.route[1] === "delete"
+					? [(action.input as { params: { id: string } }).params.id]
+					: undoes
+						? [undoes]
+						: [],
+			),
+		);
+		for (const [key, id] of created)
+			if (!gone.has(key) && !gone.has(id))
+				expect(here.includes(id) || kept.includes(key), key).toBe(true);
+		return;
+	}
 	// Each action once, and none lost: sent, listed, undone or a job another phone did.
 	expect(new Set(order).size).toBe(order.length);
 	const listed = (await Promise.all(phones.map((x) => x.issues())))
@@ -286,15 +402,56 @@ async function round(w: World, seed: number): Promise<void> {
 	expect(byId(Object.values(vault))).toEqual(byId(model));
 }
 
+/** The actions a phone has not sent, or keeps as refused, as they are stored. */
+async function unsent(phone: Phone): Promise<string[]> {
+	const keys = [
+		...(await phone.actions.keys("action:")),
+		...(await phone.actions.keys("issue:")),
+	];
+	const all = await Promise.all(keys.map((key) => phone.actions.get(key)));
+	return all.filter((v): v is string => v !== null && !v.includes('"sentAt"'));
+}
+
+/** After a restore: the first phone sends back all it has, then the other what is still missing. */
+async function decide(phones: readonly Phone[]) {
+	for (let n = 0; n < 4; n++)
+		for (const phone of phones) {
+			await phone.sync();
+			for (const { id, kind } of await phone.issues())
+				if (kind === "missing" || (kind === "older" && phone === phones[0]))
+					await phone.store.retry(id);
+				else if (kind !== "refused" && kind !== "overwritten")
+					await phone.store.discard(id);
+			await phone.sync();
+		}
+}
+
 export function randomSuite(newWorld: NewWorld, rounds: number) {
-	it("random runs of two phones end with the same rows, equal to one serial order of the actions", async () => {
+	const run = async (weather: Weather) => {
 		for (let seed = 1; seed <= rounds; seed++) {
 			const w = await newWorld();
 			try {
-				await round(w, seed);
+				await round(w, seed, weather);
 			} catch (error) {
 				throw new Error(`Round ${seed} failed`, { cause: error });
 			}
 		}
-	}, 600_000);
+	};
+	const once =
+		"end with the same rows, equal to one serial order of the actions";
+	it(
+		`random runs of two phones ${once}`,
+		() => run({ storms: false, restores: false }),
+		600_000,
+	);
+	it(
+		`random runs with a feed held back, cleared caches, a second opener and new rates ${once}`,
+		() => run({ storms: true, restores: false }),
+		600_000,
+	);
+	it(
+		"random runs with restores end with the same rows on every phone, and no expense lost without a word",
+		() => run({ storms: true, restores: true }),
+		600_000,
+	);
 }

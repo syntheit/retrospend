@@ -103,6 +103,78 @@ export function replaySuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("the later change of each field stays, also when the other one of the row is newer", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		ok(await b.do("expenses.update", lunch(w, { title: "Early" })));
+		ok(await a.do("expenses.update", lunch(w, { title: "Late" })));
+		// The row's own stamp is now newer than the title of the other phone.
+		ok(
+			await b.do("expenses.update", lunch(w, { title: "Early", amount: "99" })),
+		);
+		await b.sync();
+		await agree(w, a, b);
+		expect(await row(a, w.id.lunch)).toMatchObject({
+			title: "Late",
+			amount: "99",
+		});
+		expect(await a.issues()).toMatchObject([
+			{ kind: "overwritten", clashes: [{ kept: "mine" }] },
+		]);
+	});
+
+	it("an older delete does not destroy a newer edit, and a newer one says what it took", async () => {
+		for (const editIsNewer of [true, false]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const remove = () =>
+				a.do("expenses.delete", { params: { id: w.id.lunch } });
+			const edit = () => b.do("expenses.update", lunch(w, { title: "Dinner" }));
+			for (const act of editIsNewer ? [remove, edit] : [edit, remove])
+				ok(await act());
+			await b.sync();
+			await agree(w, a, b);
+			const issues = await a.issues();
+			expect(issues).toHaveLength(1);
+			if (editIsNewer) {
+				expect(await row(a, w.id.lunch)).toMatchObject({ title: "Dinner" });
+				expect(issues[0]).toMatchObject({
+					kind: "refused",
+					error: { code: "changed_since" },
+					action: { route: ["expenses", "delete"] },
+				});
+			} else {
+				expect(await row(a, w.id.lunch)).toBeUndefined();
+				expect(issues[0]).toMatchObject({
+					kind: "overwritten",
+					clashes: [
+						{
+							kept: "mine",
+							mine: { deleted: true },
+							theirs: { title: "Dinner" },
+						},
+					],
+				});
+			}
+			expect(await b.issues()).toEqual([]);
+		}
+	});
+
+	it("a sent expense can be undone after another phone spent from the same account", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const made = ok<{ undo: string }>(
+			await a.do("expenses.create", spend(w, "100")),
+		);
+		await a.sync();
+		ok(await a.do("expenses.undo", { token: made.undo }));
+		ok(await b.do("expenses.create", spend(w, "7")));
+		await b.sync();
+		await agree(w, a, b);
+		expect(await a.issues()).toEqual([]);
+		expect(await a.read("accounts.balance", { id: w.id.cash })).toBe("993");
+	});
+
 	it("an edit of a deleted row is listed with its input, and can be dropped", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
