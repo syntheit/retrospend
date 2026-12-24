@@ -129,5 +129,11 @@
 	"toast": {
 		"keysSaved": "Keys saved",
 		"newKeySaved": "New recovery key saved"
+	},
+	"web": {
+		"title": "Your data is protected",
+		"body": "Open Retrospend on your phone to see it.",
+		"action": "Security settings",
+		"locked": "Not available while Advanced protection is on."
 	}
 }

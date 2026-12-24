@@ -5,11 +5,15 @@ import type { WebhookDto } from "@retrospend/api-contract";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { ActionHandlers } from "~/components/actions/types";
 import type { WebhookTarget } from "~/components/actions/webhook";
 import { Button } from "~/components/ui/button";
 import { useToast } from "~/components/ui/toast";
+import {
+	LockedReason,
+	useProtectedAccount,
+} from "~/features/protection/protected-account";
 import { CreateWebhookSheet } from "./create-webhook-sheet";
 import { DeliveriesSheet } from "./deliveries-sheet";
 import { EditWebhookSheet } from "./edit-webhook-sheet";
@@ -28,6 +32,29 @@ type Named = { id: string; name: string };
  * delete cannot be undone, so it asks first with a named button.
  */
 export function WebhooksBlock() {
+	return useProtectedAccount() ? <LockedWebhooks /> : <OpenWebhooks />;
+}
+
+function LockedWebhooks() {
+	const t = useTranslations("settingsV2.developer");
+	const reason = useId();
+	return (
+		<>
+			<div className="mt-6 mb-1 flex min-h-ctl items-center gap-3">
+				<h3 className="flex-1 font-semibold text-fg-2 text-small">
+					{t("webhooks")}
+				</h3>
+				<Button aria-describedby={reason} disabled kind="secondary" size="sm">
+					<Plus aria-hidden="true" />
+					{t("newWebhook")}
+				</Button>
+			</div>
+			<LockedReason id={reason} />
+		</>
+	);
+}
+
+function OpenWebhooks() {
 	const t = useTranslations("settingsV2.developer");
 	const toast = useToast();
 	const { utils } = useApi();
