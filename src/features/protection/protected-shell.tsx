@@ -8,15 +8,17 @@ import { useSignOut } from "~/components/shell/use-account";
 import { Button } from "~/components/ui/button";
 import { Empty } from "~/components/ui/empty-state";
 import { settingsHref } from "~/lib/nav";
+import { api } from "~/trpc/react";
 import { ProtectedAccountContext } from "./protected-account";
 
-/** The pages that work for a protected account; the admin's page is added. */
+/** The pages that work for a protected account; the admin's pages are added. */
 const OPEN = ["/settings", "/profile"];
 
 /**
  * What a protected account gets instead of the app shell: its personal data is
  * read in the phone app, so every page but Settings, Profile and (for an admin)
- * Admin is one notice. The app shell is not mounted, because its bars, palette
+ * Admin and the feedback inbox is one notice. Sending feedback is refused, so
+ * it has no link. The app shell is not mounted, because its bars, palette
  * and sheets ask for routes the server refuses.
  */
 export function ProtectedShell({
@@ -29,12 +31,18 @@ export function ProtectedShell({
 	const t = useTranslations("shell.account");
 	const pathname = usePathname();
 	const signOut = useSignOut();
+	const { data: flags } = api.system.getFeatureFlags.useQuery(undefined, {
+		enabled: isAdmin,
+	});
+	const inbox = isAdmin && flags?.feedbackEnabled === true;
 	const links = [
 		{ href: "/settings", label: t("settings") },
 		{ href: "/profile", label: t("profile") },
 		...(isAdmin ? [{ href: "/admin", label: t("admin") }] : []),
+		...(inbox ? [{ href: "/feedback", label: t("feedbackInbox") }] : []),
 	];
-	const open = [...OPEN, ...(isAdmin ? ["/admin"] : [])].some(
+	// The inbox opens by its address even when feedback is off, as today.
+	const open = [...OPEN, ...(isAdmin ? ["/admin", "/feedback"] : [])].some(
 		(p) => pathname === p || pathname.startsWith(`${p}/`),
 	);
 

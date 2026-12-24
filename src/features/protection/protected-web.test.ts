@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
 	trpc: [] as string[],
 	v1: [] as string[],
 	prefetch: vi.fn(),
+	feedback: false,
 }));
 
 const user = () => ({
@@ -48,6 +49,8 @@ vi.mock("~/trpc/react", () => {
 					if (opts?.enabled !== false)
 						state.trpc.push(path.slice(0, -1).join("."));
 				}
+				if (path.join(".") === "system.getFeatureFlags.useQuery")
+					return { ...idle, data: { feedbackEnabled: state.feedback } };
 				return idle;
 			},
 		});
@@ -169,6 +172,7 @@ beforeEach(() => {
 	state.trpc = [];
 	state.v1 = [];
 	state.prefetch.mockClear();
+	state.feedback = false;
 });
 
 describe("P43: a protected account gets one notice, not broken pages", () => {
@@ -217,8 +221,22 @@ describe("P43: a protected account gets one notice, not broken pages", () => {
 			expect(shell(page()), path).not.toContain(PAGE);
 			expect(shell(page()), path).toContain(notice.title);
 		}
-		state.path = "/admin";
-		expect(shell(page(), true)).toContain(PAGE);
+		for (const path of ["/admin", "/feedback"]) {
+			state.path = path;
+			expect(shell(page(), true), path).toContain(PAGE);
+		}
+	});
+
+	it("P43: links the feedback inbox for an admin when feedback is on, and never Send feedback", () => {
+		state.feedback = true;
+		const admin = shell(page(), true);
+		expect(admin).toContain('href="/feedback"');
+		expect(admin).not.toContain("Send feedback");
+		expect(shell(page())).not.toContain('href="/feedback"');
+		expect(state.trpc).toEqual(["system.getFeatureFlags"]);
+		expect(notAllowed()).toEqual([]);
+		state.feedback = false;
+		expect(shell(page(), true)).not.toContain('href="/feedback"');
 	});
 
 	it("P43: a protected member of a project gets the notice, and nothing is prefetched", async () => {
