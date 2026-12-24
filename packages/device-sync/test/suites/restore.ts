@@ -131,7 +131,12 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await titles(fresh)).toEqual(["Cake", "Dinner"]);
 		expect(await balanceOf(fresh, w.id.cash)).toBe("870");
 		expect(await balanceOf(fresh, w.id.bank)).toBe("1100");
-		expect((await row(fresh, w.id.red))?.name).toBe("Rojo");
+		// An edit made on the category as the server had it is told that it moved.
+		const red = now[recordId(p, w.keys, "Category", w.id.red)]?.row;
+		expect(await row(fresh, w.id.red)).toMatchObject({
+			name: "Rojo",
+			version: Number(red?.version) + 1,
+		});
 	});
 
 	it("a write after a restore, with no choice made, is booked on the balance the server has", async () => {
