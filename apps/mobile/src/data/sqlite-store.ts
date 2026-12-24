@@ -10,7 +10,7 @@ const LOSSES: Record<StoreLoss, string> = {
 };
 
 // One store for the whole JS context: the screens, the session and the
-// background tasks share its connection. Nothing opens until the first call.
+// background tasks share its connections. Nothing opens until the first call.
 const device = createDeviceStore(
 	appOpenDeps((what, code) =>
 		console.warn(`RetrospendStore: ${what}`, code ?? ""),
@@ -32,7 +32,7 @@ const device = createDeviceStore(
 	},
 );
 
-/** The app's store: one encrypted SQLite file on the phone (device-store.ts). */
+/** The app's store: two encrypted SQLite files on the phone (device-store.ts). */
 export const createSqliteStore = (): KeyValueStore => device.store;
 
 export const screenChoices = device.choices;
