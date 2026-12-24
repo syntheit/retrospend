@@ -1,14 +1,16 @@
 /**
- * The owner scripts skip a protected account. The first test finds the
- * scripts by searching, so one added later is covered without touching this
- * file; the others run each script as an owner runs it, in its own process.
- * migrate-to-envelopes skips inside `migrateUsers` and `rollbackRun`, which
- * legacy-migrate.pg.test.ts runs.
+ * Owner scripts never change or print a protected account's personal data.
+ * Every file under scripts/ and prisma/scripts/ is listed below, as guarded
+ * (a named file calls the helper that skips protected accounts) or as exempt
+ * with the reason, and a file that is on neither list, or is gone, fails. That
+ * a call is there does not prove what it skips, so each guarded script is also
+ * run as an owner runs it, in its own process; migrate-to-envelopes skips
+ * inside `migrateUsers` and `rollbackRun`, which legacy-migrate.pg.test.ts runs.
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORIES } from "~/lib/constants";
 import {
@@ -18,56 +20,75 @@ import {
 	fixtureNameIndex,
 	sealedSuite,
 } from "~/test/pg-harness";
-import { scanSources, withoutComments } from "~/test/source-scan";
+import { scanSources, withoutCommentsAndStrings } from "~/test/source-scan";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 
-/** Scripts that reach a database without the helper, and why that is safe. */
-const NO_HELPER: Record<string, string> = {
-	"scripts/api-v1-completeness.ts":
-		"compares the router's and the contract's route names, runs no query",
-	"scripts/backfill-rate-history.ts":
-		"writes public exchange rates, reads no table with a user column",
-	"scripts/regen-catalog-fixtures.ts":
-		"builds its own empty scratch database, no account in it",
-	"scripts/scan-control-chars.ts":
-		"counts rows inside Postgres in a read-only transaction, no value leaves the database",
-	"scripts/verify-sealing.ts":
-		"read only, prints counts; it looks for plaintext left behind, so it has to see every account",
-	"scripts/backup-db.sh":
-		"copies the whole database to a backup file and changes nothing",
-	"scripts/sync-dev-db.sh":
-		"copies the whole database to the dev one, and only reads the source",
-	"scripts/db-owner/database.mjs": "roles, grants and ownership only",
-	"scripts/db-owner/roles.mjs": "roles, grants and ownership only",
-	"scripts/db-owner/window.mjs": "roles, grants and ownership only",
+const ENVELOPE_BATCH = "src/server/services/envelope/legacy-migrate.batch.ts";
+
+/** Each script that works on accounts, with the file that calls the helper. */
+const GUARDED: Record<string, string> = {
+	"prisma/scripts/fix-wealth-corruption.ts":
+		"prisma/scripts/fix-wealth-corruption.ts",
+	"scripts/backfill-category-name-index.ts":
+		"scripts/backfill-category-name-index.ts",
+	"scripts/fix-wealth-data.ts": "scripts/fix-wealth-data.ts",
+	"scripts/migrate-default-categories.ts":
+		"scripts/migrate-default-categories.ts",
+	// Its every mode runs through this module, whose own tests cover the skip.
+	"scripts/migrate-to-envelopes.ts": ENVELOPE_BATCH,
+	"scripts/repair-amount-in-usd.ts": "scripts/repair-amount-in-usd.ts",
+	"scripts/repair-import-dates.ts": "scripts/repair-import-dates.ts",
+	"scripts/sync-default-categories.ts": "scripts/sync-default-categories.ts",
+	"scripts/verify-categories.ts": "scripts/verify-categories.ts",
 };
 
-/** A client of its own, server code (which holds the app's), or a shell client. */
-const OPENS_DB =
-	/new\s+PrismaClient\s*\(|["']pg["']|["'](?:~|(?:\.\.\/)+src)\/server\/|\bpsql\b|\bpg_dump\b/;
-const CALLS_HELPER = /\bunprotectedAmong\s*\(/;
+const OWNER_ROLE = "roles, grants and ownership; reads no table of the app";
+const MIGRATIONS =
+	"runs the migrations; what one changes is settled in that migration's own review";
+const NO_DATABASE = "opens no database";
 
-const codeOf = (file: string) => withoutComments(readFileSync(file, "utf8"));
+/** Every other file there, and why it cannot change or print personal data. */
+const EXEMPT: Record<string, string> = {
+	"scripts/scan-control-chars.ts":
+		"read only; prints counts per column, and an error's code",
+	"scripts/verify-sealing.ts":
+		"read only; prints counts per column, and an error's code; it looks for plaintext left behind, so it has to see every account",
+	"scripts/backup-db.sh":
+		"copies the whole database to a file; prints its name and size",
+	"scripts/sync-dev-db.sh":
+		"copies the whole database over the local dev one, only reads the source; prints an error's code",
+	"scripts/backfill-rate-history.ts":
+		"public exchange rates; no table with a user column",
+	"scripts/regen-catalog-fixtures.ts": "builds its own empty scratch database",
+	"scripts/api-smoke.sh":
+		"signs in to a test server over HTTP as the account it is given",
+	"scripts/db-owner/bootstrap.mjs": OWNER_ROLE,
+	"scripts/db-owner/cli.mjs": MIGRATIONS,
+	"scripts/db-owner/database.mjs": OWNER_ROLE,
+	"scripts/db-owner/handover.mjs": OWNER_ROLE,
+	"scripts/db-owner/index.mjs": OWNER_ROLE,
+	"scripts/db-owner/migrate.mjs": MIGRATIONS,
+	"scripts/db-owner/roles.mjs": OWNER_ROLE,
+	"scripts/db-owner/window.mjs": OWNER_ROLE,
+	"scripts/api-v1-completeness.map.ts": NO_DATABASE,
+	"scripts/api-v1-completeness.ts": "compares route names, runs no query",
+	"scripts/check-entrypoint-perms.sh": NO_DATABASE,
+	"scripts/check-release-drop.mjs": NO_DATABASE,
+	"scripts/crypto-vectors.py": NO_DATABASE,
+	"scripts/db-owner/constants.mjs": NO_DATABASE,
+	"scripts/db-owner/env.mjs": NO_DATABASE,
+	"scripts/db-owner/password.mjs": NO_DATABASE,
+	"scripts/db-owner/vectors.json": NO_DATABASE,
+	"scripts/gen-account-icons.mjs": NO_DATABASE,
+	"scripts/generate-crypto-icons-list.mjs": NO_DATABASE,
+	"scripts/next-build.mjs": NO_DATABASE,
+};
 
-/** Whether the script, or a module it imports itself, calls the helper. */
-function skipsProtected(file: string): boolean {
-	const code = codeOf(file);
-	if (CALLS_HELPER.test(code)) return true;
-	return [...code.matchAll(/from\s+["']([^"']+)["']/g)].some(
-		([, from = ""]) => {
-			const path = from.startsWith("~/")
-				? join(REPO_ROOT, "src", `${from.slice(2)}.ts`)
-				: join(dirname(file), `${from}.ts`);
-			// The helper's own file defines it: importing it is not calling it.
-			return (
-				!path.endsWith("/protection/unprotected.ts") &&
-				existsSync(path) &&
-				CALLS_HELPER.test(codeOf(path))
-			);
-		},
-	);
-}
+const codeOf = (file: string) =>
+	withoutCommentsAndStrings(readFileSync(join(REPO_ROOT, file), "utf8"));
 
+const TITLE = "Kiosco de Palermo";
+const ACCOUNT_NAME = "Colchón";
 const MIDNIGHT = new Date("2026-03-01T00:00:00Z");
 const pass = (...names: string[]) =>
 	Object.fromEntries(names.map((n) => [n, process.env[n]]));
@@ -112,7 +133,7 @@ async function account(state: "OFF" | "ON") {
 	const expense = await fixtureDb.expense.create({
 		data: {
 			userId,
-			title: "Import",
+			title: TITLE,
 			amount: "10",
 			currency: "USD",
 			// A USD expense is worth its amount: 99 is what the repair fixes.
@@ -136,7 +157,7 @@ async function account(state: "OFF" | "ON") {
 			// The script prints the first 8 characters; cuids made together share them.
 			id: randomUUID(),
 			userId,
-			name: "Savings",
+			name: ACCOUNT_NAME,
 			type: "CASH",
 			currency: "ARS",
 			balance: "1000",
@@ -214,16 +235,50 @@ describe("owner scripts and protection", () => {
 		});
 	});
 
-	it("P26: every script that reaches a database skips protected accounts, or says why it need not", () => {
-		const reaching = scanSources({
+	it("P26: every file in the script folders is listed, as guarded or as exempt", () => {
+		const files = scanSources({
 			roots: ["scripts", "prisma/scripts"],
-			include: /\.(ts|tsx|js|mjs|cjs|sh|py)$/,
-		}).filter((file) => OPENS_DB.test(codeOf(file)));
-		const without = reaching
-			.filter((file) => !skipsProtected(file))
-			.map((file) => file.slice(REPO_ROOT.length + 1));
-		expect(without.sort()).toEqual(Object.keys(NO_HELPER).sort());
+			include: /./,
+		}).map((file) => file.slice(REPO_ROOT.length + 1));
+		const listed = [...Object.keys(GUARDED), ...Object.keys(EXEMPT)];
+		expect(files.sort()).toEqual(listed.sort());
 	});
+
+	it.each(Object.entries(GUARDED))(
+		"P26: %s is guarded by a call to the helper in %s",
+		(script, guard) => {
+			expect(codeOf(guard)).toMatch(/\bunprotectedAmong\s*\(/);
+			if (guard !== script)
+				expect(readFileSync(join(REPO_ROOT, script), "utf8")).toContain(
+					`from "../${guard.replace(/\.ts$/, "")}"`,
+				);
+		},
+	);
+
+	it.each([
+		["scripts/scan-control-chars.ts", "Scan failed (3D000)"],
+		["scripts/verify-sealing.ts", "Verify failed (3D000)"],
+	])(
+		"P26: %s prints counts, and only the code of an error",
+		(script, failed) => {
+			const { text } = run(script);
+			expect(text).toMatch(/expense\.title +\d/);
+			for (const personal of [
+				TITLE,
+				ACCOUNT_NAME,
+				on.user.id,
+				on.user.email,
+				on.user.username,
+			])
+				expect(text).not.toContain(personal);
+
+			// A database that does not exist: Postgres names it in the message.
+			const url = new URL(process.env.DATABASE_URL as string);
+			url.pathname = "/no_such_database";
+			const error = run(script, [], { DATABASE_URL: url.href });
+			expect(error.text.trim()).toBe(failed);
+		},
+	);
 
 	it("P26: repair-amount-in-usd leaves a protected account's amounts alone", async () => {
 		const out = run("scripts/repair-amount-in-usd.ts", ["--apply"]);
