@@ -489,7 +489,11 @@ describe("turning off, and the export", () => {
 			const call = callOn(parts.api);
 			const api = clientOver((path, body, options) =>
 				path.join(".") === "protection.turnOff"
-					? receipts.commit(body as object, (rest) => call(path, rest, options))
+					? receipts.commit(
+							body as object,
+							(rest) => call(path, rest, options),
+							async () => (await stateOf(w.userId)) === "OFF",
+						)
 					: call(path, body, options),
 			);
 			return { ...parts, api };

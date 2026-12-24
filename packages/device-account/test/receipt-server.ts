@@ -21,15 +21,22 @@ export function receiptServer() {
 	const given: Receipt[] = [];
 	return {
 		given,
-		/** Takes the receipt off a commit's body and keeps it once `send` has gone through. */
+		/** Takes the receipt off a commit's body and keeps it when the commit happened; `happened` says so when no answer came. */
 		async commit<B extends object, T>(
 			body: B & { receipt?: Receipt },
 			send: (body: B) => Promise<T>,
+			happened = async () => false,
 		): Promise<T> {
 			const { receipt, ...rest } = body;
-			const answer = await send(rest as unknown as B);
-			if (receipt) given.push(receipt);
-			return answer;
+			const keep = () => void (receipt && given.push(receipt));
+			try {
+				const answer = await send(rest as unknown as B);
+				keep();
+				return answer;
+			} catch (error) {
+				if (await happened()) keep();
+				throw error;
+			}
 		},
 	};
 }
