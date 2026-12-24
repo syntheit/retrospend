@@ -1,6 +1,9 @@
 import { AppState, type AppStateStatus } from "react-native";
+import { protectionState } from "@/protection/state";
 import { fakeDeviceApi } from "../../test/deviceApi";
 import { act, renderHook, world } from "../../test/harness";
+import { writesFor } from "./device-engine";
+import { accountScope } from "./scope";
 import { useDevicePull, useDeviceReads } from "./useDeviceEngine";
 
 const mockRunPoster = jest.fn(async (_input: unknown) => ({ status: "off" }));
@@ -40,6 +43,7 @@ afterEach(() => {
 });
 
 const settled = () => act(async () => {});
+const scope = accountScope("https://example.test", "me1");
 
 describe("without the flag", () => {
 	it("gives Home nothing to read from and pulls nothing", async () => {
@@ -59,8 +63,9 @@ describe("without the flag", () => {
 });
 
 describe("with the flag", () => {
-	beforeEach(() => {
+	beforeEach(async () => {
 		process.env.EXPO_PUBLIC_DEV_DEVICE_ENGINE = "1";
+		await protectionState.turnedOff(scope);
 	});
 
 	it("pulls when someone signs in and offers Home the engine to read from", async () => {
@@ -136,5 +141,31 @@ describe("with the flag", () => {
 
 		await hook.unmount();
 		expect(removed).toHaveBeenCalled();
+	});
+
+	it("starts nothing for a protected account, and ends the engine that was running when it came on", async () => {
+		const { client, calls } = fakeDeviceApi();
+		world.api = client;
+		const { result } = await renderHook(() => {
+			useDevicePull();
+			return useDeviceReads();
+		});
+		await settled();
+		expect(writesFor(client)).not.toBeNull();
+		await act(() => protectionState.learn(scope, { protection: "ON" }));
+		await settled();
+		expect(result.current).toBeNull();
+		expect(writesFor(client)).toBeNull();
+
+		const before = calls.length;
+		mockRunPoster.mockClear();
+		mockStartPosterTask.mockClear();
+		const { client: next, calls: nextCalls } = fakeDeviceApi();
+		world.api = next;
+		await renderHook(() => useDevicePull());
+		await settled();
+		expect([calls.length, nextCalls]).toEqual([before, []]);
+		expect(mockRunPoster).not.toHaveBeenCalled();
+		expect(mockStartPosterTask).not.toHaveBeenCalled();
 	});
 });

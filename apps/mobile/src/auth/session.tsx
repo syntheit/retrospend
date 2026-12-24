@@ -124,7 +124,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		if (!baseUrl || !meId) return null;
 		const scope = accountScope(baseUrl, meId);
 		return {
-			cache: createReadCache(store, scope, undefined, CACHE_BINDING),
+			cache: createReadCache(store, scope, undefined, CACHE_BINDING, () =>
+				protectionState.load(scope),
+			),
 			outbox: createOutbox(store, scope),
 		};
 	}, [baseUrl, meId]);

@@ -1,22 +1,42 @@
 import { useNetworkState } from "expo-network";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { useSession } from "@/auth/session";
 import { runPoster } from "@/features/recurring/poster";
 import { startPosterTask } from "@/features/recurring/posterTask";
+import { protectionState } from "@/protection/state";
 import type { DeviceReads } from "./device-engine";
 import { deviceEngineModule } from "./deviceEngineModule";
+import { accountScope } from "./scope";
 
+/**
+ * The engine of an account known to have no protection. A protected one is
+ * answered by the server's own code (packages/device-server), so there is no
+ * overlay, comparison, pull or poster for it.
+ */
 function useEngine() {
 	const { api, local, state, baseUrl } = useSession();
 	const userId = state.status === "signedIn" ? (state.me?.id ?? null) : null;
 	const outbox = local?.outbox;
-	return useMemo(() => {
+	const protection = useSyncExternalStore(protectionState.subscribe, () =>
+		baseUrl && userId
+			? protectionState.peek(accountScope(baseUrl, userId))
+			: "unprotected",
+	);
+	const engine = useMemo(() => {
 		const module = deviceEngineModule();
-		return module && api && userId
+		return module && api && userId && protection === "unprotected"
 			? module.engineFor(api, userId, baseUrl, undefined, outbox)
 			: null;
-	}, [api, userId, baseUrl, outbox]);
+	}, [api, userId, baseUrl, outbox, protection]);
+	// One that was running when protection came on ends here.
+	useEffect(() => {
+		if (api && protection === "protected")
+			void deviceEngineModule()
+				?.releaseEngine(api)
+				.catch(() => undefined);
+	}, [api, protection]);
+	return engine;
 }
 
 /** What Home and Budget compare their server figures against, or null when the flag is off or nobody is signed in. */

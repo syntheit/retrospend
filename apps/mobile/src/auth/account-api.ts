@@ -6,26 +6,42 @@
 // public-api.ts) are the only others; test/transport-owner.test.ts holds the
 // list.
 import {
+	callOn,
+	clientOver,
 	createRetrospendClient,
 	type RetrospendClient,
 } from "@retrospend/api-client";
+import { toBase64Url } from "@retrospend/crypto/base64url";
+import type * as DeviceServer from "@retrospend/device-server";
+import * as Crypto from "expo-crypto";
 import { newClientId } from "@/data/ids";
-import type { Protection } from "@/protection/state";
+import { accountScope } from "@/data/scope";
+import { localStore } from "@/protection/local-store";
+import { type Protection, protectionState } from "@/protection/state";
 import { createTokenStore } from "./token-store";
 
 export interface AccountApiInput {
 	baseUrl: string;
 	/** Whose client it is; null while a sign-in is still reading who it is. */
 	meId: () => string | null;
-	/** Whether that account is protected when a request is made. Nothing reads it until the local router does. */
+	/** Whether that account is protected, asked before every request. */
 	protection: () => Promise<Protection>;
 	/** The app adds what a 401 and a finished write mean to it. */
 	fetch?: typeof globalThis.fetch;
 }
 
+/** Read only for an account that is protected, or might be. */
+const router = (): typeof DeviceServer => require("@retrospend/device-server");
+
+const stamps: DeviceServer.Stamps = {
+	key: newClientId,
+	seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
+	now: () => new Date(),
+};
+
 export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	const tokens = createTokenStore(input.baseUrl);
-	return createRetrospendClient({
+	const remote = createRetrospendClient({
 		baseUrl: input.baseUrl,
 		// Hermes has no crypto.randomUUID, and the server refuses a
 		// write without a key (a sort or a setting saved from the phone).
@@ -35,5 +51,39 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			return token ? { authorization: `Bearer ${token}` } : {};
 		},
 		...(input.fetch && { fetch: input.fetch }),
+	});
+	const remotely = callOn(remote);
+
+	/**
+	 * The phone has never been told (a first launch after an update): asked
+	 * once, before a personal request could leave. With no answer the call
+	 * fails as it would have failed itself.
+	 */
+	let asking: Promise<Protection> | null = null;
+	const ask = () => {
+		asking ??= remote.platform
+			.me()
+			.then((me) =>
+				protectionState.learn(accountScope(input.baseUrl, me.id), me),
+			)
+			.finally(() => {
+				asking = null;
+			});
+		return asking;
+	};
+
+	return clientOver(async (path, value, options) => {
+		let protection = await input.protection();
+		if (protection === "unknown") {
+			if (router().goesOut(path)) return remotely(path, value, options);
+			protection = await ask();
+		}
+		if (protection === "unprotected") return remotely(path, value, options);
+		const meId = input.meId();
+		const store = meId
+			? localStore.of(accountScope(input.baseUrl, meId))
+			: null;
+		const { protectedClient } = router();
+		return callOn(protectedClient(remote, store, stamps))(path, value, options);
 	});
 }

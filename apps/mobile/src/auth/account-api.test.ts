@@ -1,0 +1,196 @@
+import { callOn } from "@retrospend/api-client";
+import { contract } from "@retrospend/api-contract";
+import { listContractRoutes } from "@retrospend/api-contract/common";
+import { placeOf } from "@retrospend/api-contract/protection-places";
+import type { Action, PersonalStore } from "@retrospend/device-server";
+import { accountScope } from "@/data/scope";
+import { localStore } from "@/protection/local-store";
+import { type Protection, protectionState } from "@/protection/state";
+import { createAccountApi } from "./account-api";
+
+// The one maker of a signed-in client, with the router in it: what a protected
+// phone sends, what it answers itself, and what it does before it knows.
+
+let mockRouterLoads = 0;
+jest.mock("@retrospend/device-server", () => {
+	mockRouterLoads++;
+	return jest.requireActual("@retrospend/device-server");
+});
+let mockBundleLoads = 0;
+jest.mock(
+	"@retrospend/device-server/bundle",
+	() => {
+		mockBundleLoads++;
+		return {};
+	},
+	{ virtual: true },
+);
+jest.mock("expo-crypto", () => {
+	const { randomBytes, randomUUID } =
+		jest.requireActual<typeof import("node:crypto")>("node:crypto");
+	return {
+		randomUUID,
+		getRandomBytesAsync: async (n: number) => new Uint8Array(randomBytes(n)),
+	};
+});
+jest.mock("./token-store", () => ({
+	createTokenStore: () => ({ get: async () => "token" }),
+}));
+
+const BASE = "https://example.test";
+const ME = "user-1";
+const scope = accountScope(BASE, ME);
+const routes = listContractRoutes(contract);
+
+let sent: string[];
+let protection: Protection;
+let me: () => Response;
+const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
+	const request = new Request(input, init);
+	const path = new URL(request.url).pathname;
+	sent.push(`${request.method} ${path}`);
+	return path.endsWith("/me") ? me() : Response.json({});
+};
+const api = () =>
+	createAccountApi({
+		baseUrl: BASE,
+		meId: () => ME,
+		protection: async () => protection,
+		fetch: fetcher as typeof fetch,
+	});
+
+function openStore(owner = scope) {
+	const reads: string[] = [];
+	const writes: Action[] = [];
+	const store: PersonalStore = {
+		read: async ({ route }) => {
+			reads.push(route.join("."));
+			return { ok: true, value: "here" };
+		},
+		write: async (action) => {
+			writes.push(action);
+			return { ok: true, value: "here" };
+		},
+		onChange: () => () => undefined,
+	};
+	localStore.open(owner, store);
+	return { reads, writes };
+}
+const codeOf = (call: Promise<unknown>) =>
+	call.then(
+		() => "answered",
+		(error: { code?: string; message: string }) => error.code ?? error.message,
+	);
+
+beforeEach(() => {
+	sent = [];
+	me = () => Response.json({ id: ME, protection: "OFF" });
+});
+afterEach(() => {
+	localStore.close();
+	jest.restoreAllMocks();
+});
+
+it("sends every route of an account without protection, and never loads the router for it", async () => {
+	protection = "unprotected";
+	const { reads, writes } = openStore();
+	const call = callOn(api());
+	for (const { key } of routes)
+		await call(key, { id: "x" }, { context: {} }).catch(() => undefined);
+	expect(sent.length).toBeGreaterThan(400);
+	expect([reads, writes]).toEqual([[], []]);
+	expect([mockRouterLoads, mockBundleLoads]).toEqual([0, 0]);
+});
+
+it("P21: no personal route call leaves a protected phone, for every route of the contract", async () => {
+	protection = "protected";
+	const { reads, writes } = openStore();
+	const call = callOn(api());
+	const inPlace = (place: string) =>
+		routes.filter((route) => placeOf(route) === place);
+	for (const { key } of [...inPlace("phone"), ...inPlace("locked")])
+		await call(key, { id: "x" }, { context: {} }).catch(() => undefined);
+	expect(sent).toEqual([]);
+	expect(reads.length + writes.length).toBe(inPlace("phone").length);
+	await call(["platform", "me"], undefined, { context: {} });
+	expect(sent).toEqual(["GET /api/v1/me"]);
+});
+
+it("stamps a write with the call's key, a seed of its own and the time", async () => {
+	protection = "protected";
+	const { writes } = openStore();
+	const client = api();
+	const input = {
+		title: "x",
+		amount: "1",
+		currency: "USD",
+		date: "2026-01-02",
+	};
+	await client.expenses.create(input, { context: { idempotencyKey: "tap" } });
+	await client.expenses.create(input);
+	expect(writes[0]).toMatchObject({ key: "tap", input });
+	expect(writes[1]?.key).toBeTruthy();
+	expect(writes[0]?.seed).toMatch(/^[\w-]{43}$/);
+	expect(writes[1]?.seed).not.toBe(writes[0]?.seed);
+	expect(Date.parse(writes[0]?.at ?? "")).not.toBeNaN();
+});
+
+it("refuses a personal route while no store is open, and never uses another account's", async () => {
+	protection = "protected";
+	expect(await codeOf(api().expenses.list({ limit: 1 }))).toBe(
+		"protected_account",
+	);
+	const other = openStore(accountScope(BASE, "user-2"));
+	expect(await codeOf(api().expenses.list({ limit: 1 }))).toBe(
+		"protected_account",
+	);
+	expect(other.reads).toEqual([]);
+	expect(sent).toEqual([]);
+});
+
+describe("before the phone has been told", () => {
+	beforeEach(() => {
+		protection = "unknown";
+	});
+
+	it("asks who it is once, then sends for an account without protection", async () => {
+		jest.spyOn(protectionState, "learn").mockResolvedValue("unprotected");
+		const client = api();
+		await Promise.all([
+			codeOf(client.expenses.list({ limit: 1 })),
+			codeOf(client.accounts.list({})),
+		]);
+		expect(sent[0]).toBe("GET /api/v1/me");
+		expect([...sent].sort()).toEqual([
+			"GET /api/v1/accounts",
+			"GET /api/v1/expenses",
+			"GET /api/v1/me",
+		]);
+	});
+
+	it("sends nothing personal when the answer is on, or cannot be kept", async () => {
+		const { reads } = openStore();
+		const learn = jest.spyOn(protectionState, "learn");
+		for (const answer of ["protected", "unknown"] as const) {
+			learn.mockResolvedValue(answer);
+			await api().expenses.list({ limit: 1 });
+		}
+		expect(reads).toEqual(["expenses.list", "expenses.list"]);
+		expect(sent).toEqual(["GET /api/v1/me", "GET /api/v1/me"]);
+	});
+
+	it("fails as the call itself would have when nobody answers", async () => {
+		me = () => {
+			throw new Error("Network request failed");
+		};
+		expect(await codeOf(api().expenses.list({ limit: 1 }))).toBe(
+			"Network request failed",
+		);
+		expect(sent).toEqual(["GET /api/v1/me"]);
+	});
+
+	it("does not ask for a route the server answers anyway", async () => {
+		await codeOf(api().currencies.list({}));
+		expect(sent).toEqual(["GET /api/v1/currencies"]);
+	});
+});

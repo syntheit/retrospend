@@ -55,13 +55,17 @@ jest.mock("@/data/engine-db/sweep", () => ({
 jest.mock("@/auth/server-connection", () => ({
 	useServerConnection: () => ({ connection: mockConnection }),
 }));
+const mockClient = () => ({
+	platform: { me: () => mockMe() },
+	protection: { keys: mockKeys, openKeys: mockOpenKeys },
+});
 jest.mock("@retrospend/api-client", () => ({
+	// Where each call goes is account-api.test.ts; here they all go out.
+	clientOver: () => mockClient(),
+	callOn: () => undefined,
 	createRetrospendClient: (options: { newIdempotencyKey?: () => string }) => {
 		mockClientOptions = options;
-		return {
-			platform: { me: () => mockMe() },
-			protection: { keys: mockKeys, openKeys: mockOpenKeys },
-		};
+		return mockClient();
 	},
 }));
 jest.mock("@/crypto/native", () => ({
