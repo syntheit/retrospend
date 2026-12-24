@@ -61,6 +61,15 @@ export const PHONE_GLOBALS: ReadonlySet<string> = new Set([
 	"arguments",
 ]);
 
+const wrapped = (code: string) => `(function (module, exports) {${code}\n})`;
+
+/** The bundle beside the test's own code, as it sits beside the rest of the app. */
+export function loadHere(code: string): typeof Bundle {
+	const module = { exports: {} };
+	vm.runInThisContext(wrapped(code))(module, module.exports);
+	return module.exports as typeof Bundle;
+}
+
 export function loadOnPhone(code: string): {
 	bundle: typeof Bundle;
 	context: vm.Context;
@@ -74,7 +83,7 @@ export function loadOnPhone(code: string): {
 		context,
 	);
 	const module = { exports: {} };
-	vm.runInContext(`(function (module, exports) {${code}\n})`, context, {
+	vm.runInContext(wrapped(code), context, {
 		filename: "device-server.js",
 	})(module, module.exports);
 	return { bundle: module.exports as typeof Bundle, context };

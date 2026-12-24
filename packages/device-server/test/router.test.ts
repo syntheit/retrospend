@@ -172,6 +172,22 @@ describe("the client of a protected account", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it("throws the store's own refusal with its code and what it says", async () => {
+		const store: PersonalStore = {
+			...listening().store,
+			read: async () => ({
+				ok: false,
+				error: { code: "locked", status: 423, data: { table: "User" } },
+			}),
+		};
+		const api = protectedClient(remote().client, store, stamps);
+		expect(await failure(api.expenses.list({ limit: 1 }))).toMatchObject({
+			code: "locked",
+			status: 423,
+			data: { code: "locked", table: "User" },
+		});
+	});
+
 	it("throws a refusal of the handler as the API client does", async () => {
 		const { bundle: device } = loadOnPhone(code);
 		const store = memoryStore(

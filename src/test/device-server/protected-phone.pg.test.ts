@@ -25,7 +25,7 @@ import {
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { bundle } from "../../../packages/device-server/build";
 import { protectedClient } from "../../../packages/device-server/src";
-import { loadOnPhone } from "../../../packages/device-server/test/phone";
+import { loadHere } from "../../../packages/device-server/test/phone";
 import {
 	type Host,
 	type Keys,
@@ -76,7 +76,7 @@ function keysOf(): Keys {
 
 /** A phone with an empty disk, opened and synced. */
 async function phone() {
-	const { bundle: device } = loadOnPhone(code);
+	const device = loadHere(code);
 	const api = remote();
 	const warned: string[] = [];
 	const host: Host = {
@@ -259,7 +259,7 @@ describe("a protected account on two phones", () => {
 			key,
 			name,
 			groupKey: "g",
-			kind: "NORMAL" as const,
+			kind: "MONTHLY" as const,
 			isDefault,
 		});
 		await one.api.budget.setup({
@@ -281,7 +281,7 @@ describe("a protected account on two phones", () => {
 		const assign = (amount: string) =>
 			one.api.budget.assign({
 				batchId: randomUUID(),
-				month: before?.month,
+				month: before?.month.key,
 				mode: "add",
 				items: [{ id: randomUUID(), envelopeId: food, amount }],
 			} as never);

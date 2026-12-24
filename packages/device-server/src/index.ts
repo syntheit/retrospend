@@ -53,13 +53,12 @@ export function protectedAccountError() {
 	return problemError(body, status);
 }
 
+/** The value, or the error the API client throws. A handler's refusal carries the API's body; one of the store's own (`locked`, `not_ready`) only a code. */
 function answerOf(outcome: Outcome): unknown {
 	if (outcome.ok) return outcome.value;
 	const { code, status, data } = outcome.error;
-	throw problemError(
-		(data as Problem | undefined) ?? ({ code, title: code, status } as Problem),
-		status,
-	);
+	const body = { title: code, ...(data as object), code, status } as Problem;
+	throw problemError(body, status);
 }
 
 /** What an action is stamped with when it is asked for. The app passes its own sources: Hermes has no crypto. */
