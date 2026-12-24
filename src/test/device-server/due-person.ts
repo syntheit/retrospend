@@ -213,6 +213,7 @@ export async function protectedPerson() {
 			serverNow: () => heard,
 			stamps,
 			changed: () => {},
+			isGone: () => false,
 			after: async () => {},
 		});
 		expect((await store.sync()).status).toBe("ok");

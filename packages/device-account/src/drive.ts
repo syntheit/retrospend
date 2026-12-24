@@ -49,6 +49,8 @@ export interface DriveParts {
 	stamps: Stamps;
 	/** The status, or what a screen shows, may have changed. */
 	changed(): void;
+	/** Whether an error says that the store is gone for good: this drive is over then, and nothing it was doing was saved. */
+	isGone(error: unknown): boolean;
 	/** After a round: what follows from newer rows (reminders). */
 	after(): Promise<void>;
 }
@@ -132,9 +134,9 @@ export async function startDrive(parts: DriveParts) {
 	async function rounds(): Promise<void> {
 		do {
 			again = false;
-			let end: SyncResult["status"] = "offline";
+			let result: SyncResult["status"] = "offline";
 			try {
-				end = await round();
+				result = await round();
 				if (!closed)
 					await parts
 						.after()
@@ -142,17 +144,22 @@ export async function startDrive(parts: DriveParts) {
 							host.warn("The work after a sync failed", error?.name),
 						);
 			} catch (error) {
+				if (parts.isGone(error)) {
+					end();
+					set({ sync: "locked" });
+					return;
+				}
 				host.warn("A sync round failed", (error as Error | null)?.name);
 				set({ sync: "offline" });
 			}
 			// A locked store is opened by its keys, not by trying again.
-			const retry = end === "offline" || end === "syncing";
+			const retry = result === "offline" || result === "syncing";
 			failures = retry ? failures + 1 : 0;
 			if (retry && !closed && !again)
 				timer = setTimeout(
 					kick,
 					Math.min(
-						(end === "syncing" ? LAG_WAIT_MS : FIRST_WAIT_MS) *
+						(result === "syncing" ? LAG_WAIT_MS : FIRST_WAIT_MS) *
 							2 ** (failures - 1),
 						LONGEST_WAIT_MS,
 					),
@@ -213,6 +220,13 @@ export async function startDrive(parts: DriveParts) {
 		},
 	};
 
+	function end(): void {
+		closed = true;
+		clearTimeout(timer);
+		clearInterval(watch);
+		off();
+	}
+
 	const watch = setInterval(() => {
 		if (asOf === null || status.sync !== "ok") return;
 		if (isDue(asOf + performance.now() - asOfTick)) void kick();
@@ -229,10 +243,7 @@ export async function startDrive(parts: DriveParts) {
 		},
 		/** Resolves once nothing runs any more. */
 		async close(): Promise<void> {
-			closed = true;
-			clearTimeout(timer);
-			clearInterval(watch);
-			off();
+			end();
 			await running;
 		},
 	};

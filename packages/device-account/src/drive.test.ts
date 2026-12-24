@@ -57,6 +57,8 @@ function world() {
 			delete: async () => undefined,
 		},
 		retry: async () => ({ ok: true, value: null }),
+		report: async () => undefined,
+		period: {} as ProtectedStore["period"],
 		discard: async () => undefined,
 		onChange(listener) {
 			listeners.add(listener);
@@ -76,6 +78,7 @@ function world() {
 			serverNow: () => server,
 			stamps: { key: () => "k", seed: async () => "s" },
 			changed: () => {},
+			isGone: (error) => (error as Error).name === "AccountGone",
 			async after() {
 				log.push("after");
 				await after();
@@ -385,6 +388,21 @@ describe("what the app's client gets", () => {
 		await read("budget.month");
 		expect(w.log.at(-1)).toBe("read budget.month");
 	});
+});
+
+it("ends for good when the account left the phone under it: nothing is tried again", async () => {
+	const w = world();
+	const drive = await w.start();
+	w.during(async () => {
+		throw Object.assign(new Error("gone"), { name: "AccountGone" });
+	});
+	await drive.kick();
+	w.during(undefined);
+	w.log.length = 0;
+	await vi.advanceTimersByTimeAsync(24 * 3_600_000);
+	await drive.kick();
+	expect(w.log).toEqual([]);
+	expect(drive.status().sync).toBe("locked");
 });
 
 it("closes after the round that runs, and starts none after", async () => {

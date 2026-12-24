@@ -16,12 +16,6 @@ export {
 export type { CurrentKeys } from "./keys";
 export { NOT_COMPARED, personalReads, type Read } from "./reads";
 export {
-	type Receipt,
-	type ReceiptParts,
-	type Receipts,
-	receiptsOf,
-} from "./receipts";
-export {
 	countToSend,
 	dropAllButRefused,
 	openSendOn,

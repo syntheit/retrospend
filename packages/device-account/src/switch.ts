@@ -15,6 +15,7 @@ import {
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
+import { whileTurningOff } from "@retrospend/device-server";
 import {
 	type Confirmed,
 	type Issue,
@@ -24,7 +25,6 @@ import {
 import type { Marker, MarkerStore } from "./durable-part";
 import type { AccountHost, Timed } from "./host";
 import { personalReads, type Read } from "./reads";
-import type { Receipts } from "./receipts";
 import type { Progress, TurnOnStep, TurnResult } from "./turn";
 
 export interface SwitchParts {
@@ -189,9 +189,10 @@ async function commit(
 			);
 			return true;
 		} catch (error) {
-			const { status, code } = (error ?? {}) as {
+			const { status, code, data } = (error ?? {}) as {
 				status?: number;
 				code?: string;
+				data?: unknown;
 			};
 			if (code === RUNNING) {
 				if (++running === RUNNING_TRIES) return false;
@@ -199,7 +200,7 @@ async function commit(
 				await parts.host.sleep(WAIT_MS);
 				continue;
 			}
-			if (code === "conflict") throw new Conflict();
+			if (code === "conflict") throw new Conflict(reasonOf(code, data));
 			if (status !== undefined && status < 500) throw error;
 			if (tries >= TRIES) return false;
 			await parts.host.sleep(WAIT_MS * tries);
@@ -223,7 +224,7 @@ async function stateOnServer({ api, timed }: SwitchParts): Promise<unknown> {
 	}
 }
 
-/** A commit refused as `conflict`: the account is in the state already, or on turning on, in a budget with someone else. */
+/** A commit refused as `conflict`; the message is the server's reason. */
 class Conflict extends Error {}
 
 /**
@@ -265,8 +266,11 @@ async function run(
 			return (await isThere()) ? { ok: true } : new Stop("offline").result;
 		} catch (error) {
 			if (!(error instanceof Conflict)) throw error;
+			if (error.message === "shared_budget") throw new Stop("shared_budget");
+			if (error.message !== "wrong_state")
+				throw new Stop("failed", error.message);
 			if (await isThere()) return { ok: true };
-			throw new Stop(flow === "on" ? "shared_budget" : "changed");
+			throw new Stop("changed");
 		}
 	} catch (error) {
 		// With no answer nobody can say whether a commit that was sent happened.
@@ -462,24 +466,8 @@ async function everything(parts: SwitchParts, store: ProtectedStore) {
 	}
 }
 
-type SendBack = (
-	rows: WireRecord[],
-	options: { signal?: AbortSignal; context: { idempotencyKey: string } },
-) => Promise<unknown>;
-
-/**
- * Gives opened rows back to the server: the one call that takes a protected
- * account's own rows off the phone, and only while the person turns it off.
- */
-const sendBack =
-	(api: RetrospendClient): SendBack =>
-	(rows, options) =>
-		api.protection.stageRows({ rows }, options);
-
 export interface OffParts extends SwitchParts {
-	receipts: Receipts;
-	/** Stores a batch over the newest head, so a commit or a receipt over an older one counts for nothing. */
-	raiseHead(): Promise<void>;
+	store: ProtectedStore;
 }
 
 /** What only this phone has would be lost with its store. */
@@ -488,22 +476,26 @@ async function requireSent({ unsent }: Pick<OffParts, "unsent">) {
 }
 
 /** That the server says OFF proves nothing: it has to show that it got this phone's rows. */
-async function requireProof(
-	parts: Pick<OffParts, "receipts" | "unsent">,
-): Promise<void> {
-	if (!(await parts.receipts.found())) throw new Stop("server_incomplete");
+async function requireProof(parts: OffParts): Promise<void> {
+	const { receipts } = await parts.timed.short((o) =>
+		parts.api.protection.state(undefined, o),
+	);
+	if (!(await parts.store.period.fits(receipts)))
+		throw new Stop("server_incomplete");
 	await requireSent(parts);
+}
+
+/** Over a newer head a commit or a receipt for an older one counts for nothing. Rejects unless the server is known to have it. */
+async function raiseHead({ store }: Pick<OffParts, "store">): Promise<void> {
+	if (!(await store.period.raiseHead())) throw new Error("not_raised");
 }
 
 /**
  * After a commit whose answer never came, on this run or an earlier one.
  * `off`: it happened, and the server shows so. `on`: it did not, and never
- * will. `kept`: the account is not protected on the server, but this phone
- * still has something the server is not known to have. Null: nobody can say yet.
+ * will. Null: neither is known yet, so nothing may change on this phone.
  */
-export async function settleOff(
-	parts: OffParts,
-): Promise<"off" | "on" | "kept" | null> {
+export async function settleOff(parts: OffParts): Promise<"off" | "on" | null> {
 	const now = await stateOnServer(parts);
 	if (now === null) return null;
 	try {
@@ -513,25 +505,21 @@ export async function settleOff(
 		}
 		// The commit may still be at work. Over a raised head it is refused; if it
 		// was first, there is no vault to raise it in.
-		await parts.raiseHead();
+		await raiseHead(parts);
 		return "on";
-	} catch (error) {
-		return error instanceof Stop ? "kept" : null;
+	} catch {
+		return null;
 	}
 }
 
 export function turnOff(
 	given: OffParts & {
-		store: ProtectedStore;
 		/** Everything the vault gave this phone (device-sync's confirmedIn). */
 		confirmed(): Promise<Confirmed>;
-		/** `sendBack`, when the app's client wants to be shown that this is a turn-off. */
-		sendBack?: SendBack;
 	},
 ): Promise<TurnResult> {
 	const parts = patient(given);
 	const { api, timed, store } = parts;
-	const send = parts.sendBack ?? sendBack(api);
 
 	async function work(): Promise<boolean> {
 		report(parts, "checking", 0, 1);
@@ -546,17 +534,21 @@ export function turnOff(
 		// What a run that was cut short left there would be in the digest.
 		await stagedGone(parts);
 		try {
-			for (let i = 0; i < rows.length; i += STAGED_PAGE) {
-				report(parts, "reading", i, rows.length);
-				await timed.long((o) =>
-					send(rows.slice(i, i + STAGED_PAGE), {
-						...o,
-						context: { idempotencyKey: parts.newKey() },
-					}),
-				);
-			}
+			// The only time a protected account's own rows leave the phone.
+			await whileTurningOff(api, async (sendBack) => {
+				for (let i = 0; i < rows.length; i += STAGED_PAGE) {
+					report(parts, "reading", i, rows.length);
+					await timed.long((o) =>
+						sendBack(rows.slice(i, i + STAGED_PAGE), {
+							...o,
+							context: { idempotencyKey: parts.newKey() },
+						}),
+					);
+				}
+			});
 			const empty = rows.every(({ table }) => table === "User");
-			const receipt = await parts.receipts.make(head.version);
+			const receipt = await store.period.receiptFor(head.version);
+			if (!receipt) throw new Stop("failed", "no_period");
 			return await commit(parts, "off", (options) =>
 				api.protection.turnOff(
 					{
@@ -564,7 +556,7 @@ export function turnOff(
 						head,
 						digest,
 						...(empty && { nothingToRestore: true }),
-						...(receipt && { receipt }),
+						receipt,
 					},
 					options,
 				),
@@ -580,7 +572,7 @@ export function turnOff(
 			secretOf(parts);
 			await requireProof(parts);
 		},
-		undone: () => parts.raiseHead(),
+		undone: () => raiseHead(parts),
 	});
 }
 

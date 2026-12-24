@@ -1,9 +1,7 @@
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { ProtectedStore } from "@retrospend/device-sync/types";
 import { describe, expect, it } from "vitest";
-import { receiptServer, standInTag } from "../test/receipt-server";
 import type { Marker } from "./durable-part";
-import { type Receipt, receiptsOf } from "./receipts";
 import { type OffParts, settleOff, turnOff } from "./switch";
 import type { Progress } from "./turn";
 
@@ -18,7 +16,7 @@ const tooMany = (retryAfter: number) =>
 	refusal(429, "rate_limited", { retryAfter });
 const LOST = new TypeError("Network request failed");
 const ROWS = 600;
-/** The head the phone holds, and the highest it ever confirmed. */
+/** The head whose rows go back. */
 const HEAD = 9;
 
 /** A phone with 600 rows; `refuse` answers the seconds to wait for the nth page it is sent, or 0. */
@@ -28,7 +26,6 @@ function world(refuse: (call: number) => number = () => 0) {
 	const calls: string[] = [];
 	const keys: string[] = [];
 	const server = {
-		...receiptServer(),
 		state: "ON" as "ON" | "OFF" | null,
 		/** What was staged and not dropped, a run before this one's too. */
 		staged: [] as unknown[],
@@ -36,10 +33,10 @@ function world(refuse: (call: number) => number = () => 0) {
 		onCommit: undefined as undefined | ((tries: number) => void),
 	};
 	const phone = {
-		secret: new Uint8Array(32).fill(3) as Uint8Array | null,
-		mark: HEAD,
+		/** Whether one of the server's receipts says that this phone's period ended. */
+		fits: false,
 		unsent: 0,
-		raise: async () => {},
+		raise: async () => true,
 		authKey: "k" as string | null,
 	};
 	let marker: Marker | null = null;
@@ -59,16 +56,19 @@ function world(refuse: (call: number) => number = () => 0) {
 					if (wait) throw tooMany(wait);
 					server.staged.push(...rows);
 				},
-				turnOff: (
-					body: { receipt?: Receipt },
+				state: async () => {
+					if (server.state === null) throw LOST;
+					return { state: server.state, receipts: [] };
+				},
+				turnOff: async (
+					body: { receipt: unknown },
 					{ context }: { context: { idempotencyKey: string } },
 				) => {
 					keys.push(context.idempotencyKey);
-					return server.commit(body, async () => {
-						calls.push("commit");
-						server.onCommit?.(++commits);
-						server.state = "OFF";
-					});
+					calls.push("commit");
+					expect(body.receipt).toEqual({ head: HEAD, tag: "t" });
+					server.onCommit?.(++commits);
+					server.state = "OFF";
 				},
 				dropStagedRows: async () => {
 					calls.push("drop");
@@ -95,20 +95,18 @@ function world(refuse: (call: number) => number = () => 0) {
 		newKey: () => `key${keys.length}`,
 		onProgress: (p: Progress) => void progress.push(p),
 		signal: new AbortController().signal,
-		receipts: receiptsOf({
-			userId: "u",
-			secret: async () => phone.secret,
-			mark: async () => phone.mark,
-			given: async () => {
-				if (server.state === null) throw LOST;
-				return server.given;
+		store: {
+			sync: async () => ({ status: "ok" }),
+			issues: async () => [],
+			period: {
+				fits: async () => phone.fits,
+				receiptFor: async (head: number) => ({ head, tag: "t" }),
+				raiseHead: () => {
+					calls.push("raise");
+					return phone.raise();
+				},
 			},
-			tag: standInTag,
-		}),
-		async raiseHead() {
-			calls.push("raise");
-			await phone.raise();
-		},
+		} as unknown as ProtectedStore,
 	});
 	const rows = Array.from({ length: ROWS }, (_, i) => ({
 		table: "Expense",
@@ -126,10 +124,6 @@ function world(refuse: (call: number) => number = () => 0) {
 		off: () =>
 			turnOff({
 				...parts(),
-				store: {
-					sync: async () => ({ status: "ok" }),
-					issues: async () => [],
-				} as unknown as ProtectedStore,
 				confirmed: async () => ({
 					rows,
 					digest: "d",
@@ -138,9 +132,6 @@ function world(refuse: (call: number) => number = () => 0) {
 			}),
 	};
 }
-const tagFor = (secret: number, head: number, userId = "u") =>
-	standInTag(new Uint8Array(32).fill(secret), userId, head);
-
 it("waits as long as the server says between pages, and goes on with every row", async () => {
 	const w = world((call) => ({ 1: 42, 3: 60 })[call] ?? 0);
 	expect(await w.off()).toEqual({ ok: true });
@@ -179,48 +170,25 @@ it("drops what an earlier run left staged before it stages again", async () => {
 });
 
 describe("a server that says OFF", () => {
-	const kept = async (w: ReturnType<typeof world>) => {
+	it("proves nothing without a receipt that fits, and the phone gives up nothing", async () => {
+		const w = world();
+		w.server.state = "OFF";
+		w.phone.fits = false;
 		expect(await w.off()).toEqual({ ok: false, reason: "server_incomplete" });
 		expect(w.calls).not.toContain("commit");
-		expect(await w.settle()).toBe("kept");
-	};
-
-	it("proves nothing without a receipt: a lie, or a backup from before it was turned on", async () => {
-		const w = world();
-		w.server.state = "OFF";
-		await kept(w);
+		expect(await w.settle()).toBeNull();
 	});
 
-	it.each([
-		["another period", 4, HEAD],
-		["a head older than this phone once confirmed", 3, HEAD - 1],
-	])("proves nothing with a receipt of %s", async (_of, secret, head) => {
+	it("is believed with one, after the password and with nothing unsent", async () => {
 		const w = world();
 		w.server.state = "OFF";
-		w.server.given.push({ head, tag: await tagFor(secret, head) });
-		await kept(w);
-	});
-
-	it("proves nothing to a phone that has no secret of its own", async () => {
-		const w = world();
-		w.server.state = "OFF";
-		w.server.given.push({ head: HEAD, tag: await tagFor(3, HEAD) });
-		w.phone.secret = null;
-		await kept(w);
-	});
-
-	it("is believed with a receipt of this period among others, for the head this phone has or a newer one", async () => {
-		const w = world();
-		w.server.state = "OFF";
-		w.server.given.push(
-			{ head: 40, tag: await tagFor(4, 40) },
-			{ head: HEAD + 2, tag: await tagFor(3, HEAD + 2) },
-		);
+		w.phone.fits = true;
 		w.phone.authKey = null;
 		expect(await w.off()).toEqual({ ok: false, reason: "password" });
 		w.phone.authKey = "k";
 		w.phone.unsent = 1;
 		expect(await w.off()).toEqual({ ok: false, reason: "unsent_changes" });
+		expect(await w.settle()).toBeNull();
 		w.phone.unsent = 0;
 		expect(await w.off()).toEqual({ ok: true });
 		expect(w.calls).not.toContain("commit");
@@ -261,8 +229,7 @@ describe("a commit without an answer", () => {
 		expect(w.marker()).toMatchObject({ flow: "off", sent: "key0" });
 		expect(await w.settle()).toBeNull();
 		w.server.state = happened ? "OFF" : "ON";
-		if (happened)
-			w.server.given.push({ head: HEAD, tag: await tagFor(3, HEAD) });
+		w.phone.fits = happened;
 		return w;
 	}
 
@@ -272,11 +239,16 @@ describe("a commit without an answer", () => {
 
 	it("is settled by the server without it once the head was raised, so it can never happen later", async () => {
 		const w = await lost(false);
-		w.phone.raise = async () => {
-			throw LOST;
-		};
-		expect(await w.settle()).toBeNull();
-		w.phone.raise = async () => {};
+		for (const raise of [
+			async () => false,
+			async () => {
+				throw LOST;
+			},
+		]) {
+			w.phone.raise = raise;
+			expect(await w.settle()).toBeNull();
+		}
+		w.phone.raise = async () => true;
 		w.calls.length = 0;
 		expect(await w.settle()).toBe("on");
 		expect(w.calls).toEqual(["raise"]);
@@ -290,10 +262,19 @@ describe("a commit without an answer", () => {
 		expect(await w.off()).toEqual({ ok: false, reason: "changed" });
 		expect(w.calls).toContain("raise");
 		expect(w.marker()).toBeNull();
-		w.phone.raise = async () => {
-			throw LOST;
-		};
+		w.phone.raise = async () => false;
 		expect(await w.off()).toEqual({ ok: false, reason: "changed" });
 		expect(w.marker()).toMatchObject({ flow: "off" });
 	});
+});
+
+it.each([
+	["wrong_state", { ok: false, reason: "changed" }],
+	["receipts_full", { ok: false, reason: "failed", detail: "receipts_full" }],
+])("a commit refused as %s", async (reason, result) => {
+	const w = world();
+	w.server.onCommit = () => {
+		throw refusal(409, "conflict", { reason });
+	};
+	expect(await w.off()).toEqual(result);
 });

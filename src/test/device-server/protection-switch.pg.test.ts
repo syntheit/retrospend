@@ -9,6 +9,7 @@ import { callOn, clientOver } from "@retrospend/api-client";
 import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asMobile } from "~/server/api/v1/core/__tests__/harness";
+import { handleV1Request } from "~/server/api/v1/handler";
 import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { seedUser } from "~/server/services/envelope/__tests__/pg-fixture";
 import { exportAccountZip } from "~/server/services/export/account-zip";
@@ -19,7 +20,6 @@ import {
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
 import type { Marker } from "../../../packages/device-account/src/durable-part";
-import { receiptsOf } from "../../../packages/device-account/src/receipts";
 import {
 	type OffParts,
 	type SwitchParts,
@@ -31,10 +31,6 @@ import type {
 	Progress,
 	TurnResult,
 } from "../../../packages/device-account/src/turn";
-import {
-	receiptServer,
-	standInTag,
-} from "../../../packages/device-account/test/receipt-server";
 import { bundle } from "../../../packages/device-server/build";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
@@ -509,47 +505,23 @@ describe("turning off, and the export", () => {
 		await openTransactionsEnded();
 		const phone = await openPhone(w.input);
 		expect((await phone.store.sync()).status).toBe("ok");
-		const receipts = receiptServer();
-		const secret = new Uint8Array(32).fill(1);
 		const offParts = async (
 			over: Partial<OffParts>,
 			from: typeof phone,
-		): Promise<OffParts> => {
-			const parts = {
-				// As the app calls it: through the client of a protected account.
-				...(await w.parts({
-					api: protectedClient(w.input.api, from.store, {
-						...stamps,
-						now: () => new Date(),
-					}),
-				})),
-				receipts: receiptsOf({
-					userId: w.userId,
-					secret: async () => secret,
-					mark: async () =>
-						JSON.parse((await from.actions.get("vault")) ?? "{}").mark ?? 0,
-					given: async () => receipts.given,
-					tag: standInTag,
+		): Promise<OffParts> => ({
+			// As the app calls it: through the client of a protected account.
+			...(await w.parts({
+				api: protectedClient(w.input.api, from.store, {
+					...stamps,
+					now: () => new Date(),
 				}),
-				raiseHead: () => raiseHead(from),
-				...over,
-			};
-			const call = callOn(parts.api);
-			const api = clientOver((path, body, options) =>
-				path.join(".") === "protection.turnOff"
-					? receipts.commit(
-							body as object,
-							(rest) => call(path, rest, options),
-							async () => (await stateOf(w.userId)) === "OFF",
-						)
-					: call(path, body, options),
-			);
-			return { ...parts, api };
-		};
+			})),
+			store: from.store,
+			...over,
+		});
 		const off = async (over: Partial<OffParts> = {}, from = phone) =>
 			turnOff({
 				...(await offParts(over, from)),
-				store: from.store,
 				confirmed: () => confirmedIn(from.host, from.cache),
 			});
 		return {
@@ -559,26 +531,6 @@ describe("turning off, and the export", () => {
 			off,
 			settle: async (from = phone) => settleOff(await offParts({}, from)),
 		};
-	}
-	/** Stands in for device-sync's own way to store a batch with nothing in it. */
-	async function raiseHead(phone: Awaited<ReturnType<typeof openPhone>>) {
-		const id = randomUUID();
-		for (const [name, input] of [
-			[
-				"create",
-				{ id, title: "x", amount: "1", currency: "ARS", date: "2026-12-01" },
-			],
-			["delete", { params: { id }, query: {} }],
-		] as const)
-			await phone.store.write({
-				key: randomUUID(),
-				route: ["expenses", name],
-				input,
-				at: new Date().toISOString(),
-				seed: "s".repeat(43),
-			});
-		const { status, sent } = await phone.store.sync();
-		if (status !== "ok" || sent === 0) throw new TypeError("not raised");
 	}
 	const staged = (userId: string) =>
 		adminDb.protectionRestoreRow.count({ where: { userId } });
@@ -714,7 +666,7 @@ describe("turning off, and the export", () => {
 		expect(await w.off({}, fresh)).toEqual({
 			ok: false,
 			reason: "failed",
-			detail: "altered",
+			detail: "withheld",
 		});
 		expect(await stateOf(w.userId)).toBe("ON");
 	}, 240_000);
@@ -760,40 +712,69 @@ describe("turning off, and the export", () => {
 			0,
 		);
 		expect(await w.off()).toEqual({ ok: false, reason: "server_incomplete" });
-		expect(await w.settle()).toBe("kept");
+		expect(await w.settle()).toBeNull();
 	}, 240_000);
 
-	it("a commit whose answer is lost: its receipt settles it, and one that did not happen never will", async () => {
+	/** Loses the commit's request, or only its answer, and the connection with it. */
+	function cut(net: Net, lost: "request" | "answer") {
+		let late: Request | undefined;
+		const isCommit = (r: Request) => r.url.endsWith("/me/protection/off");
+		net.before = (request) => {
+			if (lost === "request" && isCommit(request)) late ??= request.clone();
+			if (late) throw new TypeError("Network request failed");
+		};
+		net.after = (request) => {
+			if (!isCommit(request)) return;
+			late = request;
+			throw new TypeError("Network request failed");
+		};
+		return {
+			online() {
+				net.before = undefined;
+				net.after = undefined;
+			},
+			/** The request that was lost reaches the server after all. */
+			arrives: () => handleV1Request((late as Request).clone()),
+		};
+	}
+	const write = (phone: Awaited<ReturnType<typeof openPhone>>, title: string) =>
+		phone.store.write({
+			key: randomUUID(),
+			route: ["expenses", "create"],
+			input: { title, amount: "10", currency: "ARS", date: "2026-12-01" },
+			at: new Date().toISOString(),
+			seed: "s".repeat(43),
+		});
+
+	it("a commit that never arrived: the phone goes on once the head is raised, and the old commit is refused when it comes late", async () => {
 		const w = await on();
-		const cut = (when: "before" | "after") => {
-			let gone = false;
-			w.net.before = (request) => {
-				if (when === "before" && request.url.endsWith("/me/protection/off"))
-					gone = true;
-				if (gone) throw new TypeError("Network request failed");
-			};
-			w.net.after = (request) => {
-				if (!request.url.endsWith("/me/protection/off")) return;
-				gone = true;
-				throw new TypeError("Network request failed");
-			};
-		};
-		const online = () => {
-			w.net.before = undefined;
-			w.net.after = undefined;
-		};
-		cut("before");
+		const connection = cut(w.net, "request");
 		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
 		expect(w.marker()?.sent).toBeDefined();
 		expect(await w.settle()).toBeNull();
-		online();
-		expect(await stateOf(w.userId)).toBe("ON");
+		connection.online();
 		expect(await w.settle()).toBe("on");
 
-		cut("after");
+		expect((await write(w.phone, "After it")).ok).toBe(true);
+		expect((await w.phone.store.sync()).status).toBe("ok");
+		const late = await connection.arrives();
+		expect(late.status).toBe(409);
+		expect(await late.json()).toMatchObject({
+			code: "protection_rows_changed",
+		});
+		expect(await stateOf(w.userId)).toBe("ON");
+	}, 300_000);
+
+	it("a commit whose answer was lost: the phone that sent it follows, and so does a second one", async () => {
+		const w = await on();
+		const second = await openPhone(w.input);
+		await second.store.sync();
+		const connection = cut(w.net, "answer");
 		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
-		online();
+		connection.online();
 		expect(await stateOf(w.userId)).toBe("OFF");
 		expect(await w.settle()).toBe("off");
+		await w.signInAgain();
+		expect(await w.off({}, second)).toEqual({ ok: true });
 	}, 300_000);
 });
