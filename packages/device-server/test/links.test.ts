@@ -231,6 +231,26 @@ describe("a category on a shared expense", () => {
 		expect(category()).toBe("work");
 	});
 
+	it("follows the last of two edits when the network fails between asking about one and the other", async () => {
+		const api = world.start();
+		await create(api);
+		await use(api);
+		// Both are still on their way when the phone gives up on them.
+		world.fate = "times out";
+		await failing(edit(api, "fun", "edit-1"));
+		world.clock += 1;
+		await failing(edit(api, "work", "edit-2"));
+		world.land();
+		world.answersLeft = 1;
+		await use(world.start());
+		expect(category()).toBe("fun");
+		expect(world.waiting()).toEqual(["link:edit-2"]);
+		world.answersLeft = Number.POSITIVE_INFINITY;
+		await use(world.start());
+		expect(category()).toBe("work");
+		expect(world.waiting()).toEqual([]);
+	});
+
 	it("is linked by a sync that brought the row and not yet everything, which never drops one", async () => {
 		world.partly = true;
 		const api = world.start();

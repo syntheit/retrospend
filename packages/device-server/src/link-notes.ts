@@ -144,12 +144,14 @@ async function take(
 			expense: { id: note.link.expense.id, categoryId: note.before },
 		});
 	await store.put(key, { ...note, state: "taken" });
-	// What waited about the row before is over.
+	// What waited about the row before is over. One that was sent later is not:
+	// nobody has said yet what became of it.
 	for (const [other, older] of await store.all()) {
 		if (other === key || inFlight.has(other)) continue;
 		if (rowOf(older.link) !== rowOf(note.link)) continue;
-		if (older.state === "sent") await store.drop(other);
-		else await store.put(other, { ...older, state: "done" });
+		if (older.state !== "sent")
+			await store.put(other, { ...older, state: "done" });
+		else if (older.last <= note.last) await store.drop(other);
 	}
 }
 

@@ -29,6 +29,8 @@ type Fate =
 	| "answered"
 	| "answer lost"
 	| "never arrives"
+	/** The phone gives up; the request is still on its way (`land`). */
+	| "times out"
 	| "refused"
 	/** Before anybody looks at the key. */
 	| "signed out";
@@ -45,6 +47,8 @@ export function sharedWorld() {
 		linked: new Map<string, string | null>(),
 		/** Every body of a write that arrived to be run. */
 		bodies: [] as Row[],
+		/** Stored answers that can still be asked for before the network fails. */
+		answersLeft: Number.POSITIVE_INFINITY,
 		/** How many times a stored answer was asked for. */
 		asked: 0,
 		reported: [] as { action: Action; error: Refusal }[],
@@ -60,8 +64,13 @@ export function sharedWorld() {
 		tail: Promise.resolve(),
 		clock: Date.parse("2026-10-15T12:00:00Z"),
 		start,
+		/** What was given up on arrives after all, in the order it was sent. */
+		land() {
+			for (const arrive of onTheWay.splice(0)) arrive();
+		},
 		waiting: () => [...notes.keys()].filter(isWaiting),
 	};
+	const onTheWay: (() => void)[] = [];
 	const isWaiting = (name: string) =>
 		name.startsWith("link:") &&
 		(notes.get(name) as { state: string }).state !== "done";
@@ -112,6 +121,7 @@ export function sharedWorld() {
 		const stored = found && found.until > world.clock ? found : undefined;
 		if (request.headers.has(REPLAY_ONLY_HEADER)) {
 			world.asked++;
+			if (world.answersLeft-- <= 0) throw new TypeError("no network");
 			if (!stored) return refuse("idempotency_key_unknown");
 		} else if (world.fate === "never arrives")
 			throw new TypeError("no network");
@@ -122,14 +132,19 @@ export function sharedWorld() {
 				? Response.json(stored.answer)
 				: refuse("idempotency_key_reused");
 		if (world.fate === "refused") return refuse("bad_request");
-		const body = JSON.parse(sent) as Row;
-		world.bodies.push(body);
-		const told = run(path, body);
-		kept.set(key, {
-			sent,
-			answer: told,
-			until: world.clock + IDEMPOTENCY_TTL_MS,
-		});
+		const arrive = () => {
+			const body = JSON.parse(sent) as Row;
+			world.bodies.push(body);
+			const answer = run(path, body);
+			const until = world.clock + IDEMPOTENCY_TTL_MS;
+			kept.set(key, { sent, answer, until });
+			return answer;
+		};
+		if (world.fate === "times out") {
+			onTheWay.push(arrive);
+			throw new TypeError("timed out");
+		}
+		const told = arrive();
 		if (world.fate === "answer lost") throw new TypeError("no network");
 		return Response.json(told);
 	}
