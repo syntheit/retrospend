@@ -358,6 +358,36 @@ export function restoreSuite(newWorld: NewWorld) {
 		});
 	});
 
+	it("a kept amount keeps the rate it was booked at, whatever the row's rate is by now", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "expenses.update", lunch(w, { amount: "99" }));
+		await a.sync();
+		await w.restore(backup);
+		const record = recordId(p, w.keys, "Expense", w.id.lunch);
+		const was = w.rows.find((r) => r.table === "Expense")?.row as object;
+		const at = "2026-12-24T23:00:00.000Z";
+		const other = { ...was, title: "Dinner", exchangeRate: "7" };
+		await w.put({
+			[record]: {
+				table: "Expense",
+				row: other,
+				times: { row: at, title: at, exchangeRate: at },
+			},
+		});
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(choice?.rows).toMatchObject([{ columns: ["amount"] }]);
+		ok(await a.store.retry(choice?.id as string));
+		await a.sync();
+		expect(await row(a, w.id.lunch)).toMatchObject({
+			title: "Dinner",
+			amount: "99",
+			exchangeRate: "1",
+		});
+	});
+
 	it("an edit the other phone wrote over since the restore is set aside, though the server's version is newer", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
