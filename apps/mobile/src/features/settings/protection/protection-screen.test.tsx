@@ -139,13 +139,18 @@ describe("after a run that ended with nobody knowing", () => {
 	};
 
 	/** The page with the run ended and its sheet still open. */
-	async function ended() {
+	async function ended(
+		turn: (report: (p: unknown) => void) => Promise<unknown> = async () => ({
+			ok: false,
+			reason: "failed",
+		}),
+	) {
 		world.me = { ...world.me, id: me };
 		world.api = { protection: {}, platform: { me: readMe } } as never;
 		await protectionState.turnedOff(doubted);
 		protectionRun.keepOnly(null);
 		protectionRun.keepOnly(doubted);
-		turnOn.mockReset().mockResolvedValue({ ok: false, reason: "failed" });
+		turnOn.mockReset().mockImplementation(turn);
 		readMe.mockReset().mockRejectedValue(new Error("offline"));
 		protectionRun.show(doubted, "on");
 		const tree = await mount(under(<ProtectionScreen />));
@@ -185,6 +190,22 @@ describe("after a run that ended with nobody knowing", () => {
 		expect(readMe).toHaveBeenCalledTimes(asked + 1);
 		expect(says(tree)).not.toMatch(NEITHER);
 		await act(async () => answer({ id: me, protection: "OFF" }));
+		await flush();
+		expect(says(tree)).toContain("Off");
+	});
+
+	it("asks nothing and says neither behind the open sheet of a switch whose answer was lost", async () => {
+		const lost = async (report: (p: unknown) => void) => {
+			report({ step: "finishing", done: 0, total: 1 });
+			// The server still shows the state from before the switch.
+			readMe.mockResolvedValue({ id: me, protection: "OFF" });
+			return { ok: false, reason: "offline" };
+		};
+		const tree = await ended(lost);
+		// The run's own read, and none by the page.
+		expect(readMe).toHaveBeenCalledTimes(1);
+		expect(says(tree)).not.toMatch(NEITHER);
+		await act(async () => protectionRun.close());
 		await flush();
 		expect(says(tree)).toContain("Off");
 	});
