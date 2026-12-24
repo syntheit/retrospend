@@ -56,7 +56,7 @@ describe("createAuthApi signIn", () => {
 		});
 	});
 
-	describe("P07: what the password opens", () => {
+	describe("what the password opens", () => {
 		type Input = { keep?: (unlock: PasswordUnlock) => void };
 		const unlockOf = (): PasswordUnlock & { wipe: jest.Mock } => ({
 			secret: "SECRET",

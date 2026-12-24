@@ -236,7 +236,7 @@ describe("PasswordSheet", () => {
 			});
 		});
 
-		it("P07: fills a key holder that has no keys, and leaves a full one alone", async () => {
+		it("fills a key holder that has no keys, and leaves a full one alone", async () => {
 			mockRotate.mockResolvedValue({ ok: true });
 			mockHolder.status.mockReturnValueOnce("none");
 			await filled().submit();

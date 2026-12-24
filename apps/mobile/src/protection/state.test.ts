@@ -47,7 +47,7 @@ describe("the protection state", () => {
 		}
 	});
 
-	it("P47: a server that says OFF, or drops the field, after ON changes nothing, now or after a restart", async () => {
+	it("a server that says OFF, or drops the field, after ON changes nothing, now or after a restart", async () => {
 		const p = phone();
 		const state = p.start();
 		await state.learn(SCOPE, { protection: "ON" });
@@ -60,7 +60,7 @@ describe("the protection state", () => {
 		expect(await later.load("https://money.example.test|u2")).toBe("unknown");
 	});
 
-	it("P47: an OFF racing an ON never lands on top of it", async () => {
+	it("an OFF racing an ON never lands on top of it", async () => {
 		const p = phone();
 		const state = p.start();
 		await Promise.all([
@@ -162,7 +162,7 @@ describe("ending protection when the server lost the keys", () => {
 	const ACCOUNT = { baseUrl: "https://money.example.test", userId: "u1" };
 	const holding = (status: KeyStatus) => ({ load: async () => status });
 
-	it("P47: only this clears ON, and only with no keys on the phone", async () => {
+	it("only this clears ON, and only with no keys on the phone", async () => {
 		const state = phone().start();
 		await state.learn(SCOPE, { protection: "ON" });
 		for (const status of ["ready", "keySetChanged", "unreadable"] as const) {

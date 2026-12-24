@@ -146,7 +146,7 @@ describe("phone Make new key", () => {
 		expect(r.openKeys).toHaveBeenCalledTimes(2);
 	});
 
-	it("P07: gives the phone's key holder the keys the password opened", async () => {
+	it("gives the phone's key holder the keys the password opened", async () => {
 		const adopt = jest.fn(
 			async (_keys: { accountKey: Uint8Array }) => undefined,
 		);

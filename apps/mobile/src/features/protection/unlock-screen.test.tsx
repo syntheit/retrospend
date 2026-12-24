@@ -86,7 +86,7 @@ describe("UnlockScreen", () => {
 		},
 	);
 
-	it("P07: leads to the recovery flow with the account's email", async () => {
+	it("leads to the recovery flow with the account's email", async () => {
 		const tree = await mount(<UnlockScreen />);
 		await pressAsync(tree, "Use recovery key");
 		expect(mockPush).toHaveBeenCalledWith({
@@ -95,7 +95,7 @@ describe("UnlockScreen", () => {
 		});
 	});
 
-	it("P07: signs out, asking first when changes have not synced", async () => {
+	it("signs out, asking first when changes have not synced", async () => {
 		const tree = await mount(<UnlockScreen />);
 		await pressAsync(tree, "Sign out");
 		expect(world.signOut).toHaveBeenCalledTimes(1);
@@ -127,7 +127,7 @@ describe("UnlockScreen", () => {
 			});
 		type AlertButton = { text: string; style?: string; onPress?: () => void };
 
-		it("P47: says so and ends protection only when the person confirms", async () => {
+		it("says so and ends protection only when the person confirms", async () => {
 			mockEnd.mockResolvedValue(true);
 			const tree = await refused("notFound");
 			expect(words(tree)).toContain(
@@ -151,7 +151,7 @@ describe("UnlockScreen", () => {
 			]);
 		});
 
-		it("P47: offers it for no other failure, nor while keys are here but cannot be read", async () => {
+		it("offers it for no other failure, nor while keys are here but cannot be read", async () => {
 			expect(words(await refused("unavailable"))).not.toContain(TURN_OFF);
 			mockHolderStatus = "unreadable";
 			const tree = await refused("notFound");

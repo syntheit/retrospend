@@ -193,7 +193,7 @@ describe("phone enable", () => {
 		expect([...r.items.keys()][0]).not.toContain("ana");
 	});
 
-	it("P07: gives the phone's key holder the keys once they read back", async () => {
+	it("gives the phone's key holder the keys once they read back", async () => {
 		const adopt = jest.fn(async (_keys: unknown) => undefined);
 		const r = rig({ adopt });
 		const draft = await r.made.makeKeys(NEW);

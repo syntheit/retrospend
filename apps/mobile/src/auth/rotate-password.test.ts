@@ -259,7 +259,7 @@ describe("rotatePassword", () => {
 		expect([...r.items.values()]).toEqual(["1"]);
 	});
 
-	it("P07: asks for the wraps with the new secret once the change is done, only for an empty holder", async () => {
+	it("asks for the wraps with the new secret once the change is done, only for an empty holder", async () => {
 		const order: string[] = [];
 		const pair = real.boxKeypair();
 		const keyId = "00112233445566778899aabbccddeeff";
