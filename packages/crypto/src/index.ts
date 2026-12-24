@@ -99,6 +99,7 @@ export {
 	TAG_BYTES,
 	wipe,
 } from "./primitives";
+export { PERIOD_BYTES, receiptTag } from "./receipt";
 export { rowPrint, rowsDigest } from "./row-digest";
 export { addSums, EMPTY_SUM, recordTerm, subtractSums } from "./set-sum";
 export {
