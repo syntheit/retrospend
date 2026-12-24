@@ -424,6 +424,32 @@ export function givenUpSuite(newWorld: NewWorld) {
 		});
 	});
 
+	it("a gap stays open for a newer copy than the one that woke", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await rename(w, b, "Two");
+		await b.sync();
+		const c = await w.fresh();
+		await rename(w, c, "Three");
+		await c.sync();
+		await w.backend.damage(lunchIn(w));
+		await a.sync();
+		await rename(w, a, "Lunch", "99");
+		await a.sync();
+		// B has version 2 of 3.
+		for (let n = 0; n < 2; n++) {
+			await b.sync();
+			for (const { id } of await b.issues()) await b.store.discard(id);
+		}
+		expect(await b.store.period.owed()).toEqual([lunchIn(w)]);
+		expect(await receipt(b)).toBeNull();
+		await c.sync();
+		expect(await kinds(c)).toEqual(["set_aside"]);
+		for (const { id } of await c.issues()) ok(await c.store.retry(id));
+		await agree(w, c, a, b);
+		expect(await titleOf(b, w.id.lunch)).toBe("Three");
+	});
+
 	it("the gap closes too when the record is changed again while the phone that closes it is offline", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
@@ -618,8 +644,52 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await a.store.period.owed()).toEqual([head]);
 		// The phone that was in step with the lost one can.
 		await b.sync();
+		expect(await b.store.period.owed()).toEqual([]);
 		await agree(w, b, a);
 		expect(await titles(a)).toEqual(["Lunch", "Taxi", "Tea"]);
+	});
+
+	it("the phone that was in step with a lost head closes it also when nothing was written on it since", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		await buy(w, b, "Tea", "50");
+		await b.sync();
+		await w.backend.damage(head);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.store.discard(head);
+		await a.sync();
+		expect(await a.store.period.owed()).toEqual([head]);
+		await b.sync();
+		await agree(w, b, a);
+	});
+
+	it("a phone that was not in step with a lost head does not say what it counted", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		const c = await w.fresh();
+		const taxi = recordId(p, w.keys, "Expense", await buy(w, c, "Taxi", "1"));
+		await c.sync();
+		b.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== taxi) };
+		};
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await kinds(b)).toEqual(["withheld"]);
+		await w.backend.damage(head);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.store.discard(head);
+		await a.sync();
+		b.faults.changes = undefined;
+		for (let n = 0; n < 3; n++) await b.sync();
+		if ((await kinds(b)).length > 0) await b.store.retry(head);
+		for (const phone of [b, a, b]) await phone.sync();
+		expect(await b.issues()).toEqual([]);
+		for (const phone of [a, b]) {
+			expect(await phone.store.period.owed()).toEqual([head]);
+			expect(await receipt(phone)).toBeNull();
+		}
 	});
 
 	it("a head of the same number from before a restore is not taken for the damaged one", async () => {

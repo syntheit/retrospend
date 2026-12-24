@@ -49,7 +49,7 @@ export function createJudge(core: Core) {
 		for (const [id, mine] of Object.entries(batch?.wrote ?? {})) {
 			// Of a first pull it may have come with an earlier page.
 			const now = changed.get(id) ?? held.records.get(id);
-			if (!now?.p || now.bad || now.fix || now.s !== mine.version) continue;
+			if (!now?.p || now.bad || now.s !== mine.version) continue;
 			if (core.print(now.p) === mine.print) continue;
 			const before = held.feed().complete ? held.records.get(id) : undefined;
 			const { v, p: had } = before ?? { v: 0, p: null };

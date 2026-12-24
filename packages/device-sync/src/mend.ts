@@ -111,14 +111,14 @@ export function createMend(core: Core) {
 		for (const [id, mine] of replaced) {
 			const [before, now] = [held.records.get(id), changed.get(id)];
 			if (!before || !now?.p || now.bad || now.fix) continue;
-			if (standing(before, now.v, now.p) !== "covered") continue;
 			const isHead = id === idOfHead();
+			const how = standing(before, now.v, now.p);
+			if (how !== "covered" && !(isHead && how)) continue;
 			// A lost head is only known to have said nothing more to a phone that
 			// was in step with it.
 			if (isHead && !checksum.fits(mine, held.records)) continue;
 			if (!isHead) covered.set(id, mine);
 			const upTo = gapIn(now.p)?.[1] ?? 0;
-			if (before.v < upTo) continue;
 			const p = withGap(now.p, gapAfter(before, upTo));
 			changed.set(id, { ...now, p, theirs: now.p, fix: "rewrite" });
 		}
