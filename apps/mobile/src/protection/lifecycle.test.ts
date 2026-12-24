@@ -35,6 +35,8 @@ let mockPhone: ReturnType<typeof cipherFake>;
 const mockKeystore = new Map<string, string>();
 let mockHeavyLoads = 0;
 let mockOpened = 0;
+/** The store's file cannot be opened. */
+let mockOpenFails = false;
 /** Stands in for a whole turn-on when a test sets it. */
 let mockSwitch: typeof OpenAccount.switchOn | null = null;
 
@@ -45,6 +47,7 @@ jest.mock("./open-account", () => {
 		...actual,
 		openAccount: (...given: Parameters<typeof actual.openAccount>) => {
 			mockOpened++;
+			if (mockOpenFails) return Promise.reject(new Error("no file"));
 			return actual.openAccount(...given);
 		},
 		switchOn: (...given: Parameters<typeof actual.switchOn>) =>
@@ -130,6 +133,8 @@ async function newServer() {
 		online: true,
 		events: [] as object[],
 		requests: [] as string[],
+		/** Runs before a request is answered. */
+		before: async (_path: string) => {},
 		bytes: "",
 		vault,
 		async fetch(input: RequestInfo | URL, init?: RequestInit) {
@@ -140,6 +145,7 @@ async function newServer() {
 			const body = await request.text();
 			self.requests.push(`${request.method} ${path}`);
 			self.bytes += request.url + body;
+			await self.before(path);
 			const answer = async () => {
 				switch (path) {
 					case "/me":
@@ -336,6 +342,7 @@ beforeEach(async () => {
 	server.requests.length = 0;
 	server.bytes = "";
 	mockHeavyLoads = 0;
+	mockOpenFails = false;
 });
 afterEach(async () => {
 	for (const close of open.splice(0)) close();
@@ -528,6 +535,39 @@ describe("what closes the store", () => {
 		});
 		await app.keySlot.adopt(app.account, accountKeys());
 		await until(() => isOpen(app));
+	});
+
+	it("keys wiped while it opens: it is never handed to the app", async () => {
+		const app = startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		const handed = jest.spyOn(app.localStore, "open");
+		let wiped = false;
+		server.before = async (path) => {
+			if (path !== "/vault/changes" || wiped) return;
+			wiped = true;
+			await app.keySlot.wipe(app.slot);
+		};
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => wiped);
+		// The next opening comes after the end of this one.
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => isOpen(app));
+		expect(handed).toHaveBeenCalledTimes(1);
+	});
+
+	it("a store that does not open ends a background task without its work", async () => {
+		const app = startApp(server);
+		await app.keySlot.keepOnly(app.slot);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await app.keySlot.adopt(app.account, accountKeys());
+		jest.spyOn(console, "warn").mockImplementation(() => undefined);
+		mockOpenFails = true;
+		const work = jest.fn(async () => undefined);
+		expect(await app.protectedAccount.inBackground(app.account, work)).toBe(
+			false,
+		);
+		expect(work).not.toHaveBeenCalled();
 	});
 
 	it("the session's end (sign-out, another account): nothing is answered any more, and the unsent write stays", async () => {
