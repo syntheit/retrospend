@@ -103,19 +103,21 @@ describe("the key step", () => {
 
 describe("the new password step", () => {
 	it("asks twice and lights the rules", () => {
-		const html = password({ password: "Abcdef12" });
+		const html = password({ password: "Abcdefghijkl12" });
 		expect(html).toContain("New password");
 		expect(html).toContain("Confirm new password");
-		expect(html).toContain("8 or more characters");
+		expect(html).toContain("14 or more characters");
 		expect(html.split('autoComplete="new-password"').length - 1).toBe(2);
 		expect(html).toContain(p.recover.newPasswordBody);
 	});
 
 	it("says when the two do not match", () => {
-		expect(password({ password: "Abcdef12", confirm: "Abcdef1" })).toContain(
-			"The new passwords don't match",
+		expect(
+			password({ password: "Abcdefghijkl12", confirm: "Abcdefghijkl1" }),
+		).toContain("The new passwords don't match");
+		expect(password({ password: "Abcdefghijkl12" })).not.toContain(
+			"don't match",
 		);
-		expect(password({ password: "Abcdef12" })).not.toContain("don't match");
 	});
 
 	it("says it is setting the password only while it is, and locks the fields", () => {

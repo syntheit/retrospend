@@ -119,6 +119,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Senha incorreta",
+		"notMoved": "Entre uma vez na web e tente de novo.",
 		"wrongCode": "Esse código não funcionou",
 		"tooMany": "Muitas tentativas, aguarde um minuto e tente de novo.",
 		"notOffered": "A proteção avançada não está disponível aqui.",

@@ -2,14 +2,20 @@
 // (makeKeys, save) over this browser's ports. The flow (make the keys, check
 // them before sending, send, read them back with the digest, word every
 // failure) is @retrospend/crypto/client's, shared with the phone; this file
-// only asks the server, signs in again when the session is too old, and keeps
-// the "this address is keyed" record. It throws KeyFlowError and nothing else.
+// only asks the server, signs in again when the session is too old, keeps this
+// browser's records, and moves an account that still signs in with typed text
+// before its keys are sent. It throws EnableFailure and nothing else.
+import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import type {
 	EnableCallbacks,
 	EnablePorts,
 	EnableSignInStep,
+	FailureCode,
 } from "@retrospend/crypto/client";
 import { generateId } from "~/lib/id";
+import { normalizeEmail } from "./device-records";
+import { moveOldAccount, type OldAccountSender } from "./old-account";
+import { type AuthResult, signInStepOf } from "./password";
 import {
 	type Core,
 	defaults,
@@ -19,7 +25,6 @@ import {
 	refusal,
 	type SignInSecretDeps,
 	SignInSecretError,
-	signInSecretFor,
 } from "./sign-in-secret";
 
 /** What signing in again needs from the auth client; the tests pass their own. */
@@ -27,33 +32,6 @@ export interface SessionRefresh {
 	/** Email and sign-in secret sign-in. `twoFactor` means a code is asked next. */
 	signIn(email: string, secret: string): Promise<EnableSignInStep>;
 	verifyCode(code: string): Promise<EnableSignInStep>;
-}
-
-type AuthResult = {
-	data: unknown;
-	error: { status?: number } | null;
-};
-
-/** better-auth's answer as a sign-in step: 400 and 401 are the server saying no to what was typed. */
-export function signInStepOf(result: AuthResult): EnableSignInStep {
-	const status = result.error?.status;
-	if (result.error) {
-		return {
-			status: "error",
-			kind:
-				status === undefined
-					? "unreachable"
-					: status === 429
-						? "rateLimited"
-						: status === 400 || status === 401
-							? "rejected"
-							: "other",
-		};
-	}
-	return (result.data as { twoFactorRedirect?: boolean } | null)
-		?.twoFactorRedirect
-		? { status: "twoFactor" }
-		: { status: "signedIn" };
 }
 
 /** better-auth's own client, loaded when a session has to be renewed. */
@@ -77,6 +55,7 @@ async function authClientRefresh(): Promise<SessionRefresh> {
 
 export type WebEnableDeps = SignInSecretDeps & {
 	session?: SessionRefresh;
+	old?: OldAccountSender;
 	newKey?: () => string;
 };
 
@@ -91,7 +70,7 @@ function ports(
 	deps: WebEnableDeps,
 	account: { id: string; email: string },
 ): EnablePorts {
-	const base = flowPorts(core, deps, account.email, true);
+	const base = flowPorts(core, deps, account.email);
 	const answer = async (path: string, body: unknown, key?: string) => {
 		const wire = await post(core, deps, path, body, key);
 		if (wire.status !== 200) throw refusal(core, wire);
@@ -101,33 +80,17 @@ function ports(
 	return {
 		primitives: base.primitives,
 		paint: base.paint,
-		record: base.record,
+		prelogin: base.prelogin,
+		records: base.records,
 		userId: account.id,
 		newKey: deps.newKey ?? generateId,
 		enable: async (body, key) => {
 			await answer("/api/v1/me/protection/enable", body, key);
 		},
 		open: (body) => answer("/api/v1/me/protection/keys/open", body),
-		signIn: async (password) => {
-			let secret: string;
-			try {
-				// No keys yet, so this is the typed password; a device that holds the
-				// keyed record is refused here, as everywhere (signInSecretFor).
-				secret = await signInSecretFor(account.email, password, { deps });
-			} catch (error) {
-				const code = error instanceof SignInSecretError ? error.code : null;
-				return {
-					status: "error",
-					kind:
-						code === "rateLimited"
-							? "rateLimited"
-							: code === "unavailable"
-								? "unreachable"
-								: "other",
-				};
-			}
+		signIn: async (secret) => {
 			session ??= deps.session ?? (await authClientRefresh());
-			return session.signIn(account.email.trim().toLowerCase(), secret);
+			return session.signIn(normalizeEmail(account.email), secret);
 		},
 		verifyCode: async (code) => {
 			session ??= deps.session ?? (await authClientRefresh());
@@ -163,7 +126,34 @@ export function webEnableCallbacks(
 		return built;
 	};
 	return {
-		makeKeys: (password) => callbacks().then((c) => c.makeKeys(password)),
-		save: (draft, input) => callbacks().then((c) => c.save(draft, input)),
+		makeKeys: async (password) => {
+			const c = await callbacks();
+			// The server never sees this password: the rule holds here.
+			if (!protectedPasswordMeetsRules(password))
+				throw new (await loadCore()).EnableFailure("failed");
+			return c.makeKeys(password);
+		},
+		save: async (draft, input) => {
+			const c = await callbacks();
+			const core = await loadCore();
+			try {
+				await c.save(draft, input);
+			} catch (error) {
+				if (core.failureCode(error) !== "notMoved") throw error;
+				try {
+					await moveOldAccount(account.email, input.password, deps);
+				} catch (failed) {
+					throw new core.EnableFailure(moveFailure(failed));
+				}
+				await c.save(draft, input);
+			}
+		},
 	};
+}
+
+/** What the sheet says when the account could not be moved first. */
+function moveFailure(error: unknown): FailureCode {
+	const code = error instanceof SignInSecretError ? error.code : null;
+	if (code === "wrongPassword") return "wrongPassword";
+	return code === "rateLimited" ? "tooMany" : "failed";
 }

@@ -8,7 +8,10 @@ import { Label } from "~/components/ui/label";
 import { Sheet } from "~/components/ui/sheet";
 import { useToast } from "~/components/ui/toast";
 import { authClient } from "~/lib/auth-client";
-import { useSessionSignInSecret } from "~/lib/protection/use-sign-in-secret";
+import {
+	useReloadMessage,
+	useSessionSignInSecret,
+} from "~/lib/protection/use-sign-in-secret";
 import { BackupCodes } from "./backup-codes";
 
 type SheetProps = { open: boolean; onOpenChange: (open: boolean) => void };
@@ -45,6 +48,7 @@ export function BackupCodesSheet({ open, onOpenChange }: SheetProps) {
 	const t = useTranslations("settingsV2.twoFactor");
 	const toast = useToast();
 	const signInSecret = useSessionSignInSecret();
+	const reloadMessage = useReloadMessage();
 	const [password, setPassword] = useState("");
 	const [codes, setCodes] = useState<string[]>([]);
 
@@ -58,7 +62,8 @@ export function BackupCodesSheet({ open, onOpenChange }: SheetProps) {
 		const { data, error } = await authClient.twoFactor.generateBackupCodes({
 			password: await signInSecret(password),
 		});
-		if (error) throw new Error(error.message || t("failed"));
+		if (error)
+			throw new Error(reloadMessage(error) ?? (error.message || t("failed")));
 		setCodes(data?.backupCodes ?? []);
 		setPassword("");
 		toast.saved(t("newCodesMade"));
@@ -93,6 +98,7 @@ export function TwoFactorOffSheet({
 	const t = useTranslations("settingsV2.twoFactor");
 	const toast = useToast();
 	const signInSecret = useSessionSignInSecret();
+	const reloadMessage = useReloadMessage();
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -111,7 +117,9 @@ export function TwoFactorOffSheet({
 				password: await signInSecret(password),
 			});
 			if (res.error) {
-				setError(res.error.message || t("failed"));
+				setError(
+					reloadMessage(res.error) ?? (res.error.message || t("failed")),
+				);
 				return;
 			}
 			toast.saved(t("turnedOff"));

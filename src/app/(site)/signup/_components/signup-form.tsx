@@ -12,6 +12,10 @@ import { Label } from "~/components/ui/label";
 import { authClient } from "~/lib/auth-client";
 import { handleError } from "~/lib/handle-error";
 import { CURRENT_POLICY_VERSION } from "~/lib/policy-version";
+import {
+	useNewPasswordText,
+	useSignInWithPassword,
+} from "~/lib/protection/use-sign-in-secret";
 import { api } from "~/trpc/react";
 import { HomeCurrencyField, useHomeCurrency } from "./home-currency-field";
 import { InviteCodeField, useInviteCode } from "./invite-code-field";
@@ -52,6 +56,8 @@ function SignupFormInner({ enableLegalPages }: { enableLegalPages: boolean }) {
 	const recordConsent = api.auth.recordConsent.useMutation();
 	const saveSettings = api.settings.updateGeneral.useMutation();
 	const [homeCurrency, setHomeCurrency] = useHomeCurrency();
+	const newPassword = useNewPasswordText();
+	const signInWithPassword = useSignInWithPassword();
 
 	// Pre-fill from query params (guest upgrade flow)
 	useEffect(() => {
@@ -83,9 +89,16 @@ function SignupFormInner({ enableLegalPages }: { enableLegalPages: boolean }) {
 		}
 
 		try {
+			let credential: string;
+			try {
+				credential = await newPassword(password);
+			} catch (e) {
+				setError(e instanceof Error ? e.message : t("signUpFailed"));
+				return;
+			}
 			const result = await authClient.signUp.email({
 				email: email.trim().toLowerCase(),
-				password,
+				password: credential,
 				name: fullName.trim(),
 				// @ts-expect-error - username is a custom field configured in better-auth
 				username: username.trim().toLowerCase(),
@@ -94,10 +107,12 @@ function SignupFormInner({ enableLegalPages }: { enableLegalPages: boolean }) {
 			if (result.error) {
 				setError(result.error.message || t("signUpFailed"));
 			} else {
-				const signInResult = await authClient.signIn.email({
-					email: email.trim().toLowerCase(),
-					password,
-				});
+				// The account is there whatever happens now, so a sign-in that could
+				// not be tried reads like one that failed.
+				const signInResult = await signInWithPassword(email, password).then(
+					(attempt) => attempt.result,
+					(e: Error) => ({ error: { message: e.message } }),
+				);
 
 				if (signInResult.error) {
 					setError(

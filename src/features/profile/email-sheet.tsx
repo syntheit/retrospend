@@ -6,7 +6,10 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Sheet } from "~/components/ui/sheet";
 import { useToast } from "~/components/ui/toast";
-import { useSessionSignInSecret } from "~/lib/protection/use-sign-in-secret";
+import {
+	useReloadMessage,
+	useSessionSignInSecret,
+} from "~/lib/protection/use-sign-in-secret";
 import { api } from "~/trpc/react";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -33,6 +36,7 @@ export function EmailSheet({
 	const utils = api.useUtils();
 	const update = api.profile.update.useMutation();
 	const signInSecret = useSessionSignInSecret();
+	const reloadMessage = useReloadMessage();
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 
@@ -48,10 +52,15 @@ export function EmailSheet({
 		EMAIL.test(next) && next !== current.email.toLowerCase() && password !== "";
 
 	const submit = async () => {
-		const result = await update.mutateAsync({
-			email: next,
-			currentPassword: await signInSecret(password),
-		});
+		const result = await update
+			.mutateAsync({
+				email: next,
+				currentPassword: await signInSecret(password),
+			})
+			.catch((e: unknown) => {
+				const reload = reloadMessage(e);
+				throw reload ? new Error(reload) : e;
+			});
 		const pending = "emailChangePending" in result && result.emailChangePending;
 		await utils.profile.getPendingEmail.invalidate();
 		await onChanged();

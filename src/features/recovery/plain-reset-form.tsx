@@ -13,7 +13,10 @@ import { AuthPanel } from "~/app/(site)/_components/auth-panel";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { forgetKeyed } from "~/lib/protection/sign-in-secret";
+import {
+	useNewPasswordText,
+	useReloadMessage,
+} from "~/lib/protection/use-sign-in-secret";
 import { api } from "~/trpc/react";
 
 /**
@@ -36,21 +39,28 @@ export function PlainResetForm({
 	const [password, setPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
 	const [error, setError] = useState("");
+	const [deriving, setDeriving] = useState(false);
+	const newPasswordText = useNewPasswordText();
+	const reloadMessage = useReloadMessage();
 
 	const resetMutation = api.auth.resetPassword.useMutation({
-		onSuccess: async ({ email }) => {
-			await forgetKeyed(email);
+		// The next sign-in here drops what this browser knew of the old keys.
+		onSuccess: () => {
 			toast.success(t("passwordUpdatedSuccessfully"));
 			router.push("/login");
 		},
 		onError: (err) => {
-			setError(err.message || t("failedToResetPassword"));
+			setError(
+				reloadMessage(err) ?? (err.message || t("failedToResetPassword")),
+			);
 		},
 	});
 
-	const handleSubmit = (e: React.FormEvent) => {
+	const busy = deriving || resetMutation.isPending;
+
+	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
-		if (!password || !confirmPassword) return;
+		if (busy || !password || !confirmPassword) return;
 
 		const issue = passwordFirstIssue(password);
 		if (issue === "min") {
@@ -74,7 +84,19 @@ export function PlainResetForm({
 		}
 
 		setError("");
-		resetMutation.mutate({ token, newPassword: password });
+		setDeriving(true);
+		try {
+			resetMutation.mutate({
+				token,
+				newPassword: await newPasswordText(password),
+			});
+		} catch (failed) {
+			setError(
+				failed instanceof Error ? failed.message : t("failedToResetPassword"),
+			);
+		} finally {
+			setDeriving(false);
+		}
 	};
 
 	return (
@@ -82,11 +104,11 @@ export function PlainResetForm({
 			description={t("setNewPasswordDescription")}
 			title={t("setNewPassword")}
 		>
-			<form className="space-y-4" onSubmit={handleSubmit}>
+			<form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
 				<div className="space-y-2">
 					<Label htmlFor="password">{t("newPassword")}</Label>
 					<Input
-						disabled={resetMutation.isPending}
+						disabled={busy}
 						id="password"
 						onChange={(e) => setPassword(e.target.value)}
 						placeholder={t("enterNewPassword")}
@@ -99,7 +121,7 @@ export function PlainResetForm({
 				<div className="space-y-2">
 					<Label htmlFor="confirmPassword">{t("confirmPassword")}</Label>
 					<Input
-						disabled={resetMutation.isPending}
+						disabled={busy}
 						id="confirmPassword"
 						onChange={(e) => setConfirmPassword(e.target.value)}
 						placeholder={t("confirmNewPassword")}
@@ -117,9 +139,9 @@ export function PlainResetForm({
 
 				<Button
 					className="w-full"
-					disabled={resetMutation.isPending}
+					disabled={busy}
 					kind="primary"
-					loading={resetMutation.isPending}
+					loading={busy}
 					type="submit"
 				>
 					{t("confirmAndSave")}
@@ -127,7 +149,7 @@ export function PlainResetForm({
 				{onBack ? (
 					<Button
 						className="w-full"
-						disabled={resetMutation.isPending}
+						disabled={busy}
 						kind="ghost"
 						onClick={onBack}
 						type="button"

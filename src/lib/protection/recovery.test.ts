@@ -192,6 +192,17 @@ describe("web recovery", () => {
 		expect(s.calls).toHaveLength(0);
 	});
 
+	it("refuses a new password of 13 characters, and sends no commit", async () => {
+		const s = setup();
+		const handle = await s.callbacks.begin(keyText);
+		const code = await codeOf(
+			s.callbacks.finish(handle, { password: "Abcdefghij123" }),
+		);
+		expect(code).toBe("failed");
+		expect(s.to(COMMIT)).toHaveLength(0);
+		handle.wipe();
+	});
+
 	it("says a key of another account as the wrong key (400)", async () => {
 		const s = setup();
 		const code = await codeOf(s.callbacks.begin(otherKeyText));

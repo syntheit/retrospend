@@ -6,17 +6,16 @@ import {
 	toBase64Url,
 } from "@retrospend/crypto";
 import {
+	deriveSignInSecret,
 	type EnableSignInStep,
 	failureCode,
 	isFinalFailure,
 } from "@retrospend/crypto/client";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import {
-	type SessionRefresh,
-	signInStepOf,
-	webEnableCallbacks,
-} from "./enable";
+import { type SessionRefresh, webEnableCallbacks } from "./enable";
+import type { OldAccountSender } from "./old-account";
+import { signInStepOf } from "./password";
 
 // Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -35,9 +34,16 @@ const ENABLE = "/api/v1/me/protection/enable";
 const OPEN = "/api/v1/me/protection/keys/open";
 const OLD = "my old password";
 
+/** What prelogin answers before the account is keyed, and what OLD derives to with it. */
+const NOW = {
+	salt: toBase64Url(new Uint8Array(16).fill(7)),
+	...ARGON2_DEFAULT,
+};
 let p: Primitives;
+let oldSecret: string;
 beforeAll(async () => {
 	p = await createWebPrimitives();
+	oldSecret = await deriveSignInSecret({ primitives: async () => p }, OLD, NOW);
 });
 
 const json = (body: unknown, status = 200) =>
@@ -50,7 +56,7 @@ const problem = (code: string, status: number) =>
 
 type Sent = Record<string, unknown> & {
 	wraps: { role: string; targetId: string; wrapped: string }[];
-	kdf: unknown;
+	kdf: { salt: string };
 	publicKey: string;
 	authKey: string;
 };
@@ -63,6 +69,9 @@ type Script = {
 	gateway?: (n: number) => boolean;
 	spoil?: (answer: Record<string, unknown>) => void;
 	open?: () => Response;
+	/** The answers of prelogin in turn, then the last one; a moved account by default. */
+	prelogin?: unknown[];
+	old?: OldAccountSender;
 };
 
 function setup(
@@ -74,11 +83,15 @@ function setup(
 		[];
 	let stored: Sent | null = null;
 	let enables = 0;
+	let asked = 0;
 	const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
 		const path = String(url);
 		const body = JSON.parse(String(init?.body)) as Sent;
 		calls.push({ url: path, init, body });
-		if (path === "/api/v1/auth/prelogin") return json({ kdf: null });
+		if (path === "/api/v1/auth/prelogin") {
+			const answers = script.prelogin ?? [{ signIn: "argon2id", kdf: NOW }];
+			return json(answers[Math.min(asked++, answers.length - 1)]);
+		}
 		if (path === ENABLE) {
 			if (script.lose?.(enables)) {
 				enables++;
@@ -143,6 +156,7 @@ function setup(
 				return () => `idem-${++n}`;
 			})(),
 			...(session ? { session } : {}),
+			...(script.old ? { old: script.old } : {}),
 		},
 	});
 	const to = (path: string) => calls.filter((c) => c.url === path);
@@ -163,7 +177,7 @@ const code = async (run: Promise<unknown>) =>
 	);
 
 describe("web enable", () => {
-	it("P01: sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
+	it("P01: sends the current sign-in secret and the keys once, then reads them back with the new sign-in secret", async () => {
 		const t = setup();
 		const draft = await t.made.makeKeys("A brand new passphrase 7");
 		expect(t.calls).toHaveLength(0);
@@ -174,7 +188,8 @@ describe("web enable", () => {
 		expect(enable[0]?.init?.method).toBe("POST");
 		expect(headerOf(enable[0], "idempotency-key")).toBe("idem-1");
 		expect(enable[0]?.init?.credentials).toBe("same-origin");
-		expect(enable[0]?.body.currentPassword).toBe(OLD);
+		expect(enable[0]?.body.currentPassword).toBe(oldSecret);
+		expect(JSON.stringify(t.calls)).not.toContain(OLD);
 		expect("totpCode" in (enable[0]?.body ?? {})).toBe(false);
 		expect(enable[0]?.body.wraps).toHaveLength(4);
 		expect(JSON.stringify(enable[0]?.body)).not.toContain(
@@ -187,7 +202,7 @@ describe("web enable", () => {
 		expect(open[0]?.body).toEqual({ authKey: enable[0]?.body.authKey });
 		expect(headerOf(open[0], "idempotency-key")).toBeUndefined();
 		// The address is recorded as keyed, under a hash of it.
-		expect([...t.store.values()]).toEqual(["1"]);
+		expect([...t.store.values()]).toEqual([t.to(ENABLE)[0]?.body.kdf.salt]);
 		expect([...t.store.keys()][0]).not.toContain("example");
 	});
 
@@ -225,7 +240,7 @@ describe("web enable", () => {
 		expect(c).toBe("checkFailed");
 		expect(isFinalFailure(c as "checkFailed")).toBe(true);
 		// The account is keyed on the server: this browser remembers it.
-		expect([...t.store.values()]).toEqual(["1"]);
+		expect([...t.store.values()]).toEqual([t.to(ENABLE)[0]?.body.kdf.salt]);
 	});
 
 	it("is final when the server refuses the new sign-in secret at the read-back", async () => {
@@ -265,7 +280,7 @@ describe("web enable", () => {
 		await t.made.save(draft, { password: OLD, code: "222222" });
 		expect(t.to(ENABLE)).toHaveLength(1);
 		expect(t.to(ENABLE)[0]?.body.totpCode).toBe("111111");
-		expect([...t.store.values()]).toEqual(["1"]);
+		expect([...t.store.values()]).toEqual([t.to(ENABLE)[0]?.body.kdf.salt]);
 	});
 
 	it("C: a gateway 502 after the commit is read back when saved again, never sent under the used key", async () => {
@@ -276,7 +291,7 @@ describe("web enable", () => {
 		).toBe("failed");
 		await t.made.save(draft, { password: OLD, code: "222222" });
 		expect(t.to(ENABLE)).toHaveLength(1);
-		expect([...t.store.values()]).toEqual(["1"]);
+		expect([...t.store.values()]).toEqual([t.to(ENABLE)[0]?.body.kdf.salt]);
 	});
 
 	it("sends nothing from a browser that remembers the account as keyed, even when the server says it has no keys", async () => {
@@ -335,6 +350,58 @@ describe("web enable", () => {
 	});
 });
 
+describe("an account that has not moved", () => {
+	const answers = [
+		{ signIn: "old", kdf: null },
+		{ signIn: "argon2id", kdf: NOW },
+	];
+	const mover = (move: OldAccountSender["move"]) => ({
+		signIn: vi.fn(),
+		move: vi.fn(move),
+	});
+
+	it("is moved first in the same sheet, then sent with its secret", async () => {
+		const old = mover(async () => undefined);
+		const t = setup({ prelogin: answers, old });
+		const draft = await t.made.makeKeys("A brand new passphrase 7");
+		await t.made.save(draft, { password: OLD, code: null });
+		expect(old.move).toHaveBeenCalledTimes(1);
+		expect(old.move.mock.calls[0]?.[0]).toBe(OLD);
+		expect(t.to(ENABLE).map((c) => c.body.currentPassword)).toEqual([
+			oldSecret,
+		]);
+		// The typed text went to the move and nowhere else.
+		expect(JSON.stringify(t.calls)).not.toContain(OLD);
+	});
+
+	it.each([
+		["BAD_REQUEST", "wrongPassword"],
+		["TOO_MANY_REQUESTS", "tooMany"],
+		["INTERNAL_SERVER_ERROR", "failed"],
+	])(
+		"words a move refused with %s as %s, and sends no keys",
+		async (refused, expected) => {
+			const old = mover(async () => {
+				throw Object.assign(new Error("no"), { data: { code: refused } });
+			});
+			const t = setup({ prelogin: answers, old });
+			const draft = await t.made.makeKeys("A brand new passphrase 7");
+			expect(
+				await code(t.made.save(draft, { password: OLD, code: null })),
+			).toBe(expected);
+			expect(t.to(ENABLE)).toHaveLength(0);
+		},
+	);
+});
+
+describe("the new password", () => {
+	it("is refused under 14 characters, before any key is made", async () => {
+		const t = setup();
+		expect(await code(t.made.makeKeys("Abcdefghij123"))).toBe("failed");
+		await expect(t.made.makeKeys("Abcdefghijk123")).resolves.toBeDefined();
+	});
+});
+
 describe("an old session", () => {
 	const session = (steps: {
 		signIn: EnableSignInStep;
@@ -356,12 +423,12 @@ describe("an old session", () => {
 	const stale = (n: number) =>
 		n === 0 ? problem("session_not_fresh", 403) : null;
 
-	it("signs in again with the typed password and sends the same request again", async () => {
+	it("signs in again with the secret and sends the same request again", async () => {
 		const s = session({ signIn: { status: "signedIn" } });
 		const t = setup({ enable: stale }, s.refresh);
 		const draft = await t.made.makeKeys("A brand new passphrase 7");
 		await t.made.save(draft, { password: OLD, code: null });
-		expect(s.calls).toEqual([`signIn person@example.com ${OLD}`]);
+		expect(s.calls).toEqual([`signIn person@example.com ${oldSecret}`]);
 		const enable = t.to(ENABLE);
 		expect(enable).toHaveLength(2);
 		expect(headerOf(enable[1], "idempotency-key")).toBe(
@@ -377,7 +444,7 @@ describe("an old session", () => {
 		const draft = await t.made.makeKeys("A brand new passphrase 7");
 		await t.made.save(draft, { password: OLD, code: "123456" });
 		expect(s.calls).toEqual([
-			`signIn person@example.com ${OLD}`,
+			`signIn person@example.com ${oldSecret}`,
 			"verify 123456",
 		]);
 	});

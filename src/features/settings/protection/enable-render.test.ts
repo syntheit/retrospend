@@ -120,10 +120,12 @@ describe("what changes", () => {
 
 describe("new password", () => {
 	it("asks twice and lights the rules", () => {
-		const html = words(body({ step: "newPassword", password: "Abcdef12" }));
+		const html = words(
+			body({ step: "newPassword", password: "Abcdefghijkl12" }),
+		);
 		expect(html).toContain("New password");
 		expect(html).toContain("Confirm new password");
-		expect(html).toContain("8 or more characters");
+		expect(html).toContain("14 or more characters");
 		expect(html.split('autoComplete="new-password"').length - 1).toBe(2);
 		// All three rules are met, so none is the muted "not yet" row.
 		expect(html).not.toContain("text-fg-3");
@@ -132,7 +134,11 @@ describe("new password", () => {
 
 	it("says when the two do not match", () => {
 		const html = words(
-			body({ step: "newPassword", password: "Abcdef12", confirm: "Abcdef1" }),
+			body({
+				step: "newPassword",
+				password: "Abcdefghijkl12",
+				confirm: "Abcdefghijkl1",
+			}),
 		);
 		expect(html).toContain("The new passwords don't match");
 		expect(words(body({ step: "newPassword", password: "a" }))).not.toContain(

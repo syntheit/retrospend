@@ -284,7 +284,7 @@
 		"confirm": "Confirmer le nouveau mot de passe",
 		"rules": "Règles du mot de passe",
 		"check": {
-			"length": "8 caractères ou plus",
+			"length": "{min} caractères ou plus",
 			"case": "Une minuscule et une majuscule",
 			"number": "Un chiffre"
 		},
@@ -330,14 +330,12 @@
 	},
 	"signInSecret": {
 		"unavailable": "Impossible de vérifier comment vous connecter. Réessayez.",
-		"downgrade": "Le serveur a omis la protection de ce compte, la connexion a donc été arrêtée.",
+		"downgrade": "Le serveur a demandé l'ancienne connexion de ce compte, la connexion a donc été arrêtée.",
 		"params": "Les paramètres de protection du serveur ne sont pas autorisés, la connexion a donc été arrêtée.",
-		"resetAction": "J'ai réinitialisé mon mot de passe",
-		"resetTitle": "Vous connecter avec votre nouveau mot de passe ?",
-		"resetBody": "Ce navigateur n'attendra plus de protection pour ce compte.",
 		"rateLimited": "Trop de tentatives. Réessayez dans une minute."
 	},
 	"passwordCheck": {
+		"reload": "Rechargez la page et réessayez.",
 		"unavailable": "Impossible de vérifier votre mot de passe. Réessayez.",
 		"downgrade": "Le serveur a omis la protection de ce compte.",
 		"params": "Les paramètres de protection du serveur ne sont pas autorisés.",

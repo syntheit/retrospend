@@ -13,7 +13,10 @@ import { Label } from "~/components/ui/label";
 import { Sheet } from "~/components/ui/sheet";
 import { useToast } from "~/components/ui/toast";
 import { authClient } from "~/lib/auth-client";
-import { useSessionSignInSecret } from "~/lib/protection/use-sign-in-secret";
+import {
+	useReloadMessage,
+	useSessionSignInSecret,
+} from "~/lib/protection/use-sign-in-secret";
 import { BackupCodes } from "./backup-codes";
 
 type Step = "password" | "scan" | "codes";
@@ -45,6 +48,7 @@ export function TwoFactorOnSheet({
 	const t = useTranslations("settingsV2.twoFactor");
 	const toast = useToast();
 	const signInSecret = useSessionSignInSecret();
+	const reloadMessage = useReloadMessage();
 	const [step, setStep] = useState<Step>("password");
 	const [password, setPassword] = useState("");
 	const [code, setCode] = useState("");
@@ -66,7 +70,8 @@ export function TwoFactorOnSheet({
 			const { data, error } = await authClient.twoFactor.enable({
 				password: await signInSecret(password),
 			});
-			if (error) throw new Error(error.message || t("failed"));
+			if (error)
+				throw new Error(reloadMessage(error) ?? (error.message || t("failed")));
 			setUri(data?.method === "totp" ? data.totpURI : "");
 			setCodes(data?.method === "totp" ? data.backupCodes : []);
 			setPassword("");

@@ -15,6 +15,8 @@ import { createWebPrimitives } from "@retrospend/crypto/web";
 import { signInSecretFor } from "~/lib/protection/sign-in-secret";
 import { call } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
+import { oldCredential } from "~/server/services/auth/credential";
+import { adminDb } from "./pg-harness";
 
 const freshKdf = () => ({
 	salt: toBase64Url(randomBytes(16)),
@@ -39,6 +41,24 @@ export async function deriveCredential(password: string) {
 		kdf,
 	);
 	return { kdf, secret, text: credentialText({ kdf, secret }) };
+}
+
+/**
+ * better-auth's sign-up, and then the account as one made before sign-ins were
+ * derived on the device: its row is the old form of `password`, which signs in
+ * as typed. (Sign-up itself takes no typed text any more.)
+ */
+export async function signUpOldAccount(input: {
+	body: { email: string; password: string; name: string; username: string };
+}) {
+	const made = await auth.api.signUpEmail({
+		body: { ...input.body, password: madeCredential().text },
+	});
+	await adminDb.account.updateMany({
+		where: { userId: made.user.id, providerId: "credential" },
+		data: { password: await oldCredential(input.body.password) },
+	});
+	return made;
 }
 
 const BASE = new URL(auth.options.baseURL ?? "http://localhost:1997").origin;
@@ -74,12 +94,12 @@ export const accepts = async (
 ): Promise<boolean> =>
 	(await authPost("/sign-in/email", { email, password })).status === 200;
 
-/** Whether a person who types `password` signs in: prelogin, then the derived secret or the typed text. */
+/** Whether a person who types `password` signs in: prelogin, then the derived secret, or the typed text for an old account. */
 export async function signsIn(
 	email: string,
 	password: string,
 ): Promise<boolean> {
-	const sent = await signInSecretFor(email, password, {
+	const answer = await signInSecretFor(email, password, {
 		deps: {
 			storage: null,
 			paint: async () => undefined,
@@ -91,5 +111,5 @@ export async function signsIn(
 				})) as typeof fetch,
 		},
 	});
-	return accepts(email, sent);
+	return accepts(email, answer.form === "old" ? password : answer.secret);
 }

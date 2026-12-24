@@ -254,9 +254,9 @@ describe("rotatePassword", () => {
 	}, 60_000);
 
 	it.each([
-		["too short", "Abcdef1"],
-		["without a number", "Abcdefghij"],
-		["without an uppercase letter", "abcdefg1h"],
+		["of 13 characters", "Abcdefghij123"],
+		["without a number", "Abcdefghijklmno"],
+		["without an uppercase letter", "abcdefghijklmno1"],
 		["over 255 characters", `Aa1${"x".repeat(253)}`],
 	])(
 		"refuses a new password %s before any request is made",

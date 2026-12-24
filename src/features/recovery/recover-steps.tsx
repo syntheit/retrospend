@@ -98,7 +98,7 @@ export function NewPasswordStep({ state, dispatch, locked }: StepProps) {
 					value={state.password}
 				/>
 			</div>
-			<PasswordRules value={state.password} />
+			<PasswordRules keyed value={state.password} />
 			<div className="flex flex-col gap-2">
 				<Label htmlFor={confirmId}>{field("confirm")}</Label>
 				<Input

@@ -5,6 +5,7 @@
 // every failure) is @retrospend/crypto/client's, shared with the phone; this
 // file only asks the server and holds the reset token. It throws KeyFlowError
 // and nothing else.
+import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import type {
 	RecoveryCallbacks,
 	RecoveryFlowPorts,
@@ -102,6 +103,12 @@ export function webRecoveryCallbacks(
 	};
 	return {
 		begin: (keyText) => callbacks().then((c) => c.begin(keyText)),
-		finish: (handle, input) => callbacks().then((c) => c.finish(handle, input)),
+		finish: async (handle, input) => {
+			const c = await callbacks();
+			// The server never sees this password: the rule holds here.
+			if (!protectedPasswordMeetsRules(input.password))
+				throw new (await loadCore()).KeyFlowError("failed");
+			return c.finish(handle, input);
+		},
 	};
 }

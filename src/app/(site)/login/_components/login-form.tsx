@@ -3,25 +3,20 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { AuthPanel } from "~/app/(site)/_components/auth-panel";
 import { Button } from "~/components/ui/button";
-import { ConfirmationDialog } from "~/components/ui/confirmation-dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { authClient } from "~/lib/auth-client";
-import { forgetKeyed } from "~/lib/protection/sign-in-secret";
-import {
-	isDowngradeRefusal,
-	useSignInSecret,
-} from "~/lib/protection/use-sign-in-secret";
+import type { SignInAttempt } from "~/lib/protection/password";
+import { useSignInWithPassword } from "~/lib/protection/use-sign-in-secret";
 import { safeRedirect } from "~/lib/safe-redirect";
 import { api } from "~/trpc/react";
 import { AuthenticatorStep, BackupCodeStep } from "./login-two-factor";
 
 function LoginFormInner() {
 	const t = useTranslations("auth");
-	const ts = useTranslations("settingsV2.signInSecret");
 	const searchParams = useSearchParams();
 	// `redirect` comes from in-app links, `callbackUrl` from the proxy when a
 	// signed-out visitor opens a protected page (the device page keeps its
@@ -40,34 +35,27 @@ function LoginFormInner() {
 	const [useBackupCode, setUseBackupCode] = useState(false);
 	const [backupCode, setBackupCode] = useState("");
 
-	const signInSecret = useSignInSecret();
-	// Set when this browser remembers the address as keyed and the server now
-	// says it is not: the person may have reset the password since.
-	const [staleFor, setStaleFor] = useState<string | null>(null);
-	const [confirmReset, setConfirmReset] = useState(false);
+	const signInWithPassword = useSignInWithPassword();
+	// What a sign-in with a two-factor code still has to do once the code is in.
+	const afterCode = useRef<SignInAttempt["afterCode"]>(null);
 	const { data: appFeatures } = api.auth.getAppFeatures.useQuery();
 
 	const signIn = async () => {
 		setIsLoading(true);
 		setError("");
-		setStaleFor(null);
 
 		try {
-			const address = email.trim().toLowerCase();
-			let secret: string;
+			// Derived in this browser (a moment, seconds on a slow one): the
+			// password itself only goes for an account that has not moved yet.
+			let attempt: SignInAttempt;
 			try {
-				// Keyed accounts sign in with a key made from the password here
-				// (about a second), never with the password itself.
-				secret = await signInSecret(address, password);
+				attempt = await signInWithPassword(email, password);
 			} catch (e) {
 				setError(e instanceof Error ? e.message : t("unexpectedError"));
-				if (isDowngradeRefusal(e)) setStaleFor(address);
 				return;
 			}
-			const result = await authClient.signIn.email({
-				email: address,
-				password: secret,
-			});
+			const { result } = attempt;
+			afterCode.current = attempt.afterCode;
 
 			if (result.error) {
 				// Check if 2FA is required
@@ -105,12 +93,9 @@ function LoginFormInner() {
 		void signIn();
 	};
 
-	const signInWithNewPassword = async () => {
-		// The address that got the answer, not whatever is typed now.
-		if (staleFor) await forgetKeyed(staleFor);
-		setStaleFor(null);
-		setConfirmReset(false);
-		await signIn();
+	const finishWithCode = async () => {
+		await afterCode.current?.();
+		window.location.href = redirectTo;
 	};
 
 	const handleVerify2FA = async (
@@ -134,7 +119,7 @@ function LoginFormInner() {
 			if (result.error) {
 				setError(result.error.message || t("invalidAuthenticatorCode"));
 			} else {
-				window.location.href = redirectTo;
+				await finishWithCode();
 			}
 		} catch (_) {
 			setError(t("unexpectedErrorVerification"));
@@ -159,7 +144,7 @@ function LoginFormInner() {
 			if (result.error) {
 				setError(result.error.message || t("invalidBackupCode"));
 			} else {
-				window.location.href = redirectTo;
+				await finishWithCode();
 			}
 		} catch (_) {
 			setError(t("unexpectedErrorVerification"));
@@ -252,29 +237,10 @@ function LoginFormInner() {
 						/>
 					</div>
 					{error && <div className="text-destructive text-sm">{error}</div>}
-					{staleFor === email.trim().toLowerCase() && (
-						<Button
-							className="text-muted-foreground h-auto p-0 hover:underline"
-							onClick={() => setConfirmReset(true)}
-							type="button"
-							variant="link"
-						>
-							{ts("resetAction")}
-						</Button>
-					)}
 					<Button className="w-full" disabled={isLoading} type="submit">
 						{isLoading ? t("signingIn") : t("signIn")}
 					</Button>
 				</form>
-				<ConfirmationDialog
-					confirmLabel={t("signIn")}
-					description={ts("resetBody")}
-					isLoading={isLoading}
-					onConfirm={() => void signInWithNewPassword()}
-					onOpenChange={setConfirmReset}
-					open={confirmReset}
-					title={ts("resetTitle")}
-				/>
 				<div className="mt-4 text-center">
 					<p className="text-muted-foreground text-sm">
 						{t("dontHaveAccount")}{" "}

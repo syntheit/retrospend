@@ -119,6 +119,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Wrong password",
+		"notMoved": "Sign in once on the web, then try again.",
 		"wrongCode": "That code didn't work",
 		"tooMany": "Too many tries, wait a minute and try again.",
 		"notOffered": "Advanced protection is not available here.",
