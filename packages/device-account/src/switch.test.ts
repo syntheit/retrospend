@@ -156,9 +156,10 @@ function world(refuse: (call: number) => number = () => 0) {
 		settle: () => settleOff(parts()),
 		mayBeStaged: () => mayBeStaged,
 		clean: () => dropLeftStaged(parts()),
-		off: () =>
+		off: (over: Partial<OffParts> = {}) =>
 			turnOff({
 				...parts(),
+				...over,
 				confirmed: async () => {
 					const { version = HEAD, digest = "d" } = phone.moved?.(++looks) ?? {};
 					return {
@@ -533,10 +534,15 @@ describe("a commit nobody can say the end of", () => {
 		expect(w.calls.indexOf("raise")).toBeLessThan(w.calls.indexOf("tag"));
 	});
 
-	it("that did happen ends the second one, with nothing staged again", async () => {
+	it("that did happen ends the second one, with nothing staged again, and only with the password", async () => {
 		const w = await inDoubt();
 		w.server.state = "OFF";
 		w.phone.fits = true;
+		expect(await w.off({ authKey: null })).toEqual({
+			ok: false,
+			reason: "password",
+		});
+		expect(w.marker()?.sent).toBeDefined();
 		expect(await w.off()).toEqual({ ok: true });
 		expect(w.calls).not.toContain("tag");
 	});

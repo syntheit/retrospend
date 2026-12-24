@@ -658,6 +658,7 @@ export async function turnOff(
 		}
 	}
 	try {
+		secretOf(parts);
 		if (await settleEarlier(parts)) return { ok: true };
 	} catch (error) {
 		// Its marker stays.
