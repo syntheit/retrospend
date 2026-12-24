@@ -36,7 +36,7 @@ const SKIP_DIR = new Set([
 	".git",
 ]);
 const isTestSupport = (path: string) =>
-	/\.test\.tsx?$|__tests__|\/src\/test\/|test-support|test-fixtures|characterization-fixtures|\/e2e\//.test(
+	/\.test\.tsx?$|__tests__|\/src\/test\/|test-support|test-fixtures|characterization-fixtures|\/device-sync\/test\/|\/e2e\//.test(
 		`/${path}`,
 	);
 

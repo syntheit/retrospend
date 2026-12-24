@@ -1,4 +1,5 @@
 /** latest-rates.sql.ts on a phone, over the rates it holds. */
+import { columnText } from "@retrospend/domain/money-dec";
 import { db } from "~/server/db";
 import type * as sql from "./latest-rates.sql";
 
@@ -27,5 +28,5 @@ export const selectLatestRates: typeof sql.selectLatestRates = async ({
 		distinct: ["currency", "type"],
 		take,
 	});
-	return rows.map((r) => ({ ...r, rate: r.rate.toFixed() }));
+	return rows.map((r) => ({ ...r, rate: columnText(r.rate, 6) }));
 };

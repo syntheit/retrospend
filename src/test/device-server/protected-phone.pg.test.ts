@@ -331,6 +331,7 @@ describe("a protected account on two phones", () => {
 		)?.[1];
 		expect([categoryId, foodId]).not.toContain(undefined);
 		await api.budget.updateEnvelope({
+			id: randomUUID(),
 			envelopeId: foodId,
 			categoryIds: [categoryId],
 		} as never);

@@ -25,7 +25,7 @@ const CALLERS: Record<string, string> = {
 
 describe("in-app notices", () => {
 	it("are made only where something shared happens, and never of the recurring kind", async () => {
-		const callers = scanSources({ roots: ["src"] })
+		const callers = scanSources({ roots: ["src"], include: /\.tsx?$/ })
 			.map((path) => relative(REPO_ROOT, path))
 			.filter((file) => !/test|services\/notifications\.ts$/.test(file))
 			.map(
