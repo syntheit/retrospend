@@ -1,11 +1,12 @@
+import { act, mount, type TestNode, world } from "../../../../test/harness";
 import { accountScope } from "@/data/scope";
 import {
 	type ProtectionLifecycle,
 	ProtectionLifecycleContext,
 } from "@/protection/lifecycle-context";
 import { protectionState } from "@/protection/state";
-import { mount, world } from "../../../../test/harness";
 import { ProtectionScreen } from "./ProtectionScreen";
+import { protectionRun } from "./run";
 import { useProtectionRow } from "./useProtectionRow";
 
 jest.mock("@/lib/secure-store", () => ({
@@ -23,6 +24,8 @@ jest.mock("@/protection/key-holder", () => ({
 jest.mock("./EnableSheet", () => ({ EnableSheet: () => null }));
 jest.mock("./NewKeySheet", () => ({ NewKeySheet: () => null }));
 jest.mock("@/features/entry/SyncIssues", () => ({ SyncIssues: () => null }));
+jest.mock("@/ui/Sheet", () => require("../../../../test/native").sheetMock);
+jest.mock("@/ui/Button", () => require("../../../../test/native").buttonMock);
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 jest.mock("@/ui/Screen", () => ({
 	Screen: ({ children }: { children: unknown }) => children,
@@ -51,6 +54,18 @@ function Row() {
 	return useProtectionRow().row;
 }
 
+it("shows the confirm from the page's button, and nothing before it", async () => {
+	protectionRun.keepOnly(scope);
+	const tree = await mount(wrap(<ProtectionScreen />));
+	expect(protectionRun.get(scope)).toBeNull();
+	const turnOn = tree.root.findAll((n) => n.props.label === "Turn on")[0];
+	act(() => ((turnOn as TestNode).props.onPress as () => void)());
+	expect(protectionRun.get(scope)).toEqual({
+		phase: "confirm",
+		direction: "on",
+	});
+});
+
 it("offers only Turn on while protection is off", async () => {
 	const tree = await mount(wrap(<ProtectionScreen />));
 	expect(json(tree)).toContain("Turn on");
@@ -68,7 +83,7 @@ it("shows the state, sync, issues, export and turn off once protected", async ()
 		'"3"',
 		"Export your data",
 		"Not available while protected",
-		"Shared expenses and projects are visible",
+		"Projects, even ones only you are in, and shared expenses stay visible",
 	])
 		expect(json(tree)).toContain(words);
 });

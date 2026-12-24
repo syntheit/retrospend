@@ -15,10 +15,10 @@
 		"making": "Criando suas chaves",
 		"what": {
 			"title": "Ativar a proteção avançada",
-			"body": "Suas despesas, orçamentos e patrimônio são selados com uma chave que só seus dispositivos têm.",
+			"body": "Seus orçamentos, seu patrimônio e suas despesas fora de projetos são selados com uma chave que só seus dispositivos têm.",
 			"continue": "Continuar",
-			"shared": "Despesas e projetos compartilhados continuam visíveis para o servidor e para as pessoas neles.",
-			"backups": "Valores em backups antigos ficam por 30 dias.",
+			"shared": "Projetos, mesmo aqueles em que só você está, e despesas compartilhadas continuam visíveis para o servidor e para as pessoas neles.",
+			"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
 			"features": "Alguns recursos são desativados.",
 			"seeWhich": "Ver quais",
 			"unchanged": "Seus dados, números e acesso à conta.",
@@ -39,11 +39,11 @@
 			"body": "Digite sua senha.",
 			"continue": "Salvar chaves"
 		},
-		"notice": "Suas chaves estão prontas. Seus dados são selados quando a proteção avançada for ativada."
+		"notice": "Suas chaves estão prontas. Ao ativar, seus dados fora de projetos e despesas compartilhadas são selados."
 	},
 	"recoveryKey": {
 		"saveTitle": "Salve sua chave de recuperação",
-		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados, nem nós.",
+		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados selados, nem nós.",
 		"copy": "Copiar",
 		"copied": "Copiado",
 		"download": "Baixar",
@@ -142,9 +142,7 @@
 	},
 	"turnOn": {
 		"title": "Antes de ativar",
-		"deleted": "No final, a cópia legível do servidor é apagada.",
-		"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
-		"shared": "Despesas compartilhadas continuam visíveis para o servidor e para quem participa delas.",
+		"deleted": "No final, a cópia legível do servidor é apagada, exceto a de projetos e despesas compartilhadas.",
 		"web": "O app web mostra apenas um aviso.",
 		"key": "Sem sua senha, a chave de recuperação é o único caminho de volta.",
 		"confirm": "Ativar",
@@ -153,10 +151,9 @@
 	},
 	"turnOff": {
 		"title": "Desativar a proteção avançada",
-		"readable": "O servidor volta a guardar suas despesas, orçamentos e Patrimônio de forma legível.",
-		"key": "Sua chave de recuperação para de funcionar.",
+		"readable": "O servidor volta a guardar de forma legível seus orçamentos, seu patrimônio e suas despesas fora de projetos.",
 		"keptData": "Seus dados, valores e projetos compartilhados.",
-		"keptSignIn": "Sua senha e a verificação em duas etapas.",
+		"keptSignIn": "Sua senha, sua chave de recuperação e a verificação em duas etapas.",
 		"confirm": "Desativar",
 		"running": "Desativando a proteção",
 		"done": "A proteção avançada está desativada"
@@ -172,14 +169,17 @@
 		"keepOpen": "Mantenha o Retrospend aberto até terminar.",
 		"stop": "Parar",
 		"stopping": "Parando",
-		"stoppedOn": "Parado, a proteção continua desativada.",
-		"stoppedOff": "Parado, a proteção continua ativada."
+		"now": "Em andamento",
+		"stopped": "Parado.",
+		"protected": "A proteção está ativada.",
+		"unprotected": "A proteção está desativada.",
+		"unknown": "Não foi possível confirmar se a proteção está ativada."
 	},
 	"reason": {
 		"unsent_changes": "Algumas alterações ainda não chegaram ao servidor.",
 		"offline": "Você está sem conexão.",
 		"changed": "Seus dados mudaram durante o processo.",
-		"figures_differ": "Seus valores não bateram, então nada mudou.",
+		"figures_differ": "Seus valores não bateram.",
 		"no_recovery_key": "Salve uma chave de recuperação primeiro.",
 		"app_update": "Atualize o Retrospend para continuar.",
 		"failed": "Não foi possível concluir."
@@ -200,18 +200,19 @@
 		"issues": "Problemas de sincronização",
 		"export": "Exportar seus dados",
 		"exportFailed": "Não foi possível exportar.",
-		"shared": "Despesas e projetos compartilhados são visíveis para o servidor e para quem participa deles."
+		"exportTitle": "Exportar uma cópia legível?",
+		"exportBody": "Quem tiver o arquivo pode ler.",
+		"exportConfirm": "Exportar"
 	},
 	"locked": {
 		"reason": "Indisponível com proteção",
 		"title": "Indisponível enquanto protegido",
 		"import": "Importação CSV e com IA",
-		"rules": "Regras de receita",
 		"exports": "Exportações de projetos e pessoas",
 		"webhooks": "Webhooks",
 		"feedback": "Enviar feedback",
 		"invites": "Códigos de convite",
-		"categories": "Suas categorias em despesas compartilhadas",
+		"categories": "Suas categorias em projetos e despesas compartilhadas",
 		"categoriesValue": "Aparecem como Outros"
 	},
 	"issues": {

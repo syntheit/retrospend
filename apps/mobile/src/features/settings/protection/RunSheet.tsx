@@ -1,11 +1,10 @@
 import { asKeyFlowError, enableFailureFor } from "@retrospend/crypto/client";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { SheetBody } from "@/features/write/parts";
 import { keyHolderFor } from "@/protection/key-holder";
-import type { ProtectionLifecycle } from "@/protection/lifecycle-context";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { ChangeList } from "@/ui/ChangeList";
@@ -15,11 +14,12 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { StepError } from "./EnableSteps";
 import { RunSteps } from "./RunSteps";
-import { protectionRun, type Run } from "./run";
+import { protectionRun, type Run, targetOf } from "./run";
+import { useProtectionRun } from "./useProtectionRun";
 
 const line = (label: string) => ({ key: label, label, value: "" });
 
-/** The one action of each refusal: try the run again, make a key, or close. */
+/** The one action of each refusal once it is known what protection is: try the run again, make a key, or close. */
 const ACTION = {
 	unsent_changes: "retry",
 	offline: "retry",
@@ -30,6 +30,20 @@ const ACTION = {
 	failed: "retry",
 } as const;
 
+type Ended = Extract<Run, { phase: "done" }>;
+
+/**
+ * Try again goes on with the run, so it is the one action while nobody knows
+ * what protection is, and while the switch is made but the run did not end.
+ */
+function actionOf(end: Ended): "retry" | "key" | "close" {
+	if (end.ok) return "close";
+	const { protection, direction, stopped, reason } = end;
+	if (protection === "unknown" || protection === targetOf(direction))
+		return "retry";
+	return stopped ? "close" : ACTION[reason];
+}
+
 /** O1 asks for the password; opening the keys with it checks it. */
 function usePasswordCheck() {
 	const t = useTranslations("protection");
@@ -38,8 +52,11 @@ function usePasswordCheck() {
 	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	// Moves when the screen closes, so a check that ends later says nothing.
+	const asked = useRef(0);
 	async function check(): Promise<boolean> {
 		if (busy || !api || !baseUrl || !me) return false;
+		const mine = ++asked.current;
 		setBusy(true);
 		setError(null);
 		try {
@@ -47,33 +64,38 @@ function usePasswordCheck() {
 				password,
 				api.protection,
 			);
+			if (asked.current !== mine) return false;
 			setPassword("");
 			return true;
 		} catch (failure) {
-			setError(t(`errors.${enableFailureFor(asKeyFlowError(failure).code)}`));
+			if (asked.current === mine)
+				setError(t(`errors.${enableFailureFor(asKeyFlowError(failure).code)}`));
 			return false;
 		} finally {
-			setBusy(false);
+			if (asked.current === mine) setBusy(false);
 		}
 	}
 	const type = (text: string) => {
 		setPassword(text);
 		setError(null);
 	};
-	const clear = () => type("");
+	const clear = () => {
+		asked.current += 1;
+		type("");
+		setBusy(false);
+	};
 	return { password, type, clear, busy, error, check };
 }
 
 /**
  * Turning protection on or off: what will happen and one confirm, the
  * progress (it cannot be swiped away, only stopped before the switch), then
- * how it ended. Turning off ends in a toast with no Undo.
+ * how it ended and what the server says protection is. Turning off ends in a
+ * toast with no Undo.
  */
 export function RunSheet({
-	lifecycle,
 	onMakeKey,
 }: {
-	lifecycle: ProtectionLifecycle;
 	/** The way to a recovery key, for the refusal that asks for one. */
 	onMakeKey?: () => void;
 }) {
@@ -82,10 +104,10 @@ export function RunSheet({
 	const ts = useTranslations("mobile.signIn");
 	const { space } = useTheme();
 	const toast = useToast();
-	const run = useSyncExternalStore(protectionRun.subscribe, protectionRun.get);
+	const { run, deps } = useProtectionRun();
 	const pw = usePasswordCheck();
-	const offDone =
-		run?.phase === "done" && run.direction === "off" && run.result.ok;
+	const offDone = run?.phase === "done" && run.direction === "off" && run.ok;
+	useEffect(() => protectionRun.leave, []);
 	useEffect(() => {
 		if (!offDone) return;
 		toast.show({ message: t("turnOff.done") });
@@ -98,10 +120,13 @@ export function RunSheet({
 		pw.clear();
 		protectionRun.close();
 	};
-	const start = () => void protectionRun.start(lifecycle, run.direction);
-	const confirm = async () => {
-		if (on || (await pw.check())) start();
-	};
+
+	/** Why it ended, then what the server said protection is: never a guess. */
+	function endText(end: Ended): string {
+		if (end.ok) return t("turnOn.done");
+		const why = end.stopped ? t("run.stopped") : t(`reason.${end.reason}`);
+		return `${why} ${t(`run.${end.protection}`)}`;
+	}
 
 	function title(current: Run) {
 		if (current.phase === "running")
@@ -114,24 +139,14 @@ export function RunSheet({
 			return (
 				<RunSteps direction={current.direction} progress={current.progress} />
 			);
-		if (current.phase === "done") {
-			const { result } = current;
-			return (
-				<Text accessibilityRole="alert">
-					{result.ok
-						? t("turnOn.done")
-						: current.stopped
-							? t(on ? "run.stoppedOn" : "run.stoppedOff")
-							: t(`reason.${result.reason}`)}
-				</Text>
-			);
-		}
+		if (current.phase === "done")
+			return <Text accessibilityRole="alert">{endText(current)}</Text>;
 		return on ? (
 			<ChangeList
 				changes={[
 					line(t("turnOn.deleted")),
-					line(t("turnOn.backups")),
-					line(t("turnOn.shared")),
+					line(t("enable.what.backups")),
+					line(t("enable.what.shared")),
 					line(t("turnOn.web")),
 					line(t("turnOn.key")),
 				]}
@@ -140,7 +155,7 @@ export function RunSheet({
 		) : (
 			<View style={{ gap: space[4] }}>
 				<ChangeList
-					changes={[line(t("turnOff.readable")), line(t("turnOff.key"))]}
+					changes={[line(t("turnOff.readable"))]}
 					holds={[line(t("turnOff.keptData")), line(t("turnOff.keptSignIn"))]}
 					status="ready"
 				/>
@@ -166,7 +181,9 @@ export function RunSheet({
 						busy={pw.busy}
 						disabled={pw.busy || (!on && pw.password === "")}
 						label={on ? t("turnOn.confirm") : t("turnOff.confirm")}
-						onPress={() => void confirm()}
+						onPress={() => {
+							if (deps) void protectionRun.confirm(current, deps, pw.check);
+						}}
 						variant={on ? "filled" : "danger"}
 					/>
 				</>
@@ -180,11 +197,17 @@ export function RunSheet({
 					variant="outlined"
 				/>
 			);
-		const { result } = current;
-		const action =
-			result.ok || current.stopped ? "close" : ACTION[result.reason];
+		const action = actionOf(current);
 		if (action === "retry")
-			return <Button label={tc("retry")} onPress={start} variant="filled" />;
+			return (
+				<Button
+					label={tc("retry")}
+					onPress={() => {
+						if (deps) void protectionRun.retry(current, deps);
+					}}
+					variant="filled"
+				/>
+			);
 		if (action === "key" && onMakeKey)
 			return (
 				<Button
@@ -198,7 +221,7 @@ export function RunSheet({
 			);
 		return (
 			<Button
-				label={result.ok ? tc("done") : tc("close")}
+				label={current.ok ? tc("done") : tc("close")}
 				onPress={close}
 				variant="filled"
 			/>

@@ -1,29 +1,34 @@
 import { router } from "expo-router";
 import { useEffect } from "react";
 import { useTranslations } from "use-intl";
-import { useLifecycle } from "@/protection/lifecycle-context";
 import { showAlert } from "@/ui/alert";
 import { protectionRun } from "./run";
+import { useProtectionRun } from "./useProtectionRun";
 
-/** On opening the app with a turn-on or turn-off left unfinished, offers to continue it. */
+/**
+ * On opening the app with a turn-on or turn-off left unfinished, offers to
+ * continue it on the protection page. Turning off asks for the password there,
+ * as the first time.
+ */
 export function ResumeProtection() {
 	const t = useTranslations("protection.resume");
-	const lifecycle = useLifecycle();
+	const { scope, deps } = useProtectionRun();
 	useEffect(() => {
-		if (!lifecycle) return;
+		if (!deps) return;
 		let gone = false;
-		lifecycle
+		deps.lifecycle
 			.resumable()
 			.then((direction) => {
-				if (gone || !direction || protectionRun.get()?.phase === "running")
+				if (gone || !direction || protectionRun.get(scope)?.phase === "running")
 					return;
 				showAlert(t(direction), undefined, [
 					{ text: t("later"), style: "cancel" },
 					{
 						text: t("continue"),
 						onPress: () => {
-							router.push("/settings/protection" as never);
-							void protectionRun.start(lifecycle, direction);
+							// Refused when someone else signed in under the question.
+							if (protectionRun.resume(scope, direction, deps))
+								router.push("/settings/protection" as never);
 						},
 					},
 				]);
@@ -33,6 +38,6 @@ export function ResumeProtection() {
 		return () => {
 			gone = true;
 		};
-	}, [lifecycle, t]);
+	}, [scope, deps, t]);
 	return null;
 }

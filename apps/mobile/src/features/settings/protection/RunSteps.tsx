@@ -1,4 +1,5 @@
-import { View } from "react-native";
+import { useEffect } from "react";
+import { AccessibilityInfo, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 import type { Progress, TurnOnStep } from "@/protection/lifecycle-context";
 import { useTheme } from "@/theme";
@@ -26,6 +27,7 @@ export function RunSteps({
 	progress: Progress | null;
 }) {
 	const t = useTranslations("protection.run");
+	const done = useTranslations("protection.methods")("done");
 	const format = useFormatter();
 	const { color, size, space } = useTheme();
 	const at = progress ? ROW[progress.step] : 0;
@@ -36,11 +38,29 @@ export function RunSteps({
 		t("verifying"),
 		on ? t("switchingOn") : t("switchingOff"),
 	];
+	const current = names[at];
+	// The step is announced as it starts, its counts are not.
+	useEffect(() => {
+		if (current) AccessibilityInfo.announceForAccessibility(current);
+	}, [current]);
+	const count =
+		progress && progress.total > 0
+			? t("count", {
+					done: format.number(progress.done),
+					total: format.number(progress.total),
+				})
+			: undefined;
+	/** The mark and the spinner in words. */
+	const spoken = (name: string, i: number) =>
+		(i < at ? [name, done] : i === at ? [name, t("now"), count] : [name])
+			.filter(Boolean)
+			.join(", ");
 	return (
 		<View style={{ gap: space[3] }}>
 			<ListGroup>
 				{names.map((name, i) => (
 					<ListRow
+						accessibilityLabel={spoken(name, i)}
 						end={
 							i < at ? (
 								<Glyph
@@ -53,21 +73,12 @@ export function RunSteps({
 							) : undefined
 						}
 						key={name}
-						sub={
-							i === at && progress && progress.total > 0
-								? t("count", {
-										done: format.number(progress.done),
-										total: format.number(progress.total),
-									})
-								: undefined
-						}
+						sub={i === at ? count : undefined}
 						title={name}
 					/>
 				))}
 			</ListGroup>
-			<Text accessibilityLiveRegion="polite" tone="fg2">
-				{t("keepOpen")}
-			</Text>
+			<Text tone="fg2">{t("keepOpen")}</Text>
 		</View>
 	);
 }

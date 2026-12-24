@@ -15,10 +15,10 @@
 		"making": "Deine Schlüssel werden erstellt",
 		"what": {
 			"title": "Erweiterten Schutz einschalten",
-			"body": "Deine Ausgaben, Budgets und dein Vermögen werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
+			"body": "Deine Budgets, dein Vermögen und deine Ausgaben außerhalb von Projekten werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
 			"continue": "Weiter",
-			"shared": "Gemeinsame Ausgaben und Projekte bleiben für den Server und die Beteiligten sichtbar.",
-			"backups": "Beträge in älteren Backups bleiben 30 Tage erhalten.",
+			"shared": "Projekte, auch solche nur mit dir, und geteilte Ausgaben bleiben für den Server und die Beteiligten sichtbar.",
+			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
 			"features": "Einige Funktionen werden ausgeschaltet.",
 			"seeWhich": "Welche das sind",
 			"unchanged": "Deine Daten, Zahlen und die Anmeldung.",
@@ -39,11 +39,11 @@
 			"body": "Gib dein Passwort ein.",
 			"continue": "Schlüssel speichern"
 		},
-		"notice": "Deine Schlüssel sind bereit. Deine Daten werden versiegelt, sobald der erweiterte Schutz eingeschaltet ist."
+		"notice": "Deine Schlüssel sind bereit. Beim Einschalten werden deine Daten außerhalb von Projekten und geteilten Ausgaben versiegelt."
 	},
 	"recoveryKey": {
 		"saveTitle": "Wiederherstellungsschlüssel speichern",
-		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine Daten öffnen, auch wir nicht.",
+		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine versiegelten Daten öffnen, auch wir nicht.",
 		"copy": "Kopieren",
 		"copied": "Kopiert",
 		"download": "Herunterladen",
@@ -142,9 +142,7 @@
 	},
 	"turnOn": {
 		"title": "Bevor du ihn einschaltest",
-		"deleted": "Am Ende wird die lesbare Kopie auf dem Server gelöscht.",
-		"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
-		"shared": "Geteilte Kosten bleiben für den Server und die Beteiligten sichtbar.",
+		"deleted": "Am Ende wird die lesbare Kopie auf dem Server gelöscht, außer bei Projekten und geteilten Ausgaben.",
 		"web": "Die Web-App zeigt nur einen Hinweis.",
 		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
 		"confirm": "Einschalten",
@@ -153,10 +151,9 @@
 	},
 	"turnOff": {
 		"title": "Erweiterten Schutz ausschalten",
-		"readable": "Der Server speichert Ausgaben, Budgets und Vermögen wieder lesbar.",
-		"key": "Dein Wiederherstellungsschlüssel funktioniert nicht mehr.",
+		"readable": "Der Server speichert deine Budgets, dein Vermögen und deine Ausgaben außerhalb von Projekten wieder lesbar.",
 		"keptData": "Deine Daten, Zahlen und geteilten Projekte.",
-		"keptSignIn": "Dein Passwort und die Zwei-Faktor-Anmeldung.",
+		"keptSignIn": "Dein Passwort, dein Wiederherstellungsschlüssel und die Zwei-Faktor-Anmeldung.",
 		"confirm": "Ausschalten",
 		"running": "Der Schutz wird ausgeschaltet",
 		"done": "Der erweiterte Schutz ist ausgeschaltet"
@@ -172,14 +169,17 @@
 		"keepOpen": "Lass Retrospend geöffnet, bis alles fertig ist.",
 		"stop": "Anhalten",
 		"stopping": "Wird angehalten",
-		"stoppedOn": "Angehalten, der Schutz ist weiterhin aus.",
-		"stoppedOff": "Angehalten, der Schutz ist weiterhin ein."
+		"now": "Läuft",
+		"stopped": "Angehalten.",
+		"protected": "Der Schutz ist an.",
+		"unprotected": "Der Schutz ist aus.",
+		"unknown": "Wir konnten nicht bestätigen, ob der Schutz an ist."
 	},
 	"reason": {
 		"unsent_changes": "Einige Änderungen sind noch nicht beim Server angekommen.",
 		"offline": "Du bist offline.",
 		"changed": "Deine Daten haben sich währenddessen geändert.",
-		"figures_differ": "Deine Zahlen stimmten nicht überein, daher wurde nichts geändert.",
+		"figures_differ": "Deine Zahlen stimmten nicht überein.",
 		"no_recovery_key": "Speichere zuerst einen Wiederherstellungsschlüssel.",
 		"app_update": "Aktualisiere Retrospend, um fortzufahren.",
 		"failed": "Konnte nicht abgeschlossen werden."
@@ -200,18 +200,19 @@
 		"issues": "Synchronisierungsprobleme",
 		"export": "Daten exportieren",
 		"exportFailed": "Export fehlgeschlagen.",
-		"shared": "Geteilte Ausgaben und Projekte sind für den Server und die Beteiligten sichtbar."
+		"exportTitle": "Lesbare Kopie exportieren?",
+		"exportBody": "Wer die Datei hat, kann sie lesen.",
+		"exportConfirm": "Exportieren"
 	},
 	"locked": {
-		"reason": "Bei Schutz aus",
+		"reason": "Aus, solange der Schutz an ist",
 		"title": "Mit Schutz nicht verfügbar",
 		"import": "CSV- und KI-Import",
-		"rules": "Einnahmenregeln",
 		"exports": "Projekt- und Personenexporte",
 		"webhooks": "Webhooks",
 		"feedback": "Feedback senden",
 		"invites": "Einladungscodes",
-		"categories": "Deine Kategorien in geteilten Ausgaben",
+		"categories": "Deine Kategorien in Projekten und geteilten Ausgaben",
 		"categoriesValue": "Als Sonstiges angezeigt"
 	},
 	"issues": {

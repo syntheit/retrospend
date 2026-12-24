@@ -1,15 +1,20 @@
-import type {
-	ProtectionLifecycle,
-	TurnResult,
-} from "@/protection/lifecycle-context";
+import { AccessibilityInfo } from "react-native";
 import {
 	act,
 	flush,
 	mount,
-	type TestNode,
 	type Tree,
+	type,
+	words,
 	world,
 } from "../../../../test/harness";
+import { accountScope } from "@/data/scope";
+import {
+	type ProtectionLifecycle,
+	ProtectionLifecycleContext,
+	type TurnResult,
+} from "@/protection/lifecycle-context";
+import { protectionState } from "@/protection/state";
 import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
 
@@ -17,6 +22,16 @@ jest.mock("@/ui/Sheet", () => require("../../../../test/native").sheetMock);
 jest.mock("@/ui/Button", () => require("../../../../test/native").buttonMock);
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 jest.mock("@/ui/LoadingIndicator", () => ({ LoadingIndicator: () => null }));
+jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
+const mockItems = new Map<string, string>();
+jest.mock("@/lib/secure-store", () => ({
+	secureStore: {
+		getItemAsync: async (k: string) => mockItems.get(k) ?? null,
+		setItemAsync: async (k: string, v: string) => {
+			mockItems.set(k, v);
+		},
+	},
+}));
 const mockUnlock = jest.fn();
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ unlock: mockUnlock }),
@@ -27,20 +42,37 @@ const turnOn = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
 const turnOff = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
 const lifecycle = { turnOn, turnOff } as unknown as ProtectionLifecycle;
 const onMakeKey = jest.fn();
+/** What GET /me says of the account when the screen reads it back. */
+const readMe = jest.fn();
+const says = (protection: "ON" | "OFF") =>
+	readMe.mockResolvedValue({ id: world.me.id, protection });
+
+const UNKNOWN = "We couldn't confirm whether protection is on.";
+let accounts = 0;
+let scope: string;
 
 beforeEach(() => {
-	protectionRun.close();
-	for (const fn of [turnOn, turnOff, mockUnlock, onMakeKey]) fn.mockReset();
+	for (const fn of [turnOn, turnOff, mockUnlock, onMakeKey, readMe])
+		fn.mockReset();
 	mockUnlock.mockResolvedValue(undefined);
-	world.api = { protection: {} } as never;
+	// Each test is an account of its own: what the phone learned of one stays.
+	world.me.id = `me${++accounts}`;
+	says("OFF");
+	scope = accountScope("https://example.test", world.me.id);
+	protectionRun.keepOnly(scope);
+	world.api = { protection: {}, platform: { me: readMe } } as never;
 });
 
-const open = async (direction: "on" | "off") => {
-	protectionRun.show(direction);
-	return mount(<RunSheet lifecycle={lifecycle} onMakeKey={onMakeKey} />);
+const sheet = () =>
+	mount(
+		<ProtectionLifecycleContext.Provider value={lifecycle}>
+			<RunSheet onMakeKey={onMakeKey} />
+		</ProtectionLifecycleContext.Provider>,
+	);
+const open = (direction: "on" | "off") => {
+	protectionRun.show(scope, direction);
+	return sheet();
 };
-const shown = (tree: Tree) =>
-	JSON.stringify((tree as never as { toJSON(): unknown }).toJSON());
 const button = (tree: Tree, label: string) =>
 	tree.root.findAll(
 		(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
@@ -53,47 +85,190 @@ const press = async (tree: Tree, label: string) => {
 	await act(async () => onPress());
 };
 
+/** A turn the test drives: what it reports, when it ends, and its signal. */
+function held(turn: typeof turnOn) {
+	const run = {} as {
+		report: Parameters<Turn>[0];
+		signal: AbortSignal;
+		finish: (r: TurnResult) => void;
+		fail: (e: Error) => void;
+	};
+	turn.mockImplementation((onProgress, signal) => {
+		run.report = onProgress;
+		run.signal = signal;
+		return new Promise((resolve, reject) => {
+			run.finish = resolve;
+			run.fail = reject;
+		});
+	});
+	return run;
+}
+const step = (name: Parameters<Parameters<Turn>[0]>[0]["step"]) => ({
+	step: name,
+	done: 0,
+	total: 0,
+});
+
 it("P42: the deletion and backup wording is shown, and nothing starts before the confirm", async () => {
 	turnOn.mockResolvedValue({ ok: true });
 	const tree = await open("on");
 	for (const line of [
-		"At the end, the server's readable copy is deleted.",
+		"At the end, the server's readable copy is deleted, except for projects and shared expenses.",
 		"Older server backups keep a copy until they expire, 30 days by default.",
-		"Shared costs stay visible to the server and the people in them.",
+		"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
 		"The web app shows only a notice.",
 		"Without your password, your recovery key is the only way back.",
 	])
-		expect(shown(tree)).toContain(line);
+		expect(words(tree)).toContain(line);
 	expect(turnOn).not.toHaveBeenCalled();
 	await press(tree, "Turn on");
 	expect(turnOn).toHaveBeenCalledTimes(1);
-	expect(shown(tree)).toContain("Advanced protection is on");
+	expect(words(tree)).toContain("Advanced protection is on");
+});
+
+it("says turning off keeps the password and the recovery key", async () => {
+	const text = words(await open("off"));
+	expect(text).toContain("Your password, recovery key and two-factor.");
+	expect(text).not.toContain("stops working");
 });
 
 it("names the step, and stops until the switch begins", async () => {
-	let finish!: (r: TurnResult) => void;
-	let report!: Parameters<Turn>[0];
-	let signal!: AbortSignal;
-	turnOn.mockImplementation((onProgress, s) => {
-		report = onProgress;
-		signal = s;
-		return new Promise((resolve) => {
-			finish = resolve;
-		});
-	});
+	const run = held(turnOn);
 	const tree = await open("on");
 	await press(tree, "Turn on");
-	await act(async () => report({ step: "sealing", done: 6840, total: 12480 }));
-	expect(shown(tree)).toContain("6,840 of 12,480");
-	await act(async () => report({ step: "finishing", done: 0, total: 0 }));
+	await act(async () =>
+		run.report({ step: "sealing", done: 6840, total: 12480 }),
+	);
+	expect(words(tree)).toContain("6,840 of 12,480");
+	await act(async () => run.report(step("finishing")));
 	expect(button(tree, "Stop")).toBeUndefined();
 	protectionRun.stop();
-	expect(signal.aborted).toBe(false);
-	await act(async () => report({ step: "verifying", done: 0, total: 0 }));
+	expect(run.signal.aborted).toBe(false);
+	await act(async () => run.report(step("verifying")));
 	await press(tree, "Stop");
-	expect(signal.aborted).toBe(true);
-	await act(async () => finish({ ok: false, reason: "failed" }));
-	expect(shown(tree)).toContain("Stopped, and protection is still off.");
+	expect(run.signal.aborted).toBe(true);
+});
+
+it("says each step's state in words, and announces the step and not the constant line", async () => {
+	const said = jest
+		.spyOn(AccessibilityInfo, "announceForAccessibility")
+		.mockClear();
+	const run = held(turnOn);
+	const tree = await open("on");
+	await press(tree, "Turn on");
+	await act(async () => run.report({ step: "sealing", done: 1, total: 2 }));
+	await act(async () => run.report({ step: "sealing", done: 2, total: 2 }));
+	const labels = tree.root
+		.findAll((n) => typeof n.type === "string" && !!n.props.accessibilityLabel)
+		.map((n) => n.props.accessibilityLabel);
+	expect(labels).toEqual(
+		expect.arrayContaining([
+			"Reading your data, Done",
+			"Sealing records, In progress, 2 of 2",
+			"Checking your figures",
+		]),
+	);
+	expect(said.mock.calls).toEqual([["Reading your data"], ["Sealing records"]]);
+	expect(
+		tree.root.findAll((n) => n.props.accessibilityLiveRegion !== undefined),
+	).toHaveLength(0);
+	said.mockRestore();
+});
+
+describe("how a run ended", () => {
+	/** Stop is pressed while checking, then the run goes on to `last` and ends. */
+	async function stopped(
+		direction: "on" | "off",
+		last: "verifying" | "finishing",
+		end: (run: ReturnType<typeof held>) => void,
+	) {
+		const run = held(direction === "on" ? turnOn : turnOff);
+		const tree = await open(direction);
+		if (direction === "off") type(tree, "Password", "right horse");
+		await press(tree, direction === "on" ? "Turn on" : "Turn off");
+		await act(async () => run.report(step("verifying")));
+		await press(tree, "Stop");
+		if (last === "finishing")
+			await act(async () => run.report(step("finishing")));
+		await act(async () => end(run));
+		await flush();
+		return tree;
+	}
+	const failed = (run: ReturnType<typeof held>) =>
+		run.finish({ ok: false, reason: "failed" });
+
+	it("says what the server answered after a stop before the switch, and closes", async () => {
+		const tree = await stopped("on", "verifying", failed);
+		expect(words(tree)).toContain("Stopped. Protection is off.");
+		expect(button(tree, "Close")).toBeDefined();
+	});
+
+	it.each([
+		["the answer that never came", () => readMe.mockRejectedValue(new Error())],
+		[
+			"an answer for another account",
+			() => {
+				readMe.mockResolvedValue({ id: "someone", protection: "OFF" });
+			},
+		],
+	])(
+		"does not know after a stop with %s, and offers Try again",
+		async (_, no) => {
+			no();
+			for (const direction of ["on", "off"] as const) {
+				const tree = await stopped(direction, "verifying", failed);
+				expect(words(tree)).toContain(`Stopped. ${UNKNOWN}`);
+				expect(button(tree, "Close")).toBeUndefined();
+				await press(tree, "Try again");
+				expect(direction === "on" ? turnOn : turnOff).toHaveBeenCalledTimes(2);
+				act(() => protectionRun.drop());
+			}
+		},
+	);
+
+	it("does not take the old state for an answer once the switch was sent and its answer lost", async () => {
+		for (const end of [
+			failed,
+			(run: ReturnType<typeof held>) => run.fail(new Error("lost")),
+			(run: ReturnType<typeof held>) =>
+				run.finish({ ok: false, reason: "offline" }),
+		]) {
+			const tree = await stopped("on", "finishing", end);
+			expect(words(tree)).toContain(`Stopped. ${UNKNOWN}`);
+			expect(button(tree, "Try again")).toBeDefined();
+			act(() => protectionRun.drop());
+		}
+	});
+
+	it("says protection is on when the switch went through and its answer was lost", async () => {
+		says("ON");
+		const tree = await stopped("on", "finishing", failed);
+		expect(words(tree)).toContain("Stopped. Protection is on.");
+		// The run has not ended on this phone: it goes on.
+		expect(button(tree, "Try again")).toBeDefined();
+	});
+
+	it("does not say off when the server says OFF and the phone knows ON", async () => {
+		await protectionState.learn(scope, { protection: "ON" });
+		const tree = await stopped("off", "verifying", failed);
+		expect(words(tree)).toContain(`Stopped. ${UNKNOWN}`);
+	});
+
+	it("says it is on when it finished in spite of a stop", async () => {
+		const tree = await stopped("on", "finishing", (run) =>
+			run.finish({ ok: true }),
+		);
+		expect(words(tree)).toContain("Advanced protection is on");
+		expect(readMe).not.toHaveBeenCalled();
+	});
+
+	it("does not know after an exception without an answer", async () => {
+		readMe.mockRejectedValue(new Error("offline"));
+		turnOn.mockRejectedValue(new Error("boom"));
+		const tree = await open("on");
+		await press(tree, "Turn on");
+		expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
+	});
 });
 
 it.each([
@@ -104,44 +279,113 @@ it.each([
 	],
 	["offline", "You're offline.", "Try again"],
 	["changed", "Your data changed while this ran.", "Try again"],
-	[
-		"figures_differ",
-		"Your figures did not match, so nothing changed.",
-		"Try again",
-	],
+	["figures_differ", "Your figures did not match.", "Try again"],
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
 	["app_update", "Update Retrospend to continue.", "Close"],
 	["failed", "Couldn't finish.", "Try again"],
 ] as const)(
 	"says why it stopped for %s, with one action",
-	async (reason, words, action) => {
+	async (reason, why, action) => {
 		turnOn.mockResolvedValue({ ok: false, reason });
 		const tree = await open("on");
 		await press(tree, "Turn on");
-		expect(shown(tree)).toContain(words);
+		expect(words(tree)).toContain(`${why} Protection is off.`);
 		expect(button(tree, action)).toBeDefined();
 	},
 );
 
-it("turns off only after the password opens the keys, and ends in a toast with no Undo", async () => {
-	turnOff.mockResolvedValue({ ok: true });
-	mockUnlock.mockRejectedValueOnce(new Error("wrong"));
-	const tree = await open("off");
-	const type = async (text: string) => {
-		const field = tree.root.findAll((n) => "onChangeText" in n.props)[0];
-		await act(async () =>
-			((field as TestNode).props.onChangeText as (t: string) => void)(text),
-		);
-	};
-	await type("wrong horse");
-	await press(tree, "Turn off");
-	expect(turnOff).not.toHaveBeenCalled();
-	await type("right horse");
-	await press(tree, "Turn off");
-	await flush();
-	expect(turnOff).toHaveBeenCalledTimes(1);
-	expect(world.toast.show).toHaveBeenCalledWith({
-		message: "Advanced protection is off",
+describe("turning off", () => {
+	it("starts only after the password opens the keys, and ends in a toast with no Undo", async () => {
+		turnOff.mockResolvedValue({ ok: true });
+		mockUnlock.mockRejectedValueOnce(new Error("wrong"));
+		const tree = await open("off");
+		type(tree, "Password", "wrong horse");
+		await press(tree, "Turn off");
+		expect(turnOff).not.toHaveBeenCalled();
+		type(tree, "Password", "right horse");
+		await press(tree, "Turn off");
+		await flush();
+		expect(turnOff).toHaveBeenCalledTimes(1);
+		expect(world.toast.show).toHaveBeenCalledWith({
+			message: "Advanced protection is off",
+		});
+		expect(protectionRun.get(scope)).toBeNull();
 	});
-	expect(protectionRun.get()).toBeNull();
+
+	/** The keys are opening when `leave` happens, and open after it. */
+	async function openingWhile(leave: (tree: Tree) => Promise<void> | void) {
+		turnOff.mockResolvedValue({ ok: true });
+		let opened!: () => void;
+		mockUnlock.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				opened = resolve;
+			}),
+		);
+		const tree = await open("off");
+		type(tree, "Password", "right horse");
+		await press(tree, "Turn off");
+		await leave(tree);
+		await act(async () => opened());
+		await flush();
+	}
+
+	it("starts nothing when Cancel is pressed while the keys are opening", async () => {
+		await openingWhile((tree) => press(tree, "Cancel"));
+		expect(turnOff).not.toHaveBeenCalled();
+	});
+
+	it("starts nothing when Cancel is pressed and the screen is opened again", async () => {
+		await openingWhile(async (tree) => {
+			await press(tree, "Cancel");
+			await act(async () => {
+				protectionRun.show(scope, "off");
+			});
+		});
+		expect(turnOff).not.toHaveBeenCalled();
+	});
+
+	it("starts nothing when the screen is gone while the keys are opening", async () => {
+		await openingWhile((tree) => act(async () => tree.unmount()));
+		expect(turnOff).not.toHaveBeenCalled();
+		expect(protectionRun.get(scope)).toBeNull();
+	});
+
+	it("starts nothing when the account changed while the keys were opening", async () => {
+		await openingWhile(() => act(async () => protectionRun.keepOnly("other")));
+		expect(turnOff).not.toHaveBeenCalled();
+	});
+});
+
+describe("whose run it is", () => {
+	it("is aborted and forgotten when another account signs in, and its end lands nowhere", async () => {
+		const run = held(turnOn);
+		const tree = await open("on");
+		await press(tree, "Turn on");
+		await act(async () => protectionRun.keepOnly("other"));
+		expect(run.signal.aborted).toBe(true);
+		expect(protectionRun.get("other")).toBeNull();
+		await act(async () => {
+			run.report(step("finishing"));
+			run.finish({ ok: true });
+		});
+		expect(protectionRun.get("other")).toBeNull();
+		expect(readMe).not.toHaveBeenCalled();
+	});
+
+	it("is not shown to, or started for, an account that is not signed in", () => {
+		protectionRun.show(scope, "on");
+		expect(protectionRun.get("other")).toBeNull();
+		expect(protectionRun.show("other", "on")).toBe(false);
+		expect(protectionRun.show(null, "on")).toBe(false);
+	});
+
+	it("goes on when the screen is left", async () => {
+		const run = held(turnOn);
+		const tree = await open("on");
+		await press(tree, "Turn on");
+		await act(async () => tree.unmount());
+		expect(run.signal.aborted).toBe(false);
+		await act(async () => run.finish({ ok: true }));
+		expect(words(await sheet())).toContain("Advanced protection is on");
+	});
 });

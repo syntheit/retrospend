@@ -17,6 +17,7 @@ import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
 import { useNewKey } from "./useNewKey";
 import { useProtectedExport } from "./useProtectedExport";
+import { useProtectionRun } from "./useProtectionRun";
 
 /** The phone's sync status, read again whenever the lifecycle says it changed. */
 function useSyncStatus(lifecycle: ProtectionLifecycle) {
@@ -59,7 +60,7 @@ function OnRows({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 			{exporter ? (
 				<ListRow
 					end={exporter.busy ? <LoadingIndicator size={space[6]} /> : undefined}
-					onPress={exporter.busy ? undefined : () => void exporter.run()}
+					onPress={exporter.busy ? undefined : exporter.run}
 					title={t("export")}
 				/>
 			) : null}
@@ -71,6 +72,7 @@ function OnRows({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 export function ProtectionScreen() {
 	const t = useTranslations("protection");
 	const lifecycle = useLifecycle();
+	const { scope } = useProtectionRun();
 	const on = useProtected();
 	const newKey = useNewKey();
 	// Without the wiring there is nothing to do here: fails closed.
@@ -84,7 +86,7 @@ export function ProtectionScreen() {
 							end={
 								<TextAction
 									label={on ? t("turnOff.confirm") : t("turnOn.confirm")}
-									onPress={() => protectionRun.show(on ? "off" : "on")}
+									onPress={() => protectionRun.show(scope, on ? "off" : "on")}
 									tone={on ? "danger" : "brand"}
 								/>
 							}
@@ -104,7 +106,7 @@ export function ProtectionScreen() {
 						) : null}
 						{on ? <OnRows lifecycle={lifecycle} /> : null}
 					</ListGroup>
-					<GroupNote>{t("page.shared")}</GroupNote>
+					<GroupNote>{t("enable.what.shared")}</GroupNote>
 				</Block>
 				{on ? (
 					<>
@@ -115,7 +117,7 @@ export function ProtectionScreen() {
 					</>
 				) : null}
 			</SettingsPage>
-			<RunSheet lifecycle={lifecycle} onMakeKey={newKey.open} />
+			<RunSheet onMakeKey={newKey.open} />
 			{newKey.sheet}
 		</>
 	);

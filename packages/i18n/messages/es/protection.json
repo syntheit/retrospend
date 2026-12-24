@@ -15,10 +15,10 @@
 		"making": "Creando tus claves",
 		"what": {
 			"title": "Activar la protección avanzada",
-			"body": "Tus gastos, presupuestos y patrimonio se sellan con una clave que solo tienen tus dispositivos.",
+			"body": "Tus presupuestos, tu patrimonio y tus gastos fuera de proyectos se sellan con una clave que solo tienen tus dispositivos.",
 			"continue": "Continuar",
-			"shared": "Los gastos y proyectos compartidos siguen visibles para el servidor y para las personas que participan.",
-			"backups": "Los importes en copias de seguridad anteriores se conservan 30 días.",
+			"shared": "Los proyectos, incluso aquellos en los que solo estás tú, y los gastos compartidos siguen visibles para el servidor y para las personas que participan.",
+			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
 			"features": "Algunas funciones se desactivan.",
 			"seeWhich": "Ver cuáles",
 			"unchanged": "Tus datos, cifras e inicio de sesión.",
@@ -39,11 +39,11 @@
 			"body": "Escribe tu contraseña.",
 			"continue": "Guardar claves"
 		},
-		"notice": "Tus claves están listas. Tus datos se sellan cuando se activa la protección avanzada."
+		"notice": "Tus claves están listas. Al activarla se sellan tus datos fuera de proyectos y gastos compartidos."
 	},
 	"recoveryKey": {
 		"saveTitle": "Guarda tu clave de recuperación",
-		"saveBody": "Sin esta clave ni tu contraseña, nadie puede abrir tus datos, ni siquiera nosotros.",
+		"saveBody": "Sin esta clave ni tu contraseña, nadie puede abrir tus datos sellados, ni siquiera nosotros.",
 		"copy": "Copiar",
 		"copied": "Copiado",
 		"download": "Descargar",
@@ -142,9 +142,7 @@
 	},
 	"turnOn": {
 		"title": "Antes de activarla",
-		"deleted": "Al final se borra la copia legible del servidor.",
-		"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
-		"shared": "Los gastos compartidos siguen visibles para el servidor y las personas que participan.",
+		"deleted": "Al final se borra la copia legible del servidor, excepto la de proyectos y gastos compartidos.",
 		"web": "La aplicación web solo muestra un aviso.",
 		"key": "Sin tu contraseña, la clave de recuperación es la única forma de volver a entrar.",
 		"confirm": "Activar",
@@ -153,10 +151,9 @@
 	},
 	"turnOff": {
 		"title": "Desactivar la protección avanzada",
-		"readable": "El servidor vuelve a guardar tus gastos, presupuestos y Patrimonio de forma legible.",
-		"key": "Tu clave de recuperación deja de funcionar.",
+		"readable": "El servidor vuelve a guardar de forma legible tus presupuestos, tu patrimonio y tus gastos fuera de proyectos.",
 		"keptData": "Tus datos, cifras y proyectos compartidos.",
-		"keptSignIn": "Tu contraseña y la verificación en dos pasos.",
+		"keptSignIn": "Tu contraseña, tu clave de recuperación y la verificación en dos pasos.",
 		"confirm": "Desactivar",
 		"running": "Desactivando la protección",
 		"done": "La protección avanzada está desactivada"
@@ -172,14 +169,17 @@
 		"keepOpen": "Deja Retrospend abierto hasta que termine.",
 		"stop": "Detener",
 		"stopping": "Deteniendo",
-		"stoppedOn": "Detenido, la protección sigue desactivada.",
-		"stoppedOff": "Detenido, la protección sigue activada."
+		"now": "En curso",
+		"stopped": "Detenido.",
+		"protected": "La protección está activada.",
+		"unprotected": "La protección está desactivada.",
+		"unknown": "No pudimos confirmar si la protección está activada."
 	},
 	"reason": {
 		"unsent_changes": "Algunos cambios aún no llegaron al servidor.",
 		"offline": "No tienes conexión.",
 		"changed": "Tus datos cambiaron durante el proceso.",
-		"figures_differ": "Tus cifras no coincidieron, así que no cambió nada.",
+		"figures_differ": "Tus cifras no coincidieron.",
 		"no_recovery_key": "Primero guarda una clave de recuperación.",
 		"app_update": "Actualiza Retrospend para continuar.",
 		"failed": "No se pudo terminar."
@@ -200,18 +200,19 @@
 		"issues": "Problemas de sincronización",
 		"export": "Exportar tus datos",
 		"exportFailed": "No se pudo exportar.",
-		"shared": "Los gastos y proyectos compartidos son visibles para el servidor y para las personas que participan."
+		"exportTitle": "¿Exportar una copia legible?",
+		"exportBody": "Cualquiera que tenga el archivo puede leerlo.",
+		"exportConfirm": "Exportar"
 	},
 	"locked": {
 		"reason": "No disponible con protección",
 		"title": "No disponible mientras está protegido",
 		"import": "Importación CSV y con IA",
-		"rules": "Reglas de ingresos",
 		"exports": "Exportaciones de proyectos y personas",
 		"webhooks": "Webhooks",
 		"feedback": "Enviar comentarios",
 		"invites": "Códigos de invitación",
-		"categories": "Tus categorías en gastos compartidos",
+		"categories": "Tus categorías en proyectos y gastos compartidos",
 		"categoriesValue": "Se muestran como Otros"
 	},
 	"issues": {

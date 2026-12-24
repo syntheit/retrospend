@@ -16,15 +16,6 @@ interface TestNode {
 	findAll(match: (node: TestNode) => boolean): TestNode[];
 }
 
-// The contract's runtime is ESM, so the sheet gets the real password rules
-// file (it imports nothing) in its place.
-jest.mock("@retrospend/api-contract", () => ({
-	...jest.requireActual(
-		"../../../../../../packages/api-contract/src/account/password-rules",
-	),
-	TWO_FACTOR_CODE_LENGTH: require("../../../../test/twoFactorCodeLength")
-		.contractCodeLength,
-}));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 const mockToast = { show: jest.fn(), dismiss: jest.fn() };
 jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
@@ -262,9 +253,9 @@ describe("EnableSheet, what changes", () => {
 		expect(s.texts()).toEqual(
 			expect.arrayContaining([
 				"What this changes",
-				"Your expenses, budgets and Wealth are sealed with a key only your devices hold.",
-				"Shared expenses and projects stay visible to the server and the people in them.",
-				"Amounts in older backups stay for 30 days.",
+				"Your budgets, Wealth and expenses outside projects are sealed with a key only your devices hold.",
+				"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
+				"Older server backups keep a copy until they expire, 30 days by default.",
 				"Some features turn off.",
 				"What stays the same",
 				"Your data, figures and sign-in.",
@@ -277,7 +268,7 @@ describe("EnableSheet, what changes", () => {
 	it("lists what turns off in place", async () => {
 		const s = render();
 		await s.seeWhich();
-		expect(s.texts()).toContain("Income rules");
+		expect(s.texts()).toContain("Webhooks");
 		expect(s.texts()).not.toContain("See which");
 	});
 });
@@ -393,7 +384,7 @@ describe("EnableSheet, save the key", () => {
 			made: "Made",
 			key: "Recovery key",
 			keepSafe:
-				"Without this key or your password, nobody can open your data, including us.",
+				"Without this key or your password, nobody can open your sealed data, including us.",
 		});
 	});
 
@@ -602,7 +593,7 @@ describe("EnableSheet, the end", () => {
 		const s = await toDone();
 		expect(s.title()).toBe("Keys saved");
 		expect(s.texts()).toContain(
-			"Your keys are ready. Your data is sealed when Advanced protection turns on.",
+			"Your keys are ready. Turning on seals your data outside projects and shared expenses.",
 		);
 		// Keys are set and protection stays off: nothing here says it is on.
 		expect(s.texts().join(" ")).not.toMatch(/is on\b(?!\.)|turned on/i);

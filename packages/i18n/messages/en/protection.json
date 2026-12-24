@@ -15,10 +15,10 @@
 		"making": "Making your keys",
 		"what": {
 			"title": "Turn on Advanced protection",
-			"body": "Your expenses, budgets and Wealth are sealed with a key only your devices hold.",
+			"body": "Your budgets, Wealth and expenses outside projects are sealed with a key only your devices hold.",
 			"continue": "Continue",
-			"shared": "Shared expenses and projects stay visible to the server and the people in them.",
-			"backups": "Amounts in older backups stay for 30 days.",
+			"shared": "Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
+			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
 			"features": "Some features turn off.",
 			"seeWhich": "See which",
 			"unchanged": "Your data, figures and sign-in.",
@@ -39,11 +39,11 @@
 			"body": "Enter your password.",
 			"continue": "Save keys"
 		},
-		"notice": "Your keys are ready. Your data is sealed when Advanced protection turns on."
+		"notice": "Your keys are ready. Turning on seals your data outside projects and shared expenses."
 	},
 	"recoveryKey": {
 		"saveTitle": "Save your recovery key",
-		"saveBody": "Without this key or your password, nobody can open your data, including us.",
+		"saveBody": "Without this key or your password, nobody can open your sealed data, including us.",
 		"copy": "Copy",
 		"copied": "Copied",
 		"download": "Download",
@@ -142,9 +142,7 @@
 	},
 	"turnOn": {
 		"title": "Before you turn it on",
-		"deleted": "At the end, the server's readable copy is deleted.",
-		"backups": "Older server backups keep a copy until they expire, 30 days by default.",
-		"shared": "Shared costs stay visible to the server and the people in them.",
+		"deleted": "At the end, the server's readable copy is deleted, except for projects and shared expenses.",
 		"web": "The web app shows only a notice.",
 		"key": "Without your password, your recovery key is the only way back.",
 		"confirm": "Turn on",
@@ -153,10 +151,9 @@
 	},
 	"turnOff": {
 		"title": "Turn off Advanced protection",
-		"readable": "Your expenses, budgets and Wealth are stored readable by the server again.",
-		"key": "Your recovery key stops working.",
+		"readable": "Your budgets, Wealth and expenses outside projects are stored readable by the server again.",
 		"keptData": "Your data, figures and shared projects.",
-		"keptSignIn": "Your password and two-factor.",
+		"keptSignIn": "Your password, recovery key and two-factor.",
 		"confirm": "Turn off",
 		"running": "Turning off protection",
 		"done": "Advanced protection is off"
@@ -172,14 +169,17 @@
 		"keepOpen": "Keep Retrospend open until this finishes.",
 		"stop": "Stop",
 		"stopping": "Stopping",
-		"stoppedOn": "Stopped, and protection is still off.",
-		"stoppedOff": "Stopped, and protection is still on."
+		"now": "In progress",
+		"stopped": "Stopped.",
+		"protected": "Protection is on.",
+		"unprotected": "Protection is off.",
+		"unknown": "We couldn't confirm whether protection is on."
 	},
 	"reason": {
 		"unsent_changes": "Some changes have not reached the server yet.",
 		"offline": "You're offline.",
 		"changed": "Your data changed while this ran.",
-		"figures_differ": "Your figures did not match, so nothing changed.",
+		"figures_differ": "Your figures did not match.",
 		"no_recovery_key": "Save a recovery key first.",
 		"app_update": "Update Retrospend to continue.",
 		"failed": "Couldn't finish."
@@ -200,18 +200,19 @@
 		"issues": "Sync issues",
 		"export": "Export your data",
 		"exportFailed": "Couldn't export.",
-		"shared": "Shared expenses and projects are visible to the server and to the people in them."
+		"exportTitle": "Export a readable copy?",
+		"exportBody": "Anyone who has the file can read it.",
+		"exportConfirm": "Export"
 	},
 	"locked": {
 		"reason": "Off while protected",
 		"title": "Not available while protected",
 		"import": "CSV and AI import",
-		"rules": "Income rules",
 		"exports": "Project and person exports",
 		"webhooks": "Webhooks",
 		"feedback": "Send feedback",
 		"invites": "Invite codes",
-		"categories": "Your categories in shared expenses",
+		"categories": "Your categories in projects and shared expenses",
 		"categoriesValue": "Shown as Other"
 	},
 	"issues": {
