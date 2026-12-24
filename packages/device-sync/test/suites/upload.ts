@@ -7,8 +7,7 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { expect, it } from "vitest";
-import { confirmedIn, uploadAll } from "../../src";
-import { pictureId, recordId } from "../../src/records";
+import { recordId } from "../../src/records";
 import { type NewWorld, ok, p, type World } from "../world";
 
 const digest = (rows: readonly WireRecord[]) =>
@@ -116,38 +115,5 @@ export function uploadSuite(newWorld: NewWorld) {
 			},
 		};
 		await expect(w.upload()).rejects.toThrow("did not give back");
-	});
-
-	it("an uploaded picture is sealed beside the rows, comes back whole, and is no row to a phone", async () => {
-		const w = await newWorld();
-		const picture = { file: "accounts/a-1.webp", data: "UklGRg==" };
-		const up = await uploadAll(w.baseHost, w.rows, [picture]);
-		expect(up.pictures).toEqual([picture]);
-		expect(up.digest).toBe(digest(w.rows));
-		const one = await w.fresh();
-		expect(await one.issues()).toEqual([]);
-		expect((await confirmedIn(w.baseHost, one.cache())).pictures).toEqual([
-			picture,
-		]);
-		// Uploading the rows again leaves it there.
-		await w.upload();
-		expect((await uploadAll(w.baseHost, w.rows)).pictures).toEqual([picture]);
-	});
-
-	it("an uploaded picture the vault does not give back fails the upload", async () => {
-		const w = await newWorld();
-		const picture = { file: "accounts/a-1.webp", data: "UklGRg==" };
-		const lost = pictureId(p, w.keys, picture.file);
-		const { changes } = w.vault;
-		w.baseHost.vault = {
-			...w.vault,
-			changes: async (q) => {
-				const page = await changes(q);
-				return { ...page, records: page.records.filter((r) => r.id !== lost) };
-			},
-		};
-		await expect(uploadAll(w.baseHost, w.rows, [picture])).rejects.toThrow(
-			"did not give back",
-		);
 	});
 }

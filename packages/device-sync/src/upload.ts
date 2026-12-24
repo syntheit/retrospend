@@ -18,8 +18,6 @@ import {
 	headId,
 	openWire,
 	type Payload,
-	type Picture,
-	pictureId,
 	placeOf,
 	recordId,
 	rowIdOf,
@@ -31,7 +29,6 @@ import type { CacheStore, Host, Keys, ProtectedStore } from "./types";
 /** What the vault gave this phone, and what the server checks a switch of protection by. */
 export interface Confirmed {
 	rows: WireRecord[];
-	pictures: Picture[];
 	/** `rowsDigest` of the rows. */
 	digest: string;
 	/** The head record; version 0 when there is none. */
@@ -56,7 +53,6 @@ export async function confirmedIn(
 	const rows = payloads.filter((x) => x.row) as unknown as WireRecord[];
 	return {
 		rows,
-		pictures: payloads.filter((x) => x.file) as unknown as Picture[],
 		digest: rowsDigest(
 			p,
 			rows.map((r) => rowPrint(p, recordKey(r), r.row)),
@@ -69,7 +65,6 @@ export async function confirmedIn(
 export async function uploadAll(
 	host: Omit<Host, "actions" | "cache">,
 	rows: readonly WireRecord[],
-	pictures: readonly Picture[] = [],
 ): Promise<Uploaded> {
 	const p = host.crypto;
 	// Asked for at each use, as in the store: a session end zeroes them.
@@ -90,8 +85,6 @@ export async function uploadAll(
 		given.push(rowPrint(p, recordKey({ table, row: wire }), wire));
 	}
 	const expected = rowsDigest(p, given);
-	for (const picture of pictures)
-		wanted.set(pictureId(p, keys(), picture.file), { ...picture });
 
 	let have: Map<string, Held> | null = null;
 	await persist(host, async () => {
@@ -147,13 +140,11 @@ export async function uploadAll(
 		});
 		const { status, issues } = await store.sync();
 		const found = await confirmedIn(host, cache);
-		const back = new Map(found.pictures.map((x) => [x.file, x.data]));
 		if (
 			status === "ok" &&
 			issues === 0 &&
 			found.digest === expected &&
-			found.head.version > 0 &&
-			pictures.every((x) => back.get(x.file) === x.data)
+			found.head.version > 0
 		)
 			return { store, ...found };
 		if (tries === MAX_TRIES)

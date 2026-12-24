@@ -3,8 +3,6 @@
 //
 //   row       {table, row: {every column}}
 //   deletion  {table, id, deleted: true}
-//   picture   {file: <its path on the server>, data: <base64>}: an uploaded
-//             picture, which the server deletes when protection comes on
 //   head      {phones: {<phone id>: <id of the last batch it stored>}}
 //
 // A record id is derived from the table and the row id under a key only the
@@ -55,11 +53,6 @@ export const recordId = (
 	table: string,
 	rowId: string,
 ) => derivedId(p, keys.idKey, [table, rowId]);
-
-/** An uploaded picture of an account, kept to give back when protection is turned off. */
-export type Picture = { file: string; data: string };
-export const pictureId = (p: Primitives, keys: Keys, file: string) =>
-	derivedId(p, keys.idKey, ["picture", file]);
 
 /** The row's id as one text: its primary key, or the JSON list of a key with several columns. */
 export function rowIdOf(table: RecordModel, row: WireRow): string {
@@ -118,10 +111,6 @@ export function openWire(
 		);
 		if (schemaVersion > SCHEMA_VERSION) return { bad: "unreadable" };
 		if (head) return { payload: record };
-		if (typeof record.file === "string")
-			return pictureId(p, keys, record.file) === wire.id
-				? { payload: record }
-				: { bad: "altered" };
 		if (typeof record.table === "string" && !isRecordModel(record.table))
 			return { bad: "unreadable" };
 		const place = placeOf(record);
