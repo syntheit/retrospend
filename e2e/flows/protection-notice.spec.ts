@@ -6,7 +6,12 @@ import {
 import { expect, type Page, test } from "../fixtures/sealed-guard";
 import { loginAs } from "../helpers/auth";
 import { gotoReady } from "../helpers/navigation";
-import { contextFor, THEMES, useTheme, WIDTHS } from "../visual/matrix";
+import {
+	contextFor,
+	THEMES,
+	useTheme as applyTheme,
+	WIDTHS,
+} from "../visual/matrix";
 
 // An account with Advanced protection on reads its data on the phone. On the
 // web every page but Settings and Profile is one notice, and nothing the
@@ -59,7 +64,7 @@ test("a protected account sees one notice, opens Security settings and signs out
 					storageState,
 				});
 				const shot = await context.newPage();
-				await useTheme(shot, theme);
+				await applyTheme(shot, theme);
 				const save = (name: string) =>
 					shot.screenshot({ path: `${SHOTS}/${name}-${theme}-${width}.png` });
 				await expectNotice(shot, "/home");

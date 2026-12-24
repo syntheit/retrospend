@@ -255,7 +255,11 @@ describe("P43: a protected account gets one notice, not broken pages", () => {
 		expect(html).not.toContain("data-project");
 		expect(state.prefetch).not.toHaveBeenCalled();
 		// Invite and resume links too: the shared page would join by account.
-		for (const search of [{ invite: "t" }, { guestResume: "t" }]) {
+		const links: Record<string, string>[] = [
+			{ invite: "t" },
+			{ guestResume: "t" },
+		];
+		for (const search of links) {
 			const linked = await route(search);
 			expect(linked).toContain(notice.title);
 			expect(linked).not.toContain("data-shared");

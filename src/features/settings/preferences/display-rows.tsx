@@ -132,7 +132,7 @@ export function DisplayRows({
 						{ value: "navigate", label: t("chartTapOpen") },
 						{ value: "toggle", label: t("chartTapHide") },
 					]}
-					value={locked ? ("" as const) : click}
+					value={locked ? ("" as typeof click) : click}
 				/>
 			</SettingRow>
 		</SettingRows>
@@ -193,7 +193,7 @@ export function DefaultRows({
 							disabled: locked,
 						},
 					]}
-					value={locked ? ("" as const) : date}
+					value={locked ? ("" as typeof date) : date}
 				/>
 			</SettingRow>
 			<SettingRow label={t("aiImport")} labelFor="pf-ai-import">
@@ -217,7 +217,7 @@ export function DefaultRows({
 								locked || (mode !== "EXTERNAL" && !ai?.externalAvailable),
 						},
 					]}
-					value={locked ? ("" as const) : mode}
+					value={locked ? ("" as typeof mode) : mode}
 				/>
 			</SettingRow>
 		</SettingRows>

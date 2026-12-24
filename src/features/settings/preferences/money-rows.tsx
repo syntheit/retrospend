@@ -108,7 +108,11 @@ export function MoneyRows({
 						})
 					}
 					options={formatOptions}
-					value={settings ? (settings.numberFormat ?? "follow") : ("" as const)}
+					value={
+						settings
+							? (settings.numberFormat ?? "follow")
+							: ("" as NumberFormatOption)
+					}
 				/>
 			</SettingRow>
 			<SettingRow label={t("smart")} labelFor="pf-smart" meta={t("smartMeta")}>
