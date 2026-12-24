@@ -58,11 +58,16 @@ describe("background run", () => {
 		expect(poll).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		["another account", "other"],
-		["nobody", null],
-	])("stops for good when %s holds the server's token", async (_who, id) => {
-		const { base, poll, post } = deps({ signedInAs: async () => id });
+	it("leaves a run out, and forgets nothing, when who is signed in is not known", async () => {
+		const { base, poll, post } = deps({ signedInAs: async () => null });
+		expect(await runPoll(base)).toBe(0);
+		expect(poll).not.toHaveBeenCalled();
+		expect(post).not.toHaveBeenCalled();
+		expect(base.forget).not.toHaveBeenCalled();
+	});
+
+	it("stops for good when another account holds the server's token", async () => {
+		const { base, poll, post } = deps({ signedInAs: async () => "other" });
 		expect(await runPoll(base)).toBe(0);
 		expect(poll).not.toHaveBeenCalled();
 		expect(post).not.toHaveBeenCalled();

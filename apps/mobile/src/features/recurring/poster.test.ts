@@ -388,7 +388,9 @@ describe("what stops the poster", () => {
 			autoConfirm: false,
 			templates: [template("t2", { direction: "IN" })],
 		});
-		expect(await runPoster({ api: off.client, outbox: off.outbox })).toMatchObject({
+		expect(
+			await runPoster({ api: off.client, outbox: off.outbox }),
+		).toMatchObject({
 			queued: 0,
 		});
 	});
@@ -583,6 +585,16 @@ describe("the background run", () => {
 			why: "other_account",
 		});
 		expect(forget).toHaveBeenCalledWith(who);
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it("leaves a run out, and forgets nothing, when who is signed in is not known", async () => {
+		const { deps: d, run, forget } = deps({ signedInAs: async () => null });
+		expect(await runPosterTask(d)).toEqual({
+			status: "skipped",
+			why: "unknown",
+		});
+		expect(forget).not.toHaveBeenCalled();
 		expect(run).not.toHaveBeenCalled();
 	});
 

@@ -27,6 +27,7 @@ import { accountScope } from "@/data/scope";
 import {
 	createSqliteStore,
 	forgetPlainStore,
+	resetBrokenStore,
 	screenChoices,
 } from "@/data/sqlite-store";
 import { StoreNotReady } from "@/data/store";
@@ -59,6 +60,12 @@ export type SessionState =
 
 type Local = { cache: ReadCache; outbox: Outbox };
 
+export interface SignOutOptions {
+	discardUnsynced?: boolean;
+	/** The person was told the unsent changes cannot be read: a durable store that no longer works is made again. */
+	resetBroken?: boolean;
+}
+
 interface SessionValue {
 	state: SessionState;
 	signIn(email: string, password: string): Promise<SignInStep>;
@@ -74,7 +81,7 @@ interface SessionValue {
 	/** While the state is `notReady`: tries the store again now. */
 	retryStore(): void;
 	/** `discardUnsynced` drops the outbox; the screen asks first. */
-	signOut(options?: { discardUnsynced?: boolean }): Promise<void>;
+	signOut(options?: SignOutOptions): Promise<void>;
 	/** Null until a server is connected. */
 	api: RetrospendClient | null;
 	/** The connected server's address; null until one is connected. */
@@ -368,10 +375,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					?.disable()
 					.catch(() => undefined);
 				await authApi?.signOut();
-				if (options?.discardUnsynced) await local?.outbox.clear();
 				// No exported file outlives the session.
 				sweepExports();
-				await Promise.all([
+				// The session is gone: whatever fails to clear, the sign-out finishes.
+				const failed: unknown[] = [];
+				const settle = async (work: readonly unknown[]) => {
+					for (const result of await Promise.allSettled(work))
+						if (result.status === "rejected") failed.push(result.reason);
+				};
+				if (options?.resetBroken) await settle([resetBrokenStore()]);
+				if (options?.discardUnsynced) await settle([local?.outbox.clear()]);
+				await settle([
 					// Also when the profile never loaded: no push state outlives it.
 					baseUrl ? forgetServerPush(store, baseUrl, me?.id ?? null) : null,
 					tokens?.clear(),
@@ -387,7 +401,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				]);
 				setState({ status: "signedOut", expired: false });
 				// Every key goes, even one whose set the server lost: the person asked.
-				await keySlot.wipe(null);
+				await settle([keySlot.wipe(null)]);
+				for (const reason of failed)
+					getErrorLog()
+						.record("crash", reason)
+						.catch(() => undefined);
 			},
 		}),
 		[

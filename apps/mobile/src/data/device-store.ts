@@ -30,6 +30,7 @@ const CHOICES = "ui.";
 export const FILE_OF: Readonly<Record<string, "cache" | "durable">> = {
 	"cache:": "cache",
 	[CHOICES]: "cache",
+	"retrospend.errorLog": "cache",
 	"outbox:": "durable",
 	"outboxSeq:": "durable",
 	"acked:": "durable",
@@ -38,7 +39,6 @@ export const FILE_OF: Readonly<Record<string, "cache" | "durable">> = {
 	"push.": "durable",
 	"poster.enabled": "durable",
 	"app:first-run": "durable",
-	"retrospend.errorLog": "durable",
 };
 const inCache = (key: string) =>
 	Object.keys(FILE_OF).some((p) => FILE_OF[p] === "cache" && key.startsWith(p));
@@ -169,11 +169,8 @@ const copiedHere = (db: SqlDriver, host: StoreHost) =>
 	db.all<{ application_id: number }>("PRAGMA application_id")[0]
 		?.application_id === host.process;
 
-/**
- * Overwrites the plain rows, then deletes the file with its journal files.
- * When the file is still there, the next start tries again.
- */
-function removePlain(deps: OpenDeps, db: SqlDriver): void {
+/** Overwrites the plain rows, then deletes the file with its journal files. False when it is still there. */
+function removePlain(deps: OpenDeps): boolean {
 	try {
 		withPlain(deps, (plain) => {
 			// A journal on disk would write the rows out once more.
@@ -184,7 +181,12 @@ function removePlain(deps: OpenDeps, db: SqlDriver): void {
 	} catch (error) {
 		deps.log("the old plain store was not emptied", failureKind(error));
 	}
-	if (deps.deleteFile(PLAIN_FILE))
+	return deps.deleteFile(PLAIN_FILE);
+}
+
+/** Removes the plain file if the copy still waits for that. When it cannot, the next start tries again. */
+function finishMove(deps: OpenDeps, db: SqlDriver): void {
+	if (moved(db) === COPIED && removePlain(deps))
 		db.exec(`PRAGMA user_version = ${PLAIN_GONE}`);
 }
 
@@ -220,8 +222,7 @@ export async function openDurable(
 		const db = await open();
 		try {
 			if (moved(db) === 0) await copyPlain(deps, db, host);
-			else if (moved(db) === COPIED && !copiedHere(db, host))
-				removePlain(deps, db);
+			else if (!copiedHere(db, host)) finishMove(deps, db);
 			return db;
 		} catch (error) {
 			closeQuietly(db);
@@ -264,7 +265,9 @@ function createQueue(
 	async function attempt<T>(op: Op<T>): Promise<{ value: T } | null> {
 		db ??= await open().catch((error) => {
 			deps.log("the store is not ready", failureKind(error));
-			throw new StoreNotReady("The store cannot be opened right now");
+			throw new StoreNotReady("The store cannot be opened right now", {
+				cause: error,
+			});
 		});
 		try {
 			return { value: await op(db) };
@@ -276,16 +279,32 @@ function createQueue(
 			return null;
 		}
 	}
-	return <T>(op: Op<T>): Promise<T> => {
-		const next = last.then(async () => {
+	const queued = <T>(work: () => Promise<T>): Promise<T> => {
+		const next = last.then(work);
+		last = next.catch(() => undefined);
+		return next;
+	};
+	const run = <T>(op: Op<T>): Promise<T> =>
+		queued(async () => {
 			const done = (await attempt(op)) ?? (await attempt(op));
 			if (!done) throw new ValueDamaged("The value cannot be read or changed");
 			return done.value;
 		});
-		last = next.catch(() => undefined);
-		return next;
-	};
+	/** Runs `work` in its turn with no connection open. */
+	const closed = (work: () => Promise<void>): Promise<void> =>
+		queued(async () => {
+			if (db) closeQuietly(db);
+			db = null;
+			await work();
+		});
+	return { run, closed };
 }
+
+/** Whether a call failed because the file itself no longer works, and not for a reason that may pass. */
+const isBroken = (error: unknown): boolean =>
+	error instanceof ValueDamaged ||
+	(error instanceof StoreNotReady &&
+		["notadb", "corrupt"].includes(failureKind(error.cause)));
 
 export interface DeviceStore {
 	/** A prefix given to `keys` names keys of one file (FILE_OF). */
@@ -304,14 +323,22 @@ export interface DeviceStore {
 	};
 	/** Sign-out: what the plain file still holds is the person's who left, and is never copied again. */
 	forgetPlain(): Promise<void>;
+	/**
+	 * Makes the durable file again, empty, when it no longer works; one that
+	 * does is left as it is. Only for the person who was told that unsent
+	 * changes may be lost and signs out all the same.
+	 */
+	resetBroken(): Promise<void>;
 }
 
 export function createDeviceStore(
 	deps: OpenDeps,
 	host: StoreHost,
 ): DeviceStore {
-	const durable = createQueue(deps, () => openDurable(deps, host));
-	const cache = createQueue(
+	const { run: durable, closed } = createQueue(deps, () =>
+		openDurable(deps, host),
+	);
+	const { run: cache } = createQueue(
 		deps,
 		async () => {
 			// The first start makes both files there, and fills this one.
@@ -339,7 +366,7 @@ export function createDeviceStore(
 		try {
 			return await durable(op);
 		} catch (error) {
-			// Once a run: the report is written to the same file.
+			// Once a run: every later call on the key says the same.
 			if (error instanceof ValueDamaged && !reported) {
 				reported = true;
 				host.report("value");
@@ -389,7 +416,21 @@ export function createDeviceStore(
 		},
 		forgetPlain: () =>
 			durable(async (db) => {
-				if (moved(db) === COPIED) removePlain(deps, db);
+				finishMove(deps, db);
 			}),
+		async resetBroken() {
+			const list = () => durable((db) => db.allAsync(KEYS));
+			try {
+				await list();
+			} catch (error) {
+				if (!isBroken(error)) throw error;
+				await closed(async () => {
+					// First: the new file would be filled from it.
+					removePlain(deps);
+					deps.deleteFile(DURABLE_FILE);
+				});
+				await list();
+			}
+		},
 	};
 }

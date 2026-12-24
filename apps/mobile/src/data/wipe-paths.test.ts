@@ -854,10 +854,14 @@ describe("the key-value store (device-store.ts)", () => {
 				file.close();
 				return rows.map(({ key }) => key).sort();
 			};
-			expect(inFile(CACHE_FILE)).toEqual(["cache:x", "ui.x"]);
+			expect(inFile(CACHE_FILE)).toEqual([
+				"cache:x",
+				"retrospend.errorLogx",
+				"ui.x",
+			]);
 			expect(inFile(DURABLE_FILE)).toEqual(
 				keys
-					.filter((k) => k !== "cache:" && k !== "ui.")
+					.filter((k) => !["cache:", "ui.", "retrospend.errorLog"].includes(k))
 					.map((k) => `${k}x`)
 					.sort(),
 			);
@@ -939,6 +943,77 @@ describe("the key-value store (device-store.ts)", () => {
 			await outbox.clear();
 			expect(await outbox.all()).toEqual([]);
 			expect(await createOutbox(start(phone).store, SCOPE).all()).toEqual([]);
+		});
+
+		// One acked entry that reads but cannot be deleted used to reject every
+		// snapshot, flush and Undo after it.
+		it("an acked entry that cannot be deleted leaves the list all the same", async () => {
+			const phone = newPhone();
+			const names = ["undone", "pulled", "old", "older"];
+			const device = { bookedAt: 1, changes: [], changed: [] };
+			const first = createOutbox(start(phone).store, SCOPE);
+			for (const id of names) {
+				await first.enqueue(entry(id, { device }));
+				await first.markSent(id, { version: "v" });
+			}
+			names.forEach((id, i) => {
+				phone.damage(
+					DURABLE_FILE,
+					`acked:${SCOPE}:${String(i + 1).padStart(10, "0")}:${id}`,
+					"stuck",
+				);
+			});
+			const { store } = start(phone);
+			let now = NOW;
+			const outbox = createOutbox(store, SCOPE, () => now);
+			const acked = async () => (await outbox.acked()).map((e) => e.clientId);
+			expect(await acked()).toEqual(names);
+			await outbox.undone("undone");
+			await outbox.retire(["pulled"]);
+			expect(await acked()).toEqual(["old", "older"]);
+			now = new Date(NOW.getTime() + 8 * 24 * 60 * 60 * 1000);
+			expect((await outbox.snapshot()).acked).toEqual([]);
+			// A later write still goes, in this run and after a restart.
+			await outbox.enqueue(entry("next"));
+			const report = await flushOutbox(outbox, async () => ({
+				status: "sent",
+				version: "v",
+			}));
+			expect(report.sent).toBe(1);
+			expect(await createOutbox(start(phone).store, SCOPE).acked()).toEqual([]);
+		});
+
+		it("rewriting a waiting entry is one write, and parks what was chained on the old body", async () => {
+			const { store } = start(newPhone());
+			const sets: string[] = [];
+			const outbox = createOutbox(
+				{
+					...store,
+					set: async (key, value) => {
+						if (key.endsWith(":a")) sets.push(value);
+						await store.set(key, value);
+					},
+				},
+				SCOPE,
+			);
+			await outbox.enqueue(entry("a"));
+			await outbox.enqueue(
+				entry("b", {
+					kind: "update",
+					targetId: "a",
+					baseVersion: { after: "a" },
+				}),
+			);
+			sets.length = 0;
+			await outbox.rewrite(entry("a", { payload: { title: "new" } }));
+			expect(sets).toHaveLength(1);
+			expect((await outbox.all())[0]?.payload).toEqual({ title: "new" });
+			expect(await states(outbox)).toEqual([
+				["a", "pending", null],
+				["b", "conflict", "chain_lost"],
+			]);
+			expect(await outbox.rewrite(entry("gone"))).toBeNull();
+			expect(await states(outbox)).toHaveLength(2);
 		});
 
 		// "database is locked" is over in a moment. It used to read as a damaged
@@ -1049,6 +1124,33 @@ describe("the key-value store (device-store.ts)", () => {
 			phone.secrets.values.set(DURABLE_KEY, key);
 			expect(await contents(phone)).toEqual({ "outbox:1": "kept" });
 			expect(lost).not.toHaveBeenCalled();
+		});
+
+		it("a sign-out that was told of the loss makes a file that no longer works again, and only such a file", async () => {
+			const phone = newPhone();
+			seedPlain();
+			const { store, resetBroken } = start(phone, false, 1001);
+			await store.set("outbox:1", "kept");
+			// It works: nothing is lost by asking.
+			await resetBroken();
+			expect(await store.get("outbox:1")).toBe("kept");
+
+			// The keystore cannot be read now, which may pass: refused, and kept.
+			const locked = start(phone, false, 1001);
+			phone.secrets.failing.get = true;
+			await expect(locked.resetBroken()).rejects.toThrow(StoreNotReady);
+			phone.secrets.failing.get = false;
+			expect(await locked.store.get("outbox:1")).toBe("kept");
+
+			phone.files.set(DURABLE_FILE, "someone else's key");
+			const broken = start(phone, false, 1001);
+			await expect(broken.store.keys("outbox:")).rejects.toThrow(StoreNotReady);
+			await broken.resetBroken();
+			// Empty, also of what the plain file still held.
+			expect(await broken.store.keys("outbox:")).toEqual([]);
+			await broken.store.set("outbox:2", "new");
+			expect(await start(phone).store.keys("outbox:")).toEqual(["outbox:2"]);
+			noPlainFile();
 		});
 
 		it("no key and a file the system will not let us read yet wipes nothing", async () => {

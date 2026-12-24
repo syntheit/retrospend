@@ -20,6 +20,8 @@ const me = { id: "u1", name: "Ana" };
 const mockStore = createMemoryStore();
 const mockClearChoices = jest.fn(async () => {});
 const mockForgetPlain = jest.fn(async () => {});
+const mockResetBroken = jest.fn(async () => {});
+const mockRecord = jest.fn(async (_kind: string, _error: unknown) => {});
 const mockKeystore = new Map<string, string>();
 let mockConnection: { status: string; baseUrl?: string } = {
 	status: "loading",
@@ -40,6 +42,7 @@ jest.mock("@/data/sqlite-store", () => ({
 	}),
 	screenChoices: { clear: () => mockClearChoices() },
 	forgetPlainStore: () => mockForgetPlain(),
+	resetBrokenStore: () => mockResetBroken(),
 }));
 jest.mock("@/lib/secure-store", () => ({
 	secureStore: {
@@ -87,7 +90,10 @@ jest.mock("./auth-api", () => ({
 	}),
 }));
 jest.mock("@/features/feedback/runtime", () => ({
-	getErrorLog: () => ({ clear: async () => undefined }),
+	getErrorLog: () => ({
+		clear: async () => undefined,
+		record: (kind: string, error: unknown) => mockRecord(kind, error),
+	}),
 }));
 jest.mock("@/features/settings/security/exportFiles", () => ({
 	sweepExports: () => undefined,
@@ -100,14 +106,9 @@ jest.mock("@/push/control", () => ({
 const seen: SessionState[] = [];
 const seenBaseUrls: (string | null)[] = [];
 const seenOutboxScopes: (string | undefined)[] = [];
-let signOut: (options?: { discardUnsynced?: boolean }) => Promise<void> =
-	async () => {};
-let retryStore: () => void = () => {};
 let live: ReturnType<typeof useSession>;
 function Probe() {
 	const session = useSession();
-	signOut = session.signOut;
-	retryStore = session.retryStore;
 	live = session;
 	seenOutboxScopes.push(session.local?.outbox.scope);
 	seen.push(session.state);
@@ -151,6 +152,8 @@ beforeEach(() => {
 	mockSweep.mockClear();
 	mockClearChoices.mockClear();
 	mockForgetPlain.mockClear();
+	mockResetBroken.mockClear();
+	mockRecord.mockClear();
 });
 afterEach(() => {
 	jest.useRealTimers();
@@ -509,7 +512,7 @@ describe("what screens remember for the person (searches, settle method, People 
 	it("goes at sign-out, not before", async () => {
 		await coldStart({ token: true, cached: true });
 		expect(mockClearChoices).not.toHaveBeenCalled();
-		await act(async () => signOut());
+		await act(async () => live.signOut());
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
 		expect(mockClearChoices).toHaveBeenCalledTimes(1);
 		// With it the file an earlier build kept.
@@ -539,13 +542,13 @@ describe("unsent changes", () => {
 		expect(await waiting()).toBe(1);
 		mockMe = async () => me;
 		await coldStart({ token: true, cached: true });
-		await act(async () => signOut());
+		await act(async () => live.signOut());
 		expect(await waiting()).toBe(1);
 	});
 
 	it("go only when the person signs out and says to drop them", async () => {
 		await coldStart({ token: true, cached: true });
-		await act(async () => signOut({ discardUnsynced: true }));
+		await act(async () => live.signOut({ discardUnsynced: true }));
 		expect(await waiting()).toBe(0);
 	});
 });
@@ -567,7 +570,7 @@ describe("a store that cannot be opened yet", () => {
 		expect(mockKeystore.has(tokenKey(BASE))).toBe(true);
 		// Try again asks at once, without waiting for the next try.
 		const asked = get.mock.calls.length;
-		await act(async () => retryStore());
+		await act(async () => live.retryStore());
 		expect(get.mock.calls.length).toBe(asked + 1);
 		get.mockRestore();
 		await act(async () => {
@@ -575,5 +578,43 @@ describe("a store that cannot be opened yet", () => {
 		});
 		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me });
 		expect(statuses()).not.toContain("signedOut");
+	});
+});
+
+describe("a sign-out in which something cannot be cleared", () => {
+	it("finishes, clears the rest and reports what failed", async () => {
+		await coldStart({ token: true, cached: true });
+		const failure = new Error("damaged");
+		mockClearChoices.mockRejectedValueOnce(failure);
+		const entry = `outbox:${pushScope({ baseUrl: BASE, meId: me.id })}:0000000001:c1`;
+		await mockStore.set(entry, "{}");
+		const { keys } = mockStore;
+		const outbox = jest
+			.spyOn(mockStore, "keys")
+			.mockImplementation(async (prefix) => {
+				if (prefix.startsWith("outbox:")) throw new Error("outbox");
+				return keys(prefix);
+			});
+		await act(async () => live.signOut({ discardUnsynced: true }));
+		outbox.mockRestore();
+		await mockStore.delete(entry);
+		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
+		expect(mockKeystore.has(tokenKey(BASE))).toBe(false);
+		expect(mockForgetPlain).toHaveBeenCalled();
+		expect(mockRecord.mock.calls).toEqual([
+			["crash", new Error("outbox")],
+			["crash", failure],
+		]);
+	});
+
+	it("makes a broken store again only when the person was told", async () => {
+		await coldStart({ token: true, cached: true });
+		await act(async () => live.signOut({ discardUnsynced: true }));
+		expect(mockResetBroken).not.toHaveBeenCalled();
+		await coldStart({ token: true, cached: true });
+		await act(async () =>
+			live.signOut({ discardUnsynced: true, resetBroken: true }),
+		);
+		expect(mockResetBroken).toHaveBeenCalledTimes(1);
 	});
 });

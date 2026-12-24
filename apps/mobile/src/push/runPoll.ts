@@ -11,7 +11,8 @@ export interface PollDeps {
 	enabled(): Promise<PushEnabled | null>;
 	/**
 	 * Who this phone is signed in as on that server (the cached profile), or
-	 * null when nobody is. The token is kept per server, not per account.
+	 * null when that is not known: the cache may have been emptied. The token is
+	 * kept per server, not per account.
 	 */
 	signedInAs(baseUrl: string): Promise<string | null>;
 	/** Drops the push state of an account whose session is gone. */
@@ -37,9 +38,13 @@ export interface PollDeps {
 export async function runPoll(deps: PollDeps): Promise<number> {
 	const enabled = await deps.enabled();
 	if (!enabled || !deps.local.enabled()) return 0;
-	// Another account (or nobody) holds this server's token now: never poll
-	// its feed with this account's id and cursor.
-	if ((await deps.signedInAs(enabled.baseUrl)) !== enabled.meId) {
+	const signedIn = await deps.signedInAs(enabled.baseUrl);
+	// Not known until the app reads the profile again: this run is left out. A
+	// sign-out turns Push off itself.
+	if (signedIn === null) return 0;
+	// Another account holds this server's token now: never poll its feed with
+	// this account's id and cursor.
+	if (signedIn !== enabled.meId) {
 		await deps.forget(enabled);
 		return 0;
 	}

@@ -41,8 +41,8 @@ export function secretsFake(): SecretsFake {
 	};
 }
 
-/** `error`: reading or changing the row fails. `cut`: a read answers without the value's end and no error, as SQLCipher 4.17 does for the last page of a long value. Either way the connection is dead after it. */
-export type Damage = "error" | "cut";
+/** `error`: reading or changing the row fails. `cut`: a read answers without the value's end and no error, as SQLCipher 4.17 does for the last page of a long value. `stuck`: it reads, but changing or deleting it fails. The connection is dead after any of them. */
+export type Damage = "error" | "cut" | "stuck";
 
 export interface CipherFake {
 	deps: OpenDeps;
@@ -118,7 +118,7 @@ export function cipherFake(
 						.length > 0
 				);
 			});
-			if (!hit) return false;
+			if (!hit || (hit[1] === "stuck" && /^SELECT/.test(sql))) return false;
 			dead = true;
 			if (hit[1] === "cut" && /^SELECT/.test(sql)) return true;
 			throw /^SELECT/.test(sql)

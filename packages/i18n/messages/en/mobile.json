@@ -436,6 +436,7 @@
 		"open": "Account",
 		"signOut": "Sign out",
 		"signOutDiscard": "Sign out and discard",
+		"unsyncedUnknown": "Changes on this phone can't be read. Signing out may lose changes that aren't synced yet.",
 		"unsynced": "{count, plural, one {# change isn't synced yet. Signing out discards it.} other {# changes aren't synced yet. Signing out discards them.}}",
 		"settings": "Settings",
 		"profileHint": "Opens your profile",

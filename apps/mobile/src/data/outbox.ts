@@ -238,6 +238,12 @@ export interface Outbox {
 	 */
 	replace(clientId: string, entry: NewOutboxEntry): Promise<OutboxEntry | null>;
 	/**
+	 * The same entry with another body, in one write: a crash leaves the old
+	 * one or the new one, never both and never neither. Entries chained after it
+	 * were written over the old body, so they park. Null when it is gone.
+	 */
+	rewrite(entry: NewOutboxEntry): Promise<OutboxEntry | null>;
+	/**
 	 * Puts a parked entry back in line, with its server-error count cleared.
 	 * What parked with it (`category_parked`) goes back in line too.
 	 */
@@ -415,7 +421,7 @@ export function createOutbox(
 
 	async function loadAcked(): Promise<AckedEntry[]> {
 		const entries: AckedEntry[] = [];
-		for (const key of await store.keys(ackedPrefix)) {
+		for (const key of await keysOf(ackedPrefix)) {
 			const entry = await decoded(key, seqOf(key, ackedPrefix));
 			// The server has this write: one that cannot be read is only missing from the overlay.
 			if (!entry || entry === "unreadable") continue;
@@ -432,7 +438,7 @@ export function createOutbox(
 		`${ackedPrefix}${String(e.seq).padStart(SEQ_WIDTH, "0")}:${e.clientId}`;
 
 	async function drop(entry: AckedEntry, code: "undone" | "expired") {
-		await store.delete(ackedKey(entry));
+		await remove(ackedKey(entry));
 		ackPulls.delete(entry.clientId);
 		left.push({ entry, code });
 	}
@@ -490,7 +496,7 @@ export function createOutbox(
 				encodeEntry(record as OutboxEntry),
 			);
 		}
-		await store.delete(key);
+		await remove(key);
 		await prune();
 	}
 
@@ -537,6 +543,15 @@ export function createOutbox(
 			for (const later of run) await discard(later.clientId);
 		}
 		await discard(clientId);
+	}
+
+	async function rewrite(input: NewOutboxEntry) {
+		const key = await keyFor(input.clientId);
+		if (!key || !(await read(key))) return null;
+		await forDependents(input.clientId, () => chainLost);
+		const entry = fresh(input);
+		await write(key, entry);
+		return entry;
 	}
 
 	async function replace(clientId: string, input: NewOutboxEntry) {
@@ -594,7 +609,7 @@ export function createOutbox(
 					lastError: PARKED_STAMP,
 				});
 		}
-		await store.delete(key);
+		await remove(key);
 	}
 
 	/** A leftover "discarding" is finished; a leftover "replaced" once its replacement exists. */
@@ -722,6 +737,7 @@ export function createOutbox(
 				})),
 			),
 		replace: (clientId, input) => serial(() => replace(clientId, input)),
+		rewrite: (input) => serial(() => rewrite(input)),
 		snapshot: () =>
 			serial(async () => ({ open: await load(), acked: await prune() })),
 		acked: () => serial(prune),
@@ -729,7 +745,7 @@ export function createOutbox(
 			serial(async () => {
 				for (const entry of await loadAcked()) {
 					if (!clientIds.includes(entry.clientId)) continue;
-					await store.delete(ackedKey(entry));
+					await remove(ackedKey(entry));
 					ackPulls.delete(entry.clientId);
 				}
 			}),

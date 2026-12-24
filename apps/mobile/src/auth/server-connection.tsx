@@ -11,7 +11,7 @@ import {
 	useMemo,
 	useState,
 } from "react";
-import { createSqliteStore } from "@/data/sqlite-store";
+import { createSqliteStore, forgetPlainStore } from "@/data/sqlite-store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { secureStore } from "@/lib/secure-store";
 import { clearStaleServerOnFirstRun } from "./first-run";
@@ -88,6 +88,8 @@ export function ServerConnectionProvider({
 		await getErrorLog()
 			.clear()
 			.catch(() => undefined);
+		// The file an earlier build kept belongs to the server that is left.
+		await forgetPlainStore().catch(() => undefined);
 		setConnection({ status: "none" });
 	}, []);
 

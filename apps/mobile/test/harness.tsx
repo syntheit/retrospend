@@ -74,7 +74,8 @@ function freshWorld() {
 		/** `useSession().state.status`. */
 		status: "signedIn" as "signedIn" | "signedOut",
 		signOut: jest.fn(async () => undefined),
-		unsynced: 0,
+		/** What `unsyncedCount()` answers; null makes it fail, as an outbox that cannot be read does. */
+		unsynced: 0 as number | null,
 		/** Client ids: a counter by default; a test may fix one. */
 		nextId: () => `${DEFAULT_ID}${String(++counter).padStart(12, "0")}`,
 	};
@@ -98,7 +99,11 @@ jest.mock("@/auth/session", () => ({
 		baseUrl: mockWorld().baseUrl,
 		local: mockWorld().local,
 		signOut: mockWorld().signOut,
-		unsyncedCount: async () => mockWorld().unsynced,
+		unsyncedCount: async () => {
+			const count = mockWorld().unsynced;
+			if (count === null) throw new Error("the outbox cannot be read");
+			return count;
+		},
 		state: {
 			status: mockWorld().status,
 			me: mockWorld().me,
