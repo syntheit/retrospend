@@ -261,6 +261,87 @@ describe("due work", () => {
 		expect(drive.status().sync).toBe("ok");
 	});
 
+	describe("while the rates keep waiting", () => {
+		const MINUTE = 60_000;
+		const syncs = (w: ReturnType<typeof world>) =>
+			w.log.filter((x) => x === "sync").length;
+		async function stuck() {
+			const w = world();
+			w.items([auto("2026-12-01T00:00:00.000Z")]);
+			w.ratesWait(10_000);
+			return { w, drive: await w.start() };
+		}
+
+		it("asks less and less often, up to once a minute, and books nothing for as long as it takes", async () => {
+			const { w, drive } = await stuck();
+			await drive.kick();
+			const at = [2, 4, 8, 16, 32, 60, 60];
+			for (const [i, seconds] of at.entries()) {
+				await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
+				expect(syncs(w)).toBe(i + 1);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(syncs(w)).toBe(i + 2);
+			}
+			await vi.advanceTimersByTimeAsync(MINUTE * 60);
+			expect(syncs(w)).toBeLessThan(70);
+			expect(posts(w)).toBe(0);
+
+			w.ratesWait(0);
+			await vi.advanceTimersByTimeAsync(MINUTE);
+			expect(posts(w)).toBe(1);
+			expect(drive.status().sync).toBe("ok");
+			// Good again: the next wait starts small.
+			w.ratesWait(1);
+			await drive.kick();
+			const before = syncs(w);
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(syncs(w)).toBe(before + 1);
+		});
+
+		it("says that it syncs for three rounds, and then when it last did, as with no connection", async () => {
+			const { drive } = await stuck();
+			await drive.kick();
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(drive.status().sync).toBe("syncing");
+			await vi.advanceTimersByTimeAsync(4000);
+			expect(drive.status()).toMatchObject({
+				sync: "offline",
+				lastSyncedAt: null,
+			});
+			const seen = new Set<string>();
+			for (let i = 0; i < 60; i++) {
+				await vi.advanceTimersByTimeAsync(5000);
+				seen.add(drive.status().sync);
+			}
+			expect([...seen]).toEqual(["offline"]);
+		});
+
+		it("leaves the screen to an issue that holds it up", async () => {
+			const { w, drive } = await stuck();
+			w.issues.push({ id: "i", kind: "altered" });
+			await drive.kick();
+			await vi.advanceTimersByTimeAsync(6000);
+			expect(drive.status()).toMatchObject({ sync: "ok", issues: 1 });
+			expect(posts(w)).toBe(0);
+		});
+
+		it("starts over at once when the app comes to the front or the network returns, and rests in the background", async () => {
+			const { w, drive } = await stuck();
+			await drive.kick();
+			await vi.advanceTimersByTimeAsync(MINUTE * 5);
+			drive.rest();
+			const resting = syncs(w);
+			await vi.advanceTimersByTimeAsync(MINUTE * 60);
+			expect(syncs(w)).toBe(resting);
+
+			await drive.wake();
+			expect(syncs(w)).toBe(resting + 1);
+			expect(drive.status().sync).toBe("syncing");
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(syncs(w)).toBe(resting + 2);
+		});
+	});
+
 	it("goes again also when the rates wait after what was due is sent", async () => {
 		const w = world();
 		w.items([auto("2026-12-01T00:00:00.000Z")]);

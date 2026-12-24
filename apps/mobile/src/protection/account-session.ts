@@ -218,9 +218,11 @@ export function createAccountSession(changed: (account: Account) => void) {
 			if (session?.confirming) void confirmOff();
 			else if (session) {
 				clean(session.account);
-				void session.open.drive.kick();
+				void session.open.drive.wake();
 			} else void settle();
 		},
+		/** The app left the front. */
+		rest: (): void => session?.open.drive.rest(),
 		confirmOff,
 		current: () => session,
 		holder,

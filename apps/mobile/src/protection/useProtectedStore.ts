@@ -18,9 +18,10 @@ export function useProtectedStore(
 		const { outbox, store } = local;
 		return protectedAccount.attach(
 			{ baseUrl, userId, api, outbox, store },
-			(again) => {
+			(again, rest) => {
 				const app = AppState.addEventListener("change", (next) => {
 					if (next === "active") again();
+					if (next === "background") rest();
 				});
 				const network = addNetworkStateListener((state) => {
 					if (state.isInternetReachable) again();

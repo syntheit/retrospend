@@ -23,9 +23,13 @@ import {
 
 /** After no answer. Doubles each time. */
 const FIRST_WAIT_MS = 15_000;
-/** While the feed lags or another opener of the store syncs, which passes in seconds. */
+/** While the feed lags, another opener of the store syncs or new rates wait, which passes in seconds. */
 const LAG_WAIT_MS = 2000;
 const LONGEST_WAIT_MS = 15 * 60_000;
+/** For rates, since everything that is due waits for them. */
+const LONGEST_RATES_WAIT_MS = 60_000;
+/** After so many rounds in a row that did not get there, nobody should be told that it syncs. */
+const PATIENCE = 3;
 /** How often an open store looks whether something fell due. */
 const WATCH_EVERY_MS = 60_000;
 const SYNCED = "host:synced";
@@ -59,6 +63,9 @@ export interface DriveParts {
 	/** After a round: what follows from newer rows (reminders). */
 	after(): Promise<void>;
 }
+
+/** How a round ended. `rates`: everything is in but the newer rates. */
+type RoundEnd = SyncResult["status"] | "rates";
 
 /**
  * Whether newer rates are there and could not be used yet, because something
@@ -120,8 +127,14 @@ export async function startDrive(parts: DriveParts) {
 		workedOn = dayKey(new Date(now), host.timeZone());
 	}
 
-	async function round(): Promise<SyncResult["status"]> {
-		set({ sync: "syncing" });
+	/** Not there yet: what the screen says about it. An open issue may be what holds it up, and is shown as such. */
+	const unfinished = (issues: number): SyncStatus["sync"] => {
+		if (late + 1 < PATIENCE) return "syncing";
+		return issues > 0 ? "ok" : "offline";
+	};
+
+	async function round(): Promise<RoundEnd> {
+		if (late < PATIENCE) set({ sync: "syncing" });
 		let result = await store.sync();
 		if (result.otherPeriod && !closed) {
 			// Without the proof nothing here may follow it: held, like after a new
@@ -136,14 +149,18 @@ export async function startDrive(parts: DriveParts) {
 			if (changes !== before) result = await store.sync();
 		}
 		const issues = (await store.issues()).length;
+		if (result.status === "syncing") {
+			set({ sync: unfinished(issues), issues });
+			return "syncing";
+		}
 		if (result.status !== "ok") {
 			set({ sync: result.status, issues });
 			return result.status;
 		}
 		// Everything else is in; the next round, in a moment, does what is due.
 		if (ratesWait(result)) {
-			set({ sync: "syncing", issues });
-			return "syncing";
+			set({ sync: unfinished(issues), issues });
+			return "rates";
 		}
 		const at = new Date(host.now()).toISOString();
 		await cache.commit([[SYNCED, at]]);
@@ -153,15 +170,29 @@ export async function startDrive(parts: DriveParts) {
 
 	let running: Promise<void> | null = null;
 	let again = false;
+	/** Rounds in a row without a connection, and ones that did not get there. */
 	let failures = 0;
+	let late = 0;
+	/** How the last round ended. */
+	let ended: RoundEnd | null = null;
+	/** The app is not in front: a round that ends starts no other. */
+	let resting = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	function waitAfter(end: RoundEnd): number | null {
+		if (end === "offline")
+			return Math.min(FIRST_WAIT_MS * 2 ** (failures - 1), LONGEST_WAIT_MS);
+		if (end !== "syncing" && end !== "rates") return null;
+		const longest = end === "rates" ? LONGEST_RATES_WAIT_MS : LONGEST_WAIT_MS;
+		return Math.min(LAG_WAIT_MS * 2 ** (late - 1), longest);
+	}
 
 	async function rounds(): Promise<void> {
 		do {
 			again = false;
-			let result: SyncResult["status"] = "offline";
+			ended = "offline";
 			try {
-				result = await round();
+				ended = await round();
 				if (!closed)
 					await parts
 						.after()
@@ -178,17 +209,11 @@ export async function startDrive(parts: DriveParts) {
 				set({ sync: "offline" });
 			}
 			// A locked store is opened by its keys, not by trying again.
-			const retry = result === "offline" || result === "syncing";
-			failures = retry ? failures + 1 : 0;
-			if (retry && !closed && !again)
-				timer = setTimeout(
-					kick,
-					Math.min(
-						(result === "syncing" ? LAG_WAIT_MS : FIRST_WAIT_MS) *
-							2 ** (failures - 1),
-						LONGEST_WAIT_MS,
-					),
-				);
+			failures = ended === "offline" ? failures + 1 : 0;
+			late = ended === "syncing" || ended === "rates" ? late + 1 : 0;
+			const wait = waitAfter(ended);
+			if (wait !== null && !closed && !again && !resting)
+				timer = setTimeout(kick, wait);
 		} while (again && !closed);
 	}
 
@@ -253,13 +278,25 @@ export async function startDrive(parts: DriveParts) {
 	}
 
 	const watch = setInterval(() => {
-		if (asOf === null || status.sync !== "ok") return;
+		if (asOf === null || ended !== "ok" || resting) return;
 		if (isDue(asOf + performance.now() - asOfTick)) void kick();
 	}, WATCH_EVERY_MS);
 
 	return {
 		forClient,
 		kick,
+		/** The app came to the front, or the network returned: at once, and without the patience of before. */
+		wake(): Promise<void> {
+			failures = 0;
+			late = 0;
+			resting = false;
+			return kick();
+		},
+		/** The app is not in front any more: no round starts by itself. */
+		rest(): void {
+			resting = true;
+			clearTimeout(timer);
+		},
 		status: () => status,
 		/** After a decision about an issue. */
 		async recount(): Promise<void> {

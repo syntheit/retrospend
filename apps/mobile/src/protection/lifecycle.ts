@@ -125,11 +125,12 @@ export function createLifecycle() {
 
 	/**
 	 * Follows the signed-in account while the app runs. `on` names the outside
-	 * reasons to sync: the app comes to the front, the network returns.
+	 * reasons to sync (the app comes to the front, the network returns) and to
+	 * rest (it leaves the front).
 	 */
 	function attach(
 		account: Account,
-		on: (again: () => void) => () => void,
+		on: (again: () => void, rest: () => void) => () => void,
 	): () => void {
 		const release = session.hold(account);
 		const ends = [
@@ -138,7 +139,7 @@ export function createLifecycle() {
 				void session.settle();
 			}),
 			keySlot.subscribe(() => void session.settle()),
-			on(session.wake),
+			on(session.wake, session.rest),
 		];
 		const timer = setInterval(() => void look(), LOOK_EVERY_MS);
 		elsewhere.recount();

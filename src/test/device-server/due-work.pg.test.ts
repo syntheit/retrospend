@@ -325,6 +325,71 @@ describe("two phones that open after a month edge", () => {
 		);
 	});
 
+	it("rates that cannot be fetched for an hour hold back what is due, which is then booked once, at the right rate and on its own date", async () => {
+		vi.setSystemTime(NOV_10);
+		await rate("1400");
+		const w = await protectedPerson();
+		const phone = await w.phone();
+		await phone.drive.kick();
+		vi.setSystemTime(DEC_2);
+		await rate("1600");
+		let asked = 0;
+		w.net.before = (request) => {
+			if (!request.url.includes("/rates/daily")) return;
+			asked++;
+			throw new TypeError("Network request failed");
+		};
+		for (let i = 0; i < 5; i++) {
+			await phone.drive.wake();
+			expect((await listed(phone)).map((r) => r.title)).toEqual(["Lunch"]);
+		}
+		expect(asked).toBeGreaterThanOrEqual(5);
+		expect(phone.drive.status().sync).not.toBe("syncing");
+
+		w.net.before = undefined;
+		for (let i = 0; i < 3; i++) await phone.drive.wake();
+		const salary = (await listed(phone)).filter((r) => r.title === "Salary");
+		expect(salary.map((r) => [r.date.slice(0, 10), r.amount.minor])).toEqual([
+			["2026-11-30", 100_000],
+		]);
+		expect(
+			moneyIn(await phone.read("budget.month", { month: 202611 })),
+		).toEqual({ currency: "ARS", minor: 160_000_000 });
+	});
+
+	// Fails until device-sync says that the new rates wait: they do for as long
+	// as the change does, and that cannot be sent over a head nobody can read.
+	it.fails("a change that cannot be sent holds back what is due, rather than let it go at the old rate", async () => {
+		vi.setSystemTime(NOV_10);
+		await rate("1400");
+		const w = await protectedPerson();
+		const phone = await w.phone();
+		await phone.drive.kick();
+		const { head } = JSON.parse((await phone.actions.get("vault")) ?? "{}");
+		await adminDb.$executeRaw`
+			UPDATE "vault_record" SET "version" = "version" + 1,
+				"ciphertext" = set_byte("ciphertext", length("ciphertext") - 1, 255 - get_byte("ciphertext", length("ciphertext") - 1))
+			WHERE "id" = ${head} AND "userId" = ${w.userId}`;
+		await phone.store.write({
+			key: randomUUID(),
+			route: ["expenses", "create"],
+			input: {
+				title: "Coffee",
+				amount: "100",
+				currency: "ARS",
+				date: "2026-11-10",
+			},
+			at: new Date().toISOString(),
+			seed: await stamps.seed(),
+		});
+		vi.setSystemTime(DEC_2);
+		await rate("1600");
+		for (let i = 0; i < 4; i++) await phone.drive.kick();
+		await phone.drive.close();
+		expect(phone.drive.status().sync).not.toBe("syncing");
+		expect((await listed(phone)).map((r) => r.title)).not.toContain("Salary");
+	});
+
 	it("a foreign amount shown offline stays as shown when it is sent after the rate moved", async () => {
 		vi.setSystemTime(NOV_10);
 		await rate("1400");
