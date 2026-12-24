@@ -5,6 +5,7 @@ import {
 	decodeEntry,
 	encodeEntry,
 	isChainedTo,
+	isUnreadable,
 	originOf,
 	PARKED_CATEGORY,
 	PARKED_DISCARDING,
@@ -12,10 +13,11 @@ import {
 	parkedReplacedBy,
 	replacementOf,
 	stampedBy,
+	unreadableEntry,
 	waitsFor,
 	withoutDeviceText,
 } from "./outbox-chain";
-import type { KeyValueStore } from "./store";
+import { type KeyValueStore, StoreNotReady, ValueDamaged } from "./store";
 
 // Writes made on the phone wait here until the server has them. Every entry
 // carries the client id (also the idempotency key) and the version the edit
@@ -68,7 +70,7 @@ export type BaseVersion = string | null | { after: string };
 
 /**
  * What the device booked for an entry: each row it changed, before and after,
- * without a title, description or location (the outbox is a plain store), and
+ * without a title, description or location (the payload has the text), and
  * the names of the fields the person changed. `unbooked` means the device had
  * no rate: the server books it and there are no rows.
  */
@@ -172,9 +174,12 @@ export interface Outbox {
 	 */
 	readonly scope: string;
 	enqueue(entry: NewOutboxEntry): Promise<OutboxEntry>;
-	/** Entries still to send, oldest first. */
+	/** Entries still to send, oldest first, with the ones that cannot be read (see `all`). */
 	pending(): Promise<OutboxEntry[]>;
-	/** Everything, for the "waiting to sync" count and a future conflict UI. */
+	/**
+	 * Everything, for the "waiting to sync" count and a future conflict UI. An
+	 * entry whose value cannot be read is in the list as `unreadableEntry`.
+	 */
 	all(): Promise<OutboxEntry[]>;
 	/** A send is about to leave: counted first, so a crash leaves the trace. */
 	markSending(clientId: string): Promise<void>;
@@ -300,9 +305,39 @@ export function createOutbox(
 		return keys.find((k) => k.endsWith(`:${clientId}`)) ?? null;
 	}
 
+	/** The entry as the lists show it: one that cannot be read must not hide the others. */
+	async function listed(key: string): Promise<OutboxEntry | null> {
+		try {
+			const raw = await store.get(key);
+			return raw ? decodeEntry(raw, seqOf(key, prefix)) : null;
+		} catch (error) {
+			// Not one entry's trouble: nothing can be read yet.
+			if (error instanceof StoreNotReady) throw error;
+			return unreadableEntry(
+				key.slice(prefix.length + SEQ_WIDTH + 1),
+				seqOf(key, prefix),
+			);
+		}
+	}
+
+	/** The entry to change, or null when it is gone or cannot be read: what cannot be read is never written over. */
 	async function read(key: string): Promise<OutboxEntry | null> {
-		const raw = await store.get(key);
-		return raw ? decodeEntry(raw, seqOf(key, prefix)) : null;
+		const entry = await listed(key);
+		return entry && !isUnreadable(entry) ? entry : null;
+	}
+
+	/** The last sequence given out. A damaged count is found again from the entries, so a new one never lands before them. */
+	async function lastSeq(): Promise<number> {
+		try {
+			return Number((await store.get(seqKey)) ?? "0");
+		} catch (error) {
+			if (!(error instanceof ValueDamaged)) throw error;
+			let last = 0;
+			for (const from of [prefix, ackedPrefix])
+				for (const key of await store.keys(from))
+					last = Math.max(last, seqOf(key, from));
+			return last;
+		}
 	}
 
 	async function write(key: string, entry: OutboxEntry) {
@@ -322,7 +357,7 @@ export function createOutbox(
 	async function load(): Promise<OutboxEntry[]> {
 		const entries: OutboxEntry[] = [];
 		for (const key of await store.keys(prefix)) {
-			const entry = await read(key);
+			const entry = await listed(key);
 			if (entry) entries.push(entry);
 		}
 		return entries;
@@ -358,7 +393,11 @@ export function createOutbox(
 	async function loadAcked(): Promise<AckedEntry[]> {
 		const entries: AckedEntry[] = [];
 		for (const key of await store.keys(ackedPrefix)) {
-			const raw = await store.get(key);
+			// The server has this write: one that cannot be read is only missing from the overlay.
+			const raw = await store.get(key).catch((error) => {
+				if (error instanceof ValueDamaged) return null;
+				throw error;
+			});
 			if (!raw) continue;
 			const entry = decodeEntry(raw, seqOf(key, ackedPrefix)) as AckedEntry;
 			entries.push({
@@ -547,7 +586,12 @@ export function createOutbox(
 			if (entry.state === "conflict" && entry.lastError === PARKED_DISCARDING)
 				await finishDiscard(key, entry);
 			const by = replacementOf(entry);
-			if (by && [...entries, ...acked].some((e) => e.clientId === by))
+			if (
+				by &&
+				[...entries, ...acked].some(
+					(e) => e.clientId === by && !isUnreadable(e),
+				)
+			)
 				await finishReplace(key, entry.targetId, by);
 		}
 	}
@@ -572,7 +616,7 @@ export function createOutbox(
 		enqueue: (input) =>
 			serial(async () => {
 				const entry = fresh(input);
-				const seq = Number((await store.get(seqKey)) ?? "0") + 1;
+				const seq = (await lastSeq()) + 1;
 				await store.set(seqKey, String(seq));
 				const key = `${prefix}${String(seq).padStart(SEQ_WIDTH, "0")}:${input.clientId}`;
 				await write(key, entry);
@@ -580,7 +624,9 @@ export function createOutbox(
 			}),
 		all: () => serial(load),
 		pending: () =>
-			serial(async () => (await load()).filter((e) => e.state !== "conflict")),
+			serial(async () =>
+				(await load()).filter((e) => e.state !== "conflict" || isUnreadable(e)),
+			),
 		markSending: (clientId) =>
 			serial(() =>
 				update(clientId, (e) => ({

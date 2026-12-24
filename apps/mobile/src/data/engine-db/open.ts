@@ -20,8 +20,8 @@ export interface OpenDeps {
 	random: RandomBytes;
 	/** Opens a connection to the named file, creating it when absent; throws when it cannot. */
 	openFile(name: string): SqlDriver;
-	/** Deletes the file and its journal files. Never throws; a missing file is fine. */
-	deleteFile(name: string): void;
+	/** Deletes the file and its journal files. Never throws: false when it deleted none (a missing file, or one in use). */
+	deleteFile(name: string): boolean;
 	/** Codes only: no row, amount, name or key may reach it. */
 	log(what: string, code?: string): void;
 }

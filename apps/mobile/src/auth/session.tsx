@@ -29,6 +29,7 @@ import { newClientId } from "@/data/ids";
 import { createOutbox, type Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
 import { createSqliteStore, screenChoices } from "@/data/sqlite-store";
+import { StoreNotReady } from "@/data/store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
 import { sweepExports } from "@/features/settings/security/exportFiles";
@@ -42,6 +43,8 @@ import { createTokenStore } from "./token-store";
 
 export type SessionState =
 	| { status: "loading" }
+	/** The phone's store cannot be opened yet: who is signed in is not known, and it is tried again. */
+	| { status: "notReady" }
 	| { status: "signedOut"; expired: boolean }
 	| {
 			status: "signedIn";
@@ -76,6 +79,7 @@ interface SessionValue {
 
 const SessionContext = createContext<SessionValue | null>(null);
 const store = createSqliteStore();
+const STORE_RETRY_MS = 1000;
 // The account's read cache answers only with what this build wrote (data/cache.ts).
 const CACHE_BINDING = {
 	build: appBuild().build,
@@ -102,6 +106,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const { connection } = useServerConnection();
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
 	const [state, setState] = useState<SessionState>({ status: "loading" });
+	const [storeTry, setStoreTry] = useState(0);
 
 	const tokens = useMemo(
 		() => (baseUrl ? createTokenStore(baseUrl) : null),
@@ -214,6 +219,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [api]);
 
 	useEffect(() => {
+		// A new try, after the store was not ready, starts this over.
+		void storeTry;
 		// The saved server is still being read: stay loading, so sign-in
 		// never shows for a moment on the way to Home.
 		if (connection.status === "loading") return;
@@ -222,6 +229,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			return;
 		}
 		let cancelled = false;
+		let retry: ReturnType<typeof setTimeout> | undefined;
 		clearStaleTokenOnFirstRun(store, tokens)
 			.then(() =>
 				openSession({
@@ -246,14 +254,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					});
 				});
 			})
-			.catch(() => {
-				// An unreadable keystore or store means signing in again.
-				if (!cancelled) setState({ status: "signedOut", expired: false });
+			.catch((error) => {
+				if (cancelled) return;
+				if (error instanceof StoreNotReady) {
+					setState({ status: "notReady" });
+					retry = setTimeout(() => setStoreTry((n) => n + 1), STORE_RETRY_MS);
+					return;
+				}
+				// An unreadable keystore means signing in again.
+				setState({ status: "signedOut", expired: false });
 			});
 		return () => {
 			cancelled = true;
+			clearTimeout(retry);
 		};
-	}, [connection.status, baseUrl, tokens, fetchMe, profileCache, forgetEnded]);
+	}, [
+		connection.status,
+		baseUrl,
+		tokens,
+		fetchMe,
+		profileCache,
+		forgetEnded,
+		storeTry,
+	]);
 
 	const finishSignIn = useCallback(
 		async (step: SignInStep) => {

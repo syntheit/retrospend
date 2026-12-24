@@ -111,10 +111,10 @@ describe("the expo-sqlite driver", () => {
 		db.close();
 	});
 
-	it("deletes a file and does not mind one that is already gone", () => {
+	it("deletes a file, and says when there was none it could delete", () => {
 		openExpoFile("d.db").close();
-		deleteExpoFile("d.db");
-		expect(() => deleteExpoFile("d.db")).not.toThrow();
+		expect(deleteExpoFile("d.db")).toBe(true);
+		expect(deleteExpoFile("d.db")).toBe(false);
 	});
 
 	it("carries the engine's rows through a restart", async () => {

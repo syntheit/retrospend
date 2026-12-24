@@ -8,6 +8,7 @@ import {
 } from "@retrospend/engine";
 import type { DeviceApi } from "@retrospend/engine/device";
 import { fixtureRow } from "@retrospend/engine/fixtures";
+import { entryOutbox } from "@/features/entry/send";
 import { cipherFake } from "../../test/cipherFake";
 import { expense, fakeDeviceApi } from "../../test/deviceApi";
 import { nodeDriver, removeDir, tempDir } from "../../test/nodeSqlite";
@@ -22,7 +23,6 @@ import {
 	PLAIN_FILE,
 	STORE_FILE,
 	STORE_KEY,
-	StoreNotReady,
 } from "./device-store";
 import type { SqlDriver } from "./engine-db/driver";
 import { engineFileName, engineKeyName, engineScope } from "./engine-db/names";
@@ -35,6 +35,9 @@ import {
 import { readIndex } from "./engine-db/secrets";
 import { openEngineStorage } from "./engine-db/storage";
 import { sweepEngineDbs } from "./engine-db/sweep";
+import { createOutbox } from "./outbox";
+import { StoreNotReady, ValueDamaged } from "./store";
+import { flushOutbox } from "./sync";
 
 // PR0 of docs/roadmap/slice-k9-core.md: every way the phone's disk copy is
 // wiped today, and which tables each takes with it. These are characterization
@@ -503,10 +506,18 @@ describe("the key-value store (device-store.ts)", () => {
 	}
 	const lost = jest.fn();
 	beforeEach(() => lost.mockClear());
-	const start = (phone: Phone, allowPlain = false) =>
-		createDeviceStore(phone.deps, allowPlain, lost);
-	async function contents(phone: Phone) {
-		const { store } = start(phone);
+	/** One JS context of the app. A new process unless the test names one. */
+	let processes = 0;
+	const start = (phone: Phone, allowPlain = false, process?: number) => {
+		processes += 1;
+		return createDeviceStore(phone.deps, {
+			allowPlain,
+			process: process ?? processes,
+			report: lost,
+		});
+	};
+	async function contents(phone: Phone, process?: number) {
+		const { store } = start(phone, false, process);
 		const all: Record<string, string | null> = {};
 		for (const key of await store.keys("")) all[key] = await store.get(key);
 		return all;
@@ -543,14 +554,38 @@ describe("the key-value store (device-store.ts)", () => {
 		expect(phone.files.get(STORE_FILE)).toBe(key);
 		expect(phone.draws()).toBe(1);
 		noPlainFile();
+		// The file it closed is the file the next one opened: nothing was damaged.
+		expect(lost).not.toHaveBeenCalled();
 	});
 
 	describe("moving from the plain file", () => {
-		it("carries every entry over and leaves no plain file", async () => {
+		it("carries every entry over and leaves no plain file once a later process opened the copy", async () => {
 			const phone = newPhone();
 			seedPlain();
 			expect(await contents(phone)).toEqual(OLD);
+			expect(await contents(phone)).toEqual(OLD);
 			noPlainFile();
+		});
+
+		// Android answers a key from memory when it could not write it to disk.
+		it("keeps the plain file for as long as the process that made the key runs", async () => {
+			const phone = newPhone();
+			seedPlain();
+			await start(phone, false, 1001).store.set("later", "1");
+			// Another JS context in the same process proves nothing about the disk.
+			await contents(phone, 1001);
+			expect(existsSync(plainPath())).toBe(true);
+			// Nothing the app writes goes to it.
+			expect(readFileSync(plainPath()).includes("later")).toBe(false);
+			// The key never reached the disk: the next process finds none.
+			phone.secrets.values.delete(STORE_KEY);
+			expect(await contents(phone, 1002)).toEqual(OLD);
+			expect(lost.mock.calls).toEqual([["key"]]);
+			expect(existsSync(plainPath())).toBe(true);
+			// That copy is proved by the process after it.
+			expect(await contents(phone, 1003)).toEqual(OLD);
+			noPlainFile();
+			expect(lost).toHaveBeenCalledTimes(1);
 		});
 
 		// Every step (keystore, SQL, delete) is once the last thing the app did.
@@ -558,6 +593,7 @@ describe("the key-value store (device-store.ts)", () => {
 		it("loses nothing whichever step the app dies at, and the next start finishes", async () => {
 			let steps = 0;
 			for (let dieAt = 1; ; dieAt += 1) {
+				// Two starts, since the second one removes the plain file.
 				removeDir(dir);
 				dir = tempDir();
 				const phone = newPhone();
@@ -606,34 +642,26 @@ describe("the key-value store (device-store.ts)", () => {
 					},
 					deleteFile: (name: string) => {
 						steps += 1;
-						if (steps < dieAt) deps.deleteFile(name);
+						return steps < dieAt && deps.deleteFile(name);
 					},
 				};
-				const survived = await openDeviceStore(dying, false, lost).then(
-					(driver) => {
-						driver.close();
-						return true;
-					},
-					() => false,
-				);
+				for (const process of [1001, 1002])
+					await openDeviceStore(dying, {
+						allowPlain: false,
+						process,
+						report: lost,
+					}).then(
+						(driver) => driver.close(),
+						() => undefined,
+					);
+				expect(await contents(phone)).toEqual(OLD);
 				expect(await contents(phone)).toEqual(OLD);
 				noPlainFile();
-				if (survived && steps < dieAt) break;
+				if (steps < dieAt) break;
 			}
 			expect(lost).not.toHaveBeenCalled();
 			// The walk covered the whole move, not only its first steps.
 			expect(steps).toBeGreaterThan(25);
-		});
-
-		it("keeps the plain file when the copy does not read back whole", async () => {
-			const phone = newPhone();
-			seedPlain();
-			const lossy = patched(phone, STORE_FILE, (driver) => ({
-				runMany: (sql, lists) => driver.runMany(sql, lists.slice(1)),
-			}));
-			await expect(start(lossy).store.keys("")).rejects.toThrow(StoreNotReady);
-			expect(existsSync(plainPath())).toBe(true);
-			expect(await contents(phone)).toEqual(OLD);
 		});
 
 		it("overwrites the rows even when the file cannot be deleted, and puts them in no journal", async () => {
@@ -653,12 +681,16 @@ describe("the key-value store (device-store.ts)", () => {
 					},
 				};
 			});
-			stuck.deps.deleteFile = (name) => {
-				if (name !== PLAIN_FILE) phone.deps.deleteFile(name);
-			};
-			expect(await start(stuck).store.get("app:first-run")).toBe("2026-10-01");
+			stuck.deps.deleteFile = (name) =>
+				name !== PLAIN_FILE && phone.deps.deleteFile(name);
+			await contents(stuck);
+			expect(readFileSync(plainPath()).includes("Dinner")).toBe(true);
+			expect(await contents(stuck)).toEqual(OLD);
 			expect(journal).toBe(false);
 			expect(readFileSync(plainPath()).includes("Dinner")).toBe(false);
+			// The file is still there, so the next start tries again.
+			expect(await contents(phone)).toEqual(OLD);
+			noPlainFile();
 		});
 
 		it("does not bring back what the app deleted when the plain file outlived the first start", async () => {
@@ -670,9 +702,9 @@ describe("the key-value store (device-store.ts)", () => {
 					driver.exec(sql);
 				},
 			}));
-			stuck.deps.deleteFile = (name) => {
-				if (name !== PLAIN_FILE) phone.deps.deleteFile(name);
-			};
+			stuck.deps.deleteFile = (name) =>
+				name !== PLAIN_FILE && phone.deps.deleteFile(name);
+			await contents(stuck);
 			const { store } = start(stuck);
 			await store.delete("outbox:https://s|u1:000001");
 			await store.set("ui.search.recent", "[]");
@@ -688,22 +720,6 @@ describe("the key-value store (device-store.ts)", () => {
 
 	// The outbox is the only copy of a write the server does not have yet.
 	describe("as the only copy", () => {
-		const failing = (phone: Phone, errcode: number, key: string) => {
-			const fail = (params?: readonly unknown[]) => {
-				if (params?.[0] === key)
-					throw Object.assign(new Error("sqlite"), { errcode });
-			};
-			return patched(phone, STORE_FILE, (driver) => ({
-				allAsync: async <T extends object>(
-					sql: string,
-					params?: readonly (string | number | null)[],
-				) => {
-					fail(params);
-					return driver.allAsync<T>(sql, params);
-				},
-			}));
-		};
-
 		it("a write the disk refuses rejects, and is not kept in memory as if it were saved", async () => {
 			const phone = newPhone();
 			await start(phone).store.set("outbox:1", "old");
@@ -720,24 +736,144 @@ describe("the key-value store (device-store.ts)", () => {
 			expect(await store.keys("")).toEqual(["outbox:1"]);
 		});
 
-		it("a value that cannot be read rejects alone: every key is listed and the others read", async () => {
+		// SQLCipher ends a connection at the first page it cannot decrypt, so
+		// one bad value used to take every later read and write with it.
+		it("a value that cannot be read rejects alone: every key is listed, the others read and new writes land", async () => {
 			const phone = newPhone();
 			const { store } = start(phone);
 			for (const n of ["1", "2", "3"]) await store.set(`outbox:${n}`, n);
-			const damaged = start(failing(phone, 11, "outbox:2")).store;
-			await expect(damaged.get("outbox:2")).rejects.toThrow("sqlite");
+			phone.damage(STORE_FILE, "outbox:2");
+			const damaged = start(phone).store;
+			// All at once: the healthy ones must not be taken for the damaged one.
+			const all = await Promise.allSettled(
+				["1", "2", "3"].map((n) => damaged.get(`outbox:${n}`)),
+			);
+			expect(all).toEqual([
+				{ status: "fulfilled", value: "1" },
+				{ status: "rejected", reason: expect.any(ValueDamaged) },
+				{ status: "fulfilled", value: "3" },
+			]);
+			await damaged.set("outbox:4", "4");
 			expect(await damaged.keys("outbox:")).toEqual([
 				"outbox:1",
 				"outbox:2",
 				"outbox:3",
+				"outbox:4",
 			]);
-			expect(await damaged.get("outbox:1")).toBe("1");
-			expect(await damaged.get("outbox:3")).toBe("3");
+			expect(lost.mock.calls).toEqual([["value"]]);
+			// The next start knows: no connection dies and nothing is reported twice.
+			const opens = phone.statements.length;
+			const next = start(phone).store;
+			await expect(next.get("outbox:2")).rejects.toThrow(ValueDamaged);
+			expect(await next.get("outbox:4")).toBe("4");
+			// The lock and the store, once (the plain file is long gone).
+			expect(
+				phone.statements
+					.slice(opens)
+					.filter((seen) => seen[0]?.includes("key")),
+			).toHaveLength(1);
+			expect(lost).toHaveBeenCalledTimes(1);
+			// Taken out only when somebody deletes it.
+			await next.delete("outbox:2");
+			expect(await next.get("outbox:2")).toBeNull();
+			expect(await next.keys("outbox:")).not.toContain("outbox:2");
+		});
+
+		it("a long value that comes back without its end, and no error, is damaged too", async () => {
+			const phone = newPhone();
+			const { store } = start(phone);
+			await store.set("outbox:1", "long".repeat(3000));
+			await store.set("outbox:2", "2");
+			phone.damage(STORE_FILE, "outbox:1", "cut");
+			await expect(store.get("outbox:1")).rejects.toThrow(ValueDamaged);
+			expect(await store.get("outbox:2")).toBe("2");
+			expect(lost.mock.calls).toEqual([["value"]]);
+		});
+
+		it("a damaged screen read is a miss that the next write fills, and a write over a damaged row lands too", async () => {
+			const phone = newPhone();
+			const { store, choices } = start(phone);
+			for (const key of ["cache:home", "cache:people", "ui.a", "ui.b"])
+				await store.set(key, "old");
+			for (const key of ["cache:home", "cache:people", "ui.a"])
+				phone.damage(STORE_FILE, key);
+			expect(await store.get("cache:home")).toBeNull();
+			expect(await store.keys("cache:")).toEqual(["cache:people"]);
+			await store.set("cache:home", "new");
+			await store.set("cache:people", "new");
+			expect(() => choices.get("a")).toThrow();
+			expect(await store.get("ui.a")).toBeNull();
+			expect(choices.get("a")).toBeNull();
+			choices.set("a", "new");
+			expect(choices.get("b")).toBe("old");
 			expect(await contents(phone)).toEqual({
-				"outbox:1": "1",
-				"outbox:2": "2",
-				"outbox:3": "3",
+				"cache:home": "new",
+				"cache:people": "new",
+				"ui.a": "new",
+				"ui.b": "old",
 			});
+		});
+
+		it("the outbox lists a damaged entry, holds what chains on it, and sends and queues the rest in order", async () => {
+			const phone = newPhone();
+			const scope = "https://s|u1";
+			const entry = (clientId: string, more = {}) => ({
+				clientId,
+				entity: "expenses",
+				kind: "create" as const,
+				targetId: clientId,
+				baseVersion: null,
+				payload: { title: clientId },
+				...more,
+			});
+			const before = createOutbox(start(phone).store, scope);
+			await before.enqueue(entry("bad"));
+			await before.enqueue(
+				entry("edit", {
+					kind: "update",
+					targetId: "row",
+					baseVersion: { after: "bad" },
+				}),
+			);
+			await before.enqueue(entry("filed", { chainOn: ["bad"] }));
+			await before.enqueue(entry("free"));
+			phone.damage(STORE_FILE, `outbox:${scope}:0000000001:bad`);
+			phone.damage(STORE_FILE, `outboxSeq:${scope}`);
+
+			const { store } = start(phone);
+			const outbox = createOutbox(store, scope);
+			for (const list of [await outbox.all(), await outbox.pending()])
+				expect(list.map((e) => [e.clientId, e.state, e.lastError])).toEqual([
+					["bad", "conflict", "unreadable"],
+					["edit", "pending", null],
+					["filed", "pending", null],
+					["free", "pending", null],
+				]);
+			// The damaged count is found again: the new entry goes last.
+			await outbox.enqueue(entry("new"));
+			const sent: string[] = [];
+			// Through the composers' view of it, which leaves out what it cannot send.
+			await flushOutbox(entryOutbox(outbox), async (e) => {
+				sent.push(e.clientId);
+				return { status: "sent", version: "v" };
+			});
+			expect(sent).toEqual(["free", "new"]);
+			// Held as they are: not parked, not sent, and the damaged one still there.
+			expect((await outbox.all()).map((e) => [e.clientId, e.state])).toEqual([
+				["bad", "conflict"],
+				["edit", "pending"],
+				["filed", "pending"],
+			]);
+			await outbox.clear();
+			expect(await store.keys("outbox:")).toEqual([]);
+		});
+
+		it("the outbox does not take a store that is not ready for damaged entries", async () => {
+			const phone = newPhone();
+			const { store } = start(phone);
+			const outbox = createOutbox(store, "s");
+			phone.secrets.failing.get = true;
+			await expect(outbox.all()).rejects.toThrow(StoreNotReady);
 		});
 
 		it("a damaged entry in the plain file does not stop the others moving, and is reported", async () => {
@@ -756,7 +892,7 @@ describe("the key-value store (device-store.ts)", () => {
 			}));
 			const { [bad]: _damaged, ...rest } = OLD;
 			expect(await contents(damaged)).toEqual(rest);
-			expect(lost).toHaveBeenCalledTimes(1);
+			expect(lost.mock.calls).toEqual([["key"]]);
 		});
 	});
 

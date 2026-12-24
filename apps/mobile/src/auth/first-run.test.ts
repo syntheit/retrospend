@@ -1,4 +1,4 @@
-import { createMemoryStore } from "@/data/store";
+import { createMemoryStore, ValueDamaged } from "@/data/store";
 import {
 	clearStaleServerOnFirstRun,
 	clearStaleTokenOnFirstRun,
@@ -18,6 +18,19 @@ describe("clearStaleTokenOnFirstRun", () => {
 		expect(await clearStaleTokenOnFirstRun(store, tokens)).toBe(false);
 		expect(cleared).toBe(1);
 	});
+});
+
+it("a marker that is there but cannot be read is not a first run: nobody is signed out", async () => {
+	const store = {
+		...createMemoryStore(),
+		get: async () => {
+			throw new ValueDamaged("page");
+		},
+	};
+	const clear = jest.fn(async () => {});
+	expect(await clearStaleTokenOnFirstRun(store, { clear })).toBe(false);
+	expect(await clearStaleServerOnFirstRun(store, clear)).toBe(false);
+	expect(clear).not.toHaveBeenCalled();
 });
 
 describe("clearStaleServerOnFirstRun", () => {

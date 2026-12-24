@@ -66,7 +66,10 @@ function Routes() {
 	const topInset = useSafeAreaInsets().top;
 	const { color } = useTheme();
 	// The keystore reads take a moment; the native splash covers it.
-	const loading = connection.status === "loading" || state.status === "loading";
+	const loading =
+		connection.status === "loading" ||
+		state.status === "loading" ||
+		state.status === "notReady";
 	useEffect(() => {
 		if (!loading) releaseSplash();
 	}, [loading]);

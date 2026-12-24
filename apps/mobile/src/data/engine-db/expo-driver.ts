@@ -48,11 +48,13 @@ export function openExpoFile(name: string): SqlDriver {
 	return wrap(sqlite().openDatabaseSync(name, { useNewConnection: true }));
 }
 
-/** Deletes the file with its journal and write-ahead files. A missing file is not an error. */
-export function deleteExpoFile(name: string): void {
+/** Deletes the file with its journal and write-ahead files, and says whether it did. A missing file is not an error. */
+export function deleteExpoFile(name: string): boolean {
 	try {
 		sqlite().deleteDatabaseSync(name);
+		return true;
 	} catch {
 		// Absent already, or in use: the next open of this scope starts clean either way.
+		return false;
 	}
 }

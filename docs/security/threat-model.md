@@ -100,7 +100,7 @@ A copy of the database dump, or of the sealed store, in someone else's hands.
 ### 4.4 Stolen phone
 
 - The device key pair and any stored secrets would sit in the Keychain or Keystore via `expo-secure-store` with `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` (`apps/mobile/src/lib/secure-store.ts`). That class is readable while the phone is locked but after its first unlock since boot, so background sync works. It is not copied to backups or other devices.
-- The mobile cache, the outbox and the phone's other local state are in one SQLCipher file for every user, protected or not (`apps/mobile/src/data/device-store.ts`), with a random key in the Keychain or Keystore in the same accessibility class. The plain file earlier builds kept is copied over and removed at the first start; flash storage may still hold old blocks of it that SQLite cannot reach.
+- The mobile cache, the outbox and the phone's other local state are in one SQLCipher file for every user, protected or not (`apps/mobile/src/data/device-store.ts`), with a random key in the Keychain or Keystore in the same accessibility class. The plain file earlier builds kept is copied over at the first start and removed at the next one, once a new process has read the key back from the keystore; flash storage may still hold old blocks of it that SQLite cannot reach.
 - Revocation: a lost device's wrap can be revoked from another device or by a new password, and rotating the account key makes every old wrap useless (spike section 4.6). None of this is built.
 - A thief who has the unlocked phone has what the app has.
 

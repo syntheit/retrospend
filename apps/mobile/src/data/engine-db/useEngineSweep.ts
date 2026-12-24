@@ -9,17 +9,18 @@ import { sweepEngineDbs } from "./sweep";
  * ended on the server (which never passes through the sign-out button) all
  * end in one of the states below, so each of them sweeps.
  *
- * Nothing is swept while the session is loading, or while an account is
+ * Nothing is swept while the session is loading or the store that says who is
+ * signed in cannot be opened yet, or while an account is
  * signed in but its profile is not loaded yet (an offline start): the
  * account is not known, and sweeping then could delete its own copy.
  */
 export function useEngineSweep(
 	baseUrl: string | null,
-	status: "loading" | "signedOut" | "signedIn",
+	status: "loading" | "notReady" | "signedOut" | "signedIn",
 	userId: string | null,
 ): void {
 	useEffect(() => {
-		if (status === "loading") return;
+		if (status === "loading" || status === "notReady") return;
 		if (status === "signedIn" && (!baseUrl || !userId)) return;
 		const keep =
 			status === "signedIn" && baseUrl && userId

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { createReadCache } from "@/data/cache";
 import { engineScope } from "@/data/engine-db/names";
-import { createMemoryStore } from "@/data/store";
+import { createMemoryStore, StoreNotReady } from "@/data/store";
 import { pushScope } from "@/push/enabled";
 import { SessionProvider, type SessionState, useSession } from "./session";
 import { tokenKey } from "./token-store";
@@ -306,5 +306,29 @@ describe("unsent changes", () => {
 		await coldStart({ token: true, cached: true });
 		await act(async () => signOut({ discardUnsynced: true }));
 		expect(await waiting()).toBe(0);
+	});
+});
+
+describe("a store that cannot be opened yet", () => {
+	it("is not a sign-out: it is tried again, and nothing is swept or cleared meanwhile", async () => {
+		jest.useFakeTimers();
+		const get = jest
+			.spyOn(mockStore, "get")
+			.mockRejectedValue(new StoreNotReady("locked"));
+		const connect = await boot({ token: true, cached: true });
+		await act(async () => {
+			connect();
+			await jest.advanceTimersByTimeAsync(2500);
+		});
+		expect(seen.at(-1)).toEqual({ status: "notReady" });
+		expect(statuses()).not.toContain("signedOut");
+		expect(mockSweep).not.toHaveBeenCalled();
+		expect(mockKeystore.has(tokenKey(BASE))).toBe(true);
+		get.mockRestore();
+		await act(async () => {
+			await jest.advanceTimersByTimeAsync(1000);
+		});
+		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me });
+		expect(statuses()).not.toContain("signedOut");
 	});
 });

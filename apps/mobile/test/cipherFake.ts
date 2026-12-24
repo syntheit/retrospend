@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { SqlDriver, SqlValue } from "../src/data/engine-db/driver";
 import type { OpenDeps } from "../src/data/engine-db/open";
@@ -41,6 +41,9 @@ export function secretsFake(): SecretsFake {
 	};
 }
 
+/** `error`: reading or changing the row fails. `cut`: a read answers without the value's end and no error, as SQLCipher 4.17 does for the last page of a long value. Either way the connection is dead after it. */
+export type Damage = "error" | "cut";
+
 export interface CipherFake {
 	deps: OpenDeps;
 	secrets: SecretsFake;
@@ -53,9 +56,19 @@ export interface CipherFake {
 	draws: () => number;
 	/** What the random source returns next; the default counts up from 1. */
 	nextBytes: { current: (() => Uint8Array) | null };
+	/** Puts the row of this key in the file's `storage` table on a page that no longer decrypts. */
+	damage(name: string, key: string, how?: Damage): void;
 	/** A file made under a key nobody has. */
 	plantForeignFile(name: string): void;
 }
+
+const cutIf = <T>(cut: boolean, rows: T[]): T[] =>
+	cut
+		? rows.map((row) => {
+				const { value } = row as { value?: unknown };
+				return { ...row, value: String(value).slice(0, -10) };
+			})
+		: rows;
 
 export function cipherFake(
 	dir: string,
@@ -67,12 +80,15 @@ export function cipherFake(
 	const statements: string[][] = [];
 	const logs: CipherFake["logs"] = [];
 	const nextBytes: CipherFake["nextBytes"] = { current: null };
+	const damaged = new Map<string, Damage>();
 	let draws = 0;
 
 	const remove = (name: string) => {
+		const had = existsSync(join(dir, name));
 		files.delete(name);
 		for (const suffix of ["", "-journal", "-wal", "-shm"])
 			rmSync(join(dir, name + suffix), { force: true });
+		return had;
 	};
 
 	function openFile(name: string): SqlDriver {
@@ -81,6 +97,37 @@ export function cipherFake(
 		statements.push(seen);
 		let key: string | null = null;
 		let checked = false;
+		let dead = false;
+		/** SQLCipher at a page it cannot decrypt: the first error is one thing, and every later statement fails. */
+		const touch = (sql: string, params?: readonly SqlValue[]): boolean => {
+			if (dead) throw NOT_A_DATABASE();
+			const hit = [...damaged].find(([row]) => {
+				const [at, storedKey] = row.split("\0");
+				if (
+					at !== name ||
+					!/value FROM storage|(INTO|DELETE FROM) storage/.test(sql)
+				)
+					return false;
+				// A statement for one key touches its row only; one with no key reads them all.
+				if (params?.length && params[0] !== storedKey) return false;
+				const has = (table: string) =>
+					inner.all(
+						"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+						[table],
+					).length > 0 &&
+					inner.all(`SELECT 1 FROM ${table} WHERE key = ?`, [storedKey ?? ""])
+						.length > 0;
+				return has("storage") && !has("aside");
+			});
+			if (!hit) return false;
+			dead = true;
+			if (hit[1] === "cut" && /^SELECT/.test(sql)) return true;
+			throw /^SELECT/.test(sql)
+				? Object.assign(new Error("database disk image is malformed"), {
+						errcode: 11,
+					})
+				: Object.assign(new Error("SQL logic error"), { errcode: 1 });
+		};
 		const guard = () => {
 			if (checked) return;
 			checked = true;
@@ -101,6 +148,7 @@ export function cipherFake(
 					return;
 				}
 				guard();
+				touch(sql);
 				inner.exec(sql);
 			},
 			all: <T extends object>(sql: string, params?: readonly SqlValue[]) => {
@@ -108,16 +156,18 @@ export function cipherFake(
 				if (sql === "PRAGMA cipher_version")
 					return (cipher ? [{ cipher_version: "4.5.7" }] : []) as T[];
 				guard();
-				return inner.all<T>(sql, params);
+				return cutIf(touch(sql, params), inner.all<T>(sql, params));
 			},
 			run: (sql, params) => {
 				record(sql);
 				guard();
+				touch(sql, params);
 				inner.run(sql, params);
 			},
 			runAsync: async (sql, params) => {
 				record(sql);
 				guard();
+				touch(sql, params);
 				inner.run(sql, params);
 			},
 			allAsync: async <T extends object>(
@@ -126,11 +176,12 @@ export function cipherFake(
 			) => {
 				record(sql);
 				guard();
-				return inner.all<T>(sql, params);
+				return cutIf(touch(sql, params), inner.all<T>(sql, params));
 			},
 			runMany: (sql, lists) => {
 				record(sql);
 				guard();
+				for (const params of lists) touch(sql, params);
 				inner.runMany(sql, lists);
 			},
 			transaction: (fn) => {
@@ -147,6 +198,7 @@ export function cipherFake(
 		files,
 		nextBytes,
 		draws: () => draws,
+		damage: (name, key, how = "error") => damaged.set(`${name}\0${key}`, how),
 		plantForeignFile: (name) => {
 			const driver = nodeDriver(join(dir, name));
 			driver.exec("CREATE TABLE leftover (x)");

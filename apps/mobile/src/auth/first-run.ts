@@ -1,4 +1,4 @@
-import type { KeyValueStore } from "@/data/store";
+import { type KeyValueStore, ValueDamaged } from "@/data/store";
 import type { TokenStore } from "./token-store";
 
 // The Keychain on iOS outlives an uninstall; the SQLite store does not. A
@@ -8,12 +8,22 @@ import type { TokenStore } from "./token-store";
 
 const MARKER = "app:first-run";
 
+/** A marker that is there and cannot be read is still a marker. */
+const marked = (store: Pick<KeyValueStore, "get">): Promise<boolean> =>
+	store.get(MARKER).then(
+		(value) => value !== null,
+		(error) => {
+			if (error instanceof ValueDamaged) return true;
+			throw error;
+		},
+	);
+
 /** True when this was the first run and a leftover token was cleared. */
 export async function clearStaleTokenOnFirstRun(
 	store: KeyValueStore,
 	tokens: Pick<TokenStore, "clear">,
 ): Promise<boolean> {
-	if ((await store.get(MARKER)) !== null) return false;
+	if (await marked(store)) return false;
 	await tokens.clear();
 	await store.set(MARKER, new Date().toISOString());
 	return true;
@@ -29,7 +39,7 @@ export async function clearStaleServerOnFirstRun(
 	store: Pick<KeyValueStore, "get">,
 	clearServer: () => Promise<void>,
 ): Promise<boolean> {
-	if ((await store.get(MARKER)) !== null) return false;
+	if (await marked(store)) return false;
 	await clearServer();
 	return true;
 }

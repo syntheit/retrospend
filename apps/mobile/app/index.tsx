@@ -12,6 +12,6 @@ export default function Index() {
 	const { state } = useSession();
 	if (connection.status === "loading") return null;
 	if (connection.status !== "connected") return <Redirect href="/connect" />;
-	if (state.status === "loading") return null;
+	if (state.status === "loading" || state.status === "notReady") return null;
 	return <Redirect href={state.status === "signedIn" ? "/home" : "/sign-in"} />;
 }

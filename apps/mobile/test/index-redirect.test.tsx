@@ -31,6 +31,7 @@ describe("Index", () => {
 	it.each([
 		["loading", "loading", null],
 		["connected", "loading", null],
+		["connected", "notReady", null],
 		["none", "signedOut", "/connect"],
 		["connected", "signedOut", "/sign-in"],
 		["connected", "signedIn", "/home"],
