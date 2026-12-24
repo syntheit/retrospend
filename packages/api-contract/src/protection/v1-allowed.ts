@@ -43,10 +43,28 @@ const FORGIVE =
 
 const ADMIN = "Admin: acts on the server and other accounts, reads no ledger";
 
+const BY_LINK =
+	"Public: acts on the token of a reset link, ignores any session sent along";
+
 /**
- * API v1 routes (`METHOD /path`, as the contract names them). A public route
- * (GET /server-info) is never checked, so it is not listed.
+ * The public routes: they answer with no session, so a protected account
+ * reaches them too. A route with the public scope that is missing here is
+ * refused to a protected account like any other, and a test fails.
  */
+export const V1_PUBLIC: Readonly<Record<string, string>> = {
+	"GET /server-info": "Public: the server's name, version and features",
+	"POST /auth/prelogin":
+		"Public: the key parameters an address signs in with, ignores any session",
+	"POST /auth/recovery/check": BY_LINK,
+	"POST /auth/recovery/begin": BY_LINK,
+	"POST /auth/recovery": BY_LINK,
+	"POST /auth/password-reset":
+		"Public: mails a reset code to an address, ignores any session",
+	"POST /auth/password-reset/code":
+		"Public: trades a mailed code for a reset token, ignores any session",
+};
+
+/** API v1 routes (`METHOD /path`, as the contract names them) with a session. */
 export const V1_ALLOWED: Readonly<Record<string, string>> = {
 	// Identity and profile.
 	"GET /me": "Identity: the signed-in account's own row",

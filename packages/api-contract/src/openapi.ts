@@ -9,7 +9,7 @@ import {
 import { moneySchema } from "./common/money";
 import { isSessionScope } from "./common/scopes";
 import { contract } from "./index";
-import { V1_ALLOWED } from "./protection/v1-allowed";
+import { V1_ALLOWED, V1_PUBLIC } from "./protection/v1-allowed";
 
 type JsonObject = Record<string, unknown>;
 
@@ -79,14 +79,11 @@ function problemResponse(description: string) {
 
 /**
  * Whether an account with Advanced protection on may call the operation: the
- * same rule the server applies (v1 middleware). A public route is never
- * checked; any other route must be on the list.
+ * same rule the server applies (v1 middleware): it is on one of the two lists.
  */
 export function isProtectedAllowed(entry: ContractEntry): boolean {
-	return (
-		entry.meta.scope === "public" ||
-		Object.hasOwn(V1_ALLOWED, `${entry.method} ${entry.path}`)
-	);
+	const key = `${entry.method} ${entry.path}`;
+	return Object.hasOwn(V1_ALLOWED, key) || Object.hasOwn(V1_PUBLIC, key);
 }
 
 /**

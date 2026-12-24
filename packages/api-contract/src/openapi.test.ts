@@ -90,7 +90,7 @@ describe("openapi.json", () => {
 			if ((label as { allowed: boolean }).allowed)
 				allowed.push(`${route.method} ${route.path}`);
 		}
-		// Public routes are never checked, so they are allowed without being listed.
+		// The public routes have a list of their own (V1_PUBLIC).
 		const publicRoutes = routes
 			.filter((r) => r.meta.scope === "public")
 			.map((r) => `${r.method} ${r.path}`);
