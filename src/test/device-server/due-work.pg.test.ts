@@ -28,40 +28,20 @@ import {
 	it,
 	vi,
 } from "vitest";
-import { asMobile } from "~/server/api/v1/core/__tests__/harness";
-import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
-import {
-	seedUser,
-	setupInput,
-} from "~/server/services/envelope/__tests__/pg-fixture";
-import { setupEnvelopeBook } from "~/server/services/envelope/setup.mutation";
-import { forUser } from "~/server/services/preview";
-import {
-	addKeys,
-	cleanUpKeys,
-	secretOf,
-} from "~/server/services/protection/switch-test-support";
+import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
 import { sweepRecurringAutoPost } from "~/server/services/recurring-auto-post";
-import { startDrive } from "../../../packages/device-account/src/drive";
+import { adminDb } from "../pg-harness";
 import {
-	type ClockMark,
-	trustedTime,
-} from "../../../packages/device-account/src/server-clock";
-import { turnOn } from "../../../packages/device-account/src/switch";
-import { bundle } from "../../../packages/device-server/build";
-import type * as Bundle from "../../../packages/device-server/src/bundle";
-import { loadHere } from "../../../packages/device-server/test/phone";
-import { memoryStore } from "../../../packages/device-sync/src";
-import { adminDb, fixtureDb } from "../pg-harness";
-import {
-	accountKeys,
-	hostFor,
-	type Net,
-	openPhone,
-	remote,
-	stamps,
-	timed,
-} from "./phone-kit";
+	DEC_2,
+	HOUR,
+	NOV_10,
+	type Phone,
+	person,
+	protectedPerson,
+	rate,
+	signedIn,
+} from "./due-person";
+import { remote, stamps } from "./phone-kit";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -79,16 +59,7 @@ vi.mock("~/env", async (importOriginal) => {
 });
 vi.setConfig({ testTimeout: 240_000, hookTimeout: 240_000 });
 
-const ZONE = "America/Argentina/Buenos_Aires";
-const HOUR = 3_600_000;
-const NOV_10 = Date.parse("2026-11-10T15:00:00.000Z");
-const DEC_2 = Date.parse("2026-12-02T15:00:00.000Z");
-/** 00:00 on that day in Buenos Aires. */
-const day = (iso: string) => new Date(`${iso}T03:00:00.000Z`);
-
-let device: typeof Bundle;
-beforeAll(async () => {
-	device = loadHere(await bundle());
+beforeAll(() => {
 	vi.useFakeTimers({ toFake: ["Date"], now: NOV_10 });
 });
 afterAll(async () => {
@@ -97,187 +68,6 @@ afterAll(async () => {
 	await cleanUpKeys();
 });
 
-/** One row per pair, rewritten in place, as the rate sync keeps it. */
-async function rate(value: string) {
-	await adminDb.exchangeRate.deleteMany({ where: { currency: "ARS" } });
-	for (const [type, rate] of [
-		["blue", value],
-		["official", "1000"],
-	] as const)
-		await adminDb.exchangeRate.create({
-			data: {
-				date: new Date("2026-11-01T00:00:00Z"),
-				currency: "ARS",
-				type,
-				rate,
-			},
-		});
-}
-
-async function person() {
-	const s = await seedUser();
-	const userId = s.user.id;
-	await adminDb.user.update({
-		where: { id: userId },
-		data: {
-			homeCurrency: "ARS",
-			defaultCurrency: "ARS",
-			timeZone: ZONE,
-			defaultRateTypes: { ARS: "blue" },
-		},
-	});
-	await forUser(userId).apply(setupEnvelopeBook, {
-		...setupInput(s),
-		style: "LIMITS",
-		currency: "ARS",
-		timeZone: ZONE,
-	});
-	const book = await adminDb.budgetBook.findFirstOrThrow({
-		where: { createdById: userId },
-		include: { envelopes: true },
-	});
-	await adminDb.bookPeriod.updateMany({
-		where: { bookId: book.id },
-		data: { rateType: "blue" },
-	});
-	const envelope = (name: string) =>
-		book.envelopes.find((e) => e.name === name)?.id as string;
-	const template = (
-		name: string,
-		data: { amount: number; currency: string; due: string } & Record<
-			string,
-			unknown
-		>,
-	) => {
-		const { due, ...rest } = data;
-		return fixtureDb.recurringTemplate.create({
-			data: {
-				userId,
-				name,
-				frequency: "MONTHLY",
-				nextDueDate: day(due),
-				anchorDay: Number(due.slice(-2)),
-				autoPay: true,
-				amountMode: "FIXED",
-				direction: "OUT",
-				...rest,
-			} as never,
-		});
-	};
-	await template("Rent", {
-		amount: 250_000,
-		currency: "ARS",
-		due: "2026-11-28",
-		categoryId: s.rent,
-	});
-	await template("Salary", {
-		amount: 1000,
-		currency: "USD",
-		due: "2026-11-30",
-		direction: "IN",
-	});
-	await template("Gym", {
-		amount: 9000,
-		currency: "ARS",
-		due: "2026-11-30",
-		amountMode: "ASK",
-	});
-	await fixtureDb.expense.create({
-		data: {
-			userId,
-			title: "Lunch",
-			amount: 10,
-			currency: "USD",
-			date: new Date(NOV_10),
-			categoryId: s.dining,
-			amountInUSD: 10,
-			exchangeRate: 1,
-			pricingSource: "MANUAL",
-			direction: "OUT",
-			entryKind: "STANDARD",
-		},
-	});
-	await fixtureDb.incomeRule.create({
-		data: {
-			id: randomUUID(),
-			bookId: book.id,
-			sortOrder: 1,
-			name: "Tithe",
-			matchKind: "ANY",
-			action: "PERCENT",
-			value: 10,
-			envelopeId: envelope("Dining"),
-		},
-	});
-	return { userId, dining: envelope("Dining"), rent: envelope("Rent") };
-}
-
-let ip = 150;
-/** Protected on November 10, with a way to get phones of it. */
-async function protectedPerson() {
-	const who = await person();
-	await addKeys(who.userId);
-	const headers = { ...(await asMobile(who.userId)), ...ipFor(++ip) };
-	const net: Net = { sent: [] };
-	const api = remote(() => headers, net);
-	const input = {
-		userId: who.userId,
-		api,
-		keys: accountKeys(),
-		bundle: device,
-	};
-	expect(
-		await turnOn({
-			api,
-			timed: { short: timed, long: timed },
-			host: await hostFor(input),
-			authKey: secretOf(who.userId),
-			unsent: async () => 0,
-			marker: { get: async () => null, set: async () => {} },
-			newKey: () => randomUUID(),
-			onProgress: () => {},
-			signal: new AbortController().signal,
-		}),
-	).toEqual({ ok: true });
-
-	/** A phone that pulled the account; `ahead` is how far its clock runs before the server's. */
-	async function phone(ahead = 0) {
-		const opened = await openPhone({
-			...input,
-			now: () => Date.now() + ahead,
-		});
-		let heard: ClockMark | null = null;
-		const hear = () => {
-			heard = { server: Date.now(), phone: Date.now() + ahead };
-		};
-		hear();
-		const { store, host, warned } = opened;
-		const drive = await startDrive({
-			store,
-			host,
-			cache: memoryStore(),
-			trustedNow: () => trustedTime(heard, Date.now() + ahead),
-			stamps,
-			changed: () => {},
-			after: async () => {},
-		});
-		expect((await store.sync()).status).toBe("ok");
-		const read = async <T>(route: string, given: unknown = {}): Promise<T> => {
-			const outcome = await store.read({
-				route: route.split("."),
-				input: given,
-			});
-			if (!outcome.ok) throw new Error(`${route}: ${outcome.error.code}`);
-			return outcome.value as T;
-		};
-		return { ...opened, warned, drive, read, hear };
-	}
-	return { ...who, net, api, phone };
-}
-
-type Phone = Awaited<
-	ReturnType<Awaited<ReturnType<typeof protectedPerson>>["phone"]>
->;
 type Row = {
 	title: string;
 	date: string;
@@ -348,7 +138,7 @@ describe("two phones that open after a month edge", () => {
 		const plain = await person();
 		const w = await protectedPerson();
 		const [one, two] = [await w.phone(), await w.phone()];
-		const serverHeaders = { ...(await asMobile(plain.userId)), ...ipFor(++ip) };
+		const serverHeaders = await signedIn(plain.userId);
 		const server = remote(() => serverHeaders);
 		await server.budget.month({});
 
