@@ -1,4 +1,10 @@
 export { fromBase64Url, toBase64Url } from "./base64url";
+export {
+	type Credential,
+	credentialText,
+	looksLikeCredentialText,
+	parseCredentialText,
+} from "./credential-text";
 export { derivedId, isIdText } from "./derived-ids";
 export { CryptoError, type CryptoErrorCode } from "./errors";
 export {
