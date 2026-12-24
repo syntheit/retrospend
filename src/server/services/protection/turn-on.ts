@@ -28,6 +28,7 @@ import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
 import {
+	columnsSpec,
 	deleteRecords,
 	keyOf,
 	lockRecords,
@@ -61,10 +62,15 @@ async function refuseSharedBudget(tx: Tx, owner: Owner): Promise<void> {
 	if (shared > 0) throw new ProtectionSwitchError("shared_budget");
 }
 
+/** A cleared value as SQL: a constant of the inventory, never input. */
+const literal = (value: string | boolean | null) =>
+	Prisma.raw(typeof value === "string" ? `'${value}'` : String(value));
+
 /**
- * Empties the shared rows' links the phone sealed. The foreign keys would null
- * them with the category, but not where the category came from. Raw SQL, so the
- * row's own "updatedAt" (the version other people's edits name) stays.
+ * Clears the person's own choices on shared rows, which the phone sealed. The
+ * foreign keys would null a category or an envelope, but not where it came from
+ * or how a project counts. One UPDATE a row, so a check that ties two columns
+ * holds, and raw SQL, so the row's own "updatedAt" (the version other people's edits name) stays.
  */
 async function clearLinks(
 	tx: Tx,
@@ -75,9 +81,10 @@ async function clearLinks(
 		const ids = records
 			.filter((r) => r.table === model)
 			.map((r) => keyOf(r)[0]);
-		const { table, cleared } = SEALED_COLUMNS[model];
-		const sets = Object.keys(cleared).map(
-			(column) => Prisma.sql`${Prisma.raw(`"${column}"`)} = NULL`,
+		const { table, cleared } = columnsSpec(model);
+		const sets = Object.entries(cleared).map(
+			([column, value]) =>
+				Prisma.sql`${Prisma.raw(`"${column}"`)} = ${literal(value)}`,
 		);
 		await tx.$executeRaw`
 			UPDATE ${Prisma.raw(`"${table}"`)} SET ${Prisma.join(sets)}

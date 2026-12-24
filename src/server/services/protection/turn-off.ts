@@ -157,15 +157,18 @@ const LINK_RULE: Record<Link, (userId: string) => Prisma.Sql> = {
 		OR (t."toParticipantType" = 'user' AND t."toParticipantId" = ${userId}))`,
 };
 
-/** Links shared rows to the restored categories and envelopes. Raw SQL, so "updatedAt" stays: it is the version other people's edits name. */
+/** Puts the person's own choices back on shared rows: their categories and envelopes, and how a project counts. Raw SQL, so "updatedAt" stays: it is the version other people's edits name. */
 async function restoreLinks(
 	tx: Tx,
 	records: readonly WireRecord[],
 	userId: string,
 ): Promise<void> {
-	const typeOf: Record<string, string> = {
+	const enumOf: Record<string, string> = {
 		categorySource: `"ShareCategorySource"`,
+		budgetRouting: `"ProjectBudgetRouting"`,
 	};
+	const typeOf = (type: string | undefined) =>
+		type?.startsWith("Boolean") ? "boolean" : "text";
 	for (const model of SEALED_COLUMNS_MODELS) {
 		if (model === "User") continue;
 		const { table, columns, refs } = recordSpec(model);
@@ -175,13 +178,13 @@ async function restoreLinks(
 			UPDATE ${Prisma.raw(`"${table}"`)} t
 			SET ${Prisma.join(
 				names.map((c) =>
-					Prisma.raw(`"${c}" = v."${c}"${typeOf[c] ? `::${typeOf[c]}` : ""}`),
+					Prisma.raw(`"${c}" = v."${c}"${enumOf[c] ? `::${enumOf[c]}` : ""}`),
 				),
 			)}
 			FROM jsonb_to_recordset(${JSON.stringify(only(records, model))}::jsonb)
 				AS v(${Prisma.raw(
 					Object.keys(columns)
-						.map((c) => `"${c}" text`)
+						.map((c) => `"${c}" ${typeOf(columns[c])}`)
 						.join(", "),
 				)})
 			WHERE t."id" = v."id" AND t.${Prisma.raw(`"${link}"`)} IS NULL

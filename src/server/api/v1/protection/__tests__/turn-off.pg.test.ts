@@ -115,8 +115,11 @@ const sharedOf = async ({ ledger, links }: FullAccount) => ({
 		},
 		orderBy: { id: "asc" },
 	}),
-	membership: await adminDb.projectParticipant.findUnique({
-		where: { id: links.membershipId },
+	memberships: await adminDb.projectParticipant.findMany({
+		where: {
+			OR: [{ participantId: ledger.userId }, { id: links.bobMembershipId }],
+		},
+		orderBy: { id: "asc" },
 	}),
 	forgiven: await fixtureDb.settlement.findUnique({
 		where: { id: links.forgivenId },
@@ -235,6 +238,15 @@ describe("P41: on and off again", () => {
 					categoryId: account.ledger.categoryIds[0] as string,
 				},
 			},
+			{
+				table: "ProjectParticipant",
+				row: {
+					id: account.links.bobMembershipId,
+					budgetRouting: "CATEGORY",
+					budgetEnvelopeId: null,
+					excludeFromAnalytics: false,
+				},
+			},
 		];
 		await stage(phone, rows);
 		// The other session comes in while protection is on.
@@ -268,7 +280,22 @@ describe("P41: on and off again", () => {
 			categoryId: ledger.categoryIds[1],
 			categorySource: "USER",
 		});
-		expect(shared.membership?.budgetEnvelopeId).toBe(ledger.envelopeIds[2]);
+		const member = (id: string) => shared.memberships.find((m) => m.id === id);
+		expect(member(links.membershipId)).toMatchObject({
+			budgetRouting: "ENVELOPE",
+			budgetEnvelopeId: ledger.envelopeIds[2],
+			excludeFromAnalytics: true,
+		});
+		expect(member(links.outOfBudgetId)).toMatchObject({
+			budgetRouting: "NOT_IN_BUDGET",
+			budgetEnvelopeId: null,
+			excludeFromAnalytics: false,
+		});
+		// The hostile row that named Bob's membership changed nothing on it.
+		expect(member(links.bobMembershipId)).toMatchObject({
+			budgetRouting: "NOT_IN_BUDGET",
+			excludeFromAnalytics: true,
+		});
 		expect(shared.forgiven?.forgiveEnvelopeId).toBe(ledger.envelopeIds[3]);
 	});
 

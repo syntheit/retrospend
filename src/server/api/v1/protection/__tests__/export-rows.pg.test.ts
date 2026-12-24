@@ -145,6 +145,13 @@ describe("the export of an account", () => {
 				categorySource: "USER",
 			},
 		});
+		// Own memberships with a choice made, and only those.
+		expect(
+			rows
+				.filter((r) => r.table === "ProjectParticipant")
+				.map((r) => r.row.id)
+				.sort(),
+		).toEqual([account.links.membershipId, account.links.outOfBudgetId].sort());
 		expect(rows.find((r) => r.table === "User")?.row).toEqual({
 			id: userId,
 			monthlyIncome: "2500",

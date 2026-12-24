@@ -13,7 +13,10 @@ import {
 	RECORD_MODELS,
 	type RecordModel,
 	recordSpec,
+	SEALED_COLUMNS,
 	SEALED_TABLES,
+	type SealedColumns,
+	type SealedColumnsModel,
 	type SealedModel,
 	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
@@ -49,6 +52,9 @@ export const delegateOf = (tx: Tx, model: RecordModel): Delegate =>
 
 export const sealedSpec = (model: SealedModel): SealedTable =>
 	SEALED_TABLES[model];
+
+export const columnsSpec = (model: SealedColumnsModel): SealedColumns =>
+	SEALED_COLUMNS[model];
 
 const isSealedModel = (model: RecordModel): model is SealedModel =>
 	Object.hasOwn(SEALED_TABLES, model);
@@ -91,25 +97,50 @@ function sealedSql(spec: SealedTable, owner: Owner): Prisma.Sql {
 
 const tableSql = (name: string) => Prisma.raw(`"${name}"`);
 
-/** The one column of a shared table that points at a sealed row, and that row's model. */
-export function linkOf(model: RecordModel): [string, SealedModel] | null {
-	if (isSealedModel(model) || model === "User") return null;
+/** The one column of a `link` table that names a sealed row, and that row's model. */
+function linkOf(model: SealedColumnsModel): [string, SealedModel] {
 	const [link] = Object.entries(recordSpec(model).refs);
 	if (!link) throw new Error(`${model} has no link`);
 	return link as [string, SealedModel];
 }
 
-/** Where a model's records are. */
+/** Where a model's records are, for a model call. */
 async function whereOf(tx: Tx, model: RecordModel, owner: Owner): Promise<Row> {
 	if (isSealedModel(model)) return sealedWhere(sealedSpec(model), owner);
-	const link = linkOf(model);
-	if (!link) return { id: owner.userId };
-	const [column, target] = link;
+	const { rows, cleared } = columnsSpec(model);
+	if (rows === "self") return { id: owner.userId };
+	if (rows === "member")
+		return {
+			participantType: "user",
+			participantId: owner.userId,
+			OR: Object.entries(cleared).map(([column, value]) => ({
+				NOT: { [column]: value },
+			})),
+		};
+	const [column, target] = linkOf(model);
 	const ids = await delegateOf(tx, target).findMany({
 		where: sealedWhere(sealedSpec(target), owner),
 		select: { id: true },
 	});
 	return { [column]: { in: ids.map((r) => r.id) } };
+}
+
+/** The same rows, for SQL. */
+function columnsSql(model: SealedColumnsModel, owner: Owner): Prisma.Sql {
+	const { rows, cleared } = columnsSpec(model);
+	if (rows === "self") return Prisma.sql`"id" = ${owner.userId}`;
+	if (rows === "member") {
+		const set = Object.entries(cleared).map(
+			([column, value]) =>
+				Prisma.sql`${Prisma.raw(`"${column}"`)}::text IS DISTINCT FROM ${value === null ? null : String(value)}::text`,
+		);
+		return Prisma.sql`"participantType" = 'user' AND "participantId" = ${owner.userId}
+			AND (${Prisma.join(set, " OR ")})`;
+	}
+	const [column, target] = linkOf(model);
+	const spec = sealedSpec(target);
+	return Prisma.sql`${Prisma.raw(`"${column}"`)} IN (
+		SELECT "id" FROM ${tableSql(spec.table)} WHERE ${sealedSql(spec, owner)})`;
 }
 
 /** Rows whose key sorts after `after`, in key order. */
@@ -173,14 +204,9 @@ export async function lockRecords(
 ): Promise<Map<SealedModel, number>> {
 	const counts = new Map<SealedModel, number>();
 	for (const model of RECORD_MODELS) {
-		const link = linkOf(model);
 		const own = isSealedModel(model)
 			? sealedSql(sealedSpec(model), owner)
-			: link
-				? Prisma.sql`${Prisma.raw(`"${link[0]}"`)} IN (
-						SELECT "id" FROM ${tableSql(sealedSpec(link[1]).table)}
-						WHERE ${sealedSql(sealedSpec(link[1]), owner)})`
-				: Prisma.sql`"id" = ${owner.userId}`;
+			: columnsSql(model, owner);
 		const [row] = await tx.$queryRaw<{ n: number }[]>`
 			SELECT count(*)::int AS n FROM (
 				SELECT 1 FROM ${tableSql(recordSpec(model).table)} WHERE ${own} FOR UPDATE

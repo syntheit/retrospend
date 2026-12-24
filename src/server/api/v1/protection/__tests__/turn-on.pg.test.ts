@@ -137,6 +137,9 @@ describe("turning protection on for a full account", () => {
 			where: { participantId: account.ledger.bobId },
 			orderBy: { id: "asc" },
 		}),
+		membership: await adminDb.projectParticipant.findUnique({
+			where: { id: account.links.bobMembershipId },
+		}),
 		payments: await fixtureDb.settlement.findMany({
 			where: { fromParticipantId: account.ledger.bobId },
 			omit: { forgiveEnvelopeId: true },
@@ -189,6 +192,13 @@ describe("turning protection on for a full account", () => {
 			);
 			expect(row, model).toEqual(cleared);
 		}
+		// A choice with no envelope to find it by is cleared as well.
+		expect(
+			await adminDb.projectParticipant.findUnique({
+				where: { id: account.links.outOfBudgetId },
+				select: { budgetRouting: true, budgetEnvelopeId: true },
+			}),
+		).toEqual({ budgetRouting: "CATEGORY", budgetEnvelopeId: null });
 	});
 
 	it("P40: has no import, export, stored answer, personal event or delivery, and no file", async () => {
