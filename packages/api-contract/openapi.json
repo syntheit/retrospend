@@ -87522,6 +87522,11 @@
 														"minimum": 1,
 														"type": "integer"
 													},
+													"knows": {
+														"description": "1,064 bytes your device sealed for your other devices, base64url without padding, exactly 1,419 characters. The server stores them, returns them unchanged and cannot read them.",
+														"pattern": "^[A-Za-z0-9_-]{1418}[AEIMQUYcgkosw048]$",
+														"type": "string"
+													},
 													"tag": {
 														"description": "32 bytes your device made with the account's key, base64url, 43 characters. The server stores them and cannot check them.",
 														"pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
@@ -87531,6 +87536,7 @@
 												"required": [
 													"head",
 													"tag",
+													"knows",
 													"createdAt"
 												],
 												"type": "object"
@@ -88272,6 +88278,11 @@
 												"minimum": 1,
 												"type": "integer"
 											},
+											"knows": {
+												"description": "1,064 bytes your device sealed for your other devices, base64url without padding, exactly 1,419 characters. The server stores them, returns them unchanged and cannot read them.",
+												"pattern": "^[A-Za-z0-9_-]{1418}[AEIMQUYcgkosw048]$",
+												"type": "string"
+											},
 											"tag": {
 												"description": "32 bytes your device made with the account's key, base64url, 43 characters. The server stores them and cannot check them.",
 												"pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
@@ -88280,7 +88291,8 @@
 										},
 										"required": [
 											"head",
-											"tag"
+											"tag",
+											"knows"
 										],
 										"type": "object"
 									}

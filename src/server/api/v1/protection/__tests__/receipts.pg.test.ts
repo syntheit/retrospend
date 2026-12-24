@@ -5,6 +5,7 @@
  * the receipt's head with the vault's and cannot check the tag.
  */
 import { randomBytes } from "node:crypto";
+import { inspect } from "node:util";
 import {
 	contract,
 	PROTECTION_MAX_RECEIPTS,
@@ -26,6 +27,7 @@ import {
 import {
 	digest,
 	exportAll,
+	newKnows,
 	newPhone,
 	newTag,
 	type Phone,
@@ -65,7 +67,7 @@ const read = async (headers: Record<string, string>) =>
 		contract.protection.state,
 	);
 const kept = (dto: ProtectionStateDto) =>
-	dto.receipts.map(({ head, tag }) => ({ head, tag }));
+	dto.receipts.map(({ head, tag, knows }) => ({ head, tag, knows }));
 const reasonOf = async (res: Response) =>
 	((await res.json()) as { reason?: string }).reason;
 
@@ -79,6 +81,7 @@ async function staged() {
 const receiptOf = (phone: Phone, tag = newTag()) => ({
 	head: phone.head.version,
 	tag,
+	knows: newKnows(),
 });
 
 describe("the receipt of a turn-off", () => {
@@ -90,7 +93,15 @@ describe("the receipt of a turn-off", () => {
 			Buffer.from([0, 255, 251, 239, 190, 62, 63]),
 			randomBytes(25),
 		]).toString("base64url");
-		const receipt = receiptOf(s.phone, tag);
+		const receipt = {
+			...receiptOf(s.phone, tag),
+			knows: Buffer.concat([
+				Buffer.from([0, 255, 251, 239, 190, 62, 63]),
+				randomBytes(1050),
+				Buffer.alloc(7),
+			]).toString("base64url"),
+		};
+		expect(receipt.knows).toHaveLength(1419);
 		expect((await turnOff(s.phone, s.rows, { receipt })).status).toBe(200);
 		const other = await asMobile(s.userId);
 		flag.on = false;
@@ -132,6 +143,91 @@ describe("the receipt of a turn-off", () => {
 		expect(await read(s.phone.headers)).toEqual({ state: "ON", receipts: [] });
 	});
 
+	it("needs what the phones know, in exactly one form, and repeats none of it when it refuses", async () => {
+		const s = await staged();
+		const good = receiptOf(s.phone);
+		const { knows: _, ...without } = good;
+		const bad: Record<string, object> = {
+			missing: without,
+			empty: { ...good, knows: "" },
+			short: { ...good, knows: good.knows.slice(0, -1) },
+			long: { ...good, knows: `${good.knows}A` },
+			padded: { ...good, knows: `${good.knows.slice(0, -1)}=` },
+			"another alphabet": { ...good, knows: `+/${good.knows.slice(2)}` },
+			// Two spare bits set: other text for the same bytes.
+			"another spelling": { ...good, knows: `${good.knows.slice(0, -1)}B` },
+			"a line break": { ...good, knows: `${good.knows}\n` },
+			"a number": { ...good, knows: 1419 },
+		};
+		const spies = (["log", "info", "warn", "error", "debug"] as const).map(
+			(level) => vi.spyOn(console, level).mockImplementation(() => {}),
+		);
+		const said: string[] = [];
+		try {
+			for (const [what, receipt] of Object.entries(bad)) {
+				const res = await turnOff(s.phone, s.rows, {
+					receipt: receipt as never,
+				});
+				const text = await res.text();
+				said.push(text);
+				expect([what, res.status, JSON.parse(text).code]).toEqual([
+					what,
+					400,
+					"validation_failed",
+				]);
+			}
+			// A receipt in the right form, refused by the commit itself.
+			const res = await turnOff(s.phone, s.rows, {
+				receipt: { ...good, head: good.head + 1 },
+			});
+			expect(res.status).toBe(400);
+			said.push(await res.text());
+		} finally {
+			for (const spy of spies) {
+				said.push(...spy.mock.calls.flat().map((v) => inspect(v)));
+				spy.mockRestore();
+			}
+		}
+		expect(said.join()).not.toContain(good.knows.slice(10, 60));
+		expect(await read(s.phone.headers)).toEqual({ state: "ON", receipts: [] });
+		expect(await adminDb.expense.count({ where: { userId: s.userId } })).toBe(
+			0,
+		);
+	});
+
+	it("is kept in its table and nowhere else: no log of the server, no shared history, no stored answer", async () => {
+		const s = await staged();
+		const receipt = receiptOf(s.phone);
+		expect((await turnOff(s.phone, s.rows, { receipt })).status).toBe(200);
+		expect(kept(await read(s.phone.headers))).toEqual([receipt]);
+		const text = receipt.knows.slice(10, 60);
+		const hex = Buffer.from(receipt.knows, "base64url")
+			.subarray(9, 45)
+			.toString("hex");
+		const tables = await adminDb.$queryRaw<{ name: string }[]>`
+			SELECT c.relname::text AS name FROM pg_class c
+			WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace`;
+		const names = tables.map((t) => t.name);
+		expect(names).toEqual(
+			expect.arrayContaining([
+				"event_log",
+				"audit_log_entry",
+				"idempotency_key",
+			]),
+		);
+		const holding: string[] = [];
+		for (const name of names) {
+			const [row] = await adminDb.$queryRawUnsafe<{ n: number }[]>(
+				`SELECT count(*)::int AS n FROM "${name}" t
+				 WHERE strpos(t::text, $1) > 0 OR strpos(t::text, $2) > 0`,
+				text,
+				hex,
+			);
+			if (row?.n) holding.push(name);
+		}
+		expect(holding).toEqual(["protection_receipt"]);
+	});
+
 	it("is refused for another head than the commit's, and nothing changes", async () => {
 		const s = await staged();
 		for (const head of [
@@ -139,7 +235,7 @@ describe("the receipt of a turn-off", () => {
 			Math.max(1, s.phone.head.version - 1),
 		].filter((h) => h !== s.phone.head.version)) {
 			const res = await turnOff(s.phone, s.rows, {
-				receipt: { head, tag: newTag() },
+				receipt: { head, tag: newTag(), knows: newKnows() },
 			});
 			expect([res.status, await reasonOf(res)]).toEqual([
 				400,
@@ -209,7 +305,12 @@ describe("the receipt of a turn-off", () => {
 		).rejects.toThrow(denied);
 		await expect(
 			own.protectionReceipt.create({
-				data: { userId: s.userId, head: 1n, tag: new Uint8Array(32) },
+				data: {
+					userId: s.userId,
+					head: 1n,
+					tag: new Uint8Array(32),
+					knows: new Uint8Array(1064),
+				},
 			}),
 		).rejects.toThrow(denied);
 		// A token and a device session have no business here.
@@ -249,6 +350,7 @@ describe("as many receipts as are kept", () => {
 				userId,
 				head: BigInt(i + 1),
 				tag: new Uint8Array(32),
+				knows: new Uint8Array(randomBytes(1064)),
 				createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
 			})),
 		});
@@ -258,9 +360,17 @@ describe("as many receipts as are kept", () => {
 		await fill(s.userId, PROTECTION_MAX_RECEIPTS - 1);
 		// The last one fits, and all of them are shown.
 		expect((await turnOff(s.phone, s.rows)).status).toBe(200);
-		expect((await read(s.phone.headers)).receipts).toHaveLength(
+		const all = await call("/me/protection", { headers: s.phone.headers });
+		expect(all.status).toBe(200);
+		const text = await all.text();
+		const { receipts } = JSON.parse(text) as ProtectionStateDto;
+		expect(receipts).toHaveLength(PROTECTION_MAX_RECEIPTS);
+		expect(new Set(receipts.map((r) => r.knows)).size).toBe(
 			PROTECTION_MAX_RECEIPTS,
 		);
+		// The largest answer there is: no page is needed for it.
+		expect(text.length).toBeGreaterThan(70_000);
+		expect(text.length).toBeLessThan(90_000);
 		const phone = await newPhone(s.userId);
 		const rows = await exportAll(phone);
 		await upload(phone, rows);

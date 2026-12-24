@@ -19,10 +19,11 @@
 --    policy and the app role has no grant: only the owner connection sees it.
 -- 3. "protection_receipt": one row for each time protection was turned off, kept
 --    as long as the account. "head" is the version of the vault's head record
---    the rows came from, "tag" 32 bytes the phone made with the account's key.
+--    the rows came from, "tag" 32 bytes the phone made with the account's key,
+--    "knows" 1,064 bytes it sealed for the person's other phones.
 --    Another phone checks the tag before it believes a server that says OFF: a
 --    restored backup or a lie has no receipt for the period that phone knows.
---    The server cannot check it. The commit writes it on the owner connection;
+--    The server cannot check either. The commit writes it on the owner connection;
 --    the app role reads the caller's own and can do nothing else.
 -- 4. Nine foreign keys become DEFERRABLE, still checked at once by default. The
 --    commit defers them (SET CONSTRAINTS ALL DEFERRED), because its rows name
@@ -76,12 +77,14 @@ CREATE TABLE IF NOT EXISTS "protection_receipt" (
   "userId"    TEXT         NOT NULL,
   "head"      BIGINT       NOT NULL,
   "tag"       BYTEA        NOT NULL,
+  "knows"     BYTEA        NOT NULL,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "protection_receipt_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "protection_receipt_userId_fkey"
     FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "protection_receipt_head_check" CHECK ("head" BETWEEN 1 AND 9007199254740991),
-  CONSTRAINT "protection_receipt_tag_check" CHECK (octet_length("tag") = 32)
+  CONSTRAINT "protection_receipt_tag_check" CHECK (octet_length("tag") = 32),
+  CONSTRAINT "protection_receipt_knows_check" CHECK (octet_length("knows") = 1064)
 );
 CREATE INDEX IF NOT EXISTS "protection_receipt_userId_createdAt_idx"
   ON "protection_receipt"("userId", "createdAt");

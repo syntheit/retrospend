@@ -92,9 +92,12 @@ export const PROTECTION_MAX_RECEIPTS = 50;
 /** 32 bytes as base64url, in the one form that decodes and encodes to itself. */
 const TAG_TEXT = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 
+/** 1,064 bytes as base64url, in that one form too. */
+const KNOWS_TEXT = /^[A-Za-z0-9_-]{1418}[AEIMQUYcgkosw048]$/;
+
 /**
  * What a turn-off leaves for the person's other phones. The server compares
- * `head` with the one the commit names and stores the tag as it is: it cannot
+ * `head` with the one the commit names and stores the rest as it is: it cannot
  * check it, and it does not say so.
  */
 export const protectionReceiptSchema = z
@@ -106,6 +109,10 @@ export const protectionReceiptSchema = z
 		tag: z.string().regex(TAG_TEXT).meta({
 			description:
 				"32 bytes your device made with the account's key, base64url, 43 characters. The server stores them and cannot check them.",
+		}),
+		knows: z.string().regex(KNOWS_TEXT).meta({
+			description:
+				"1,064 bytes your device sealed for your other devices, base64url without padding, exactly 1,419 characters. The server stores them, returns them unchanged and cannot read them.",
 		}),
 	})
 	.meta({ id: "ProtectionReceipt" });

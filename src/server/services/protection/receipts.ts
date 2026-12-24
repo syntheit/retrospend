@@ -3,7 +3,8 @@
  * (20261224200000_protection_restore). A phone that saw the account protected
  * cannot take a server's word that protection is off: the server may be a restored
  * backup, or lie. So the phone that turns it off leaves a tag only the account's
- * key makes, over the vault head its rows came from. The server stores it with
+ * key makes, over the vault head its rows came from, and a text it sealed for the
+ * others (`knows`), which is never logged. The server stores them with
  * the change of state and shows every one, always. What it cannot do is check the
  * tag, or that the rows are those of the vault: see `commitOff`.
  */
@@ -40,17 +41,22 @@ export function requireReceiptFor(
 		throw new ProtectionSwitchError("receipt_mismatch");
 }
 
+/** The contract took the text in the one form that decodes; anything else is a bug, and its error must not carry the text. */
+function bytes(text: string): Uint8Array<ArrayBuffer> {
+	const decoded = fromBase64Url(text);
+	if (!decoded) throw new Error("A receipt field is not base64url");
+	return new Uint8Array(decoded);
+}
+
 /** Stores the receipt, on the owner connection, in the transaction that changes the state. */
 export async function storeReceipt(
 	tx: Tx,
 	userId: string,
-	{ head, tag }: ProtectionReceipt,
+	{ head, tag, knows }: ProtectionReceipt,
 ): Promise<void> {
-	const bytes = fromBase64Url(tag);
-	if (!bytes) throw new ProtectionSwitchError("receipt_mismatch");
 	await requireReceiptRoom(tx, userId);
 	await tx.protectionReceipt.create({
-		data: { userId, head: BigInt(head), tag: new Uint8Array(bytes) },
+		data: { userId, head: BigInt(head), tag: bytes(tag), knows: bytes(knows) },
 		select: { id: true },
 	});
 }
@@ -69,7 +75,7 @@ export async function readProtectionState(
 	const receipts = await userTransaction(userDb, userId, (tx) =>
 		tx.protectionReceipt.findMany({
 			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-			select: { head: true, tag: true, createdAt: true },
+			select: { head: true, tag: true, knows: true, createdAt: true },
 		}),
 	);
 	return {
@@ -77,6 +83,7 @@ export async function readProtectionState(
 		receipts: receipts.map((r) => ({
 			head: Number(r.head),
 			tag: toBase64Url(r.tag),
+			knows: toBase64Url(r.knows),
 			createdAt: r.createdAt.toISOString(),
 		})),
 	};

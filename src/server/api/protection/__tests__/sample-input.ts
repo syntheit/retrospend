@@ -62,6 +62,7 @@ const STRINGS: Record<string, string[]> = {
 	rateType: ["blue"],
 	// 32 bytes as base64url, in the one form that encodes back to itself.
 	tag: ["A".repeat(43)],
+	knows: ["A".repeat(1419)],
 };
 
 function stringFormat(def: Def): string | null {

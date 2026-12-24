@@ -356,8 +356,8 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 	},
 	ProtectionReceipt: {
 		table: "protection_receipt",
-		why: "One a turn-off: a number and a random-looking tag, the proof for the person's own other phones that their rows really came back. It says nothing about the rows, and is kept as long as the account",
-		columns: cols("id userId head tag createdAt"),
+		why: "One a turn-off: a number, a random-looking tag and 1,064 sealed bytes, the proof and the word for the person's own other phones that their rows really came back. It says nothing about the rows, and is kept as long as the account",
+		columns: cols("id userId head tag knows createdAt"),
 	},
 	ProtectionSharedLink: {
 		table: "protection_shared_link",

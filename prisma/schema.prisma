@@ -2673,13 +2673,15 @@ model ProtectionSharedLink {
 
 /// Proof for the person's own other phones that protection was turned off and
 /// their rows came back (20261224200000_protection_restore): the version of the
-/// vault's head and a tag only their key makes. One a turn-off, kept as long as
+/// vault's head, a tag only their key makes and what the phone sealed for the
+/// others. One a turn-off, kept as long as
 /// the account. Written on the owner connection by services/protection/receipts.ts.
 model ProtectionReceipt {
   id        String   @id @default(cuid())
   userId    String
   head      BigInt
   tag       Bytes
+  knows     Bytes
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
