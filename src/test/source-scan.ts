@@ -11,7 +11,8 @@ const NEVER_ENTERED = new Set(["node_modules", "generated", "dist", ".next"]);
 /**
  * The files under `roots` (directories relative to the repository root) whose
  * absolute path matches `include` and not `exclude`. Dependency, generated and
- * build output directories are never entered.
+ * build output directories are never entered, nor a `tmp-` one: a test running
+ * beside this one makes and removes it.
  */
 export function scanSources(options: {
 	roots: string[];
@@ -23,7 +24,8 @@ export function scanSources(options: {
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
 			const path = join(dir, entry.name);
 			if (entry.isDirectory()) {
-				if (!NEVER_ENTERED.has(entry.name)) walk(path);
+				if (!NEVER_ENTERED.has(entry.name) && !entry.name.startsWith("tmp-"))
+					walk(path);
 			} else if (
 				options.include.test(path) &&
 				!(options.exclude?.test(path) ?? false)
