@@ -18,7 +18,7 @@ import { fakeHandlers } from "../fake-handlers";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
 
 /** mulberry32: a round is made again from its number. */
-function dice(seed: number) {
+export function dice(seed: number) {
 	let a = seed;
 	const next = () => {
 		a = (a + 0x6d2b79f5) | 0;

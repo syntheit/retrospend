@@ -8,6 +8,7 @@ import type { Batch, Entry, Settled } from "./action-log";
 import type { Core } from "./core";
 import { writable } from "./held";
 import { isKeep } from "./keep";
+import { newPeriod, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { type Payload, sealWrite } from "./records";
 import { newPass, type Pass, type Ran } from "./runner";
@@ -39,6 +40,7 @@ export function createPrepare(core: Core) {
 		const phones = head?.p?.phones as Payload | undefined;
 		return {
 			...head?.p,
+			period: periodIn(head?.p) ?? log.vault()?.period ?? newPeriod(p),
 			phones: { ...phones, [log.phone()]: batch },
 			sum: checksum.after(last, held.records, writes),
 		};
@@ -120,15 +122,19 @@ export function createPrepare(core: Core) {
 		await core.settle(batch);
 	}
 
-	/** The next upload, in the journal before it leaves, or null when there is nothing to send. */
-	async function prepare(): Promise<Upload | null> {
+	/**
+	 * The next upload, in the journal before it leaves, or null when there is
+	 * nothing to send. `raise`: a head is wanted even when nothing goes with it.
+	 */
+	async function prepare(raise: boolean): Promise<Upload | null> {
 		await core.catchUp();
-		if (log.pending().length === 0 || !writable(core.head())) return null;
+		if (log.pending().length === 0 && !raise) return null;
+		if (!writable(core.head())) return null;
 		const { plan, settles } = await gather();
 		const undo = [...plan.undo];
 		// While an earlier upload may be stored, "nothing to send" is only true of
 		// the rows without it. The head goes alone then, and the server decides.
-		if (plan.writes.size === 0 && log.batches.size === 0) {
+		if (plan.writes.size === 0 && log.batches.size === 0 && !raise) {
 			await settleHere(settles, undo);
 			return null;
 		}

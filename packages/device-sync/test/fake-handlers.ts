@@ -352,6 +352,10 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 	},
 	"accounts.create": createAccount,
 	"accounts.updateBalance": updateBalance,
+	"accounts.delete": async ({ db, input }) => {
+		await db.assetAccount.delete({ where: { id: text(input.id) } });
+		return {};
+	},
 	"categories.create": async ({ db, input, userId, id }) => {
 		const data = { id: id(), userId, name: text(input.name), color: "blue" };
 		await db.category.create({ data: { ...data, color: "blue" } });

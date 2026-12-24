@@ -7,6 +7,7 @@ import {
 	type VaultWritesDto,
 } from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
+import { countUnsent, dropActions } from "../../src/action-log";
 import { pullPages } from "../../src/pull";
 import { headId, recordId } from "../../src/records";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -146,7 +147,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(steps).toBeGreaterThan(15);
 	}, 120_000);
 
-	it("P48: unsent writes survive a session end, a failed disk write and an unreadable row", async () => {
+	it("unsent writes survive a session end, a failed disk write and an unreadable row, and answer their keys after", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const taxi = spend(w, "Taxi", "100");
@@ -451,5 +452,31 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.rows()).toEqual(before);
 		expect(await cash(w, a)).toBe("1000");
 		expect(a.warned.join()).not.toMatch(/Lunch|1000|EUR/);
+	});
+
+	it("counts what only this phone has, and removes it but keeps the mark of the newest vault", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const lunch = (title: string) => ({
+			id: w.id.lunch,
+			title,
+			amount: "12.50",
+			currency: "ARS",
+			date: "2026-12-23",
+		});
+		expect(await countUnsent(a.actions)).toBe(0);
+		ok(await a.do("expenses.update", lunch("Mine")));
+		expect(await countUnsent(a.actions)).toBe(1);
+		ok(await b.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await b.sync();
+		await a.sync();
+		// Refused by the newer rows and still undecided.
+		expect(await a.issues()).toMatchObject([{ kind: "refused" }]);
+		expect(await countUnsent(a.actions)).toBe(1);
+		await dropActions(a.actions, { all: false });
+		expect(await countUnsent(a.actions)).toBe(0);
+		expect(await a.actions.keys("")).toEqual(["lease", "phone", "vault"]);
+		await dropActions(a.actions, { all: true });
+		expect(await a.actions.keys("")).toEqual([]);
 	});
 }

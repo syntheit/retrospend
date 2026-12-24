@@ -10,10 +10,13 @@ import {
 	cleanUpVaultTests,
 	mobileHeaders,
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
+import { doubtSuite } from "../../../packages/device-sync/test/suites/doubt";
 import { openersSuite } from "../../../packages/device-sync/test/suites/openers";
+import { periodSuite } from "../../../packages/device-sync/test/suites/period";
 import { pullSuite } from "../../../packages/device-sync/test/suites/pull";
 import { pushSuite } from "../../../packages/device-sync/test/suites/push";
 import { randomSuite } from "../../../packages/device-sync/test/suites/random";
+import { ratesSuite } from "../../../packages/device-sync/test/suites/rates";
 import { replaySuite } from "../../../packages/device-sync/test/suites/replay";
 import { restoreSuite } from "../../../packages/device-sync/test/suites/restore";
 import { uploadSuite } from "../../../packages/device-sync/test/suites/upload";
@@ -111,6 +114,9 @@ const world = async () => newWorld(await routes());
 pullSuite(world);
 pushSuite(world);
 replaySuite(world);
+periodSuite(world);
+doubtSuite(world);
+ratesSuite(world);
 restoreSuite(world);
 uploadSuite(world);
 withheldSuite(world);

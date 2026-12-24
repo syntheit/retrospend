@@ -35,7 +35,7 @@ const cash = (w: World, phone: Phone) =>
 	phone.read<string>("accounts.balance", { id: w.id.cash });
 
 export function withheldSuite(newWorld: NewWorld) {
-	it("P57: a record the server holds back is noticed and listed, by a phone that syncs and by a new one", async () => {
+	it("P57: A record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));
@@ -74,7 +74,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await (await w.fresh()).rows());
 	});
 
-	it("P57: a deletion the server holds back is noticed and listed", async () => {
+	it("P57: a deletion the server holds back is noticed and listed once the phone is given a head that counts it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
@@ -94,7 +94,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.read("expenses.get", { id: w.id.lunch })).toBeDefined();
 	});
 
-	it("P57: an old copy of a record beside a new head is noticed and listed", async () => {
+	it("P57: an old copy of a record is noticed and listed once the phone is given a head that counts the new one", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
@@ -110,7 +110,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await kinds(phone)).toEqual(["withheld"]);
 	});
 
-	it("P57: no false alarm when phones take turns, or after a restore", async () => {
+	it("no false alarm when phones take turns, or after a restore", async () => {
 		const w = await newWorld();
 		const phones = await w.phones(2);
 		const backup = await w.pulled();
@@ -317,23 +317,5 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await a.rows());
 		for (const { id } of await a.issues()) await a.store.discard(id);
 		expect(await a.issues()).toEqual([]);
-	});
-
-	it("another key set is another vault: its records and marks start empty, and the unsent actions go", async () => {
-		const w = await newWorld();
-		const [a] = await w.phones(1);
-		for (const title of ["One", "Two"]) {
-			await made(a, w, title);
-			await a.sync();
-		}
-		await made(a, w, "Taxi");
-		// Protection was turned off and on again elsewhere, with new keys.
-		await w.newKeySet();
-		expect(await a.do("expenses.get", {})).toMatchObject({
-			error: { code: "not_ready" },
-		});
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
-		expect(await cash(w, a)).toBe("900");
-		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
 	});
 }

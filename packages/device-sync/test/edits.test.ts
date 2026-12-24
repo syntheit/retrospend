@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "~prisma";
 import { EDITS, fieldsNow, rebase, timesAfter } from "../src/edits";
 import type { RowChange } from "../src/types";
-import { newDeviceDb } from "./fake-db";
+import { newDeviceDb, wholeRow } from "./fake-db";
 
 interface Procedure {
 	"~orpc": {
@@ -284,13 +284,14 @@ describe("an edit on newer rows", () => {
 
 it("reads the row in the input's form: the day in the action's zone, a typed rate, the months of a spread", async () => {
 	const db = newDeviceDb();
-	const client = db.client as PrismaClient;
+	const client = db.client as unknown as PrismaClient;
 	db.load([
-		{
-			table: "User",
+		wholeRow("User", {
 			id: "u",
-			row: { id: "u", name: "A", username: "a", email: "a@x.invalid" },
-		},
+			name: "A",
+			username: "a",
+			email: "a@x.invalid",
+		}),
 	]);
 	const row = (id: string, over: object) => ({
 		id,
@@ -334,33 +335,39 @@ it("reads the row in the input's form: the day in the action's zone, a typed rat
 	expect(await fieldsNow(edit, db, { id: "gone" }, "UTC")).toBeNull();
 });
 
-it("reads a due day as the domain stores it: income in UTC, a bill in the action's zone", async () => {
-	const zone = "America/Argentina/Buenos_Aires";
-	const edit = EDITS["recurring.update"] as never;
-	for (const direction of ["IN", "OUT"] as const) {
-		const db = newDeviceDb();
-		db.load([
-			{
-				table: "User",
-				id: "u",
-				row: { id: "u", name: "A", username: "a", email: "a@x.invalid" },
-			},
-		]);
-		await (db.client as PrismaClient).recurringTemplate.create({
-			data: {
-				id: "r",
-				userId: "u",
-				name: "Rent",
-				amount: "1",
-				frequency: "MONTHLY",
-				direction,
-				nextDueDate: dueInstant("2026-12-01", direction, zone),
-			},
-		});
-		const now = await fieldsNow(edit, db, { id: "r" }, zone);
-		expect(now?.nextDueDate, direction).toBe("2026-12-01");
-	}
-});
+it.each([
+	["west of UTC", "America/Argentina/Buenos_Aires"],
+	["east of UTC", "Pacific/Auckland"],
+])(
+	"reads a due day as the domain stores it, %s: income in UTC, a bill in the action's zone",
+	async (_, zone) => {
+		const edit = EDITS["recurring.update"] as never;
+		for (const direction of ["IN", "OUT"] as const) {
+			const db = newDeviceDb();
+			db.load([
+				wholeRow("User", {
+					id: "u",
+					name: "A",
+					username: "a",
+					email: "a@x.invalid",
+				}),
+			]);
+			await (db.client as unknown as PrismaClient).recurringTemplate.create({
+				data: {
+					id: "r",
+					userId: "u",
+					name: "Rent",
+					amount: "1",
+					frequency: "MONTHLY",
+					direction,
+					nextDueDate: dueInstant("2026-12-01", direction, zone),
+				},
+			});
+			const now = await fieldsNow(edit, db, { id: "r" }, zone);
+			expect(now?.nextDueDate, direction).toBe("2026-12-01");
+		}
+	},
+);
 
 it("keeps a time for each group a change touched, and none for a balance that moved", () => {
 	const known = { row: EARLY, title: EARLY, amount: EARLY };

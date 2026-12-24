@@ -23,7 +23,7 @@ const HEAD_ROOM = planned({ phones: { x: "x".repeat(4096) } }).bytes;
 export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const core = await openCore(host);
 	const { log, held, rows, runner, keys } = core;
-	const { sync, between, takeServers } = createSync(core);
+	const { sync, between, takeServers, period } = createSync(core);
 
 	/** A step for a screen. It needs the keys and the rows. */
 	const answer = (work: () => Promise<Outcome>): Promise<Outcome> =>
@@ -195,6 +195,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		if (held.problems.has(id)) return retryRecord(id);
 		const aside = log.asides().find((a) => a.id === id);
 		if (aside) return keep(aside);
+		if (isHeld(id)) return refuse("other_period", 409);
 		return answer(async () => {
 			const issue = log.issues.get(id);
 			if (!issue) return refuse("not_found", 404);
@@ -212,7 +213,11 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		});
 	};
 
+	const isHeld = (id: string) =>
+		core.issues().some((issue) => issue.kind === "held" && issue.id === id);
+
 	const discard: ProtectedStore["discard"] = async (id) => {
+		if (isHeld(id)) return between(() => core.dropPending(id));
 		if (held.problems.has(id))
 			return amend(id, async (record, { kind }) => {
 				if (isApart(record) || kind === "older") {
@@ -240,6 +245,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		retry,
 		discard,
 		notes: log.notes,
+		period,
 		onChange: core.onChange,
 	};
 }

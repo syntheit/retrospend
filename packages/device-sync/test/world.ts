@@ -5,7 +5,7 @@
  * app on them. Faults are injected at the seams a phone really has: each write
  * to a store and each call to the vault.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import { rowIdKey, setSumKey } from "@retrospend/crypto";
@@ -54,9 +54,17 @@ export type NewWorld = () => Promise<World>;
 export type Phone = ReturnType<World["phone"]>;
 
 /** An account with two accounts, two envelopes, two categories and a due template, its vault filled by the upload. */
-export async function newWorld(backend: Backend) {
+export async function newWorld(
+	backend: Backend,
+	/** Gives the bytes of every key and id, so a round can be made again. */
+	draw: (n: number) => Uint8Array = randomBytes,
+) {
+	const randomUUID = () =>
+		Buffer.from(draw(16))
+			.toString("hex")
+			.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 	const { userId, vault, restore, settle } = backend;
-	const accountKey = new Uint8Array(randomBytes(32));
+	const accountKey = new Uint8Array(draw(32));
 	const keys: Keys = {
 		sealWith: SEAL,
 		find: (id: Uint8Array) =>
@@ -104,7 +112,7 @@ export async function newWorld(backend: Backend) {
 	const baseHost = {
 		vault,
 		keys: () => keys,
-		crypto: p,
+		crypto: { ...p, randomBytes: draw },
 		rows: {
 			shared: async () => shared,
 			rates: async () => [...rates],
@@ -128,7 +136,7 @@ export async function newWorld(backend: Backend) {
 		rent: randomUUID(),
 		lunch: randomUUID(),
 	};
-	const rows = await firstRows(shared, userId, id);
+	const rows = await firstRows(shared, userId, id, randomUUID());
 
 	const everyPhone: { unlock(): void }[] = [];
 	/** One phone. `faults` can be changed while it runs. */
@@ -315,7 +323,7 @@ export async function newWorld(backend: Backend) {
 		route: route.split("."),
 		input,
 		at: tick(),
-		seed: randomBytes(32).toString("base64url"),
+		seed: Buffer.from(draw(32)).toString("base64url"),
 		...over,
 	});
 
@@ -380,7 +388,7 @@ export async function newWorld(backend: Backend) {
 		phone,
 		/** Protection turned off and on again: other keys, and an empty vault filled from the rows. */
 		async newKeySet() {
-			const next = new Uint8Array(randomBytes(32));
+			const next = new Uint8Array(draw(32));
 			keys.idKey = rowIdKey(p, next);
 			keys.sumKey = setSumKey(p, next);
 			await restore([]);
@@ -404,6 +412,7 @@ async function firstRows(
 	shared: FullRow[],
 	userId: string,
 	id: Record<string, string>,
+	movementId: string,
 ): Promise<WireRecord[]> {
 	const db = newDeviceDb();
 	db.load(shared);
@@ -453,7 +462,7 @@ async function firstRows(
 		});
 	await client.budgetMovement.create({
 		data: {
-			id: randomUUID(),
+			id: movementId,
 			bookId: id.book as string,
 			month: 202612,
 			toEnvelopeId: id.food,

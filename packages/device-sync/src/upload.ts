@@ -19,6 +19,7 @@ import {
 	VaultFailure,
 	waitAfter,
 } from "./network";
+import { newPeriod, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { pullPages } from "./pull";
 import {
@@ -104,6 +105,8 @@ export async function uploadAll(
 	}
 	const expected = rowsDigest(p, given);
 
+	// A new period, unless an earlier run got as far as the head.
+	const period = newPeriod(p);
 	let have: Map<string, Held> | null = null;
 	await persist(host, async () => {
 		have ??= await vaultNow(host, keys);
@@ -114,6 +117,7 @@ export async function uploadAll(
 		const checksum = createChecksum(p, keys);
 		const headPayload = (writes: Plan["writes"]): Payload => ({
 			...last?.p,
+			period: periodIn(last?.p) ?? period,
 			phones: {},
 			// The head speaks of older rows until the end, so what is there counts.
 			sum: checksum.after(

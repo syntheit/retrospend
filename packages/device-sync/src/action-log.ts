@@ -15,8 +15,8 @@
 //   rates:<id>        the rates in use: the pending actions were priced with them
 //   note:<key>        what the router keeps for itself (packages/device-server)
 //   phone             this phone's name in the head record
-//   vault             which vault these belong to, and the highest version of
-//                     its head this phone has seen
+//   vault             which vault and protection period these belong to, and
+//                     the versions of its head this phone has seen
 //
 // The app and a background task may have the stores open at once. Either may
 // add an action: a number is taken with one atomic swap, and whoever finds it
@@ -87,10 +87,19 @@ export interface Batch {
 	undo: [id: string, row: FullRow["row"] | null][];
 }
 
-interface Vault {
+export interface Vault {
 	/** The id of the vault's head record: another key set has another one. */
 	head: string;
+	/** Nothing below this version of it is accepted. A restore the person goes along with lowers it. */
 	mark: number;
+	/** The highest version of it ever confirmed: never lowered while the period lasts. */
+	highest: number;
+	/** The secret of the protection period this phone is in (period.ts). */
+	period?: string;
+	/** The periods this phone has left: a head of one of them is an old vault served again. */
+	left?: string[];
+	/** The server has the vault of another period: nothing is dropped, and nothing sent. */
+	isOther?: true;
 }
 
 export type ActionLog = Awaited<ReturnType<typeof openActionLog>>;

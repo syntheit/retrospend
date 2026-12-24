@@ -94,7 +94,21 @@ export type SyncResult = {
 	 * counted once the feed shows it; call again.
 	 */
 	status: "ok" | "offline" | "locked" | "syncing";
+	/**
+	 * With `syncing`: the server has the vault of another protection period.
+	 * Nothing is taken in, dropped or sent, and calling again changes nothing
+	 * until the host starts over (`period.startOver`) or the server gives this
+	 * phone's own vault again.
+	 */
+	otherPeriod?: true;
 };
+
+/** What the phone that turned protection off left with the server: the period ended on purpose, at this head. */
+export interface Receipt {
+	head: number;
+	/** `receiptTag` of the crypto package. */
+	tag: string;
+}
 
 /** Provided by packages/device-sync. */
 export interface ProtectedStore {
@@ -119,6 +133,23 @@ export interface ProtectedStore {
 		set(key: string, value: unknown): Promise<void>;
 		delete(key: string): Promise<void>;
 	};
+	/** The protection period this phone is in: from one turning on to the next turning off. */
+	period: {
+		/** Its secret, 32 bytes as base64url, and the highest head this phone confirmed in it, whatever a restore did since. Null before the first pull. */
+		known(): Promise<{ secret: string; head: number } | null>;
+		/** The receipt for turning protection off now, or null when `known` is. */
+		receiptFor(): Promise<Receipt | null>;
+		/** Whether one of them says that this phone's period ended, no earlier than this phone last saw it. */
+		fits(receipts: readonly Receipt[]): Promise<boolean>;
+		/**
+		 * Goes on with the vault the server has now: drops the confirmed rows, and
+		 * the next sync pulls the new ones and runs the pending actions on them.
+		 * Only with a receipt that fits; answers whether it did.
+		 */
+		startOver(receipts: readonly Receipt[]): Promise<boolean>;
+		/** Uploads a new head, with nothing else when nothing is pending, so a receipt already shown is out of date. False: not confirmed. */
+		raiseHead(): Promise<boolean>;
+	};
 	/** Confirmed or pending rows changed: refresh the screens. */
 	onChange(listener: () => void): () => void;
 }
@@ -127,6 +158,8 @@ export interface ProtectedStore {
  * What the person has to know or decide.
  * - `refused`: the newer rows refuse the action; its input is kept.
  * - `overwritten`: for information: two phones changed the same field.
+ * - `held`: an unsent action of a protection period that is not the server's.
+ *   It stays pending, and cannot be tried again before the host starts over.
  * - `set_aside`: the server was restored and no longer has these rows, which
  *   this phone does: one choice, to keep or to discard whole.
  * - `unreadable`: made by a newer app or under a key this phone lacks.
@@ -153,6 +186,7 @@ export type RecordProblem =
 export type Issue =
 	| { id: string; kind: "refused"; action: Action; error: Refusal }
 	| { id: string; kind: "overwritten"; action: Action; clashes: Clash[] }
+	| { id: string; kind: "held"; action: Action }
 	| { id: string; kind: "set_aside"; at: string; rows: SetAsideRow[] }
 	| { id: string; kind: RecordProblem; table?: string; rowId?: string };
 

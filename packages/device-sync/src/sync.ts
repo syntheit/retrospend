@@ -15,12 +15,13 @@ import type { Core } from "./core";
 import { Locked } from "./core";
 import { type Held, isApart, type Merged } from "./held";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
+import { createPeriod, isOtherPeriod, periodIn } from "./period";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
 import { openWire, type Payload } from "./records";
 import { createRestore } from "./restore";
 import { LeaseLost } from "./stored-keys";
-import type { RecordProblem, SyncResult } from "./types";
+import type { Receipt, RecordProblem, SyncResult } from "./types";
 
 /** Pulls made again, with a wait, before the feed is taken as it is. */
 const MAX_DOUBTS = 4;
@@ -33,6 +34,8 @@ interface Doubts {
 	fromStart: boolean;
 	/** The upload the server said it stored, until a head shows it. */
 	answered: string | null;
+	/** A head above this version is wanted, whatever else there is to send. */
+	raiseOver: number | null;
 	/** The server was restored since the last pull that was taken in. */
 	restored: boolean;
 	/** What the phone holds is not known to be up to date. */
@@ -43,6 +46,7 @@ export function createSync(core: Core) {
 	const { host, p, log, held, rows, checksum, keys, idOfHead } = core;
 	const { prepare } = createPrepare(core);
 	const { adopt, keepLostUnder } = createRestore(core);
+	const period = createPeriod(core);
 
 	/** A step that changes a store: only while no other opener took over. */
 	const hold = <T>(work: () => Promise<T>): Promise<T> =>
@@ -186,9 +190,7 @@ export function createSync(core: Core) {
 			...(given ? { head: given } : {}),
 		});
 		if (!complete) return fresh.length;
-		const mark = core.head()?.p ? core.head()?.v : undefined;
-		if (mark && mark !== log.vault()?.mark)
-			await log.setVault({ head: id, mark });
+		await noteHead();
 		const wrote = core.storedBatch()?.wrote ?? {};
 		await settleKnown();
 		if (fresh.length > 0) {
@@ -201,6 +203,21 @@ export function createSync(core: Core) {
 				await log.dropAside(aside.id);
 		return fresh.filter(([record, now]) => wrote[record]?.version !== now?.v)
 			.length;
+	}
+
+	/** Remembers the accepted head beyond the cache. */
+	async function noteHead() {
+		const vault = log.vault();
+		const { v = 0, p: head } = core.head() ?? {};
+		if (!vault || !head || v === 0) return;
+		const period = periodIn(head);
+		await log.setVault({
+			head: idOfHead(),
+			mark: v,
+			highest: Math.max(vault.highest, v),
+			...(period ? { period } : {}),
+			...(vault.left ? { left: vault.left } : {}),
+		});
 	}
 
 	/** Lists the records the database did not take. */
@@ -218,16 +235,32 @@ export function createSync(core: Core) {
 
 	// ── One sync ────────────────────────────────────────────────────────────
 
-	/** Another key set has another vault: its records, marks and uploads start empty. The actions stay. */
-	async function bindVault() {
+	/**
+	 * Whether the vault under the phone's keys is the one it is in. Another key
+	 * set has another vault, and so another period: only a receipt leads there.
+	 */
+	async function isInVault(): Promise<boolean> {
 		const id = idOfHead();
+		const vault = log.vault();
+		if (vault?.period && vault.head !== id) {
+			await markOther(true);
+			return false;
+		}
 		if ((held.feed().vault ?? id) !== id) {
 			await held.bind(id);
 			rows.forget();
 		}
-		if (log.vault()?.head === id) return;
+		if (vault?.head === id) return true;
 		for (const batch of [...log.batches.values()]) await log.forget(batch.id);
-		await log.setVault({ head: id, mark: 0 });
+		await log.setVault({ head: id, mark: 0, highest: 0 });
+		return true;
+	}
+	async function markOther(isOther: boolean) {
+		const now = log.vault();
+		if (!now || !!now.isOther === isOther) return;
+		const { isOther: _was, ...vault } = now;
+		await log.setVault(isOther ? { ...vault, isOther } : vault);
+		core.changed();
 	}
 
 	/**
@@ -266,6 +299,14 @@ export function createSync(core: Core) {
 		doubts.restored ||= pages.restored;
 		if (isBehind(pages)) return again(false);
 		const merged = merge(pages, true);
+		const isOther = isOtherPeriod(log.vault(), merged.given?.payload);
+		await markOther(isOther);
+		if (isOther) {
+			// Of a first pull some pages are stored already: they are not ours.
+			if (!held.feed().complete) await held.bind(idOfHead());
+			doubts.behind = true;
+			return null;
+		}
 		const verdict = judge(merged);
 		if (verdict === "wrong" && !accused() && !isProven(pages, merged))
 			return again(true);
@@ -283,18 +324,23 @@ export function createSync(core: Core) {
 			core.changed();
 		} else if (doubts.answered) doubts.tries = 0;
 		doubts.answered = null;
-		return core.runner.startingOver(prepare);
+		const { raiseOver } = doubts;
+		const isLow =
+			raiseOver !== null && (log.vault()?.highest ?? 0) <= raiseOver;
+		return core.runner.startingOver(() => prepare(isLow));
 	}
 
 	async function run(
 		count: (pulled: number) => void,
+		raiseOver: number | null,
 	): Promise<"ok" | "syncing"> {
-		await hold(bindVault);
+		if (!(await hold(isInVault))) return "syncing";
 		const ratesWait = await pullPlain();
 		const doubts: Doubts = {
 			tries: 0,
 			fromStart: false,
 			answered: null,
+			raiseOver,
 			restored: false,
 			behind: false,
 		};
@@ -343,7 +389,7 @@ export function createSync(core: Core) {
 		return "syncing";
 	}
 
-	async function once(): Promise<SyncResult> {
+	async function once(raiseOver: number | null = null): Promise<SyncResult> {
 		const before = core.sent();
 		let pulled = 0;
 		const result = (status: SyncResult["status"]): SyncResult => ({
@@ -351,6 +397,9 @@ export function createSync(core: Core) {
 			sent: core.sent() - before,
 			issues: core.issues().length,
 			status,
+			...(status === "syncing" && log.vault()?.isOther
+				? { otherPeriod: true }
+				: {}),
 		});
 		let mine = false;
 		try {
@@ -366,7 +415,7 @@ export function createSync(core: Core) {
 			const count = (n: number) => {
 				pulled += n;
 			};
-			return result(await run(count));
+			return result(await run(count, raiseOver));
 		} catch (error) {
 			return result(await stopped(error).catch(stopped));
 		} finally {
@@ -376,12 +425,35 @@ export function createSync(core: Core) {
 
 	let syncing: Promise<SyncResult> | null = null;
 	let next: Promise<SyncResult> | null = null;
-	const start = () => {
-		syncing = once().finally(() => {
+	const start = (raiseOver?: number) => {
+		syncing = once(raiseOver).finally(() => {
 			syncing = null;
 		});
 		return syncing;
 	};
+	/** Runs a change of what is held between two syncs, this opener's and any other's. */
+	async function between(work: () => Promise<void>): Promise<void> {
+		await persist(host, async () => {
+			await syncing?.catch(() => undefined);
+			const done = await core
+				.step(async () => {
+					const taken = await core.lease.take();
+					if (!taken) return false;
+					if (!taken.fresh || core.isStale()) await core.reload();
+					await work();
+					await core.lease.release();
+					return true;
+				})
+				.catch((error) => {
+					core.markStale();
+					if (error instanceof LeaseLost) return false;
+					throw error;
+				});
+			if (!done) await host.sleep(waitAfter(1));
+			return !done;
+		});
+		core.changed();
+	}
 	return {
 		/** One runs at a time; everyone who asks meanwhile shares the one after it. */
 		sync(): Promise<SyncResult> {
@@ -394,29 +466,7 @@ export function createSync(core: Core) {
 				});
 			return next;
 		},
-		/** Runs a change of what is held between two syncs, this opener's and any other's. */
-		async between(work: () => Promise<void>): Promise<void> {
-			await persist(host, async () => {
-				await syncing?.catch(() => undefined);
-				const done = await core
-					.step(async () => {
-						const taken = await core.lease.take();
-						if (!taken) return false;
-						if (!taken.fresh || core.isStale()) await core.reload();
-						await work();
-						await core.lease.release();
-						return true;
-					})
-					.catch((error) => {
-						core.markStale();
-						if (error instanceof LeaseLost) return false;
-						throw error;
-					});
-				if (!done) await host.sleep(waitAfter(1));
-				return !done;
-			});
-			core.changed();
-		},
+		between,
 		/** At the person's word: the server's copies hold, and what they lack is set aside. */
 		async takeServers(): Promise<void> {
 			const changed: Merged["changed"] = new Map();
@@ -426,8 +476,30 @@ export function createSync(core: Core) {
 			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
 			await held.startOver(changed, new Map(found));
 			const head = core.head();
-			if (head?.p) await log.setVault({ head: idOfHead(), mark: head.s });
+			const vault = log.vault();
+			if (head?.p && vault) await log.setVault({ ...vault, mark: head.s });
 			rows.forget();
+		},
+		period: {
+			known: () => core.step(async () => period.known()),
+			receiptFor: () => core.step(async () => period.receiptFor()),
+			fits: (receipts: readonly Receipt[]) =>
+				core.step(async () => period.fits(receipts)),
+			async startOver(receipts: readonly Receipt[]): Promise<boolean> {
+				let isDone = false;
+				await between(async () => {
+					// Checked where the rows are dropped, whatever the host asked before.
+					isDone = period.fits(receipts);
+					if (isDone) await period.leave();
+				});
+				return isDone;
+			},
+			async raiseHead(): Promise<boolean> {
+				while (syncing) await syncing.catch(() => undefined);
+				const from = log.vault()?.highest ?? 0;
+				const { status } = await start(from);
+				return status === "ok" && (log.vault()?.highest ?? 0) > from;
+			},
 		},
 	};
 }

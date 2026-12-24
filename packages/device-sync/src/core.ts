@@ -91,6 +91,16 @@ export async function openCore(host: Host) {
 		else if (rows.isView()) rows.confirmed();
 		changed();
 	}
+	/** The person let go of a pending action. */
+	const dropPending = (key: string) =>
+		settle({
+			id: newName(),
+			base: 0,
+			local: true,
+			wrote: {},
+			settles: [{ key }],
+			undo: [],
+		});
 	function changed() {
 		for (const listener of listeners) listener();
 	}
@@ -178,6 +188,9 @@ export async function openCore(host: Host) {
 			viewed = Math.max(viewed, n);
 		},
 		issues: (): Issue[] => [
+			...(log.vault()?.isOther ? log.pending() : [])
+				.filter(({ action }) => !action.job)
+				.map(({ action }): Issue => ({ id: action.key, kind: "held", action })),
 			...held.problems.values(),
 			...log.issues.values(),
 			...log.asides().map(
@@ -214,6 +227,7 @@ export async function openCore(host: Host) {
 			),
 		changed,
 		settle,
+		dropPending,
 		sent: () => sent,
 		onChange(listener: () => void) {
 			listeners.add(listener);
