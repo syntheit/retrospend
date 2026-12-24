@@ -176,7 +176,8 @@ Minimums are iOS 16.4 and Android 8 (API 26).
   - A signed-in account's client is made in one place (`src/auth/account-api.ts`), for the app and both background tasks.
   - `src/protection/` owns the account's encryption keys on the phone (`key-holder.ts`) and whether Advanced protection is on (`state.ts`).
 - **Offline first:**
-  - Reads go through a SQLite cache (`src/data/cache.ts`) versioned by schema and build. It is cleared on sign-out.
+  - Each account has two encrypted files and one key of its own (`src/data/device-store.ts`): `durable` for what only the phone has, `cache` for what the server can answer again. Whoever writes a row picks the file. Leaving (`src/auth/leave.ts`) destroys the key; a session the server ended keeps it.
+  - Reads go through a cache (`src/data/cache.ts`) versioned by schema and build.
   - Writes go through an ordered outbox (`src/data/outbox.ts`, `sync.ts`). Each entry has a client-generated id that doubles as the idempotency key and the new row's id, plus the base version it edits.
   - A conflict is parked, never dropped or retried blindly.
 - **Android works fully without Google services.**

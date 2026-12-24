@@ -18,6 +18,8 @@ export interface Apns {
 	setupCategories(categories: string[]): Promise<void>;
 	/** The native APNs device token (hex), or null when the system gives none. */
 	deviceToken(): Promise<string | null>;
+	/** The system stops taking pushes for this phone, until `deviceToken` is asked for again. */
+	unregister(): Promise<void>;
 	/** Called when the system hands the app a new token. */
 	onTokenChange(listener: (token: string) => void): () => void;
 	/**

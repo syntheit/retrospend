@@ -25,16 +25,16 @@ export interface PushControl {
 	supported: boolean;
 	permission(): Promise<"granted" | "denied" | "undetermined">;
 	enable(): Promise<EnableResult>;
+	/** Off, here and, with an api, on the server: the switch, and a session that ends. */
 	disable(): Promise<void>;
 	/** App start and resume: re-register (iOS) or restart the poll (Android). */
 	refresh(): Promise<void>;
 	/** A new APNs token arrived: register it when Push is on. */
 	registerToken(token: string): Promise<void>;
-	/** Stops everything locally without telling the server (session ended). */
-	forget(): Promise<void>;
 }
 
 export function createPushControl(args: {
+	/** The account's own durable store: Push is on or off for one account. */
 	store: KeyValueStore;
 	api: Pick<RetrospendClient, "push"> | null;
 	who: PushEnabled;
@@ -56,15 +56,6 @@ export function createPushControl(args: {
 			sandbox,
 			device,
 		});
-	}
-
-	async function forget() {
-		await Promise.all([
-			enabled.clear(),
-			registration.clear(),
-			feed.clear(),
-			stopPolling().catch(() => undefined),
-		]);
 	}
 
 	return {
@@ -101,18 +92,7 @@ export function createPushControl(args: {
 			]);
 		},
 		async refresh() {
-			const current = await enabled.get();
-			if (
-				current &&
-				current.baseUrl === who.baseUrl &&
-				current.meId !== who.meId
-			) {
-				// Another account on this server left Push on and its session is
-				// gone: nothing of it carries over to the one signed in now.
-				await forgetServerPush(store, who.baseUrl, null);
-				return;
-			}
-			if (!current || pushScope(current) !== scope) return;
+			if (!(await enabled.get())) return;
 			if (apns.supported) {
 				if ((await apns.permission()) !== "granted") return;
 				await apns.setupCategories([...PUSH_CHANNELS]);
@@ -124,38 +104,7 @@ export function createPushControl(args: {
 			}
 		},
 		async registerToken(token) {
-			const current = await enabled.get();
-			if (current && pushScope(current) === scope) await register(token);
+			if (await enabled.get()) await register(token);
 		},
-		forget,
 	};
-}
-
-/**
- * A session on this server ended (sign-out elsewhere, expiry, another
- * account signing in): drop the push state of `meId` and of whichever
- * account on this server has Push on, and stop the poll that would run for
- * it. Works without knowing who was signed in, so a session that ended
- * before the app opened leaves nothing behind.
- */
-export async function forgetServerPush(
-	store: KeyValueStore,
-	baseUrl: string,
-	meId: string | null,
-): Promise<void> {
-	const enabled = createEnabledStore(store);
-	const current = await enabled.get();
-	const onHere = current?.baseUrl === baseUrl ? current : null;
-	const scopes = new Set<string>();
-	if (meId) scopes.add(pushScope({ baseUrl, meId }));
-	if (onHere) scopes.add(pushScope(onHere));
-	await Promise.all(
-		[...scopes].flatMap((scope) => [
-			createRegistrationStore(store, scope).clear(),
-			createFeedState(store, scope).clear(),
-		]),
-	);
-	if (onHere) {
-		await Promise.all([enabled.clear(), stopPolling().catch(() => undefined)]);
-	}
 }

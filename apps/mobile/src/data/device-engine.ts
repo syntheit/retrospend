@@ -132,8 +132,8 @@ export async function releaseEngine(api: RetrospendClient): Promise<void> {
 
 /** What a save, an edit and a delete need of the engine of their client. */
 export interface DeviceWrites {
-	/** What the device booked for `op` and the version it was based on; null when it could not. */
-	book(op: WriteOp): Promise<BookedWrite | null>;
+	/** What the device booked for `op` and the version it was based on; null when it could not. `replacing` leaves unsent entries out (see `DeviceEngine.book`). */
+	book(op: WriteOp, replacing?: readonly string[]): Promise<BookedWrite | null>;
 	/** Holds the device preview against the server's dry run; never throws, shows nothing. */
 	comparePreview(op: WriteOp, server: ServerPreview): Promise<void>;
 	/** `DeviceEngine.pullsBegun`: what an ack carries, so a later pull retires the write. */
@@ -310,7 +310,7 @@ export function writesFor(api: RetrospendClient): DeviceWrites | null {
 	if (!held || held.engine.disposed) return null;
 	const { engine, pending } = held;
 	return {
-		book: (op) => engine.book(op),
+		book: (op, replacing) => engine.book(op, replacing),
 		comparePreview: async (op, server) => {
 			await engine.comparePreview(op, server);
 		},

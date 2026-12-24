@@ -1,8 +1,8 @@
 import type { Money } from "@retrospend/domain/money-minor";
-import Storage from "expo-sqlite/kv-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
+import { screenChoices } from "@/data/sqlite-store";
 import type { PersonRef, SettleContext } from "@/features/people/source";
 import {
 	type AmountChoice,
@@ -17,12 +17,12 @@ import {
 	type TypeRates,
 } from "./plan";
 
-const LAST_METHOD = "ui.settle.method";
+const LAST_METHOD = "settle.method";
 
 /** How the last payment was made; a convenience, so a failed read is none. */
 function readLastMethod(): string | null {
 	try {
-		return Storage.getItemSync(LAST_METHOD);
+		return screenChoices.get(LAST_METHOD);
 	} catch {
 		return null;
 	}
@@ -31,7 +31,7 @@ function readLastMethod(): string | null {
 function writeLastMethod(method: string | null): void {
 	if (!method) return;
 	try {
-		Storage.setItemSync(LAST_METHOD, method);
+		screenChoices.set(LAST_METHOD, method);
 	} catch {
 		// Remembering is a convenience; the payment is recorded either way.
 	}

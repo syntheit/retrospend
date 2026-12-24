@@ -39,8 +39,20 @@ jest.mock("expo-crypto", () => {
 	};
 });
 let mockToken: Promise<string> = Promise.resolve("token");
+// Whose the token is was written down by the session; account-api-token.test.ts is about when it was not.
+let mockTokenOf = "user-1";
+jest.mock("@/data/sqlite-store", () => ({
+	phoneStore: {
+		signedInAs: async () => ({
+			baseUrl: "https://example.test",
+			meId: mockTokenOf,
+			token: `tag of ${await mockToken}`,
+		}),
+	},
+}));
 jest.mock("./token-store", () => ({
 	createTokenStore: () => ({ get: () => mockToken }),
+	tokenTag: (token: string) => `tag of ${token}`,
 }));
 
 const BASE = "https://example.test";
@@ -101,6 +113,7 @@ beforeEach(() => {
 	sent = [];
 	signedIn = ME;
 	mockToken = Promise.resolve("token");
+	mockTokenOf = ME;
 	me = () => Response.json({ id: ME, protection: "OFF" });
 });
 afterEach(() => {

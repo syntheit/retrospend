@@ -1,23 +1,48 @@
-import { createMemoryStore } from "@/data/store";
+import { createMemoryStore, ValueDamaged } from "@/data/store";
 import {
 	clearStaleServerOnFirstRun,
-	clearStaleTokenOnFirstRun,
+	clearStaleSession,
+	markRun,
 } from "./first-run";
 
-describe("clearStaleTokenOnFirstRun", () => {
+describe("clearStaleSession", () => {
 	it("drops a token that outlived a reinstall, once", async () => {
 		const store = createMemoryStore();
 		let cleared = 0;
-		const tokens = {
-			clear: async () => {
-				cleared++;
-			},
+		const clear = async () => {
+			cleared++;
 		};
-		expect(await clearStaleTokenOnFirstRun(store, tokens)).toBe(true);
+		expect(await clearStaleSession(store, clear)).toBe(true);
 		expect(cleared).toBe(1);
-		expect(await clearStaleTokenOnFirstRun(store, tokens)).toBe(false);
+		expect(await clearStaleSession(store, clear)).toBe(false);
 		expect(cleared).toBe(1);
 	});
+
+	it("tries again at the next start while the token is still there", async () => {
+		const store = createMemoryStore();
+		const stuck = async () => {
+			throw new Error("keystore");
+		};
+		await expect(clearStaleSession(store, stuck)).rejects.toThrow("keystore");
+		expect(await clearStaleSession(store, async () => {})).toBe(true);
+	});
+});
+
+it("a marker that is there but cannot be read is not a first run: nobody is signed out", async () => {
+	const store = {
+		...createMemoryStore(),
+		get: async () => {
+			throw new ValueDamaged("app:first-run");
+		},
+	};
+	const clear = jest.fn(async () => {});
+	expect(await clearStaleSession(store, clear)).toBe(false);
+	// Nor is it written over, which would stop every sign-in.
+	const set = jest.spyOn(store, "set");
+	await markRun(store);
+	expect(set).not.toHaveBeenCalled();
+	expect(await clearStaleServerOnFirstRun(store, clear)).toBe(false);
+	expect(clear).not.toHaveBeenCalled();
 });
 
 describe("clearStaleServerOnFirstRun", () => {
@@ -33,7 +58,7 @@ describe("clearStaleServerOnFirstRun", () => {
 
 	it("keeps the server once the first run is marked", async () => {
 		const store = createMemoryStore();
-		await clearStaleTokenOnFirstRun(store, { clear: async () => {} });
+		await markRun(store);
 		let cleared = 0;
 		const clear = async () => {
 			cleared++;

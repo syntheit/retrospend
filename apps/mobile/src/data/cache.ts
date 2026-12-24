@@ -41,7 +41,7 @@ export interface ReadCache {
 	 * lot does not grow without bound.
 	 */
 	prune(prefix: string, keep: number): Promise<void>;
-	/** Sign out: nothing from this account stays on the phone. */
+	/** The server ended the session: nothing it answered this account stays. */
 	clear(): Promise<void>;
 }
 

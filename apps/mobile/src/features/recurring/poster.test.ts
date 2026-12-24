@@ -388,7 +388,9 @@ describe("what stops the poster", () => {
 			autoConfirm: false,
 			templates: [template("t2", { direction: "IN" })],
 		});
-		expect(await runPoster({ api: off.client, outbox: off.outbox })).toMatchObject({
+		expect(
+			await runPoster({ api: off.client, outbox: off.outbox }),
+		).toMatchObject({
 			queued: 0,
 		});
 	});
@@ -542,14 +544,10 @@ describe("the background run", () => {
 	const who = { baseUrl: "https://s", meId: "me" };
 	const deps = (over: Partial<PosterTaskDeps> = {}) => {
 		const run = jest.fn(async () => ({ status: "off" }) as const);
-		const forget = jest.fn(async () => undefined);
 		return {
 			run,
-			forget,
 			deps: {
 				who: async () => who,
-				signedInAs: async () => "me",
-				forget,
 				appActive: () => false,
 				run,
 				...over,
@@ -569,20 +567,6 @@ describe("the background run", () => {
 			status: "skipped",
 			why: "nobody",
 		});
-		expect(run).not.toHaveBeenCalled();
-	});
-
-	it("forgets an account that is no longer signed in, and never posts for the next one", async () => {
-		const {
-			deps: d,
-			run,
-			forget,
-		} = deps({ signedInAs: async () => "someone" });
-		expect(await runPosterTask(d)).toEqual({
-			status: "skipped",
-			why: "other_account",
-		});
-		expect(forget).toHaveBeenCalledWith(who);
 		expect(run).not.toHaveBeenCalled();
 	});
 

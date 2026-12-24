@@ -169,7 +169,7 @@ describe("the task while the app's engine is running", () => {
 describe("the task with no engine running", () => {
 	it("builds its own, posts, and closes it without wiping the file or leaving an entry", async () => {
 		const task = client();
-		const makeOutbox = jest.fn(() =>
+		const makeOutbox = jest.fn(async () =>
 			createOutbox(createMemoryStore(), `${ORIGIN}|u1`),
 		);
 		const out = await postForAccount(WHO, {
@@ -195,7 +195,7 @@ describe("the task with no engine running", () => {
 		const task = client(gate);
 		const running = postForAccount(WHO, {
 			makeClient: () => task.api,
-			makeOutbox: () => createOutbox(createMemoryStore(), `${ORIGIN}|u1`),
+			makeOutbox: async () => createOutbox(createMemoryStore(), `${ORIGIN}|u1`),
 			openDeps: phone.deps,
 		});
 		// The task's engine has pulled and waits on the server's answer.
@@ -275,7 +275,7 @@ describe("the app opening between a period's queueing and its flush", () => {
 		};
 		await postForAccount(WHO, {
 			makeClient: () => task.api,
-			makeOutbox: () => taskOutbox,
+			makeOutbox: async () => taskOutbox,
 			openDeps: phone.deps,
 		});
 		const waiting = await appOutbox.all();

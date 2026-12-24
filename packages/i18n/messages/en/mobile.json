@@ -17,6 +17,7 @@
 		"undo": "Undo",
 		"dismiss": "Dismiss",
 		"retry": "Try again",
+		"storeError": "Couldn't open your data on this phone",
 		"save": "Save",
 		"saving": "Saving",
 		"deleting": "Deleting",
@@ -116,6 +117,7 @@
 			"deleted": "Deleted on another device",
 			"lost": "An earlier change to this didn't sync.",
 			"maybeSaved": "This may have been saved.",
+			"unreadable": "Unreadable change",
 			"waiting": "Waiting for its category, which didn't sync.",
 			"rebaseTitle": "Save your change again?",
 			"rebaseConfirm": "Confirm again?",
@@ -434,7 +436,10 @@
 	"account": {
 		"open": "Account",
 		"signOut": "Sign out",
+		"signingOut": "Signing out",
 		"signOutDiscard": "Sign out and discard",
+		"signOutUnfinished": "Some of your data is still on this phone.",
+		"unsyncedUnknown": "Your unsent changes on this phone may be lost.",
 		"unsynced": "{count, plural, one {# change isn't synced yet. Signing out discards it.} other {# changes aren't synced yet. Signing out discards them.}}",
 		"settings": "Settings",
 		"profileHint": "Opens your profile",
@@ -2351,7 +2356,8 @@
 			"deleting": "Deleting",
 			"protectionRefused": "The server's answer about this account's protection looks wrong. Nothing was deleted.",
 			"onlyAdmin": "You're the only admin. Make someone else an admin first, then you can delete your account.",
-			"error": "Couldn't delete the account. Check your password and try again."
+			"error": "Couldn't delete the account. Check your password and try again.",
+			"notKnown": "We couldn't confirm whether your account was deleted."
 		},
 		"numbers": {
 			"title": "Numbers",

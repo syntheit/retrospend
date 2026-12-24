@@ -17,6 +17,7 @@
 		"undo": "Deshacer",
 		"dismiss": "Descartar",
 		"retry": "Reintentar",
+		"storeError": "No se pudieron abrir tus datos en este teléfono",
 		"save": "Guardar",
 		"saving": "Guardando",
 		"deleting": "Eliminando",
@@ -116,6 +117,7 @@
 			"deleted": "Eliminado en otro dispositivo",
 			"lost": "Un cambio anterior en esto no se sincronizó.",
 			"maybeSaved": "Esto puede haberse guardado.",
+			"unreadable": "Cambio ilegible",
 			"waiting": "Espera a su categoría, que no se sincronizó.",
 			"rebaseTitle": "¿Guardar tu cambio de nuevo?",
 			"rebaseConfirm": "¿Confirmar de nuevo?",
@@ -434,7 +436,10 @@
 	"account": {
 		"open": "Cuenta",
 		"signOut": "Cerrar sesión",
+		"signingOut": "Cerrando sesión",
 		"signOutDiscard": "Cerrar sesión y descartar",
+		"signOutUnfinished": "Algunos de tus datos siguen en este teléfono.",
+		"unsyncedUnknown": "Es posible que se pierdan tus cambios sin enviar en este teléfono.",
 		"unsynced": "{count, plural, one {# cambio sin sincronizar. Al cerrar sesión se descarta.} other {# cambios sin sincronizar. Al cerrar sesión se descartan.}}",
 		"settings": "Ajustes",
 		"profileHint": "Abre tu perfil",
@@ -2351,7 +2356,8 @@
 			"deleting": "Eliminando",
 			"protectionRefused": "La respuesta del servidor sobre la protección de esta cuenta parece incorrecta. No se eliminó nada.",
 			"onlyAdmin": "Eres el único administrador. Haz administrador a otra persona primero y luego podrás eliminar tu cuenta.",
-			"error": "No se pudo eliminar la cuenta. Revisa tu contraseña e inténtalo de nuevo."
+			"error": "No se pudo eliminar la cuenta. Revisa tu contraseña e inténtalo de nuevo.",
+			"notKnown": "No pudimos confirmar si tu cuenta se eliminó."
 		},
 		"numbers": {
 			"title": "Números",

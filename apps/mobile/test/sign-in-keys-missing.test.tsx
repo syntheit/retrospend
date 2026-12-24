@@ -64,6 +64,10 @@ async function setup() {
 		(email.props.onChangeText as (v: string) => void)(" Ana@Example.com ");
 		(password.props.onChangeText as (v: string) => void)("typed pw");
 	});
+	const texts = () =>
+		tree.root
+			.findAllByType(require("react-native").Text)
+			.map((n) => n.props.children);
 	const labels = () =>
 		tree.root.findAllByType("Button").map((b) => b.props.label);
 	const press = async (label: string) => {
@@ -80,7 +84,7 @@ async function setup() {
 			(email.props.onChangeText as (v: string) => void)(text);
 		});
 	};
-	return { labels, press, typeEmail };
+	return { labels, press, typeEmail, texts };
 }
 
 beforeEach(() => {
@@ -168,4 +172,13 @@ describe("sign-in after a reset removed the keys", () => {
 			mockSignIn.mock.invocationCallOrder[1] ?? 0,
 		);
 	});
+});
+
+it("a sign-in that rejects ends: the button is free again, and it says that it did not work", async () => {
+	mockSignIn.mockRejectedValue(new Error("disk is full"));
+	const s = await setup();
+	await s.press("submit");
+	expect(s.labels()).toContain("submit");
+	expect(s.labels()).not.toContain("signingIn");
+	expect(s.texts()).toContain("error.unknown");
 });

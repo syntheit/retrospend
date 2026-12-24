@@ -11,6 +11,7 @@ import {
 } from "@/auth/sign-in-secret";
 import { newClientId } from "@/data/ids";
 import { useTheme } from "@/theme";
+import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
@@ -40,7 +41,8 @@ export function DeleteAccountSheet({
 	const t = useTranslations("mobile.settings.delete");
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.signIn.error");
-	const { api, baseUrl, state, signOut } = useSession();
+	const ta = useTranslations("mobile.account");
+	const { api, baseUrl, state, deleteAccount } = useSession();
 	const email = state.status === "signedIn" ? (state.me?.email ?? null) : null;
 	const { space } = useTheme();
 	const body = useSheetBodySize({ footer: true });
@@ -100,15 +102,17 @@ export function DeleteAccountSheet({
 				);
 				return;
 			}
-			await api.account.delete(
-				{ password: secret.secret },
-				{ context: { idempotencyKey: key.current } },
-			);
-			// The account is gone: a new one with this email starts keyless.
-			await forgetKeyed(baseUrl, email).catch(() => undefined);
-			onClose();
-			// The server ended every session; this clears the phone's own.
-			await signOut({ discardUnsynced: true });
+			// Only its clear yes takes the account off this phone too.
+			const out = await deleteAccount(async () => {
+				await api.account.delete(
+					{ password: secret.secret },
+					{ context: { idempotencyKey: key.current } },
+				);
+				// The account is gone: a new one with this email starts keyless.
+				await forgetKeyed(baseUrl, email).catch(() => undefined);
+				onClose();
+			});
+			if (out === "left") showAlert(t("title"), ta("signOutUnfinished"));
 		} catch (error) {
 			const failure = deleteFailureOf(error);
 			setRefusal(
@@ -116,8 +120,8 @@ export function DeleteAccountSheet({
 					? t("onlyAdmin")
 					: failure === "rateLimited"
 						? ts("rateLimited")
-						: failure === "network"
-							? ts("network")
+						: failure === "notKnown"
+							? t("notKnown")
 							: t("error"),
 			);
 		} finally {

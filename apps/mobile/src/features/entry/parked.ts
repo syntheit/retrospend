@@ -3,6 +3,7 @@ import { isEnvelopeEntry } from "@retrospend/api-client/envelope-wire";
 import { useCallback, useEffect, useState } from "react";
 import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
+import { isUnreadable, isUnwritable } from "@/data/outbox-chain";
 import { transportFor } from "@/data/transport";
 import { budgetMovesOn } from "@/features/budget/movementFlag";
 import { envelopeOffer } from "@/features/budget/rebaseEnvelope";
@@ -99,7 +100,11 @@ export function useParkedEntries() {
 		(async () => {
 			const parked: ParkedEntry[] = [];
 			for (const e of await local.outbox.all()) {
-				if (e.state !== "conflict" || !isEntryEntity(e.entity)) continue;
+				if (
+					(e.state !== "conflict" && !isUnwritable(e.lastError)) ||
+					!(isEntryEntity(e.entity) || isUnreadable(e))
+				)
+					continue;
 				const row = api
 					? await resolveParked(local.outbox, api, e)
 					: parkedFrom(e);

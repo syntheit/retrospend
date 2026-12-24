@@ -17,9 +17,11 @@ import { refuseRowsBack } from "@retrospend/device-server/turn-off";
 import * as Crypto from "expo-crypto";
 import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
+import { phoneStore } from "@/data/sqlite-store";
 import { localStore } from "@/protection/local-store";
 import { type Protection, protectionState } from "@/protection/state";
-import { createTokenStore } from "./token-store";
+import { withTimeout } from "./sign-in-secret";
+import { createTokenStore, type TokenStore, tokenTag } from "./token-store";
 
 export interface AccountApiInput {
 	baseUrl: string;
@@ -27,8 +29,28 @@ export interface AccountApiInput {
 	meId: () => string | null;
 	/** Whether that account is protected, asked before every request. */
 	protection: () => Promise<Protection>;
+	/** The app's own, so the token is read from the keystore once. */
+	tokens?: TokenStore;
 	/** The app adds what a 401 and a finished write mean to it. */
 	fetch?: typeof globalThis.fetch;
+}
+
+/** How long the server may take to say whose a token is. */
+const OWNER_MS = 10_000;
+
+/** Waits for `work` no longer than the request itself does. */
+function unlessAborted(
+	work: Promise<void>,
+	signal: AbortSignal | null | undefined,
+): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const stop = () => reject(new Error("The request was aborted"));
+		if (signal?.aborted) stop();
+		signal?.addEventListener("abort", stop);
+		work
+			.then(resolve, reject)
+			.finally(() => signal?.removeEventListener("abort", stop));
+	});
 }
 
 /** Groups that say who the account is and give it its keys. None has a route the phone answers (a test holds it). */
@@ -47,13 +69,63 @@ const stamps: DeviceServer.Stamps = {
 };
 
 export function createAccountApi(input: AccountApiInput): RetrospendClient {
-	const tokens = createTokenStore(input.baseUrl);
+	const tokens = input.tokens ?? createTokenStore(input.baseUrl);
+	const { baseUrl } = input;
+	const base = input.fetch ?? ((request, init) => fetch(request, init));
 	const scopeNow = () => {
 		const id = input.meId();
-		return id ? accountScope(input.baseUrl, id) : null;
+		return id ? accountScope(baseUrl, id) : null;
 	};
+
+	/** The last token that was proved, with whose it is. */
+	let proved: { token: string; meId: string } | null = null;
+	/** The question to the server that is under way. */
+	let asking: { token: string; meId: Promise<string> } | null = null;
+
+	function ask(token: string): Promise<string> {
+		if (asking?.token === token) return asking.meId;
+		const client = createRetrospendClient({
+			baseUrl,
+			authHeaders: () => ({ authorization: `Bearer ${token}` }),
+			fetch: base,
+		});
+		const meId = withTimeout(
+			(options) => client.platform.me(undefined, options),
+			OWNER_MS,
+		).then((me) => {
+			proved = { token, meId: me.id };
+			return me.id;
+		});
+		const mine = { token, meId };
+		asking = mine;
+		const over = () => {
+			if (asking === mine) asking = null;
+		};
+		meId.then(over, over);
+		return meId;
+	}
+	/** Whose the token is: what the session wrote down, or the server's own answer. */
+	async function ownerOf(token: string): Promise<string> {
+		if (proved?.token === token) return proved.meId;
+		// Looked at by every request: the session may have learned it while a question hangs.
+		const who = await phoneStore.signedInAs();
+		if (who?.baseUrl !== baseUrl || who.token !== tokenTag(token))
+			return ask(token);
+		proved = { token, meId: who.meId };
+		return who.meId;
+	}
+	/**
+	 * The token is kept per server and the queue per account, so a request for an
+	 * account leaves only with a token that is that account's. No status on the
+	 * error: whoever sent it keeps what it has and tries again.
+	 */
+	async function mustBeOf(meId: string, token: string): Promise<void> {
+		if ((await ownerOf(token)) !== meId)
+			throw new Error("The token is another account's");
+	}
+
 	const remote = createRetrospendClient({
-		baseUrl: input.baseUrl,
+		baseUrl,
 		// Hermes has no crypto.randomUUID, and the server refuses a
 		// write without a key (a sort or a setting saved from the phone).
 		newIdempotencyKey: newClientId,
@@ -63,7 +135,16 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		},
 		// Every request made here passes, the router's and the ones around it.
 		leaving: (path, { turnOff }) => refuseRowsBack(path, scopeNow(), turnOff),
-		...(input.fetch && { fetch: input.fetch }),
+		fetch: async (request, init) => {
+			// The client always makes a Request. Copying it would use up its body on React Native.
+			const { url, headers, signal } = request as Request;
+			const token = headers.get("authorization")?.replace("Bearer ", "");
+			const meId = input.meId();
+			// Who it is may always be asked: that is how a session finds out.
+			if (meId && token && !new URL(url).pathname.endsWith("/api/v1/me"))
+				await unlessAborted(mustBeOf(meId, token), signal);
+			return base(request, init);
+		},
 	});
 	const remotely = callOn(remote);
 
@@ -72,17 +153,15 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	 * once, before a personal request could leave. With no answer the call
 	 * fails as it would have failed itself.
 	 */
-	let asking: Promise<Protection> | null = null;
-	const ask = () => {
-		asking ??= remote.platform
+	let learning: Promise<Protection> | null = null;
+	const learn = () => {
+		learning ??= remote.platform
 			.me()
-			.then((me) =>
-				protectionState.learn(accountScope(input.baseUrl, me.id), me),
-			)
+			.then((me) => protectionState.learn(accountScope(baseUrl, me.id), me))
 			.finally(() => {
-				asking = null;
+				learning = null;
 			});
-		return asking;
+		return learning;
 	};
 
 	return clientOver(async (path, value, options) => {
@@ -91,7 +170,7 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			// Who it is, and the keys at a sign-in: asked before anything is known.
 			if (BEFORE_KNOWN.has(path[0] ?? ""))
 				return remotely(path, value, options);
-			protection = await ask();
+			protection = await learn();
 		}
 		if (protection === "unprotected") return remotely(path, value, options);
 		const scope = scopeNow();

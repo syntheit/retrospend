@@ -17,6 +17,7 @@
 		"undo": "Desfazer",
 		"dismiss": "Dispensar",
 		"retry": "Tentar de novo",
+		"storeError": "Não foi possível abrir seus dados neste celular",
 		"save": "Salvar",
 		"saving": "Salvando",
 		"deleting": "Excluindo",
@@ -116,6 +117,7 @@
 			"deleted": "Excluído em outro dispositivo",
 			"lost": "Uma alteração anterior neste item não foi sincronizada.",
 			"maybeSaved": "Isto pode ter sido salvo.",
+			"unreadable": "Alteração ilegível",
 			"waiting": "Aguardando a categoria, que não foi sincronizada.",
 			"rebaseTitle": "Salvar sua alteração de novo?",
 			"rebaseConfirm": "Confirmar de novo?",
@@ -434,7 +436,10 @@
 	"account": {
 		"open": "Conta",
 		"signOut": "Sair",
+		"signingOut": "Saindo",
 		"signOutDiscard": "Sair e descartar",
+		"signOutUnfinished": "Alguns dos seus dados ainda estão neste celular.",
+		"unsyncedUnknown": "Suas alterações não enviadas neste celular podem ser perdidas.",
 		"unsynced": "{count, plural, one {# alteração não sincronizada. Ao sair, ela será descartada.} other {# alterações não sincronizadas. Ao sair, elas serão descartadas.}}",
 		"settings": "Ajustes",
 		"profileHint": "Abre seu perfil",
@@ -2351,7 +2356,8 @@
 			"deleting": "Excluindo",
 			"protectionRefused": "A resposta do servidor sobre a proteção desta conta parece errada. Nada foi excluído.",
 			"onlyAdmin": "Você é o único administrador. Torne outra pessoa administradora primeiro e depois você poderá excluir sua conta.",
-			"error": "Não foi possível excluir a conta. Confira sua senha e tente de novo."
+			"error": "Não foi possível excluir a conta. Confira sua senha e tente de novo.",
+			"notKnown": "Não conseguimos confirmar se sua conta foi excluída."
 		},
 		"numbers": {
 			"title": "Números",

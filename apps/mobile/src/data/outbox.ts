@@ -5,17 +5,19 @@ import {
 	decodeEntry,
 	encodeEntry,
 	isChainedTo,
+	isUnreadable,
 	originOf,
 	PARKED_CATEGORY,
-	PARKED_DISCARDING,
 	PARKED_STAMP,
-	parkedReplacedBy,
-	replacementOf,
 	stampedBy,
+	UNWRITABLE,
+	UNWRITABLE_SENT,
+	unreadableEntry,
 	waitsFor,
 	withoutDeviceText,
 } from "./outbox-chain";
-import type { KeyValueStore } from "./store";
+import { discardedKey, queueKeys } from "./outbox-keys";
+import { type KeyValueStore, ValueDamaged } from "./store";
 
 // Writes made on the phone wait here until the server has them. Every entry
 // carries the client id (also the idempotency key) and the version the edit
@@ -68,7 +70,7 @@ export type BaseVersion = string | null | { after: string };
 
 /**
  * What the device booked for an entry: each row it changed, before and after,
- * without a title, description or location (the outbox is a plain store), and
+ * without a title, description or location (the payload has the text), and
  * the names of the fields the person changed. `unbooked` means the device had
  * no rate: the server books it and there are no rows.
  */
@@ -171,10 +173,16 @@ export interface Outbox {
 	 * keyed by this, never by the object.
 	 */
 	readonly scope: string;
-	enqueue(entry: NewOutboxEntry): Promise<OutboxEntry>;
-	/** Entries still to send, oldest first. */
+	/** Puts it last in line. `instead` names an entry that is discarded in the same step. */
+	enqueue(entry: NewOutboxEntry, instead?: string): Promise<OutboxEntry>;
+	/** Entries still to send, oldest first, with the ones that cannot be read (see `all`). */
 	pending(): Promise<OutboxEntry[]>;
-	/** Everything, for the "waiting to sync" count and a future conflict UI. */
+	/**
+	 * Everything, for the "waiting to sync" count and a future conflict UI. An
+	 * entry whose value cannot be read is in the list as `unreadableEntry`, and
+	 * one whose row could not be written has the error `UNWRITABLE`, or
+	 * `UNWRITABLE_SENT` when the server may have it.
+	 */
 	all(): Promise<OutboxEntry[]>;
 	/** A send is about to leave: counted first, so a crash leaves the trace. */
 	markSending(clientId: string): Promise<void>;
@@ -233,6 +241,11 @@ export interface Outbox {
 	 */
 	replace(clientId: string, entry: NewOutboxEntry): Promise<OutboxEntry | null>;
 	/**
+	 * The same entry with another body. Entries chained after it were written
+	 * over the old body, so they park. Null when it is gone.
+	 */
+	rewrite(entry: NewOutboxEntry): Promise<OutboxEntry | null>;
+	/**
 	 * Puts a parked entry back in line, with its server-error count cleared.
 	 * What parked with it (`category_parked`) goes back in line too.
 	 */
@@ -252,172 +265,257 @@ export interface Outbox {
 	 * request leaves: its key is `${clientId}-undo-${n}`.
 	 */
 	nextUndoGeneration(clientId: string): Promise<number>;
-	/** Sign out: both lists, the sequence and the undo generations. */
-	clear(): Promise<void>;
 }
 
-const SEQ_WIDTH = 10;
 export const ACKED_MAX = 200;
 export const ACKED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const backInLine: Partial<OutboxEntry> = {
+	state: "pending",
+	lastError: null,
+	serverErrors: 0,
+};
 
 export function createOutbox(
 	store: KeyValueStore,
 	scope: string,
 	now: () => Date = () => new Date(),
 ): Outbox {
-	const prefix = `outbox:${scope}:`;
-	const ackedPrefix = `acked:${scope}:`;
-	const undoPrefix = `undoGen:${scope}:`;
-	const seqKey = `outboxSeq:${scope}`;
+	const names = queueKeys(scope);
+	const { outbox: prefix, acked: ackedPrefix } = names.lists;
 	// The pull generation of an ack is this run's: a number read from disk
 	// belongs to a run whose pulls the engine no longer counts.
 	const ackPulls = new Map<string, number>();
 	const left: { entry: AckedEntry; code: "undone" | "expired" }[] = [];
 	// One operation at a time, so two enqueues never take the same sequence.
 	let queue: Promise<unknown> = Promise.resolve();
-	// A discard or replace that a crash cut short is finished before the first
-	// operation of a run. If that fails the entries stay parked, never sent.
-	let recovered = false;
 	const serial = <T>(task: () => Promise<T>): Promise<T> => {
-		const next = queue.then(async () => {
-			if (!recovered) {
-				recovered = true;
-				await finishCutShort().catch(() => {
-					recovered = false;
-				});
-			}
-			return task();
-		}, task);
+		const next = queue.then(task);
 		queue = next.catch(() => undefined);
 		return next;
 	};
+	// Keys of entries whose row cannot be written: found out by trying, so a new run tries again.
+	const stuck = new Set<string>();
 
-	const seqOf = (key: string, from: string) =>
-		Number(key.slice(from.length, from.length + SEQ_WIDTH));
+	const seqOf = (key: string) => names.read(key)?.seq ?? 0;
 
-	async function keyFor(clientId: string): Promise<string | null> {
-		const keys = await store.keys(prefix);
-		return keys.find((k) => k.endsWith(`:${clientId}`)) ?? null;
-	}
-
-	async function read(key: string): Promise<OutboxEntry | null> {
-		const raw = await store.get(key);
-		return raw ? decodeEntry(raw, seqOf(key, prefix)) : null;
-	}
-
-	async function write(key: string, entry: OutboxEntry) {
-		await store.set(key, encodeEntry(entry));
-	}
-
-	async function update(
-		clientId: string,
-		patch: (entry: OutboxEntry) => Partial<OutboxEntry>,
-	) {
-		const key = await keyFor(clientId);
-		const entry = key ? await read(key) : null;
-		if (!key || !entry) return;
-		await write(key, { ...entry, ...patch(entry) });
-	}
-
-	async function load(): Promise<OutboxEntry[]> {
-		const entries: OutboxEntry[] = [];
-		for (const key of await store.keys(prefix)) {
-			const entry = await read(key);
-			if (entry) entries.push(entry);
-		}
-		return entries;
-	}
-
-	/** Gives every entry chained after `clientId` the patch `change` makes, in place. */
-	async function forDependents(
-		clientId: string,
-		change: (dependent: OutboxEntry) => Partial<OutboxEntry>,
-	) {
-		for (const key of await store.keys(prefix)) {
-			const entry = await read(key);
-			if (entry && isChainedTo(entry, clientId))
-				await write(key, { ...entry, ...change(entry) });
+	/** Only a damaged value or text that is no entry is unreadable: any other failure is not the entry's, and rejects. */
+	async function decoded(key: string, seq: number) {
+		const raw = await store.get(key).catch((error) => {
+			if (error instanceof ValueDamaged) return "";
+			throw error;
+		});
+		if (raw === null) return null;
+		try {
+			return decodeEntry(raw, seq);
+		} catch {
+			return "unreadable";
 		}
 	}
 
-	/** Gives every entry that waits for `clientId` (`chainOn`) the patch `change` makes, in place. */
-	async function forWaiting(
-		clientId: string,
-		change: (waiting: OutboxEntry) => Partial<OutboxEntry>,
-	) {
-		for (const key of await store.keys(prefix)) {
-			const entry = await read(key);
-			if (entry && waitsFor(entry, clientId))
-				await write(key, { ...entry, ...change(entry) });
+	/** The keys of a list, without the ones discarded in place (see `save`). */
+	async function keysOf(from: string): Promise<string[]> {
+		const gone = new Set(await store.keys(discardedKey(from)));
+		return (await store.keys(from)).filter((k) => !gone.has(discardedKey(k)));
+	}
+
+	/**
+	 * Writes one change to the queue: all of it or nothing. A row on a damaged
+	 * page cannot be deleted, so a mark keeps it off the lists. One that cannot
+	 * be written is listed as such from then on (`own` when the store cannot tell
+	 * which): it is left out when it is `spare`, and otherwise nothing changes.
+	 */
+	async function save(
+		changes: Map<string, string | null>,
+		own: string,
+		spare: (key: string) => boolean = () => false,
+	): Promise<void> {
+		for (;;) {
+			try {
+				await store.commit(changes);
+				for (const key of changes.keys()) stuck.delete(key);
+				return;
+			} catch (error) {
+				if (!(error instanceof ValueDamaged)) throw error;
+				const at = error.key ?? own;
+				if (changes.get(at) === null) changes.set(discardedKey(at), "1");
+				else {
+					stuck.add(at.startsWith(prefix) ? at : own);
+					if (!spare(at)) throw error;
+				}
+				if (!changes.delete(at)) throw error;
+			}
 		}
 	}
+
+	const removed = (keys: readonly string[]) =>
+		new Map<string, string | null>(keys.map((key) => [key, null]));
+
+	/** The last sequence given out: a count that is damaged, or behind, is found again from the entries, so a new one never lands before them. */
+	async function lastSeq(): Promise<number> {
+		const count = await store.get(names.count).catch((error) => {
+			if (error instanceof ValueDamaged) return null;
+			throw error;
+		});
+		let last = Number(count ?? "0");
+		for (const from of [prefix, ackedPrefix])
+			for (const key of await store.keys(from))
+				last = Math.max(last, seqOf(key));
+		return last;
+	}
+
+	/**
+	 * The queue, to change in one step: `patch` and `drop` note what changes and
+	 * `commit` writes it. An entry that cannot be read is in it as the lists show
+	 * it, never patched: what cannot be read is never written over.
+	 */
+	async function draft() {
+		const rows = new Map<string, OutboxEntry>();
+		for (const key of await keysOf(prefix)) {
+			const seq = seqOf(key);
+			const entry = await decoded(key, seq);
+			if (entry)
+				rows.set(
+					key,
+					entry === "unreadable"
+						? unreadableEntry(names.read(key)?.clientId ?? "", seq)
+						: entry,
+				);
+		}
+		const changes = new Map<string, string | null>();
+		/** Keys the change stands without: a damaged row must not hold back the entry it waits for. */
+		const spare = new Set<string>();
+		const put = (key: string, entry: OutboxEntry) => {
+			rows.set(key, entry);
+			changes.set(key, encodeEntry(entry));
+		};
+		const patch = (
+			which: (entry: OutboxEntry) => boolean,
+			change: (entry: OutboxEntry) => Partial<OutboxEntry>,
+		): string[] => {
+			const hit = [...rows].filter(([, e]) => !isUnreadable(e) && which(e));
+			for (const [key, entry] of hit) put(key, { ...entry, ...change(entry) });
+			return hit.map(([key]) => key);
+		};
+		return {
+			rows,
+			changes,
+			put,
+			patch,
+			spare,
+			patchWaiting(...args: Parameters<typeof patch>) {
+				for (const key of patch(...args)) spare.add(key);
+			},
+			drop(key: string) {
+				rows.delete(key);
+				changes.set(key, null);
+			},
+			find: (clientId: string) =>
+				[...rows].find(([, e]) => e.clientId === clientId),
+			commit: (own: string) => save(changes, own, (key) => spare.has(key)),
+		};
+	}
+	type Draft = Awaited<ReturnType<typeof draft>>;
+
+	// An older build changed the queue one row at a time: what it left half done is finished once a run.
+	let recovered = false;
+	async function open(): Promise<Draft> {
+		if (!recovered) {
+			await finishOldSteps(await draft());
+			recovered = true;
+		}
+		return draft();
+	}
+
+	/** Changes one entry, and with it what `also` patches. Nothing when it is gone or cannot be read. */
+	const update = (
+		clientId: string,
+		change: (entry: OutboxEntry) => Partial<OutboxEntry>,
+		also?: (queue: Draft) => void,
+	) =>
+		serial(async () => {
+			const queue = await open();
+			const [key] = queue.patch((e) => e.clientId === clientId, change);
+			if (!key) return;
+			also?.(queue);
+			await queue.commit(key);
+		});
+
+	/** The entries as the lists show them. */
+	const load = async (): Promise<OutboxEntry[]> =>
+		[...(await open()).rows].map(([key, entry]) =>
+			stuck.has(key) && !isUnreadable(entry)
+				? {
+						...entry,
+						// Parked is an answer; anything else may have been sent and taken.
+						lastError:
+							entry.attempts > 0 && entry.state !== "conflict"
+								? UNWRITABLE_SENT
+								: UNWRITABLE,
+					}
+				: entry,
+		);
 
 	const parkedWithCategory = (e: OutboxEntry) =>
 		e.state === "conflict" && e.lastError === PARKED_CATEGORY;
 
 	async function loadAcked(): Promise<AckedEntry[]> {
 		const entries: AckedEntry[] = [];
-		for (const key of await store.keys(ackedPrefix)) {
-			const raw = await store.get(key);
-			if (!raw) continue;
-			const entry = decodeEntry(raw, seqOf(key, ackedPrefix)) as AckedEntry;
+		for (const key of await keysOf(ackedPrefix)) {
+			const entry = await decoded(key, seqOf(key));
+			// The server has this write: one that cannot be read is only missing from the overlay.
+			if (!entry || entry === "unreadable") continue;
+			const acked = entry as AckedEntry;
 			entries.push({
-				...entry,
-				ack: { ...entry.ack, pull: ackPulls.get(entry.clientId) ?? 0 },
+				...acked,
+				ack: { ...acked.ack, pull: ackPulls.get(entry.clientId) ?? 0 },
 			});
 		}
 		return entries;
 	}
 
-	const ackedKey = (e: AckedEntry) =>
-		`${ackedPrefix}${String(e.seq).padStart(SEQ_WIDTH, "0")}:${e.clientId}`;
-
-	async function drop(entry: AckedEntry, code: "undone" | "expired") {
-		await store.delete(ackedKey(entry));
-		ackPulls.delete(entry.clientId);
-		left.push({ entry, code });
+	/** Takes entries off the acked list in one step. */
+	async function unlist(entries: readonly AckedEntry[]) {
+		const keys = entries.map((e) => names.at("acked", e.seq ?? 0, e.clientId));
+		await save(removed(keys), keys[0] ?? "");
+		for (const { clientId } of entries) ackPulls.delete(clientId);
 	}
 
 	/** Past 7 days, or past the newest 200, leaves the list as `expired`. */
 	async function prune(): Promise<AckedEntry[]> {
 		const list = await loadAcked();
 		const oldest = now().getTime() - ACKED_MAX_AGE_MS;
-		const kept: AckedEntry[] = [];
-		for (const entry of list) {
-			if (Date.parse(entry.ackedAt) < oldest) await drop(entry, "expired");
-			else kept.push(entry);
-		}
-		for (const entry of kept.splice(0, Math.max(0, kept.length - ACKED_MAX)))
-			await drop(entry, "expired");
+		const young = list.filter((e) => Date.parse(e.ackedAt) >= oldest);
+		const kept = young.slice(-ACKED_MAX);
+		const expired = list.filter((e) => !kept.includes(e));
+		await unlist(expired);
+		left.push(...expired.map((entry) => ({ entry, code: "expired" as const })));
 		return kept;
 	}
 
 	async function settle(clientId: string, answer: Ack = {}) {
-		const key = await keyFor(clientId);
-		const entry = key ? await read(key) : null;
-		if (!key || !entry) return;
+		const queue = await open();
+		const [key, entry] = queue.find(clientId) ?? [];
+		if (!key || !entry || isUnreadable(entry)) return;
 		const version = answer.version;
-		// Dependents first: a crash after this leaves the entry in the outbox,
-		// to be sent again under the same key.
-		await forDependents(clientId, (dep) =>
-			typeof version === "string" ? stampedBy(dep, entry, version) : chainLost,
+		queue.patchWaiting(
+			(e) => isChainedTo(e, clientId),
+			(dep) =>
+				typeof version === "string"
+					? stampedBy(dep, entry, version)
+					: chainLost,
 		);
-		if (entry.device && !entry.device.unbooked) {
-			ackPulls.set(clientId, answer.pull ?? Number.POSITIVE_INFINITY);
+		const booked = entry.device && !entry.device.unbooked ? entry.device : null;
+		if (booked) {
 			// The sealed request has done its work once the server answered.
 			const { sealed: _sealed, ...kept } = entry;
 			// A row the server did not write is no row to hold the pull to.
 			const gone = new Set(answer.unwritten ?? []);
-			const device =
-				gone.size > 0
-					? {
-							...entry.device,
-							changes: entry.device.changes.filter((c) => !gone.has(c.id)),
-						}
-					: entry.device;
 			const record = {
 				...kept,
-				device,
+				device: {
+					...booked,
+					changes: booked.changes.filter((c) => !gone.has(c.id)),
+				},
 				ack: {
 					version: version ?? null,
 					...(answer.expenseVersion !== undefined
@@ -426,67 +524,81 @@ export function createOutbox(
 				},
 				ackedAt: now().toISOString(),
 			};
-			await store.set(
+			queue.changes.set(
 				`${ackedPrefix}${key.slice(prefix.length)}`,
 				encodeEntry(record as OutboxEntry),
 			);
 		}
-		await store.delete(key);
-		await prune();
+		queue.drop(key);
+		await queue.commit(key);
+		if (booked) ackPulls.set(clientId, answer.pull ?? Number.POSITIVE_INFINITY);
+	}
+
+	/** Takes an entry out of line: what was chained after it rests on its own base, or parks when it has none. */
+	function takeOut(queue: Draft, key: string, entry: OutboxEntry) {
+		const base = entry.baseVersion;
+		queue.patchWaiting(
+			(e) => isChainedTo(e, entry.clientId),
+			() => (base === null ? chainLost : { baseVersion: base }),
+		);
+		// What waited for it can never go: the category it names is not coming.
+		queue.patchWaiting(
+			(e) => waitsFor(e, entry.clientId),
+			() => chainLost,
+		);
+		queue.drop(key);
 	}
 
 	async function discard(clientId: string) {
-		const key = await keyFor(clientId);
-		const entry = key ? await read(key) : null;
+		const queue = await open();
+		const [key, entry] = queue.find(clientId) ?? [];
 		if (!key || !entry) return;
-		// Unsendable first, then its dependents, then gone: a crash on the way
-		// never sends a write the person took back.
-		await write(key, {
-			...entry,
-			state: "conflict",
-			lastError: PARKED_DISCARDING,
-		});
-		await finishDiscard(key, entry);
-	}
-
-	async function finishDiscard(key: string, entry: OutboxEntry) {
-		const base = entry.baseVersion;
-		await forDependents(entry.clientId, () =>
-			base === null ? chainLost : { baseVersion: base },
-		);
-		// What waited for it can never go: the category it names is not coming.
-		await forWaiting(entry.clientId, () => chainLost);
-		await store.delete(key);
+		takeOut(queue, key, entry);
+		await queue.commit(key);
 	}
 
 	async function dropRetired(clientId: string) {
-		const key = await keyFor(clientId);
-		const entry = key ? await read(key) : null;
-		if (!key || !entry) return;
-		if (originOf(entry) === "poster") {
-			// Oldest first: each one's dependents re-point to its own base, and
-			// the retired entry's discard then carries them the rest of the way.
-			const run = (await load())
-				.filter(
-					(e) =>
-						e.targetId === entry.targetId &&
-						originOf(e) === "poster" &&
-						(e.seq ?? 0) > (entry.seq ?? 0),
+		const queue = await open();
+		const [key, entry] = queue.find(clientId) ?? [];
+		if (!key || !entry || isUnreadable(entry)) return;
+		// Oldest first: each one's dependents re-point to its own base, and the
+		// retired entry's then carries them the rest of the way.
+		if (originOf(entry) === "poster")
+			for (const [later] of [...queue.rows]) {
+				const e = queue.rows.get(later);
+				if (
+					e?.targetId === entry.targetId &&
+					originOf(e) === "poster" &&
+					(e.seq ?? 0) > (entry.seq ?? 0)
 				)
-				.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-			for (const later of run) await discard(later.clientId);
-		}
-		await discard(clientId);
+					takeOut(queue, later, e);
+			}
+		takeOut(queue, key, entry);
+		await queue.commit(key);
+	}
+
+	async function rewrite(input: NewOutboxEntry) {
+		const queue = await open();
+		const [key, old] = queue.find(input.clientId) ?? [];
+		if (!key || !old || isUnreadable(old)) return null;
+		const entry = fresh(input);
+		queue.put(key, entry);
+		// Not `patchWaiting`: an edit of the old body must never follow the new one.
+		queue.patch(
+			(e) => isChainedTo(e, input.clientId),
+			() => chainLost,
+		);
+		await queue.commit(key);
+		return entry;
 	}
 
 	async function replace(clientId: string, input: NewOutboxEntry) {
-		// Every re-base is a new write under a new key: the old key is the
-		// replaced entry's, and a crash leaves it to tell the two apart.
+		// Every re-base is a new write under a new key: the old key is the replaced entry's.
 		if (input.clientId === clientId)
 			throw new Error("A replacement needs a new clientId");
-		const key = await keyFor(clientId);
-		const old = key ? await read(key) : null;
-		if (!key || !old) return null;
+		const queue = await open();
+		const [key, old] = queue.find(clientId) ?? [];
+		if (!key || !old || isUnreadable(old)) return null;
 		// The replacement waits for what the old entry waited for, unless it says otherwise.
 		const entry = fresh({
 			...input,
@@ -494,62 +606,60 @@ export function createOutbox(
 				? { chainOn: old.chainOn }
 				: {}),
 		});
-		const next = `${prefix}${key.slice(prefix.length, prefix.length + SEQ_WIDTH)}:${input.clientId}`;
-		// The old entry is parked, the new one written, the dependents moved
-		// over and only then the old one deleted: a crash on the way leaves one
-		// entry that can be sent, never none and never both.
-		await write(key, {
-			...old,
-			state: "conflict",
-			lastError: parkedReplacedBy(input.clientId),
-		});
-		await write(next, entry);
-		await finishReplace(key, old.targetId, input.clientId);
+		takeOver(queue, key, old, input.clientId);
+		const next = names.at("outbox", seqOf(key), input.clientId);
+		queue.put(next, entry);
+		await queue.commit(next);
 		return entry;
 	}
 
 	/**
-	 * A re-based entry rests on a newer version than the entries after it were
-	 * written for, so none of them may follow it: each later entry for the row
-	 * is parked as a conflict, never sent and never given a stamp, and is
-	 * re-based on its own. Its chain reference stays as it was.
+	 * `by` takes the place of `old`. It rests on a newer version than the entries
+	 * after it were written for, so none of them may follow it: each later entry
+	 * for the row is parked as a conflict, never sent and never given a stamp, and
+	 * is re-based on its own. Its chain reference stays as it was.
 	 */
-	async function finishReplace(key: string, target: string, by: string) {
-		const slot = seqOf(key, prefix);
-		const old = key.slice(key.lastIndexOf(":") + 1);
+	function takeOver(queue: Draft, key: string, old: OutboxEntry, by: string) {
+		queue.drop(key);
 		// What waited for the old entry waits for its replacement, and goes back
 		// in line if it was parked with it.
-		await forWaiting(old, (waiting) => ({
-			chainOn: waiting.chainOn?.map((id) => (id === old ? by : id)),
-			...(parkedWithCategory(waiting)
-				? { state: "pending", lastError: null, serverErrors: 0 }
-				: {}),
-		}));
-		for (const other of await store.keys(prefix)) {
-			const later = await read(other);
-			if (later && later.targetId === target && (later.seq ?? 0) > slot)
-				await write(other, {
-					...later,
-					state: "conflict",
-					lastError: PARKED_STAMP,
-				});
-		}
-		await store.delete(key);
+		queue.patch(
+			(e) => waitsFor(e, old.clientId),
+			(waiting) => ({
+				chainOn: waiting.chainOn?.map((id) => (id === old.clientId ? by : id)),
+				...(parkedWithCategory(waiting) ? backInLine : {}),
+			}),
+		);
+		queue.patch(
+			(e) => e.targetId === old.targetId && (e.seq ?? 0) > (old.seq ?? 0),
+			() => ({ state: "conflict", lastError: PARKED_STAMP }),
+		);
 	}
 
-	/** A leftover "discarding" is finished; a leftover "replaced" once its replacement exists. */
-	async function finishCutShort() {
-		const entries = await load();
+	/**
+	 * Builds before the queue was changed in one step parked an entry as
+	 * "discarding" or "replaced:<id>" first. A discard is finished, and so is a
+	 * replace whose new entry was written. Without it nobody can tell whether the
+	 * new entry was sent and is gone, so the old one is not sent by itself: it
+	 * stays in Couldn't sync, where the person can send or discard it.
+	 */
+	async function finishOldSteps(queue: Draft) {
 		const acked = await loadAcked();
-		for (const entry of entries) {
-			const key = await keyFor(entry.clientId);
-			if (!key) continue;
-			if (entry.state === "conflict" && entry.lastError === PARKED_DISCARDING)
-				await finishDiscard(key, entry);
-			const by = replacementOf(entry);
-			if (by && [...entries, ...acked].some((e) => e.clientId === by))
-				await finishReplace(key, entry.targetId, by);
+		for (const [key, entry] of [...queue.rows]) {
+			if (entry.state !== "conflict") continue;
+			const [step, by] = entry.lastError?.split(/:(.*)/) ?? [];
+			if (step === "discarding") takeOut(queue, key, entry);
+			if (
+				step === "replaced" &&
+				by &&
+				[...queue.rows.values(), ...acked].some(
+					(e) => e.clientId === by && !isUnreadable(e),
+				)
+			)
+				takeOver(queue, key, entry, by);
 		}
+		// The step itself was taken long ago: a damaged row keeps it from nothing.
+		await save(queue.changes, "", () => true);
 	}
 
 	function fresh(input: NewOutboxEntry): OutboxEntry {
@@ -569,120 +679,97 @@ export function createOutbox(
 
 	return {
 		scope,
-		enqueue: (input) =>
+		enqueue: (input, instead) =>
 			serial(async () => {
 				const entry = fresh(input);
-				const seq = Number((await store.get(seqKey)) ?? "0") + 1;
-				await store.set(seqKey, String(seq));
-				const key = `${prefix}${String(seq).padStart(SEQ_WIDTH, "0")}:${input.clientId}`;
-				await write(key, entry);
+				const queue = await open();
+				const [old, taken] = (instead && queue.find(instead)) || [];
+				if (old && taken) takeOut(queue, old, taken);
+				const seq = (await lastSeq()) + 1;
+				queue.changes.set(names.count, String(seq));
+				// A count that cannot be written is found from the entries each time.
+				queue.spare.add(names.count);
+				const key = names.at("outbox", seq, input.clientId);
+				queue.put(key, entry);
+				await queue.commit(key);
 				return { ...entry, seq };
 			}),
 		all: () => serial(load),
 		pending: () =>
-			serial(async () => (await load()).filter((e) => e.state !== "conflict")),
+			serial(async () =>
+				(await load()).filter((e) => e.state !== "conflict" || isUnreadable(e)),
+			),
 		markSending: (clientId) =>
-			serial(() =>
-				update(clientId, (e) => ({
-					state: "sending",
-					attempts: e.attempts + 1,
-				})),
-			),
+			update(clientId, (e) => ({ state: "sending", attempts: e.attempts + 1 })),
 		markSent: (clientId, answer) => serial(() => settle(clientId, answer)),
-		seal: (clientId, bytes) =>
-			serial(() => update(clientId, () => ({ sealed: bytes }))),
+		seal: (clientId, bytes) => update(clientId, () => ({ sealed: bytes })),
 		markFailed: (clientId, error, kind = "network") =>
-			serial(() =>
-				update(clientId, (e) => ({
-					state: "failed",
-					lastError: error,
-					networkFailures: e.networkFailures + (kind === "network" ? 1 : 0),
-					serverErrors: e.serverErrors + (kind === "server" ? 1 : 0),
-				})),
-			),
+			update(clientId, (e) => ({
+				state: "failed",
+				lastError: error,
+				networkFailures: e.networkFailures + (kind === "network" ? 1 : 0),
+				serverErrors: e.serverErrors + (kind === "server" ? 1 : 0),
+			})),
 		markConflict: (clientId, error, detail) =>
-			serial(async () => {
-				await update(clientId, () => ({
+			update(
+				clientId,
+				() => ({
 					state: "conflict",
 					lastError: error,
 					// Only what this answer said: an earlier park's figure is never kept.
 					availableMinor: detail?.availableMinor,
-				}));
+				}),
 				// What waits for it parks with it (never one already parked: its own reason stands).
-				await forWaiting(clientId, (waiting) =>
-					waiting.state === "conflict"
-						? {}
-						: { state: "conflict", lastError: PARKED_CATEGORY },
-				);
-			}),
+				(queue) =>
+					queue.patchWaiting(
+						(e) => waitsFor(e, clientId) && e.state !== "conflict",
+						() => ({ state: "conflict", lastError: PARKED_CATEGORY }),
+					),
+			),
 		requeue: (clientId) =>
-			serial(async () => {
-				const key = await keyFor(clientId);
-				const entry = key ? await read(key) : null;
-				// A write being taken out of line or swapped for another is never put back.
-				if (
-					!key ||
-					!entry ||
-					entry.lastError === PARKED_DISCARDING ||
-					replacementOf(entry)
-				)
-					return;
-				await write(key, {
-					...entry,
-					state: "pending",
-					lastError: null,
-					serverErrors: 0,
-					availableMinor: undefined,
-				});
+			update(
+				clientId,
+				() => ({ ...backInLine, availableMinor: undefined }),
 				// What parked with it goes back in line; the flush parks it again if this one is.
-				await forWaiting(clientId, (waiting) =>
-					parkedWithCategory(waiting)
-						? { state: "pending", lastError: null, serverErrors: 0 }
-						: {},
-				);
-			}),
+				(queue) =>
+					queue.patchWaiting(
+						(e) => waitsFor(e, clientId) && parkedWithCategory(e),
+						() => backInLine,
+					),
+			),
 		discard: (clientId) => serial(() => discard(clientId)),
 		dropRetired: (clientId) => serial(() => dropRetired(clientId)),
 		markLater: (clientId) =>
-			serial(() =>
-				update(clientId, (e) => ({
-					state: "pending",
-					lastError: null,
-					attempts: Math.max(0, e.attempts - 1),
-				})),
-			),
+			update(clientId, (e) => ({
+				state: "pending",
+				lastError: null,
+				attempts: Math.max(0, e.attempts - 1),
+			})),
 		replace: (clientId, input) => serial(() => replace(clientId, input)),
+		rewrite: (input) => serial(() => rewrite(input)),
 		snapshot: () =>
 			serial(async () => ({ open: await load(), acked: await prune() })),
 		acked: () => serial(prune),
 		retire: (clientIds) =>
-			serial(async () => {
-				for (const entry of await loadAcked()) {
-					if (!clientIds.includes(entry.clientId)) continue;
-					await store.delete(ackedKey(entry));
-					ackPulls.delete(entry.clientId);
-				}
-			}),
+			serial(async () =>
+				unlist(
+					(await loadAcked()).filter((e) => clientIds.includes(e.clientId)),
+				),
+			),
 		undone: (clientId) =>
 			serial(async () => {
 				const entry = (await loadAcked()).find((e) => e.clientId === clientId);
-				if (entry) await drop(entry, "undone");
+				if (!entry) return;
+				await unlist([entry]);
+				left.push({ entry, code: "undone" });
 			}),
 		takeLeft: () => left.splice(0),
 		nextUndoGeneration: (clientId) =>
 			serial(async () => {
-				const key = `${undoPrefix}${clientId}`;
+				const key = `${names.undo}${clientId}`;
 				const n = Number((await store.get(key)) ?? "0") + 1;
 				await store.set(key, String(n));
 				return n;
-			}),
-		clear: () =>
-			serial(async () => {
-				for (const from of [prefix, ackedPrefix, undoPrefix])
-					for (const key of await store.keys(from)) await store.delete(key);
-				await store.delete(seqKey);
-				ackPulls.clear();
-				left.length = 0;
 			}),
 	};
 }

@@ -45,13 +45,18 @@ export default function SignInScreen() {
 		if (busy) return;
 		setBusy(true);
 		setFailure(null);
-		const result =
-			step === "password"
-				? await signIn(email.trim(), password)
-				: await verifyCode(code);
-		setBusy(false);
-		if (result.status === "twoFactor") setStep("code");
-		else if (result.status === "error") setFailure(result.reason);
+		try {
+			const result =
+				step === "password"
+					? await signIn(email.trim(), password)
+					: await verifyCode(code);
+			if (result.status === "twoFactor") setStep("code");
+			else if (result.status === "error") setFailure(result.reason);
+		} catch {
+			setFailure("unknown");
+		} finally {
+			setBusy(false);
+		}
 	}
 
 	// Offered only when the server definitely says an account this phone saw

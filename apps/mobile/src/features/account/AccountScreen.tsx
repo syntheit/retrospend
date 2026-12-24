@@ -7,7 +7,10 @@ import { useSession } from "@/auth/session";
 import { adminAccess } from "@/features/admin/rules";
 import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import { openWebPage } from "@/features/settings/webPages";
-import { useCloseAccountSheet, useOpenSettingsRoute } from "@/layout/settingsPath";
+import {
+	useCloseAccountSheet,
+	useOpenSettingsRoute,
+} from "@/layout/settingsPath";
 import { appBuild } from "@/lib/appVersion";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
@@ -51,7 +54,7 @@ function useUnreadFeedback(admin: boolean): number {
 export function AccountScreen() {
 	const t = useTranslations("mobile.account");
 	const tc = useTranslations("mobile.common");
-	const { state } = useSession();
+	const { state, signingOut } = useSession();
 	const baseUrl = useServerBaseUrl();
 	const confirmSignOut = useSignOut();
 	const feedback = useFeedback();
@@ -174,11 +177,8 @@ export function AccountScreen() {
 					<ListGroup>
 						<Place
 							glyph="LogOut"
-							label={t("signOut")}
-							onPress={() => {
-								close();
-								void confirmSignOut();
-							}}
+							label={t(signingOut ? "signingOut" : "signOut")}
+							onPress={signingOut ? undefined : () => void confirmSignOut()}
 							plain
 						/>
 					</ListGroup>
@@ -209,7 +209,8 @@ function Place({
 	/** A count before the chevron ("3 new"). */
 	end?: React.ReactNode;
 	label: string;
-	onPress: () => void;
+	/** Left out while it cannot be pressed. */
+	onPress?: () => void;
 	/** Said after the label when the row opens a page on the web. */
 	web?: string;
 	/** An action, not a place: no chevron (Sign out). */

@@ -1,3 +1,4 @@
+import type * as ExpoFiles from "expo-file-system";
 import type * as ExpoSQLite from "expo-sqlite";
 import type { SqlDriver, SqlValue } from "./driver";
 
@@ -25,6 +26,13 @@ function wrap(db: ExpoSQLite.SQLiteDatabase): SqlDriver {
 		},
 		all: <T extends object>(sql: string, params: readonly SqlValue[] = []) =>
 			db.getAllSync<T>(sql, [...params]),
+		runAsync: async (sql, params = []) => {
+			await db.runAsync(sql, [...params]);
+		},
+		allAsync: <T extends object>(
+			sql: string,
+			params: readonly SqlValue[] = [],
+		) => db.getAllAsync<T>(sql, [...params]),
 		transaction: <T>(fn: () => T): T => {
 			let result!: T;
 			db.withTransactionSync(() => {
@@ -41,11 +49,20 @@ export function openExpoFile(name: string): SqlDriver {
 	return wrap(sqlite().openDatabaseSync(name, { useNewConnection: true }));
 }
 
-/** Deletes the file with its journal and write-ahead files. A missing file is not an error. */
-export function deleteExpoFile(name: string): void {
+/** Deletes the file with its journal and write-ahead files, and says whether it did. A missing file is not an error. */
+export function deleteExpoFile(name: string): boolean {
 	try {
 		sqlite().deleteDatabaseSync(name);
+		return true;
 	} catch {
 		// Absent already, or in use: the next open of this scope starts clean either way.
+		return false;
 	}
+}
+
+/** The names of the files in the app's database folder; none before the first database. */
+export function listExpoFiles(): string[] {
+	const { Directory } = require("expo-file-system") as typeof ExpoFiles;
+	const folder = new Directory(`file://${sqlite().defaultDatabaseDirectory}`);
+	return folder.exists ? folder.list().map((item) => item.name) : [];
 }

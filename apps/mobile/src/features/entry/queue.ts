@@ -17,6 +17,7 @@ import { newClientId } from "@/data/ids";
 import type {
 	BaseVersion,
 	DeviceBooking,
+	NewOutboxEntry,
 	Outbox,
 	OutboxEntry,
 } from "@/data/outbox";
@@ -179,7 +180,7 @@ export type SaveOutcome =
 /** How long Save waits for the send before it lets the outbox carry on alone. */
 const SAVE_WAIT_MS = SEND_TIMEOUT_MS + 2000;
 
-export async function saveEntry(input: {
+export interface SaveInput {
 	outbox: Outbox;
 	api: RetrospendClient;
 	write: PendingWrite;
@@ -187,45 +188,87 @@ export async function saveEntry(input: {
 	waitMs?: number;
 	/** Where the write goes: `transportFor(api)`. */
 	transport: Transport;
-}): Promise<SaveOutcome> {
-	const { outbox, api, write, transport } = input;
+}
+
+/** Books a create and hands its entry to `put`, which writes it. The caller is alone on the outbox. */
+async function writeCreate(
+	{ outbox, api, write }: SaveInput,
+	put: (entry: NewOutboxEntry) => Promise<unknown>,
+	/** The waiting entry this one takes the place of. */
+	replaceId?: string,
+): Promise<void> {
 	const clientId = String(write.body.id);
+	// Under the dev flag the device books it first, over the writes still waiting.
+	const engine = deviceWrites(api);
+	const writes = write.entity === "expenses" ? engine : null;
+	const booked = await writes?.book(
+		{ kind: "create", body: write.body as unknown as WriteBody },
+		replaceId === undefined ? [] : [replaceId],
+	);
+	// Whatever the entity, one that names a category the phone has not sent waits for it.
+	const chain = await chainOnFor(
+		outbox,
+		engine,
+		booked ?? null,
+		(write.body as { categoryId?: unknown }).categoryId,
+	);
+	await put({
+		clientId,
+		entity: write.entity,
+		kind: "create",
+		targetId: clientId,
+		baseVersion: null,
+		payload: write.body,
+		...chain,
+		...(booked ? { device: deviceOf(booked) } : {}),
+	});
+	await writes?.refresh().catch(() => undefined);
+}
+
+/** The write is on the phone from here on: a list that cannot be read now does not make it a failed save. */
+const outcomeOf = (input: SaveInput): Promise<SaveOutcome> =>
+	flushThenOutcome({
+		...input,
+		clientId: String(input.write.body.id),
+	}).catch(() => ({ status: "queued" }));
+
+/** Rejects when the write did not reach the phone's outbox: nothing was saved. */
+export async function saveEntry(input: SaveInput): Promise<SaveOutcome> {
+	const { outbox } = input;
 	// Alone on the outbox from the booking to the enqueue: the chain it takes is
 	// still true when the entry is written (an Undo of the category cannot slip between).
-	await exclusive(outbox, async () => {
-		// Under the dev flag the device books it first, over the writes still waiting.
-		const engine = deviceWrites(api);
-		const writes = write.entity === "expenses" ? engine : null;
-		const booked = await writes?.book({
-			kind: "create",
-			body: write.body as unknown as WriteBody,
-		});
-		// Whatever the entity, one that names a category the phone has not sent waits for it.
-		const chain = await chainOnFor(
-			outbox,
-			engine,
-			booked ?? null,
-			(write.body as { categoryId?: unknown }).categoryId,
-		);
-		await outbox.enqueue({
-			clientId,
-			entity: write.entity,
-			kind: "create",
-			targetId: clientId,
-			baseVersion: null,
-			payload: write.body,
-			...chain,
-			...(booked ? { device: deviceOf(booked) } : {}),
-		});
-		await writes?.refresh().catch(() => undefined);
+	await exclusive(outbox, () => writeCreate(input, outbox.enqueue));
+	return outcomeOf(input);
+}
+
+/**
+ * Saves over a waiting entry, which leaves only once the new one is written: a
+ * failure keeps it, and a crash never leaves two that could both be sent. Null
+ * when it is gone: a flush sent it first (or may have, see `takeFromOutbox`),
+ * and this write would not replace anything.
+ */
+export async function replaceEntry(
+	input: SaveInput & { replaceId: string },
+): Promise<SaveOutcome | null> {
+	const { outbox, api, replaceId } = input;
+	const found = await exclusive(outbox, async () => {
+		const old = (await outbox.all()).find((e) => e.clientId === replaceId);
+		if (!old || (deviceWrites(api) !== null && old.attempts > 0)) return false;
+		// The composer keeps the entry's id, unless the person changed its kind.
+		const put = async (entry: NewOutboxEntry) => {
+			const written =
+				entry.clientId === replaceId
+					? await outbox.rewrite(entry)
+					: await outbox.replace(replaceId, {
+							...entry,
+							chainOn: entry.chainOn ?? [],
+						});
+			if (!written) throw new Error("The waiting entry cannot be replaced");
+		};
+		await writeCreate(input, put, replaceId);
+		return true;
 	});
-	return flushThenOutcome({
-		outbox,
-		api,
-		transport,
-		clientId,
-		...(input.waitMs !== undefined ? { waitMs: input.waitMs } : {}),
-	});
+	return found ? outcomeOf(input) : null;
 }
 
 /**

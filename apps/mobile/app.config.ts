@@ -220,8 +220,9 @@ const config: ExpoConfig = {
 		// CFBundleLocalizations (Settings > Retrospend > Language).
 		["expo-localization", { supportedLocales: APP_LOCALES }],
 		"expo-secure-store",
-		// SQLCipher for the device engine's database (data/engine-db). The
-		// key-value store opens without a key and stays a plain SQLite file.
+		// SQLCipher for the key-value store (data/device-store.ts) and the device
+		// engine's database (data/engine-db). A release build without it does
+		// not open the store at all.
 		["expo-sqlite", { useSQLCipher: true }],
 		// Profile picture: library and camera on iOS (texts per language in
 		// locales/), and no microphone permission on either platform.

@@ -35,7 +35,7 @@ import type {
 } from "@retrospend/api-contract/errors";
 import { envelopeLaneOf } from "@retrospend/domain/envelope/envelope-lane";
 import type { Outbox, OutboxEntry, OutboxKind } from "@/data/outbox";
-import { originOf, PARKED_STAMP } from "@/data/outbox-chain";
+import { isUnreadable, originOf, PARKED_STAMP } from "@/data/outbox-chain";
 import type { Sender, SendResult } from "@/data/sync";
 
 // Sends the composers' outbox entries to API v1. The entry's client id is the
@@ -110,11 +110,13 @@ const sendable = (e: OutboxEntry): e is OutboxEntry & { entity: EntryEntity } =>
 
 /** The outbox as the composers' flush sees it: only what `sendable` names. */
 export function entryOutbox(outbox: Outbox): Outbox {
+	// An entry that cannot be read is never sent, but holds what waits for it.
+	const kept = (e: OutboxEntry) => sendable(e) || isUnreadable(e);
 	return {
 		...outbox,
-		pending: async () => (await outbox.pending()).filter(sendable),
+		pending: async () => (await outbox.pending()).filter(kept),
 		// The flush reads `all()`: `pending()` hides the parked entries its hold rule needs.
-		all: async () => (await outbox.all()).filter(sendable),
+		all: async () => (await outbox.all()).filter(kept),
 	};
 }
 

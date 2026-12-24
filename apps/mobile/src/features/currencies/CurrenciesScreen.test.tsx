@@ -29,9 +29,8 @@ jest.mock("expo-router", () => ({
 	},
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
-jest.mock("expo-sqlite/kv-store", () => ({
-	__esModule: true,
-	default: { getItemSync: jest.fn(() => null), setItemSync: jest.fn() },
+jest.mock("@/data/sqlite-store", () => ({
+	screenChoices: { get: jest.fn(() => null), set: jest.fn() },
 }));
 jest.mock("use-intl", () => ({
 	useTranslations:

@@ -5,7 +5,7 @@ import { removeDir, tempDir } from "../../../test/nodeSqlite";
 import { engineFileName, engineKeyName, engineScope } from "./names";
 import { openEncrypted } from "./open";
 import { readIndex } from "./secrets";
-import { registerLiveEngine, sweepEngineDbs } from "./sweep";
+import { registerLiveEngine, sweepEngineDbs, wipeEngineOf } from "./sweep";
 
 const ORIGIN = "https://money.example.test";
 const A = engineScope(ORIGIN, "user-a");
@@ -21,6 +21,30 @@ afterEach(() => removeDir(dir));
 const onDisk = (scope: string) => existsSync(join(dir, engineFileName(scope)));
 const open = async (fake: ReturnType<typeof cipherFake>, scope: string) =>
 	(await openEncrypted(fake.deps, scope))?.close();
+
+describe("an account that leaves", () => {
+	it("takes its engine, file and key along, whatever the index says, and nobody else's", async () => {
+		const fake = cipherFake(dir);
+		for (const scope of [A, B]) await open(fake, scope);
+		fake.secrets.values.set("retrospend.engine.index", "{half");
+		const [mine, theirs] = [jest.fn(async () => {}), jest.fn(async () => {})];
+		const forget = [registerLiveEngine(A, mine), registerLiveEngine(B, theirs)];
+		await wipeEngineOf(ORIGIN, "user-a", fake.deps);
+		expect(mine).toHaveBeenCalledTimes(1);
+		expect(theirs).not.toHaveBeenCalled();
+		expect([onDisk(A), onDisk(B)]).toEqual([false, true]);
+		expect(fake.secrets.values.has(engineKeyName(A))).toBe(false);
+		expect(fake.secrets.values.has(engineKeyName(B))).toBe(true);
+		for (const end of forget) end();
+	});
+
+	it("is not gone while the keystore holds the key", async () => {
+		const fake = cipherFake(dir);
+		await open(fake, A);
+		fake.secrets.failing.delete = true;
+		await expect(wipeEngineOf(ORIGIN, "user-a", fake.deps)).rejects.toThrow();
+	});
+});
 
 describe("the sweep", () => {
 	it("leaves only the kept account's file and key", async () => {

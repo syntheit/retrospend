@@ -96,6 +96,29 @@ describe("DeviceEngine.book", () => {
 		expect(JSON.stringify(booked)).not.toContain(SECRET);
 	});
 
+	it("books a waiting create again under its id only when told that it is replaced", async () => {
+		const { engine, pending } = await setup([]);
+		const first = await engine.book({ kind: "create", body: body() });
+		const id = body().id;
+		pending.list = [
+			{
+				clientId: id,
+				entity: "expenses",
+				targetId: id,
+				payload: body(),
+				bookedAt: 0,
+				changes: first?.changes ?? [],
+				changed: [],
+				parked: false,
+			},
+		];
+		// 200 x 1545 = ARS 309,000.00.
+		const again = { kind: "create", body: body({ amount: "200" }) } as const;
+		expect(await engine.book(again)).toBeNull();
+		const booked = await engine.book(again, [id]);
+		expect(expenseAt(booked?.changes, 0)?.after?.homeAmount).toBe("309000.00");
+	});
+
 	it("is unbooked, never at 1 or 0, when the device has no rate", async () => {
 		const { engine } = await setup([]);
 		const booked = await engine.book({

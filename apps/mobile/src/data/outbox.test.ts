@@ -305,17 +305,6 @@ describe("acked list", () => {
 		expect(outbox.takeLeft().map((l) => l.entry.clientId)).toEqual(["e0"]);
 	});
 
-	it("clear drops both lists and the undo generations", async () => {
-		const store = createMemoryStore();
-		const outbox = createOutbox(store, "a");
-		await outbox.enqueue(create("e1", device("e1")));
-		await outbox.markSent("e1", { version: T1 });
-		await outbox.enqueue(create("e2", device("e2")));
-		await outbox.nextUndoGeneration("e1");
-		await outbox.clear();
-		expect(await store.keys("")).toEqual([]);
-	});
-
 	it("keeps accounts apart", async () => {
 		const store = createMemoryStore();
 		const a = createOutbox(store, "a");
@@ -351,65 +340,7 @@ describe("undo generation", () => {
 	});
 });
 
-/** A store whose deletes fail once armed: a crash in the middle of a step. */
-function crashingStore() {
-	const inner = createMemoryStore();
-	const state = { armed: false };
-	return {
-		state,
-		store: {
-			...inner,
-			delete: async (key: string) => {
-				if (state.armed) throw new Error("crash");
-				await inner.delete(key);
-			},
-		},
-	};
-}
-
-describe("a crash in the middle of a step", () => {
-	const sentBy = async (outbox: ReturnType<typeof createOutbox>) => {
-		const sent: string[] = [];
-		await flushOutbox(outbox, async (e) => {
-			sent.push(e.clientId);
-			return { status: "sent", version: T2 };
-		});
-		return sent;
-	};
-
-	it("replace writes the new entry before it deletes the old one", async () => {
-		const { store, state } = crashingStore();
-		const outbox = createOutbox(store, "a");
-		await outbox.enqueue(edit("u1", "e1", T1));
-		await outbox.enqueue(edit("u2", "e1", { after: "u1" }));
-		state.armed = true;
-		await expect(outbox.replace("u1", edit("u1b", "e1", T2))).rejects.toThrow(
-			"crash",
-		);
-		const entries = await createOutbox(store, "a").all();
-		// The re-based write is not lost, and the entry after it is parked, never sent.
-		expect(entries.find((e) => e.clientId === "u1b")?.baseVersion).toBe(T2);
-		expect(entries.find((e) => e.clientId === "u2")).toMatchObject({
-			state: "conflict",
-			lastError: "expense_changed",
-		});
-	});
-
-	it("a replaced entry the crash left is never sent, and is deleted on restart", async () => {
-		const { store, state } = crashingStore();
-		const outbox = createOutbox(store, "a");
-		await outbox.enqueue(edit("u1", "e1", T1));
-		state.armed = true;
-		await expect(outbox.replace("u1", edit("u1b", "e1", T2))).rejects.toThrow(
-			"crash",
-		);
-		expect(await sentBy(outbox)).toEqual([]);
-		state.armed = false;
-		const restarted = createOutbox(store, "a");
-		expect((await restarted.all()).map((e) => e.clientId)).toEqual(["u1b"]);
-		expect(await sentBy(restarted)).toEqual(["u1b"]);
-	});
-
+describe("a replace, and what an older build left of one", () => {
 	it("deletes a replaced leftover whose replacement is already acked", async () => {
 		const store = createMemoryStore();
 		const outbox = createOutbox(store, "a");
@@ -437,54 +368,38 @@ describe("a crash in the middle of a step", () => {
 		});
 	});
 
-	it("requeue leaves a discarding or replaced entry parked", async () => {
-		const outbox = createOutbox(createMemoryStore(), "a");
-		await outbox.enqueue(edit("u1", "e1", T1));
-		await outbox.enqueue(edit("u2", "e2", T1));
-		await outbox.enqueue(edit("u3", "e3", T1));
-		await outbox.markConflict("u1", "discarding");
-		await outbox.markConflict("u2", "replaced:u2b");
-		await outbox.markConflict("u3", "expense_changed");
-		for (const id of ["u1", "u2", "u3"]) await outbox.requeue(id);
-		expect((await outbox.all()).map((e) => [e.clientId, e.state])).toEqual([
-			["u1", "conflict"],
-			["u2", "conflict"],
-			["u3", "pending"],
-		]);
-	});
-
-	it("keeps a replaced entry whose replacement never got written", async () => {
+	it("keeps a replaced entry whose replacement is not there: never sent by itself, and Try again sends it", async () => {
 		const store = createMemoryStore();
 		const outbox = createOutbox(store, "a");
 		await outbox.enqueue(edit("u1", "e1", T1));
 		await outbox.markConflict("u1", "replaced:u1b");
-		const [left] = await createOutbox(store, "a").all();
+		const next = createOutbox(store, "a");
+		const [left] = await next.all();
 		expect(left).toMatchObject({ clientId: "u1", state: "conflict" });
+		const sent: string[] = [];
+		const flush = () =>
+			flushOutbox(next, async (e) => {
+				sent.push(e.clientId);
+				return { status: "sent", version: T2 };
+			});
+		// The replacement may have been sent and be gone: only the person can say.
+		await flush();
+		expect(sent).toEqual([]);
+		await next.requeue("u1");
+		await flush();
+		expect(sent).toEqual(["u1"]);
 	});
 
-	it("discard re-points the next entry before it deletes", async () => {
-		const { store, state } = crashingStore();
+	it("finishes a discard", async () => {
+		const store = createMemoryStore();
 		const outbox = createOutbox(store, "a");
 		await outbox.enqueue(edit("u1", "e1", T1));
 		await outbox.enqueue(edit("u2", "e1", { after: "u1" }));
-		state.armed = true;
-		await expect(outbox.discard("u1")).rejects.toThrow("crash");
-		const entries = await createOutbox(store, "a").all();
-		expect(entries.find((e) => e.clientId === "u2")?.baseVersion).toBe(T1);
-	});
-
-	it("a discarded entry the crash left is never sent, and is deleted on restart", async () => {
-		const { store, state } = crashingStore();
-		const outbox = createOutbox(store, "a");
-		await outbox.enqueue(edit("u1", "e1", T1));
-		await outbox.enqueue(edit("u2", "e1", { after: "u1" }));
-		state.armed = true;
-		await expect(outbox.discard("u1")).rejects.toThrow("crash");
-		expect(await sentBy(outbox)).toEqual([]);
-		state.armed = false;
-		const restarted = createOutbox(store, "a");
-		expect((await restarted.all()).map((e) => e.clientId)).toEqual(["u2"]);
-		expect(await sentBy(restarted)).toEqual(["u2"]);
+		await outbox.markConflict("u1", "discarding");
+		const next = createOutbox(store, "a");
+		expect(
+			(await next.all()).map((e) => [e.clientId, e.state, e.baseVersion]),
+		).toEqual([["u2", "pending", T1]]);
 	});
 });
 

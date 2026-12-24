@@ -1,4 +1,6 @@
+import { createOutbox } from "@/data/outbox";
 import { PARKED_CATEGORY } from "@/data/outbox-chain";
+import { createMemoryStore, ValueDamaged } from "@/data/store";
 import { categoryKit, GIFTS } from "../../../test/categoryKit";
 import {
 	flush,
@@ -75,6 +77,67 @@ const buttons = (tree: Awaited<ReturnType<typeof mount>>) => [
 			.map((b) => b.props.accessibilityLabel as string),
 	),
 ];
+
+describe("an entry whose saved value cannot be read", () => {
+	it("is listed with Discard only, and Discard takes it off", async () => {
+		const store = createMemoryStore();
+		const outbox = createOutbox(store, "s");
+		await store.set("outbox:s:0000000001:a", "{half");
+		categoryKit(mockWrites);
+		world().local = { ...world().local, outbox };
+		const tree = await mount(<SyncIssues />);
+		expect(words(tree)).toContain("Unreadable change");
+		expect(buttons(tree)).toEqual(["Discard, Unreadable change"]);
+		await pressAsync(tree, "Discard, Unreadable change");
+		await flush();
+		expect(await store.keys("outbox:")).toEqual([]);
+		expect(words(tree)).not.toContain("Unreadable change");
+	});
+});
+
+describe("an entry whose row cannot be written", () => {
+	it.each([
+		["a send that cannot be counted never leaves", false],
+		["an answer that cannot be noted is not called unsent", true],
+	])("is listed with Discard only: %s", async (_name, sent) => {
+		const store = createMemoryStore();
+		let stuck = false;
+		const outbox = createOutbox(
+			{
+				...store,
+				commit: async (entries) => {
+					// The ack takes the entry out; counting the send writes it.
+					const [key, value] = [...entries].at(-1) ?? [""];
+					const out = value === null || key.startsWith("discarded:");
+					if (stuck && out === sent) throw new ValueDamaged(key);
+					await store.commit(entries);
+				},
+			},
+			"s",
+		);
+		const kit = categoryKit(mockWrites);
+		world().local = { ...world().local, outbox };
+		await outbox.enqueue({
+			clientId: GIFTS,
+			entity: "categories",
+			kind: "create",
+			targetId: GIFTS,
+			baseVersion: null,
+			payload: { id: GIFTS, name: "Gifts", color: "pink" },
+		});
+		stuck = true;
+		await send({ ...kit, outbox });
+		expect(kit.categories.create).toHaveBeenCalledTimes(sent ? 1 : 0);
+		const tree = await mount(<SyncIssues />);
+		expect(words(tree)).toContain("Gifts");
+		const unsent = "Still can't send it. Try again later.";
+		if (sent) {
+			expect(words(tree)).toContain("This may have been saved.");
+			expect(words(tree)).not.toContain(unsent);
+		} else expect(words(tree)).toContain(unsent);
+		expect(buttons(tree)).toEqual(["Discard, Gifts"]);
+	});
+});
 
 describe("a category the server refused for its name", () => {
 	async function parkedCreate() {

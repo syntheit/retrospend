@@ -5,7 +5,9 @@ import {
 	PARKED_CATEGORY,
 	PARKED_CHAIN_LOST,
 	waitsForBudgetWrites,
+	waitsForUnreadable,
 } from "./outbox-chain";
+import { ValueDamaged } from "./store";
 
 // The sync seam. The engine sends outbox entries in order through a `send`
 // function the screens provide (a v1 call for that entity). Full sync (delta
@@ -99,6 +101,7 @@ export interface FlushOptions {
  * An entry that waits for another across rows (`chainOn`: it names a category
  * the server has not been told of) is not sent while that entry is still to
  * go; one that waits for a parked entry is picked so the flush can park it.
+ * One that waits for an entry that cannot be read is held as it is.
  * A budget movement is not sent while any write that moves the budget is ahead
  * of it, parked or not (`waitsForBudgetWrites`).
  */
@@ -111,6 +114,7 @@ function nextToSend(
 			e.state !== "conflict" &&
 			!held.has(e.targetId) &&
 			!heldBy(e, entries).open &&
+			!waitsForUnreadable(e, entries) &&
 			!entries.slice(0, i).some((before) => before.targetId === e.targetId) &&
 			!waitsForBudgetWrites(e, entries.slice(0, i)),
 	);
@@ -134,8 +138,19 @@ export async function flushOutbox(
 		later: 0,
 		stopped: false,
 	};
-	// Rows answered "not yet": held for this run only, never stored.
+	// Rows answered "not yet", or whose entry cannot be written: held for this run only, never stored.
 	const held = new Set<string>();
+	/** Notes a step in the outbox. False when the entry's row cannot be written: it is held, and the others go on. */
+	const note = async (entry: OutboxEntry, write: Promise<void>) => {
+		try {
+			await write;
+			return true;
+		} catch (error) {
+			if (!(error instanceof ValueDamaged)) throw error;
+			held.add(entry.targetId);
+			return false;
+		}
+	};
 	// Entries put back in line this run: once each, so no rule can loop the run.
 	const healed = new Set<string>();
 	for (;;) {
@@ -153,7 +168,7 @@ export async function flushOutbox(
 		);
 		if (stranded) {
 			healed.add(stranded.clientId);
-			await outbox.requeue(stranded.clientId);
+			await note(stranded, outbox.requeue(stranded.clientId));
 			continue;
 		}
 		const entry = nextToSend(all, held);
@@ -161,49 +176,64 @@ export async function flushOutbox(
 		// Nothing earlier for its row is left, so a stamp still naming an entry
 		// belongs to one that ended without an ack: never sent with it.
 		if (isUnresolved(entry.baseVersion)) {
-			await outbox.markConflict(entry.clientId, PARKED_CHAIN_LOST);
-			report.conflicts += 1;
+			if (
+				await note(
+					entry,
+					outbox.markConflict(entry.clientId, PARKED_CHAIN_LOST),
+				)
+			)
+				report.conflicts += 1;
 			continue;
 		}
 		// The category entry it names is parked: it parks with it, never sent
 		// ahead of it (it could be refused, or filed under a different category).
 		if (heldBy(entry, await outbox.all()).parked) {
-			await outbox.markConflict(entry.clientId, PARKED_CATEGORY);
-			report.conflicts += 1;
+			if (
+				await note(entry, outbox.markConflict(entry.clientId, PARKED_CATEGORY))
+			)
+				report.conflicts += 1;
 			continue;
 		}
 		let result: SendResult;
-		await outbox.markSending(entry.clientId);
+		// A send that cannot be counted never leaves.
+		if (!(await note(entry, outbox.markSending(entry.clientId)))) continue;
 		try {
 			result = await send(entry);
 		} catch (error) {
 			result = { status: "retry", reason: String(error) };
 		}
 		if (result.status === "sent") {
-			await outbox.markSent(entry.clientId, {
-				version: result.version,
-				expenseVersion: result.expenseVersion,
-				unwritten: result.unwritten,
-				pull: options.pullsBegun?.(),
-			});
-			report.sent += 1;
+			// Not noted, it goes again in a later run under the same key, which replays the answer.
+			const noted = await note(
+				entry,
+				outbox.markSent(entry.clientId, {
+					version: result.version,
+					expenseVersion: result.expenseVersion,
+					unwritten: result.unwritten,
+					pull: options.pullsBegun?.(),
+				}),
+			);
+			if (noted) report.sent += 1;
 		} else if (result.status === "retired") {
-			await outbox.dropRetired(entry.clientId);
-			report.retired += 1;
+			if (await note(entry, outbox.dropRetired(entry.clientId)))
+				report.retired += 1;
 		} else if (result.status === "later") {
-			await outbox.markLater(entry.clientId);
+			await note(entry, outbox.markLater(entry.clientId));
 			held.add(entry.targetId);
 			report.later += 1;
 		} else if (result.status === "conflict") {
-			if (result.availableMinor === undefined)
-				await outbox.markConflict(entry.clientId, result.reason);
-			else
-				await outbox.markConflict(entry.clientId, result.reason, {
-					availableMinor: result.availableMinor,
-				});
-			report.conflicts += 1;
+			const parked =
+				result.availableMinor === undefined
+					? outbox.markConflict(entry.clientId, result.reason)
+					: outbox.markConflict(entry.clientId, result.reason, {
+							availableMinor: result.availableMinor,
+						});
+			if (await note(entry, parked)) report.conflicts += 1;
 		} else {
-			await outbox.markFailed(entry.clientId, result.reason, result.kind);
+			await note(
+				entry,
+				outbox.markFailed(entry.clientId, result.reason, result.kind),
+			);
 			report.stopped = true;
 			return report;
 		}

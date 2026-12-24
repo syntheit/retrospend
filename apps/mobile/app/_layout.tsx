@@ -13,6 +13,7 @@ import {
 	useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import { StoreNotOpen } from "@/auth/StoreNotOpen";
 import {
 	ServerConnectionProvider,
 	useServerConnection,
@@ -59,7 +60,7 @@ holdSplash();
 
 function Routes() {
 	const { connection } = useServerConnection();
-	const { state } = useSession();
+	const { state, retryStore } = useSession();
 	const settingsScreens = useSettingsScreens("settings");
 	const back = useTranslations("mobile.common")("back");
 	usePredictiveBack();
@@ -76,6 +77,7 @@ function Routes() {
 		if (!loading) releaseSplash();
 	}, [loading]);
 	if (loading) return null;
+	if (state.status === "notReady") return <StoreNotOpen onRetry={retryStore} />;
 	const connected = connection.status === "connected";
 	const signedIn = connected && state.status === "signedIn";
 	// Protected, and no keys on this phone: the unlock screen is the app.

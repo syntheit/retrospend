@@ -1,15 +1,43 @@
-import Storage from "expo-sqlite/kv-store";
-import type { KeyValueStore } from "./store";
+import type * as Feedback from "@/features/feedback/runtime";
+import { createPhoneStore, type StoreLoss } from "./device-store";
+import { appOpenDeps } from "./engine-db/app-deps";
+import { listExpoFiles } from "./engine-db/expo-driver";
+import { createScreenChoices } from "./screen-choices";
 
-/** The app's store: expo-sqlite's key-value table (one SQLite file on the phone). */
-export function createSqliteStore(): KeyValueStore {
-	return {
-		get: (key) => Storage.getItem(key),
-		set: (key, value) => Storage.setItem(key, value),
-		delete: async (key) => {
-			await Storage.removeItem(key);
+const LOSSES: Record<StoreLoss, string> = {
+	key: "Unsent changes on this phone may be lost",
+	value: "A value saved on this phone can not be read",
+};
+
+/**
+ * The app's own store (device-store.ts): one for the whole JS context, so the
+ * screens, the session and the background tasks share its connections. Nothing
+ * opens until the first call.
+ */
+export const phoneStore = createPhoneStore(
+	{
+		...appOpenDeps((what, code) =>
+			console.warn(`RetrospendStore: ${what}`, code ?? ""),
+		),
+		listFiles: listExpoFiles,
+	},
+	{
+		allowPlain: __DEV__,
+		report: (loss) => {
+			// Loaded here because the error log keeps its entries in this store.
+			const { getErrorLog } =
+				require("@/features/feedback/runtime") as typeof Feedback;
+			getErrorLog()
+				.record("crash", new Error(LOSSES[loss]))
+				.catch(() => undefined);
 		},
-		keys: async (prefix) =>
-			(await Storage.getAllKeys()).filter((k) => k.startsWith(prefix)).sort(),
-	};
-}
+	},
+);
+
+export const {
+	device: deviceStore,
+	accountStore,
+	signedInAccount,
+} = phoneStore;
+
+export const screenChoices = createScreenChoices();

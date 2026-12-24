@@ -11,7 +11,7 @@ import { protectionRun } from "./run";
  */
 export function useRunOwner(
 	baseUrl: string | null,
-	status: "loading" | "signedOut" | "signedIn",
+	status: "loading" | "notReady" | "signedOut" | "signedIn",
 	userId: string | null,
 ): void {
 	useEffect(() => {
