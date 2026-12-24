@@ -453,3 +453,59 @@ it("a plain sign-out keeps the unsent changes, and a token that stays is ended b
 	await launch();
 	await expectGone([`outbox:${MINE}:0000000001:mine`, ...theirs]);
 });
+
+it("a plain sign-out clears this account's reads and keeps the unsent changes", async () => {
+	await signedIn();
+	// The profile can be lost from the cache while the app runs.
+	await mockDevice.current.store.delete(`cache:${BASE}:me`);
+	let done: boolean | undefined;
+	await actOf(async () => {
+		done = await live.signOut();
+	});
+	expect(done).toBe(true);
+	expect(cached()).toEqual([]);
+	await expectGone([`outbox:${MINE}:0000000001:mine`, ...theirs]);
+});
+
+it.each([
+	["token", tokenKey(BASE)],
+	["encryption keys", KEYS_ITEM],
+])(
+	"only the %s cannot be deleted: not done, and gone at the next start",
+	async (_what, item) => {
+		await signedIn();
+		const { delete: remove } = phone.secrets;
+		phone.secrets.delete = async (name) => {
+			if (name === item) throw new Error("keystore");
+			await remove(name);
+		};
+		let done: boolean | undefined;
+		await actOf(async () => {
+			done = await live.signOut({ discardUnsynced: true });
+		});
+		expect(done).toBe(false);
+		expect(secrets().has(item)).toBe(true);
+		phone.secrets.delete = remove;
+		await launch();
+		await expectGone(theirs);
+	},
+);
+
+it("a write to the queue that is under way does not land after the queue was cleared", async () => {
+	await signedIn();
+	const { store } = mockDevice.current;
+	const { get } = store;
+	store.get = async (key) => {
+		const value = await get(key);
+		if (key.startsWith("outbox:"))
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		return value;
+	};
+	await actOf(async () => {
+		void live.local?.outbox.markFailed("mine", "offline");
+		void live.signOut({ discardUnsynced: true });
+	});
+	await wait(1000);
+	store.get = get;
+	await expectGone(theirs);
+});

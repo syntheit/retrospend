@@ -1311,6 +1311,30 @@ describe("the key-value store (device-store.ts)", () => {
 			},
 		);
 
+		it.each([CACHE_FILE, PLAIN_FILE, "retrospend.cache.key"])(
+			"a wipe that leaves only %s is not done",
+			async (left) => {
+				const phone = newPhone();
+				const { store, wipe } = start(phone);
+				await store.set("outbox:1", "unsent");
+				await store.set("cache:1", "read");
+				const { deleteFile, secrets } = phone.deps;
+				phone.deps.deleteFile = (name) => name !== left && deleteFile(name);
+				phone.deps.secrets = {
+					...secrets,
+					delete: async (name) => {
+						if (name === left) throw new Error("keystore");
+						await secrets.delete(name);
+					},
+				};
+				await expect(wipe()).rejects.toThrow(StoreNotReady);
+				Object.assign(phone.deps, { deleteFile, secrets });
+				expect(await contents(phone)).toEqual({
+					"app:first-run": "signing-out",
+				});
+			},
+		);
+
 		it("a wipe on a disk too full to take the note deletes all the same", async () => {
 			const phone = newPhone();
 			await start(phone).store.set("outbox:1", "unsent");
