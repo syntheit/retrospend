@@ -3,7 +3,8 @@
  * route uses: any public POST runs as no user, whatever session came with it,
  * so no idempotency row, event, keyring or zone is made as that user; a
  * publicWrite route needs no Idempotency-Key while a signed-in write still
- * does; a public GET still reflects the caller; and a publicWrite meta the
+ * does; a public GET still reflects the caller; a protected account is refused
+ * a public route that is not on the public list; and a publicWrite meta the
  * conventions would refuse is never run.
  */
 import { implement } from "@orpc/server";
@@ -47,11 +48,7 @@ vi.mock("~/server/services/user-time-zone", async (original) => {
 // What each handler saw as the caller, and whether it ran at all.
 const seen = vi.hoisted(() => ({ ran: [] as string[] }));
 const out = z.object({ user: z.string().nullable() });
-const probe = (
-	method: "GET" | "POST" | "PUT",
-	path: string,
-	meta: ApiMeta,
-) =>
+const probe = (method: "GET" | "POST" | "PUT", path: string, meta: ApiMeta) =>
 	route
 		.route({ method, path: `/probe${path}`, operationId: `probe${path}` })
 		.meta(meta)
@@ -263,6 +260,38 @@ describe("a public GET", () => {
 		const anon = await send("/public-get", {}, "GET");
 		expect(await anon.json()).toEqual({ user: null });
 	});
+});
+
+describe("a protected account on an unlisted public route", () => {
+	const routes = [
+		["publicGet", "/public-get", "GET"],
+		["bare", "/bare", "POST"],
+	] as const;
+
+	for (const [name, path, method] of routes) {
+		it(`P20: refuses a protected account an unlisted public ${method} and answers another`, async () => {
+			const [on, off] = [await createTestUser(), await createTestUser()];
+			await adminDb.user.update({
+				where: { id: on.user.id },
+				data: { protectionState: "ON" },
+			});
+
+			await expectProblem(
+				await send(path, { headers: await webCookieFor(on.user.id) }, method),
+				403,
+				"protected_account",
+			);
+			expect(seen.ran).toEqual([]);
+
+			const res = await send(
+				path,
+				{ headers: await webCookieFor(off.user.id) },
+				method,
+			);
+			expect(res.status, await res.clone().text()).toBe(200);
+			expect(seen.ran).toEqual([name]);
+		});
+	}
 });
 
 describe("a publicWrite meta the conventions refuse", () => {
