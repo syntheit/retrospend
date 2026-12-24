@@ -1024,6 +1024,27 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("an expense that was stored under a lost head and deleted by another phone does not come back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		const tea = await buy(w, b, "Tea", "50");
+		b.faults.writes = async (batch) => {
+			b.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await b.sync();
+		await w.backend.damage(head);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.store.discard(head);
+		ok(await a.do("expenses.delete", { params: { id: tea } }));
+		await a.sync();
+		expect(await b.sync()).toMatchObject({ sent: 1, issues: 0 });
+		expect(await titles(await w.fresh())).toEqual(["Lunch"]);
+		expect(await balanceOf(b, w.id.cash)).toBe("1000");
+	});
+
 	it("a delete that was stored under a lost head is not refused as if it had failed", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

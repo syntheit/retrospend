@@ -624,13 +624,13 @@ async function visit(r: Round, isLast = false) {
 	await vouch(r, guest);
 }
 
-/** The records a phone holds as good, with their versions. */
+/** The records a phone holds as good, with their versions. A copy it put back is as old as what it was made from. */
 async function copies(phone: Phone): Promise<[id: string, version: number][]> {
 	return (await phone.cache().entries("record:")).flatMap(([key, text]) => {
 		const { v, p: payload } = JSON.parse(text);
-		return payload && !payload.givenUp
-			? [[key.slice(7), v] as [string, number]]
-			: [];
+		if (!payload || payload.givenUp) return [];
+		const { from, at } = payload.mended ?? {};
+		return [[key.slice(7), at === v ? from : v] as [string, number]];
 	});
 }
 
@@ -646,7 +646,12 @@ async function vouch(r: Round, phone: Phone) {
 	const isGuest = !r.phones.includes(phone);
 	if (!isGuest && (r.since.get(phone) ?? 0) !== r.restores) return;
 	// What this phone would hand back.
-	const now = new Map(await copies(phone));
+	const now = new Map(
+		(await phone.cache().entries("record:")).map(([key, text]) => [
+			key.slice(7),
+			JSON.parse(text).v as number,
+		]),
+	);
 	r.tally.vouched++;
 	for (const other of r.phones) {
 		if (other === phone || !(await isWhole(other))) continue;
@@ -809,7 +814,11 @@ async function headless(r: Round): Promise<string | null> {
 	r.tally.headless = true;
 	for (const [n, phone] of r.phones.entries()) {
 		await phone.sync();
-		if (await phone.store.period.receiptFor())
+		// One that was not told of the damage has all it speaks of (vouch).
+		const isTold = (await phone.issues()).some(
+			({ id }) => id === headId(p, r.w.keys),
+		);
+		if (isTold && (await phone.store.period.receiptFor()))
 			return `phone ${n} vouches for a vault without a head`;
 		// Any figure will do: the account itself may be lost too.
 		const held = phone.read("budget.held", { id: r.w.id.food });

@@ -1,8 +1,22 @@
 // What the uploads in the journal came to, by the newest head the server gave.
+import {
+	recordSpec,
+	SEALED_COLUMNS,
+} from "@retrospend/api-contract/protection-inventory";
 import type { Batch } from "./action-log";
 import type { Core } from "./core";
 import { mendedIn } from "./mended";
-import type { Payload } from "./records";
+import { type Payload, placeOf } from "./records";
+
+/** Whether a row's id was drawn by the action that made it, so nobody else can have made it. */
+function isOnlyOurs(payload: Payload): boolean {
+	const { table } = placeOf(payload) ?? {};
+	return (
+		!!table &&
+		!Object.hasOwn(SEALED_COLUMNS, table) &&
+		recordSpec(table).key.join() === "id"
+	);
+}
 
 export function createSettling(core: Core) {
 	const { log, held, idOfHead } = core;
@@ -11,7 +25,8 @@ export function createSettling(core: Core) {
 	 * A head written again from an older copy cannot name the uploads of the one
 	 * that was lost. One of them is stored when a row holds what it wrote and
 	 * none is missing or older: an upload is stored whole or not at all, and one
-	 * that was never stored may have had a row in common with one that was.
+	 * that was never stored may have had a row in common with one that was. A row
+	 * it made is there only when it was stored, whatever became of it since.
 	 */
 	function isUnderLostHead({ wrote }: Batch, head: Payload): boolean {
 		if (!mendedIn(head)) return false;
@@ -21,7 +36,10 @@ export function createSettling(core: Core) {
 			rowsOfIt.every(([id, { version }]) => (now(id)?.s ?? 0) >= version) &&
 			rowsOfIt.some(([id, { version, print }]) => {
 				const { v, p } = now(id) ?? {};
-				return v === version && !!p && core.print(p) === print;
+				if (!p) return false;
+				if (v === version && core.print(p) === print) return true;
+				// It made this row, and somebody has changed or deleted it since.
+				return version === 1 && isOnlyOurs(p);
 			})
 		);
 	}

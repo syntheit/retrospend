@@ -897,6 +897,29 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await fresh.store.period.owed()).toEqual([]);
 	});
 
+	it("a link another phone made is not taken for one that never got there under a lost head", async () => {
+		const w = await newWorld();
+		w.shared.push(...sharedCost(w));
+		const [a, b] = await w.phones(2);
+		const id = "my-share";
+		const head = headId(p, w.keys);
+		ok(await a.do("test.link", { id, categoryId: w.id.red }));
+		ok(await b.do("test.link", { id, categoryId: w.id.blue }));
+		b.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await b.sync();
+		b.faults.writes = undefined;
+		await a.sync();
+		await w.backend.damage(head);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.store.discard(head);
+		await a.sync();
+		expect(await b.sync()).toMatchObject({ sent: 1 });
+		await a.sync();
+		expect(await a.read("test.linked", { id })).toBe(w.id.blue);
+	});
+
 	it("an edit is set aside also when the cursor was thrown away before the restore was noticed", async () => {
 		// By conflicts nothing explains, or by the person who asked to read a record again.
 		for (const how of ["conflicts", "retry"]) {
