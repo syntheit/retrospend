@@ -777,4 +777,61 @@ describe("turning off, and the export", () => {
 		await w.signInAgain();
 		expect(await w.off({}, second)).toEqual({ ok: true });
 	}, 300_000);
+
+	it("off, on and off again while a phone was away: it holds its own changes, follows each period only on its receipt, and loses nothing", async () => {
+		const w = await on();
+		const away = await openPhone(w.input);
+		await away.store.sync();
+		expect((await write(away, "Made while away")).ok).toBe(true);
+		const receipts = async () =>
+			(await w.input.api.protection.state()).receipts;
+		const titles = async (phone: typeof away) => {
+			const outcome = await phone.store.read({
+				route: ["expenses", "list"],
+				input: { limit: 200, filter: "range=all" },
+			});
+			return outcome.ok
+				? (outcome.value as { items: { title: string }[] }).items.map(
+						(e) => e.title,
+					)
+				: [];
+		};
+		const before = (await titles(away)).length;
+
+		expect(await w.off()).toEqual({ ok: true });
+		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
+		expect(await w.on()).toEqual({ ok: true });
+		await openTransactionsEnded();
+		// ON, but of another period: nothing goes in or out before the proof.
+		expect(await away.store.sync()).toMatchObject({ otherPeriod: true });
+		expect(await titles(away)).toHaveLength(before);
+		expect(await away.store.period.startOver([])).toBe(false);
+		expect(await titles(away)).toHaveLength(before);
+
+		const later = await openPhone(w.input);
+		await later.store.sync();
+		expect(await w.off({}, later)).toEqual({ ok: true });
+		// OFF again: the receipt of its own period is still there, among others.
+		const given = await receipts();
+		expect(given).toHaveLength(2);
+		expect(await away.store.period.fits(given)).toBe(true);
+		expect(await away.store.period.fits(given.slice(0, 1))).toBe(false);
+
+		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
+		expect(await w.on()).toEqual({ ok: true });
+		await openTransactionsEnded();
+		expect(await away.store.period.startOver(await receipts())).toBe(true);
+		let status = "";
+		for (let i = 0; i < 5 && status !== "ok"; i++)
+			({ status } = await away.store.sync());
+		expect(status).toBe("ok");
+		expect(await titles(away)).toHaveLength(before);
+		expect(
+			(await titles(away)).filter((t) => t === "Made while away"),
+		).toHaveLength(1);
+		await openTransactionsEnded();
+		const fresh = await openPhone(w.input);
+		await fresh.store.sync();
+		expect(await titles(fresh)).toContain("Made while away");
+	}, 400_000);
 });

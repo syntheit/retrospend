@@ -49,6 +49,11 @@ export interface DriveParts {
 	stamps: Stamps;
 	/** The status, or what a screen shows, may have changed. */
 	changed(): void;
+	/**
+	 * The server has the vault of another period. Goes on with that one if it
+	 * proves that this phone's ended on purpose; answers whether it did.
+	 */
+	startOver(): Promise<boolean>;
 	/** Whether an error says that the store is gone for good: this drive is over then, and nothing it was doing was saved. */
 	isGone(error: unknown): boolean;
 	/** After a round: what follows from newer rows (reminders). */
@@ -110,6 +115,13 @@ export async function startDrive(parts: DriveParts) {
 	async function round(): Promise<SyncResult["status"]> {
 		set({ sync: "syncing" });
 		let result = await store.sync();
+		if (result.otherPeriod && !closed) {
+			// Without the proof nothing here may follow it: held, like after a new
+			// key set, until something changes.
+			result = (await parts.startOver())
+				? await store.sync()
+				: { ...result, status: "locked" };
+		}
 		if (result.status === "ok" && !closed) {
 			const before = changes;
 			await dueWork();

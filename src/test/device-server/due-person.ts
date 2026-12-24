@@ -213,6 +213,8 @@ export async function protectedPerson() {
 			serverNow: () => heard,
 			stamps,
 			changed: () => {},
+			startOver: async () =>
+				store.period.startOver((await api.protection.state()).receipts),
 			isGone: () => false,
 			after: async () => {},
 		});

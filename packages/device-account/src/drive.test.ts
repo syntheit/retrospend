@@ -48,7 +48,7 @@ function world() {
 		async sync() {
 			log.push("sync");
 			await onSync?.();
-			return none(status);
+			return { ...none(status), ...(other && { otherPeriod: true as const }) };
 		},
 		issues: async () => issues,
 		notes: {
@@ -68,6 +68,8 @@ function world() {
 	let server: number | null = NOW;
 	let phone = NOW;
 	let after = async () => {};
+	let startOver = async () => false;
+	let other = false;
 	let items: object[] = [];
 	const cache = memoryStore();
 	const start = () =>
@@ -78,6 +80,7 @@ function world() {
 			serverNow: () => server,
 			stamps: { key: () => "k", seed: async () => "s" },
 			changed: () => {},
+			startOver: () => startOver(),
 			isGone: (error) => (error as Error).name === "AccountGone",
 			async after() {
 				log.push("after");
@@ -106,6 +109,19 @@ function world() {
 		/** The phone's own clock. */
 		phone: (next: number) => {
 			phone = next;
+		},
+		/** The server has the vault of a later period; `proven`: with a receipt that fits. */
+		otherPeriod: (proven: boolean) => {
+			status = "syncing";
+			other = true;
+			startOver = async () => {
+				log.push("start over");
+				if (proven) {
+					other = false;
+					status = "ok";
+				}
+				return proven;
+			};
 		},
 		after: (work: typeof after) => {
 			after = work;
@@ -388,6 +404,25 @@ describe("what the app's client gets", () => {
 		await read("budget.month");
 		expect(w.log.at(-1)).toBe("read budget.month");
 	});
+});
+
+it("goes on with the vault of a later period only when the server proves that this one ended", async () => {
+	const w = world();
+	w.otherPeriod(false);
+	const held = await w.start();
+	await held.kick();
+	expect(w.log).toEqual(["sync", "start over", "after"]);
+	expect(held.status().sync).toBe("locked");
+	await vi.advanceTimersByTimeAsync(3_600_000);
+	expect(w.log).toHaveLength(3);
+	await held.close();
+
+	w.log.length = 0;
+	w.otherPeriod(true);
+	const drive = await w.start();
+	await drive.kick();
+	expect(w.log).toEqual(["sync", "start over", "sync", ...DUE, "after"]);
+	expect(drive.status().sync).toBe("ok");
 });
 
 it("ends for good when the account left the phone under it: nothing is tried again", async () => {

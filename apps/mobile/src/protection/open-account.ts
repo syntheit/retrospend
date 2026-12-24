@@ -127,7 +127,7 @@ export async function openAccount(
 	account: OpenedAccount,
 	changed: () => void,
 ): Promise<OpenStore> {
-	const { baseUrl, userId } = account;
+	const { api, baseUrl, userId } = account;
 	await clearPlainCopies(accountScope(baseUrl, userId));
 	const actions = actionsOf(account);
 	const cache = rowsOf(account);
@@ -143,6 +143,8 @@ export async function openAccount(
 			seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
 		},
 		changed,
+		startOver: async () =>
+			store.period.startOver((await api.protection.state()).receipts),
 		isGone: (error) => error instanceof AccountGone,
 		after: () => raiseReminders(account, store),
 	});
