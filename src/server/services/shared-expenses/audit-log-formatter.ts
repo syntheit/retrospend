@@ -9,7 +9,10 @@ import {
 	DELETED_USER_SENTINEL,
 } from "~/server/services/user-deletion.service";
 import { type DecimalInput, toFloat } from "@retrospend/domain/precise-decimal";
-import { resolveCategoryName } from "./audit-category-name";
+import {
+	HIDDEN_CATEGORY,
+	resolveCategoryName,
+} from "./audit-category-name";
 
 // ── Output Types ──────────────────────────────────────────────────────────────
 
@@ -325,14 +328,14 @@ export async function formatFieldChanges(
 			| undefined;
 		if (catChange && typeof catChange === "object") {
 			const { old: oldId, new: newId } = catChange;
-			const oldName = oldId
-				? ((await resolveCategoryName(db, splitId, String(oldId), nameCache)) ??
-					String(oldId))
-				: "None";
-			const newName = newId
-				? ((await resolveCategoryName(db, splitId, String(newId), nameCache)) ??
-					String(newId))
-				: "None";
+			// Never the id: a category that is gone takes the hidden form too.
+			const nameOf = async (id: unknown) =>
+				id
+					? ((await resolveCategoryName(db, splitId, String(id), nameCache)) ??
+						HIDDEN_CATEGORY)
+					: "None";
+			const oldName = await nameOf(oldId);
+			const newName = await nameOf(newId);
 			result.push({
 				field: "category",
 				label: "Category",
