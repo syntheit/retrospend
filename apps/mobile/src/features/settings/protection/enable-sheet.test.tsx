@@ -174,6 +174,12 @@ function render(extra: Partial<EnableSheetProps> = {}) {
 		if (!node) throw new Error(`nothing with id ${id}`);
 		return node;
 	};
+	const seeWhich = async () => {
+		const link = tree.findAll(
+			(n) => n.props.label === "See which" && "onPress" in n.props,
+		)[0];
+		await act(async () => (link?.props.onPress as () => void)?.());
+	};
 	const press = async (label: string) => {
 		const node = find(`button:${label}`);
 		if (!node) throw new Error(`no button ${label}`);
@@ -203,7 +209,17 @@ function render(extra: Partial<EnableSheetProps> = {}) {
 	const title = () => find("sheet-close")?.props.children as string | undefined;
 	const setVisible = (visible: boolean) =>
 		act(() => root?.update(element(visible)));
-	return { find, must, press, type, disabled, texts, title, setVisible };
+	return {
+		find,
+		must,
+		press,
+		seeWhich,
+		type,
+		disabled,
+		texts,
+		title,
+		setVisible,
+	};
 }
 
 type Screen = ReturnType<typeof render>;
@@ -254,16 +270,15 @@ describe("EnableSheet, what changes", () => {
 				"Your data, figures and sign-in.",
 			]),
 		);
-		// No page to send "See which" to unless the caller gives one.
-		expect(s.texts()).not.toContain("See which");
 		await s.press("Cancel");
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
-	it("draws See which when the caller has a place for it", () => {
-		const onSeeWhich = jest.fn();
-		const s = render({ onSeeWhich });
-		expect(s.texts()).toContain("See which");
+	it("lists what turns off in place", async () => {
+		const s = render();
+		await s.seeWhich();
+		expect(s.texts()).toContain("Income rules");
+		expect(s.texts()).not.toContain("See which");
 	});
 });
 

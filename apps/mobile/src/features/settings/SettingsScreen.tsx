@@ -18,6 +18,7 @@ import {
 import { useLayoutClass } from "@/layout/useLayoutClass";
 import { useLanguagePref } from "@/lib/language-pref";
 import { LANGUAGE_NAMES } from "@/lib/locales";
+import { useLockedReason } from "@/protection/locked";
 import { usePush } from "@/push/PushProvider";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
@@ -114,6 +115,7 @@ export function SettingsScreen({ panes = false }: { panes?: boolean }) {
 	const feedback = useFeedback();
 	const errorReports = useErrorReportsPref();
 	const tf = useTranslations("mobile.feedback");
+	const feedbackLocked = useLockedReason("feedback.submit");
 
 	const me = profile.state.status === "ready" ? profile.state.data : null;
 	const settings = general.state.status === "ready" ? general.state.data : null;
@@ -229,6 +231,7 @@ export function SettingsScreen({ panes = false }: { panes?: boolean }) {
 								feedback.open({ afterSheet: true });
 							} else feedback.open();
 						}}
+						sub={feedbackLocked ?? undefined}
 						title={tf("title")}
 					/>
 					<GroupItem>

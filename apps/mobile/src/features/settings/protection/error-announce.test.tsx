@@ -1,6 +1,6 @@
 import { createElement } from "react";
-import { mount } from "../../../../test/harness";
 import { FieldError } from "@/ui/TextField";
+import { mount } from "../../../../test/harness";
 import { StepError } from "./EnableSteps";
 
 // The two shared error lines are live regions, so TalkBack reads a new error

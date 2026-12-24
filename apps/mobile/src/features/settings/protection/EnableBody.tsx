@@ -30,7 +30,6 @@ export function EnableBody({
 	typed,
 	wrong,
 	onType,
-	onSeeWhich,
 }: {
 	step: EnableStep;
 	final: boolean;
@@ -55,12 +54,11 @@ export function EnableBody({
 	typed: readonly [string, string];
 	wrong: readonly [boolean, boolean];
 	onType: (index: 0 | 1, value: string) => void;
-	onSeeWhich?: () => void;
 }) {
 	if (final) return <StepError text={error} />;
 	switch (step) {
 		case "what":
-			return <WhatStep onSeeWhich={onSeeWhich} />;
+			return <WhatStep />;
 		case "password":
 			return (
 				<PasswordStep
