@@ -22,8 +22,8 @@ const sent = {
 };
 const share = { ...sent, categoryId: "c1", categorySource: "USER" };
 
-describe("P53: the person's links from shared costs", () => {
-	it("P53: come off a row and go back on it unchanged", () => {
+describe("the person's links from shared costs", () => {
+	it("come off a row and go back on it unchanged", () => {
 		const link = sharedLinkOf("SplitParticipant", share);
 		expect(link).toEqual({
 			table: "SplitParticipant",

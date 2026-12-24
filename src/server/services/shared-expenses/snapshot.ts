@@ -5,6 +5,7 @@
  * and verification answer, rates, timestamps), not recomputed. Decimals and
  * dates are tagged so JSON keeps them exact (entry/row-pack.ts).
  */
+import { existingCategoryIds } from "../category/existing";
 import { TRPCError } from "@trpc/server";
 import type { Prisma } from "~prisma";
 import { packRow, type Row, unpackRow } from "../entry/row-pack";
@@ -143,15 +144,9 @@ export async function restoreShared(
 			[expense.categoryId, ...shares.map((s) => s.categoryId)],
 			// The snapshot is a server record the creator cannot edit, so every
 			// category it holds that still exists comes back, including a
-			// person's own share category the creator cannot read. Existence is
-			// asked of category_ids_existing (ids only, no name leaves) through
-			// this transaction; a scoped read would drop those ids and raise a
-			// Needs you item for their person.
-			async (ids) =>
-				(
-					await tx.$queryRaw<{ id: string }[]>`
-						SELECT category_ids_existing(${ids}::text[]) AS id`
-				).map((r) => ({ id: r.id })),
+			// person's own share category the creator cannot read: a scoped read
+			// would drop those ids and raise a Needs you item for their person.
+			(ids) => existingCategoryIds(tx, ids),
 		),
 		stillThere([expense.projectId], (ids) =>
 			tx.project.findMany({ where: { id: { in: ids } }, select: { id: true } }),

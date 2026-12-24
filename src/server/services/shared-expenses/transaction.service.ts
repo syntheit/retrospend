@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { noticeChanges } from "~/server/services/notification-text";
 import { userTransaction } from "~/server/db-tx";
 import { findExchangeRate } from "~/server/exchange-rates";
+import { categoryStillThere } from "~/server/services/category/existing";
 import { assertSharedRowCategory, writerOnSplit } from "~/server/services/category/own";
 import { addGhostMembers } from "~/server/services/project/joining";
 import {
@@ -228,7 +229,10 @@ export class SharedTransactionService {
 				this.actor.participantId,
 			);
 			before = { amount: existing.amount, currency: existing.currency };
-			await assertSharedRowCategory(tx, this.actor, input.categoryId, {
+			const categoryId = input.restoredFromServerRecord
+				? await categoryStillThere(tx, input.categoryId)
+				: input.categoryId;
+			await assertSharedRowCategory(tx, this.actor, categoryId, {
 				unchangedFrom: existing.categoryId, restoredFromServerRecord: input.restoredFromServerRecord,
 				writerOnSplit: writerOnSplit(this.actor, existing, input.splitWith ?? existing.splitParticipants),
 			});
@@ -290,14 +294,14 @@ export class SharedTransactionService {
 				}
 			}
 			if (
-				input.categoryId !== undefined &&
-				input.categoryId !== existing.categoryId
+				categoryId !== undefined &&
+				categoryId !== existing.categoryId
 			) {
 				diff.categoryId = {
 					old: existing.categoryId,
-					new: input.categoryId,
+					new: categoryId,
 				};
-				fieldUpdates.categoryId = input.categoryId;
+				fieldUpdates.categoryId = categoryId;
 			}
 			if (
 				input.splitMode !== undefined &&
@@ -572,7 +576,18 @@ export class SharedTransactionService {
 							actor,
 							projectAutoAccept,
 						);
+						// The row is written again, so what is the person's own goes with
+						// them: the category of their share, and the id their phone's
+						// sealed link names.
+						const was = existing.splitParticipants.find((sp) =>
+							sameParticipant(sp, p),
+						);
 						return {
+							...(was && {
+								id: was.id,
+								categoryId: was.categoryId,
+								categorySource: was.categorySource,
+							}),
 							transactionId: input.id,
 							participantType: p.participantType,
 							participantId: p.participantId,

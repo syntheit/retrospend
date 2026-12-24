@@ -133,12 +133,8 @@ async function readAll(tx: Tx, userId: string) {
 		FixRequest: await read(tx, "FixRequest", {}),
 		ShadowProfile: await read(tx, "ShadowProfile", {}),
 	};
-	const projectIds = (found.Project ?? []).map((p) => p.id as string);
 	found.GuestSession = await read(tx, "GuestSession", {
-		OR: [
-			{ id: { in: named(found, "guest") } },
-			{ projectId: { in: projectIds } },
-		],
+		id: { in: named(found, "guest") },
 	});
 	// A claimed person reads as the account that claimed them (identity.ts).
 	const claimedBy = (found.ShadowProfile ?? []).flatMap((s) =>

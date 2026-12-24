@@ -1,5 +1,7 @@
 /**
- * P34: once a person turns protection on, nobody else sees the names of their
+ * Not yet P34: `protect` stands in for the real turn-on.
+ *
+ * Once a person turns protection on, nobody else sees the names of their
  * categories on shared costs. Every reader another person, a guest, a viewer
  * link or the public has is asked twice about the same trip: before (Ana's
  * Travel is on Hotel, and the readers show it) and after her category rows and
@@ -57,17 +59,15 @@ async function protect(userId: string) {
 	});
 }
 
-/**
- * API v1 answers these with the stored change record as it is, for every
- * account: it names a category by id only, so there is no name to hide.
- */
+/** API v1 answers these with ids and no names, so they never showed one. */
 const RAW_RECORDS = ["project activity", "expense history"];
 
-describe("P34: a protected person's category names", () => {
+describe("a protected person's category names", () => {
 	let readers: Record<string, () => Promise<string>>;
 	let before: Record<string, string>;
 	let after: Record<string, string>;
 	let travelId: string;
+	let asOwner: string;
 
 	beforeAll(async () => {
 		const trip = await seedTrip();
@@ -173,11 +173,19 @@ describe("P34: a protected person's category names", () => {
 			return out;
 		};
 		before = await readAll();
+		asOwner = await (
+			await call(`/shared-expenses/${hotel}/history`, {
+				headers: {
+					...(await asMobile(ana.user.id)),
+					"x-forwarded-for": "198.51.100.96",
+				},
+			})
+		).text();
 		await protect(ana.user.id);
 		after = await readAll();
 	});
 
-	it("P34: are in every reader's answer before, so the check can fail", () => {
+	it("are in every reader's answer before, so the check can fail", () => {
 		const silent = Object.keys(before).filter(
 			(name) => !before[name]?.includes("Travel"),
 		);
@@ -186,12 +194,19 @@ describe("P34: a protected person's category names", () => {
 		expect(silent).toEqual(sealedSuite ? Object.keys(before) : RAW_RECORDS);
 	});
 
-	it("P34: are in none of them after, and neither is the category's id", () => {
+	it("the raw change records name no category of another person, before either", () => {
+		for (const name of RAW_RECORDS) {
+			expect(before[name], name).toContain('"changes":{');
+			expect(before[name], name).not.toContain(travelId);
+		}
+		expect(asOwner).toContain(travelId);
+	});
+
+	it("are in none of them after, and neither is the category's id", () => {
 		for (const [name, text] of Object.entries(after)) {
 			expect(text, name).toContain("Hotel");
 			expect(text, name).not.toContain("Travel");
-			if (!RAW_RECORDS.includes(name))
-				expect(text, name).not.toContain(travelId);
+			expect(text, name).not.toContain(travelId);
 		}
 	});
 });
