@@ -14,6 +14,7 @@ import {
 import {
 	type AssetType,
 	balanceEffect,
+	cappedCounted,
 } from "@retrospend/domain/accounts/places";
 import { dec } from "@retrospend/domain/precise-decimal";
 import {
@@ -24,7 +25,7 @@ import {
 	usdText,
 	wholesOf,
 } from "./aside";
-import type { Held, Merged } from "./held";
+import { type Held, type Merged, sameContent } from "./held";
 import { isGivenUp, type Payload } from "./records";
 import type { FullRow } from "./types";
 
@@ -111,19 +112,45 @@ function movesOf(
 	records: Records,
 	changed: Changed,
 ): LegChange[] {
-	return [...changed].flatMap(([id, next]) => {
+	return [...changed].flatMap(([id, next]): LegChange[] => {
 		const before = records.get(id);
 		if (wasUnknown(before)) return [];
 		const [old, leg] = [
 			rowOf(before, "AccountLeg"),
 			rowOf(next, "AccountLeg"),
 		].map((row) => (row?.accountId === account ? row : null));
-		if (old === leg) return [];
-		return [
-			...(old ? [{ op: "delete" as const, leg: movingLeg(old) }] : []),
-			...(leg ? [{ op: "insert" as const, leg: movingLeg(leg) }] : []),
-		];
+		// Taken off and put on again it would not end where it was: the units an
+		// account counts never go below nothing.
+		if (old && leg)
+			return sameContent(old as Payload, leg as Payload)
+				? []
+				: [{ op: "update", old: movingLeg(old), next: movingLeg(leg) }];
+		if (old) return [{ op: "delete", leg: movingLeg(old) }];
+		return leg ? [{ op: "insert", leg: movingLeg(leg) }] : [];
 	});
+}
+
+/** The units that transfers took from the account or brought: their rows say how many, not their legs. */
+function unitsMoved(
+	account: string,
+	records: Records,
+	changed: Changed,
+): ReturnType<typeof dec> {
+	const by = (row: Row | null) =>
+		dec(
+			row?.toAccountId === account ? String(row.countedToUnits ?? 0) : 0,
+		).minus(
+			row?.fromAccountId === account ? String(row.countedFromUnits ?? 0) : 0,
+		);
+	let moved = dec(0);
+	for (const [id, next] of changed) {
+		const before = records.get(id);
+		if (wasUnknown(before)) continue;
+		moved = moved
+			.plus(by(rowOf(next, "Transfer")))
+			.minus(by(rowOf(before, "Transfer")));
+	}
+	return moved;
 }
 
 function mendAccount(
@@ -168,8 +195,16 @@ function mendAccount(
 	if (!money) return;
 	const apart = dec(String(row.balance)).minus(dec(money.balance));
 	if (isOwnCopy(shown)) {
-		if (moves.length > 0)
-			changed.set(id, withRow(shown, { ...row, ...moneyOf(money) }));
+		const units = unitsMoved(account, records, changed);
+		if (moves.length === 0 && units.isZero()) return;
+		const counted = dec(money.countedUnits).plus(units);
+		const countedUnits = cappedCounted(
+			String(row.type),
+			counted.isNegative() ? dec(0) : counted,
+			dec(money.balance),
+		).toFixed();
+		const { balance } = moneyOf(money);
+		changed.set(id, withRow(shown, { ...row, balance, countedUnits }));
 		return;
 	}
 	// What a row nobody here ever read moved cannot be told from the rest.

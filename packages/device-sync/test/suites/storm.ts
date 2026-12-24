@@ -94,6 +94,8 @@ interface Round {
 	/** A clock went back, so the newest edit is not the last one. */
 	turnedBack: boolean;
 	moves: number;
+	/** Every record that was damaged. */
+	hurt: Set<string>;
 	/** A budget movement was damaged. */
 	blind: boolean;
 	/** Moves the person was told are refused, or was told nothing of. */
@@ -350,6 +352,12 @@ async function shown(store: ProtectedStore, id: string) {
 	return out?.ok ? String((out.value as SealedRow["row"]).exchangeRate) : null;
 }
 
+/** The rows a record is, or is part of. */
+function rowsAbout(r: Round, record: string): string[] {
+	const { id, expenseId, transferId } = r.past.rows.get(record) ?? {};
+	return [id, expenseId, transferId].filter((x) => typeof x === "string");
+}
+
 /** The person decides over what is listed. */
 async function decide(r: Round, phone: Phone, keeps: number) {
 	for (const issue of await phone.issues()) {
@@ -365,6 +373,12 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			`${isKept ? "keeps" : "drops"} ${issue.kind} ${short(issue.id)} ${issue.kind === "set_aside" ? issue.rows.map((x) => `${x.change} ${x.table} ${short(x.rowId)}`) : ""}`,
 		);
 		if (!lives) await start(phone);
+		// The server's copy of a record is taken with all that belongs to it.
+		if ("discarding" in issue && issue.discarding === "takes_servers")
+			for (const id of rowsAbout(r, issue.id)) {
+				const one = r.saved.get(id);
+				if (one) one.letGo = true;
+			}
 		// A discard the app died in may have gone through.
 		if (issue.kind !== "set_aside") continue;
 		const isGone = !(await phone.issues()).some((i) => i.id === issue.id);
@@ -588,6 +602,7 @@ async function damage(r: Round) {
 		...((d.chance(0.5) || r.release) && { silent: true as const }),
 	};
 	await w.backend.damage(id, how);
+	r.hurt.add(id);
 	// Whoever cannot read a movement sees more in its envelope than there is.
 	const { kind, fromEnvelopeId } = r.past.rows.get(id) ?? {};
 	r.blind ||= kind !== undefined && fromEnvelopeId !== undefined;
@@ -701,6 +716,9 @@ async function listen(r: Round) {
 			const isDamage = kind === "altered" || kind === "unreadable";
 			if (r.rots && isDamage) continue;
 			if (r.raised && kind === "withheld") continue;
+			// Nobody can say that a restored vault is whole while its head is lost.
+			const isApart = ["older", "missing", "forked"].includes(kind);
+			if (r.rots && r.restored && isApart) continue;
 			if (ACCUSES.includes(kind)) r.tally.accused.push(kind);
 		}
 }
@@ -724,17 +742,19 @@ async function verdict(r: Round): Promise<string | null> {
 		if ((await cash(phone)) !== (await cash(fresh)))
 			return `phone ${n} shows another balance`;
 	}
-	const about = new Set(
-		[...lost].flatMap((id) => {
-			const { id: own, expenseId, transferId } = r.past.rows.get(id) ?? {};
-			return [own, expenseId, transferId].filter(Boolean);
-		}),
-	);
+	const about = new Set([...lost].flatMap((id) => rowsAbout(r, id)));
+	// A part of one that was damaged when the server was restored was in nobody's
+	// choice, so what is kept of the rest lacks it.
+	if (r.restored)
+		for (const id of r.hurt) for (const x of rowsAbout(r, id)) about.add(x);
 	// Without a leg that is lost the books of its account cannot be right.
+	const isHurtLeg =
+		r.restored &&
+		[...r.hurt].some((id) => r.past.rows.get(id)?.source !== undefined);
 	for (const [stored, byLegs] of Object.values(await books(fresh)))
-		if (stored !== byLegs && lost.size === 0)
+		if (stored !== byLegs && lost.size === 0 && !isHurtLeg)
 			return `a balance is ${stored}, its legs say ${byLegs}`;
-	const said = lost.size === 0 && (await money(r, fresh, rows));
+	const said = lost.size === 0 && !isHurtLeg && (await money(r, fresh, rows));
 	if (said) return said;
 	for (const id of r.never)
 		if (wrote(rows, id)) return `${id} was refused, and is stored`;
@@ -927,6 +947,7 @@ export async function stormRound(
 		turnedBack: false,
 		moves: 0,
 		blind: false,
+		hurt: new Set(),
 		never: new Set(),
 		raised: false,
 		past,
