@@ -101,6 +101,7 @@ const HARMLESS: ReadonlySet<Issue["kind"]> = new Set([
 ]);
 const TRIES = 3;
 const WAIT_MS = 2000;
+const FEED_TRIES = 15;
 
 function report(
 	{ signal, onProgress }: SwitchParts,
@@ -185,8 +186,7 @@ async function commit(
 				status?: number;
 				code?: string;
 			};
-			// Only the commit answers this one for a budget with another member.
-			if (code === "conflict") throw new Stop("shared_budget");
+			if (code === "conflict") throw new Conflict();
 			if (status !== undefined && status < 500) throw error;
 			if (tries === TRIES) return false;
 			await parts.host.sleep(WAIT_MS * tries);
@@ -210,31 +210,53 @@ async function stateOnServer({ api, timed }: SwitchParts): Promise<unknown> {
 	}
 }
 
+/** A commit refused as `conflict`: the account is in the state already, or on turning on, in a budget with someone else. */
+class Conflict extends Error {}
+
 /**
- * Runs a flow. The marker stays when its commit happened, for the caller to
- * clear once the phone has followed, and when it may have happened unseen: the
- * next run asks the server about that first.
+ * Runs a flow, unless the account is where it leads: an earlier commit whose
+ * answer was lost, or another phone's. The marker stays when the commit
+ * happened, for the caller to clear once the phone has followed, and when it
+ * may have happened unseen.
  */
 async function run(
 	parts: SwitchParts,
 	flow: Marker["flow"],
-	work: () => Promise<boolean>,
+	{
+		work,
+		already = async () => undefined,
+	}: {
+		work: () => Promise<boolean>;
+		/** What still has to hold when somebody else did it. */
+		already?: () => Promise<void>;
+	},
 ): Promise<TurnResult> {
 	const goal = flow === "on" ? "ON" : "OFF";
 	const { marker } = parts;
+	/** Whether the server says the account got there; throws with no answer. */
+	const isThere = async () => {
+		const now = await stateOnServer(parts);
+		if (now === null) throw new Stop("offline");
+		if (now === goal) await already();
+		return now === goal;
+	};
 	try {
-		const before = await marker.get();
-		if (before?.flow === flow && before.sent) {
-			const now = await stateOnServer(parts);
-			if (now === null) return new Stop("offline").result;
-			if (now === goal) return { ok: true };
-		}
+		if (await isThere()) return { ok: true };
 		await marker.set({ flow });
-		if (!(await work()) && (await stateOnServer(parts)) !== goal)
-			return new Stop("offline").result;
+		try {
+			if (await work()) return { ok: true };
+			// Sent and never answered.
+			return (await isThere()) ? { ok: true } : new Stop("offline").result;
+		} catch (error) {
+			if (!(error instanceof Conflict)) throw error;
+			if (await isThere()) return { ok: true };
+			throw new Stop(flow === "on" ? "shared_budget" : "changed");
+		}
 	} catch (error) {
-		await marker.set(null);
+		// With no answer nobody can say whether a commit that was sent happened.
 		const result = resultOf(error);
+		const unknown = result.reason === "offline" && (await marker.get())?.sent;
+		if (!unknown) await marker.set(null);
 		// A TypeError may also be a mistake of ours: the log tells which step it was.
 		if (!(error instanceof Stop))
 			parts.host.warn(
@@ -243,7 +265,6 @@ async function run(
 			);
 		return result;
 	}
-	return { ok: true };
 }
 
 // ── On ────────────────────────────────────────────────────────────────────
@@ -379,7 +400,7 @@ export function turnOn(given: SwitchParts): Promise<TurnResult> {
 		);
 	}
 
-	return run(parts, "on", async () => {
+	async function work(): Promise<boolean> {
 		for (let tries = 1; ; tries++)
 			try {
 				return await attempt();
@@ -388,10 +409,24 @@ export function turnOn(given: SwitchParts): Promise<TurnResult> {
 				if (resultOf(error).reason !== "changed" || tries === TRIES)
 					throw error;
 			}
-	});
+	}
+	return run(parts, "on", { work });
 }
 
 // ── Off ───────────────────────────────────────────────────────────────────
+
+/** Syncs until the phone is known to hold all there is. The feed lags for a moment after a write. */
+async function everything(parts: SwitchParts, store: ProtectedStore) {
+	for (let tries = 1; ; tries++) {
+		const { status } = await store.sync();
+		if (status === "ok") return;
+		if (status === "locked") throw new Stop("failed", status);
+		if (status === "offline" || tries === FEED_TRIES)
+			throw new Stop("offline", status);
+		report(parts, "checking", 0, 1);
+		await parts.host.sleep(WAIT_MS);
+	}
+}
 
 type SendBack = (
 	rows: WireRecord[],
@@ -420,14 +455,15 @@ export function turnOff(
 	const { api, timed, store } = parts;
 	const send = parts.sendBack ?? sendBack(api);
 
-	return run(parts, "off", async () => {
+	/** What only this phone has would be lost with its store. */
+	async function requireSent() {
+		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
+	}
+	async function work(): Promise<boolean> {
 		report(parts, "checking", 0, 1);
 		const authKey = secretOf(parts);
-		const { status } = await store.sync();
-		if (status === "locked") throw new Stop("failed", status);
-		// Also "syncing": what is here is not known to be everything yet.
-		if (status !== "ok") throw new Stop("offline", status);
-		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
+		await everything(parts, store);
+		await requireSent();
 		// A record this phone cannot read, or that is missing, would be lost.
 		const lost = (await store.issues()).find(({ kind }) => !HARMLESS.has(kind));
 		if (lost) throw new Stop("failed", lost.kind);
@@ -454,7 +490,8 @@ export function turnOff(
 			await dropStaged(parts);
 			throw error;
 		}
-	});
+	}
+	return run(parts, "off", { work, already: requireSent });
 }
 
 /** Leaves no plain copy waiting on the server. With no answer it goes by itself within a day. */

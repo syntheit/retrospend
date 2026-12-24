@@ -24,7 +24,7 @@ import {
 	memoryStore,
 	openProtectedStore,
 } from "../../../packages/device-sync/src";
-import { adminDb } from "../pg-harness";
+import { adminDb, openTransactionsEnded } from "../pg-harness";
 
 export const primitives = await createWebPrimitives();
 export const timed: Timed = (run) => run({});
@@ -105,6 +105,8 @@ export async function hostFor(
 		async sleep(ms) {
 			if (ms >= 1000)
 				await adminDb.$executeRaw`DELETE FROM "api_rate_limit" WHERE "key" LIKE 'tok:%' OR "key" LIKE 'ip:%'`;
+			// Other test files write to the same cluster, and hold the feed back.
+			if (ms >= 500) await openTransactionsEnded();
 			await new Promise((done) => setTimeout(done, Math.min(ms, 50)));
 		},
 	};

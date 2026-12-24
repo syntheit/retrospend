@@ -39,7 +39,7 @@ import {
 	type RateSeed,
 	seedParityRates,
 } from "../parity/rates";
-import { adminDb } from "../pg-harness";
+import { adminDb, openTransactionsEnded } from "../pg-harness";
 import {
 	accountKeys,
 	hostFor,
@@ -95,9 +95,14 @@ async function world(options?: { recovery?: boolean }) {
 	const account: FullAccount = await fullAccount();
 	const { userId } = account.ledger;
 	await addKeys(userId, options);
-	const headers = { ...(await asMobile(userId)), ...ipFor(++worlds) };
+	const session = {
+		headers: { ...(await asMobile(userId)), ...ipFor(++worlds) } as Record<
+			string,
+			string
+		>,
+	};
 	const net: Net = { sent: [] };
-	const api = remote(() => headers, net);
+	const api = remote(() => session.headers, net);
 	const keys = accountKeys();
 	const input = { userId, api, keys, bundle: device };
 	let marker: Marker | null = null;
@@ -123,6 +128,10 @@ async function world(options?: { recovery?: boolean }) {
 	return {
 		account,
 		userId,
+		/** The person signed in again. */
+		async signInAgain() {
+			session.headers = { ...(await asMobile(userId)), ...ipFor(++worlds) };
+		},
 		net,
 		input,
 		steps,
@@ -302,6 +311,52 @@ describe("turning on", () => {
 		expect(w.net.sent).toEqual(["GET /api/v1/me"]);
 	}, 240_000);
 
+	it("another phone turned it on first: that one's session ends and its next try ends well; over the same session, the first does", async () => {
+		const w = await world();
+		const other = { ...(await asMobile(w.userId)), ...ipFor(++worlds) };
+		const theirApi = remote(() => other);
+		const theirs = async () =>
+			turnOn(
+				await w.parts({
+					api: theirApi,
+					host: await hostFor({ ...w.input, api: theirApi }),
+					marker: { get: async () => null, set: async () => undefined },
+				}),
+			);
+		let turned: TurnResult | undefined;
+		w.net.before = async (request) => {
+			if (request.url.endsWith("/me/protection/on") && !turned)
+				turned = await theirs();
+		};
+		const cut = await w.on();
+		expect(turned).toEqual({ ok: true });
+		// Signed out by it: the app goes to sign-in, and nothing is said of a budget.
+		expect(cut).toEqual({
+			ok: false,
+			reason: "failed",
+			detail: "unauthenticated",
+		});
+		expect(w.marker()).toBeNull();
+		await w.signInAgain();
+		w.net.sent.length = 0;
+		expect(await w.on()).toEqual({ ok: true });
+		expect(w.net.sent).toEqual(["GET /api/v1/me"]);
+
+		// The same with one session on both, as after a restored backup: conflict.
+		const twin = await world();
+		let first: TurnResult | undefined;
+		twin.net.before = async (request) => {
+			if (!request.url.endsWith("/me/protection/on") || first) return;
+			first = { ok: false, reason: "failed" };
+			first = await twin.on({
+				marker: { get: async () => null, set: async () => undefined },
+			});
+		};
+		expect(await twin.on()).toEqual({ ok: true });
+		expect(first).toEqual({ ok: true });
+		expect(await stateOf(twin.userId)).toBe("ON");
+	}, 300_000);
+
 	it("refuses with unsent changes, without keys, and says what else stands in the way", async () => {
 		const w = await world({ recovery: false });
 		expect(await w.on({ unsent: async () => 1 })).toEqual({
@@ -314,8 +369,8 @@ describe("turning on", () => {
 			reason: "failed",
 			detail: "locked",
 		});
-		// Nothing was sent for either.
-		expect(w.net.sent).toEqual([]);
+		// Nothing but who it is was asked for either.
+		expect(new Set(w.net.sent)).toEqual(new Set(["GET /api/v1/me"]));
 		expect(await w.on({ authKey: "A".repeat(43) })).toEqual({
 			ok: false,
 			reason: "password",
@@ -378,6 +433,14 @@ describe("turning off, and the export", () => {
 	/** Protected, with a phone that pulled it. */
 	async function on() {
 		const w = await world();
+		// The first look makes the person's default income categories, closes and
+		// freezes: a turn-on cut off after it leaves what the next one seals.
+		w.net.before = (request) => {
+			if (request.url.includes("/vault/writes"))
+				throw new TypeError("Network request failed");
+		};
+		expect(await w.on()).toMatchObject({ reason: "offline" });
+		w.net.before = undefined;
 		const before = {
 			rows: await rowsOnServer(w),
 			export: await exportAccountZip(
@@ -387,20 +450,22 @@ describe("turning off, and the export", () => {
 			),
 		};
 		expect(await w.on()).toEqual({ ok: true });
+		// The feed gives a write once every older transaction has ended.
+		await openTransactionsEnded();
 		const phone = await openPhone(w.input);
 		expect((await phone.store.sync()).status).toBe("ok");
-		const off = async (over: Partial<SwitchParts> = {}) =>
+		const off = async (over: Partial<SwitchParts> = {}, from = phone) =>
 			turnOff({
 				// As the app calls it: through the client of a protected account.
 				...(await w.parts({
-					api: protectedClient(w.input.api, phone.store, {
+					api: protectedClient(w.input.api, from.store, {
 						...stamps,
 						now: () => new Date(),
 					}),
 					...over,
 				})),
-				store: phone.store,
-				confirmed: () => confirmedIn(phone.host, phone.cache),
+				store: from.store,
+				confirmed: () => confirmedIn(from.host, from.cache),
 			});
 		return { ...w, before, phone, off };
 	}
@@ -447,8 +512,10 @@ describe("turning off, and the export", () => {
 		} = await textOf(w.before.export.bytes);
 		const { "user_profile.csv": myProfile, ...files } = mine;
 		expect(Object.keys(files).sort()).toEqual(Object.keys(theirs).sort());
+		// The server's queries leave some orders open.
+		const lines = (csv = "") => csv.split("\n").sort();
 		for (const name of Object.keys(theirs))
-			expect(files[name], name).toBe(theirs[name]);
+			expect(lines(files[name]), name).toEqual(lines(theirs[name]));
 		// The address and the role stay on the server too.
 		const [header, values] = [profile, myProfile].map((csv) =>
 			(csv ?? "").split("\n"),
@@ -527,11 +594,43 @@ describe("turning off, and the export", () => {
 
 		// A record this phone cannot open would be lost for good.
 		await adminDb.$executeRaw`
-			UPDATE "vault_record" SET "ciphertext" = "ciphertext" || '\\x00'::bytea, "version" = "version" + 1
+			UPDATE "vault_record" SET "version" = "version" + 1,
+				"ciphertext" = set_byte("ciphertext", length("ciphertext") - 1, 255 - get_byte("ciphertext", length("ciphertext") - 1))
 			WHERE "id" = (SELECT "id" FROM "vault_record" WHERE "userId" = ${w.userId} ORDER BY "id" LIMIT 1)
 			  AND "userId" = ${w.userId}`;
-		const result = await w.off();
-		expect(result.ok).toBe(false);
+		const fresh = await openPhone(w.input);
+		await fresh.store.sync();
+		expect(await w.off({}, fresh)).toEqual({
+			ok: false,
+			reason: "failed",
+			detail: "altered",
+		});
 		expect(await stateOf(w.userId)).toBe("ON");
 	}, 240_000);
+
+	it("another phone turned it off first: ends well, and never drops what only this one has", async () => {
+		const w = await on();
+		const other = await openPhone(w.input);
+		await other.store.sync();
+		let first: TurnResult | undefined;
+		w.net.before = async (request) => {
+			if (!request.url.endsWith("/me/protection/off") || first) return;
+			first = { ok: false, reason: "failed" };
+			first = await w.off(
+				{ marker: { get: async () => null, set: async () => undefined } },
+				other,
+			);
+		};
+		expect(await w.off()).toEqual({ ok: true });
+		expect(first).toEqual({ ok: true });
+		expect(await stateOf(w.userId)).toBe("OFF");
+
+		// A third phone, signed in again since, with a write nobody else has.
+		await w.signInAgain();
+		expect(await w.off({ unsent: async () => 1 })).toEqual({
+			ok: false,
+			reason: "unsent_changes",
+		});
+		expect(await w.off()).toEqual({ ok: true });
+	}, 300_000);
 });
