@@ -32,7 +32,7 @@ const raise = (items: object[], push = true) =>
 		{
 			baseUrl: BASE,
 			userId: "u1",
-			store: { get: async () => mockEnabled } as never,
+			store: { durable: { get: async () => mockEnabled } } as never,
 			api: {
 				notifications: {
 					getPreferences: async () => ({

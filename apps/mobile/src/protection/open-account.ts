@@ -41,12 +41,11 @@ import { withTimeout } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
 import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
-import { type KeyValueStore, ValueDamaged } from "@/data/store";
+import { AccountGone, type AccountStore, ValueDamaged } from "@/data/store";
 import { apns } from "@/push/apns";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
 import { clearPlainCopies } from "./plain-copies";
-import { raiseHead, receiptsHere } from "./receipts";
 import { raiseReminders } from "./reminders";
 import { protectionState } from "./state";
 
@@ -54,8 +53,8 @@ export interface OpenedAccount {
 	baseUrl: string;
 	userId: string;
 	api: RetrospendClient;
-	/** The signed-in account's own store. */
-	store: KeyValueStore;
+	/** The one store this is opened with, for its whole life: after a sign-out it answers nothing any more (AccountGone). */
+	store: AccountStore;
 }
 
 export interface OpenStore {
@@ -84,7 +83,7 @@ export function actionsOf({
 	userId,
 	store,
 }: Omit<OpenedAccount, "api">): DurableStore {
-	const part = durablePart(store, accountScope(baseUrl, userId));
+	const part = durablePart(store.durable, accountScope(baseUrl, userId));
 	return {
 		...part,
 		get: (key) =>
@@ -100,7 +99,7 @@ const rowsOf = ({
 	userId,
 	store,
 }: Omit<OpenedAccount, "api">): CacheStore =>
-	cachePart(store, accountScope(baseUrl, userId));
+	cachePart(store.cache, accountScope(baseUrl, userId));
 
 async function hostOf(
 	{ baseUrl, userId, api }: OpenedAccount,
@@ -144,6 +143,7 @@ export async function openAccount(
 			seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
 		},
 		changed,
+		isGone: (error) => error instanceof AccountGone,
 		after: () => raiseReminders(account, store),
 	});
 	return {
@@ -210,15 +210,14 @@ export async function switchOn(account: OpenedAccount, asked: Asked) {
 
 const offPartsOf = (
 	account: OpenedAccount,
-	{ host, actions }: OpenStore,
+	{ host, actions, store }: OpenStore,
 	asked: Asked,
 ): OffParts => ({
 	...partsOf(account, host, actions, {
 		...asked,
 		unsent: async () => (await asked.unsent()) + (await countUnsent(actions)),
 	}),
-	receipts: receiptsHere,
-	raiseHead,
+	store,
 });
 
 export const switchOff = (
@@ -228,20 +227,19 @@ export const switchOff = (
 ) =>
 	turnOff({
 		...offPartsOf(account, open, asked),
-		store: open.store,
 		confirmed: () => confirmedIn(open.host, open.cache),
 	});
 
-/** How a turn-off that was sent and never answered ended (switch.ts). */
-export const settleLostOff = (
-	account: OpenedAccount,
-	open: OpenStore,
-	unsent: () => Promise<number>,
-) =>
+/**
+ * How a turn-off that was sent and never answered ended (switch.ts). What waits
+ * in the outbox since is no reason to stay: it outlives this store, and goes
+ * wherever the account is then.
+ */
+export const settleLostOff = (account: OpenedAccount, open: OpenStore) =>
 	settleOff(
 		offPartsOf(account, open, {
 			authKey: null,
-			unsent,
+			unsent: async () => 0,
 			onProgress: () => undefined,
 			signal: new AbortController().signal,
 		}),
@@ -283,6 +281,7 @@ export const listOf = (
  */
 export async function sendList(
 	account: OpenedAccount,
+	{ store }: Pick<OpenStore, "store">,
 	asked: Pick<SwitchParts, "onProgress" | "signal">,
 ): Promise<TurnResult> {
 	const { baseUrl, userId } = account;
@@ -297,10 +296,14 @@ export async function sendList(
 		await api.platform.me(undefined, { signal: asked.signal });
 		if (!protectionState.saidOff(scope))
 			return { ok: false, reason: "changed" };
-		// Before anything is sent, since it may build on rows the server lost.
-		if (!(await receiptsHere.found()))
-			return { ok: false, reason: "server_incomplete" };
+		const isProven = async () =>
+			store.period.fits((await api.protection.state()).receipts);
+		const lost = { ok: false, reason: "server_incomplete" } as const;
+		// Before anything is sent, since it may build on rows the server lost, and
+		// again before this phone's copy goes.
+		if (!(await isProven())) return lost;
 		await (await listOf(account, api, asked)).sendAll();
+		if (!(await isProven())) return lost;
 	} catch (error) {
 		if (protectionState.saidOff(scope)) return resultOf(error);
 	}

@@ -1,6 +1,6 @@
 import { createAccountApi } from "@/auth/account-api";
 import { createOutbox } from "@/data/outbox";
-import type { KeyValueStore } from "@/data/store";
+import type { AccountStore } from "@/data/store";
 import { protectedAccount } from "@/protection/lifecycle";
 import { protectionState } from "@/protection/state";
 import { type PushEnabled, pushScope } from "./enabled";
@@ -13,7 +13,7 @@ import { createFeedState, type Poll, pollFeed } from "./feed";
  */
 export async function pollAccount(
 	enabled: PushEnabled,
-	store: KeyValueStore,
+	store: AccountStore,
 	fetch?: typeof globalThis.fetch,
 ): Promise<Poll> {
 	const { baseUrl, meId } = enabled;
@@ -25,10 +25,16 @@ export async function pollAccount(
 		...(fetch && { fetch }),
 	});
 	const look = () =>
-		pollFeed({ api, state: createFeedState(store, scope), meId });
+		pollFeed({ api, state: createFeedState(store.durable, scope), meId });
 	let found: Poll | null = null;
 	await protectedAccount.inBackground(
-		{ baseUrl, userId: meId, api, store, outbox: createOutbox(store, scope) },
+		{
+			baseUrl,
+			userId: meId,
+			api,
+			store,
+			outbox: createOutbox(store.durable, scope),
+		},
 		async () => {
 			found = await look();
 		},

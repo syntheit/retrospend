@@ -4,7 +4,8 @@ import { createReadCache, STICKY_CACHE_NAMES } from "@/data/cache";
 import { engineFileName, engineScope } from "@/data/engine-db/names";
 import { openEncrypted } from "@/data/engine-db/open";
 import { createOutbox } from "@/data/outbox";
-import { createSqliteStore } from "@/data/sqlite-store";
+import { phoneStore } from "@/data/sqlite-store";
+import type { AccountStore } from "@/data/store";
 import { captureScreen } from "@/features/feedback/screenshot";
 import { readRecents, rememberSearch } from "@/features/search/recents";
 import { exportFile } from "@/features/settings/security/exportFiles";
@@ -114,10 +115,14 @@ beforeAll(() => {
 });
 afterAll(() => removeDir(dir));
 
-const store = createSqliteStore();
-const cache = createReadCache(store, SCOPE, undefined, {
-	build: "1",
-	sticky: STICKY_CACHE_NAMES,
+let store: AccountStore;
+let cache: ReturnType<typeof createReadCache>;
+beforeAll(async () => {
+	store = await phoneStore.createAccount(SCOPE);
+	cache = createReadCache(store.cache, SCOPE, undefined, {
+		build: "1",
+		sticky: STICKY_CACHE_NAMES,
+	});
 });
 const engineFile = () => existsSync(join(dir, engineFileName(ENGINE)));
 
@@ -136,7 +141,7 @@ async function seed() {
 
 /** What is left, from the disk where there is one. */
 const left = async () => ({
-	cached: await store.keys(`cache:${SCOPE}:`),
+	cached: await store.cache.keys(`cache:${SCOPE}:`),
 	recents: readRecents(),
 	engine: engineFile(),
 	files: [...mockDisk],
@@ -153,7 +158,7 @@ const NOTHING = {
 it("removes every plain copy the moment the account is known to be protected, and keeps the unsent writes and the person's own choices", async () => {
 	await seed();
 	copiesAreIn(SCOPE, store);
-	const outbox = createOutbox(store, SCOPE);
+	const outbox = createOutbox(store.durable, SCOPE);
 	await outbox.enqueue({
 		clientId: "e1",
 		entity: "expenses",
@@ -182,7 +187,9 @@ it("runs once, goes on at the next start when it was cut short, and again after 
 	await forgetCleared(SCOPE);
 	await seed();
 	const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-	const full = jest.spyOn(store, "delete").mockRejectedValue(new Error("full"));
+	const full = jest
+		.spyOn(store.cache, "delete")
+		.mockRejectedValue(new Error("full"));
 	await clearPlainCopies(SCOPE);
 	expect((await left()).cached).toHaveLength(3);
 	full.mockRestore();

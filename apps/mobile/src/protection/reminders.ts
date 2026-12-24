@@ -5,7 +5,7 @@
 // there (push/background.android.ts). Neither uses a Google service.
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { ProtectedStore } from "@retrospend/device-sync/types";
-import type { KeyValueStore } from "@/data/store";
+import type { AccountStore } from "@/data/store";
 import { apns } from "@/push/apns";
 import { createEnabledStore, pushScope } from "@/push/enabled";
 import { pushAllowed } from "@/push/feed";
@@ -18,7 +18,7 @@ export interface ReminderAccount {
 	userId: string;
 	api: RetrospendClient;
 	/** The account's store, which says whether Push is on. */
-	store: KeyValueStore;
+	store: Pick<AccountStore, "durable">;
 }
 
 type Item = {
@@ -67,7 +67,7 @@ export async function raiseReminders(
 	now = new Date(),
 ): Promise<void> {
 	if (!apns.supported) return;
-	const on = await createEnabledStore(kept).get();
+	const on = await createEnabledStore(kept.durable).get();
 	if (!on || pushScope(on) !== pushScope({ baseUrl, meId: userId }))
 		return apns.schedule([]);
 	const { preferences } = await api.notifications.getPreferences();

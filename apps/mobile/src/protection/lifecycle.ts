@@ -12,7 +12,7 @@ import { durablePart, markerOf } from "@retrospend/device-account/durable-part";
 import type { Outcome, ProtectedStore } from "@retrospend/device-sync/types";
 import type { Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
-import type { KeyValueStore } from "@/data/store";
+import type { AccountStore } from "@/data/store";
 import { transportFor } from "@/data/transport";
 import { flushEntries } from "@/features/entry/queue";
 import { invalidateReads } from "@/features/read/readLedger";
@@ -31,7 +31,7 @@ export interface Account {
 	api: RetrospendClient;
 	outbox: Outbox;
 	/** The signed-in account's own store: its actions, its rows and its queue. */
-	store: KeyValueStore;
+	store: AccountStore;
 }
 
 const heavy = (): typeof OpenAccount => require("./open-account");
@@ -45,6 +45,8 @@ const FIRST_PULL_MS = 20_000;
 const FIRST_ROUND_MS = 5000;
 /** How often an app on screen looks whether another phone wrote. */
 const LOOK_EVERY_MS = 60_000;
+/** How long a sign-out waits for the step in flight. After that the store ends under it, which it takes as the end. */
+const LET_GO_MS = 3000;
 
 interface Session {
 	account: Account;
@@ -79,6 +81,8 @@ export function createLifecycle() {
 	let session: Session | null = null;
 	/** Whoever needs the store open: the app on screen, a background task. */
 	const holders = new Map<object, Account>();
+	/** The account is leaving this phone: its store closes before the account's does. */
+	let leaving = false;
 	/** A switch is under way: the store is its alone. */
 	let switching: AbortController | null = null;
 	/** Accounts whose store could not be opened, until something changes. */
@@ -90,7 +94,8 @@ export function createLifecycle() {
 	let left: { scope: string; issues: number } | null = null;
 
 	const scopeOf = (a: Account) => accountScope(a.baseUrl, a.userId);
-	const marked = (a: Account) => markerOf(durablePart(a.store, scopeOf(a)));
+	const marked = (a: Account) =>
+		markerOf(durablePart(a.store.durable, scopeOf(a)));
 
 	const holder = () => [...holders.values()].at(-1);
 
@@ -105,7 +110,8 @@ export function createLifecycle() {
 			: 0;
 		const refused =
 			scope && protectionState.peek(scope) === "unprotected"
-				? (await durablePart(account.store, scope).keys("issue:")).length
+				? (await durablePart(account.store.durable, scope).keys("issue:"))
+						.length
 				: 0;
 		elsewhere = off ? { scope, unsent } : null;
 		left = scope && refused > 0 ? { scope, issues: refused } : null;
@@ -121,6 +127,7 @@ export function createLifecycle() {
 		const keys = keySlot.status(idOf(account));
 		return (
 			switching === null &&
+			!leaving &&
 			protectionState.peek(scopeOf(account)) === "protected" &&
 			(keys === "ready" || keys === "keySetChanged")
 		);
@@ -179,18 +186,16 @@ export function createLifecycle() {
 		const settled = await inTurn(async () => {
 			if (!session?.confirming || switching) return false;
 			const { account, scope, open } = session;
-			const end = await heavy().settleLostOff(
-				account,
-				open,
-				async () => (await account.outbox.all()).length,
-			);
+			const end = await heavy().settleLostOff(account, open);
 			if (end === null) return false;
 			await closeNow();
-			if (end === "off") {
+			// Only now, with the head raised, may this phone take writes again.
+			if (end === "on") await marked(account).set(null);
+			else {
 				await protectionState.turnedOff(scope);
 				await finish(account);
 				void drain(account);
-			} else await marked(account).set(null);
+			}
 			return true;
 		});
 		if (settled) await settle();
@@ -242,6 +247,7 @@ export function createLifecycle() {
 		account: Account,
 		on: (again: () => void) => () => void,
 	): () => void {
+		leaving = false;
 		const release = hold(account);
 		const offState = protectionState.subscribe(() => {
 			recount();
@@ -265,6 +271,24 @@ export function createLifecycle() {
 			// The person left: a switch stops, unless it is at its one last step.
 			switching?.abort();
 			void release();
+		};
+	}
+
+	/**
+	 * Before the account's own store ends (a sign-out): what runs is stopped, and
+	 * the step in flight gets a moment. The answer opens it again, for a sign-out
+	 * that did not happen.
+	 */
+	async function letGo(): Promise<() => void> {
+		leaving = true;
+		switching?.abort();
+		await Promise.race([
+			settle(),
+			new Promise((done) => setTimeout(done, LET_GO_MS)),
+		]);
+		return () => {
+			leaving = false;
+			void settle();
 		};
 	}
 
@@ -392,10 +416,17 @@ export function createLifecycle() {
 			// Closed for the app: a write made now waits in the outbox, and goes to
 			// the server after these.
 			await closeNow();
-			const result = await heavy().sendList(account, {
-				onProgress,
-				signal: run.signal,
-			});
+			const { openAccount, sendList } = heavy();
+			const open = await openAccount(account, tell);
+			let result: TurnResult;
+			try {
+				result = await sendList(account, open, {
+					onProgress,
+					signal: run.signal,
+				});
+			} finally {
+				await open.close();
+			}
 			if (result.ok) {
 				// A run that stops from here on is finished at the next start.
 				await marked(account).set({ flow: "off" });
@@ -521,6 +552,7 @@ export function createLifecycle() {
 	return {
 		lifecycle,
 		attach,
+		letGo,
 		inBackground,
 		/** Whether the account's store should be open and is not yet: nothing is shown until it is. */
 		isOpening: (account: Pick<Account, "baseUrl" | "userId">): boolean => {
