@@ -142,7 +142,8 @@ export async function sendOn(parts: SendOnParts): Promise<void> {
 		heldKeys.add(entry.action.key);
 		for (const id of rowsOf(entry)) held.add(id);
 	};
-	for (const { entry } of log.issues.values()) if (entry) hold(entry);
+	for (const { kind, entry } of log.issues.values())
+		if (kind === "refused" && entry) hold(entry);
 
 	const settle = (settled: Settled) =>
 		log.settle(
@@ -162,7 +163,8 @@ export async function sendOn(parts: SendOnParts): Promise<void> {
 	for (const [i, entry] of waiting.entries()) {
 		parts.onProgress(i, waiting.length);
 		const { key, route, job } = entry.action;
-		if (job) {
+		// Or listed by a run that stopped before it could mark the action.
+		if (job || log.issues.get(key)?.kind === "refused") {
 			await settle({ key });
 			continue;
 		}
