@@ -122,6 +122,13 @@ async function readsOf({ ledger, links }: FullAccount): Promise<Call[]> {
 			transaction: { select: { projectId: true } },
 		},
 	});
+	const corrected = await adminDb.sharedTransaction.findFirstOrThrow({
+		where: {
+			correctsId: { not: null },
+			splitParticipants: { some: { participantId: ledger.userId } },
+		},
+		orderBy: { id: "asc" },
+	});
 	const scope = {
 		projectId: share.transaction.projectId ?? undefined,
 		personId: `user:${bobId}`,
@@ -210,6 +217,19 @@ async function readsOf({ ledger, links }: FullAccount): Promise<Call[]> {
 			["figures.read", { ids, envelopeId }],
 			["figures.read", { ids, ...scope }],
 		]),
+		// Bob paid for the corrected one, and I have a share in it.
+		...["paid", "share"].flatMap((part) =>
+			[ledger.userId, bobId].map(
+				(id): Call => [
+					"figures.read",
+					{
+						ids: `correction.${part}`,
+						transactionId: corrected.correctsId as string,
+						personId: `user:${id}`,
+					},
+				],
+			),
+		),
 		["needs-you.list"],
 		["recurring.get", { id: templateId }],
 		["recurring.list", {}],
@@ -237,6 +257,8 @@ const COUNTING = [
 	"budget.coverSources",
 	"budget.heldForOthers",
 	"budget.holds",
+	"budget.leftInLimits",
+	"budget.leftThisWeek",
 	"budget.leftToSpend",
 	"budget.month",
 	"budget.monthSummary",
@@ -249,6 +271,8 @@ const COUNTING = [
 	"budget.verdict",
 	"budget.welcomeBackState",
 	"budget.year",
+	"correction.paid",
+	"correction.share",
 	"currencies.currencySpending",
 	"entry.amount",
 	"entry.share",
@@ -348,15 +372,11 @@ const OWN_ROWS_ALONE = [
 	"settings.listCategoryPreferences",
 	"settings.listFavoriteRates",
 ];
-/** The ones a shared cost can move, but not in this account: it takes a budget in another style or state, a draft with a plan, or a corrected expense. */
-const NOT_SEEN_HERE = [
+/** Suggestions a shared cost can move, though not in these accounts: what could be planned, not what was spent or is left. */
+const SUGGESTIONS = [
 	"budget.draftOutcome",
 	"budget.fillFromTargets",
-	"budget.leftInLimits",
-	"budget.leftThisWeek",
 	"budget.setupPreset",
-	"correction.paid",
-	"correction.share",
 ];
 
 /** What a screen gets of each call: the answer, or the refusal's code. A cursor is signed with each side's own secret. */
@@ -388,14 +408,20 @@ const differing = (
 		(call) => JSON.stringify(a[call]) !== JSON.stringify(b[call]),
 	);
 
-describe("own shares after protection is turned on", () => {
-	let calls: Call[];
-	let before: Record<string, unknown>;
-	let after: Record<string, unknown>;
+interface Seen {
+	calls: Call[];
+	before: Record<string, unknown>;
+	after: Record<string, unknown>;
 	/** What a phone answers that was given no shared row. */
-	let without: Record<string, unknown>;
+	without: Record<string, unknown>;
+}
 
-	beforeAll(async () => {
+describe("own shares after protection is turned on", () => {
+	/** A Flex budget, and one on Limits with a limit by the week. */
+	const styles: Partial<Record<"FLEX" | "LIMITS", Seen>> = {};
+	const seen = () => Object.values(styles);
+
+	async function lookAt(style: "FLEX" | "LIMITS"): Promise<Seen> {
 		const { full, phones, userId } = await account();
 		// The seeded shares are of other months: three of this one. USD 30.00 in two
 		// that I paid, and 20.00 that Bob paid, filed under my own categories.
@@ -447,54 +473,77 @@ describe("own shares after protection is turned on", () => {
 			transactionId: taxi.id,
 			categoryId: categoryIds[1] as string,
 		});
-		calls = await readsOf(full);
+		if (style === "LIMITS") {
+			await phones.server.budget.setStyle({ id: randomUUID(), style });
+			const { envelopeId } = await adminDb.envelopeCategory.findFirstOrThrow({
+				where: { bookId: full.ledger.bookId, categoryId: categoryIds[1] },
+			});
+			// The taxi's: the dinner's envelope follows a Wealth account, and stays a goal.
+			await phones.server.budget.setTarget({
+				id: randomUUID(),
+				envelopeId,
+				kind: "MONTHLY",
+				target: { kind: "MONTHLY", amount: "50000", cadence: "WEEK" },
+			});
+		}
+		const calls = await readsOf(full);
 		// A first look closes months and freezes values, as the phone's own does
 		// before it exports.
 		await answers(phones.server, calls);
-		before = await answers(phones.server, calls);
+		const before = await answers(phones.server, calls);
 		await phones.turnOn();
 		expect(
 			await adminDb.budgetBook.count({ where: { createdById: userId } }),
 		).toBe(0);
-		after = await answers((await phones.phone()).api, calls);
+		const after = await answers((await phones.phone()).api, calls);
 		const shared = async () =>
 			(await phones.server.sync.sharedRows()).rows.filter(
 				({ table }) => table === "User",
 			) as never;
-		without = await answers(
+		const without = await answers(
 			(await phones.phone(newDisk(), { shared })).api,
 			calls,
 		);
-	}, 300_000);
+		return { calls, before, after, without };
+	}
+
+	beforeAll(async () => {
+		styles.FLEX = await lookAt("FLEX");
+		styles.LIMITS = await lookAt("LIMITS");
+	}, 500_000);
 
 	it("asks every read the phone answers", () => {
 		const reads = listContractRoutes(contract)
 			.filter((r) => placeOf(r) === "phone" && r.method === "GET")
 			.map((r) => r.key.join("."));
-		expect([...new Set(calls.map(([route]) => route))].sort()).toEqual(
-			reads.sort(),
-		);
+		expect(seen()).toHaveLength(2);
+		for (const { calls } of seen())
+			expect([...new Set(calls.map(([route]) => route))].sort()).toEqual(
+				reads.sort(),
+			);
 	});
 
 	it("gets an answer to all but three, which refuse the same before and after", () => {
-		const refused = Object.keys(before).filter(
-			(call) =>
-				(before[call] as { refused?: string } | null)?.refused &&
-				// Asked of everything, a figure of one thing refuses.
-				!(call.startsWith("figures.read") && !call.includes("personId")),
-		);
-		expect(refused.map((call) => call.split(" ")[0])).toEqual([
-			// The seeded draft has no plan in it, the account no debt terms, and a
-			// budget is there already.
-			"budget.draftOutcome",
-			"budget.interestEstimate",
-			"budget.setupPreset",
-		]);
+		for (const { before } of seen()) {
+			const refused = Object.keys(before).filter(
+				(call) =>
+					(before[call] as { refused?: string } | null)?.refused &&
+					// Asked of everything, a figure of one thing refuses.
+					!(call.startsWith("figures.read") && !call.includes("personId")),
+			);
+			expect(refused.map((call) => call.split(" ")[0])).toEqual([
+				// The seeded draft has no plan in it, the account no debt terms, and a
+				// budget is there already.
+				"budget.draftOutcome",
+				"budget.interestEstimate",
+				"budget.setupPreset",
+			]);
+		}
 	});
 
 	it("P33: own shares count in spending and budget as they did before turning on", () => {
 		// The reads that count a shared cost, found by leaving those rows out.
-		const counting = differing(after, without);
+		const counting = seen().flatMap((s) => differing(s.after, s.without));
 		/** A route, or the figure `figures.read` was asked for. */
 		const namesOf = (some: readonly string[]) => {
 			const names = some.map((call) => {
@@ -504,23 +553,26 @@ describe("own shares after protection is turned on", () => {
 			return [...new Set(names)].sort();
 		};
 		expect(namesOf(counting)).toEqual(COUNTING);
-		expect(namesOf(Object.keys(after))).toEqual(
-			[...COUNTING, ...OWN_ROWS_ALONE, ...NOT_SEEN_HERE].sort(),
+		expect(namesOf(seen().flatMap((s) => Object.keys(s.after)))).toEqual(
+			[...COUNTING, ...OWN_ROWS_ALONE, ...SUGGESTIONS].sort(),
 		);
-		const changed = differing(before, after).filter((call) =>
-			counting.includes(call),
-		);
-		expect(
-			Object.fromEntries(changed.map((c) => [c, [before[c], after[c]]])),
-		).toEqual({});
+		for (const { before, after } of seen()) {
+			const changed = differing(before, after).filter((call) =>
+				counting.includes(call),
+			);
+			expect(
+				Object.fromEntries(changed.map((c) => [c, [before[c], after[c]]])),
+			).toEqual({});
+		}
 	});
 
 	it("leaves every other read as it was too", () => {
-		expect(
-			Object.fromEntries(
-				differing(before, after).map((c) => [c, [before[c], after[c]]]),
-			),
-		).toEqual({});
+		for (const { before, after } of seen())
+			expect(
+				Object.fromEntries(
+					differing(before, after).map((c) => [c, [before[c], after[c]]]),
+				),
+			).toEqual({});
 	});
 });
 
