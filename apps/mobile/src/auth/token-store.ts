@@ -9,6 +9,7 @@ import { secureStore } from "@/lib/secure-store";
 export interface TokenStore {
 	get(): Promise<string | null>;
 	set(token: string): Promise<void>;
+	/** Rejects when the token is still there. */
 	clear(): Promise<void>;
 }
 
@@ -21,6 +22,6 @@ export function createTokenStore(baseUrl: string): TokenStore {
 	return {
 		get: () => secureStore.getItemAsync(key).catch(() => null),
 		set: (token) => secureStore.setItemAsync(key, token),
-		clear: () => secureStore.deleteItemAsync(key).catch(() => undefined),
+		clear: () => secureStore.deleteItemAsync(key),
 	};
 }

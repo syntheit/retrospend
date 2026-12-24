@@ -39,4 +39,6 @@ export const screenChoices = device.choices;
 
 export const forgetPlainStore = device.forgetPlain;
 
-export const resetBrokenStore = device.resetBroken;
+export const checkStore = device.check;
+
+export const wipeStore = device.wipe;

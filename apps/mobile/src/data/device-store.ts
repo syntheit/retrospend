@@ -1,6 +1,7 @@
 import { failureKind, type SqlDriver } from "./engine-db/driver";
 import {
 	closeQuietly,
+	holdsCiphertext,
 	type OpenDeps,
 	openKeyed,
 	WAIT_FOR_LOCK,
@@ -9,6 +10,7 @@ import { readKey } from "./engine-db/secrets";
 import {
 	FIRST_RUN_KEY,
 	type KeyValueStore,
+	SIGNING_OUT,
 	StoreNotReady,
 	ValueDamaged,
 } from "./store";
@@ -66,8 +68,11 @@ type Entry = { key: string; value: string };
 const PLAIN = 1;
 const COPIED = 2;
 const PLAIN_GONE = 3;
+// The lock file's, while everything here is to be wiped. It has no key, so it
+// can be written and read when the keystore or the other files cannot.
+const WIPING = 1;
 
-const moved = (db: SqlDriver) =>
+const version = (db: SqlDriver) =>
 	db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version;
 
 /** `key`: the durable file or an entry of the plain one was lost. `value`: a durable value sits on a damaged page. */
@@ -192,8 +197,25 @@ function removePlain(deps: OpenDeps): boolean {
 
 /** Removes the plain file if the copy still waits for that. When it cannot, the next start tries again. */
 function finishMove(deps: OpenDeps, db: SqlDriver): void {
-	if (moved(db) === COPIED && removePlain(deps))
+	if (version(db) === COPIED && removePlain(deps))
 		db.exec(`PRAGMA user_version = ${PLAIN_GONE}`);
+}
+
+/** Deletes both files, their keys and the plain file. Every step runs whatever the others did; throws when something is left. */
+async function erase(deps: OpenDeps): Promise<void> {
+	// First: a new file would be filled from it.
+	const plainGone = removePlain(deps);
+	const files = [DURABLE_FILE, CACHE_FILE];
+	for (const file of files) deps.deleteFile(file);
+	const keys = await Promise.allSettled(
+		[DURABLE_KEY, CACHE_KEY].map((name) => deps.secrets.delete(name)),
+	);
+	if (
+		!plainGone ||
+		keys.some((key) => key.status === "rejected") ||
+		files.some((file) => holdsCiphertext(deps, file))
+	)
+		throw new Error("The store was not wiped");
 }
 
 /**
@@ -207,6 +229,9 @@ function finishMove(deps: OpenDeps, db: SqlDriver): void {
  * are copied from it once more: they are as old as the first copy, a write the
  * server has since taken is sent again under its own key, and the loss of what
  * came after is reported.
+ *
+ * A wipe that was asked for is done here, before anything is read: until it is
+ * complete nothing opens.
  */
 export async function openDurable(
 	deps: OpenDeps,
@@ -216,19 +241,30 @@ export async function openDurable(
 		openFile(deps, host, DURABLE_FILE, DURABLE_KEY, PLAIN_FILE, () =>
 			host.report("key"),
 		);
-	if ((await readKey(deps.secrets, DURABLE_KEY)) !== null) {
-		const db = await open();
-		if (moved(db) === PLAIN_GONE) return db;
-		closeQuietly(db);
-	}
 	const lock = deps.openFile(LOCK_FILE);
 	try {
 		lock.exec(WAIT_FOR_LOCK);
+		if (
+			version(lock) !== WIPING &&
+			(await readKey(deps.secrets, DURABLE_KEY)) !== null
+		) {
+			const db = await open();
+			if (version(db) === PLAIN_GONE) return db;
+			closeQuietly(db);
+		}
 		lock.exec("BEGIN IMMEDIATE");
+		const wiping = version(lock) === WIPING;
+		if (wiping) await erase(deps);
 		const db = await open();
 		try {
-			if (moved(db) === 0) await copyPlain(deps, db, host);
+			if (version(db) === 0) await copyPlain(deps, db, host);
 			else if (!copiedHere(db, host)) finishMove(deps, db);
+			if (wiping) {
+				// The next start is no reinstall, and has the rest of a sign-out to finish.
+				db.run(WRITE, [FIRST_RUN_KEY, SIGNING_OUT]);
+				lock.exec("PRAGMA user_version = 0");
+				lock.exec("COMMIT");
+			}
 			return db;
 		} catch (error) {
 			closeQuietly(db);
@@ -319,12 +355,6 @@ function createQueue(
 	return { run, closed };
 }
 
-/** Whether a call failed because the file itself no longer works, and not for a reason that may pass. */
-const isBroken = (error: unknown): boolean =>
-	error instanceof ValueDamaged ||
-	(error instanceof StoreNotReady &&
-		["notadb", "corrupt"].includes(failureKind(error.cause)));
-
 export interface DeviceStore {
 	/** A prefix given to `keys` names keys of one file (FILE_OF). */
 	store: KeyValueStore;
@@ -342,12 +372,15 @@ export interface DeviceStore {
 	};
 	/** Sign-out: what the plain file still holds is the person's who left, and is never copied again. */
 	forgetPlain(): Promise<void>;
+	/** Rejects when the durable file cannot be opened, or takes no new row. */
+	check(): Promise<void>;
 	/**
-	 * Makes the durable file again, empty, when it no longer works; one that
-	 * does is left as it is. Only for the person who was told that unsent
-	 * changes are dropped and signs out all the same.
+	 * Deletes both files and their keys, whatever state they are in, and starts
+	 * empty. Only for the person who was told that unsent changes are dropped and
+	 * signs out all the same. When it rejects something is left, and nothing opens
+	 * before a later try has finished it.
 	 */
-	resetBroken(): Promise<void>;
+	wipe(): Promise<void>;
 }
 
 export function createDeviceStore(
@@ -357,7 +390,7 @@ export function createDeviceStore(
 	const { run: durable, closed } = createQueue(deps, () =>
 		openDurable(deps, host),
 	);
-	const { run: cache } = createQueue(
+	const { run: cache, closed: cacheClosed } = createQueue(
 		deps,
 		async () => {
 			// The first start makes both files there, and fills this one.
@@ -439,6 +472,14 @@ export function createDeviceStore(
 				.filter((key) => key.startsWith(prefix))
 				.sort(),
 	};
+	// A list alone comes from the key index, and says nothing of the rows.
+	const check = () =>
+		durable(async (db) => {
+			await db.allAsync(KEYS);
+			await db.runAsync(WRITE, [PROBE, ""]);
+			await db.allAsync(READ, [PROBE]);
+			await db.runAsync(REMOVE, [PROBE]);
+		});
 	const now = () => {
 		if (!chosen) throw new StoreNotReady("The store is not open yet");
 		return chosen;
@@ -464,28 +505,28 @@ export function createDeviceStore(
 			durable(async (db) => {
 				finishMove(deps, db);
 			}),
-		async resetBroken() {
-			// A list alone comes from the key index, and says nothing of the rows.
-			const probe = () =>
-				durable(async (db) => {
-					await db.allAsync(KEYS);
-					await db.runAsync(WRITE, [PROBE, ""]);
-					await db.allAsync(READ, [PROBE]);
-					await db.runAsync(REMOVE, [PROBE]);
-				});
-			try {
-				await probe();
-			} catch (error) {
-				if (!isBroken(error)) throw error;
-				await closed(async () => {
-					// First: the new file would be filled from it.
-					removePlain(deps);
-					deps.deleteFile(DURABLE_FILE);
-				});
-				// Without it the next start takes the phone for a reinstall and drops the saved server.
-				await store.set(FIRST_RUN_KEY, new Date().toISOString());
-				await probe();
-			}
+		check,
+		async wipe() {
+			await cacheClosed(() =>
+				closed(async () => {
+					chosen?.clear();
+					// A new one: a damaged lock file must not keep this from ever working.
+					deps.deleteFile(LOCK_FILE);
+					try {
+						const lock = deps.openFile(LOCK_FILE);
+						try {
+							lock.exec(`PRAGMA user_version = ${WIPING}`);
+						} finally {
+							closeQuietly(lock);
+						}
+					} catch {
+						// A full disk takes no note, and deleting is what frees it.
+						await erase(deps);
+					}
+				}),
+			);
+			// Opening it is what wipes.
+			await check();
 		},
 	};
 }

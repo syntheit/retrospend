@@ -24,12 +24,7 @@ import {
 import { useEngineSweep } from "@/data/engine-db/useEngineSweep";
 import { createOutbox, type Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
-import {
-	createSqliteStore,
-	forgetPlainStore,
-	resetBrokenStore,
-	screenChoices,
-} from "@/data/sqlite-store";
+import { createSqliteStore, screenChoices } from "@/data/sqlite-store";
 import { StoreNotReady } from "@/data/store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
@@ -43,8 +38,9 @@ import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
-import { clearStaleTokenOnFirstRun } from "./first-run";
+import { clearStaleSession, startFresh } from "./first-run";
 import { endSession, type FetchMe, ME_CACHE, openSession } from "./restore";
+import { clearSignedOut } from "./sign-out";
 import { createTokenStore } from "./token-store";
 
 export type SessionState =
@@ -75,8 +71,12 @@ interface SessionValue {
 	refreshMe(): Promise<void>;
 	/** While the state is `notReady`: tries the store again now. */
 	retryStore(): void;
-	/** `discardUnsynced` drops the outbox, and a store that no longer works with it; the screen asks first. */
-	signOut(options?: { discardUnsynced?: boolean }): Promise<void>;
+	/**
+	 * `discardUnsynced` drops the outbox, and a store that no longer works with
+	 * it; the screen asks first. False when something could not be removed from
+	 * the phone: the next start finishes it.
+	 */
+	signOut(options?: { discardUnsynced?: boolean }): Promise<boolean>;
 	/** Null until a server is connected. */
 	api: RetrospendClient | null;
 	/** The connected server's address; null until one is connected. */
@@ -93,6 +93,15 @@ const CACHE_BINDING = {
 	build: appBuild().build,
 	sticky: STICKY_CACHE_NAMES,
 };
+
+/** The local store of one account. */
+function localOf(baseUrl: string, meId: string): Local {
+	const scope = accountScope(baseUrl, meId);
+	return {
+		cache: createReadCache(store, scope, undefined, CACHE_BINDING),
+		outbox: createOutbox(store, scope),
+	};
+}
 
 /** Push for the account that is signed in, for the steps that end its session. */
 function pushOf(
@@ -115,7 +124,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
 	const [state, setState] = useState<SessionState>({ status: "loading" });
 	const [storeTry, setStoreTry] = useState(0);
-	const retryStore = useCallback(() => setStoreTry((n) => n + 1), []);
+	const leaving = useRef(false);
+	const retryStore = useCallback(() => {
+		// A sign-out under way is the last word: nothing opens the session again.
+		if (!leaving.current) setStoreTry((n) => n + 1);
+	}, []);
 
 	const tokens = useMemo(
 		() => (baseUrl ? createTokenStore(baseUrl) : null),
@@ -137,14 +150,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// The device engine's files of anyone else go at the start, sign-in, sign-out
 	// and session expiry, whether or not this build runs the engine.
 	useEngineSweep(baseUrl, state.status, meId);
-	const local = useMemo<Local | null>(() => {
-		if (!baseUrl || !meId) return null;
-		const scope = accountScope(baseUrl, meId);
-		return {
-			cache: createReadCache(store, scope, undefined, CACHE_BINDING),
-			outbox: createOutbox(store, scope),
-		};
-	}, [baseUrl, meId]);
+	const local = useMemo<Local | null>(
+		() => (baseUrl && meId ? localOf(baseUrl, meId) : null),
+		[baseUrl, meId],
+	);
 
 	// What the 401 handler needs, as of the latest render.
 	const me = state.status === "signedIn" ? state.me : null;
@@ -233,6 +242,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [api, baseUrl]);
 	useKeyUpkeep(baseUrl, state.status, meId, api);
 
+	// Ends the opening that is under way: nothing of it is shown or written any more.
+	const stopOpening = useRef(() => {});
 	useEffect(() => {
 		// A new try, after the store was not ready, starts this over.
 		void storeTry;
@@ -245,13 +256,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 		let cancelled = false;
 		let retry: ReturnType<typeof setTimeout> | undefined;
-		clearStaleTokenOnFirstRun(store, tokens)
-			// An earlier install's keys go with its token, whatever state they are in.
-			.then((reinstalled) => (reinstalled ? keySlot.wipe(null) : undefined))
+		stopOpening.current = () => {
+			cancelled = true;
+			clearTimeout(retry);
+		};
+		clearStaleSession(store, async () => {
+			await tokens.clear();
+			// Whatever state they are in.
+			await keySlot.wipe(null);
+		})
 			.then(() =>
 				openSession({
 					tokens,
-					fetchMe,
+					fetchMe: async () => {
+						const answer = await fetchMe();
+						return cancelled ? { ok: false, reason: "offline" } : answer;
+					},
 					profileCache,
 					ended: forgetEnded,
 				}),
@@ -281,10 +301,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				// An unreadable keystore means signing in again.
 				setState({ status: "signedOut", expired: false });
 			});
-		return () => {
-			cancelled = true;
-			clearTimeout(retry);
-		};
+		return stopOpening.current;
 	}, [
 		connection.status,
 		baseUrl,
@@ -303,9 +320,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			try {
 				const me = await fetchMe();
 				if (!me.ok) {
-					await tokens?.clear();
+					await tokens?.clear().catch(() => undefined);
 					return { status: "error", reason: "network" } as const;
 				}
+				await startFresh(store);
 				await profileCache?.write(ME_CACHE.name, ME_CACHE.schema, me.me);
 				// Before the app opens, so a protected account never sees the unlock
 				// screen right after typing its password.
@@ -370,6 +388,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				return (await local?.outbox.all())?.length ?? 0;
 			},
 			async signOut(options) {
+				leaving.current = true;
+				stopOpening.current();
+				// As of now: the store may have opened since the screen asked.
+				const { baseUrl, me, local, tokens, profileCache, authApi } =
+					latest.current;
 				// First: removing the device needs the session this ends.
 				await pushOf(baseUrl, me, api)
 					?.disable()
@@ -380,26 +403,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				// What the app recorded belongs to the person who was using it. First,
 				// so what fails below is still there to report.
 				await clearAll([getErrorLog().clear()]);
-				// The session is gone: whatever fails to clear, the sign-out finishes.
-				if (options?.discardUnsynced) {
-					await clearAll([resetBrokenStore()]);
-					await clearAll([local?.outbox.clear()]);
+				const left = () => {
+					leaving.current = false;
+					setState({ status: "signedOut", expired: false });
+				};
+				if (!baseUrl || !tokens || !profileCache || !authApi) {
+					left();
+					return true;
 				}
-				await clearAll([
-					// Also when the profile never loaded: no push state outlives it.
-					baseUrl ? forgetServerPush(store, baseUrl, me?.id ?? null) : null,
-					tokens?.clear(),
-					profileCache?.clear(),
-					local?.cache.clear(),
-					authApi?.clearLocal(),
-					// The searches, the last settle method and the People tab.
-					screenChoices.clear(),
-					// The file an earlier build kept may still hold this account's data.
-					forgetPlainStore(),
-				]);
-				setState({ status: "signedOut", expired: false });
-				// Every key goes, even one whose set the server lost: the person asked.
-				await clearAll([keySlot.wipe(null)]);
+				return clearSignedOut(
+					{
+						store,
+						baseUrl,
+						meId: me?.id ?? null,
+						// The one in use, so a write under way does not land after the clear.
+						localOf: (id) =>
+							local && id === me?.id ? local : localOf(baseUrl, id),
+						tokens,
+						profileCache,
+						authApi,
+						left,
+					},
+					options?.discardUnsynced === true,
+				);
 			},
 		}),
 		[
@@ -407,12 +433,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			api,
 			local,
 			authApi,
-			tokens,
 			finishSignIn,
 			profileCache,
 			fetchMe,
 			baseUrl,
-			me,
 			retryStore,
 		],
 	);

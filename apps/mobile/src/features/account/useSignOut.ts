@@ -13,7 +13,8 @@ export function useSignOut(afterSignOut?: () => Promise<void> | void) {
 	const tc = useTranslations("mobile.common");
 	const { signOut, unsyncedCount } = useSession();
 	const finish = async (options?: { discardUnsynced?: boolean }) => {
-		await signOut(options);
+		if (!(await signOut(options)))
+			showAlert(t("signOut"), t("signOutUnfinished"));
 		await afterSignOut?.();
 	};
 	return async () => {

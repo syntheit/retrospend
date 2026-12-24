@@ -367,7 +367,8 @@ export class KeySlot {
 
 	/**
 	 * Forgets the keys now, whatever they are, and the stored copy as soon as the
-	 * steps before it are done. With no account: nobody is signed in any more.
+	 * steps before it are done; rejects when that copy is still there. With no
+	 * account: nobody is signed in any more.
 	 */
 	wipe(id: string | null): Promise<void> {
 		if (id === null) this.signedInAs = null;
@@ -380,7 +381,7 @@ export class KeySlot {
 		return this.inTurn(async () => {
 			// Keys a step before this one put back go too.
 			gone();
-			await this.erase();
+			await this.deps.store.deleteItemAsync(ITEM);
 		});
 	}
 
@@ -408,7 +409,7 @@ export class KeySlot {
 		const keep = same || (await this.mayBeProtected(account));
 		// Keys adopted while the server was asked are newer than its answer.
 		if (this.held !== mine) return;
-		if (!keep) return this.wipe(mine.id);
+		if (!keep) return this.wipe(mine.id).catch(() => undefined);
 		const change = same ? null : "set";
 		if (mine.change === "keys" || mine.change === change) return;
 		mine.change = change;

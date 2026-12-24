@@ -1246,28 +1246,23 @@ describe("the key-value store (device-store.ts)", () => {
 			expect(lost).not.toHaveBeenCalled();
 		});
 
-		it("a sign-out that was told of the loss makes a file that no longer works again, and only such a file", async () => {
+		it("a wipe takes both files and their keys, whatever state they are in, and the store starts empty", async () => {
 			const phone = newPhone();
 			seedPlain();
-			const { store, resetBroken } = start(phone, false, 1001);
-			await store.set("outbox:1", "kept");
-			// It works: nothing is lost by asking.
-			await resetBroken();
-			expect(await store.get("outbox:1")).toBe("kept");
-
-			// The keystore cannot be read now, which may pass: refused, and kept.
-			const locked = start(phone, false, 1001);
-			phone.secrets.failing.get = true;
-			await expect(locked.resetBroken()).rejects.toThrow(StoreNotReady);
-			phone.secrets.failing.get = false;
-			expect(await locked.store.get("outbox:1")).toBe("kept");
-
+			const { store } = start(phone, false, 1001);
+			await store.set("outbox:1", "unsent");
+			const keys = [...phone.secrets.values.values()];
 			phone.files.set(DURABLE_FILE, "someone else's key");
 			const broken = start(phone, false, 1001);
-			await expect(broken.store.keys("outbox:")).rejects.toThrow(StoreNotReady);
-			await broken.resetBroken();
-			// Empty, also of what the plain file still held.
-			expect(await broken.store.keys("outbox:")).toEqual([]);
+			await expect(broken.check()).rejects.toThrow(StoreNotReady);
+			await broken.wipe();
+			await broken.check();
+			// Empty, also of what the plain file and the cache held.
+			for (const prefix of ["outbox:", "cache:", "ui."])
+				expect(await broken.store.keys(prefix)).toEqual([]);
+			for (const key of keys)
+				expect([...phone.secrets.values.values()]).not.toContain(key);
+			expect(lost).not.toHaveBeenCalled();
 			// The next start is no reinstall: the saved server stays.
 			const dropServer = jest.fn(async () => {});
 			await clearStaleServerOnFirstRun(start(phone).store, dropServer);
@@ -1277,8 +1272,75 @@ describe("the key-value store (device-store.ts)", () => {
 			noPlainFile();
 		});
 
+		it.each<[string, (phone: Phone) => () => void]>([
+			[
+				"the keystore deletes nothing",
+				({ secrets }) => {
+					secrets.failing.delete = true;
+					return () => {
+						secrets.failing.delete = false;
+					};
+				},
+			],
+			[
+				"no file can be deleted",
+				(phone) => {
+					const { deleteFile } = phone.deps;
+					phone.deps.deleteFile = () => false;
+					return () => {
+						phone.deps.deleteFile = deleteFile;
+					};
+				},
+			],
+		])(
+			"a wipe that %s is said, holds the store shut and is finished by the next start",
+			async (_why, fail) => {
+				const phone = newPhone();
+				const { store, wipe } = start(phone);
+				await store.set("outbox:1", "unsent");
+				const mend = fail(phone);
+				await expect(wipe()).rejects.toThrow(StoreNotReady);
+				await expect(store.get("outbox:1")).rejects.toThrow(StoreNotReady);
+				await expect(start(phone).store.keys("outbox:")).rejects.toThrow(
+					StoreNotReady,
+				);
+				mend();
+				expect(await contents(phone)).toEqual({
+					"app:first-run": "signing-out",
+				});
+			},
+		);
+
+		it("a wipe on a disk too full to take the note deletes all the same", async () => {
+			const phone = newPhone();
+			await start(phone).store.set("outbox:1", "unsent");
+			let full = true;
+			const { wipe, store } = start(
+				patched(phone, "retrospend-store-lock.db", (driver) => ({
+					exec: (sql) => {
+						if (full && sql === "PRAGMA user_version = 1")
+							throw Object.assign(new Error("full"), { errcode: 13 });
+						driver.exec(sql);
+					},
+				})),
+			);
+			await wipe();
+			full = false;
+			expect(await store.keys("outbox:")).toEqual([]);
+		});
+
+		it("a wipe gets past a lock file that is damaged", async () => {
+			const phone = newPhone();
+			await start(phone).store.set("outbox:1", "unsent");
+			phone.files.set("retrospend-store-lock.db", "damaged");
+			const { wipe, store } = start(phone);
+			await expect(store.keys("outbox:")).rejects.toThrow(StoreNotReady);
+			await wipe();
+			expect(await store.keys("outbox:")).toEqual([]);
+		});
+
 		// The key index still lists everything when the rows' own pages are gone.
-		it("the same for a file that lists its keys but takes no new row", async () => {
+		it("a file that lists its keys but takes no new row does not pass the check", async () => {
 			const phone = newPhone();
 			const { store } = start(phone);
 			await store.set("outbox:1", "kept");
@@ -1306,7 +1368,8 @@ describe("the key-value store (device-store.ts)", () => {
 			};
 			const broken = start(damaged);
 			expect(await broken.store.keys("outbox:")).toEqual(["outbox:1"]);
-			await broken.resetBroken();
+			await expect(broken.check()).rejects.toThrow(ValueDamaged);
+			await broken.wipe();
 			expect(await broken.store.keys("outbox:")).toEqual([]);
 			expect(await broken.store.keys("app:")).toEqual(["app:first-run"]);
 		});

@@ -436,6 +436,7 @@
 		"open": "Compte",
 		"signOut": "Se déconnecter",
 		"signOutDiscard": "Se déconnecter et supprimer",
+		"signOutUnfinished": "Certaines données restent sur ce téléphone jusqu’à ce que tu rouvres l’app.",
 		"unsyncedUnknown": "Impossible de lire les modifications de ce téléphone. La déconnexion peut faire perdre des modifications non synchronisées.",
 		"unsynced": "{count, plural, one {# modification non synchronisée. La déconnexion la supprime.} other {# modifications non synchronisées. La déconnexion les supprime.}}",
 		"settings": "Réglages",

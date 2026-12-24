@@ -436,6 +436,7 @@
 		"open": "Conta",
 		"signOut": "Sair",
 		"signOutDiscard": "Sair e descartar",
+		"signOutUnfinished": "Alguns dados ficam neste celular até você abrir o app de novo.",
 		"unsyncedUnknown": "Não é possível ler as alterações deste celular. Ao sair, alterações não sincronizadas podem se perder.",
 		"unsynced": "{count, plural, one {# alteração não sincronizada. Ao sair, ela será descartada.} other {# alterações não sincronizadas. Ao sair, elas serão descartadas.}}",
 		"settings": "Ajustes",

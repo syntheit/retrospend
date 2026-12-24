@@ -436,6 +436,7 @@
 		"open": "Cuenta",
 		"signOut": "Cerrar sesión",
 		"signOutDiscard": "Cerrar sesión y descartar",
+		"signOutUnfinished": "Algunos datos siguen en este teléfono hasta que vuelvas a abrir la app.",
 		"unsyncedUnknown": "No se pueden leer los cambios de este teléfono. Al cerrar sesión pueden perderse cambios sin sincronizar.",
 		"unsynced": "{count, plural, one {# cambio sin sincronizar. Al cerrar sesión se descarta.} other {# cambios sin sincronizar. Al cerrar sesión se descartan.}}",
 		"settings": "Ajustes",

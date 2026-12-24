@@ -74,7 +74,7 @@ function unlock(driver: SqlDriver, key: string): "ready" | "no-cipher" {
 }
 
 /** Whether the file can be read right now and holds something no plain connection opens. */
-function holdsCiphertext(deps: OpenDeps, file: string): boolean {
+export function holdsCiphertext(deps: OpenDeps, file: string): boolean {
 	const driver = deps.openFile(file);
 	try {
 		driver.all("SELECT count(*) FROM sqlite_master");

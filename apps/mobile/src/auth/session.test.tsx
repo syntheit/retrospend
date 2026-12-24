@@ -21,7 +21,8 @@ const mockStore = createMemoryStore();
 const mockClearChoices = jest.fn(async () => {});
 const mockForgetPlain = jest.fn(async () => {});
 const mockForgetPush = jest.fn(async () => {});
-const mockResetBroken = jest.fn(async () => {});
+const mockWipe = jest.fn(async () => {});
+const mockCheck = jest.fn(async () => {});
 const mockRecord = jest.fn(async (_kind: string, _error: unknown) => {});
 const mockKeystore = new Map<string, string>();
 let mockConnection: { status: string; baseUrl?: string } = {
@@ -40,10 +41,12 @@ jest.mock("@/data/sqlite-store", () => ({
 		set: (k: string, v: string) => mockStore.set(k, v),
 		delete: (k: string) => mockStore.delete(k),
 		keys: (p: string) => mockStore.keys(p),
+		commit: (e: [string, string | null][]) => mockStore.commit(e),
 	}),
 	screenChoices: { clear: () => mockClearChoices() },
 	forgetPlainStore: () => mockForgetPlain(),
-	resetBrokenStore: () => mockResetBroken(),
+	checkStore: () => mockCheck(),
+	wipeStore: () => mockWipe(),
 }));
 jest.mock("@/lib/secure-store", () => ({
 	secureStore: {
@@ -153,7 +156,7 @@ beforeEach(() => {
 	mockSweep.mockClear();
 	mockClearChoices.mockClear();
 	mockForgetPlain.mockClear();
-	mockResetBroken.mockClear();
+	mockWipe.mockClear();
 	mockRecord.mockClear();
 });
 afterEach(() => {
@@ -610,13 +613,17 @@ describe("a sign-out in which something cannot be cleared", () => {
 		]);
 	});
 
-	it("makes a broken store again only when the person said to drop what waits", async () => {
-		await coldStart({ token: true, cached: true });
-		await act(async () => live.signOut());
-		expect(mockResetBroken).not.toHaveBeenCalled();
-		await coldStart({ token: true, cached: true });
-		await act(async () => live.signOut({ discardUnsynced: true }));
-		expect(mockResetBroken).toHaveBeenCalledTimes(1);
+	it("wipes the store only when it does not work and the person said to drop what waits", async () => {
+		const leave = async (options?: { discardUnsynced: boolean }) => {
+			await coldStart({ token: true, cached: true });
+			await act(async () => live.signOut(options));
+			return mockWipe.mock.calls.length;
+		};
+		expect(await leave({ discardUnsynced: true })).toBe(0);
+		mockCheck.mockRejectedValue(new StoreNotReady("locked"));
+		expect(await leave()).toBe(0);
+		expect(await leave({ discardUnsynced: true })).toBe(1);
+		mockCheck.mockReset();
 	});
 
 	it("a session the server ended still loses its token and profile, and the failure is reported", async () => {

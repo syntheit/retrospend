@@ -73,7 +73,7 @@ function freshWorld() {
 		toast: { show: jest.fn(), dismiss: jest.fn() },
 		/** `useSession().state.status`. */
 		status: "signedIn" as "signedIn" | "signedOut",
-		signOut: jest.fn(async () => undefined),
+		signOut: jest.fn(async () => true),
 		/** What `unsyncedCount()` answers; null makes it fail, as an outbox that cannot be read does. */
 		unsynced: 0 as number | null,
 		/** Client ids: a counter by default; a test may fix one. */

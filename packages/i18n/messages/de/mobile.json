@@ -436,6 +436,7 @@
 		"open": "Konto",
 		"signOut": "Abmelden",
 		"signOutDiscard": "Abmelden und verwerfen",
+		"signOutUnfinished": "Einige Daten bleiben auf diesem Telefon, bis du die App wieder öffnest.",
 		"unsyncedUnknown": "Änderungen auf diesem Telefon können nicht gelesen werden. Beim Abmelden können nicht synchronisierte Änderungen verloren gehen.",
 		"unsynced": "{count, plural, one {# Änderung ist noch nicht synchronisiert. Beim Abmelden wird sie verworfen.} other {# Änderungen sind noch nicht synchronisiert. Beim Abmelden werden sie verworfen.}}",
 		"settings": "Einstellungen",
