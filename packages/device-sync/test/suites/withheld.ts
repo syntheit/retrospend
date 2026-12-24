@@ -214,44 +214,56 @@ export function withheldSuite(newWorld: NewWorld) {
 	});
 
 	it("an upload stored after a restore, with its answer lost, is settled by the head that names it", async () => {
-		const w = await newWorld();
-		const [a] = await w.phones(1);
-		const backup = await w.pulled();
-		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
-		const first: Records[] = [];
-		for (const title of ["One", "Two", "Three"]) {
-			first.push((await w.pulled()).filter((r) => r.id === account));
-			await made(a, w, title);
+		for (const decide of ["retry", "discard"] as const) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
+			const first: Records[] = [];
+			for (const title of ["One", "Two", "Three"]) {
+				first.push((await w.pulled()).filter((r) => r.id === account));
+				await made(a, w, title);
+				await a.sync();
+			}
+			const [, before] = first;
+			await w.restore(backup);
 			await a.sync();
+			await made(a, w, "Taxi");
+			a.faults.writes = async (batch) => {
+				a.faults.writes = undefined;
+				await w.vault.writes(batch);
+				throw new Error("the connection dropped");
+			};
+			await a.sync();
+			expect(await cash(w, a)).toBe("900");
+			// The first three are set aside, and this one is made on what is left.
+			expect(await kinds(a)).toEqual(["set_aside", "set_aside", "set_aside"]);
+			// The same version from before the restore is not what this phone uploaded.
+			a.faults.changes = giving(w, (all) =>
+				all.flatMap((r) => (r.id === account ? (before ?? []) : [r])),
+			);
+			expect(await a.sync()).toMatchObject({ sent: 1 });
+			// It opens, so it is one the server had: nothing to give up or put back.
+			expect((await a.issues()).find((i) => i.id === account)).toMatchObject({
+				kind: "altered",
+				discarding: "takes_servers",
+			});
+			if (decide === "discard") {
+				await a.store.discard(account);
+				await a.sync();
+				expect((await a.issues()).some((i) => i.id === account)).toBe(false);
+				continue;
+			}
+			a.faults.changes = undefined;
+			ok(await a.store.retry(account));
+			await a.sync();
+			expect(await cash(w, a)).toBe("900");
+			expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual(
+				[],
+			);
+			await a.restart();
+			expect(await cash(w, a)).toBe("900");
 		}
-		const [, before] = first;
-		await w.restore(backup);
-		await a.sync();
-		await made(a, w, "Taxi");
-		a.faults.writes = async (batch) => {
-			a.faults.writes = undefined;
-			await w.vault.writes(batch);
-			throw new Error("the connection dropped");
-		};
-		await a.sync();
-		expect(await cash(w, a)).toBe("900");
-		// The first three are set aside, and this one is made on what is left.
-		expect(await kinds(a)).toEqual(["set_aside", "set_aside", "set_aside"]);
-		// The same version from before the restore is not what this phone uploaded.
-		a.faults.changes = giving(w, (all) =>
-			all.flatMap((r) => (r.id === account ? (before ?? []) : [r])),
-		);
-		expect(await a.sync()).toMatchObject({ sent: 1 });
-		expect((await a.issues()).find((i) => i.id === account)?.kind).toBe(
-			"altered",
-		);
-		a.faults.changes = undefined;
-		ok(await a.store.retry(account));
-		await a.sync();
-		expect(await cash(w, a)).toBe("900");
-		expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual([]);
-		await a.restart();
-		expect(await cash(w, a)).toBe("900");
 	});
 
 	it("a cleared cache and a feed without the head show no empty account and refuse nothing", async () => {

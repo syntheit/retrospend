@@ -5,6 +5,7 @@
  */
 import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
 import { expect, it } from "vitest";
+import { pullPages } from "../../src/pull";
 import { headId, recordId, sealWrite } from "../../src/records";
 import type { Issue } from "../../src/types";
 import { balanceOf, books, spend, titles } from "../ledger";
@@ -474,6 +475,57 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.store.discard(lunchIn(w));
 		await agree(w, a);
 		expect(await titles(a)).toEqual(["Lunch"]);
+	});
+
+	it("nothing is written over a damaged record whose version is below the one this phone has", async () => {
+		for (const key of [false, true]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			await rename(w, a, "Dinner");
+			await a.sync();
+			const red = recordId(p, w.keys, "Category", w.id.red);
+			const hurt = (text: string) => {
+				const bytes = Buffer.from(text, "base64url");
+				const at = key ? 2 : bytes.length - 1;
+				bytes[at] = 255 - (bytes[at] as number);
+				return bytes.toString("base64url");
+			};
+			const { changes } = w.vault;
+			a.faults.changes = async () => {
+				const page = await pullPages(
+					{ vault: { ...w.vault, changes } },
+					undefined,
+				);
+				return {
+					records: page.wires.map((r) =>
+						r.id === lunchIn(w) || r.id === red
+							? {
+									...r,
+									version: 1,
+									ciphertext: hurt(r.ciphertext as string),
+								}
+							: r,
+					),
+					cursor: page.cursor,
+					hasMore: false,
+				};
+			};
+			const written: string[] = [];
+			a.faults.writes = async (batch) => {
+				written.push(...batch.writes.map((x) => x.id));
+				return w.vault.writes(batch);
+			};
+			for (let n = 0; n < 3; n++) await a.sync();
+			expect(await about(a, lunchIn(w)), String(key)).toMatchObject({
+				discarding: "refused",
+			});
+			await expect(a.store.discard(lunchIn(w))).rejects.toMatchObject({
+				name: "DiscardRefused",
+			});
+			await a.sync();
+			expect(written).not.toContain(lunchIn(w));
+			expect(await titleOf(a, w.id.lunch)).toBe("Dinner");
+		}
 	});
 
 	// ── Money ───────────────────────────────────────────────────────────────
