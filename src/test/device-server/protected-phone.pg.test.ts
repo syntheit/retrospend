@@ -92,6 +92,19 @@ function keysOf(): Keys {
 
 const newDisk = () => ({ actions: memoryStore(), cache: memoryStore() });
 
+/** The feed holds a write back while an older transaction is open anywhere on the server, another run's too. */
+const feedCaughtUp = () =>
+	vi.waitFor(
+		async () => {
+			const [row] = await adminDb.$queryRaw<{ held: bigint }[]>`
+				SELECT count(*) AS held FROM "vault_record"
+				WHERE "userId" = ${userId}
+				  AND "txid" >= pg_snapshot_xmin(pg_current_snapshot())`;
+			expect(Number(row?.held)).toBe(0);
+		},
+		{ timeout: 20_000, interval: 50 },
+	);
+
 /** A phone, opened on what its disk holds and synced. */
 async function phone(disk = newDisk()) {
 	const device = loadHere(code);
@@ -124,6 +137,7 @@ async function phone(disk = newDisk()) {
 	};
 	if (!(await adminDb.vaultRecord.count({ where: { userId } })))
 		await uploadAll(host, []);
+	await feedCaughtUp();
 	const store = await openProtectedStore(host);
 	const client: RetrospendClient = protectedClient(api, store, {
 		key: () => randomUUID(),
@@ -329,12 +343,12 @@ describe("a protected account on two phones", () => {
 		const foodId = JSON.stringify(await month()).match(
 			/"id":"([^"]+)"[^{}]*"name":"Secret food"/,
 		)?.[1];
-		expect([categoryId, foodId]).not.toContain(undefined);
+		if (!categoryId || !foodId) throw new Error("The first test makes these");
 		await api.budget.updateEnvelope({
 			id: randomUUID(),
 			envelopeId: foodId,
 			categoryIds: [categoryId],
-		} as never);
+		});
 		const spent = async () => (await api.figures.glance()).spent.value?.minor;
 		const before = (await spent()) ?? 0;
 
@@ -356,7 +370,8 @@ describe("a protected account on two phones", () => {
 		const listed = await api.expenses.list({ limit: 50 });
 		expect(listed.items.find((i) => i.entityId === dinner.id)).toMatchObject({
 			category: { name: "Secret bakery" },
-			amount: { minor: 150_000, currency: "ARS" },
+			amount: { minor: 300_000, currency: "ARS" },
+			share: { minor: 150_000, currency: "ARS" },
 		});
 		expect(foodSpent(await month(), foodId)).toBe(150_000 + 175_000);
 
@@ -385,7 +400,7 @@ describe("a protected account on two phones", () => {
 		await one.sync();
 		await api.budget.setShareCategory({
 			transactionId: taxi.id,
-			categoryId: categoryId ?? null,
+			categoryId,
 		});
 		expect(foodSpent(await month(), foodId)).toBe(150_000 + 175_000 + 50_000);
 
@@ -395,12 +410,15 @@ describe("a protected account on two phones", () => {
 		await expect(
 			api.budget.forgive({
 				id: paymentId,
-				participant: { participantType: "user", participantId: bob },
+				participant: him,
 				currency: "ARS",
 				amount: "200",
 				envelopeId: foodId,
-			} as never),
-		).rejects.toThrow();
+			}),
+		).rejects.toThrow("Network request failed");
+		expect(
+			await adminDb.settlement.count({ where: { paymentGroupId: paymentId } }),
+		).toBeGreaterThan(0);
 		const again = await phone(one.disk);
 		await vi.waitFor(async () =>
 			expect(foodSpent(await month(again.api), foodId)).toBe(
