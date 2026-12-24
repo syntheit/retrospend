@@ -3,6 +3,7 @@
  * (their own process, with DATABASE_URL alone), skip a protected account.
  */
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { REPO_ROOT } from "~/test/uiRules/paths";
@@ -44,6 +45,8 @@ async function account(state: "OFF" | "ON") {
 	});
 	const asset = await fixtureDb.assetAccount.create({
 		data: {
+			// The script prints the first 8 characters; cuids made together share them.
+			id: randomUUID(),
 			userId: user.id,
 			name: "Savings",
 			type: "CASH",
