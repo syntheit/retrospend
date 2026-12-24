@@ -225,6 +225,7 @@
 		"change": "Uma alteração",
 		"record": "Um registro",
 		"refused": "Os dados mais novos recusaram esta alteração.",
+		"unconfirmed": "Não conseguimos confirmar se sua categoria ou envelope foi salvo.",
 		"overwritten": "Dois telefones mudaram isto e ficou a alteração mais recente.",
 		"unreadable": "Este telefone não consegue ler este registro.",
 		"altered": "Este registro foi alterado fora dos seus dispositivos.",

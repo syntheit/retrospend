@@ -1,10 +1,10 @@
 import type { Issue } from "@retrospend/device-server";
+import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
 	type ProtectionLifecycle,
 	ProtectionLifecycleContext,
 } from "@/protection/lifecycle-context";
 import { act, flush, mount, world } from "../../../test/harness";
-import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
 import { ISSUE_ACTIONS, type IssueKind } from "./issueKinds";
 import { SyncIssues } from "./SyncIssues";
 
@@ -103,6 +103,29 @@ it("has words for every kind, in every language and none said twice", () => {
 			if (locale !== "en") expect(words[kind]).not.toBe(english[kind]);
 		}
 	}
+});
+
+it("says a link nobody can vouch for was not confirmed, not that something refused it", async () => {
+	const lost = {
+		id: "l",
+		kind: "refused",
+		action: { ...action, input: { expense: { id: "e", categoryId: "c" } } },
+		error: { code: "answer_expired", status: 409 },
+	};
+	const only = { ...lifecycle, issues: async () => [lost] } as never;
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={only}>
+			<SyncIssues />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	await flush();
+	const json = JSON.stringify(
+		(tree as never as { toJSON(): unknown }).toJSON(),
+	);
+	expect(json).toContain(
+		"We couldn't confirm that your category or envelope was saved.",
+	);
+	expect(json).not.toContain("The newer data refused this change.");
 });
 
 it.each([

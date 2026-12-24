@@ -47,6 +47,12 @@ function nameOf(issue: Issue): string | null {
 	return typeof name === "string" && name !== "" ? name : null;
 }
 
+/** Why it is listed. A link whose shared write nobody can vouch for any more was never run, so nothing refused it. */
+const reasonOf = (issue: Issue) =>
+	issue.kind === "refused" && issue.error.code === "answer_expired"
+		? "unconfirmed"
+		: (issue.kind as IssueKind);
+
 /** One refused change or suspect record, with the actions its kind has (issueKinds.ts). */
 export function ProtectedIssue({ issue }: { issue: Issue }) {
 	const t = useTranslations("protection.issues");
@@ -77,7 +83,7 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 			<View accessible style={{ gap: space[1] }}>
 				<Text numberOfLines={1}>{name}</Text>
 				<Text tone="fg2" variant="small">
-					{t(kind)}
+					{t(reasonOf(issue))}
 				</Text>
 			</View>
 			<View style={{ flexDirection: "row", flexWrap: "wrap" }}>

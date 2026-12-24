@@ -225,6 +225,7 @@
 		"change": "A change",
 		"record": "A record",
 		"refused": "The newer data refused this change.",
+		"unconfirmed": "We couldn't confirm that your category or envelope was saved.",
 		"overwritten": "Two phones changed this, and the later change stayed.",
 		"unreadable": "This phone can't read this record.",
 		"altered": "This record was changed outside your devices.",
