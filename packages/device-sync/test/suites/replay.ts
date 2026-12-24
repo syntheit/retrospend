@@ -201,7 +201,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await row(b, w.id.lunch)).toBeUndefined();
 	});
 
-	it("two phones moving money on one account end with the right balance", async () => {
+	it("P16: Two phones moving money on one account end with the right balance", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const balances = (phone: Phone) =>
@@ -223,7 +223,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await balances(b)).toEqual(["590", "1301"]);
 	});
 
-	it("two phones moving budget money cannot break an envelope's cap", async () => {
+	it("P51: Two phones moving budget money cannot break an envelope's cap", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		ok(await a.do("budget.move", move(w, "a1", "70")));
@@ -268,7 +268,8 @@ export function replaySuite(newWorld: NewWorld) {
 		token: value.undo ?? value.redo,
 	});
 
-	it("undo and redo work before a sync, after one, and after a restart", async () => {
+	// Carries P50, whose label waits for the re-check of the review.
+	it("Undo works after a sync and after a restart, and redo and one before a sync too", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const cash = () => a.read("accounts.balance", { id: w.id.cash });

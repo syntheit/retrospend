@@ -83,7 +83,8 @@ function sharedCost(w: World) {
 }
 
 export function restoreSuite(newWorld: NewWorld) {
-	it("P19: After a server restore (410) every record the phone holds is present or listed", async () => {
+	// Carries P19, whose label waits for the re-check of the review.
+	it("After a server restore (410) every record the phone holds is present or listed", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
@@ -964,7 +965,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect((await row(fresh, w.id.cash))?.countedUnits).toBe("180");
 	});
 
-	it("P51: a kept budget move is held to what the envelope has now", async () => {
+	it("a kept budget move is held to what the envelope has now", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();

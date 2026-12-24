@@ -29,7 +29,8 @@ const dies = (work: Promise<unknown>) =>
 	});
 
 export function pushSuite(newWorld: NewWorld) {
-	it("P17: an offline phone keeps its writes through a restart and sends them once", async () => {
+	// Carries P17, whose label waits for the re-check of the review.
+	it("an offline phone keeps its writes through a restart and sends them once", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		a.faults.changes = a.faults.writes = async () => {
