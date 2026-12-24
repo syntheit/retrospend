@@ -222,37 +222,141 @@ async function readsOf({ ledger, links }: FullAccount): Promise<Call[]> {
 	];
 }
 
-/** The figures and routes that say what was spent, own shares in them. */
-const SPENDING = [
-	"spent",
-	"glance.spent",
-	"glance.spentLast",
-	"figures.glance",
-	"figures.insightsSummary",
-	"figures.insightsMonths",
-	"figures.insightsYtd",
-	"figures.insightsCashflow",
-	"insights.byMonth",
-	"insights.ytd",
-	"insights.ytdByCategory",
-	"entry.share",
-	"expenses.list",
-	"currencies.currencySpending",
-];
-/** The same for the budget. */
-const BUDGET = [
-	"budget.notPlannedYet",
-	"budget.leftToSpend",
+/**
+ * The reads and figures that count shared costs, as the search below finds
+ * them. A read of neither list fails it, and so does one that stopped counting
+ * them, on the server and the phone alike.
+ */
+const COUNTING = [
+	"accounts.netWorth",
+	"accounts.runway",
+	"accounts.summary",
+	"balance.person",
+	"budget.afford",
+	"budget.bankCheck",
+	"budget.coverSources",
 	"budget.heldForOthers",
 	"budget.holds",
-	"envelope.left",
-	"envelope.spent",
+	"budget.leftToSpend",
 	"budget.month",
 	"budget.monthSummary",
-	"budget.year",
+	"budget.notPlannedYet",
 	"budget.owed",
 	"budget.pacing",
+	"budget.planCost",
+	"budget.planFill",
+	"budget.unroutedShares",
 	"budget.verdict",
+	"budget.welcomeBackState",
+	"budget.year",
+	"currencies.currencySpending",
+	"entry.amount",
+	"entry.share",
+	"envelope.left",
+	"envelope.spent",
+	"expenses.list",
+	"expenses.row",
+	"expenses.titleSuggestions",
+	"figures.glance",
+	"figures.insightsCashflow",
+	"figures.insightsMonths",
+	"figures.insightsSummary",
+	"figures.insightsYtd",
+	"glance.spent",
+	"glance.spentLast",
+	"glance.spentLastToDate",
+	"insights.byCategory",
+	"insights.byMonth",
+	"insights.dailyAverage",
+	"insights.monthlyAverage",
+	"insights.saved",
+	"insights.spent",
+	"insights.spentPrevious",
+	"insights.ytd",
+	"insights.ytdByCategory",
+	"insights.ytdByCategoryUsd",
+	"insights.ytdLastYear",
+	"insights.ytdLastYearUsd",
+	"insights.ytdUsd",
+	"needs-you.list",
+	"netWorth",
+	"owed.owedToYou",
+	"owed.youOwe",
+	"project.member.balance",
+	"project.member.paid",
+	"project.member.received",
+	"project.member.sent",
+	"project.member.share",
+	"project.total",
+	"search.search",
+	"spent",
+];
+/** The ones of the person's own rows alone. */
+const OWN_ROWS_ALONE = [
+	"accounts.balance",
+	"accounts.defaults",
+	"accounts.export",
+	"accounts.get",
+	"accounts.list",
+	"accounts.order",
+	"budget.drafts",
+	"budget.hiddenRows",
+	"budget.history",
+	"budget.interestEstimate",
+	"budget.migration",
+	"budget.moneyIn",
+	"budget.payoffPlan",
+	"budget.payoffProjection",
+	"budget.rules",
+	"budget.totalDebt",
+	"budget.typicalIncome",
+	"categories.get",
+	"categories.list",
+	"currencies.convert",
+	"currencies.rateSeries",
+	"currencies.rateTable",
+	"entry.catalog",
+	"entry.defaultRateTypes",
+	"entry.rateOptions",
+	"expenses.duplicates",
+	"expenses.get",
+	"figures.firstDay",
+	"glance.moneyIn",
+	"insights.income",
+	"netWorthChange.closed",
+	"netWorthChange.exchange",
+	"netWorthChange.income",
+	"netWorthChange.notLogged",
+	"netWorthChange.opened",
+	"netWorthChange.revaluation",
+	"netWorthChange.spending",
+	"netWorthChange.total",
+	"notTracked",
+	"rate.dollarToday",
+	"recurring.amount",
+	"recurring.cost.in.month",
+	"recurring.cost.in.quarter",
+	"recurring.cost.in.year",
+	"recurring.cost.out.month",
+	"recurring.cost.out.quarter",
+	"recurring.cost.out.year",
+	"recurring.get",
+	"recurring.list",
+	"recurring.summary",
+	"settings.get",
+	"settings.getPage",
+	"settings.listCategoryPreferences",
+	"settings.listFavoriteRates",
+];
+/** The ones a shared cost can move, but not in this account: it takes a budget in another style or state, a draft with a plan, or a corrected expense. */
+const NOT_SEEN_HERE = [
+	"budget.draftOutcome",
+	"budget.fillFromTargets",
+	"budget.leftInLimits",
+	"budget.leftThisWeek",
+	"budget.setupPreset",
+	"correction.paid",
+	"correction.share",
 ];
 
 /** What a screen gets of each call: the answer, or the refusal's code. A cursor is signed with each side's own secret. */
@@ -320,12 +424,24 @@ describe("own shares after protection is turned on", () => {
 			description: "Taxi",
 			paidBy: his as never,
 		});
-		// One he paid that is filed nowhere yet.
+		// One he paid that nobody filed: it follows my pick for his taxi.
 		await costs.create({
 			...dinner,
 			amount: "8",
 			description: "Coffee",
 			paidBy: his as never,
+		});
+		// One of somebody I owe, whose costs I never filed: it waits for my pick.
+		const carl = {
+			type: "user" as const,
+			id: (await createTestUser()).user.id,
+		};
+		await costs.create({
+			...dinner,
+			amount: "12",
+			description: "Tickets",
+			splitWith: [mine, carl] as never,
+			paidBy: carl as never,
 		});
 		await phones.server.budget.setShareCategory({
 			transactionId: taxi.id,
@@ -377,17 +493,19 @@ describe("own shares after protection is turned on", () => {
 	});
 
 	it("P33: own shares count in spending and budget as they did before turning on", () => {
-		// The reads that count a shared cost, found by leaving those rows out: one
-		// that stopped counting them would not be in this list.
+		// The reads that count a shared cost, found by leaving those rows out.
 		const counting = differing(after, without);
-		const names = new Set(
-			counting.map((call) => {
+		/** A route, or the figure `figures.read` was asked for. */
+		const namesOf = (some: readonly string[]) => {
+			const names = some.map((call) => {
 				const [route = "", input = "{}"] = call.split(/ (.*)/);
 				return (JSON.parse(input) as { ids?: string }).ids ?? route;
-			}),
-		);
-		expect([...names]).toEqual(
-			expect.arrayContaining([...SPENDING, ...BUDGET]),
+			});
+			return [...new Set(names)].sort();
+		};
+		expect(namesOf(counting)).toEqual(COUNTING);
+		expect(namesOf(Object.keys(after))).toEqual(
+			[...COUNTING, ...OWN_ROWS_ALONE, ...NOT_SEEN_HERE].sort(),
 		);
 		const changed = differing(before, after).filter((call) =>
 			counting.includes(call),
