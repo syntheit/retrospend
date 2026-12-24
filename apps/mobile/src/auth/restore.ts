@@ -19,13 +19,15 @@ export type Restored =
 	  };
 
 export type FetchMe =
-	| { ok: true; me: Me }
+	/** `token`: the one it was asked with, so whose it is. */
+	| { ok: true; me: Me; token: string }
 	| { ok: false; reason: "unauthorized" | "offline" };
 
 /** The signed-in account's profile as the phone keeps it, so it is readable offline. */
 export interface ProfilePort {
-	read(): Promise<{ me: Me; fetchedAt: string } | null>;
-	write(me: Me): Promise<void>;
+	/** Null when none is kept for whoever this token belongs to. */
+	read(token: string): Promise<{ me: Me; fetchedAt: string } | null>;
+	write(answer: { me: Me; token: string }): Promise<void>;
 }
 
 export async function restoreSession(deps: {
@@ -35,12 +37,11 @@ export async function restoreSession(deps: {
 	/** The server ended the session: drops the token and what else goes with it. */
 	ended: () => Promise<void>;
 }): Promise<Restored> {
-	if (!(await deps.tokens.get())) {
-		return { status: "signedOut", expired: false };
-	}
+	const token = await deps.tokens.get();
+	if (!token) return { status: "signedOut", expired: false };
 	const result = await deps.fetchMe();
 	if (result.ok) {
-		await deps.profile.write(result.me);
+		await deps.profile.write(result);
 		return {
 			status: "signedIn",
 			me: result.me,
@@ -52,7 +53,7 @@ export async function restoreSession(deps: {
 		await deps.ended();
 		return { status: "signedOut", expired: true };
 	}
-	const cached = await deps.profile.read();
+	const cached = await deps.profile.read(token);
 	return {
 		status: "signedIn",
 		me: cached?.me ?? null,
@@ -84,13 +85,14 @@ export interface Opening {
 export async function openSession(
 	deps: Parameters<typeof restoreSession>[0] & { timeoutMs?: number },
 ): Promise<Opening> {
-	if (!(await deps.tokens.get())) {
+	const token = await deps.tokens.get();
+	if (!token) {
 		return {
 			first: { status: "signedOut", expired: false },
 			settled: Promise.resolve(null),
 		};
 	}
-	const cached = await deps.profile.read();
+	const cached = await deps.profile.read(token);
 	// Nobody waits on the check once the app is open; a failure is no answer.
 	const check = restoreSession(deps);
 	const later = check.catch((): Restored | null => null);

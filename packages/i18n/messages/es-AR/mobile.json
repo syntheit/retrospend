@@ -435,6 +435,7 @@
 	"account": {
 		"open": "Cuenta",
 		"signOut": "Cerrar sesión",
+		"signingOut": "Cerrando sesión",
 		"signOutDiscard": "Cerrar sesión y descartar",
 		"signOutUnfinished": "Algunos de tus datos siguen en este teléfono.",
 		"unsyncedUnknown": "Es posible que se pierdan tus cambios sin enviar en este teléfono.",
@@ -2355,7 +2356,7 @@
 			"protectionRefused": "La respuesta del servidor sobre la protección de esta cuenta parece incorrecta. No se eliminó nada.",
 			"onlyAdmin": "Sos el único administrador. Primero hacé administrador a otra persona y después vas a poder eliminar tu cuenta.",
 			"error": "No se pudo eliminar la cuenta. Revisá tu contraseña y probá de nuevo.",
-			"notKnown": "El servidor no respondió: no se sabe si tu cuenta se eliminó."
+			"notKnown": "No pudimos confirmar si tu cuenta se eliminó."
 		},
 		"numbers": {
 			"title": "Números",

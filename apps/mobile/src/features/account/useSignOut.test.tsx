@@ -22,14 +22,14 @@ async function ask(unsynced: number | null) {
 it("signs out at once with nothing waiting", async () => {
 	await ask(0);
 	expect(mockAlert).not.toHaveBeenCalled();
-	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: false });
+	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: 0 });
 });
 
 it("a count drops the changes on confirm", async () => {
 	const { text, confirm } = await ask(2);
 	expect(text).toContain("2 changes");
 	await confirm();
-	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: true });
+	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: 2 });
 });
 
 it("says this account's changes may go when they cannot be counted, and only the confirm signs out", async () => {
@@ -37,7 +37,9 @@ it("says this account's changes may go when they cannot be counted, and only the
 	expect(text).toBe("Your unsent changes on this phone may be lost.");
 	expect(world.signOut).not.toHaveBeenCalled();
 	await confirm();
-	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: true });
+	expect(world.signOut).toHaveBeenCalledWith({
+		discardUnsynced: Number.POSITIVE_INFINITY,
+	});
 });
 
 it("says so when something of the account is still on the phone", async () => {
@@ -63,6 +65,6 @@ it("a change that came after the count is asked about, and Change server waits f
 	await act(async () =>
 		buttons?.find((b) => b.style === "destructive")?.onPress?.(),
 	);
-	expect(world.signOut).toHaveBeenLastCalledWith({ discardUnsynced: true });
+	expect(world.signOut).toHaveBeenLastCalledWith({ discardUnsynced: 1 });
 	expect(after).toHaveBeenCalledTimes(1);
 });

@@ -435,6 +435,7 @@
 	"account": {
 		"open": "Conta",
 		"signOut": "Sair",
+		"signingOut": "Saindo",
 		"signOutDiscard": "Sair e descartar",
 		"signOutUnfinished": "Alguns dos seus dados ainda estão neste celular.",
 		"unsyncedUnknown": "Suas alterações não enviadas neste celular podem ser perdidas.",
@@ -2355,7 +2356,7 @@
 			"protectionRefused": "A resposta do servidor sobre a proteção desta conta parece errada. Nada foi excluído.",
 			"onlyAdmin": "Você é o único administrador. Torne outra pessoa administradora primeiro e depois você poderá excluir sua conta.",
 			"error": "Não foi possível excluir a conta. Confira sua senha e tente de novo.",
-			"notKnown": "O servidor não respondeu: não dá para saber se sua conta foi excluída."
+			"notKnown": "Não conseguimos confirmar se sua conta foi excluída."
 		},
 		"numbers": {
 			"title": "Números",

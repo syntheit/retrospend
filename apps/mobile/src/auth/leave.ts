@@ -1,11 +1,12 @@
 import { wipeEngineOf } from "@/data/engine-db/sweep";
 import { accountScope } from "@/data/scope";
 import { phoneStore } from "@/data/sqlite-store";
+import type { KeyValueStore } from "@/data/store";
 import { keySlot } from "@/protection/key-holder";
 import { stopPolling } from "@/push/background";
 import { type AuthApi, createAuthApi } from "./auth-api";
 import { clearAll } from "./clearAll";
-import { createTokenStore } from "./token-store";
+import { createTokenStore, type TokenStore } from "./token-store";
 
 // An account leaves this phone: a sign-out, a confirmed discard, and an account
 // the server deleted. All of them destroy its key (data/device-store.ts), and
@@ -29,25 +30,46 @@ async function atMost(ms: number, work: Promise<void>): Promise<void> {
 }
 
 /**
- * Takes the account off this phone. `meId` is null when nobody can say whose
- * session it is. `left` runs as soon as the data is out of reach. False when
- * something of it could not be destroyed: that is noted, and the next start
- * goes on with it.
+ * `left`: something of the account could not be destroyed; that is noted, and
+ * the next start goes on with it. `unsent`: nothing happened, there are changes
+ * to ask about first.
+ */
+export type SignedOut = "done" | "left" | "unsent";
+
+/** A session on this phone: whose it is, null when nobody can say, and what holds its secrets. */
+interface Leaving {
+	baseUrl: string;
+	meId: string | null;
+	tokens: TokenStore;
+	authApi: AuthApi;
+}
+
+/**
+ * Takes the account off this phone. `may` is asked in the very step that ends
+ * its store, so nothing can be saved between the last count and the end. `left`
+ * runs once the data is out of reach. Only then does the server hear of it, and
+ * nothing here waits for it for long or depends on its answer: it ends the
+ * session and drops this phone from Push with it.
  */
 export async function leave(
-	{ baseUrl, meId }: { baseUrl: string; meId: string | null },
-	authApi: AuthApi,
-	left: () => void = () => {},
-): Promise<boolean> {
+	{ baseUrl, meId, tokens, authApi }: Leaving,
+	may?: (durable: KeyValueStore) => Promise<boolean>,
+	left: () => unknown = () => {},
+): Promise<SignedOut> {
 	const scope = meId && accountScope(baseUrl, meId);
-	const data = await clearAll([
-		scope ? phoneStore.destroyAccount(scope) : phoneStore.leaveUnmoved(baseUrl),
-	]);
-	left();
-	// The server hears of it with the token, so before that goes.
+	let failure: unknown = null;
+	try {
+		if (scope && !(await phoneStore.destroyAccount(scope, may)))
+			return "unsent";
+		if (!scope) await phoneStore.leaveUnmoved(baseUrl);
+	} catch (error) {
+		failure = error;
+	}
+	await left();
+	if (failure) await clearAll([Promise.reject(failure)]);
 	await atMost(SERVER_MS, authApi.signOut());
 	const session = await clearAll([
-		createTokenStore(baseUrl).clear(),
+		tokens.clear(),
 		authApi.clearLocal(),
 		// Every key goes, even one whose set the server lost: the person asked.
 		keySlot.wipe(null),
@@ -58,7 +80,7 @@ export async function leave(
 		phoneStore.setSignedIn(null),
 		stopPolling(),
 	]);
-	return data && session;
+	return !failure && session ? "done" : "left";
 }
 
 /**
@@ -80,8 +102,10 @@ export async function finishLeaving(): Promise<ReadonlySet<string>> {
 			]);
 			continue;
 		}
-		const authApi = createAuthApi(baseUrl, createTokenStore(baseUrl));
-		if (!(await leave({ baseUrl, meId }, authApi))) stuck.add(baseUrl);
+		const tokens = createTokenStore(baseUrl);
+		const authApi = createAuthApi(baseUrl, tokens);
+		if ((await leave({ baseUrl, meId, tokens, authApi })) !== "done")
+			stuck.add(baseUrl);
 	}
 	await clearAll([phoneStore.sweepLeft()]);
 	return stuck;

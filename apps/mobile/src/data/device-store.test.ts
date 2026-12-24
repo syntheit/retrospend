@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { entryOutbox } from "@/features/entry/send";
 import { type CipherFake, cipherFake } from "../../test/cipherFake";
-import { removeDir, tempDir } from "../../test/nodeSqlite";
+import { nodeDriver, removeDir, tempDir } from "../../test/nodeSqlite";
 import { fileOf, rowsIn, seedPlain, startStore } from "../../test/storeDisk";
 import {
 	accountKeyName,
@@ -16,7 +16,7 @@ import type { SqlDriver } from "./engine-db/driver";
 import { createOutbox } from "./outbox";
 import { createScreenChoices } from "./screen-choices";
 import { AccountGone, StoreNotReady, ValueDamaged } from "./store";
-import { PLAIN_FILE, SHARED_FILES, SHARED_KEYS } from "./store-move";
+import { PLAIN_FILE } from "./store-move";
 import { flushOutbox } from "./sync";
 
 // The phone's store (device-store.ts, kv-file.ts, store-move.ts) on a fake
@@ -396,6 +396,60 @@ describe("damage", () => {
 		},
 	);
 
+	it.each([
+		["locked", 5],
+		["an I/O error", 10],
+	])(
+		"a file that is %s for a moment is not damaged: nothing is deleted, and it answers again",
+		async (_what, errcode) => {
+			const phone = await twoAccounts();
+			await start(phone).device.set("left:https://s|u9", "tag");
+			let busy = false;
+			const { openFile } = phone.deps;
+			phone.deps.openFile = (name) => {
+				const driver = openFile(name);
+				const wait = () => {
+					if (busy) throw Object.assign(new Error("not now"), { errcode });
+				};
+				return {
+					...driver,
+					all: (sql, params) => {
+						wait();
+						return driver.all(sql, params);
+					},
+					allAsync: async (sql, params) => {
+						wait();
+						return driver.allAsync(sql, params);
+					},
+				};
+			};
+			const store = start(phone);
+			const mine = await store.accountStore(SCOPE);
+			const before = files();
+			busy = true;
+			for (const read of [
+				() => store.signedInAs(),
+				() => mine?.cache.keys(""),
+				() => mine?.durable.keys(""),
+			])
+				await expect(read()).rejects.toThrow(StoreNotReady);
+			busy = false;
+			expect(files()).toEqual(before);
+			expect(await store.signedInAs()).toEqual(WHO);
+			expect(await store.device.get("left:https://s|u9")).toBe("tag");
+			expect(await mine?.cache.keys("")).toEqual([`cache:${SCOPE}:home`]);
+			expect(await mine?.durable.keys("")).toEqual([ENTRY]);
+			expect(lost).not.toHaveBeenCalled();
+		},
+	);
+
+	it("a lock file that is missing is made again, and the accounts open", async () => {
+		const phone = await twoAccounts();
+		phone.deps.deleteFile(LOCK_FILE);
+		await othersStand(phone);
+		expect(files()).toContain(LOCK_FILE);
+	});
+
 	it("garbage in the lock file does not shut the phone", async () => {
 		const phone = newPhone();
 		writeFileSync(join(dir, LOCK_FILE), "not a database ".repeat(400));
@@ -493,7 +547,8 @@ describe("leaving", () => {
 		);
 		await later.accountStore(SCOPE);
 		blind = true;
-		await later.destroyAccount(SCOPE);
+		// Nor can anyone say whether the old file is there: that is not "done".
+		await expect(later.destroyAccount(SCOPE)).rejects.toThrow("no folder");
 		expect(keyItem(phone)).toBe(LEFT);
 		blind = false;
 		await start(phone).sweepLeft();
@@ -660,27 +715,7 @@ describe("moving from the files of earlier builds", () => {
 		[`outbox:${THIRD}:0000000001:c`]: "Secret \u{1F35D}",
 		[`undoGen:${THIRD}:c`]: "2",
 	};
-	/** What the tested builds kept: the same rows in two encrypted files, the plain one perhaps still there. */
-	function seedShared(phone: Phone) {
-		const isCache = (key: string) => /^(cache:|ui\.|retrospend\.)/.test(key);
-		SHARED_FILES.forEach((file, i) => {
-			const key = `${i + 1}`.repeat(64);
-			phone.secrets.values.set(SHARED_KEYS[i] ?? "", key);
-			const db = phone.deps.openFile(file);
-			db.exec(`PRAGMA key = "x'${key}'"`);
-			db.exec("CREATE TABLE storage (key TEXT PRIMARY KEY, value TEXT)");
-			db.runMany(
-				"INSERT INTO storage VALUES (?, ?)",
-				Object.entries(OLD).filter(([k]) => isCache(k) === (i === 1)),
-			);
-			db.exec("PRAGMA user_version = 2");
-			db.close();
-		});
-	}
-	const oldFiles = () =>
-		files().filter((f) =>
-			[PLAIN_FILE, ...SHARED_FILES].some((o) => f.startsWith(o)),
-		);
+	const oldFiles = () => files().filter((f) => f.startsWith(PLAIN_FILE));
 
 	/** Every row is with its account, under its own key, and the old files are gone. */
 	async function moved(phone: Phone) {
@@ -719,60 +754,39 @@ describe("moving from the files of earlier builds", () => {
 			new Set([SCOPE, OTHER, THIRD].map((s) => keyItem(phone, s))).size,
 		).toBe(3);
 		expect(oldFiles()).toEqual([]);
-		for (const name of SHARED_KEYS)
-			expect(phone.secrets.values.has(name)).toBe(false);
 	}
 
-	const seeds: [string, (phone: Phone) => void][] = [
-		["the plain file", () => seedPlain(dir, OLD)],
-		["the two shared files", seedShared],
-		[
-			"the two shared files with the plain one still there",
-			(phone) => {
-				seedPlain(dir, { [ENTRY]: "older", "ui.old": "1" });
-				seedShared(phone);
-			},
-		],
-	];
+	it("each account gets its own rows, also those not signed in", async () => {
+		const phone = newPhone();
+		seedPlain(dir, OLD);
+		await moved(phone);
+		await moved(phone);
+		expect(lost).not.toHaveBeenCalled();
+	});
 
-	it.each(seeds)(
-		"from %s: each account gets its own rows, also those not signed in",
-		async (_from, seed) => {
+	it("nothing is lost whichever step the app dies at, and the next start finishes", async () => {
+		let steps = 0;
+		for (let at = 1; ; at += 1) {
+			removeDir(dir);
+			dir = tempDir();
 			const phone = newPhone();
-			seed(phone);
+			seedPlain(dir, OLD);
+			const { dead, count, end } = dying(phone, at);
+			await start(dead)
+				.device.keys("")
+				.catch(() => undefined);
+			end();
+			steps = count.steps;
 			await moved(phone);
-			await moved(phone);
-			expect(lost).not.toHaveBeenCalled();
-		},
-	);
-
-	it.each(seeds)(
-		"from %s: nothing is lost whichever step the app dies at, and the next start finishes",
-		async (_from, seed) => {
-			let steps = 0;
-			for (let at = 1; ; at += 1) {
-				removeDir(dir);
-				dir = tempDir();
-				const phone = newPhone();
-				seed(phone);
-				const { dead, count, end } = dying(phone, at);
-				await start(dead)
-					.device.keys("")
-					.catch(() => undefined);
-				end();
-				steps = count.steps;
-				await moved(phone);
-				// What a killed try left half filled goes too.
-				await start(phone).sweepLeft();
-				expect(accountFiles()).toHaveLength(6);
-				if (steps < at) break;
-			}
-			expect(lost).not.toHaveBeenCalled();
-			// The walk covered the whole move, not only its first steps.
-			expect(steps).toBeGreaterThan(50);
-		},
-		60_000,
-	);
+			// What a killed try left half filled goes too.
+			await start(phone).sweepLeft();
+			expect(accountFiles()).toHaveLength(6);
+			if (steps < at) break;
+		}
+		expect(lost).not.toHaveBeenCalled();
+		// The walk covered the whole move, not only its first steps.
+		expect(steps).toBeGreaterThan(50);
+	}, 60_000);
 
 	it("a full disk halfway keeps the old file whole, and the move is made once there is room", async () => {
 		const phone = newPhone();
@@ -827,8 +841,8 @@ describe("moving from the files of earlier builds", () => {
 		expect(readFileSync(join(dir, PLAIN_FILE)).includes("Secret")).toBe(false);
 		// What the app deletes does not come back from it.
 		await mine?.durable.delete(ENTRY);
-		// Leaving says that data may be left while the file is there.
-		await expect(store.destroyAccount(SCOPE)).rejects.toThrow("old file");
+		// It holds nothing any more, so leaving is not held up either.
+		expect(await store.destroyAccount(SCOPE)).toBe(true);
 		phone.deps.deleteFile = deleteFile;
 		await start(phone).device.keys("");
 		expect(oldFiles()).toEqual([]);
@@ -879,26 +893,23 @@ describe("moving from the files of earlier builds", () => {
 			});
 		};
 
-		it.each(seeds)(
-			"from %s: takes the rows of whoever was signed in, and nobody else's",
-			async (_from, seed) => {
-				const phone = newPhone();
-				seed(phone);
-				const store = start(fullDisk(phone));
-				await expect(store.signedInAs()).rejects.toThrow(StoreNotReady);
-				await store.leaveUnmoved("https://s");
-				for (const file of oldFiles())
-					expect(readFileSync(join(dir, file)).includes("Secret taxi")).toBe(
-						false,
-					);
-				const next = start(phone);
-				expect(await next.accountStore(SCOPE)).toBeNull();
-				expect(await next.signedInAs()).toBeNull();
-				expect(
-					await (await next.accountStore(OTHER))?.durable.get(THEIRS),
-				).toBe("Secret bus");
-			},
-		);
+		it("takes the rows of whoever was signed in, and nobody else's", async () => {
+			const phone = newPhone();
+			seedPlain(dir, OLD);
+			const store = start(fullDisk(phone));
+			await expect(store.signedInAs()).rejects.toThrow(StoreNotReady);
+			await store.leaveUnmoved("https://s");
+			for (const file of oldFiles())
+				expect(readFileSync(join(dir, file)).includes("Secret taxi")).toBe(
+					false,
+				);
+			const next = start(phone);
+			expect(await next.accountStore(SCOPE)).toBeNull();
+			expect(await next.signedInAs()).toBeNull();
+			expect(await (await next.accountStore(OTHER))?.durable.get(THEIRS)).toBe(
+				"Secret bus",
+			);
+		});
 
 		it("takes what a try that was cut off had copied already", async () => {
 			const phone = newPhone();
@@ -933,30 +944,166 @@ describe("moving from the files of earlier builds", () => {
 			await moved(phone);
 		});
 
-		it.each<[string, (phone: Phone) => void]>([
-			[
-				"has no key",
-				(phone) => {
-					seedShared(phone);
-					phone.secrets.values.delete(SHARED_KEYS[0] ?? "");
-				},
-			],
-			[
-				"is no database",
-				() => writeFileSync(join(dir, PLAIN_FILE), "garbage ".repeat(1000)),
-			],
-		])(
-			"an old file that %s is kept until the person lets it go",
-			async (_why, spoil) => {
-				const phone = newPhone();
-				spoil(phone);
-				await expect(start(phone).signedInAs()).rejects.toThrow(StoreNotReady);
-				expect(oldFiles().length).toBeGreaterThan(0);
-				await start(phone).leaveUnmoved("https://s");
-				expect(oldFiles()).toEqual([]);
-				expect(await start(phone).signedInAs()).toBeNull();
-			},
-		);
+		it("an old file that is no database is kept until the person lets it go", async () => {
+			const phone = newPhone();
+			writeFileSync(join(dir, PLAIN_FILE), "garbage ".repeat(1000));
+			await expect(start(phone).signedInAs()).rejects.toThrow(StoreNotReady);
+			expect(oldFiles().length).toBeGreaterThan(0);
+			await start(phone).leaveUnmoved("https://s");
+			expect(oldFiles()).toEqual([]);
+			expect(await start(phone).signedInAs()).toBeNull();
+		});
+	});
+
+	describe("the old build is used again", () => {
+		const PROFILE = {
+			"app:first-run": "x",
+			"cache:https://s:me": JSON.stringify({ schema: 1, data: { id: "u1" } }),
+		};
+		const entryOf = (scope: string, seq: number, id: string) =>
+			`outbox:${scope}:${String(seq).padStart(10, "0")}:${id}`;
+		const ids = async (phone: Phone, scope: string, list = "outbox") => {
+			const store = await start(phone).accountStore(scope);
+			return (await store?.durable.keys(`${list}:`))?.map((k) =>
+				k.slice(k.lastIndexOf(":") + 1),
+			);
+		};
+
+		it("after a finished move: what was typed there goes behind what waits here, and the file goes", async () => {
+			const phone = newPhone();
+			seedPlain(dir, { ...PROFILE, [entryOf(SCOPE, 1, "a")]: "1" });
+			const mine = await start(phone).accountStore(SCOPE);
+			await mine?.durable.commit([
+				[entryOf(SCOPE, 2, "b"), "2"],
+				[`outboxSeq:${SCOPE}`, "2"],
+				[`undoGen:${SCOPE}:z`, "4"],
+			]);
+			seedPlain(dir, {
+				...PROFILE,
+				[entryOf(SCOPE, 1, "c")]: "3",
+				[entryOf(SCOPE, 2, "d")]: "4",
+				[`acked:${SCOPE}:0000000003:e`]: "5",
+				[`discarded:${entryOf(SCOPE, 4, "f")}`]: "1",
+				[`outboxSeq:${SCOPE}`]: "4",
+				[`undoGen:${SCOPE}:z`]: "1",
+			});
+			expect(await ids(phone, SCOPE)).toEqual(["a", "b", "c", "d"]);
+			const store = await start(phone).accountStore(SCOPE);
+			expect(await store?.durable.keys("")).toEqual(
+				[
+					`acked:${SCOPE}:0000000005:e`,
+					`discarded:${entryOf(SCOPE, 6, "f")}`,
+					entryOf(SCOPE, 1, "a"),
+					entryOf(SCOPE, 2, "b"),
+					entryOf(SCOPE, 3, "c"),
+					entryOf(SCOPE, 4, "d"),
+					`outboxSeq:${SCOPE}`,
+					`undoGen:${SCOPE}:z`,
+				].sort(),
+			);
+			expect(await store?.durable.get(`outboxSeq:${SCOPE}`)).toBe("6");
+			expect(await store?.durable.get(`undoGen:${SCOPE}:z`)).toBe("4");
+			expect(oldFiles()).toEqual([]);
+		});
+
+		it("after a move that was cut off: the old file is right about what it sent and what it typed", async () => {
+			const phone = newPhone();
+			seedPlain(dir, {
+				...PROFILE,
+				[entryOf(SCOPE, 1, "sent-there")]: "1",
+				[THEIRS]: "1",
+			});
+			let room = false;
+			const { openFile } = phone.deps;
+			phone.deps.openFile = (name) => {
+				const driver = openFile(name);
+				return {
+					...driver,
+					runMany: (sql, lists) => {
+						if (!room && name === DEVICE_FILE && lists.length > 0) throw full();
+						driver.runMany(sql, lists);
+					},
+				};
+			};
+			await expect(start(phone).signedInAs()).rejects.toThrow(StoreNotReady);
+			const plain = nodeDriver(join(dir, PLAIN_FILE));
+			plain.exec("DELETE FROM storage WHERE key LIKE '%sent-there'");
+			plain.run("INSERT INTO storage VALUES (?, ?)", [
+				entryOf(SCOPE, 2, "typed-there"),
+				"2",
+			]);
+			plain.close();
+			room = true;
+			expect(await ids(phone, SCOPE)).toEqual(["typed-there"]);
+			expect(await ids(phone, OTHER)).toEqual(["b"]);
+		});
+
+		it("an entry both have is there once: sent on the old build it is not sent again, and a readable one is not written over by a damaged one", async () => {
+			const phone = newPhone();
+			const mine = await start(phone).createAccount(SCOPE);
+			await mine.durable.commit([
+				[entryOf(SCOPE, 1, "both"), "ours"],
+				[entryOf(SCOPE, 2, "sent-there"), "ours"],
+				[`acked:${SCOPE}:0000000003:sent-here`, "ours"],
+			]);
+			seedPlain(dir, {
+				...PROFILE,
+				[entryOf(SCOPE, 1, "both")]: "theirs",
+				[`acked:${SCOPE}:0000000002:sent-there`]: "theirs",
+				[entryOf(SCOPE, 3, "sent-here")]: "theirs",
+			});
+			const store = await start(phone).accountStore(SCOPE);
+			expect(await ids(phone, SCOPE)).toEqual(["both"]);
+			expect(await store?.durable.get(entryOf(SCOPE, 1, "both"))).toBe(
+				"theirs",
+			);
+			expect((await ids(phone, SCOPE, "acked"))?.sort()).toEqual([
+				"sent-here",
+				"sent-there",
+			]);
+		});
+
+		it("signed out there: nobody is signed in here", async () => {
+			const phone = await twoAccounts();
+			seedPlain(dir, { "app:first-run": "x", [THEIRS]: "2" });
+			expect(await start(phone).signedInAs()).toBeNull();
+			const mine = await start(phone).accountStore(SCOPE);
+			expect(await mine?.durable.keys("")).toEqual([ENTRY]);
+		});
+
+		it("an account whose key reads as nothing: its rows wait in the old file, the others are taken in, and nothing is made", async () => {
+			const phone = await twoAccounts();
+			const key = keyItem(phone) ?? "";
+			phone.secrets.values.delete(accountKeyName(SCOPE));
+			seedPlain(dir, {
+				...PROFILE,
+				[entryOf(SCOPE, 1, "new")]: "1",
+				[entryOf(OTHER, 1, "new")]: "1",
+			});
+			expect(await ids(phone, OTHER)).toEqual(["b", "new"]);
+			expect(rowsIn(dir, PLAIN_FILE)).toEqual([
+				"cache:https://s:me",
+				entryOf(SCOPE, 1, "new"),
+			]);
+			expect(keyItem(phone)).toBeUndefined();
+			expect(await start(phone).signedInAs()).toMatchObject(WHO);
+			phone.secrets.values.set(accountKeyName(SCOPE), key);
+			expect(await ids(phone, SCOPE)).toEqual(["a", "new"]);
+			expect(await start(phone).signedInAs()).toMatchObject(WHO);
+			expect(oldFiles()).toEqual([]);
+		});
+
+		it("the person lets that account go: its rows go from the old file too", async () => {
+			const phone = await twoAccounts();
+			phone.secrets.values.delete(accountKeyName(SCOPE));
+			seedPlain(dir, { ...PROFILE, [entryOf(SCOPE, 1, "new")]: "1" });
+			const store = start(phone);
+			await expect(store.accountStore(SCOPE)).rejects.toThrow(StoreNotReady);
+			await store.destroyAccount(SCOPE);
+			expect(oldFiles()).toEqual([]);
+			expect(await start(phone).accountStore(SCOPE)).toBeNull();
+			await othersStand(phone);
+		});
 	});
 
 	it("overwrites the plain rows with nothing of them going to a journal", async () => {

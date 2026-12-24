@@ -252,7 +252,7 @@ describe("DeleteAccountSheet when the server refuses the call", () => {
 			// Nobody knows whether the server did it: no answer, one that says nothing, or one an earlier try would also get.
 			...[undefined, 500, 401, 404, 409].map((status): [unknown, string] => [
 				refused(status),
-				"The server didn't answer, so your account may or may not be deleted.",
+				"We couldn't confirm whether your account was deleted.",
 			]),
 			[
 				refused(400, "bad_request"),

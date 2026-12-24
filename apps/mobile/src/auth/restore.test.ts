@@ -20,7 +20,7 @@ function phone(token: string | null, cached = false) {
 	const profile: ProfilePort = {
 		read: async () => kept && { me: kept, fetchedAt: NOW },
 		write: async (next) => {
-			kept = next;
+			kept = next.me;
 		},
 	};
 	const ended = jest.fn(async () => {
@@ -45,12 +45,12 @@ function setup(token: string | null, fetchMe: FetchMe, cached = false) {
 
 describe("restoreSession", () => {
 	it("is signed out with no token", async () => {
-		const s = setup(null, { ok: true, me });
+		const s = setup(null, { ok: true, me, token: "t" });
 		expect(await s.run()).toEqual({ status: "signedOut", expired: false });
 	});
 
 	it("signs in and caches the profile when the server accepts the token", async () => {
-		const s = setup("t", { ok: true, me });
+		const s = setup("t", { ok: true, me, token: "t" });
 		expect(await s.run()).toEqual({
 			status: "signedIn",
 			me,
@@ -93,7 +93,9 @@ describe("openSession", () => {
 	afterEach(() => jest.useRealTimers());
 
 	it("goes to sign-in at once with no token", async () => {
-		const fetchMe = jest.fn(async (): Promise<FetchMe> => ({ ok: true, me }));
+		const fetchMe = jest.fn(
+			async (): Promise<FetchMe> => ({ ok: true, me, token: "t" }),
+		);
 		const o = open(null, fetchMe, true);
 		const opening = await o.run();
 		expect(opening.first).toEqual({ status: "signedOut", expired: false });
@@ -114,7 +116,11 @@ describe("openSession", () => {
 
 	it("verifies in the background and keeps the session when the server agrees", async () => {
 		const fresh = { id: "u1", name: "Ana B" } as Me;
-		const o = open("t", async () => ({ ok: true, me: fresh }), true);
+		const o = open(
+			"t",
+			async () => ({ ok: true, me: fresh, token: "t" }),
+			true,
+		);
 		const opening = await o.run();
 		expect(await opening.settled).toMatchObject({
 			status: "signedIn",
@@ -150,7 +156,7 @@ describe("openSession", () => {
 	});
 
 	it("waits for the server when there is no cached profile", async () => {
-		const o = open("t", async () => ({ ok: true, me }), false);
+		const o = open("t", async () => ({ ok: true, me, token: "t" }), false);
 		const opening = await o.run();
 		expect(opening.first).toMatchObject({ status: "signedIn", me });
 		expect(await opening.settled).toBeNull();
@@ -178,7 +184,7 @@ describe("openSession", () => {
 			offlineSince: null,
 		});
 		// The late answer still arrives.
-		answer({ ok: true, me });
+		answer({ ok: true, me, token: "t" });
 		expect(await result?.settled).toMatchObject({ status: "signedIn", me });
 	});
 

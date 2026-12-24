@@ -1,4 +1,4 @@
-import { failureKind, type SqlDriver } from "./engine-db/driver";
+import { failureKind, isDamage, type SqlDriver } from "./engine-db/driver";
 import { closeQuietly } from "./engine-db/open";
 import {
 	AccountGone,
@@ -59,11 +59,9 @@ export function readRows(open: () => SqlDriver): Row[] {
 		if (table.length === 0) return [];
 		return db.all<Entry>(KEYS).map(({ key }): Row => {
 			try {
-				const value = db.all<Entry>(READ, [key])[0]?.value ?? "";
-				if (mayBeCut(value)) db.all(ANY_READ);
-				return [key, value];
+				return [key, db.all<Entry>(READ, [key])[0]?.value ?? ""];
 			} catch (error) {
-				if (!["corrupt", "notadb"].includes(failureKind(error))) throw error;
+				if (!isDamage(error)) throw error;
 				closeQuietly(db);
 				db = open();
 				return [key, null];
@@ -107,61 +105,115 @@ async function inTransaction(db: SqlDriver, work: () => Promise<void>) {
 export interface KvFile extends KeyValueStore {
 	/** Resolves once the file is open, and rejects with StoreNotReady while it cannot be. */
 	ready(): Promise<void>;
-	/** Ends it for good: what is under way finishes, everything after rejects with AccountGone. */
-	close(): Promise<void>;
+	/**
+	 * Ends it for good: what was asked before finishes, everything after rejects
+	 * with AccountGone. `may` is asked last, with the store as it is then; when it
+	 * says no the file stays open, and nothing was written in between. Answers
+	 * whether it ended.
+	 */
+	close(may?: (store: KeyValueStore) => Promise<boolean>): Promise<boolean>;
 }
 
 /**
  * The file `open` gives, opened at the first call and again when a call kills
  * its connection. Calls run one at a time, so nothing runs beside a reopen;
- * one whose connection died is tried once more on a new one, and when that
- * dies too the damage is where this call reads or writes: it rejects with
- * ValueDamaged. `onDead` runs in between: a file that can be filled again is
- * taken away there, so the second try starts empty.
+ * one whose connection died is tried once more on a new one. When that dies
+ * too, the file is asked whether it is damaged. Only then is a file that can be
+ * filled again started over (`restart`), or does the call reject with
+ * ValueDamaged; anything else is not ready, and another time it may be.
  */
 export function createKvFile(
 	open: () => Promise<SqlDriver>,
 	hooks: {
 		log(what: string, code?: string): void;
-		onDead?(): void;
+		restart?(): void;
 		onDamaged?(): void;
 	},
 ): KvFile {
 	let db: SqlDriver | null = null;
 	let ended = false;
 	let last: Promise<unknown> = Promise.resolve();
+	const shut = () => {
+		if (db) closeQuietly(db);
+		db = null;
+	};
+	const notReady = (cause: unknown) => {
+		hooks.log("the store is not ready", failureKind(cause));
+		return new StoreNotReady("The store cannot be opened right now", { cause });
+	};
 
 	async function attempt<T>(op: Op<T>): Promise<{ value: T } | null> {
 		if (ended) throw new AccountGone();
 		db ??= await open().catch((error) => {
-			if (error instanceof AccountGone) throw error;
-			hooks.log("the store is not ready", failureKind(error));
-			throw new StoreNotReady("The store cannot be opened right now", {
-				cause: error,
-			});
+			throw error instanceof AccountGone ? error : notReady(error);
 		});
 		try {
 			return { value: await op(db) };
 		} catch (error) {
 			if (answers(db)) throw error;
-			closeQuietly(db);
-			db = null;
-			hooks.onDead?.();
+			shut();
 			return null;
 		}
 	}
-	/** `at` answers the key `op` was at, for the one that turns out damaged. */
-	function run<T>(op: Op<T>, at: () => string | null = () => null): Promise<T> {
-		const next = last.then(async () => {
-			const done = (await attempt(op)) ?? (await attempt(op));
-			if (done) return done.value;
-			hooks.onDamaged?.();
-			throw new ValueDamaged(at());
-		});
+	const twice = async <T>(op: Op<T>) => (await attempt(op)) ?? attempt(op);
+
+	/** Reads every page, on a connection of its own. */
+	async function proveDamage(): Promise<void> {
+		let verdict: unknown;
+		try {
+			db = await open();
+			const [row] = db.all<Record<string, unknown>>("PRAGMA quick_check");
+			verdict = Object.values(row ?? {})[0];
+		} catch (error) {
+			if (!isDamage(error)) throw notReady(error);
+		} finally {
+			shut();
+		}
+		if (verdict === "ok") throw notReady(new Error("The file is whole"));
+	}
+
+	/** Runs `op` now. `at` answers the key it was at, for the one that turns out damaged. */
+	async function now<T>(op: Op<T>, at: () => string | null): Promise<T> {
+		let done = await twice(op);
+		if (!done) {
+			await proveDamage();
+			hooks.restart?.();
+			if (hooks.restart) done = await twice(op);
+		}
+		if (done) return done.value;
+		hooks.onDamaged?.();
+		throw new ValueDamaged(at());
+	}
+	/** Runs `step` after everything that was asked before it. */
+	function inLine<T>(step: () => Promise<T>): Promise<T> {
+		const next = last.then(step);
 		last = next.catch(() => undefined);
 		return next;
 	}
 
+	return {
+		...storeOver((op, at) => inLine(() => now(op, at))),
+		ready: () =>
+			inLine(() =>
+				now(
+					async () => undefined,
+					() => null,
+				),
+			),
+		close: (may) =>
+			inLine(async () => {
+				if (!ended && may && !(await may(storeOver(now)))) return false;
+				ended = true;
+				shut();
+				return true;
+			}),
+	};
+}
+
+/** The key-value calls over whatever runs them on the file. */
+function storeOver(
+	run: <T>(op: Op<T>, at: () => string | null) => Promise<T>,
+): KeyValueStore {
 	const get = (key: string) =>
 		run(
 			async (file) => {
@@ -173,7 +225,12 @@ export function createKvFile(
 			() => key,
 		);
 	const keys = async (prefix: string) =>
-		(await run((file) => file.allAsync<Entry>(KEYS)))
+		(
+			await run(
+				(file) => file.allAsync<Entry>(KEYS),
+				() => null,
+			)
+		)
 			.map(({ key }) => key)
 			.filter((key) => key.startsWith(prefix))
 			.sort();
@@ -194,7 +251,6 @@ export function createKvFile(
 			() => at,
 		);
 	}
-
 	return {
 		get,
 		keys,
@@ -218,30 +274,23 @@ export function createKvFile(
 			),
 		async entries(prefix) {
 			try {
-				return await run(async (file) => {
-					const rows = await file.allAsync<Entry>(UNDER, [
-						prefix,
-						prefix + LAST,
-					]);
-					await file.allAsync(ANY_READ);
-					return rows.map(({ key, value }): [string, string] => [key, value]);
-				});
+				return await run(
+					async (file) => {
+						const rows = await file.allAsync<Entry>(UNDER, [
+							prefix,
+							prefix + LAST,
+						]);
+						await file.allAsync(ANY_READ);
+						return rows.map(({ key, value }): [string, string] => [key, value]);
+					},
+					() => null,
+				);
 			} catch (error) {
 				if (!(error instanceof ValueDamaged)) throw error;
 				// One by one, so the error names the damaged one.
 				for (const key of await keys(prefix)) await get(key);
 				throw error;
 			}
-		},
-		ready: () => run(async () => undefined),
-		close() {
-			ended = true;
-			const closed = last.then(() => {
-				if (db) closeQuietly(db);
-				db = null;
-			});
-			last = closed;
-			return closed;
 		},
 	};
 }

@@ -12,7 +12,7 @@ export function useSignOut(afterSignOut?: () => Promise<void> | void) {
 	const t = useTranslations("mobile.account");
 	const tc = useTranslations("mobile.common");
 	const { signOut, unsyncedCount } = useSession();
-	const finish = async (discardUnsynced: boolean) => {
+	const finish = async (discardUnsynced: number) => {
 		const out = await signOut({ discardUnsynced });
 		// A change came in since it was counted: nothing has happened yet.
 		if (out === "unsent") return ask();
@@ -22,7 +22,7 @@ export function useSignOut(afterSignOut?: () => Promise<void> | void) {
 	const ask = async (): Promise<void> => {
 		// Null: the outbox cannot be read, so nobody can say what is in it.
 		const count = await unsyncedCount().catch(() => null);
-		if (count === 0) return finish(false);
+		if (count === 0) return finish(0);
 		const told =
 			count === null ? t("unsyncedUnknown") : t("unsynced", { count });
 		showAlert(t("signOut"), told, [
@@ -30,7 +30,7 @@ export function useSignOut(afterSignOut?: () => Promise<void> | void) {
 			{
 				text: t("signOutDiscard"),
 				style: "destructive",
-				onPress: () => finish(true),
+				onPress: () => finish(count ?? Number.POSITIVE_INFINITY),
 			},
 		]);
 	};

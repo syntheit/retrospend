@@ -435,6 +435,7 @@
 	"account": {
 		"open": "Compte",
 		"signOut": "Se déconnecter",
+		"signingOut": "Déconnexion",
 		"signOutDiscard": "Se déconnecter et supprimer",
 		"signOutUnfinished": "Certaines de tes données sont encore sur ce téléphone.",
 		"unsyncedUnknown": "Tes modifications non envoyées sur ce téléphone risquent d'être perdues.",
@@ -2355,7 +2356,7 @@
 			"protectionRefused": "La réponse du serveur sur la protection de ce compte semble incorrecte. Rien n'a été supprimé.",
 			"onlyAdmin": "Tu es le seul admin. Nomme d'abord un autre admin, puis tu pourras supprimer ton compte.",
 			"error": "Impossible de supprimer le compte. Vérifie ton mot de passe et réessaie.",
-			"notKnown": "Le serveur n'a pas répondu : impossible de savoir si ton compte a été supprimé."
+			"notKnown": "Nous n'avons pas pu confirmer si ton compte a été supprimé."
 		},
 		"numbers": {
 			"title": "Nombres",

@@ -143,6 +143,23 @@ describe("cold start", () => {
 	});
 });
 
+it("a start with an account and a neighbor reads each keystore item of the store, and the token, once", async () => {
+	await phoneWith({ token: true, cached: true });
+	await startStore(world.phone).createAccount("https://srv.example|u2");
+	const { get } = world.phone.secrets;
+	const reads: string[] = [];
+	world.phone.secrets.get = async (name) => {
+		reads.push(name);
+		return get(name);
+	};
+	await launch();
+	expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+	const ofStore = reads.filter((name) => !/protection/.test(name)).sort();
+	expect(ofStore).toEqual([...new Set(ofStore)]);
+	// The server, the token, the device file and the two accounts.
+	expect(ofStore).toHaveLength(5);
+});
+
 describe("the account's keys", () => {
 	const lostSet = Object.assign(new Error("x"), {
 		status: 404,
@@ -284,9 +301,11 @@ describe("the account's keys", () => {
 		const wipe = jest.fn();
 		world.unlock = { wipe };
 		world.refuse.full = true;
+		let step: unknown;
 		await doing(async () => {
-			await expect(signIn()).rejects.toThrow("full");
+			step = await signIn();
 		});
+		expect(step).toEqual({ status: "error", reason: "unknown" });
 		expect(live.state.status).toBe("signedOut");
 		expect(wipe).toHaveBeenCalledTimes(1);
 	});
@@ -391,7 +410,7 @@ describe("a session's end in which something cannot be cleared", () => {
 		await coldStart({ token: true, cached: true });
 		const failure = new Error("engine");
 		world.wipeEngine.mockRejectedValueOnce(failure);
-		await doing(async () => live.signOut({ discardUnsynced: true }));
+		await doing(async () => live.signOut({ discardUnsynced: 1 }));
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
 		expect(secrets().has(TOKEN)).toBe(false);
 		expect(world.record.mock.calls).toEqual([["crash", failure]]);

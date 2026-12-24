@@ -101,6 +101,7 @@ jest.mock("@/auth/session", () => ({
 		local: mockWorld().local,
 		signOut: mockWorld().signOut,
 		endSession: mockWorld().endSession,
+		signingOut: false,
 		unsyncedCount: async () => {
 			const count = mockWorld().unsynced;
 			if (count === null) throw new Error("the outbox cannot be read");

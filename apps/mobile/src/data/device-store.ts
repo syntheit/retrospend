@@ -1,6 +1,6 @@
 import { sha256Hex } from "@/lib/origin-key";
 import { serial } from "@/protection/serial";
-import { failureKind, type SqlDriver } from "./engine-db/driver";
+import { failureKind, isDamage, type SqlDriver } from "./engine-db/driver";
 import {
 	closeQuietly,
 	type OpenDeps,
@@ -8,7 +8,7 @@ import {
 	WAIT_FOR_LOCK,
 } from "./engine-db/open";
 import { createKey, isKey } from "./engine-db/secrets";
-import { createKvFile, fill, type KvFile, type Row } from "./kv-file";
+import { createKvFile, fill, type KvFile, type Row, readRows } from "./kv-file";
 import { accountScope } from "./scope";
 import {
 	AccountGone,
@@ -17,7 +17,16 @@ import {
 	type KeyValueStore,
 	StoreNotReady,
 } from "./store";
-import { leaveOld, type MoveDeps, readOld, removeOld } from "./store-move";
+import {
+	dropOld,
+	type MoveDeps,
+	mergeQueue,
+	type OldAccount,
+	OldFileShut,
+	type OldStore,
+	PLAIN_FILE,
+	readOld,
+} from "./store-move";
 
 // Everything this phone keeps on disk outside the device engine's copy. Each
 // account (server and user id) has two SQLCipher files of its own under one
@@ -44,8 +53,8 @@ const NOTE = "left:";
 
 /** An account's names on this phone: a hash, so neither a file nor a keystore item says who it is. */
 const idOf = (scope: string) => sha256Hex(scope).slice(0, 32);
-export const accountKeyName = (scope: string) =>
-	`retrospend.account.${idOf(scope)}`;
+const ITEM = "retrospend.account.";
+export const accountKeyName = (scope: string) => ITEM + idOf(scope);
 /** Files are named by their key too: a new key always means new files, whatever became of the old ones. */
 const tagOf = (key: string) => sha256Hex(key).slice(0, 16);
 export const accountFile = (
@@ -55,16 +64,13 @@ export const accountFile = (
 ) => `retrospend-${idOf(scope)}-${tagOf(key)}-${kind}.db`;
 const FILE = /^retrospend-([0-9a-f]{32})-([0-9a-f]{16})-(queue|cache)\.db$/;
 
-// The device file's user_version: MOVED once every row of the old files has
-// arrived, DONE once those files are gone. An account's queue file is FILLED
-// once it holds all it was made with.
-const MOVED = 1;
-const DONE = 2;
+/** What the old file held, once it was taken in and could not be emptied: the same is not taken in twice. */
+const TAKEN = "old:taken";
+// A file's user_version once it holds all it was made with: the device file
+// from the end of the first move, an account's queue from the end of its making.
 const FILLED = 1;
 const version = (db: SqlDriver) =>
 	db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0;
-const damaged = (error: unknown) =>
-	["notadb", "corrupt"].includes(failureKind(error));
 
 /** `key`: rows of an older build were lost. `value`: a value in a durable file sits on a damaged page. */
 export type StoreLoss = "key" | "value";
@@ -75,11 +81,13 @@ export interface StoreHost {
 	/** Hears that something is gone for good. */
 	report(loss: StoreLoss): void;
 }
-export type StoreDeps = OpenDeps & Pick<MoveDeps, "listFiles">;
+export type StoreDeps = OpenDeps & MoveDeps;
 
 export interface SignedIn {
 	baseUrl: string;
 	meId: string;
+	/** Which token the server said is this account's (token-store.ts tokenTag). Left out: an older build said who it is. */
+	token?: string;
 }
 /** The signed-in account with its store. */
 export interface SignedInAccount extends SignedIn {
@@ -106,8 +114,16 @@ export interface PhoneStore {
 	setSignedIn(who: SignedIn | null): Promise<void>;
 	/** A sign-in: the account's store, made when it is not on this phone. */
 	createAccount(scope: string): Promise<AccountStore>;
-	/** Takes the account off this phone. Rejects while the keystore still holds its key, or an old file its rows. */
-	destroyAccount(scope: string): Promise<void>;
+	/**
+	 * Takes the account off this phone. Rejects while the keystore still holds
+	 * its key, or the old file its rows. `may` is asked in the same step, over the
+	 * durable store as it is then: false when it says no or cannot be asked, and
+	 * nothing has happened.
+	 */
+	destroyAccount(
+		scope: string,
+		may?: (durable: KeyValueStore) => Promise<boolean>,
+	): Promise<boolean>;
 	/** The same before the old files were moved, for whoever they say is signed in. Rejects when data may be left. */
 	leaveUnmoved(baseUrl: string): Promise<void>;
 	/** The accounts whose leaving did not end. */
@@ -145,20 +161,17 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		try {
 			return open();
 		} catch (error) {
-			if (!damaged(error)) throw error;
+			if (!isDamage(error)) throw error;
 			deleteFile(file);
 			onRemade?.();
 			return open();
 		}
 	}
-	const old: MoveDeps = { ...deps, openKeyed: openFile };
 
 	// ── The device file, and the move ───────────────────────────────────────
 
-	/** A connection of this run met a damaged page: the next open makes the file again. */
+	/** The device file is damaged: the next open makes it again. */
 	let suspect = false;
-	/** The old files were moved and could not be removed. */
-	let oldLeft = false;
 
 	/** The lock, held until the answer is closed. Garbage in its file must not shut the phone: it is made again. */
 	function takeLock(): SqlDriver {
@@ -170,48 +183,47 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 				return lock;
 			} catch (error) {
 				closeQuietly(lock);
-				if (again || !damaged(error)) throw error;
+				if (again || !isDamage(error)) throw error;
 				deleteFile(LOCK_FILE);
 			}
 		}
 	}
 
 	/**
-	 * Opens the device file. The first start makes it and moves the old files,
-	 * one JS context at a time: two that both found no key would each make one,
-	 * and the file written under the key that lost could never be read again.
-	 * The keystore has no lock to offer, so an empty database is it: SQLite drops
-	 * the lock when its connection closes or the app dies.
+	 * Opens the device file. The first start makes it, and a start that finds the
+	 * old plain file takes that in, one JS context at a time: two that both found
+	 * no key would each make one, and the file written under the key that lost
+	 * could never be read again. The keystore has no lock to offer, so an empty
+	 * database is it: SQLite drops the lock when its connection closes or the app
+	 * dies.
 	 */
 	async function openDevice(): Promise<SqlDriver> {
-		const there = () => deps.listFiles().includes(DEVICE_FILE);
-		const saved = await secrets.get(DEVICE_KEY);
-		if (!suspect && isKey(saved) && there()) {
+		const names = deps.listFiles();
+		let key = await secrets.get(DEVICE_KEY);
+		const plain = names.includes(PLAIN_FILE) || !names.includes(LOCK_FILE);
+		if (!suspect && !plain && isKey(key) && names.includes(DEVICE_FILE)) {
 			try {
-				const db = openFile(DEVICE_FILE, saved);
-				if (version(db) === DONE) return db;
+				const db = openFile(DEVICE_FILE, key);
+				if (version(db) === FILLED) return db;
 				closeQuietly(db);
 			} catch (error) {
-				if (!damaged(error)) throw error;
+				if (!isDamage(error)) throw error;
 			}
 		}
 		const lock = takeLock();
 		try {
-			const had = there();
-			let key = await secrets.get(DEVICE_KEY);
-			let remade = had && (suspect || !isKey(key));
-			if (suspect || !isKey(key)) deleteFile(DEVICE_FILE);
+			// Another context may have made it while this one waited.
+			if (!isKey(key)) key = await secrets.get(DEVICE_KEY);
+			let remade =
+				(suspect || !isKey(key)) && deps.listFiles().includes(DEVICE_FILE);
+			if (remade) deleteFile(DEVICE_FILE);
 			if (!isKey(key)) key = await createKey(secrets, deps.random, DEVICE_KEY);
 			const db = openAgain(DEVICE_FILE, key, () => {
 				remade = true;
 			});
 			suspect = false;
 			try {
-				if (version(db) === 0) await moveOld(db, remade);
-				if (version(db) === MOVED) {
-					oldLeft = !(await removeOld(old));
-					if (!oldLeft) db.exec(`PRAGMA user_version = ${DONE}`);
-				}
+				await takeOldIn(db, remade);
 				return db;
 			} catch (error) {
 				closeQuietly(db);
@@ -222,52 +234,90 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		}
 	}
 
-	/** Whether an earlier try of the move filled the account's files. */
-	async function arrived(scope: string, key: string | null): Promise<boolean> {
-		if (!isKey(key)) return false;
-		const file = accountFile(scope, key, "queue");
-		if (!accountFiles().includes(file)) return false;
-		try {
-			const db = openFile(file, key);
-			try {
-				return version(db) === FILLED;
-			} finally {
-				closeQuietly(db);
-			}
-		} catch (error) {
-			if (!damaged(error)) throw error;
-			return false;
-		}
-	}
-
 	/**
-	 * Copies the old files' rows, all or nothing per account, and notes in one
-	 * step that every one of them has arrived. `remade`: the device file was here
-	 * before and is lost, so this may be the second time, and an account that
-	 * left since is not brought back. Nor is this a reinstall.
+	 * Takes the old file's rows in, when an earlier build has left any. The first
+	 * time each account's files are made from them, all or nothing; a try that was
+	 * cut off starts over, for no one has used what it made. Later the earlier
+	 * build has run on a phone that was moved already: its rows join what is here.
+	 * An account that cannot be opened now leaves its rows in the old file until
+	 * it can, or the person takes it off. `remade`: the device file was here
+	 * before and is lost. Then this may be the second time, so an account that
+	 * left since is not brought back; nor is this a reinstall.
 	 */
-	async function moveOld(db: SqlDriver, remade: boolean): Promise<void> {
-		const {
-			signedIn,
-			accounts,
-			device: rows,
-		} = await readOld(old, () => host.report("key"));
-		for (const { scope, durable, cache } of accounts) {
-			const key = await secrets.get(accountKeyName(scope));
-			if ((remade && hasLeft(key)) || (await arrived(scope, key))) continue;
-			await makeAccount(scope, durable, cache);
+	async function takeOldIn(db: SqlDriver, remade: boolean): Promise<void> {
+		const row = (key: string) =>
+			db.all<{ value: string }>("SELECT value FROM storage WHERE key = ?", [
+				key,
+			])[0]?.value;
+		const first = version(db) !== FILLED && !remade;
+		const old = readOld(deps, FIRST_RUN_KEY, () => host.report("key"));
+		const news = old && row(TAKEN) !== sha256Hex(old.text()) ? old : null;
+		const waiting = new Set<string>();
+		for (const account of news?.accounts ?? []) {
+			const { scope, durable, cache, keys } = account;
+			const item = await secrets.get(accountKeyName(scope));
+			if (remade && hasLeft(item)) continue;
+			const queues = first ? [] : queuesOf(scope);
+			if (isKey(item) && queues.includes(accountFile(scope, item, "queue")))
+				joinAccount(scope, item, account);
+			else if (!isKey(item) && !hasLeft(item) && queues.length > 0)
+				for (const key of keys) waiting.add(key);
+			else await makeAccount(scope, durable, cache);
 		}
 		db.transaction(() => {
 			if (remade) fill(db, [[FIRST_RUN_KEY, "remade"]]);
-			if (signedIn) fill(db, [[SESSION, JSON.stringify(signedIn)]]);
-			fill(db, rows);
-			db.exec(`PRAGMA user_version = ${MOVED}`);
+			if (news) fill(db, news.device);
+			if (news?.ran) {
+				db.run("DELETE FROM storage WHERE key = ?", [SESSION]);
+				if (news.signedIn) fill(db, [[SESSION, JSON.stringify(news.signedIn)]]);
+			}
+			db.exec(`PRAGMA user_version = ${FILLED}`);
 		});
+		if (!old) return;
+		try {
+			dropOld(deps, waiting);
+		} catch (error) {
+			log("the old store was not emptied", failureKind(error));
+			// Only now: the text is long.
+			if (waiting.size === 0) fill(db, [[TAKEN, sha256Hex(old.text())]]);
+		}
+	}
+
+	/** The rows of an older build join an account that is here. */
+	function joinAccount(
+		scope: string,
+		key: string,
+		{ durable, cache }: { durable: readonly Row[]; cache: readonly Row[] },
+	): void {
+		const changes = mergeQueue(
+			readRows(() => openQueue(scope, key)),
+			durable,
+		);
+		const queue = openQueue(scope, key);
+		try {
+			queue.transaction(() => {
+				for (const [at, value] of changes)
+					if (value === null)
+						queue.run("DELETE FROM storage WHERE key = ?", [at]);
+				fill(
+					queue,
+					changes.filter(([, value]) => value !== null),
+				);
+			});
+		} finally {
+			closeQuietly(queue);
+		}
+		const reads = openAgain(accountFile(scope, key, "cache"), key);
+		try {
+			reads.transaction(() => fill(reads, cache));
+		} finally {
+			closeQuietly(reads);
+		}
 	}
 
 	const device = createKvFile(openDevice, {
 		log,
-		onDead: () => {
+		restart: () => {
 			suspect = true;
 		},
 	});
@@ -285,6 +335,8 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			throw new StoreNotReady("The files cannot be listed");
 		return names.filter((name) => FILE.test(name));
 	}
+	const queuesOf = (scope: string) =>
+		filesOf(scope).filter((name) => name.endsWith("-queue.db"));
 	const filesOf = (scope: string) =>
 		accountFiles()
 			.filter((name) => FILE.exec(name)?.[1] === idOf(scope))
@@ -321,12 +373,43 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		} finally {
 			closeQuietly(queue);
 		}
+		known.set(idOf(scope), key);
 		return key;
+	}
+
+	/** The keys this run has read or made, by account. */
+	const known = new Map<string, string>();
+	/**
+	 * An account's key item. It is read from the keystore once, for as long as its
+	 * queue file is the account's only one: the files are named by their key, so
+	 * a key that another JS context destroyed or replaced shows in the folder.
+	 */
+	async function keyItem(id: string): Promise<string | null> {
+		const have = known.get(id);
+		if (have) {
+			const queues = accountFiles().filter(
+				(name) => FILE.exec(name)?.[1] === id && name.endsWith("-queue.db"),
+			);
+			if (
+				queues.length === 1 &&
+				FILE.exec(queues[0] ?? "")?.[2] === tagOf(have)
+			)
+				return have;
+		}
+		return freshItem(id);
+	}
+	async function freshItem(id: string): Promise<string | null> {
+		known.delete(id);
+		const item = await secrets.get(ITEM + id).catch((cause) => {
+			throw new StoreNotReady("The keystore cannot be read", { cause });
+		});
+		if (isKey(item)) known.set(id, item);
+		return item;
 	}
 
 	/** The tags of what the phone holds of the account now: its files' and its key's. */
 	async function tagsOf(scope: string): Promise<string[]> {
-		const key = await secrets.get(accountKeyName(scope)).catch(() => null);
+		const key = await keyItem(idOf(scope)).catch(() => null);
 		return [
 			...filesOf(scope).map((name) => FILE.exec(name)?.[2] ?? ""),
 			...(isKey(key) ? [tagOf(key)] : []),
@@ -341,11 +424,6 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		const known = note.split(" ");
 		return (await tagsOf(scope)).every((tag) => known.includes(tag));
 	}
-
-	const keyItem = (scope: string) =>
-		secrets.get(accountKeyName(scope)).catch((cause) => {
-			throw new StoreNotReady("The keystore cannot be read", { cause });
-		});
 
 	/** The queue file. One whose making was cut off was never used: it holds nothing yet. */
 	function openQueue(scope: string, key: string): SqlDriver {
@@ -363,13 +441,16 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 	}
 
 	/** The key of an account that is on this phone; null when it is not. */
-	async function keyOf(scope: string): Promise<string | null> {
-		const key = await keyItem(scope);
+	async function keyOf(
+		scope: string,
+		read: (id: string) => Promise<string | null> = keyItem,
+	): Promise<string | null> {
+		const key = await read(idOf(scope));
 		if (hasLeft(key) || (await noted(scope))) return null;
-		const files = filesOf(scope);
+		const queues = queuesOf(scope);
 		if (isKey(key))
-			return files.includes(accountFile(scope, key, "queue")) ? key : null;
-		if (files.some((name) => name.endsWith("-queue.db")))
+			return queues.includes(accountFile(scope, key, "queue")) ? key : null;
+		if (queues.length > 0)
 			throw new StoreNotReady("The account's files are here without a key");
 		return null;
 	}
@@ -386,25 +467,37 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		}
 		if (!key || !tag) return null;
 		if (!files) {
-			const at = async () => {
-				// Never made again here: the account may have left in another JS context.
-				if ((await keyOf(scope)) !== key) throw new AccountGone();
+			/** Opens now, and later only while the account is still here: it may have left in another JS context, and nothing is made for it again. */
+			const again = (work: () => SqlDriver) => {
+				let first = true;
+				return async () => {
+					if (!first && (await keyOf(scope, freshItem)) !== key)
+						throw new AccountGone();
+					first = false;
+					return work();
+				};
 			};
 			const cache = accountFile(scope, key, "cache");
 			files = {
 				tag,
-				durable: createKvFile(() => at().then(() => openQueue(scope, key)), {
-					log,
-					onDamaged: () => {
-						// Once a run: every later call on the key says the same.
-						if (!reported) host.report("value");
-						reported = true;
+				durable: createKvFile(
+					again(() => openQueue(scope, key)),
+					{
+						log,
+						onDamaged: () => {
+							// Once a run: every later call on the key says the same.
+							if (!reported) host.report("value");
+							reported = true;
+						},
 					},
-				}),
-				cache: createKvFile(() => at().then(() => openAgain(cache, key)), {
-					log,
-					onDead: () => deleteFile(cache),
-				}),
+				),
+				cache: createKvFile(
+					again(() => openAgain(cache, key)),
+					{
+						log,
+						restart: () => deleteFile(cache),
+					},
+				),
 			};
 			opened.set(scope, files);
 		}
@@ -415,7 +508,8 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 	async function forget(scope: string): Promise<void> {
 		const files = opened.get(scope);
 		opened.delete(scope);
-		await Promise.all([files?.durable.close(), files?.cache.close()]);
+		await files?.durable.close();
+		await files?.cache.close();
 	}
 
 	/**
@@ -428,6 +522,7 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		const name = accountKeyName(scope);
 		// A folder that cannot be listed must not keep the key.
 		const tags = await tagsOf(scope).catch(() => []);
+		known.delete(idOf(scope));
 		const mark = async () => {
 			try {
 				await secrets.set(name, LEFT);
@@ -455,17 +550,41 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		return row ? (JSON.parse(row) as SignedIn) : null;
 	}
 	const accountStore = (scope: string) => inTurn(() => open(scope, false));
-	const destroy = (scope: string) =>
+	/** Whether the person may lose what the account holds now. From a yes on, nothing more is written to it. */
+	async function mayGo(
+		scope: string,
+		may: (durable: KeyValueStore) => Promise<boolean>,
+	): Promise<boolean> {
+		try {
+			const files = await open(scope, false);
+			return !files || (await files.durable.close(may));
+		} catch {
+			return false;
+		}
+	}
+	const destroy: PhoneStore["destroyAccount"] = (scope, may) =>
 		inTurn(async () => {
+			if (may && !(await mayGo(scope, may))) return false;
 			await forget(scope);
 			const marked = await endKey(scope);
 			const none = deleteFilesOf(scope);
 			if (marked || none)
 				await device.delete(NOTE + scope).catch(() => undefined);
-			if (!oldLeft) return;
-			oldLeft = !(await removeOld(old));
-			if (oldLeft) throw new Error("An old file still holds the rows");
+			dropOldOf(({ accounts }) => accounts.find((a) => a.scope === scope));
+			return true;
 		});
+	/** Takes one account's rows out of the old file, if it is there. Throws while they are in it. */
+	function dropOldOf(whose: (old: OldStore) => OldAccount | undefined) {
+		const old = readOld(deps, FIRST_RUN_KEY);
+		if (!old) return undefined;
+		const account = whose(old);
+		const keep = [
+			...old.device.map(([key]) => key),
+			...old.accounts.flatMap((a) => (a === account ? [] : a.keys)),
+		];
+		dropOld(deps, new Set(keep));
+		return account;
+	}
 
 	return {
 		device,
@@ -494,14 +613,26 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			);
 			if (!moved) {
 				const lock = takeLock();
-				let scope: string | null;
+				let account: OldAccount | undefined;
 				try {
-					scope = await leaveOld(old, baseUrl);
+					account = dropOldOf(({ signedIn, accounts }) => {
+						const who = signedIn?.baseUrl === baseUrl && signedIn;
+						if (!who) throw new Error("Whose rows is not known");
+						const scope = accountScope(baseUrl, who.meId);
+						return accounts.find((a) => a.scope === scope);
+					});
+				} catch (error) {
+					// It opens for nobody, so with the person's yes it goes whole.
+					if (!(error instanceof OldFileShut)) throw error;
+					deleteFile(PLAIN_FILE);
+					if (deps.listFiles().includes(PLAIN_FILE)) throw error;
+					return;
 				} finally {
 					closeQuietly(lock);
 				}
+				if (!account) throw new Error("Nobody can say whose data is here");
 				// A try of the move that was cut off may have copied the rows already.
-				if (scope) await destroy(scope);
+				await destroy(account.scope);
 				return;
 			}
 			if (accountFiles().length > 0)
@@ -516,7 +647,7 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			}
 			const who = await signedInAs();
 			const scope = who && accountScope(who.baseUrl, who.meId);
-			if (scope && !left.includes(scope) && hasLeft(await keyItem(scope)))
+			if (scope && !left.includes(scope) && hasLeft(await keyItem(idOf(scope))))
 				left.push(scope);
 			return left;
 		},
@@ -524,8 +655,8 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		sweepLeft: () =>
 			inTurn(async () => {
 				for (const name of accountFiles()) {
-					const [, id, tag] = FILE.exec(name) ?? [];
-					const key = await secrets.get(`retrospend.account.${id}`);
+					const [, id = "", tag] = FILE.exec(name) ?? [];
+					const key = await keyItem(id);
 					if (hasLeft(key) || (isKey(key) && tagOf(key) !== tag))
 						deleteFile(name);
 				}

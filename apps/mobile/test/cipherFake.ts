@@ -168,6 +168,11 @@ export function cipherFake(
 				if (sql === "PRAGMA cipher_version")
 					return (cipher ? [{ cipher_version: "4.5.7" }] : []) as T[];
 				guard();
+				// It reads every page, so it finds the ones that no longer decrypt.
+				if (sql === "PRAGMA quick_check" && !dead)
+					for (const [row] of damaged)
+						if (row.startsWith(`${name}\0`))
+							return [{ quick_check: "a page is damaged" }] as T[];
 				return cutIf(touch(sql, params), inner.all<T>(sql, params));
 			},
 			run: (sql, params) => {

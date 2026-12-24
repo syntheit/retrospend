@@ -37,5 +37,7 @@ it("offers to sign out, and says first that this account's changes may go", asyn
 	await act(async () =>
 		buttons?.find((b) => b.style === "destructive")?.onPress?.(),
 	);
-	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: true });
+	expect(world.signOut).toHaveBeenCalledWith({
+		discardUnsynced: Number.POSITIVE_INFINITY,
+	});
 });

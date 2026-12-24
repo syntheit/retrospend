@@ -32,7 +32,11 @@ import {
 	phoneStore,
 	screenChoices,
 } from "@/data/sqlite-store";
-import { type AccountStore, StoreNotReady } from "@/data/store";
+import {
+	type AccountStore,
+	type KeyValueStore,
+	StoreNotReady,
+} from "@/data/store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
 import { sweepExports } from "@/features/settings/security/exportFiles";
@@ -47,14 +51,14 @@ import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
-import { finishLeaving, leave } from "./leave";
+import { finishLeaving, leave, type SignedOut } from "./leave";
 import {
 	type FetchMe,
 	ME_CACHE,
 	openSession,
 	type ProfilePort,
 } from "./restore";
-import { createTokenStore } from "./token-store";
+import { createTokenStore, tokenTag } from "./token-store";
 
 export type SessionState =
 	| { status: "loading" }
@@ -75,12 +79,6 @@ type Local = {
 	store: AccountStore;
 };
 
-/**
- * `left`: something of the account could not be destroyed; the next start goes
- * on with it. `unsent`: nothing happened, there are changes to ask about first.
- */
-export type SignedOut = "done" | "left" | "unsent";
-
 interface SessionValue {
 	state: SessionState;
 	signIn(email: string, password: string): Promise<SignInStep>;
@@ -96,11 +94,13 @@ interface SessionValue {
 	/** While the state is `notReady`: tries the store again now. */
 	retryStore(): void;
 	/**
-	 * Takes the account off this phone. `discardUnsynced`: the person agreed to
-	 * lose its unsent changes. Without that it answers `unsent` while there are
-	 * any, or nobody can say.
+	 * Takes the account off this phone. `discardUnsynced`: how many unsent changes
+	 * the person agreed to lose, Infinity when nobody could count them. It answers
+	 * `unsent`, and nothing has happened, when there are more by then.
 	 */
-	signOut(options?: { discardUnsynced?: boolean }): Promise<SignedOut>;
+	signOut(options?: { discardUnsynced?: number }): Promise<SignedOut>;
+	/** A sign-out is under way. */
+	signingOut: boolean;
 	/** The server ended the session and the phone was told (a new password): the same as a 401, with no word about it. */
 	endSession(): Promise<void>;
 	/**
@@ -134,9 +134,11 @@ const localOf = (store: AccountStore, scope: string): Local => ({
 const profileOf = (store: AccountStore, scope: string) =>
 	createReadCache(store.cache, scope);
 
-/** What of the account the server does not have. A row another part keeps unsent is counted here too. */
-const countUnsent = async ({ outbox }: Local): Promise<number> =>
-	(await outbox.all()).length;
+/** What of the account the server does not have, in its durable store. A row another part keeps unsent is counted here too. */
+const countUnsent = async (
+	durable: KeyValueStore,
+	scope: string,
+): Promise<number> => (await createOutbox(durable, scope).all()).length;
 
 export function SessionProvider({ children }: { children: ReactNode }) {
 	const { connection } = useServerConnection();
@@ -146,12 +148,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// Raised whenever a session begins or ends: what an earlier one still waits
 	// for (a profile, a 401) is not about the one there is now.
 	const epoch = useRef(0);
-	/** A sign-out under way is the last word: nothing opens or ends the session beside it. */
-	const signingOut = useRef(false);
+	/** A sign-out under way is the last word: nothing opens the session again beside it. */
+	const leaving = useRef(false);
+	const [signingOut, setSigningOut] = useState(false);
 	// The steps that make an account's store, or end a session, one after another.
 	const [inTurn] = useState(serial);
 	const retryStore = useCallback(() => {
-		if (!signingOut.current) setStoreTry((n) => n + 1);
+		if (!leaving.current) setStoreTry((n) => n + 1);
 	}, []);
 
 	const tokens = useMemo(
@@ -188,16 +191,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		return who?.baseUrl === baseUrl ? who.meId : null;
 	}, []);
 
-	/** Takes the profile of whoever is signed in. False when that session is over. */
+	/** Takes the profile the server gave for this token: whoever it is, is signed in. False when that session is over. */
 	const remember = useCallback(
-		(me: Me, at: number) =>
+		({ me, token }: { me: Me; token: string }, at: number) =>
 			inTurn(async () => {
 				const { baseUrl } = latest.current;
 				if (!baseUrl || epoch.current !== at) return false;
-				// First: a store that does not open is still this person's to leave.
-				await phoneStore.setSignedIn({ baseUrl, meId: me.id });
 				const scope = accountScope(baseUrl, me.id);
-				const store = await phoneStore.createAccount(scope);
+				const who = { baseUrl, meId: me.id, token: tokenTag(token) };
+				let store: AccountStore;
+				try {
+					store = await phoneStore.createAccount(scope);
+				} catch (error) {
+					// It is here and does not open: it is still this person's to leave.
+					if (error instanceof StoreNotReady) await phoneStore.setSignedIn(who);
+					throw error;
+				}
+				// Last: a start that finds the account without its key ends the session.
+				await phoneStore.setSignedIn(who);
 				await screenChoices.show(store);
 				await profileOf(store, scope).write(ME_CACHE.name, ME_CACHE.schema, me);
 				return true;
@@ -208,7 +219,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	/** The server ended the session: the token and the reads go, the account's files and what is unsent stay. */
 	const end = useCallback(
 		(expired: boolean) => {
-			if (signingOut.current) return Promise.resolve();
 			const known = latest.current.meId;
 			epoch.current += 1;
 			setState({ status: "signedOut", expired });
@@ -247,6 +257,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			baseUrl && tokens
 				? createAccountApi({
 						baseUrl,
+						tokens,
 						meId: () => latest.current.meId,
 						protection: async () => {
 							const id = latest.current.meId;
@@ -277,18 +288,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	);
 
 	const fetchMe = useCallback(async (): Promise<FetchMe> => {
-		if (!api || !baseUrl) return { ok: false, reason: "offline" };
+		const token = await tokens?.get();
+		if (!api || !baseUrl || !token) return { ok: false, reason: "offline" };
 		try {
 			const me = await api.platform.me();
 			await protectionState.learn(accountScope(baseUrl, me.id), me);
-			return { ok: true, me };
+			return { ok: true, me, token };
 		} catch (error) {
 			return {
 				ok: false,
 				reason: isSessionEnded(error) ? "unauthorized" : "offline",
 			};
 		}
-	}, [api, baseUrl]);
+	}, [api, baseUrl, tokens]);
 	useKeyUpkeep(baseUrl, state.status, meId, api);
 
 	useEffect(() => {
@@ -308,9 +320,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		const over = () => epoch.current !== at;
 		let retry: ReturnType<typeof setTimeout> | undefined;
 		const profile: ProfilePort = {
-			async read() {
+			async read(token) {
 				const who = await phoneStore.signedInAs();
 				if (who?.baseUrl !== baseUrl) return null;
+				// A newer token than the one that was proved: whose it is, the server says.
+				if (who.token && who.token !== tokenTag(token)) return null;
 				const scope = accountScope(baseUrl, who.meId);
 				const store = await accountStore(scope);
 				if (!store || over()) return null;
@@ -321,8 +335,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				);
 				return kept && { me: kept.data, fetchedAt: kept.fetchedAt };
 			},
-			async write(me) {
-				await remember(me, at);
+			async write(answer) {
+				await remember(answer, at);
 			},
 		};
 		async function open(server: string, token: typeof tokens) {
@@ -378,42 +392,45 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		retryStore,
 	]);
 
+	/** What follows the server's yes. Until that, whoever is signed in stays as they are. */
 	const finishSignIn = useCallback(
-		async (step: SignInStep) => {
+		async (step: SignInStep): Promise<SignInStep> => {
 			if (step.status !== "signedIn") return step;
 			const unlock = authApi?.takeUnlock() ?? null;
 			try {
+				const again = latest.current.meId !== null;
 				epoch.current += 1;
 				const at = epoch.current;
-				const me = await fetchMe();
-				if (!me.ok) {
-					await tokens?.clear().catch(() => undefined);
-					return { status: "error", reason: "network" } as const;
+				const answer = await fetchMe();
+				if (!answer.ok) {
+					if (!again) await tokens?.clear().catch(() => undefined);
+					return { status: "error", reason: "network" };
 				}
 				await markRun(deviceStore);
-				try {
-					if (!(await remember(me.me, at))) return step;
-				} catch (error) {
-					if (!(error instanceof StoreNotReady)) throw error;
-					// This account's files are here and do not open: the screen for that asks.
-					retryStore();
-					return step;
-				}
+				if (!(await remember(answer, at))) return step;
 				// Before the app opens, so a protected account never sees the unlock
 				// screen right after typing its password.
 				if (unlock && api && baseUrl)
 					await keySlot.openAtSignIn(
-						{ baseUrl, userId: me.me.id },
+						{ baseUrl, userId: answer.me.id },
 						unlock,
 						api.protection,
 					);
 				setState({
 					status: "signedIn",
-					me: me.me,
+					me: answer.me,
 					offline: false,
 					offlineSince: null,
 				});
 				return step;
+			} catch (error) {
+				// This account's files are here and do not open: the screen for that asks.
+				if (error instanceof StoreNotReady) {
+					retryStore();
+					return step;
+				}
+				await clearAll([Promise.reject(error)]);
+				return { status: "error", reason: "unknown" };
 			} finally {
 				unlock?.wipe();
 			}
@@ -421,68 +438,59 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[fetchMe, remember, retryStore, tokens, authApi, api, baseUrl],
 	);
 
-	const unsent = useCallback(
-		async (local: Local | null): Promise<number> => {
-			if (local) return countUnsent(local);
-			const { baseUrl } = latest.current;
-			const meId = await whose();
-			// Whose it is is not known either: then nothing is destroyed, or lost.
-			if (!baseUrl || !meId) return 0;
-			const scope = accountScope(baseUrl, meId);
-			const store = await accountStore(scope);
-			return store ? countUnsent(localOf(store, scope)) : 0;
-		},
-		[whose],
-	);
+	const unsyncedCount = useCallback(async (): Promise<number> => {
+		const { baseUrl } = latest.current;
+		const meId = await whose();
+		// Whose it is is not known either: then nothing is destroyed, or lost.
+		if (!baseUrl || !meId) return 0;
+		const scope = accountScope(baseUrl, meId);
+		const store = await accountStore(scope);
+		return store ? countUnsent(store.durable, scope) : 0;
+	}, [whose]);
 
 	/** `who`: the account the person was asked about, when the profile said. */
 	const signOut = useCallback(
-		(
-			who: string | null,
-			{ agreed, deleted = false }: { agreed: boolean; deleted?: boolean },
-		): Promise<SignedOut> =>
-			inTurn(async () => {
-				const { baseUrl, authApi, local } = latest.current;
+		(who: string | null, agreed: number): Promise<SignedOut> => {
+			leaving.current = true;
+			setSigningOut(true);
+			return inTurn(async (): Promise<SignedOut> => {
+				const { baseUrl, tokens, authApi, local } = latest.current;
 				const left = () => setState({ status: "signedOut", expired: false });
-				if (!baseUrl || !authApi) {
+				if (!baseUrl || !tokens || !authApi) {
 					left();
 					return "done";
 				}
-				// Asked again here: a change may have come since the screen counted.
-				if (!agreed && (await unsent(local).catch(() => null)) !== 0)
-					return "unsent";
-				signingOut.current = true;
-				epoch.current += 1;
+				let meId = who;
 				try {
-					const meId = who ?? (await whose().catch(() => null));
-					// No exported file outlives the session.
-					sweepExports();
-					// What the app recorded belongs to the person who was using it. Before
-					// the rest, so what fails there is still there to report.
-					await clearAll([getErrorLog().clear()]);
-					const store = meId
-						? await accountStore(accountScope(baseUrl, meId)).catch(() => null)
-						: null;
-					// Removing the device needs the session this ends.
-					if (store && meId && !deleted)
-						await createPushControl({
-							store: store.durable,
-							api,
-							who: { baseUrl, meId },
-							sandbox: false,
-						})
-							.disable()
-							.catch(() => undefined);
-					const gone = await leave({ baseUrl, meId }, authApi, () => {
+					meId ??= await whose();
+				} catch {
+					if (agreed === 0) return "unsent";
+				}
+				// What was being saved when the person pressed is saved, and counted.
+				await local?.outbox.all().catch(() => undefined);
+				const scope = accountScope(baseUrl, meId ?? "");
+				const may = async (durable: KeyValueStore) =>
+					(await countUnsent(durable, scope)) <= agreed;
+				return leave(
+					{ baseUrl, meId, tokens, authApi },
+					agreed === Number.POSITIVE_INFINITY ? undefined : may,
+					async () => {
+						epoch.current += 1;
+						// No exported file outlives the session.
+						sweepExports();
 						void screenChoices.show(null);
 						left();
-					});
-					return gone ? "done" : "left";
-				} finally {
-					signingOut.current = false;
-				}
-			}),
-		[api, inTurn, whose, unsent],
+						// What the app recorded belongs to the person who was using it. Before
+						// the rest, so what fails there is still there to report.
+						await clearAll([getErrorLog().clear()]);
+					},
+				);
+			}).finally(() => {
+				leaving.current = false;
+				setSigningOut(false);
+			});
+		},
+		[inTurn, whose],
 	);
 
 	// An export left behind when the app last stopped is removed at launch.
@@ -496,15 +504,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			api,
 			baseUrl,
 			local,
+			signingOut,
 			signIn: async (email, password) => {
 				if (!authApi) return { status: "error", reason: "unknown" };
 				// After a sign-out under way, whose last steps would take the new token.
-				const ready = await inTurn(async () => {
-					await clearAll([finishLeaving()]);
-					// Until the profile says who it is, the token is nobody's.
-					return clearAll([phoneStore.setSignedIn(null)]);
-				});
-				if (!ready) return { status: "error", reason: "unknown" };
+				await inTurn(() => clearAll([finishLeaving()]));
 				return finishSignIn(await authApi.signIn(email, password));
 			},
 			verifyCode: async (code) =>
@@ -516,7 +520,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			async refreshMe() {
 				const at = epoch.current;
 				const fresh = await fetchMe();
-				if (!fresh.ok || !(await remember(fresh.me, at))) return;
+				if (!fresh.ok || !(await remember(fresh, at))) return;
 				setState((prev) =>
 					prev.status === "signedIn"
 						? { ...prev, me: fresh.me, offline: false, offlineSince: null }
@@ -524,16 +528,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				);
 			},
 			retryStore,
-			unsyncedCount: () => unsent(local),
-			signOut: (options) =>
-				signOut(meId, { agreed: options?.discardUnsynced ?? false }),
+			unsyncedCount,
+			signOut: (options) => signOut(meId, options?.discardUnsynced ?? 0),
 			endSession: () => end(false),
 			async deleteAccount(remove) {
 				// Before it is asked: the 401 of another call may end the session meanwhile.
 				const { meId } = latest.current;
 				if (!meId) throw new Error("Nobody is signed in");
 				await remove();
-				return signOut(meId, { agreed: true, deleted: true });
+				return signOut(meId, Number.POSITIVE_INFINITY);
 			},
 		}),
 		[
@@ -545,7 +548,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			finishSignIn,
 			fetchMe,
 			remember,
-			unsent,
+			unsyncedCount,
+			signingOut,
 			baseUrl,
 			retryStore,
 			signOut,

@@ -435,6 +435,7 @@
 	"account": {
 		"open": "Account",
 		"signOut": "Sign out",
+		"signingOut": "Signing out",
 		"signOutDiscard": "Sign out and discard",
 		"signOutUnfinished": "Some of your data is still on this phone.",
 		"unsyncedUnknown": "Your unsent changes on this phone may be lost.",
@@ -2355,7 +2356,7 @@
 			"protectionRefused": "The server's answer about this account's protection looks wrong. Nothing was deleted.",
 			"onlyAdmin": "You're the only admin. Make someone else an admin first, then you can delete your account.",
 			"error": "Couldn't delete the account. Check your password and try again.",
-			"notKnown": "The server didn't answer, so your account may or may not be deleted."
+			"notKnown": "We couldn't confirm whether your account was deleted."
 		},
 		"numbers": {
 			"title": "Numbers",

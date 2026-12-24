@@ -7,7 +7,7 @@ import {
 	useServerConnection,
 } from "@/auth/server-connection";
 import { SessionProvider, type SessionState, useSession } from "@/auth/session";
-import { tokenKey } from "@/auth/token-store";
+import { type TokenStore, tokenKey } from "@/auth/token-store";
 import { accountKeyName, type PhoneStore } from "@/data/device-store";
 import type { SqlDriver } from "@/data/engine-db/driver";
 import { engineScope } from "@/data/engine-db/names";
@@ -58,6 +58,12 @@ function fresh() {
 		/** What GET /me answers. */
 		me: (async () => ME) as () => Promise<unknown>,
 		serverSignOut: jest.fn(async () => undefined),
+		/** The server's answer to a sign-in; a yes brings the token "t2". */
+		signIn: jest.fn(
+			async (): Promise<{ status: string; reason?: string }> => ({
+				status: "signedIn",
+			}),
+		),
 		/** What a sign-in's password opened (auth-api.ts takeUnlock). */
 		unlock: null as { wipe(): void } | null,
 		keys: jest.fn(
@@ -87,7 +93,6 @@ const step = () => {
 	if (world.death.steps >= world.death.at) throw new Error("died");
 };
 const mockStep = async () => step();
-const mockToken = () => TOKEN;
 
 jest.mock("@/data/sqlite-store", () => ({
 	get phoneStore() {
@@ -128,12 +133,13 @@ jest.mock("@/crypto/native", () => ({ getPrimitives: async () => ({}) }));
 jest.mock("@retrospend/api-contract", () => ({}));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "key-1" }));
 jest.mock("@/auth/auth-api", () => ({
-	createAuthApi: () => ({
+	createAuthApi: (_baseUrl: string, tokens: TokenStore) => ({
 		clearLocal: async () => undefined,
 		signOut: () => mockWorld().serverSignOut(),
 		signIn: async () => {
-			await mockWorld().phone.secrets.set(mockToken(), "t2");
-			return { status: "signedIn" };
+			const step = await mockWorld().signIn();
+			if (step.status === "signedIn") await tokens.set("t2");
+			return step;
 		},
 		takeUnlock: () => mockWorld().unlock,
 	}),

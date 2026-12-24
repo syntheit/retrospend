@@ -435,6 +435,7 @@
 	"account": {
 		"open": "Konto",
 		"signOut": "Abmelden",
+		"signingOut": "Abmeldung läuft",
 		"signOutDiscard": "Abmelden und verwerfen",
 		"signOutUnfinished": "Einige deiner Daten sind noch auf diesem Telefon.",
 		"unsyncedUnknown": "Deine nicht gesendeten Änderungen auf diesem Telefon gehen möglicherweise verloren.",
@@ -2355,7 +2356,7 @@
 			"protectionRefused": "Die Antwort des Servers zum Schutz dieses Kontos wirkt falsch. Nichts wurde gelöscht.",
 			"onlyAdmin": "Du bist der einzige Admin. Mach zuerst jemand anderen zum Admin, dann kannst du dein Konto löschen.",
 			"error": "Das Konto konnte nicht gelöscht werden. Prüfe dein Passwort und versuche es erneut.",
-			"notKnown": "Der Server hat nicht geantwortet. Ob dein Konto gelöscht wurde, ist nicht bekannt."
+			"notKnown": "Wir konnten nicht bestätigen, ob dein Konto gelöscht wurde."
 		},
 		"numbers": {
 			"title": "Zahlen",

@@ -24,7 +24,8 @@ export function SecuritySection() {
 	const t = useTranslations("mobile.settings.security");
 	const open = useOpenSettingsRoute();
 	const ts = useTranslations("mobile.settings");
-	const { state } = useSession();
+	const ta = useTranslations("mobile.account");
+	const { state, signingOut } = useSession();
 	const { connection, disconnect } = useServerConnection();
 	const confirmSignOut = useSignOut();
 	// Settings is only open while signed in, so the server changes after the
@@ -70,10 +71,13 @@ export function SecuritySection() {
 				</Block>
 				<Block title={ts("account.title")}>
 					<ListGroup>
-						<ListRow onPress={confirmSignOut} title={ts("account.signOut")} />
+						<ListRow
+							onPress={signingOut ? undefined : confirmSignOut}
+							title={signingOut ? ta("signingOut") : ts("account.signOut")}
+						/>
 						{baseUrl ? (
 							<ListRow
-								onPress={confirmChangeServer}
+								onPress={signingOut ? undefined : confirmChangeServer}
 								sub={hostOf(baseUrl)}
 								title={ts("server.change")}
 							/>
