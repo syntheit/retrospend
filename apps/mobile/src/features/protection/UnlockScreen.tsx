@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
+import { forgetKeySet } from "@/auth/sign-in-secret";
 import { useSignOut } from "@/features/account/useSignOut";
 import { StepError } from "@/features/settings/protection/EnableSteps";
 import { endProtectionWithoutKeys } from "@/protection/endProtection";
@@ -51,7 +52,12 @@ export function UnlockScreen() {
 				setError(t("unlock.noKeys"));
 				// Keys that are here but cannot be read now are not given up.
 				setNoKeys(holder.status() === "none");
-			} else setError(t(`errors.${enableFailureFor(code)}`));
+			} else {
+				// A protected account has moved: a server that says otherwise lies, and
+				// must not send the person to its web page.
+				const words = enableFailureFor(code);
+				setError(t(`errors.${words === "notMoved" ? "failed" : words}`));
+			}
 		} finally {
 			setBusy(false);
 		}
@@ -67,8 +73,15 @@ export function UnlockScreen() {
 				onPress: () => {
 					endProtectionWithoutKeys(account)
 						.catch(() => false)
-						.then((ended) => {
-							if (!ended) setError(t("errors.failed"));
+						.then(async (ended) => {
+							if (!ended) return setError(t("errors.failed"));
+							// The set this phone knew is gone with it: the person may turn on
+							// again. Not forgotten only means the phone still refuses that.
+							if (me)
+								await forgetKeySet({
+									baseUrl: account.baseUrl,
+									email: me.email,
+								}).catch(() => undefined);
 						});
 				},
 			},

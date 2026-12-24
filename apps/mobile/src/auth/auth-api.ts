@@ -28,7 +28,7 @@ export interface AuthApi {
 	verifyCode(code: string): Promise<SignInStep>;
 	/**
 	 * What the password of the sign-in that just finished opens, once, for the
-	 * caller to use and wipe; null for an account without keys.
+	 * caller to use and wipe.
 	 */
 	takeUnlock(): PasswordUnlock | null;
 	signOut(): Promise<void>;
@@ -68,9 +68,12 @@ export function createAuthApi(
 	// Held from the password step until the sign-in is done, which with
 	// two-factor is a second step later. Never past the next attempt.
 	let pending: PasswordUnlock | null = null;
+	// Writes this phone's records of the account, once the sign-in stands.
+	let accepted: (() => Promise<void>) | null = null;
 	const dropPending = () => {
 		pending?.wipe();
 		pending = null;
+		accepted = null;
 	};
 
 	async function step(
@@ -93,33 +96,65 @@ export function createAuthApi(
 		}
 	}
 
+	/**
+	 * The end of a sign-in, with or without a code. A phone that cannot write
+	 * that it saw this account would trust a lying server the next time, so the
+	 * sign-in does not stand.
+	 */
+	async function finish(done: SignInStep): Promise<SignInStep> {
+		if (done.status !== "signedIn") return done;
+		try {
+			await accepted?.();
+			accepted = null;
+			return done;
+		} catch {
+			dropPending();
+			await signOut();
+			await tokens.clear();
+			return { status: "error", reason: "unknown" };
+		}
+	}
+
+	async function signOut() {
+		try {
+			await client.signOut();
+		} catch {
+			// Offline sign out still forgets the token on this phone.
+		}
+	}
+
 	return {
 		signIn: async (email, password) => {
 			dropPending();
-			// Prelogin and Argon2id first when the account has protection keys.
+			if (password === "")
+				return { status: "error", reason: "invalidCredentials" };
+			// Prelogin and Argon2id first: only what they give is ever sent.
 			const result = await resolveSecret({
 				baseUrl,
 				email,
 				password,
-				lookup: preloginLookup(baseUrl, email),
+				prelogin: preloginLookup(baseUrl, email),
 				keep: (unlock) => {
 					pending = unlock;
 				},
 			});
 			if (!result.ok) return { status: "error", reason: result.reason };
+			accepted = result.accepted;
 			const done = await step(() =>
 				client.signIn.email({ email, password: result.secret }),
 			);
 			if (done.status === "error") dropPending();
-			return done;
+			return finish(done);
 		},
-		verifyCode: (code) => {
+		verifyCode: async (code) => {
 			const clean = code.replace(/\s/g, "");
 			// A backup code is longer than the digits an authenticator shows.
-			return step(() =>
-				clean.length > TWO_FACTOR_CODE_LENGTH
-					? client.twoFactor.verifyBackupCode({ code: clean })
-					: client.twoFactor.verifyTotp({ code: clean }),
+			return finish(
+				await step(() =>
+					clean.length > TWO_FACTOR_CODE_LENGTH
+						? client.twoFactor.verifyBackupCode({ code: clean })
+						: client.twoFactor.verifyTotp({ code: clean }),
+				),
 			);
 		},
 		takeUnlock() {
@@ -127,13 +162,7 @@ export function createAuthApi(
 			pending = null;
 			return unlock;
 		},
-		async signOut() {
-			try {
-				await client.signOut();
-			} catch {
-				// Offline sign out still forgets the token on this phone.
-			}
-		},
+		signOut,
 		async clearLocal() {
 			dropPending();
 			// The same "empty" value the Expo client writes itself on sign out.

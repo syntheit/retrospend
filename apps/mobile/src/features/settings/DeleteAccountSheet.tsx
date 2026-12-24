@@ -3,13 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { deleteFailureOf } from "@/auth/errors";
+import { preloginLookup } from "@/auth/prelogin-lookup";
 import { useSession } from "@/auth/session";
-import {
-	forgetKeyed,
-	keysLookup,
-	resolveSignInSecret,
-} from "@/auth/sign-in-secret";
+import { forgetKeyed, resolveSignInSecret } from "@/auth/sign-in-secret";
 import { newClientId } from "@/data/ids";
+import { NotReadyNotice } from "@/features/protection/NotReadyNotice";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -27,8 +25,8 @@ type Consequences = Awaited<
  * on your way out: the server's own read), then asks for the password, every
  * time. There is no undo, so the sheet says so. A refusal is worded from its
  * status and code (the last admin, a wrong password, too many tries), never
- * from the server's text. An account with protection keys sends its sign-in secret (Argon2id, a moment of busy), not
- * the typed password.
+ * from the server's text. What proves the password is the secret derived from
+ * it (Argon2id, a moment of busy), never the typed password.
  */
 export function DeleteAccountSheet({
 	visible,
@@ -49,6 +47,7 @@ export function DeleteAccountSheet({
 	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [refusal, setRefusal] = useState<string | null>(null);
+	const [notReady, setNotReady] = useState(false);
 	const key = useRef(newClientId());
 
 	// Each opening reads what deleting would change, and starts with no
@@ -57,6 +56,7 @@ export function DeleteAccountSheet({
 		if (!visible) {
 			setPassword("");
 			setRefusal(null);
+			setNotReady(false);
 			return;
 		}
 		if (!api) return;
@@ -78,6 +78,7 @@ export function DeleteAccountSheet({
 	async function remove() {
 		if (!api || busy || password === "") return;
 		setRefusal(null);
+		setNotReady(false);
 		// Without the profile there is no email to key the check on: send nothing.
 		if (!baseUrl || !email) {
 			setRefusal(t("error"));
@@ -89,15 +90,12 @@ export function DeleteAccountSheet({
 				baseUrl,
 				email,
 				password,
-				lookup: keysLookup(api),
+				prelogin: preloginLookup(baseUrl, email),
 			});
 			if (!secret.ok) {
-				setRefusal(
-					secret.reason === "protectionRefused" ||
-						secret.reason === "keysMissing"
-						? t("protectionRefused")
-						: t("error"),
-				);
+				const { reason } = secret;
+				if (reason === "notMoved") setNotReady(true);
+				else setRefusal(reason === "unknown" ? t("error") : ts(reason));
 				return;
 			}
 			await api.account.delete(
@@ -194,6 +192,7 @@ export function DeleteAccountSheet({
 					secure
 					value={password}
 				/>
+				{notReady ? <NotReadyNotice /> : null}
 				{refusal ? (
 					<Text accessibilityRole="alert" tone="danger">
 						{refusal}

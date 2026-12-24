@@ -72,6 +72,8 @@ describe("UnlockScreen", () => {
 		["rateLimited", "Too many tries, wait a minute and try again."],
 		["unavailable", "Couldn't finish. Try again."],
 		["malformed", "Couldn't finish. Try again."],
+		// Never "sign in once on the web": a protected account has moved.
+		["notMoved", "Couldn't finish. Try again."],
 	] as const)(
 		"P07: says what %s means and lets the person try again",
 		async (code, text) => {

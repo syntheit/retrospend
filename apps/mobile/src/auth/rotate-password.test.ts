@@ -31,9 +31,9 @@ jest.mock("@retrospend/api-contract", () => {
 	);
 	return {
 		...rules,
-		passwordMeetsRules: (value: string) =>
+		protectedPasswordMeetsRules: (value: string) =>
 			value === "correct horse battery staple" ||
-			rules.passwordMeetsRules(value),
+			rules.protectedPasswordMeetsRules(value),
 	};
 });
 
@@ -186,10 +186,9 @@ function api(
 }
 
 /** A keys route answering `{ kdf }`, or what `ask` makes of it. */
-const keysAnswering = (kdf: () => Promise<PreloginKdf | null>): KdfLookup => ({
-	route: "keys",
-	ask: async () => ({ kdf: await kdf() }),
-});
+const keysAnswering =
+	(kdf: () => Promise<PreloginKdf | null>): KdfLookup =>
+	async () => ({ kdf: await kdf() });
 
 function run(
 	r: Rig,
@@ -309,9 +308,9 @@ describe("rotatePassword", () => {
 	});
 
 	it.each([
-		["too short", "Abcdef1"],
-		["without a number", "Abcdefghij"],
-		["without an uppercase letter", "abcdefg1h"],
+		["under 14 characters", "Abcdefghij123"],
+		["without a number", "Abcdefghijklmnop"],
+		["without an uppercase letter", "abcdefghijklmno1"],
 		["over 255 characters", `Aa1${"x".repeat(253)}`],
 	])(
 		"refuses a new password %s before deriving anything",
@@ -525,7 +524,7 @@ describe("rotatePassword", () => {
 		for (const body of [null, {}, { kdf: null }, { kdf: "keys" }]) {
 			const r = rig();
 			const a = api();
-			const lookup: KdfLookup = { route: "keys", ask: async () => body };
+			const lookup: KdfLookup = async () => body;
 			expect(await run(r, a.client, { lookup })).toEqual({
 				ok: false,
 				reason: "network",

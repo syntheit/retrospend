@@ -43,8 +43,10 @@ jest.mock("@/auth/session", () => ({
 		signOut: mockSignOut,
 	}),
 }));
+jest.mock("@/auth/prelogin-lookup", () => ({
+	preloginLookup: (...args: unknown[]) => ["prelogin", ...args],
+}));
 jest.mock("@/auth/sign-in-secret", () => ({
-	keysLookup: () => "lookup",
 	resolveSignInSecret: (...args: unknown[]) => mockResolve(...args),
 	forgetKeyed: (...args: unknown[]) => mockForget(...args),
 }));
@@ -170,7 +172,7 @@ describe("DeleteAccountSheet", () => {
 			baseUrl: "https://retrospend.app",
 			email: "ana@example.com",
 			password: "typed pw",
-			lookup: "lookup",
+			prelogin: ["prelogin", "https://retrospend.app", "ana@example.com"],
 		});
 		expect(mockDelete).toHaveBeenCalledWith(
 			{ password: "SECRET" },
@@ -189,8 +191,20 @@ describe("DeleteAccountSheet", () => {
 		await s.remove();
 		expect(mockDelete).not.toHaveBeenCalled();
 		expect(s.texts()).toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
+	});
+});
+
+describe("DeleteAccountSheet for an account that has not moved", () => {
+	it("shows the notice and deletes nothing; closing drops it", async () => {
+		mockResolve.mockResolvedValue({ ok: false, reason: "notMoved" });
+		const s = await render();
+		await s.remove();
+		expect(mockDelete).not.toHaveBeenCalled();
+		expect(s.texts()).toContain("Not ready for the app");
+		await s.setVisible(false);
+		expect(s.texts()).not.toContain("Not ready for the app");
 	});
 });
 
@@ -201,12 +215,12 @@ describe("DeleteAccountSheet closing", () => {
 		await s.remove();
 		expect(s.typed()).toBe("typed pw");
 		expect(s.texts()).toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
 		await s.setVisible(false);
 		expect(s.typed()).toBe("");
 		expect(s.texts()).not.toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
 	});
 });

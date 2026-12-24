@@ -400,17 +400,20 @@
 		"codeHint": "Enter the 6 digits from your authenticator app, or a backup code.",
 		"submit": "Sign in",
 		"verify": "Verify",
-		"resetAction": "I reset my password",
 		"forgot": "Forgot password",
-		"resetConfirm": "Sign in with your new password?",
 		"signingIn": "Signing in",
+		"notReady": {
+			"title": "Not ready for the app",
+			"body": "The server says this account needs one new sign-in on the web. Sign out there, sign in again, then come back.",
+			"warning": "If you ever turned on Advanced protection, stop. This message is wrong. Don't enter your password on the web, and contact the person who runs this server."
+		},
 		"error": {
 			"invalidCredentials": "That email and password don't match.",
 			"invalidCode": "That code isn't right. Try again.",
 			"emailNotVerified": "Verify your email first, then sign in.",
 			"rateLimited": "Too many tries. Wait a minute and try again.",
-			"keysMissing": "The server says this account has no protection keys now.",
-			"protectionRefused": "The server's answer about this account's protection looks wrong. Sign-in stopped.",
+			"protectionRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
+			"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
 			"network": "Couldn't reach the server. Check your connection.",
 			"unknown": "Couldn't sign in. Try again."
 		}
@@ -2349,7 +2352,6 @@
 			"password": "Password",
 			"delete": "Delete account",
 			"deleting": "Deleting",
-			"protectionRefused": "The server's answer about this account's protection looks wrong. Nothing was deleted.",
 			"onlyAdmin": "You're the only admin. Make someone else an admin first, then you can delete your account.",
 			"error": "Couldn't delete the account. Check your password and try again."
 		},
@@ -2435,7 +2437,7 @@
 				"confirm": "Confirm new password",
 				"rules": "Password rules",
 				"check": {
-					"length": "8 or more characters",
+					"length": "{min} or more characters",
 					"case": "A lowercase and an uppercase letter",
 					"number": "A number"
 				},
@@ -2449,6 +2451,7 @@
 				"tooMany": "Too many tries. Try again later.",
 				"protected": "Locked while Advanced protection is on.",
 				"weak": "The new password doesn't meet the rules.",
+				"keysMissing": "The server says this account has no protection keys now.",
 				"error": "Couldn't change the password. Try again."
 			},
 			"sessions": {

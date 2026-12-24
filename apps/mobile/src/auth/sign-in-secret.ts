@@ -1,50 +1,58 @@
 // The phone's side of "typed password to what the server checks". The flow
 // itself (derive, the downgrade decision, changing the password of a keyed
 // account) is @retrospend/crypto/client's, shared with the web; this file
-// fills in its ports: the typed API client and its errors, the keystore
-// record, the native primitives, and the words of the phone's results.
+// fills in its ports: the typed API client and its errors, this phone's two
+// records of an account (the keystore), the native primitives, and the words
+// of the phone's results.
 //
-// Every prompt that sends a password (sign-in, deleting the account) goes
-// through resolveSignInSecret, so none of them can send the typed password of
-// a keyed account. The record "this email is keyed on this server" lives in
-// secure storage; with it, a null answer, an error or a 404 is refused. Only
-// an account the phone never saw keyed, against a server whose route is
-// missing (404, an older server), falls back.
+// No typed password leaves the phone, whatever a server answers. Sign-in and
+// every prompt go through resolveSignInSecret, which gives the derived secret
+// or a reason; a new password goes as newPasswordText's credential text. The
+// type says so: there is no result that holds what was typed.
+// test/lying-server.test.tsx holds it for every screen.
 import type { RetrospendClient } from "@retrospend/api-client";
-import { passwordMeetsRules } from "@retrospend/api-contract";
+import {
+	passwordMeetsRules,
+	protectedPasswordMeetsRules,
+} from "@retrospend/api-contract";
 import type { Primitives } from "@retrospend/crypto";
 import {
 	type AdoptKeys,
+	accountIsKeyed,
 	classifyRefusal,
 	type DeviceRecords,
 	type FlowPorts,
 	type KeyFlowCode,
 	KeyFlowError,
+	makeCredential,
 	type OpenPorts,
 	type PasswordUnlock,
 	type RotatePorts,
 	rotatePassword as rotateKeyedPassword,
+	signInSecretFor,
 } from "@retrospend/crypto/client";
 import { getPrimitives } from "@/crypto/native";
+import { accountScope } from "@/data/scope";
 import { originOf, sha256Hex } from "@/lib/origin-key";
 import { secureStore } from "@/lib/secure-store";
-import {
-	keyedForNow,
-	type LookupRoute,
-	secretOrTyped,
-} from "./typed-text-for-now";
+import { type Protection, protectionState } from "@/protection/state";
 
-// "keysMissing" is the one refusal a person can act on: a recorded account that
-// the server now says has no keys (a reset removed them). Everything else
-// (errors, bad parameters) stays refused with no way around it.
 export type SecretFailure =
 	| "network"
 	| "rateLimited"
+	/** The answer is not safe to derive from, or calls an account old that this phone signed in to with a derived secret. */
 	| "protectionRefused"
-	| "keysMissing"
+	/** The account still signs in with the typed password: one sign-in on the web first (NotReadyNotice). */
+	| "notMoved"
+	| "serverTooOld"
 	| "unknown";
 export type SecretResult =
-	| { ok: true; secret: string }
+	| {
+			ok: true;
+			secret: string;
+			/** Sign-in only: call it once the whole sign-in stands, the two-factor code included. It writes this phone's records, and throws when it cannot. */
+			accepted: () => Promise<void>;
+	  }
 	| { ok: false; reason: SecretFailure };
 
 /** The small part of the keystore this needs. */
@@ -57,6 +65,8 @@ export interface KeyedStore {
 export interface SecretDeps {
 	store: KeyedStore;
 	primitives: () => Promise<Primitives>;
+	/** The state owner's answer for an account, by its scope (tests pass their own). */
+	protection?: (scope: string) => Promise<Protection>;
 }
 
 const defaultDeps: SecretDeps = {
@@ -64,44 +74,97 @@ const defaultDeps: SecretDeps = {
 	primitives: getPrimitives,
 };
 
+type Address = { baseUrl: string; email: string };
+/** `userId` where someone is signed in; at a sign-in nobody can say yet. */
+type Account = Address & { userId?: string };
+
 /**
- * The keystore key for "this email is keyed on this server": a hash of the
- * server origin and the lowercased email, so the address itself is never
- * written. SecureStore keys allow letters, digits, ".", "-" and "_".
+ * The keystore keys of an email on a server: a hash of the server origin and
+ * the lowercased email, so the address itself is never written. SecureStore
+ * keys allow letters, digits, ".", "-" and "_".
  */
-export function keyedRecordKey(baseUrl: string, email: string): string {
-	const id = sha256Hex(`${originOf(baseUrl)}\n${email.trim().toLowerCase()}`);
-	return `retrospend_keyed_${id.slice(0, 32)}`;
+function recordKeys({ baseUrl, email }: Address) {
+	const id = sha256Hex(
+		`${originOf(baseUrl)}\n${email.trim().toLowerCase()}`,
+	).slice(0, 32);
+	return { seen: `retrospend_argon2id_${id}`, keys: `retrospend_keyed_${id}` };
 }
 
-/** Record that this email has keys on this server (after a keyed answer or enable). */
-export async function markKeyed(
-	baseUrl: string,
-	email: string,
-	deps: Pick<SecretDeps, "store"> = defaultDeps,
+/** Behind the salt of a key set: a later sign-in used another salt. Not a base64url character. */
+const DOUBTED = "?";
+
+/**
+ * This phone's two records of an account (what they mean and when they are
+ * written is @retrospend/crypto/client's records.ts), in the keystore. A store
+ * that cannot be read or written throws, and the flows then refuse.
+ *
+ * The core forgets the key set when a sign-in used another salt. A lying server
+ * can bring that about, so here the record is only marked, and goes once the
+ * account is known not to be protected (protection/state.ts, where ON stays
+ * whatever a server answers). While it is ON or cannot be told, the account
+ * keeps counting as one with keys.
+ */
+export function deviceRecords(
+	account: Account,
+	{
+		store,
+		protection = protectionState.load,
+	}: Pick<SecretDeps, "store" | "protection">,
+): DeviceRecords {
+	const key = recordKeys(account);
+	return {
+		seen: {
+			has: async () => (await store.getItemAsync(key.seen)) !== null,
+			set: () => store.setItemAsync(key.seen, "1"),
+		},
+		keys: {
+			get: async () => {
+				const text = await store.getItemAsync(key.keys);
+				if (!text?.endsWith(DOUBTED)) return text;
+				const { baseUrl, userId } = account;
+				if (
+					userId &&
+					(await protection(accountScope(baseUrl, userId))) === "unprotected"
+				) {
+					await store.deleteItemAsync(key.keys);
+					return null;
+				}
+				return text.slice(0, -DOUBTED.length);
+			},
+			set: (salt) => store.setItemAsync(key.keys, salt),
+			forget: async () => {
+				const text = await store.getItemAsync(key.keys);
+				if (text !== null && !text.endsWith(DOUBTED))
+					await store.setItemAsync(key.keys, text + DOUBTED);
+			},
+		},
+	};
+}
+
+/** Forgets the key set, once the person themself ended protection on this phone. */
+export async function forgetKeySet(
+	address: Address,
+	{ store }: Pick<SecretDeps, "store"> = defaultDeps,
 ): Promise<void> {
-	await deps.store.setItemAsync(keyedRecordKey(baseUrl, email), "1");
+	await store.deleteItemAsync(recordKeys(address).keys);
 }
 
-/** Forget the record, for an account that was deleted. */
+/** Forgets both records, for an account that was deleted: its address is free for a new one. */
 export async function forgetKeyed(
 	baseUrl: string,
 	email: string,
 	deps: Pick<SecretDeps, "store"> = defaultDeps,
 ): Promise<void> {
-	await deps.store.deleteItemAsync(keyedRecordKey(baseUrl, email));
+	await forgetKeySet({ baseUrl, email }, deps);
+	await deps.store.deleteItemAsync(recordKeys({ baseUrl, email }).seen);
 }
 
-/**
- * How to ask for the account's KDF values: prelogin, or the keys route. `ask`
- * returns the server's answer unread; the shared core reads it, the same way
- * the web does.
- */
-export type KdfLookup = { route: LookupRoute; ask: () => Promise<unknown> };
+/** Asks one of the two lookup routes; the answer comes back unread, and the shared core reads it the same way the web does. */
+export type KdfLookup = () => Promise<unknown>;
 
 /** Signed in: GET /api/v1/me/protection/keys (404 when the account has none). */
 export function keysLookup(api: RetrospendClient): KdfLookup {
-	return { route: "keys", ask: () => api.protection.keys() };
+	return () => api.protection.keys();
 }
 
 export function statusOf(error: unknown): number | null {
@@ -113,7 +176,7 @@ export function statusOf(error: unknown): number | null {
 export function lookupPort(lookup: KdfLookup): FlowPorts["lookup"] {
 	return async () => {
 		try {
-			return { body: await lookup.ask() };
+			return { body: await lookup() };
 		} catch (error) {
 			const status = statusOf(error);
 			if (status === 404) return { missing: true };
@@ -122,36 +185,10 @@ export function lookupPort(lookup: KdfLookup): FlowPorts["lookup"] {
 	};
 }
 
-/** The core's record of the account's keys (records.ts there), in the keystore. A store that cannot be read or written throws (the flows then refuse). */
-export function keysRecord(
-	input: { baseUrl: string; email: string },
-	deps: Pick<SecretDeps, "store">,
-): DeviceRecords["keys"] {
-	const key = keyedRecordKey(input.baseUrl, input.email);
-	return {
-		get: () => deps.store.getItemAsync(key),
-		set: (salt) => deps.store.setItemAsync(key, salt),
-		forget: () => deps.store.deleteItemAsync(key),
-	};
-}
-
-function portsFor(
-	input: { baseUrl: string; email: string; lookup: KdfLookup },
-	deps: SecretDeps,
-) {
-	return {
-		primitives: deps.primitives,
-		lookup: lookupPort(input.lookup),
-		route: input.lookup.route,
-		keys: keysRecord(input, deps),
-	};
-}
-
 const SECRET_FAILURES: Record<KeyFlowCode, SecretFailure> = {
-	downgrade: "keysMissing",
-	// Not reached yet: typed-text-for-now.ts handles both answers.
-	notMoved: "unknown",
-	serverTooOld: "unknown",
+	downgrade: "protectionRefused",
+	notMoved: "notMoved",
+	serverTooOld: "serverTooOld",
 	rateLimited: "rateLimited",
 	unavailable: "network",
 	params: "protectionRefused",
@@ -176,50 +213,78 @@ const SECRET_FAILURES: Record<KeyFlowCode, SecretFailure> = {
 	failed: "unknown",
 };
 
+const failureOf = (error: unknown): KeyFlowCode =>
+	error instanceof KeyFlowError ? error.code : "failed";
+
 /**
- * Whether sending the typed password for this account would be wrong: true
- * when this phone recorded it as keyed or the keys route says it has keys
+ * Whether the signed-in account has protection keys, so that a password change
+ * rotates them: true when this phone recorded them or the keys route says so
  * (then it is recorded too), false when the server says it has none, null when
- * that cannot be told (an error): the caller sends nothing in that case.
- * For prompts that must never send a keyed account's typed password and have
- * no secret to send instead (the password change is refused by the server).
+ * that cannot be told: the caller sends nothing in that case.
  */
 export async function isKeyedAccount(
-	input: { baseUrl: string; email: string; lookup: KdfLookup },
+	input: Address & { userId: string; lookup: KdfLookup },
 	deps: SecretDeps = defaultDeps,
 ): Promise<boolean | null> {
 	try {
-		return await keyedForNow(portsFor(input, deps));
+		return await accountIsKeyed({
+			lookup: lookupPort(input.lookup),
+			records: deviceRecords(input, deps),
+		});
 	} catch {
 		return null;
 	}
 }
 
 /**
- * The text to send as the password for `email` on `baseUrl`. Never logs or
- * stores the password, the secret or the email (only the hashed record).
+ * What to send as the password for `email` on `baseUrl`: the secret derived
+ * with the values prelogin gives, or a reason and nothing to send. Never logs
+ * or stores the password, the secret or the email (only the hashed records).
  */
 export async function resolveSignInSecret(
-	input: {
-		baseUrl: string;
-		email: string;
+	input: Address & {
 		password: string;
-		lookup: KdfLookup;
+		/** Prelogin for this email, signed in or not. */
+		prelogin: KdfLookup;
 		/** Sign-in only: takes (and wipes) the derivation, to open the keys with it afterward. */
 		keep?: (unlock: PasswordUnlock) => void;
 	},
 	deps: SecretDeps = defaultDeps,
 ): Promise<SecretResult> {
 	try {
-		const secret = await secretOrTyped(
-			portsFor(input, deps),
+		const answer = await signInSecretFor(
+			{
+				primitives: deps.primitives,
+				prelogin: lookupPort(input.prelogin),
+				records: deviceRecords(input, deps),
+			},
 			input.password,
 			input.keep,
 		);
-		return { ok: true, secret };
+		if (answer.form === "old") return { ok: false, reason: "notMoved" };
+		return { ok: true, secret: answer.secret, accepted: answer.accepted };
 	} catch (error) {
-		const code = error instanceof KeyFlowError ? error.code : "failed";
-		return { ok: false, reason: SECRET_FAILURES[code] };
+		return { ok: false, reason: SECRET_FAILURES[failureOf(error)] };
+	}
+}
+
+/**
+ * A new password for an account without keys, as the credential text the server
+ * stores it from. The server never sees the password, so this is where the
+ * rules hold.
+ */
+export async function newPasswordText(
+	password: string,
+	deps: Pick<SecretDeps, "primitives"> = defaultDeps,
+): Promise<
+	{ ok: true; text: string } | { ok: false; reason: "weakPassword" | "unknown" }
+> {
+	if (!passwordMeetsRules(password))
+		return { ok: false, reason: "weakPassword" };
+	try {
+		return { ok: true, text: (await makeCredential(deps, password)).text };
+	} catch {
+		return { ok: false, reason: "unknown" };
 	}
 }
 
@@ -354,7 +419,7 @@ function rotatePorts(input: RotateInput, deps: SecretDeps): RotatePorts {
 	return {
 		primitives: deps.primitives,
 		lookup: lookupPort(input.lookup),
-		records: { keys: keysRecord(input, deps) },
+		records: deviceRecords(input, deps),
 		begin: (body) => call(() => input.api.beginPasswordRotation(body)),
 		commit: async (body, idempotencyKey) => {
 			await call(() =>
@@ -376,11 +441,11 @@ function rotatePorts(input: RotateInput, deps: SecretDeps): RotatePorts {
  */
 export async function rotatePassword(
 	input: RotateInput,
-	deps: Pick<SecretDeps, "primitives" | "store"> = defaultDeps,
+	deps: SecretDeps = defaultDeps,
 ): Promise<RotateResult> {
 	// A keyed account's password is never sent, so the server cannot refuse a
 	// weak one: this is the only place the rules are enforced for it.
-	if (!passwordMeetsRules(input.next))
+	if (!protectedPasswordMeetsRules(input.next))
 		return { ok: false, reason: "weakPassword" };
 	try {
 		await rotateKeyedPassword(rotatePorts(input, deps), {
@@ -390,7 +455,6 @@ export async function rotatePassword(
 		});
 		return { ok: true };
 	} catch (error) {
-		const code = error instanceof KeyFlowError ? error.code : "failed";
-		return { ok: false, reason: ROTATE_FAILURES[code] };
+		return { ok: false, reason: ROTATE_FAILURES[failureOf(error)] };
 	}
 }

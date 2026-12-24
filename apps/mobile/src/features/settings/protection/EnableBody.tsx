@@ -16,6 +16,7 @@ export function EnableBody({
 	final,
 	busy,
 	error,
+	notReady,
 	go,
 	twoFactor,
 	next,
@@ -36,6 +37,7 @@ export function EnableBody({
 	final: boolean;
 	busy: boolean;
 	error: string | null;
+	notReady: boolean;
 	go: (to: EnableStep) => void;
 	twoFactor: boolean;
 	next: {
@@ -100,6 +102,7 @@ export function EnableBody({
 					code={code}
 					disabled={busy}
 					error={error}
+					notReady={notReady}
 					onCode={setCode}
 					onPassword={setPassword}
 					password={password}

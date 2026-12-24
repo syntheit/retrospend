@@ -37,8 +37,15 @@ jest.mock("@/auth/session", () => ({
 		},
 	}),
 }));
+const mockResolve = jest.fn();
+const mockMake = jest.fn();
+jest.mock("@/auth/prelogin-lookup", () => ({
+	preloginLookup: () => "prelogin",
+}));
 jest.mock("@/auth/sign-in-secret", () => ({
 	keysLookup: () => "lookup",
+	resolveSignInSecret: (...args: unknown[]) => mockResolve(...args),
+	newPasswordText: (...args: unknown[]) => mockMake(...args),
 	isKeyedAccount: (...args: unknown[]) => mockKeyed(...args),
 	rotatePassword: (...args: unknown[]) => mockRotate(...args),
 }));
@@ -96,16 +103,21 @@ jest.mock("use-intl", () => {
 			// biome-ignore lint/suspicious/noExplicitAny: a walk over the JSON tree
 			.reduce((node: any, part: string) => node?.[part], messages);
 	return {
-		useTranslations: (ns?: string) => (key: string) =>
-			String(lookup(ns, key) ?? key),
+		useTranslations:
+			(ns?: string) =>
+			(key: string, values: Record<string, unknown> = {}) =>
+				String(lookup(ns, key) ?? key).replace(/\{(\w+)\}/g, (_, name) =>
+					String(values[name]),
+				),
 	};
 });
 
 const onClose = jest.fn();
 
-function render() {
+async function render() {
 	let root: { root: TestNode } | undefined;
-	act(() => {
+	// It asks on opening whether the account has keys.
+	await act(async () => {
 		root = create(<PasswordSheet onClose={onClose} visible />);
 	});
 	if (!root) throw new Error("not rendered");
@@ -135,6 +147,10 @@ beforeEach(() => {
 	mockKeyed.mockReset();
 	mockKeyed.mockResolvedValue(false);
 	mockRotate.mockReset();
+	mockResolve.mockReset();
+	mockResolve.mockResolvedValue({ ok: true, secret: "SECRET" });
+	mockMake.mockReset();
+	mockMake.mockResolvedValue({ ok: true, text: "CREDENTIAL" });
 	mockUserId = "user-1";
 	mockToast.show.mockReset();
 	onClose.mockReset();
@@ -143,8 +159,9 @@ beforeEach(() => {
 describe("PasswordSheet", () => {
 	it("waits for every rule and a match, then changes the password once", async () => {
 		mockChange.mockResolvedValue({ signedOut: 2 });
-		const s = render();
+		const s = await render();
 		expect(s.disabled()).toBe(true);
+		expect(s.texts()).toContain("8 or more characters");
 		s.type("Current password", "Old password 1");
 		s.type("New password", "Battery staple 2");
 		expect(s.disabled()).toBe(true);
@@ -152,8 +169,15 @@ describe("PasswordSheet", () => {
 		expect(s.disabled()).toBe(false);
 		await s.submit();
 		expect(mockChange).toHaveBeenCalledTimes(1);
+		expect(mockResolve).toHaveBeenCalledWith({
+			baseUrl: "https://retrospend.app",
+			email: "ana@example.com",
+			password: "Old password 1",
+			prelogin: "prelogin",
+		});
+		expect(mockMake).toHaveBeenCalledWith("Battery staple 2");
 		expect(mockChange).toHaveBeenCalledWith(
-			{ currentPassword: "Old password 1", newPassword: "Battery staple 2" },
+			{ currentPassword: "SECRET", newPassword: "CREDENTIAL" },
 			{ context: { idempotencyKey: "key-1" } },
 		);
 		expect(onClose).toHaveBeenCalled();
@@ -163,7 +187,7 @@ describe("PasswordSheet", () => {
 	});
 
 	it("keeps a refusal in the sheet in the words for its status", async () => {
-		const s = render();
+		const s = await render();
 		s.type("Current password", "Wrong 1");
 		s.type("New password", "Battery staple 2");
 		s.type("Confirm new password", "Battery staple 2");
@@ -176,8 +200,33 @@ describe("PasswordSheet", () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
+	it("sends nothing when there is no secret or no credential, and says why", async () => {
+		const s = await render();
+		s.type("Current password", "Old password 1");
+		s.type("New password", "Battery staple 2");
+		s.type("Confirm new password", "Battery staple 2");
+		for (const [reason, words] of [
+			["notMoved", "Not ready for the app"],
+			[
+				"serverTooOld",
+				"This server is too old for this app. Ask the person who runs it to update.",
+			],
+			["unknown", "Couldn't change the password. Try again."],
+		]) {
+			mockResolve.mockResolvedValueOnce({ ok: false, reason });
+			await s.submit();
+			expect(s.texts()).toContain(words);
+		}
+		// The notice goes with the next try.
+		expect(s.texts()).not.toContain("Not ready for the app");
+		mockMake.mockResolvedValueOnce({ ok: false, reason: "weakPassword" });
+		await s.submit();
+		expect(s.texts()).toContain("The new password doesn't meet the rules.");
+		expect(mockChange).not.toHaveBeenCalled();
+	});
+
 	it("words a protected account's refusal by its code, not its status", async () => {
-		const s = render();
+		const s = await render();
 		s.type("Current password", "Old password 1");
 		s.type("New password", "Battery staple 2");
 		s.type("Confirm new password", "Battery staple 2");
@@ -193,21 +242,22 @@ describe("PasswordSheet", () => {
 	it("sends nothing when the account id is not known", async () => {
 		mockUserId = undefined;
 		mockKeyed.mockResolvedValue(true);
-		const s = render();
+		const s = await render();
 		s.type("Current password", "Old password 1");
 		s.type("New password", "Battery staple 2");
 		s.type("Confirm new password", "Battery staple 2");
 		await s.submit();
 		expect(mockKeyed).not.toHaveBeenCalled();
+		expect(mockResolve).not.toHaveBeenCalled();
 		expect(mockRotate).not.toHaveBeenCalled();
 		expect(mockChange).not.toHaveBeenCalled();
 		expect(s.texts()).toContain("Couldn't change the password. Try again.");
 	});
 
 	describe("a keyed account", () => {
-		function filled() {
+		async function filled() {
 			mockKeyed.mockResolvedValue(true);
-			const s = render();
+			const s = await render();
 			s.type("Current password", "Old password 1");
 			s.type("New password", "Battery staple 2");
 			s.type("Confirm new password", "Battery staple 2");
@@ -216,7 +266,7 @@ describe("PasswordSheet", () => {
 
 		it("takes the rotation, never the plain route, and says the change is done", async () => {
 			mockRotate.mockResolvedValue({ ok: true });
-			const s = filled();
+			const s = await filled();
 			await s.submit();
 			expect(mockRotate).toHaveBeenCalledTimes(1);
 			expect(mockRotate).toHaveBeenCalledWith({
@@ -236,17 +286,32 @@ describe("PasswordSheet", () => {
 			});
 		});
 
+		it("asks for 14 characters", async () => {
+			mockKeyed.mockResolvedValue(true);
+			const s = await render();
+			expect(s.texts()).toContain("14 or more characters");
+			s.type("Current password", "Old password 1");
+			for (const [next, disabled] of [
+				["Abcdefghij123", true],
+				["Abcdefghij1234", false],
+			] as const) {
+				s.type("New password", next);
+				s.type("Confirm new password", next);
+				expect(s.disabled()).toBe(disabled);
+			}
+		});
+
 		it("fills a key holder that has no keys, and leaves a full one alone", async () => {
 			mockRotate.mockResolvedValue({ ok: true });
 			mockHolder.status.mockReturnValueOnce("none");
-			await filled().submit();
+			await (await filled()).submit();
 			expect(mockRotate.mock.calls[0]?.[0].adopt).toBe(mockHolder.adopt);
-			await filled().submit();
+			await (await filled()).submit();
 			expect(mockRotate.mock.calls[1]?.[0]).not.toHaveProperty("adopt");
 		});
 
 		it("keeps a refusal in the sheet in the words for its reason", async () => {
-			const s = filled();
+			const s = await filled();
 			for (const [reason, text] of [
 				["wrongPassword", "The current password is wrong."],
 				["rateLimited", "Too many tries. Try again later."],
@@ -270,7 +335,7 @@ describe("PasswordSheet", () => {
 
 	it("sends nothing when it cannot tell whether the account is keyed", async () => {
 		mockKeyed.mockResolvedValue(null);
-		const s = render();
+		const s = await render();
 		s.type("Current password", "Old password 1");
 		s.type("New password", "Battery staple 2");
 		s.type("Confirm new password", "Battery staple 2");
@@ -279,8 +344,8 @@ describe("PasswordSheet", () => {
 		expect(s.texts()).toContain("Couldn't change the password. Try again.");
 	});
 
-	it("says when the new passwords differ", () => {
-		const s = render();
+	it("says when the new passwords differ", async () => {
+		const s = await render();
 		s.type("New password", "Battery staple 2");
 		s.type("Confirm new password", "Battery staple 3");
 		expect(s.texts()).toContain("The new passwords don't match");

@@ -400,17 +400,20 @@
 		"codeHint": "Saisis les 6 chiffres de ton application d'authentification ou un code de secours.",
 		"submit": "Se connecter",
 		"verify": "Vérifier",
-		"resetAction": "J'ai réinitialisé mon mot de passe",
 		"forgot": "Mot de passe oublié",
-		"resetConfirm": "Se connecter avec votre nouveau mot de passe ?",
 		"signingIn": "Connexion en cours",
+		"notReady": {
+			"title": "Pas encore prêt pour l'application",
+			"body": "Le serveur indique que ce compte doit se reconnecter une fois sur le web. Déconnecte-toi là-bas, reconnecte-toi, puis reviens ici.",
+			"warning": "Si tu as déjà activé la Protection avancée, arrête-toi. Ce message est faux. Ne saisis pas ton mot de passe sur le web et contacte la personne qui gère ce serveur."
+		},
 		"error": {
 			"invalidCredentials": "L'e-mail et le mot de passe ne correspondent pas.",
 			"invalidCode": "Ce code n'est pas correct. Réessaie.",
 			"emailNotVerified": "Vérifie d'abord ton e-mail, puis connecte-toi.",
 			"rateLimited": "Trop de tentatives. Attends une minute et réessaie.",
-			"keysMissing": "Le serveur indique que ce compte n'a plus de clés de protection.",
-			"protectionRefused": "La réponse du serveur sur la protection de ce compte semble incorrecte. Connexion arrêtée.",
+			"protectionRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",
+			"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
 			"network": "Impossible de joindre le serveur. Vérifie ta connexion.",
 			"unknown": "Connexion impossible. Réessaie."
 		}
@@ -2349,7 +2352,6 @@
 			"password": "Mot de passe",
 			"delete": "Supprimer le compte",
 			"deleting": "Suppression",
-			"protectionRefused": "La réponse du serveur sur la protection de ce compte semble incorrecte. Rien n'a été supprimé.",
 			"onlyAdmin": "Tu es le seul admin. Nomme d'abord un autre admin, puis tu pourras supprimer ton compte.",
 			"error": "Impossible de supprimer le compte. Vérifie ton mot de passe et réessaie."
 		},
@@ -2435,7 +2437,7 @@
 				"confirm": "Confirmer le nouveau mot de passe",
 				"rules": "Règles du mot de passe",
 				"check": {
-					"length": "8 caractères ou plus",
+					"length": "{min} caractères ou plus",
 					"case": "Une minuscule et une majuscule",
 					"number": "Un chiffre"
 				},
@@ -2449,6 +2451,7 @@
 				"tooMany": "Trop d'essais. Réessayez plus tard.",
 				"protected": "Verrouillé tant que la protection avancée est activée.",
 				"weak": "Le nouveau mot de passe ne respecte pas les règles.",
+				"keysMissing": "Le serveur indique que ce compte n'a plus de clés de protection.",
 				"error": "Impossible de changer le mot de passe. Réessayez."
 			},
 			"sessions": {

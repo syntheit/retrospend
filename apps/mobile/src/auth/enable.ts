@@ -3,12 +3,14 @@
 // them before sending, send, read them back with the digest, word every
 // failure) is @retrospend/crypto/client's, shared with the web; this file
 // only calls the typed API client, signs in again when the session is too
-// old, and keeps the keystore record. It throws KeyFlowError and nothing else.
+// old, and keeps the keystore record. It throws EnableFailure and nothing else.
 import type { RetrospendClient } from "@retrospend/api-client";
+import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import {
 	type AdoptKeys,
 	createEnableCallbacks,
 	type EnableCallbacks,
+	EnableFailure,
 	type EnablePorts,
 	type EnableSignInStep,
 } from "@retrospend/crypto/client";
@@ -17,16 +19,15 @@ import type { SignInStep } from "./auth-api";
 import { paintFrames } from "./paint";
 import {
 	callWithTimeout,
+	deviceRecords,
 	type KdfLookup,
-	keysRecord,
 	lookupPort,
 	openPort,
 	type SecretDeps,
 	withTimeout,
 } from "./sign-in-secret";
-import { withTyped } from "./typed-text-for-now";
 
-/** Sign-in as the session holds it: the password step, then the code when the account has two-factor. */
+/** Sign-in as the session holds it: it takes what was typed and sends only the secret derived from it (auth-api.ts), then the code when the account has two-factor. */
 export interface SignInAgain {
 	signIn(email: string, password: string): Promise<SignInStep>;
 	verifyCode(code: string): Promise<SignInStep>;
@@ -48,7 +49,7 @@ export type PhoneEnableInput = {
 	adopt?: AdoptKeys;
 };
 
-export type PhoneEnableDeps = Pick<SecretDeps, "primitives" | "store"> & {
+export type PhoneEnableDeps = SecretDeps & {
 	/** Lets the busy state paint before Argon2id blocks the JS thread. */
 	paint?: () => Promise<void>;
 };
@@ -88,15 +89,8 @@ function ports(
 	return {
 		primitives: deps.primitives,
 		paint: deps.paint ?? paintFrames,
-		prelogin: lookupPort({
-			...input.prelogin,
-			ask: () => withTimeout(() => input.prelogin.ask()),
-		}),
-		records: {
-			// Enable only reads this to refuse `old`, which it refuses anyway.
-			seen: { has: async () => false, set: async () => undefined },
-			keys: keysRecord(input, deps),
-		},
+		prelogin: lookupPort(() => withTimeout(() => input.prelogin())),
+		records: deviceRecords(input, deps),
 		userId: input.userId,
 		newKey: input.newKey ?? newClientId,
 		enable: async (body, idempotencyKey) => {
@@ -106,7 +100,7 @@ function ports(
 		},
 		...openPort(input.api),
 		adopt: input.adopt,
-		// The session derives by itself, so it gets what was typed for now.
+		// Not the secret: the session derives its own, and keeps it as any sign-in's.
 		signIn: () => timedStep(() => input.session().signIn(input.email, typed())),
 		verifyCode: (code) => timedStep(() => input.session().verifyCode(code)),
 	};
@@ -122,10 +116,26 @@ export function phoneEnableCallbacks(
 	deps: PhoneEnableDeps,
 	params?: { memoryKiB: number; passes: number },
 ): EnableCallbacks {
-	return withTyped((typed) =>
-		createEnableCallbacks(
-			ports(input, deps, typed),
-			params ? { params } : undefined,
-		),
+	// What was typed, while a save runs, for a session that has to sign in again.
+	let typed = "";
+	const callbacks = createEnableCallbacks(
+		ports(input, deps, () => typed),
+		params ? { params } : undefined,
 	);
+	return {
+		makeKeys: async (password) => {
+			// The server never sees this password: the rule holds here.
+			if (!protectedPasswordMeetsRules(password))
+				throw new EnableFailure("failed");
+			return callbacks.makeKeys(password);
+		},
+		save: async (draft, confirm) => {
+			typed = confirm.password;
+			try {
+				await callbacks.save(draft, confirm);
+			} finally {
+				typed = "";
+			}
+		},
+	};
 }

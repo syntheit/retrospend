@@ -146,10 +146,7 @@ function rig(
 		baseUrl: BASE,
 		email: EMAIL,
 		userId: USER,
-		prelogin: {
-			route: "prelogin",
-			ask: async () => ({ signIn: "argon2id", kdf: NOW }),
-		},
+		prelogin: async () => ({ signIn: "argon2id", kdf: NOW }),
 		session: () => session,
 		newKey: (() => {
 			let n = 0;
@@ -212,6 +209,13 @@ describe("phone enable", () => {
 			expect.stringMatching(/^[\w-]{22}$/),
 		]);
 		expect([...r.items.keys()][0]).not.toContain("ana");
+	});
+
+	it("makes no keys for a password under 14 characters", async () => {
+		const r = rig();
+		expect(await code(r.made.makeKeys("Abcdefghij123"))).toBe("failed");
+		const draft = await r.made.makeKeys("Abcdefghij1234");
+		draft.wipe();
 	});
 
 	it("gives the phone's key holder the keys once they read back", async () => {
@@ -338,7 +342,7 @@ describe("phone enable", () => {
 		const draft = await lying.made.makeKeys(NEW);
 		expect(
 			await code(lying.made.save(draft, { password: OLD, code: null })),
-		).toBe("failed");
+		).toBe("answerRefused");
 		expect(lying.enable).not.toHaveBeenCalled();
 
 		const broken = rig({ unreadable: true });
@@ -410,7 +414,7 @@ describe("an old session", () => {
 		};
 	};
 
-	it("signs in again with the typed password and sends the same request again", async () => {
+	it("signs in again through the session, which derives, and sends the same request again", async () => {
 		const s = session({ status: "signedIn" });
 		const r = rig({ enable: stale, session: s });
 		const draft = await r.made.makeKeys(NEW);

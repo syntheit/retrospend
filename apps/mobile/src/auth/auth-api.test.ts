@@ -19,7 +19,7 @@ jest.mock("@better-auth/expo/client", () => ({ expoClient: () => ({}) }));
 jest.mock("@/lib/secure-store", () => ({
 	secureStore: { setItemAsync: async () => undefined },
 }));
-jest.mock("./prelogin-lookup", () => ({ preloginLookup: () => "lookup" }));
+jest.mock("./prelogin-lookup", () => ({ preloginLookup: () => "prelogin" }));
 jest.mock("./sign-in-secret", () => ({ resolveSignInSecret: jest.fn() }));
 
 import type { PasswordUnlock } from "@retrospend/crypto/client";
@@ -39,6 +39,7 @@ describe("createAuthApi signIn", () => {
 		const resolve = jest.fn(async () => ({
 			ok: true as const,
 			secret: "SECRET",
+			accepted: async () => undefined,
 		}));
 		mockSignIn.mockResolvedValue({ data: {}, error: null });
 		const api = createAuthApi("https://retrospend.app", tokens, resolve);
@@ -47,7 +48,7 @@ describe("createAuthApi signIn", () => {
 			baseUrl: "https://retrospend.app",
 			email: "a@b.co",
 			password: "typed",
-			lookup: "lookup",
+			prelogin: "prelogin",
 			keep: expect.any(Function),
 		});
 		expect(mockSignIn).toHaveBeenCalledWith({
@@ -71,7 +72,7 @@ describe("createAuthApi signIn", () => {
 				input: Input,
 			) => {
 				input.keep?.(made[n++] as PasswordUnlock);
-				return { ok: true, secret: "SECRET" };
+				return { ok: true, secret: "SECRET", accepted: async () => {} };
 			}) as never);
 			return { api, first: made[0], second: made[1] };
 		};
@@ -109,6 +110,20 @@ describe("createAuthApi signIn", () => {
 			await again.api.clearLocal();
 			expect(again.second?.wipe).toHaveBeenCalledTimes(1);
 		});
+	});
+
+	it("asks nobody for an empty password", async () => {
+		const resolve = jest.fn();
+		const api = createAuthApi(
+			"https://retrospend.app",
+			tokens,
+			resolve as never,
+		);
+		expect(await api.signIn("a@b.co", "")).toEqual({
+			status: "error",
+			reason: "invalidCredentials",
+		});
+		expect(resolve).not.toHaveBeenCalled();
 	});
 
 	it("stops with the reason and sends nothing when the helper refuses", async () => {

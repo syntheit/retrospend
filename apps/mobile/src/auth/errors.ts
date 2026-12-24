@@ -8,7 +8,8 @@ export type AuthFailure =
 	| "emailNotVerified"
 	| "rateLimited"
 	| "protectionRefused"
-	| "keysMissing"
+	| "notMoved"
+	| "serverTooOld"
 	| "network"
 	| "unknown";
 

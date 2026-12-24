@@ -2,14 +2,18 @@ import { passwordReady } from "@retrospend/api-contract";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView } from "react-native";
 import { useTranslations } from "use-intl";
+import { preloginLookup } from "@/auth/prelogin-lookup";
 import { useSession } from "@/auth/session";
 import {
 	isKeyedAccount,
 	keysLookup,
+	newPasswordText,
 	type RotateFailure,
+	resolveSignInSecret,
 	rotatePassword,
 } from "@/auth/sign-in-secret";
 import { newClientId } from "@/data/ids";
+import { NotReadyNotice } from "@/features/protection/NotReadyNotice";
 import { keyHolderFor } from "@/protection/key-holder";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
@@ -51,9 +55,10 @@ function rotateRefusal(
 /**
  * Change password: the current one, the new one with its rules as checks,
  * and the new one again. The server checks the current password every time
- * and signs out the other devices; this phone stays signed in. An account with
- * protection keys changes it on this phone (derive, rewrap, check, send), the
- * same sheet with its busy state. Nothing typed stays in a closed sheet.
+ * and signs out the other devices; this phone stays signed in. Neither
+ * password is sent: the current one goes as its derived secret, the new one as
+ * its credential text, and an account with protection keys changes it on this
+ * phone (derive, rewrap, check, send). Nothing typed stays in a closed sheet.
  */
 export function PasswordSheet({
 	visible,
@@ -63,7 +68,6 @@ export function PasswordSheet({
 	onClose: () => void;
 }) {
 	const t = useTranslations("mobile.settings.security.password");
-	// Keys that a reset removed: the sign-in screen's words, final here too.
 	const tSignIn = useTranslations("mobile.signIn.error");
 	const { api, baseUrl, state } = useSession();
 	const email = state.status === "signedIn" ? (state.me?.email ?? null) : null;
@@ -75,6 +79,10 @@ export function PasswordSheet({
 	const [confirm, setConfirm] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [refusal, setRefusal] = useState<string | null>(null);
+	const [notReady, setNotReady] = useState(false);
+	// Which rules to show. Until it is known the shorter ones stand, and the
+	// rotation still refuses a password that is too short for it.
+	const [keyed, setKeyed] = useState(false);
 	const key = useRef(newClientId());
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `visible` is the trigger
@@ -83,33 +91,46 @@ export function PasswordSheet({
 		setNext("");
 		setConfirm("");
 		setRefusal(null);
+		setNotReady(false);
 		key.current = newClientId();
+		if (!visible || !api || !baseUrl || !email || !userId) return;
+		let cancelled = false;
+		void isKeyedAccount({
+			baseUrl,
+			email,
+			userId,
+			lookup: keysLookup(api),
+		}).then((is) => {
+			if (!cancelled) setKeyed(is === true);
+		});
+		return () => {
+			cancelled = true;
+		};
 	}, [visible]);
 
-	const ready = passwordReady({ current, next, confirm });
+	const ready = passwordReady({ current, next, confirm, keyed });
 
 	async function submit() {
 		if (!api || busy || !ready) return;
 		setBusy(true);
 		setRefusal(null);
+		setNotReady(false);
 		try {
 			if (!baseUrl || !email || !userId) {
 				setRefusal(t("error"));
 				return;
 			}
-			// The plain route refuses a keyed account, but not before the typed
-			// password has travelled: ask first, and a keyed account takes the
-			// rotation, which sends only sign-in secrets.
-			const keyed = await isKeyedAccount({
+			const hasKeys = await isKeyedAccount({
 				baseUrl,
 				email,
+				userId,
 				lookup: keysLookup(api),
 			});
-			if (keyed === null) {
+			if (hasKeys === null) {
 				setRefusal(t("error"));
 				return;
 			}
-			if (keyed) {
+			if (hasKeys) {
 				// The keys stay the same: only an empty holder is filled, since
 				// that costs another counted password try.
 				const holder = keyHolderFor({ baseUrl, userId });
@@ -125,18 +146,32 @@ export function PasswordSheet({
 					...(holder.status() !== "ready" && { adopt: holder.adopt }),
 				});
 				if (!done.ok) {
-					const words = rotateRefusal(done.reason);
-					setRefusal(
-						words === "keysMissing" ? tSignIn("keysMissing") : t(words),
-					);
+					setRefusal(t(rotateRefusal(done.reason)));
 					return;
 				}
 				onClose();
 				toast.show({ message: t("changed") });
 				return;
 			}
+			const proof = await resolveSignInSecret({
+				baseUrl,
+				email,
+				password: current,
+				prelogin: preloginLookup(baseUrl, email),
+			});
+			if (!proof.ok) {
+				const { reason } = proof;
+				if (reason === "notMoved") setNotReady(true);
+				else setRefusal(reason === "unknown" ? t("error") : tSignIn(reason));
+				return;
+			}
+			const made = await newPasswordText(next);
+			if (!made.ok) {
+				setRefusal(t(made.reason === "weakPassword" ? "weak" : "error"));
+				return;
+			}
 			await api.account.changePassword(
-				{ currentPassword: current, newPassword: next },
+				{ currentPassword: proof.secret, newPassword: made.text },
 				{ context: { idempotencyKey: key.current } },
 			);
 			onClose();
@@ -184,7 +219,7 @@ export function PasswordSheet({
 					secure
 					value={next}
 				/>
-				<PasswordRules value={next} />
+				<PasswordRules keyed={keyed} value={next} />
 				<TextField
 					autoComplete="new-password"
 					invalid={confirm !== "" && confirm !== next}
@@ -198,6 +233,7 @@ export function PasswordSheet({
 						{t("mismatch")}
 					</Text>
 				) : null}
+				{notReady ? <NotReadyNotice /> : null}
 				{refusal ? (
 					<Text accessibilityRole="alert" tone="danger">
 						{refusal}
