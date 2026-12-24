@@ -459,11 +459,12 @@ export function periodSuite(newWorld: NewWorld) {
 		await b.sync();
 		await a.sync();
 		const late = (await a.store.period.receiptFor()) as Receipt;
-		const said = made(
+		// It knew everything, and says itself that records were lost.
+		const said = withKnows(
 			secretOf(await a.store.period.known()),
 			w.userId,
 			9,
-			{},
+			late.knows,
 			"turned-off-incomplete",
 		);
 		// The session ended, and a reset deleted the key set.
