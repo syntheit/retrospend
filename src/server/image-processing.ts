@@ -87,11 +87,15 @@ export async function processProjectImage(input: Buffer): Promise<Buffer> {
  * An account's icon: the whole picture fits in a square (a logo is never
  * cropped) and keeps its transparent corners.
  */
-export async function processAccountIcon(input: Buffer): Promise<Buffer> {
+export async function processAccountIcon(
+	input: Buffer,
+	/** Refuses a picture of more pixels, from its header, before decoding it. */
+	limits: { maxPixels?: number } = {},
+): Promise<Buffer> {
 	assertValidImage(input);
 
 	return reencode(() =>
-		sharp(input)
+		sharp(input, limits.maxPixels ? { limitInputPixels: limits.maxPixels } : {})
 			.rotate()
 			.resize(256, 256, {
 				fit: "contain",
