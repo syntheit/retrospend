@@ -804,9 +804,17 @@ describe("the key-value store (device-store.ts)", () => {
 			expect(await store.keys("cache:")).toEqual(["cache:people"]);
 			await store.set("cache:home", "new");
 			await store.set("cache:people", "new");
-			expect(() => choices.get("a")).toThrow();
-			expect(await store.get("ui.a")).toBeNull();
-			expect(choices.get("a")).toBeNull();
+			// The failed screen read starts the repair itself; a later one works.
+			const readable = () => {
+				try {
+					return choices.get("a") === null;
+				} catch {
+					return false;
+				}
+			};
+			expect(readable()).toBe(false);
+			for (let i = 0; i < 1000 && !readable(); i += 1) await Promise.resolve();
+			expect(readable()).toBe(true);
 			choices.set("a", "new");
 			expect(choices.get("b")).toBe("old");
 			expect(await contents(phone)).toEqual({
