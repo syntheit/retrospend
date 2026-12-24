@@ -23,12 +23,12 @@ import {
 	buildCreationSnapshot,
 	formatAuditEntry,
 	formatFieldChanges,
-	formatRelativeTime,
 	type RawAuditEntry,
 	type TimelineDetail,
 	resolveActorName,
 	settlementCounterparty,
 } from "~/server/services/shared-expenses/audit-log-formatter";
+import { formatRelativeTime } from "~/server/services/shared-expenses/audit-words";
 import { type DecimalInput, toFloat } from "@retrospend/domain/precise-decimal";
 
 // ── Activity Feed Types & Helpers ──────────────────────────────────────────────

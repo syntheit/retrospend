@@ -10,10 +10,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	type FieldChange,
-	formatSplitMode,
 	generateSummary,
 	settlementCounterparty,
 } from "./audit-log-formatter";
+import { formatSplitMode } from "./audit-words";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
