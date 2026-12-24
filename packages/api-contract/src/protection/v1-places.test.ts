@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { listContractRoutes } from "../common/meta";
 import { contract } from "../index";
 import { V1_ALLOWED } from "./v1-allowed";
-import { GROUPS, placeOf, placesOf, ROUTES } from "./v1-places";
+import { GROUPS, placeOf, placesOf, ROUTES, SERVER_PART } from "./v1-places";
 
 const routes = listContractRoutes(contract);
 const named = (key: string) => {
@@ -44,6 +44,11 @@ describe("where a protected account's routes are answered", () => {
 			"entry.setDefaultRateType",
 		])
 			expect([key, placeOf(named(key))]).toEqual([key, "server"]);
+	});
+
+	it("gives a server part only to routes the phone answers", () => {
+		for (const key of Object.keys(SERVER_PART))
+			expect([key, placeOf(named(key))]).toEqual([key, "phone"]);
 	});
 
 	it("locks a route in no list and one in two", () => {

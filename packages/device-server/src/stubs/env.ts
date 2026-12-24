@@ -1,10 +1,2 @@
-/**
- * The two settings personal routes read. The secret signs undo tokens
- * (server/lib/keyed-hash.ts): on a phone the only one who could forge a token
- * is the person whose rows it restores, and a constant lets one phone undo what
- * another of the same account did.
- */
-export const env = {
-	NODE_ENV: "production",
-	BETTER_AUTH_SECRET: "device",
-} as const;
+/** Nothing a personal route does depends on a setting; a new one that does fails to typecheck here. */
+export const env = { NODE_ENV: "production" } as const;

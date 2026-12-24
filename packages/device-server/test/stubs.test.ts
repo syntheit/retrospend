@@ -8,36 +8,12 @@ import { drawBytes, inWorld } from "../src/world";
 const AT = "2026-10-15T15:00:00.000Z";
 
 describe("the stand-ins give Node's answers", () => {
-	it.each([
-		["short", "key"],
-		["exactly a block", "k".repeat(64)],
-		["longer than a block", "k".repeat(65)],
-		["not ASCII", "llave ñ 漢"],
-	])("HMAC and hash, key %s", (_name, key) => {
+	it("a hash", () => {
 		const text = "Café 1.500,25 €";
-		for (const encoding of ["hex", "base64url"] as const) {
-			expect(
-				device.createHmac("sha256", key).update(text).digest(encoding),
-			).toBe(node.createHmac("sha256", key).update(text).digest(encoding));
+		for (const encoding of ["hex", "base64url"] as const)
 			expect(device.createHash("sha256").update(text).digest(encoding)).toBe(
 				node.createHash("sha256").update(text).digest(encoding),
 			);
-		}
-	});
-
-	it("an HMAC under a derived key, as keyed-hash.ts makes one", () => {
-		const twice = (crypto: typeof device | typeof node) =>
-			(crypto as typeof node)
-				.createHmac(
-					"sha256",
-					(crypto as typeof node)
-						.createHmac("sha256", "a")
-						.update("b")
-						.digest(),
-				)
-				.update("c")
-				.digest("hex");
-		expect(twice(device)).toBe(twice(node));
 	});
 
 	it("text to base64url and hex and back", () => {

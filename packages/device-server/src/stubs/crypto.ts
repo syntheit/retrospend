@@ -1,5 +1,5 @@
 /**
- * node:crypto for the personal routes: SHA-256 and HMAC in plain JavaScript
+ * node:crypto for the personal routes: SHA-256 in plain JavaScript
  * (@retrospend/domain/sha256) and random values from the run's seed.
  */
 import { sha256Bytes } from "@retrospend/domain/sha256";
@@ -12,7 +12,6 @@ const bytesOf = (data: Data): Uint8Array =>
 
 class Digest {
 	private readonly parts: number[] = [];
-	constructor(private readonly finish: (bytes: number[]) => number[]) {}
 	update(data: Data): this {
 		for (const byte of bytesOf(data)) this.parts.push(byte);
 		return this;
@@ -20,7 +19,7 @@ class Digest {
 	digest(): Buffer;
 	digest(encoding: "hex" | "base64url"): string;
 	digest(encoding?: "hex" | "base64url"): Buffer | string {
-		const out = Buffer.from(this.finish(this.parts));
+		const out = Buffer.from(sha256Bytes(this.parts));
 		return encoding ? out.toString(encoding) : out;
 	}
 }
@@ -31,20 +30,7 @@ function onlySha256(name: string): void {
 
 export function createHash(name: string): Digest {
 	onlySha256(name);
-	return new Digest(sha256Bytes);
-}
-
-const BLOCK = 64;
-
-export function createHmac(name: string, secret: Data): Digest {
-	onlySha256(name);
-	const given = [...bytesOf(secret)];
-	const key = given.length > BLOCK ? sha256Bytes(given) : given;
-	const pad = (with_: number) =>
-		Array.from({ length: BLOCK }, (_, i) => (key[i] ?? 0) ^ with_);
-	return new Digest((bytes) =>
-		sha256Bytes([...pad(0x5c), ...sha256Bytes([...pad(0x36), ...bytes])]),
-	);
+	return new Digest();
 }
 
 export const randomUUID = (): string => crypto.randomUUID();

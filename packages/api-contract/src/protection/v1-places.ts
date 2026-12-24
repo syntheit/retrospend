@@ -60,6 +60,17 @@ export const ROUTES: Readonly<Record<string, Entry>> = {
 	},
 };
 
+/**
+ * Routes the phone answers in part. `token`: an undo the phone did not make is
+ * the server's (a forgiven balance). `columns`: the fields kept in the clear
+ * on the user row are the server's (inventory.ts says which).
+ */
+export const SERVER_PART: Readonly<Record<string, "token" | "columns">> = {
+	"budget.undo": "token",
+	"budget.previewUndo": "token",
+	"settings.update": "columns",
+};
+
 /** Every group with a route that has no entry of its own. */
 export const GROUPS: Readonly<Record<string, Entry>> = {
 	accounts: { place: "phone", why: "Balances and net worth" },

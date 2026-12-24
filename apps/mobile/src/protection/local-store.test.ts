@@ -7,6 +7,7 @@ function fakeStore() {
 	const store: PersonalStore = {
 		read: async () => ({ ok: true, value: null }),
 		write: async () => ({ ok: true, value: null }),
+		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);

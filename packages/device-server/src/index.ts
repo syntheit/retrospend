@@ -18,8 +18,14 @@ import {
 	type Problem,
 	problemType,
 } from "@retrospend/api-contract/common";
-import { placeOf } from "@retrospend/api-contract/protection-places";
-import type { Action, Outcome, PersonalStore } from "./types";
+import { SEALED_COLUMNS } from "@retrospend/api-contract/protection-inventory";
+import { KEPT_TABLES } from "@retrospend/api-contract/protection-inventory-plain";
+import {
+	placeOf,
+	SERVER_PART,
+} from "@retrospend/api-contract/protection-places";
+import { isServerToken } from "./phone-signature";
+import type { Outcome, PersonalStore } from "./types";
 
 export type * from "./types";
 
@@ -28,6 +34,7 @@ const routes = new Map(
 		route.key.join("."),
 		{
 			place: placeOf(route),
+			serverPart: SERVER_PART[route.key.join(".")],
 			// A preview runs the write and rolls it back, so it is a read here.
 			writes:
 				isWriteMethod(route.method) &&
@@ -70,6 +77,20 @@ export interface Stamps {
 	now(): Date;
 }
 
+type Fields = Record<string, unknown>;
+
+/** The fields of the user row: what stays plain on the server, and the rest, which never leaves. */
+function splitColumns(input: unknown): { plain: Fields; own: Fields } {
+	const kept = KEPT_TABLES.User?.columns ?? [];
+	const isPlain = (name: string) =>
+		kept.includes(name) && !Object.hasOwn(SEALED_COLUMNS.User.columns, name);
+	const fields = Object.entries((input ?? {}) as Fields);
+	return {
+		plain: Object.fromEntries(fields.filter(([name]) => isPlain(name))),
+		own: Object.fromEntries(fields.filter(([name]) => !isPlain(name))),
+	};
+}
+
 /** `store` is null while none is open (no keys yet): personal routes are refused then. */
 export function protectedClient(
 	remote: RetrospendClient,
@@ -81,15 +102,39 @@ export function protectedClient(
 		const route = routes.get(path.join("."));
 		if (route?.place === "server") return remotely(path, input, options);
 		if (route?.place !== "phone" || !store) throw protectedAccountError();
-		if (!route.writes)
-			return answerOf(await store.read({ route: path, input }));
-		const action: Action = {
-			key: options.context.idempotencyKey ?? stamps.key(),
-			route: path,
-			input,
-			at: stamps.now().toISOString(),
-			seed: await stamps.seed(),
-		};
-		return answerOf(await store.write(action));
+		const { token } = (input ?? {}) as Fields;
+		if (route.serverPart === "token" && isServerToken(token))
+			return remotely(path, input, options);
+
+		const key = options.context.idempotencyKey ?? stamps.key();
+		const read = async (what: readonly string[], given: unknown) =>
+			answerOf(await store.read({ route: what, input: given }));
+		const write = async (given: unknown) =>
+			answerOf(
+				await store.write({
+					key,
+					route: path,
+					input: given,
+					at: stamps.now().toISOString(),
+					seed: await stamps.seed(),
+				}),
+			);
+		if (!route.writes) return read(path, input);
+		if (route.serverPart !== "columns") return write(input);
+
+		const { plain, own } = splitColumns(input);
+		if (Object.keys(plain).length === 0) return write(own);
+		// The server first: when it refuses, nothing changes here either.
+		const told = await remotely(path, plain, {
+			...options,
+			context: { ...options.context, idempotencyKey: key },
+		});
+		// The phone's copy of the user row is the server's to give.
+		await store.sync().catch(() => undefined);
+		const here =
+			Object.keys(own).length > 0
+				? await write(own)
+				: await read(["settings", "get"], undefined);
+		return { ...(told as Fields), ...splitColumns(here).own };
 	});
 }

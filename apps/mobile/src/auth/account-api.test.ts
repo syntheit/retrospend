@@ -71,6 +71,7 @@ function openStore(owner = scope) {
 			writes.push(action);
 			return { ok: true, value: "here" };
 		},
+		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		onChange: () => () => undefined,
 	};
 	localStore.open(owner, store);
@@ -109,7 +110,9 @@ it("P21: no personal route call leaves a protected phone, for every route of the
 	const inPlace = (place: string) =>
 		routes.filter((route) => placeOf(route) === place);
 	for (const { key } of [...inPlace("phone"), ...inPlace("locked")])
-		await call(key, { id: "x" }, { context: {} }).catch(() => undefined);
+		await call(key, { monthlyIncome: null, token: "x" }, { context: {} }).catch(
+			() => undefined,
+		);
 	expect(sent).toEqual([]);
 	expect(reads.length + writes.length).toBe(inPlace("phone").length);
 	await call(["platform", "me"], undefined, { context: {} });

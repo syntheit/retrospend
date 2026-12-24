@@ -41,6 +41,10 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 	},
 	"src/server/db.ts": { use: "db.ts", why: "Connects to Postgres" },
 	"src/env.js": { use: "env.ts", why: "Checks the server's settings" },
+	"src/server/lib/keyed-hash.ts": {
+		use: "keyed-hash.ts",
+		why: "Signs with the server's secret",
+	},
 	"src/server/api/v1/middleware.ts": {
 		use: "middleware.ts",
 		why: "Sessions, scopes, limits and idempotency belong to a request",

@@ -46,6 +46,7 @@ export function memoryStore(
 			answered.set(action.key, answer);
 			return answer;
 		},
+		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
