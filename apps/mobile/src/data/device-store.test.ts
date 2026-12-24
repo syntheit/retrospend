@@ -10,6 +10,7 @@ import {
 	DEVICE_KEY,
 	LEFT,
 	LOCK_FILE,
+	type PhoneStore,
 	type StoreDeps,
 } from "./device-store";
 import type { SqlDriver, SqlValue } from "./engine-db/driver";
@@ -1125,6 +1126,60 @@ describe("moving from the files of earlier builds", () => {
 			const again = await start(phone).accountStore(SCOPE);
 			expect(await again?.durable.keys("outbox:")).toEqual([]);
 		});
+
+		const MARK = "old:taken";
+		it.each<[string, (store: PhoneStore, phone: Phone) => Promise<void>]>([
+			["is gone, as the last start left it", async () => undefined],
+			[
+				"is an older one that could not be taken out",
+				async (store) =>
+					store.device.set(
+						MARK,
+						JSON.stringify({ text: "0".repeat(64), waiting: [OTHER] }),
+					),
+			],
+			[
+				"is no text the app wrote",
+				async (store) => store.device.set(MARK, "{half"),
+			],
+			[
+				"sits on a damaged page",
+				async (store, phone) => {
+					await store.device.set(MARK, "{}");
+					phone.damage(DEVICE_FILE, MARK);
+				},
+			],
+		])(
+			"what an old build queued for a second account since stays when the first one leaves, and arrives later: the mark %s",
+			async (_mark, spoil) => {
+				const { phone, stuck } = await waiting();
+				// Cy is here too. An old build queues a change of Cy, and that key reads as nothing as well.
+				await start(stuck).createAccount(THIRD);
+				const key = keyItem(phone, THIRD) ?? "";
+				phone.secrets.values.delete(accountKeyName(THIRD));
+				const cys = `outbox:${THIRD}:0000000001:cys`;
+				const plain = nodeDriver(join(dir, PLAIN_FILE));
+				plain.run("INSERT INTO storage VALUES (?, '1')", [cys]);
+				plain.close();
+				// By now the file takes changes: only who waits is left in it.
+				const bos = `outbox:${OTHER}:0000000001:bos`;
+				const mark = await start(phone).device.get(MARK);
+				expect(rowsIn(dir, PLAIN_FILE)).toEqual([cys, bos].sort());
+				// Found by a start, and there while the app runs, as when taking it out failed.
+				await spoil(start(phone), phone);
+				const store = start(phone);
+				await store.device.keys("");
+				await spoil(store, phone);
+				await store.destroyAccount(OTHER);
+				expect(rowsIn(dir, PLAIN_FILE)).toEqual([cys]);
+				phone.secrets.values.set(accountKeyName(THIRD), key);
+				const theirs = await start(phone).accountStore(THIRD);
+				expect(await theirs?.durable.keys("outbox:")).toEqual([cys]);
+				expect(oldFiles()).toEqual([]);
+				// Nothing that is out of date is left to be believed.
+				expect(mark).toBeNull();
+			},
+		);
 	});
 
 	describe("the old build is used again", () => {

@@ -67,6 +67,21 @@ const FILE = /^retrospend-([0-9a-f]{32})-([0-9a-f]{16})-(queue|cache)\.db$/;
 /** What the old file held when it was taken in and could not be emptied, and the accounts whose rows still wait in it: of the same text only those are taken in. */
 const TAKEN = "old:taken";
 type Taken = { text: string; waiting: string[] };
+const markIn = (db: SqlDriver) =>
+	db.all<{ value: string }>("SELECT value FROM storage WHERE key = ?", [
+		TAKEN,
+	])[0]?.value;
+/** The mark as it was written; null for none, or one that cannot be read: then nothing counts as taken in. */
+function takenOf(mark: string | null | undefined): Taken | null {
+	try {
+		const { text, waiting } = JSON.parse(mark ?? "null") ?? {};
+		return typeof text === "string" && Array.isArray(waiting)
+			? { text, waiting }
+			: null;
+	} catch {
+		return null;
+	}
+}
 // A file's user_version once it holds all it was made with: the device file
 // from the end of the first move, an account's queue from the end of its making.
 const FILLED = 1;
@@ -148,11 +163,17 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		return deps.openFile(file);
 	}
 	/** The same for a file that can be filled again: one that is no database under this key is made again. */
-	function openAgain(file: string, key: string, onRemade?: () => void) {
+	function openAgain(
+		file: string,
+		key: string,
+		onRemade?: () => void,
+		look?: (db: SqlDriver) => void,
+	) {
 		const open = () => {
 			const db = openFile(file, key);
 			try {
 				fill(db, []);
+				look?.(db);
 				return db;
 			} catch (error) {
 				closeQuietly(db);
@@ -219,9 +240,15 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 				(suspect || !isKey(key)) && deps.listFiles().includes(DEVICE_FILE);
 			if (remade) deleteFile(DEVICE_FILE);
 			if (!isKey(key)) key = await createKey(secrets, deps.random, DEVICE_KEY);
-			const db = openAgain(DEVICE_FILE, key, () => {
-				remade = true;
-			});
+			const db = openAgain(
+				DEVICE_FILE,
+				key,
+				() => {
+					remade = true;
+				},
+				// The one row the step below needs: damaged, it must not keep the phone shut.
+				markIn,
+			);
 			suspect = false;
 			try {
 				await takeOldIn(db, remade);
@@ -246,14 +273,10 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 	 * left since is not brought back; nor is this a reinstall.
 	 */
 	async function takeOldIn(db: SqlDriver, remade: boolean): Promise<void> {
-		const row = (key: string) =>
-			db.all<{ value: string }>("SELECT value FROM storage WHERE key = ?", [
-				key,
-			])[0]?.value;
 		const first = version(db) !== FILLED && !remade;
 		const old = readOld(deps, FIRST_RUN_KEY, () => host.report("key"));
-		const mark = old && row(TAKEN);
-		const taken = mark ? (JSON.parse(mark) as Taken) : null;
+		const mark = old && markIn(db);
+		const taken = takenOf(mark);
 		const same = old && taken?.text === sha256Hex(old.text());
 		const news = same ? null : old;
 		const due = (old?.accounts ?? []).filter(
@@ -289,7 +312,15 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			const text = sha256Hex(old.text());
 			const scopes = waiting.map(({ scope }) => scope);
 			fill(db, [[TAKEN, JSON.stringify({ text, waiting: scopes })]]);
+			return;
 		}
+		// The file is another one now. A mark that stays is not believed either: its text is compared.
+		if (mark)
+			try {
+				db.run("DELETE FROM storage WHERE key = ?", [TAKEN]);
+			} catch (error) {
+				log("an old mark stays", failureKind(error));
+			}
 	}
 
 	/** The rows of an older build join an account that is here. */
@@ -580,36 +611,37 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			const none = deleteFilesOf(scope);
 			if (marked || none)
 				await device.delete(NOTE + scope).catch(() => undefined);
-			const waiting = await waitsNoMore(scope);
+			const taken = await waitsNoMore(scope);
 			dropOldOf(
 				({ accounts }) => accounts.find((a) => a.scope === scope),
-				waiting,
+				taken,
 			);
 			return true;
 		});
-	/** Takes an account that leaves out of the old file's mark. Answers who still waits in that file, null when it has no mark. */
-	async function waitsNoMore(scope: string): Promise<string[] | null> {
-		const mark = await device.get(TAKEN).catch(() => null);
-		if (!mark) return null;
-		const taken = JSON.parse(mark) as Taken;
+	/** Takes an account that leaves out of the old file's mark, and answers the mark without it. */
+	async function waitsNoMore(scope: string): Promise<Taken | null> {
+		const taken = takenOf(await device.get(TAKEN).catch(() => null));
+		if (!taken) return null;
 		const waiting = taken.waiting.filter((other) => other !== scope);
-		await device
-			.set(TAKEN, JSON.stringify({ ...taken, waiting }))
-			.catch(() => undefined);
-		return waiting;
+		const left = { ...taken, waiting };
+		await device.set(TAKEN, JSON.stringify(left)).catch(() => undefined);
+		return left;
 	}
 	/**
-	 * Takes one account's rows out of the old file, if it is there, and with them
-	 * all that were taken in already: only those of `waiting` stay, everyone
-	 * else's when that is not known. Throws while they are in it.
+	 * Takes one account's rows out of the old file, if it is there. Throws while
+	 * they are in it. When `taken` is about the very text the file has now, the
+	 * rows that were taken in go with them, and only those of who waits stay. Of
+	 * any other text nobody knows that, so everyone else's stay.
 	 */
 	function dropOldOf(
 		whose: (old: OldStore) => OldAccount | undefined,
-		waiting: readonly string[] | null = null,
+		taken: Taken | null = null,
 	) {
 		const old = readOld(deps, FIRST_RUN_KEY);
 		if (!old) return undefined;
 		const account = whose(old);
+		const waiting =
+			taken && taken.text === sha256Hex(old.text()) ? taken.waiting : null;
 		const keep = [
 			...(waiting ? [] : old.device.map(([key]) => key)),
 			...old.accounts.flatMap((a) =>
