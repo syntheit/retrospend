@@ -311,6 +311,7 @@ it("reads the row in the input's form: the day in the action's zone, a typed rat
 			isAmortizedParent: true,
 			rateType: "custom",
 			homeRate: "1500.5",
+			homeAmount: "450300.05",
 			homeCurrency: "ARS",
 		}),
 	});

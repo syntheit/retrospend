@@ -330,11 +330,18 @@ export function pushSuite(newWorld: NewWorld) {
 			ok(await b.store.write(spend(w, "Tea", "50")));
 			await b.sync();
 			a.faults.diskIn = diskIn;
+			// A screen that asks right as the disk refuses is answered from what is left.
+			const asked: Promise<string>[] = [];
+			a.faults.nap = async () => {
+				if (a.faults.diskIn === 0) asked.push(cash(w, a));
+			};
 			const failed = await a.sync().then(
 				() => false,
 				(error) => /disk full/.test(String(error)),
 			);
-			a.faults.diskIn = undefined;
+			a.faults.diskIn = a.faults.nap = undefined;
+			for (const answer of await Promise.all(asked))
+				expect(["900", "850"], `write ${diskIn}`).toContain(answer);
 			// The pull is in or it is not; the write shows once either way.
 			const shown = await cash(w, a);
 			expect(["900", "850"], `write ${diskIn}`).toContain(shown);

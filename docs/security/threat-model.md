@@ -236,7 +236,7 @@ AAD           "rs.v1|<bytes 0..17 as 36 hex characters>|userId|collectionId|enti
 - **Padding** hides length: ISO/IEC 7816-4 style (`0x80`, then zeros) up to the next multiple of 64 bytes, always at least the one marker byte. Length is hidden only within a 64-byte bucket. Canonical JSON writes every character above `0x7e` as a `\u` escape, so any such character grows (an e with an acute accent becomes a 6-byte escape, and a character outside the Basic Multilingual Plane 12 bytes). Bucket size therefore leaks a little about which characters a record holds, not only its length. The ceiling is 1 MiB of plaintext.
 - **Canonical JSON** is deterministic and pure ASCII (keys sorted, no spaces) so every platform produces the same bytes without a UTF-8 codec, and the golden vectors can pin them. Non-finite numbers, holes in arrays, class instances and nesting beyond 32 levels are refused.
 - **Failure is uniform.** A wrong key, a key id that names no key, a wrong place, changed bytes, bad padding and non-ASCII plaintext all return `decrypt_failed`.
-- **What the format does not do.** The server can still store, withhold and delete records. Rolling a record back to an older version of itself opens fine (it carries its own older version in the AAD), so it has to be caught by a per-record high-water mark kept on the device. That mark is not built, and it cannot detect a record the server never sent. The per-user change sequence in the spike (section 2.2) has no code yet either.
+- **What the format does not do.** The server can still store, withhold and delete records. Rolling a record back to an older version of itself opens fine (it carries its own older version in the AAD), so it has to be caught by a per-record high-water mark kept on the device. The phone keeps that mark (`packages/device-sync`), and the head record of a vault carries a checksum of every record and its version, so a record the server holds back is noticed once the phone is given a head that counts it. A server that hides the newest upload together with its head is not noticed: the phone only stays behind. A whole older vault with its own older head looks like a restored server: the phone takes its rows, and lists everything it had that the vault lacks, for the person to keep or discard.
 
 ## 7. Server field crypto for default users (D1)
 
@@ -349,7 +349,7 @@ From the D1 review:
 
 Found while writing this draft, not in the 2026-11-08 sections:
 
-6. **Per-record high-water mark and omission.** Nothing detects a rolled-back or withheld record yet (section 6). Needs the mark, the change sequence, and a decision on whether a missing record can be detected at all.
+6. **Per-record high-water mark and omission.** Built in `packages/device-sync` (section 6). Open: a phone cannot tell that the head it was given is not the newest.
 7. **Design device approval with a commitment step** (section 5.8): the new device's code commits to its ephemeral key before the phrase is shown, so a relaying server cannot grind both halves. Design it together with item 1, because the same flow carries the approval that must authenticate or pin the account key.
 8. **Trusted Types enforcement** and the worker for keys (section 9).
 9. **Device benchmark (F4).** The Argon2id default and floor are estimates until measured (section 5.2).
@@ -370,7 +370,7 @@ The code is what this document describes.
 | 4.2 device approval uses `crypto_kx` | The native libsodium build has no `crypto_kx` (`primitives.ts`), so the handshake must use boxes or sealed boxes |
 | 4.8 strict nonce CSP and Trusted Types on every page | Nonce CSP is enforced. Trusted Types is report-only (`csp.ts`) |
 | 3 notifications are "generic text from ids, types and amounts" | Push is. In-app and email notices include the other person's display name (`notificationText.json`). Since D11 PR 8.4 the name is put in when the notice is read, and new notices store no names or titles |
-| 2.4 "the device keeps a high-water mark per record" | No code. The format cannot do it alone (section 6) |
+| 2.4 "the device keeps a high-water mark per record" | `packages/device-sync/src/held.ts`. The format cannot do it alone (section 6) |
 | 4.4 `MK ──kdf "auth"──> auth key` is sent to better-auth | F8 is not built. `src/server/better-auth/config.ts` has no auth-key wiring |
 | 4.7 trusted contact "must have Advanced protection on" | No code enforces it, and no flow exists |
 | 4.6 and the design (section 8) put the master key check value and the encryption epoch in the `keystore` schema | They are columns of `app_settings` in the main schema (`masterKeyCanary`, `fieldEncryptionSince`, `instanceKeySince`, `sealingFloor`), so a restore of the main dump without the keystore still checks the key and still knows sealing was on. The keys themselves are in `keystore` |

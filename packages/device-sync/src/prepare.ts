@@ -97,9 +97,7 @@ export function createPrepare(core: Core) {
 				} else ran.outcome = { ok: false, error: TOO_LARGE };
 			}
 			core.keep(pass, entry.action.key, ran, tx);
-			// Refused, and perhaps stored already: a head has to say so first.
-			if (ran.outcome.ok || !log.inDoubt(entry.action.key))
-				settles.push(settledAs(entry, ran, wasUndone(entry, pass)));
+			settles.push(settledAs(entry, ran, wasUndone(entry, pass)));
 		}
 		// The screens run them all again, on what is confirmed by then.
 		rows.confirmed();
@@ -132,8 +130,9 @@ export function createPrepare(core: Core) {
 		if (!writable(core.head())) return null;
 		const { plan, settles } = await gather();
 		const undo = [...plan.undo];
-		// While an earlier upload may be stored, "nothing to send" is only true of
-		// the rows without it. The head goes alone then, and the server decides.
+		// While an earlier upload may be stored, "nothing to send" and "refused"
+		// are only true of the rows without it. The head goes alone then: the
+		// server takes it only when that upload never came.
 		if (plan.writes.size === 0 && log.batches.size === 0 && !raise) {
 			await settleHere(settles, undo);
 			return null;

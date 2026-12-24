@@ -279,10 +279,6 @@ export async function openActionLog(
 		load,
 		catchUp,
 		apply,
-		/** Whether an upload that carries this action may be stored without the phone knowing. */
-		inDoubt: (key: string) =>
-			[...batches.values()].some((b) => b.settles.some((s) => s.key === key)),
-
 		vault: () => vault,
 		async setVault(next: Vault): Promise<void> {
 			await store.put("vault", undefined, next);

@@ -80,6 +80,24 @@ export function ratesSuite(newWorld: NewWorld) {
 		await storedAt(w, id, "1000", a, b);
 	});
 
+	it("a write in the app is priced with the new rates once the background task took them, though it is still at work", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		expect(await a.read("test.rates")).toEqual(["1000"]);
+		const task = await a.second();
+		w.rate("1600");
+		let id = "";
+		a.faults.changes = async (q) => {
+			if (!id) {
+				id = await buy(w, a);
+				expect(await rateOf(a, id)).toBe("1600");
+			}
+			return w.vault.changes(q);
+		};
+		await task.sync();
+		await storedAt(w, id, "1600", a, b);
+	});
+
 	it("a write in the app while the background task takes new rates is priced with the ones it is stored at", async () => {
 		// The write comes before each step of the task in turn.
 		for (let at = 0; at < 12; at++) {
