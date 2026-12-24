@@ -207,6 +207,17 @@ describe("trying again", () => {
 		expect(syncs(w)).toBe(done + 2);
 	});
 
+	it("asks again soon while the server's feed lags", async () => {
+		const w = world();
+		w.is("syncing");
+		const drive = await w.start();
+		await drive.kick();
+		expect(drive.status().sync).toBe("syncing");
+		w.is("ok");
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(drive.status().sync).toBe("ok");
+	});
+
 	it("does not try a locked store again, and counts a round the disk broke as a failure", async () => {
 		const w = world();
 		w.is("locked");

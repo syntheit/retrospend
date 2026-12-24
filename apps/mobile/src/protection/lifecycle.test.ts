@@ -344,15 +344,14 @@ async function attached(app: App) {
 it("P06: after an app restart the phone opens its records without asking again, also with no connection", async () => {
 	const first = startApp(server);
 	await first.protectionState.learn(SCOPE, { protection: "ON" });
-	const detach = await attached(first);
+	await attached(first);
 	expect(isOpen(first)).toBe(false);
 	expect(first.protectedAccount.lifecycle.status().sync).toBe("locked");
 	await first.keySlot.adopt(first.account, accountKeys());
 	await until(() => isOpen(first));
 	expect(await titles(first)).toEqual(["Secret lunch"]);
-	detach();
-	await until(() => !isOpen(first));
 
+	// The app is killed: it closes nothing.
 	server.online = false;
 	const second = startApp(server);
 	const from = Date.now();
@@ -491,10 +490,8 @@ describe("what closes the store", () => {
 			task.protectedAccount.inBackground(task.account, async () => undefined),
 			write(),
 		]);
-		await until(async () => {
-			other.again();
-			return other.protectedAccount.lifecycle.status().sync === "ok";
-		});
+		other.again();
+		await until(() => other.protectedAccount.lifecycle.status().sync === "ok");
 		expect((await titles(other)).sort()).toEqual([
 			"Secret lunch",
 			"Secret tea",

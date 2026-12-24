@@ -11,7 +11,10 @@ import type {
 import { dayKey } from "@retrospend/domain/time-zone";
 import { doDueWork, jobAction, type Stamps } from "./due-work";
 
+/** After no answer. Doubles each time. */
 const FIRST_WAIT_MS = 15_000;
+/** While the feed lags or another opener of the store syncs, which passes in seconds. */
+const LAG_WAIT_MS = 2000;
 const LONGEST_WAIT_MS = 15 * 60_000;
 const SYNCED = "host:synced";
 
@@ -116,7 +119,11 @@ export async function startDrive(parts: DriveParts) {
 			if (retry && !closed && !again)
 				timer = setTimeout(
 					kick,
-					Math.min(FIRST_WAIT_MS * 2 ** (failures - 1), LONGEST_WAIT_MS),
+					Math.min(
+						(end === "syncing" ? LAG_WAIT_MS : FIRST_WAIT_MS) *
+							2 ** (failures - 1),
+						LONGEST_WAIT_MS,
+					),
 				);
 		} while (again && !closed);
 	}
