@@ -7,7 +7,7 @@ import { closeQuietly } from "./engine-db/open";
 import type { NewOutboxEntry, Outbox } from "./outbox";
 import { createOutbox } from "./outbox";
 import { bookedRow, booking, confirm, create, edit } from "./outboxFixtures";
-import { createMemoryStore } from "./store";
+import { createMemoryStore, ValueDamaged } from "./store";
 import { flushOutbox } from "./sync";
 
 // One change to the queue is one write to the disk: whatever fails or dies in
@@ -135,6 +135,38 @@ describe("a row that cannot be written", () => {
 		expect(await states(outbox)).toEqual([["a", "pending", null]]);
 		expect(await flush(outbox)).toEqual(["a"]);
 		expect(await start(phone).all()).toEqual([]);
+	});
+
+	it("nor once the same row takes a write after all", async () => {
+		const store = createMemoryStore();
+		const outbox = createOutbox(store, SCOPE);
+		await outbox.enqueue(create("a"));
+		jest
+			.spyOn(store, "commit")
+			.mockRejectedValueOnce(new ValueDamaged(rowOf(1, "a")));
+		await expect(outbox.markSending("a")).rejects.toThrow(ValueDamaged);
+		expect(await states(outbox)).toEqual([["a", "pending", "unwritable"]]);
+		await outbox.markSending("a");
+		expect(await states(outbox)).toEqual([["a", "sending", null]]);
+	});
+
+	it("is listed as unreadable once it cannot be read either", async () => {
+		const { phone, outbox } = await withDamaged(1, [create("a")]);
+		await flush(outbox);
+		phone.damage(DURABLE_FILE, rowOf(1, "a"), "error");
+		expect(await states(outbox)).toEqual([["a", "conflict", "unreadable"]]);
+	});
+
+	it("is no trouble when it is the count: new entries still go last, in order", async () => {
+		const { phone } = await withDamaged(1, [create("z")]);
+		phone.damage(DURABLE_FILE, `outboxSeq:${SCOPE}`, "stuck");
+		const outbox = start(phone);
+		for (const id of ["y", "x"]) await outbox.enqueue(create(id));
+		expect((await outbox.all()).map((e) => e.clientId)).toEqual([
+			"z",
+			"y",
+			"x",
+		]);
 	});
 });
 
@@ -276,6 +308,66 @@ describe("one change to the queue", () => {
 		const entry = (await outbox.all()).find((e) => e.clientId === "a");
 		expect(entry).not.toHaveProperty("sealed");
 		expect(entry).not.toHaveProperty("device");
+	});
+});
+
+describe("what an older build left half done", () => {
+	/** A re-base stopped after it wrote the new entry in the old one's place: the edit behind it still waits for the old one. */
+	async function halfReplaced() {
+		const phone = cipherFake(dir);
+		const { store } = createDeviceStore(phone.deps, {
+			allowPlain: false,
+			process: 1,
+			report: () => undefined,
+		});
+		const before = createOutbox(store, SCOPE);
+		await before.enqueue(edit("u1", "e", T1));
+		await before.enqueue(edit("u2", "e", { after: "u1" }));
+		const old = (await store.get(rowOf(1, "u1"))) ?? "";
+		await store.set(rowOf(1, "u1b"), old.replace('"u1"', '"u1b"'));
+		await before.markConflict("u1", "replaced:u1b");
+		return phone;
+	}
+
+	it("is finished: the new entry goes, the edit behind it is parked", async () => {
+		const outbox = start(await halfReplaced());
+		expect(await states(outbox)).toEqual([
+			["u1b", "pending", null],
+			["u2", "conflict", "expense_changed"],
+		]);
+		expect(await flush(outbox)).toEqual(["u1b"]);
+	});
+
+	it("is finished although the edit behind it cannot be written", async () => {
+		const phone = await halfReplaced();
+		phone.damage(DURABLE_FILE, rowOf(2, "u2"), "stuck");
+		const outbox = start(phone);
+		expect(await states(outbox)).toEqual([
+			["u1b", "pending", null],
+			["u2", "pending", "unwritable"],
+		]);
+		expect(await flush(outbox)).toEqual(["u1b"]);
+	});
+
+	it("is not finished by a new entry that cannot be read: the old one stays", async () => {
+		const phone = await halfReplaced();
+		phone.damage(DURABLE_FILE, rowOf(1, "u1b"));
+		expect((await states(start(phone)))[0]).toEqual([
+			"u1",
+			"conflict",
+			"replaced:u1b",
+		]);
+	});
+
+	it("is tried again after a passing error, and nothing is read as final before", async () => {
+		const store = createMemoryStore();
+		const before = createOutbox(store, SCOPE);
+		await before.enqueue(create("a"));
+		await before.markConflict("a", "discarding");
+		const next = createOutbox(store, SCOPE);
+		jest.spyOn(store, "commit").mockRejectedValueOnce(new Error("locked"));
+		await expect(next.all()).rejects.toThrow("locked");
+		expect(await next.all()).toEqual([]);
 	});
 });
 
