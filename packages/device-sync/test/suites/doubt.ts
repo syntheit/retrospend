@@ -138,6 +138,8 @@ export function doubtSuite(newWorld: NewWorld) {
 			);
 			const taxi = await buy(w, a, "Taxi", "7");
 			ok(await a.do("expenses.undo", { token: taxi.undo }));
+			// Run a second time, a delete finds nothing to delete.
+			ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
 			const task = await a.second();
 			let step = 0;
 			let slept: Promise<unknown> | undefined;
@@ -164,6 +166,46 @@ export function doubtSuite(newWorld: NewWorld) {
 			if (!slept) break;
 		}
 	}, 120_000);
+
+	it("an opener that slept before its upload was in the journal does not send it once another one is about to", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+		const task = await a.second();
+		const later = () => {
+			let open: () => void = () => {};
+			const gate = new Promise<void>((resolve) => {
+				open = resolve;
+			});
+			return { gate, open };
+		};
+		const [reached, woken] = [later(), later()];
+		let uploads = 0;
+		a.faults.writes = async (batch) => {
+			if (++uploads === 1) {
+				reached.open();
+				await woken.gate;
+			}
+			return w.vault.writes(batch);
+		};
+		const { swap } = a.actions;
+		let slept: Promise<unknown> | undefined;
+		a.actions.swap = async (key, from, to) => {
+			if (key.startsWith("batch:") && !slept) {
+				w.wait(LEASE_MS * 2);
+				slept = task.sync();
+				await reached.gate;
+			}
+			return swap(key, from, to);
+		};
+		expect(await a.sync()).toMatchObject({ status: "syncing" });
+		woken.open();
+		await slept;
+		expect(uploads).toBe(1);
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await titles(await w.fresh())).toEqual([]);
+	});
 
 	it("a holder that died while the clock was ahead blocks nobody once it is right again", async () => {
 		const w = await newWorld();
