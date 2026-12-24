@@ -5,6 +5,7 @@
 // only asks the server. It throws KeyFlowError and nothing else.
 import type { RetrospendClient } from "@retrospend/api-client";
 import {
+	type AdoptKeys,
 	createNewKeyCallbacks,
 	type NewKeyCallbacks,
 	type NewKeyFlowPorts,
@@ -14,6 +15,7 @@ import { paintFrames } from "./paint";
 import {
 	callWithTimeout,
 	lookupPort,
+	openPort,
 	type SecretDeps,
 	withTimeout,
 } from "./sign-in-secret";
@@ -27,6 +29,8 @@ export type PhoneNewKeyInput = {
 	userId: string;
 	/** A fresh Idempotency-Key for each send of a changed attempt. */
 	newKey?: () => string;
+	/** The phone's key holder: it gets the keys the password opened. */
+	adopt?: AdoptKeys;
 };
 
 export type PhoneNewKeyDeps = Pick<SecretDeps, "primitives"> & {
@@ -46,7 +50,8 @@ function ports(
 		}),
 		lookupRoute: "keys",
 		userId: input.userId,
-		open: (body) => callWithTimeout((o) => input.api.openKeys(body, o)),
+		...openPort(input.api),
+		adopt: input.adopt,
 		commit: async (body, idempotencyKey) => {
 			await callWithTimeout((o) =>
 				input.api.newRecoveryKey(body, {

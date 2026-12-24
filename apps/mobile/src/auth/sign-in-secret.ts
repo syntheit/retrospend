@@ -14,6 +14,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { passwordMeetsRules } from "@retrospend/api-contract";
 import type { Primitives } from "@retrospend/crypto";
 import {
+	type AdoptKeys,
 	accountIsKeyed,
 	classifyRefusal,
 	type FlowPorts,
@@ -21,6 +22,8 @@ import {
 	type KeyFlowCode,
 	KeyFlowError,
 	type LookupRoute,
+	type OpenPorts,
+	type PasswordUnlock,
 	type RotatePorts,
 	rotatePassword as rotateKeyedPassword,
 	signInSecretFor,
@@ -198,11 +201,17 @@ export async function resolveSignInSecret(
 		email: string;
 		password: string;
 		lookup: KdfLookup;
+		/** Sign-in only: takes (and wipes) the derivation, to open the keys with it afterward. */
+		keep?: (unlock: PasswordUnlock) => void;
 	},
 	deps: SecretDeps = defaultDeps,
 ): Promise<SecretResult> {
 	try {
-		const secret = await signInSecretFor(portsFor(input, deps), input.password);
+		const secret = await signInSecretFor(
+			portsFor(input, deps),
+			input.password,
+			input.keep,
+		);
 		return { ok: true, secret };
 	} catch (error) {
 		const code = error instanceof KeyFlowError ? error.code : "failed";
@@ -250,10 +259,10 @@ const ROTATE_FAILURES: Record<KeyFlowCode, RotateFailure> = {
 	failed: "unknown",
 };
 
-/** The two routes a rotation calls. */
+/** The routes a rotation calls: the two of the change, and keys/open to fill an empty key holder. */
 export type RotateApi = Pick<
 	RetrospendClient["protection"],
-	"beginPasswordRotation" | "rotatePassword"
+	"beginPasswordRotation" | "rotatePassword" | "openKeys"
 >;
 
 export interface RotateInput {
@@ -267,6 +276,8 @@ export interface RotateInput {
 	lookup: KdfLookup;
 	/** A fresh Idempotency-Key for each commit. */
 	newKey: () => string;
+	/** The phone's key holder, when it is empty: the change fills it. */
+	adopt?: AdoptKeys;
 }
 
 /** A call's refusal as a KeyFlowError, from the problem's status and code only: server text is never used. */
@@ -326,6 +337,13 @@ export function callWithTimeout<T>(
 	return withTimeout((o) => call(() => run(o)), ms);
 }
 
+/** keys/open as a port: the one way the phone proves the password and gets its wraps. */
+export const openPort = (
+	api: Pick<RetrospendClient["protection"], "openKeys">,
+): Pick<OpenPorts, "open"> => ({
+	open: (body) => callWithTimeout((o) => api.openKeys(body, o)),
+});
+
 function rotatePorts(input: RotateInput, deps: SecretDeps): RotatePorts {
 	return {
 		...portsFor(input, deps),
@@ -336,6 +354,9 @@ function rotatePorts(input: RotateInput, deps: SecretDeps): RotatePorts {
 			);
 		},
 		newKey: input.newKey,
+		...(input.adopt && {
+			fill: { ...openPort(input.api), adopt: input.adopt },
+		}),
 	};
 }
 

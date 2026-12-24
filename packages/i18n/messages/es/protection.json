@@ -129,5 +129,11 @@
 	"toast": {
 		"keysSaved": "Claves guardadas",
 		"newKeySaved": "Clave de recuperación nueva guardada"
+	},
+	"unlock": {
+		"title": "Desbloquea Retrospend",
+		"submit": "Desbloquear",
+		"unlocking": "Desbloqueando",
+		"useRecoveryKey": "Usar la clave de recuperación"
 	}
 }

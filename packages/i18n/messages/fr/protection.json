@@ -129,5 +129,11 @@
 	"toast": {
 		"keysSaved": "Clés enregistrées",
 		"newKeySaved": "Nouvelle clé de récupération enregistrée"
+	},
+	"unlock": {
+		"title": "Déverrouille Retrospend",
+		"submit": "Déverrouiller",
+		"unlocking": "Déverrouillage",
+		"useRecoveryKey": "Utiliser la clé de récupération"
 	}
 }

@@ -9,6 +9,7 @@ import { transportFor } from "@/data/transport";
 import { deviceOf, exclusive, flushEntries } from "@/features/entry/queue";
 import type { RecurringPayload } from "@/features/entry/send";
 import { serverAutoConfirm, serverAutoPost } from "@/lib/server-info";
+import { askProtection } from "@/protection/state";
 import type { PushEnabled } from "@/push/enabled";
 import { withTimeout } from "./deviceSettle";
 
@@ -37,20 +38,6 @@ export type PosterOutcome =
 	/** The engine has no whole copy yet, or a pull began during the plan. */
 	| { status: "not_ready" }
 	| { status: "ran"; queued: number; stoppedByPull: boolean };
-
-/**
- * Whether the account has protection keys. No keys (404) is the only "no":
- * any other answer, or none, counts as protected, so a phone that cannot ask
- * never posts for an account it cannot read.
- */
-export async function readProtected(api: RetrospendClient): Promise<boolean> {
-	try {
-		await withTimeout((options) => api.protection.keys(undefined, options));
-		return true;
-	} catch (error) {
-		return (error as { status?: unknown } | null)?.status !== 404;
-	}
-}
 
 /**
  * What the server says about auto posting: its setting, and whether its
@@ -176,7 +163,12 @@ export async function runPoster(input: PosterRunInput): Promise<PosterOutcome> {
 	// Read before the plan, never inside it: the plan holds the store open.
 	const { autoPost, income } = await readServerAuto(api);
 	if (!autoPost) return { status: "auto_post_off" };
-	const isProtected = await readProtected(api);
+	// Anything but a plain "off" is protected here: an account the phone cannot
+	// tell about is never posted for.
+	const protection = await askProtection(outbox.scope, () =>
+		withTimeout((options) => api.platform.me(undefined, options)),
+	);
+	const isProtected = protection !== "unprotected";
 	if (isProtected) return { status: "protected" };
 
 	const outcome = await exclusive(outbox, async (): Promise<PosterOutcome> => {

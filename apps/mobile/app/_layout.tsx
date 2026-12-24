@@ -30,6 +30,7 @@ import { GALLERY_ENABLED } from "@/lib/flags";
 import { AppIntlProvider } from "@/lib/intl";
 import { MoneyPrefsProvider } from "@/lib/money";
 import { holdSplash, releaseSplash, SPLASH_CAP_MS } from "@/lib/splash";
+import { useLock } from "@/protection/useLock";
 // Defines the Android background poll (a no-op elsewhere); it has to exist
 // before the app starts for the system to run it headless.
 import "@/push/background";
@@ -66,18 +67,24 @@ function Routes() {
 	const topInset = useSafeAreaInsets().top;
 	const { color } = useTheme();
 	// The keystore reads take a moment; the native splash covers it.
-	const loading = connection.status === "loading" || state.status === "loading";
+	const lock = useLock();
+	const loading =
+		connection.status === "loading" ||
+		state.status === "loading" ||
+		lock === "reading";
 	useEffect(() => {
 		if (!loading) releaseSplash();
 	}, [loading]);
 	if (loading) return null;
 	const connected = connection.status === "connected";
 	const signedIn = connected && state.status === "signedIn";
+	// Protected, and no keys on this phone: the unlock screen is the app.
+	const locked = signedIn && lock === "locked";
 	return (
 		<>
 			<ScreenTracker />
 			<Stack screenOptions={{ headerShown: false }}>
-				<Stack.Protected guard={signedIn}>
+				<Stack.Protected guard={signedIn && !locked}>
 					<Stack.Screen name="(tabs)" options={tabsScreenOptions(back)} />
 					{settingsScreens}
 					<Stack.Screen
@@ -90,8 +97,13 @@ function Routes() {
 						)}
 					/>
 				</Stack.Protected>
+				<Stack.Protected guard={locked}>
+					<Stack.Screen name="unlock" />
+				</Stack.Protected>
 				<Stack.Protected guard={connected && !signedIn}>
 					<Stack.Screen name="sign-in" />
+				</Stack.Protected>
+				<Stack.Protected guard={connected && (!signedIn || locked)}>
 					<Stack.Screen name="forgot-password" />
 				</Stack.Protected>
 				<Stack.Protected guard={!connected}>

@@ -17,6 +17,7 @@ import {
 	requestResetCode,
 } from "@/auth/recovery";
 import { useServerConnection } from "@/auth/server-connection";
+import { useSession } from "@/auth/session";
 import { openWebPage } from "@/features/settings/webPages";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
@@ -54,6 +55,7 @@ export function ForgotPasswordScreen({
 	const router = useRouter();
 	const toast = useToast();
 	const { connection } = useServerConnection();
+	const { state, signOut } = useSession();
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
 	const api = useMemo(() => (baseUrl ? publicAuthApi(baseUrl) : null), [baseUrl]);
 
@@ -144,6 +146,9 @@ export function ForgotPasswordScreen({
 
 	function done() {
 		toast.show({ message: p("recover.signInNew") });
+		// Opened from the unlock screen: the new password ended this phone's
+		// session on the server, so the phone's own goes and sign-in shows.
+		if (state.status === "signedIn") return void signOut();
 		if (router.canGoBack()) router.back();
 		else router.replace("/sign-in");
 	}
