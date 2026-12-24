@@ -20,7 +20,7 @@ import type { BankSide } from "~/lib/schemas/envelope-book";
 import type { Prisma } from "~prisma";
 import { sortByText } from "../text-order";
 import type { MonthRead } from "./month-read";
-import { loadRateBook } from "./rate-book";
+import { currentRateType, loadRateBook } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
 
@@ -70,7 +70,7 @@ export async function bankSide(
 	const rates = foreign.length
 		? await loadRateBook(tx, {
 				bookCurrency: H,
-				rateTypes: [loaded.valuation.defaultRateType, "official"],
+				rateTypes: [currentRateType(loaded), "official"],
 				since: addDays(loaded.today, -31),
 				extraCurrencies: foreign,
 			})

@@ -44,7 +44,7 @@ import {
 } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
 import { insert, replay, result } from "./movement.service";
-import { loadRateBook } from "./rate-book";
+import { currentRateType, loadRateBook } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
 
@@ -186,7 +186,7 @@ async function inBook(
 	if (currency === H) return amountMinor;
 	const rates = await loadRateBook(tx, {
 		bookCurrency: H,
-		rateTypes: [s.loaded.valuation.defaultRateType, "official"],
+		rateTypes: [currentRateType(s.loaded), "official"],
 		since: "1970-01-01",
 		extraCurrencies: [currency],
 	});
