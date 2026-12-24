@@ -6,7 +6,7 @@
  * tokens included. phone-routes.ts pins which routes that must cover.
  */
 import { contract, type Money } from "@retrospend/api-contract";
-import { HELD_TABLES } from "@retrospend/device-db";
+import { type FullRow, HELD_TABLES } from "@retrospend/device-db";
 import { toMinor } from "@retrospend/domain/envelope/units";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { seedRates } from "../device-ledger";
@@ -61,7 +61,13 @@ const runs: {
 	rows: Record<Point, string[]>;
 	/** The same for a second phone that was only given the first one's changes. */
 	replayed: string[];
+	/** Books of that phone, and whether each is marked to be computed again. */
+	marked: boolean[];
 }[] = [];
+
+/** What `load` adds beside a book: those marks are not synced, so a phone that is given a book makes its own. */
+const isLoadMark = ({ table, row }: FullRow) =>
+	table === "BudgetDirty" && row.fromMonth === 0;
 
 beforeAll(async () => {
 	await seedRates();
@@ -86,6 +92,7 @@ beforeAll(async () => {
 		for (const { table, id, after } of side.db.changesSince(tx))
 			if (after) other.db.load([{ table, id, row: after }]);
 			else other.db.unload([{ table, id }]);
+		const given = await heldRows(other);
 		runs.push({
 			ran,
 			phone,
@@ -95,9 +102,14 @@ beforeAll(async () => {
 			) as Record<Point, string[]>,
 			replayed: rowMismatches(
 				ran.start,
-				await heldRows(side),
-				await heldRows(other),
+				(await heldRows(side)).filter((row) => !isLoadMark(row)),
+				given.filter((row) => !isLoadMark(row)),
 			),
+			marked: given
+				.filter(({ table }) => table === "BudgetBook")
+				.map(({ id }) =>
+					given.some((row) => isLoadMark(row) && row.row.bookId === id),
+				),
 		});
 	}
 }, 300_000);
@@ -177,6 +189,10 @@ describe("the rows", () => {
 
 	it("are all in what changesSince gives", () => {
 		expect(runs.flatMap((r) => r.replayed)).toEqual([]);
+	});
+
+	it("say that a book a phone was given is to be computed again", () => {
+		expect(runs.map((r) => r.marked)).toEqual(PROFILES.map(() => [true]));
 	});
 });
 
