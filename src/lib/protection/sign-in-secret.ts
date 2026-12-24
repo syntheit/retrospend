@@ -1,5 +1,5 @@
 // What a web password prompt sends to the server as "the password": the ports
-// (fetch and its errors, this browser's records, the primitives) and the words
+// (fetch and its errors, this browser's record, the primitives) and the words
 // of the results. The flow itself (derive, the downgrade decision, changing the
 // password of a keyed account) is @retrospend/crypto/client's, shared with the
 // phone. password.ts builds the prompts from it.

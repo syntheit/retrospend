@@ -100,8 +100,7 @@ function world(start: Row = null, twoFactor = false) {
 		if (!made) throw refused("BAD_REQUEST");
 		state.row = { salt: made.kdf.salt, secret: made.secret };
 	};
-	const seen = () => [...store.keys()].filter((k) => k.includes("argon2id"));
-	return { deps, state, sent, store, seen, setPassword: store_ };
+	return { deps, state, sent, store, setPassword: store_ };
 }
 
 const codeOf = (run: Promise<unknown>) =>
@@ -119,7 +118,6 @@ describe("signing in to an account that has not moved", () => {
 		expect(await signIn(w)).toBe(OK);
 		expect(w.deps.old.signIn).toHaveBeenCalledWith(EMAIL, PASSWORD);
 		expect(w.deps.old.move).toHaveBeenCalledTimes(1);
-		expect(w.seen()).toHaveLength(1);
 		w.sent.length = 0;
 		expect(await signIn(w)).toBe(OK);
 		expect(JSON.stringify(w.sent)).not.toContain(PASSWORD);
@@ -139,6 +137,18 @@ describe("signing in to an account that has not moved", () => {
 		const w = world({ typed: PASSWORD });
 		const attempt = await signInWithPassword(EMAIL, "Wrong horse 1", w.deps);
 		expect(attempt).toEqual({ result: NO, afterCode: null });
+		expect(w.deps.old.move).not.toHaveBeenCalled();
+	});
+
+	it("signs in with the secret when another tab moved the account after prelogin answered", async () => {
+		const w = world({ typed: PASSWORD });
+		w.deps.old.signIn.mockImplementationOnce(async () => {
+			w.setPassword(await newPasswordText(PASSWORD, w.deps));
+			return NO;
+		});
+		expect(await signIn(w)).toBe(OK);
+		expect(w.deps.signIn).toHaveBeenCalledTimes(1);
+		expect(w.deps.old.signIn).toHaveBeenCalledTimes(1);
 		expect(w.deps.old.move).not.toHaveBeenCalled();
 	});
 
@@ -263,6 +273,18 @@ describe("a prompt inside the app", () => {
 	});
 });
 
+describe("an account the owner script put back on its typed password", () => {
+	it("signs in here again and moves, although this browser signed in with a secret before", async () => {
+		const w = world({ typed: PASSWORD });
+		await signIn(w);
+		await signIn(w);
+		w.state.row = { typed: "Given by the owner 1" };
+		expect(await signIn(w, "Given by the owner 1")).toBe(OK);
+		expect(w.state.row).toHaveProperty("secret");
+		expect(w.store.size).toBe(0);
+	});
+});
+
 describe("an address that had no account", () => {
 	it("is tried, signs up in the same browser and signs in", async () => {
 		const w = world();
@@ -270,7 +292,6 @@ describe("an address that had no account", () => {
 		expect(w.store.size).toBe(0);
 		w.setPassword(await newPasswordText(PASSWORD, w.deps));
 		expect(await signIn(w)).toBe(OK);
-		expect(w.seen()).toHaveLength(1);
 		expect(JSON.stringify(w.sent)).not.toContain(PASSWORD);
 	});
 

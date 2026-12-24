@@ -123,42 +123,38 @@ describe("signInSecretFor", () => {
 	});
 });
 
-describe("this browser's records", () => {
-	it("are two names, under a hash of the address in any case", async () => {
+describe("this browser's record", () => {
+	it("is the key set's salt, under a hash of the address in any case, and nothing after a sign-in", async () => {
 		const storage = memoryStorage();
 		const mine = deviceRecords(storage, " person@example.COM ");
 		await mine.seen.set();
+		expect(storage.map.size).toBe(0);
 		await mine.keys.set(KDF.salt);
-		const names = [...storage.map.keys()].sort();
-		expect(names[0]).toMatch(/^rs\.argon2id\.[0-9a-f]{64}$/);
-		expect(names[1]).toMatch(/^rs\.keyed\.[0-9a-f]{64}$/);
-		expect(names[0]?.slice(-64)).toBe(names[1]?.slice(-64));
-		const same = deviceRecords(storage, EMAIL);
-		expect(await same.seen.has()).toBe(true);
-		expect(await same.keys.get()).toBe(KDF.salt);
+		expect([...storage.map.keys()]).toEqual([
+			expect.stringMatching(/^rs\.keyed\.[0-9a-f]{64}$/),
+		]);
+		expect(await deviceRecords(storage, EMAIL).keys.get()).toBe(KDF.salt);
 		const other = deviceRecords(storage, "other@example.com");
-		expect(await other.seen.has()).toBe(false);
 		expect(await other.keys.get()).toBeNull();
 	});
 
-	it("refuse old for an address seen on Argon2id, and a record of keys alone does not", async () => {
+	it("refuses old for an account known by its keys, and an earlier build's 1 does not", async () => {
 		const t = setup(() => json(OLD));
+		await deviceRecords(t.storage, EMAIL).seen.set();
 		await deviceRecords(t.storage, EMAIL).keys.set("1");
 		expect(await t.run()).toEqual({ form: "old" });
-		await deviceRecords(t.storage, EMAIL).seen.set();
+		await deviceRecords(t.storage, EMAIL).keys.set(KDF.salt);
 		expect(await failure(t.run())).toBe("downgrade");
 		expect(await t.run("x", "other@example.com")).toEqual({ form: "old" });
 	});
 
-	it("are both gone once the account is deleted, for this address only", async () => {
+	it("is gone once the account is deleted, for this address only", async () => {
 		const storage = memoryStorage();
-		for (const email of [EMAIL, "other@example.com"]) {
-			await deviceRecords(storage, email).seen.set();
+		for (const email of [EMAIL, "other@example.com"])
 			await deviceRecords(storage, email).keys.set(KDF.salt);
-		}
 		await forgetAddress(EMAIL, storage);
-		expect(storage.map.size).toBe(2);
-		expect(await deviceRecords(storage, EMAIL).seen.has()).toBe(false);
+		expect(storage.map.size).toBe(1);
+		expect(await deviceRecords(storage, EMAIL).keys.get()).toBeNull();
 	});
 });
 

@@ -3,7 +3,7 @@
 // leaves is a derived secret or a credential text (@retrospend/crypto); only an
 // account that has not moved sends typed text, and only from old-account.ts.
 import { passwordMeetsRules } from "@retrospend/api-contract";
-import type { EnableSignInStep } from "@retrospend/crypto/client";
+import type { EnableSignInStep, SignInAnswer } from "@retrospend/crypto/client";
 import { normalizeEmail } from "./device-records";
 import {
 	moveAfterSignIn,
@@ -68,9 +68,8 @@ export type SignInAttempt = {
 };
 
 /**
- * Signs in with a typed password. Once the sign-in stands, this browser
- * remembers the address as seen on Argon2id, and an account that has not moved
- * is moved. Throws SignInSecretError when it cannot tell what to send.
+ * Signs in with a typed password. Once the sign-in stands, an account that has
+ * not moved is moved. Throws SignInSecretError when it cannot tell what to send.
  */
 export async function signInWithPassword(
 	typedEmail: string,
@@ -78,8 +77,8 @@ export async function signInWithPassword(
 	deps: PasswordDeps = {},
 ): Promise<SignInAttempt> {
 	const email = normalizeEmail(typedEmail);
-	const answer = await signInSecretFor(email, password, { deps });
-	const [result, finish] =
+	const ask = () => signInSecretFor(email, password, { deps });
+	const send = async (answer: SignInAnswer) =>
 		answer.form === "old"
 			? ([
 					await signInOldAccount(email, password, deps),
@@ -89,6 +88,13 @@ export async function signInWithPassword(
 					await (deps.signIn ?? sendSecret)(email, answer.secret),
 					answer.accepted,
 				] as const);
+	const answer = await ask();
+	let [result, finish] = await send(answer);
+	if (answer.form === "old" && result.error?.status === 401) {
+		// Another tab may have moved the account since prelogin answered.
+		const now = await ask().catch(() => answer);
+		if (now.form === "secret") [result, finish] = await send(now);
+	}
 	const { status } = signInStepOf(result);
 	if (status === "signedIn") await finish();
 	return { result, afterCode: status === "twoFactor" ? finish : null };
