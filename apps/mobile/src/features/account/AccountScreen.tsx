@@ -9,6 +9,7 @@ import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import { openWebPage } from "@/features/settings/webPages";
 import { useCloseAccountSheet, useOpenSettingsRoute } from "@/layout/settingsPath";
 import { appBuild } from "@/lib/appVersion";
+import { useLockedReason } from "@/protection/locked";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
 import { Glyph, type GlyphName } from "@/ui/Glyph";
@@ -55,6 +56,7 @@ export function AccountScreen() {
 	const baseUrl = useServerBaseUrl();
 	const confirmSignOut = useSignOut();
 	const feedback = useFeedback();
+	const feedbackLocked = useLockedReason("feedback.submit");
 	const open = useOpenSettingsRoute();
 	const { space } = useTheme();
 	const me = state.status === "signedIn" ? state.me : null;
@@ -152,6 +154,7 @@ export function AccountScreen() {
 						<Place
 							glyph="MessageSquare"
 							label={t("feedback")}
+							locked={feedbackLocked}
 							onPress={() => {
 								// The sheet leaves first, so it is not in the picture.
 								close();
@@ -204,6 +207,7 @@ function Place({
 	web,
 	plain,
 	end,
+	locked,
 }: {
 	glyph: GlyphName;
 	/** A count before the chevron ("3 new"). */
@@ -214,12 +218,14 @@ function Place({
 	web?: string;
 	/** An action, not a place: no chevron (Sign out). */
 	plain?: boolean;
+	/** Why the place cannot be opened now: it stays, says so and does nothing. */
+	locked?: string | null;
 }) {
 	return (
 		<ListRow
-			accessibilityLabel={web ? `${label}, ${web}` : label}
+			accessibilityLabel={[label, web, locked].filter(Boolean).join(", ")}
 			end={
-				plain ? undefined : (
+				plain || locked ? undefined : (
 					<>
 						{end}
 						<Chevron />
@@ -227,7 +233,8 @@ function Place({
 				)
 			}
 			lead={<IconTile name={glyph} />}
-			onPress={onPress}
+			onPress={locked ? undefined : onPress}
+			sub={locked ?? undefined}
 			title={label}
 		/>
 	);

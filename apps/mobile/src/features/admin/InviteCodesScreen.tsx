@@ -47,15 +47,17 @@ function InviteCodes({
 	const [creating, setCreating] = useState(false);
 
 	const codes = useAdminRead(
-		(client) =>
-			readInviteCodes(
-				(query) =>
-					mine
-						? client["invite-codes"].list(query)
-						: client.admin.listInviteCodes(query),
-				status,
-			),
-		status,
+		async (client) =>
+			mine && locked
+				? []
+				: readInviteCodes(
+						(query) =>
+							mine
+								? client["invite-codes"].list(query)
+								: client.admin.listInviteCodes(query),
+						status,
+					),
+		`${status} ${mine && locked ? "locked" : ""}`,
 	);
 
 	async function create() {

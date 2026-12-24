@@ -116,6 +116,7 @@ export function SettingsScreen({ panes = false }: { panes?: boolean }) {
 	const errorReports = useErrorReportsPref();
 	const tf = useTranslations("mobile.feedback");
 	const feedbackLocked = useLockedReason("feedback.submit");
+	const reportsLocked = useLockedReason("feedback.submitErrorReports");
 
 	const me = profile.state.status === "ready" ? profile.state.data : null;
 	const settings = general.state.status === "ready" ? general.state.data : null;
@@ -222,23 +223,30 @@ export function SettingsScreen({ panes = false }: { panes?: boolean }) {
 			<Block>
 				<ListGroup>
 					<ListRow
-						chevron
+						chevron={!feedbackLocked}
 						lead={<IconTile name="MessageSquare" />}
-						onPress={() => {
-							// Inside the account sheet, the sheet leaves first: two native sheets never stack.
-							if (inAccount) {
-								closeSheet();
-								feedback.open({ afterSheet: true });
-							} else feedback.open();
-						}}
+						onPress={
+							feedbackLocked
+								? undefined
+								: () => {
+										// Inside the account sheet, the sheet leaves first: two native sheets never stack.
+										if (inAccount) {
+											closeSheet();
+											feedback.open({ afterSheet: true });
+										} else feedback.open();
+									}
+						}
 						sub={feedbackLocked ?? undefined}
 						title={tf("title")}
 					/>
 					<GroupItem>
 						<SwitchRow
+							detail={reportsLocked ?? undefined}
+							disabled={reportsLocked !== null}
 							label={tf("errorReports")}
 							onChange={setErrorReportsPref}
-							value={errorReports}
+							// The choice is kept for later; nothing is sent while locked.
+							value={errorReports && reportsLocked === null}
 						/>
 					</GroupItem>
 				</ListGroup>
