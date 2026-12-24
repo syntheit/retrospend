@@ -299,7 +299,7 @@ describe("due work", () => {
 		});
 
 		it("says that it syncs for three rounds, and then when it last did, as with no connection", async () => {
-			const { drive } = await stuck();
+			const { w, drive } = await stuck();
 			await drive.kick();
 			await vi.advanceTimersByTimeAsync(2000);
 			expect(drive.status().sync).toBe("syncing");
@@ -309,6 +309,7 @@ describe("due work", () => {
 				lastSyncedAt: null,
 			});
 			const seen = new Set<string>();
+			w.during(async () => void seen.add(drive.status().sync));
 			for (let i = 0; i < 60; i++) {
 				await vi.advanceTimersByTimeAsync(5000);
 				seen.add(drive.status().sync);
@@ -339,6 +340,36 @@ describe("due work", () => {
 			expect(drive.status().sync).toBe("syncing");
 			await vi.advanceTimersByTimeAsync(2000);
 			expect(syncs(w)).toBe(resting + 2);
+		});
+	});
+
+	describe("in the background", () => {
+		it("a round that was still running starts no other", async () => {
+			const w = world();
+			w.ratesWait(10);
+			const drive = await w.start();
+			w.during(async () => drive.rest());
+			await drive.kick();
+			w.log.length = 0;
+			await vi.advanceTimersByTimeAsync(3_600_000);
+			expect(w.log).toEqual([]);
+		});
+
+		it("nothing is watched for its time, also after a change", async () => {
+			const w = world();
+			w.items([auto("2026-12-24T12:00:30.000Z")]);
+			const drive = await w.start();
+			await drive.kick();
+			drive.rest();
+			w.log.length = 0;
+			w.change();
+			await vi.advanceTimersByTimeAsync(3_600_000);
+			expect(posts(w)).toBe(0);
+			expect(w.log).not.toContain("sync");
+			w.server(NOW + 3_600_000);
+			w.phone(NOW + 3_600_000);
+			await drive.wake();
+			expect(posts(w)).toBe(1);
 		});
 	});
 
