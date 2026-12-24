@@ -98,6 +98,8 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		"Security: changes the account's own password and rewraps its own key, touching no data",
 	"POST /me/protection/recovery-key":
 		"Security: replaces the account's own recovery wrap and proof, touching no data",
+	"GET /me/protection":
+		"Security: the account's own protection state and the receipts its devices left",
 	"POST /me/protection/on":
 		"Security: turns the account's own protection on. A retry after a lost answer arrives when it is on already; it then replays the answer or is refused, and touches no row",
 	"POST /me/protection/off/rows":

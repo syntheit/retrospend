@@ -4,7 +4,7 @@ import { redactSecrets } from "~/lib/redact-secrets";
 import { db, type db as globalDb } from "~/server/db";
 import { keyedHash } from "~/server/lib/keyed-hash";
 import { keptUndoFiles } from "~/server/services/entry/undo-stash";
-import { deleteFile } from "~/server/storage";
+import { deleteKeptPicture } from "~/server/services/accounts/picture";
 import { Prisma } from "~prisma";
 
 /** A user-scoped client (createUserScopedDb): RLS keeps keys per user. */
@@ -221,7 +221,7 @@ export async function pruneExpiredKeys(now: Date = new Date()) {
 	// A deleted account's uploaded picture was kept for its undo; once the
 	// stash expires nothing can bring the account back, so the file goes too.
 	for (const path of await keptUndoFiles(db, { expiresAt: { lt: now } }))
-		await deleteFile(path).catch(() => {});
+		await deleteKeptPicture(path).catch(() => {});
 	const { count } = await db.idempotencyKey.deleteMany({
 		where: { expiresAt: { lt: now } },
 	});

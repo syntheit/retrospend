@@ -9,6 +9,7 @@ import {
 	outsideTransaction,
 	registerClient,
 	registerKeystoreClient,
+	TransactionTimeoutError,
 	userTransaction,
 } from "./db-tx";
 
@@ -215,5 +216,63 @@ describe("keystoreTransaction", () => {
 		).rejects.toThrow(/keystoreDb only/);
 		expect(plain.client.$transaction).not.toHaveBeenCalled();
 		expect(crypto.client.$transaction).not.toHaveBeenCalled();
+	});
+});
+
+describe("a transaction that ran out of time", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	/** Runs work that throws `error` after `ms`, by the clock the check reads. */
+	async function failingAfter(ms: number, error: unknown, timeout?: number) {
+		const { client } = registeredClient();
+		let now = 1_000;
+		vi.spyOn(performance, "now").mockImplementation(() => now);
+		return userTransaction(
+			client,
+			"user-1",
+			async () => {
+				now += ms;
+				throw error;
+			},
+			timeout === undefined ? undefined : { timeout },
+		).catch((e: unknown) => e);
+	}
+	// What the work makes of an expired transaction's empty answers, not a Prisma error.
+	const crash = new TypeError("Cannot read properties of null");
+
+	it("throws one typed error, whatever the work made of it, and keeps the cause", async () => {
+		const thrown = await failingAfter(15_000, crash, 15_000);
+		expect(thrown).toBeInstanceOf(TransactionTimeoutError);
+		expect((thrown as Error).cause).toBe(crash);
+		// Prisma's own limit holds where none is given.
+		expect(await failingAfter(5_000, crash)).toBeInstanceOf(
+			TransactionTimeoutError,
+		);
+	});
+
+	it("leaves an error in time as it is", async () => {
+		expect(await failingAfter(14_000, crash, 15_000)).toBe(crash);
+		expect(await failingAfter(4_000, crash)).toBe(crash);
+	});
+
+	it("names a transaction that got no connection in time, and no other failure to begin", async () => {
+		const failing = async (error: unknown) => {
+			const client = {
+				$transaction: async () => {
+					throw error;
+				},
+			} as unknown as Pick<PrismaClient, "$transaction">;
+			registerClient(client, () => ({ client, ready: async () => {} }));
+			return userTransaction(client, "user-1", async () => 1).catch(
+				(e: unknown) => e,
+			);
+		};
+		const noConnection = Object.assign(new Error("Unable to start"), {
+			code: "P2028",
+		});
+		expect(await failing(noConnection)).toBeInstanceOf(TransactionTimeoutError);
+		expect(await failing(crash)).toBe(crash);
 	});
 });

@@ -1,0 +1,239 @@
+/**
+ * The person's own choices on shared rows: the category of a shared expense and
+ * of their share, how a project counts for them, and the envelope of a balance
+ * they let go. Turning on takes them off the rows and keeps which rows had one
+ * (`recordLinks`): ids, never the category. Turning off puts them back.
+ *
+ * The ids come back from a client, so a link is accepted for a row that was
+ * linked when protection turned on, or where the route that sets such a link
+ * would allow it now, asked of that rule's one owner. The first alone would
+ * lose what was filed while protected; the second alone would lose the links of
+ * someone who is a viewer now, left the project or is off the split. A category
+ * chosen while protected follows the same rule. A shared row that is gone, that is
+ * someone else's to file, or that has a value again, is passed over.
+ */
+import {
+	recordSpec,
+	SEALED_COLUMNS,
+	SEALED_COLUMNS_MODELS,
+	type SealedColumnsModel,
+} from "@retrospend/api-contract/protection-inventory";
+import type {
+	WireRecord,
+	WireRow,
+} from "@retrospend/api-contract/protection-rows";
+import { CategoryNotFoundError } from "@retrospend/domain/expense-write/refusals";
+import { Prisma } from "~prisma";
+import {
+	assertSharedRowCategory,
+	isOwnCategory,
+	writerOnSplit,
+} from "../category/own";
+import { sharedTransactionPermissions } from "../shared-expenses/transaction-detail";
+import { columnsSpec } from "./records";
+
+type Tx = Prisma.TransactionClient;
+type Link = Exclude<SealedColumnsModel, "User">;
+
+const READ_BATCH = 500;
+
+/** Asks `ask` once per key: a person files thousands of rows under a few categories. */
+function once<T>(
+	ask: (key: string) => Promise<T>,
+): (key: string) => Promise<T> {
+	const asked = new Map<string, Promise<T>>();
+	return (key) => {
+		const known = asked.get(key) ?? ask(key);
+		asked.set(key, known);
+		return known;
+	};
+}
+
+/**
+ * The shared expenses this person may file under these categories: they may
+ * edit the expense, and they made it or are on the split. A settled one counts
+ * too: its category was there before, and no amount changes.
+ */
+async function sharedExpenses(
+	tx: Tx,
+	rows: readonly WireRow[],
+	userId: string,
+): Promise<WireRow[]> {
+	const me = { participantType: "user" as const, participantId: userId };
+	const allowed: WireRow[] = [];
+	for (let i = 0; i < rows.length; i += READ_BATCH) {
+		const part = rows.slice(i, i + READ_BATCH);
+		const expenses = await tx.sharedTransaction.findMany({
+			where: { id: { in: part.map((r) => String(r.id)) } },
+			select: {
+				id: true,
+				projectId: true,
+				createdByType: true,
+				createdById: true,
+				splitParticipants: {
+					select: { participantType: true, participantId: true },
+				},
+			},
+		});
+		const byId = new Map(expenses.map((e) => [e.id, e]));
+		// The answers depend on the project, who made it and who is on it only.
+		const mayEdit = once(async (key) => {
+			const [projectId, createdByType, createdById] = JSON.parse(key);
+			const { canEdit } = await sharedTransactionPermissions(tx, me, {
+				projectId,
+				createdByType,
+				createdById,
+				isLocked: false,
+			});
+			return canEdit;
+		});
+		const mayFile = once(async (key) => {
+			const [categoryId, onSplit] = JSON.parse(key);
+			try {
+				await assertSharedRowCategory(tx, me, categoryId, {
+					writerOnSplit: onSplit,
+				});
+				return true;
+			} catch (error) {
+				if (error instanceof CategoryNotFoundError) return false;
+				throw error;
+			}
+		});
+		for (const row of part) {
+			const expense = byId.get(String(row.id));
+			if (!expense) continue;
+			const { projectId, createdByType, createdById } = expense;
+			const onSplit = writerOnSplit(me, expense, expense.splitParticipants);
+			if (
+				(await mayEdit(
+					JSON.stringify([projectId, createdByType, createdById]),
+				)) &&
+				(await mayFile(JSON.stringify([row.categoryId, onSplit])))
+			)
+				allowed.push(row);
+		}
+	}
+	return allowed;
+}
+
+/** Shares filed under an expense category of the person's own, as the budget's route asks. */
+async function shares(
+	tx: Tx,
+	rows: readonly WireRow[],
+	userId: string,
+): Promise<WireRow[]> {
+	const own = once((id) => isOwnCategory(tx, userId, id, "EXPENSE"));
+	const allowed: WireRow[] = [];
+	for (const row of rows)
+		if (await own(String(row.categoryId))) allowed.push(row);
+	return allowed;
+}
+
+/** Whose row it is, for the UPDATE of one that was not recorded. The expense's rule is asked above. */
+const OWN_ROW: Record<Link, (userId: string) => Prisma.Sql> = {
+	SharedTransaction: () => Prisma.sql`TRUE`,
+	SplitParticipant: (userId) =>
+		Prisma.sql`t."participantType" = 'user' AND t."participantId" = ${userId}`,
+	ProjectParticipant: (userId) =>
+		Prisma.sql`t."participantType" = 'user' AND t."participantId" = ${userId}`,
+	// Only the person who is owed lets a balance go, and charges their envelope.
+	Settlement: (userId) =>
+		Prisma.sql`t."kind" = 'FORGIVE' AND t."toParticipantType" = 'user' AND t."toParticipantId" = ${userId}`,
+};
+
+const ENUM_OF: Readonly<Record<string, string>> = {
+	categorySource: `"ShareCategorySource"`,
+	budgetRouting: `"ProjectBudgetRouting"`,
+};
+
+const sqlType = (type: string | undefined) =>
+	type?.startsWith("Boolean") ? "boolean" : "text";
+
+/** Raw SQL, so "updatedAt" stays: it is the version other people's edits name. */
+async function write(
+	tx: Tx,
+	model: Link,
+	rows: readonly WireRow[],
+	userId: string,
+	recorded: ReadonlySet<string>,
+): Promise<void> {
+	const { table } = columnsSpec(model);
+	const { columns, refs } = recordSpec(model);
+	const names = Object.keys(columns).filter((c) => c !== "id");
+	const [link] = Object.keys(refs);
+	await tx.$executeRaw`
+		UPDATE ${Prisma.raw(`"${table}"`)} t
+		SET ${Prisma.join(
+			names.map((c) =>
+				Prisma.raw(`"${c}" = v."${c}"${ENUM_OF[c] ? `::${ENUM_OF[c]}` : ""}`),
+			),
+		)}
+		FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+			AS v(${Prisma.raw(
+				Object.keys(columns)
+					.map((c) => `"${c}" ${sqlType(columns[c])}`)
+					.join(", "),
+			)})
+		WHERE t."id" = v."id" AND t.${Prisma.raw(`"${link}"`)} IS NULL
+		  AND (t."id" = ANY(${[...recorded]}::text[]) OR (${OWN_ROW[model](userId)}))`;
+}
+
+/**
+ * Keeps which shared rows are linked to a category or an envelope of the
+ * person's, from the rows that were just digested, on the owner connection. A
+ * membership is not kept: it is the person's own row as long as it exists.
+ */
+export async function recordLinks(
+	tx: Tx,
+	records: readonly WireRecord[],
+	userId: string,
+): Promise<void> {
+	await tx.protectionSharedLink.deleteMany({ where: { userId } });
+	await tx.protectionSharedLink.createMany({
+		data: records
+			.filter(
+				({ table }) =>
+					table in SEALED_COLUMNS &&
+					columnsSpec(table as SealedColumnsModel).rows === "link",
+			)
+			.map(({ table, row }) => ({
+				userId,
+				entity: table,
+				rowId: String(row.id),
+			})),
+	});
+}
+
+/** Puts every accepted link back and forgets the recorded ones, on the owner connection. */
+export async function restoreLinks(
+	tx: Tx,
+	records: readonly WireRecord[],
+	userId: string,
+): Promise<void> {
+	const linked = await tx.protectionSharedLink.findMany({
+		where: { userId },
+		select: { entity: true, rowId: true },
+	});
+	for (const model of SEALED_COLUMNS_MODELS) {
+		if (model === "User") continue;
+		const recorded = new Set(
+			linked.filter((l) => l.entity === model).map((l) => l.rowId),
+		);
+		const sent = records.filter((r) => r.table === model).map((r) => r.row);
+		const asked = sent.filter((r) => !recorded.has(String(r.id)));
+		const allowed =
+			model === "SharedTransaction"
+				? await sharedExpenses(tx, asked, userId)
+				: model === "SplitParticipant"
+					? await shares(tx, asked, userId)
+					: asked;
+		await write(
+			tx,
+			model,
+			[...sent.filter((r) => recorded.has(String(r.id))), ...allowed],
+			userId,
+			recorded,
+		);
+	}
+	await tx.protectionSharedLink.deleteMany({ where: { userId } });
+}

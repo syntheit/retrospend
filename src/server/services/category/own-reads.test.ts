@@ -89,6 +89,18 @@ const ALLOWED: readonly Allowed[] = [
 		arg: 'FROM "category" WHERE "nameIndex" IS NULL',
 		reason: "start check across all users, reads no id",
 	},
+	{
+		file: "src/server/services/protection/audit-ids.ts",
+		call: "raw",
+		arg: 'FROM "category" WHERE "userId" = ${userId}',
+		reason: "the owner's own ids, userId in the filter",
+	},
+	{
+		file: "src/server/services/protection/audit-ids.ts",
+		call: "raw",
+		arg: 'FROM "category" WHERE "id" = ANY(${named}::text[])',
+		reason: "only asks which ids in the shared history still have a row, on the owner connection, to leave other people's alone; no row or name leaves",
+	},
 ];
 
 const SKIP = new Set(["node_modules", "generated", ".next"]);

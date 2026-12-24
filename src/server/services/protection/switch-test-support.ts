@@ -31,7 +31,8 @@ export async function fullAccount(seed = 3): Promise<FullAccount> {
 		profile: P13_PROFILES["ARS home, alias zone, official default"] as never,
 		clocks: [CLOCK],
 	});
-	return { ledger, links: await seedRest(ledger) };
+	const links = await seedRest(ledger);
+	return { ledger, links };
 }
 
 /** Sets the state alone, as a test's shortcut: no row is sealed or deleted. */

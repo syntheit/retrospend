@@ -37,6 +37,7 @@ import { budgetSpendingWhere } from "../spending";
 import { userTimeZone } from "../user-time-zone";
 import { begin } from "./crud-shared";
 import {
+	assertOwnTarget,
 	fundDelta,
 	fundedThisMonth,
 	restoreData,
@@ -49,7 +50,7 @@ import { currentRateType, loadRateBook } from "./rate-book";
 type Tx = Prisma.TransactionClient;
 
 /** envelope.limitUndo: the target and funding before the last limit edit. */
-const limitUndoSchema = z.object({
+export const limitUndoSchema = z.object({
 	previousTarget: targetSnapshotSchema,
 	fundedMinor: z.number().int(),
 });
@@ -300,6 +301,7 @@ export async function revertLimit(
 	const undo = limitUndoSchema.safeParse(env.limitUndo);
 	if (!undo.success)
 		throw new EnvelopeError("INVALID", "there is no limit change to undo");
+	await assertOwnTarget(tx, undo.data.previousTarget);
 	await tx.envelope.update({
 		where: { id: env.id },
 		data: {

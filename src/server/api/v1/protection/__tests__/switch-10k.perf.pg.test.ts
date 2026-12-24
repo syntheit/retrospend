@@ -1,28 +1,32 @@
 /**
- * Turning protection on and off for a large ledger: the parity harness's
- * 10,000 expenses, 3,000 legs and 500 shares, plus a row in every other table.
- * It asserts that both commits go through and logs how long they take and how
- * long they hold the two locks someone else can wait for: the person's user row
- * (every personal write, and a shared write that marks their budget) and a
- * shared row that links to their category (an edit of that share). The holds
- * are measured by the database, on a connection of its own, so the server's
- * busy event loop does not skew them.
+ * Turning protection on and off for a large ledger on a server that has other
+ * people's rows and fresh table statistics, as production does (autovacuum runs
+ * ANALYZE; without it the planner guesses, and a plan that takes minutes stays
+ * hidden). It asserts that both commits go through inside a limit, and logs how
+ * long they take and how long somebody else waits: a member who adds and edits
+ * a shared cost with this person on it, through the real routes, while the
+ * commit runs. SWITCH_EXPENSES sets the size; 10,000 when it is not set.
  */
-import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	addKeys,
 	cleanUpKeys,
 } from "~/server/services/protection/switch-test-support";
 import { P13_PROFILES } from "~/test/device-ledger";
-import { LARGE_SIZE, seedParityLedger } from "~/test/parity/ledger";
+import {
+	LARGE_SIZE,
+	type ParityLedger,
+	SMALL_SIZE,
+	seedParityLedger,
+} from "~/test/parity/ledger";
 import {
 	dropParityRates,
 	type RateSeed,
 	seedParityRates,
 } from "~/test/parity/rates";
-import { type SharedLinks, seedRest } from "~/test/parity/seed-rest";
+import { seedRest } from "~/test/parity/seed-rest";
 import { adminDb, sealedSuite } from "~/test/pg-harness";
+import { asMobile, call } from "../../core/__tests__/harness";
 import {
 	digest,
 	exportAll,
@@ -34,7 +38,7 @@ import {
 	upload,
 } from "./switch-phone";
 
-vi.setConfig({ testTimeout: 600_000, hookTimeout: 900_000 });
+vi.setConfig({ testTimeout: 900_000, hookTimeout: 900_000 });
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -51,90 +55,140 @@ vi.mock("~/env", async (importOriginal) => {
 	};
 });
 
-/** Tries the row's lock every few milliseconds until it was held and is free again; resolves to the milliseconds between. */
-async function holdOf(table: string, id: string): Promise<number> {
-	const client = new Client({ connectionString: process.env.DATABASE_URL });
-	await client.connect();
-	const held = new Promise<number>((resolve) =>
-		client.on("notice", ({ message }) => {
-			if (message?.startsWith("held ")) resolve(Number(message.slice(5)));
-		}),
-	);
-	await client.query(`DO $$
-		DECLARE since timestamptz; free boolean;
-		BEGIN
-			LOOP
-				BEGIN
-					PERFORM 1 FROM "${table}" WHERE "id" = '${id}' FOR SHARE NOWAIT;
-					free := true;
-				EXCEPTION WHEN lock_not_available THEN
-					free := false;
-				END;
-				COMMIT;
-				IF NOT free AND since IS NULL THEN since := clock_timestamp(); END IF;
-				EXIT WHEN free AND since IS NOT NULL;
-				PERFORM pg_sleep(0.005);
-			END LOOP;
-			RAISE NOTICE 'held %', round(extract(epoch FROM clock_timestamp() - since) * 1000);
-		END $$`);
-	await client.end();
-	return held;
-}
+const EXPENSES = Number(process.env.SWITCH_EXPENSES ?? 10_000);
+/** Movements in the budgets of other people on the server. */
+const OTHER_MOVEMENTS = 20_000;
 
-describe.skipIf(sealedSuite)("the switch at 10,000 expenses", () => {
+describe.skipIf(sealedSuite)(`the switch at ${EXPENSES} expenses`, () => {
 	let rates: RateSeed;
+	let ledger: ParityLedger;
 	let phone: Phone;
-	let links: SharedLinks;
+	let bob: Record<string, string>;
+	let bobs: string;
+
+	const costs = {
+		amount: "900",
+		currency: "ARS",
+		date: "2026-10-10",
+		splitMode: "EQUAL",
+	};
+	const user = (id: string) => ({ type: "user", id });
+	/** The other member adds a shared cost with this person on it. */
+	const add = () =>
+		call("/shared-expenses", {
+			method: "POST",
+			headers: bob,
+			idempotent: true,
+			body: {
+				...costs,
+				description: "New",
+				paidBy: user(ledger.bobId),
+				splitWith: [user(ledger.bobId), user(ledger.userId)],
+			},
+		});
+	/** And edits one the person filed under a category of their own. */
+	const edit = () =>
+		call(`/shared-expenses/${bobs}`, {
+			method: "PUT",
+			headers: bob,
+			idempotent: true,
+			body: {
+				...costs,
+				id: bobs,
+				description: `Edited ${Date.now()}`,
+				paidBy: user(ledger.bobId),
+			},
+		});
 
 	beforeAll(async () => {
 		rates = await seedParityRates(1);
-		const ledger = await seedParityLedger({
-			seed: 20261224,
-			size: LARGE_SIZE,
-			profile: P13_PROFILES["ARS home, alias zone, official default"] as never,
-			clocks: [new Date("2026-10-15T15:00:00Z")],
+		const profile = P13_PROFILES["ARS home, alias zone, official default"];
+		const clocks = [new Date("2026-10-15T15:00:00Z")];
+		const seeded = (seed: number, size: typeof LARGE_SIZE) =>
+			seedParityLedger({ seed, size, profile: profile as never, clocks });
+		ledger = await seeded(20261224, { ...LARGE_SIZE, expenses: EXPENSES });
+		await seedRest(ledger);
+		const { userId, bobId, envelopeIds, categoryIds } = ledger;
+		// Rows that point at what a turn-on deletes: a third of the expenses name
+		// their envelope.
+		// In parts: the sync log's trigger compares the rows of one update pairwise.
+		for (let left = Math.floor(EXPENSES / 3); left > 0; left -= 500)
+			await adminDb.$executeRaw`
+				UPDATE "expense" SET "budgetEnvelopeId" = ${envelopeIds[1]}
+				WHERE "id" IN (
+					SELECT "id" FROM "expense"
+					WHERE "userId" = ${userId} AND "budgetEnvelopeId" IS NULL LIMIT 500)`;
+		const other = await seeded(7, SMALL_SIZE);
+		await adminDb.$executeRaw`
+			INSERT INTO "budget_movement" ("id", "bookId", "month", "toEnvelopeId", "amount", "kind", "actorUserId")
+			SELECT gen_random_uuid()::text, ${other.bookId}, 202609, ${other.envelopeIds[1]}, 1, 'ASSIGN', ${other.userId}
+			FROM generate_series(1, ${OTHER_MOVEMENTS}::int)`;
+		await addKeys(userId);
+		phone = await newPhone(userId);
+		bob = await asMobile(bobId);
+		bobs = ((await (await add()).json()) as { id: string }).id;
+		await adminDb.splitParticipant.updateMany({
+			where: { transactionId: bobs, participantId: userId },
+			data: { categoryId: categoryIds[0], categorySource: "USER" },
 		});
-		links = await seedRest(ledger);
-		await addKeys(ledger.userId);
-		phone = await newPhone(ledger.userId);
+		for (const write of [add, edit]) expect((await write()).ok).toBe(true);
 	});
 	afterAll(async () => {
 		await dropParityRates(rates);
 		await cleanUpKeys();
 	});
 
-	/** Runs a commit beside the two lock watchers. */
+	/** Runs a commit while the other member goes on writing. */
 	async function timed(run: () => Promise<Response>) {
-		const holds = Promise.all([
-			holdOf("user", phone.userId),
-			holdOf("split_participant", links.shareId),
-		]);
+		await adminDb.$executeRaw`ANALYZE`;
+		let done = false;
+		const longest = { add: 0, edit: 0 };
+		const failed: number[] = [];
+		const member = async (name: "add" | "edit", write: typeof add) => {
+			while (!done) {
+				const started = performance.now();
+				const res = await write();
+				// Their own request limit is not what is measured.
+				if (!res.ok && res.status !== 429) failed.push(res.status);
+				if (res.ok)
+					longest[name] = Math.max(
+						longest[name],
+						Math.round(performance.now() - started),
+					);
+				await new Promise((r) => setTimeout(r, 500));
+			}
+		};
+		const members = Promise.all([member("add", add), member("edit", edit)]);
 		const started = performance.now();
 		const res = await run();
 		const totalMs = Math.round(performance.now() - started);
+		done = true;
+		await members;
 		expect(res.status, await res.text()).toBe(200);
-		const [userRowMs, sharedRowMs] = await holds;
-		return { totalMs, userRowMs, sharedRowMs };
+		return { totalMs, otherWaitedMs: longest, otherFailed: failed };
 	}
 
 	it("turns on and off inside the commit's limit", async () => {
+		// The rows are not sealed and uploaded here, which turn-on.pg.test.ts does:
+		// the commit reads the vault's head only.
+		await upload(phone, []);
 		const rows = await exportAll(phone);
-		expect(rows.length).toBeGreaterThan(14_000);
-		// In parts, or the vault's limit of 30 batches a minute stops it.
-		for (let i = 0; i < rows.length; i += 8_000)
-			await upload(phone, rows.slice(i, i + 8_000));
-		// Reading the vault back is turn-off.pg.test.ts's; it would wait for every
-		// transaction open on the server.
-		const text = await digest(rows);
-		const on = await timed(() => turnOn(phone, text));
+		expect(rows.length).toBeGreaterThan(EXPENSES);
+		// The phone's own work, not the commit's.
+		const digestText = await digest(rows);
+		const on = await timed(() => turnOn(phone, digestText));
 		expect(
 			await adminDb.expense.count({ where: { userId: phone.userId } }),
 		).toBe(0);
 		await stage(phone, rows);
-		const off = await timed(() => turnOff(phone, rows));
+		const off = await timed(() => turnOff(phone, rows, { digestText }));
 		console.info(
-			`[switch-10k] ${JSON.stringify({ rows: rows.length, on, off })}`,
+			`[switch] ${JSON.stringify({ expenses: EXPENSES, rows: rows.length, on, off })}`,
 		);
-		expect(Math.max(on.totalMs, off.totalMs)).toBeLessThan(60_000);
+		// Nobody else's write is lost to the wait.
+		expect([on.otherFailed, off.otherFailed]).toEqual([[], []]);
+		expect(Math.max(on.totalMs, off.totalMs)).toBeLessThan(
+			30_000 * Math.max(1, EXPENSES / 10_000),
+		);
 	});
 });

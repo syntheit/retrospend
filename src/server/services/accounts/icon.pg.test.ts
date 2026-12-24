@@ -326,6 +326,41 @@ describe("the picture's files", () => {
 		expect(vi.mocked(deleteFile)).not.toHaveBeenCalledWith(kept);
 	});
 
+	it("never deletes a file the row names that is not the account's own picture", async () => {
+		const { user } = await arsUser();
+		const other = await openAccount(user.id, "Other", "CASH", "ARS", 1000);
+		for (const victim of [
+			"avatars/someone-1730000000000.webp",
+			`accounts/${other}-1730000000000-0123abcd.webp`,
+			"../outside.webp",
+		]) {
+			const named = async () => {
+				const id = await openAccount(user.id, "Mine", "CASH", "ARS", 1000);
+				await adminDb.assetAccount.update({
+					where: { id },
+					data: { iconKind: "IMAGE", iconValue: victim },
+					select: { id: true },
+				});
+				return id;
+			};
+			await setAccountIcon(adminDb, user.id, await named(), null);
+			await replaceAccountImage(adminDb, user.id, await named(), await png());
+			await deleteAccount(adminDb, user.id, await named());
+			await forUser(user.id).apply(deleteAccountMutation, {
+				id: await named(),
+			});
+			await expire(user.id);
+			await pruneExpiredKeys();
+			expect(deleteFile, victim).not.toHaveBeenCalledWith(victim);
+		}
+		await adminDb.assetAccount.updateMany({
+			where: { id: other },
+			data: { iconKind: "IMAGE", iconValue: "avatars/someone-2.webp" },
+		});
+		await anonymizeAndDeleteUser(adminDb, user.id, user.email, null);
+		expect(deleteFile).not.toHaveBeenCalledWith("avatars/someone-2.webp");
+	});
+
 	it("deleting the account on the web deletes its picture", async () => {
 		const { user } = await arsUser();
 		const id = await openAccount(user.id, "Mine", "CASH", "ARS", 1000);
@@ -384,8 +419,19 @@ describe("the picture's files", () => {
 				expiresAt: new Date(Date.now() - 1000),
 			},
 		});
+		// And one with the marker that names a file which is no account picture.
+		const face = "avatars/someone-1730000000000.webp";
+		await adminDb.idempotencyKey.create({
+			data: {
+				userId: user.id,
+				key: `undo-icon:${randomUUID()}:${face}`,
+				requestHash: "undo-icon",
+				expiresAt: new Date(Date.now() - 1000),
+			},
+		});
 		await pruneExpiredKeys();
 		expect(deleteFile).not.toHaveBeenCalledWith(path);
+		expect(deleteFile).not.toHaveBeenCalledWith(face);
 		await expect(
 			adminDb.idempotencyKey.count({ where: { userId: user.id } }),
 		).resolves.toBe(0);

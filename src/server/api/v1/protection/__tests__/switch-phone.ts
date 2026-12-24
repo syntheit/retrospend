@@ -4,7 +4,7 @@
  * and later opens the vault again and sends the rows back. Nothing it sends
  * back comes from the rows it exported, only from what it opened.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { contract, type VaultWriteDto } from "@retrospend/api-contract";
 import {
 	recordKey,
@@ -169,17 +169,31 @@ export interface CommitOptions {
 	/** Leaves the counted tries as they are; otherwise the call starts with none used. */
 	keepTries?: true;
 	nothingToRestore?: true;
+	/** The digest of the rows, when the caller made it already. */
+	digestText?: string;
+	/** What a turn-off leaves; one for this phone's head when a test does not say. Null sends none. */
+	receipt?: { head: number; tag: string; knows: string } | null;
 }
+
+export const newTag = () => randomBytes(32).toString("base64url");
+/** What the phone sealed for its other phones: 1,064 bytes, 1,419 characters. */
+export const newKnows = () => randomBytes(1064).toString("base64url");
 
 async function commit(
 	phone: Phone,
 	path: string,
 	digestText: string,
 	options: CommitOptions,
+	more: object = {},
 ) {
 	if (!options.keepTries)
 		await adminDb.apiRateLimit.deleteMany({
-			where: { key: { startsWith: `pwchange:${phone.userId}` } },
+			where: {
+				OR: [
+					{ key: { startsWith: `pwchange:${phone.userId}` } },
+					{ key: `protection-switch:${phone.userId}` },
+				],
+			},
 		});
 	return call(path, {
 		method: "POST",
@@ -189,6 +203,7 @@ async function commit(
 			head: phone.head,
 			digest: digestText,
 			...(options.nothingToRestore && { nothingToRestore: true }),
+			...more,
 		},
 		idempotent: options.key ?? true,
 	});
@@ -237,4 +252,19 @@ export const turnOff = async (
 	phone: Phone,
 	rows: readonly WireRecord[],
 	options: CommitOptions = {},
-) => commit(phone, "/me/protection/off", await digest(rows), options);
+) =>
+	commit(
+		phone,
+		"/me/protection/off",
+		options.digestText ?? (await digest(rows)),
+		options,
+		{
+			...(options.receipt !== null && {
+				receipt: options.receipt ?? {
+					head: phone.head.version,
+					tag: newTag(),
+					knows: newKnows(),
+				},
+			}),
+		},
+	);

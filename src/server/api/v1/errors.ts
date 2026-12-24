@@ -6,6 +6,7 @@ import {
 	problemType,
 } from "@retrospend/api-contract/common";
 import { ID_TAKEN_MESSAGE } from "@retrospend/domain/id-taken";
+import { BUSY_MESSAGE } from "~/server/db-tx";
 import { PREVIEW_BUSY_MESSAGE } from "~/server/services/preview/busy";
 
 const TITLES: Record<ProblemCode, string> = {
@@ -58,6 +59,7 @@ const TITLES: Record<ProblemCode, string> = {
 	encrypted_text_unavailable: "Encrypted text unavailable",
 	key_rotated: "Encryption key changed, try again",
 	preview_busy: PREVIEW_BUSY_MESSAGE,
+	busy: BUSY_MESSAGE,
 	email_not_configured: "Email is not set up",
 	email_auth_failed: "The email server refused the sign-in",
 	email_unreachable: "The email server is unreachable",
@@ -88,6 +90,7 @@ type ProblemExtras = Pick<
 	| "errors"
 	| "conflictIds"
 	| "reason"
+	| "rows"
 	| "availableMinor"
 >;
 

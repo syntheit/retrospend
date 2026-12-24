@@ -7,6 +7,8 @@ import { db } from "~/server/db";
 import { isSerializationFailure } from "~/server/db-contention";
 import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { Prisma } from "~prisma";
+import { PasswordTriesExceededError } from "../account-security.service";
+import { consumeRateLimit } from "../api-v1/rate-limit.service";
 import { primitives } from "../protection-keys/recovery-digest";
 import {
 	proveSignInSecret,
@@ -21,22 +23,60 @@ export const COMMIT_TIMEOUT_MS = 120_000;
 const TRIES = 3;
 
 /**
+ * Commits an account may start. A right secret gets its password try back, so
+ * these heavy transactions need a limit of their own.
+ */
+const COMMITS = { limit: 20, windowMs: 15 * 60_000 } as const;
+
+async function countCommit(userId: string): Promise<void> {
+	const { allowed, retryAfterSeconds } = await consumeRateLimit(
+		`protection-switch:${userId}`,
+		COMMITS.limit,
+		COMMITS.windowMs,
+	);
+	if (!allowed) throw new PasswordTriesExceededError(retryAfterSeconds);
+}
+
+/** A first look, with no lock, so nothing is prepared for an account that is there already. `lockUser` decides. */
+async function requireState(userId: string, from: "ON" | "OFF"): Promise<void> {
+	const user = await db.user.findUnique({
+		where: { id: userId },
+		select: { protectionState: true },
+	});
+	if (user?.protectionState !== from)
+		throw new ProtectionSwitchError("wrong_state");
+}
+
+/**
  * Runs a commit for a caller who proved the sign-in secret, the way keys/open
  * asks for it: a stolen session must not be able to delete the plain rows, or
  * the vault. The proof is checked before the transaction, because hashing is
  * slow, and the credential is locked first inside it.
+ *
+ * `prepare` holds everything that needs the proof and no lock (reading and
+ * checking what was sent, digests of it, files, a search of a large log): while
+ * `work` runs, other people's writes on a shared cost with this person wait.
+ * It runs once, and `work` must check again, cheaply, that what it stands on
+ * did not change.
  *
  * The transaction runs, whole, again when it lost a deadlock: it locks many rows that
  * other writers hold in their own order. READ COMMITTED on purpose: each
  * statement after the user row's lock must see what the writers it waited for
  * committed, where a snapshot would show the rows as they were.
  */
-export async function runCommit<T>(
-	userId: string,
-	proof: { authKey: string; sessionId: string },
-	work: (tx: Tx) => Promise<T>,
-): Promise<T> {
-	const checked = await proveSignInSecret(userId, proof);
+export async function runCommit<T, P>(input: {
+	userId: string;
+	proof: { authKey: string; sessionId: string };
+	/** The state the commit leaves. */
+	from: "ON" | "OFF";
+	prepare: () => Promise<P>;
+	work: (tx: Tx, prepared: P) => Promise<T>;
+}): Promise<T> {
+	const { userId, proof, from, prepare, work } = input;
+	const checked = await proveSignInSecret(userId, proof, { returnTry: true });
+	await countCommit(userId);
+	await requireState(userId, from);
+	const prepared = await prepare();
 	// Loaded before the transaction: nothing slow runs under the locks for the first time.
 	await primitives();
 	for (let attempt = 1; ; attempt++) {
@@ -46,7 +86,7 @@ export async function runCommit<T>(
 				userId,
 				async (tx) => {
 					await withOwnerRole(tx, () => requireSameSecret(tx, userId, checked));
-					return work(tx);
+					return work(tx, prepared);
 				},
 				{
 					timeout: COMMIT_TIMEOUT_MS,
@@ -67,8 +107,12 @@ export async function runCommit<T>(
  * account is in state `from`.
  *
  * NO KEY UPDATE and not UPDATE: it stops a share lock all the same, but not the
- * key share a foreign key takes, so another person's shared write, which stores
- * an event or a notice for this account, does not wait for the commit.
+ * key share a foreign key takes, so an event or a notice someone else's write
+ * stores for this account does not wait. The rest of such a write does: adding
+ * or changing a shared cost this person is on marks their budget, which reads
+ * this row FOR SHARE, and an edit also needs the shared row (`lockRecords`).
+ * Both wait until the commit ends, so nothing belongs under this lock that
+ * `prepare` could do. switch-10k.perf.pg.test.ts measures the wait.
  */
 export async function lockUser(
 	tx: Tx,

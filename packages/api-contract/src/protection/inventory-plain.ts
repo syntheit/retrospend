@@ -143,7 +143,7 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 	},
 	SharedTransaction: {
 		table: "shared_transaction",
-		why: "Shared: an expense split with other people. The own category is in SEALED_COLUMNS",
+		why: "Shared: an expense in a project, or split with other people. One in a project stays even when nobody else is in the project. The own category is in SEALED_COLUMNS",
 		columns: cols(
 			"id description amount currency date categoryId splitMode",
 			"exchangeRate notes receiptUrl isLocked lockedByPaymentId",
@@ -349,10 +349,59 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 			"version createdAt updatedAt",
 		),
 	},
+	PendingFile: {
+		table: "pending_file",
+		why: "Paths of files that must be deleted, gone with the file. Server-made names, no owner",
+		columns: cols("id store path dueAt"),
+	},
+	ProtectionReceipt: {
+		table: "protection_receipt",
+		why: "One a turn-off: a number, a random-looking tag and 1,064 sealed bytes, the proof and the word for the person's own other phones that their rows really came back. It says nothing about the rows, and is kept as long as the account",
+		columns: cols("id userId head tag knows createdAt"),
+	},
+	ProtectionSharedLink: {
+		table: "protection_shared_link",
+		why: "Which shared rows had a category or envelope of the person's own when protection turned on: ids, never which one. Turning off needs it to give back a link no route would allow today, and deletes it",
+		columns: cols("userId entity rowId"),
+	},
 	ProtectionKeyWrap: {
 		table: "protection_key_wrap",
 		why: "Wrapped keys, which only the person's password or recovery key opens",
 		columns: cols("id userId role targetId wrapped createdAt"),
+	},
+};
+
+/**
+ * Tables that exist in the database only, made in raw SQL and unknown to
+ * Prisma, by SQL name. `inventory-catalog.pg.test.ts` walks the live catalog,
+ * so one made later has to be placed here.
+ */
+export const RAW_TABLES: Readonly<Record<string, Omit<PlainTable, "table">>> = {
+	_prisma_migrations: {
+		why: "Which migrations ran",
+		columns: cols(
+			"id checksum finished_at migration_name logs rolled_back_at",
+			"started_at applied_steps_count",
+		),
+	},
+	split_participant_removal: {
+		why: "Shared: what a person who took themselves off a split may put back. A share amount and status, no category",
+		columns: cols(
+			"splitId transactionId userId shareAmount sharePercentage",
+			"shareUnits verificationStatus removedAt",
+		),
+	},
+	payment_tx_note: {
+		why: "Shared: what a payment row was before the running transaction, for the database's own checks. The next payment write deletes it",
+		columns: cols("txid kind key data"),
+	},
+	"keystore.user_data_key": {
+		why: "The server's own data keys for text at rest, wrapped",
+		columns: cols("userId keyId wrappedKey masterKeyId createdAt"),
+	},
+	"keystore.instance_text_key": {
+		why: "The server's own key for shared text at rest, wrapped",
+		columns: cols("keyId wrappedKey masterKeyId createdAt"),
 	},
 };
 

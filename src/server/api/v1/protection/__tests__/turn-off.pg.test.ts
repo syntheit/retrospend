@@ -9,6 +9,8 @@
  * turn-off leaves protection on and no plain copy.
  */
 import { randomUUID } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { contract } from "@retrospend/api-contract";
 import {
 	SEALED_MODELS,
@@ -16,8 +18,11 @@ import {
 	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { env } from "~/env";
 import { createUserScopedDb } from "~/server/db";
+import { isPictureOf } from "~/server/services/accounts/picture";
 import { sweepSupportData } from "~/server/services/api-v1/retention-sweep";
 import {
 	addKeys,
@@ -39,6 +44,7 @@ import {
 	expectProblem,
 	fixtureDb,
 } from "../../core/__tests__/harness";
+import { givePicture, picture, uploadExists } from "./switch-copies";
 import {
 	exportAll,
 	newPhone,
@@ -50,6 +56,7 @@ import {
 	turnOff,
 	upload,
 } from "./switch-phone";
+import { ENVELOPE, protectedSmall } from "./switch-small";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -90,6 +97,10 @@ async function dump(userId: string, bookId: string) {
 	}
 	return out;
 }
+
+/** The one column a turn-off writes anew: where an account's picture is stored. */
+const withoutPath = (rows: Row[] | undefined) =>
+	rows?.map((r) => (r.iconKind === "IMAGE" ? { ...r, iconValue: null } : r));
 
 const settingsOf = (userId: string) =>
 	adminDb.user.findUniqueOrThrow({
@@ -166,7 +177,9 @@ async function figures(headers: Record<string, string>) {
 			const res = await call(path, { headers });
 			const text = await res.text();
 			expect(res.status, `${path} ${text}`).toBe(200);
-			out[path] = byId(JSON.parse(text));
+			out[path] = byId(
+				JSON.parse(text.replace(/\/accounts\/[\w-]+\.webp/g, "/accounts/x")),
+			);
 		}
 	} finally {
 		vi.useRealTimers();
@@ -201,6 +214,7 @@ describe("P41: on and off again", () => {
 	beforeAll(async () => {
 		account = await fullAccount(5);
 		const { userId, bookId, bobId } = account.ledger;
+		await givePicture(userId, account.ledger.accountIds[2] as string);
 		await addKeys(userId);
 		phone = await newPhone(userId);
 		const other = await asMobile(userId);
@@ -265,9 +279,29 @@ describe("P41: on and off again", () => {
 		const [was, is] = [before.rows, after.rows] as Record<string, Row[]>[];
 		for (const model of SEALED_MODELS) {
 			expect(was?.[model]?.length, model).toBeGreaterThan(0);
-			expect(is?.[model], model).toEqual(was?.[model]);
+			expect(withoutPath(is?.[model]), model).toEqual(
+				withoutPath(was?.[model]),
+			);
 		}
 		expect(after.settings).toEqual(before.settings);
+	});
+
+	it("P41: stores an account's picture again, as a file of that account under a new path", async () => {
+		const id = account.ledger.accountIds[2] as string;
+		const pathIn = (state: Record<string, unknown>) =>
+			(state.rows as Record<string, Row[]>).AssetAccount?.find(
+				(a) => a.id === id,
+			)?.iconValue as string;
+		const [was, is] = [pathIn(before), pathIn(after)];
+		expect(is).not.toBe(was);
+		expect(isPictureOf(id, is)).toBe(true);
+		expect(await uploadExists(was)).toBe(false);
+		const { format, width } = await sharp(
+			await readFile(join(env.UPLOAD_DIR, is)),
+		).metadata();
+		expect([format, width]).toEqual(["webp", 256]);
+		// It is in use: nothing deletes it later.
+		expect(await adminDb.pendingFile.count({ where: { path: is } })).toBe(0);
 	});
 
 	it("P41: shows every figure as it was", () => {
@@ -322,42 +356,6 @@ describe("P41: on and off again", () => {
 		expect((await settingsOf(userId)).protectionState).toBe("ON");
 	}, 60_000);
 });
-
-/** A protected account with a category, an expense in it and an empty budget. */
-async function protectedSmall() {
-	const { user } = await createTestUser();
-	await addKeys(user.id);
-	const category = await fixtureDb.category.create({
-		data: { userId: user.id, name: "Food", color: "teal" },
-	});
-	await fixtureDb.expense.create({
-		data: {
-			userId: user.id,
-			title: "Lunch",
-			amount: "12.50",
-			currency: "ARS",
-			date: new Date("2026-12-01T12:00:00Z"),
-			amountInUSD: "0.01",
-			exchangeRate: "1250",
-			pricingSource: "manual",
-			categoryId: category.id,
-		},
-	});
-	await adminDb.budgetBook.create({
-		data: {
-			currency: "ARS",
-			startDate: new Date("2026-01-01T00:00:00Z"),
-			startMonth: 202601,
-			createdById: user.id,
-			members: { create: { userId: user.id } },
-		},
-	});
-	const phone = await newPhone(user.id);
-	const rows = await protect(phone);
-	const of = (table: string) =>
-		rows.find((r) => r.table === table) as WireRecord;
-	return { userId: user.id, phone, rows, of };
-}
 
 /** Protection is on, the vault is whole and no plain row came back. */
 async function stillProtected(userId: string, vault: number) {
@@ -423,6 +421,216 @@ describe("what the phone did while protection was on", () => {
 			}),
 		).toEqual([{ exchangeRateId: kept.id, order: 2 }]);
 		await adminDb.exchangeRate.delete({ where: { id: kept.id } });
+	});
+});
+
+describe("what a hostile phone sends back", () => {
+	const account = (userId: string, row: object) => ({
+		table: "AssetAccount",
+		row: {
+			id: randomUUID(),
+			userId,
+			name: "Cash",
+			type: "CASH",
+			currency: "ARS",
+			balance: "1",
+			exchangeRate: null,
+			exchangeRateType: null,
+			isLiquid: false,
+			interestRate: null,
+			minimumPayment: null,
+			dueDate: null,
+			inBudget: null,
+			countedUnits: "0",
+			closedAt: null,
+			iconKind: null,
+			iconValue: null,
+			version: 0,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+			...row,
+		},
+	});
+
+	const image = async () => (await picture()).toString("base64");
+
+	it("gets no picture stored for a turn-off that fails, or for an account id that would leave the folder", async () => {
+		const s = await protectedSmall();
+		const good = account(s.userId, { iconKind: "IMAGE" });
+		// Other test files upload at the same time: only this account's count.
+		const files = async () => {
+			const names = await readdir(env.UPLOAD_DIR, { recursive: true });
+			return names.filter((n) => n.includes(String(good.row.id)));
+		};
+		const pictureOf = async (accountId: unknown) => ({
+			table: "AccountPicture",
+			row: { accountId, image: await image() },
+		});
+		const bad = account(s.userId, {
+			id: `../${good.row.id}`,
+			iconKind: "IMAGE",
+		});
+		const cases = [
+			// Stored before the commit, which then refuses the category.
+			[
+				good,
+				await pictureOf(good.row.id),
+				{
+					...s.of("Expense"),
+					row: { ...s.of("Expense").row, id: "x", categoryId: "nobody's" },
+				},
+			],
+			[good],
+			// A picture for an account that shows none: nothing would name the file.
+			[
+				{ ...good, row: { ...good.row, iconKind: null } },
+				await pictureOf(good.row.id),
+			],
+			[bad, await pictureOf(bad.row.id)],
+			[
+				good,
+				{
+					table: "AccountPicture",
+					row: {
+						accountId: good.row.id,
+						image: Buffer.from("no image").toString("base64"),
+					},
+				},
+			],
+		];
+		for (const extra of cases) {
+			const rows = [...s.rows, ...extra] as unknown as WireRecord[];
+			await stage(s.phone, rows);
+			await expectProblem(await turnOff(s.phone, rows), 400, "bad_request");
+			await call("/me/protection/off/rows", {
+				method: "DELETE",
+				headers: s.phone.headers,
+				idempotent: true,
+			});
+			expect(await files()).toEqual([]);
+		}
+		expect((await settingsOf(s.userId)).protectionState).toBe("ON");
+	});
+
+	it("cannot name an uploaded file: the row is refused before it is kept", async () => {
+		const s = await protectedSmall();
+		const named = account(s.userId, {
+			iconKind: "IMAGE",
+			iconValue: `avatars/${randomUUID()}.webp`,
+		});
+		await expectProblem(await stagePage(s.phone, [named]), 400, "bad_request");
+		expect(await stagedCount(s.userId)).toBe(0);
+	});
+
+	it("cannot file another member's expense as a viewer, nor link a share or a payment that is not theirs", async () => {
+		const s = await protectedSmall();
+		const { user: bob } = await createTestUser();
+		const { user: carol } = await createTestUser();
+		const category = s.of("Category").row.id as string;
+		const expense = (projectId: string | null, people: string[]) =>
+			fixtureDb.sharedTransaction.create({
+				data: {
+					description: "Bob's",
+					amount: 10,
+					currency: "ARS",
+					date: new Date(),
+					projectId,
+					paidByType: "user",
+					paidById: bob.id,
+					createdByType: "user",
+					createdById: bob.id,
+					splitParticipants: {
+						create: people.map((participantId) => ({
+							participantType: "user" as const,
+							participantId,
+							shareAmount: 5,
+						})),
+					},
+				},
+				include: { splitParticipants: true },
+			});
+		const projectWith = async (role: "VIEWER" | "EDITOR") =>
+			(
+				await fixtureDb.project.create({
+					data: {
+						name: role,
+						createdById: bob.id,
+						participants: {
+							create: {
+								participantType: "user",
+								participantId: s.userId,
+								role,
+							},
+						},
+					},
+					select: { id: true },
+				})
+			).id;
+		// On the split, but only a viewer; an editor, but not on the split; and
+		// one the normal route would let them file.
+		const viewed = await expense(await projectWith("VIEWER"), [
+			bob.id,
+			s.userId,
+		]);
+		const edited = await projectWith("EDITOR");
+		const notOn = await expense(edited, [bob.id]);
+		const allowed = await expense(edited, [bob.id, s.userId]);
+		const forgiven = (from: string, to: string) =>
+			adminDb.settlement.create({
+				data: {
+					fromParticipantType: "user",
+					fromParticipantId: from,
+					toParticipantType: "user",
+					toParticipantId: to,
+					amount: 1,
+					currency: "ARS",
+					kind: "FORGIVE",
+					status: "FINALIZED",
+				},
+				select: { id: true },
+			});
+		const others = await forgiven(bob.id, carol.id);
+		const theirs = await forgiven(s.userId, bob.id);
+		const bobsShare = viewed.splitParticipants.find(
+			(p) => p.participantId === bob.id,
+		)?.id as string;
+		const envelope = randomUUID();
+		const link = (table: string, row: object) =>
+			({ table, row }) as unknown as WireRecord;
+		const rows: WireRecord[] = [
+			...s.rows,
+			link("Envelope", {
+				...ENVELOPE,
+				id: envelope,
+				bookId: s.of("BudgetBook").row.id,
+			}),
+			...[viewed.id, notOn.id, allowed.id].map((id) =>
+				link("SharedTransaction", { id, categoryId: category }),
+			),
+			link("SplitParticipant", {
+				id: bobsShare,
+				categoryId: category,
+				categorySource: "USER",
+			}),
+			...[others.id, theirs.id].map((id) =>
+				link("Settlement", { id, forgiveEnvelopeId: envelope }),
+			),
+		];
+		await stage(s.phone, rows);
+		expect((await turnOff(s.phone, rows)).status).toBe(200);
+		const filed = await adminDb.sharedTransaction.findMany({
+			where: { categoryId: category },
+			select: { id: true },
+		});
+		expect(filed).toEqual([{ id: allowed.id }]);
+		expect(
+			await adminDb.splitParticipant.count({ where: { categoryId: category } }),
+		).toBe(0);
+		expect(
+			await adminDb.settlement.count({
+				where: { forgiveEnvelopeId: envelope },
+			}),
+		).toBe(0);
 	});
 });
 

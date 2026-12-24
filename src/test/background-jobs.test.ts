@@ -79,6 +79,8 @@ const EXEMPT: Record<string, string> = {
 	[`${S}/api-v1/retention-sweep.ts`]:
 		"deletes old support data and sync tombstones, and clears import files nothing reads anymore",
 	[`${S}/api-v1/rate-limit.service.ts`]: "deletes old rate limit counters",
+	[`${S}/protection/digest.ts`]:
+		"lets other requests in while the switch the person asked for counts its rows",
 	[`${S}/keys/data-key.service.ts`]: "makes a missing text key, reads no row",
 	"src/server/crypto/field-open.ts": "makes a missing text key, reads no row",
 	"src/server/crypto/text-keys.ts":

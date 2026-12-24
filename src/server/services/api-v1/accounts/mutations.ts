@@ -19,6 +19,7 @@ import {
 	editAccountIn,
 	reopenAccountIn,
 } from "~/server/services/accounts/manage";
+import { isPictureOf } from "~/server/services/accounts/picture";
 import {
 	putUndoStash,
 	takeUndoStash,
@@ -260,7 +261,11 @@ export const deleteAccountMutation: MoneyMutation<
 			tx,
 			actor.userId,
 			snapshot,
-			iconKind === "IMAGE" && typeof iconValue === "string" ? [iconValue] : [],
+			iconKind === "IMAGE" &&
+				typeof iconValue === "string" &&
+				isPictureOf(input.id, iconValue)
+				? [iconValue]
+				: [],
 		);
 		return {
 			value: { id: input.id, stash },

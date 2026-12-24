@@ -92,6 +92,7 @@
 							"encrypted_text_unavailable",
 							"key_rotated",
 							"preview_busy",
+							"busy",
 							"email_not_configured",
 							"email_auth_failed",
 							"email_unreachable",
@@ -139,7 +140,7 @@
 						"type": "string"
 					},
 					"reason": {
-						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status.",
+						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch or receipts_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
 						"enum": [
 							"budget_no_book",
 							"budget_book_exists",
@@ -153,7 +154,15 @@
 							"budget_book_in_use",
 							"budget_undo_stale",
 							"budget_envelope_changed",
-							"budget_undo_newer_first"
+							"budget_undo_newer_first",
+							"recovery_missing",
+							"shared_budget",
+							"wrong_state",
+							"stale",
+							"nothing_staged",
+							"rows_invalid",
+							"receipt_mismatch",
+							"receipts_full"
 						],
 						"type": "string"
 					},
@@ -164,6 +173,28 @@
 						"maximum": 9007199254740991,
 						"minimum": -9007199254740991,
 						"type": "integer"
+					},
+					"rows": {
+						"description": "On `reason` rows_invalid, when they are known: your own rows that name a row which is another person's, or which you did not send, 20 at most. File them again, or leave them out, and retry.",
+						"items": {
+							"properties": {
+								"id": {
+									"description": "The row's primary key; the parts of a key of two columns are separated by a space.",
+									"type": "string"
+								},
+								"table": {
+									"description": "The table, as the protection inventory names it.",
+									"type": "string"
+								}
+							},
+							"required": [
+								"table",
+								"id"
+							],
+							"type": "object"
+						},
+						"maxItems": 20,
+						"type": "array"
 					},
 					"status": {
 						"maximum": 9007199254740991,
@@ -87488,6 +87519,154 @@
 				"x-required-scope": "account:security"
 			}
 		},
+		"/me/protection": {
+			"get": {
+				"description": "The state and every receipt a device left when it turned protection off, newest first, in either state. A device that saw the account protected checks the receipt of that period before it believes OFF: a restored backup or a dishonest server has none. Works when the server does not offer Advanced protection.",
+				"operationId": "getProtectionState",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"receipts": {
+											"description": "One for each time protection was turned off, newest first, all of them, also while it is on.",
+											"items": {
+												"properties": {
+													"createdAt": {
+														"format": "date-time",
+														"type": "string"
+													},
+													"head": {
+														"description": "The version of the vault's head record the rows came from. The same as `head.version` of the commit.",
+														"maximum": 9007199254740991,
+														"minimum": 1,
+														"type": "integer"
+													},
+													"knows": {
+														"description": "1,064 bytes your device sealed for your other devices, base64url without padding, exactly 1,419 characters. The server stores them, returns them unchanged and cannot read them.",
+														"pattern": "^[A-Za-z0-9_-]{1418}[AEIMQUYcgkosw048]$",
+														"type": "string"
+													},
+													"tag": {
+														"description": "32 bytes your device made with the secret of the protection period that ends, base64url, 43 characters. The server stores them and cannot check them.",
+														"pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+														"type": "string"
+													}
+												},
+												"required": [
+													"head",
+													"tag",
+													"knows",
+													"createdAt"
+												],
+												"type": "object"
+											},
+											"maxItems": 50,
+											"type": "array"
+										},
+										"state": {
+											"description": "What the server says. A device that saw this account protected believes OFF only with a receipt whose tag it can check for the period it knows.",
+											"enum": [
+												"ON",
+												"OFF"
+											],
+											"type": "string"
+										}
+									},
+									"required": [
+										"state",
+										"receipts"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"410": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "The cursor is no longer valid; drop these rows and pull again from the start"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Whether protection is on, and the receipts of every turn-off",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			}
+		},
 		"/me/protection/enable": {
 			"post": {
 				"description": "Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
@@ -88060,7 +88239,7 @@
 		},
 		"/me/protection/off": {
 			"post": {
-				"description": "Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, links your shared costs to your categories and envelopes again where they still exist, deletes the vault's records, signs out every other session and turns protection off. Your keys and sign-in stay as they are. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows or cannot be stored as sent, or when only the settings row was sent back while the vault holds records and `nothingToRestore` is not set, 409 conflict when protection is off already: nothing changed in any of them. 501 when the server does not offer Advanced protection.",
+				"description": "Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, stores your account pictures again (re-encoded, under new paths), links your shared costs to your categories and envelopes again (where they were linked when protection turned on, or where you could file them today, and they still exist), deletes the vault's records, stores the receipt for your other devices, signs out every other session and turns protection off. Your keys and sign-in stay as they are. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows, or another person's row inside a JSON column (`rows` says which of yours, 20 at most), or cannot be stored as sent, or when only the settings row was sent back while the vault holds records and `nothingToRestore` is not set, or when the receipt names another head, 409 conflict when protection is off already (`reason` wrong_state) or was turned off 50 times (`reason` receipts_full): nothing changed in any of them. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
 				"operationId": "turnProtectionOff",
 				"parameters": [
 					{
@@ -88079,7 +88258,7 @@
 							"schema": {
 								"properties": {
 									"authKey": {
-										"description": "The sign-in secret you derived from your current password, base64url, 43 characters. Counted as a try, like a password change.",
+										"description": "The sign-in secret you derived from your current password, base64url, 43 characters. Counted as a try, like a password change, and given back when it is right.",
 										"pattern": "^[A-Za-z0-9_-]{43}$",
 										"type": "string"
 									},
@@ -88110,12 +88289,40 @@
 									"nothingToRestore": {
 										"const": true,
 										"description": "Send true when the account really has no rows but its settings row. Without it, a vault that holds records is not deleted for a phone that sent nothing back."
+									},
+									"receipt": {
+										"description": "The proof for your other devices, stored with the change of state and returned by GET /me/protection as long as the account exists. `head` must equal `head.version` above (400, `reason` receipt_mismatch).",
+										"properties": {
+											"head": {
+												"description": "The version of the vault's head record the rows came from. The same as `head.version` of the commit.",
+												"maximum": 9007199254740991,
+												"minimum": 1,
+												"type": "integer"
+											},
+											"knows": {
+												"description": "1,064 bytes your device sealed for your other devices, base64url without padding, exactly 1,419 characters. The server stores them, returns them unchanged and cannot read them.",
+												"pattern": "^[A-Za-z0-9_-]{1418}[AEIMQUYcgkosw048]$",
+												"type": "string"
+											},
+											"tag": {
+												"description": "32 bytes your device made with the secret of the protection period that ends, base64url, 43 characters. The server stores them and cannot check them.",
+												"pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+												"type": "string"
+											}
+										},
+										"required": [
+											"head",
+											"tag",
+											"knows"
+										],
+										"type": "object"
 									}
 								},
 								"required": [
 									"authKey",
 									"head",
-									"digest"
+									"digest",
+									"receipt"
 								],
 								"type": "object"
 							}
@@ -88333,7 +88540,7 @@
 				"x-required-scope": "vault"
 			},
 			"post": {
-				"description": "1 to 500 opened rows, in the form GET /me/protection/rows gave them. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory, 409 conflict when protection is off, 501 when the server does not offer Advanced protection.",
+				"description": "1 to 500 opened rows, in the form GET /me/protection/rows gave them, pictures included, each of at most 5 MB. An account row that names a picture's path is refused. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory, 409 conflict when protection is off, 501 when the server does not offer Advanced protection.",
 				"operationId": "stageProtectionRows",
 				"parameters": [
 					{
@@ -88493,7 +88700,7 @@
 		},
 		"/me/protection/on": {
 			"post": {
-				"description": "Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs stay readable by the server, without your own categories and envelopes. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already or you are in a budget with someone else, 501 when the server does not offer Advanced protection.",
+				"description": "Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs, and every expense in a project even when nobody else is in it, stay readable by the server, without your own categories and envelopes. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already (`reason` wrong_state) or you are in a budget with someone else (`reason` shared_budget) or protection was turned off 50 times already (`reason` receipts_full), 400 (`reason` rows_invalid) when a row of yours names another person's row, so it could not come back later: `rows` says which, 20 at most. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
 				"operationId": "turnProtectionOn",
 				"parameters": [
 					{
@@ -88512,7 +88719,7 @@
 							"schema": {
 								"properties": {
 									"authKey": {
-										"description": "The sign-in secret you derived from your current password, base64url, 43 characters. Counted as a try, like a password change.",
+										"description": "The sign-in secret you derived from your current password, base64url, 43 characters. Counted as a try, like a password change, and given back when it is right.",
 										"pattern": "^[A-Za-z0-9_-]{43}$",
 										"type": "string"
 									},
@@ -89136,7 +89343,7 @@
 		},
 		"/me/protection/rows": {
 			"get": {
-				"description": "Your own rows of every table the protection inventory seals, whole, and your own links from shared costs to your categories and envelopes. Page until `nextCursor` is null. A row written while you page may be missing; turning on compares a digest and refuses. Answers protected_account once protection is on, and 501 when the server does not offer Advanced protection.",
+				"description": "Your own rows of every table the protection inventory seals, whole, your own links from shared costs to your categories and envelopes, and the bytes of the pictures you uploaded for your accounts (`AccountPicture`). The server deletes those files when protection turns on, so seal them like any row: the digest covers them. An account with a picture has no path in its row. Page until `nextCursor` is null. A row written while you page may be missing; turning on compares a digest and refuses. Answers protected_account once protection is on, and 501 when the server does not offer Advanced protection.",
 				"operationId": "exportProtectionRows",
 				"parameters": [
 					{

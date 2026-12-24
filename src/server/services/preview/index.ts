@@ -42,7 +42,11 @@
  * from a fresh transaction, then throws `PreviewBusyError` (busy.ts).
  */
 import { db } from "~/server/db";
-import { type UserTransactionOptions, userTransaction } from "~/server/db-tx";
+import {
+	type UserTransactionOptions,
+	userTransaction,
+	WRITE_TIMEOUT_MS,
+} from "~/server/db-tx";
 import {
 	createFiguresRegistry,
 	type FigureDb,
@@ -63,7 +67,7 @@ import type { TransactionPurpose, TransactionRunner } from "./types";
  * whose preview fit must not then fail on a slower apply (a 100-row bulk delete
  * of spread expenses on a sealed, loaded server passed 5s).
  */
-export const PREVIEW_TIMEOUT_MS = 15_000;
+export const PREVIEW_TIMEOUT_MS = WRITE_TIMEOUT_MS;
 
 const TRANSACTION_OPTIONS: Record<TransactionPurpose, UserTransactionOptions> =
 	{

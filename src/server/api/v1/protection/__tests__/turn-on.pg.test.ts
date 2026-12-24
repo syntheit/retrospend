@@ -4,11 +4,14 @@
  * protection on. What must be empty afterwards is walked from the inventory and
  * counted in the database.
  *
- * P36: refuses without a recovery key. P38: refuses when anything changed or a
+ * It also refuses without a recovery key on the server; that the person kept
+ * the key is the phone's to confirm (P36). P38: refuses when anything changed or a
  * write is in flight. P40: no plain row and no copy is left. P25: a write that
  * waited out the commit is refused.
  */
 import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { contract } from "@retrospend/api-contract";
 import {
 	SEALED_COLUMNS,
@@ -29,12 +32,15 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { env } from "~/env";
+import { sweepSupportData } from "~/server/services/api-v1/retention-sweep";
 import {
 	addKeys,
 	cleanUpKeys,
 	type FullAccount,
 	fullAccount,
 } from "~/server/services/protection/switch-test-support";
+import { uploadFile } from "~/server/storage";
 import {
 	dropParityRates,
 	type RateSeed,
@@ -50,7 +56,12 @@ import {
 	expectProblem,
 	fixtureDb,
 } from "../../core/__tests__/harness";
-import { type Copies, seedCopies, uploadExists } from "./switch-copies";
+import {
+	type Copies,
+	givePicture,
+	seedCopies,
+	uploadExists,
+} from "./switch-copies";
 import {
 	digest,
 	exportAll,
@@ -294,6 +305,191 @@ describe("turning protection on for a full account", () => {
 	});
 });
 
+describe("P40: files", () => {
+	it("P40: deletes a file later when it cannot be deleted right after the commit", async () => {
+		const s = await small();
+		const { id } = await fixtureDb.assetAccount.create({
+			data: {
+				userId: s.userId,
+				name: "Cash",
+				type: "CASH",
+				currency: "ARS",
+				balance: 1,
+			},
+			select: { id: true },
+		});
+		const copies = await seedCopies(s.userId, id);
+		const rows = await exportAll(s.phone);
+		await upload(s.phone, rows);
+		// A folder in the file's place: the delete fails.
+		const held = join(env.UPLOAD_DIR, copies.heldIconPath);
+		await rm(held);
+		await mkdir(held);
+		expect((await turnOn(s.phone, await digest(rows))).status).toBe(200);
+		const listed = () =>
+			adminDb.pendingFile.count({ where: { path: copies.heldIconPath } });
+		expect(await listed()).toBe(1);
+		expect(
+			await adminDb.pendingFile.count({ where: { path: copies.iconPath } }),
+		).toBe(0);
+		await rm(held, { recursive: true });
+		await writeFile(held, "the picture");
+		await sweepSupportData();
+		expect(await uploadExists(copies.heldIconPath)).toBe(false);
+		expect(await listed()).toBe(0);
+	});
+});
+
+describe("a project with nobody else in it", () => {
+	it("keeps its expense as a plain row, without the person's own category and envelope", async () => {
+		const s = await small();
+		const book = await adminDb.budgetBook.create({
+			data: {
+				currency: "ARS",
+				startDate: new Date("2026-01-01T00:00:00Z"),
+				startMonth: 202601,
+				createdById: s.userId,
+				members: { create: { userId: s.userId } },
+				envelopes: { create: { name: "Trips", sortOrder: 1 } },
+			},
+			include: { envelopes: true },
+		});
+		const envelopeId = book.envelopes[0]?.id as string;
+		const project = await fixtureDb.project.create({
+			data: {
+				name: "Alone",
+				createdById: s.userId,
+				participants: {
+					create: {
+						participantType: "user",
+						participantId: s.userId,
+						role: "ORGANIZER",
+						budgetRouting: "ENVELOPE",
+						budgetEnvelopeId: envelopeId,
+					},
+				},
+			},
+			include: { participants: true },
+		});
+		const { id } = await fixtureDb.sharedTransaction.create({
+			data: {
+				description: "Hotel",
+				amount: 80,
+				currency: "USD",
+				date: new Date(),
+				projectId: project.id,
+				categoryId: s.category.id,
+				paidByType: "user",
+				paidById: s.userId,
+				createdByType: "user",
+				createdById: s.userId,
+				splitParticipants: {
+					create: {
+						participantType: "user",
+						participantId: s.userId,
+						shareAmount: 80,
+						categoryId: s.category.id,
+						categorySource: "USER",
+					},
+				},
+			},
+			select: { id: true },
+		});
+		const rows = await exportAll(s.phone);
+		const sealed = (table: string) =>
+			rows.filter((r) => r.table === table).map((r) => r.row);
+		expect(sealed("SharedTransaction")).toEqual([
+			{ id, categoryId: s.category.id },
+		]);
+		expect(sealed("SplitParticipant")).toMatchObject([
+			{ categoryId: s.category.id, categorySource: "USER" },
+		]);
+		expect(sealed("ProjectParticipant")).toMatchObject([
+			{ budgetRouting: "ENVELOPE", budgetEnvelopeId: envelopeId },
+		]);
+		await upload(s.phone, rows);
+		expect((await turnOn(s.phone, await digest(rows))).status).toBe(200);
+		expect(
+			await fixtureDb.sharedTransaction.findUnique({
+				where: { id },
+				include: { splitParticipants: true },
+			}),
+		).toMatchObject({
+			description: "Hotel",
+			categoryId: null,
+			splitParticipants: [{ categoryId: null, categorySource: null }],
+		});
+		expect(
+			await adminDb.projectParticipant.findUnique({
+				where: { id: project.participants[0]?.id },
+			}),
+		).toMatchObject({ budgetRouting: "CATEGORY", budgetEnvelopeId: null });
+	});
+});
+
+describe("an account's picture", () => {
+	/** `small` with an account that has an uploaded picture. */
+	async function pictured() {
+		const s = await small();
+		const { id } = await fixtureDb.assetAccount.create({
+			data: {
+				userId: s.userId,
+				name: "Cash",
+				type: "CASH",
+				currency: "ARS",
+				balance: 1,
+			},
+			select: { id: true },
+		});
+		return { ...s, accountId: id, path: await givePicture(s.userId, id) };
+	}
+
+	it("P38: refuses until the picture itself is among the sealed rows", async () => {
+		const s = await pictured();
+		const rows = await exportAll(s.phone);
+		const image = rows.find((r) => String(r.table) === "AccountPicture");
+		expect(image?.row).toEqual({
+			accountId: s.accountId,
+			image: (await readFile(join(env.UPLOAD_DIR, s.path))).toString("base64"),
+		});
+		// The path is the server's own and tells the phone nothing.
+		expect(rows.find((r) => r.table === "AssetAccount")?.row).toMatchObject({
+			iconKind: "IMAGE",
+			iconValue: null,
+		});
+		await upload(s.phone, rows);
+		await expectProblem(
+			await turnOn(s.phone, await digest(rows.filter((r) => r !== image))),
+			409,
+			"protection_rows_changed",
+		);
+		expect(await uploadExists(s.path)).toBe(true);
+		expect((await turnOn(s.phone, await digest(rows))).status).toBe(200);
+		expect(await uploadExists(s.path)).toBe(false);
+	});
+
+	it("never reads or deletes a file that is not the account's, whatever the row says", async () => {
+		const s = await pictured();
+		const victim = `avatars/${randomUUID()}.webp`;
+		await uploadFile(victim, Buffer.from("someone's face"), "image/webp");
+		await adminDb.assetAccount.update({
+			where: { id: s.accountId },
+			data: { iconValue: victim },
+			select: { id: true },
+		});
+		const rows = await exportAll(s.phone);
+		// Nor hands it out: the account reads as one with no icon.
+		expect(rows.some((r) => r.table === "AccountPicture")).toBe(false);
+		expect(rows.find((r) => r.table === "AssetAccount")?.row).toMatchObject({
+			iconKind: null,
+			iconValue: null,
+		});
+		await upload(s.phone, rows);
+		expect((await turnOn(s.phone, await digest(rows))).status).toBe(200);
+		expect(await uploadExists(victim)).toBe(true);
+	});
+});
+
 describe("P40: the shared history", () => {
 	it("P40: loses the person's own category and envelope ids, whoever wrote the entry, and nothing else", async () => {
 		const s = await small();
@@ -438,8 +634,9 @@ async function untouched(userId: string, expenses = 1) {
 	expect(await adminDb.expense.count({ where: { userId } })).toBe(expenses);
 }
 
-describe("P36: the recovery key", () => {
-	it("P36: refuses an account with no keys, or keys without a recovery wrap or proof", async () => {
+// Not labeled P36: the server knows that a recovery key exists, not that the person confirmed it.
+describe("the recovery key", () => {
+	it("refuses an account with no keys, or keys without a recovery wrap or proof", async () => {
 		const s = await small();
 		await adminDb.protectionKeyWrap.deleteMany({
 			where: { userId: s.userId, role: "ak-recovery" },
@@ -476,7 +673,7 @@ describe("P36: the recovery key", () => {
 describe("the sign-in secret", () => {
 	const WRONG = "A".repeat(43);
 
-	it("P36: refuses a wrong one as keys/open does, and counts the try with it", async () => {
+	it("refuses a wrong one as keys/open does, and counts the try with it", async () => {
 		const s = await small();
 		await expectProblem(
 			await turnOn(s.phone, s.sealed, { authKey: WRONG }),
@@ -500,7 +697,7 @@ describe("the sign-in secret", () => {
 		await untouched(s.userId);
 	});
 
-	it("P36: refuses when the password changed between the check and the commit", async () => {
+	it("refuses when the password changed between the check and the commit", async () => {
 		const s = await small();
 		const other = new Client({ connectionString: process.env.DATABASE_URL });
 		await other.connect();
@@ -635,6 +832,30 @@ describe("P38: a write in flight", () => {
 	});
 	afterEach(async () => {
 		await writer.end();
+	});
+
+	it("P38: waits for an uncommitted choice on a membership that had none, then sees it and refuses", async () => {
+		const s = await small();
+		const project = await fixtureDb.project.create({
+			data: {
+				name: "Trip",
+				createdById: s.userId,
+				participants: {
+					create: { participantType: "user", participantId: s.userId },
+				},
+			},
+			include: { participants: true },
+		});
+		await writer.query("BEGIN");
+		await writer.query(
+			`UPDATE "project_participant" SET "excludeFromAnalytics" = true WHERE "id" = $1`,
+			[project.participants[0]?.id],
+		);
+		const answer = turnOn(s.phone, s.sealed);
+		await waiting(1);
+		await writer.query("COMMIT");
+		await expectProblem(await answer, 409, "protection_rows_changed");
+		await untouched(s.userId);
 	});
 
 	const inFlight: Record<

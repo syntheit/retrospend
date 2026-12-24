@@ -1,16 +1,10 @@
-export type ProtectionSwitchRefusal =
-	/** The key set has no recovery wrap and proof: a forgotten password would lose everything. */
-	| "recovery_missing"
-	/** The person is in a budget book with someone else, which holds links to their own categories and accounts. */
-	| "shared_budget"
-	/** The account is already in the state asked for. */
-	| "wrong_state"
-	/** The vault or the rows are not what the phone named. Nothing changed. */
-	| "stale"
-	/** The phone sent no rows back while the vault holds records, and did not say that is meant. */
-	| "nothing_staged"
-	/** A row that does not fit the inventory, names a row that is not there, or is not stored as sent. */
-	| "rows_invalid";
+import type {
+	Problem,
+	ProtectionSwitchReason,
+} from "@retrospend/api-contract/common";
+
+/** Why turning protection on or off was refused. The contract owns the codes: they leave as the problem's `reason`. */
+export type ProtectionSwitchRefusal = ProtectionSwitchReason;
 
 const MESSAGES: Record<ProtectionSwitchRefusal, string> = {
 	recovery_missing: "Set up a recovery key first",
@@ -18,12 +12,18 @@ const MESSAGES: Record<ProtectionSwitchRefusal, string> = {
 	wrong_state: "Advanced protection is already in that state",
 	nothing_staged: "The vault holds records and no rows were sent back",
 	rows_invalid: "The rows do not fit together",
+	receipt_mismatch: "The receipt names another vault head",
+	receipts_full: "Protection was turned off as many times as it can be",
 	stale: "Something changed since your device last looked. Read again.",
 };
 
 /** Turning protection on or off was refused and nothing changed; the transport maps `code`. */
 export class ProtectionSwitchError extends Error {
-	constructor(readonly code: ProtectionSwitchRefusal) {
+	constructor(
+		readonly code: ProtectionSwitchRefusal,
+		/** The caller's own rows that caused it, when they are known. */
+		readonly rows?: Problem["rows"],
+	) {
 		super(MESSAGES[code]);
 		this.name = "ProtectionSwitchError";
 	}

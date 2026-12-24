@@ -227,6 +227,15 @@ describe("P25: a protected account", () => {
 		await adminDb.$executeRaw`INSERT INTO "budget_dirty" ("bookId", "fromMonth") VALUES (${bookId}, 0)`;
 		expect(await adminDb.budgetDirty.count({ where: { bookId } })).toBe(1);
 	});
+
+	it("a budget mark for a book that went while its writer waited is dropped, not refused", async () => {
+		// The writer read the book, then waited for the turn-on that deleted it: a
+		// refused foreign key would lose the shared write that made the mark.
+		await adminDb.$executeRaw`INSERT INTO "budget_dirty" ("bookId", "fromMonth") VALUES ('gone', 0)`;
+		expect(await adminDb.budgetDirty.count({ where: { bookId: "gone" } })).toBe(
+			0,
+		);
+	});
 });
 
 describe("who a budget book belongs to", () => {

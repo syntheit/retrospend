@@ -6,8 +6,9 @@
  * protection seals it, keeps it or drops it.
  */
 import {
-	RECORD_MODELS,
 	SEALED_COLUMNS,
+	SEALED_COLUMNS_MODELS,
+	SEALED_MODELS,
 	SEALED_TABLES,
 	type SealedColumns,
 	type SealedTable,
@@ -138,7 +139,7 @@ describe("P09: the protection inventory", () => {
 	});
 
 	it("has the table name, key, column types and references of the schema", () => {
-		for (const name of RECORD_MODELS) {
+		for (const name of [...SEALED_MODELS, ...SEALED_COLUMNS_MODELS]) {
 			const model = schema.find((m) => m.name === name) as SchemaModel;
 			const spec = sealed[name] ?? (partial[name] as SealedColumns);
 			expect(spec.table, name).toBe(model.table);
@@ -148,7 +149,7 @@ describe("P09: the protection inventory", () => {
 				expect(field && typeOf(field), `${name}.${column}`).toBe(type);
 			}
 			// Every relation of a sealed column. A foreign key the schema has no
-			// relation for is found by the database in switch-migration.pg.test.ts.
+			// relation for is found by the database in src/test/migrations/protection-restore.pg.test.ts.
 			for (const field of model.fields) {
 				const from = /fields: \[(\w+)/.exec(field.attributes)?.[1];
 				if (from && Object.hasOwn(spec.columns, from))

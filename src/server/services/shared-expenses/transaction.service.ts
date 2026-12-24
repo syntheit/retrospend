@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { noticeChanges } from "~/server/services/notification-text";
-import { userTransaction } from "~/server/db-tx";
+import { userTransaction, WRITE_TRANSACTION } from "~/server/db-tx";
 import { findExchangeRate } from "~/server/exchange-rates";
 import { categoryStillThere } from "~/server/services/category/existing";
 import { assertSharedRowCategory, writerOnSplit } from "~/server/services/category/own";
@@ -854,7 +854,7 @@ export class SharedTransactionService {
 	): Promise<T> {
 		if (!("$transaction" in this.db)) return await callback(this.db);
 		const guest = this.actor.participantType !== "user"; // no RLS identity: write as the owner
-		if (guest) return await this.db.$transaction(callback);
-		return await userTransaction(this.db, this.actor.participantId, callback);
+		if (guest) return await this.db.$transaction(callback, WRITE_TRANSACTION);
+		return await userTransaction(this.db, this.actor.participantId, callback, WRITE_TRANSACTION);
 	}
 }

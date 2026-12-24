@@ -32,6 +32,7 @@ import { isSignInSecret } from "@retrospend/crypto";
 import { db } from "~/server/db";
 import type { Prisma } from "~prisma";
 import {
+	returnPasswordTry,
 	spendPasswordTry,
 	spendRecoveryTry,
 } from "../account-security.service";
@@ -182,12 +183,18 @@ export async function proveRecovery(
 export async function proveSignInSecret(
 	userId: string,
 	proof: { authKey: string; sessionId: string },
+	/**
+	 * Gives the try back when the secret is right, so the person's own repeats
+	 * never lock them out. Only for a caller with a limit of its own on what the
+	 * secret opens (protection/commit.ts): everywhere else a right one counts too.
+	 */
+	{ returnTry = false }: { returnTry?: boolean } = {},
 ): Promise<string> {
 	if (!isSignInSecret(proof.authKey)) invalid();
 	// A keyless account has nothing to release; answered before a try is spent.
 	if (!(await hasKeySet(db, userId))) throw new ReleaseError("no_keys");
 
-	await spendPasswordTry(userId, proof.sessionId);
+	const spent = await spendPasswordTry(userId, proof.sessionId);
 	const checked = await readCredentialHash(userId);
 	if (!checked) throw new ReleaseError("no_password");
 	if (!(await verify({ password: proof.authKey, hash: checked }))) {
@@ -195,6 +202,7 @@ export async function proveSignInSecret(
 		if (!(await hasKeySet(db, userId))) throw new ReleaseError("no_keys");
 		throw new ReleaseError("wrong_proof");
 	}
+	if (returnTry) await returnPasswordTry(spent);
 	return checked;
 }
 

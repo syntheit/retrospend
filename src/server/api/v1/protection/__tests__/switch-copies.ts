@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
+import sharp from "sharp";
 import { env } from "~/env";
 import { createUserScopedDb } from "~/server/db";
 import {
@@ -9,6 +10,7 @@ import {
 	newExportPath,
 	putExport,
 } from "~/server/export-storage";
+import { replaceAccountImage } from "~/server/services/accounts/icon";
 import { putUndoStash } from "~/server/services/entry/undo-stash";
 import { uploadFile } from "~/server/storage";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
@@ -18,6 +20,30 @@ export const uploadExists = (path: string) =>
 		() => true,
 		() => false,
 	);
+
+/** A picture of one color, as a person would upload it. */
+export const picture = (color = "#336699"): Promise<Buffer> =>
+	sharp({ create: { width: 40, height: 20, channels: 3, background: color } })
+		.png()
+		.toBuffer();
+
+/** Uploads a picture for the account through the app's own path; returns where it is stored. */
+export async function givePicture(
+	userId: string,
+	accountId: string,
+): Promise<string> {
+	await replaceAccountImage(
+		createUserScopedDb(userId),
+		userId,
+		accountId,
+		await picture(),
+	);
+	const row = await adminDb.assetAccount.findUniqueOrThrow({
+		where: { id: accountId },
+		select: { iconValue: true },
+	});
+	return row.iconValue as string;
+}
 
 export interface Copies {
 	iconPath: string;
@@ -30,15 +56,11 @@ export async function seedCopies(
 	userId: string,
 	accountId: string,
 ): Promise<Copies> {
-	const png = Buffer.from("not really a picture");
-	const iconPath = `account-icons/${randomUUID()}.webp`;
-	const heldIconPath = `account-icons/${randomUUID()}.webp`;
-	await uploadFile(iconPath, png, "image/webp");
-	await uploadFile(heldIconPath, png, "image/webp");
-	await adminDb.assetAccount.update({
-		where: { id: accountId },
-		data: { iconKind: "IMAGE", iconValue: iconPath },
-	});
+	const file = Buffer.from("not really a picture");
+	const iconPath = await givePicture(userId, accountId);
+	// The picture of an account deleted since, kept for its undo.
+	const heldIconPath = `accounts/${randomUUID()}-${Date.now()}-0123abcd.webp`;
+	await uploadFile(heldIconPath, file, "image/webp");
 	await createUserScopedDb(userId).$transaction((tx) =>
 		putUndoStash(tx, userId, { title: "deleted dinner" }, [heldIconPath]),
 	);
@@ -56,7 +78,7 @@ export async function seedCopies(
 	});
 	const jobId = randomUUID();
 	const exportPath = newExportPath(userId, jobId);
-	await putExport(exportPath, png);
+	await putExport(exportPath, file);
 	await fixtureDb.exportJob.create({
 		data: {
 			id: jobId,

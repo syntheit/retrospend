@@ -120,6 +120,7 @@ export const GLOBALS: Readonly<Record<string, readonly [string, string]>> = {
 	Date: ["world.ts", "Date"],
 	"Math.random": ["world.ts", "random"],
 	crypto: ["world.ts", "crypto"],
+	performance: ["world.ts", "performance"],
 	"globalThis.crypto": ["world.ts", "crypto"],
 	process: ["stubs/process.ts", "process"],
 };

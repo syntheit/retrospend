@@ -3,8 +3,9 @@
  * The phone has sealed every row, uploaded it and read it back; this checks
  * that what it sealed is what the server holds right now, deletes the plain
  * rows and every copy of them, and sets the state, in one transaction. A
- * refusal changes nothing. Files go only after the commit, so a rolled-back
- * turn-on never lost one.
+ * refusal changes nothing. Files are listed in the commit and deleted after it
+ * (pending-files.ts): a rolled-back turn-on never lost one, and a crash or a
+ * failed delete leaves none behind.
  *
  * Shared rows stay, without the person's own category and envelope: the phone
  * sealed those links with the rows (SEALED_COLUMNS).
@@ -18,16 +19,23 @@ import {
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { withOwnerRole } from "~/server/db-tx";
-import { removeUserExports } from "~/server/export-storage";
-import { deleteFile } from "~/server/storage";
 import { Prisma } from "~prisma";
-import { keptUndoFiles } from "../entry/undo-stash";
+import { isPictureOf } from "../accounts/picture";
 import { deleteHiddenEvents } from "../events/feed";
 import { endSessions } from "../protection-keys/password-writes";
-import { clearAuditIds } from "./audit-ids";
+import { accountPictures } from "../user-files.service";
+import { type AuditSearch, clearAuditIds, findAuditEntries } from "./audit-ids";
 import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
+import { recordLinks } from "./links";
+import { requireOwnRows } from "./own-rows";
+import {
+	deletePendingFilesById,
+	listPendingFiles,
+	type PendingFile,
+} from "./pending-files";
+import { requireReceiptRoom } from "./receipts";
 import {
 	columnsSpec,
 	deleteRecords,
@@ -40,7 +48,7 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-/** The one recovery method there is (P36): its wrap and its proof. */
+/** The one recovery method there is: its wrap and its proof. That the person kept the key is the phone's to ask (P36). */
 async function requireRecoveryKey(tx: Tx, userId: string): Promise<void> {
 	const [set] = await tx.$queryRaw<{ ready: boolean }[]>`
 		SELECT s."recoveryHash" IS NOT NULL AND EXISTS (
@@ -113,33 +121,123 @@ async function deleteCopies(
 	await tx.exportJob.deleteMany({ where: { userId } });
 }
 
-/** The uploaded account pictures, live and held for an undo. */
-async function iconFiles(tx: Tx, userId: string): Promise<string[]> {
-	const [accounts, held] = await Promise.all([
-		tx.assetAccount.findMany({
-			where: { userId, iconKind: "IMAGE" },
-			select: { iconValue: true },
-		}),
-		keptUndoFiles(tx, { userId }),
-	]);
-	return [...accounts.map((a) => a.iconValue), ...held].filter(
-		(path): path is string => !!path,
-	);
+/** What is on disk: uploaded account pictures, live and held for an undo, and finished exports. */
+async function filesOf(tx: Tx, userId: string): Promise<PendingFile[]> {
+	const pictures = await accountPictures(tx, userId);
+	const exports = await tx.exportJob.findMany({
+		where: { userId, storagePath: { not: null } },
+		select: { storagePath: true },
+	});
+	return [
+		...pictures
+			// Never a file the row names that is not the account's: the deletion
+			// goes by the path alone, and it could be another account's picture.
+			.filter((p) => !p.accountId || isPictureOf(p.accountId, p.path))
+			.map(({ path }) => ({ store: "upload" as const, path })),
+		...exports.flatMap(({ storagePath }) =>
+			storagePath ? [{ store: "export" as const, path: storagePath }] : [],
+		),
+	];
 }
 
-/** Books first (their cascade takes every budget row), then accounts (theirs take the legs without moving a balance). */
-const DELETE_ORDER: readonly SealedModel[] = [
-	...new Set<SealedModel>(["BudgetBook", "AssetAccount", ...SEALED_MODELS]),
+const EMPTY_BATCH = 500;
+
+/**
+ * A table goes before the tables it names, so no ON DELETE SET NULL finds rows to empty:
+ * emptying 100,000 expenses' categories took three minutes. That is the order a
+ * restore writes them in, turned around, which a test holds to the foreign keys.
+ * Some name each other in a circle or have a trigger to spare: the accounts go
+ * first of those (their cascade takes the legs without moving a balance), and
+ * a book takes its envelopes, which name it back.
+ * src/test/migrations/protection-restore.pg.test.ts checks this list too.
+ */
+const CHILDREN_FIRST = [...SEALED_MODELS].reverse();
+export const DELETE_ORDER: readonly SealedModel[] = [
+	...new Set<SealedModel>([
+		...CHILDREN_FIRST.slice(0, CHILDREN_FIRST.indexOf("Envelope")),
+		"AssetAccount",
+		"Transfer",
+		"Expense",
+		"BudgetBook",
+		...CHILDREN_FIRST,
+	]),
 ];
 
 async function deleteRows(tx: Tx, owner: Owner): Promise<void> {
 	// Deleting the accounts empties both ends of a transfer in one statement,
 	// and the sync log's trigger cannot stamp one row twice: they are emptied
-	// here, once.
-	await tx.$executeRaw`
-		UPDATE "transfer" SET "fromAccountId" = NULL, "toAccountId" = NULL
-		WHERE "userId" = ${owner.userId}`;
+	// here, once. In parts, because that trigger compares every updated row of a
+	// statement with every other.
+	for (;;) {
+		const emptied = await tx.$executeRaw`
+			UPDATE "transfer" SET "fromAccountId" = NULL, "toAccountId" = NULL
+			WHERE "id" IN (
+				SELECT "id" FROM "transfer" WHERE "userId" = ${owner.userId}
+				  AND ("fromAccountId" IS NOT NULL OR "toAccountId" IS NOT NULL)
+				LIMIT ${EMPTY_BATCH})`;
+		if (emptied < EMPTY_BATCH) break;
+	}
 	for (const model of DELETE_ORDER) await deleteRecords(tx, model, owner);
+}
+
+/** The commit's own work, under its locks. */
+async function commitOn(
+	tx: Tx,
+	input: {
+		userId: string;
+		sessionId: string;
+		idempotencyKey: string;
+		body: TurnProtectionOn;
+	},
+	audit: AuditSearch,
+): Promise<{ files: string[]; signedOut: number }> {
+	const { userId, sessionId, body } = input;
+	const { owner, held } = await withOwnerRole(tx, async () => {
+		await lockUser(tx, userId, "OFF");
+		await lockVault(tx, userId, body.head);
+		await requireRecoveryKey(tx, userId);
+		const owner = await ownerOf(tx, userId);
+		await refuseSharedBudget(tx, owner);
+		await requireReceiptRoom(tx, userId);
+		return { owner, held: await lockRecords(tx, owner) };
+	});
+	const records = await readAllRecords(tx, owner);
+	if ((await digestOf(records)) !== body.digest)
+		throw new ProtectionSwitchError("stale");
+	// The rows about to go are the rows that were digested: one the person's
+	// own read did not return (a row hidden from its owner) was never sealed.
+	for (const [model, count] of held)
+		if (records.filter((r) => r.table === model).length !== count)
+			throw new Error(`${model} has rows its owner cannot read`);
+
+	return withOwnerRole(tx, async () => {
+		// What turning off would refuse to write back is not deleted.
+		await requireOwnRows(tx, records, userId);
+		const files = await listPendingFiles(tx, await filesOf(tx, userId));
+		await clearAuditIds(tx, owner, audit);
+		await recordLinks(tx, records, userId);
+		await clearLinks(tx, records);
+		await deleteRows(tx, owner);
+		await deleteCopies(tx, userId, input.idempotencyKey);
+		const signedOut = await endSessions(tx, userId, { keep: sessionId });
+		await tx.user.update({
+			where: { id: userId },
+			select: { id: true },
+			data: {
+				protectionState: "ON",
+				...SEALED_COLUMNS.User.cleared,
+				defaultAccounts: Prisma.DbNull,
+			},
+		});
+		await tx.eventLog.create({
+			data: {
+				eventType: "SETTINGS_UPDATED",
+				userId,
+				metadata: { reason: "protection_on" },
+			},
+		});
+		return { files, signedOut };
+	});
 }
 
 export async function turnProtectionOn(input: {
@@ -149,54 +247,13 @@ export async function turnProtectionOn(input: {
 	body: TurnProtectionOn;
 }): Promise<{ signedOut: number }> {
 	const { userId, sessionId, body } = input;
-	const proof = { authKey: body.authKey, sessionId };
-	const done = await runCommit(userId, proof, async (tx) => {
-		const { owner, held } = await withOwnerRole(tx, async () => {
-			await lockUser(tx, userId, "OFF");
-			await lockVault(tx, userId, body.head);
-			await requireRecoveryKey(tx, userId);
-			const owner = await ownerOf(tx, userId);
-			await refuseSharedBudget(tx, owner);
-			return { owner, held: await lockRecords(tx, owner) };
-		});
-		const records = await readAllRecords(tx, owner);
-		if ((await digestOf(records)) !== body.digest)
-			throw new ProtectionSwitchError("stale");
-		// The rows about to go are the rows that were digested: one the person's
-		// own read did not return (a row hidden from its owner) was never sealed.
-		for (const [model, count] of held)
-			if (records.filter((r) => r.table === model).length !== count)
-				throw new Error(`${model} has rows its owner cannot read`);
-
-		return withOwnerRole(tx, async () => {
-			const files = await iconFiles(tx, userId);
-			await clearAuditIds(tx, owner);
-			await clearLinks(tx, records);
-			await deleteRows(tx, owner);
-			await deleteCopies(tx, userId, input.idempotencyKey);
-			const signedOut = await endSessions(tx, userId, {
-				keep: sessionId,
-			});
-			await tx.user.update({
-				where: { id: userId },
-				select: { id: true },
-				data: {
-					protectionState: "ON",
-					...SEALED_COLUMNS.User.cleared,
-					defaultAccounts: Prisma.DbNull,
-				},
-			});
-			await tx.eventLog.create({
-				data: {
-					eventType: "SETTINGS_UPDATED",
-					userId,
-					metadata: { reason: "protection_on" },
-				},
-			});
-			return { files, signedOut };
-		});
+	const done = await runCommit({
+		userId,
+		proof: { authKey: body.authKey, sessionId },
+		from: "OFF",
+		prepare: () => findAuditEntries(userId),
+		work: (tx, audit) => commitOn(tx, input, audit),
 	});
-	for (const path of done.files) await deleteFile(path).catch(() => {});
-	await removeUserExports(userId).catch(() => {});
+	await deletePendingFilesById(done.files);
 	return { signedOut: done.signedOut };
 }

@@ -31,7 +31,9 @@
 --
 --    "budget_dirty" holds marks written by triggers on shared tables. A mark for
 --    a protected book is dropped instead of refused: raising would fail the
---    shared write of another person.
+--    shared write of another person. So is a mark for a book that is gone: that
+--    writer read the book, then waited for the commit that deleted it, and the
+--    foreign key would fail its write too.
 -- 2. protection_book_owner(): who a budget book belongs to: its creator, when it
 --    is personal and has no other member; null for a shared book or one that is
 --    gone. The one statement of that rule (the export and the commit ask it too).
@@ -84,6 +86,13 @@ BEGIN
     owner_id := protection_book_owner(NEW."bookId");
   END IF;
   IF owner_id IS NULL THEN
+    -- A mark whose book went while its writer waited for the turn-on.
+    -- Two conditions: other tables have no "bookId" to ask for.
+    IF TG_ARGV[1] = 'skip' THEN
+      IF NOT EXISTS (SELECT 1 FROM "budget_book" b WHERE b."id" = NEW."bookId") THEN
+        RETURN NULL;
+      END IF;
+    END IF;
     RETURN NEW;
   END IF;
   SELECT u."protectionState" INTO state FROM "user" u WHERE u."id" = owner_id FOR SHARE;

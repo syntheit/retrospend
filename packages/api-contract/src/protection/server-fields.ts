@@ -171,7 +171,9 @@ export const SERVER_FIELDS: Readonly<Record<string, string>> = {
 	"protection.openKeys": "authKey",
 	"protection.rotatePassword": `baseVersion currentAuthKey ${KDF} newAuthKey wrappedAccountKey`,
 	"protection.stageRows": "!rows[].row.* rows[].table",
-	"protection.turnOff": "authKey digest head.id head.version nothingToRestore",
+	"protection.state": "",
+	"protection.turnOff":
+		"authKey digest head.id head.version nothingToRestore receipt.head receipt.knows receipt.tag",
 	"protection.turnOn": "authKey digest head.id head.version",
 	"push.list": PAGE,
 	"push.register":
