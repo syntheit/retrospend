@@ -486,17 +486,13 @@ describe("turning off, and the export", () => {
 				raiseHead: () => raiseHead(from),
 				...over,
 			};
-			const { turnOff: send } = parts.api.protection;
-			const protection = Object.assign(
-				Object.create(parts.api.protection) as typeof parts.api.protection,
-				{
-					turnOff: ((body, options) =>
-						receipts.commit(body, (rest) =>
-							send(rest, options),
-						)) as typeof send,
-				},
+			const call = callOn(parts.api);
+			const api = clientOver((path, body, options) =>
+				path.join(".") === "protection.turnOff"
+					? receipts.commit(body as object, (rest) => call(path, rest, options))
+					: call(path, body, options),
 			);
-			return { ...parts, api: { ...parts.api, protection } };
+			return { ...parts, api };
 		};
 		const off = async (over: Partial<OffParts> = {}, from = phone) =>
 			turnOff({
