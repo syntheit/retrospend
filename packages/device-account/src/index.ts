@@ -1,6 +1,12 @@
 export { type Drive, type SyncStatus, startDrive } from "./drive";
 export type { Stamps } from "./due-work";
-export { durablePart, type Marker, markerOf } from "./durable-part";
+export {
+	cachePart,
+	durablePart,
+	type Marker,
+	markerOf,
+	rowsPrefix,
+} from "./durable-part";
 export {
 	type AccountHost,
 	accountHost,

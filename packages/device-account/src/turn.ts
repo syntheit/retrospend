@@ -23,6 +23,10 @@ export type TurnResult =
 				| "figures_differ"
 				| "no_recovery_key"
 				| "app_update"
+				/** The password is wrong, was changed elsewhere, or nobody typed it for this run. */
+				| "password"
+				/** The person is in a budget with someone else, which cannot be protected yet. */
+				| "shared_budget"
 				| "failed";
 			detail?: string;
 	  };

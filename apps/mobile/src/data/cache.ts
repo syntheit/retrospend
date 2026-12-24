@@ -1,3 +1,4 @@
+import { rowsPrefix } from "@retrospend/device-account/durable-part";
 import type { Protection } from "@/protection/state";
 import type { KeyValueStore } from "./store";
 
@@ -44,7 +45,7 @@ export interface ReadCache {
 	prune(prefix: string, keep: number): Promise<void>;
 	/** Everything but the person's own choices (`sticky`). */
 	dropAnswers(): Promise<void>;
-	/** Sign out: nothing from this account stays on the phone. */
+	/** Sign out: nothing from this account stays on the phone, a protected one's rows included. */
 	clear(): Promise<void>;
 }
 
@@ -134,7 +135,8 @@ export function createReadCache(
 				if (!isSticky(key.slice(prefix.length))) await store.delete(key);
 		},
 		async clear() {
-			for (const key of await store.keys(prefix)) await store.delete(key);
+			for (const under of [prefix, rowsPrefix(scope)])
+				for (const key of await store.keys(under)) await store.delete(key);
 		},
 	};
 }

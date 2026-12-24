@@ -10,7 +10,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { durablePart, markerOf } from "@retrospend/device-account/durable-part";
 import type { Outcome, ProtectedStore } from "@retrospend/device-sync/types";
-import { registerLiveEngine } from "@/data/engine-db/sweep";
 import type { Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
 import { createSqliteStore } from "@/data/sqlite-store";
@@ -44,8 +43,6 @@ interface Session {
 	account: Account;
 	scope: string;
 	open: OpenAccount.OpenStore;
-	/** Takes it out of the engine sweep's list. */
-	unlist: () => void;
 }
 
 const failed = (detail: string): TurnResult => ({
@@ -65,7 +62,7 @@ export function createLifecycle() {
 	/** Whoever needs the store open: the app on screen, a background task. */
 	const holders = new Map<object, Account>();
 	/** A switch is under way: the store is its alone. */
-	let switching = false;
+	let switching: AbortController | null = null;
 	/** Accounts whose store could not be opened, until something changes. */
 	const broken = new Set<string>();
 
@@ -77,7 +74,7 @@ export function createLifecycle() {
 	function canOpen(account: Account): boolean {
 		const keys = keySlot.status(idOf(account));
 		return (
-			!switching &&
+			switching === null &&
 			protectionState.peek(scopeOf(account)) === "protected" &&
 			(keys === "ready" || keys === "keySetChanged")
 		);
@@ -87,7 +84,6 @@ export function createLifecycle() {
 		const closing = session;
 		if (!closing) return;
 		session = null;
-		closing.unlist();
 		localStore.close();
 		invalidateReads();
 		tell();
@@ -97,13 +93,7 @@ export function createLifecycle() {
 	async function openNow(account: Account): Promise<void> {
 		const scope = scopeOf(account);
 		const opened = await heavy().openAccount(account, tell);
-		session = {
-			account,
-			scope,
-			open: opened,
-			// A sweep deletes the file of an account that is gone: closed first.
-			unlist: registerLiveEngine(idOf(account), () => inTurn(closeNow)),
-		};
+		session = { account, scope, open: opened };
 		const { drive } = opened;
 		// Months close and items post before the first figure shows.
 		await drive.dueWork();
@@ -182,7 +172,15 @@ export function createLifecycle() {
 			off();
 			offKeys();
 			offState();
-			void release();
+			// The person left: a switch stops, unless it is at its one last step.
+			switching?.abort();
+			const scope = scopeOf(account);
+			const wasOpen = session?.scope === scope;
+			void release().then(async () => {
+				const held = [...holders.values()].some((a) => scopeOf(a) === scope);
+				// The round that ran while the session ended may have kept rows since.
+				if (wasOpen && !held) await heavy().dropRows(account);
+			});
 		};
 	}
 
@@ -232,27 +230,39 @@ export function createLifecycle() {
 
 	/** Runs a switch alone: no store is open for the app and no round runs. */
 	async function alone(
-		work: (account: Account) => Promise<TurnResult>,
+		asked: AbortSignal,
+		work: (
+			account: Account,
+			run: { authKey: string | null; signal: AbortSignal },
+		) => Promise<TurnResult>,
 	): Promise<TurnResult> {
 		const account = [...holders.values()].at(-1);
 		if (!account) return failed("signed_out");
 		if (switching) return failed("busy");
-		switching = true;
+		const stop = new AbortController();
+		const onStop = () => stop.abort();
+		if (asked.aborted) onStop();
+		asked.addEventListener("abort", onStop);
+		switching = stop;
+		// Taken now, while the password was just typed, and held by this run alone.
+		const authKey = keySlot.takeProof(idOf(account));
 		try {
-			return await inTurn(() => work(account));
+			return await inTurn(() =>
+				work(account, { authKey, signal: stop.signal }),
+			);
 		} finally {
-			switching = false;
+			asked.removeEventListener("abort", onStop);
+			switching = null;
 			await settle();
 		}
 	}
 
 	const turnOn: ProtectionLifecycle["turnOn"] = (onProgress, signal) =>
-		alone(async (account) => {
+		alone(signal, async (account, run) => {
 			const result = await heavy().switchOn(account, {
-				authKey: keySlot.takeProof(idOf(account)),
+				...run,
 				unsent: async () => (await account.outbox.all()).length,
 				onProgress,
-				signal,
 			});
 			if (result.ok) {
 				await protectionState.learn(scopeOf(account), { protection: "ON" });
@@ -262,7 +272,7 @@ export function createLifecycle() {
 		});
 
 	const turnOff: ProtectionLifecycle["turnOff"] = (onProgress, signal) =>
-		alone(async (account) => {
+		alone(signal, async (account, run) => {
 			// Closed for the app: a write made now waits in the outbox, and goes to
 			// the server once it has the rows again.
 			await closeNow();
@@ -271,10 +281,9 @@ export function createLifecycle() {
 			let result: TurnResult;
 			try {
 				result = await switchOff(account, open, {
-					authKey: keySlot.takeProof(idOf(account)),
+					...run,
 					unsent: async () => (await account.outbox.all()).length,
 					onProgress,
-					signal,
 				});
 			} finally {
 				await open.close();

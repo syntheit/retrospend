@@ -6,6 +6,7 @@ import { toBase64Url } from "@retrospend/crypto/base64url";
 import {
 	type AccountHost,
 	accountHost,
+	cachePart,
 	type Drive,
 	durablePart,
 	markerOf,
@@ -21,7 +22,6 @@ import {
 	type CacheStore,
 	confirmedIn,
 	type DurableStore,
-	memoryStore,
 	openProtectedStore,
 	type ProtectedStore,
 } from "@retrospend/device-sync";
@@ -30,14 +30,11 @@ import * as Crypto from "expo-crypto";
 import { getCalendars } from "expo-localization";
 import { withTimeout } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
-import { appOpenDeps } from "@/data/engine-db/app-deps";
-import { wipeScope } from "@/data/engine-db/open";
 import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
 import { createSqliteStore } from "@/data/sqlite-store";
 import { ValueDamaged } from "@/data/store";
 import { apns } from "@/push/apns";
-import { openCacheDb } from "./cache-db";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
 import { clearPlainCopies } from "./plain-copies";
@@ -57,7 +54,7 @@ export interface OpenStore {
 	drive: Drive;
 	/** Every row was pulled at least once, so figures can be shown. */
 	ready(): Promise<boolean>;
-	/** Resolves once nothing runs and the file is closed. */
+	/** Resolves once nothing runs any more. */
 	close(): Promise<void>;
 }
 
@@ -84,6 +81,12 @@ export function actionsOf({
 			}),
 	};
 }
+
+const rowsOf = ({
+	baseUrl,
+	userId,
+}: Pick<OpenedAccount, "baseUrl" | "userId">): CacheStore =>
+	cachePart(createSqliteStore(), accountScope(baseUrl, userId));
 
 async function hostOf(
 	{ baseUrl, userId, api }: OpenedAccount,
@@ -114,65 +117,61 @@ export async function openAccount(
 	changed: () => void,
 ): Promise<OpenStore> {
 	const { baseUrl, userId } = account;
-	// The old engine's file goes first: this store keeps its cache in its place.
 	await clearPlainCopies(accountScope(baseUrl, userId));
 	const actions = actionsOf(account);
-	const db = await openCacheDb(
-		appOpenDeps(warn),
-		idOf({ baseUrl, userId }),
-		memoryStore,
-	);
-	try {
-		const { cache } = db;
-		const host = await hostOf(account, cache, Date.now);
-		const store = await openProtectedStore({ ...host, cache, actions });
-		const clock = await actions.get(CLOCK);
-		serverClock.recall(baseUrl, clock ? JSON.parse(clock) : null);
-		const drive = await startDrive({
-			store,
-			host,
-			cache,
-			trustedNow: () => trustedTime(serverClock.last(baseUrl), Date.now()),
-			stamps: {
-				key: newClientId,
-				seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
-			},
-			changed,
-			async after() {
-				const last = serverClock.last(baseUrl);
-				if (last) await actions.set(CLOCK, JSON.stringify(last));
-				await raiseReminders(account, store);
-			},
-		});
-		return {
-			host,
-			cache,
-			actions,
-			store,
-			drive,
-			async ready() {
-				const outcome = await store.read({
-					route: ["entry", "defaultRateTypes"],
-					input: undefined,
-				});
-				return outcome.ok || outcome.error.code !== "not_ready";
-			},
-			async close() {
-				await drive.close();
-				host.forgetKeys();
-				db.close();
-			},
-		};
-	} catch (error) {
-		db.close();
-		throw error;
-	}
+	const cache = rowsOf(account);
+	const host = await hostOf(account, cache, Date.now);
+	const store = await openProtectedStore({ ...host, cache, actions });
+	const clock = await actions.get(CLOCK);
+	serverClock.recall(baseUrl, clock ? JSON.parse(clock) : null);
+	const drive = await startDrive({
+		store,
+		host,
+		cache,
+		trustedNow: () => trustedTime(serverClock.last(baseUrl), Date.now()),
+		stamps: {
+			key: newClientId,
+			seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
+		},
+		changed,
+		async after() {
+			const last = serverClock.last(baseUrl);
+			if (last) await actions.set(CLOCK, JSON.stringify(last));
+			await raiseReminders(account, store);
+		},
+	});
+	return {
+		host,
+		cache,
+		actions,
+		store,
+		drive,
+		async ready() {
+			const outcome = await store.read({
+				route: ["entry", "defaultRateTypes"],
+				input: undefined,
+			});
+			return outcome.ok || outcome.error.code !== "not_ready";
+		},
+		async close() {
+			await drive.close();
+			host.forgetKeys();
+		},
+	};
 }
 
-/** Protection was turned off: the actions, the marks and the cache file go, and the server reminds again. */
+/** The confirmed rows: they can be pulled again. */
+export async function dropRows(account: OpenedAccount): Promise<void> {
+	const rows = rowsOf(account);
+	await rows.commit(
+		(await rows.entries("")).map(([key]): [string, null] => [key, null]),
+	);
+}
+
+/** Protection was turned off: the actions, the marks and the rows go, and the server reminds again. */
 export async function forgetAccount(account: OpenedAccount): Promise<void> {
 	await dropActions(actionsOf(account), { all: true });
-	await wipeScope(appOpenDeps(warn), idOf(account));
+	await dropRows(account);
 	await apns.schedule([]).catch(() => undefined);
 }
 

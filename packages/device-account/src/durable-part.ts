@@ -1,4 +1,4 @@
-import type { DurableStore } from "@retrospend/device-sync/types";
+import type { CacheStore, DurableStore } from "@retrospend/device-sync/types";
 
 /** One account's part of the app's durable store. */
 export function durablePart(
@@ -13,6 +13,29 @@ export function durablePart(
 		swap: (key, from, to) => store.swap(prefix + key, from, to),
 		keys: async (under) =>
 			(await store.keys(prefix + under)).map((key) => key.slice(prefix.length)),
+	};
+}
+
+/** Where one account's confirmed rows are in the app's store: `protectedRows:` names its cache file (data/device-store.ts). */
+export const rowsPrefix = (accountScope: string): string =>
+	`protectedRows:${accountScope}:`;
+
+/** One account's confirmed rows in the app's store: they can be pulled again. */
+export function cachePart(store: CacheStore, accountScope: string): CacheStore {
+	const prefix = rowsPrefix(accountScope);
+	return {
+		entries: async (under) =>
+			(await store.entries(prefix + under)).map(([key, value]) => [
+				key.slice(prefix.length),
+				value,
+			]),
+		commit: (entries) =>
+			store.commit(
+				[...entries].map(([key, value]): [string, string | null] => [
+					prefix + key,
+					value,
+				]),
+			),
 	};
 }
 

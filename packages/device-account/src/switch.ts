@@ -36,7 +36,11 @@ export interface SwitchParts {
 	timed: { short: Timed; long: Timed };
 	/** Its `now` is the server's clock, so both sides answer for the same day. */
 	host: AccountHost;
-	/** The sign-in secret, from the password the person just typed; null when they typed none. */
+	/**
+	 * The sign-in secret, from the password the person just typed; null when they
+	 * typed none. It lives as long as this run: the commit, which proves it, comes
+	 * last, and the server puts no time on it.
+	 */
 	authKey: string | null;
 	/** Writes only this phone has. */
 	unsent(): Promise<number>;
@@ -60,6 +64,7 @@ class Stop extends Error {
 const REASONS: Readonly<Record<string, Refused["reason"]>> = {
 	protection_rows_changed: "changed",
 	recovery_unavailable: "no_recovery_key",
+	wrong_password: "password",
 	// Another phone uploaded at the same time.
 	conflict: "changed",
 };
@@ -176,7 +181,7 @@ async function commit(
 				code?: string;
 			};
 			// Only the commit answers this one for a budget with another member.
-			if (code === "conflict") throw new Stop("failed", "shared_budget");
+			if (code === "conflict") throw new Stop("shared_budget");
 			if (status !== undefined && status < 500) throw error;
 			if (tries === TRIES) return false;
 			await parts.host.sleep(WAIT_MS * tries);
@@ -186,7 +191,7 @@ async function commit(
 
 /** The commit proves it to the server, so a flow without it stops before it starts. */
 function secretOf({ authKey }: SwitchParts): string {
-	if (!authKey) throw new Stop("failed", "password");
+	if (!authKey) throw new Stop("password");
 	return authKey;
 }
 

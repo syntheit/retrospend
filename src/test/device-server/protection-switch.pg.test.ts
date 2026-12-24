@@ -307,8 +307,7 @@ describe("turning on", () => {
 		expect(w.net.sent).toEqual([]);
 		expect(await w.on({ authKey: "A".repeat(43) })).toEqual({
 			ok: false,
-			reason: "failed",
-			detail: "wrong_password",
+			reason: "password",
 		});
 		expect(await w.on()).toEqual({ ok: false, reason: "no_recovery_key" });
 		expect(await stateOf(w.userId)).toBe("OFF");
@@ -329,8 +328,7 @@ describe("turning on", () => {
 		});
 		expect(await w.on()).toEqual({
 			ok: false,
-			reason: "failed",
-			detail: "shared_budget",
+			reason: "shared_budget",
 		});
 		expect(await stateOf(w.userId)).toBe("OFF");
 	}, 240_000);
