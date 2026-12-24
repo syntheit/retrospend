@@ -170,6 +170,8 @@ Minimums are iOS 16.4 and Android 8 (API 26).
 - **Server connection:** the app talks to the server only through `@retrospend/api-client` over `/api/v1`.
   - The default server is retrospend.app. "Self-hosted" on the connect screen points it anywhere.
   - The bearer token is stored in the Keychain or Keystore, keyed by server origin.
+  - A signed-in account's client is made in one place (`src/auth/account-api.ts`), for the app and both background tasks.
+  - `src/protection/` owns the account's encryption keys on the phone (`key-holder.ts`) and whether Advanced protection is on (`state.ts`).
 - **Offline first:**
   - Reads go through a SQLite cache (`src/data/cache.ts`) versioned by schema and build. It is cleared on sign-out.
   - Writes go through an ordered outbox (`src/data/outbox.ts`, `sync.ts`). Each entry has a client-generated id that doubles as the idempotency key and the new row's id, plus the base version it edits.

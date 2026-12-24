@@ -19,6 +19,9 @@ jest.mock("@/auth/session", () => ({
 	useSession: () => ({ state: mockSession }),
 }));
 
+let mockLock = "open";
+jest.mock("@/protection/useLock", () => ({ useLock: () => mockLock }));
+
 function href(): string | null {
 	let tree!: { toJSON(): { props: { href: string } } | null };
 	act(() => {
@@ -38,5 +41,16 @@ describe("Index", () => {
 		mockConnection = { status: connection };
 		mockSession = { status: session };
 		expect(href()).toBe(to);
+	});
+
+	it("P07: opens on unlock when the keys are not here, and nowhere while that is being read", () => {
+		mockConnection = { status: "connected" };
+		mockSession = { status: "signedIn" };
+		mockLock = "locked";
+		expect(href()).toBe("/unlock");
+		mockLock = "reading";
+		expect(href()).toBeNull();
+		mockLock = "open";
+		expect(href()).toBe("/home");
 	});
 });

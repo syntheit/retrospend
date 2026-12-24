@@ -77,6 +77,7 @@ function rig(
 		spoil?: (answer: Record<string, unknown>) => void;
 		open?: () => unknown;
 		session?: SignInAgain;
+		adopt?: PhoneEnableInput["adopt"];
 	} = {},
 	items = new Map<string, string>(),
 ) {
@@ -135,6 +136,7 @@ function rig(
 			let n = 0;
 			return () => `idem-${++n}`;
 		})(),
+		adopt: script.adopt,
 	};
 	const made = h.phoneEnableCallbacks(
 		input,
@@ -189,6 +191,18 @@ describe("phone enable", () => {
 		// Recorded as keyed in the keystore, under a hash of the address.
 		expect([...r.items.values()]).toEqual(["1"]);
 		expect([...r.items.keys()][0]).not.toContain("ana");
+	});
+
+	it("gives the phone's key holder the keys once they read back", async () => {
+		const adopt = jest.fn(async (_keys: unknown) => undefined);
+		const r = rig({ adopt });
+		const draft = await r.made.makeKeys(NEW);
+		expect(adopt).not.toHaveBeenCalled();
+		await r.made.save(draft, { password: OLD, code: null });
+		expect(adopt).toHaveBeenCalledTimes(1);
+		expect(adopt.mock.calls[0]?.[0]).toMatchObject({
+			createdAt: "2026-11-19T10:00:00Z",
+		});
 	});
 
 	it("sends the code when there is one, and after a server failure reads back first and sends under a new Idempotency-Key", async () => {

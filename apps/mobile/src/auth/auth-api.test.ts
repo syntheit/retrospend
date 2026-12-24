@@ -16,10 +16,13 @@ jest.mock("better-auth/client/plugins", () => ({
 	twoFactorClient: () => ({}),
 }));
 jest.mock("@better-auth/expo/client", () => ({ expoClient: () => ({}) }));
-jest.mock("@/lib/secure-store", () => ({ secureStore: {} }));
+jest.mock("@/lib/secure-store", () => ({
+	secureStore: { setItemAsync: async () => undefined },
+}));
 jest.mock("./prelogin-lookup", () => ({ preloginLookup: () => "lookup" }));
 jest.mock("./sign-in-secret", () => ({ resolveSignInSecret: jest.fn() }));
 
+import type { PasswordUnlock } from "@retrospend/crypto/client";
 import { createAuthApi } from "./auth-api";
 import type { TokenStore } from "./token-store";
 
@@ -45,10 +48,66 @@ describe("createAuthApi signIn", () => {
 			email: "a@b.co",
 			password: "typed",
 			lookup: "lookup",
+			keep: expect.any(Function),
 		});
 		expect(mockSignIn).toHaveBeenCalledWith({
 			email: "a@b.co",
 			password: "SECRET",
+		});
+	});
+
+	describe("what the password opens", () => {
+		type Input = { keep?: (unlock: PasswordUnlock) => void };
+		const unlockOf = (): PasswordUnlock & { wipe: jest.Mock } => ({
+			secret: "SECRET",
+			wrapKey: new Uint8Array(32),
+			kdf: { salt: "", memoryKiB: 1, passes: 1 },
+			wipe: jest.fn(),
+		});
+		const setup = () => {
+			const made = [unlockOf(), unlockOf()];
+			let n = 0;
+			const api = createAuthApi("https://retrospend.app", tokens, (async (
+				input: Input,
+			) => {
+				input.keep?.(made[n++] as PasswordUnlock);
+				return { ok: true, secret: "SECRET" };
+			}) as never);
+			return { api, first: made[0], second: made[1] };
+		};
+
+		it("is handed over once when the sign-in is done, through the two-factor step", async () => {
+			const { api, first } = setup();
+			mockSignIn.mockResolvedValue({
+				data: { twoFactorRedirect: true },
+				error: null,
+			});
+			expect(await api.signIn("a@b.co", "typed")).toEqual({
+				status: "twoFactor",
+			});
+			expect(first?.wipe).not.toHaveBeenCalled();
+			expect(api.takeUnlock()).toBe(first);
+			expect(api.takeUnlock()).toBeNull();
+		});
+
+		it("is wiped when the server refuses, when another attempt starts and when the session's data goes", async () => {
+			const refused = setup();
+			mockSignIn.mockResolvedValue({ data: null, error: { status: 401 } });
+			await refused.api.signIn("a@b.co", "typed");
+			expect(refused.first?.wipe).toHaveBeenCalledTimes(1);
+			expect(refused.api.takeUnlock()).toBeNull();
+
+			mockSignIn.mockResolvedValue({
+				data: { twoFactorRedirect: true },
+				error: null,
+			});
+			const again = setup();
+			await again.api.signIn("a@b.co", "typed");
+			await again.api.signIn("a@b.co", "typed");
+			expect(again.first?.wipe).toHaveBeenCalledTimes(1);
+			expect(again.second?.wipe).not.toHaveBeenCalled();
+			await again.api.clearLocal();
+			expect(again.second?.wipe).toHaveBeenCalledTimes(1);
 		});
 	});
 

@@ -3,10 +3,7 @@
 // v1 means the session ended (60 days, signed out elsewhere, account turned
 // off): the token and everything cached for the account are dropped and the
 // sign-in screen says so. Unsynced changes (the outbox) are kept.
-import {
-	createRetrospendClient,
-	type RetrospendClient,
-} from "@retrospend/api-client";
+import type { RetrospendClient } from "@retrospend/api-client";
 import type { Me } from "@retrospend/api-contract";
 import {
 	createContext,
@@ -25,7 +22,6 @@ import {
 	STICKY_CACHE_NAMES,
 } from "@/data/cache";
 import { useEngineSweep } from "@/data/engine-db/useEngineSweep";
-import { newClientId } from "@/data/ids";
 import { createOutbox, type Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
 import { createSqliteStore } from "@/data/sqlite-store";
@@ -33,7 +29,11 @@ import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
 import { sweepExports } from "@/features/settings/security/exportFiles";
 import { appBuild } from "@/lib/appVersion";
+import { keySlot } from "@/protection/key-holder";
+import { protectionState } from "@/protection/state";
+import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
 import { createPushControl, forgetServerPush } from "@/push/control";
+import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { isSessionEnded } from "./errors";
 import { clearStaleTokenOnFirstRun } from "./first-run";
@@ -111,6 +111,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		() => (baseUrl && tokens ? createAuthApi(baseUrl, tokens) : null),
 		[baseUrl, tokens],
 	);
+	// Changing the server on the two-factor step drops this sign-in, and what its
+	// password opened with it.
+	useEffect(() => () => authApi?.takeUnlock()?.wipe(), [authApi]);
 	const profileCache = useMemo(
 		() => (baseUrl ? createReadCache(store, baseUrl) : null),
 		[baseUrl],
@@ -171,14 +174,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const api = useMemo(
 		() =>
 			baseUrl && tokens
-				? createRetrospendClient({
+				? createAccountApi({
 						baseUrl,
-						// Hermes has no crypto.randomUUID, and the server refuses a
-						// write without a key (a sort or a setting saved from the phone).
-						newIdempotencyKey: newClientId,
-						authHeaders: async (): Promise<Record<string, string>> => {
-							const token = await tokens.get();
-							return token ? { authorization: `Bearer ${token}` } : {};
+						meId: () => latest.current.me?.id ?? null,
+						protection: async () => {
+							const id = latest.current.me?.id;
+							return id
+								? protectionState.load(accountScope(baseUrl, id))
+								: "unknown";
 						},
 						fetch: async (input, init) => {
 							const response = await fetch(input, init);
@@ -201,16 +204,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	);
 
 	const fetchMe = useCallback(async (): Promise<FetchMe> => {
-		if (!api) return { ok: false, reason: "offline" };
+		if (!api || !baseUrl) return { ok: false, reason: "offline" };
 		try {
-			return { ok: true, me: await api.platform.me() };
+			const me = await api.platform.me();
+			await protectionState.learn(accountScope(baseUrl, me.id), me);
+			return { ok: true, me };
 		} catch (error) {
 			return {
 				ok: false,
 				reason: isSessionEnded(error) ? "unauthorized" : "offline",
 			};
 		}
-	}, [api]);
+	}, [api, baseUrl]);
+	useKeyUpkeep(baseUrl, state.status, meId, api);
 
 	useEffect(() => {
 		// The saved server is still being read: stay loading, so sign-in
@@ -222,6 +228,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 		let cancelled = false;
 		clearStaleTokenOnFirstRun(store, tokens)
+			// An earlier install's keys go with its token, whatever state they are in.
+			.then((reinstalled) => (reinstalled ? keySlot.wipe(null) : undefined))
 			.then(() =>
 				openSession({
 					tokens,
@@ -257,21 +265,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const finishSignIn = useCallback(
 		async (step: SignInStep) => {
 			if (step.status !== "signedIn") return step;
-			const me = await fetchMe();
-			if (!me.ok) {
-				await tokens?.clear();
-				return { status: "error", reason: "network" } as const;
+			const unlock = authApi?.takeUnlock() ?? null;
+			try {
+				const me = await fetchMe();
+				if (!me.ok) {
+					await tokens?.clear();
+					return { status: "error", reason: "network" } as const;
+				}
+				await profileCache?.write(ME_CACHE.name, ME_CACHE.schema, me.me);
+				// Before the app opens, so a protected account never sees the unlock
+				// screen right after typing its password.
+				if (unlock && api && baseUrl)
+					await keySlot.openAtSignIn(
+						{ baseUrl, userId: me.me.id },
+						unlock,
+						api.protection,
+					);
+				setState({
+					status: "signedIn",
+					me: me.me,
+					offline: false,
+					offlineSince: null,
+				});
+				return step;
+			} finally {
+				unlock?.wipe();
 			}
-			await profileCache?.write(ME_CACHE.name, ME_CACHE.schema, me.me);
-			setState({
-				status: "signedIn",
-				me: me.me,
-				offline: false,
-				offlineSince: null,
-			});
-			return step;
 		},
-		[fetchMe, profileCache, tokens],
+		[fetchMe, profileCache, tokens, authApi, api, baseUrl],
 	);
 
 	// An export left behind when the app last stopped is removed at launch.
@@ -328,6 +349,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					getErrorLog().clear(),
 				]);
 				setState({ status: "signedOut", expired: false });
+				// Every key goes, even one whose set the server lost: the person asked.
+				await keySlot.wipe(null);
 			},
 		}),
 		[

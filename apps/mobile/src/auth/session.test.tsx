@@ -1,3 +1,4 @@
+import type { PasswordUnlock } from "@retrospend/crypto/client";
 import { createElement } from "react";
 import { createReadCache } from "@/data/cache";
 import { engineScope } from "@/data/engine-db/names";
@@ -22,6 +23,9 @@ let mockConnection: { status: string; baseUrl?: string } = {
 	status: "loading",
 };
 let mockMe: () => Promise<unknown> = async () => me;
+const mockKeys = jest.fn();
+const mockOpenKeys = jest.fn();
+let mockUnlock: PasswordUnlock | null = null;
 let mockClientOptions: { newIdempotencyKey?: () => string } | null = null;
 
 jest.mock("@/data/sqlite-store", () => ({
@@ -54,12 +58,29 @@ jest.mock("@/auth/server-connection", () => ({
 jest.mock("@retrospend/api-client", () => ({
 	createRetrospendClient: (options: { newIdempotencyKey?: () => string }) => {
 		mockClientOptions = options;
-		return { platform: { me: () => mockMe() } };
+		return {
+			platform: { me: () => mockMe() },
+			protection: { keys: mockKeys, openKeys: mockOpenKeys },
+		};
 	},
 }));
+jest.mock("@/crypto/native", () => ({
+	getPrimitives: async () => {
+		throw new Error("no native module here");
+	},
+}));
+jest.mock("@retrospend/api-contract", () => ({}));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "key-1" }));
 jest.mock("./auth-api", () => ({
-	createAuthApi: () => ({ clearLocal: async () => undefined }),
+	createAuthApi: () => ({
+		clearLocal: async () => undefined,
+		signOut: async () => undefined,
+		signIn: async () => {
+			mockKeystore.set("retrospend.bearer.test", "t");
+			return { status: "signedIn" };
+		},
+		takeUnlock: () => mockUnlock,
+	}),
 }));
 jest.mock("@/features/feedback/runtime", () => ({
 	getErrorLog: () => ({ clear: async () => undefined }),
@@ -75,8 +96,10 @@ jest.mock("@/push/control", () => ({
 const seen: SessionState[] = [];
 const seenBaseUrls: (string | null)[] = [];
 const seenOutboxScopes: (string | undefined)[] = [];
+let live: ReturnType<typeof useSession>;
 function Probe() {
 	const session = useSession();
+	live = session;
 	seenOutboxScopes.push(session.local?.outbox.scope);
 	seen.push(session.state);
 	seenBaseUrls.push(session.baseUrl);
@@ -94,11 +117,16 @@ async function boot(opts: { token: boolean; cached: boolean }) {
 	await act(async () => {
 		tree = create(createElement(SessionProvider, null, createElement(Probe)));
 	});
-	return () => {
-		// The saved server is read: the connection turns connected.
-		mockConnection = { status: "connected", baseUrl: BASE };
+	const again = () =>
 		tree.update(createElement(SessionProvider, null, createElement(Probe)));
-	};
+	return Object.assign(
+		() => {
+			// The saved server is read: the connection turns connected.
+			mockConnection = { status: "connected", baseUrl: BASE };
+			again();
+		},
+		{ again },
+	);
 }
 
 async function coldStart(opts: { token: boolean; cached: boolean }) {
@@ -212,6 +240,213 @@ describe("cold start", () => {
 			tree.update(createElement(SessionProvider, null, createElement(Probe)));
 		});
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
+	});
+});
+
+// The Keychain item the key holder writes (src/protection/key-holder.ts), for
+// this server's account u1.
+const KEYS_ITEM = "retrospend.protection.keys";
+const MADE = "2026-12-24T10:00:00.000Z";
+const storedKeys = (userId = "u1", change: string | null = null) =>
+	JSON.stringify({
+		v: 1,
+		change,
+		publicKey: "A".repeat(43),
+		account: engineScope(BASE, userId),
+		createdAt: MADE,
+		accountKey: "A".repeat(43),
+		collectionKeys: [["00112233445566778899aabbccddeeff", "A".repeat(43)]],
+	});
+
+describe("the account's keys", () => {
+	const settle = () => act(async () => {});
+	/** A start with keys left on the phone, and what the server says of them. */
+	async function start(opts: {
+		token: boolean;
+		keysOf?: string;
+		change?: string;
+		reinstalled?: boolean;
+	}) {
+		const connect = await boot({ token: opts.token, cached: opts.token });
+		if (opts.reinstalled) await mockStore.delete("app:first-run");
+		mockKeystore.set(KEYS_ITEM, storedKeys(opts.keysOf, opts.change));
+		await act(async () => {
+			connect();
+		});
+		await settle();
+	}
+	const held = () => mockKeystore.has(KEYS_ITEM);
+
+	beforeEach(() => {
+		mockUnlock = null;
+		mockOpenKeys.mockReset();
+		mockKeys.mockReset().mockResolvedValue({ createdAt: MADE });
+	});
+
+	it("stay on the phone for the signed-in account", async () => {
+		await start({ token: true });
+		expect(mockKeys).toHaveBeenCalledTimes(1);
+		expect(held()).toBe(true);
+	});
+
+	it("P08: go on a sign-out", async () => {
+		await start({ token: true });
+		await act(async () => {
+			await live.signOut();
+		});
+		expect(held()).toBe(false);
+	});
+
+	it("P08: go when the server ended the session", async () => {
+		let reject: (e: unknown) => void = () => {};
+		mockMe = () => new Promise((_, r) => (reject = r));
+		await start({ token: true });
+		expect(held()).toBe(true);
+		await act(async () => {
+			reject({ status: 401 });
+		});
+		await settle();
+		expect(held()).toBe(false);
+	});
+
+	it("P08: go when they are another account's, or an earlier install's with nobody signed in", async () => {
+		await start({ token: true, keysOf: "u2" });
+		expect(held()).toBe(false);
+		await start({ token: false });
+		expect(held()).toBe(false);
+	});
+
+	it("P08: stay when the session ends after the server lost the key set of a protected account", async () => {
+		let reject: (e: unknown) => void = () => {};
+		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
+		await coldStart({ token: true, cached: false });
+		mockKeys.mockRejectedValue(
+			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
+		);
+		mockMe = () => new Promise((_, r) => (reject = r));
+		const connect = await boot({ token: true, cached: false });
+		await createReadCache(mockStore, BASE).write("me", 1, { ...me, id: "u19" });
+		mockKeystore.set(KEYS_ITEM, storedKeys("u19"));
+		await act(async () => {
+			connect();
+		});
+		await settle();
+		expect(JSON.parse(mockKeystore.get(KEYS_ITEM) ?? "{}").change).toBe("set");
+		await act(async () => {
+			reject({ status: 401 });
+		});
+		await settle();
+		expect(live.state).toEqual({ status: "signedOut", expired: true });
+		expect(held()).toBe(true);
+		await start({ token: false, keysOf: "u19", change: "set" });
+		expect(held()).toBe(true);
+	});
+
+	it("go on a sign-out and on a reinstall even when the server lost their key set", async () => {
+		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
+		mockKeys.mockRejectedValue(
+			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
+		);
+		const connect = await boot({ token: true, cached: false });
+		mockKeystore.set(KEYS_ITEM, storedKeys("u19", "set"));
+		await act(async () => {
+			connect();
+		});
+		await settle();
+		expect(held()).toBe(true);
+		await act(async () => {
+			await live.signOut();
+		});
+		expect(held()).toBe(false);
+		await start({ token: false, change: "set", reinstalled: true });
+		expect(held()).toBe(false);
+	});
+
+	it("go when the server says the key set changed", async () => {
+		mockKeys.mockResolvedValue({ createdAt: "2026-12-25T10:00:00.000Z" });
+		await start({ token: true });
+		expect(held()).toBe(false);
+	});
+
+	it("a sign-out keeps the answer that protection is on, and the server cannot take it back", async () => {
+		mockMe = async () => ({ ...me, id: "u9", protection: "ON" });
+		await coldStart({ token: true, cached: false });
+		await act(async () => {
+			await live.signOut();
+		});
+		// A new state object over the same keystore: the next app start.
+		const { createProtectionState } = jest.requireActual("@/protection/state");
+		const { secureStore } = require("@/lib/secure-store");
+		const next = createProtectionState(secureStore);
+		const scope = pushScope({ baseUrl: BASE, meId: "u9" });
+		expect(await next.learn(scope, { protection: "OFF" })).toBe("protected");
+	});
+
+	it("a sign-in opens them with its own derivation before the app shows, and a failure there does not stop it", async () => {
+		await start({ token: false });
+		const wipe = jest.fn();
+		mockUnlock = {
+			secret: "SECRET",
+			wrapKey: new Uint8Array(32),
+			kdf: { salt: "", memoryKiB: 1, passes: 1 },
+			wipe,
+		};
+		const statusAtOpen: string[] = [];
+		mockOpenKeys.mockImplementation(async () => {
+			statusAtOpen.push(live.state.status);
+			throw new Error("Network request failed");
+		});
+		await act(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+		expect(mockOpenKeys.mock.calls[0]?.[0]).toEqual({ authKey: "SECRET" });
+		expect(statusAtOpen).toEqual(["signedOut"]);
+		expect(live.state.status).toBe("signedIn");
+		expect(wipe).toHaveBeenCalled();
+	});
+
+	it("wipes the derivation of a sign-in that could not read the profile", async () => {
+		await start({ token: false });
+		const wipe = jest.fn();
+		mockUnlock = { wipe } as unknown as PasswordUnlock;
+		mockMe = async () => {
+			throw new Error("Network request failed");
+		};
+		await act(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+		expect(wipe).toHaveBeenCalledTimes(1);
+		expect(mockOpenKeys).not.toHaveBeenCalled();
+	});
+
+	it("wipes the derivation when the profile cannot be stored", async () => {
+		await start({ token: false });
+		const wipe = jest.fn();
+		mockUnlock = { wipe } as unknown as PasswordUnlock;
+		const full = jest
+			.spyOn(mockStore, "set")
+			.mockRejectedValue(new Error("full"));
+		await act(async () => {
+			await expect(live.signIn("ana@example.com", "typed")).rejects.toThrow(
+				"full",
+			);
+		});
+		full.mockRestore();
+		expect(wipe).toHaveBeenCalledTimes(1);
+	});
+
+	it("wipes the derivation when the server is changed on the two-factor step", async () => {
+		const connect = await boot({ token: false, cached: false });
+		await act(async () => {
+			connect();
+		});
+		const wipe = jest.fn();
+		mockUnlock = { wipe } as unknown as PasswordUnlock;
+		await act(async () => {
+			mockConnection = { status: "none" };
+			connect.again();
+		});
+		expect(wipe).toHaveBeenCalledTimes(1);
 	});
 });
 

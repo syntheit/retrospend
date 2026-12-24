@@ -108,6 +108,7 @@ beforeEach(() => {
 	])
 		fn.mockReset();
 	mockRouter.canGoBack.mockReturnValue(true);
+	world.status = "signedOut";
 	mockAsk.requestResetCode.mockResolvedValue({ ok: true, value: null });
 	mockAsk.phoneRecoveryCallbacks.mockReturnValue(callbacks);
 });
@@ -388,6 +389,15 @@ describe("Forgot password, the choices", () => {
 			message: "Sign in with your new password.",
 		});
 		expect(mockRouter.back).toHaveBeenCalledTimes(1);
+	});
+
+	it("opened from the unlock screen, a finished recovery signs this phone out", async () => {
+		world.status = "signedIn";
+		const tree = await show();
+		await toChoices(tree, true);
+		act(() => lastSheet().onDone("set"));
+		expect(world.signOut).toHaveBeenCalledTimes(1);
+		expect(mockRouter.back).not.toHaveBeenCalled();
 	});
 
 	it("a spent link says the same, and a screen with nothing to go back to opens sign-in", async () => {

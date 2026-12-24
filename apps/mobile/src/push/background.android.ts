@@ -1,10 +1,10 @@
-import { createRetrospendClient } from "@retrospend/api-client";
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
+import { createAccountApi } from "@/auth/account-api";
 import { ME_CACHE } from "@/auth/restore";
-import { createTokenStore } from "@/auth/token-store";
 import { createReadCache } from "@/data/cache";
 import { createSqliteStore } from "@/data/sqlite-store";
+import { protectionState } from "@/protection/state";
 import { createEnabledStore, pushScope } from "./enabled";
 import { createFeedState, pollFeed } from "./feed";
 import { local } from "./local";
@@ -41,21 +41,16 @@ TaskManager.defineTask(POLL_TASK, async () => {
 					stopPolling().catch(() => undefined),
 				]);
 			},
-			poll: (enabled) => {
-				const tokens = createTokenStore(enabled.baseUrl);
-				const api = createRetrospendClient({
-					baseUrl: enabled.baseUrl,
-					authHeaders: async (): Promise<Record<string, string>> => {
-						const token = await tokens.get();
-						return token ? { authorization: `Bearer ${token}` } : {};
-					},
-				});
-				return pollFeed({
-					api,
+			poll: (enabled) =>
+				pollFeed({
+					api: createAccountApi({
+						baseUrl: enabled.baseUrl,
+						meId: () => enabled.meId,
+						protection: () => protectionState.load(pushScope(enabled)),
+					}),
 					state: createFeedState(store, pushScope(enabled)),
 					meId: enabled.meId,
-				});
-			},
+				}),
 			local,
 			translate: makeTranslator,
 			channels: channelDefs,

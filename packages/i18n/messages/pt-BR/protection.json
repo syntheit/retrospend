@@ -130,6 +130,15 @@
 		"keysSaved": "Chaves salvas",
 		"newKeySaved": "Nova chave de recuperação salva"
 	},
+	"unlock": {
+		"title": "Desbloqueie o Retrospend",
+		"submit": "Desbloquear",
+		"unlocking": "Desbloqueando",
+		"useRecoveryKey": "Usar a chave de recuperação",
+		"noKeys": "Este servidor não tem chaves para a sua conta.",
+		"turnOff": "Desativar a proteção neste celular",
+		"turnOffConfirm": "Desativar a proteção neste celular?"
+	},
 	"web": {
 		"title": "Seus dados estão protegidos",
 		"body": "Abra o Retrospend no seu telefone para vê-los.",
