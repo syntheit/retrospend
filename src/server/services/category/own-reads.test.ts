@@ -58,12 +58,6 @@ const ALLOWED: readonly Allowed[] = [
 		reason: "deletes the locked source, which lockedCategory found by owner",
 	},
 	{
-		file: "src/server/services/category/lock.ts",
-		call: "raw",
-		arg: '"userId" = ${userId} FOR UPDATE',
-		reason: "the owner's row lock, userId in the filter",
-	},
-	{
 		file: "src/server/services/shared-expenses/audit-category-name.ts",
 		call: "findUnique",
 		arg: "where: { id: categoryId }",

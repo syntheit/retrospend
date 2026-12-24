@@ -6,6 +6,7 @@
  * included), and holds each row's id and the stamp it stored, so the undo
  * writes back only rows still as the move left them.
  */
+import { inSavepoint } from "~/server/db.sql";
 import type { ShareCategorySource } from "~prisma";
 import { assertOwnExpenseCategory } from "../envelope/splits.service";
 import {
@@ -142,18 +143,11 @@ export const isRefusedByPolicy = (error: unknown) =>
 	);
 
 /** Runs one write in a savepoint; undefined when row-level security refused it. */
-async function tryWrite<T>(c: MergeCtx, write: () => Promise<T>) {
-	await c.tx.$executeRaw`SAVEPOINT category_merge_row`;
-	try {
-		const done = await write();
-		await c.tx.$executeRaw`RELEASE SAVEPOINT category_merge_row`;
-		return done;
-	} catch (error) {
+const tryWrite = <T>(c: MergeCtx, write: () => Promise<T>) =>
+	inSavepoint<T | undefined>(c.tx, "category_merge_row", write, (error) => {
 		if (!isRefusedByPolicy(error)) throw error;
-		await c.tx.$executeRaw`ROLLBACK TO SAVEPOINT category_merge_row`;
 		return undefined;
-	}
-}
+	});
 
 export interface ShareHeld {
 	readonly groups: readonly {

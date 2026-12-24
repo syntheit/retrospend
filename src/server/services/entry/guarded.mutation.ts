@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
+import { lockRows } from "~/server/db.sql";
 import { inPreview } from "~/server/db-tx";
-import { Prisma } from "~prisma";
+import type { Prisma } from "~prisma";
 import type { MoneyMutation } from "../preview/types";
 import {
 	type UpdateExpenseInput,
@@ -22,7 +23,7 @@ const undoNoLongerSafe = () =>
 type Tx = Prisma.TransactionClient;
 
 /**
- * The `updatedAt` of each of these rows, in id order, locked unless asked not
+ * The `updatedAt` of each of these rows, locked in id order unless asked not
  * to; a row that is gone is missing from the answer.
  */
 type ReadStamps = (
@@ -98,25 +99,37 @@ function guarded<I extends object, V extends { id: string }>(
 	};
 }
 
-/** Expense rows' stamps; the ids are sorted so two writers lock in one order. */
-export const readExpenseStamps: ReadStamps = async (tx, ids, userId, lock) => {
-	const rows = await tx.$queryRaw<{ id: string; updatedAt: Date }[]>`
-		SELECT "id", "updatedAt" FROM "expense"
-		WHERE "id" = ANY(${[...ids]}) AND "userId" = ${userId}
-		ORDER BY "id"
-		${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
-	return new Map(rows.map((r) => [r.id, r.updatedAt]));
-};
+const byId = (rows: readonly { id: string; updatedAt: Date }[]) =>
+	new Map(rows.map((r) => [r.id, r.updatedAt]));
+const STAMP = { id: true, updatedAt: true } as const;
+
+/** Expense rows' stamps. */
+export const readExpenseStamps: ReadStamps = async (tx, ids, userId, lock) =>
+	byId(
+		lock
+			? await lockRows(tx, "Expense", { by: "id", in: ids, userId }, [
+					"id",
+					"updatedAt",
+				])
+			: await tx.expense.findMany({
+					where: { id: { in: [...ids] }, userId },
+					select: STAMP,
+				}),
+	);
 
 // A shared row is read through the caller's access, not a userId column.
-const readSharedStamps: ReadStamps = async (tx, ids, _userId, lock) => {
-	const rows = await tx.$queryRaw<{ id: string; updatedAt: Date }[]>`
-		SELECT "id", "updatedAt" FROM "shared_transaction"
-		WHERE "id" = ANY(${[...ids]})
-		ORDER BY "id"
-		${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
-	return new Map(rows.map((r) => [r.id, r.updatedAt]));
-};
+const readSharedStamps: ReadStamps = async (tx, ids, _userId, lock) =>
+	byId(
+		lock
+			? await lockRows(tx, "SharedTransaction", { by: "id", in: ids }, [
+					"id",
+					"updatedAt",
+				])
+			: await tx.sharedTransaction.findMany({
+					where: { id: { in: [...ids] } },
+					select: STAMP,
+				}),
+	);
 
 /**
  * Refuses unless each of these expense rows still has the `updatedAt` its

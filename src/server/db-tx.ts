@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Prisma, PrismaClient } from "~prisma";
+import { setRlsUser } from "./db.sql";
 
 const transactionScope = new AsyncLocalStorage<true>();
 
@@ -106,8 +107,7 @@ function runAs<T>(
 	return client.$transaction(
 		(tx) =>
 			insideTransaction(async () => {
-				await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true),
-				                            set_config('role', 'retrospend_app', true)`;
+				await setRlsUser(tx, userId);
 				return work(tx);
 			}),
 		options,

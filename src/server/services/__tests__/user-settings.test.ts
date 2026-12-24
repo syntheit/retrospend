@@ -11,7 +11,11 @@ function dbWith(stored: unknown) {
 	const tx = {
 		$executeRaw: vi.fn(async () => 0),
 		$queryRaw: vi.fn(async () => [{ settings: stored }]),
-		userPageSetting: { update: vi.fn(async () => ({})) },
+		userPageSetting: {
+			createMany: vi.fn(async () => ({ count: 0 })),
+			findUniqueOrThrow: vi.fn(async () => ({ id: "row" })),
+			update: vi.fn(async () => ({})),
+		},
 	};
 	return {
 		$transaction: async <T,>(work: (t: typeof tx) => Promise<T>) => work(tx),

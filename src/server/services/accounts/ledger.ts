@@ -19,6 +19,7 @@ import type { RatePick } from "@retrospend/domain/accounts/valuation";
 import { dec } from "@retrospend/domain/envelope/units";
 import type { Decimal } from "@retrospend/domain/precise-decimal";
 import { TRPCError } from "@trpc/server";
+import { lockRows } from "~/server/db.sql";
 import { findExchangeRatesForDates } from "~/server/exchange-rates";
 import type { AccountLegSource, AssetType, Prisma } from "~prisma";
 
@@ -78,11 +79,8 @@ export async function lockAccounts(
 	tx: Tx,
 	accountIds: Iterable<string | null | undefined>,
 ): Promise<void> {
-	const ids = [
-		...new Set([...accountIds].filter((id): id is string => !!id)),
-	].sort();
-	if (ids.length === 0) return;
-	await tx.$executeRaw`SELECT 1 FROM "asset_account" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`;
+	const ids = [...new Set([...accountIds].filter((id): id is string => !!id))];
+	await lockRows(tx, "AssetAccount", { by: "id", in: ids });
 }
 
 /**
@@ -94,7 +92,7 @@ export async function lockOpenAccount(
 	userId: string,
 	accountId: string,
 ): Promise<AccountRow> {
-	await tx.$executeRaw`SELECT 1 FROM "asset_account" WHERE "id" = ${accountId} FOR UPDATE`;
+	await lockRows(tx, "AssetAccount", { by: "id", in: [accountId] });
 	const account = await tx.assetAccount.findFirst({
 		where: { id: accountId, userId },
 		select: ACCOUNT_SELECT,

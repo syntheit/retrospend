@@ -22,6 +22,7 @@ import {
 	convertToBook,
 	type ValuationContext,
 } from "@retrospend/domain/envelope/valuation";
+import { lockName } from "~/server/db.sql";
 import type { Prisma } from "~prisma";
 import { sortByText } from "../text-order";
 import { userTimeZone } from "../user-time-zone";
@@ -371,7 +372,7 @@ export async function migrateLegacyBudget(
 	ctx: MigrateContext,
 ): Promise<MigrationReport> {
 	// Two first reads at once, or the script beside a read, take turns.
-	await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`legacy_migration:${userId}`}))`;
+	await lockName(tx, `legacy_migration:${userId}`);
 	const book = await tx.budgetBook.findFirst({
 		where: { createdById: userId, isPersonal: true },
 		select: { id: true },
