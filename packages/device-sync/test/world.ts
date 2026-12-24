@@ -192,9 +192,8 @@ export async function newWorld(backend: Backend) {
 			warned,
 			cache: () => cache,
 			/** Starts the app again on what the phone kept. */
-			async restart() {
+			async restart(): Promise<void> {
 				store = await openProtectedStore(hostOf());
-				return self;
 			},
 			/** The session ended: the key holder zeroes the keys and forgets them. */
 			lock() {
@@ -207,9 +206,9 @@ export async function newWorld(backend: Backend) {
 				faults.locked = false;
 			},
 			/** The system cleared the cache. */
-			async wipeCache() {
+			async wipeCache(): Promise<void> {
 				cache = memoryStore();
-				return self.restart();
+				await self.restart();
 			},
 			get store() {
 				if (!store) throw new Error("The app is not open");
@@ -251,12 +250,13 @@ export async function newWorld(backend: Backend) {
 		...over,
 	});
 
-	async function opened(...from: Phone[]): Promise<Phone[]> {
-		for (const one of from) {
-			await one.restart();
-			await one.sync();
-		}
-		return from;
+	type One = ReturnType<typeof phone>;
+	/** A phone that has pulled the account. */
+	async function opened(): Promise<One> {
+		const one = phone();
+		await one.restart();
+		await one.sync();
+		return one;
 	}
 
 	return {
@@ -274,20 +274,14 @@ export async function newWorld(backend: Backend) {
 		phone,
 		upload: (from: readonly WireRecord[] = rows) => uploadAll(baseHost, from),
 		/** The account protected, and that many phones that have pulled it. */
-		async phones<N extends 1 | 2 | 3>(count: N) {
+		async phones<N extends 1 | 2>(count: N) {
 			await uploadAll(baseHost, rows);
-			const made = Array.from({ length: count }, phone);
-			return (await opened(...made)) as N extends 1
-				? [Phone]
-				: N extends 2
-					? [Phone, Phone]
-					: [Phone, Phone, Phone];
+			const first = await opened();
+			const made = count === 1 ? [first] : [first, await opened()];
+			return made as unknown as N extends 1 ? [One] : [One, One];
 		},
 		/** What a phone that has never seen this account pulls. */
-		async fresh() {
-			const [one] = await opened(phone());
-			return one as Phone;
-		},
+		fresh: opened,
 	};
 }
 

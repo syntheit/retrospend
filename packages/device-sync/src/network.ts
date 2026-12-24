@@ -1,9 +1,13 @@
 // Calls to the vault, and what a failed one means.
 import type { Host } from "./types";
 
-const MAX_TRIES = 8;
+export const MAX_TRIES = 8;
 const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 30_000;
+
+/** How long to wait after the nth try in a row: about a minute over all of them. */
+export const waitAfter = (tries: number) =>
+	Math.min(FIRST_WAIT_MS * 2 ** (tries - 1), LONGEST_WAIT_MS);
 
 /** Any failed vault call. A failure of the phone's own stores is never one. */
 export class VaultFailure extends Error {
@@ -64,9 +68,7 @@ export async function persist(
 			)
 				throw error;
 			await host.sleep(
-				error.retryAfter
-					? error.retryAfter * 1000
-					: Math.min(FIRST_WAIT_MS * 2 ** (tries - 1), LONGEST_WAIT_MS),
+				error.retryAfter ? error.retryAfter * 1000 : waitAfter(tries),
 			);
 		}
 	}

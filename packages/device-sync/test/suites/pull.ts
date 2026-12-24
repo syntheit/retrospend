@@ -326,6 +326,26 @@ export function pullSuite(newWorld: NewWorld) {
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
 	});
 
+	it("a vault that shows no head yet is not shown as an empty account", async () => {
+		const w = await newWorld();
+		await w.upload();
+		const phone = w.phone();
+		phone.faults.changes = pages(w, (page) => ({
+			...page,
+			records: [],
+			hasMore: false,
+		}));
+		await phone.restart();
+		await phone.sync();
+		expect(await phone.do("expenses.create", {})).toMatchObject({
+			error: { code: "not_ready" },
+		});
+		phone.faults.changes = undefined;
+		await phone.wipeCache();
+		await phone.sync();
+		expect(await title(phone, w.id.lunch)).toBe("Lunch");
+	});
+
 	it("a first pull that was cut off goes on where it stopped", async () => {
 		const w = await newWorld();
 		await w.upload();
