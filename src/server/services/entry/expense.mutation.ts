@@ -45,12 +45,7 @@ import {
 	restoreExpense,
 	snapshotExpense,
 } from "./expense-snapshot";
-import {
-	type RestoreToken,
-	type RowRestore,
-	readRestore,
-	signRestore,
-} from "./restore-token";
+import { type RestoreToken, readRestore, signRestore } from "./restore-token";
 import { packAlike, type Row } from "./row-pack";
 
 type Tx = Prisma.TransactionClient;
@@ -89,8 +84,10 @@ function fieldsOf(
 			date: row.date.toISOString(),
 			home,
 			bound: {},
-			figures: { ...figuresOf(row), parts: packAlike(parts) },
-		} satisfies RowRestore<ExpenseRestore>),
+			figures: figuresOf(row),
+			// Only a spread has any; without them its undo spreads it again.
+			...(parts.length > 0 ? { parts: packAlike(parts) } : {}),
+		} satisfies ExpenseRestore),
 	};
 }
 

@@ -247,9 +247,12 @@ describe("the undo of an edit puts back the parts that were stored", () => {
 		const { restore } = edited.value.restore;
 		// A token signed by the release before this one.
 		const signed = readPayload(restore as RestoreToken) as {
-			payload: { figures: { parts?: unknown } };
+			payload: { figures: object; parts?: unknown };
 		};
-		delete signed.payload.figures.parts;
+		// A server from before the parts writes every figure it finds to the row.
+		expect(signed.payload.figures).not.toHaveProperty("parts");
+		expect(signed.payload).toHaveProperty("parts");
+		delete signed.payload.parts;
 		const undone = await web.entry.expense.revert.save({
 			...edited.value.restore,
 			restore: signPayload(signed),

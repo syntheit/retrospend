@@ -27,7 +27,11 @@ import type { Prisma, PrismaClient } from "~prisma";
 import { AmortizationService } from "./amortization.service";
 import { bookContextOf, expenseEditPort } from "./entry/expense-edit.prisma";
 import { restoreParts } from "./entry/expense-snapshot";
-import { type RestoreToken, readRowRestore } from "./entry/restore-token";
+import {
+	type RestoreToken,
+	type RowRestore,
+	readRowToken,
+} from "./entry/restore-token";
 import type { AlikeRows } from "./entry/row-pack";
 import { findDuplicateExpense } from "./expense-duplicate";
 import { asBadRequestAsync } from "./rate-types";
@@ -42,8 +46,12 @@ export type { RateInput, SavedRate };
 /** The kind of signed restore an expense edit's undo carries (restore-token.ts). */
 export const EXPENSE_RESTORE = "expense.update";
 
-/** What that restore holds: the booked figures, and the spread parts as stored. */
-export type ExpenseRestore = SavedFigures & {
+/**
+ * What that restore holds: the booked figures, and the spread parts as stored.
+ * The parts stay out of `figures`: a server from before them writes every
+ * figure it finds, so after a rollback no undo of an edit would work.
+ */
+export type ExpenseRestore = RowRestore<SavedFigures> & {
 	/** Missing from a token signed before parts were kept: they are spread again. */
 	readonly parts?: AlikeRows;
 };
@@ -175,9 +183,8 @@ export class ExpenseService {
 									...input,
 									restore,
 								});
-								const { parts: stored, ...figures } = signed;
-								parts = stored;
-								return figures;
+								parts = signed.parts;
+								return signed.figures;
 							}
 						: undefined,
 					afterWrite: (after, amortizeOver) =>
@@ -341,7 +348,7 @@ export class ExpenseService {
 			where: { id: userId },
 			select: { homeCurrency: true },
 		});
-		return readRowRestore<ExpenseRestore>(
+		return readRowToken<ExpenseRestore>(
 			input.restore,
 			EXPENSE_RESTORE,
 			userId,

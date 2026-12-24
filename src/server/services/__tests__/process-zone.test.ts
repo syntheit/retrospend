@@ -2,7 +2,7 @@
 // UTC, where it means the person's. The server runs in UTC and a phone in its
 // owner's zone, and both run this code. Every test here runs in a process
 // whose zone (UTC+5:30, no DST) is neither UTC nor the person's.
-import { addMonthsClamped } from "@retrospend/domain/recurring";
+import { addMonthsClamped, previousDueDay } from "@retrospend/domain/recurring";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "~prisma";
@@ -101,6 +101,25 @@ describe("in a process that is not in the person's zone", () => {
 			addMonthsClamped(midnight, 1, "America/New_York").toISOString(),
 		).toBe("2026-11-15T05:00:00.000Z");
 	});
+
+	// A due day is stored at UTC midnight and stepped in UTC. In New York that
+	// instant is still the day before, so stepping there gives Mar 1.
+	for (const zone of ["America/New_York", "Asia/Tokyo", "Asia/Kolkata"])
+		it(`names the due day before in a process in ${zone}`, () => {
+			process.env.TZ = zone;
+			const previous = (day: string, frequency: "WEEKLY" | "MONTHLY") =>
+				previousDueDay(
+					{
+						nextDueDate: new Date(`${day}T00:00:00Z`),
+						anchorDay: Number(day.slice(8)),
+						frequency,
+					},
+					"IN",
+				);
+			expect(previous("2026-03-31", "MONTHLY")).toBe("2026-02-28");
+			expect(previous("2026-03-31", "WEEKLY")).toBe("2026-03-24");
+			expect(previous("2026-03-01", "MONTHLY")).toBe("2026-02-01");
+		});
 
 	// Noon on Aug 1, as the form sends it, and the day it stands for. An
 	// expense of that day is stored at its first instant, which in Tokyo is
