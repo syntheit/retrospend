@@ -132,7 +132,7 @@ jest.mock("@/ui/alert", () => ({
 let dir: string;
 let phone: CipherFake;
 /** What the disk does with a file: it opens unless a test says otherwise. */
-let refuse: { open?: string; remove?: boolean; full?: boolean };
+let refuse: { open?: string; remove?: boolean; full?: boolean | string };
 /** Counts what the app asks of the disk and the keystore; from `at` on, the process is dead. */
 let death: { at: number; steps: number };
 let drivers: SqlDriver[] = [];
@@ -166,9 +166,12 @@ async function launch() {
 	death = { at: Number.POSITIVE_INFINITY, steps: 0 };
 	processes += 1;
 	const { openFile, deleteFile, secrets } = phone.deps;
-	const write = (sql: string) => {
+	const write = (name: string, sql: string) => {
 		step();
-		if (refuse.full && /^(INSERT|DELETE)/.test(sql))
+		if (
+			(refuse.full === true || refuse.full === name) &&
+			/^(INSERT|DELETE)/.test(sql)
+		)
 			throw Object.assign(new Error("disk is full"), { errcode: 13 });
 	};
 	mockDevice.current = createDeviceStore(
@@ -197,15 +200,15 @@ async function launch() {
 				return {
 					...driver,
 					exec: (sql) => {
-						write(sql);
+						write(name, sql);
 						driver.exec(sql);
 					},
 					run: (sql, params) => {
-						write(sql);
+						write(name, sql);
 						driver.run(sql, params);
 					},
 					runAsync: async (sql, params) => {
-						write(sql);
+						write(name, sql);
 						await driver.runAsync(sql, params);
 					},
 				};
@@ -734,6 +737,47 @@ it("the same for a store that does not open: it still asks, or everything is gon
 		},
 	);
 }, 60_000);
+
+it("a queue that cannot be cleared yet still says whose it is at the next start", async () => {
+	await signedIn();
+	refuse.open = DURABLE_FILE;
+	await launch();
+	const buttons = await press();
+	// It opens before the yes, and only the profile can say who was signed in.
+	refuse = { full: DURABLE_FILE };
+	await confirm(buttons);
+	expect(queued()).toEqual([...mine, ...theirs].sort());
+	refuse = {};
+	await launch();
+	await expectGone(theirs);
+});
+
+it("a wipe does not lose what else is to be finished, also after Change server", async () => {
+	await signedIn();
+	await mockDevice.current.store.delete(`cache:${BASE}:me`);
+	mockMe = async () => Promise.reject(new Error("offline"));
+	await launch();
+	const { delete: remove } = phone.secrets;
+	phone.secrets.delete = async (name) => {
+		if (name === tokenKey(BASE)) throw new Error("keystore");
+		await remove(name);
+	};
+	expect(await signOut("everyone")).toBe(false);
+	expect(queued()).toEqual([]);
+	await actOf(async () => server.disconnect());
+	phone.secrets.delete = remove;
+	await launch();
+	expect(secrets().has(tokenKey(BASE))).toBe(false);
+});
+
+it("a sign-out that is finished leaves no note of whose it was", async () => {
+	await signedIn();
+	expect(await signOut("mine")).toBe(true);
+	const note = await mockDevice.current.store.get("app:leaving");
+	expect(note).toContain("done");
+	expect(note).not.toContain(ME.id);
+	expect(secrets().has("retrospend.leaving")).toBe(false);
+});
 
 it("a sign-in waits for the discard it would undo", async () => {
 	await signedIn();
