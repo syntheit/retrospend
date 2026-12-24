@@ -6,7 +6,7 @@
  * the worker by what it sends.
  */
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	arsUser,
 	ref,
@@ -72,6 +72,14 @@ describe("push and protection", () => {
 		await adminDb.pushDelivery.deleteMany({});
 		[on, off] = [await arsUser(), await arsUser()];
 		for (const u of [on, off]) await addDevice(u.user.id, "APNS");
+	});
+
+	afterEach(async () => {
+		// The recurring sweep reads every account's templates, so one left here
+		// would be counted by the next file on this database.
+		await adminDb.recurringTemplate.deleteMany({
+			where: { userId: { in: [on.user.id, off.user.id] } },
+		});
 	});
 
 	it("does not read a protected account's recurring templates", async () => {
