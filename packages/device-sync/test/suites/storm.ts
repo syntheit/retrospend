@@ -100,6 +100,12 @@ const start = async (phone: Phone) => {
 	await phone.restart();
 };
 
+/** The id a write answers with. */
+const madeIn = (value: unknown): string | undefined => {
+	const { expense, id } = value as { expense?: { id: string }; id?: string };
+	return expense?.id ?? id;
+};
+
 /** One write, asked again with the same key until it is answered, as the outbox does. */
 async function act(r: Round, phone: Phone, through?: ProtectedStore) {
 	const { w, dice: d, saved } = r;
@@ -150,12 +156,12 @@ async function act(r: Round, phone: Phone, through?: ProtectedStore) {
 		note(
 			r,
 			phone,
-			`${through ? "task " : ""}${kind} ${short(action.key)} ${target ? `of ${short(target.id)}` : ""} ${out.ok ? `ok ${short((out.value as { expense?: { id: string } }).expense?.id)}` : out.error.code}`,
+			`${through ? "task " : ""}${kind} ${short(action.key)} ${target ? `of ${short(target.id)}` : ""} ${out.ok ? `ok ${short(madeIn(out.value))}` : out.error.code}`,
 		);
 		if (!out.ok) return;
 		if (target) target.undoneBy.push(action.key);
-		const value = out.value as { expense?: { id: string }; undo?: string };
-		const id = value.expense?.id ?? (value as { id?: string }).id;
+		const value = out.value as { undo?: string };
+		const id = madeIn(out.value);
 		if (kind === "expense" && id)
 			saved.set(id, {
 				key: action.key,
@@ -197,7 +203,8 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		const isGone = !(await phone.issues()).some((i) => i.id === issue.id);
 		for (const { rowId, change } of isGone ? issue.rows : []) {
 			const one = r.saved.get(rowId);
-			if (one && !isKept) one.letGo = true;
+			// Dropped, or its deletion kept: the person wants it gone.
+			if (one && isKept === (change === "removed")) one.letGo = true;
 			else if (one && change === "added") one.kept = true;
 		}
 	}
@@ -209,7 +216,8 @@ async function mourn(r: Round) {
 	const texts: string[] = [];
 	const actions = new Set<string>();
 	for (const phone of r.phones) {
-		rows.push(await phone.rows());
+		// Half a pull after a cleared cache is no copy: it may hold half a transfer.
+		if (await isWhole(phone)) rows.push(await phone.rows());
 		for (const [, text] of await phone.actions.entries("aside:"))
 			texts.push(text);
 		// An action that only names the row, an undo of it, is no copy.
@@ -225,6 +233,10 @@ async function mourn(r: Round) {
 		texts.some((text) => text.includes(id));
 	for (const one of r.saved.values()) if (!has(one)) one.letGo = true;
 }
+const isWhole = async (phone: Phone) =>
+	(await phone.cache().entries("feed")).some(
+		([, feed]) => JSON.parse(feed).complete,
+	);
 const opened = async (w: World) => (await w.fresh()).rows();
 
 async function sync(r: Round, phone: Phone) {

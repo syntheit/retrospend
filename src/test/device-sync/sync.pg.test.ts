@@ -33,6 +33,32 @@ vi.mock("next/headers", () => ({
 }));
 afterAll(cleanUpVaultTests);
 
+/**
+ * Waits until the feed gives everything this account has. It holds a record
+ * back while a transaction older than its write is open anywhere on the server,
+ * and other runs keep some open for seconds. Asked about this account's own
+ * records, a pull only waits after a write; asked about every open transaction
+ * (openTransactionsEnded), each pull waited for whatever other runs had begun
+ * by then, and the first test, which also pays for the first request, ran out
+ * of time.
+ */
+async function feedCaughtUp(userId: string): Promise<void> {
+	const deadline = Date.now() + 20_000;
+	for (;;) {
+		const [row] = await adminDb.$queryRaw<{ held: number }[]>`
+			SELECT count(*)::int AS held FROM "vault_record"
+			WHERE "userId" = ${userId}
+			  AND "txid" >= pg_snapshot_xmin(pg_current_snapshot())`;
+		if (row?.held === 0) return;
+		if (Date.now() > deadline) break;
+		await new Promise((r) => setTimeout(r, 25));
+	}
+	const open = await adminDb.$queryRaw`
+		SELECT pid, datname, xact_start, state FROM pg_stat_activity
+		WHERE backend_xid IS NOT NULL ORDER BY xact_start LIMIT 5`;
+	throw new Error(`The feed is held back by ${JSON.stringify(open)}`);
+}
+
 let address = 0;
 
 async function routes(): Promise<Backend> {
@@ -56,9 +82,7 @@ async function routes(): Promise<Backend> {
 		pageSize: 5,
 		vault: {
 			changes: async ({ cursor }) => {
-				// The feed holds a write back while any transaction on the server
-				// is open, and other test runs keep some open.
-				if (!held) await openTransactionsEnded();
+				if (!held) await feedCaughtUp(userId);
 				const from = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
 				return send<VaultChangesDto>(
 					`/vault/changes?limit=${backend.pageSize}${from}`,
