@@ -258,7 +258,13 @@ export function createSync(core: Core) {
 		}
 		if (vault?.head === id) return true;
 		for (const batch of [...log.batches.values()]) await log.forget(batch.id);
-		await log.setVault({ head: id, mark: 0, highest: 0 });
+		const { left } = vault ?? {};
+		await log.setVault({
+			head: id,
+			mark: 0,
+			highest: 0,
+			...(left && { left }),
+		});
 		return true;
 	}
 	async function markOther(isOther: boolean) {
@@ -437,6 +443,11 @@ export function createSync(core: Core) {
 		});
 		return syncing;
 	};
+	/** Starts one when none is running: looked at and begun in one go, so two that waited never run together. */
+	async function inTurn(begin: () => Promise<SyncResult>): Promise<SyncResult> {
+		while (syncing) await syncing.catch(() => undefined);
+		return begin();
+	}
 	/** Runs a change of what is held between two syncs, this opener's and any other's. */
 	async function between(work: () => Promise<void>): Promise<void> {
 		await persist(host, async () => {
@@ -464,12 +475,10 @@ export function createSync(core: Core) {
 		/** One runs at a time; everyone who asks meanwhile shares the one after it. */
 		sync(): Promise<SyncResult> {
 			if (!syncing && !next) return start();
-			next ??= (syncing ?? Promise.resolve())
-				.catch(() => undefined)
-				.then(() => {
-					next = null;
-					return start();
-				});
+			next ??= inTurn(() => {
+				next = null;
+				return start();
+			});
 			return next;
 		},
 		between,
@@ -502,9 +511,11 @@ export function createSync(core: Core) {
 				return isDone;
 			},
 			async raiseHead(): Promise<boolean> {
-				while (syncing) await syncing.catch(() => undefined);
-				const from = log.vault()?.highest ?? 0;
-				const { status } = await start(from);
+				let from = 0;
+				const { status } = await inTurn(() => {
+					from = log.vault()?.highest ?? 0;
+					return start(from);
+				});
 				return status === "ok" && (log.vault()?.highest ?? 0) > from;
 			},
 		},

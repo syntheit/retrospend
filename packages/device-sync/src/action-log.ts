@@ -298,7 +298,9 @@ export async function openActionLog(
 		 * number as an action does, so a write that got in first, by any opener,
 		 * keeps its rates, and one that comes after knows of the new ones.
 		 */
-		async useOther(rows: FullRow[]): Promise<"same" | "used" | "wait"> {
+		async useOther(given: FullRow[]): Promise<"same" | "used" | "wait"> {
+			// Whatever order the server gave them in.
+			const rows = [...given].sort((a, b) => (a.id < b.id ? -1 : 1));
 			if (rates && JSON.stringify(rates.rows) === JSON.stringify(rows))
 				return "same";
 			await catchUp();

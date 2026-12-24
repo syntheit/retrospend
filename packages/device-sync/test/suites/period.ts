@@ -164,6 +164,27 @@ export function periodSuite(newWorld: NewWorld) {
 		expect(await a.store.period.fits([low, high])).toBe(true);
 	});
 
+	it("a head is raised in turn with the syncs around it, never beside one", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		let running = 0;
+		let most = 0;
+		a.faults.changes = async (q) => {
+			most = Math.max(most, ++running);
+			const page = await w.vault.changes(q);
+			running--;
+			return page;
+		};
+		const [, , raised] = await Promise.all([
+			a.sync(),
+			a.sync(),
+			a.store.period.raiseHead(),
+			a.sync(),
+		]);
+		expect(raised).toBe(true);
+		expect(most).toBe(1);
+	});
+
 	it("a raised head makes a receipt already shown out of date, with or without anything to send", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
