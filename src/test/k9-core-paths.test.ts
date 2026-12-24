@@ -276,6 +276,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "The phone's one owner of the state: learns it from GET /me, keeps ON until turnedOff.",
 	},
+	"apps/mobile/src/protection/endProtection.ts": {
+		tags: ["protection-state"],
+		why: "Clears a kept ON after the person confirms, for a phone with no keys whose server has no key set; it reads no state.",
+	},
 	"apps/mobile/src/protection/key-holder.ts": {
 		tags: ["protection-state"],
 		why: "The phone's key holder asks /me/protection/keys and keys/open for the account's own key set; it reads no state.",

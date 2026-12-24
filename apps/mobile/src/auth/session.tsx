@@ -111,6 +111,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		() => (baseUrl && tokens ? createAuthApi(baseUrl, tokens) : null),
 		[baseUrl, tokens],
 	);
+	// Changing the server on the two-factor step drops this sign-in, and what its
+	// password opened with it.
+	useEffect(() => () => authApi?.takeUnlock()?.wipe(), [authApi]);
 	const profileCache = useMemo(
 		() => (baseUrl ? createReadCache(store, baseUrl) : null),
 		[baseUrl],
@@ -263,28 +266,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		async (step: SignInStep) => {
 			if (step.status !== "signedIn") return step;
 			const unlock = authApi?.takeUnlock() ?? null;
-			const me = await fetchMe();
-			if (!me.ok) {
+			try {
+				const me = await fetchMe();
+				if (!me.ok) {
+					await tokens?.clear();
+					return { status: "error", reason: "network" } as const;
+				}
+				await profileCache?.write(ME_CACHE.name, ME_CACHE.schema, me.me);
+				// Before the app opens, so a protected account never sees the unlock
+				// screen right after typing its password.
+				if (unlock && api && baseUrl)
+					await keySlot.openAtSignIn(
+						{ baseUrl, userId: me.me.id },
+						unlock,
+						api.protection,
+					);
+				setState({
+					status: "signedIn",
+					me: me.me,
+					offline: false,
+					offlineSince: null,
+				});
+				return step;
+			} finally {
 				unlock?.wipe();
-				await tokens?.clear();
-				return { status: "error", reason: "network" } as const;
 			}
-			await profileCache?.write(ME_CACHE.name, ME_CACHE.schema, me.me);
-			// Before the app opens, so a protected account never sees the unlock
-			// screen right after typing its password.
-			if (unlock && api && baseUrl)
-				await keySlot.openAtSignIn(
-					{ baseUrl, userId: me.me.id },
-					unlock,
-					api.protection,
-				);
-			setState({
-				status: "signedIn",
-				me: me.me,
-				offline: false,
-				offlineSince: null,
-			});
-			return step;
 		},
 		[fetchMe, profileCache, tokens, authApi, api, baseUrl],
 	);

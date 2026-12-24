@@ -117,11 +117,16 @@ async function boot(opts: { token: boolean; cached: boolean }) {
 	await act(async () => {
 		tree = create(createElement(SessionProvider, null, createElement(Probe)));
 	});
-	return () => {
-		// The saved server is read: the connection turns connected.
-		mockConnection = { status: "connected", baseUrl: BASE };
+	const again = () =>
 		tree.update(createElement(SessionProvider, null, createElement(Probe)));
-	};
+	return Object.assign(
+		() => {
+			// The saved server is read: the connection turns connected.
+			mockConnection = { status: "connected", baseUrl: BASE };
+			again();
+		},
+		{ again },
+	);
 }
 
 async function coldStart(opts: { token: boolean; cached: boolean }) {
@@ -338,7 +343,17 @@ describe("the account's keys", () => {
 	});
 
 	it("P08: go on a sign-out and on a reinstall even when the server lost their key set", async () => {
-		await start({ token: true, change: "set" });
+		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
+		mockKeys.mockRejectedValue(
+			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
+		);
+		const connect = await boot({ token: true, cached: false });
+		mockKeystore.set(KEYS_ITEM, storedKeys("u19", "set"));
+		await act(async () => {
+			connect();
+		});
+		await settle();
+		expect(held()).toBe(true);
 		await act(async () => {
 			await live.signOut();
 		});
@@ -402,6 +417,36 @@ describe("the account's keys", () => {
 		});
 		expect(wipe).toHaveBeenCalledTimes(1);
 		expect(mockOpenKeys).not.toHaveBeenCalled();
+	});
+
+	it("P08: wipes the derivation when the profile cannot be stored", async () => {
+		await start({ token: false });
+		const wipe = jest.fn();
+		mockUnlock = { wipe } as unknown as PasswordUnlock;
+		const full = jest
+			.spyOn(mockStore, "set")
+			.mockRejectedValue(new Error("full"));
+		await act(async () => {
+			await expect(live.signIn("ana@example.com", "typed")).rejects.toThrow(
+				"full",
+			);
+		});
+		full.mockRestore();
+		expect(wipe).toHaveBeenCalledTimes(1);
+	});
+
+	it("P08: wipes the derivation when the server is changed on the two-factor step", async () => {
+		const connect = await boot({ token: false, cached: false });
+		await act(async () => {
+			connect();
+		});
+		const wipe = jest.fn();
+		mockUnlock = { wipe } as unknown as PasswordUnlock;
+		await act(async () => {
+			mockConnection = { status: "none" };
+			connect.again();
+		});
+		expect(wipe).toHaveBeenCalledTimes(1);
 	});
 });
 

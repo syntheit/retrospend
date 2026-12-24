@@ -248,6 +248,23 @@ describe("P07: opening the keys with the password", () => {
 		expect(ph.items.size).toBe(0);
 	});
 
+	it("P47: a server with no key set for the account is told apart from any other failure", async () => {
+		const s = server();
+		const slot = phone().start();
+		await slot.keepOnly(h.idOf(ANA));
+		const codeOf = () =>
+			h
+				.keyHolderFor(ANA, slot)
+				.unlock(PASSWORD, s.api)
+				.catch((e: unknown) => (e as KeyFlowError).code);
+		s.at.gone = true;
+		expect(await codeOf()).toBe("notFound");
+		s.keys.mockRejectedValueOnce(refusal(404, "proxy_page"));
+		expect(await codeOf()).toBe("failed");
+		s.keys.mockRejectedValueOnce(new Error("Network request failed"));
+		expect(await codeOf()).toBe("unavailable");
+	});
+
 	it("a public key that does not match the private key is refused", async () => {
 		const ph = phone();
 		const s = server();

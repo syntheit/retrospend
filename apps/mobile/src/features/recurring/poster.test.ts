@@ -126,7 +126,10 @@ async function setup(options: Options = {}) {
 	}) as RetrospendClient;
 	// An account of its own: a protection answer is kept per account.
 	accounts += 1;
-	const outbox = createOutbox(createMemoryStore(), `scope${accounts}`);
+	const outbox = createOutbox(
+		createMemoryStore(),
+		`https://srv${accounts}.example|u1`,
+	);
 	const engine = engineFor(client, "u1", null, undefined, outbox);
 	await engine.pull();
 	return { client, outbox, engine, confirm, keys, me, serverInfo, fake };

@@ -39,9 +39,7 @@ import { paintFrames } from "@/auth/paint";
 import {
 	callWithTimeout,
 	type KeyedStore,
-	lookupPort,
 	openPort,
-	withTimeout,
 } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
 import { engineScope } from "@/data/engine-db/names";
@@ -327,9 +325,10 @@ export class KeySlot {
 				primitives: this.deps.primitives,
 				...openPort(api),
 				paint: this.deps.paint ?? paintFrames,
-				lookup: lookupPort({
-					route: "keys",
-					ask: () => withTimeout((o) => api.keys(undefined, o)),
+				// The server saying it has no key set is `notFound`, apart from any
+				// other failure: the unlock screen acts on it.
+				lookup: async () => ({
+					body: await callWithTimeout((o) => api.keys(undefined, o)),
 				}),
 				lookupRoute: "keys",
 			},
@@ -465,7 +464,7 @@ export interface KeyHolder {
 	status(): KeyStatus;
 	/** Reads the stored keys once; later calls answer from memory. */
 	load(): Promise<KeyStatus>;
-	/** One Argon2id run and one counted try. Throws KeyFlowError (`wrongPassword` among others) and keeps nothing. */
+	/** One Argon2id run and one counted try. Throws KeyFlowError (`wrongPassword`, and `notFound` when the server has no key set) and keeps nothing. */
 	unlock(password: string, api: KeysApi): Promise<void>;
 	/** Takes keys a flow opened (`openAccountKeys`) and owns them from then on. */
 	adopt(keys: AccountKeys): Promise<void>;

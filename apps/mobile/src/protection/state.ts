@@ -3,13 +3,17 @@
 // client ask here and nowhere else.
 //
 // The answer comes from GET /me (`protection`, sent to the app's own sessions).
-// ON is sticky: once the phone has seen it, no later answer takes it back, so a
-// server that starts saying OFF cannot make the phone send plain rows. It is
+// ON is sticky: once the phone has seen it, no later answer takes it back. The
+// phone does not yet hold back plain rows on the strength of it: a server that
+// starts saying OFF still gets the writes the app sends. That hold belongs in
+// the client factory (createAccountApi, auth/account-api.ts) and is not built;
+// until it is, only the unlock screen and the poster act on this answer. It is
 // kept in its own keystore item per account, which sign-out, an ended session,
 // an account switch and the key sweep all leave alone, because the outbox
 // outlives a session too. Only `turnedOff` clears it.
 import { isProtected } from "@retrospend/api-contract/protection-state";
 import { isSessionEnded } from "@/auth/errors";
+import { scopeIsOf } from "@/data/scope";
 import { sha256Hex } from "@/lib/origin-key";
 import { secureStore } from "@/lib/secure-store";
 import { serial } from "./serial";
@@ -22,6 +26,7 @@ export type Protection = "protected" | "unprotected" | "unknown";
 
 /** What of the profile says it. A server from before the field cannot turn protection on. */
 type Answer = { protection?: unknown };
+type Profile = Answer & { id: string };
 
 type Store = Pick<typeof secureStore, "getItemAsync" | "setItemAsync">;
 
@@ -114,18 +119,20 @@ export const protectionState = createProtectionState(secureStore);
 
 /**
  * Asks the server, and falls back to the last answer kept when none comes. A
- * session the server refuses is not a missing answer: nothing is known then.
+ * session the server refuses is not a missing answer: nothing is known then, and
+ * nothing is learned from the profile of another account (someone signed in as
+ * another person while this was asked).
  */
 export async function askProtection(
 	scope: string,
-	readMe: () => Promise<Answer>,
+	readMe: () => Promise<Profile>,
 	state: ProtectionState = protectionState,
 ): Promise<Protection> {
-	let me: Answer;
+	let me: Profile;
 	try {
 		me = await readMe();
 	} catch (error) {
 		return isSessionEnded(error) ? "unknown" : state.load(scope);
 	}
-	return state.learn(scope, me);
+	return scopeIsOf(scope, me.id) ? state.learn(scope, me) : "unknown";
 }
