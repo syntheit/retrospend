@@ -2,7 +2,9 @@ import type { PasswordUnlock } from "@retrospend/crypto/client";
 import { createElement } from "react";
 import { createReadCache } from "@/data/cache";
 import { engineScope } from "@/data/engine-db/names";
+import { accountScope } from "@/data/scope";
 import { createMemoryStore } from "@/data/store";
+import { protectionRun } from "@/features/settings/protection/run";
 import { pushScope } from "@/push/enabled";
 import { SessionProvider, type SessionState, useSession } from "./session";
 import { tokenKey } from "./token-store";
@@ -456,6 +458,71 @@ describe("the account's keys", () => {
 
 // The device engine keeps files on the phone for the account it runs for; the
 // sweep leaves only the signed-in account's (data/engine-db/sweep.ts).
+describe("a turn-on or turn-off under way", () => {
+	const settle = () => act(async () => {});
+	const scopeOf = (id: string) => accountScope(BASE, id);
+	/** Turning on for the signed-in account; it ends only when it is aborted. */
+	async function running(): Promise<AbortSignal> {
+		let signal: AbortSignal | undefined;
+		const turnOn = (_: unknown, s: AbortSignal) => {
+			signal = s;
+			return new Promise(() => undefined);
+		};
+		await act(async () => {
+			expect(protectionRun.show(scopeOf("u1"), "on")).toBe(true);
+			void protectionRun.confirm(
+				protectionRun.get(scopeOf("u1")) as never,
+				{ lifecycle: { turnOn } as never, readBack: async () => "unknown" },
+				async () => true,
+			);
+		});
+		expect(protectionRun.get(scopeOf("u1"))?.phase).toBe("running");
+		return signal as AbortSignal;
+	}
+	beforeEach(() => {
+		mockUnlock = null;
+		mockMe = async () => me;
+		mockKeys.mockReset().mockResolvedValue({ createdAt: MADE });
+	});
+
+	it("is aborted and forgotten on a sign-out, before anything is waited for", async () => {
+		await coldStart({ token: true, cached: true });
+		const signal = await running();
+		await act(async () => {
+			const out = live.signOut();
+			expect(signal.aborted).toBe(true);
+			await out;
+		});
+		expect(protectionRun.get(scopeOf("u1"))).toBeNull();
+		expect(protectionRun.show(scopeOf("u1"), "off")).toBe(false);
+	});
+
+	it("is aborted and forgotten when the server ends the session", async () => {
+		let reject: (e: unknown) => void = () => {};
+		mockMe = () => new Promise((_, r) => (reject = r));
+		await coldStart({ token: true, cached: true });
+		const signal = await running();
+		await act(async () => reject({ status: 401 }));
+		await settle();
+		expect(signal.aborted).toBe(true);
+		expect(protectionRun.get(scopeOf("u1"))).toBeNull();
+	});
+
+	it("is not the next account's", async () => {
+		await coldStart({ token: true, cached: true });
+		await running();
+		await act(async () => live.signOut());
+		mockMe = async () => ({ ...me, id: "u2" });
+		await act(async () => {
+			await live.signIn("b@example.test", "pw");
+		});
+		expect(live.state).toMatchObject({ status: "signedIn", me: { id: "u2" } });
+		expect(protectionRun.get(scopeOf("u2"))).toBeNull();
+		expect(protectionRun.get(scopeOf("u1"))).toBeNull();
+		expect(protectionRun.show(scopeOf("u2"), "on")).toBe(true);
+	});
+});
+
 describe("the device engine's files", () => {
 	const mine = engineScope(BASE, "u1");
 

@@ -7,17 +7,18 @@
 		"makeNewKey": "Créer une nouvelle clé",
 		"verifyEmailFirst": "Vérifie d’abord ton e-mail",
 		"loadFailed": "Impossible de charger",
-		"retry": "Réessayer"
+		"retry": "Réessayer",
+		"on": "Activée"
 	},
 	"enable": {
 		"back": "Retour",
 		"making": "Création de tes clés",
 		"what": {
 			"title": "Activer la protection avancée",
-			"body": "Tes dépenses, budgets et ton patrimoine sont scellés par une clé que seuls tes appareils détiennent.",
+			"body": "Tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet sont scellés par une clé que seuls tes appareils détiennent.",
 			"continue": "Continuer",
-			"shared": "Les dépenses et projets partagés restent visibles pour le serveur et les personnes concernées.",
-			"backups": "Les montants des anciennes sauvegardes sont conservés 30 jours.",
+			"shared": "Les projets, même ceux où il n'y a que toi, et les dépenses partagées restent visibles pour le serveur et les personnes concernées.",
+			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
 			"features": "Certaines fonctions sont désactivées.",
 			"seeWhich": "Voir lesquelles",
 			"unchanged": "Tes données, tes chiffres et ta connexion.",
@@ -38,11 +39,11 @@
 			"body": "Saisis ton mot de passe.",
 			"continue": "Enregistrer les clés"
 		},
-		"notice": "Tes clés sont prêtes. Tes données sont scellées quand la protection avancée est activée."
+		"notice": "Tes clés sont prêtes. L'activation scelle tes données hors projets et dépenses partagées."
 	},
 	"recoveryKey": {
 		"saveTitle": "Enregistre ta clé de récupération",
-		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données, nous non plus.",
+		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données scellées, nous non plus.",
 		"copy": "Copier",
 		"copied": "Copié",
 		"download": "Télécharger",
@@ -144,5 +145,94 @@
 		"body": "Ouvre Retrospend sur ton téléphone pour les voir.",
 		"action": "Réglages de sécurité",
 		"locked": "Indisponible tant que la protection avancée est activée."
+	},
+	"turnOn": {
+		"title": "Avant de l'activer",
+		"deleted": "À la fin, la copie lisible du serveur est supprimée, sauf pour les projets et les dépenses partagées.",
+		"web": "L'application web affiche seulement un avis.",
+		"key": "Sans ton mot de passe, la clé de récupération est le seul moyen de revenir.",
+		"confirm": "Activer",
+		"running": "Protection de tes données",
+		"done": "La protection avancée est activée"
+	},
+	"turnOff": {
+		"title": "Désactiver la protection avancée",
+		"readable": "Le serveur conserve de nouveau sous forme lisible tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet.",
+		"keptData": "Tes données, chiffres et projets partagés.",
+		"keptSignIn": "Ton mot de passe, ta clé de récupération et la double authentification.",
+		"confirm": "Désactiver",
+		"running": "Désactivation de la protection",
+		"done": "La protection avancée est désactivée"
+	},
+	"run": {
+		"reading": "Lecture de tes données",
+		"sealing": "Scellement des données",
+		"unsealing": "Ouverture des données",
+		"verifying": "Vérification de tes chiffres",
+		"switchingOn": "Activation",
+		"switchingOff": "Désactivation",
+		"count": "{done} sur {total}",
+		"keepOpen": "Garde Retrospend ouvert jusqu'à la fin.",
+		"stop": "Arrêter",
+		"stopping": "Arrêt en cours",
+		"now": "En cours",
+		"stopped": "Arrêté.",
+		"protected": "La protection est activée.",
+		"unprotected": "La protection est désactivée.",
+		"unknown": "Nous n'avons pas pu confirmer si la protection est activée."
+	},
+	"reason": {
+		"unsent_changes": "Certaines modifications n'ont pas encore atteint le serveur.",
+		"offline": "Tu es hors ligne.",
+		"changed": "Tes données ont changé pendant l'opération.",
+		"figures_differ": "Tes chiffres ne correspondaient pas.",
+		"no_recovery_key": "Enregistre d'abord une clé de récupération.",
+		"app_update": "Mets Retrospend à jour pour continuer.",
+		"failed": "Impossible de terminer.",
+		"password": "Saisis ton mot de passe actuel pour continuer.",
+		"shared_budget": "Un budget que tu partages avec quelqu'un ne peut pas encore être protégé."
+	},
+	"resume": {
+		"on": "Terminer l'activation de la protection avancée ?",
+		"off": "Terminer la désactivation de la protection avancée ?",
+		"continue": "Continuer",
+		"later": "Pas maintenant"
+	},
+	"page": {
+		"recoveryKey": "Clé de récupération",
+		"lastSync": "Dernière synchronisation",
+		"never": "Pas encore",
+		"syncing": "Synchronisation",
+		"offline": "Hors ligne",
+		"locked": "Verrouillé",
+		"issues": "Problèmes de synchronisation",
+		"export": "Exporter tes données",
+		"exportFailed": "Impossible d'exporter.",
+		"exportTitle": "Exporter une copie lisible ?",
+		"exportBody": "Toute personne qui a le fichier peut le lire.",
+		"exportConfirm": "Exporter"
+	},
+	"locked": {
+		"reason": "Indisponible avec la protection",
+		"title": "Indisponible sous protection",
+		"import": "Import CSV et IA",
+		"exports": "Exports de projets et de personnes",
+		"webhooks": "Webhooks",
+		"categories": "Tes catégories dans les totaux des projets",
+		"categoriesValue": "Comptées comme Sans catégorie"
+	},
+	"issues": {
+		"change": "Une modification",
+		"record": "Un enregistrement",
+		"refused": "Les données plus récentes ont refusé cette modification.",
+		"overwritten": "Deux téléphones ont modifié ceci et la dernière modification est restée.",
+		"unreadable": "Ce téléphone ne peut pas lire cet enregistrement.",
+		"altered": "Cet enregistrement a été modifié hors de tes appareils.",
+		"older": "Le serveur a envoyé une ancienne version de cet enregistrement.",
+		"forked": "Le serveur a une copie différente de cet enregistrement.",
+		"missing": "Le serveur n'a plus cet enregistrement.",
+		"withheld": "Le serveur retient un enregistrement ou en a envoyé une ancienne copie.",
+		"dropped": "Le serveur a perdu un envoi qu'il disait avoir enregistré, mais ce téléphone l'a encore.",
+		"upload": "Un envoi"
 	}
 }

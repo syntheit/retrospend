@@ -7,17 +7,18 @@
 		"makeNewKey": "Make new key",
 		"verifyEmailFirst": "Verify your email first",
 		"loadFailed": "Couldn't load",
-		"retry": "Try again"
+		"retry": "Try again",
+		"on": "On"
 	},
 	"enable": {
 		"back": "Back",
 		"making": "Making your keys",
 		"what": {
 			"title": "Turn on Advanced protection",
-			"body": "Your expenses, budgets and Wealth are sealed with a key only your devices hold.",
+			"body": "Your budgets, Wealth and expenses that are not shared or in a project are sealed with a key only your devices hold.",
 			"continue": "Continue",
-			"shared": "Shared expenses and projects stay visible to the server and the people in them.",
-			"backups": "Amounts in older backups stay for 30 days.",
+			"shared": "Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
+			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
 			"features": "Some features turn off.",
 			"seeWhich": "See which",
 			"unchanged": "Your data, figures and sign-in.",
@@ -38,11 +39,11 @@
 			"body": "Enter your password.",
 			"continue": "Save keys"
 		},
-		"notice": "Your keys are ready. Your data is sealed when Advanced protection turns on."
+		"notice": "Your keys are ready. Turning on seals your data outside projects and shared expenses."
 	},
 	"recoveryKey": {
 		"saveTitle": "Save your recovery key",
-		"saveBody": "Without this key or your password, nobody can open your data, including us.",
+		"saveBody": "Without this key or your password, nobody can open your sealed data, including us.",
 		"copy": "Copy",
 		"copied": "Copied",
 		"download": "Download",
@@ -144,5 +145,94 @@
 		"body": "Open Retrospend on your phone to see it.",
 		"action": "Security settings",
 		"locked": "Not available while Advanced protection is on."
+	},
+	"turnOn": {
+		"title": "Before you turn it on",
+		"deleted": "At the end, the server's readable copy is deleted, except for projects and shared expenses.",
+		"web": "The web app shows only a notice.",
+		"key": "Without your password, your recovery key is the only way back.",
+		"confirm": "Turn on",
+		"running": "Protecting your data",
+		"done": "Advanced protection is on"
+	},
+	"turnOff": {
+		"title": "Turn off Advanced protection",
+		"readable": "Your budgets, Wealth and expenses that are not shared or in a project are stored readable by the server again.",
+		"keptData": "Your data, figures and shared projects.",
+		"keptSignIn": "Your password, recovery key and two-factor.",
+		"confirm": "Turn off",
+		"running": "Turning off protection",
+		"done": "Advanced protection is off"
+	},
+	"run": {
+		"reading": "Reading your data",
+		"sealing": "Sealing records",
+		"unsealing": "Unsealing records",
+		"verifying": "Checking your figures",
+		"switchingOn": "Switching on",
+		"switchingOff": "Switching off",
+		"count": "{done} of {total}",
+		"keepOpen": "Keep Retrospend open until this finishes.",
+		"stop": "Stop",
+		"stopping": "Stopping",
+		"now": "In progress",
+		"stopped": "Stopped.",
+		"protected": "Protection is on.",
+		"unprotected": "Protection is off.",
+		"unknown": "We couldn't confirm whether protection is on."
+	},
+	"reason": {
+		"unsent_changes": "Some changes have not reached the server yet.",
+		"offline": "You're offline.",
+		"changed": "Your data changed while this ran.",
+		"figures_differ": "Your figures did not match.",
+		"no_recovery_key": "Save a recovery key first.",
+		"app_update": "Update Retrospend to continue.",
+		"failed": "Couldn't finish.",
+		"password": "Enter your current password to continue.",
+		"shared_budget": "A budget you share with someone can't be protected yet."
+	},
+	"resume": {
+		"on": "Finish turning on Advanced protection?",
+		"off": "Finish turning off Advanced protection?",
+		"continue": "Continue",
+		"later": "Not now"
+	},
+	"page": {
+		"recoveryKey": "Recovery key",
+		"lastSync": "Last sync",
+		"never": "Not yet",
+		"syncing": "Syncing",
+		"offline": "Offline",
+		"locked": "Locked",
+		"issues": "Sync issues",
+		"export": "Export your data",
+		"exportFailed": "Couldn't export.",
+		"exportTitle": "Export a readable copy?",
+		"exportBody": "Anyone who has the file can read it.",
+		"exportConfirm": "Export"
+	},
+	"locked": {
+		"reason": "Off while protected",
+		"title": "Not available while protected",
+		"import": "CSV and AI import",
+		"exports": "Project and person exports",
+		"webhooks": "Webhooks",
+		"categories": "Your categories in project totals",
+		"categoriesValue": "Counted as No category"
+	},
+	"issues": {
+		"change": "A change",
+		"record": "A record",
+		"refused": "The newer data refused this change.",
+		"overwritten": "Two phones changed this, and the later change stayed.",
+		"unreadable": "This phone can't read this record.",
+		"altered": "This record was changed outside your devices.",
+		"older": "The server sent an older version of this record.",
+		"forked": "The server has a different copy of this record.",
+		"missing": "The server no longer has this record.",
+		"withheld": "The server is holding back a record, or sent an old copy of one.",
+		"dropped": "The server lost an upload it said it saved, but this phone still has it.",
+		"upload": "An upload"
 	}
 }

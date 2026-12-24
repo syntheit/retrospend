@@ -7,17 +7,18 @@
 		"makeNewKey": "Neuen Schlüssel erstellen",
 		"verifyEmailFirst": "Bestätige zuerst deine E-Mail-Adresse",
 		"loadFailed": "Konnte nicht geladen werden",
-		"retry": "Erneut versuchen"
+		"retry": "Erneut versuchen",
+		"on": "Ein"
 	},
 	"enable": {
 		"back": "Zurück",
 		"making": "Deine Schlüssel werden erstellt",
 		"what": {
 			"title": "Erweiterten Schutz einschalten",
-			"body": "Deine Ausgaben, Budgets und dein Vermögen werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
+			"body": "Deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
 			"continue": "Weiter",
-			"shared": "Gemeinsame Ausgaben und Projekte bleiben für den Server und die Beteiligten sichtbar.",
-			"backups": "Beträge in älteren Backups bleiben 30 Tage erhalten.",
+			"shared": "Projekte, auch solche nur mit dir, und geteilte Ausgaben bleiben für den Server und die Beteiligten sichtbar.",
+			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
 			"features": "Einige Funktionen werden ausgeschaltet.",
 			"seeWhich": "Welche das sind",
 			"unchanged": "Deine Daten, Zahlen und die Anmeldung.",
@@ -38,11 +39,11 @@
 			"body": "Gib dein Passwort ein.",
 			"continue": "Schlüssel speichern"
 		},
-		"notice": "Deine Schlüssel sind bereit. Deine Daten werden versiegelt, sobald der erweiterte Schutz eingeschaltet ist."
+		"notice": "Deine Schlüssel sind bereit. Beim Einschalten werden deine Daten außerhalb von Projekten und geteilten Ausgaben versiegelt."
 	},
 	"recoveryKey": {
 		"saveTitle": "Wiederherstellungsschlüssel speichern",
-		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine Daten öffnen, auch wir nicht.",
+		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine versiegelten Daten öffnen, auch wir nicht.",
 		"copy": "Kopieren",
 		"copied": "Kopiert",
 		"download": "Herunterladen",
@@ -144,5 +145,94 @@
 		"body": "Öffne Retrospend auf deinem Telefon, um sie zu sehen.",
 		"action": "Sicherheitseinstellungen",
 		"locked": "Nicht verfügbar, solange der erweiterte Schutz an ist."
+	},
+	"turnOn": {
+		"title": "Bevor du ihn einschaltest",
+		"deleted": "Am Ende wird die lesbare Kopie auf dem Server gelöscht, außer bei Projekten und geteilten Ausgaben.",
+		"web": "Die Web-App zeigt nur einen Hinweis.",
+		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
+		"confirm": "Einschalten",
+		"running": "Deine Daten werden geschützt",
+		"done": "Der erweiterte Schutz ist eingeschaltet"
+	},
+	"turnOff": {
+		"title": "Erweiterten Schutz ausschalten",
+		"readable": "Der Server speichert deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, wieder lesbar.",
+		"keptData": "Deine Daten, Zahlen und geteilten Projekte.",
+		"keptSignIn": "Dein Passwort, dein Wiederherstellungsschlüssel und die Zwei-Faktor-Anmeldung.",
+		"confirm": "Ausschalten",
+		"running": "Der Schutz wird ausgeschaltet",
+		"done": "Der erweiterte Schutz ist ausgeschaltet"
+	},
+	"run": {
+		"reading": "Deine Daten werden gelesen",
+		"sealing": "Einträge werden versiegelt",
+		"unsealing": "Einträge werden entsiegelt",
+		"verifying": "Deine Zahlen werden geprüft",
+		"switchingOn": "Wird eingeschaltet",
+		"switchingOff": "Wird ausgeschaltet",
+		"count": "{done} von {total}",
+		"keepOpen": "Lass Retrospend geöffnet, bis alles fertig ist.",
+		"stop": "Anhalten",
+		"stopping": "Wird angehalten",
+		"now": "Läuft",
+		"stopped": "Angehalten.",
+		"protected": "Der Schutz ist an.",
+		"unprotected": "Der Schutz ist aus.",
+		"unknown": "Wir konnten nicht bestätigen, ob der Schutz an ist."
+	},
+	"reason": {
+		"unsent_changes": "Einige Änderungen sind noch nicht beim Server angekommen.",
+		"offline": "Du bist offline.",
+		"changed": "Deine Daten haben sich währenddessen geändert.",
+		"figures_differ": "Deine Zahlen stimmten nicht überein.",
+		"no_recovery_key": "Speichere zuerst einen Wiederherstellungsschlüssel.",
+		"app_update": "Aktualisiere Retrospend, um fortzufahren.",
+		"failed": "Konnte nicht abgeschlossen werden.",
+		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
+		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden."
+	},
+	"resume": {
+		"on": "Einschalten des erweiterten Schutzes abschließen?",
+		"off": "Ausschalten des erweiterten Schutzes abschließen?",
+		"continue": "Fortfahren",
+		"later": "Nicht jetzt"
+	},
+	"page": {
+		"recoveryKey": "Wiederherstellungsschlüssel",
+		"lastSync": "Letzte Synchronisierung",
+		"never": "Noch nicht",
+		"syncing": "Wird synchronisiert",
+		"offline": "Offline",
+		"locked": "Gesperrt",
+		"issues": "Synchronisierungsprobleme",
+		"export": "Daten exportieren",
+		"exportFailed": "Export fehlgeschlagen.",
+		"exportTitle": "Lesbare Kopie exportieren?",
+		"exportBody": "Wer die Datei hat, kann sie lesen.",
+		"exportConfirm": "Exportieren"
+	},
+	"locked": {
+		"reason": "Aus, solange der Schutz an ist",
+		"title": "Mit Schutz nicht verfügbar",
+		"import": "CSV- und KI-Import",
+		"exports": "Projekt- und Personenexporte",
+		"webhooks": "Webhooks",
+		"categories": "Deine Kategorien in Projektsummen",
+		"categoriesValue": "Als Keine Kategorie gezählt"
+	},
+	"issues": {
+		"change": "Eine Änderung",
+		"record": "Ein Eintrag",
+		"refused": "Die neueren Daten haben diese Änderung abgelehnt.",
+		"overwritten": "Zwei Telefone haben dies geändert, die spätere Änderung blieb.",
+		"unreadable": "Dieses Telefon kann den Eintrag nicht lesen.",
+		"altered": "Dieser Eintrag wurde außerhalb deiner Geräte geändert.",
+		"older": "Der Server hat eine ältere Version dieses Eintrags gesendet.",
+		"forked": "Der Server hat eine andere Kopie dieses Eintrags.",
+		"missing": "Der Server hat diesen Eintrag nicht mehr.",
+		"withheld": "Der Server hält einen Eintrag zurück oder hat eine alte Kopie gesendet.",
+		"dropped": "Der Server hat einen Upload verloren, den er als gespeichert gemeldet hatte, aber dieses Telefon hat ihn noch.",
+		"upload": "Ein Upload"
 	}
 }

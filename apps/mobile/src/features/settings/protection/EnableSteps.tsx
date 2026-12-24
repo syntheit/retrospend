@@ -2,6 +2,7 @@ import {
 	passwordMeetsRules,
 	TWO_FACTOR_CODE_LENGTH,
 } from "@retrospend/api-contract";
+import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useTheme } from "@/theme";
@@ -13,19 +14,25 @@ import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { FieldError, TextField } from "@/ui/TextField";
 import { PasswordRules } from "../security/PasswordRules";
+import { LockedList } from "./LockedList";
 
 /** Shown under a step's fields when something went wrong; read out at once. */
 export function StepError({ text }: { text: string | null }) {
 	return text ? (
-		<Text accessibilityLiveRegion="polite" accessibilityRole="alert" tone="danger">
+		<Text
+			accessibilityLiveRegion="polite"
+			accessibilityRole="alert"
+			tone="danger"
+		>
 			{text}
 		</Text>
 	) : null;
 }
 
 /** E1: what turning protection on changes and what it leaves alone. */
-export function WhatStep({ onSeeWhich }: { onSeeWhich?: () => void }) {
+export function WhatStep() {
 	const t = useTranslations("protection.enable.what");
+	const [listed, setListed] = useState(false);
 	const { space } = useTheme();
 	const line = (key: string, text: string) => ({
 		key,
@@ -44,11 +51,13 @@ export function WhatStep({ onSeeWhich }: { onSeeWhich?: () => void }) {
 				holds={[line("unchanged", t("unchanged"))]}
 				status="ready"
 			/>
-			{onSeeWhich ? (
+			{listed ? (
+				<LockedList />
+			) : (
 				<View style={{ alignItems: "flex-start" }}>
-					<TextAction label={t("seeWhich")} onPress={onSeeWhich} />
+					<TextAction label={t("seeWhich")} onPress={() => setListed(true)} />
 				</View>
-			) : null}
+			)}
 		</View>
 	);
 }

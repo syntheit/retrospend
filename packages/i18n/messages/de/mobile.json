@@ -2474,7 +2474,8 @@
 					"mcp": "MCP-Client",
 					"device": "Freigegebenes Gerät"
 				}
-			}
+			},
+			"protection": "Erweiterter Schutz"
 		},
 		"data": {
 			"title": "Daten",

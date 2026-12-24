@@ -12,6 +12,7 @@ export function EnableFooter({
 	final,
 	busy,
 	ready,
+	continues,
 	go,
 	onClose,
 	onBackToPassword,
@@ -25,6 +26,8 @@ export function EnableFooter({
 	final: boolean;
 	busy: boolean;
 	ready: boolean;
+	/** Sealing comes next, so the last button says so. */
+	continues: boolean;
 	go: (to: EnableStep) => void;
 	onClose: () => void;
 	onBackToPassword: () => void;
@@ -98,6 +101,9 @@ export function EnableFooter({
 				</>
 			);
 		case "done":
-			return primary(tc("done"), onFinish);
+			return primary(
+				continues ? t("enable.what.continue") : tc("done"),
+				onFinish,
+			);
 	}
 }

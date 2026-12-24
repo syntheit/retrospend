@@ -2474,7 +2474,8 @@
 					"mcp": "MCP client",
 					"device": "Approved device"
 				}
-			}
+			},
+			"protection": "Advanced protection"
 		},
 		"data": {
 			"title": "Data",

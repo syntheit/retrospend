@@ -173,3 +173,6 @@ export function useSheetFill(): SheetFill {
 	);
 	return { minHeight: room, maxHeight: room };
 }
+
+/** How long a dismissed sheet takes to leave before the next one can show. */
+export const SHEET_LEAVES_MS = 450;

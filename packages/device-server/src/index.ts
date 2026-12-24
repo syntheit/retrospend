@@ -85,6 +85,10 @@ export class SealedFieldError extends Error {
 	}
 }
 
+/** Whether a protected account's phone refuses a call to this route, as it refuses one the contract does not have. */
+export const isLocked = (path: readonly string[]): boolean =>
+	(routes.get(path.join("."))?.place ?? "locked") === "locked";
+
 /** The server's own answer to a route a protected account may not call (a test holds the two equal). */
 export function protectedAccountError() {
 	const status = PROBLEM_STATUS.protected_account;

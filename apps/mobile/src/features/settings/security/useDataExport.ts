@@ -7,6 +7,8 @@ import { useSession } from "@/auth/session";
 import { createTokenStore } from "@/auth/token-store";
 import { newClientId } from "@/data/ids";
 import { dayKey } from "@/lib/days";
+import { useLockedReason } from "@/protection/locked";
+import { useToast } from "@/ui/Toast";
 import { webUrl } from "../webPages";
 import { exportFile, removeFile, shareThenDelete } from "./exportFiles";
 import {
@@ -39,6 +41,8 @@ export function useDataExport() {
 	const { api } = useSession();
 	const { connection } = useServerConnection();
 	const [busy, setBusy] = useState<string | null>(null);
+	const locked = useLockedReason("exports.request");
+	const toast = useToast();
 
 	async function share(file: File, mimeType: string, UTI: string) {
 		await shareThenDelete(file, async (f) => {
@@ -94,9 +98,14 @@ export function useDataExport() {
 		await share(file, mimeOf("csv"), utiOf("csv"));
 	}
 
-	/** Resolves true once the share sheet opened, false when it failed. */
+	/** Resolves false when it failed; true once the share sheet opened or the reason it is locked was said. */
 	async function run(what: DataKind | ExportRequest): Promise<boolean> {
 		if (busy || connection.status !== "connected") return false;
+		// The open accounts are read on the phone; every other file is the server's.
+		if (locked && what !== "wealth") {
+			toast.show({ message: locked });
+			return true;
+		}
 		const kind = typeof what === "string" ? what : what.kind;
 		setBusy(kind);
 		try {
@@ -114,5 +123,5 @@ export function useDataExport() {
 		}
 	}
 
-	return { busy, run };
+	return { busy, locked, run };
 }

@@ -1,16 +1,21 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { phoneEnableCallbacks } from "@/auth/enable";
-import { phoneNewKeyCallbacks } from "@/auth/new-key";
 import { useSession } from "@/auth/session";
 import { getPrimitives } from "@/crypto/native";
+import { useOpenSettingsRoute } from "@/layout/settingsPath";
 import { secureStore } from "@/lib/secure-store";
 import { keyHolderFor } from "@/protection/key-holder";
+import { useLifecycle } from "@/protection/lifecycle-context";
+import { useProtected } from "@/protection/useProtected";
 import { ListRow, NavEnd } from "@/ui/List";
 import { Skeleton } from "@/ui/Skeleton";
+import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import { TextAction } from "@/ui/TextAction";
 import { EnableSheet } from "./EnableSheet";
-import { NewKeySheet } from "./NewKeySheet";
+import { protectionRun } from "./run";
+import { useNewKey } from "./useNewKey";
+import { useProtectionRun } from "./useProtectionRun";
 import { useProtectionStatus } from "./useProtectionStatus";
 
 /**
@@ -19,7 +24,8 @@ import { useProtectionStatus } from "./useProtectionStatus";
  * server says it offers protection (a flag that has not loaded, or is off,
  * shows nothing), so the row fails closed. Then: loading, could not load with
  * Try again, off (Turn on, or the reason it cannot be turned on yet) or keys
- * ready. The row reads again whenever the sheet closes.
+ * ready, which opens the protection page: turning on is a button there. The
+ * row reads again whenever the sheet closes or hands over to the page.
  */
 export function useProtectionRow() {
 	const t = useTranslations("protection");
@@ -27,7 +33,11 @@ export function useProtectionRow() {
 	const me = state.status === "signedIn" ? state.me : null;
 	const { status, reload } = useProtectionStatus(me ? api : null);
 	const [open, setOpen] = useState(false);
-	const [newKeyOpen, setNewKeyOpen] = useState(false);
+	const newKey = useNewKey();
+	const lifecycle = useLifecycle();
+	const protectedNow = useProtected();
+	const openRoute = useOpenSettingsRoute();
+	const { scope, doubt } = useProtectionRun();
 	// Read when signing in again is needed: the session value changes on every state change.
 	const session = useRef({ signIn, verifyCode });
 	session.current = { signIn, verifyCode };
@@ -51,24 +61,38 @@ export function useProtectionRow() {
 				: null,
 		[api, baseUrl, meId, email],
 	);
-	// One set of callbacks for the sheet's life, like the enable sheet's.
-	const newKeyCallbacks = useMemo(
-		() =>
-			api && baseUrl && meId
-				? phoneNewKeyCallbacks(
-						{
-							api: api.protection,
-							userId: meId,
-							adopt: keyHolderFor({ baseUrl, userId: meId }).adopt,
-						},
-						{ primitives: getPrimitives },
-					)
-				: null,
-		[api, baseUrl, meId],
-	);
+	const title = t("row.title");
+	// Neither On nor Off while nobody knows: the page asks the server again.
+	if (me && lifecycle && doubt)
+		return {
+			row: (
+				<ListRow
+					end={<NavEnd />}
+					onPress={() => openRoute("protection")}
+					title={title}
+				/>
+			),
+			sheet: null,
+		};
+	// Known on the phone, so it shows with no server.
+	if (me && lifecycle && protectedNow)
+		return {
+			row: (
+				<ListRow
+					end={<NavEnd value={t("row.on")} />}
+					onPress={() => openRoute("protection")}
+					title={title}
+				/>
+			),
+			sheet: null,
+		};
 	if (!me || status === "hidden") return { row: null, sheet: null };
 
-	const title = t("row.title");
+	/** To the protection page, with the screen that says what turning on does. */
+	const turnOn = () => {
+		// Refused when the account changed while the last sheet left.
+		if (protectionRun.show(scope, "on")) openRoute("protection");
+	};
 	const verified = me.emailVerified;
 	const row =
 		status === "loading" ? (
@@ -81,14 +105,18 @@ export function useProtectionRow() {
 				sub={t("row.loadFailed")}
 				title={title}
 			/>
+		) : status === "keyed" && lifecycle ? (
+			<ListRow
+				end={<NavEnd value={t("row.off")} />}
+				onPress={() => openRoute("protection")}
+				sub={t("row.keysReady")}
+				title={title}
+			/>
 		) : status === "keyed" ? (
 			<ListRow
 				end={
-					newKeyCallbacks ? (
-						<TextAction
-							label={t("row.makeNewKey")}
-							onPress={() => setNewKeyOpen(true)}
-						/>
+					newKey.open ? (
+						<TextAction label={t("row.makeNewKey")} onPress={newKey.open} />
 					) : undefined
 				}
 				sub={t("row.keysReady")}
@@ -118,20 +146,23 @@ export function useProtectionRow() {
 						setOpen(false);
 						void reload();
 					}}
+					onContinue={
+						lifecycle
+							? () => {
+									setOpen(false);
+									// The account has keys now.
+									void reload();
+									// The next sheet waits for this one to leave.
+									setTimeout(turnOn, SHEET_LEAVES_MS);
+								}
+							: undefined
+					}
 					save={callbacks.save}
 					twoFactor={me.twoFactorEnabled}
 					visible={open}
 				/>
 			) : null}
-			{newKeyCallbacks ? (
-				<NewKeySheet
-					account={me.email}
-					makeKey={newKeyCallbacks.makeKey}
-					onClose={() => setNewKeyOpen(false)}
-					save={newKeyCallbacks.save}
-					visible={newKeyOpen}
-				/>
-			) : null}
+			{newKey.sheet}
 		</>
 	);
 	return { row, sheet };

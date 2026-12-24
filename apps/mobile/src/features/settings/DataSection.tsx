@@ -6,6 +6,7 @@ import { LoadingIndicator } from "@/ui/LoadingIndicator";
 import { Text } from "@/ui/Text";
 import { useToast } from "@/ui/Toast";
 import { Block, SettingsPage } from "./parts";
+import { useProtectedExport } from "./protection/useProtectedExport";
 import { type DataKind, useDataExport } from "./security/useDataExport";
 
 const DATA_KINDS: DataKind[] = ["data", "expenses", "wealth"];
@@ -16,6 +17,8 @@ export function DataSection() {
 	const toast = useToast();
 	const { space } = useTheme();
 	const exporter = useDataExport();
+	const own = useProtectedExport();
+	const tp = useTranslations("protection.page");
 
 	async function runExport(kind: DataKind) {
 		const ok = await exporter.run(kind);
@@ -26,6 +29,13 @@ export function DataSection() {
 		<SettingsPage>
 			<Block>
 				<ListGroup>
+					{own ? (
+						<ListRow
+							end={own.busy ? <LoadingIndicator size={space[6]} /> : undefined}
+							onPress={own.busy ? undefined : own.run}
+							title={tp("export")}
+						/>
+					) : null}
 					{DATA_KINDS.map((kind) => (
 						<ListRow
 							end={
@@ -41,7 +51,11 @@ export function DataSection() {
 										<Text tone="fg2">{t("preparing")}</Text>
 									</View>
 								) : (
-									<Text tone="fg2">{t(`formats.${kind}`)}</Text>
+									<Text tone="fg2">
+										{exporter.locked && kind !== "wealth"
+											? exporter.locked
+											: t(`formats.${kind}`)}
+									</Text>
 								)
 							}
 							key={kind}

@@ -27,6 +27,8 @@ import { accountScope } from "@/data/scope";
 import { createSqliteStore } from "@/data/sqlite-store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
+import { protectionRun } from "@/features/settings/protection/run";
+import { useRunOwner } from "@/features/settings/protection/useRunOwner";
 import { sweepExports } from "@/features/settings/security/exportFiles";
 import { appBuild } from "@/lib/appVersion";
 import { keySlot } from "@/protection/key-holder";
@@ -219,6 +221,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		}
 	}, [api, baseUrl]);
 	useKeyUpkeep(baseUrl, state.status, meId, api);
+	useRunOwner(baseUrl, state.status, meId);
 
 	useEffect(() => {
 		// The saved server is still being read: stay loading, so sign-in
@@ -332,6 +335,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			},
 			unsyncedCount: async () => (await local?.outbox.all())?.length ?? 0,
 			async signOut(options) {
+				// Before anything waits: turning protection on or off stops here.
+				protectionRun.drop();
 				// First: removing the device needs the session this ends.
 				await pushOf(baseUrl, me, api)
 					?.disable()

@@ -17,8 +17,8 @@ import { EnableBody } from "./EnableBody";
 import { EnableFooter } from "./EnableFooter";
 import { confirmYouReady, passwordStepReady } from "./EnableSteps";
 import { confirmMatches } from "./KeySteps";
-import type { EnableStep } from "./types";
 import { PrivacyCover } from "./PrivacyCover";
+import type { EnableStep } from "./types";
 import { useEnableLifecycle } from "./useEnableLifecycle";
 import { useKeyActions } from "./useKeyActions";
 
@@ -51,8 +51,8 @@ export type EnableSheetProps = {
 		draft: KeyDraft,
 		input: { password: string; code: string | null },
 	) => Promise<void>;
-	/** E1's "See which": where the locked features are listed. Without it the link is not drawn. */
-	onSeeWhich?: () => void;
+	/** The keys are saved: on to sealing. Without it the sheet ends at "keys ready". */
+	onContinue?: () => void;
 	/** Tests only: the choice of which two groups to ask for. */
 	random?: (below: number) => number;
 };
@@ -79,7 +79,7 @@ async function drawWith(): Promise<(below: number) => number> {
  * then the password again to save the keys. The sheet only shows steps and
  * calls back: making the keys, sending them and the read-back are the
  * caller's. Nothing typed or made stays in a closed sheet: closing, Cancel and
- * Back past the key all drop it. The sheet ends at "keys ready", not "on".
+ * Back past the key all drop it. Sealing is another screen (RunSheet).
  */
 export function EnableSheet({
 	visible,
@@ -88,7 +88,7 @@ export function EnableSheet({
 	twoFactor,
 	makeKeys,
 	save,
-	onSeeWhich,
+	onContinue,
 	random,
 }: EnableSheetProps) {
 	const t = useTranslations("protection");
@@ -225,7 +225,8 @@ export function EnableSheet({
 
 	function finish() {
 		toast.show({ message: t("toast.keysSaved") });
-		close();
+		if (onContinue) onContinue();
+		else close();
 	}
 
 	const ready =
@@ -242,6 +243,7 @@ export function EnableSheet({
 	const footer = (
 		<EnableFooter
 			busy={busy}
+			continues={onContinue !== undefined}
 			final={final}
 			go={go}
 			onBackToPassword={backToPassword}
@@ -281,7 +283,6 @@ export function EnableSheet({
 					keySaved={keySaved}
 					keyText={keyText}
 					next={{ value: next, again, set: setNext, setAgain }}
-					onSeeWhich={onSeeWhich}
 					onType={(i, v) => {
 						setTyped((was) => (i === 0 ? [v, was[1]] : [was[0], v]));
 						setWrong([false, false]);
