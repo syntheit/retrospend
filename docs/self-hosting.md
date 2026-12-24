@@ -245,7 +245,7 @@ docker exec retrospend node_modules/.bin/tsx scripts/one-time-password.ts person
 
 It prints a new password once, signs the account out everywhere and drops its pending reset links. An account with Advanced protection keys is refused: only its password or its recovery key opens it.
 
-At each start the server logs how many accounts still sign in with the typed password. An account moves to the newer sign-in, which the phone app needs, when its password is set again or at a sign-in on the web. An image from before that change cannot read a moved account. Before going back to one, run the script from the newer image with `--old` for the admin, who then resets the others.
+At each start the server logs how many accounts still sign in with the typed password. An account moves to the newer sign-in, which the phone app needs, when its password is set again or at a sign-in on the web. An image from before that change cannot read a moved account. Before going back to one, run the script from the newer image with `--old` for the admin, who then resets the others. After coming back to the newer release, run it again without `--old` for each account it was used for, or have the person sign in on the web once: until then a phone that signed in to the account before refuses it and says to contact you.
 
 ## Updating
 
