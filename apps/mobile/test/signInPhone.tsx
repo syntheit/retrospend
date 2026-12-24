@@ -187,8 +187,10 @@ export async function deleteAccount(password: string) {
 	} = require("../src/features/settings/DeleteAccountSheet");
 	const onClose = jest.fn();
 	const tree = await mount(<DeleteAccountSheet onClose={onClose} visible />);
-	await wait(20);
 	type(tree, "Password", password);
+	// The button waits for what deleting would change.
+	for (let i = 0; i < 100 && disabled(tree, "Delete account"); i++)
+		await wait(20);
 	await pressAsync(tree, "Delete account");
 	await idle(tree, "Deleting");
 	const says = words(tree);
