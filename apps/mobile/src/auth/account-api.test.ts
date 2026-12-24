@@ -317,6 +317,24 @@ describe("the rows a turn-off gives back", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it("never leave with the token of the account before, when their owner signs in while it is proved", async () => {
+		protection = "protected";
+		let prove: () => void = () => undefined;
+		mockProof = new Promise((done) => {
+			prove = done;
+		});
+		// The turn-off is of user 2, whose rows these are; the token is still user 1's.
+		const theirs = accountScope(BASE, "user-2");
+		await whileTurningOff(api(), theirs, async (sendBack) => {
+			const call = codeOf(sendBack(ROWS as never));
+			await new Promise((done) => setTimeout(done, 5));
+			signedIn = "user-2";
+			prove();
+			expect(await call).toMatch(/would send/);
+		});
+		expect(sent).toEqual([]);
+	});
+
 	it.each([
 		["the turn-off ends", () => undefined],
 		[
