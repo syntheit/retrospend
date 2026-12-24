@@ -11,6 +11,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { lockRows } from "~/server/db.sql";
+import type { Prisma } from "~prisma";
 
 const ROOT = join(__dirname, "../../../..");
 const CALL =
@@ -174,6 +176,18 @@ describe("category lookups by id", () => {
 		).map((a) => `${a.file} ${a.call}: ${a.arg}`);
 		expect(stale).toEqual([]);
 		for (const a of ALLOWED) expect(a.reason.length, a.file).toBeGreaterThan(20);
+	});
+});
+
+describe("the lock on a category row", () => {
+	it("names the owner, or it does not compile", () => {
+		// Never run: the typecheck fails when the line below it is accepted.
+		const unowned = (tx: Prisma.TransactionClient) =>
+			// @ts-expect-error a category is locked for its owner only
+			lockRows(tx, "Category", { by: "id", in: ["c"] });
+		const owned = (tx: Prisma.TransactionClient) =>
+			lockRows(tx, "Category", { by: "id", in: ["c"], userId: "u" });
+		expect([unowned, owned]).toHaveLength(2);
 	});
 });
 

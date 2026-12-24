@@ -150,7 +150,7 @@ async function sideOf(
 /** What a move needs from the database before its rows are computed: its places and rates. */
 async function resolveMove(tx: Tx, userId: string, input: CreateTransferInput) {
 	const date = moveDay(input.date, new Date(), input.timeZone);
-	await lockAccounts(tx, [
+	await lockAccounts(tx, userId, [
 		input.fromAccountId,
 		input.toAccountId,
 		input.fee?.accountId,
