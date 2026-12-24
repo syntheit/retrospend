@@ -211,7 +211,7 @@ describe("the client of a protected account", () => {
 		expect(asked).toHaveLength(alone.length);
 	});
 
-	it("P21: no personal call leaves and no request carries a field or a row of the person's own, for every route of the contract with every field filled in", async () => {
+	it("no personal call leaves and no request carries a field or a row of the person's own, for every route of the contract with every field filled in", async () => {
 		const { client, requests, sent, answers } = remote();
 		const { store } = listening();
 		answers((route) =>

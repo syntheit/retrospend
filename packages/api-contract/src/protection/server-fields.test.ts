@@ -13,7 +13,7 @@ const sent = listContractRoutes(contract).filter(
 );
 
 describe("the fields a protected account's phone may send", () => {
-	it("P21: are exactly the contract's, each listed by hand, for every route the server answers", () => {
+	it("are exactly the contract's, each listed by hand, for every route the server answers", () => {
 		expect(sent.length).toBeGreaterThan(100);
 		expect(
 			Object.fromEntries(sent.map((r) => [r.key.join("."), inputPaths(r)])),
@@ -34,6 +34,21 @@ describe("the fields a protected account's phone may send", () => {
 					`${route} ${path}`,
 				).toBe(true);
 			}
+	});
+
+	it("marks every listed field that has the name of a sealed one, whatever is under it", () => {
+		const unmarked = Object.keys(SERVER_FIELDS).flatMap((route) => {
+			const own = ownFieldsOf(route);
+			return fieldsOf(route)
+				.filter((path) =>
+					path
+						.split(".")
+						.some((name) => SEALED_FIELDS.has(name.replace(/\[\]$/, ""))),
+				)
+				.filter((path) => !own.includes(path))
+				.map((path) => `${route} ${path}`);
+		});
+		expect(unmarked).toEqual([]);
 	});
 
 	it("reads fields at any depth of a schema", () => {

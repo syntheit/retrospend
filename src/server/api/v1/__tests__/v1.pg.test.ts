@@ -10,11 +10,11 @@ import { contract } from "@retrospend/api-contract";
 import { v1 as probe } from "@retrospend/api-contract/common";
 import { makeSignature } from "better-auth/crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { stayInWindow } from "~/test/rate-window";
 import * as z from "zod";
 import { env } from "~/env";
 import { auth } from "~/server/better-auth";
 import { pruneExpiredKeys } from "~/server/services/api-v1/idempotency.service";
+import { autoPostEnabled } from "~/server/services/recurring-auto-post";
 import { getAppSettings, updateAppSettings } from "~/server/services/settings";
 import {
 	adminDb,
@@ -22,7 +22,7 @@ import {
 	fixtureDb,
 	fixtureNameIndex,
 } from "~/test/pg-harness";
-import { autoPostEnabled } from "~/server/services/recurring-auto-post";
+import { stayInWindow } from "~/test/rate-window";
 import { createV1Handler, handleV1Request } from "../handler";
 import { signedIn, type V1InitialContext, v1Middleware } from "../middleware";
 import { RATE_LIMITS } from "../rate-limit";
@@ -665,6 +665,34 @@ describe("/api/v1 on Postgres", () => {
 				"idempotency_key_unknown",
 			]);
 			expect(await made()).toBe(1);
+		});
+
+		it("answers a replay-only request for somebody else's key as one nobody used", async () => {
+			const key = randomUUID();
+			const body = { name: "Alice's own" };
+			const ask = async (userId: string) =>
+				call(
+					"/probe/categories",
+					{
+						method: "POST",
+						headers: {
+							authorization: `Bearer ${await sessionFor(userId)}`,
+							"idempotency-key": key,
+							"idempotency-replay-only": "true",
+						},
+						body,
+					},
+					probeHandler,
+				);
+			const made = await write(key, body, await sessionFor(alice.user.id));
+			expect(made.status).toBe(201);
+			// The same request, word for word: only whose it is differs.
+			expect((await ask(alice.user.id)).status).toBe(201);
+			const unknown = await ask(bob.user.id);
+			expect(await problemOf(unknown)).toEqual([
+				404,
+				"idempotency_key_unknown",
+			]);
 		});
 
 		it("refuses replay-only where no response is kept, instead of running", async () => {
