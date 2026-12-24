@@ -171,8 +171,8 @@ export const SHARED_ROW_TABLES = {
 			joinedOn: "Date?",
 			leftOn: "Date?",
 		},
-		own: { excludeFromAnalytics: "Boolean", budgetRouting: "String" },
-		fill: { excludeFromAnalytics: false, budgetRouting: "CATEGORY" },
+		own: { excludeFromAnalytics: "Boolean" },
+		fill: { excludeFromAnalytics: false },
 	},
 	BillingPeriod: {
 		columns: {

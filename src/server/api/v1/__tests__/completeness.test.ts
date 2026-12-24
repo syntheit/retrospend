@@ -128,6 +128,8 @@ describe("protection allowlist", () => {
 			"POST /budget/forgive",
 			"POST /budget/forgive/preview",
 			"POST /budget/unforgive",
+			"POST /budget/undo",
+			"POST /budget/undo/preview",
 		];
 		const v1Blocked = [
 			"GET /settings",

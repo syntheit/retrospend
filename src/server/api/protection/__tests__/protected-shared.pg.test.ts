@@ -15,6 +15,7 @@ import {
 	SEALED_COLUMNS,
 	SEALED_TABLES,
 } from "@retrospend/api-contract/protection-inventory";
+import { budgetUndoResultSchema } from "@retrospend/api-contract";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -24,6 +25,7 @@ import {
 	createTestUser,
 	fixtureDb,
 } from "~/server/api/v1/core/__tests__/harness";
+import { mintUndo } from "~/server/services/api-v1/undo";
 import { finalizeStaleProposedPayments } from "~/server/services/payments/auto-finalize";
 import { V1_ALLOWED } from "../allowed";
 
@@ -343,8 +345,42 @@ describe("P32: shared costs of a protected account", () => {
 		await ann("POST", "/budget/forgive/preview", input);
 		const done = await ann("POST", "/budget/forgive", input);
 		expect(done.result).toMatchObject({ charged: null, envelopeId: null });
+		await ann("POST", "/budget/undo/preview", { token: done.undo });
+		await ann("POST", "/budget/undo", { token: done.undo });
+		const stored = () => adminDb.payment.count({ where: { id: input.id } });
+		expect(await stored()).toBe(0);
+		await ann("POST", "/budget/forgive", input);
 		await ann("POST", "/budget/unforgive", { paymentId: input.id });
-		expect(await adminDb.payment.count({ where: { id: input.id } })).toBe(0);
+		expect(await stored()).toBe(0);
+	});
+
+	it("P32: refuses every other budget token from the token alone", async () => {
+		// Each inverse a budget token can name, from the contract's answers.
+		const ops = budgetUndoResultSchema.options.map((o) => o.shape.kind.value);
+		const others = ops.filter((op) => op !== "forgive.undo");
+		expect(others.length).toBe(ops.length - 1);
+		expect(others.length).toBeGreaterThan(10);
+		for (const op of others) {
+			const token = mintUndo(me, "budget", op, {
+				args: {},
+				guard: { table: "splitParticipant", id: "x" },
+				stamp: "s",
+			});
+			for (const path of ["/budget/undo", "/budget/undo/preview"]) {
+				statements.length = 0;
+				watching = true;
+				const refused = await status(headers, "POST", path, { token });
+				watching = false;
+				expect(refused, `${path} ${op}`).toMatchObject({
+					status: 403,
+					body: { code: "protected_account" },
+				});
+				expect(personalReads(), `${path} ${op}`).toEqual([]);
+				expect(statements.join("\n")).not.toMatch(
+					/"(split_participant|project_participant|settlement|payment)"/,
+				);
+			}
+		}
 	});
 
 	it("P32: runs a project from start to end", async () => {

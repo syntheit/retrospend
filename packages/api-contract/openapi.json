@@ -56264,7 +56264,7 @@
 		},
 		"/budget/undo": {
 			"post": {
-				"description": "Each token works once, for 24 hours. A token whose row changed since the write answers 409. The token of a first set-up answers 409 once the budget holds anything beyond what the set-up made.",
+				"description": "Each token works once, for 24 hours. A token whose row changed since the write answers 409. The token of a first set-up answers 409 once the budget holds anything beyond what the set-up made. With Advanced protection on, only the token of a forgive is accepted; any other answers 403 protected_account.",
 				"operationId": "undoBudgetWrite",
 				"parameters": [
 					{
@@ -58264,7 +58264,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -58310,7 +58310,7 @@
 				],
 				"x-event-type": "budget.undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -58730,7 +58730,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -58775,7 +58775,7 @@
 					"Budget"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}

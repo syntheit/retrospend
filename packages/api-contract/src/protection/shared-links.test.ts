@@ -44,6 +44,34 @@ describe("P53: the person's links from shared costs", () => {
 		expect(sharedLinkOf("Payment", { id: "p" })).toBeNull();
 	});
 
+	it("a link that names nothing is still a record: a routing, or a source with no category", () => {
+		for (const [table, row] of [
+			[
+				"ProjectParticipant",
+				{ id: "m", budgetRouting: "NOT_IN_BUDGET", budgetEnvelopeId: null },
+			],
+			[
+				"SplitParticipant",
+				{ id: "s", categoryId: null, categorySource: "USER" },
+			],
+		] as const) {
+			const link = sharedLinkOf(table, row);
+			expect(link).toEqual({ table, row });
+			const [back] = withSharedLinks(
+				[{ table, row: { id: row.id } }],
+				link ? [link] : [],
+			);
+			expect(back?.row).toMatchObject(row);
+		}
+		expect(
+			sharedLinkOf("ProjectParticipant", {
+				id: "m",
+				budgetRouting: "CATEGORY",
+				budgetEnvelopeId: null,
+			}),
+		).toBeNull();
+	});
+
 	it("a row without a link gets the empty values, and a link goes on its own row only", () => {
 		const [first, other] = withSharedLinks(
 			[
@@ -51,7 +79,10 @@ describe("P53: the person's links from shared costs", () => {
 				{ table: "Settlement", row: { id: "b" } },
 			],
 			[
-				{ table: "ProjectParticipant", row: { id: "b", budgetEnvelopeId: "e" } },
+				{
+					table: "ProjectParticipant",
+					row: { id: "b", budgetRouting: "ENVELOPE", budgetEnvelopeId: "e" },
+				},
 				{ table: "Settlement", row: { id: "gone", forgiveEnvelopeId: "e" } },
 			],
 		);

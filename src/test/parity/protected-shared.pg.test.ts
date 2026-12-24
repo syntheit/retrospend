@@ -99,8 +99,8 @@ async function ownLinks(ledger: ParityLedger): Promise<WireRecord[]> {
 	const where: Record<SealedColumnsModel, Row> = {
 		User: { id: userId },
 		SharedTransaction: { categoryId: { in: categoryIds } },
-		SplitParticipant: { categoryId: { in: categoryIds } },
-		ProjectParticipant: { budgetEnvelopeId: { in: envelopeIds } },
+		SplitParticipant: { participantType: "user", participantId: userId },
+		ProjectParticipant: { participantType: "user", participantId: userId },
 		Settlement: { forgiveEnvelopeId: { in: envelopeIds } },
 	};
 	const out: WireRecord[] = [];

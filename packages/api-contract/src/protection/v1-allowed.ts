@@ -185,6 +185,11 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		FORGIVE,
 	),
 
+	...entries(
+		["POST /budget/undo", "POST /budget/undo/preview"],
+		"Shared: takes back a balance let go. Every other budget token is refused before a row is read",
+	),
+
 	// Admin routes.
 	...entries(
 		[

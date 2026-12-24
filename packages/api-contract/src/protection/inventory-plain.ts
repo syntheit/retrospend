@@ -213,7 +213,7 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 	},
 	ProjectParticipant: {
 		table: "project_participant",
-		why: "Shared: who is in a project. The envelope for own shares is in SEALED_COLUMNS",
+		why: "Shared: who is in a project. How own shares count in the budget is in SEALED_COLUMNS",
 		columns: cols(
 			"id projectId participantType participantId role joinedAt",
 			"joinedOn leftOn excludeFromAnalytics budgetRouting",

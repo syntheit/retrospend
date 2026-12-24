@@ -756,10 +756,14 @@ export const SEALED_COLUMNS = {
 	ProjectParticipant: {
 		table: "project_participant",
 		key: ["id"],
-		columns: { id: "String", budgetEnvelopeId: "String?" },
+		columns: {
+			id: "String",
+			budgetRouting: "String",
+			budgetEnvelopeId: "String?",
+		},
 		refs: { budgetEnvelopeId: "Envelope" },
-		cleared: { budgetEnvelopeId: null },
-		why: "The envelope the person's shares in a project are charged to",
+		cleared: { budgetRouting: "CATEGORY", budgetEnvelopeId: null },
+		why: "How the person's shares in a project count in their budget, and the envelope they are charged to. A database check ties the two",
 	},
 	Settlement: {
 		table: "settlement",

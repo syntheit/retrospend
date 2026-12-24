@@ -1,13 +1,15 @@
 /**
  * The person's own links from shared costs: the category of an expense they
- * added, the category of their share, the envelope a project's shares are
- * charged to and the envelope of a balance they let go. The server never holds
+ * added, the category of their share and where it came from, how a project's
+ * shares count in their budget and on which envelope, and the envelope of a
+ * balance they let go. Whatever writes one of them on the phone (a share's
+ * category, a category merge or delete, a project's routing, an envelope merge)
+ * writes these columns only, so its record is always the whole link. The server never holds
  * one for a protected account. A link is a sealed record like any other: the
  * table and the row of that table's SEALED_COLUMNS (inventory.ts), which is
  * also the form turning protection on exports and turning it off restores.
  */
 import {
-	recordSpec,
 	SEALED_COLUMNS,
 	type SealedColumns,
 	type SealedColumnsModel,
@@ -22,16 +24,18 @@ const hasLinks = (table: string): table is SealedColumnsModel =>
 
 /**
  * The link record of one whole row, or null when it carries none: a table
- * without links, or a row whose link columns are all empty (its record, if
- * there is one, is deleted). The user row always has one.
+ * without links, or a row whose link columns all hold their cleared value (its
+ * record, if there is one, is deleted). Any other value makes a record, also
+ * one that names nothing: a project left out of the budget, or a share whose
+ * category was deleted after the person picked it. The user row always has one.
  */
 export function sharedLinkOf(
 	table: string,
 	row: Readonly<Record<string, unknown>>,
 ): WireRecord | null {
 	if (!hasLinks(table)) return null;
-	const targets = Object.keys(recordSpec(table).refs);
-	if (targets.length > 0 && targets.every((column) => row[column] === null))
+	const cleared = Object.entries(SPECS[table]?.cleared ?? {});
+	if (table !== "User" && cleared.every(([column, v]) => row[column] === v))
 		return null;
 	return { table, row: toWireRow(table, row) };
 }
