@@ -3,6 +3,7 @@
 import {
 	isRecordModel,
 	type RecordModel,
+	recordSpec,
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
@@ -16,7 +17,7 @@ import {
 	type Times,
 	timesAfter,
 } from "./edits";
-import { isKeep, type KeepInput, keepRows } from "./keep";
+import { areThere, isKeep, type KeepInput, keepRows } from "./keep";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -123,6 +124,18 @@ export function createRunner(
 			: undefined;
 	}
 
+	/** The rows an action put in, by key. */
+	function madeBy(changes: readonly RowChange[]): Entry["made"] {
+		const made = sealed(changes).flatMap(({ table, before, after }) => {
+			if (before || !after) return [];
+			const { key } = recordSpec(table as RecordModel);
+			return [
+				{ table, key: Object.fromEntries(key.map((c) => [c, after[c]])) },
+			];
+		});
+		return made.length > 0 ? made : undefined;
+	}
+
 	const timesOf = (id: string, pass: Pass) =>
 		pass.times.get(id) ?? records.timesOf(id);
 
@@ -146,7 +159,7 @@ export function createRunner(
 
 	/** Runs an action on the rows as they are; `pass` holds what the actions before it came to in this run. */
 	async function run(
-		entry: Omit<Entry, "n" | "outcome">,
+		entry: Omit<Entry, "n" | "outcome"> & Pick<Partial<Entry>, "outcome">,
 		pass: Pass,
 	): Promise<Ran> {
 		const { action, zone, base: seen, undoes, saw } = entry;
@@ -176,6 +189,9 @@ export function createRunner(
 		}
 		const target = undoes && targetOf(undoes, pass);
 		if (target && !target.ok) return stopped(target);
+		// Its upload was taken for lost, and another phone put the rows back.
+		if (entry.made && (await areThere(rows.db(), entry.made)))
+			return stopped(entry.outcome ?? { ok: true, value: null });
 		input = withNewestToken(input, undoes, pass);
 		const db = rows.db();
 		const tx = rows.begin();
@@ -254,6 +270,7 @@ export function createRunner(
 		allowAgain: (key: string) => broken.delete(key),
 		startingOver,
 		prints,
+		madeBy,
 		targetOf,
 		withNewestToken,
 		undoneBy,

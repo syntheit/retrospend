@@ -50,6 +50,8 @@ export interface Entry {
 	undoes?: { key: string; token: "undo" | "redo" };
 	/** A print of each row an undo changed or any action deleted, as it was then. */
 	saw?: Record<string, string>;
+	/** The rows it put in, by table and key: while they are all there, it is done. */
+	made?: { table: string; key: Record<string, unknown> }[];
 	/** What it came to when it was sent: its undo token is the one that works. */
 	sentOutcome?: Outcome;
 	sentAt?: number;

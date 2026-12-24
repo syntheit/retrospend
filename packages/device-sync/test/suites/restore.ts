@@ -424,6 +424,36 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("900");
 	});
 
+	it("a write another phone kept after a restore is stored once, and its own phone neither books it again nor lists it", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await make(a, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "10",
+		});
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		await b.sync();
+		for (const { id } of await choices(b)) ok(await b.store.retry(id));
+		await b.sync();
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		const fresh = await agree(w, {}, a, b);
+		expect(await balanceOf(fresh, w.id.cash)).toBe("890");
+		// It is the phone's own still: an undo takes it back.
+		ok(await a.do("expenses.undo", { token: taxi.undo }));
+		await agree(w, {}, a, b);
+		expect(await balanceOf(b, w.id.cash)).toBe("990");
+	});
+
 	it("a crash at any step after a restore loses nothing and lists nothing twice", async () => {
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();

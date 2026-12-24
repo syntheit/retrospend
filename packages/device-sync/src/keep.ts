@@ -79,6 +79,8 @@ function tablesOf(db: DeviceDb) {
 			const stored = await call(table, "findFirst", { where });
 			return stored ? wire(table, stored) : null;
 		},
+		has: async (table: Table, key: Row) =>
+			(await call(table, "findFirst", { where: key })) !== null,
 		async all(table: Table, where: Args): Promise<Row[]> {
 			const rows = (await call(table, "findMany", { where })) as unknown[];
 			return rows.map((row) => wire(table, row));
@@ -98,6 +100,17 @@ function tablesOf(db: DeviceDb) {
 	};
 }
 type Tables = ReturnType<typeof tablesOf>;
+
+/** Whether every one of these rows is there. */
+export async function areThere(
+	db: DeviceDb,
+	rows: readonly { table: string; key: Row }[],
+): Promise<boolean> {
+	const tables = tablesOf(db);
+	for (const { table, key } of rows)
+		if (!(await tables.has(table as Table, key))) return false;
+	return true;
+}
 
 /** Runs one choice. Nothing of it stays when it is refused: the caller rolls back. */
 export async function keepRows(

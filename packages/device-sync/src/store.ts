@@ -90,7 +90,13 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			// Work the phone found already done.
 			if (action.job && plan.writes.size === 0) return outcome;
 			const saw = made.saw ?? runner.prints(made.undoes, changes);
-			kept = await log.add({ ...made, ...(saw ? { saw } : {}), outcome });
+			const put = made.made ?? runner.madeBy(changes);
+			kept = await log.add({
+				...made,
+				...(saw ? { saw } : {}),
+				...(put ? { made: put } : {}),
+				outcome,
+			});
 			if (!kept) return null;
 			core.keep(core.onView(), action.key, ran, tx);
 			return outcome;

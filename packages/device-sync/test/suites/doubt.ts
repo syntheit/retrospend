@@ -2,7 +2,7 @@
 import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
 import { expect, it } from "vitest";
 import { LEASE_MS } from "../../src/lease";
-import { headId, openWire, recordId } from "../../src/records";
+import { headId, recordId } from "../../src/records";
 import { balanceOf, books, spend, titles } from "../ledger";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
 
