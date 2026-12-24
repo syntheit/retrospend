@@ -11,7 +11,7 @@ import { placeOf } from "@retrospend/api-contract/protection-places";
 import { restartIds } from "@retrospend/device-db";
 import { encodeProblem, problem } from "~/server/api/v1/errors";
 import type { V1Context, V1User } from "~/server/api/v1/middleware";
-import { PREVIEW_FORGIVE } from "./links";
+import { JOINED_PREVIEWS, onPhone as joinedOnPhone } from "./links";
 import { phoneRoutes } from "./phone-routes";
 import { routers } from "./routers";
 import { leaveScopes } from "./stubs/async-hooks";
@@ -25,7 +25,9 @@ const onPhone = new Map<string, readonly string[]>([
 		.filter((route) => placeOf(route) === "phone")
 		.map(({ key }) => [key.join("."), key] as const),
 	// The phone's part of a preview the server answers, by the same handler.
-	[PREVIEW_FORGIVE.join("."), ["budget", "previewForgive"]],
+	...Object.keys(JOINED_PREVIEWS).map(
+		(name) => [joinedOnPhone(name).join("."), name.split(".")] as const,
+	),
 ]);
 
 function handlerOf(route: readonly string[]) {

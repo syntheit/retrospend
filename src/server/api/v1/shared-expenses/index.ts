@@ -2,6 +2,7 @@ import * as shared from "~/server/services/api-v1/shared-expenses";
 import * as extras from "~/server/services/api-v1/shared-expenses-extras";
 import { serve } from "../core/serve";
 import { signedIn, v1 } from "../middleware";
+import { sharedPreviewsRouter } from "./previews";
 
 const s = v1["shared-expenses"];
 
@@ -34,19 +35,10 @@ export const sharedExpensesRouter = {
 			shared.addSharedExpense(signedIn(context), input),
 		),
 	),
-	previewCreate: s.previewCreate.handler(
-		serve(({ context, input }) =>
-			shared.previewAddSharedExpense(signedIn(context), input),
-		),
-	),
+	...sharedPreviewsRouter,
 	update: s.update.handler(
 		serve(({ context, input }) =>
 			shared.replaceSharedExpense(signedIn(context), input),
-		),
-	),
-	previewUpdate: s.previewUpdate.handler(
-		serve(({ context, input }) =>
-			shared.previewReplaceSharedExpense(signedIn(context), input),
 		),
 	),
 	delete: s.delete.handler(

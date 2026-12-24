@@ -116,7 +116,7 @@ function listening() {
 					ok: true,
 					value: { categories: {}, excludeFromAnalytics: false },
 				};
-			if (route.join(".") === "phone.previewForgive")
+			if (route.length === 2 && String(route[1]).includes(".preview"))
 				return { ok: true, value: NOTHING_MOVES };
 			asked.push({ how: "read", route: route.join(".") });
 			return { ok: true, value: "read here" };

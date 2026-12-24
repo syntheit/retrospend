@@ -33,8 +33,22 @@ export interface OwnLinks {
 
 export const SET_LINKS = ["phone", "setLinks"] as const;
 export const READ_LINKS = ["phone", "links"] as const;
-/** The server's preview of a forgive, run on the phone's rows (run.ts). */
-export const PREVIEW_FORGIVE = ["phone", "previewForgive"] as const;
+/**
+ * Previews of shared writes that move the person's own figures too: what they
+ * spent, their budget. The server measures the shared rows alone, so the same
+ * handler also runs on the phone, over its own rows (run.ts), and the two are
+ * joined. `detail` says whose is shown: the names of the people on a split are
+ * the server's, what a forgive charges the phone's.
+ */
+export const JOINED_PREVIEWS: Readonly<
+	Record<string, { detail: "server" | "phone" }>
+> = {
+	"budget.previewForgive": { detail: "phone" },
+	"shared-expenses.previewCreate": { detail: "server" },
+	"shared-expenses.previewUpdate": { detail: "server" },
+};
+/** The phone's own run of one of them. */
+export const onPhone = (preview: string) => ["phone", preview] as const;
 
 export type Fields = Readonly<Record<string, unknown>>;
 export type ReadLinks = (input: LinksInput) => Promise<OwnLinks>;
@@ -140,6 +154,7 @@ export async function overlayLinks(
 export function joinPreviews(
 	server: PreviewResult,
 	phone: PreviewResult,
+	detail: "server" | "phone",
 ): PreviewResult {
 	const told = new Set(
 		[...server.changes, ...server.unchanged, ...server.unavailable].map(
@@ -149,7 +164,7 @@ export function joinPreviews(
 	const own = <F extends { id: string }>(figures: readonly F[]) =>
 		figures.filter(({ id }) => !told.has(id));
 	return {
-		...phone,
+		...(detail === "phone" ? phone : server),
 		changes: [...server.changes, ...own(phone.changes)],
 		unchanged: [...server.unchanged, ...own(phone.unchanged)],
 		unavailable: [...server.unavailable, ...own(phone.unavailable)],

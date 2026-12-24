@@ -33,10 +33,11 @@ import { type CatchUp, createCatchUp } from "./catch-up";
 import type { Said } from "./link-notes";
 import {
 	type Fields,
+	JOINED_PREVIEWS,
 	joinPreviews,
 	type OwnLinks,
+	onPhone,
 	overlayLinks,
-	PREVIEW_FORGIVE,
 	READ_LINKS,
 	SET_LINKS,
 	withoutLink,
@@ -208,13 +209,33 @@ async function storedAnswer(
 	}
 }
 
+/** The phone's part of a preview the server answered. */
+async function previewHere(
+	{ catchUp, read }: Phone,
+	name: string,
+	input: unknown,
+): Promise<PreviewResult> {
+	const run = () => read(onPhone(name), input) as Promise<PreviewResult>;
+	await catchUp.settled();
+	try {
+		return await run();
+	} catch (error) {
+		if ((error as { status?: number }).status !== 404) throw error;
+		// The server knows a row this phone has not heard of yet.
+		catchUp.follow();
+		await catchUp.settled();
+		return run();
+	}
+}
+
 /** Sends a call that stores nothing, and lays the phone's part over the answer. */
 async function readFromServer(
-	{ remotely, catchUp, read }: Phone,
+	phone: Phone,
 	path: readonly string[],
 	input: unknown,
 	options: Options,
 ) {
+	const { remotely, catchUp } = phone;
 	const name = path.join(".");
 	const given = (input ?? {}) as Fields;
 	const answer = await sendOpen(
@@ -223,13 +244,13 @@ async function readFromServer(
 		input === undefined ? input : withoutLink(name, given),
 		options,
 	);
-	if (name === "budget.previewForgive") {
-		await catchUp.settled();
+	const joined = JOINED_PREVIEWS[name];
+	if (joined)
 		return joinPreviews(
 			answer as PreviewResult,
-			(await read(PREVIEW_FORGIVE, input)) as PreviewResult,
+			await previewHere(phone, name, input),
+			joined.detail,
 		);
-	}
 	return overlayLinks(name, answer, catchUp.links.ownLinks);
 }
 
