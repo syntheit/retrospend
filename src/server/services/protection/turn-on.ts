@@ -48,7 +48,7 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-/** The one recovery method there is (P36): its wrap and its proof. */
+/** The one recovery method there is: its wrap and its proof. That the person kept the key is the phone's to ask (P36). */
 async function requireRecoveryKey(tx: Tx, userId: string): Promise<void> {
 	const [set] = await tx.$queryRaw<{ ready: boolean }[]>`
 		SELECT s."recoveryHash" IS NOT NULL AND EXISTS (
