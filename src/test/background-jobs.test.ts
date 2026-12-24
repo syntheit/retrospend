@@ -5,10 +5,15 @@
  * state, or as exempt with the reason. That a guard is asked does not prove
  * what it stops: the P22 tests next to each guarded job do.
  *
- * What counts as a job: a timer, work scheduled for after a response or left
- * running behind one, everything the server loads at boot, the endpoints a
- * scheduler calls, the container's start, and what the Go sidecar runs. It is
- * a search of the source, so work started in another way is not found.
+ * What counts as a job: a timer or a queued tick, work scheduled for after a
+ * response or left running behind one (`void`, a chain ending in `then`,
+ * `catch` or `finally`, an async function called in place), everything the
+ * server loads at boot, the endpoints a scheduler calls, the container's
+ * start, and what the Go sidecar runs. It is a search of the source under
+ * src/server, src/app/api, the instrumentation and the proxy, so work started
+ * in another way is not found. In particular a bare `f();` that drops a
+ * promise looks like any call, and no lint rule here refuses it (Biome's
+ * noFloatingPromises is not enabled).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -56,6 +61,7 @@ const EXEMPT: Record<string, string> = {
 	[`${S}/shared-expenses/settlement-notices.ts`]: NOTICE,
 	[`${S}/shared-expenses/settlement-square-up.ts`]: NOTICE,
 	[`${S}/shared-expenses/settlement.service.ts`]: NOTICE,
+	[`${S}/shared-expenses/transaction.service.ts`]: NOTICE,
 	[`${S}/auth/reset-request.ts`]: NOTICE,
 	[`${S}/profile.service.ts`]: NOTICE,
 	[`${S}/project/members.service.ts`]: NOTICE,
@@ -70,6 +76,12 @@ const EXEMPT: Record<string, string> = {
 	[`${S}/api-v1/rate-limit.service.ts`]: "deletes old rate limit counters",
 	[`${S}/keys/data-key.service.ts`]: "makes a missing text key, reads no row",
 	"src/server/crypto/field-open.ts": "makes a missing text key, reads no row",
+	"src/server/crypto/text-keys.ts":
+		"loads a text key again without waiting, reads no ledger",
+	[`${S}/keys/key-cache.ts`]:
+		"notes how long to keep a key that is loading, reads no ledger",
+	[`${S}/envelope/month-read.ts`]:
+		"forgets a month view that failed, the caller awaits the view itself",
 	"src/server/better-auth/config.ts":
 		"gives a new account the shared rows it had as a guest",
 };
@@ -82,12 +94,13 @@ const BOOT: Record<string, string> = {
 	[`${S}/keys/field-encryption-start.ts`]:
 		"checks key rows, and hashes the address of a contact that has no hash yet",
 	[`${S}/sync/restore.ts`]:
-		"after a restore only: lists every row's id in the sync log, reads no amount or text",
+		"after a restore only: lists every row's id in the sync log, and restamps every sealed record so phones pull it again, without opening or changing its content",
 };
 
 /** What the sidecar's main and importer may call and serve. */
 const SIDECAR: Record<string, string> = {
-	"tasks.SyncExchangeRates": "public exchange rates",
+	"tasks.SyncExchangeRates":
+		"public exchange rates; counts favorites, and a deleted rate takes its favorites with it",
 	"tasks.Heartbeat": "one status row",
 	"tasks.RunBackups": "copies the whole database to a file as it is",
 	"tasks.IsBackupRunning": "a flag in memory",
@@ -102,7 +115,14 @@ const SIDECAR: Record<string, string> = {
 		"reads the file it is sent, by the import queue and route, which refuse first",
 	"/health": "answers that it is up",
 };
-/** Every table the sidecar's SQL names. None holds a personal ledger row. */
+/**
+ * Every table the sidecar's SQL names. One holds a person's own choices:
+ * exchange_rate_favorite. SyncExchangeRates counts those rows to pick which
+ * duplicate rate to keep, and deleting a rate cascades to them. The turn-on
+ * commit (not on this branch) seals a protected account's favorites and deletes
+ * the plain rows, and the database refuses new ones, so the sidecar then has
+ * none of theirs to count or delete.
+ */
 const SIDECAR_TABLES = [
 	"audit_log_entry",
 	"event_log",
@@ -130,23 +150,88 @@ function closing(code: string, open: number): number {
 	return code.length;
 }
 
-/** A call made as a statement of its own whose promise is only chained on. */
-function leavesPromise(code: string): boolean {
-	for (const m of code.matchAll(/[;{}]\s*([A-Za-z_$][\w$.]*)\s*\(/g)) {
-		if (/^(?:if|for|while|switch|catch|function)$/.test(m[1] as string))
-			continue;
-		const end = closing(code, m.index + m[0].length - 1) + 1;
-		if (/^\s*\.\s*(?:then|catch|finally)\s*\(/.test(code.slice(end, end + 80)))
+/** Where a statement can begin, the branch of an `if` or a loop included. */
+function statementStarts(code: string): number[] {
+	const after = [...code.matchAll(/[;{}]|\belse\b/g)].map(
+		(m) => m.index + m[0].length,
+	);
+	const branches = [...code.matchAll(/\b(?:if|for|while)\s*\(/g)].map(
+		(m) => closing(code, m.index + m[0].length - 1) + 1,
+	);
+	return [0, ...after, ...branches];
+}
+
+const NOT_A_CALL =
+	/^(?:return|await|yield|throw|if|for|while|switch|catch|function)$/;
+
+/**
+ * Whether the statement at `at` is a chain of calls that ends up in `then`,
+ * `catch` or `finally` with nothing awaiting, returning or keeping it.
+ */
+function leavesPromise(code: string, at: number): boolean {
+	const head = /\s*(?:new\s+)?([A-Za-z_$][\w$]*)/y;
+	head.lastIndex = at;
+	const first = head.exec(code)?.[1];
+	if (!first || NOT_A_CALL.test(first)) return false;
+	const step = /\s*(?:(?:\?\.|!)?([([])|[?!]?\.\s*([A-Za-z_$][\w$]*))/y;
+	step.lastIndex = head.lastIndex;
+	for (let m = step.exec(code); m; m = step.exec(code)) {
+		if (m[1]) step.lastIndex = closing(code, step.lastIndex - 1) + 1;
+		else if (
+			/^(?:then|catch|finally)$/.test(m[2] as string) &&
+			/^\s*\(/.test(code.slice(step.lastIndex, step.lastIndex + 80))
+		)
 			return true;
 	}
 	return false;
 }
 
+/** An async function called where it is written, not awaited. */
+function leavesAsyncCall(code: string, at: number): boolean {
+	const call = /\s*\(\s*async\b/y;
+	call.lastIndex = at;
+	return call.test(code);
+}
+
+const TIMER =
+	/(?<![.\w])(?:(?:globalThis|global|window)\.)?(?:setInterval|setImmediate|setTimeout|queueMicrotask)\s*\(|\bprocess\.nextTick\s*\(/;
+
+/** Whether `code`, with comments and strings blanked, starts work of its own. */
 const startsWork = (code: string): boolean =>
-	/(?<![.\w])(?:setInterval|setImmediate|setTimeout)\s*\(/.test(code) ||
+	TIMER.test(code) ||
 	/import\s*\{[^}]*\bafter\b[^}]*\}\s*from/.test(code) ||
-	/[;{})>]\s*void\s+[A-Za-z_$(]/.test(code) ||
-	leavesPromise(code);
+	/(?:^|[;{})>]|\belse)\s*void\s+[A-Za-z_$(]/.test(code) ||
+	statementStarts(code).some(
+		(at) => leavesPromise(code, at) || leavesAsyncCall(code, at),
+	);
+
+/** The app's files that `code` imports when it runs, statically or not. */
+const imported = (code: string): string[] =>
+	[
+		...code.matchAll(
+			/(?:\bimport\s*\(\s*|^\s*import\s+(?!type\b)(?:[^"';]*?\bfrom\s*)?)"(?:~|\.)\/([^"]+)"/gm,
+		),
+	].map((m) => `src/${m[1]}.ts`);
+
+/** The names the SQL in a Go source's strings reads or writes. */
+function sqlTables(go: string): string[] {
+	const literals = withoutComments(go).matchAll(
+		/`[^`]*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
+	);
+	return [...literals].flatMap(([literal]) => {
+		const sql = literal.replaceAll('\\"', '"');
+		// A quoted string is often a log message: it counts only as SQL.
+		const isSql =
+			literal.startsWith("`") ||
+			/\bDELETE\s+FROM\b|\bINSERT\s+INTO\b|\bUPDATE\s+"?\w+"?(?:\s+AS\s+\w+)?\s+SET\b|\bSELECT\b.*\bFROM\b/.test(
+				sql,
+			);
+		if (!isSql) return [];
+		return [
+			...sql.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+"?([a-z_]+)"?(?![\w.(])/g),
+		].map((m) => m[1] as string);
+	});
+}
 
 const relative = (file: string) => file.slice(REPO_ROOT.length + 1);
 
@@ -169,7 +254,70 @@ const sidecarFiles = () =>
 		.sort();
 
 describe("background jobs and protection", () => {
-	it("P22: every job the server starts is listed, as guarded or as exempt", () => {
+	it("finds the ways work is started or left running", () => {
+		for (const code of [
+			"setTimeout(f, 1);",
+			"globalThis.setInterval(f, 1);",
+			"globalThis.setTimeout(f, 1);",
+			"globalThis.setImmediate(f);",
+			"queueMicrotask(f);",
+			"process.nextTick(f);",
+			"void f();",
+			"if (a) g();\nelse void f();",
+			"if (a) f().catch(log);",
+			"if (a(b)) g();\nelse f().then(h);",
+			"new Service(db).run().catch(log);",
+			"a();\n(async () => {\n\tawait f();\n})();",
+		])
+			expect(startsWork(code), code).toBe(true);
+		for (const code of [
+			"await f().catch(log);",
+			"return f().catch(log);",
+			"const x = f().catch(log);",
+			"if (a) await f().catch(log);",
+			"await new Service(db).run().catch(log);",
+			"const x = await (async () => f())();",
+			"timers.setTimeout(f);",
+			"let done: () => void;",
+		])
+			expect(startsWork(code), code).toBe(false);
+	});
+
+	it("reads static and dynamic imports, not type ones", () => {
+		const code = [
+			'import { a } from "~/one";',
+			'import "./two";',
+			'import type { B } from "~/no";',
+			'const c = await import(\n"~/three"\n);',
+		].join("\n");
+		expect(imported(code)).toEqual([
+			"src/one.ts",
+			"src/two.ts",
+			"src/three.ts",
+		]);
+	});
+
+	it("reads the tables of SQL in Go strings, not of log messages", () => {
+		const go = [
+			"db.Exec(ctx, `SELECT 1 FROM one JOIN two ON true`)",
+			'db.Exec(ctx, "DELETE FROM three WHERE id = $1")',
+			'db.Exec(ctx, "INSERT INTO \\"four\\" (id) VALUES ($1)")',
+			'db.Exec(ctx, "UPDATE five AS f SET a = 1")',
+			'db.Query(ctx, "SELECT id FROM six")',
+			'log.Printf("failed to delete from seven: %v", err)',
+			'log.Printf("UPDATE of the rates failed, read FROM cache")',
+		].join("\n");
+		expect(sqlTables(go)).toEqual([
+			"one",
+			"two",
+			"three",
+			"four",
+			"five",
+			"six",
+		]);
+	});
+
+	it("P22: every job the source search finds is listed, as guarded or as exempt", () => {
 		expect(serverJobs().sort()).toEqual(
 			[...Object.keys(GUARDED), ...Object.keys(EXEMPT)].sort(),
 		);
@@ -187,11 +335,7 @@ describe("background jobs and protection", () => {
 	);
 
 	it("P22: everything loaded at boot is a listed job or a listed check", () => {
-		const loaded = [
-			...withoutComments(read("src/instrumentation.ts")).matchAll(
-				/import\(\s*"~\/([^"]+)"/g,
-			),
-		].map((m) => `src/${m[1]}.ts`);
+		const loaded = imported(withoutComments(read("src/instrumentation.ts")));
 		expect(loaded.length).toBeGreaterThan(5);
 		const jobs = { ...GUARDED, ...EXEMPT };
 		expect(loaded.filter((file) => !(file in jobs)).sort()).toEqual(
@@ -199,18 +343,36 @@ describe("background jobs and protection", () => {
 		);
 	});
 
-	it("P22: the container's start runs the migrations and nothing else on the database", () => {
-		// What a migration changes is settled in that migration's own review.
-		const runs = [
-			...read("docker-entrypoint.sh").matchAll(/\$\(node (\S+ \S+)\)/g),
-		].map((m) => m[1]);
-		expect(runs).toEqual([
-			"scripts/db-owner/cli.mjs prepare",
-			"scripts/db-owner/cli.mjs app-exec",
+	it("P22: the container's start script runs the migrations and nothing else on the database", () => {
+		// Every command line of the script, so any program added to it fails
+		// here. What a migration changes is settled in its own review.
+		const lines = read("docker-entrypoint.sh")
+			.split("\n")
+			.map((line) => line.trim())
+			.filter((line) => line && !line.startsWith("#"));
+		expect(lines).toEqual([
+			"set -e",
+			'echo "Waiting for database to be ready..."',
+			"while ! nc -z postgres 5432; do",
+			'echo "Database not ready, waiting..."',
+			"sleep 2",
+			"done",
+			'echo "Database is ready!"',
+			"OWNER_DATABASE_URL=$(node scripts/db-owner/cli.mjs prepare)",
+			'if [ -n "$OWNER_DATABASE_URL" ]; then',
+			'export DATABASE_URL="$OWNER_DATABASE_URL"',
+			"fi",
+			"unset OWNER_DATABASE_URL",
+			"unset POSTGRES_PASSWORD POSTGRES_USER DATABASE_OWNER_PASSWORD",
+			"APP_EXEC=$(node scripts/db-owner/cli.mjs app-exec)",
+			'echo "Starting application..."',
+			'eval "$APP_EXEC"',
+			"unset APP_EXEC",
+			'exec "$@"',
 		]);
 	});
 
-	it("P22: every task and endpoint of the sidecar is listed, and its SQL names no personal table", () => {
+	it("P22: every task and endpoint of the sidecar is listed, and every table its SQL names", () => {
 		const schema = new Set(
 			[...read("prisma/schema.prisma").matchAll(/@@map\("([^"]+)"\)/g)].map(
 				(m) => m[1],
@@ -224,11 +386,7 @@ describe("background jobs and protection", () => {
 				for (const m of code.matchAll(/\btasks\.\w+(?=\()/g)) found.add(m[0]);
 			for (const m of code.matchAll(/\bHandleFunc\("([^"]+)"/g))
 				found.add(m[1] as string);
-			for (const sql of code.matchAll(/`[^`]*`/g))
-				for (const m of sql[0].matchAll(
-					/\b(?:FROM|JOIN|UPDATE|INTO)\s+"?([a-z_]+)"?(?![\w.(])/g,
-				))
-					tables.add(m[1] as string);
+			for (const table of sqlTables(read(file))) tables.add(table);
 		}
 		expect([...found].sort()).toEqual(Object.keys(SIDECAR).sort());
 		expect([...tables].filter((t) => schema.has(t)).sort()).toEqual(
