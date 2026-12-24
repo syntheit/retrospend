@@ -1,5 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { KeyValueStore } from "@/data/store";
+import { PROTECTED_ACCOUNT } from "@/features/entry/send";
 import type { NotificationPreference } from "@/features/settings/source";
 import { PUSH_KINDS, type PushKind, pushKindOf } from "./kinds";
 
@@ -159,7 +160,7 @@ async function needsYou(api: FeedApi) {
 	try {
 		return await api["needs-you"].list();
 	} catch (error) {
-		if ((error as { code?: string } | null)?.code === "protected_account")
+		if ((error as { code?: string } | null)?.code === PROTECTED_ACCOUNT)
 			return null;
 		throw error;
 	}
