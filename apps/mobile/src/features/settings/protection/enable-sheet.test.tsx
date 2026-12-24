@@ -467,6 +467,32 @@ describe("EnableSheet, confirm the key", () => {
 	});
 });
 
+describe("P36: no key that was not confirmed", () => {
+	it("nothing reaches the server before the person typed what they were shown, and a restart on the way leaves nothing", async () => {
+		const s = render();
+		await toConfirmKey(s);
+		// The groups of another key.
+		s.type("Group 1", GROUPS[2] as string);
+		s.type("Group 2", GROUPS[3] as string);
+		await s.press("Continue");
+		expect(s.title()).toBe("Confirm your key");
+		expect(s.find("button:Save keys")).toBeUndefined();
+		s.setVisible(false);
+		expect(drafts[0]?.wipe).toHaveBeenCalled();
+		expect(saveKeys).not.toHaveBeenCalled();
+
+		// The app starts again: a new key, shown and asked for from the beginning.
+		const again = render();
+		expect(again.title()).not.toBe("Confirm it's you");
+		await toConfirmYou(again);
+		expect(saveKeys).not.toHaveBeenCalled();
+		again.type("Password", "old password");
+		await again.press("Save keys");
+		expect(saveKeys).toHaveBeenCalledTimes(1);
+		expect(saveKeys.mock.calls[0]?.[0]).toBe(drafts[1]);
+	});
+});
+
 describe("EnableSheet, confirm it is you", () => {
 	it("asks for the password only, and sends it with an empty code", async () => {
 		const s = render();

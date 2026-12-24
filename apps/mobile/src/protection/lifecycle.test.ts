@@ -1081,6 +1081,19 @@ describe("the password's proof", () => {
 			expect(places).not.toContain(secret);
 	});
 
+	it("P36: turning on does not start for an account whose keys were never saved: nothing is read or sent", async () => {
+		server.protection = "OFF";
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "OFF" });
+		await attached(app);
+		server.requests.length = 0;
+		// No key set, so no password can be proved either.
+		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
+		expect(await turnOn(app)).toMatchObject({ ok: false, detail: "locked" });
+		expect(server.requests.filter((r) => r !== "GET /me")).toEqual([]);
+	});
+
 	it("is asked for again without one, and a sign-out stops the run that holds it", async () => {
 		const { app, detach } = await typed();
 		app.keySlot.takeProof(app.slot);

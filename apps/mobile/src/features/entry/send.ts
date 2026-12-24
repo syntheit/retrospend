@@ -333,7 +333,11 @@ export function classify(
 	serverErrors = 0,
 	entry?: Pick<OutboxEntry, "entity" | "origin">,
 ): SendResult {
-	const { status, code } = (error ?? {}) as { status?: number; code?: string };
+	const { status, code, data } = (error ?? {}) as {
+		status?: number;
+		code?: string;
+		data?: { retryAfter?: number };
+	};
 	const reason = code ?? (error instanceof Error ? error.message : "unknown");
 	// No status: the request never got an answer (offline, timeout).
 	if (status === undefined) return { status: "retry", reason, kind: "network" };
@@ -343,6 +347,9 @@ export function classify(
 		status === 401 ||
 		status === 408 ||
 		status === 429 ||
+		// Busy, and it says for how long (a shared cost behind another member's
+		// switch of protection): that passes, however often it is said.
+		(status === 503 && data?.retryAfter !== undefined) ||
 		code === "missing_scope" ||
 		code === "idempotency_in_progress" ||
 		isStoreClosed(error)
