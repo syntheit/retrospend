@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import type {
 	SyncSettingsDto,
+	SyncSharedRowsDto,
 	SyncSharesDto,
 	SyncSharesQuery,
 } from "@retrospend/api-contract";
@@ -11,6 +13,7 @@ import {
 	type ShareSnapshot,
 	type ShareSnapshotRow,
 } from "~/server/services/sync/snapshots";
+import { readSharedRows } from "~/server/services/sync/shared-rows";
 import type { Caller } from "./caller";
 import { decimal, decimalOrNull, instant } from "./sync";
 
@@ -91,6 +94,19 @@ export async function syncShares(
 		owed: toSyncOwed(snapshot.owed),
 		...(snapshot.budget ? { budget: toSyncBudget(snapshot.budget) } : {}),
 	};
+}
+
+/** The shared rows with a tag over the whole body, so an unchanged pull is a 304 (core/etag.ts). */
+export async function syncSharedRows(
+	caller: Caller,
+): Promise<{ body: SyncSharedRowsDto; etag: string }> {
+	const body = {
+		rows: await readSharedRows(caller.db, caller.principal.userId),
+	};
+	const digest = createHash("sha256")
+		.update(JSON.stringify(body))
+		.digest("base64url");
+	return { body, etag: `"${digest}"` };
 }
 
 export async function syncSettings(caller: Caller): Promise<SyncSettingsDto> {

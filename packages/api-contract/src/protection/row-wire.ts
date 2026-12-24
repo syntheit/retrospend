@@ -103,16 +103,17 @@ function wireValue(base: string, value: unknown): WireValue | null {
 }
 
 /**
- * The wire form of a stored row, or of a row already in wire form (it comes
- * out the same). `row` must have every column of the model: a column that was
- * not read throws, so it is never sealed as empty.
+ * The wire form of the named columns of a stored row, or of one already in
+ * wire form (it comes out the same). A column that was not read throws, so it
+ * is never sent or sealed as empty.
  */
-export function toWireRow(
-	model: RecordModel,
+export function wireColumns(
+	model: string,
+	columns: Readonly<Record<string, ColumnType>>,
 	row: Readonly<Record<string, unknown>>,
 ): WireRow {
 	const out: WireRow = {};
-	for (const [column, type] of Object.entries(recordSpec(model).columns)) {
+	for (const [column, type] of Object.entries(columns)) {
 		const { base, nullable } = parseType(type);
 		const value = row[column];
 		if (value === null && nullable) {
@@ -126,6 +127,12 @@ export function toWireRow(
 	}
 	return out;
 }
+
+/** The wire form of a whole sealed row: every column of the model's record. */
+export const toWireRow = (
+	model: RecordModel,
+	row: Readonly<Record<string, unknown>>,
+): WireRow => wireColumns(model, recordSpec(model).columns, row);
 
 /**
  * A wire row as a database client takes it: times as `Date`, big integers as

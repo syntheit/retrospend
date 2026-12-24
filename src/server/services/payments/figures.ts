@@ -187,12 +187,14 @@ async function convertedOwed(
 
 export const balancePersonFigure: FigureDefinition = {
 	id: "balance.person",
+	shared: true,
 	scope: ["personId", "projectId"],
 	compute: balanceWithPerson,
 };
 
 export const owedToYouFigure: FigureDefinition = {
 	id: "owed.owedToYou",
+	shared: true,
 	scope: [],
 	converted: convertedOwed,
 	compute: async (db, scope, pass) => {
@@ -204,6 +206,7 @@ export const owedToYouFigure: FigureDefinition = {
 
 export const youOweFigure: FigureDefinition = {
 	id: "owed.youOwe",
+	shared: true,
 	scope: [],
 	converted: convertedOwed,
 	compute: async (db, scope, pass) => {

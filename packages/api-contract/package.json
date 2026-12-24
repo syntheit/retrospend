@@ -22,6 +22,8 @@
 		"./protection-inventory": "./src/protection/inventory.ts",
 		"./protection-inventory-plain": "./src/protection/inventory-plain.ts",
 		"./protection-rows": "./src/protection/row-wire.ts",
+		"./protection-shared-links": "./src/protection/shared-links.ts",
+		"./protection-shared-rows": "./src/protection/shared-rows.ts",
 		"./protection-state": "./src/protection/state.ts",
 		"./openapi.json": "./openapi.json"
 	},

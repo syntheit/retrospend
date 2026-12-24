@@ -32361,7 +32361,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -32407,7 +32407,7 @@
 				],
 				"x-event-type": "budget_owed.forgiven",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -32877,7 +32877,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -32922,7 +32922,7 @@
 					"Budget"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -58886,7 +58886,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -58932,7 +58932,7 @@
 				],
 				"x-event-type": "budget_owed.unforgiven",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -66204,7 +66204,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -66250,7 +66250,7 @@
 				],
 				"x-event-type": "correction.undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -90542,7 +90542,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90587,7 +90587,7 @@
 					"Payment methods"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -90857,7 +90857,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90903,7 +90903,7 @@
 				],
 				"x-event-type": "payment_methods.replaced",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -91379,7 +91379,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -91425,7 +91425,7 @@
 				],
 				"x-event-type": "payment.recorded",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -92046,7 +92046,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -92091,7 +92091,7 @@
 					"Payments"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -92863,7 +92863,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -92909,7 +92909,7 @@
 				],
 				"x-event-type": "payment.undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -93816,7 +93816,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -93862,7 +93862,7 @@
 				],
 				"x-event-type": "payment.confirmed",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -94326,7 +94326,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -94371,7 +94371,7 @@
 					"Payments"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -96087,7 +96087,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -96132,7 +96132,7 @@
 					"People"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -96257,7 +96257,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -96303,7 +96303,7 @@
 				],
 				"x-event-type": "person.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -97541,7 +97541,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -97586,7 +97586,7 @@
 					"People"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -97873,7 +97873,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -97918,7 +97918,7 @@
 					"People"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -98233,7 +98233,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -98278,7 +98278,7 @@
 					"Payment methods"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -98368,7 +98368,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -98414,7 +98414,7 @@
 				],
 				"x-event-type": "person.reminded",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -98715,7 +98715,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -98760,7 +98760,7 @@
 					"People"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -100429,7 +100429,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -100474,7 +100474,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -100750,7 +100750,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -100796,7 +100796,7 @@
 				],
 				"x-event-type": "project.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -100890,7 +100890,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -100936,7 +100936,7 @@
 				],
 				"x-event-type": "project.member_joined",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -101305,7 +101305,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -101351,7 +101351,7 @@
 				],
 				"x-event-type": "project.deleted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			},
@@ -102028,7 +102028,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -102073,7 +102073,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -102391,7 +102391,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -102437,7 +102437,7 @@
 				],
 				"x-event-type": "project.updated",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -103074,7 +103074,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -103120,7 +103120,7 @@
 				],
 				"x-event-type": "project.analytics_exclusion_set",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -104693,7 +104693,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -104738,7 +104738,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			},
@@ -104902,7 +104902,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -104948,7 +104948,7 @@
 				],
 				"x-event-type": "project.magic_link_created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -105105,7 +105105,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105151,7 +105151,7 @@
 				],
 				"x-event-type": "project.magic_link_reset",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -105237,7 +105237,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105283,7 +105283,7 @@
 				],
 				"x-event-type": "project.magic_link_revoked",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -105437,7 +105437,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105482,7 +105482,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -105662,7 +105662,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105708,7 +105708,7 @@
 				],
 				"x-event-type": "project.member_added",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -105808,7 +105808,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105854,7 +105854,7 @@
 				],
 				"x-event-type": "project.member_removed",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -106043,7 +106043,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -106089,7 +106089,7 @@
 				],
 				"x-event-type": "project.member_dates_set",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -106560,7 +106560,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -106605,7 +106605,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -107391,7 +107391,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -107436,7 +107436,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -108542,7 +108542,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -108588,7 +108588,7 @@
 				],
 				"x-event-type": "project.settled_all",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -108721,7 +108721,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -108766,7 +108766,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -109224,7 +109224,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -109269,7 +109269,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -109381,7 +109381,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -109427,7 +109427,7 @@
 				],
 				"x-event-type": "project.settle_all_undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -110247,7 +110247,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -110292,7 +110292,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -122599,7 +122599,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -122645,7 +122645,7 @@
 				],
 				"x-event-type": "shared_expense.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -123701,7 +123701,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -123746,7 +123746,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -124006,7 +124006,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -124052,7 +124052,7 @@
 				],
 				"x-event-type": "shared_expense.undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -124634,7 +124634,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -124680,7 +124680,7 @@
 				],
 				"x-event-type": "shared_expense.deleted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			},
@@ -125022,7 +125022,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -125067,7 +125067,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -125314,7 +125314,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -125360,7 +125360,7 @@
 				],
 				"x-event-type": "shared_expense.updated",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -125490,7 +125490,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -125536,7 +125536,7 @@
 				],
 				"x-event-type": "shared_expense.accepted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -125948,7 +125948,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -125993,7 +125993,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -127354,7 +127354,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -127399,7 +127399,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -127870,7 +127870,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -127916,7 +127916,7 @@
 				],
 				"x-event-type": "fix_request.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -128350,7 +128350,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -128395,7 +128395,7 @@
 					"Corrections"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -129206,7 +129206,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -129251,7 +129251,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -129398,7 +129398,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -129444,7 +129444,7 @@
 				],
 				"x-event-type": "shared_expense.rejected",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -129873,7 +129873,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -129918,7 +129918,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -136070,6 +136070,135 @@
 				],
 				"x-protected-account": {
 					"allowed": false
+				},
+				"x-required-scope": "sync"
+			}
+		},
+		"/sync/shared-rows": {
+			"get": {
+				"description": "Every shared expense the caller paid, added or has a share of, with its shares; their payments; the projects they made or are in, with members and billing periods; correction requests; the people those rows name; and the caller's own settings. A phone with Advanced protection on computes owed, its own shares and its budget from them. Contact details, guest links and every link to a category or an envelope are null, the caller's own included. Send the `ETag` of the last answer as `If-None-Match` to get 304 when nothing changed. A snapshot, not a delta: the whole table as of one read, with no cursor and no tombstones, so it never answers 410. Pull it again to replace the last copy. Needs the `sync` session scope: the web app's own cookie session and a session signed in by a client that identifies as the mobile app have it, an API key, personal token or device session never does. It reaches only the caller's own data.",
+				"operationId": "syncSharedRows",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"rows": {
+											"items": {
+												"properties": {
+													"row": {
+														"additionalProperties": {},
+														"description": "The row's columns: decimals as text, times as ISO instants in UTC. A column you may not see is null or left out.",
+														"propertyNames": {
+															"type": "string"
+														},
+														"type": "object"
+													},
+													"table": {
+														"enum": [
+															"User",
+															"ShadowProfile",
+															"GuestSession",
+															"Project",
+															"ProjectParticipant",
+															"BillingPeriod",
+															"SharedTransaction",
+															"SplitParticipant",
+															"Payment",
+															"Settlement",
+															"FixRequest"
+														],
+														"type": "string"
+													}
+												},
+												"required": [
+													"table",
+													"row"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										}
+									},
+									"required": [
+										"rows"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"sync"
+						]
+					},
+					{
+						"cookieAuth": [
+							"sync"
+						]
+					}
+				],
+				"summary": "The shared rows the caller's figures read, whole",
+				"tags": [
+					"Sync"
+				],
+				"x-protected-account": {
+					"allowed": true
 				},
 				"x-required-scope": "sync"
 			}
