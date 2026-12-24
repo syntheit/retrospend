@@ -230,7 +230,7 @@ export function createSync(core: Core) {
 		const { restored } = doubts;
 		if (verdict !== "whole") await (restored && keepLostUnder(merged));
 		else if (restored || wentBack(merged)) await adopt(merged, { restored });
-		// A first pull nobody could judge may hold half an upload.
+		// A first pull that met no head it adds up to may hold half an upload.
 		const isWhole = held.feed().complete || verdict !== "unknown";
 		count(await takeIn(merged, pages, isWhole, verdict));
 		doubts.restored = false;
