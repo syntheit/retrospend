@@ -96,6 +96,7 @@ export {
 	TAG_BYTES,
 	wipe,
 } from "./primitives";
+export { rowPrint, rowsDigest } from "./row-digest";
 export {
 	isSignInSecret,
 	SIGN_IN_SECRET_LENGTH,
