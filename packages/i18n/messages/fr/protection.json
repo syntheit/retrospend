@@ -224,6 +224,9 @@
 		"altered": "Cet enregistrement a été modifié hors de tes appareils.",
 		"older": "Le serveur a envoyé une ancienne version de cet enregistrement.",
 		"forked": "Le serveur a une copie différente de cet enregistrement.",
-		"missing": "Le serveur n'a plus cet enregistrement."
+		"missing": "Le serveur n'a plus cet enregistrement.",
+		"withheld": "Le serveur retient un enregistrement ou en a envoyé une ancienne copie.",
+		"dropped": "Le serveur a perdu un envoi qu'il disait avoir enregistré, mais ce téléphone l'a encore.",
+		"upload": "Un envoi"
 	}
 }

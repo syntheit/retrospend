@@ -224,6 +224,9 @@
 		"altered": "Este registro foi alterado fora dos seus dispositivos.",
 		"older": "O servidor enviou uma versão antiga deste registro.",
 		"forked": "O servidor tem uma cópia diferente deste registro.",
-		"missing": "O servidor não tem mais este registro."
+		"missing": "O servidor não tem mais este registro.",
+		"withheld": "O servidor está retendo um registro ou enviou uma cópia antiga.",
+		"dropped": "O servidor perdeu um envio que disse ter salvo, mas este telefone ainda o tem.",
+		"upload": "Um envio"
 	}
 }

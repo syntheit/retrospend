@@ -8,6 +8,7 @@ import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { useToast } from "@/ui/Toast";
 import { announceEntryChange } from "./events";
+import { ISSUE_ACTIONS, type IssueKind } from "./issueKinds";
 
 /** What the protected store could not take, read again whenever it changes. */
 export function useProtectionIssues(): Issue[] {
@@ -46,10 +47,7 @@ function nameOf(issue: Issue): string | null {
 	return typeof name === "string" && name !== "" ? name : null;
 }
 
-/**
- * One refused change or suspect record. Two phones' clash is only news (the
- * later change stayed), so it can be discarded and not tried again.
- */
+/** One refused change or suspect record, with the actions its kind has (issueKinds.ts). */
 export function ProtectedIssue({ issue }: { issue: Issue }) {
 	const t = useTranslations("protection.issues");
 	const tc = useTranslations("mobile.common");
@@ -58,7 +56,12 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 	const toast = useToast();
 	const { space } = useTheme();
 	const [busy, setBusy] = useState(false);
-	const name = nameOf(issue) ?? t("action" in issue ? "change" : "record");
+	const kind = issue.kind as IssueKind;
+	const actions = ISSUE_ACTIONS[kind];
+	const name =
+		nameOf(issue) ??
+		t("action" in issue ? "change" : kind === "dropped" ? "upload" : "record");
+	const put = actions.away === "dismiss" ? tc("dismiss") : ts("sync.discard");
 
 	async function run(job: () => Promise<boolean>) {
 		if (busy) return;
@@ -74,11 +77,11 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 			<View accessible style={{ gap: space[1] }}>
 				<Text numberOfLines={1}>{name}</Text>
 				<Text tone="fg2" variant="small">
-					{t(issue.kind)}
+					{t(kind)}
 				</Text>
 			</View>
 			<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-				{issue.kind === "overwritten" ? null : (
+				{actions.retry ? (
 					<TextAction
 						accessibilityLabel={`${tc("retry")}, ${name}`}
 						disabled={busy}
@@ -89,19 +92,21 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 							)
 						}
 					/>
-				)}
-				<TextAction
-					accessibilityLabel={`${ts("sync.discard")}, ${name}`}
-					disabled={busy}
-					label={ts("sync.discard")}
-					onPress={() =>
-						void run(async () => {
-							await lifecycle?.discard(issue.id);
-							return true;
-						})
-					}
-					tone="danger"
-				/>
+				) : null}
+				{actions.away ? (
+					<TextAction
+						accessibilityLabel={`${put}, ${name}`}
+						disabled={busy}
+						label={put}
+						onPress={() =>
+							void run(async () => {
+								await lifecycle?.discard(issue.id);
+								return true;
+							})
+						}
+						tone={actions.away === "discard" ? "danger" : "brand"}
+					/>
+				) : null}
 			</View>
 		</View>
 	);

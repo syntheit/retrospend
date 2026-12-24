@@ -88,6 +88,25 @@ it("shows the state, sync, issues, export and turn off once protected", async ()
 		expect(json(tree)).toContain(words);
 });
 
+it("says Syncing, and no time, while the phone is not known to be up to date", async () => {
+	await protectionState.learn(scope, { protection: "ON" });
+	const syncing = {
+		...lifecycle,
+		status: () => ({
+			sync: "syncing",
+			issues: 0,
+			lastSyncedAt: "2026-12-24T10:00:00.000Z",
+		}),
+	} as unknown as ProtectionLifecycle;
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={syncing}>
+			<ProtectionScreen />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	expect(json(tree)).toContain('"Syncing"');
+	expect(json(tree)).not.toContain("Dec 24");
+});
+
 it("keeps the Security row for a protected account with no server answer", async () => {
 	await protectionState.learn(scope, { protection: "ON" });
 	world.api = undefined;

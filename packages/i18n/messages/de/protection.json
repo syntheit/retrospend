@@ -224,6 +224,9 @@
 		"altered": "Dieser Eintrag wurde außerhalb deiner Geräte geändert.",
 		"older": "Der Server hat eine ältere Version dieses Eintrags gesendet.",
 		"forked": "Der Server hat eine andere Kopie dieses Eintrags.",
-		"missing": "Der Server hat diesen Eintrag nicht mehr."
+		"missing": "Der Server hat diesen Eintrag nicht mehr.",
+		"withheld": "Der Server hält einen Eintrag zurück oder hat eine alte Kopie gesendet.",
+		"dropped": "Der Server hat einen Upload verloren, den er als gespeichert gemeldet hatte, aber dieses Telefon hat ihn noch.",
+		"upload": "Ein Upload"
 	}
 }

@@ -224,6 +224,9 @@
 		"altered": "This record was changed outside your devices.",
 		"older": "The server sent an older version of this record.",
 		"forked": "The server has a different copy of this record.",
-		"missing": "The server no longer has this record."
+		"missing": "The server no longer has this record.",
+		"withheld": "The server is holding back a record, or sent an old copy of one.",
+		"dropped": "The server lost an upload it said it saved, but this phone still has it.",
+		"upload": "An upload"
 	}
 }
