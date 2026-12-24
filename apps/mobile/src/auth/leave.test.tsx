@@ -359,6 +359,19 @@ describe("whatever is damaged, full or refusing", () => {
 		expect(held(MINE)).toContain(UNSENT);
 	});
 
+	it("a token that still cannot be destroyed at the next start opens nothing", async () => {
+		await signedIn();
+		const mend = refusing(TOKEN);
+		expect(await signOut(true)).toBe("left");
+		await launch();
+		expect(secrets().get(TOKEN)).toBe("t");
+		expect(live.state).toEqual({ status: "signedOut", expired: false });
+		expect(files4()).toHaveLength(2);
+		mend();
+		await launch();
+		expect(secrets().get(TOKEN) || null).toBeNull();
+	});
+
 	it("also after Change server: the old server's token goes at the next start", async () => {
 		await signedIn();
 		const mend = refusing(TOKEN);
@@ -391,6 +404,13 @@ describe("the screen for an account whose store does not open", () => {
 		expect(live.state).toEqual({ status: "signedOut", expired: false });
 		world.refuse = {};
 		await gone(key);
+	});
+
+	it("a sign-out that was not agreed to does nothing: nobody can count what is unsent", async () => {
+		const key = await shut();
+		expect(await signOut()).toBe("unsent");
+		expect(live.state.status).toBe("notReady");
+		expect(keyItem(MINE)).toBe(key);
 	});
 
 	it("without a yes nothing is touched, and the app opens once the store does", async () => {
@@ -522,6 +542,22 @@ describe("a session the server ends", () => {
 		theirsStand();
 	});
 
+	it("somebody else's sign-in that is cut off never opens the first one's account with the new token", async () => {
+		await signedIn();
+		// The token went, and what says whose it was could not be taken out.
+		secrets().delete(TOKEN);
+		await launch();
+		expect(live.state.status).toBe("signedOut");
+		world.me = () => new Promise(() => {});
+		await doing(async () => void live.signIn("bo@example.com", "typed"));
+		expect(secrets().get(TOKEN)).toBe("t2");
+		world.me = async () => Promise.reject(new Error("offline"));
+		await launch(5000);
+		expect(live.state).toMatchObject({ status: "signedIn", me: null });
+		expect(live.local).toBeNull();
+		expect(held(MINE)).toContain(UNSENT);
+	});
+
 	it("a 401 for what an earlier session asked does not end the one there is now", async () => {
 		await signedIn();
 		const answers: ((r: Response) => void)[] = [];
@@ -558,9 +594,19 @@ describe("deleting the account", () => {
 
 	it("a 401 that ends the session before the yes arrives does not keep the data", async () => {
 		const key = await signedIn();
-		await remove(async () => {
-			await live.endSession();
+		let yes = () => {};
+		let out: Promise<SignedOut> | undefined;
+		await doing(async () => {
+			out = live.deleteAccount(() => new Promise((resolve) => (yes = resolve)));
 		});
+		await doing(async () => live.endSession());
+		expect(live.state.status).toBe("signedOut");
+		expect(keyItem(MINE)).toBe(key);
+		await doing(async () => {
+			yes();
+			await out;
+		});
+		expect(await out).toBe("done");
 		expect(keyItem(MINE)).toBe(LEFT);
 		await gone(key);
 	});
