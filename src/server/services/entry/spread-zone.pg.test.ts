@@ -2,7 +2,8 @@
  * A spread expense on real Postgres, in an ARS home (blue, 1 USD = 1545), for
  * people whose zone is not UTC: every way to write one (the web's sheet, API
  * v1, the old form, a CSV import) puts one part in each month of the person's
- * own calendar.
+ * own calendar, and the undo of an edit puts back the parts that were stored,
+ * whatever days they are on.
  *
  * By hand: USD 100.00 is ARS 154,500.00. Over 3 parts that is USD 33.34 +
  * 33.33 + 33.33 and ARS 51,500.00 each. USD 90.00 is ARS 139,050.00, over 4
@@ -22,6 +23,7 @@ import {
 import { seedArsRatesOn } from "~/server/services/accounts/test-fixtures";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { makeSession } from "~/test/trpc-test-utils";
+import { type RestoreToken, readPayload, signPayload } from "./restore-token";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -192,6 +194,89 @@ describe("a spread expense lands once in each of the person's months", () => {
 		expect((await partsOf(id)).map(([day]) => day)).toEqual(
 			TOKYO_3.map(([day]) => day),
 		);
+	});
+});
+
+describe("the undo of an edit puts back the parts that were stored", () => {
+	/** The third part as a server that stepped in UTC stored it: Nov 30 in New York. */
+	async function oldSpread() {
+		const who = await person(NEW_YORK);
+		const id = randomUUID();
+		await who.web.entry.expense.create.save({ id, ...who.sofa() });
+		await fixtureDb.expense.updateMany({
+			where: { parentId: id, date: new Date("2026-12-01T05:00:00.000Z") },
+			data: { date: new Date("2026-12-01T04:00:00.000Z") },
+		});
+		return { ...who, id, before: await storedParts(id) };
+	}
+
+	it("on the web, every column and id of them", async () => {
+		const { web, sofa, id, before } = await oldSpread();
+		const edited = await web.entry.expense.update.save({
+			id,
+			...sofa({ amount: "90.00", amortizeOver: 4 }),
+		});
+		expect(await partsOf(id)).toEqual(NEW_YORK_4);
+		await web.entry.expense.revert.save({
+			...edited.value.restore,
+			expectedUpdatedAt: edited.value.updatedAt,
+		} as never);
+		expect(await storedParts(id)).toEqual(before);
+	});
+
+	it("on the web, after an edit that stopped the spread", async () => {
+		const { web, sofa, id, before } = await oldSpread();
+		const edited = await web.entry.expense.update.save({
+			id,
+			...sofa({ amortizeOver: undefined }),
+		});
+		expect(await storedParts(id)).toEqual([]);
+		await web.entry.expense.revert.save({
+			...edited.value.restore,
+			expectedUpdatedAt: edited.value.updatedAt,
+		} as never);
+		expect(await storedParts(id)).toEqual(before);
+	});
+
+	it("spreads again, in the person's zone, for a token without parts or another spread than it signed", async () => {
+		const { web, sofa, id } = await oldSpread();
+		const edited = await web.entry.expense.update.save({
+			id,
+			...sofa({ amount: "90.00", amortizeOver: 4 }),
+		});
+		const { restore } = edited.value.restore;
+		// A token signed by the release before this one.
+		const signed = readPayload(restore as RestoreToken) as {
+			payload: { figures: { parts?: unknown } };
+		};
+		delete signed.payload.figures.parts;
+		const undone = await web.entry.expense.revert.save({
+			...edited.value.restore,
+			restore: signPayload(signed),
+			expectedUpdatedAt: edited.value.updatedAt,
+		} as never);
+		expect(await partsOf(id)).toEqual(NEW_YORK_3);
+		await web.entry.expense.revert.save({
+			...edited.value.restore,
+			amortizeOver: 2,
+			expectedUpdatedAt: undone.value.updatedAt,
+		} as never);
+		expect((await partsOf(id)).map(([day]) => day)).toEqual([
+			"2026-10-01T04:00:00.000Z",
+			"2026-11-01T04:00:00.000Z",
+		]);
+	});
+
+	it("through v1's undo and redo tokens", async () => {
+		const { userId, sofa, id, before } = await oldSpread();
+		const v1 = await v1Of(userId);
+		const edited = await v1.replace(id, sofa({ title: "Couch" }));
+		// The edit spreads again, on the right days now.
+		expect(await partsOf(id)).toEqual(NEW_YORK_3);
+		const undone = await v1.undo(edited.undo);
+		expect(await storedParts(id)).toEqual(before);
+		await v1.undo(undone.redo);
+		expect(await partsOf(id)).toEqual(NEW_YORK_3);
 	});
 });
 

@@ -10,11 +10,12 @@
  *   snapshot (expense-snapshot.ts): nothing is booked again.
  *
  * An edit's undo carries the rate it had (a custom rate as the same cross
- * rate, a table type as that type, an untouched rate as both saved legs) and
- * the figures it was saved with, signed (restore-token.ts) so a client can
- * carry them but never write its own, which the undo writes back as they
- * were: booking again could land a cent apart (a row booked half up, a home
- * amount from the 12-decimal rate).
+ * rate, a table type as that type, an untouched rate as both saved legs),
+ * the figures it was saved with and its spread parts as stored, signed
+ * (restore-token.ts) so a client can carry them but never write its own,
+ * which the undo writes back as they were: booking again could land a cent
+ * apart (a row booked half up, a home amount from the 12-decimal rate), and
+ * spreading again on another day.
  */
 
 import type {
@@ -33,6 +34,7 @@ import type { Prisma } from "~prisma";
 import { homeCurrencyOf } from "../accounts/ledger";
 import {
 	EXPENSE_RESTORE,
+	type ExpenseRestore,
 	ExpenseService,
 	type UpdateExpenseInput,
 } from "../expense.service";
@@ -49,6 +51,7 @@ import {
 	readRestore,
 	signRestore,
 } from "./restore-token";
+import { packAlike, type Row } from "./row-pack";
 
 type Tx = Prisma.TransactionClient;
 
@@ -62,7 +65,7 @@ export type { UpdateExpenseInput };
 /** The fields the form saves, as `row` holds them now, and its figures signed. */
 function fieldsOf(
 	row: StoredExpense,
-	parts: number,
+	parts: readonly Row[],
 	userId: string,
 	home: string,
 ) {
@@ -76,7 +79,7 @@ function fieldsOf(
 		location: row.location ?? undefined,
 		description: row.description ?? undefined,
 		categoryId: row.categoryId ?? undefined,
-		amortizeOver: row.isAmortizedParent ? parts : undefined,
+		amortizeOver: row.isAmortizedParent ? parts.length : undefined,
 		excludeFromAnalytics: row.excludeFromAnalytics,
 		...rateInputOf(row),
 		restore: signRestore(EXPENSE_RESTORE, userId, {
@@ -86,8 +89,8 @@ function fieldsOf(
 			date: row.date.toISOString(),
 			home,
 			bound: {},
-			figures: figuresOf(row),
-		} satisfies RowRestore<SavedFigures>),
+			figures: { ...figuresOf(row), parts: packAlike(parts) },
+		} satisfies RowRestore<ExpenseRestore>),
 	};
 }
 
@@ -141,7 +144,7 @@ function updateExpenseMutation(options: {
 		id: "expense.update",
 		touches: EXPENSE_FIGURES,
 		run: async (tx, input, actor) => {
-			let parts = 0;
+			let parts: readonly Row[] = [];
 			const { before } = await new ExpenseService(tx).editExpense(
 				actor.userId,
 				input,
@@ -151,9 +154,10 @@ function updateExpenseMutation(options: {
 					afterRead: async (row) => {
 						await refuseOtherHome(tx, actor.userId, input.customRate?.home);
 						if (row.isAmortizedParent)
-							parts = await tx.expense.count({
-								where: { parentId: row.id, userId: actor.userId },
-							});
+							// The expense itself comes first.
+							parts = (
+								await snapshotExpense(tx, actor.userId, row.id)
+							).rows.slice(1);
 					},
 				},
 			);

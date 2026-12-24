@@ -26,7 +26,9 @@ import { ownCategoryWhere } from "~/server/services/category/own";
 import type { Prisma, PrismaClient } from "~prisma";
 import { AmortizationService } from "./amortization.service";
 import { bookContextOf, expenseEditPort } from "./entry/expense-edit.prisma";
+import { restoreParts } from "./entry/expense-snapshot";
 import { type RestoreToken, readRowRestore } from "./entry/restore-token";
+import type { AlikeRows } from "./entry/row-pack";
 import { findDuplicateExpense } from "./expense-duplicate";
 import { asBadRequestAsync } from "./rate-types";
 import { listedEntryWhere } from "./spending";
@@ -39,6 +41,12 @@ export type { RateInput, SavedRate };
 
 /** The kind of signed restore an expense edit's undo carries (restore-token.ts). */
 export const EXPENSE_RESTORE = "expense.update";
+
+/** What that restore holds: the booked figures, and the spread parts as stored. */
+export type ExpenseRestore = SavedFigures & {
+	/** Missing from a token signed before parts were kept: they are spread again. */
+	readonly parts?: AlikeRows;
+};
 
 export interface CreateExpenseInput {
 	id: string;
@@ -156,19 +164,31 @@ export class ExpenseService {
 			const port = expenseEditPort(tx, userId);
 			const spread = new AmortizationService(tx);
 			const { restore } = input;
+			let parts: AlikeRows | undefined;
 			const done = await asBadRequestAsync(() =>
 				editStoredExpense(port, input, policy, {
 					...options,
 					// An undo puts back what was stored; booking again could round differently.
 					restoredFigures: restore
-						? () => this.restoredFigures(tx, userId, { ...input, restore })
+						? async () => {
+								const signed = await this.signedRestore(tx, userId, {
+									...input,
+									restore,
+								});
+								const { parts: stored, ...figures } = signed;
+								parts = stored;
+								return figures;
+							}
 						: undefined,
 					afterWrite: (after, amortizeOver) =>
-						spread.syncAmortization(
-							{ ...after, userId },
-							amortizeOver,
-							input.timeZone,
-						),
+						// An undo that asks for another spread than it signed is spread again.
+						parts && amortizeOver > 1 && parts.each.length === amortizeOver
+							? restoreParts(tx, userId, after.id, parts)
+							: spread.syncAmortization(
+									{ ...after, userId },
+									amortizeOver,
+									input.timeZone,
+								),
 				}),
 			);
 			return { ...done, row: port.written() };
@@ -303,10 +323,10 @@ export class ExpenseService {
 	}
 
 	/**
-	 * The figures an edit's undo signed, once they prove to be this row's: its
-	 * id, amount, currency and date, under the home the user still has.
+	 * The figures and parts an edit's undo signed, once they prove to be this
+	 * row's: its id, amount, currency and date, under the home the user still has.
 	 */
-	private async restoredFigures(
+	private async signedRestore(
 		tx: Prisma.TransactionClient,
 		userId: string,
 		input: {
@@ -316,12 +336,12 @@ export class ExpenseService {
 			date: Date;
 			restore: RestoreToken;
 		},
-	): Promise<SavedFigures> {
+	): Promise<ExpenseRestore> {
 		const user = await tx.user.findUnique({
 			where: { id: userId },
 			select: { homeCurrency: true },
 		});
-		return readRowRestore<SavedFigures>(
+		return readRowRestore<ExpenseRestore>(
 			input.restore,
 			EXPENSE_RESTORE,
 			userId,
