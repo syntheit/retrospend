@@ -220,6 +220,36 @@ describe("a sign-out", () => {
 		await gone(key);
 	});
 
+	it("stops this phone's pushes with the system, also when the server never hears of it", async () => {
+		const key = await signedIn();
+		world.serverSignOut.mockRejectedValue(new Error("offline"));
+		expect(await signOut(true)).toBe("done");
+		expect(world.unregister).toHaveBeenCalledTimes(1);
+		await gone(key);
+	});
+
+	it.each([
+		["never answers", () => new Promise<undefined>(() => {})],
+		["fails", async () => Promise.reject(new Error("no entitlement"))],
+	])(
+		"a system that %s to that holds nothing up and is no part of the answer",
+		async (_what, answer) => {
+			const key = await signedIn();
+			world.unregister.mockImplementation(answer);
+			expect(await signOut(true)).toBe("done");
+			await gone(key);
+		},
+	);
+
+	it("pushes stay on when only another account's leaving is finished", async () => {
+		await signedIn();
+		await world.store.noteLeft(OTHER);
+		await launch();
+		expect(live.state.status).toBe("signedIn");
+		expect(keyItem(OTHER)).toBe(LEFT);
+		expect(world.unregister).not.toHaveBeenCalled();
+	});
+
 	it("ends what a sign-in would have waited for: its last steps do not take the new token", async () => {
 		await signedIn();
 		let heard = () => {};

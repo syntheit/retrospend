@@ -76,6 +76,8 @@ function fresh() {
 			newIdempotencyKey?: () => string;
 			fetch?: typeof fetch;
 		} | null,
+		/** iOS stops taking this phone's pushes. */
+		unregister: jest.fn(async () => undefined),
 		sweep: jest.fn(async (_keep: string | null) => undefined),
 		wipeEngine: jest.fn(async () => undefined),
 		record: jest.fn(async (_kind: string, _error: unknown) => undefined),
@@ -153,7 +155,9 @@ jest.mock("@/features/feedback/runtime", () => ({
 jest.mock("@/features/settings/security/exportFiles", () => ({
 	sweepExports: () => undefined,
 }));
-jest.mock("@/push/apns", () => ({ apns: { supported: false } }));
+jest.mock("@/push/apns", () => ({
+	apns: { supported: false, unregister: () => mockWorld().unregister() },
+}));
 jest.mock("@/push/local", () => ({ local: { supported: false } }));
 jest.mock("@/push/background", () => ({
 	startPolling: async () => undefined,

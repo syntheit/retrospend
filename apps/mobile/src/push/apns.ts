@@ -7,6 +7,7 @@ export const apns: Apns = {
 	requestPermission: async () => "denied",
 	setupCategories: async () => undefined,
 	deviceToken: async () => null,
+	unregister: async () => undefined,
 	onTokenChange: () => () => undefined,
 	onTap: () => () => undefined,
 };

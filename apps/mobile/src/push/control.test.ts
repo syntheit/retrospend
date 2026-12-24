@@ -7,6 +7,7 @@ jest.mock("./apns", () => ({
 		requestPermission: jest.fn(),
 		setupCategories: jest.fn(async () => undefined),
 		deviceToken: jest.fn(),
+		unregister: jest.fn(),
 		onTokenChange: jest.fn(),
 		onTap: jest.fn(),
 	},
@@ -30,6 +31,7 @@ const mockApns = apns as unknown as {
 	permission: jest.Mock;
 	requestPermission: jest.Mock;
 	deviceToken: jest.Mock;
+	unregister: jest.Mock;
 };
 const TOKEN = "ab".repeat(32);
 
@@ -111,6 +113,26 @@ describe("push control on iOS", () => {
 		expect(remove).toHaveBeenCalledWith({ id: "d1" });
 		expect(await enabled.get()).toBeNull();
 	});
+});
+
+it("after a sign-out unregistered the phone, the next account with Push on asks the system for the token again and registers it", async () => {
+	let registered = false;
+	mockApns.deviceToken.mockImplementation(async () => {
+		registered = true;
+		return TOKEN;
+	});
+	mockApns.unregister.mockImplementation(async () => {
+		registered = false;
+	});
+	await setup().control.refresh();
+	await apns.unregister();
+	const next = setup();
+	await next.enabled.set({ baseUrl: "https://s", meId: "me" });
+	await next.control.refresh();
+	expect(registered).toBe(true);
+	expect(next.register).toHaveBeenCalledWith(
+		expect.objectContaining({ token: TOKEN }),
+	);
 });
 
 describe("a session that ended", () => {

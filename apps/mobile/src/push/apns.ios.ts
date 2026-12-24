@@ -70,6 +70,7 @@ export const apns: Apns = {
 			return null;
 		}
 	},
+	unregister: () => Notifications.unregisterForNotificationsAsync(),
 	onTokenChange(listener) {
 		const subscription = Notifications.addPushTokenListener((token) => {
 			if (typeof token.data === "string") listener(token.data);

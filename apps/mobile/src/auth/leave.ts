@@ -3,6 +3,7 @@ import { accountScope } from "@/data/scope";
 import { phoneStore } from "@/data/sqlite-store";
 import type { KeyValueStore } from "@/data/store";
 import { keySlot } from "@/protection/key-holder";
+import { apns } from "@/push/apns";
 import { stopPolling } from "@/push/background";
 import { type AuthApi, createAuthApi } from "./auth-api";
 import { clearAll } from "./clearAll";
@@ -66,6 +67,10 @@ export async function leave(
 		failure = error;
 	}
 	await left();
+	// The server may never hear of this, or hold a device of an earlier session:
+	// from here the system shows none of its pushes. Whoever turns Push on next,
+	// or has it on, registers again (push/control.ts).
+	void apns.unregister().catch(() => undefined);
 	if (failure) await clearAll([Promise.reject(failure)]);
 	await atMost(SERVER_MS, authApi.signOut());
 	const session = await clearAll([
