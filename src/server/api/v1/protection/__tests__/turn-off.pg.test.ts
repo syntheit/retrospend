@@ -533,7 +533,7 @@ describe("what a hostile phone sends back", () => {
 			row: { accountId, image: await image() },
 		});
 		const bad = account(s.userId, {
-			id: "../../escaped",
+			id: "../escaped",
 			iconKind: "IMAGE",
 		});
 		const cases = [
@@ -547,6 +547,11 @@ describe("what a hostile phone sends back", () => {
 				},
 			],
 			[good],
+			// A picture for an account that shows none: nothing would name the file.
+			[
+				{ ...good, row: { ...good.row, iconKind: null } },
+				await pictureOf(good.row.id),
+			],
 			[bad, await pictureOf(bad.row.id)],
 			[
 				good,

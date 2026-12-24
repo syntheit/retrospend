@@ -419,8 +419,19 @@ describe("the picture's files", () => {
 				expiresAt: new Date(Date.now() - 1000),
 			},
 		});
+		// And one with the marker that names a file which is no account picture.
+		const face = "avatars/someone-1730000000000.webp";
+		await adminDb.idempotencyKey.create({
+			data: {
+				userId: user.id,
+				key: `undo-icon:${randomUUID()}:${face}`,
+				requestHash: "undo-icon",
+				expiresAt: new Date(Date.now() - 1000),
+			},
+		});
 		await pruneExpiredKeys();
 		expect(deleteFile).not.toHaveBeenCalledWith(path);
+		expect(deleteFile).not.toHaveBeenCalledWith(face);
 		await expect(
 			adminDb.idempotencyKey.count({ where: { userId: user.id } }),
 		).resolves.toBe(0);

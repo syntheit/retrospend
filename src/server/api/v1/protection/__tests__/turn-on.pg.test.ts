@@ -468,7 +468,7 @@ describe("an account's picture", () => {
 		expect(await uploadExists(s.path)).toBe(false);
 	});
 
-	it("never deletes a file that is not the account's, whatever the row says", async () => {
+	it("never reads or deletes a file that is not the account's, whatever the row says", async () => {
 		const s = await pictured();
 		const victim = `avatars/${randomUUID()}.webp`;
 		await uploadFile(victim, Buffer.from("someone's face"), "image/webp");
@@ -478,6 +478,12 @@ describe("an account's picture", () => {
 			select: { id: true },
 		});
 		const rows = await exportAll(s.phone);
+		// Nor hands it out: the account reads as one with no icon.
+		expect(rows.some((r) => r.table === "AccountPicture")).toBe(false);
+		expect(rows.find((r) => r.table === "AssetAccount")?.row).toMatchObject({
+			iconKind: null,
+			iconValue: null,
+		});
 		await upload(s.phone, rows);
 		expect((await turnOn(s.phone, await digest(rows))).status).toBe(200);
 		expect(await uploadExists(victim)).toBe(true);
