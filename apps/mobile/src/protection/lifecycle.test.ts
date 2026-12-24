@@ -670,6 +670,53 @@ it("one damaged row never hides the unsent actions around it", async () => {
 	expect(await countUnsent(actionsOf(again.account))).toBeGreaterThanOrEqual(3);
 });
 
+describe("plain copies of an account found protected before its store was named", () => {
+	const COPY = `cache:${SCOPE}:home`;
+	async function found() {
+		const app = startApp(server);
+		await app.account.store.set(COPY, "Secret lunch");
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		return app;
+	}
+
+	it("go on a phone without the keys too", async () => {
+		const app = await found();
+		await attached(app);
+		await until(async () => (await app.account.store.get(COPY)) === null);
+	});
+
+	it("are gone before the store answers anything", async () => {
+		const app = await found();
+		await app.keySlot.keepOnly(app.slot);
+		await app.keySlot.adopt(app.account, accountKeys());
+		let left: string | null = "not looked";
+		const { open: handOver } = app.localStore;
+		jest.spyOn(app.localStore, "open").mockImplementation((...given) => {
+			handOver(...given);
+			void app.account.store.get(COPY).then((v) => {
+				left = v;
+			});
+		});
+		await attached(app);
+		await until(() => left !== "not looked");
+		expect(left).toBeNull();
+	});
+});
+
+it("a store that cannot be read is an error, not an action that is gone", async () => {
+	const app = startApp(server);
+	const { actionsOf } = require("./open-account") as typeof OpenAccount;
+	const store = {
+		...app.account.store,
+		get: async () => {
+			throw new Error("database is locked");
+		},
+	};
+	await expect(
+		actionsOf({ ...app.account, store }).get("action:1"),
+	).rejects.toThrow("locked");
+});
+
 describe("the password's proof", () => {
 	const PASSWORD = "Old passphrase 1";
 	afterEach(() => {

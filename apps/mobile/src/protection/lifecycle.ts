@@ -175,8 +175,13 @@ export function createLifecycle() {
 	function hold(account: Account): () => Promise<void> {
 		const me = {};
 		holders.set(me, account);
-		copiesAreIn(scopeOf(account), account.store);
-		broken.delete(scopeOf(account));
+		const scope = scopeOf(account);
+		copiesAreIn(scope, account.store);
+		// Found protected before its store was named: a phone without the keys
+		// opens nothing, and its plain copies must go all the same.
+		if (protectionState.peek(scope) === "protected")
+			void clearPlainCopies(scope);
+		broken.delete(scope);
 		return () => {
 			holders.delete(me);
 			return settle();
