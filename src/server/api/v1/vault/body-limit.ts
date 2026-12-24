@@ -18,8 +18,8 @@ const PER_WRITE_OVERHEAD_BYTES = 256;
  * The most bytes a POST /vault/writes body may have, counted before it is
  * parsed: the full batch's ciphertext as base64url (4 characters per 3 bytes),
  * 10,000 writes of JSON around it, and the wrapper. About 36.1 MB. The proxy's
- * limit (`proxyClientMaxBodySize`, next.config.js) must stay above it, which
- * the unit test pins.
+ * limit (`proxyClientMaxBodySize`, next.config.js) is lower, so src/proxy.ts
+ * does not run for this route; proxy.test.ts holds the two paths equal.
  */
 export const VAULT_WRITES_BODY_LIMIT =
 	Math.ceil((VAULT_MAX_BATCH_BYTES * 4) / 3) +
