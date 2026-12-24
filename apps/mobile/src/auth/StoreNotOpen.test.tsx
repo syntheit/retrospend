@@ -10,6 +10,7 @@ it("says the data could not be opened, and Try again asks again", async () => {
 		tree,
 		(p) => p.accessibilityRole === "button" && typeof p.onPress === "function",
 	);
-	act(() => (button?.props.onPress as () => void)());
+	const pressed = button?.props.onPress as () => void;
+	act(() => pressed());
 	expect(onRetry).toHaveBeenCalledTimes(1);
 });
