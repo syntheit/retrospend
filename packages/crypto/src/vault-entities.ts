@@ -37,6 +37,16 @@ export const VAULT_ENTITIES = {
 	 * schema version.
 	 */
 	budgetMovement: { entity: 5, collectionId: "budget-movements" },
+	/**
+	 * One full database row of any table, or its deletion (device-sync
+	 * records.ts). Its id is derived from the table and the row's key.
+	 */
+	row: { entity: 6, collectionId: "rows" },
+	/**
+	 * The one record every upload batch bumps, so two phones never upload over
+	 * the same state (device-sync records.ts).
+	 */
+	head: { entity: 7, collectionId: "head" },
 } as const;
 
 export type VaultEntityName = keyof typeof VAULT_ENTITIES;

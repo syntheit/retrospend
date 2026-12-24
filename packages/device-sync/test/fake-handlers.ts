@@ -1,0 +1,359 @@
+/**
+ * A few routes over the device database, until packages/device-server runs the
+ * real ones: enough of each kind of write (create, replace, delete with an undo
+ * copy, transfer, a cap, a job) for the sync core to be tested on. Ids come
+ * from the action's seed and times from its clock, as the real ones will.
+ */
+import { createHash } from "node:crypto";
+import type { PrismaClient } from "~prisma";
+import type { Handlers, Outcome } from "../src/types";
+import { fullRow } from "./fake-db";
+
+type Input = Record<string, unknown>;
+interface Call {
+	db: PrismaClient;
+	input: Input;
+	userId: string;
+	at: Date;
+	id(): string;
+}
+
+class Refused extends Error {
+	constructor(
+		readonly code: string,
+		readonly status: number,
+	) {
+		super(code);
+	}
+}
+
+const text = (v: unknown) => v as string;
+const orNull = (v: unknown) => (v === undefined ? null : (v as string));
+const uuid = (from: string) =>
+	createHash("sha256")
+		.update(from)
+		.digest("hex")
+		.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*/, "$1-$2-$3-$4-$5");
+
+const fields = (input: Input) => ({
+	title: text(input.title),
+	amount: text(input.amount),
+	currency: text(input.currency),
+	date: new Date(`${input.date}T12:00:00.000Z`),
+	categoryId: orNull(input.categoryId),
+	rateType: orNull(input.rateType),
+	location: orNull(input.location),
+	description: orNull(input.description),
+	excludeFromAnalytics: input.excludeFromAnalytics === true,
+});
+
+const token = (op: string, value: Input) => JSON.stringify({ op, value });
+
+async function createExpense({ db, input, userId, at, id }: Call) {
+	const expenseId = orNull(input.id) ?? id();
+	if (await db.expense.findUnique({ where: { id: expenseId } }))
+		throw new Refused("id_taken", 409);
+	await db.expense.create({
+		data: {
+			id: expenseId,
+			userId,
+			...fields(input),
+			amountInUSD: "0",
+			exchangeRate: "1",
+			pricingSource: "test",
+			createdAt: at,
+			updatedAt: at,
+		},
+	});
+	if (input.accountId)
+		await db.accountLeg.create({
+			data: {
+				id: id(),
+				userId,
+				accountId: text(input.accountId),
+				expenseId,
+				currency: text(input.currency),
+				amount: `-${input.amount}`,
+				date: at,
+				source: "FEE",
+				createdAt: at,
+			},
+		});
+	return {
+		expense: { id: expenseId },
+		undo: token("delete", { id: expenseId }),
+	};
+}
+
+async function updateExpense({ db, input, at }: Call) {
+	const id = text(input.id);
+	const row = await db.expense.findUnique({ where: { id } });
+	if (!row) throw new Refused("not_found", 404);
+	const expected = input.expectedUpdatedAt;
+	if (expected && row.updatedAt.toISOString() !== expected)
+		throw new Refused("expense_changed", 409);
+	await db.expense.update({
+		where: { id },
+		data: { ...fields(input), updatedAt: at },
+	});
+	const day = row.date.toISOString().slice(0, 10);
+	const before = JSON.parse(JSON.stringify({ ...row, date: day })) as Input;
+	return { expense: { id }, undo: token("update", before) };
+}
+
+async function removeExpense({ db, userId, at, id: newId }: Call, id: string) {
+	const expense = await db.expense.findUnique({ where: { id } });
+	if (!expense) throw new Refused("not_found", 404);
+	const legs = await db.accountLeg.findMany({ where: { expenseId: id } });
+	const stash = newId();
+	await db.idempotencyKey.create({
+		data: {
+			id: stash,
+			userId,
+			key: `undo:${stash}`,
+			requestHash: "undo-stash",
+			responseBody: JSON.parse(JSON.stringify({ expense, legs })),
+			createdAt: at,
+			expiresAt: new Date(at.getTime() + 86_400_000),
+		},
+	});
+	await db.accountLeg.deleteMany({ where: { expenseId: id } });
+	await db.expense.delete({ where: { id } });
+	return token("restore", { stash });
+}
+
+async function undo(call: Call) {
+	const { db, input } = call;
+	const { op, value } = JSON.parse(text(input.token)) as {
+		op: string;
+		value: Input;
+	};
+	if (op === "delete") {
+		const id = text(value.id);
+		return { id, redo: await removeExpense(call, id) };
+	}
+	if (op === "update") {
+		const { expense, undo: redo } = await updateExpense({
+			...call,
+			input: { ...value, expectedUpdatedAt: undefined },
+		});
+		return { id: expense.id, redo };
+	}
+	const where = { id: text(value.stash) };
+	const kept = await db.idempotencyKey.findUnique({ where });
+	if (!kept) throw new Refused("undo_not_valid", 400);
+	const { expense, legs } = kept.responseBody as unknown as {
+		expense: { id: string };
+		legs: object[];
+	};
+	await db.idempotencyKey.delete({ where });
+	await db.expense.create({ data: expense as never });
+	for (const leg of legs) await db.accountLeg.create({ data: leg as never });
+	return { id: expense.id, redo: token("delete", { id: expense.id }) };
+}
+
+async function transfer({ db, input, userId, at, id }: Call) {
+	const transferId = id();
+	const { from, to, amount } = input;
+	const account = async (accountId: unknown) => {
+		const row = await db.assetAccount.findUnique({
+			where: { id: text(accountId) },
+		});
+		if (!row) throw new Refused("not_found", 404);
+		return row;
+	};
+	const [source, target] = [await account(from), await account(to)];
+	await db.transfer.create({
+		data: {
+			id: transferId,
+			userId,
+			kind: "TRANSFER",
+			date: at,
+			fromAccountId: source.id,
+			fromAmount: text(amount),
+			fromCurrency: source.currency,
+			toAccountId: target.id,
+			toAmount: text(amount),
+			toCurrency: target.currency,
+			createdAt: at,
+		},
+	});
+	for (const [row, sign] of [
+		[source, "-"],
+		[target, ""],
+	] as const)
+		await db.accountLeg.create({
+			data: {
+				id: id(),
+				userId,
+				accountId: row.id,
+				transferId,
+				currency: row.currency,
+				amount: `${sign}${amount}`,
+				date: at,
+				source: "TRANSFER",
+				createdAt: at,
+			},
+		});
+	return { id: transferId };
+}
+
+/** What an envelope holds: money in less money out. */
+export async function heldIn(db: PrismaClient, envelopeId: string) {
+	const sum = async (where: object) =>
+		Number(
+			(await db.budgetMovement.aggregate({ where, _sum: { amount: true } }))
+				._sum.amount ?? 0,
+		);
+	return (
+		(await sum({ toEnvelopeId: envelopeId })) -
+		(await sum({ fromEnvelopeId: envelopeId }))
+	);
+}
+
+async function moveMoney({ db, input, userId, at }: Call) {
+	const from = text(input.fromEnvelopeId);
+	if ((await heldIn(db, from)) < Number(input.amount))
+		throw new Refused("not_enough_left", 409);
+	const { bookId } = await db.envelope.findUniqueOrThrow({
+		where: { id: from },
+	});
+	await db.budgetMovement.create({
+		data: {
+			id: text(input.id),
+			bookId,
+			month: 202612,
+			fromEnvelopeId: from,
+			toEnvelopeId: text(input.toEnvelopeId),
+			amount: text(input.amount),
+			kind: "MOVE",
+			actorUserId: userId,
+			createdAt: at,
+		},
+	});
+	return { id: input.id };
+}
+
+/** The job: posts a due template once. The expense's id comes from what is due, not from who posts it. */
+async function postDue(call: Call) {
+	const { db, input } = call;
+	const where = { id: text(input.templateId) };
+	const template = await db.recurringTemplate.findUniqueOrThrow({ where });
+	const due = template.nextDueDate.toISOString().slice(0, 10);
+	if (due !== input.due) return { posted: false };
+	const next = new Date(template.nextDueDate);
+	next.setUTCMonth(next.getUTCMonth() + 1);
+	await createExpense({
+		...call,
+		input: {
+			id: uuid(`${where.id}:${due}`),
+			title: template.name,
+			amount: template.amount.toFixed(),
+			currency: template.currency,
+			date: due,
+		},
+	});
+	await db.recurringTemplate.update({
+		where,
+		data: { nextDueDate: next, updatedAt: call.at },
+	});
+	return { posted: true };
+}
+
+async function updateCategory({ db, input }: Call) {
+	const { id, expectedVersion, ...data } = input;
+	const where = { id: text(id) };
+	const row = await db.category.findUnique({ where });
+	if (!row) throw new Refused("not_found", 404);
+	if (expectedVersion !== undefined && row.version !== expectedVersion)
+		throw new Refused("category_changed", 409);
+	await db.category.update({ where, data });
+	return { id };
+}
+
+const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
+	"expenses.create": createExpense,
+	"expenses.update": updateExpense,
+	"expenses.delete": async (call) => {
+		const { id } = call.input.params as { id: string };
+		return { id, undo: await removeExpense(call, id) };
+	},
+	"expenses.undo": undo,
+	"transfers.create": transfer,
+	"budget.move": moveMoney,
+	"categories.update": updateCategory,
+	"recurring.post": postDue,
+	/** Many rows in one action, for the size of a batch. */
+	"imports.confirm": async (call) => {
+		const { count, first, note } = call.input as {
+			count: number;
+			first: string;
+			note?: string;
+		};
+		for (let n = 0; n < count; n++)
+			await createExpense({
+				...call,
+				input: {
+					title: `${first} ${n}`,
+					amount: "1",
+					currency: "ARS",
+					date: "2026-12-01",
+					description: note,
+				},
+			});
+		return { count };
+	},
+	/** A write protection keeps on the server: never a personal action. */
+	"settings.update": async ({ db, input, userId }) => {
+		await db.user.update({
+			where: { id: userId },
+			data: { homeCurrency: text(input.homeCurrency) },
+		});
+		return {};
+	},
+	"expenses.get": async ({ db, input }) => {
+		const row = await db.expense.findUnique({ where: { id: text(input.id) } });
+		if (!row) throw new Refused("not_found", 404);
+		return { title: row.title, amount: row.amount.toFixed() };
+	},
+	/** The stored row, for a test that needs what a phone shows. */
+	"test.expense": async ({ db, input }) => {
+		const row = await db.expense.findUnique({ where: { id: text(input.id) } });
+		if (!row) throw new Refused("not_found", 404);
+		return fullRow("Expense", row);
+	},
+	"accounts.balance": async ({ db, input }) =>
+		(
+			await db.assetAccount.findUniqueOrThrow({
+				where: { id: text(input.id) },
+			})
+		).balance.toFixed(),
+	"budget.held": ({ db, input }) => heldIn(db, text(input.id)),
+	"boom.now": async ({ db, userId }) => {
+		await db.category.deleteMany({ where: { userId } });
+		throw new TypeError("a bug in a handler");
+	},
+};
+
+export const fakeHandlers: Handlers = {
+	async run(db, { route, input, at, seed, userId }): Promise<Outcome> {
+		const handler = ROUTES[route.join(".")];
+		if (!handler) throw new Error(`No route ${route.join(".")}`);
+		let n = 0;
+		const client = db.client as PrismaClient;
+		try {
+			const value = await handler({
+				db: client,
+				input: input as Input,
+				userId,
+				at: new Date(at),
+				id: () => uuid(`${seed}:${n++}`),
+			});
+			return { ok: true, value };
+		} catch (error) {
+			if (!(error instanceof Refused)) throw error;
+			const { code, status } = error;
+			return { ok: false, error: { code, status } };
+		}
+	},
+};

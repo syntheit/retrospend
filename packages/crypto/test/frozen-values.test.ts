@@ -277,12 +277,16 @@ describe("the vault entity registry", () => {
 			entity: 5,
 			collectionId: "budget-movements",
 		});
+		expect(VAULT_ENTITIES.row).toEqual({ entity: 6, collectionId: "rows" });
+		expect(VAULT_ENTITIES.head).toEqual({ entity: 7, collectionId: "head" });
 		expect(Object.keys(VAULT_ENTITIES)).toEqual([
 			"expense",
 			"frozenValue",
 			"monthClose",
 			"monthCloseAck",
 			"budgetMovement",
+			"row",
+			"head",
 		]);
 	});
 });

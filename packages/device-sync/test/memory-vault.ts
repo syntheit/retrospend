@@ -1,0 +1,63 @@
+/**
+ * The vault routes in memory (src/server/services/vault), for the unit run:
+ * versions compared and swapped, all or nothing, the same bytes again answered
+ * as stored, a feed in write order, 410 after a restore. The pg run uses the
+ * real ones.
+ */
+import type { VaultChangesDto } from "@retrospend/api-contract/vault";
+import type { Backend } from "./world";
+
+type Stored = VaultChangesDto["records"][number] & { seq: number };
+
+const problem = (status: number, code: string) =>
+	Object.assign(new Error(code), { status, code });
+
+export async function memoryBackend(): Promise<Backend> {
+	let stored = new Map<string, Stored>();
+	let epoch = 0;
+	let seq = 0;
+	const wait = () => new Promise<void>((r) => setTimeout(r, 0));
+	const backend: Backend = {
+		userId: "user_1",
+		pageSize: 5,
+		vault: {
+			async changes({ cursor }) {
+				await wait();
+				const [from = "0", since = "0"] = cursor?.split(".") ?? [];
+				if (cursor && Number(from) !== epoch)
+					throw problem(410, "sync_reset_required");
+				const later = [...stored.values()]
+					.filter((r) => r.seq > Number(since))
+					.sort((a, b) => a.seq - b.seq);
+				const page = later.slice(0, backend.pageSize);
+				const at = page.at(-1)?.seq ?? Number(since);
+				return {
+					records: page.map(({ seq: _seq, ...record }) => record),
+					cursor: `${epoch}.${at}`,
+					hasMore: later.length > page.length,
+				};
+			},
+			async writes({ writes }) {
+				await wait();
+				const next = new Map(stored);
+				for (const { baseVersion, ...w } of writes) {
+					const old = stored.get(w.id);
+					const version = baseVersion + 1;
+					if (old?.version === version && old.ciphertext === w.ciphertext)
+						continue;
+					if ((old?.version ?? 0) !== baseVersion)
+						throw problem(409, "conflict");
+					next.set(w.id, { ...w, version, deletedAt: null, seq: ++seq });
+				}
+				stored = next;
+				return {};
+			},
+		},
+		async restore(records) {
+			epoch++;
+			stored = new Map(records.map((r) => [r.id, { ...r, seq: ++seq }]));
+		},
+		settle: wait,
+	};
+	return backend;
+}
