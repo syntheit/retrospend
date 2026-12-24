@@ -433,6 +433,44 @@ describe("a protected account on two phones", () => {
 		expect(await plainRows()).toEqual({});
 	}, 60_000);
 
+	/** A cost of mine in two with Bob, as the server's row alone: no phone has heard of it. */
+	const costOnServer = (over: object = {}) =>
+		adminDb.sharedTransaction.create({
+			data: {
+				description: "Bus",
+				amount: "200",
+				currency: "ARS",
+				date: new Date(`${DAY}T12:00:00Z`),
+				paidByType: "user",
+				paidById: userId,
+				createdByType: "user",
+				createdById: userId,
+				splitMode: "EQUAL",
+				splitParticipants: { create: halves("100") },
+				...over,
+			},
+		});
+	const halves = (shareAmount: string) =>
+		[userId, bob].map((participantId) => ({
+			participantType: "user" as const,
+			participantId,
+			shareAmount,
+			verificationStatus: "ACCEPTED" as const,
+		}));
+	const bus = (over: object = {}) => {
+		const people = [userId, bob].map((id) => ({ type: "user" as const, id }));
+		return {
+			amount: "300",
+			currency: "ARS",
+			description: "Bus",
+			date: DAY,
+			paidBy: people[0] as { type: "user"; id: string },
+			splitWith: people,
+			splitMode: "EQUAL" as const,
+			...over,
+		};
+	};
+
 	it("previews with a person, and an edit of an expense, this phone has not heard of yet", async () => {
 		const one = await phone();
 		const carl = (await createTestUser()).user.id;
@@ -450,39 +488,64 @@ describe("a protected account on two phones", () => {
 		expect(lunch.detail).toMatchObject({
 			shares: [{ you: true }, { name: `Test ${carl.slice(0, 8)}` }],
 		});
-		const people = [userId, bob].map((id) => ({ type: "user" as const, id }));
-		const { id } = await adminDb.sharedTransaction.create({
+		const { id } = await costOnServer();
+		const dry = await one.api["shared-expenses"].previewUpdate({
+			...bus(),
+			id,
+		});
+		expect(deltas(dry)).toMatchObject({
+			"spent ARS": 5_000,
+			"owed.owedToYou ARS": 5_000,
+		});
+	}, 60_000);
+
+	it("previews what the server allows by now, though this phone last heard that it was refused", async () => {
+		const project = await adminDb.project.create({
 			data: {
-				description: "Bus",
-				amount: "200",
-				currency: "ARS",
-				date: new Date(`${DAY}T12:00:00Z`),
-				paidByType: "user",
-				paidById: userId,
-				createdByType: "user",
-				createdById: userId,
-				splitMode: "EQUAL",
-				splitParticipants: {
-					create: people.map((p) => ({
-						participantType: p.type,
-						participantId: p.id,
-						shareAmount: "100",
-						verificationStatus: "ACCEPTED" as const,
-					})),
+				name: "Trip",
+				createdById: bob,
+				participants: {
+					create: [
+						{
+							participantType: "user",
+							participantId: bob,
+							role: "ORGANIZER",
+						},
+						{
+							participantType: "user",
+							participantId: userId,
+							role: "VIEWER",
+						},
+					],
 				},
 			},
 		});
-		const dry = await one.api["shared-expenses"].previewUpdate({
-			id,
-			amount: "300",
-			currency: "ARS",
-			description: "Bus",
-			date: DAY,
-			paidBy: people[0] as never,
-			splitWith: people,
-			splitMode: "EQUAL",
+		const { id } = await costOnServer({ isLocked: true });
+		const { api } = await phone();
+		const shared = api["shared-expenses"];
+		const add = bus({ projectId: project.id });
+		const edit = { ...bus(), id };
+		// Both refuse, and say why.
+		await expect(shared.previewCreate(add)).rejects.toMatchObject({
+			status: 403,
 		});
-		expect(deltas(dry)).toMatchObject({
+		await expect(shared.previewUpdate(edit)).rejects.toMatchObject({
+			status: 403,
+		});
+
+		await adminDb.projectParticipant.updateMany({
+			where: { projectId: project.id, participantId: userId },
+			data: { role: "EDITOR" },
+		});
+		expect(deltas(await shared.previewCreate(add))).toMatchObject({
+			"spent ARS": 15_000,
+			"owed.owedToYou ARS": 15_000,
+		});
+		await adminDb.sharedTransaction.update({
+			where: { id },
+			data: { isLocked: false },
+		});
+		expect(deltas(await shared.previewUpdate(edit))).toMatchObject({
 			"spent ARS": 5_000,
 			"owed.owedToYou ARS": 5_000,
 		});

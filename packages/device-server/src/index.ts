@@ -209,7 +209,11 @@ async function storedAnswer(
 	}
 }
 
-/** The phone's part of a preview the server answered. */
+/**
+ * The phone's part of a preview the server answered. The server took the dry
+ * run, so a phone that refuses it (a row, a role or a lock it has not heard
+ * of) is behind: it syncs and runs it once more.
+ */
 async function previewHere(
 	{ catchUp, read }: Phone,
 	name: string,
@@ -217,15 +221,11 @@ async function previewHere(
 ): Promise<PreviewResult> {
 	const run = () => read(onPhone(name), input) as Promise<PreviewResult>;
 	await catchUp.settled();
-	try {
-		return await run();
-	} catch (error) {
-		if ((error as { status?: number }).status !== 404) throw error;
-		// The server knows a row this phone has not heard of yet.
-		catchUp.follow();
-		await catchUp.settled();
-		return run();
-	}
+	const first = await run().catch(() => null);
+	if (first) return first;
+	catchUp.follow();
+	await catchUp.settled();
+	return run();
 }
 
 /** Sends a call that stores nothing, and lays the phone's part over the answer. */
