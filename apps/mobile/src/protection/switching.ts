@@ -2,6 +2,7 @@
 // packages/device-account with the store for them alone, and what this phone
 // does once one is known to have happened.
 
+import { callOn, clientOver } from "@retrospend/api-client";
 import {
 	type Account,
 	type AccountSession,
@@ -32,6 +33,17 @@ export function createSwitching(
 	session: AccountSession,
 	elsewhere: Pick<Elsewhere, "count">,
 ): Flows {
+	/** The account with a client that ends with it: a run may outlast a sign-out by a step, and that step is not the next person's. */
+	const boundTo = (account: Account): Account => ({
+		...account,
+		api: clientOver(async (path, input, options) => {
+			const now = session.holder();
+			if (!now || scopeOf(now) !== scopeOf(account))
+				throw new Error("The account of this run is not signed in any more");
+			return callOn(account.api)(path, input, options);
+		}),
+	});
+
 	async function alone(
 		asked: AbortSignal,
 		work: (account: Account, run: Run) => Promise<TurnResult>,
@@ -47,7 +59,7 @@ export function createSwitching(
 		const authKey = keySlot.takeProof(idOf(account));
 		try {
 			return await session.alone(account, stop, () =>
-				work(account, { authKey, signal: stop.signal }),
+				work(boundTo(account), { authKey, signal: stop.signal }),
 			);
 		} finally {
 			asked.removeEventListener("abort", onStop);

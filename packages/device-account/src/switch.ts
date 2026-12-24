@@ -503,6 +503,8 @@ async function everything(parts: SwitchParts, store: ProtectedStore) {
 
 export interface OffParts extends SwitchParts {
 	store: ProtectedStore;
+	/** The account the person started this for (accountScope); its rows leave for no other. */
+	scope: string;
 	staged: StagedMark;
 }
 
@@ -627,7 +629,7 @@ export async function turnOff(
 		await parts.staged.set(true);
 		try {
 			// The only time a protected account's own rows leave the phone.
-			await whileTurningOff(api, async (sendBack) => {
+			await whileTurningOff(api, parts.scope, async (sendBack) => {
 				for (let i = 0; i < rows.length; i += STAGED_PAGE) {
 					report(parts, "reading", i, rows.length);
 					await timed.long((o) =>

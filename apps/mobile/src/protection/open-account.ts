@@ -216,6 +216,7 @@ const offPartsOf = (
 	{ host, actions, store }: OpenStore,
 	asked: Asked,
 ): OffParts => ({
+	scope: accountScope(account.baseUrl, account.userId),
 	staged: stagedMarkOf(actions),
 	...partsOf(account, host, actions, {
 		...asked,

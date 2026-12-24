@@ -1,4 +1,5 @@
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { refuseRowsBack } from "@retrospend/device-server/turn-off";
 import type { ProtectedStore } from "@retrospend/device-sync/types";
 import { describe, expect, it } from "vitest";
 import type { Marker } from "./durable-part";
@@ -65,7 +66,12 @@ function world(refuse: (call: number) => number = () => 0) {
 				},
 			},
 			protection: {
-				stageRows: async ({ rows }: { rows: unknown[] }) => {
+				stageRows: async (
+					{ rows }: { rows: unknown[] },
+					{ context }: { context: { turnOff?: object } },
+				) => {
+					// As the app's client does, last before a request.
+					refuseRowsBack(["protection", "stageRows"], "mine", context.turnOff);
 					if (server.isCut?.()) throw LOST;
 					const wait = refuse(++sends);
 					if (wait) throw tooMany(wait);
@@ -108,6 +114,7 @@ function world(refuse: (call: number) => number = () => 0) {
 				marker = next;
 			},
 		},
+		scope: "mine",
 		staged: {
 			get: async () => mayBeStaged,
 			set: async (next: boolean) => {

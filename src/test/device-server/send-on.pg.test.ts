@@ -94,6 +94,7 @@ async function turnItOff(w: World, a: Phone) {
 			onProgress: () => {},
 			signal: new AbortController().signal,
 			store: a.store,
+			scope: w.userId,
 			staged: stagedMarkOf(a.actions),
 			confirmed: () => confirmedIn(a.host, a.cache),
 		}),

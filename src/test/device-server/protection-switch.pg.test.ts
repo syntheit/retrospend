@@ -576,6 +576,7 @@ describe("turning off, and the export", () => {
 				}),
 			})),
 			store: from.store,
+			scope: w.userId,
 			staged: stagedMarkOf(from.actions),
 			...over,
 		});

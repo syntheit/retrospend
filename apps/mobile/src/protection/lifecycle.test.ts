@@ -29,6 +29,7 @@ import type * as State from "./state";
 // new start of the app is a new set of modules over the same disk and keystore.
 
 const BASE = "https://money.example.test";
+const BO = "user-bo";
 const ME = "cuser0000000000000000000a";
 const SCOPE = `${BASE}|${ME}`;
 const ACTIONS = `protected:${SCOPE}:action:`;
@@ -101,8 +102,10 @@ jest.mock("expo-localization", () => ({
 	getCalendars: () => [{ timeZone: "UTC" }],
 	getLocales: () => [{ languageTag: "en", languageCode: "en" }],
 }));
+/** Who is signed in, as the session has it: the token first, then the account. */
+const mockSession = { token: "token", meId: "" };
 jest.mock("@/auth/token-store", () => ({
-	createTokenStore: () => ({ get: async () => "token" }),
+	createTokenStore: () => ({ get: async () => mockSession.token }),
 	tokenTag: () => "tag",
 }));
 jest.mock("@/push/apns", () => ({
@@ -148,7 +151,8 @@ async function newServer() {
 			const url = new URL(request.url);
 			const path = url.pathname.replace("/api/v1", "");
 			const body = await request.text();
-			self.requests.push(`${request.method} ${path}`);
+			const isBo = request.headers.get("authorization") === "Bearer bo";
+			self.requests.push(`${isBo ? "Bo: " : ""}${request.method} ${path}`);
 			self.bytes += request.url + body;
 			await self.before(path);
 			const answer = async () => {
@@ -156,7 +160,9 @@ async function newServer() {
 					case "/me/protection":
 						return { state: self.protection, receipts: self.receipts };
 					case "/me":
-						return { id: ME, protection: self.protection };
+						return isBo
+							? { id: BO, protection: "OFF" }
+							: { id: ME, protection: self.protection };
 					case "/vault/changes":
 						return vault.changes({
 							cursor: url.searchParams.get("cursor") ?? undefined,
@@ -216,7 +222,7 @@ async function startApp(server: Server) {
 	const { transportFor } = require("@/data/transport") as typeof Transport;
 	const api = createAccountApi({
 		baseUrl: BASE,
-		meId: () => ME,
+		meId: () => mockSession.meId,
 		protection: () => protectionState.load(SCOPE),
 		fetch: server.fetch as typeof fetch,
 	});
@@ -342,6 +348,7 @@ beforeEach(async () => {
 	dir = tempDir();
 	mockPhone = cipherFake(dir);
 	mockKeystore.clear();
+	Object.assign(mockSession, { token: "token", meId: ME });
 	server = await newServer();
 	await sealLunch(server);
 	mockKeystore.clear();
@@ -937,6 +944,75 @@ it("rows a turn-off left on the server are asked away when the store opens, and 
 	app.again();
 	await new Promise((done) => setTimeout(done, 300));
 	expect(asked()).toHaveLength(2);
+});
+
+describe("another person signs in while the rows go back", () => {
+	const STAGE = "POST /me/protection/off/rows";
+	async function turningOff(then: (detach: () => void) => void) {
+		server = await newServer();
+		const more = Array.from({ length: 300 }, (_, i) =>
+			wholeRow("Category", {
+				id: `4b0c1f0a-0000-4000-8000-${String(i).padStart(12, "0")}`,
+				userId: ME,
+				name: `Ana's ${i}`,
+				kind: "EXPENSE",
+				color: "red",
+			}),
+		);
+		await sealLunch(server, more);
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		const detach = await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => isOpen(app));
+		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
+		server.requests.length = 0;
+		let pages = 0;
+		server.before = async (path) => {
+			if (!path.endsWith("/off/rows") || server.requests.at(-1) !== STAGE)
+				return;
+			if (++pages === 1) then(detach);
+		};
+		const end = await app.protectedAccount.lifecycle.turnOff?.(
+			() => undefined,
+			new AbortController().signal,
+		);
+		const isMarked =
+			(await app.account.store.durable.get(`protected:${SCOPE}:staged`)) !==
+			null;
+		return { end, isMarked };
+	}
+
+	it.each([
+		["the token is Bo's already", { token: "bo" }, false],
+		["the app shows Bo", { token: "bo", meId: BO }, true],
+	])(
+		"no row of Ana's leaves any more once %s, and her phone remembers those that did",
+		async (_when, next, isFollowed) => {
+			const { end, isMarked } = await turningOff((detach) => {
+				Object.assign(mockSession, next);
+				if (isFollowed) detach();
+			});
+			expect(end?.ok).toBe(false);
+			expect(server.requests.filter((r) => r === STAGE)).toHaveLength(1);
+			expect(
+				server.requests.filter((r) => r.startsWith("Bo: ") && !/\/me$/.test(r)),
+			).toEqual([]);
+			expect(isMarked).toBe(true);
+		},
+	);
+
+	it("not even before the app has let go of Ana", async () => {
+		await turningOff(() => {
+			Object.assign(mockSession, { token: "bo", meId: BO });
+		});
+		expect(server.requests.filter((r) => r.endsWith(STAGE))).toEqual([STAGE]);
+	});
+
+	it("and all of them do when nobody does", async () => {
+		await turningOff(() => undefined);
+		expect(server.requests.filter((r) => r === STAGE)).toHaveLength(2);
+	});
 });
 
 describe("a sign-out", () => {
