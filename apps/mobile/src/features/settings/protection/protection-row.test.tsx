@@ -24,8 +24,10 @@ jest.mock("@retrospend/api-contract", () =>
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 jest.mock("@/lib/secure-store", () => ({ secureStore: {} }));
 const mockCallbacks = { makeKeys: jest.fn(), save: jest.fn() };
+const mockEnableFactory = jest.fn(() => mockCallbacks);
 jest.mock("@/auth/enable", () => ({
-	phoneEnableCallbacks: jest.fn(() => mockCallbacks),
+	phoneEnableCallbacks: (...a: unknown[]) =>
+		(mockEnableFactory as (...a: unknown[]) => unknown)(...a),
 }));
 const mockSheet = jest.fn();
 jest.mock("./EnableSheet", () => ({
@@ -220,6 +222,10 @@ describe("the Advanced protection row", () => {
 			visible: false,
 			account: "ana@example.com",
 		});
+		expect(mockEnableFactory).toHaveBeenCalledWith(
+			expect.objectContaining({ adopt: expect.any(Function) }),
+			expect.anything(),
+		);
 		expect(mockNewKeyFactory).toHaveBeenCalledWith(
 			// The keys it opens go to the phone's holder.
 			expect.objectContaining({ userId: "me1", adopt: expect.any(Function) }),

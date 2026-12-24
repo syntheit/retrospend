@@ -311,10 +311,8 @@ export class KeySlot {
 		}
 		// Keys adopted while the server was asked are newer than its answer.
 		if (this.held !== mine) return;
-		if (
-			createdAt === null ||
-			Date.parse(createdAt) !== Date.parse(mine.keys.createdAt)
-		)
+		// A set that is gone has no date, which equals none.
+		if (Date.parse(createdAt ?? "") !== Date.parse(mine.keys.createdAt))
 			await this.wipe(id);
 	}
 

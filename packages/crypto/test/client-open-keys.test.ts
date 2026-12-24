@@ -370,6 +370,69 @@ describe("P07: a flow that holds the account key hands the keys over", () => {
 	});
 });
 
+describe("P08: nothing derived or opened outlives its use", () => {
+	/** The primitives, remembering every key they hand out. */
+	function watched() {
+		const made: Uint8Array[] = [];
+		const track = (b: Uint8Array) => {
+			made.push(b);
+			return b;
+		};
+		const q: Primitives = {
+			...p,
+			argon2id: (...a) => track(p.argon2id(...a)),
+			kdfDerive: (...a) => track(p.kdfDerive(...a)),
+			aeadDecrypt: (...a) => track(p.aeadDecrypt(...a)),
+		};
+		const left = () => made.filter((b) => b.some((x) => x !== 0)).length;
+		return { q, made, left };
+	}
+	const input = { userId: USER, password: PASSWORD };
+
+	it("an unlock leaves only the keys it returns", async () => {
+		const w = watched();
+		const keys = await openKeysWithPassword(
+			{ ...ports(), primitives: async () => w.q },
+			input,
+		);
+		expect(w.made.length).toBeGreaterThan(4);
+		wipeAccountKeys(keys);
+		expect(w.left()).toBe(0);
+	});
+
+	it("a refused key set leaves nothing, the collection keys opened before the bad one included", async () => {
+		const w = watched();
+		const good = answer().wraps;
+		const bad = { role: "collection-key", targetId: "abcd", wrapped: "AAAA" };
+		const at = {
+			...ports(() => answer({ wraps: [...good, bad] })),
+			primitives: async () => w.q,
+		};
+		expect(await codeOf(openKeysWithPassword(at, input))).toBe("malformed");
+		expect(w.left()).toBe(0);
+	});
+
+	it("a sign-in secret asked for without the rest leaves nothing, and so does one whose record cannot be written", async () => {
+		const w = watched();
+		const at = { ...ports(), primitives: async () => w.q };
+		expect(await signInSecretFor(at, PASSWORD)).toBe(body.authKey);
+		expect(w.left()).toBe(0);
+		const keep = vi.fn();
+		const record = {
+			has: async () => false,
+			set: async () => {
+				throw new Error("full");
+			},
+		};
+		expect(
+			await codeOf(signInSecretFor({ ...at, record }, PASSWORD, keep)),
+		).toBe("unreadable");
+		expect(keep).not.toHaveBeenCalled();
+		expect(w.made).toHaveLength(6);
+		expect(w.left()).toBe(0);
+	});
+});
+
 it("P08: wiping the keys zeroes the account key and every collection key", () => {
 	const keys = openAccountKeys(p, {
 		userId: USER,

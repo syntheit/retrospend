@@ -191,7 +191,7 @@ describe("P06: the keys after a restart", () => {
 			JSON.stringify({ ...good, collectionKeys: [] }),
 			JSON.stringify({
 				...good,
-				collectionKeys: [["zz", good.collectionKeys[0][1]]],
+				collectionKeys: [["abcd", good.collectionKeys[0][1]]],
 			}),
 		]) {
 			items.set(name, bad);
@@ -310,7 +310,10 @@ describe("P08: the keys go with the session", () => {
 		const sealKey = keys?.sealKey().key as Uint8Array;
 		const tell = jest.fn();
 		ana.subscribe(tell);
-		await slot.keepOnly(null);
+		const swept = slot.keepOnly(null);
+		// Gone from memory at once, whatever the keystore takes.
+		expect(ana.current()).toBeNull();
+		await swept;
 		expect(zeroed(accountKey)).toBe(true);
 		expect(zeroed(sealKey)).toBe(true);
 		expect(ana.current()).toBeNull();

@@ -12,12 +12,11 @@
 // with no route (a null answer) falls back. The record is written after the
 // server's keyed answer was derived from; a refusal sends nothing anyway, so
 // a refused first attempt needs no record.
-import { deriveMasterKey } from "../keys";
+import { deriveMasterKey, masterSubkeys } from "../keys";
 import { signInSecret } from "../sign-in-secret";
 import {
 	allowedParams,
 	asKeyFlowError,
-	binMasterSubkeys,
 	type FlowPorts,
 	type Kdf,
 	KeyFlowError,
@@ -56,14 +55,16 @@ export async function derivePasswordUnlock(
 	const bin = secretBin(p);
 	try {
 		await ports.paint?.();
-		const mine = binMasterSubkeys(
-			p,
-			bin,
-			deriveMasterKey(p, password, salt, params),
-		);
-		const secret = signInSecret(mine.authKey);
-		const wrapKey = mine.wrapKey.slice();
-		return { secret, wrapKey, kdf, wipe: () => p.wipe(wrapKey) };
+		const master = bin.keep(deriveMasterKey(p, password, salt, params));
+		const { authKey, wrapKey } = masterSubkeys(p, master);
+		bin.keep(authKey);
+		const wipe = () => p.wipe(wrapKey);
+		try {
+			return { secret: signInSecret(authKey), wrapKey, kdf, wipe };
+		} catch (error) {
+			wipe();
+			throw error;
+		}
 	} catch (error) {
 		throw asKeyFlowError(error);
 	} finally {
