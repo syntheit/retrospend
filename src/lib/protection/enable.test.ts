@@ -397,7 +397,9 @@ describe("an account that has not moved", () => {
 describe("the new password", () => {
 	it("is refused under 14 characters, before any key is made", async () => {
 		const t = setup();
-		expect(await code(t.made.makeKeys("Abcdefghij123"))).toBe("failed");
+		await expect(t.made.makeKeys("Abcdefghij123")).rejects.toMatchObject({
+			name: "EnableFailure",
+		});
 		await expect(t.made.makeKeys("Abcdefghijk123")).resolves.toBeDefined();
 	});
 });
