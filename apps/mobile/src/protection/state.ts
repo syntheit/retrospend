@@ -4,11 +4,10 @@
 //
 // The answer comes from GET /me (`protection`, sent to the app's own sessions).
 // ON is sticky: once the phone has seen it, no later answer takes it back. The
-// phone does not yet hold back plain rows on the strength of it: a server that
-// starts saying OFF still gets the writes the app sends. That hold belongs in
-// the client factory (createAccountApi, auth/account-api.ts) and is not built;
-// until it is, only the unlock screen and the poster act on this answer. It is
-// kept in its own keystore item per account, which sign-out, an ended session,
+// client factory (createAccountApi, auth/account-api.ts) asks here before every
+// request and gives a protected account's personal calls to the phone's own
+// router, so a server that starts saying OFF gets none of them. It is kept in
+// its own keystore item per account, which sign-out, an ended session,
 // an account switch and the key sweep all leave alone, because the outbox
 // outlives a session too. Only `turnedOff` clears it.
 import { isProtected } from "@retrospend/api-contract/protection-state";

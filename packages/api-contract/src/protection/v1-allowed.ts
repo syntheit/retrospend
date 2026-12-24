@@ -18,10 +18,11 @@
  * has its own subpath (`@retrospend/api-contract/protection-allowed`) so the
  * mobile bundle does not carry it.
  *
- * Left out on purpose, with their sealed settings record in mind: the general
- * settings (settings.getGeneral and updateGeneral, v1 /settings carry monthly
- * income, its currency and default accounts), page settings, analytics
- * category preferences and favorite rates.
+ * Left out on purpose, because they are in the sealed settings record: reading
+ * the general settings (GET /settings and the web's settings.getGeneral carry
+ * monthly income and default accounts; the phone answers it), page settings,
+ * analytics category preferences and favorite rates. PATCH /settings is here for
+ * the plain columns of the user row only: the handler refuses a sealed one.
  */
 
 /** `{ key: reason }` for several keys that share one reason. */
@@ -140,7 +141,8 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		"Settings: the preferred rate type, a plain column of the user row",
 
 	// What the person sends to whoever runs the server.
-	"POST /feedback": "Feedback: what the person typed into the form",
+	"POST /feedback":
+		"Feedback: what the person typed into the form, the scrubbed name of the screen it was opened on, and, only when they switch it on, facts about the device and its recent scrubbed errors",
 	"PUT /feedback/{id}/screenshot":
 		"Feedback: the picture the person attached to it",
 	"POST /error-reports": "Feedback: scrubbed error reports of the app",
