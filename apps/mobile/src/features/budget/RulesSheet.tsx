@@ -6,7 +6,6 @@ import { Note, SheetBody } from "@/features/write/parts";
 import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { useResetOnOpen } from "@/features/write/useResetOnOpen";
 import { noSession, useApi } from "@/features/write/WriteFrame";
-import { useLockedReason } from "@/protection/locked";
 import { Button } from "@/ui/Button";
 import { ListRow } from "@/ui/List";
 import { Sheet, type SheetDetent } from "@/ui/Sheet";
@@ -70,8 +69,6 @@ export function RulesSheet({
 	const t = useTranslations("mobile.budget.rules");
 	const tc = useTranslations("mobile.common");
 	const sentence = useRuleSentence(data);
-	// The list still reads; nothing about a rule can change or run.
-	const locked = useLockedReason("budget.createRule");
 	const [mode, setMode] = useState<Mode>({ kind: "list" });
 	const [failed, setFailed] = useState(false);
 	const read = useSheetRead(visible, (client) => client.budget.rules());
@@ -117,7 +114,6 @@ export function RulesSheet({
 	return (
 		<Sheet detents={[detent]} onClose={onClose} title={title} visible={visible}>
 			<SheetBody>
-				{locked ? <Note>{locked}</Note> : null}
 				{mode.kind === "add" ? (
 					<>
 						{back}
@@ -158,7 +154,6 @@ export function RulesSheet({
 						<Note>{sentence(current)}</Note>
 						{failed ? <Note tone="attention">{t("error")}</Note> : null}
 						<Button
-							disabled={locked !== null}
 							label={current.active ? t("pause") : t("resume")}
 							onPress={() =>
 								void change(() =>
@@ -170,7 +165,7 @@ export function RulesSheet({
 							}
 						/>
 						<Button
-							disabled={locked !== null || index <= 0}
+							disabled={index <= 0}
 							label={t("moveUp")}
 							onPress={() => {
 								const ids = movedIds(
@@ -183,9 +178,7 @@ export function RulesSheet({
 							variant="outlined"
 						/>
 						<Button
-							disabled={
-								locked !== null || index < 0 || index >= rules.length - 1
-							}
+							disabled={index < 0 || index >= rules.length - 1}
 							label={t("moveDown")}
 							onPress={() => {
 								const ids = movedIds(
@@ -198,13 +191,11 @@ export function RulesSheet({
 							variant="outlined"
 						/>
 						<Button
-							disabled={locked !== null}
 							label={t("applyAction")}
 							onPress={() => setMode({ kind: "apply", id: current.id })}
 							variant="outlined"
 						/>
 						<Button
-							disabled={locked !== null}
 							label={t("remove")}
 							onPress={() =>
 								void change(() => api().budget.archiveRule({ id: current.id }))
@@ -234,7 +225,6 @@ export function RulesSheet({
 							))}
 						</View>
 						<Button
-							disabled={locked !== null}
 							label={t("add")}
 							onPress={() => setMode({ kind: "add" })}
 							variant="outlined"

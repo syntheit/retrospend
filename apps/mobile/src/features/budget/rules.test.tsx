@@ -20,7 +20,7 @@ interface Tree {
 
 const mockSession: { api: unknown } = { api: undefined };
 jest.mock("@/auth/session", () => ({
-	useSession: () => ({ api: mockSession.api, state: { status: "signedOut" } }),
+	useSession: () => ({ api: mockSession.api }),
 }));
 let mockIdCounter = 0;
 jest.mock("@/data/ids", () => ({

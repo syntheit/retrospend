@@ -21,10 +21,6 @@ export type Place = "server" | "phone" | "locked";
 type Entry = { place: Place; why: string };
 
 const REFUSED = "Not cleared for a protected account (v1-allowed.ts)";
-const RULES: Entry = {
-	place: "locked",
-	why: "Automatic income rules do not run without the server",
-};
 const FORGIVE: Entry = {
 	place: "server",
 	why: "Writes a payment the other person sees",
@@ -32,12 +28,6 @@ const FORGIVE: Entry = {
 
 /** Single routes that are not where their group is, and why. */
 export const ROUTES: Readonly<Record<string, Entry>> = {
-	"budget.createRule": RULES,
-	"budget.updateRule": RULES,
-	"budget.reorderRules": RULES,
-	"budget.archiveRule": RULES,
-	"budget.applyRule": RULES,
-	"budget.previewApplyRule": RULES,
 	"budget.forgive": FORGIVE,
 	"budget.previewForgive": FORGIVE,
 	"budget.unforgive": FORGIVE,

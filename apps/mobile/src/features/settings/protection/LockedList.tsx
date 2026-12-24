@@ -5,7 +5,6 @@ import { ListGroup, ListRow } from "@/ui/List";
 /** Each locked feature the phone or the web has, by one route of it. */
 export const LOCKED_FEATURES = [
 	{ name: "import", route: "imports.upload" },
-	{ name: "rules", route: "budget.createRule" },
 	{ name: "exports", route: "exports.request" },
 	{ name: "webhooks", route: "webhooks.create" },
 	{ name: "feedback", route: "feedback.submit" },
