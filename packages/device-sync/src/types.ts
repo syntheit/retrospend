@@ -118,10 +118,18 @@ export type SyncResult = {
 	 */
 	otherPeriod?: true;
 	/**
-	 * The rates this phone uses are not known to be the ones the server has: it
-	 * could not be asked, or a write was priced with the old ones and is not sent
-	 * yet. Nothing that comes due should be booked meanwhile. Absent only when
-	 * they are in step.
+	 * The rates this phone uses are not known to be the ones the server has, so
+	 * nothing that comes due should be booked. Also with `ok`. What causes it, and
+	 * what ends it:
+	 * - A write came in while they were fetched, and was priced with the old
+	 *   ones: the next quiet sync. (This one tries again a few times itself.)
+	 * - The call for them failed: the next one that works. The sync goes on
+	 *   without them.
+	 * - Writes priced with the old ones cannot be uploaded because of an open
+	 *   issue: settling that issue.
+	 * - The sync stopped before it could ask (`offline`, `locked`, `syncing`):
+	 *   the next one that gets there.
+	 * Absent only when they are in step.
 	 */
 	ratesWait?: true;
 };

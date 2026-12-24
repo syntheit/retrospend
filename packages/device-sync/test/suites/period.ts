@@ -529,4 +529,26 @@ export function periodSuite(newWorld: NewWorld) {
 		const next = (await c.store.period.receiptFor()) as Receipt;
 		expect(await b.store.period.read([next])).toBe("whole");
 	});
+
+	it("rows taken in under a head this phone could not read are not let go of on a receipt that does not know them", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await w.backend.damage(headId(p, w.keys));
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await titles(b)).toContain("Taxi");
+		await w.restore(backup);
+		const c = await w.fresh();
+		const receipt = (await c.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		await b.restart();
+		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		// With a head that accounts for them it knows again what it has.
+		await b.sync();
+		await decideAll(b);
+		await b.sync();
+		expect(await b.store.period.read([receipt])).toBe("whole");
+	});
 }

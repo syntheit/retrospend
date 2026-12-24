@@ -1,8 +1,9 @@
 /** What a pending write was priced with is what it is stored at, whatever becomes of the rates meanwhile. */
 import { expect, it } from "vitest";
 import { LEASE_MS } from "../../src/lease";
+import { headId } from "../../src/records";
 import { spend } from "../ledger";
-import { type NewWorld, ok, type Phone, type World } from "../world";
+import { type NewWorld, ok, type Phone, p, type World } from "../world";
 
 const rateOf = async (phone: Phone, id: string) =>
 	String(
@@ -199,24 +200,59 @@ export function ratesSuite(newWorld: NewWorld) {
 		expect(await a.sync()).not.toHaveProperty("ratesWait");
 	});
 
-	it("rates that could not be asked for wait, whatever stopped the sync", async () => {
+	it("a rates call that failed leaves the sync well and the rates waiting, until one works", async () => {
 		const w = await newWorld();
-		const [a] = await w.phones(1);
+		const [a, b] = await w.phones(2);
+		await buy(w, b, "Tea");
+		await b.sync();
 		w.rate("1600");
+		let calls = 0;
 		a.faults.rows = {
 			rates: async () => {
-				throw new Error("offline");
+				calls++;
+				throw Object.assign(new Error("busy"), { status: 503 });
 			},
 		};
 		expect(await a.sync()).toMatchObject({
-			status: "offline",
+			status: "ok",
+			pulled: 3,
 			ratesWait: true,
 		});
+		expect(calls).toBe(1);
 		a.faults.rows = undefined;
+		expect(await a.sync()).not.toHaveProperty("ratesWait");
+		expect(await a.read("test.rates")).toEqual(["1000", "1600"]);
+	});
+
+	it("writes that an open issue holds back keep the rates waiting, until it is settled", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		await a.sync();
+		const id = await buy(w, a);
+		w.rate("1600");
+		for (let n = 0; n < 2; n++)
+			expect(await a.sync()).toMatchObject({
+				status: "ok",
+				sent: 0,
+				ratesWait: true,
+			});
+		expect(await a.read("test.rates")).toEqual(["1000"]);
+		await a.store.discard(head);
+		const settled = await a.sync();
+		expect(settled).toMatchObject({ status: "ok", sent: 1 });
+		expect(settled).not.toHaveProperty("ratesWait");
+		await storedAt(w, id, "1000", a, b);
+	});
+
+	it("a sync that stopped before it could ask says that the rates wait, and one that stopped after it does not", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		w.rate("1600");
 		a.lock();
 		expect(await a.sync()).toMatchObject({ status: "locked", ratesWait: true });
 		a.unlock();
-		// Taken before the pull failed: they are in step.
 		a.faults.changes = async () => {
 			throw new Error("offline");
 		};
@@ -224,9 +260,5 @@ export function ratesSuite(newWorld: NewWorld) {
 		expect(taken.status).toBe("offline");
 		expect(taken).not.toHaveProperty("ratesWait");
 		expect(await a.read("test.rates")).toEqual(["1000", "1600"]);
-		// Something that cannot be sent keeps them waiting, and the sync ends.
-		await buy(w, a);
-		w.rate("1700");
-		expect(await a.sync()).toMatchObject({ ratesWait: true });
 	});
 }

@@ -121,6 +121,8 @@ export interface Feed {
 	partial?: true;
 	/** The uploads whose rows these are, or were before the person decided (counts.ts): what this phone can vouch for. */
 	knows?: KnownUploads;
+	/** Rows were taken in that no head this phone could read accounts for, so `knows` may lack an upload. */
+	unsure?: true;
 	/**
 	 * The newest head the server gave that this phone opened, also one older than
 	 * its mark: the only word on what the server has stored.

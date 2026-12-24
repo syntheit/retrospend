@@ -554,6 +554,21 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("damage that changed several versions in several ways withholds nothing, and each record can be settled", async () => {
+		const w = await newWorld();
+		await w.phones(1);
+		const red = recordId(p, w.keys, "Category", w.id.red);
+		const rent = recordId(p, w.keys, "RecurringTemplate", w.id.rent);
+		await w.backend.damage(red);
+		for (let n = 0; n < 3; n++)
+			await w.backend.damage(lunchIn(w), { raised: true });
+		await w.backend.damage(rent, { raised: true });
+		const fresh = await w.fresh();
+		expect(await kinds(fresh)).toEqual(["altered", "altered", "altered"]);
+		for (const id of [red, rent, lunchIn(w)]) await fresh.store.discard(id);
+		expect(await fresh.sync()).toMatchObject({ status: "ok", issues: 0 });
+	});
+
 	// ── Money ───────────────────────────────────────────────────────────────
 
 	it("an older copy of an account comes back with the balance its legs give now", async () => {

@@ -26,7 +26,13 @@ import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
 import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
-import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
+import type {
+	FullRow,
+	Issue,
+	Receipt,
+	RecordProblem,
+	SyncResult,
+} from "./types";
 
 /** Pulls made again, with a wait, before the feed is taken as it is. */
 const MAX_DOUBTS = 4;
@@ -108,6 +114,8 @@ export function createSync(core: Core) {
 				...(given ? { head: given } : {}),
 				...(partial && { partial }),
 				...(knows && { knows }),
+				...(verdict !== "whole" &&
+					(feed.unsure || fresh.length > 0) && { unsure: true as const }),
 			});
 		// Rows of the pages before were stored and never put in the database.
 		if (isOther) rows.forget();
@@ -180,20 +188,30 @@ export function createSync(core: Core) {
 	/**
 	 * The rows the server still owns, and its rates. Something pending was priced
 	 * with the ones there are, and what the person was told has to come out again
-	 * when it is sent: other rates wait for that. Answers whether they do.
+	 * when it is sent: other rates wait for that.
 	 */
-	async function pullPlain(): Promise<boolean> {
+	async function pullPlain(): Promise<"in step" | "wait" | "failed"> {
 		const shared = await fromVault(() => host.rows.shared());
 		await core.step(core.catchUp);
 		const isPriced = log.rates() !== null && log.pending().length > 0;
-		const rates = isPriced ? null : await fromVault(() => host.rows.rates());
+		const rates = isPriced ? "wait" : await askedRates();
 		return hold(async () => {
 			const isShared = await rows.keepShared(shared);
-			const use = rates ? await log.useOther(rates) : "wait";
+			const use = typeof rates === "string" ? rates : await log.useOther(rates);
 			if (use === "used") rows.forget();
 			if (isShared || use === "used") core.changed();
-			return use === "wait";
+			return use === "used" || use === "same" ? "in step" : use;
 		});
+	}
+	/** Without them a sync still pulls and sends: the ones in use go on. */
+	async function askedRates(): Promise<FullRow[] | "failed"> {
+		try {
+			return await fromVault(() => host.rows.rates());
+		} catch (error) {
+			if (!(error instanceof VaultFailure)) throw error;
+			host.warn("The rates could not be asked for", String(error.status));
+			return "failed";
+		}
 	}
 
 	/** Decides what this phone's own copies are to the vault's, before anything is stored. Answers whether the server went back. */
@@ -312,9 +330,9 @@ export function createSync(core: Core) {
 	): Promise<"ok" | "syncing"> {
 		if (!(await hold(isInVault))) return "syncing";
 		const askRates = async () => {
-			const isWaiting = await pullPlain();
-			inStep(!isWaiting);
-			return isWaiting;
+			const came = await pullPlain();
+			inStep(came === "in step");
+			return came;
 		};
 		const doubts: Doubts = {
 			tries: 0,
@@ -324,16 +342,20 @@ export function createSync(core: Core) {
 			restored: false,
 			behind: false,
 		};
-		let ratesWait = await askRates();
+		let rates = await askRates();
 		await exchange(doubts, count);
 		// A write that came in while they were fetched is sent first.
-		for (let n = 0; ratesWait && !doubts.behind && n < MORE_ROUNDS; n++) {
+		for (
+			let n = 0;
+			rates === "wait" && !doubts.behind && n < MORE_ROUNDS;
+			n++
+		) {
 			const waiting = log.pending().length;
 			if (waiting > 0) {
 				await exchange(doubts, count);
 				if (log.pending().length >= waiting) break;
 			}
-			ratesWait = await askRates();
+			rates = await askRates();
 		}
 		return doubts.behind ? "syncing" : "ok";
 	}

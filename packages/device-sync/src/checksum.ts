@@ -55,9 +55,8 @@ export function createChecksum(p: Primitives, keys: () => Keys) {
 	/**
 	 * The versions the head counts for records nobody could open. Whatever
 	 * damaged such a record may have changed its version too, which then proves
-	 * nothing, and the vault only seems not to add up. Each may be at the version
-	 * given, the one before, or the one this phone has a copy of; a single one at
-	 * any before. Empty when the versions given are right, and null when these
+	 * nothing, and the vault only seems not to add up. Each may be at any version
+	 * up to the one given, or at the one this phone has a copy of. Empty when the versions given are right, and null when these
 	 * records do not explain the difference, or there are too many to say.
 	 */
 	function counted(
@@ -75,24 +74,35 @@ export function createChecksum(p: Primitives, keys: () => Keys) {
 		const wanted = text(told(head));
 		let rest = own(records);
 		for (const [id, { s }] of hurt) rest = subtractSums(rest, term(id, s));
-		const maybe = hurt.map(([, h]) =>
-			hurt.length === 1
-				? [...Array(Math.min(h.s, MOST_TRIED)).keys()].reverse()
-				: [...new Set([h.s, h.s - 1, ...(h.p ? [h.v] : [])])],
-		);
-		let tried = 0;
-		/** The versions of the records from `at` on that make up the difference. */
-		const search = (at: number, sum: Uint8Array): number[] | null => {
+		// The likeliest first: the version given, this phone's own, the ones before.
+		const maybe = hurt.map(([, h]) => {
+			const before = Math.min(h.s, MOST_TRIED);
+			const down = Array.from({ length: before }, (_, n) => h.s - 1 - n);
+			return [...new Set([h.s, ...(h.p ? [h.v] : []), ...down])];
+		});
+		let left = 0;
+		/** The versions of the records from `at` on that make up the difference, among the first `width` of each. */
+		const search = (
+			at: number,
+			sum: Uint8Array,
+			width: number,
+		): number[] | null => {
 			const [id] = hurt[at] ?? [];
 			if (!id) return text(sum) === wanted ? [] : null;
-			for (const version of maybe[at] ?? []) {
-				if (++tried > MOST_TRIED) return null;
-				const found = search(at + 1, addSums(sum, term(id, version)));
-				if (found) return [version, ...found];
+			for (const version of (maybe[at] ?? []).slice(0, width)) {
+				if (--left < 0) return null;
+				const more = search(at + 1, addSums(sum, term(id, version)), width);
+				if (more) return [version, ...more];
 			}
 			return null;
 		};
-		const found = search(0, rest);
+		let found: number[] | null = null;
+		for (const width of [2, 3, 8, 32, MOST_TRIED]) {
+			left = MOST_TRIED;
+			found = search(0, rest, width);
+			// Out of tries: a wider look would only try the same ones again.
+			if (found || left < 0) break;
+		}
 		return found && new Map(hurt.map(([id], n) => [id, found[n] ?? 0]));
 	}
 

@@ -74,7 +74,8 @@ export function createPeriod(core: Core) {
 		// The cache is written before the durable store: either may know more.
 		const mine = together(log.vault()?.knows, held.feed().knows);
 		const said = receipts.map((receipt) => readOne(receipt, mine));
-		if (said.includes("whole")) return "whole";
+		if (said.includes("whole"))
+			return held.feed().unsure ? "incomplete" : "whole";
 		return said.includes("incomplete") ? "incomplete" : null;
 	}
 
