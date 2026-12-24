@@ -272,6 +272,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state", "transport-for"],
 		why: "Asks the state owner (askProtection) before every run and posts only for an account known to be unprotected; runPoster flushes through transportFor.",
 	},
+	"packages/device-server/src/index.ts": {
+		tags: ["protection-state"],
+		why: "The phone's router: throws protected_account for a locked route, before any request; it reads no state.",
+	},
+	"packages/device-server/src/run.ts": {
+		tags: ["protection-state"],
+		why: "The bundle refuses a route that is not the phone's with protected_account; it reads no state.",
+	},
 	"apps/mobile/src/auth/account-api.ts": {
 		tags: ["protection-state"],
 		why: "Asks the state before every request: a protected account's personal routes go to the phone's own store, and one the phone was never told about is asked first.",
