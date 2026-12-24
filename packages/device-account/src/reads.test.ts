@@ -74,11 +74,30 @@ it("expects a refusal only where this person's own budget, or having none, expla
 				r.refused ? [[r.route, r.refused]] : [],
 			),
 		);
-	expect(refused([...rows, row("BudgetBook", {})])).toEqual(
-		new Map([["budget.setupPreset", "budget_book_exists"]]),
+	expect(refused([...rows, row("BudgetBook", { startMonth: 202501 })])).toEqual(
+		new Map([
+			["budget.setupPreset", "budget_book_exists"],
+			["expenses.row", "not_found"],
+		]),
 	);
 	const none = refused(rows);
 	expect(none.has("budget.setupPreset")).toBe(false);
 	expect(none.get("budget.history")).toBe("budget_no_book");
 	expect(none.has("accounts.netWorth")).toBe(false);
+});
+
+it("asks a budget only about the months since it began", () => {
+	const reads = personalReads(
+		[...rows, row("BudgetBook", { startMonth: 202512 })],
+		NOW,
+		"UTC",
+	);
+	for (const route of ["budget.month", "budget.verdict", "budget.leftToSpend"])
+		expect(reads.filter((r) => r.route === route).map((r) => r.input)).toEqual([
+			{ month: 202601 },
+			{ month: 202512 },
+		]);
+	expect(
+		reads.filter((r) => r.route === "budget.monthSummary").map((r) => r.input),
+	).toEqual([{ month: 202512 }]);
 });

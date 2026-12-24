@@ -43,6 +43,9 @@ const NEEDS_NO_BUDGET = "budget.setupPreset";
  * equal figures.
  */
 function refusalOf(route: string, hasBudget: boolean): string | undefined {
+	// Activity has no line for a budget's starting money. The list and
+	// `expenses.get` still hold that row against the server's.
+	if (route === "expenses.row") return "not_found";
 	if (hasBudget)
 		return route === NEEDS_NO_BUDGET ? BUDGET_REASON_OF.BOOK_EXISTS : undefined;
 	return NEEDS_BUDGET.has(route) ? BUDGET_REASON_OF.NO_BOOK : undefined;
@@ -76,7 +79,11 @@ export function personalReads(
 		const at = year * 12 + (month - 1) - n;
 		return Math.floor(at / 12) * 100 + (at % 12) + 1;
 	};
-	const months = Array.from({ length: MONTHS_BACK + 1 }, (_, n) => back(n));
+	const [book] = of("BudgetBook");
+	// A budget has no month before the one it began in.
+	const months = Array.from({ length: MONTHS_BACK + 1 }, (_, n) =>
+		back(n),
+	).filter((m) => !book || m >= Number(book.startMonth));
 	const first = back(MONTHS_BACK);
 	const from = `${Math.floor(first / 100)}-${String(first % 100).padStart(2, "0")}-01`;
 
@@ -225,7 +232,7 @@ export function personalReads(
 			})),
 		),
 	];
-	const hasBudget = of("BudgetBook").length > 0;
+	const hasBudget = book !== undefined;
 	return reads.map((read) => {
 		const refused = refusalOf(read.route, hasBudget);
 		return refused ? { ...read, refused } : read;
