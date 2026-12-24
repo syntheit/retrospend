@@ -25,7 +25,7 @@ export function rememberSearch(query: string): string[] {
 
 export function clearRecents(): void {
 	try {
-		screenChoices.delete(KEY);
+		screenChoices.set(KEY, null);
 	} catch {
 		// Nothing to clear if the store is unreachable.
 	}

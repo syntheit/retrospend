@@ -110,14 +110,13 @@ export function cipherFake(
 					return false;
 				// A statement for one key touches its row only; one with no key reads them all.
 				if (params?.length && params[0] !== storedKey) return false;
-				const has = (table: string) =>
+				return (
 					inner.all(
-						"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-						[table],
+						"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'storage'",
 					).length > 0 &&
-					inner.all(`SELECT 1 FROM ${table} WHERE key = ?`, [storedKey ?? ""])
-						.length > 0;
-				return has("storage") && !has("aside");
+					inner.all("SELECT 1 FROM storage WHERE key = ?", [storedKey ?? ""])
+						.length > 0
+				);
 			});
 			if (!hit) return false;
 			dead = true;

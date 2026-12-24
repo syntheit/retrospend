@@ -17,7 +17,7 @@ import {
 	waitsFor,
 	withoutDeviceText,
 } from "./outbox-chain";
-import { type KeyValueStore, StoreNotReady, ValueDamaged } from "./store";
+import { type KeyValueStore, ValueDamaged } from "./store";
 
 // Writes made on the phone wait here until the server has them. Every entry
 // carries the client id (also the idempotency key) and the version the edit
@@ -262,6 +262,7 @@ export interface Outbox {
 }
 
 const SEQ_WIDTH = 10;
+const DISCARDED = "discarded:";
 export const ACKED_MAX = 200;
 export const ACKED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -301,23 +302,45 @@ export function createOutbox(
 		Number(key.slice(from.length, from.length + SEQ_WIDTH));
 
 	async function keyFor(clientId: string): Promise<string | null> {
-		const keys = await store.keys(prefix);
+		const keys = await keysOf(prefix);
 		return keys.find((k) => k.endsWith(`:${clientId}`)) ?? null;
+	}
+
+	/** Only a damaged value or text that is no entry is unreadable: any other failure is not the entry's, and rejects. */
+	async function decoded(key: string, seq: number) {
+		const raw = await store.get(key).catch((error) => {
+			if (error instanceof ValueDamaged) return "";
+			throw error;
+		});
+		if (raw === null) return null;
+		try {
+			return decodeEntry(raw, seq);
+		} catch {
+			return "unreadable";
+		}
+	}
+
+	/** The keys of a list, without the ones discarded in place (see `remove`). */
+	async function keysOf(from: string): Promise<string[]> {
+		const gone = new Set(await store.keys(`${DISCARDED}${from}`));
+		return (await store.keys(from)).filter((k) => !gone.has(DISCARDED + k));
+	}
+
+	/** Takes a key out. A row on a damaged page cannot be deleted, so a mark keeps it off the lists. */
+	async function remove(key: string): Promise<void> {
+		await store.delete(key).catch((error) => {
+			if (!(error instanceof ValueDamaged)) throw error;
+			return store.set(DISCARDED + key, "1");
+		});
 	}
 
 	/** The entry as the lists show it: one that cannot be read must not hide the others. */
 	async function listed(key: string): Promise<OutboxEntry | null> {
-		try {
-			const raw = await store.get(key);
-			return raw ? decodeEntry(raw, seqOf(key, prefix)) : null;
-		} catch (error) {
-			// Not one entry's trouble: nothing can be read yet.
-			if (error instanceof StoreNotReady) throw error;
-			return unreadableEntry(
-				key.slice(prefix.length + SEQ_WIDTH + 1),
-				seqOf(key, prefix),
-			);
-		}
+		const seq = seqOf(key, prefix);
+		const entry = await decoded(key, seq);
+		return entry === "unreadable"
+			? unreadableEntry(key.slice(prefix.length + SEQ_WIDTH + 1), seq)
+			: entry;
 	}
 
 	/** The entry to change, or null when it is gone or cannot be read: what cannot be read is never written over. */
@@ -356,7 +379,7 @@ export function createOutbox(
 
 	async function load(): Promise<OutboxEntry[]> {
 		const entries: OutboxEntry[] = [];
-		for (const key of await store.keys(prefix)) {
+		for (const key of await keysOf(prefix)) {
 			const entry = await listed(key);
 			if (entry) entries.push(entry);
 		}
@@ -368,7 +391,7 @@ export function createOutbox(
 		clientId: string,
 		change: (dependent: OutboxEntry) => Partial<OutboxEntry>,
 	) {
-		for (const key of await store.keys(prefix)) {
+		for (const key of await keysOf(prefix)) {
 			const entry = await read(key);
 			if (entry && isChainedTo(entry, clientId))
 				await write(key, { ...entry, ...change(entry) });
@@ -380,7 +403,7 @@ export function createOutbox(
 		clientId: string,
 		change: (waiting: OutboxEntry) => Partial<OutboxEntry>,
 	) {
-		for (const key of await store.keys(prefix)) {
+		for (const key of await keysOf(prefix)) {
 			const entry = await read(key);
 			if (entry && waitsFor(entry, clientId))
 				await write(key, { ...entry, ...change(entry) });
@@ -393,16 +416,13 @@ export function createOutbox(
 	async function loadAcked(): Promise<AckedEntry[]> {
 		const entries: AckedEntry[] = [];
 		for (const key of await store.keys(ackedPrefix)) {
+			const entry = await decoded(key, seqOf(key, ackedPrefix));
 			// The server has this write: one that cannot be read is only missing from the overlay.
-			const raw = await store.get(key).catch((error) => {
-				if (error instanceof ValueDamaged) return null;
-				throw error;
-			});
-			if (!raw) continue;
-			const entry = decodeEntry(raw, seqOf(key, ackedPrefix)) as AckedEntry;
+			if (!entry || entry === "unreadable") continue;
+			const acked = entry as AckedEntry;
 			entries.push({
-				...entry,
-				ack: { ...entry.ack, pull: ackPulls.get(entry.clientId) ?? 0 },
+				...acked,
+				ack: { ...acked.ack, pull: ackPulls.get(entry.clientId) ?? 0 },
 			});
 		}
 		return entries;
@@ -476,8 +496,9 @@ export function createOutbox(
 
 	async function discard(clientId: string) {
 		const key = await keyFor(clientId);
-		const entry = key ? await read(key) : null;
+		const entry = key ? await listed(key) : null;
 		if (!key || !entry) return;
+		if (isUnreadable(entry)) return finishDiscard(key, entry);
 		// Unsendable first, then its dependents, then gone: a crash on the way
 		// never sends a write the person took back.
 		await write(key, {
@@ -495,7 +516,7 @@ export function createOutbox(
 		);
 		// What waited for it can never go: the category it names is not coming.
 		await forWaiting(entry.clientId, () => chainLost);
-		await store.delete(key);
+		await remove(key);
 	}
 
 	async function dropRetired(clientId: string) {
@@ -564,7 +585,7 @@ export function createOutbox(
 				? { state: "pending", lastError: null, serverErrors: 0 }
 				: {}),
 		}));
-		for (const other of await store.keys(prefix)) {
+		for (const other of await keysOf(prefix)) {
 			const later = await read(other);
 			if (later && later.targetId === target && (later.seq ?? 0) > slot)
 				await write(other, {
@@ -617,7 +638,10 @@ export function createOutbox(
 			serial(async () => {
 				const entry = fresh(input);
 				const seq = (await lastSeq()) + 1;
-				await store.set(seqKey, String(seq));
+				// A count that cannot be written is found from the entries each time.
+				await store.set(seqKey, String(seq)).catch((error) => {
+					if (!(error instanceof ValueDamaged)) throw error;
+				});
 				const key = `${prefix}${String(seq).padStart(SEQ_WIDTH, "0")}:${input.clientId}`;
 				await write(key, entry);
 				return { ...entry, seq };
@@ -725,8 +749,8 @@ export function createOutbox(
 		clear: () =>
 			serial(async () => {
 				for (const from of [prefix, ackedPrefix, undoPrefix])
-					for (const key of await store.keys(from)) await store.delete(key);
-				await store.delete(seqKey);
+					for (const key of await keysOf(from)) await remove(key);
+				await remove(seqKey);
 				ackPulls.clear();
 				left.length = 0;
 			}),

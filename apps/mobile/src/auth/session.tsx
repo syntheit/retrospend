@@ -28,7 +28,11 @@ import { useEngineSweep } from "@/data/engine-db/useEngineSweep";
 import { newClientId } from "@/data/ids";
 import { createOutbox, type Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
-import { createSqliteStore, screenChoices } from "@/data/sqlite-store";
+import {
+	createSqliteStore,
+	forgetPlainStore,
+	screenChoices,
+} from "@/data/sqlite-store";
 import { StoreNotReady } from "@/data/store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
@@ -67,6 +71,8 @@ interface SessionValue {
 	 * from `state.me`.
 	 */
 	refreshMe(): Promise<void>;
+	/** While the state is `notReady`: tries the store again now. */
+	retryStore(): void;
 	/** `discardUnsynced` drops the outbox; the screen asks first. */
 	signOut(options?: { discardUnsynced?: boolean }): Promise<void>;
 	/** Null until a server is connected. */
@@ -107,6 +113,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
 	const [state, setState] = useState<SessionState>({ status: "loading" });
 	const [storeTry, setStoreTry] = useState(0);
+	const retryStore = useCallback(() => setStoreTry((n) => n + 1), []);
 
 	const tokens = useMemo(
 		() => (baseUrl ? createTokenStore(baseUrl) : null),
@@ -258,7 +265,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (cancelled) return;
 				if (error instanceof StoreNotReady) {
 					setState({ status: "notReady" });
-					retry = setTimeout(() => setStoreTry((n) => n + 1), STORE_RETRY_MS);
+					retry = setTimeout(retryStore, STORE_RETRY_MS);
 					return;
 				}
 				// An unreadable keystore means signing in again.
@@ -276,6 +283,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		profileCache,
 		forgetEnded,
 		storeTry,
+		retryStore,
 	]);
 
 	const finishSignIn = useCallback(
@@ -331,6 +339,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						: prev,
 				);
 			},
+			retryStore,
 			unsyncedCount: async () => (await local?.outbox.all())?.length ?? 0,
 			async signOut(options) {
 				// First: removing the device needs the session this ends.
@@ -352,6 +361,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					getErrorLog().clear(),
 					// So do the searches, the last settle method and the People tab.
 					screenChoices.clear(),
+					// The file an earlier build kept may still hold this account's data.
+					forgetPlainStore(),
 				]);
 				setState({ status: "signedOut", expired: false });
 			},
@@ -367,6 +378,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			fetchMe,
 			baseUrl,
 			me,
+			retryStore,
 		],
 	);
 

@@ -36,3 +36,5 @@ const device = createDeviceStore(
 export const createSqliteStore = (): KeyValueStore => device.store;
 
 export const screenChoices = device.choices;
+
+export const forgetPlainStore = device.forgetPlain;

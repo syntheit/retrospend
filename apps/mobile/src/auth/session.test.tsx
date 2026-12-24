@@ -18,6 +18,7 @@ const me = { id: "u1", name: "Ana" };
 
 const mockStore = createMemoryStore();
 const mockClearChoices = jest.fn(async () => {});
+const mockForgetPlain = jest.fn(async () => {});
 const mockKeystore = new Map<string, string>();
 let mockConnection: { status: string; baseUrl?: string } = {
 	status: "loading",
@@ -34,6 +35,7 @@ jest.mock("@/data/sqlite-store", () => ({
 		keys: (p: string) => mockStore.keys(p),
 	}),
 	screenChoices: { clear: () => mockClearChoices() },
+	forgetPlainStore: () => mockForgetPlain(),
 }));
 jest.mock("@/lib/secure-store", () => ({
 	secureStore: {
@@ -82,9 +84,11 @@ const seenBaseUrls: (string | null)[] = [];
 const seenOutboxScopes: (string | undefined)[] = [];
 let signOut: (options?: { discardUnsynced?: boolean }) => Promise<void> =
 	async () => {};
+let retryStore: () => void = () => {};
 function Probe() {
 	const session = useSession();
 	signOut = session.signOut;
+	retryStore = session.retryStore;
 	seenOutboxScopes.push(session.local?.outbox.scope);
 	seen.push(session.state);
 	seenBaseUrls.push(session.baseUrl);
@@ -121,6 +125,7 @@ const statuses = () => seen.map((s) => s.status);
 beforeEach(() => {
 	mockSweep.mockClear();
 	mockClearChoices.mockClear();
+	mockForgetPlain.mockClear();
 });
 afterEach(() => {
 	jest.useRealTimers();
@@ -275,6 +280,8 @@ describe("what screens remember for the person (searches, settle method, People 
 		await act(async () => signOut());
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
 		expect(mockClearChoices).toHaveBeenCalledTimes(1);
+		// With it the file an earlier build kept.
+		expect(mockForgetPlain).toHaveBeenCalledTimes(1);
 	});
 
 	it("goes when the session ended on the server", async () => {
@@ -282,6 +289,8 @@ describe("what screens remember for the person (searches, settle method, People 
 		await coldStart({ token: true, cached: true });
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
 		expect(mockClearChoices).toHaveBeenCalled();
+		// Not the plain file: unsent changes in it may still be the only copy.
+		expect(mockForgetPlain).not.toHaveBeenCalled();
 	});
 });
 
@@ -324,6 +333,10 @@ describe("a store that cannot be opened yet", () => {
 		expect(statuses()).not.toContain("signedOut");
 		expect(mockSweep).not.toHaveBeenCalled();
 		expect(mockKeystore.has(tokenKey(BASE))).toBe(true);
+		// Try again asks at once, without waiting for the next try.
+		const asked = get.mock.calls.length;
+		await act(async () => retryStore());
+		expect(get.mock.calls.length).toBe(asked + 1);
 		get.mockRestore();
 		await act(async () => {
 			await jest.advanceTimersByTimeAsync(1000);
