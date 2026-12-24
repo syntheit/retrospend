@@ -699,26 +699,38 @@ export const SEALED_TABLES = {
 
 export type SealedModel = keyof typeof SEALED_TABLES;
 
+/**
+ * Which rows of a table that stays have a record:
+ * - `self`: the person's own user row, always.
+ * - `link`: a row whose one reference names a category or envelope of theirs.
+ * - `member`: the person's own membership, when a column is not its `cleared`
+ *   value. No record means every column has that value.
+ */
+export type SealedColumnsRows = "self" | "link" | "member";
+
 export interface SealedColumns {
 	readonly table: string;
 	readonly key: readonly ["id"];
+	readonly rows: SealedColumnsRows;
 	/** The key and the columns that move into the vault. */
 	readonly columns: Readonly<Record<string, ColumnType>>;
 	readonly refs: Readonly<Record<string, string>>;
 	/** What each sealed column holds on the server while protection is on. */
-	readonly cleared: Readonly<Record<string, string | null>>;
+	readonly cleared: Readonly<Record<string, string | boolean | null>>;
 	readonly why: string;
 }
 
 /**
- * Personal columns of rows that stay. The four shared tables are the person's
- * own links from a shared cost to their category or envelope: a record exists
- * only for a row that has one.
+ * Personal columns of rows that stay: the person's own settings on the user
+ * row, and their own choices about a shared cost or project. A column only its
+ * own person sets, for themselves, belongs here even on a shared row, and so
+ * does one a check ties to a sealed column.
  */
 export const SEALED_COLUMNS = {
 	User: {
 		table: "user",
 		key: ["id"],
+		rows: "self",
 		columns: {
 			id: "String",
 			monthlyIncome: "Decimal(10,2)?",
@@ -736,6 +748,7 @@ export const SEALED_COLUMNS = {
 	SharedTransaction: {
 		table: "shared_transaction",
 		key: ["id"],
+		rows: "link",
 		columns: { id: "String", categoryId: "String?" },
 		refs: { categoryId: "Category" },
 		cleared: { categoryId: null },
@@ -744,6 +757,7 @@ export const SEALED_COLUMNS = {
 	SplitParticipant: {
 		table: "split_participant",
 		key: ["id"],
+		rows: "link",
 		columns: {
 			id: "String",
 			categoryId: "String?",
@@ -756,18 +770,25 @@ export const SEALED_COLUMNS = {
 	ProjectParticipant: {
 		table: "project_participant",
 		key: ["id"],
+		rows: "member",
 		columns: {
 			id: "String",
 			budgetRouting: "String",
 			budgetEnvelopeId: "String?",
+			excludeFromAnalytics: "Boolean",
 		},
 		refs: { budgetEnvelopeId: "Envelope" },
-		cleared: { budgetRouting: "CATEGORY", budgetEnvelopeId: null },
-		why: "How the person's shares in a project count in their budget, and the envelope they are charged to. A database check ties the two",
+		cleared: {
+			budgetRouting: "CATEGORY",
+			budgetEnvelopeId: null,
+			excludeFromAnalytics: false,
+		},
+		why: "How the person's own budget and reports count a project. A check ties the envelope to the routing, so they move together",
 	},
 	Settlement: {
 		table: "settlement",
 		key: ["id"],
+		rows: "link",
 		columns: { id: "String", forgiveEnvelopeId: "String?" },
 		refs: { forgiveEnvelopeId: "Envelope" },
 		cleared: { forgiveEnvelopeId: null },

@@ -177,6 +177,35 @@ export async function userTransaction<T>(
 }
 
 /**
+ * Runs `work` on the owner's own role inside an open user transaction, then
+ * drops back to retrospend_app: row-level security does not hold in it, while
+ * the transaction and the user's keys stay the same. For a change that is
+ * atomic across both, which only turning Advanced protection on and off is
+ * (services/protection); src/test/dbTxRegistration.test.ts lists the callers.
+ * A `tx` that userTransaction did not open throws, and the role drops again
+ * when `work` throws and the caller goes on.
+ */
+export async function withOwnerRole<T>(
+	tx: Prisma.TransactionClient,
+	work: () => Promise<T>,
+): Promise<T> {
+	if (!openTransactions.has(tx))
+		throw new Error("withOwnerRole runs inside a userTransaction only");
+	const dropBack = () =>
+		tx.$executeRaw`SELECT set_config('role', 'retrospend_app', true)`;
+	await tx.$executeRaw`SELECT set_config('role', 'none', true)`;
+	try {
+		const result = await work();
+		await dropBack();
+		return result;
+	} catch (error) {
+		// A failed statement aborted the transaction: nothing runs in it anymore.
+		await dropBack().catch(() => undefined);
+		throw error;
+	}
+}
+
+/**
  * The keystore's own path: the same transaction as `userTransaction`, on a
  * `keystoreDb` facade (db-core.ts) and never through the extension, so key
  * work never waits for keys or seals anything. Any other client throws.

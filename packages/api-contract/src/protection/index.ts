@@ -9,6 +9,9 @@ import {
 	preloginKdfSchema,
 	WRAP_TEXT,
 } from "../keys";
+import { protectionSwitchContract } from "./switch";
+
+export * from "./switch";
 
 const TAG = ["Advanced protection"];
 
@@ -178,6 +181,7 @@ export type ProtectionKeysDto = z.infer<typeof protectionKeysSchema>;
  * password that never leaves the device.
  */
 export const protectionContract = {
+	...protectionSwitchContract,
 	enable: v1
 		.route({
 			method: "POST",

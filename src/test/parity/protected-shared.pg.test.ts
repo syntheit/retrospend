@@ -3,9 +3,9 @@
  * seeded with rows everywhere (parity ledger plus seed-rest), then taken apart
  * the way protection does: its personal rows in wire form, its shared rows as
  * GET /sync/shared-rows gives them (no category, no envelope), and its links
- * as sealed records. The three go into the in-memory database
- * (packages/device-db), and the server's own v1 handlers answer the same calls
- * over it and over Postgres.
+ * as sealed records, read by the export's own reader. The three go into the
+ * in-memory database (packages/device-db), and the server's own v1 handlers
+ * answer the same calls over it and over Postgres.
  *
  * The phone's side is its own copy of the server's modules over a DeviceDb
  * (device-side.ts). The test also counts the statements that reach Postgres
@@ -15,16 +15,10 @@
  * does not survive the wire fails here too.
  */
 import {
+	SEALED_COLUMNS,
 	SEALED_COLUMNS_MODELS,
-	SEALED_MODELS,
-	SEALED_TABLES,
-	type SealedColumnsModel,
-	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
-import {
-	toWireRow,
-	type WireRecord,
-} from "@retrospend/api-contract/protection-rows";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import {
 	sharedLinkOf,
 	withSharedLinks,
@@ -34,6 +28,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createUserScopedDb } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
+import { ownerOf, readAllRecords } from "~/server/services/protection/records";
 import { readSharedRows } from "~/server/services/sync/shared-rows";
 import { type FullRow, fullRow } from "@retrospend/device-db";
 import { type DeviceSide, deviceSide } from "../device-db/device-side";
@@ -67,52 +62,15 @@ const CALLS: [string, unknown][] = [
 ];
 
 type Row = Record<string, unknown>;
-type Delegates = Record<string, { findMany(args?: Row): Promise<Row[]> }>;
-const delegate = (tx: unknown, model: string) => {
-	const found = (tx as Delegates)[model.charAt(0).toLowerCase() + model.slice(1)];
-	if (!found) throw new Error(`No table ${model}`);
-	return found;
-};
 const throughJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-/** The account's personal rows, in the form a phone opens them. */
-const personalRows = (ledger: ParityLedger): Promise<WireRecord[]> =>
-	userTransaction(adminDb, ledger.userId, async (tx) => {
-		const out: WireRecord[] = [];
-		for (const model of SEALED_MODELS) {
-			const spec: SealedTable = SEALED_TABLES[model];
-			const where =
-				spec.owner === "user"
-					? { userId: ledger.userId }
-					: spec.owner === "creator"
-						? { id: ledger.bookId }
-						: { bookId: ledger.bookId };
-			for (const row of await delegate(tx, model).findMany({ where }))
-				out.push({ table: model, row: toWireRow(model, row) });
-		}
-		return out;
-	});
-
-/** The person's own links, read off the stored rows as turning protection on does. */
-async function ownLinks(ledger: ParityLedger): Promise<WireRecord[]> {
-	const { userId, categoryIds, envelopeIds } = ledger;
-	const where: Record<SealedColumnsModel, Row> = {
-		User: { id: userId },
-		SharedTransaction: { categoryId: { in: categoryIds } },
-		SplitParticipant: { participantType: "user", participantId: userId },
-		ProjectParticipant: { participantType: "user", participantId: userId },
-		Settlement: { forgiveEnvelopeId: { in: envelopeIds } },
-	};
-	const out: WireRecord[] = [];
-	for (const model of SEALED_COLUMNS_MODELS)
-		for (const row of await delegate(adminDb, model).findMany({
-			where: where[model],
-		})) {
-			const link = sharedLinkOf(model, row);
-			if (link) out.push(link);
-		}
-	return out;
-}
+/** Every record turning protection on seals, read by the reader the export and the commit use. */
+const sealedRecords = async (userId: string): Promise<WireRecord[]> => {
+	const owner = await ownerOf(adminDb, userId);
+	return userTransaction(adminDb, userId, (tx) => readAllRecords(tx, owner));
+};
+const isLink = (record: WireRecord) =>
+	Object.hasOwn(SEALED_COLUMNS, record.table);
 
 interface Parts {
 	personal: WireRecord[];
@@ -200,10 +158,11 @@ describe.each(PROFILES)("P33: %s", (name) => {
 		// The server answers first: a first read freezes values and closes months,
 		// and the phone is handed what is stored after that.
 		server = await answers(routers, scoped, ledger.userId, zone);
+		const sealed = throughJson(await sealedRecords(ledger.userId));
 		parts = {
-			personal: throughJson(await personalRows(ledger)),
+			personal: sealed.filter((r) => !isLink(r)),
 			shared: throughJson(await readSharedRows(scoped, ledger.userId)),
-			links: throughJson(await ownLinks(ledger)),
+			links: sealed.filter(isLink),
 			rates: (await adminDb.exchangeRate.findMany()).map((r) =>
 				fullRow("ExchangeRate", { ...r }),
 			),
@@ -257,6 +216,8 @@ describe.each(PROFILES)("P33: %s", (name) => {
 				(r) => r.table === link.table && r.row.id === link.row.id,
 			);
 			expect(row?.row, link.table).toMatchObject(link.row);
+			// The phone makes the same record of the row it holds.
+			expect(sharedLinkOf(link.table, row?.row ?? {})).toEqual(link);
 		}
 		expect(new Set(parts.links.map((l) => l.table))).toEqual(
 			new Set(SEALED_COLUMNS_MODELS),

@@ -390,7 +390,12 @@ describe("P32: shared costs of a protected account", () => {
 		});
 		const path = `/projects/${made.id}`;
 		await ann("PATCH", path, { description: "Two weeks" });
-		await ann("PUT", `${path}/analytics-exclusion`, { exclude: true });
+		// How a project counts in her own budget and reports stays on her phone.
+		expect(
+			await status(headers, "PUT", `${path}/analytics-exclusion`, {
+				exclude: true,
+			}),
+		).toMatchObject({ status: 403, body: { code: "protected_account" } });
 		await ann("POST", `${path}/members`, {
 			person: ref(bob),
 			role: "CONTRIBUTOR",
@@ -484,5 +489,11 @@ describe("P32: shared costs of a protected account", () => {
 			for (const share of row.splitParticipants)
 				expect(share).toMatchObject(cleared);
 		}
+		const memberships = await adminDb.projectParticipant.findMany({
+			where: { participantType: "user", participantId: me },
+		});
+		expect(memberships.length).toBeGreaterThan(0);
+		for (const row of memberships)
+			expect(row).toMatchObject(SEALED_COLUMNS.ProjectParticipant.cleared);
 	});
 });

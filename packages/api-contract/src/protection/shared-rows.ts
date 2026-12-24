@@ -7,8 +7,8 @@
  * Every column of these tables (KEPT_TABLES in inventory-plain.ts) is in one
  * of four places, and shared-rows.test.ts fails on one that is in none:
  * - `columns`: sent on every row.
- * - `own`: sent only on the caller's own row (their user row, their share,
- *   their membership) and left out of everyone else's.
+ * - `own`: sent only on the caller's own row (their user row, their share)
+ *   and left out of everyone else's.
  * - `hidden`: null on every row, with the reason.
  * - a column of SEALED_COLUMNS: null on every row, the caller's included. The
  *   person's own links are a sealed record, laid over these rows by
@@ -171,8 +171,6 @@ export const SHARED_ROW_TABLES = {
 			joinedOn: "Date?",
 			leftOn: "Date?",
 		},
-		own: { excludeFromAnalytics: "Boolean" },
-		fill: { excludeFromAnalytics: false },
 	},
 	BillingPeriod: {
 		columns: {

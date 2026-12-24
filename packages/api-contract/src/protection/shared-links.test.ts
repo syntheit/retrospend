@@ -48,7 +48,12 @@ describe("P53: the person's links from shared costs", () => {
 		for (const [table, row] of [
 			[
 				"ProjectParticipant",
-				{ id: "m", budgetRouting: "NOT_IN_BUDGET", budgetEnvelopeId: null },
+				{
+					id: "m",
+					budgetRouting: "NOT_IN_BUDGET",
+					budgetEnvelopeId: null,
+					excludeFromAnalytics: false,
+				},
 			],
 			[
 				"SplitParticipant",
@@ -68,6 +73,7 @@ describe("P53: the person's links from shared costs", () => {
 				id: "m",
 				budgetRouting: "CATEGORY",
 				budgetEnvelopeId: null,
+				excludeFromAnalytics: false,
 			}),
 		).toBeNull();
 	});
@@ -81,12 +87,22 @@ describe("P53: the person's links from shared costs", () => {
 			[
 				{
 					table: "ProjectParticipant",
-					row: { id: "b", budgetRouting: "ENVELOPE", budgetEnvelopeId: "e" },
+					row: {
+						id: "b",
+						budgetRouting: "ENVELOPE",
+						budgetEnvelopeId: "e",
+						excludeFromAnalytics: true,
+					},
 				},
 				{ table: "Settlement", row: { id: "gone", forgiveEnvelopeId: "e" } },
 			],
 		);
-		expect(first?.row).toMatchObject({ id: "a", budgetEnvelopeId: null });
+		expect(first?.row).toMatchObject({
+			id: "a",
+			budgetRouting: "CATEGORY",
+			budgetEnvelopeId: null,
+			excludeFromAnalytics: false,
+		});
 		expect(other?.row).toMatchObject({ id: "b", forgiveEnvelopeId: null });
 	});
 

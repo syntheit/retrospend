@@ -386,6 +386,12 @@
 			"forceRls": false,
 			"policies": ["protection_key_wrap_own:ALL"]
 		},
+		"protection_restore_row": {
+			"privileges": ["DELETE", "INSERT", "SELECT"],
+			"rls": true,
+			"forceRls": false,
+			"policies": ["protection_restore_row_own:ALL"]
+		},
 		"push_delivery": {
 			"privileges": [],
 			"rls": true,

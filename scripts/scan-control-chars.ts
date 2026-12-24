@@ -58,6 +58,7 @@ export const USER_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
 	["payment_method", "label"],
 	["project", "description"],
 	["project", "name"],
+	["protection_restore_row", "rowText"],
 	["push_device", "deviceName"],
 	["recurring_template", "name"],
 	["recurring_template", "paymentSource"],

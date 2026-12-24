@@ -213,7 +213,7 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 	},
 	ProjectParticipant: {
 		table: "project_participant",
-		why: "Shared: who is in a project. How own shares count in the budget is in SEALED_COLUMNS",
+		why: "Shared: who is in a project. How it counts in the own budget and reports is in SEALED_COLUMNS",
 		columns: cols(
 			"id projectId participantType participantId role joinedAt",
 			"joinedOn leftOn excludeFromAnalytics budgetRouting",
@@ -427,5 +427,11 @@ export const DROPPED_TABLES: Readonly<Record<string, DroppedTable>> = {
 			"status attempts nextAttemptAt lastAttemptAt lastStatusCode",
 			"lastError sentAt createdAt",
 		),
+	},
+	ProtectionRestoreRow: {
+		table: "protection_restore_row",
+		as: "dropped",
+		why: "Rows on their way back while protection is turned off: gone at the commit, at an abort or after a day",
+		columns: cols("id userId recordKey rowText expiresAt"),
 	},
 };

@@ -1,8 +1,8 @@
 /**
  * The person's own links from shared costs: the category of an expense they
- * added, the category of their share and where it came from, how a project's
- * shares count in their budget and on which envelope, and the envelope of a
- * balance they let go. Whatever writes one of them on the phone (a share's
+ * added, the category of their share and where it came from, how a project
+ * counts in their budget and reports, and the envelope of a balance they let
+ * go. Whatever writes one of them on the phone (a share's
  * category, a category merge or delete, a project's routing, an envelope merge)
  * writes these columns only, so its record is always the whole link. The server never holds
  * one for a protected account. A link is a sealed record like any other: the

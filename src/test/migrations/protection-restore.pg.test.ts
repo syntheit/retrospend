@@ -1,0 +1,107 @@
+/**
+ * 20261224200000_protection_restore: the restore writes whole tables in the
+ * inventory's order, so every foreign key between them must point back at a
+ * table already written or be one the commit can defer. The keys are read from
+ * the catalog, so a new one that would break a turn-off fails here.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+	RECORD_MODELS,
+	recordSpec,
+	SEALED_MODELS,
+	type SealedModel,
+} from "@retrospend/api-contract/protection-inventory";
+import { describe, expect, it } from "vitest";
+import { adminDb } from "~/test/pg-harness";
+import { inRolledBackTransaction } from "~/test/rolled-back-sql";
+import { REPO_ROOT } from "~/test/uiRules/paths";
+
+const NAME = "20261224200000_protection_restore";
+const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");
+const modelOf = new Map<string, SealedModel>(
+	SEALED_MODELS.map((m) => [recordSpec(m).table, m]),
+);
+
+const foreignKeys = () =>
+	adminDb.$queryRaw<
+		{
+			name: string;
+			from: string;
+			to: string;
+			columns: string[];
+			deferrable: boolean;
+		}[]
+	>`
+		SELECT c.conname AS name, f.relname AS "from", t.relname AS "to", c.condeferrable AS deferrable,
+		       (SELECT array_agg(a.attname::text ORDER BY k.n)
+		          FROM unnest(c.conkey) WITH ORDINALITY k(num, n)
+		          JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.num) AS columns
+		FROM pg_constraint c
+		JOIN pg_class f ON f.oid = c.conrelid
+		JOIN pg_class t ON t.oid = c.confrelid
+		WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace`;
+
+describe("the foreign keys of a restore", () => {
+	it("each points at a table written before, or can be deferred, and nothing else is deferrable", async () => {
+		const wrong: string[] = [];
+		const deferred: string[] = [];
+		for (const key of await foreignKeys()) {
+			if (key.deferrable) deferred.push(key.name);
+			const [from, to] = [modelOf.get(key.from), modelOf.get(key.to)];
+			if (!from || !to) continue;
+			const back = SEALED_MODELS.indexOf(to) < SEALED_MODELS.indexOf(from);
+			if (back === key.deferrable) wrong.push(key.name);
+		}
+		expect(wrong).toEqual([]);
+		expect(deferred).toHaveLength(9);
+	});
+
+	it("each is a reference the inventory knows, so a row can only name rows sent with it", async () => {
+		const missing: string[] = [];
+		for (const key of await foreignKeys())
+			for (const model of RECORD_MODELS) {
+				const { table, columns, refs } = recordSpec(model);
+				const [column = ""] = key.columns;
+				if (table !== key.from || !Object.hasOwn(columns, column)) continue;
+				if (column === "id") continue;
+				if (!Object.hasOwn(refs, column)) missing.push(`${model}.${column}`);
+			}
+		expect(missing).toEqual([]);
+	});
+});
+
+describe("the rollback", () => {
+	it("takes the table and the deferral away, twice, and the migration brings them back, twice", async () => {
+		const snippet = read(`prisma/rollback/${NAME}.sql`);
+		const migration = read(`prisma/migrations/${NAME}/migration.sql`);
+		await inRolledBackTransaction(async (client) => {
+			const state = async () =>
+				(
+					await client.query(`SELECT
+						to_regclass('protection_restore_row') IS NOT NULL AS staging,
+						(SELECT count(*)::int FROM pg_constraint WHERE contype = 'f' AND condeferrable) AS deferrable,
+						(SELECT count(*)::int FROM _prisma_migrations WHERE migration_name = '${NAME}') AS record`)
+				).rows[0];
+			expect(await state()).toEqual({
+				staging: true,
+				deferrable: 9,
+				record: 1,
+			});
+			await client.query(snippet);
+			await client.query(snippet);
+			expect(await state()).toEqual({
+				staging: false,
+				deferrable: 0,
+				record: 0,
+			});
+			await client.query(migration);
+			await client.query(migration);
+			expect(await state()).toEqual({
+				staging: true,
+				deferrable: 9,
+				record: 0,
+			});
+		});
+	});
+});
