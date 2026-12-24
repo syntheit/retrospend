@@ -49,6 +49,17 @@ export interface MarkerStore {
 	set(marker: Marker | null): Promise<void>;
 }
 
+/** Whether rows this phone gave back may still lie on the server in the clear. */
+export interface StagedMark {
+	get(): Promise<boolean>;
+	set(isStaged: boolean): Promise<void>;
+}
+const STAGED = "staged";
+export const stagedMarkOf = (part: DurableStore): StagedMark => ({
+	get: async () => (await part.get(STAGED)) !== null,
+	set: (isStaged) => (isStaged ? part.set(STAGED, "1") : part.delete(STAGED)),
+});
+
 const MARKER = "switch";
 
 /** `part`: the account's (durablePart). */

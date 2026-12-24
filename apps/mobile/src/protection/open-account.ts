@@ -10,7 +10,7 @@ import {
 	countToSend,
 	type Drive,
 	dropAllButRefused,
-	dropStaged,
+	dropLeftStaged as dropLeft,
 	durablePart,
 	markerOf,
 	type OffParts,
@@ -20,6 +20,7 @@ import {
 	type SwitchParts,
 	serverClock,
 	settleOff,
+	stagedMarkOf,
 	startDrive,
 	type Timed,
 	turnOff,
@@ -215,6 +216,7 @@ const offPartsOf = (
 	{ host, actions, store }: OpenStore,
 	asked: Asked,
 ): OffParts => ({
+	staged: stagedMarkOf(actions),
 	...partsOf(account, host, actions, {
 		...asked,
 		unsent: async () => (await asked.unsent()) + (await countUnsent(actions)),
@@ -247,9 +249,17 @@ export const settleLostOff = (account: OpenedAccount, open: OpenStore) =>
 		}),
 	);
 
-/** What a turn-off that was cut short left on the server in the clear. */
-export const dropLeftStaged = ({ api }: OpenedAccount): Promise<void> =>
-	dropStaged({ api, timed: { short: timed, long }, newKey: newClientId });
+/** What a turn-off that was cut short left on the server in the clear. Asks nothing when there is none. */
+export function dropLeftStaged(account: OpenedAccount): Promise<void> {
+	const actions = actionsOf(account);
+	return dropLeft({
+		api: account.api,
+		timed: { short: timed, long },
+		newKey: newClientId,
+		marker: markerOf(actions),
+		staged: stagedMarkOf(actions),
+	});
+}
 
 export { resultOf };
 

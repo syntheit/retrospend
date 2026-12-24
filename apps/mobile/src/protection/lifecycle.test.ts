@@ -910,6 +910,35 @@ describe("a turn-off that was sent and never answered", () => {
 	});
 });
 
+it("rows a turn-off left on the server are asked away when the store opens, and again until the server answers", async () => {
+	const app = await startApp(server);
+	const mark = `protected:${SCOPE}:staged`;
+	await app.account.store.durable.set(mark, "1");
+	const isMarked = async () =>
+		(await app.account.store.durable.get(mark)) !== null;
+	const asked = () =>
+		server.requests.filter((r) => r === "DELETE /me/protection/off/rows");
+	server.before = async (path) => {
+		if (path.endsWith("/off/rows"))
+			throw new TypeError("Network request failed");
+	};
+	await app.protectionState.learn(SCOPE, { protection: "ON" });
+	await attached(app);
+	await app.keySlot.adopt(app.account, accountKeys());
+	await until(() => asked().length === 1);
+	await until(() => isOpen(app));
+	expect(await isMarked()).toBe(true);
+
+	server.before = async () => {};
+	app.again();
+	await until(async () => !(await isMarked()));
+	expect(asked()).toHaveLength(2);
+	// And nothing more is asked once it was answered.
+	app.again();
+	await new Promise((done) => setTimeout(done, 300));
+	expect(asked()).toHaveLength(2);
+});
+
 describe("a sign-out", () => {
 	it("ends the store before the account's own does: a sync in flight writes nothing into the files of the next sign-in", async () => {
 		const app = await startApp(server);

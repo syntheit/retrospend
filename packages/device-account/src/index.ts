@@ -6,6 +6,7 @@ export {
 	type Marker,
 	markerOf,
 	rowsPrefix,
+	stagedMarkOf,
 } from "./durable-part";
 export {
 	type AccountHost,
@@ -23,7 +24,7 @@ export {
 } from "./send-on";
 export { serverClock } from "./server-clock";
 export {
-	dropStaged,
+	dropLeftStaged,
 	type OffParts,
 	resultOf,
 	type SwitchParts,

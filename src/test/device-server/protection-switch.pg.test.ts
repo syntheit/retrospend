@@ -19,8 +19,12 @@ import {
 	fullAccount,
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
-import type { Marker } from "../../../packages/device-account/src/durable-part";
 import {
+	type Marker,
+	stagedMarkOf,
+} from "../../../packages/device-account/src/durable-part";
+import {
+	dropLeftStaged,
 	type OffParts,
 	type SwitchParts,
 	settleOff,
@@ -517,6 +521,7 @@ describe("turning off, and the export", () => {
 				}),
 			})),
 			store: from.store,
+			staged: stagedMarkOf(from.actions),
 			...over,
 		});
 		const off = async (over: Partial<OffParts> = {}, from = phone) =>
@@ -530,6 +535,7 @@ describe("turning off, and the export", () => {
 			phone,
 			off,
 			settle: async (from = phone) => settleOff(await offParts({}, from)),
+			clean: async (from = phone) => dropLeftStaged(await offParts({}, from)),
 		};
 	}
 	const staged = (userId: string) =>
@@ -885,6 +891,72 @@ describe("turning off, and the export", () => {
 		expect(await w.settle()).toBe("off");
 		await w.signInAgain();
 		expect(await w.off({}, second)).toEqual({ ok: true });
+	}, 300_000);
+
+	it("a connection lost while the rows go back leaves none of them on the server once it is there again", async () => {
+		const w = await on();
+		let pages = 0;
+		w.net.before = (request) => {
+			if (request.url.endsWith("/protection/off/rows")) pages++;
+			// What was left before is asked away first, then one page gets there.
+			if (pages > 2) throw new TypeError("Network request failed");
+		};
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		expect(await staged(w.userId)).toBeGreaterThan(0);
+		await w.clean();
+		expect(await staged(w.userId)).toBeGreaterThan(0);
+		w.net.before = undefined;
+		await w.clean();
+		expect(await staged(w.userId)).toBe(0);
+	}, 300_000);
+
+	it("a commit whose answer was lost, and protection on again since: the phone goes on in the new vault only on its receipt", async () => {
+		const w = await on();
+		const connection = cut(w.net, "answer");
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		connection.online();
+		expect(await stateOf(w.userId)).toBe("OFF");
+		// The marker is this phone's; the one that turns it on has its own.
+		const own = { get: async () => null, set: async () => undefined };
+		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
+		expect(await w.on({ marker: own })).toEqual({ ok: true });
+		await openTransactionsEnded();
+
+		const receipts = await adminDb.protectionReceipt.findMany({
+			where: { userId: w.userId },
+		});
+		await adminDb.protectionReceipt.deleteMany({ where: { userId: w.userId } });
+		const rows = (await confirmedIn(w.phone.host, w.phone.cache)).rows.length;
+		expect(await w.settle()).toBeNull();
+		expect((await confirmedIn(w.phone.host, w.phone.cache)).rows).toHaveLength(
+			rows,
+		);
+		await adminDb.protectionReceipt.createMany({ data: receipts });
+		expect(await w.settle()).toBe("on");
+		let status = "";
+		for (let i = 0; i < 5 && status !== "ok"; i++)
+			({ status } = await w.phone.store.sync());
+		expect(status).toBe("ok");
+		expect((await write(w.phone, "In the new period")).ok).toBe(true);
+		expect((await w.phone.store.sync()).status).toBe("ok");
+	}, 400_000);
+
+	it("a second turn-off never forgets the first: its commit comes to nothing when it arrives late", async () => {
+		const w = await on();
+		const connection = cut(w.net, "request");
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		connection.online();
+		// The second one gets as far as giving the rows back.
+		w.net.before = (request) => {
+			if (request.method === "POST" && request.url.endsWith("/off/rows"))
+				throw new TypeError("Network request failed");
+		};
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		w.net.before = undefined;
+		expect(w.marker()).toBeNull();
+		expect((await write(w.phone, "In between")).ok).toBe(true);
+		expect((await connection.arrives()).status).toBe(409);
+		expect(await stateOf(w.userId)).toBe("ON");
 	}, 300_000);
 
 	it("off, on and off again while a phone was away: it holds its own changes, follows each period only on its receipt, and loses nothing", async () => {

@@ -137,6 +137,14 @@ export function createAccountSession(changed: (account: Account) => void) {
 		tell();
 	}
 
+	/** Rows a turn-off left on the server go as soon as it can be asked. */
+	const clean = (account: Account) =>
+		void heavy()
+			.dropLeftStaged(account)
+			.catch((error: Error) =>
+				console.warn("Staged rows were not dropped", error?.name),
+			);
+
 	async function openNow(account: Account): Promise<void> {
 		const opened = await heavy().openAccount(account, () => {
 			tell();
@@ -151,7 +159,7 @@ export function createAccountSession(changed: (account: Account) => void) {
 			void confirmOff();
 			return;
 		}
-		if (marker?.flow === "off") void heavy().dropLeftStaged(account);
+		clean(account);
 		const limit = (await opened.ready()) ? FIRST_ROUND_MS : FIRST_PULL_MS;
 		await Promise.race([opened.drive.kick(), after(limit)]);
 		// The keys may have gone, or the account, while this opened.
@@ -205,6 +213,14 @@ export function createAccountSession(changed: (account: Account) => void) {
 		tell,
 		settle,
 		closeNow,
+		/** The app came to the front, or the network returned. */
+		wake(): void {
+			if (session?.confirming) void confirmOff();
+			else if (session) {
+				clean(session.account);
+				void session.open.drive.kick();
+			} else void settle();
+		},
 		confirmOff,
 		current: () => session,
 		holder,

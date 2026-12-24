@@ -23,6 +23,7 @@ import {
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
 import { sweepRecurringAutoPost } from "~/server/services/recurring-auto-post";
+import { stagedMarkOf } from "../../../packages/device-account/src/durable-part";
 import {
 	countToSend,
 	openSendOn,
@@ -93,6 +94,7 @@ async function turnItOff(w: World, a: Phone) {
 			onProgress: () => {},
 			signal: new AbortController().signal,
 			store: a.store,
+			staged: stagedMarkOf(a.actions),
 			confirmed: () => confirmedIn(a.host, a.cache),
 		}),
 	).toEqual({ ok: true });

@@ -23,7 +23,7 @@ import {
 	type ProtectedStore,
 	uploadAll,
 } from "@retrospend/device-sync";
-import type { Marker, MarkerStore } from "./durable-part";
+import type { Marker, MarkerStore, StagedMark } from "./durable-part";
 import type { AccountHost, Timed } from "./host";
 import { personalReads, type Read } from "./reads";
 import type { Progress, TurnOnStep, TurnResult } from "./turn";
@@ -500,6 +500,7 @@ async function everything(parts: SwitchParts, store: ProtectedStore) {
 
 export interface OffParts extends SwitchParts {
 	store: ProtectedStore;
+	staged: StagedMark;
 }
 
 /** What only this phone has would be lost with its store. */
@@ -524,8 +525,9 @@ async function raiseHead({ store }: Pick<OffParts, "store">): Promise<void> {
 
 /**
  * After a commit whose answer never came, on this run or an earlier one.
- * `off`: it happened, and the server shows so. `on`: it did not, and never
- * will. Null: neither is known yet, so nothing may change on this phone.
+ * `off`: it happened, and the server shows so. `on`: it did not and never
+ * will, or it did and another phone turned protection on again, which this one
+ * follows now. Null: nothing of that is known yet, so nothing may change here.
  */
 export async function settleOff(parts: OffParts): Promise<"off" | "on" | null> {
 	const now = await stateOnServer(parts);
@@ -536,15 +538,43 @@ export async function settleOff(parts: OffParts): Promise<"off" | "on" | null> {
 			return "off";
 		}
 		// The commit may still be at work. Over a raised head it is refused; if it
-		// was first, there is no vault to raise it in.
-		await raiseHead(parts);
+		// was first, there is no vault of this period to raise it in.
+		await raiseHead(parts).catch(async (error) => {
+			if (!(await startOver(parts))) throw error;
+		});
+		await dropStaged(parts);
 		return "on";
 	} catch {
 		return null;
 	}
 }
 
-export function turnOff(
+/** Goes on in the vault of a later period; false without the proof that this one ended. */
+async function startOver({ api, timed, store }: OffParts): Promise<boolean> {
+	const { receipts } = await timed.short((o) =>
+		api.protection.state(undefined, o),
+	);
+	return store.period.startOver(receipts);
+}
+
+/**
+ * A commit of an earlier run that nobody can say the end of comes first: it may
+ * land at any time, and starting over would forget that. Answers whether it
+ * happened; throws while it cannot be told.
+ */
+async function settleEarlier(parts: OffParts): Promise<boolean> {
+	if (!(await parts.marker.get())?.sent) return false;
+	const end = await settleOff(parts);
+	if (end === "off") return true;
+	if (end === null) {
+		if ((await stateOnServer(parts)) === "OFF") await requireProof(parts);
+		throw new Stop("offline");
+	}
+	await parts.marker.set(null);
+	return false;
+}
+
+export async function turnOff(
 	given: OffParts & {
 		/** Everything the vault gave this phone (device-sync's confirmedIn). */
 		confirmed(): Promise<Confirmed>;
@@ -587,6 +617,7 @@ export function turnOff(
 		const { rows, digest, head } = all;
 		// What a run that was cut short left there would be in the digest.
 		await stagedGone(parts);
+		await parts.staged.set(true);
 		try {
 			// The only time a protected account's own rows leave the phone.
 			await whileTurningOff(api, async (sendBack) => {
@@ -619,6 +650,12 @@ export function turnOff(
 			throw error;
 		}
 	}
+	try {
+		if (await settleEarlier(parts)) return { ok: true };
+	} catch (error) {
+		// Its marker stays.
+		return resultOf(error);
+	}
 	return run(parts, "off", {
 		work,
 		async already() {
@@ -629,7 +666,7 @@ export function turnOff(
 	});
 }
 
-type StagedParts = Pick<SwitchParts, "api" | "timed" | "newKey">;
+type StagedParts = Pick<OffParts, "api" | "timed" | "newKey" | "staged">;
 const stagedGone = ({ api, timed, newKey }: StagedParts): Promise<unknown> =>
 	timed.short((o) =>
 		api.protection.dropStagedRows(undefined, {
@@ -638,7 +675,20 @@ const stagedGone = ({ api, timed, newKey }: StagedParts): Promise<unknown> =>
 		}),
 	);
 
-/** Leaves no plain copy waiting on the server. With no answer it goes by itself within a day. */
-export async function dropStaged(parts: StagedParts): Promise<void> {
-	await stagedGone(parts).catch(() => undefined);
+/** Leaves no plain copy waiting on the server. With no answer it stays noted, for the next time (`dropLeftStaged`). */
+async function dropStaged(parts: StagedParts): Promise<void> {
+	if (!(await parts.staged.get())) return;
+	try {
+		await stagedGone(parts);
+	} catch {
+		return;
+	}
+	await parts.staged.set(false);
+}
+
+/** What an earlier turn-off left there, unless its commit may still need it. */
+export async function dropLeftStaged(
+	parts: StagedParts & Pick<OffParts, "marker">,
+): Promise<void> {
+	if (!(await parts.marker.get())?.sent) await dropStaged(parts);
 }

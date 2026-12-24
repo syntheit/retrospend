@@ -2,7 +2,7 @@ import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { ProtectedStore } from "@retrospend/device-sync/types";
 import { describe, expect, it } from "vitest";
 import type { Marker } from "./durable-part";
-import { type OffParts, settleOff, turnOff } from "./switch";
+import { dropLeftStaged, type OffParts, settleOff, turnOff } from "./switch";
 import type { Progress } from "./turn";
 
 // The whole flows are tested over the real routes
@@ -29,12 +29,16 @@ function world(refuse: (call: number) => number = () => 0) {
 		state: "ON" as "ON" | "OFF" | null,
 		/** What was staged and not dropped, a run before this one's too. */
 		staged: [] as unknown[],
+		/** Whether the connection is gone, asked at each call about staged rows. */
+		isCut: undefined as undefined | (() => boolean),
 		/** Answers a commit; without it, it happens. */
 		onCommit: undefined as undefined | ((tries: number) => void),
 	};
 	const phone = {
 		/** Whether one of the server's receipts says that this phone's period ended. */
 		fits: false,
+		/** The server has the vault of a later period, and proves that this one ended. */
+		isOver: false,
 		unsent: 0,
 		raise: async () => true,
 		authKey: "k" as string | null,
@@ -49,6 +53,7 @@ function world(refuse: (call: number) => number = () => 0) {
 			| ((look: number) => { version?: number; digest?: string }),
 	};
 	let marker: Marker | null = null;
+	let mayBeStaged = false;
 	let sends = 0;
 	let commits = 0;
 	const parts = (): OffParts => ({
@@ -61,6 +66,7 @@ function world(refuse: (call: number) => number = () => 0) {
 			},
 			protection: {
 				stageRows: async ({ rows }: { rows: unknown[] }) => {
+					if (server.isCut?.()) throw LOST;
 					const wait = refuse(++sends);
 					if (wait) throw tooMany(wait);
 					server.staged.push(...rows);
@@ -80,6 +86,7 @@ function world(refuse: (call: number) => number = () => 0) {
 					server.state = "OFF";
 				},
 				dropStagedRows: async () => {
+					if (server.isCut?.()) throw LOST;
 					calls.push("drop");
 					server.staged.length = 0;
 				},
@@ -101,6 +108,12 @@ function world(refuse: (call: number) => number = () => 0) {
 				marker = next;
 			},
 		},
+		staged: {
+			get: async () => mayBeStaged,
+			set: async (next: boolean) => {
+				mayBeStaged = next;
+			},
+		},
 		newKey: () => `key${keys.length}`,
 		onProgress: (p: Progress) => void progress.push(p),
 		signal: new AbortController().signal,
@@ -116,6 +129,10 @@ function world(refuse: (call: number) => number = () => 0) {
 				raiseHead: () => {
 					calls.push("raise");
 					return phone.raise();
+				},
+				startOver: async () => {
+					calls.push("start over");
+					return phone.isOver;
 				},
 			},
 		} as unknown as ProtectedStore,
@@ -134,6 +151,8 @@ function world(refuse: (call: number) => number = () => 0) {
 		keys,
 		marker: () => marker,
 		settle: () => settleOff(parts()),
+		mayBeStaged: () => mayBeStaged,
+		clean: () => dropLeftStaged(parts()),
 		off: () =>
 			turnOff({
 				...parts(),
@@ -267,7 +286,7 @@ describe("a commit without an answer", () => {
 		w.phone.raise = async () => true;
 		w.calls.length = 0;
 		expect(await w.settle()).toBe("on");
-		expect(w.calls).toEqual(["raise"]);
+		expect(w.calls).toEqual(["raise", "drop"]);
 	});
 
 	it("that was refused raises the head at once, and stays unsettled until that worked", async () => {
@@ -411,4 +430,94 @@ it.each([
 		throw refusal(status, code, { reason });
 	};
 	expect(await w.off()).toEqual({ ok: false, ...result });
+});
+
+describe("rows that were staged", () => {
+	it("are remembered until the server said they are gone, when the connection was lost in between", async () => {
+		const w = world();
+		let isCut = false;
+		w.server.isCut = () => {
+			// The first page got there.
+			if (w.server.staged.length > 0) isCut = true;
+			return isCut;
+		};
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		expect(w.server.staged.length).toBeGreaterThan(0);
+		// The run is over: nothing is offered again, but the rows are not forgotten.
+		expect(w.marker()).toBeNull();
+		expect(w.mayBeStaged()).toBe(true);
+		await w.clean();
+		expect(w.mayBeStaged()).toBe(true);
+
+		w.server.isCut = undefined;
+		await w.clean();
+		expect(w.server.staged).toEqual([]);
+		expect(w.mayBeStaged()).toBe(false);
+		// And asked about no more.
+		w.calls.length = 0;
+		await w.clean();
+		expect(w.calls).toEqual([]);
+	});
+
+	it("stay while a commit over them may still be at work, and go once it is settled", async () => {
+		const w = world();
+		w.server.onCommit = () => {
+			w.server.state = null;
+			throw LOST;
+		};
+		await w.off();
+		w.calls.length = 0;
+		await w.clean();
+		expect(w.calls).toEqual([]);
+		w.server.state = "ON";
+		expect(await w.settle()).toBe("on");
+		expect(w.server.staged).toEqual([]);
+		expect(w.mayBeStaged()).toBe(false);
+	});
+});
+
+describe("a commit nobody can say the end of", () => {
+	async function inDoubt() {
+		const w = world();
+		w.server.onCommit = () => {
+			w.server.state = null;
+			throw LOST;
+		};
+		await w.off();
+		w.server.onCommit = undefined;
+		w.server.state = "ON";
+		w.calls.length = 0;
+		return w;
+	}
+
+	it("is settled before another one starts, and stays noted while that is not possible", async () => {
+		const w = await inDoubt();
+		const first = w.marker();
+		w.phone.raise = async () => false;
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		expect(w.marker()).toEqual(first);
+		expect(w.calls).not.toContain("tag");
+
+		w.phone.raise = async () => true;
+		w.calls.length = 0;
+		expect(await w.off()).toEqual({ ok: true });
+		expect(w.calls.indexOf("raise")).toBeLessThan(w.calls.indexOf("tag"));
+	});
+
+	it("that did happen ends the second one, with nothing staged again", async () => {
+		const w = await inDoubt();
+		w.server.state = "OFF";
+		w.phone.fits = true;
+		expect(await w.off()).toEqual({ ok: true });
+		expect(w.calls).not.toContain("tag");
+	});
+
+	it("follows the vault of a later period only when this one is proven to be over", async () => {
+		const w = await inDoubt();
+		w.phone.raise = async () => false;
+		expect(await w.settle()).toBeNull();
+		w.phone.isOver = true;
+		expect(await w.settle()).toBe("on");
+		expect(w.calls).toContain("start over");
+	});
 });

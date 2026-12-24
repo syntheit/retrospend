@@ -138,12 +138,7 @@ export function createLifecycle() {
 				void session.settle();
 			}),
 			keySlot.subscribe(() => void session.settle()),
-			on(() => {
-				const open = session.current();
-				if (open?.confirming) void session.confirmOff();
-				else if (open) void open.open.drive.kick();
-				else void session.settle();
-			}),
+			on(session.wake),
 		];
 		const timer = setInterval(() => void look(), LOOK_EVERY_MS);
 		elsewhere.recount();
