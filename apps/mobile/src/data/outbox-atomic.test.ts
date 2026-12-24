@@ -407,6 +407,40 @@ describe("the store's commit", () => {
 		expect(await store.get("b")).toBe("2");
 	});
 
+	it("a full disk halfway changes nothing, and the next write is kept", async () => {
+		const { deps } = cipherFake(dir);
+		let room = Number.POSITIVE_INFINITY;
+		const openFile = (name: string): SqlDriver => {
+			const driver = deps.openFile(name);
+			return {
+				...driver,
+				runAsync: async (sql, params) => {
+					if (sql.startsWith("INSERT") && room-- === 0)
+						throw Object.assign(new Error("full"), { errcode: 13 });
+					await driver.runAsync(sql, params);
+				},
+			};
+		};
+		const launch = () =>
+			createDeviceStore(
+				{ ...deps, openFile },
+				{ allowPlain: false, process: 1, report: () => undefined },
+			).store;
+		const store = launch();
+		await store.set("a", "old");
+		room = 1;
+		await expect(
+			store.commit([
+				["a", "new"],
+				["b", "new"],
+			]),
+		).rejects.toThrow("full");
+		room = Number.POSITIVE_INFINITY;
+		expect(await store.get("a")).toBe("old");
+		await store.set("c", "kept");
+		expect(await launch().keys("")).toEqual(["a", "c"]);
+	});
+
 	it("names the damaged key, and changes nothing", async () => {
 		const phone = cipherFake(dir);
 		const { store } = createDeviceStore(phone.deps, {
