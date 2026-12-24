@@ -120,15 +120,15 @@
 	},
 	"errors": {
 		"wrongPassword": "Mot de passe incorrect",
-		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
-		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
-		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",
 		"wrongCode": "Ce code n’a pas fonctionné",
 		"tooMany": "Trop de tentatives, attends une minute et réessaie.",
 		"notOffered": "La protection avancée n’est pas disponible ici.",
 		"failed": "Impossible de terminer. Réessaie.",
 		"checkFailed": "Ton nouveau mot de passe est défini, mais tes clés n’ont pas pu être vérifiées.",
-		"deviceRecordNotSaved": "Ton nouveau mot de passe est défini, reconnecte-toi sur cet appareil."
+		"deviceRecordNotSaved": "Ton nouveau mot de passe est défini, reconnecte-toi sur cet appareil.",
+		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
+		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
+		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur."
 	},
 	"toast": {
 		"keysSaved": "Clés enregistrées",
@@ -195,7 +195,9 @@
 		"failed": "Impossible de terminer.",
 		"password": "Saisis ton mot de passe actuel pour continuer.",
 		"shared_budget": "Un budget que tu partages avec quelqu'un ne peut pas encore être protégé.",
-		"server_incomplete": "Le serveur n'a pas toutes tes données, rien n'a été supprimé ici."
+		"server_incomplete": "Le serveur n'a pas toutes tes données, rien n'a été supprimé ici.",
+		"records_lost": "Des enregistrements sont perdus. La protection ne peut pas être désactivée normalement.",
+		"rows_invalid": "Le serveur ne peut pas enregistrer l'une de tes entrées telle quelle."
 	},
 	"resume": {
 		"on": "Terminer l'activation de la protection avancée ?",

@@ -120,15 +120,15 @@
 	},
 	"errors": {
 		"wrongPassword": "Falsches Passwort",
-		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
-		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
-		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
 		"wrongCode": "Dieser Code hat nicht funktioniert",
 		"tooMany": "Zu viele Versuche, warte eine Minute und versuche es erneut.",
 		"notOffered": "Erweiterter Schutz ist hier nicht verfügbar.",
 		"failed": "Das hat nicht geklappt. Versuch es erneut.",
 		"checkFailed": "Dein neues Passwort ist gesetzt, aber deine Schlüssel konnten nicht geprüft werden.",
-		"deviceRecordNotSaved": "Dein neues Passwort ist gesetzt, melde dich auf diesem Gerät noch einmal an."
+		"deviceRecordNotSaved": "Dein neues Passwort ist gesetzt, melde dich auf diesem Gerät noch einmal an.",
+		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
+		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
+		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt."
 	},
 	"toast": {
 		"keysSaved": "Schlüssel gespeichert",
@@ -195,7 +195,9 @@
 		"failed": "Konnte nicht abgeschlossen werden.",
 		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
 		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden.",
-		"server_incomplete": "Der Server hat nicht alle deine Daten, daher wurde hier nichts gelöscht."
+		"server_incomplete": "Der Server hat nicht alle deine Daten, daher wurde hier nichts gelöscht.",
+		"records_lost": "Einige Einträge sind verloren. Der Schutz lässt sich nicht normal ausschalten.",
+		"rows_invalid": "Der Server kann einen deiner Einträge so nicht speichern."
 	},
 	"resume": {
 		"on": "Einschalten des erweiterten Schutzes abschließen?",
