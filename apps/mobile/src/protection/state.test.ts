@@ -1,6 +1,10 @@
 import { endProtectionWithoutKeys } from "./endProtection";
 import type { KeyStatus } from "./key-holder";
-import { askProtection, createProtectionState } from "./state";
+import {
+	askProtection,
+	createProtectionState,
+	readBackProtection,
+} from "./state";
 
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 jest.mock("@retrospend/api-contract", () => ({}));
@@ -175,5 +179,47 @@ describe("ending protection when the server lost the keys", () => {
 			await endProtectionWithoutKeys(ACCOUNT, holding("none"), state),
 		).toBe(true);
 		expect(state.peek(SCOPE)).toBe("unprotected");
+	});
+});
+
+describe("reading back what protection is", () => {
+	const answer = (protection?: string, id = "u1") =>
+		jest.fn(async () => ({ id, protection }));
+
+	it("is the server's answer, which the phone learns", async () => {
+		const state = phone().start();
+		expect(await readBackProtection(SCOPE, answer("OFF"), state)).toBe(
+			"unprotected",
+		);
+		expect(await readBackProtection(SCOPE, answer("ON"), state)).toBe(
+			"protected",
+		);
+		expect(state.peek(SCOPE)).toBe("protected");
+	});
+
+	it("is unknown without an answer, whatever the phone kept", async () => {
+		for (const kept of ["ON", "OFF"]) {
+			const state = phone().start();
+			await state.learn(SCOPE, { protection: kept });
+			const lost = async () => {
+				throw new Error("offline");
+			};
+			expect(await readBackProtection(SCOPE, lost, state)).toBe("unknown");
+		}
+	});
+
+	it("is unknown for an OFF after ON, a state it cannot name, no field and another account", async () => {
+		const state = phone().start();
+		for (const value of ["TURNING_ON", undefined])
+			expect(
+				await readBackProtection(SCOPE, answer(value), phone().start()),
+			).toBe("unknown");
+		expect(await readBackProtection(SCOPE, answer("OFF", "u2"), state)).toBe(
+			"unknown",
+		);
+		await state.learn(SCOPE, { protection: "ON" });
+		expect(await readBackProtection(SCOPE, answer("OFF"), state)).toBe(
+			"unknown",
+		);
 	});
 });
