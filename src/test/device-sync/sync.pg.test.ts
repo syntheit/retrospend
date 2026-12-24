@@ -19,7 +19,7 @@ import {
 	type Backend,
 	newWorld,
 } from "../../../packages/device-sync/test/world";
-import { adminDb } from "../pg-harness";
+import { adminDb, openTransactionsEnded } from "../pg-harness";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -48,10 +48,15 @@ async function routes(): Promise<Backend> {
 		userId,
 		pageSize: 5,
 		vault: {
-			changes: ({ cursor }) =>
-				send<VaultChangesDto>(
-					`/vault/changes?limit=${backend.pageSize}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
-				),
+			changes: async ({ cursor }) => {
+				// The feed holds a write back while any transaction on the server
+				// is open, and other test runs keep some open.
+				await openTransactionsEnded();
+				const from = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+				return send<VaultChangesDto>(
+					`/vault/changes?limit=${backend.pageSize}${from}`,
+				);
+			},
 			writes: (w: VaultWritesDto) => send("/vault/writes", w),
 		},
 		async restore(records) {
@@ -68,7 +73,6 @@ async function routes(): Promise<Backend> {
 		},
 		async settle() {
 			await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
-			await new Promise((r) => setTimeout(r, 25));
 		},
 	};
 	return backend;

@@ -11,7 +11,7 @@ import {
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { type Held, openHeld, sameContent } from "./held";
 import { memoryStore } from "./memory";
-import { fromVault, persist } from "./network";
+import { fromVault, MAX_TRIES, persist, waitAfter } from "./network";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { pullPages } from "./pull";
 import {
@@ -25,9 +25,6 @@ import {
 } from "./records";
 import { openProtectedStore } from "./store";
 import type { Host, Keys, ProtectedStore } from "./types";
-
-const READ_BACK_TRIES = 8;
-const READ_BACK_WAIT_MS = 500;
 
 export interface Uploaded {
 	/** Reads only what the vault gave back. */
@@ -127,9 +124,9 @@ export async function uploadAll(
 		const headVersion = records.get(head)?.v ?? 0;
 		if (status === "ok" && issues === 0 && digest === expected && headVersion)
 			return { store, digest, rows: found.length, headVersion };
-		if (tries === READ_BACK_TRIES)
+		if (tries === MAX_TRIES)
 			throw new Error("The vault did not give back what was uploaded");
-		await host.sleep(READ_BACK_WAIT_MS);
+		await host.sleep(waitAfter(tries));
 	}
 }
 
