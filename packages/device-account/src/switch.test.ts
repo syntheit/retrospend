@@ -42,6 +42,7 @@ function world(refuse: (call: number) => number = () => 0) {
 		sync: "ok" as string,
 		issues: [] as { id: string; kind: string }[],
 		rows: ROWS as number | "settings",
+		noReceipt: false,
 		/** What `confirmed` answers at the nth look, when not the same as before. */
 		moved: undefined as
 			| undefined
@@ -110,7 +111,7 @@ function world(refuse: (call: number) => number = () => 0) {
 				fits: async () => phone.fits,
 				receiptFor: async (head: number) => {
 					calls.push("tag");
-					return { head, tag: "t" };
+					return phone.noReceipt ? null : { head, tag: "t" };
 				},
 				raiseHead: () => {
 					calls.push("raise");
@@ -283,6 +284,15 @@ describe("a commit without an answer", () => {
 	});
 });
 
+it("names the rows a commit was refused for, as the server did", async () => {
+	const w = world();
+	const rows = [{ table: "Expense", id: "e1" }];
+	w.server.onCommit = () => {
+		throw refusal(400, "bad_request", { reason: "rows_invalid", rows });
+	};
+	expect(await w.off()).toEqual({ ok: false, reason: "rows_invalid", rows });
+});
+
 describe("the tag says that this phone gave back every row of that head", () => {
 	const refused = async (w: ReturnType<typeof world>, result: object) => {
 		expect(await w.off()).toEqual({ ok: false, ...result });
@@ -324,6 +334,25 @@ describe("the tag says that this phone gave back every row of that head", () => 
 		w.phone.unsent = kind === "refused" ? 1 : 0;
 		w.phone.issues = [{ id: "i", kind }];
 		await refused(w, { reason, detail: kind });
+	});
+
+	it("of several issues, says the one the person can settle here", async () => {
+		const w = world();
+		w.phone.issues = ["withheld", "unreadable", "altered"].map((kind) => ({
+			id: kind,
+			kind,
+		}));
+		await refused(w, { reason: "sync_issues", detail: "altered" });
+		w.phone.issues.pop();
+		await refused(w, { reason: "app_update", detail: "unreadable" });
+	});
+
+	it("no commit when the store makes no receipt: a record was given up", async () => {
+		const w = world();
+		w.phone.noReceipt = true;
+		expect(await w.off()).toEqual({ ok: false, reason: "records_lost" });
+		expect(w.calls).not.toContain("commit");
+		expect(w.server.staged).toEqual([]);
 	});
 
 	it("what is only news stands in nobody's way", async () => {

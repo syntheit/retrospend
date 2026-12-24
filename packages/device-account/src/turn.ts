@@ -33,10 +33,14 @@ export type TurnResult =
 				| "server_incomplete"
 				/** Something among the sync issues has to be settled first; `detail` is its kind. */
 				| "sync_issues"
+				/** A record is lost for good, so no turn-off can say that it gave everything back. */
+				| "records_lost"
 				/** The server cannot store a row as it is, so trying again changes nothing. */
 				| "rows_invalid"
 				/** The account was turned on and off as many times as it can be. */
 				| "too_many_switches"
 				| "failed";
 			detail?: string;
+			/** With `rows_invalid`: the person's own rows it is about, as the server named them. */
+			rows?: { table: string; id: string }[];
 	  };

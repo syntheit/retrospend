@@ -89,6 +89,8 @@ export function resultOf(error: unknown): Refused {
 	};
 	const why = reasonOf(code ?? name ?? "", data);
 	const reason = { ...CODES, ...REFUSALS }[why];
+	const { rows } = (data ?? {}) as Pick<Refused, "rows">;
+	if (reason === "rows_invalid" && rows) return { ok: false, reason, rows };
 	if (reason) return new Stop(reason).result;
 	return status === undefined && NO_ANSWER.has(code ?? name ?? "")
 		? new Stop("offline").result
@@ -127,6 +129,12 @@ const KEEPS_ON: Readonly<Record<Issue["kind"], Reason | null>> = {
 	unreadable: "app_update",
 	withheld: "server_incomplete",
 };
+/** With several, the one the person can do something about here is said first. */
+const KEPT_ON_ORDER: readonly Reason[] = [
+	"sync_issues",
+	"app_update",
+	"server_incomplete",
+];
 const TRIES = 3;
 const WAIT_MS = 2000;
 const FEED_TRIES = 15;
@@ -551,9 +559,10 @@ export function turnOff(
 	 * nothing of its own that is not in them. Anything else keeps protection on.
 	 */
 	async function allRows(): Promise<Confirmed> {
-		for (const { kind } of await store.issues()) {
-			const reason = KEEPS_ON[kind];
-			if (reason) throw new Stop(reason, kind);
+		const kinds = (await store.issues()).map(({ kind }) => kind);
+		for (const reason of KEPT_ON_ORDER) {
+			const kind = kinds.find((k) => KEEPS_ON[k] === reason);
+			if (kind) throw new Stop(reason, kind);
 		}
 		await requireSent(parts);
 		return parts.confirmed();
@@ -564,7 +573,9 @@ export function turnOff(
 		if (now.digest !== digest || now.head.version !== head.version)
 			throw new Stop("changed");
 		const receipt = await store.period.receiptFor(head.version);
-		if (!receipt) throw new Stop("failed", "no_period");
+		// A record was given up and no phone put it back, so nobody can vouch for
+		// this head. The one place that says so: a way out has its action here.
+		if (!receipt) throw new Stop("records_lost");
 		return receipt;
 	}
 
