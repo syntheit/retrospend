@@ -8,8 +8,15 @@ export interface KeyValueStore {
 	delete(key: string): Promise<void>;
 	/** Every key that starts with the prefix, in ascending order. */
 	keys(prefix: string): Promise<string[]>;
+	/** Every key that starts with the prefix with its value, in ascending order. */
+	entries(prefix: string): Promise<[key: string, value: string][]>;
 	/** All of the entries or none; null deletes. When it rejects, nothing changed. */
 	commit(entries: Iterable<[key: string, value: string | null]>): Promise<void>;
+	/**
+	 * Sets the key to `to` only while it holds `from` (null: is not there), and
+	 * answers whether it did. One step for every JS context that has the file.
+	 */
+	swap(key: string, from: string | null, to: string): Promise<boolean>;
 }
 
 /** The key that says this install has run before (auth/first-run.ts): a store without it is a reinstall's. */
@@ -51,6 +58,13 @@ export function createMemoryStore(): KeyValueStore {
 		set: (key, value) => commit([[key, value]]),
 		delete: (key) => commit([[key, null]]),
 		commit,
+		async swap(key, from, to) {
+			if ((map.get(key) ?? null) !== from) return false;
+			map.set(key, to);
+			return true;
+		},
+		entries: async (prefix) =>
+			[...map].filter(([k]) => k.startsWith(prefix)).sort(),
 		keys: async (prefix) =>
 			[...map.keys()].filter((k) => k.startsWith(prefix)).sort(),
 	};

@@ -111,8 +111,18 @@ export function cipherFake(
 					!/value FROM storage|(INTO|DELETE FROM) storage/.test(sql)
 				)
 					return false;
-				// A statement for one key touches its row only; one with no key reads them all.
-				if (params?.length && params[0] !== storedKey) return false;
+				// A statement for one key touches its row only, one for a range of keys
+				// the rows in it; one with no key reads them all.
+				const [from, to] = (params ?? []) as string[];
+				if (/key >= \? AND key < \?/.test(sql)) {
+					if (
+						!(
+							String(storedKey) >= String(from) &&
+							String(storedKey) < String(to)
+						)
+					)
+						return false;
+				} else if (params?.length && from !== storedKey) return false;
 				return (
 					inner.all(
 						"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'storage'",

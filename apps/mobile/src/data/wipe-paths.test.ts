@@ -857,12 +857,21 @@ describe("the key-value store (device-store.ts)", () => {
 			};
 			expect(inFile(CACHE_FILE)).toEqual([
 				"cache:x",
+				"protectedRows:x",
 				"retrospend.errorLogx",
 				"ui.x",
 			]);
 			expect(inFile(DURABLE_FILE)).toEqual(
 				keys
-					.filter((k) => !["cache:", "ui.", "retrospend.errorLog"].includes(k))
+					.filter(
+						(k) =>
+							![
+								"cache:",
+								"protectedRows:",
+								"ui.",
+								"retrospend.errorLog",
+							].includes(k),
+					)
 					.map((k) => `${k}x`)
 					.sort(),
 			);

@@ -36,6 +36,9 @@ const CHOICES = "ui.";
 /** Where every key lives, by how it starts. One that is not here is durable. */
 export const FILE_OF: Readonly<Record<string, "cache" | "durable">> = {
 	"cache:": "cache",
+	// A protected account's confirmed rows; its actions are durable.
+	"protectedRows:": "cache",
+	"protected:": "durable",
 	[CHOICES]: "cache",
 	"retrospend.errorLog": "cache",
 	"outbox:": "durable",
@@ -58,6 +61,15 @@ const WRITE =
 	"INSERT INTO storage (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value";
 const REMOVE = "DELETE FROM storage WHERE key = ?";
 const KEYS = "SELECT key FROM storage";
+const UNDER =
+	"SELECT key, value FROM storage WHERE key >= ? AND key < ? ORDER BY key";
+/** Sorts after everything that starts with the prefix it is put behind. */
+const LAST = "\u{10ffff}";
+// One statement each, so nothing another context writes comes in between.
+const PUT_NEW =
+	"INSERT INTO storage (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key";
+const PUT_OVER =
+	"UPDATE storage SET value = ?3 WHERE key = ?1 AND value = ?2 RETURNING key";
 const ANY_READ = "SELECT count(*) FROM sqlite_master";
 
 type Entry = { key: string; value: string };
@@ -498,6 +510,21 @@ export function createDeviceStore(
 		set: (key, value) => commit([[key, value]]),
 		delete: (key) => commit([[key, null]]),
 		commit,
+		swap: (key, from, to) =>
+			run(key, async (db) => {
+				const done =
+					from === null
+						? await db.allAsync(PUT_NEW, [key, to])
+						: await db.allAsync(PUT_OVER, [key, from, to]);
+				return done.length > 0;
+			}),
+		entries: (prefix) =>
+			run(prefix, async (db) => {
+				const rows = await db.allAsync<Entry>(UNDER, [prefix, prefix + LAST]);
+				// As for `get`: a long value may have come over without its end.
+				await db.allAsync(ANY_READ);
+				return rows.map(({ key, value }): [string, string] => [key, value]);
+			}),
 		keys: async (prefix) =>
 			(await run(prefix, (db) => db.allAsync<Entry>(KEYS)))
 				.map(({ key }) => key)
