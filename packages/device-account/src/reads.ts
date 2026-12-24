@@ -61,127 +61,155 @@ const hasLine = (e: Record<string, unknown>): boolean =>
 const MONTHS_BACK = 3;
 const SOME = 3;
 
-export function personalReads(
+type Row = Record<string, unknown>;
+const text = (value: unknown) => String(value);
+
+/** What the inputs are taken from: the person's own rows, and the days and months around today. */
+function sampleOf(
 	records: readonly WireRecord[],
 	now: number,
 	timeZone: string,
-): Read[] {
+) {
 	const of = (table: string) =>
-		records.filter((r) => r.table === table).map((r) => r.row);
-	const text = (value: unknown) => String(value);
+		records.filter((r) => r.table === table).map((r) => r.row as Row);
 	/** The newest rows, and those with a value no newer one has: a foreign currency, a card, income. */
-	const some = (table: string, by: string, kind: string) => {
+	const some = (table: string, by: string, kind: string): Row[] => {
 		const rows = of(table).sort((a, b) =>
 			text(a[by]) < text(b[by]) ? 1 : text(a[by]) > text(b[by]) ? -1 : 0,
 		);
-		const first = new Map(rows.map((r) => [text(r[kind]), r]).reverse() as []);
-		return [...new Set([...rows.slice(0, SOME), ...first.values()])] as Record<
-			string,
-			unknown
-		>[];
+		const first = new Map<string, Row>(
+			rows.map((r): [string, Row] => [text(r[kind]), r]).reverse(),
+		);
+		return [...new Set<Row>([...rows.slice(0, SOME), ...first.values()])];
 	};
-	const today = dayKey(new Date(now), timeZone);
+	const dayOf = (at: Date) => dayKey(at, timeZone);
+	const today = dayOf(new Date(now));
 	const [year = 0, month = 0] = today.split("-").map(Number);
 	const back = (n: number) => {
 		const at = year * 12 + (month - 1) - n;
 		return Math.floor(at / 12) * 100 + (at % 12) + 1;
 	};
-	const [book] = of("BudgetBook");
-	// A budget has no month before the one it began in.
-	const months = Array.from({ length: MONTHS_BACK + 1 }, (_, n) =>
-		back(n),
-	).filter((m) => !book || m >= Number(book.startMonth));
 	const first = back(MONTHS_BACK);
-	const from = `${Math.floor(first / 100)}-${String(first % 100).padStart(2, "0")}-01`;
+	const [book] = of("BudgetBook");
+	return {
+		some,
+		dayOf,
+		today,
+		from: `${Math.floor(first / 100)}-${String(first % 100).padStart(2, "0")}-01`,
+		hasBudget: book !== undefined,
+		// A budget has no month before the one it began in.
+		months: Array.from({ length: MONTHS_BACK + 1 }, (_, n) => back(n)).filter(
+			(m) => !book || m >= Number(book.startMonth),
+		),
+		expenses: some("Expense", "date", "currency"),
+		accounts: some("AssetAccount", "updatedAt", "type"),
+	};
+}
+type Sample = ReturnType<typeof sampleOf>;
 
-	const expenses = some("Expense", "date", "currency");
-	const accounts = some("AssetAccount", "updatedAt", "type");
-	const envelopes = some("Envelope", "updatedAt", "kind");
-	const title = text(expenses[0]?.title ?? "a").slice(0, 3);
-	const each = (
-		route: string,
-		inputs: readonly unknown[] | readonly Record<string, unknown>[],
-	): Read[] => inputs.map((input) => ({ route, input }));
-	const byId = (route: string, rows: Record<string, unknown>[]) =>
+const plain = (...routes: string[]): Read[] =>
+	routes.map((route) => ({ route }));
+const withNoFilter = (...routes: string[]): Read[] =>
+	routes.map((route) => ({ route, input: {} }));
+const each = (route: string, inputs: readonly unknown[]): Read[] =>
+	inputs.map((input) => ({ route, input }));
+const byId = (route: string, rows: readonly Row[]): Read[] =>
+	each(
+		route,
+		rows.map((r) => ({ id: r.id })),
+	);
+
+const budgetReads = ({ some, months }: Sample): Read[] => [
+	...plain(
+		"budget.bankCheck",
+		"budget.hiddenRows",
+		"budget.migration",
+		"budget.owed",
+		"budget.pacing",
+		"budget.payoffPlan",
+		"budget.rules",
+		"budget.welcomeBackState",
+	),
+	...withNoFilter(
+		"budget.fillFromTargets",
+		"budget.history",
+		"budget.payoffProjection",
+		"budget.planCost",
+		"budget.unroutedShares",
+		"budget.year",
+	),
+	...["budget.month", "budget.verdict", "budget.leftToSpend"].flatMap((route) =>
 		each(
 			route,
-			rows.map((r) => ({ id: r.id })),
-		);
+			months.map((m) => ({ month: m })),
+		),
+	),
+	...each(
+		"budget.monthSummary",
+		months.slice(1).map((m) => ({ month: m })),
+	),
+	{ route: "budget.afford", input: { amount: "100" } },
+	...each(
+		"budget.coverSources",
+		some("Envelope", "updatedAt", "kind").map((e) => ({ envelopeId: e.id })),
+	),
+	...each("budget.drafts", [{ kind: "PLAN" }, { kind: "WHAT_IF" }]),
+	...each(
+		"budget.draftOutcome",
+		some("BudgetDraft", "updatedAt", "kind").map((d) => ({ draftId: d.id })),
+	),
+	...each("budget.planFill", [
+		{ source: "TARGETS" },
+		{ source: "SAME_AS_THIS_MONTH" },
+		{ source: "THIS_MONTH_SPENT" },
+	]),
+	{ route: "budget.setupPreset", input: { style: "FLEX" } },
+];
 
-	const reads: Read[] = [
-		...[
-			"accounts.defaults",
-			"accounts.export",
-			"accounts.list",
-			"accounts.order",
-			"accounts.summary",
-			"budget.bankCheck",
-			"budget.hiddenRows",
-			"budget.migration",
-			"budget.owed",
-			"budget.pacing",
-			"budget.payoffPlan",
-			"budget.rules",
-			"budget.welcomeBackState",
+const accountReads = ({ some, accounts }: Sample): Read[] => [
+	...plain(
+		"accounts.defaults",
+		"accounts.export",
+		"accounts.list",
+		"accounts.order",
+		"accounts.summary",
+		"settings.get",
+	),
+	...withNoFilter(
+		"accounts.netWorth",
+		"accounts.runway",
+		"categories.list",
+		"settings.listCategoryPreferences",
+		"settings.listFavoriteRates",
+	),
+	...byId("accounts.get", accounts),
+	...byId("categories.get", some("Category", "id", "kind")),
+	...each(
+		"budget.interestEstimate",
+		accounts
+			.filter((a) => text(a.type).startsWith("LIABILITY"))
+			.map((a) => ({ liabilityId: a.id })),
+	),
+	...each(
+		"settings.getPage",
+		["budget", "analytics", "wealth", "table", "expense"].map((page) => ({
+			page,
+		})),
+	),
+];
+
+function expenseReads({ some, expenses, today, dayOf }: Sample): Read[] {
+	const title = text(expenses[0]?.title ?? "a").slice(0, 3);
+	const currencies = [...new Set(expenses.map((e) => e.currency))];
+	return [
+		...plain(
 			"currencies.rateTable",
 			"entry.catalog",
 			"entry.defaultRateTypes",
-			"figures.firstDay",
-			"figures.glance",
 			"needs-you.list",
 			"recurring.summary",
-			"settings.get",
-		].map((route) => ({ route })),
-		...[
-			"accounts.netWorth",
-			"accounts.runway",
-			"budget.fillFromTargets",
-			"budget.history",
-			"budget.payoffProjection",
-			"budget.planCost",
-			"budget.unroutedShares",
-			"budget.year",
-			"categories.list",
-			"figures.insightsYtd",
-			"recurring.list",
-			"settings.listCategoryPreferences",
-			"settings.listFavoriteRates",
-		].map((route) => ({ route, input: {} })),
-		...["budget.month", "budget.verdict", "budget.leftToSpend"].flatMap(
-			(route) =>
-				each(
-					route,
-					months.map((m) => ({ month: m })),
-				),
 		),
-		...each(
-			"budget.monthSummary",
-			months.slice(1).map((m) => ({ month: m })),
-		),
-		{ route: "budget.afford", input: { amount: "100" } },
-		...each(
-			"budget.coverSources",
-			envelopes.map((e) => ({ envelopeId: e.id })),
-		),
-		...each("budget.drafts", [{ kind: "PLAN" }, { kind: "WHAT_IF" }]),
-		...each(
-			"budget.draftOutcome",
-			some("BudgetDraft", "updatedAt", "kind").map((d) => ({ draftId: d.id })),
-		),
-		...each(
-			"budget.interestEstimate",
-			accounts
-				.filter((a) => text(a.type).startsWith("LIABILITY"))
-				.map((a) => ({ liabilityId: a.id })),
-		),
-		...each("budget.planFill", [
-			{ source: "TARGETS" },
-			{ source: "SAME_AS_THIS_MONTH" },
-			{ source: "THIS_MONTH_SPENT" },
-		]),
-		{ route: "budget.setupPreset", input: { style: "FLEX" } },
-		...byId("accounts.get", accounts),
-		...byId("categories.get", some("Category", "id", "kind")),
+		...withNoFilter("recurring.list"),
 		...byId("recurring.get", some("RecurringTemplate", "id", "direction")),
 		...byId("expenses.get", expenses),
 		...expenses.map((e) => ({
@@ -199,14 +227,14 @@ export function personalReads(
 				title: e.title,
 				amount: e.amount,
 				currency: e.currency,
-				date: dayKey(new Date(text(e.date)), timeZone),
+				date: dayOf(new Date(text(e.date))),
 			})),
 		),
 		{ route: "expenses.titleSuggestions", input: { q: title } },
 		{ route: "search.search", input: { q: title } },
 		...each(
 			"currencies.convert",
-			[...new Set(expenses.map((e) => e.currency))].flatMap((currency) =>
+			currencies.flatMap((currency) =>
 				["toHome", "fromHome"].map((direction) => ({
 					currency,
 					amount: 12_345,
@@ -216,36 +244,45 @@ export function personalReads(
 		),
 		...each(
 			"currencies.currencySpending",
-			[...new Set(expenses.map((e) => e.currency))].map((currency) => ({
-				currency,
-			})),
+			currencies.map((currency) => ({ currency })),
 		),
 		...each(
 			"entry.rateOptions",
 			expenses.slice(0, 1).map((e) => ({ currency: e.currency, date: today })),
 		),
-		{
-			route: "figures.read",
-			input: { ids: "spent,owed.owedToYou,owed.youOwe,netWorth" },
-			// Where the server's change log stood, for the copy the old engine keeps.
-			leaveOut: ["basis"],
-		},
-		{ route: "figures.insightsMonths", input: { to: today } },
-		{ route: "figures.insightsCashflow", input: { from, to: today } },
-		{
-			route: "figures.insightsSummary",
-			input: { from, to: today, compare: "true" },
-		},
-		...each(
-			"settings.getPage",
-			["budget", "analytics", "wealth", "table", "expense"].map((page) => ({
-				page,
-			})),
-		),
 	];
-	const hasBudget = book !== undefined;
-	return reads.map((read) => {
-		const refused = refusalOf(read.route, hasBudget);
+}
+
+const figureReads = ({ from, today }: Sample): Read[] => [
+	...plain("figures.firstDay", "figures.glance"),
+	...withNoFilter("figures.insightsYtd"),
+	{
+		route: "figures.read",
+		input: { ids: "spent,owed.owedToYou,owed.youOwe,netWorth" },
+		// Where the server's change log stood, for the copy the old engine keeps.
+		leaveOut: ["basis"],
+	},
+	{ route: "figures.insightsMonths", input: { to: today } },
+	{ route: "figures.insightsCashflow", input: { from, to: today } },
+	{
+		route: "figures.insightsSummary",
+		input: { from, to: today, compare: "true" },
+	},
+];
+
+export function personalReads(
+	records: readonly WireRecord[],
+	now: number,
+	timeZone: string,
+): Read[] {
+	const sample = sampleOf(records, now, timeZone);
+	return [
+		...accountReads(sample),
+		...budgetReads(sample),
+		...expenseReads(sample),
+		...figureReads(sample),
+	].map((read) => {
+		const refused = refusalOf(read.route, sample.hasBudget);
 		return refused ? { ...read, refused } : read;
 	});
 }
