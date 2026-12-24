@@ -68,6 +68,7 @@
 							"account_changed",
 							"category_changed",
 							"protection_keys_missing",
+							"protection_rows_changed",
 							"payload_too_large",
 							"idempotency_in_progress",
 							"idempotency_replay_unavailable",
@@ -88036,6 +88037,161 @@
 				"x-required-scope": "account:security"
 			}
 		},
+		"/me/protection/on": {
+			"post": {
+				"description": "Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs stay readable by the server, without your own categories and envelopes. 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 protection_keys_missing without keys, 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already or you are in a budget with someone else, 501 when the server does not offer Advanced protection.",
+				"operationId": "turnProtectionOn",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "Idempotency-Key",
+						"required": true,
+						"schema": {
+							"maxLength": 255,
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"digest": {
+										"description": "The digest over every row you sealed, 43 characters of base64url: BLAKE2b-256 over the sorted prints of the rows.",
+										"pattern": "^[A-Za-z0-9_-]{43}$",
+										"type": "string"
+									},
+									"head": {
+										"description": "The vault's head record and the version you last wrote.",
+										"properties": {
+											"id": {
+												"pattern": "^[A-Za-z0-9_-]{1,64}$",
+												"type": "string"
+											},
+											"version": {
+												"maximum": 9007199254740991,
+												"minimum": 1,
+												"type": "integer"
+											}
+										},
+										"required": [
+											"id",
+											"version"
+										],
+										"type": "object"
+									}
+								},
+								"required": [
+									"head",
+									"digest"
+								],
+								"type": "object"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"signedOut": {
+											"description": "How many other sessions the change signed out.",
+											"maximum": 9007199254740991,
+											"minimum": 0,
+											"type": "integer"
+										},
+										"state": {
+											"const": "ON"
+										}
+									},
+									"required": [
+										"state",
+										"signedOut"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Turn Advanced protection on",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-event-type": "user.protection_on",
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			}
+		},
 		"/me/protection/password": {
 			"post": {
 				"description": "Step two: the device derived a new sign-in secret and rewrapped the account key under the new password. Counts a try like step one. Replaces the stored sign-in secret and the password wrap together, signs out every other session, removes pending password reset links and emails you. 409 when the keys changed since step one: start again from step one. 501 when the server does not offer Advanced protection.",
@@ -88516,6 +88672,172 @@
 					"allowed": true
 				},
 				"x-required-scope": "account:security"
+			}
+		},
+		"/me/protection/rows": {
+			"get": {
+				"description": "Your own rows of every table the protection inventory seals, whole, and your own links from shared costs to your categories and envelopes. Page until `nextCursor` is null. A row written while you page may be missing; turning on compares a digest and refuses. Answers protected_account once protection is on, and 501 when the server does not offer Advanced protection.",
+				"operationId": "exportProtectionRows",
+				"parameters": [
+					{
+						"allowEmptyValue": true,
+						"allowReserved": true,
+						"in": "query",
+						"name": "cursor",
+						"schema": {
+							"description": "The cursor of the last page. Omit it for the first page.",
+							"maxLength": 1024,
+							"minLength": 1,
+							"type": "string"
+						}
+					},
+					{
+						"allowEmptyValue": true,
+						"allowReserved": true,
+						"in": "query",
+						"name": "limit",
+						"schema": {
+							"default": 500,
+							"maximum": 1000,
+							"minimum": 1,
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"nextCursor": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"rows": {
+											"items": {
+												"properties": {
+													"row": {
+														"additionalProperties": {},
+														"description": "Every column of the row: decimals and big integers as text, times as ISO instants in UTC.",
+														"propertyNames": {
+															"type": "string"
+														},
+														"type": "object"
+													},
+													"table": {
+														"description": "The name of the table, as the protection inventory has it.",
+														"maxLength": 64,
+														"minLength": 1,
+														"type": "string"
+													}
+												},
+												"required": [
+													"table",
+													"row"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										}
+									},
+									"required": [
+										"rows",
+										"nextCursor"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+					},
+					"410": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "The cursor is no longer valid; drop these rows and pull again from the start"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Every row that turning protection on would seal",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-protected-account": {
+					"allowed": false
+				},
+				"x-required-scope": "vault"
 			}
 		},
 		"/me/sessions": {

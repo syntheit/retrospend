@@ -33,6 +33,10 @@ import {
 	ReleaseError,
 	RotatePasswordError,
 } from "~/server/services/protection-keys/errors";
+import {
+	ProtectionSwitchError,
+	type ProtectionSwitchRefusal,
+} from "~/server/services/protection/errors";
 import { ProtectedPasswordError } from "~/server/services/protection-keys/password-writes";
 import { ShareAnswerRefusedError } from "~/server/services/shared-expenses/answer-guard";
 import { SyncResetRequiredError } from "~/server/services/sync/changes";
@@ -109,6 +113,14 @@ function vaultProblem(error: VaultError) {
 		return problem("protection_keys_missing", error.message);
 	return problem("bad_request", error.message);
 }
+
+const SWITCH_PROBLEM = {
+	keys_missing: "protection_keys_missing",
+	recovery_missing: "recovery_unavailable",
+	shared_budget: "conflict",
+	wrong_state: "conflict",
+	stale: "protection_rows_changed",
+} as const satisfies Record<ProtectionSwitchRefusal, ProblemCode>;
 
 const RECURRING_PROBLEM = {
 	not_found: "not_found",
@@ -235,6 +247,8 @@ export function toProblem(error: unknown, route?: string): unknown {
 	// The sealed record store: a stale base lists the ids and nothing was
 	// stored; a batch with no key set to open it is refused.
 	if (error instanceof VaultError) return vaultProblem(error);
+	if (error instanceof ProtectionSwitchError)
+		return problem(SWITCH_PROBLEM[error.code], error.message);
 	if (error instanceof TRPCError) {
 		// The tRPC middleware answers a unique violation as CONFLICT; v1 keeps
 		// the finer code (a taken id) from the database error it carries.

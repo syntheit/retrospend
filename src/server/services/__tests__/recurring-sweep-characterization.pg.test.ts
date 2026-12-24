@@ -214,12 +214,13 @@ describe("a due template posts the confirm's row", () => {
 
 	it("a protected account's due auto-pay template is not even listed, and posts nothing", async () => {
 		const [open, closed] = [await arsUser(), await arsUser()];
+		await usdTemplate(open);
+		const held = await usdTemplate(closed);
+		// Last: the database takes no plain row once protection is on.
 		await adminDb.user.update({
 			where: { id: closed },
 			data: { protectionState: "ON" },
 		});
-		await usdTemplate(open);
-		const held = await usdTemplate(closed);
 		expect(await sweep(NOW, [open, closed])).toEqual({ ...NONE, posted: 1 });
 		// The due query itself leaves the protected owner out (protectionState = 'OFF').
 		expect(listed).toContain(open);

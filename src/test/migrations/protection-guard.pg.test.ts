@@ -16,19 +16,17 @@ import {
 } from "@retrospend/api-contract/protection-inventory";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createUserScopedDb } from "~/server/db";
-import { anonymizeAndDeleteUser } from "~/server/services/user-deletion.service";
-import { P13_PROFILES } from "~/test/device-ledger";
 import {
-	type ParityLedger,
-	SMALL_SIZE,
-	seedParityLedger,
-} from "~/test/parity/ledger";
+	fullAccount,
+	setProtection,
+} from "~/server/services/protection/switch-test-support";
+import { anonymizeAndDeleteUser } from "~/server/services/user-deletion.service";
+import type { ParityLedger } from "~/test/parity/ledger";
 import {
 	dropParityRates,
 	type RateSeed,
 	seedParityRates,
 } from "~/test/parity/rates";
-import { seedRest } from "~/test/parity/seed-rest";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 import { inRolledBackTransaction } from "~/test/rolled-back-sql";
 import { REPO_ROOT } from "~/test/uiRules/paths";
@@ -56,33 +54,9 @@ const table = (name: string) => Prisma.raw(`"${name}"`);
 let rates: RateSeed;
 let ledger: ParityLedger;
 
-const setState = (userId: string, state: "ON" | "OFF") =>
-	adminDb.user.update({
-		where: { id: userId },
-		data: {
-			protectionState: state,
-			...(state === "ON" && {
-				monthlyIncome: null,
-				monthlyIncomeCurrency: "USD",
-				defaultAccounts: Prisma.DbNull,
-			}),
-		},
-	});
-
-async function filled(): Promise<ParityLedger> {
-	const made = await seedParityLedger({
-		seed: 3,
-		size: { ...SMALL_SIZE, expenses: 60, legs: 20, snapshots: 10 },
-		profile: P13_PROFILES["ARS home, alias zone, official default"] as never,
-		clocks: [new Date("2026-10-14T15:00:00Z")],
-	});
-	await seedRest(made);
-	return made;
-}
-
 beforeAll(async () => {
 	rates = await seedParityRates(30);
-	ledger = await filled();
+	ledger = (await fullAccount()).ledger;
 }, 180_000);
 
 afterAll(async () => {
@@ -167,15 +141,15 @@ describe("P25: a protected account", () => {
 					[`${specOf(m).table} update`, answer],
 				]),
 			);
-		await setState(userId, "ON");
+		await setProtection(userId, "ON");
 		expect(await attempts()).toEqual(each("refused"));
-		await setState(userId, "OFF");
+		await setProtection(userId, "OFF");
 		expect(await attempts()).toEqual(each("stored"));
 	}, 60_000);
 
 	it("P25: is refused as the app role too, on its own row", async () => {
 		const { user, db } = await createTestUser();
-		await setState(user.id, "ON");
+		await setProtection(user.id, "ON");
 		await expect(
 			db.needsYouSnooze.create({
 				data: { id: "n1", userId: user.id, itemId: "x", until: new Date() },
@@ -188,7 +162,7 @@ describe("P25: a protected account", () => {
 
 	it("P25: cannot hold an income, its currency or its default accounts on the user row", async () => {
 		const { user } = await createTestUser();
-		await setState(user.id, "ON");
+		await setProtection(user.id, "ON");
 		for (const data of [
 			{ monthlyIncome: 10 },
 			{ monthlyIncomeCurrency: "ARS" },
@@ -207,7 +181,7 @@ describe("P25: a protected account", () => {
 
 	it("keeps the profile page background writable: the one page setting that stays", async () => {
 		const { user } = await createTestUser();
-		await setState(user.id, "ON");
+		await setProtection(user.id, "ON");
 		const db = createUserScopedDb(user.id);
 		await db.userPageSetting.create({
 			data: { userId: user.id, page: "PROFILE", settings: {} },
@@ -221,13 +195,13 @@ describe("P25: a protected account", () => {
 
 	it("a budget mark for a protected book is dropped, so another person's shared write goes through", async () => {
 		const { userId, bookId } = ledger;
-		await setState(userId, "ON");
+		await setProtection(userId, "ON");
 		try {
 			await adminDb.$executeRaw`DELETE FROM "budget_dirty" WHERE "bookId" = ${bookId}`;
 			await adminDb.$executeRaw`INSERT INTO "budget_dirty" ("bookId", "fromMonth") VALUES (${bookId}, 0)`;
 			expect(await adminDb.budgetDirty.count({ where: { bookId } })).toBe(0);
 		} finally {
-			await setState(userId, "OFF");
+			await setProtection(userId, "OFF");
 		}
 		await adminDb.$executeRaw`INSERT INTO "budget_dirty" ("bookId", "fromMonth") VALUES (${bookId}, 0)`;
 		expect(await adminDb.budgetDirty.count({ where: { bookId } })).toBe(1);
@@ -263,7 +237,7 @@ describe("who a budget book belongs to", () => {
 		});
 		expect(await ownerOf(own.id)).toBeNull();
 		// Shared data stays writable while a member is protected.
-		await setState(user.id, "ON");
+		await setProtection(user.id, "ON");
 		await adminDb.envelopeGroup.create({
 			data: { bookId: household.id, name: "Home", sortOrder: 1 },
 		});
@@ -272,13 +246,13 @@ describe("who a budget book belongs to", () => {
 
 describe("what must still pass", () => {
 	it("an account deletion, whose cascades null references on guarded rows, in either state", async () => {
-		const doomed = await filled();
+		const { ledger: doomed } = await fullAccount(4);
 		await anonymizeAndDeleteUser(adminDb, doomed.userId, "x@y.invalid", null);
 		expect(
 			await adminDb.expense.count({ where: { userId: doomed.userId } }),
 		).toBe(0);
 		const { user } = await createTestUser();
-		await setState(user.id, "ON");
+		await setProtection(user.id, "ON");
 		await anonymizeAndDeleteUser(adminDb, user.id, "x@y.invalid", null);
 		expect(await adminDb.user.count({ where: { id: user.id } })).toBe(0);
 	}, 120_000);

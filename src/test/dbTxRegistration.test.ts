@@ -27,6 +27,12 @@ const ALLOW_UNREGISTERED: Record<string, string> = {
 	"src/server/db-tx.test.ts": "tests both the allowed and the refused state",
 };
 
+const AS_OWNER: Record<string, string> = {
+	"src/server/db-tx.ts": "defines it",
+	"src/server/services/protection/turn-on.ts":
+		"locks and deletes the rows it digested, and sets the state, which the app role may not touch",
+};
+
 const files = scanSources({
 	roots: ["src", "scripts", "e2e", "prisma", "packages", "apps"],
 	include: /\.(tsx?|mjs|cjs|js)$/,
@@ -52,6 +58,12 @@ describe("db-tx registration", () => {
 		expect(namers(/\ballowUnregisteredClientsForTests\b/)).toEqual(
 			Object.keys(ALLOW_UNREGISTERED).sort(),
 		);
+	});
+
+	it("leaves row-level security inside a user transaction only in the listed files", () => {
+		expect(
+			namers(/\bwithOwnerRole\b/).filter((file) => !file.endsWith(".test.ts")),
+		).toEqual(Object.keys(AS_OWNER).sort());
 	});
 
 	// A namespace import or a re-export names neither identifier, and would

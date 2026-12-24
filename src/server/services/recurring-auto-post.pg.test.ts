@@ -497,7 +497,6 @@ describe("protected accounts", () => {
 
 	it("posts only the unprotected user's template: ARS 120,000 at blue 1200 is USD 100.00", async () => {
 		const [open, closed] = [await user("ARS", BA), await user("ARS", BA)];
-		await protect(closed);
 		await template(open, { amount: "120000", currency: "ARS" });
 		const spend = await template(closed, { amount: "120000", currency: "ARS" });
 		const salary = await template(closed, {
@@ -505,6 +504,8 @@ describe("protected accounts", () => {
 			currency: "ARS",
 			direction: "IN",
 		});
+		// Last: the database takes no plain row once protection is on.
+		await protect(closed);
 		expect(await sweep(NOW, [open, closed])).toEqual({ ...NONE, posted: 1 });
 		// The due query itself leaves the protected owner's templates out.
 		expect(listed).toContain(open);

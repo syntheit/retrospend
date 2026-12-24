@@ -19,7 +19,8 @@ export function lazyOnce<T>(load: () => Promise<T>): () => Promise<T> {
 	};
 }
 
-const primitives = lazyOnce(async () =>
+/** The server's libsodium, loaded once; the row digest (protection/digest.ts) uses it too. */
+export const primitives = lazyOnce(async () =>
 	(await import("@retrospend/crypto/web")).createWebPrimitives(),
 );
 

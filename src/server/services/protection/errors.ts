@@ -1,0 +1,27 @@
+export type ProtectionSwitchRefusal =
+	/** The account has no protection key set, so nothing sealed could be opened. */
+	| "keys_missing"
+	/** The key set has no recovery wrap and proof: a forgotten password would lose everything. */
+	| "recovery_missing"
+	/** The person is in a budget book with someone else, which holds links to their own categories and accounts. */
+	| "shared_budget"
+	/** The account is already in the state asked for. */
+	| "wrong_state"
+	/** The vault or the rows are not what the phone named. Nothing changed. */
+	| "stale";
+
+const MESSAGES: Record<ProtectionSwitchRefusal, string> = {
+	keys_missing: "The account has no protection keys",
+	recovery_missing: "Set up a recovery key first",
+	shared_budget: "A budget shared with someone cannot be protected yet",
+	wrong_state: "Advanced protection is already in that state",
+	stale: "Something changed since your device last looked. Read again.",
+};
+
+/** Turning protection on or off was refused and nothing changed; the transport maps `code`. */
+export class ProtectionSwitchError extends Error {
+	constructor(readonly code: ProtectionSwitchRefusal) {
+		super(MESSAGES[code]);
+		this.name = "ProtectionSwitchError";
+	}
+}
