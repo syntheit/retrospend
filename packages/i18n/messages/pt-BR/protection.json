@@ -134,6 +134,9 @@
 		"title": "Desbloqueie o Retrospend",
 		"submit": "Desbloquear",
 		"unlocking": "Desbloqueando",
-		"useRecoveryKey": "Usar a chave de recuperação"
+		"useRecoveryKey": "Usar a chave de recuperação",
+		"noKeys": "Este servidor não tem chaves para a sua conta.",
+		"turnOff": "Desativar a proteção neste celular",
+		"turnOffConfirm": "Desativar a proteção neste celular?"
 	}
 }

@@ -8,9 +8,11 @@ import { protectionState } from "./state";
 /**
  * Keeps the phone's keys the signed-in account's. It follows the session, not
  * the sign-out button, like the engine's sweep (engine-db/useEngineSweep.ts):
- * a sign-out, a session the server ended, another account and the leftovers of
+ * a session the server ended, another account and the leftovers of
  * an earlier install all end in one of the states below. Nothing is touched
- * while the session or the profile is still being read.
+ * while the session or the profile is still being read. The sign-out button and
+ * a reinstall also wipe outright (session.tsx): this sweep spares keys whose
+ * set the server lost.
  *
  * Signed in, it reads what the phone kept (the last protection answer, the
  * keys) and asks the server whether the key set is still the one held. Keys the
@@ -29,10 +31,11 @@ export function useKeyUpkeep(
 			return;
 		}
 		if (!baseUrl || !userId) return;
-		const id = idOf({ baseUrl, userId });
+		const account = { baseUrl, userId };
+		const id = idOf(account);
 		const read = async () => {
-			if ((await keySlot.load(id)) === "ready" && api)
-				await keySlot.verify(id, api.protection);
+			await keySlot.load(id);
+			if (api) await keySlot.verify(account, api.protection);
 		};
 		void keySlot.keepOnly(id);
 		void protectionState.load(accountScope(baseUrl, userId));

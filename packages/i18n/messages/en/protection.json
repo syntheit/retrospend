@@ -134,6 +134,9 @@
 		"title": "Unlock Retrospend",
 		"submit": "Unlock",
 		"unlocking": "Unlocking",
-		"useRecoveryKey": "Use recovery key"
+		"useRecoveryKey": "Use recovery key",
+		"noKeys": "This server has no keys for your account.",
+		"turnOff": "Turn off protection on this phone",
+		"turnOffConfirm": "Turn off protection on this phone?"
 	}
 }

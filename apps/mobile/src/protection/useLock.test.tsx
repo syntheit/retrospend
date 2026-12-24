@@ -39,6 +39,7 @@ describe("useLock", () => {
 		["protected", "none", "locked"],
 		["protected", "unreadable", "locked"],
 		["protected", "ready", "open"],
+		["protected", "keySetChanged", "open"],
 	] as const)(
 		"P07: protection %s with keys %s is %s",
 		async (protection, keys, want) => {

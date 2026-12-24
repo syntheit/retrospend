@@ -56,6 +56,8 @@ export function readOpenAnswer(body: unknown): OpenAnswer {
 export type AccountKeys = {
 	/** When the key set was made, as the server says it: it names the set. */
 	createdAt: string;
+	/** The set's public key, which the account key was checked against. */
+	publicKey: Uint8Array;
 	accountKey: Uint8Array;
 	/** At least one, in the order the server answered. */
 	collectionKeys: RecordKey[];
@@ -119,6 +121,7 @@ export function openAccountKeys(
 		if (collectionKeys.length === 0) throw new KeyFlowError("unavailable");
 		return {
 			createdAt,
+			publicKey: publicBytes,
 			accountKey: input.accountKey.slice(),
 			collectionKeys,
 		};

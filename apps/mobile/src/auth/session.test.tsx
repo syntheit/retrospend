@@ -121,11 +121,16 @@ async function boot(opts: { token: boolean; cached: boolean }) {
 	await act(async () => {
 		tree = create(createElement(SessionProvider, null, createElement(Probe)));
 	});
-	return () => {
-		// The saved server is read: the connection turns connected.
-		mockConnection = { status: "connected", baseUrl: BASE };
+	const again = () =>
 		tree.update(createElement(SessionProvider, null, createElement(Probe)));
-	};
+	return Object.assign(
+		() => {
+			// The saved server is read: the connection turns connected.
+			mockConnection = { status: "connected", baseUrl: BASE };
+			again();
+		},
+		{ again },
+	);
 }
 
 async function coldStart(opts: { token: boolean; cached: boolean }) {
@@ -246,9 +251,11 @@ describe("cold start", () => {
 // this server's account u1.
 const KEYS_ITEM = "retrospend.protection.keys";
 const MADE = "2026-12-24T10:00:00.000Z";
-const storedKeys = (userId = "u1") =>
+const storedKeys = (userId = "u1", change: string | null = null) =>
 	JSON.stringify({
 		v: 1,
+		change,
+		publicKey: "A".repeat(43),
 		account: engineScope(BASE, userId),
 		createdAt: MADE,
 		accountKey: "A".repeat(43),
@@ -258,9 +265,15 @@ const storedKeys = (userId = "u1") =>
 describe("the account's keys", () => {
 	const settle = () => act(async () => {});
 	/** A start with keys left on the phone, and what the server says of them. */
-	async function start(opts: { token: boolean; keysOf?: string }) {
+	async function start(opts: {
+		token: boolean;
+		keysOf?: string;
+		change?: string;
+		reinstalled?: boolean;
+	}) {
 		const connect = await boot({ token: opts.token, cached: opts.token });
-		mockKeystore.set(KEYS_ITEM, storedKeys(opts.keysOf));
+		if (opts.reinstalled) await mockStore.delete("app:first-run");
+		mockKeystore.set(KEYS_ITEM, storedKeys(opts.keysOf, opts.change));
 		await act(async () => {
 			connect();
 		});
@@ -304,6 +317,52 @@ describe("the account's keys", () => {
 		await start({ token: true, keysOf: "u2" });
 		expect(held()).toBe(false);
 		await start({ token: false });
+		expect(held()).toBe(false);
+	});
+
+	it("P19: stay when the session ends after the server lost the key set of a protected account", async () => {
+		let reject: (e: unknown) => void = () => {};
+		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
+		await coldStart({ token: true, cached: false });
+		mockKeys.mockRejectedValue(
+			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
+		);
+		mockMe = () => new Promise((_, r) => (reject = r));
+		const connect = await boot({ token: true, cached: false });
+		await createReadCache(mockStore, BASE).write("me", 1, { ...me, id: "u19" });
+		mockKeystore.set(KEYS_ITEM, storedKeys("u19"));
+		await act(async () => {
+			connect();
+		});
+		await settle();
+		expect(JSON.parse(mockKeystore.get(KEYS_ITEM) ?? "{}").change).toBe("set");
+		await act(async () => {
+			reject({ status: 401 });
+		});
+		await settle();
+		expect(live.state).toEqual({ status: "signedOut", expired: true });
+		expect(held()).toBe(true);
+		await start({ token: false, keysOf: "u19", change: "set" });
+		expect(held()).toBe(true);
+	});
+
+	it("P08: go on a sign-out and on a reinstall even when the server lost their key set", async () => {
+		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
+		mockKeys.mockRejectedValue(
+			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
+		);
+		const connect = await boot({ token: true, cached: false });
+		mockKeystore.set(KEYS_ITEM, storedKeys("u19", "set"));
+		await act(async () => {
+			connect();
+		});
+		await settle();
+		expect(held()).toBe(true);
+		await act(async () => {
+			await live.signOut();
+		});
+		expect(held()).toBe(false);
+		await start({ token: false, change: "set", reinstalled: true });
 		expect(held()).toBe(false);
 	});
 
@@ -362,6 +421,36 @@ describe("the account's keys", () => {
 		});
 		expect(wipe).toHaveBeenCalledTimes(1);
 		expect(mockOpenKeys).not.toHaveBeenCalled();
+	});
+
+	it("P08: wipes the derivation when the profile cannot be stored", async () => {
+		await start({ token: false });
+		const wipe = jest.fn();
+		mockUnlock = { wipe } as unknown as PasswordUnlock;
+		const full = jest
+			.spyOn(mockStore, "set")
+			.mockRejectedValue(new Error("full"));
+		await act(async () => {
+			await expect(live.signIn("ana@example.com", "typed")).rejects.toThrow(
+				"full",
+			);
+		});
+		full.mockRestore();
+		expect(wipe).toHaveBeenCalledTimes(1);
+	});
+
+	it("P08: wipes the derivation when the server is changed on the two-factor step", async () => {
+		const connect = await boot({ token: false, cached: false });
+		await act(async () => {
+			connect();
+		});
+		const wipe = jest.fn();
+		mockUnlock = { wipe } as unknown as PasswordUnlock;
+		await act(async () => {
+			mockConnection = { status: "none" };
+			connect.again();
+		});
+		expect(wipe).toHaveBeenCalledTimes(1);
 	});
 });
 

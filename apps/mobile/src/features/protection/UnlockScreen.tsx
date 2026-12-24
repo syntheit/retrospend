@@ -5,9 +5,12 @@ import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { useSignOut } from "@/features/account/useSignOut";
 import { StepError } from "@/features/settings/protection/EnableSteps";
+import { endProtectionWithoutKeys } from "@/protection/endProtection";
 import { keyHolderFor } from "@/protection/key-holder";
+import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
 import { Screen } from "@/ui/Screen";
+import { TextAction } from "@/ui/TextAction";
 import { TextField } from "@/ui/TextField";
 
 /**
@@ -15,11 +18,14 @@ import { TextField } from "@/ui/TextField";
  * holds no keys (a fresh keystore, keys that changed). The password opens them
  * once and the app takes over; the recovery key and signing out are the other
  * ways on. The routes show it (app/_layout.tsx) and take it away by themselves.
+ * When the server says it has no keys for the account, no password can work: the
+ * person may then end protection on this phone.
  */
 export function UnlockScreen() {
 	const t = useTranslations("protection");
 	const ts = useTranslations("mobile.signIn");
 	const ta = useTranslations("mobile.account");
+	const tc = useTranslations("mobile.common");
 	const router = useRouter();
 	const signOut = useSignOut();
 	const { api, baseUrl, state } = useSession();
@@ -27,22 +33,46 @@ export function UnlockScreen() {
 	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [noKeys, setNoKeys] = useState(false);
+	const account = baseUrl && me ? { baseUrl, userId: me.id } : null;
 
 	async function unlock() {
-		if (busy || password === "" || !api || !baseUrl || !me) return;
+		if (busy || password === "" || !api || !account) return;
 		setBusy(true);
 		setError(null);
+		setNoKeys(false);
+		const holder = keyHolderFor(account);
 		try {
-			await keyHolderFor({ baseUrl, userId: me.id }).unlock(
-				password,
-				api.protection,
-			);
+			await holder.unlock(password, api.protection);
 			setPassword("");
 		} catch (failure) {
-			setError(t(`errors.${enableFailureFor(asKeyFlowError(failure).code)}`));
+			const { code } = asKeyFlowError(failure);
+			if (code === "notFound") {
+				setError(t("unlock.noKeys"));
+				// Keys that are here but cannot be read now are not given up.
+				setNoKeys(holder.status() === "none");
+			} else setError(t(`errors.${enableFailureFor(code)}`));
 		} finally {
 			setBusy(false);
 		}
+	}
+
+	function askTurnOff() {
+		if (!account) return;
+		showAlert(t("unlock.turnOffConfirm"), undefined, [
+			{ text: tc("cancel"), style: "cancel" },
+			{
+				text: t("unlock.turnOff"),
+				style: "destructive",
+				onPress: () => {
+					endProtectionWithoutKeys(account)
+						.catch(() => false)
+						.then((ended) => {
+							if (!ended) setError(t("errors.failed"));
+						});
+				},
+			},
+		]);
 	}
 
 	return (
@@ -63,6 +93,14 @@ export function UnlockScreen() {
 				value={password}
 			/>
 			<StepError text={error} />
+			{noKeys ? (
+				<TextAction
+					disabled={busy}
+					label={t("unlock.turnOff")}
+					onPress={askTurnOff}
+					tone="danger"
+				/>
+			) : null}
 			<Button
 				busy={busy}
 				disabled={busy || password === ""}

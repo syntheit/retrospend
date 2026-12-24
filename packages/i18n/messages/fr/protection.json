@@ -134,6 +134,9 @@
 		"title": "Déverrouille Retrospend",
 		"submit": "Déverrouiller",
 		"unlocking": "Déverrouillage",
-		"useRecoveryKey": "Utiliser la clé de récupération"
+		"useRecoveryKey": "Utiliser la clé de récupération",
+		"noKeys": "Ce serveur n'a pas de clés pour ton compte.",
+		"turnOff": "Désactiver la protection sur ce téléphone",
+		"turnOffConfirm": "Désactiver la protection sur ce téléphone ?"
 	}
 }
