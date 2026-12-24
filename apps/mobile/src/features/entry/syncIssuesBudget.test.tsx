@@ -330,12 +330,7 @@ describe("Try again on a movement whose month closed", () => {
 			month: NEW_MONTH,
 			from: "e-rent",
 		});
-		const acked = await world.local.outbox.acked();
-		expect(
-			acked
-				.map((e) => e.payload)
-				.map((p) => (p as { replaces: string }).replaces),
-		).toEqual([old, second]);
+		expect(await world.local.outbox.acked()).toHaveLength(2);
 	});
 
 	it("a movement parked for a cap still blocks: the ask is not offered and nothing is replaced", async () => {
@@ -355,7 +350,7 @@ describe("Try again on a movement whose month closed", () => {
 		]);
 	});
 
-	it("a stop after the replacement was queued: Try again discards the old entry and asks nothing", async () => {
+	it("an older build stopped after it queued the replacement: Try again discards the old entry and asks nothing", async () => {
 		const { k, tree, old } = await setup();
 		// The new entry made it into the outbox; the old one's discard did not.
 		await world.local.outbox.enqueue({

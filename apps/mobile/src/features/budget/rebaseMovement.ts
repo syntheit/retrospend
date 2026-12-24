@@ -63,8 +63,8 @@ function inMonth(op: MovementOp, month: number): MovementOp {
  * it cannot be shown: none is parked for its month, one does not read, the
  * current month cannot be read, or the device does not book the first
  * (nothing is sent unseen). Only the first is booked to show: the rest book
- * over it, one by one, when the person says yes. A stop that had already
- * queued the replacements of some is finished first (`finishReplacements`).
+ * over it, one by one, when the person says yes. What an older build left half
+ * replaced is finished first (`finishReplacements`).
  */
 export async function movementAsk(input: {
 	device: MovementDevice;

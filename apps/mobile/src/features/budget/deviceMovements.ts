@@ -156,22 +156,22 @@ async function bookAndQueue(
 			const bookId = bookOf(answer.booked.changes);
 			if (bookId === null)
 				return { settled: "unchanged", result: answer.result };
-			await device.outbox.enqueue({
-				clientId: budgetClientIdOf(op),
-				entity: BUDGET_ENTITY,
-				kind: op.kind,
-				targetId: budgetTargetId(bookId),
-				baseVersion: null,
-				payload: {
-					...op.body,
-					...(title === undefined ? {} : { title }),
-					currency: answer.result.toAssign.before.currency,
-					// A stop before the old entry leaves is finished by `finishReplacements`.
-					...(replacing === undefined ? {} : { replaces: replacing.old }),
+			await outbox.enqueue(
+				{
+					clientId: budgetClientIdOf(op),
+					entity: BUDGET_ENTITY,
+					kind: op.kind,
+					targetId: budgetTargetId(bookId),
+					baseVersion: null,
+					payload: {
+						...op.body,
+						...(title === undefined ? {} : { title }),
+						currency: answer.result.toAssign.before.currency,
+					},
+					device: deviceOf(answer.booked),
 				},
-				device: deviceOf(answer.booked),
-			});
-			if (replacing !== undefined) await outbox.discard(replacing.old);
+				replacing?.old,
+			);
 			await writes.refresh().catch(() => undefined);
 			return { send: answer.result };
 		}
@@ -238,9 +238,8 @@ export interface Rebooking {
  * Takes the place of entries parked for a closed month: each `op` is booked as
  * if every parked entry named here were not there (one of them would answer
  * blocked, and two would lock each other), in queue order, all in one
- * exclusive section. Each new entry is in the outbox before its old one
- * leaves, so a stop in between leaves both, never neither. An entry that is no
- * longer parked for its month answers `blocked`, and the run stops at the
+ * exclusive section. Each new entry and its old one change places in one step.
+ * An entry that is no longer parked for its month answers `blocked`, and the run stops at the
  * first movement not queued (what was replaced stays replaced). One flush
  * sends them in order. Answers one settled per movement handled.
  */
@@ -280,7 +279,8 @@ export async function replaceMovementsOnDevice(
 }
 
 /**
- * Finishes a rebooking a stop cut short: a parked month-closed entry that a
+ * Finishes a rebooking that an older build, which queued the new entry before
+ * it discarded the old one, was stopped in: a parked month-closed entry that a
  * queued or sent entry already replaces (its `replaces`) is discarded, not
  * booked again. Answers how many it discarded.
  */
