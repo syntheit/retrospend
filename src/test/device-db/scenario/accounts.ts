@@ -26,6 +26,7 @@ export async function accounts(w: World): Promise<void> {
 			balance: "777",
 			expectedVersion: a.version,
 		});
+		// The second stays, and a transfer dated before it moves it (entries.ts).
 		if (i !== 1) await undo("accounts", change);
 	}
 	await call("accounts.updateBalance", {

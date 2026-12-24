@@ -13,6 +13,13 @@ export async function expenses(w: World): Promise<void> {
 	};
 	const made = await both("expenses.create", coffee);
 	await call("expenses.create", coffee);
+	const { title, amount, currency, date } = coffee;
+	await call("expenses.duplicates", {
+		title: title.toUpperCase(),
+		amount,
+		currency,
+		date,
+	});
 	const read = await call("expenses.get", { id: coffee.id });
 	const edit = {
 		...coffee,
@@ -63,6 +70,21 @@ export async function expenses(w: World): Promise<void> {
 	);
 	const homeRow = { ...coffee, id: id(4), currency: home, amount: "99.99" };
 	await undo("expenses", await both("expenses.create", homeRow));
+	// Out of this month's spending, with a category that is held out of it.
+	await call("expenses.create", { ...homeRow, id: id(6) });
+	await call("categories.create", {
+		id: id(7),
+		name: "Work",
+		color: "teal",
+		excludeByDefault: true,
+	});
+	await undo(
+		"expenses",
+		await both("expenses.bulkCategory", {
+			ids: [id(6)],
+			categoryId: id(7),
+		}),
+	);
 	await call("expenses.create", {
 		...coffee,
 		id: id(5),
@@ -74,6 +96,7 @@ export async function expenses(w: World): Promise<void> {
 	});
 	await call("expenses.list", { limit: 20 });
 	await call("expenses.list", { limit: 20, filter: "q=nandu" });
+	await call("expenses.titleSuggestions", { q: "cof" });
 	await call("figures.glance");
 }
 
@@ -102,6 +125,17 @@ export async function moves(w: World): Promise<void> {
 	});
 	await call("accounts.get", { id: c.id });
 	await undo("transfers", await both("transfers.delete", { id: id(11) }));
+	// Dated before the balance `b` was given today, which already had it.
+	await both("transfers.create", {
+		id: id(16),
+		fromAccountId: a.id,
+		toAccountId: b.id,
+		fromAmount: "25",
+		date: "2026-10-02",
+	});
+	await call("accounts.netWorth", { days: 30, changeDays: 30 });
+	for (const x of [a, b]) await call("accounts.get", { id: x.id });
+	await counted(w);
 
 	const bonus = {
 		id: id(12),
@@ -112,9 +146,12 @@ export async function moves(w: World): Promise<void> {
 		date: "2026-10-10",
 	};
 	await undo("income", await both("income.create", bonus));
-	// Kept in a Wealth account, then moved into the budget from there.
+	// Kept in a Wealth account that holds plenty, then moved into the budget from there.
 	const outside = open.find(
-		(x) => !x.inBudget && !x.type.startsWith("LIABILITY"),
+		(x) =>
+			!x.inBudget &&
+			!x.type.startsWith("LIABILITY") &&
+			x.balance.minor > 5_000_000,
 	);
 	const kept = {
 		...bonus,
@@ -138,6 +175,60 @@ export async function moves(w: World): Promise<void> {
 		repeats: { frequency: "MONTHLY", next: "2026-11-10" },
 	});
 	await call("accounts.list");
+}
+
+/** Money the budget counts in accounts outside it: it follows a transfer, and comes back with its delete. */
+async function counted({ call, both, undo, id, home }: World): Promise<void> {
+	const [from, to] = [id(100), id(101)];
+	const read = async () => {
+		for (const x of [from, to]) await call("accounts.get", { id: x });
+	};
+	for (const [i, x] of [from, to].entries())
+		await call("accounts.create", {
+			id: x,
+			name: `Pot ${i}`,
+			type: "INVESTMENT",
+			currency: home,
+			balance: "100",
+			isLiquid: true,
+			inBudget: false,
+		});
+	await call("income.create", {
+		id: id(102),
+		title: "Gift",
+		amount: "60",
+		currency: home,
+		into: from,
+		keep: false,
+		date: "2026-10-05",
+	});
+	// 50 of the 60 counted go along: 10 of 110 and 50 of 150 are counted.
+	// parity.pg.test.ts names what each read must say.
+	const moved = { id: id(103) };
+	await both("transfers.create", {
+		...moved,
+		fromAccountId: from,
+		toAccountId: to,
+		fromAmount: "50",
+		date: "2026-10-06",
+	});
+	await read();
+	// `to` keeps its own 100, none of it counted: the delete must release the 50.
+	const back = await both("transfers.delete", moved);
+	await read();
+	await undo("transfers", back);
+	await read();
+	// `from` falls to -90. The delete gives it 50 back, all counted, and it holds -40: none can be.
+	await call("transfers.create", {
+		id: id(104),
+		fromAccountId: from,
+		toAccountId: null,
+		toCurrency: home,
+		fromAmount: "200",
+		date: "2026-10-07",
+	});
+	await both("transfers.delete", moved);
+	await read();
 }
 
 export async function recurring(w: World): Promise<void> {

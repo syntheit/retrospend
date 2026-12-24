@@ -28,6 +28,8 @@ export interface World {
 	groupIds: string[];
 	bobId: string;
 	hiddenProjectId: string;
+	/** A person without an account whom this person shares costs with. */
+	guestId: string;
 	/** Two stored rates to pin. */
 	rateIds: string[];
 }
@@ -39,7 +41,7 @@ export async function worldOf(
 	refusal: () => string,
 	given: Pick<
 		World,
-		"home" | "today" | "bobId" | "hiddenProjectId" | "rateIds"
+		"home" | "today" | "bobId" | "hiddenProjectId" | "guestId" | "rateIds"
 	> & {
 		envelopeIds: string[];
 	},

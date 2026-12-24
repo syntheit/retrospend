@@ -1,5 +1,6 @@
 /** Drafts, next month's plan, debts, the rows a migration left, and a budget's start. */
 import { addMonths } from "@retrospend/domain/envelope/calendar";
+import type { Hooks } from "./index";
 import type { World } from "./world";
 
 export async function plans(w: World): Promise<void> {
@@ -121,11 +122,12 @@ export async function rules(w: World): Promise<void> {
 /** Starts over, then leaves the book and sets one up from nothing. */
 export async function setup(
 	w: World,
-	dropBook: () => Promise<unknown>,
+	{ dropBook, keepRows }: Hooks,
 ): Promise<void> {
 	const { call, both, undo, id } = w;
 	await both("budget.reset", { batchId: id(90) });
 	await call("budget.month", {});
+	await keepRows("before the budget goes");
 	await dropBook();
 	await call("budget.month", {});
 	await call("budget.setupPreset", { style: "FLEX" });
