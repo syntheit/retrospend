@@ -165,7 +165,9 @@ it("removes every plain copy the moment the account is known to be protected, an
 	expect((await left()).cached).toHaveLength(3);
 
 	await protectionState.learn(SCOPE, { protection: "ON" });
-	await clearPlainCopies(SCOPE);
+	// Nobody else asks for it: the state's owner does.
+	for (let i = 0; i < 50 && mockShared.note !== ""; i++)
+		await new Promise((done) => setTimeout(done, 10));
 	expect(await left()).toEqual(NOTHING);
 	expect(await outbox.pending()).toHaveLength(1);
 });

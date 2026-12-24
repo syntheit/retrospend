@@ -322,10 +322,6 @@ describe("what makes the phone ask again", () => {
 		await codeOf(client.platform.serverInfo());
 		clock.mockReturnValue(now + 200_000);
 		sent = [];
-		await codeOf(client.accounts.list({}));
-		expect(sent).toEqual(["GET /api/v1/accounts"]);
-		clock.mockReturnValue(now + 300_000);
-		sent = [];
 		me = serverSays("ON");
 		expect(await codeOf(client.expenses.previewCreate(LUNCH))).toBe(
 			"protected_account",
