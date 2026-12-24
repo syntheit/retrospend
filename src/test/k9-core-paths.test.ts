@@ -244,6 +244,14 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "The /me/protection route contracts. Defines paths, reads no state.",
 	},
+	"packages/api-contract/src/protection/switch.ts": {
+		tags: ["protection-state"],
+		why: "The /me/protection/rows, /on and /off route contracts, which turn protection on and off. Defines paths, reads no state.",
+	},
+	"packages/api-contract/src/protection/inventory-plain.ts": {
+		tags: ["protection-state"],
+		why: "Names the protectionState column in the list of columns protection does not seal; it reads no state.",
+	},
 	"packages/api-contract/src/common/errors.ts": {
 		tags: ["protection-state"],
 		why: "The protected_account problem code and its 403 status. Defines the code, reads no state.",

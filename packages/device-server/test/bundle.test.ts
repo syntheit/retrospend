@@ -221,6 +221,29 @@ describe("a run", () => {
 		).toEqual(times);
 	});
 
+	it("refuses a handler that calls a handler, and the next run goes on", async () => {
+		const { bundle: device } = loadOnPhone(code);
+		const good = device.createDeviceDb();
+		good.load(ledger());
+		const who = { at: NOW, seed: "s", userId: USER, timeZone: ZONE };
+		const nested = {
+			...good,
+			client: new Proxy(
+				{},
+				{
+					get: () => () => device.handlers.run(good, { ...list, ...who }),
+				},
+			),
+		};
+		vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		expect(
+			await device.handlers.run(nested, { ...list, ...who }),
+		).toMatchObject({ ok: false, error: { code: "internal" } });
+		expect((await device.handlers.run(good, { ...list, ...who })).ok).toBe(
+			true,
+		);
+	});
+
 	it("runs a preview and keeps nothing of it", async () => {
 		const { run } = open();
 		const before = await run(list);

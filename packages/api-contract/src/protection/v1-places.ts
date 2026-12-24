@@ -50,9 +50,17 @@ export const ROUTES: Readonly<Record<string, Entry>> = {
 		place: "server",
 		why: "A preference on the user row, which stays plain",
 	},
+	"projects.setAnalyticsExclusion": {
+		place: "phone",
+		why: "The person's own reports; the column is sealed",
+	},
 	"profile.stats": {
 		place: "locked",
 		why: "Sums the ledger on the server, for the web's profile page",
+	},
+	"protection.exportRows": {
+		place: "locked",
+		why: "Sends the plain rows for turning protection on; there are none after",
 	},
 	"settings.aiStatus": {
 		place: "locked",

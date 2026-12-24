@@ -114,18 +114,6 @@ export async function updateProject(
 	return settingsOf(row);
 }
 
-export async function setAnalyticsExclusion(
-	caller: LedgerCaller,
-	id: string,
-	exclude: boolean,
-) {
-	await (await bridge(caller)).updateAnalyticsExclusion({
-		projectId: id,
-		exclude,
-	});
-	return { exclude };
-}
-
 // ── Members ─────────────────────────────────────────────────────────────────
 
 type MemberLike = {

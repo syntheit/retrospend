@@ -65,9 +65,9 @@ describe("where a protected account's routes are answered", () => {
 		for (const r of routes) count[placeOf(r)]++;
 		expect(count).toMatchInlineSnapshot(`
 			{
-			  "locked": 61,
-			  "phone": 221,
-			  "server": 180,
+			  "locked": 62,
+			  "phone": 222,
+			  "server": 183,
 			}
 		`);
 	});

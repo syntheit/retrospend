@@ -8,6 +8,7 @@ import { expensesRouter } from "~/server/api/v1/expenses";
 import { figuresRouter } from "~/server/api/v1/figures";
 import { incomeRouter } from "~/server/api/v1/income";
 import { needsYouRouter } from "~/server/api/v1/needs-you";
+import { ownProjectRouter } from "~/server/api/v1/projects/own";
 import { recurringRouter } from "~/server/api/v1/recurring";
 import { searchRouter } from "~/server/api/v1/search";
 import { settingsRouter } from "~/server/api/v1/settings";
@@ -23,6 +24,7 @@ export const routers = {
 	figures: figuresRouter,
 	income: incomeRouter,
 	"needs-you": needsYouRouter,
+	projects: ownProjectRouter,
 	recurring: recurringRouter,
 	search: searchRouter,
 	settings: settingsRouter,

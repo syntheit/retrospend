@@ -241,6 +241,10 @@ export interface SharedLinks {
 	sharedId: string;
 	/** The person's membership of a project whose shares go to one envelope. */
 	membershipId: string;
+	/** Their membership of a project that is not in their budget: no envelope. */
+	outOfBudgetId: string;
+	/** Bob's membership of a third project, with a choice of his own. */
+	bobMembershipId: string;
 	/** A balance the person let go, charged to an envelope. */
 	forgivenId: string;
 }
@@ -281,12 +285,42 @@ async function seedLinks(ledger: ParityLedger): Promise<SharedLinks> {
 		},
 		include: { splitParticipants: true },
 	});
-	const membership = await adminDb.projectParticipant.findFirstOrThrow({
+	// One project to an envelope and out of the reports, one out of the budget
+	// (no envelope to find it by), one left as it is. Bob has a choice of his own.
+	const [first, second] = await adminDb.projectParticipant.findMany({
 		where: { participantType: "user", participantId: userId },
+		orderBy: { id: "asc" },
+	});
+	if (!first || !second) throw new Error("the ledger has no two projects");
+	await adminDb.projectParticipant.update({
+		where: { id: first.id },
+		data: {
+			budgetRouting: "ENVELOPE",
+			budgetEnvelopeId: envelopeIds[2],
+			excludeFromAnalytics: true,
+		},
 	});
 	await adminDb.projectParticipant.update({
-		where: { id: membership.id },
-		data: { budgetRouting: "ENVELOPE", budgetEnvelopeId: envelopeIds[2] },
+		where: { id: second.id },
+		data: { budgetRouting: "NOT_IN_BUDGET", excludeFromAnalytics: false },
+	});
+	const plain = await fixtureDb.project.create({
+		data: {
+			name: "Left alone",
+			createdById: bobId,
+			participants: {
+				create: [
+					{ participantType: "user", participantId: userId },
+					{
+						participantType: "user",
+						participantId: bobId,
+						budgetRouting: "NOT_IN_BUDGET",
+						excludeFromAnalytics: true,
+					},
+				],
+			},
+		},
+		include: { participants: true },
 	});
 	const paymentId = randomUUID();
 	await adminDb.payment.create({
@@ -325,7 +359,10 @@ async function seedLinks(ledger: ParityLedger): Promise<SharedLinks> {
 			shared.splitParticipants.find((p) => p.participantId === userId)?.id ??
 			"",
 		sharedId: shared.id,
-		membershipId: membership.id,
+		membershipId: first.id,
+		outOfBudgetId: second.id,
+		bobMembershipId:
+			plain.participants.find((p) => p.participantId === bobId)?.id ?? "",
 		forgivenId: forgiven.id,
 	};
 }

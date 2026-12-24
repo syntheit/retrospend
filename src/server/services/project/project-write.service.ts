@@ -2,13 +2,14 @@
  * Creating, editing and deleting a project. Each write and its audit entry
  * commit together in one RLS transaction.
  */
+
+import { columnText } from "@retrospend/domain/money-dec";
 import { TRPCError } from "@trpc/server";
 import { computePeriodLabel } from "~/server/api/routers/billingPeriod";
 import { userTransaction } from "~/server/db-tx";
 import { logAudit } from "~/server/services/shared-expenses/audit-log";
 import type { Prisma, PrismaClient } from "~prisma";
 import type { ProjectActor } from "./types";
-import { columnText } from "@retrospend/domain/money-dec";
 
 type CycleLength = "WEEKLY" | "BIWEEKLY" | "MONTHLY" | "CUSTOM";
 
@@ -76,9 +77,7 @@ const projectData = (userId: string, input: CreateProjectInput) => ({
 	name: input.name,
 	description: input.description ?? null,
 	budgetAmount:
-		input.budgetAmount === undefined
-			? null
-			: columnText(input.budgetAmount, 8),
+		input.budgetAmount === undefined ? null : columnText(input.budgetAmount, 8),
 	budgetCurrency: input.budgetCurrency ?? null,
 	primaryCurrency: input.primaryCurrency,
 	createdById: userId,
@@ -262,24 +261,4 @@ export async function deleteProject(
 	id: string,
 ) {
 	return userTransaction(db, userId, (tx) => deleteProjectIn(tx, userId, id));
-}
-
-/** The caller's own "leave this project out of my analytics" switch. */
-export async function setAnalyticsExclusion(
-	db: PrismaClient,
-	{ userId }: ProjectActor,
-	projectId: string,
-	exclude: boolean,
-) {
-	const updated = await db.projectParticipant.updateMany({
-		where: { projectId, participantType: "user", participantId: userId },
-		data: { excludeFromAnalytics: exclude },
-	});
-	if (updated.count === 0) {
-		throw new TRPCError({
-			code: "NOT_FOUND",
-			message: "You are not a participant in this project",
-		});
-	}
-	return { excludeFromAnalytics: exclude };
 }

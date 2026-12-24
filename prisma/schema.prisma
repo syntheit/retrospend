@@ -114,6 +114,7 @@ model User {
   protectionKeySet        ProtectionKeySet?
   passwordResetTokens     PasswordResetToken[]
   protectionKeyWraps      ProtectionKeyWrap[]
+  protectionRestoreRows   ProtectionRestoreRow[]
   vaultRecords            VaultRecord[]
   webhooks                Webhook[]
 
@@ -2632,4 +2633,22 @@ model ProtectionKeyWrap {
 
   @@unique([userId, role, targetId])
   @@map("protection_key_wrap")
+}
+
+/// One plain row a phone sent back to turn Advanced protection off
+/// (20261224200000_protection_restore), held until the commit writes it into
+/// its own table, an abort, or "expiresAt". "rowText" is the row's JSON, sealed
+/// at rest; "recordKey" is its table and primary key as JSON. Read and written
+/// by services/protection/restore.ts alone.
+model ProtectionRestoreRow {
+  id        String   @id @default(cuid())
+  userId    String
+  recordKey String
+  rowText   String   @db.Text
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, recordKey])
+  @@index([expiresAt])
+  @@map("protection_restore_row")
 }

@@ -2,6 +2,7 @@
  * Project procedures: access checks and a call into src/server/services/project,
  * where the logic and the input schemas (inputs.ts) live.
  */
+import { setAnalyticsExclusion } from "~/server/services/project/analytics-exclusion";
 import {
 	createTRPCRouter,
 	guestOrProtectedProcedure,
@@ -36,7 +37,6 @@ import { getProjectDetail, listProjects } from "~/server/services/project/projec
 import {
 	createProject,
 	deleteProject,
-	setAnalyticsExclusion,
 	updateProject,
 } from "~/server/services/project/project-write.service";
 import { rebalanceExpenses } from "~/server/services/project/rebalance.mutation";

@@ -105,6 +105,8 @@ const NOT_STORED: Record<string, string> = {
 
 /** Mapped cells that no declared field writes today, with why that is fine. */
 const NO_DECLARED_FIELD: Record<string, string> = {
+	"protection_restore_row.rowText":
+		"the JSON of a row a phone sends back, checked against the protection inventory; its text was declared when it was first written",
 	"budget_book.name":
 		"no input names a book: createBook leaves it to the column default",
 	"budget_movement.note":
@@ -351,6 +353,7 @@ describe("key classes", () => {
 		"import_job.fileData",
 		"import_job.errorMessage",
 		"push_device.deviceName",
+		"protection_restore_row.rowText",
 		"shadow_profile.email",
 		"shadow_profile.phone",
 	];
