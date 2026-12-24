@@ -159,6 +159,16 @@ export async function newWorld(
 			/** Runs instead of the handlers. */
 			run?: Host["handlers"]["run"];
 		} = {};
+		/**
+		 * A check that failed inside a call to the vault. The phone takes it for a
+		 * lost connection, so its next sync reports it instead.
+		 */
+		let failed: Error | undefined;
+		const noting = <T>(call: Promise<T>): Promise<T> =>
+			call.catch((error) => {
+				if (error?.name === "AssertionError") failed ??= error;
+				throw error;
+			});
 		let store: ProtectedStore | undefined;
 		let life = 0;
 		const warned: string[] = [];
@@ -211,12 +221,12 @@ export async function newWorld(
 					changes: async (q) => {
 						if (!extra) await faults.nap?.();
 						step();
-						return (faults.changes ?? vault.changes)(q);
+						return noting((faults.changes ?? vault.changes)(q));
 					},
 					writes: async (w) => {
 						if (!extra) await faults.nap?.();
 						step();
-						return (faults.writes ?? vault.writes)(w);
+						return noting((faults.writes ?? vault.writes)(w));
 					},
 				},
 				actions: {
@@ -290,7 +300,11 @@ export async function newWorld(
 					"action" in JSON.parse(value) ? [key] : [],
 				);
 			},
-			sync: () => self.store.sync(),
+			async sync() {
+				const result = await self.store.sync();
+				if (failed) throw failed;
+				return result;
+			},
 			issues: (): Promise<Issue[]> => self.store.issues(),
 			do: (route: string, input: unknown, over: Partial<Action> = {}) =>
 				self.store.write(action(route, input, over)),

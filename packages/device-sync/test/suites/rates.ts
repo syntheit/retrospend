@@ -50,18 +50,20 @@ export function ratesSuite(newWorld: NewWorld) {
 		const [a, b] = await w.phones(2);
 		w.rate("1600");
 		let id = "";
+		let shown = "";
 		a.faults.rows = {
 			rates: async () => {
 				const all = await w.baseHost.rows.rates();
 				if (!id) {
 					id = await buy(w, a);
-					expect(await rateOf(a, id)).toBe("1000");
+					shown = await rateOf(a, id);
 				}
 				return all;
 			},
 		};
 		await a.restart();
 		await a.sync();
+		expect(shown).toBe("1000");
 		await storedAt(w, id, "1000", a, b);
 	});
 
@@ -89,15 +91,17 @@ export function ratesSuite(newWorld: NewWorld) {
 		// Made before, as time passes with each action: the lease must still hold.
 		const taxi = w.action("test.priced", spend(w, "Taxi", "100"));
 		let id = "";
+		let shown = "";
 		a.faults.changes = async (q) => {
 			if (!id) {
 				const told = await a.store.write(taxi);
 				id = ok<{ expense: { id: string } }>(told).expense.id;
-				expect(await rateOf(a, id)).toBe("1600");
+				shown = await rateOf(a, id);
 			}
 			return w.vault.changes(q);
 		};
 		await task.sync();
+		expect(shown).toBe("1600");
 		await storedAt(w, id, "1600", a, b);
 	});
 
