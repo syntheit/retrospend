@@ -50,6 +50,8 @@ export function sharedWorld() {
 		road: Promise.resolve(),
 		/** The sync waits for this before it reads. */
 		gate: Promise.resolve(),
+		/** The sync waits for this after it read. */
+		tail: Promise.resolve(),
 		clock: Date.parse("2026-10-15T12:00:00Z"),
 		start,
 		waiting: () => [...notes.keys()].filter(isWaiting),
@@ -134,7 +136,9 @@ export function sharedWorld() {
 			},
 			async sync() {
 				await world.gate;
-				if (!world.offline) here = new Map(rows);
+				const read = new Map(rows);
+				await world.tail;
+				if (!world.offline) here = read;
 				const status = world.offline
 					? "offline"
 					: world.partly

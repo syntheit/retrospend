@@ -361,6 +361,25 @@ describe("a shared save", () => {
 		expect(await list).toEqual({ items: [{ id: "e", category: "food" }] });
 	});
 
+	it("is read back by a sync that starts after it, not by one that was running", async () => {
+		const api = world.start();
+		world.fate = "answer lost";
+		await failing(create(api, "other", "tap-0"));
+		world.fate = "answered";
+		let end: () => void = () => undefined;
+		world.tail = new Promise((done) => {
+			end = done;
+		});
+		// This one has read the server when the save comes.
+		await use(api);
+		await create(api);
+		const list = api.expenses.list({ limit: 9 });
+		end();
+		expect(await list).toMatchObject({
+			items: expect.arrayContaining([{ id: "e", category: "food" }]),
+		});
+	});
+
 	it("holds a screen up for a moment only when the sync does not end", async () => {
 		const api = world.start();
 		world.gate = new Promise(() => undefined);

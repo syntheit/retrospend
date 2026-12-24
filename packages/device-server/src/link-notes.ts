@@ -108,10 +108,9 @@ function noteStore({ notes, now }: LinkParts) {
 		put,
 		drop: (key: string) => notes.delete(LINK + key),
 		undoOf,
-		/** The first that is said of a token stands: a retry must not learn the category its own write set. */
 		async rememberUndo(token: unknown, link: SetLinks): Promise<void> {
 			const value = text(token);
-			if (!value || (await undoOf(value))) return;
+			if (!value) return;
 			await notes.set(undoKey(value), {
 				link,
 				expires: now() + IDEMPOTENCY_TTL_MS,

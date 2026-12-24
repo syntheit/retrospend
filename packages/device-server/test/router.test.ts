@@ -1,4 +1,8 @@
-import { callOn, createRetrospendClient } from "@retrospend/api-client";
+import {
+	callOn,
+	clientOver,
+	createRetrospendClient,
+} from "@retrospend/api-client";
 import { contract, generalSettingsPatchSchema } from "@retrospend/api-contract";
 import {
 	API_PREFIX,
@@ -261,22 +265,34 @@ describe("the client of a protected account", () => {
 		const { client, requests, sent, answers } = remote();
 		answers(() => Response.json({ staged: ROWS.length }));
 		const { store } = listening();
-		const api = protectedClient(client, store, stamps);
+		const router = protectedClient(client, store, stamps);
+		let shown: object | undefined;
+		const api = clientOver((path, input, options) => {
+			shown = options.context.turnOff ?? shown;
+			return callOn(router)(path, input, options);
+		});
+		const passOf = async (sendBack: SendBack) => {
+			await sendBack([]);
+			return shown;
+		};
 		let kept: SendBack | undefined;
 		const context = { idempotencyKey: "page-1" };
 		await whileTurningOff(api, async (sendBack) => {
 			kept = sendBack;
 			await sendBack(ROWS as never, { context });
-			// Not without the pass, even now.
+			// Not without the pass, even now, and nothing else with it.
 			const others = [
 				api.protection.stageRows({ rows: ROWS } as never),
-				api.projects.create({ name: "Trip", accountId: "a" } as never),
+				api.projects.create({ name: "Trip", accountId: "a" } as never, {
+					context: { turnOff: await passOf(sendBack) },
+				}),
 			];
 			for (const other of others)
 				expect((await failure(other))?.name).toBe("SealedFieldError");
 		});
 		expect(requests).toMatchObject([
 			{ route: "protection.stageRows", body: { rows: ROWS } },
+			{ route: "protection.stageRows", body: { rows: [] } },
 		]);
 		// The flow is over, and so is its pass, also when it failed.
 		const late = [kept];
@@ -288,7 +304,7 @@ describe("the client of a protected account", () => {
 			expect((await failure(sendBack?.(ROWS as never) as never))?.name).toBe(
 				"SealedFieldError",
 			);
-		expect(sent).toHaveLength(1);
+		expect(sent).toHaveLength(2);
 	});
 
 	it("throws on a sealed field it does not know what to do with, at any depth, and sends nothing", async () => {
