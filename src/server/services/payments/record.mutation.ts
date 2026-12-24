@@ -21,10 +21,7 @@ import {
 } from "~/server/services/shared-expenses/types";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import { lockSettledSplits } from "../corrections/locks";
-import {
-	assertProjectInvolvement,
-	assertRelationship,
-} from "./access";
+import { assertProjectInvolvement, assertRelationship } from "./access";
 import { lockPair } from "./locks.sql";
 import {
 	allocatePayment,

@@ -7,9 +7,7 @@ import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { noticeMoney } from "~/server/services/notification-text";
 import { createNotification } from "~/server/services/notifications";
-import {
-	assertRelationship,
-} from "~/server/services/payments/access";
+import { assertRelationship } from "~/server/services/payments/access";
 import { lockPair } from "~/server/services/payments/locks.sql";
 import { allocatePayment } from "~/server/services/payments/allocate";
 import { confirmationFor } from "~/server/services/payments/confirmation";
