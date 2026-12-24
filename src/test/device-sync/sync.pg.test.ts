@@ -10,7 +10,9 @@ import {
 	cleanUpVaultTests,
 	mobileHeaders,
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
+import { KEY_AT } from "../../../packages/device-sync/test/memory-vault";
 import { doubtSuite } from "../../../packages/device-sync/test/suites/doubt";
+import { givenUpSuite } from "../../../packages/device-sync/test/suites/given-up";
 import { openersSuite } from "../../../packages/device-sync/test/suites/openers";
 import { periodSuite } from "../../../packages/device-sync/test/suites/period";
 import { pullSuite } from "../../../packages/device-sync/test/suites/pull";
@@ -102,6 +104,15 @@ async function routes(): Promise<Backend> {
 				UPDATE "protection_key_set" SET "createdAt" = "createdAt" + interval '1 second'
 				WHERE "userId" = ${userId}`;
 		},
+		async damage(id, { key, raised } = {}) {
+			await adminDb.$executeRaw`
+				UPDATE "vault_record" SET "version" = "version" + ${raised ? 1 : 0},
+					"ciphertext" = set_byte("ciphertext", n, 255 - get_byte("ciphertext", n))
+				FROM (SELECT CASE WHEN ${key ?? false} THEN ${KEY_AT}::int
+					ELSE length("ciphertext") - 1 END AS n FROM "vault_record"
+					WHERE "userId" = ${userId} AND "id" = ${id}) AS place
+				WHERE "userId" = ${userId} AND "id" = ${id}`;
+		},
 		async hold() {
 			await openTransactionsEnded();
 			let release: () => void = () => {};
@@ -139,6 +150,7 @@ pullSuite(world);
 pushSuite(world);
 replaySuite(world);
 periodSuite(world);
+givenUpSuite(world);
 doubtSuite(world);
 ratesSuite(world);
 restoreSuite(world);

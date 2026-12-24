@@ -1,4 +1,5 @@
 export { memoryStore } from "./memory";
+export { DiscardRefused } from "./mend";
 export { openProtectedStore } from "./store";
 export * from "./types";
 export {

@@ -51,7 +51,7 @@ export function withheldSuite(newWorld: NewWorld) {
 			};
 			await phone.sync();
 			expect(await phone.issues()).toEqual([
-				{ id: headId(p, w.keys), kind: "withheld" },
+				{ id: headId(p, w.keys), kind: "withheld", discarding: "refused" },
 			]);
 			// The whole vault was asked for again before saying so.
 			expect(asked.slice(1)).toContain(undefined);
@@ -142,19 +142,6 @@ export function withheldSuite(newWorld: NewWorld) {
 		await b.sync();
 		expect((await kinds(b)).filter((k) => k !== "overwritten")).toEqual([]);
 		expect(await (await w.fresh()).issues()).toEqual([]);
-	});
-
-	it("a withheld record the person accepts is not asked about again", async () => {
-		const w = await newWorld();
-		const [a, b] = await w.phones(2);
-		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));
-		await a.sync();
-		b.faults.changes = giving(w, (all) => all.filter((r) => r.id !== id));
-		await b.sync();
-		await b.store.discard(headId(p, w.keys));
-		ok(await b.do("categories.update", { id: w.id.red, name: "Food" }));
-		await b.sync();
-		expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
 	});
 
 	it("a feed that is behind loses, refuses and accuses nothing, and says it is syncing", async () => {

@@ -22,7 +22,7 @@ import {
 import { sealedSize } from "@retrospend/crypto";
 import type { Times } from "./edits";
 import { type Held, sameContent, writable } from "./held";
-import { type Payload, rowIdOf } from "./records";
+import { isGivenUp, type Payload, rowIdOf } from "./records";
 import type { FullRow, Refusal, RowChange } from "./types";
 
 /** Where undo-stash.ts keeps the rows a delete took. They stay on this phone. */
@@ -95,8 +95,15 @@ export function withChanges(
 		const rowId = rowIdOf(table, (after ?? before) as WireRow);
 		const id = idOf(table, rowId);
 		const now = held.get(id);
+		// Nothing was there to delete, and the mark that says so stays.
+		if (!after && isGivenUp(now?.p)) {
+			writes.delete(id);
+			continue;
+		}
 		if (!writable(now)) return { code: "record_unreadable", status: 409 };
 		const known = now?.p && !now.p.deleted ? now.p : undefined;
+		const mended = now?.p?.mended;
+		const mark: Payload = mended === undefined ? {} : { mended };
 		// The person's own columns of a shared row: a record only while they say something.
 		const kept =
 			after &&
@@ -104,11 +111,12 @@ export function withChanges(
 		const payload: Payload = kept
 			? {
 					...known,
+					...mark,
 					table,
 					times: timesOf(id),
 					row: { ...(known?.row as WireRow), ...toWireRow(table, after) },
 				}
-			: { table, id: rowId, deleted: true, times: timesOf(id) };
+			: { table, id: rowId, deleted: true, times: timesOf(id), ...mark };
 		// A row that is as it was is not sent for its times.
 		const same = now?.p
 			? sameContent({ ...now.p, times: null }, { ...payload, times: null })

@@ -9,6 +9,7 @@ import { Locked, openCore } from "./core";
 import { editOf, fieldsNow } from "./edits";
 import { type Held, isApart } from "./held";
 import { KEEP_ROUTE, type KeepInput } from "./keep";
+import { DiscardRefused } from "./mend";
 import { EMPTY_PLAN, fits, planned } from "./plan";
 import { TOO_LARGE } from "./prepare";
 import { BrokenRun, refuse } from "./runner";
@@ -23,7 +24,7 @@ const HEAD_ROOM = planned({ phones: { x: "x".repeat(4096) } }).bytes;
 export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const core = await openCore(host);
 	const { log, held, rows, runner, keys } = core;
-	const { sync, between, takeServers, period } = createSync(core);
+	const { sync, between, takeServers, period, issues, mend } = createSync(core);
 
 	/** A step for a screen. It needs the keys and the rows. */
 	const answer = (work: () => Promise<Outcome>): Promise<Outcome> =>
@@ -35,13 +36,13 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				throw error;
 			});
 
-	/** Makes the database hold the view, or says why it cannot. Changes no store. */
-	async function open(): Promise<Outcome | null> {
+	/** Makes the database hold the view, or says why it cannot. Changes no store. `toRead`: rows that may be incomplete will do. */
+	async function open(toRead = false): Promise<Outcome | null> {
 		keys();
-		if (core.isStale() || (await core.lease.othersWrote())) await core.reload();
-		await core.catchUp();
+		await core.upToDate();
 		const vault = held.feed().vault;
-		if (!core.ready() || vault !== core.idOfHead()) return NOT_READY;
+		const isOpen = core.ready() || (toRead && core.isPartial());
+		if (!isOpen || vault !== core.idOfHead()) return NOT_READY;
 		const stored = core.storedBatch();
 		if (stored && !core.assumed.has(stored.id)) {
 			// The app stopped before it settled this one; the next sync does.
@@ -55,7 +56,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	const read: ProtectedStore["read"] = (call) =>
 		answer(async () => {
-			const closed = await open();
+			const closed = await open(true);
 			if (closed) return closed;
 			const tx = rows.begin();
 			try {
@@ -220,24 +221,28 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	};
 
 	const isHeld = (id: string) =>
-		core.issues().some((issue) => issue.kind === "held" && issue.id === id);
+		issues().some((issue) => issue.kind === "held" && issue.id === id);
+
+	/** Lets go of the problem of a record, as its `discarding` says. */
+	async function discardRecord(id: string): Promise<void> {
+		let refused: Issue["kind"] | undefined;
+		await amend(id, async (record, { kind }) => {
+			const to = mend.discardingOf(id, kind);
+			if (to === "refused") refused = kind;
+			else if (to !== "takes_servers") await mend.letGo(id, record);
+			else {
+				await takeServers();
+				const aside = asideWith(id);
+				if (aside) await log.dropAside(aside.id);
+			}
+			rows.forget();
+		});
+		if (refused) throw new DiscardRefused(refused);
+	}
 
 	const discard: ProtectedStore["discard"] = async (id) => {
 		if (isHeld(id)) return between(() => core.dropPending(id));
-		if (held.problems.has(id))
-			return amend(id, async (record, { kind }) => {
-				if (isApart(record) || kind === "older") {
-					await takeServers();
-					const aside = asideWith(id);
-					if (aside) await log.dropAside(aside.id);
-					return;
-				}
-				// A version nobody could take in is set aside, not asked about again.
-				await held.commit(
-					new Map([[id, { ...record, aside: record.s }]]),
-					new Map([[id, null]]),
-				);
-			});
+		if (held.problems.has(id)) return discardRecord(id);
 		const isAside = log.asides().some((a) => a.id === id);
 		await core.step(() => (isAside ? log.dropAside(id) : log.dropIssue(id)));
 		core.changed();
@@ -252,7 +257,8 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			await core.step(() => log.list(issue));
 			core.changed();
 		},
-		issues: async () => core.issues(),
+		issues: async () => issues(),
+		isPartial: () => core.step(async () => core.isPartial()),
 		retry,
 		discard,
 		notes: log.notes,

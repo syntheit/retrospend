@@ -213,10 +213,11 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.do("expenses.get", {})).toMatchObject({
 			error: { code: "not_ready" },
 		});
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 2, issues: 2 });
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 2, issues: 1 });
 		for (const one of [taxi, tea]) ok(await a.store.write(one));
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0 });
-		await b.sync();
+		// The version it was given is not what its head says of the record.
+		expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
 		expect(await cash(w, b)).toBe("850");
 	});
 

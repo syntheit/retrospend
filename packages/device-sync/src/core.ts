@@ -117,6 +117,13 @@ export async function openCore(host: Host) {
 		return batches.get(String(phones?.[phone()]));
 	}
 
+	/** Whether the held records add up to the newest head, but for ones nobody could open. */
+	function isSound(): boolean {
+		const now = head();
+		if (!now?.p || now.bad || held.feed().head?.version !== now.s) return false;
+		return checksum.counted(now.p, held.records) !== null;
+	}
+
 	/** Reads what another opener added: actions, and other rates. */
 	async function catchUp() {
 		await log.catchUp();
@@ -179,6 +186,12 @@ export async function openCore(host: Host) {
 		},
 		storedBatch,
 		catchUp,
+		/** Reads what another opener stored since. */
+		async upToDate() {
+			if (stale || (await lease.othersWrote())) await reload();
+			await catchUp();
+		},
+		isSound,
 		ensureView,
 		keep,
 		/** What the pending actions came to on the view. */
@@ -187,11 +200,11 @@ export async function openCore(host: Host) {
 		viewRan(n: number) {
 			viewed = Math.max(viewed, n);
 		},
-		issues: (): Issue[] => [
+		issues: (told: (issue: Issue) => Issue): Issue[] => [
 			...(log.vault()?.isOther ? log.pending() : [])
 				.filter(({ action }) => !action.job)
 				.map(({ action }): Issue => ({ id: action.key, kind: "held", action })),
-			...held.problems.values(),
+			...[...held.problems.values()].map(told),
 			...log.issues.values(),
 			...log.asides().map(
 				({ id, at, rows: lost }): Issue => ({
@@ -213,6 +226,9 @@ export async function openCore(host: Host) {
 			!!head()?.p &&
 			rows.hasShared() &&
 			log.rates() !== null,
+		/** The rows can be shown, as possibly incomplete. */
+		isPartial: () =>
+			!!held.feed().partial && rows.hasShared() && log.rates() !== null,
 		added: (
 			plan: Plan,
 			changes: readonly RowChange[],

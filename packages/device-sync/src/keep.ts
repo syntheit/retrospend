@@ -29,9 +29,11 @@ import {
 	type Aside,
 	columnsApart,
 	legAccount,
+	legSnapshot,
 	moneyOf,
 	movingLeg,
 	namedBy,
+	usdText,
 } from "./aside";
 import { follows } from "./derived";
 import { aloneColumns } from "./edits";
@@ -271,20 +273,6 @@ async function moneyAt(tables: Tables, accountId: string) {
 	const snapshots = await tables.all("AssetSnapshot", { accountId });
 	return account && { account, snapshots };
 }
-const legSnapshot = (row: Row): LegSnapshot => ({
-	id: String(row.id),
-	accountId: String(row.accountId),
-	date: new Date(row.date as string),
-	balance: String(row.balance),
-	balanceInUSD: String(row.balanceInUSD),
-	currency: row.currency as string | null,
-	recordedAt: new Date(row.recordedAt as string),
-});
-const usdText = (row: LegSnapshot) => ({
-	balance: dec(row.balance).toFixed(),
-	balanceInUSD: dec(row.balanceInUSD).toFixed(),
-});
-
 /** Moves the balance by the leg of a typed balance, which the trigger leaves to the one who writes it. */
 async function typedLeg(
 	tables: Tables,

@@ -119,6 +119,14 @@ export interface ProtectedStore {
 	/** Always one that starts after the call: a sync already on its way may have read before a write it should show. */
 	sync(): Promise<SyncResult>;
 	issues(): Promise<Issue[]>;
+	/**
+	 * Whether the rows are possibly incomplete: this phone never read a head it
+	 * could check them by, because the vault's is damaged or of a form it does not
+	 * know. `read` then answers over every record that opened, so they can be
+	 * shown and exported, and nothing is written or sent. False for a vault that
+	 * is empty or still on its way, where `read` answers `not_ready`.
+	 */
+	isPartial(): Promise<boolean>;
 	/** Lists an action that was never run as refused, for the person: `retry` runs it, `discard` lets it go. Durable before it answers. */
 	report(action: Action, error: Refusal): Promise<void>;
 	/**
@@ -127,7 +135,7 @@ export interface ProtectedStore {
 	 * is made again on the server's copy. A refusal leaves the issue.
 	 */
 	retry(id: string): Promise<Outcome>;
-	/** Drop a refused action or what was set aside. A record: take the server's copy at the next sync. */
+	/** Drop a refused action or what was set aside. A record: what its `discarding` says, at the next sync; one that is `refused` rejects. */
 	discard(id: string): Promise<void>;
 	/** What the router must still know after a restart. Durable before `set` and `delete` answer. */
 	notes: {
@@ -139,8 +147,16 @@ export interface ProtectedStore {
 	period: {
 		/** Its secret, 32 bytes as base64url, and the highest head this phone confirmed in it, whatever a restore did since. Null before the first pull. */
 		known(): Promise<{ secret: string; head: number } | null>;
-		/** The receipt for turning protection off with the rows of this head, the highest one unless it is named. Null when `known` is. */
+		/**
+		 * The receipt for turning protection off with the rows of this head, the
+		 * highest one unless it is named. It says that these rows are all that any
+		 * phone had confirmed, so it is null unless this phone is in step with that
+		 * head: the records add up to it, nothing waits to be sent or decided, and
+		 * nothing is owed.
+		 */
 		receiptFor(head?: number): Promise<Receipt | null>;
+		/** The ids of the records another phone may have a newer copy of than the vault: given up, or put back from an older one. */
+		owed(): Promise<string[]>;
 		/** Whether one of them says that this phone's period ended, no earlier than this phone last saw it. */
 		fits(receipts: readonly Receipt[]): Promise<boolean>;
 		/**
@@ -164,8 +180,10 @@ export interface ProtectedStore {
  *   It stays pending, and cannot be tried again before the host starts over.
  * - `set_aside`: the server was restored and no longer has these rows, which
  *   this phone does: one choice, to keep or to discard whole.
- * - `unreadable`: made by a newer app or under a key this phone lacks.
- * - `altered`: not what a phone of this account sealed for that place.
+ * - `unreadable`: made by a newer app or under a key this phone lacks; `why`
+ *   says which.
+ * - `altered`: not what a phone of this account sealed for that place. A phone
+ *   with a good copy writes that again by itself, and lists nothing.
  * - `older`: the server went back to an older version than this phone holds.
  * - `forked`: another content under the version this phone holds.
  * - `missing`: this phone holds it and the server no longer does.
@@ -177,6 +195,22 @@ export interface ProtectedStore {
  * `forked` and `missing` are only said of a vault that does not add up, or of
  * a cleared phone: a restored one that does is `set_aside`.
  */
+/** `newer_app`: a phone's own work, or what may be that, in a form this app does not know. `missing_key`: no key for the key id it names. */
+export type UnreadableWhy = "newer_app" | "missing_key";
+
+/**
+ * What `discard` does with a record's issue.
+ * - `takes_servers`: the server's copy counts, and what this phone's has more
+ *   is set aside.
+ * - `puts_back`: this phone's good copy goes over what the server has.
+ * - `gives_up`: neither has a good copy, so the row is lost here. Another phone
+ *   may still have it: the person should open the app there first, and it puts
+ *   the row back whenever it wakes. Until then the account cannot be turned
+ *   off the ordinary way (`period.owed`).
+ * - `refused`: it cannot be discarded; `discard` rejects with DiscardRefused.
+ */
+export type Discarding = "takes_servers" | "puts_back" | "gives_up" | "refused";
+
 export type RecordProblem =
 	| "unreadable"
 	| "altered"
@@ -190,7 +224,16 @@ export type Issue =
 	| { id: string; kind: "overwritten"; action: Action; clashes: Clash[] }
 	| { id: string; kind: "held"; action: Action }
 	| { id: string; kind: "set_aside"; at: string; rows: SetAsideRow[] }
-	| { id: string; kind: RecordProblem; table?: string; rowId?: string };
+	| {
+			id: string;
+			kind: RecordProblem;
+			table?: string;
+			rowId?: string;
+			/** Of an `unreadable` one. */
+			why?: UnreadableWhy;
+			/** Of every kind but `dropped`. */
+			discarding?: Discarding;
+	  };
 
 /** One row the server lost, or lost a change of. */
 export interface SetAsideRow {

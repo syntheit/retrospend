@@ -10,8 +10,8 @@ import type { RecordProblem } from "./types";
 
 /**
  * `whole`: the records add up to the server's head; `wrong`: they do not.
- * `unknown`: its head could not be opened, or the person accepted the vault as
- * it is.
+ * `unknown`: its head could not be opened. Records nobody could open do not make
+ * it wrong when they alone explain the difference (checksum.ts).
  */
 export type Verdict = "whole" | "wrong" | "unknown";
 
@@ -49,11 +49,11 @@ export function createJudge(core: Core) {
 		for (const [id, mine] of Object.entries(batch?.wrote ?? {})) {
 			// Of a first pull it may have come with an earlier page.
 			const now = changed.get(id) ?? held.records.get(id);
-			if (!now?.p || now.bad || now.s !== mine.version) continue;
+			if (!now?.p || now.bad || now.fix || now.s !== mine.version) continue;
 			if (core.print(now.p) === mine.print) continue;
 			const before = held.feed().complete ? held.records.get(id) : undefined;
 			const { v, p: had } = before ?? { v: 0, p: null };
-			changed.set(id, { v, p: had, s: now.s, bad: "altered" });
+			changed.set(id, { v, p: had, s: now.s, bad: "altered", theirs: now.p });
 			replaced.delete(id);
 		}
 	}
@@ -69,9 +69,11 @@ export function createJudge(core: Core) {
 		const id = idOfHead();
 		const head = merged.changed.get(id) ?? held.records.get(id);
 		const { given } = merged;
-		if (!head || given?.version !== head.s || head.aside === head.s)
-			return "unknown";
-		return checksum.fits(given.payload, after(merged)) ? "whole" : "wrong";
+		if (!head || given?.version !== head.s) return "unknown";
+		const { payload } = given;
+		return checksum.counted(payload, new Map(after(merged)))
+			? "whole"
+			: "wrong";
 	}
 
 	/**
@@ -128,17 +130,39 @@ export function createJudge(core: Core) {
 		}
 	}
 
+	/** Bad versions met before, by record. */
+	const met = new Map<string, number>();
+	/**
+	 * Whether the pull has a version nobody can open that was not met before.
+	 * What was damaged on the way is whole at the next look, and nothing may be
+	 * written over it.
+	 */
+	function isFirstSight(merged: Merged): boolean {
+		let isNew = false;
+		// Of a first pull the earlier pages are stored already.
+		const { complete } = held.feed();
+		for (const [id, record] of complete ? merged.changed : after(merged)) {
+			if (!record?.bad || record.theirs || isApart(record)) continue;
+			const was = complete ? held.records.get(id) : undefined;
+			if (met.get(id) === record.s || (was?.bad && was.s === record.s))
+				continue;
+			met.set(id, record.s);
+			isNew = true;
+		}
+		return isNew;
+	}
+
 	/** What to say of each record this pull is about, null taking back what was said. */
 	function findings(merged: Merged, verdict: Verdict) {
 		const found = new Map<string, RecordProblem | null>();
 		const head = idOfHead();
 		for (const id of merged.changed.keys()) found.set(id, null);
 		for (const [id, record] of after(merged)) {
-			const { bad, aside, s } = record;
+			const { bad, fix } = record;
 			if (!bad) continue;
 			// Not said of a head nobody could open: it may explain them.
 			if (isApart(record) && verdict === "unknown") found.delete(id);
-			else found.set(id, aside === s ? null : bad);
+			else found.set(id, fix ? null : bad);
 		}
 		if (verdict === "wrong") found.set(head, found.get(head) ?? "withheld");
 		else if (!found.has(head)) found.set(head, null);
@@ -154,6 +178,8 @@ export function createJudge(core: Core) {
 		accused,
 		isProven,
 		checkFirstLook,
+		isFirstSight,
+		after,
 		findings,
 	};
 }

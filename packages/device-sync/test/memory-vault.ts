@@ -7,6 +7,9 @@
 import type { VaultChangesDto } from "@retrospend/api-contract/vault";
 import type { Backend } from "./backend";
 
+/** Where a sealed record names its key: after the format and the algorithm. */
+export const KEY_AT = 2;
+
 type Stored = VaultChangesDto["records"][number] & { seq: number };
 
 const problem = (status: number, code: string) =>
@@ -58,6 +61,18 @@ export async function memoryBackend(): Promise<Backend> {
 		async restore(records) {
 			epoch++;
 			stored = new Map(records.map((r) => [r.id, { ...r, seq: ++seq }]));
+		},
+		async damage(id, { key, raised } = {}) {
+			const old = stored.get(id) as Stored;
+			const bytes = Buffer.from(old.ciphertext as string, "base64url");
+			const at = key ? KEY_AT : bytes.length - 1;
+			bytes[at] = 255 - (bytes[at] as number);
+			stored.set(id, {
+				...old,
+				version: old.version + (raised ? 1 : 0),
+				ciphertext: bytes.toString("base64url"),
+				seq: ++seq,
+			});
 		},
 		async hold() {
 			cut = seq;

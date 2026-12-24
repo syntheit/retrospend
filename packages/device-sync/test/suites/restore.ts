@@ -735,7 +735,9 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.wipeCache();
 		expect(await a.sync()).toMatchObject({ status: "syncing", issues: 1 });
 		const head = headId(p, w.keys);
-		expect(await a.issues()).toEqual([{ id: head, kind: "older" }]);
+		expect(await a.issues()).toEqual([
+			{ id: head, kind: "older", discarding: "takes_servers" },
+		]);
 		await a.store.discard(head);
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		await make(a, "expenses.create", spend(w, "Tea", "5"));

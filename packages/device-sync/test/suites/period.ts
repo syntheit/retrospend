@@ -80,6 +80,17 @@ export function periodSuite(newWorld: NewWorld) {
 				{ head: 99, tag: early.tag },
 				{ head: 0, tag: "" },
 				{ head: 99, tag: receiptTag(p, new Uint8Array(32), w.userId, 99) },
+				// Turned off without lost records: not a whole one.
+				{
+					head: 99,
+					tag: receiptTag(
+						p,
+						Buffer.from(own?.secret as string, "base64url"),
+						w.userId,
+						99,
+						"turned-off-incomplete",
+					),
+				},
 			];
 			for (let n = 0; n < 2; n++) {
 				expect(await b.sync()).toMatchObject({
@@ -159,9 +170,17 @@ export function periodSuite(newWorld: NewWorld) {
 			Buffer.from(known?.secret as string, "base64url"),
 		);
 		const high = { head: 3, tag: receiptTag(p, secret, userId, 3) };
-		expect(await a.store.period.receiptFor()).toEqual(high);
-		expect((await a.store.period.receiptFor(2))?.head).toBe(2);
-		expect(await a.store.period.fits([low, high])).toBe(true);
+		// Nor has this phone the rows of that head any more: it raises one first.
+		for (const { id } of await a.issues()) await a.store.discard(id);
+		expect(await a.store.period.receiptFor()).toBeNull();
+		expect(await a.store.period.raiseHead()).toBe(true);
+		expect((await a.store.period.receiptFor())?.head).toBe(4);
+		expect(await a.store.period.fits([low, high])).toBe(false);
+		expect(
+			await a.store.period.fits([
+				{ head: 4, tag: receiptTag(p, secret, userId, 4) },
+			]),
+		).toBe(true);
 	});
 
 	it("a head is raised in turn with the syncs around it, never beside one", async () => {

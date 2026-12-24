@@ -10,18 +10,23 @@
 // them, so the rows never show half of an upload. When they do not after a
 // second look at the whole vault, the server is holding something back, and the
 // person is told.
+
+import type { Batch } from "./action-log";
 import { isBack } from "./aside";
 import type { Core } from "./core";
 import { Locked } from "./core";
 import type { Held, Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
+import { createMend } from "./mend";
+import { mendedIn } from "./mended";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
 import { createPeriod, isOtherPeriod, periodIn } from "./period";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
+import type { Payload } from "./records";
 import { createRestore } from "./restore";
 import { LeaseLost } from "./stored-keys";
-import type { Receipt, RecordProblem, SyncResult } from "./types";
+import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
 
 /** Pulls made again, with a wait, before the feed is taken as it is. */
 const MAX_DOUBTS = 4;
@@ -47,6 +52,7 @@ export function createSync(core: Core) {
 	const { prepare } = createPrepare(core);
 	const { adopt, keepLostUnder } = createRestore(core);
 	const period = createPeriod(core);
+	const mend = createMend(core);
 	const judging = createJudge(core);
 	const { isBehind, merge, judge, wentBack, accused, isProven, findings } =
 		judging;
@@ -69,7 +75,26 @@ export function createSync(core: Core) {
 		}
 		const given = held.feed().head;
 		for (const batch of [...log.batches.values()])
-			if (given && given.version > batch.base) await log.forget(batch.id);
+			if (given && given.version > batch.base)
+				await (isUnderLostHead(batch, given.payload)
+					? core.settle(batch)
+					: log.forget(batch.id));
+	}
+
+	/**
+	 * A head written again from an older copy cannot name the uploads of the one
+	 * that was lost. One of them is stored when a row holds what it wrote: an
+	 * upload is stored whole or not at all.
+	 */
+	function isUnderLostHead({ base, wrote }: Batch, head: Payload): boolean {
+		const mended = mendedIn(head);
+		if (!mended || base + 1 <= mended.from || base + 1 >= mended.at)
+			return false;
+		return Object.entries(wrote).some(([id, { version, print }]) => {
+			const now = held.records.get(id);
+			const isIt = id !== idOfHead() && now?.p && now.v === version;
+			return isIt && core.print(now.p as Payload) === print;
+		});
 	}
 
 	/** Stores a merged pull; answers how many rows have content this phone did not write. */
@@ -78,6 +103,8 @@ export function createSync(core: Core) {
 		{ cursor }: Pulled,
 		complete: boolean,
 		verdict: Verdict,
+		/** The pull is over: this is not one of its first pages. */
+		isEnd: boolean,
 	): Promise<number> {
 		const id = idOfHead();
 		const { changed, given } = merged;
@@ -89,14 +116,21 @@ export function createSync(core: Core) {
 			([record, kind]) => (held.problems.get(record)?.kind ?? null) !== kind,
 		);
 		const feed = held.feed();
+		const { bad, p } = (changed.get(id) ?? held.records.get(id)) || {};
+		const partial = isEnd && !complete && !!bad && !p;
 		const isNews = changed.size + said.length > 0 || feed.cursor !== cursor;
-		if (isNews || feed.complete !== complete)
+		const isOther = feed.complete !== complete || !!feed.partial !== partial;
+		if (isNews || isOther)
 			await held.commit(changed, new Map(said), {
 				vault: id,
 				cursor,
 				complete,
 				...(given ? { head: given } : {}),
+				...(partial && { partial }),
 			});
+		// Rows of the pages before were stored and never put in the database.
+		if (isOther) rows.forget();
+		if (partial) core.changed();
 		if (!complete) return fresh.length;
 		await noteHead();
 		const wrote = core.storedBatch()?.wrote ?? {};
@@ -135,8 +169,8 @@ export function createSync(core: Core) {
 		for (const id of rows.refused) {
 			const record = held.records.get(id);
 			if (!record || record.bad) continue;
-			bad.set(id, { ...record, bad: "unreadable" });
-			found.set(id, record.aside === record.s ? null : "unreadable");
+			bad.set(id, { ...record, bad: "unreadable", why: "newer_app" });
+			found.set(id, "unreadable");
 		}
 		if (bad.size > 0) await held.commit(bad, found);
 	}
@@ -224,15 +258,25 @@ export function createSync(core: Core) {
 			doubts.behind = true;
 			return null;
 		}
+		// Before two looks agree, nothing is written over it.
+		if (judging.isFirstSight(merged)) return again(true);
 		const verdict = judge(merged);
 		if (verdict === "wrong" && !accused() && !isProven(pages, merged))
 			return again(true);
 		const { restored } = doubts;
 		if (verdict !== "whole") await (restored && keepLostUnder(merged));
 		else if (restored || wentBack(merged)) await adopt(merged, { restored });
+		await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
+		if (verdict === "whole" && merged.given)
+			mend.putBack(
+				merged,
+				new Map(judging.after(merged)),
+				merged.given.payload,
+			);
+		mend.mendMoney(merged);
 		// A first pull that met no head it adds up to may hold half an upload.
 		const isWhole = held.feed().complete || verdict !== "unknown";
-		count(await takeIn(merged, pages, isWhole, verdict));
+		count(await takeIn(merged, pages, isWhole, verdict, true));
 		doubts.restored = false;
 		doubts.behind = !core.ready();
 		if (doubts.behind) return null;
@@ -269,7 +313,7 @@ export function createSync(core: Core) {
 			const store = (page: Pulled) =>
 				hold(async () => {
 					const merged = merge(page, false);
-					count(await takeIn(merged, page, false, "unknown"));
+					count(await takeIn(merged, page, false, "unknown", false));
 				});
 			const pages = await pullPages(host, from, complete ? undefined : store);
 			doubts.fromStart = false;
@@ -290,6 +334,14 @@ export function createSync(core: Core) {
 		if (ratesWait && log.pending().length === 0) await pullPlain();
 		return doubts.behind ? "syncing" : "ok";
 	}
+
+	/** Everything listed, with what a discard of it does. */
+	const issues = (): Issue[] =>
+		core.issues((issue) => {
+			const { why } = held.records.get(issue.id) ?? {};
+			const discarding = mend.discardingOf(issue.id, issue.kind);
+			return { ...issue, ...(why && { why }), discarding } as Issue;
+		});
 
 	/** What a sync that stopped came to. */
 	async function stopped(error: unknown): Promise<SyncResult["status"]> {
@@ -315,7 +367,7 @@ export function createSync(core: Core) {
 		const result = (status: SyncResult["status"]): SyncResult => ({
 			pulled,
 			sent: core.sent() - before,
-			issues: core.issues().length,
+			issues: issues().length,
 			status,
 			...(status === "syncing" && log.vault()?.isOther
 				? { otherPeriod: true }
@@ -390,6 +442,8 @@ export function createSync(core: Core) {
 			return next;
 		},
 		between,
+		issues,
+		mend,
 		/** At the person's word: the server's copies hold, and what they lack is set aside. */
 		async takeServers(): Promise<void> {
 			const changed: Merged["changed"] = new Map();
@@ -406,7 +460,15 @@ export function createSync(core: Core) {
 		period: {
 			known: () => core.step(async () => period.known()),
 			receiptFor: (head?: number) =>
-				core.step(async () => period.receiptFor(head)),
+				core.step(async () => {
+					await core.upToDate();
+					return period.receiptFor(head);
+				}),
+			owed: () =>
+				core.step(async () => {
+					await core.upToDate();
+					return period.owed();
+				}),
 			fits: (receipts: readonly Receipt[]) =>
 				core.step(async () => period.fits(receipts)),
 			async startOver(receipts: readonly Receipt[]): Promise<boolean> {

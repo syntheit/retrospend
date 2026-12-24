@@ -13,6 +13,7 @@ import {
 } from "@retrospend/crypto";
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
+import { gapIn } from "./mended";
 import type { Payload } from "./records";
 import type { Receipt } from "./types";
 
@@ -33,7 +34,7 @@ export const isOtherPeriod = (
 };
 
 export function createPeriod(core: Core) {
-	const { p, log, held, rows, keys, idOfHead } = core;
+	const { p, log, held, rows, keys, checksum, idOfHead } = core;
 
 	function known(): { secret: string; head: number } | null {
 		const vault = log.vault();
@@ -59,13 +60,30 @@ export function createPeriod(core: Core) {
 		);
 	}
 
+	const owed = () =>
+		[...held.records].flatMap(([id, { p }]) => (gapIn(p) ? [id] : []));
+
+	/** Whether the held rows are all there is to this head, and nothing is left to send or decide. */
+	function isInStep(version: number): boolean {
+		const head = core.head();
+		if (!head?.p || head.s !== version || log.vault()?.isOther) return false;
+		const isOpen = [...held.records.values()].some((r) => r.bad || r.fix);
+		const isWaiting =
+			log.pending().length + log.batches.size + log.asides().length > 0;
+		if (isOpen || isWaiting || owed().length > 0) return false;
+		return checksum.fits(head.p, held.records);
+	}
+
 	return {
 		known,
 		fits,
+		owed,
 		receiptFor(given?: number): Receipt | null {
 			const own = known();
 			const head = given ?? own?.head;
-			return own && head ? { head, tag: tagAt(own.secret, head) } : null;
+			return own && head && isInStep(head)
+				? { head, tag: tagAt(own.secret, head) }
+				: null;
 		},
 		/** Leaves the period for whatever vault the server has. The actions stay pending. */
 		async leave(): Promise<void> {

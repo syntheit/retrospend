@@ -8,6 +8,7 @@ import type { Batch, Entry, Settled } from "./action-log";
 import type { Core } from "./core";
 import { writable } from "./held";
 import { isKeep } from "./keep";
+import { mendedPayload } from "./mend";
 import { newPeriod, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { type Payload, sealWrite } from "./records";
@@ -35,11 +36,15 @@ export function createPrepare(core: Core) {
 		writes: Iterable<{ id: string; baseVersion: number }>,
 	): Payload {
 		const head = core.head();
-		// A head the person set aside is written over: what is held counts then.
-		const last = head && !head.bad && head.aside !== head.s ? head.p : null;
+		// A damaged head is written over from this phone's copy. When that is not of
+		// the same version, nobody can say what it counted: what is held does then.
+		const last = head && (!head.bad || head.v === head.s) ? head.p : null;
+		const mended = head?.fix && mendedPayload(head).mended;
+		const mark: Payload = mended ? { mended } : {};
 		const phones = head?.p?.phones as Payload | undefined;
 		return {
 			...head?.p,
+			...mark,
 			period: periodIn(head?.p) ?? log.vault()?.period ?? newPeriod(p),
 			phones: { ...phones, [log.phone()]: batch },
 			sum: checksum.after(last, held.records, writes),
@@ -121,20 +126,47 @@ export function createPrepare(core: Core) {
 		await core.settle(batch);
 	}
 
+	/** The records to be written again, as many as fit. The head goes first, by itself: it says what the others add up to. */
+	function mends(): Plan["writes"] {
+		const at = idOfHead();
+		let writes: Plan["writes"] = new Map();
+		if (core.head()?.fix) return writes;
+		const room = sealedSize(headPayload(core.newName(), []));
+		for (const [id, record] of held.records) {
+			if (!record.fix || id === at) continue;
+			const next = new Map(writes).set(id, planned(mendedPayload(record)));
+			if (writes.size > 0 && !fits({ ...EMPTY_PLAN, writes: next }, room))
+				break;
+			writes = next;
+		}
+		return writes;
+	}
+
 	/**
 	 * The next upload, in the journal before it leaves, or null when there is
 	 * nothing to send. `raise`: a head is wanted even when nothing goes with it.
 	 */
 	async function prepare(raise: boolean): Promise<Upload | null> {
 		await core.catchUp();
-		if (log.pending().length === 0 && !raise) return null;
+		const isMending = [...held.records.values()].some((r) => r.fix);
+		if (log.pending().length === 0 && !raise && !isMending) return null;
 		if (!writable(core.head())) return null;
-		const { plan, settles } = await gather();
+		// A record is written again only in a vault that adds up without it.
+		if (isMending && !core.head()?.fix && !core.isSound()) return null;
+		// Alone, so what the actions do then goes on top of what every phone has.
+		const { plan, settles } = isMending
+			? { plan: { ...EMPTY_PLAN, writes: mends() }, settles: [] }
+			: await gather();
 		const undo = [...plan.undo];
 		// While an earlier upload may be stored, "nothing to send" and "refused"
 		// are only true of the rows without it. The head goes alone then: the
 		// server takes it only when that upload never came.
-		if (plan.writes.size === 0 && log.batches.size === 0 && !raise) {
+		if (
+			!isMending &&
+			plan.writes.size === 0 &&
+			log.batches.size === 0 &&
+			!raise
+		) {
 			await settleHere(settles, undo);
 			return null;
 		}
