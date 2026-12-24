@@ -8,7 +8,7 @@ import {
 	accountHost,
 	type Drive,
 	durablePart,
-	type Marker,
+	markerOf,
 	type SwitchParts,
 	serverClock,
 	startDrive,
@@ -25,6 +25,7 @@ import {
 	openProtectedStore,
 	type ProtectedStore,
 } from "@retrospend/device-sync";
+import { countUnsent, dropActions } from "@retrospend/device-sync/action-log";
 import * as Crypto from "expo-crypto";
 import { getCalendars } from "expo-localization";
 import { withTimeout } from "@/auth/sign-in-secret";
@@ -35,10 +36,12 @@ import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
 import { createSqliteStore } from "@/data/sqlite-store";
 import { ValueDamaged } from "@/data/store";
+import { apns } from "@/push/apns";
 import { openCacheDb } from "./cache-db";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
 import { clearPlainCopies } from "./plain-copies";
+import { raiseReminders } from "./reminders";
 
 export interface OpenedAccount {
 	baseUrl: string;
@@ -109,7 +112,6 @@ const CLOCK = "clock";
 export async function openAccount(
 	account: OpenedAccount,
 	changed: () => void,
-	after: (store: ProtectedStore) => Promise<void>,
 ): Promise<OpenStore> {
 	const { baseUrl, userId } = account;
 	// The old engine's file goes first: this store keeps its cache in its place.
@@ -139,7 +141,7 @@ export async function openAccount(
 			async after() {
 				const last = serverClock.last(baseUrl);
 				if (last) await actions.set(CLOCK, JSON.stringify(last));
-				await after(store);
+				await raiseReminders(account, store);
 			},
 		});
 		return {
@@ -167,27 +169,14 @@ export async function openAccount(
 	}
 }
 
-/** Removes the account's cache file and its key. */
-export const wipeCache = ({
-	baseUrl,
-	userId,
-}: Pick<OpenedAccount, "baseUrl" | "userId">): Promise<void> =>
-	wipeScope(appOpenDeps(warn), idOf({ baseUrl, userId }));
+/** Protection was turned off: the actions, the marks and the cache file go, and the server reminds again. */
+export async function forgetAccount(account: OpenedAccount): Promise<void> {
+	await dropActions(actionsOf(account), { all: true });
+	await wipeScope(appOpenDeps(warn), idOf(account));
+	await apns.schedule([]).catch(() => undefined);
+}
 
 // ── Turning on and off ────────────────────────────────────────────────────
-
-const MARKER = "switch";
-
-export const markerOf = (actions: DurableStore): SwitchParts["marker"] => ({
-	async get() {
-		const value = await actions.get(MARKER);
-		return value ? (JSON.parse(value) as Marker) : null;
-	},
-	set: (marker) =>
-		marker
-			? actions.set(MARKER, JSON.stringify(marker))
-			: actions.delete(MARKER),
-});
 
 type Asked = Pick<SwitchParts, "authKey" | "unsent" | "onProgress" | "signal">;
 
@@ -225,7 +214,10 @@ export const switchOff = (
 	asked: Asked,
 ) =>
 	turnOff({
-		...partsOf(account, host, actions, asked),
+		...partsOf(account, host, actions, {
+			...asked,
+			unsent: async () => (await asked.unsent()) + (await countUnsent(actions)),
+		}),
 		store,
 		confirmed: () => confirmedIn(host, cache),
 	});

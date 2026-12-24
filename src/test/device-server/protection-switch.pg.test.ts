@@ -15,8 +15,8 @@ import {
 	fullAccount,
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
+import type { Marker } from "../../../packages/device-account/src/durable-part";
 import {
-	type Marker,
 	type SwitchParts,
 	turnOff,
 	turnOn,
@@ -185,7 +185,6 @@ describe("turning on", () => {
 		console.log("turn-on, already uploaded:", Date.now() - from, "ms");
 		expect(w.net.sent).not.toContain("POST /api/v1/vault/writes");
 		expect(await stateOf(w.userId)).toBe("ON");
-		expect(w.marker()).toBeNull();
 		expect([...new Set(w.steps.map((s) => s.step))]).toEqual([
 			"checking",
 			"reading",
@@ -215,7 +214,6 @@ describe("turning on", () => {
 			},
 		});
 		const result = await w.on({ host });
-		console.log("P37", JSON.stringify(result).slice(0, 300));
 		expect(result).toMatchObject({ ok: false, reason: "figures_differ" });
 		const named = (result as { detail: string }).detail.split(" ");
 		expect(new Set(named)).toEqual(asked);
@@ -261,6 +259,8 @@ describe("turning on", () => {
 		expect(edits).toBe(3);
 		expect(await stateOf(w.userId)).toBe("OFF");
 		edits = 98;
+		// Each commit proves the password, and the server takes five in a while.
+		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
 		expect(await w.on()).toEqual({ ok: true });
 	}, 300_000);
 
@@ -289,7 +289,6 @@ describe("turning on", () => {
 		w.net.sent.length = 0;
 		expect(await w.on()).toEqual({ ok: true });
 		expect(w.net.sent).toEqual(["GET /api/v1/me"]);
-		expect(w.marker()).toBeNull();
 	}, 240_000);
 
 	it("refuses with unsent changes, without keys, and says what else stands in the way", async () => {

@@ -14,3 +14,25 @@ export function durablePart(
 			(await store.keys(prefix + under)).map((key) => key.slice(prefix.length)),
 	};
 }
+
+/** What survives a restart of a switch: which flow was under way, and its commit's key once that may have been sent. */
+export interface Marker {
+	flow: "on" | "off";
+	sent?: string;
+}
+export interface MarkerStore {
+	get(): Promise<Marker | null>;
+	set(marker: Marker | null): Promise<void>;
+}
+
+const MARKER = "switch";
+
+/** `part`: the account's (durablePart). */
+export const markerOf = (part: DurableStore): MarkerStore => ({
+	async get() {
+		const value = await part.get(MARKER);
+		return value ? (JSON.parse(value) as Marker) : null;
+	},
+	set: (marker) =>
+		marker ? part.set(MARKER, JSON.stringify(marker)) : part.delete(MARKER),
+});

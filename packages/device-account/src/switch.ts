@@ -24,15 +24,10 @@ import {
 	UploadError,
 	uploadAll,
 } from "@retrospend/device-sync";
+import type { Marker, MarkerStore } from "./durable-part";
 import type { AccountHost, Timed } from "./host";
 import { personalReads, type Read } from "./reads";
 import type { Progress, TurnOnStep, TurnResult } from "./turn";
-
-/** What survives a restart: which flow was under way, and its commit's key once that may have been sent. */
-export interface Marker {
-	flow: "on" | "off";
-	sent?: string;
-}
 
 export interface SwitchParts {
 	api: RetrospendClient;
@@ -44,10 +39,7 @@ export interface SwitchParts {
 	authKey: string | null;
 	/** Writes only this phone has. */
 	unsent(): Promise<number>;
-	marker: {
-		get(): Promise<Marker | null>;
-		set(marker: Marker | null): Promise<void>;
-	};
+	marker: MarkerStore;
 	newKey(): string;
 	onProgress(progress: Progress): void;
 	signal: AbortSignal;
@@ -202,8 +194,9 @@ async function stateOnServer({ api, timed }: SwitchParts): Promise<unknown> {
 }
 
 /**
- * Runs a flow. The marker outlives it only while its commit may have happened
- * unseen: the next run asks the server about that first.
+ * Runs a flow. The marker stays when its commit happened, for the caller to
+ * clear once the phone has followed, and when it may have happened unseen: the
+ * next run asks the server about that first.
  */
 async function run(
 	parts: SwitchParts,
@@ -217,10 +210,7 @@ async function run(
 		if (before?.flow === flow && before.sent) {
 			const now = await stateOnServer(parts);
 			if (now === null) return new Stop("offline").result;
-			if (now === goal) {
-				await marker.set(null);
-				return { ok: true };
-			}
+			if (now === goal) return { ok: true };
 		}
 		await marker.set({ flow });
 		if (!(await work()) && (await stateOnServer(parts)) !== goal)
@@ -236,7 +226,6 @@ async function run(
 			);
 		return result;
 	}
-	await marker.set(null);
 	return { ok: true };
 }
 

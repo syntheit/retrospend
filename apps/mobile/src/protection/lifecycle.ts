@@ -8,21 +8,21 @@
 // An account without protection loads only this file: everything behind it is
 // in open-account.ts, which is read when there is a store to open.
 import type { RetrospendClient } from "@retrospend/api-client";
+import { durablePart, markerOf } from "@retrospend/device-account/durable-part";
 import type { Outcome, ProtectedStore } from "@retrospend/device-sync/types";
 import { registerLiveEngine } from "@/data/engine-db/sweep";
 import type { Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
+import { createSqliteStore } from "@/data/sqlite-store";
 import { transportFor } from "@/data/transport";
 import { flushEntries } from "@/features/entry/queue";
 import { invalidateReads } from "@/features/read/readLedger";
 import { exportFile } from "@/features/settings/security/exportFiles";
-import { apns } from "@/push/apns";
 import { idOf, keySlot } from "./key-holder";
 import type { ProtectionLifecycle, TurnResult } from "./lifecycle-context";
 import { localStore } from "./local-store";
 import type * as OpenAccount from "./open-account";
 import { clearPlainCopies, forgetCleared } from "./plain-copies";
-import { raiseReminders } from "./reminders";
 import { serial } from "./serial";
 import { protectionState } from "./state";
 
@@ -70,6 +70,8 @@ export function createLifecycle() {
 	const broken = new Set<string>();
 
 	const scopeOf = (a: Account) => accountScope(a.baseUrl, a.userId);
+	const marked = (a: Account) =>
+		markerOf(durablePart(createSqliteStore(), scopeOf(a)));
 
 	/** Whether the account's store can be open now: protected, with keys on this phone. */
 	function canOpen(account: Account): boolean {
@@ -94,9 +96,7 @@ export function createLifecycle() {
 
 	async function openNow(account: Account): Promise<void> {
 		const scope = scopeOf(account);
-		const opened = await heavy().openAccount(account, tell, (store) =>
-			raiseReminders(account, store),
-		);
+		const opened = await heavy().openAccount(account, tell);
 		session = {
 			account,
 			scope,
@@ -248,7 +248,6 @@ export function createLifecycle() {
 
 	const turnOn: ProtectionLifecycle["turnOn"] = (onProgress, signal) =>
 		alone(async (account) => {
-			const scope = scopeOf(account);
 			const result = await heavy().switchOn(account, {
 				authKey: keySlot.takeProof(idOf(account)),
 				unsent: async () => (await account.outbox.all()).length,
@@ -256,53 +255,65 @@ export function createLifecycle() {
 				signal,
 			});
 			if (result.ok) {
-				await protectionState.learn(scope, { protection: "ON" });
-				await clearPlainCopies(scope);
+				await protectionState.learn(scopeOf(account), { protection: "ON" });
+				await finish(account);
 			}
 			return result;
 		});
 
 	const turnOff: ProtectionLifecycle["turnOff"] = (onProgress, signal) =>
 		alone(async (account) => {
-			const scope = scopeOf(account);
+			// Closed for the app: a write made now waits in the outbox, and goes to
+			// the server once it has the rows again.
 			await closeNow();
 			const { openAccount, switchOff } = heavy();
-			const open = await openAccount(account, tell, async () => undefined);
+			const open = await openAccount(account, tell);
 			let result: TurnResult;
 			try {
 				result = await switchOff(account, open, {
 					authKey: keySlot.takeProof(idOf(account)),
-					unsent: async () => {
-						const {
-							countUnsent,
-						} = require("@retrospend/device-sync/action-log");
-						return (
-							(await countUnsent(open.actions)) +
-							(await account.outbox.all()).length
-						);
-					},
+					unsent: async () => (await account.outbox.all()).length,
 					onProgress,
 					signal,
 				});
 			} finally {
 				await open.close();
 			}
-			if (result.ok) await endOnPhone(account, open);
+			if (result.ok) {
+				await protectionState.turnedOff(scopeOf(account));
+				await finish(account);
+				void drain(account);
+			}
 			return result;
 		});
 
-	/** The server has the rows again and no vault: this phone's copy and its marks go. */
-	async function endOnPhone(account: Account, open: OpenAccount.OpenStore) {
+	/**
+	 * What is left to do on the phone once a commit went through; also at the
+	 * next start, when the app stopped right after it.
+	 */
+	async function finish(account: Account): Promise<void> {
 		const scope = scopeOf(account);
-		const { dropActions } = require("@retrospend/device-sync/action-log");
-		await dropActions(open.actions, { all: true });
-		await heavy().wipeCache(account);
-		await forgetCleared(scope);
-		// The server reminds again.
-		await apns.schedule([]).catch(() => undefined);
-		await protectionState.turnedOff(scope);
-		invalidateReads();
-		void drain(account);
+		if (protectionState.peek(scope) === "protected") {
+			await clearPlainCopies(scope);
+			await marked(account).set(null);
+		} else {
+			// The server has the rows again and no vault: this phone's copy goes.
+			await heavy().forgetAccount(account);
+			await forgetCleared(scope);
+			invalidateReads();
+		}
+	}
+
+	/** The flow that was under way when the app stopped, unless it went through. */
+	async function resumable(): Promise<null | "on" | "off"> {
+		const account = [...holders.values()].at(-1);
+		if (!account || switching) return null;
+		const flow = (await marked(account).get())?.flow ?? null;
+		const now = protectionState.peek(scopeOf(account));
+		if (flow === null || flow !== (now === "protected" ? "on" : "off"))
+			return flow;
+		await finish(account);
+		return null;
 	}
 
 	const answered = (outcome: Outcome): TurnResult =>
@@ -312,19 +323,7 @@ export function createLifecycle() {
 	const lifecycle: ProtectionLifecycle = {
 		turnOn,
 		turnOff,
-		async resumable() {
-			const account = [...holders.values()].at(-1);
-			if (!account) return null;
-			const { actionsOf, markerOf } = heavy();
-			const marker = markerOf(actionsOf(account));
-			const flow = (await marker.get())?.flow ?? null;
-			const isOn =
-				protectionState.peek(scopeOf(account)) === "protected" ? "on" : "off";
-			if (flow === null || flow !== isOn) return flow;
-			// It went through before the app stopped.
-			await marker.set(null);
-			return null;
-		},
+		resumable,
 		async exportData() {
 			const outcome = await theStore()?.read({
 				route: ["device", "export"],
