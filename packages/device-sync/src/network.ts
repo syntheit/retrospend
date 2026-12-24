@@ -22,11 +22,13 @@ export class VaultFailure extends Error {
 		this.code = code;
 		this.retryAfter = data?.retryAfter;
 	}
-	/** The rows moved on, or this account sent too much at once: the same work can be tried again. */
+	/** The rows moved on. */
+	get conflict() {
+		return this.status === 409 && this.code === "conflict";
+	}
+	/** A conflict, or too much sent at once: the same work can be tried again. */
 	get passing() {
-		return (
-			(this.status === 409 && this.code === "conflict") || this.status === 429
-		);
+		return this.conflict || this.status === 429;
 	}
 	get startOver() {
 		return this.status === 410;

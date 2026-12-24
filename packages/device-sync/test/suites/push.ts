@@ -4,6 +4,7 @@
  */
 import type { VaultWritesDto } from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
+import { pullPages } from "../../src/pull";
 import { recordId } from "../../src/records";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
 
@@ -247,6 +248,45 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(tries).toBe(8);
 		a.faults.writes = undefined;
 		expect(await a.sync()).toMatchObject({ sent: 1 });
+	});
+
+	it("a version the server lied about does not block the phone for good", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const { wires: old } = await pullPages(w, undefined);
+		ok(await a.store.write(spend(w, "Taxi", "100")));
+		await a.sync();
+		a.faults.changes = async (q) => ({
+			...(await w.vault.changes(q)),
+			records: old,
+		});
+		await a.sync();
+		a.faults.changes = undefined;
+		ok(await a.store.write(spend(w, "Tea", "50")));
+		expect(await a.sync()).toMatchObject({ status: "offline", sent: 0 });
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
+		expect(await cash(w, await w.fresh())).toBe("850");
+	});
+
+	it("a sync the disk stopped midway leaves no stale rows on the screen", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		ok(await a.store.write(spend(w, "Taxi", "100")));
+		a.faults.writes = async (batch) => {
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		a.faults.writes = undefined;
+		await b.sync();
+		ok(await b.store.write(spend(w, "Tea", "50")));
+		await b.sync();
+		a.faults.fullDisk = true;
+		await expect(a.sync()).rejects.toThrow("disk full");
+		a.faults.fullDisk = false;
+		expect(await cash(w, a)).toBe("850");
+		expect(await a.sync()).toMatchObject({ status: "ok" });
+		expect(await cash(w, a)).toBe("850");
 	});
 
 	it("an action is never split across uploads, and one too large for an upload is refused with a clear code", async () => {
