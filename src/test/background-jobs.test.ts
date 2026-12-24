@@ -5,6 +5,10 @@
  * state, or as exempt with the reason. That a guard is asked does not prove
  * what it stops: the P22 tests next to each guarded job do.
  *
+ * One job touches sealed records: after a database restore, sync/restore.ts
+ * restamps their versions so phones pull them again. It cannot open them and
+ * changes nothing in them.
+ *
  * What counts as a job: a timer or a queued tick, work scheduled for after a
  * response or left running behind one (`void`, a chain ending in `then`,
  * `catch` or `finally`, an async function called in place), everything the
