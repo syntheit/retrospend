@@ -1,5 +1,7 @@
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { tellsProtected } from "~/server/services/events/feed";
+import { isProtectedNow } from "~/server/services/protection/now";
 import { getAppSettings } from "~/server/services/settings";
 import { capHostOf, runWithLimits } from "~/server/services/webhooks/pool";
 import type { Resolver } from "~/server/services/webhooks/ssrf";
@@ -203,6 +205,9 @@ async function attempt(
 		return failWithout(delivery, lease, "expired");
 	if (device.transport === "UNIFIEDPUSH" && (await circuitOpen(device.id, now)))
 		return failWithout(delivery, lease, "device_unreachable");
+	// Queued before the account turned protection on, and it may carry an amount.
+	if (!tellsProtected(data.type) && (await isProtectedNow(device.userId)))
+		return failWithout(delivery, lease, "protected_account");
 	const message = await buildPushMessage(
 		data,
 		device.user.language,

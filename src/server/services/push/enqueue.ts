@@ -1,3 +1,5 @@
+import { tellsProtected } from "~/server/services/events/feed";
+import { unprotectedAmong } from "~/server/services/protection/unprotected";
 import type { Prisma, PushDevice } from "~prisma";
 import { enabledTransports, type PushConfig } from "./config";
 import { PUSH_KINDS } from "./kinds";
@@ -7,11 +9,12 @@ import type { PushData } from "./message";
  * Turns "this person should hear about this" into one delivery per device.
  * Shared by the outbox fan-out and the recurring reminders. It applies, in
  * order:
- * 1. the person's preferences: a type whose push switch is off does not push
+ * 1. protection: a personal type never goes to a protected account;
+ * 2. the person's preferences: a type whose push switch is off does not push
  *    (a type with no stored row pushes);
- * 2. a cap on how many different pushes one person gets per hour, so a bulk
+ * 3. a cap on how many different pushes one person gets per hour, so a bulk
  *    write or a loop cannot flood a phone;
- * 3. the devices: only transports that have a sender, only active users and
+ * 4. the devices: only transports that have a sender, only active users and
  *    credentials that have not lapsed, and for an address registered by two
  *    accounts (one phone, two sign-ins) only the account that used it last.
  * A delivery is unique per device and dedupe key, so running the same
@@ -31,8 +34,28 @@ export type PushDraft = {
 
 type Writer = Pick<
 	Prisma.TransactionClient,
-	"notificationPreference" | "pushDevice" | "pushDelivery" | "$queryRaw"
+	| "user"
+	| "notificationPreference"
+	| "pushDevice"
+	| "pushDelivery"
+	| "$queryRaw"
 >;
+
+/** Read in the writing transaction, so it holds for the rows it writes. */
+async function withoutProtectedPersonal(
+	tx: Writer,
+	drafts: PushDraft[],
+): Promise<PushDraft[]> {
+	const personal = drafts.filter((d) => !tellsProtected(d.data.type));
+	if (personal.length === 0) return drafts;
+	const open = await unprotectedAmong(
+		tx,
+		personal.map((d) => d.userId),
+	);
+	return drafts.filter(
+		(d) => tellsProtected(d.data.type) || open.has(d.userId),
+	);
+}
 
 async function withoutMutedTypes(
 	tx: Writer,
@@ -154,7 +177,9 @@ export async function enqueuePushes(
 ): Promise<number> {
 	const transports = enabledTransports(config);
 	if (drafts.length === 0 || transports.length === 0) return 0;
-	const wanted = await withoutMutedTypes(tx, drafts);
+	const permitted = await withoutProtectedPersonal(tx, drafts);
+	if (permitted.length === 0) return 0;
+	const wanted = await withoutMutedTypes(tx, permitted);
 	const allowed = await withinRateLimit(
 		tx,
 		wanted,

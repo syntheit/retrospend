@@ -38,6 +38,11 @@ const SHARED_RESOURCES: ReadonlySet<string> = new Set([
 	"payment",
 ]);
 
+/** Whether an event of `type` is about a thing people share. */
+export function isSharedEventType(type: string): boolean {
+	return SHARED_RESOURCES.has(type.split(".")[0] ?? "");
+}
+
 /** Events about a thing that is gone, whose ids name the people to tell. */
 const TELL_TYPES: ReadonlySet<string> = new Set(["shared_expense.deleted"]);
 
@@ -108,7 +113,7 @@ export async function copyToOtherParties(
 		if (
 			event.sourceEventId ||
 			!entityId ||
-			!SHARED_RESOURCES.has(resource) ||
+			!isSharedEventType(event.type) ||
 			(event.actorUserId !== null && event.actorUserId !== event.userId)
 		)
 			continue;
