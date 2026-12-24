@@ -1,0 +1,68 @@
+import { contract } from "@retrospend/api-contract";
+import { listContractRoutes } from "@retrospend/api-contract/common";
+import { placeOf } from "@retrospend/api-contract/protection-places";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { expect, it } from "vitest";
+import { NOT_COMPARED, personalReads } from "./reads";
+
+const NOW = Date.parse("2026-01-15T02:00:00.000Z");
+const row = (table: string, columns: object) =>
+	({
+		table,
+		row: { id: `${table}-1`, updatedAt: "2026", ...columns },
+	}) as never;
+const rows: WireRecord[] = [
+	row("Expense", { title: "Lunch", date: "2026-01-02", currency: "ARS" }),
+	row("AssetAccount", { type: "LIABILITY_LOAN" }),
+	row("Envelope", { kind: "MONTHLY" }),
+	row("BudgetDraft", { kind: "PLAN" }),
+	row("Category", { kind: "EXPENSE" }),
+	row("RecurringTemplate", { direction: "OUT" }),
+];
+
+it("asks every personal GET route of the contract, or says why not", () => {
+	const personal = listContractRoutes(contract)
+		.filter((r) => r.method === "GET" && placeOf(r) === "phone")
+		.map((r) => r.key.join("."));
+	const asked = personalReads(rows, NOW, "UTC").map((r) => r.route);
+	expect(personal.length).toBeGreaterThan(50);
+	expect([...new Set([...asked, ...Object.keys(NOT_COMPARED)])].sort()).toEqual(
+		personal.sort(),
+	);
+	for (const route of Object.keys(NOT_COMPARED))
+		expect(asked).not.toContain(route);
+});
+
+it("takes the newest rows and one of each kind, and the months across a new year in the person's zone", () => {
+	const many = Array.from({ length: 9 }, (_, i) =>
+		row("Expense", {
+			id: `e${i}`,
+			title: "x",
+			date: `2026-01-0${i + 1}`,
+			currency: i === 0 ? "USD" : "ARS",
+		}),
+	);
+	const reads = personalReads(many, NOW, "UTC");
+	const of = (route: string) =>
+		reads.filter((r) => r.route === route).map((r) => r.input);
+	expect(of("expenses.get")).toEqual([
+		{ id: "e8" },
+		{ id: "e7" },
+		{ id: "e6" },
+		{ id: "e0" },
+	]);
+	expect(of("budget.month")).toEqual([
+		{ month: 202601 },
+		{ month: 202512 },
+		{ month: 202511 },
+		{ month: 202510 },
+	]);
+	expect(of("figures.insightsCashflow")).toEqual([
+		{ from: "2025-10-01", to: "2026-01-15" },
+	]);
+	expect(
+		personalReads(many, NOW, "America/Argentina/Buenos_Aires").find(
+			(r) => r.route === "figures.insightsMonths",
+		)?.input,
+	).toEqual({ to: "2026-01-14" });
+});

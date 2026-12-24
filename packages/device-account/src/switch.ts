@@ -210,8 +210,11 @@ async function askPhone(
 		? { value: outcome.value }
 		: { refused: outcome.error.code };
 }
-const printOf = (answer: Answer) =>
-	canonicalJson(JSON.parse(JSON.stringify(answer)));
+function printOf(answer: Answer, { leaveOut = [] }: Read): string {
+	const plain = JSON.parse(JSON.stringify(answer));
+	for (const field of leaveOut) delete plain.value?.[field];
+	return canonicalJson(plain);
+}
 
 /** A table or column of a newer server: this app would leave it behind. */
 function requireKnown({ table, row }: { table: string; row: object }) {
@@ -245,8 +248,8 @@ async function differing(
 		const wrong: Read[] = [];
 		for (const [i, read] of some.entries()) {
 			report(parts, "verifying", at(i), reads.length);
-			const theirs = await askServer(parts, read);
-			if (printOf(theirs) !== printOf(await askPhone(store, read)))
+			const theirs = printOf(await askServer(parts, read), read);
+			if (theirs !== printOf(await askPhone(store, read), read))
 				wrong.push(read);
 		}
 		return wrong;

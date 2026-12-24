@@ -5,7 +5,12 @@
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { dayKey } from "@retrospend/domain/time-zone";
 
-export type Read = { route: string; input?: unknown };
+export interface Read {
+	route: string;
+	input?: unknown;
+	/** Fields of the answer that are no figure, with the reason beside the read. */
+	leaveOut?: readonly string[];
+}
 
 /** Personal GET routes that are not compared, and why. */
 export const NOT_COMPARED: Readonly<Record<string, string>> = {
@@ -174,6 +179,8 @@ export function personalReads(
 		{
 			route: "figures.read",
 			input: { ids: "spent,owed.owedToYou,owed.youOwe,netWorth" },
+			// Where the server's change log stood, for the copy the old engine keeps.
+			leaveOut: ["basis"],
 		},
 		{ route: "figures.insightsMonths", input: { to: today } },
 		{ route: "figures.insightsCashflow", input: { from, to: today } },
