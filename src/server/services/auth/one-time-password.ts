@@ -34,14 +34,8 @@ export async function setOneTimePassword(input: {
 			? oldCredential(password)
 			: serverMadeCredential(password)),
 		by: { kind: "script" },
+		auditReason: "owner_script",
 		whenNoCredential: "not_found",
-	});
-	await db.eventLog.create({
-		data: {
-			eventType: "PASSWORD_RESET",
-			userId: user.id,
-			metadata: { reason: "owner_script" },
-		},
 	});
 	return password;
 }

@@ -17,8 +17,8 @@
  * and BETTER_AUTH_SECRET.
  *
  * Usage (in the app container):
- *   pnpm exec tsx scripts/one-time-password.ts <email>
- *   pnpm exec tsx scripts/one-time-password.ts <email> --old
+ *   node_modules/.bin/tsx scripts/one-time-password.ts <email>
+ *   node_modules/.bin/tsx scripts/one-time-password.ts <email> --old
  */
 import { db } from "../src/server/db";
 import { setOneTimePassword } from "../src/server/services/auth/one-time-password";
@@ -31,7 +31,7 @@ async function main() {
 	const [email] = rest;
 	if (!email || rest.length !== 1 || email.startsWith("--")) {
 		console.error(
-			"Usage: pnpm exec tsx scripts/one-time-password.ts <email> [--old]",
+			"Usage: node_modules/.bin/tsx scripts/one-time-password.ts <email> [--old]",
 		);
 		process.exitCode = 2;
 		return;

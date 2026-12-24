@@ -101,7 +101,7 @@ Each step has a check. Do them in this order, on the day you turn the flag on.
 5. **Baseline.** Run `scripts/verify-sealing.ts` and save the output. It reads only, prints counts and names, and with no epoch it prints the baseline.
 6. **A fresh backup pair.** Use Back up now in the admin backups panel. Copy the new main dump and the new `keystore-<time>.dump` off the backup volume, restore the pair into the scratch database and compare row counts. Set `BACKUP_AGE_RECIPIENT` first if you have not. This pair is your way back.
 
-The scripts run in the app container, for example `docker exec retrospend pnpm exec tsx scripts/scan-control-chars.ts --fail`, and need a `DATABASE_URL` that reads every row (the owner role, or the superuser URL the container has). The backfill also needs `AUTH_SECRET` and the master key in the environment. Prove each command on the scratch copy before you run it on production.
+The scripts run in the app container, for example `docker exec retrospend node_modules/.bin/tsx scripts/scan-control-chars.ts --fail`, and need a `DATABASE_URL` that reads every row (the owner role, or the superuser URL the container has). The backfill also needs `AUTH_SECRET` and the master key in the environment. Prove each command on the scratch copy before you run it on production.
 
 Then:
 

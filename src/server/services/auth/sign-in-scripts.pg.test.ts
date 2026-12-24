@@ -98,6 +98,29 @@ describe("scripts/one-time-password.ts", () => {
 		60_000,
 	);
 
+	it("changes nothing when the audit row cannot be written, as it says", async () => {
+		const a = await account();
+		await sessionFor(a.id);
+		const row = await stored(a.id);
+		await adminDb.$executeRawUnsafe(
+			`CREATE FUNCTION refuse_audit_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no audit'; END $$`,
+		);
+		await adminDb.$executeRawUnsafe(
+			`CREATE TRIGGER refuse_audit_test BEFORE INSERT ON "event_log" FOR EACH ROW WHEN (NEW."userId" = '${a.id}') EXECUTE FUNCTION refuse_audit_test()`,
+		);
+		try {
+			const out = run(script, a.email);
+			expect(out.status, out.text).toBe(1);
+			expect(out.text).toContain("Nothing changed");
+		} finally {
+			await adminDb.$executeRawUnsafe(
+				`DROP FUNCTION refuse_audit_test() CASCADE`,
+			);
+		}
+		expect(await stored(a.id)).toBe(row);
+		expect(await adminDb.session.count({ where: { userId: a.id } })).toBe(1);
+	}, 60_000);
+
 	it("refuses an account with keys or with protection on, and changes nothing", async () => {
 		const keyed = await account();
 		await adminDb.protectionKeySet.create({

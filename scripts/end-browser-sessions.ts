@@ -8,8 +8,8 @@
  * and BETTER_AUTH_SECRET.
  *
  * Usage (in the app container):
- *   pnpm exec tsx scripts/end-browser-sessions.ts          # dry run, counts
- *   pnpm exec tsx scripts/end-browser-sessions.ts --apply  # sign out
+ *   node_modules/.bin/tsx scripts/end-browser-sessions.ts          # dry run, counts
+ *   node_modules/.bin/tsx scripts/end-browser-sessions.ts --apply  # sign out
  */
 import { db } from "../src/server/db";
 import { endBrowserSessions } from "../src/server/services/protection-keys/password-writes";
