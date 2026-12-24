@@ -1021,6 +1021,63 @@ describe("moving from the files of earlier builds", () => {
 		expect(await again?.durable.keys("outbox:")).toEqual([]);
 	});
 
+	describe("an old file that cannot be emptied while one account waits for its key", () => {
+		/** Ana and Bo are here, Bo's key reads as nothing, and an old build left a change of each. */
+		async function waiting() {
+			const phone = await twoAccounts();
+			const key = keyItem(phone, OTHER) ?? "";
+			phone.secrets.values.delete(accountKeyName(OTHER));
+			seedPlain(dir, {
+				"app:first-run": "x",
+				"cache:https://s:me": JSON.stringify({ schema: 1, data: { id: "u1" } }),
+				[`outbox:${SCOPE}:0000000001:anas`]: "1",
+				[`outbox:${OTHER}:0000000001:bos`]: "1",
+			});
+			const { deleteFile } = phone.deps;
+			const stuck = patched(phone, PLAIN_FILE, (driver) => ({
+				exec: (sql) => {
+					if (sql.startsWith("DELETE")) throw new Error("in use");
+					driver.exec(sql);
+				},
+				runMany: () => {
+					throw new Error("in use");
+				},
+			}));
+			stuck.deps.deleteFile = (name) => name !== PLAIN_FILE && deleteFile(name);
+			const mine = await start(stuck).accountStore(SCOPE);
+			const taken = (await mine?.durable.keys("outbox:")) ?? [];
+			expect(taken).toHaveLength(2);
+			return { phone, stuck, key, mine, taken };
+		}
+
+		it("what was discarded or who signed in since is not undone, and the waiting account gets its rows once its key is back", async () => {
+			const { phone, stuck, key, mine, taken } = await waiting();
+			await mine?.durable.commit(taken.map((k) => [k, null]));
+			await start(stuck).setSignedIn({ ...WHO, token: "tag" });
+			for (const _start of [1, 2]) {
+				const again = await start(stuck).accountStore(SCOPE);
+				expect(await again?.durable.keys("outbox:")).toEqual([]);
+			}
+			expect((await start(stuck).signedInAs())?.token).toBe("tag");
+			phone.secrets.values.set(accountKeyName(OTHER), key);
+			const theirs = await start(stuck).accountStore(OTHER);
+			const keys = (await theirs?.durable.keys("outbox:")) ?? [];
+			expect(keys).toEqual([THEIRS, `outbox:${OTHER}:0000000002:bos`]);
+			// From here nobody waits: what Bo discards stays gone too.
+			await theirs?.durable.commit(keys.map((k) => [k, null]));
+			const later = await start(stuck).accountStore(OTHER);
+			expect(await later?.durable.keys("outbox:")).toEqual([]);
+		});
+
+		it("a waiting account that the person signs out of does not come back", async () => {
+			const { stuck } = await waiting();
+			await start(stuck)
+				.destroyAccount(OTHER)
+				.catch(() => undefined);
+			expect(await start(stuck).accountStore(OTHER)).toBeNull();
+		});
+	});
+
 	describe("the old build is used again", () => {
 		const PROFILE = {
 			"app:first-run": "x",

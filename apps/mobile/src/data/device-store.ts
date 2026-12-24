@@ -64,7 +64,7 @@ export const accountFile = (
 ) => `retrospend-${idOf(scope)}-${tagOf(key)}-${kind}.db`;
 const FILE = /^retrospend-([0-9a-f]{32})-([0-9a-f]{16})-(queue|cache)\.db$/;
 
-/** What the old file held, once it was taken in and could not be emptied: the same is not taken in twice. */
+/** What the old file held when it was taken in and could not be emptied, and the accounts whose rows still wait in it: of the same text only those are taken in. */
 const TAKEN = "old:taken";
 // A file's user_version once it holds all it was made with: the device file
 // from the end of the first move, an account's queue from the end of its making.
@@ -251,17 +251,25 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			])[0]?.value;
 		const first = version(db) !== FILLED && !remade;
 		const old = readOld(deps, FIRST_RUN_KEY, () => host.report("key"));
-		const news = old && row(TAKEN) !== sha256Hex(old.text()) ? old : null;
-		const waiting = new Set<string>();
-		for (const account of news?.accounts ?? []) {
-			const { scope, durable, cache, keys } = account;
+		const mark = old && row(TAKEN);
+		const taken = mark
+			? (JSON.parse(mark) as { text: string; waiting: string[] })
+			: null;
+		const same = old && taken?.text === sha256Hex(old.text());
+		const news = same ? null : old;
+		const due = (old?.accounts ?? []).filter(
+			({ scope }) => !same || taken?.waiting.includes(scope),
+		);
+		const waiting: OldAccount[] = [];
+		for (const account of due) {
+			const { scope, durable, cache } = account;
 			const item = await secrets.get(accountKeyName(scope));
-			if (remade && hasLeft(item)) continue;
+			if ((remade || same) && hasLeft(item)) continue;
 			const queues = first ? [] : queuesOf(scope);
 			if (isKey(item) && queues.includes(accountFile(scope, item, "queue")))
 				joinAccount(scope, item, account);
 			else if (!isKey(item) && !hasLeft(item) && queues.length > 0)
-				for (const key of keys) waiting.add(key);
+				waiting.push(account);
 			else await makeAccount(scope, durable, cache);
 		}
 		db.transaction(() => {
@@ -275,11 +283,13 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		});
 		if (!old) return;
 		try {
-			dropOld(deps, waiting);
+			dropOld(deps, new Set(waiting.flatMap(({ keys }) => keys)));
 		} catch (error) {
 			log("the old store was not emptied", failureKind(error));
 			// Only now: the text is long.
-			if (waiting.size === 0) fill(db, [[TAKEN, sha256Hex(old.text())]]);
+			const text = sha256Hex(old.text());
+			const scopes = waiting.map(({ scope }) => scope);
+			fill(db, [[TAKEN, JSON.stringify({ text, waiting: scopes })]]);
 		}
 	}
 
@@ -290,6 +300,7 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		{ durable, cache }: { durable: readonly Row[]; cache: readonly Row[] },
 	): void {
 		const changes = mergeQueue(
+			scope,
 			readRows(() => openQueue(scope, key)),
 			durable,
 		);

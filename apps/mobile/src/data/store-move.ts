@@ -1,6 +1,7 @@
 import { isDamage } from "./engine-db/driver";
 import { closeQuietly, type OpenDeps } from "./engine-db/open";
 import { type Row, readRows } from "./kv-file";
+import { discardedKey, queueKeys } from "./outbox-keys";
 import { accountScope } from "./scope";
 
 // The one plain file earlier builds kept, for every account on the phone
@@ -162,59 +163,57 @@ export function dropOld(deps: MoveDeps, keep: ReadonlySet<string>): void {
 	if (left === 0) deps.deleteFile(PLAIN_FILE);
 }
 
-/** `list`, the place in line and the id of a row of the queue. */
-const PLACE = /^((?:discarded:)?(outbox|acked):.+?:)(\d{10}):(.+)$/;
-const COUNT = /^outboxSeq:/;
-
 /**
  * What to write so that a queue takes an older build's rows in: each entry goes
  * behind the ones that wait, in the order it had. An entry both hold is there
  * once, as the older build left it; one that either has sent is not sent again.
  */
 export function mergeQueue(
+	scope: string,
 	mine: readonly Row[],
 	old: readonly Row[],
 ): [key: string, value: string | null][] {
-	const places = new Map<string, string>();
+	const keys = queueKeys(scope);
 	const values = new Map(mine);
-	let base = 0;
-	for (const [key, value] of mine) {
-		const [, from, list, seq, id] = PLACE.exec(key) ?? [];
-		if (from)
-			places.set(
-				from.startsWith("discarded:") ? `gone:${id}` : `${list}:${id}`,
-				key,
-			);
-		base = Math.max(base, Number(seq ?? (COUNT.test(key) ? value : 0)) || 0);
+	const waiting = new Map<string, string>();
+	const sent = new Map<string, string>();
+	const gone = new Set<string>();
+	let base = Number(values.get(keys.count)) || 0;
+	for (const [key] of mine) {
+		const place = keys.read(key);
+		if (!place) continue;
+		base = Math.max(base, place.seq || 0);
+		if (place.discarded) gone.add(place.clientId);
+		else (place.list === "acked" ? sent : waiting).set(place.clientId, key);
 	}
 	const changes = new Map<string, string | null>();
 	/** The last place in the old queue that was given one behind these. */
 	let top = 0;
 	for (const [key, value] of old) {
-		const [, from = "", list, seq, id] = PLACE.exec(key) ?? [];
-		if (COUNT.test(key)) continue;
-		if (!list) {
+		if (key === keys.count) continue;
+		const place = keys.read(key);
+		if (!place) {
 			// An undo's generation only ever goes up: its key is never used twice.
 			const higher = Math.max(Number(value), Number(values.get(key) ?? 0));
-			changes.set(key, /^undoGen:/.test(key) ? String(higher || 0) : value);
+			changes.set(key, key.startsWith(keys.undo) ? String(higher || 0) : value);
 			continue;
 		}
-		const waiting = places.get(`outbox:${id}`);
-		const place = () => {
-			top = Math.max(top, Number(seq));
-			return `${String(base + Number(seq)).padStart(10, "0")}:${id}`;
+		const { list, discarded, seq, clientId } = place;
+		const behind = () => {
+			top = Math.max(top, seq);
+			return keys.at(list, base + seq, clientId);
 		};
-		if (from.startsWith("discarded:")) {
-			if (!waiting && !places.has(`gone:${id}`))
-				changes.set(from + place(), value);
+		const here = waiting.get(clientId);
+		if (discarded) {
+			if (!here && !gone.has(clientId))
+				changes.set(discardedKey(behind()), value);
 		} else if (list === "acked") {
-			if (waiting) changes.set(waiting, null);
-			changes.set(places.get(`acked:${id}`) ?? from + place(), value);
-		} else if (waiting) {
-			if (value !== "") changes.set(waiting, value);
-		} else if (!places.has(`acked:${id}`)) changes.set(from + place(), value);
+			if (here) changes.set(here, null);
+			changes.set(sent.get(clientId) ?? behind(), value);
+		} else if (here) {
+			if (value !== "") changes.set(here, value);
+		} else if (!sent.has(clientId)) changes.set(behind(), value);
 	}
-	const count = old.find(([key]) => COUNT.test(key))?.[0];
-	if (count && top > 0) changes.set(count, String(base + top));
+	if (top > 0) changes.set(keys.count, String(base + top));
 	return [...changes];
 }
