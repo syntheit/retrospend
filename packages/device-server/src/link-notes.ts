@@ -205,43 +205,90 @@ function laying({ act, report }: LinkParts, store: NoteStore) {
 	};
 }
 
-export function createLinkNotes(parts: LinkParts) {
-	const { inFlight, now, readLinks } = parts;
-	const store = noteStore(parts);
-	const ask = asking(parts, store);
-	const lay = laying(parts, store);
-
-	/** Categories of expenses whose link waits for its row. */
-	async function waitingLinks(): Promise<Record<string, string | null>> {
+/** The person's links as the rows say them, with the ones that still wait for their row on top. */
+const linksOver =
+	({ readLinks }: LinkParts, store: NoteStore): ReadLinks =>
+	async (input) => {
 		const waiting: Record<string, string | null> = {};
 		for (const [, { state, link }] of await store.all())
 			if (state === "taken" && "expense" in link)
 				waiting[link.expense.id] = link.expense.categoryId;
-		return waiting;
-	}
-	const ownLinks: ReadLinks = async (input) =>
-		readLinks({ ...input, waiting: await waitingLinks() });
-	const categoryNow = async (id: string) =>
-		(await ownLinks({ expenseIds: [id] })).categories[id]?.id ?? null;
+		return readLinks({ ...input, waiting });
+	};
 
-	/** What a write sends and links; null when it leaves no link. */
-	async function draft(
-		route: string,
-		input: Fields,
-		held: Note | undefined,
-		newId: () => string,
-	): Promise<{ sent: Fields; link: SetLinks | null } | null> {
-		if (route === "shared-expenses.undo") {
-			const link = (await store.undoOf(input.token))?.link;
-			return link ? { sent: input, link } : null;
-		}
-		if (!LINK_FIELD[route]) return null;
-		// A row the phone names can be found again whatever became of the answer.
-		const id = text(input.id) ?? text(held?.sent.id) ?? newId();
-		return {
-			sent: { ...withoutLink(route, input), id },
-			link: linkOf(route, input, id),
-		};
+/** What a write sends and links; null when it can leave no link. */
+async function draftOf(
+	store: NoteStore,
+	route: string,
+	input: Fields,
+	held: Note | undefined,
+	newId: () => string,
+): Promise<{ sent: Fields; link: SetLinks | null } | null> {
+	if (route === "shared-expenses.undo") {
+		const link = (await store.undoOf(input.token))?.link;
+		return link ? { sent: input, link } : null;
+	}
+	if (!LINK_FIELD[route]) return null;
+	// A row the phone names can be found again whatever became of the answer.
+	const id = text(input.id) ?? text(held?.sent.id) ?? newId();
+	return {
+		sent: { ...withoutLink(route, input), id },
+		link: linkOf(route, input, id),
+	};
+}
+
+const nothing = async () => undefined;
+const unlinked = (sent: Fields): LinkedWrite => ({
+	sent,
+	prepare: nothing,
+	taken: nothing,
+	refused: nothing,
+	unknown: () => undefined,
+});
+
+/** One write around its note. `held` is what an earlier try under the same key left. */
+function noted(
+	store: NoteStore,
+	inFlight: Set<string>,
+	key: string,
+	note: Note,
+	held: Note | undefined,
+): LinkedWrite {
+	// Its link was laid, or a later write took its place: a retry changes nothing.
+	if (held && held.state !== "sent") return unlinked(note.sent);
+	return {
+		sent: note.sent,
+		async prepare() {
+			inFlight.add(key);
+			await store.put(key, note);
+		},
+		async taken(told) {
+			await take(store, inFlight, key, note, told);
+			inFlight.delete(key);
+		},
+		async refused(status) {
+			inFlight.delete(key);
+			// A 403 comes before the server looks at the key, and a 422 may say it
+			// is another request's: neither says what became of an earlier try.
+			if (held && (status === 403 || status === 422))
+				await store.put(key, held);
+			else await store.drop(key);
+		},
+		unknown: () => void inFlight.delete(key),
+	};
+}
+
+export function createLinkNotes(parts: LinkParts) {
+	const { inFlight, now } = parts;
+	const store = noteStore(parts);
+	const ask = asking(parts, store);
+	const ownLinks = linksOver(parts, store);
+
+	/** The category an expense has now, once it is known what every earlier write of it did. */
+	async function categoryBefore(id: string): Promise<string | null> {
+		await ask(id);
+		const { categories } = await ownLinks({ expenseIds: [id] });
+		return categories[id]?.id ?? null;
 	}
 
 	/** A shared write that gives a row a link, or its undo; null for any other route. */
@@ -252,24 +299,13 @@ export function createLinkNotes(parts: LinkParts) {
 		newId: () => string,
 	): Promise<LinkedWrite | null> {
 		const held = await store.get(key);
-		const made = await draft(route, input, held, newId);
+		const made = await draftOf(store, route, input, held, newId);
 		if (!made) return null;
 		const { sent, link } = made;
-		const nothing = async () => undefined;
-		if (!link)
-			return {
-				sent,
-				prepare: nothing,
-				taken: nothing,
-				refused: nothing,
-				unknown: () => undefined,
-			};
+		if (!link) return unlinked(sent);
 		let before = held?.before;
-		if (!held && route !== "shared-expenses.create" && "expense" in link) {
-			// An earlier write nobody heard about may have changed what is replaced.
-			await ask(link.expense.id);
-			before = await categoryNow(link.expense.id);
-		}
+		if (!held && route !== "shared-expenses.create" && "expense" in link)
+			before = await categoryBefore(link.expense.id);
 		const note: Note = {
 			...(before === undefined ? {} : { before }),
 			route,
@@ -279,34 +315,12 @@ export function createLinkNotes(parts: LinkParts) {
 			first: held?.first ?? now(),
 			last: now(),
 		};
-		const settled = held !== undefined && held.state !== "sent";
-		return {
-			sent,
-			async prepare() {
-				if (settled) return;
-				inFlight.add(key);
-				await store.put(key, note);
-			},
-			async taken(told) {
-				if (!settled) await take(store, inFlight, key, note, told);
-				inFlight.delete(key);
-			},
-			async refused(status) {
-				inFlight.delete(key);
-				if (settled) return;
-				// A 403 comes before the server looks at the key, and a 422 may say it
-				// is another request's: neither says what became of an earlier try.
-				if (held && (status === 403 || status === 422))
-					await store.put(key, held);
-				else await store.drop(key);
-			},
-			unknown: () => void inFlight.delete(key),
-		};
+		return noted(store, inFlight, key, note, held);
 	}
 
 	return {
 		ask,
-		lay,
+		lay: laying(parts, store),
 		writing,
 		ownLinks,
 		prune: store.prune,
