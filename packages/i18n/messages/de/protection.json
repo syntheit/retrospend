@@ -15,7 +15,7 @@
 		"making": "Deine Schlüssel werden erstellt",
 		"what": {
 			"title": "Erweiterten Schutz einschalten",
-			"body": "Deine Budgets, dein Vermögen und deine Ausgaben außerhalb von Projekten werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
+			"body": "Deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
 			"continue": "Weiter",
 			"shared": "Projekte, auch solche nur mit dir, und geteilte Ausgaben bleiben für den Server und die Beteiligten sichtbar.",
 			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
@@ -151,7 +151,7 @@
 	},
 	"turnOff": {
 		"title": "Erweiterten Schutz ausschalten",
-		"readable": "Der Server speichert deine Budgets, dein Vermögen und deine Ausgaben außerhalb von Projekten wieder lesbar.",
+		"readable": "Der Server speichert deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, wieder lesbar.",
 		"keptData": "Deine Daten, Zahlen und geteilten Projekte.",
 		"keptSignIn": "Dein Passwort, dein Wiederherstellungsschlüssel und die Zwei-Faktor-Anmeldung.",
 		"confirm": "Ausschalten",
@@ -182,7 +182,9 @@
 		"figures_differ": "Deine Zahlen stimmten nicht überein.",
 		"no_recovery_key": "Speichere zuerst einen Wiederherstellungsschlüssel.",
 		"app_update": "Aktualisiere Retrospend, um fortzufahren.",
-		"failed": "Konnte nicht abgeschlossen werden."
+		"failed": "Konnte nicht abgeschlossen werden.",
+		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
+		"shared_budget": "Du bist mit jemandem in einem gemeinsamen Budget, also verlasse es oder beende zuerst das Teilen."
 	},
 	"resume": {
 		"on": "Einschalten des erweiterten Schutzes abschließen?",

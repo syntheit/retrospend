@@ -253,7 +253,7 @@ describe("EnableSheet, what changes", () => {
 		expect(s.texts()).toEqual(
 			expect.arrayContaining([
 				"What this changes",
-				"Your budgets, Wealth and expenses outside projects are sealed with a key only your devices hold.",
+				"Your budgets, Wealth and expenses that are not shared or in a project are sealed with a key only your devices hold.",
 				"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
 				"Older server backups keep a copy until they expire, 30 days by default.",
 				"Some features turn off.",

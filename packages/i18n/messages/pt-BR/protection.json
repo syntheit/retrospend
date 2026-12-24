@@ -15,7 +15,7 @@
 		"making": "Criando suas chaves",
 		"what": {
 			"title": "Ativar a proteção avançada",
-			"body": "Seus orçamentos, seu patrimônio e suas despesas fora de projetos são selados com uma chave que só seus dispositivos têm.",
+			"body": "Seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto são selados com uma chave que só seus dispositivos têm.",
 			"continue": "Continuar",
 			"shared": "Projetos, mesmo aqueles em que só você está, e despesas compartilhadas continuam visíveis para o servidor e para as pessoas neles.",
 			"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
@@ -151,7 +151,7 @@
 	},
 	"turnOff": {
 		"title": "Desativar a proteção avançada",
-		"readable": "O servidor volta a guardar de forma legível seus orçamentos, seu patrimônio e suas despesas fora de projetos.",
+		"readable": "O servidor volta a guardar de forma legível seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto.",
 		"keptData": "Seus dados, valores e projetos compartilhados.",
 		"keptSignIn": "Sua senha, sua chave de recuperação e a verificação em duas etapas.",
 		"confirm": "Desativar",
@@ -182,7 +182,9 @@
 		"figures_differ": "Seus valores não bateram.",
 		"no_recovery_key": "Salve uma chave de recuperação primeiro.",
 		"app_update": "Atualize o Retrospend para continuar.",
-		"failed": "Não foi possível concluir."
+		"failed": "Não foi possível concluir.",
+		"password": "Digite sua senha atual para continuar.",
+		"shared_budget": "Você está em um orçamento com outra pessoa, então saia dele ou pare de compartilhá-lo primeiro."
 	},
 	"resume": {
 		"on": "Concluir a ativação da proteção avançada?",

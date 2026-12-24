@@ -15,7 +15,7 @@
 		"making": "Création de tes clés",
 		"what": {
 			"title": "Activer la protection avancée",
-			"body": "Tes budgets, ton patrimoine et tes dépenses hors projets sont scellés par une clé que seuls tes appareils détiennent.",
+			"body": "Tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet sont scellés par une clé que seuls tes appareils détiennent.",
 			"continue": "Continuer",
 			"shared": "Les projets, même ceux où il n'y a que toi, et les dépenses partagées restent visibles pour le serveur et les personnes concernées.",
 			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
@@ -151,7 +151,7 @@
 	},
 	"turnOff": {
 		"title": "Désactiver la protection avancée",
-		"readable": "Le serveur conserve de nouveau tes budgets, ton patrimoine et tes dépenses hors projets sous forme lisible.",
+		"readable": "Le serveur conserve de nouveau sous forme lisible tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet.",
 		"keptData": "Tes données, chiffres et projets partagés.",
 		"keptSignIn": "Ton mot de passe, ta clé de récupération et la double authentification.",
 		"confirm": "Désactiver",
@@ -182,7 +182,9 @@
 		"figures_differ": "Tes chiffres ne correspondaient pas.",
 		"no_recovery_key": "Enregistre d'abord une clé de récupération.",
 		"app_update": "Mets Retrospend à jour pour continuer.",
-		"failed": "Impossible de terminer."
+		"failed": "Impossible de terminer.",
+		"password": "Saisis ton mot de passe actuel pour continuer.",
+		"shared_budget": "Tu es dans un budget avec quelqu'un d'autre, alors quitte-le ou cesse d'abord de le partager."
 	},
 	"resume": {
 		"on": "Terminer l'activation de la protection avancée ?",

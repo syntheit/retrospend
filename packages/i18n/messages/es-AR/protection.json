@@ -15,7 +15,7 @@
 		"making": "Creando tus claves",
 		"what": {
 			"title": "Activar la protección avanzada",
-			"body": "Tus presupuestos, tu patrimonio y tus gastos fuera de proyectos se sellan con una clave que solo tienen tus dispositivos.",
+			"body": "Tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto se sellan con una clave que solo tienen tus dispositivos.",
 			"continue": "Continuar",
 			"shared": "Los proyectos, incluso aquellos en los que solo estás vos, y los gastos compartidos siguen visibles para el servidor y para las personas que participan.",
 			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
@@ -151,7 +151,7 @@
 	},
 	"turnOff": {
 		"title": "Desactivar la protección avanzada",
-		"readable": "El servidor vuelve a guardar de forma legible tus presupuestos, tu patrimonio y tus gastos fuera de proyectos.",
+		"readable": "El servidor vuelve a guardar de forma legible tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto.",
 		"keptData": "Tus datos, cifras y proyectos compartidos.",
 		"keptSignIn": "Tu contraseña, tu clave de recuperación y la verificación en dos pasos.",
 		"confirm": "Desactivar",
@@ -182,7 +182,9 @@
 		"figures_differ": "Tus cifras no coincidieron.",
 		"no_recovery_key": "Primero guardá una clave de recuperación.",
 		"app_update": "Actualizá Retrospend para continuar.",
-		"failed": "No se pudo terminar."
+		"failed": "No se pudo terminar.",
+		"password": "Escribí tu contraseña actual para continuar.",
+		"shared_budget": "Estás en un presupuesto con otra persona, así que primero salí de él o dejá de compartirlo."
 	},
 	"resume": {
 		"on": "¿Terminar de activar la protección avanzada?",

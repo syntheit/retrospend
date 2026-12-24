@@ -15,7 +15,7 @@
 		"making": "Making your keys",
 		"what": {
 			"title": "Turn on Advanced protection",
-			"body": "Your budgets, Wealth and expenses outside projects are sealed with a key only your devices hold.",
+			"body": "Your budgets, Wealth and expenses that are not shared or in a project are sealed with a key only your devices hold.",
 			"continue": "Continue",
 			"shared": "Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
 			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
@@ -151,7 +151,7 @@
 	},
 	"turnOff": {
 		"title": "Turn off Advanced protection",
-		"readable": "Your budgets, Wealth and expenses outside projects are stored readable by the server again.",
+		"readable": "Your budgets, Wealth and expenses that are not shared or in a project are stored readable by the server again.",
 		"keptData": "Your data, figures and shared projects.",
 		"keptSignIn": "Your password, recovery key and two-factor.",
 		"confirm": "Turn off",
@@ -182,7 +182,9 @@
 		"figures_differ": "Your figures did not match.",
 		"no_recovery_key": "Save a recovery key first.",
 		"app_update": "Update Retrospend to continue.",
-		"failed": "Couldn't finish."
+		"failed": "Couldn't finish.",
+		"password": "Enter your current password to continue.",
+		"shared_budget": "You're in a budget with someone else, so leave it or stop sharing it first."
 	},
 	"resume": {
 		"on": "Finish turning on Advanced protection?",
