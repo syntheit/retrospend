@@ -21,12 +21,15 @@ export function createJudge(core: Core) {
 	/**
 	 * Every upload writes the head, so a pull that gives records without it is
 	 * not up to date: the feed holds back what was written since the oldest open
-	 * transaction. Nothing is missing or withheld yet.
+	 * transaction. Nothing is missing or withheld yet. Nor is a first pull whole
+	 * before it met the head: it may hold half an upload.
 	 */
 	function isBehind({ ids, whole }: Pulled): boolean {
-		const isStored =
-			!whole && !held.feed().complete && held.records.has(idOfHead());
-		return (whole || ids.size > 0) && !ids.has(idOfHead()) && !isStored;
+		const head = idOfHead();
+		const { complete } = held.feed();
+		if (ids.has(head) || (!whole && !complete && held.records.has(head)))
+			return false;
+		return whole || ids.size > 0 || !complete;
 	}
 
 	const merge = ({ wires, ids, whole }: Pulled, isLast: boolean): Merged =>

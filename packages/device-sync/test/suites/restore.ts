@@ -654,6 +654,37 @@ export function restoreSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("a first pull that has not met the head is not whole, so half an expense is never offered after a restore", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		const record = recordId(p, w.keys, "Expense", taxi.expense.id);
+		const half = (await w.pulled()).filter((r) => r.id === record);
+		let calls = 0;
+		a.faults.changes = async (q) => {
+			if (++calls === 2) throw new Error("offline");
+			const page = await w.vault.changes(q);
+			// The leg and the head are held back, and nothing else comes.
+			return {
+				...page,
+				records: calls === 1 ? half : [],
+				hasMore: calls === 1,
+			};
+		};
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		expect(await a.sync()).toMatchObject({ status: "syncing", issues: 0 });
+		a.faults.changes = undefined;
+		await w.restore(backup);
+		await a.sync();
+		expect((await a.issues()).map((i) => i.kind)).toEqual(["older"]);
+		await a.store.discard(headId(p, w.keys));
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		await agree(w, {}, a);
+	});
+
 	it("a cleared phone shows no older vault until the person takes it, and then counts from there", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
