@@ -201,7 +201,7 @@ async function commit(
 			}
 			if (code === "conflict") throw new Conflict();
 			if (status !== undefined && status < 500) throw error;
-			if (tries === TRIES) return false;
+			if (tries >= TRIES) return false;
 			await parts.host.sleep(WAIT_MS * tries);
 		}
 	}

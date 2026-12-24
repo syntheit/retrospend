@@ -239,6 +239,17 @@ describe("a commit without an answer", () => {
 		expect(w.keys).toHaveLength(40);
 	});
 
+	it("does not count those against the tries it has for a lost connection", async () => {
+		const w = world();
+		w.server.onCommit = (tries) => {
+			if (tries > 1 && tries < 7) throw refusal(409, "idempotency_in_progress");
+			throw LOST;
+		};
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		// Lost three times, and five answers in between that it still runs.
+		expect(w.keys).toHaveLength(8);
+	});
+
 	/** The commit went out and no answer came, then or to the question after it. */
 	async function lost(happened: boolean) {
 		const w = world();
