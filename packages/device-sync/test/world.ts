@@ -11,6 +11,7 @@ import type { VaultChangesDto } from "@retrospend/api-contract/vault";
 import { rowIdKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import type { PrismaClient } from "~prisma";
+import { wholeRow } from "../../device-server/test/whole-row";
 import {
 	type Action,
 	type FullRow,
@@ -76,11 +77,12 @@ export async function newWorld(backend: Backend) {
 	};
 
 	const shared: FullRow[] = [
-		{
-			table: "User",
+		wholeRow("User", {
 			id: userId,
-			row: { id: userId, name: "A", username: "a", email: "a@x.invalid" },
-		},
+			name: "A",
+			username: "a",
+			email: "a@x.invalid",
+		}),
 	];
 
 	const baseHost = {

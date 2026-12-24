@@ -259,7 +259,7 @@ describe("a run", () => {
 	});
 
 	it("says which route broke inside, and never the error's own words", async () => {
-		const { bundle: device } = loadOnPhone(code);
+		const { bundle: device, context } = loadOnPhone(code);
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		warn.mockClear();
 		const broken = {
@@ -268,7 +268,7 @@ describe("a run", () => {
 				{},
 				{
 					get: () => {
-						throw new Error("Bread, 5 USD");
+						throw vm.runInContext(`new Error("Bread, 5 USD")`, context);
 					},
 				},
 			),

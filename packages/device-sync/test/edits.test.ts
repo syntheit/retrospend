@@ -2,6 +2,7 @@
 import { contract } from "@retrospend/api-contract";
 import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "~prisma";
+import { wholeRow } from "../../device-server/test/whole-row";
 import { EDITS, fieldsNow, rebase } from "../src/edits";
 import { newDeviceDb } from "./fake-db";
 
@@ -250,11 +251,12 @@ it("reads the row in the input's form: the day in the action's zone, a typed rat
 	const db = newDeviceDb();
 	const client = db.client as PrismaClient;
 	db.load([
-		{
-			table: "User",
+		wholeRow("User", {
 			id: "u",
-			row: { id: "u", name: "A", username: "a", email: "a@x.invalid" },
-		},
+			name: "A",
+			username: "a",
+			email: "a@x.invalid",
+		}),
 	]);
 	const row = (id: string, over: object) => ({
 		id,
@@ -274,6 +276,7 @@ it("reads the row in the input's form: the day in the action's zone, a typed rat
 			isAmortizedParent: true,
 			rateType: "custom",
 			homeRate: "1500.5",
+			homeAmount: "450300.05",
 			homeCurrency: "ARS",
 		}),
 	});

@@ -75,7 +75,7 @@ async function createExpense({ db, input, userId, at, id }: Call) {
 				currency: text(input.currency),
 				amount: `-${input.amount}`,
 				date: at,
-				source: "FEE",
+				source: "INCOME",
 				createdAt: at,
 			},
 		});
