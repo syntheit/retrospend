@@ -38,7 +38,7 @@ it("every key the store writes has a mark, and a sign-out leaves only the kept o
 	);
 	expect(await a.actions.keys("")).toEqual(["clock", ...kept].sort());
 	await dropActions(a.actions, { all: true });
-	expect(await a.actions.keys("")).toEqual([]);
+	expect(await a.actions.keys("")).toEqual(["vault"]);
 });
 
 /** Only one of two fits in what the envelope holds. */

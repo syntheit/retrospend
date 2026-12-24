@@ -458,6 +458,12 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 };
 
 export const fakeHandlers: Handlers = {
+	async checkMove({ client }, { row }) {
+		const held = await heldIn(client as PrismaClient, text(row.fromEnvelopeId));
+		return held < Number(row.amount)
+			? { ok: false, error: { code: "not_enough_left", status: 409 } }
+			: { ok: true, value: {} };
+	},
 	async run(db, { route, input, at, seed, userId }): Promise<Outcome> {
 		const handler = ROUTES[route.join(".")];
 		if (!handler) throw new Error(`No route ${route.join(".")}`);

@@ -1,7 +1,10 @@
 /** Protection turned off and on again elsewhere: whose vault this is, and what a receipt allows. */
 import { receiptTag } from "@retrospend/crypto";
 import { expect, it } from "vitest";
-import { recordId } from "../../src/records";
+import { uploadAll } from "../../src";
+import { dropActions } from "../../src/action-log";
+import { newPeriod } from "../../src/period";
+import { headId, recordId } from "../../src/records";
 import type { Receipt } from "../../src/types";
 import { balanceOf, spend, titles } from "../ledger";
 import { type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -225,5 +228,64 @@ export function periodSuite(newWorld: NewWorld) {
 			throw new Error("offline");
 		};
 		expect(await b.store.period.raiseHead()).toBe(false);
+	});
+
+	it("what another opener moved on is known when the host asks", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		const task = await a.second();
+		expect(await task.period.raiseHead()).toBe(true);
+		expect(await a.store.period.fits([receipt])).toBe(false);
+		expect((await a.store.period.known())?.head).toBe(2);
+	});
+
+	it("a vault that is made takes no period from an old one the server gives, except from the host's own run", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const old = await w.pulled();
+		await buy(w, a, "Taxi", "1");
+		await a.sync();
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		const ended = await a.store.period.known();
+		await w.restore(old);
+		await uploadAll(w.baseHost, w.rows);
+		const b = await w.fresh();
+		expect((await b.store.period.known())?.secret).not.toBe(ended?.secret);
+		expect(await b.store.period.fits([receipt])).toBe(false);
+		// A run that was cut off goes on in its own period.
+		const own = newPeriod(p);
+		for (let n = 0; n < 2; n++) {
+			await uploadAll(w.baseHost, w.rows, { period: own });
+			const c = await w.fresh();
+			expect((await c.store.period.known())?.secret).toBe(own);
+		}
+	});
+
+	it("the periods a phone has left are known after protection was turned off on it", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await buy(w, a, "Taxi", "1");
+		await a.sync();
+		const old = await w.pulled();
+		await dropActions(a.actions, { all: true });
+		await a.wipeCache();
+		await w.restore([]);
+		await w.upload();
+		expect(await a.sync()).toMatchObject({ status: "ok" });
+		await a.wipeCache();
+		await dropActions(a.actions, { all: true });
+		await w.restore(old);
+		await a.restart();
+		expect(await a.sync()).toMatchObject({ otherPeriod: true });
+	});
+
+	it("a head that is damaged is not raised, though the sync is well", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await w.backend.damage(headId(p, w.keys));
+		await a.sync();
+		expect(await a.sync()).toMatchObject({ status: "ok" });
+		expect(await a.store.period.raiseHead()).toBe(false);
 	});
 }

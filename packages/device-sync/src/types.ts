@@ -44,6 +44,22 @@ export interface Handlers {
 			timeZone: string;
 		},
 	): Promise<Outcome>;
+	/**
+	 * Whether a budget movement that is kept after a restore may go in now: the
+	 * check of the move itself, over the rows as they are before it. A refusal
+	 * (`not_enough_left`) leaves the choice listed. Without it such a movement is
+	 * not kept.
+	 */
+	checkMove?(
+		db: DeviceDb,
+		call: {
+			/** A BudgetMovement of kind MOVE, COVER or UNASSIGN. */
+			row: FullRow["row"];
+			at: string;
+			userId: string;
+			timeZone: string;
+		},
+	): Promise<Outcome>;
 }
 
 /** Provided by packages/device-db. */

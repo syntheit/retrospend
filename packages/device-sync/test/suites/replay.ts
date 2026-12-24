@@ -405,4 +405,56 @@ export function replaySuite(newWorld: NewWorld) {
 		await agree(w, a, b);
 		expect(await a.issues()).toEqual([]);
 	});
+
+	it("an undo made offline still works when it is sent more than a day later", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = ok<{ expense: { id: string } }>(
+			await a.do("expenses.create", spend(w, "100")),
+		).expense.id;
+		await a.sync();
+		const gone = ok<{ undo: string }>(
+			await a.do("expenses.delete", { params: { id: taxi } }),
+		);
+		await a.sync();
+		ok(await a.do("expenses.undo", { token: gone.undo }));
+		const cash = () => a.read("accounts.balance", { id: w.id.cash });
+		expect(await cash()).toBe("900");
+		w.wait(26 * 3_600_000);
+		await a.restart();
+		expect(await cash()).toBe("900");
+		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
+		await agree(w, a, b);
+		expect(await row(b, taxi)).toBeDefined();
+		// Sent, its copy goes.
+		await a.restart();
+		expect(await a.actions.keys("undo:")).toEqual([]);
+	});
+
+	it("a refused action the person let go of answers its key and does not run again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const action = w.action("budget.move", move(w, "m1", "80"));
+		ok(await a.store.write(action));
+		ok(await b.do("budget.move", move(w, "m2", "80")));
+		await b.sync();
+		await a.sync();
+		const [issue] = await a.issues();
+		expect(issue).toMatchObject({ kind: "refused" });
+		await a.store.discard(action.key);
+		ok(
+			await b.do("budget.move", {
+				id: "m3",
+				fromEnvelopeId: w.id.fun,
+				toEnvelopeId: w.id.food,
+				amount: "80",
+			}),
+		);
+		await b.sync();
+		await a.sync();
+		expect(await a.store.write(action)).toMatchObject({
+			error: { code: "not_enough_left" },
+		});
+		expect(await a.kept()).toEqual([]);
+	});
 }

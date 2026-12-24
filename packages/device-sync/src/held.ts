@@ -111,8 +111,10 @@ const FEED = "feed";
 export interface Feed {
 	/** The head record's id of the vault the records are from: another key set has another one. */
 	vault?: string;
-	/** Where the next pull starts; none starts over. */
+	/** Where the last pull ended, and the next one starts; none before the first. */
 	cursor?: string;
+	/** The next pull goes over the whole vault. The cursor still tells whether the server was restored since. */
+	fromStart?: true;
 	/** Every record was pulled at least once: the rows can be shown. */
 	complete: boolean;
 	/** The whole vault was given, with a head this phone cannot read and has no copy of. */
@@ -193,7 +195,7 @@ export async function openHeld(cache: CacheStore) {
 	const startOver = (
 		changed: ReadonlyMap<string, Held | null> = new Map(),
 		found?: ReadonlyMap<string, RecordProblem | null>,
-	) => commit(changed, found, { ...feed, cursor: undefined });
+	) => commit(changed, found, { ...feed, fromStart: true });
 
 	/** The records are of another key set's vault: nothing of them, or of its marks, counts here. */
 	async function bind(vault: string): Promise<void> {

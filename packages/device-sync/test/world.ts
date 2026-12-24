@@ -215,6 +215,7 @@ export async function newWorld(
 						faults.refuse
 							? { ok: false, error: { code: "moody", status: 409 } }
 							: (faults.run ?? fakeHandlers.run)(db, one),
+					checkMove: fakeHandlers.checkMove,
 				},
 				warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 				vault: {
@@ -409,7 +410,8 @@ export async function newWorld(
 			await uploadAll(baseHost, rows);
 			for (const one of everyPhone) one.unlock();
 		},
-		upload: (from: readonly WireRecord[] = rows) => uploadAll(baseHost, from),
+		upload: (from: readonly WireRecord[] = rows, period?: string) =>
+			uploadAll(baseHost, from, { period }),
 		/** The account protected, and that many phones that have pulled it. */
 		async phones<N extends 1 | 2>(count: N) {
 			await uploadAll(baseHost, rows);

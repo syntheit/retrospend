@@ -80,10 +80,17 @@ export async function confirmedIn(
 	};
 }
 
-/** `rows`: every sealed-class row of the account, from the export route. */
+/**
+ * `rows`: every sealed-class row of the account, from the export route.
+ * `period`: the secret of the host's own run, made with `newPeriod` and kept
+ * before the first call, so that a run that was cut off goes on in it. A period
+ * found in the vault proves nothing: it may be one that ended, whose receipt is
+ * still around.
+ */
 export async function uploadAll(
 	host: Omit<Host, "actions" | "cache">,
 	rows: readonly WireRecord[],
+	{ period: own }: { period?: string } = {},
 ): Promise<Uploaded> {
 	const p = host.crypto;
 	// Asked for at each use, as in the store: a session end zeroes them.
@@ -105,8 +112,7 @@ export async function uploadAll(
 	}
 	const expected = rowsDigest(p, given);
 
-	// A new period, unless an earlier run got as far as the head.
-	const period = newPeriod(p);
+	const period = own ?? newPeriod(p);
 	let have: Map<string, Held> | null = null;
 	await persist(host, async () => {
 		have ??= await vaultNow(host, keys);
@@ -115,9 +121,10 @@ export async function uploadAll(
 		have = null;
 		const last = records.get(head);
 		const checksum = createChecksum(p, keys);
+		const isOwn = !!last && !last.bad && periodIn(last.p) === period;
 		const headPayload = (writes: Plan["writes"]): Payload => ({
-			...last?.p,
-			period: periodIn(last?.p) ?? period,
+			...(isOwn ? last.p : {}),
+			period,
 			phones: {},
 			// The head speaks of older rows until the end, so what is there counts.
 			sum: checksum.after(
@@ -149,7 +156,7 @@ export async function uploadAll(
 		if (plan.writes.size === 0) {
 			if (full)
 				throw new UploadError("row_too_large", "A row is too large to seal");
-			if (last?.p && !last.bad && checksum.fits(last.p, records)) return false;
+			if (isOwn && last.p && checksum.fits(last.p, records)) return false;
 		}
 		const writes = new Map(plan.writes);
 		if (!full) writes.set(head, planned(headPayload(plan.writes)));

@@ -276,8 +276,8 @@ export function createSync(core: Core) {
 			behind: false,
 		};
 		await persist(host, async () => {
-			const { cursor, complete } = held.feed();
-			const from = doubts.fromStart ? undefined : cursor;
+			const { cursor, complete, fromStart } = held.feed();
+			const from = doubts.fromStart || fromStart ? undefined : cursor;
 			const store = (page: Pulled) =>
 				hold(async () => {
 					const merged = merge(page, false);
@@ -285,7 +285,7 @@ export function createSync(core: Core) {
 				});
 			const pages = await pullPages(host, from, complete ? undefined : store);
 			doubts.fromStart = false;
-			await judging.checkFirstLook(pages);
+			await judging.noticeRestore(pages, cursor);
 			const next = await hold(() => turn(pages, doubts, count));
 			if (next === "again") {
 				await host.sleep(waitAfter(doubts.tries));
@@ -426,7 +426,11 @@ export function createSync(core: Core) {
 			rows.forget();
 		},
 		period: {
-			known: () => core.step(async () => period.known()),
+			known: () =>
+				core.step(async () => {
+					await core.upToDate();
+					return period.known();
+				}),
 			receiptFor: (head?: number) =>
 				core.step(async () => {
 					await core.upToDate();
@@ -438,7 +442,10 @@ export function createSync(core: Core) {
 					return period.owed();
 				}),
 			fits: (receipts: readonly Receipt[]) =>
-				core.step(async () => period.fits(receipts)),
+				core.step(async () => {
+					await core.upToDate();
+					return period.fits(receipts);
+				}),
 			async startOver(receipts: readonly Receipt[]): Promise<boolean> {
 				let isDone = false;
 				await between(async () => {

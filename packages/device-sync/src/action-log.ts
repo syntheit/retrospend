@@ -131,19 +131,29 @@ export async function countUnsent(
 /**
  * Removes the actions: the person signed out, or (`all`) turned protection
  * off. `phone` and `vault` outlive a sign-out, as the mark is what tells an
- * older vault; a vault that is made again starts its versions at 1.
+ * older vault. Of `vault` the periods that ended stay for good: a server that
+ * gives one of their vaults again is never taken for a new one.
  */
 export async function dropActions(
-	store: Pick<DurableStore, "keys" | "delete">,
+	store: Pick<DurableStore, "keys" | "delete" | "get" | "set">,
 	{ all }: { all: boolean },
 ): Promise<void> {
+	const at = storedKey("vault");
 	const names = (Object.keys(STORED) as StoredName[]).filter(
 		(name) => STORED[name] !== "kept",
 	);
 	const keys = all
-		? await store.keys("")
+		? (await store.keys("")).filter((key) => key !== at)
 		: (await Promise.all(names.map((name) => keysOf(store, name)))).flat();
 	for (const key of keys) await store.delete(key);
+	const text = all && (await store.get(at));
+	if (!text) return;
+	const { period, left = [] } = JSON.parse(text) as Vault;
+	const ended = period ? [...left, period] : left;
+	const next: Vault = { head: "", mark: 0, highest: 0, left: ended };
+	await (ended.length > 0
+		? store.set(at, JSON.stringify(next))
+		: store.delete(at));
 }
 
 const numbered = (n: number) => String(n).padStart(12, "0");
@@ -173,6 +183,8 @@ export async function openActionLog(
 	let vault: Vault | null = null;
 	/** The rates that hold after the last number read. */
 	let rates: { id: string; rows: FullRow[] } | null = null;
+
+	const pending = () => [...entries.values()].filter((e) => !e.sentAt);
 
 	/** Takes in what a number holds. */
 	function learn(entry: Entry | Gone): void {
@@ -218,8 +230,11 @@ export async function openActionLog(
 			issues.set(id, issue);
 		for (const [id, aside] of await store.all<Aside>("aside"))
 			asides.set(id, aside);
+		// An undo made in time is run again as of then, however long the phone was
+		// offline since, and may need the only copy left.
+		const isNeeded = pending().some((entry) => entry.undoes);
 		for (const [id, row] of await store.all<FullRow["row"]>("undo"))
-			if (Date.parse(String(row.expiresAt)) > at) undo.set(id, row);
+			if (isNeeded || Date.parse(String(row.expiresAt)) > at) undo.set(id, row);
 			else await store.delete("undo", id);
 	}
 
@@ -233,8 +248,6 @@ export async function openActionLog(
 			if ("gone" in entry) await useRates(entry.rates);
 		}
 	}
-
-	const pending = () => [...entries.values()].filter((e) => !e.sentAt);
 
 	/** What a stored batch changes, in memory; answers how many actions it sent. */
 	function apply(batch: Pick<Batch, "settles" | "undo">, at: number): number {
@@ -306,6 +319,8 @@ export async function openActionLog(
 			await catchUp();
 			if (rates && pending().length > 0) return "wait";
 			const id = newName();
+			// Only these: one who slept from here on would find newer ones in use.
+			const old = await keysOf(durable, "rates");
 			await store.add("rates", id, rows);
 			const n = number + 1;
 			const mark: Gone = { n, gone: now(), rates: id };
@@ -316,8 +331,7 @@ export async function openActionLog(
 			}
 			number = n;
 			rates = { id, rows };
-			for (const key of await durable.keys(storedKey("rates", "")))
-				if (key !== storedKey("rates", id)) await durable.delete(key);
+			for (const key of old) await durable.delete(key);
 			return "used";
 		},
 

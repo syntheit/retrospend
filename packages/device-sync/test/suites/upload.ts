@@ -8,7 +8,7 @@ import {
 import { VAULT_MAX_BATCH_BYTES } from "@retrospend/api-contract/vault";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { expect, it } from "vitest";
-import { UploadError } from "../../src";
+import { newPeriod, UploadError } from "../../src";
 import { VaultFailure } from "../../src/network";
 import { recordId } from "../../src/records";
 import { type NewWorld, ok, p, type World } from "../world";
@@ -54,9 +54,11 @@ export function uploadSuite(newWorld: NewWorld) {
 				return {};
 			},
 		};
-		await expect(w.upload(rows)).rejects.toThrow();
-		await expect(w.upload(rows)).rejects.toThrow();
-		const up = await w.upload(rows);
+		// The host keeps the period of its run, so the head too is written once.
+		const period = newPeriod(p);
+		await expect(w.upload(rows, period)).rejects.toThrow();
+		await expect(w.upload(rows, period)).rejects.toThrow();
+		const up = await w.upload(rows, period);
 		// Each row once, and the head at the end.
 		expect(sent).toHaveLength(2);
 		expect(sent.reduce((n, size) => n + size)).toBe(rows.length + 1);
@@ -75,7 +77,7 @@ export function uploadSuite(newWorld: NewWorld) {
 			value: "1000",
 		});
 		// Nothing is left to send.
-		await w.upload(rows);
+		await w.upload(rows, period);
 		expect(sent).toHaveLength(2);
 	}, 60_000);
 
@@ -180,11 +182,13 @@ export function uploadSuite(newWorld: NewWorld) {
 
 	it("a vault has one period from its first fill on, and the next vault another one", async () => {
 		const w = await newWorld();
-		await w.upload();
+		const period = newPeriod(p);
+		expect(Buffer.from(period, "base64url")).toHaveLength(32);
+		await w.upload(w.rows, period);
 		const a = await w.fresh();
 		const first = await a.store.period.known();
-		expect(Buffer.from(first?.secret ?? "", "base64url")).toHaveLength(32);
-		await w.upload(w.rows.slice(1));
+		expect(first?.secret).toBe(period);
+		await w.upload(w.rows.slice(1), period);
 		ok(await a.do("categories.update", { id: w.id.red, name: "Rojo" }));
 		await a.sync();
 		expect(await (await w.fresh()).store.period.known()).toEqual({

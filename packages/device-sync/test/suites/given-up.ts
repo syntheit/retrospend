@@ -704,4 +704,28 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await balanceOf(fresh, w.id.cash)).toBe("1000");
 		}
 	}, 120_000);
+
+	it("an account this phone cannot read is not written over, and once put back its balance is what its legs say", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		ok(
+			await b.do("transfers.create", {
+				from: w.id.cash,
+				to: w.id.bank,
+				amount: "100",
+			}),
+		);
+		await b.sync();
+		await w.backend.damage(cash, { key: true });
+		await a.sync();
+		expect(await balanceOf(a, w.id.cash)).toBe("900");
+		const tea = () => a.do("expenses.create", spend(w, "Tea", "5"));
+		expect(await tea()).toMatchObject({ error: { code: "record_unreadable" } });
+		await a.store.discard(cash);
+		ok(await tea());
+		await a.sync();
+		await agree(w, b, a);
+		expect(await balanceOf(b, w.id.cash)).toBe("895");
+	});
 }

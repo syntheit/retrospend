@@ -5,7 +5,6 @@
 // phones books it once.
 import {
 	recordSpec,
-	SEALED_COLUMNS,
 	SEALED_MODELS,
 } from "@retrospend/api-contract/protection-inventory";
 import {
@@ -49,6 +48,9 @@ export const KEEP_ROUTE: readonly string[] = ["sync", "keep"];
 export const isKeep = (route: readonly string[]) =>
 	route.join(".") === KEEP_ROUTE.join(".");
 export type KeepInput = Pick<Aside, "rows" | "parents">;
+
+/** Movements that may take no more than the envelope they leave holds. */
+const TAKES: readonly string[] = ["MOVE", "COVER", "UNASSIGN"];
 
 class CannotKeep extends Error {
 	constructor(readonly code: string) {
@@ -127,19 +129,37 @@ export async function keepRows(
 	db: DeviceDb,
 	{ rows, parents }: KeepInput,
 	at: string,
+	checkMove: (row: Row) => Promise<Outcome>,
 ): Promise<{ outcome: Outcome; clashes: Clash[] }> {
 	const tables = tablesOf(db);
-	const sorted = [...rows].sort((a, b) => rank(a.table) - rank(b.table));
+	const madeAt = ({ mine, was }: SetAsideRow) =>
+		String((mine ?? was)?.createdAt ?? "");
+	// Movements in the order they were made: one may move what another brought.
+	const sorted = [...rows].sort(
+		(a, b) =>
+			rank(a.table) - rank(b.table) ||
+			(a.table === "BudgetMovement" ? (madeAt(a) < madeAt(b) ? -1 : 1) : 0),
+	);
 	// A recorded balance is written last, from what the account holds by then.
 	const recorded = sorted.filter((r) => r.table === "AssetSnapshot" && r.mine);
 	const having = (change: SetAsideRow["change"]) =>
 		sorted.filter((r) => r.change === change && !recorded.includes(r));
 	try {
+		// Money moved in with no income behind it counted units on the account
+		// itself, and its row does not say how many.
+		const isBlind = ({ table, mine, was }: SetAsideRow) => {
+			const row = mine ?? was;
+			return (
+				table === "WealthTransfer" && row?.countOnly && !row.sourceExpenseId
+			);
+		};
+		if (rows.some((r) => r.change !== "edited" && isBlind(r)))
+			throw new CannotKeep("cannot_keep");
 		for (const row of having("removed").reverse())
 			await takeOut(tables, row, at);
 		const clashes: Clash[] = [];
 		// A row made anew may be what an edited one names now, so it goes first.
-		const put = adder(tables, rows, parents, at);
+		const put = adder(tables, rows, parents, at, checkMove);
 		for (const row of having("added")) await put(row.table, row.mine as Row);
 		for (const row of having("edited"))
 			clashes.push(...(await editAgain(tables, row, put, at)));
@@ -180,6 +200,7 @@ function adder(
 	rows: readonly SetAsideRow[],
 	parents: readonly FullRow[],
 	at: string,
+	checkMove: (row: Row) => Promise<Outcome>,
 ) {
 	const copies = new Map(parents.map((r) => [`${r.table}:${r.id}`, r.row]));
 	for (const { table, rowId, mine, change } of rows) {
@@ -190,7 +211,6 @@ function adder(
 	const under = new Set<string>();
 
 	return async function put(table: Table, given: Row): Promise<void> {
-		if (Object.hasOwn(SEALED_COLUMNS, table)) throw new CannotKeep("not_found");
 		if (await tables.find(table, given)) return;
 		const name = `${table}:${given.id}`;
 		const row = { ...(copies.get(name) ?? given) };
@@ -203,6 +223,10 @@ function adder(
 				later.push(ref.column);
 				row[ref.column] = null;
 			} else if (copy) await put(ref.table as Table, copy);
+		}
+		if (table === "BudgetMovement" && TAKES.includes(String(row.kind))) {
+			const checked = await checkMove(row);
+			if (!checked.ok) throw new CannotKeep(checked.error.code);
 		}
 		await tables.create(table, row);
 		under.delete(name);
@@ -322,12 +346,19 @@ async function moveCounted(
 		if (by.isZero() || !id) continue;
 		const account = await tables.find("AssetAccount", { id });
 		if (!account) continue;
-		const counted = dec(String(account.countedUnits)).plus(by);
-		const countedUnits = cappedCounted(
-			String(account.type),
-			counted.isNegative() ? dec(0) : counted,
-			dec(String(account.balance)),
-		).toFixed();
+		const moved = dec(String(account.countedUnits)).plus(by);
+		const counted = moved.isNegative() ? dec(0) : moved;
+		// Going in, the money comes after its units, with the legs, and the trigger
+		// holds them to the balance then.
+		const held =
+			sign === 1
+				? counted
+				: cappedCounted(
+						String(account.type),
+						counted,
+						dec(String(account.balance)),
+					);
+		const countedUnits = held.toFixed();
 		const next = { ...account, countedUnits };
 		await tables.write("AssetAccount", next, ["countedUnits"], at);
 	}

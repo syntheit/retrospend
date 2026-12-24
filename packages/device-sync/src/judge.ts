@@ -115,19 +115,32 @@ export function createJudge(core: Core) {
 		wrong = { head, cursor };
 		return isSame;
 	}
-	/**
-	 * After a second look: a server restored since the first one can have the
-	 * same head again, and proves nothing. It no longer knows the first one's end.
-	 */
-	async function checkFirstLook({ whole }: Pulled): Promise<void> {
-		const cursor = whole && wrong?.cursor;
-		if (!cursor) return;
+	/** Whether the server still knows this cursor: it was not restored since it gave it. */
+	async function isKnown(cursor: string): Promise<boolean> {
 		try {
 			await fromVault(() => core.host.vault.changes({ cursor, limit: 1 }));
+			return true;
 		} catch (error) {
 			if (!(error instanceof VaultFailure && error.startOver)) throw error;
-			wrong = null;
+			return false;
 		}
+	}
+	/**
+	 * After a look at the whole vault, which asks with no cursor and so is not
+	 * told of a restore. `before`: where the last pull that was taken in ended.
+	 * And a server restored since a first look can have the same head again,
+	 * which proves nothing.
+	 */
+	async function noticeRestore(
+		pages: Pulled,
+		before: string | undefined,
+	): Promise<void> {
+		if (!pages.whole) return;
+		if (before && !pages.restored) {
+			if (await isKnown(before)) return;
+			pages.restored = true;
+		}
+		if (wrong && !(await isKnown(wrong.cursor))) wrong = null;
 	}
 
 	/** Bad versions met before, by record. */
@@ -177,7 +190,7 @@ export function createJudge(core: Core) {
 		wentBack,
 		accused,
 		isProven,
-		checkFirstLook,
+		noticeRestore,
 		isFirstSight,
 		after,
 		findings,

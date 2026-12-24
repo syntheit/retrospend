@@ -1,6 +1,7 @@
 /** What a phone makes of an upload it does not know the outcome of, of a feed that lags, and of an opener that slept. */
 import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
 import { expect, it } from "vitest";
+import { countUnsent } from "../../src/action-log";
 import { LEASE_MS } from "../../src/lease";
 import { headId, recordId } from "../../src/records";
 import { balanceOf, books, spend, titles } from "../ledger";
@@ -500,4 +501,58 @@ export function doubtSuite(newWorld: NewWorld) {
 			error: { code: "undo_not_valid" },
 		});
 	});
+
+	it("an upload is settled by the head the server has now, not by one this phone remembers", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi");
+		losesAnswer(w, a);
+		await a.sync();
+		// The pull that names it is stored, and the app stops before it is settled.
+		const { swap } = a.actions;
+		a.actions.swap = async (key, from, to) => {
+			if (key === "vault") throw new Crash("stopped");
+			return swap(key, from, to);
+		};
+		await a.sync().catch(() => undefined);
+		a.actions.swap = swap;
+		expect(await a.actions.keys("batch:")).toHaveLength(1);
+		// Restored from before it, and holding a record back, so it is not adopted.
+		const lunchId = recordId(p, w.keys, "Expense", w.id.lunch);
+		await w.restore(backup);
+		a.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== lunchId) };
+		};
+		await a.restart();
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(await countUnsent(a.actions)).toBe(1);
+		a.faults.changes = undefined;
+		for (let n = 0; n < 2; n++) {
+			for (const issue of await a.issues()) await a.store.retry(issue.id);
+			await a.sync();
+		}
+		expect(await titles(await w.fresh())).toEqual(["Lunch", "Taxi"]);
+	});
+
+	it("wherever the app dies while it settles an edit that was refused and its undo, nobody is told of an undo that failed", async () => {
+		for (let crashIn = 0; crashIn < 16; crashIn++) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { undo } = ok<{ undo: string }>(
+				await a.do("expenses.update", lunch(w, "Dinner")),
+			);
+			ok(await a.do("expenses.undo", { token: undo }));
+			ok(await b.do("expenses.delete", { params: { id: w.id.lunch } }));
+			await b.sync();
+			a.faults.crashIn = crashIn;
+			await a.sync().catch(() => undefined);
+			a.faults.crashIn = undefined;
+			await a.restart();
+			await a.sync();
+			expect(await a.issues(), String(crashIn)).toEqual([]);
+			expect(await countUnsent(a.actions), String(crashIn)).toBe(0);
+		}
+	}, 120_000);
 }

@@ -512,7 +512,12 @@ export function pushSuite(newWorld: NewWorld) {
 		await dropActions(a.actions, { all: false });
 		expect(await countUnsent(a.actions)).toBe(0);
 		expect(await a.actions.keys("")).toEqual(["lease", "phone", "vault"]);
+		const { period } = JSON.parse((await a.actions.get("vault")) as string);
 		await dropActions(a.actions, { all: true });
-		expect(await a.actions.keys("")).toEqual([]);
+		// Only the periods it has left, so none of them is taken for a new one.
+		expect(await a.actions.keys("")).toEqual(["vault"]);
+		expect(JSON.parse((await a.actions.get("vault")) as string)).toMatchObject({
+			left: [period],
+		});
 	});
 }

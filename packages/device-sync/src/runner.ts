@@ -242,7 +242,11 @@ export function createRunner(
 		const db = rows.db();
 		const tx = rows.begin();
 		const { outcome, clashes } = isKeep(action.route)
-			? await keepRows(db, input as KeepInput, action.at)
+			? await keepRows(db, input as KeepInput, action.at, async (row) => {
+					const { checkMove } = host.handlers;
+					const call = { row, at: action.at, userId: userId(), timeZone: zone };
+					return checkMove?.(db, call) ?? refuse("cannot_keep", 409);
+				})
 			: {
 					outcome: await handle({ ...action, input }, zone, action.key),
 					clashes: fit.clashes,

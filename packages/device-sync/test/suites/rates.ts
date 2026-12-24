@@ -1,5 +1,6 @@
 /** What a pending write was priced with is what it is stored at, whatever becomes of the rates meanwhile. */
 import { expect, it } from "vitest";
+import { LEASE_MS } from "../../src/lease";
 import { spend } from "../ledger";
 import { type NewWorld, ok, type Phone, type World } from "../world";
 
@@ -120,5 +121,38 @@ export function ratesSuite(newWorld: NewWorld) {
 			await syncing;
 			await storedAt(w, id, shown, a, b);
 		}
+	});
+
+	it("an opener that slept before it tidied up leaves the rates another one took", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		w.rate("1100");
+		const { swap } = a.actions;
+		let id = "";
+		let isAsleep = false;
+		const sleep = async () => {
+			if (isAsleep) return;
+			isAsleep = true;
+			w.wait(LEASE_MS * 2);
+			w.rate("1600");
+			const task = await a.second();
+			await task.sync();
+			const action = w.action("test.priced", spend(w, "Taxi", "100"));
+			id = ok<{ expense: { id: string } }>(await task.write(action)).expense.id;
+		};
+		// Right after its new rates took their number.
+		a.actions.swap = async (key, from, to) => {
+			const isDone = await swap(key, from, to);
+			if (key.startsWith("action:") && to?.includes('"rates"')) await sleep();
+			return isDone;
+		};
+		await a.restart();
+		await a.sync();
+		expect(isAsleep).toBe(true);
+		a.actions.swap = swap;
+		w.rate("2500");
+		await a.restart();
+		expect(await a.read("test.rates")).toEqual(["1000", "1100", "1600"]);
+		await storedAt(w, id, "1600", a, b);
 	});
 }

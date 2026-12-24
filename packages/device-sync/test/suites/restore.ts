@@ -874,4 +874,162 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await linked(b)).toBe(null);
 		expect((await b.rows())[link]).toBeUndefined();
 	});
+
+	it("an edit is set aside also when the cursor was thrown away before the restore was noticed", async () => {
+		// By conflicts nothing explains, or by the person who asked to read a record again.
+		for (const how of ["conflicts", "retry"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			ok(await a.do("expenses.update", lunch(w, { title: "Dinner" })));
+			await a.sync();
+			if (how === "conflicts") {
+				ok(await a.do("categories.update", { id: w.id.red, name: "Rojo" }));
+				a.faults.writes = async () => {
+					throw Object.assign(new Error(), { status: 409, code: "conflict" });
+				};
+				expect(await a.sync()).toMatchObject({ status: "syncing" });
+				a.faults.writes = undefined;
+			} else {
+				const head = headId(p, w.keys);
+				await w.backend.damage(recordId(p, w.keys, "Category", w.id.red), {
+					key: true,
+				});
+				await a.sync();
+				const [issue] = await a.issues();
+				expect(issue?.id).not.toBe(head);
+				await a.store.retry(issue?.id as string);
+			}
+			await w.restore(backup);
+			await b.sync();
+			for (const amount of ["20", "30", "40"]) {
+				ok(await b.do("expenses.update", lunch(w, { amount })));
+				await b.sync();
+			}
+			await a.sync();
+			expect(await withTitle(a, "Dinner"), how).toMatchObject({
+				rows: [{ change: "edited", columns: ["title"] }],
+			});
+		}
+	});
+
+	it("a kept transfer into an empty account brings the units the budget counted", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const leg = recordId(p, w.keys, "AccountLeg", "income");
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const rows = await a.rows();
+		await w.put({
+			[leg]: {
+				table: "AccountLeg",
+				row: wholeRow("AccountLeg", {
+					id: "income",
+					userId: w.userId,
+					accountId: w.id.cash,
+					currency: "ARS",
+					amount: "300",
+					countedUnits: "300",
+					source: "INCOME",
+					date: "2026-12-20T00:00:00.000Z",
+				}).row as never,
+			},
+			[cash]: {
+				...rows[cash],
+				row: { ...rows[cash]?.row, balance: "1300", countedUnits: "300" },
+			} as never,
+		});
+		const { id } = await make(a, "accounts.create", {
+			name: "Jar",
+			balance: "0",
+		});
+		await a.sync();
+		const backup = await w.pulled();
+		await make(a, "transfers.create", {
+			from: w.id.cash,
+			to: id,
+			amount: "200",
+			counted: "120",
+		});
+		await a.sync();
+		const before = (await row(a, id))?.countedUnits;
+		expect(before).toBe("120");
+		await w.restore(backup);
+		await a.sync();
+		ok(await a.store.retry((await choices(a))[0]?.id as string));
+		const fresh = await agree(w, { [id]: 0 }, a);
+		expect(await row(fresh, id)).toMatchObject({
+			balance: "200",
+			countedUnits: "120",
+		});
+		expect((await row(fresh, w.id.cash))?.countedUnits).toBe("180");
+	});
+
+	it("P51: a kept budget move is held to what the envelope has now", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const move = (id: string, amount: string) => ({
+			id,
+			fromEnvelopeId: w.id.food,
+			toEnvelopeId: w.id.fun,
+			amount,
+		});
+		ok(await a.do("budget.move", move("m1", "80")));
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		ok(await b.do("budget.move", move("m2", "80")));
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(await a.store.retry(choice?.id as string)).toMatchObject({
+			error: { code: "not_enough_left" },
+		});
+		// Still listed, and possible once the money is back.
+		expect(await choices(a)).toHaveLength(1);
+		ok(
+			await b.do("budget.move", {
+				id: "m3",
+				fromEnvelopeId: w.id.fun,
+				toEnvelopeId: w.id.food,
+				amount: "80",
+			}),
+		);
+		await b.sync();
+		await a.sync();
+		ok(await a.store.retry(choice?.id as string));
+		await agree(w, {}, a, b);
+		expect(await b.read("budget.held", { id: w.id.food })).toBe(20);
+	});
+
+	it("money moved in without an income is not kept: its row does not say how many units it counted", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const id = recordId(p, w.keys, "WealthTransfer", "in");
+		await w.put({
+			[id]: {
+				table: "WealthTransfer",
+				times: { row: "2026-12-24T12:00:00.000Z" },
+				row: wholeRow("WealthTransfer", {
+					id: "in",
+					bookId: w.id.book,
+					assetAccountId: w.id.cash,
+					countOnly: true,
+					direction: "FROM_WEALTH",
+					actorUserId: w.userId,
+					amount: "50",
+				}).row as never,
+			},
+		});
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(choice?.rows[0]?.table).toBe("WealthTransfer");
+		expect(await a.store.retry(choice?.id as string)).toMatchObject({
+			error: { code: "cannot_keep" },
+		});
+		expect(await choices(a)).toHaveLength(1);
+	});
 }
