@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl";
+import { useProtectionIssues } from "@/features/entry/ProtectedIssues";
 import { SyncIssues } from "@/features/entry/SyncIssues";
 import {
 	type ProtectionLifecycle,
@@ -13,6 +14,7 @@ import { Skeleton } from "@/ui/Skeleton";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { Block, GroupNote, SettingsPage } from "../parts";
+import { ElsewhereSheet } from "./ElsewhereSheet";
 import { LockedList } from "./LockedList";
 import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
@@ -20,6 +22,7 @@ import { useDoubt } from "./useDoubt";
 import { useNewKey } from "./useNewKey";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
+import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
 
 /** The phone's sync status, read again whenever the lifecycle says it changed. */
 function useSyncStatus(lifecycle: ProtectionLifecycle) {
@@ -78,6 +81,24 @@ function StateRow({ known }: { known: boolean }) {
 	const t = useTranslations("protection");
 	const { scope } = useProtectionRun();
 	const { doubt, asking } = useDoubt();
+	const elsewhere = useTurnedOffElsewhere() !== null;
+	if (elsewhere)
+		return (
+			<ListRow
+				end={
+					<TextAction
+						label={t("elsewhere.open")}
+						onPress={() => protectionRun.choose(scope, "page")}
+					/>
+				}
+				sub={
+					<Text tone="fg3" variant="meta">
+						{t("elsewhere.row")}
+					</Text>
+				}
+				title={t("row.title")}
+			/>
+		);
 	if (doubt)
 		return (
 			<ListRow
@@ -116,12 +137,30 @@ function StateRow({ known }: { known: boolean }) {
 	);
 }
 
+/** After a sending that left this phone unprotected: what was refused, and where it is. */
+function RefusedAfterSending() {
+	const t = useTranslations("protection.send");
+	const refused = useProtectionIssues().some(
+		(issue) => issue.kind === "refused",
+	);
+	if (!refused) return null;
+	return (
+		<>
+			<Block>
+				<GroupNote>{t("refused")}</GroupNote>
+			</Block>
+			<SyncIssues padded />
+		</>
+	);
+}
+
 /** Advanced protection: its state, what goes with it, and turning it on or off. */
 export function ProtectionScreen() {
 	const t = useTranslations("protection");
 	const lifecycle = useLifecycle();
 	const known = useProtected();
 	const newKey = useNewKey();
+	const { scope } = useProtectionRun();
 	// Without the wiring there is nothing to do here: fails closed.
 	if (!lifecycle) return null;
 	return (
@@ -153,9 +192,15 @@ export function ProtectionScreen() {
 							<LockedList />
 						</Block>
 					</>
+				) : lifecycle.sendOn ? (
+					<RefusedAfterSending />
 				) : null}
 			</SettingsPage>
 			<RunSheet onMakeKey={newKey.open} />
+			<ElsewhereSheet
+				host="page"
+				onConfirm={() => protectionRun.show(scope, "send")}
+			/>
 			{newKey.sheet}
 		</>
 	);

@@ -21,6 +21,8 @@ export function ResumeProtection() {
 			.then((direction) => {
 				if (gone || !direction || protectionRun.get(scope)?.phase === "running")
 					return;
+				// Turned off elsewhere is its own question, and comes first.
+				if (deps.lifecycle.turnedOffElsewhere?.()) return;
 				showAlert(t(direction), undefined, [
 					{ text: t("later"), style: "cancel" },
 					{

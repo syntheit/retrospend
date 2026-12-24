@@ -1,0 +1,95 @@
+import { useEffect } from "react";
+import { View } from "react-native";
+import { useTranslations } from "use-intl";
+import { useSignOut } from "@/features/account/useSignOut";
+import { SheetBody } from "@/features/write/parts";
+import { useTheme } from "@/theme";
+import { Button } from "@/ui/Button";
+import { Sheet } from "@/ui/Sheet";
+import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
+import { Text } from "@/ui/Text";
+import { TextAction } from "@/ui/TextAction";
+import { type ChoiceHost, protectionRun } from "./run";
+import { useProtectionRun } from "./useProtectionRun";
+import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
+
+/** What the server reports and what has not left the phone, said before both the choice and the password. */
+export function ElsewhereWords({ unsent }: { unsent: number }) {
+	const t = useTranslations("protection.elsewhere");
+	const { space } = useTheme();
+	return (
+		<View style={{ gap: space[2] }}>
+			<Text>{t("says")}</Text>
+			<Text>{t("unsent", { count: unsent })}</Text>
+			<Text weight="semibold">{t("warning")}</Text>
+		</View>
+	);
+}
+
+/**
+ * Turned off elsewhere: the person decides. Go on (to the password step, which
+ * starts the run), keep protection on (nothing changes) or sign out.
+ */
+export function ElsewhereSheet({
+	host,
+	onConfirm,
+}: {
+	host: ChoiceHost;
+	/** Shows the password step, once this sheet has left. */
+	onConfirm: () => void;
+}) {
+	const t = useTranslations("protection");
+	const { choice } = useProtectionRun();
+	const unsent = useTurnedOffElsewhere();
+	const signOut = useSignOut();
+	const open = choice === host;
+	// The server says protected again: there is nothing left to decide.
+	useEffect(() => {
+		if (open && unsent === null) protectionRun.closeChoice();
+	}, [open, unsent]);
+	// Left with the page: it does not wait there to show again. Over the tabs it
+	// stays, so a lock in between does not answer it.
+	useEffect(
+		() => () => {
+			if (host === "page") protectionRun.closeChoice();
+		},
+		[host],
+	);
+	if (!open || unsent === null) return null;
+	const goOn = () => {
+		protectionRun.closeChoice();
+		// The next sheet waits for this one to leave.
+		setTimeout(onConfirm, SHEET_LEAVES_MS);
+	};
+	return (
+		<Sheet
+			detents={["large"]}
+			footer={
+				<>
+					<Button
+						label={t("elsewhere.keep")}
+						onPress={protectionRun.closeChoice}
+						variant="outlined"
+					/>
+					<Button
+						label={t("elsewhere.confirm")}
+						onPress={goOn}
+						variant="danger"
+					/>
+				</>
+			}
+			onClose={protectionRun.closeChoice}
+			title={t("row.title")}
+			visible
+		>
+			<SheetBody>
+				<ElsewhereWords unsent={unsent} />
+				<TextAction
+					label={t("elsewhere.signOut")}
+					onPress={() => void signOut()}
+					tone="danger"
+				/>
+			</SheetBody>
+		</Sheet>
+	);
+}

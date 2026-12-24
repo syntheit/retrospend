@@ -12,10 +12,13 @@ import { Sheet } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
 import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
+import { ElsewhereWords } from "./ElsewhereSheet";
 import { StepError } from "./EnableSteps";
 import { RunSteps } from "./RunSteps";
 import { protectionRun, type Reason, type Run, targetOf } from "./run";
+import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
+import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
 
 const line = (label: string) => ({ key: label, label, value: "" });
 
@@ -34,6 +37,7 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	password: "retry",
 	// Trying again helps only once the budget is no longer shared.
 	shared_budget: "close",
+	server_incomplete: "close",
 	failed: "retry",
 };
 
@@ -47,6 +51,12 @@ type Ended = Extract<Run, { phase: "done" }>;
 function actionOf(end: Ended): "retry" | "key" | "close" {
 	if (end.ok) return "close";
 	const { protection, direction, stopped, reason } = end;
+	// Sending goes on after a stop; `changed` means there is nothing left to send.
+	if (direction === "send")
+		return reason === "changed" ||
+			(!stopped && REASON_ACTIONS[reason] === "close")
+			? "close"
+			: "retry";
 	if (protection === "unknown" || protection === targetOf(direction))
 		return "retry";
 	return stopped ? "close" : REASON_ACTIONS[reason];
@@ -96,7 +106,8 @@ function usePasswordCheck() {
 }
 
 /**
- * Turning protection on or off: what will happen and one confirm, the
+ * Turning protection on or off, or sending what was left when it was turned
+ * off elsewhere: what will happen and one confirm, the
  * progress (it cannot be swiped away, only stopped before the switch), then
  * how it ended and what the server says protection is. Turning off ends in a
  * toast with no Undo.
@@ -114,14 +125,28 @@ export function RunSheet({
 	const toast = useToast();
 	const { scope, run, deps } = useProtectionRun();
 	const pw = usePasswordCheck();
-	const offDone = run?.phase === "done" && run.direction === "off" && run.ok;
+	const unsent = useTurnedOffElsewhere();
+	const exporter = useProtectedExport();
+	// These end in a toast; turning on ends on its own screen.
+	const toasted =
+		run?.phase === "done" && run.ok && run.direction !== "on"
+			? run.direction
+			: null;
+	// The server says protected again before anything started.
+	const moot =
+		run?.phase === "confirm" && run.direction === "send" && unsent === null;
 	useEffect(() => protectionRun.leave, []);
 	useEffect(() => {
-		if (!offDone) return;
-		toast.show({ message: t("turnOff.done") });
+		if (moot) protectionRun.close();
+	}, [moot]);
+	useEffect(() => {
+		if (!toasted) return;
+		toast.show({
+			message: toasted === "off" ? t("turnOff.done") : t("send.done"),
+		});
 		protectionRun.close();
-	}, [offDone, t, toast]);
-	if (!run || offDone) return null;
+	}, [toasted, t, toast]);
+	if (!run || toasted || moot) return null;
 
 	const on = run.direction === "on";
 	const close = () => {
@@ -132,11 +157,20 @@ export function RunSheet({
 	/** Why it ended, then what the server said protection is: never a guess. */
 	function endText(end: Ended): string {
 		if (end.ok) return t("turnOn.done");
+		if (end.direction === "send") {
+			if (end.reason === "changed") return t("send.changed");
+			// A refusal that holds says more than the stop does.
+			return end.stopped && end.reason !== "server_incomplete"
+				? t("run.stopped")
+				: t(`reason.${end.reason}`);
+		}
 		const why = end.stopped ? t("run.stopped") : t(`reason.${end.reason}`);
 		return `${why} ${t(`run.${end.protection}`)}`;
 	}
 
 	function title(current: Run) {
+		if (current.direction === "send")
+			return current.phase === "running" ? t("send.running") : t("send.title");
 		if (current.phase === "running")
 			return on ? t("turnOn.running") : t("turnOff.running");
 		return on ? t("turnOn.title") : t("turnOff.title");
@@ -154,7 +188,9 @@ export function RunSheet({
 			current.refused && pw.password === "" ? t("reason.password") : null;
 		return (
 			<View style={{ gap: space[4] }}>
-				{on ? (
+				{current.direction === "send" ? (
+					<ElsewhereWords unsent={unsent ?? 0} />
+				) : on ? (
 					<ChangeList
 						changes={[
 							line(t("turnOn.deleted")),
@@ -193,7 +229,13 @@ export function RunSheet({
 					<Button
 						busy={pw.busy}
 						disabled={pw.busy || pw.password === ""}
-						label={on ? t("turnOn.confirm") : t("turnOff.confirm")}
+						label={
+							current.direction === "send"
+								? t("elsewhere.confirm")
+								: on
+									? t("turnOn.confirm")
+									: t("turnOff.confirm")
+						}
 						onPress={() => {
 							if (deps) void protectionRun.confirm(current, deps, pw.check);
 						}}
@@ -230,13 +272,28 @@ export function RunSheet({
 					variant="filled"
 				/>
 			);
-		return (
+		const done = (
 			<Button
 				label={current.ok ? tc("done") : tc("close")}
 				onPress={close}
 				variant="filled"
 			/>
 		);
+		// Nothing was deleted: a copy can still be made from what the phone holds.
+		if (!current.ok && current.reason === "server_incomplete" && exporter)
+			return (
+				<>
+					<Button
+						busy={exporter.busy}
+						disabled={exporter.busy}
+						label={t("page.export")}
+						onPress={exporter.run}
+						variant="outlined"
+					/>
+					{done}
+				</>
+			);
+		return done;
 	}
 
 	return (

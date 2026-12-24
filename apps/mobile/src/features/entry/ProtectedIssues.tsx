@@ -77,7 +77,11 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 			<View accessible style={{ gap: space[1] }}>
 				<Text numberOfLines={1}>{name}</Text>
 				<Text tone="fg2" variant="small">
-					{t(kind)}
+					{t(
+						issue.kind === "refused" && issue.error.code === "held"
+							? "held"
+							: kind,
+					)}
 				</Text>
 			</View>
 			<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
