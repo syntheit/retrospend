@@ -34,7 +34,7 @@ import { userTransaction } from "~/server/db-tx";
 import { ownerOf, readAllRecords } from "~/server/services/protection/records";
 import { readSharedRows } from "~/server/services/sync/shared-rows";
 import { type FullRow, fullRow } from "@retrospend/device-db";
-import { type DeviceSide, deviceSide } from "../device-db/device-side";
+import { type DeviceSide, phones } from "../device-db/device-side";
 import { routers } from "../device-db/routers";
 import { type Answer, callerOf, type Routers } from "../device-db/run-route";
 import { type LedgerProfile, P13_PROFILES, seedRates } from "../device-ledger";
@@ -95,7 +95,7 @@ async function answers(
 	timeZone: string,
 ) {
 	const log: Answer[] = [];
-	const call = callerOf(side, { db, timeZone, userId }, log);
+	const call = callerOf(side, { db, timeZone, userId, ledger: 1 }, log);
 	for (const [route, input] of CALLS) await call(route, input);
 	return log.map(({ route, input, body, refused, stack }) => ({
 		route: `${route} ${JSON.stringify(input)}`,
@@ -170,7 +170,7 @@ describe.each(PROFILES)("own shares on a phone: %s", (name) => {
 				fullRow("ExchangeRate", { ...r }),
 			),
 		};
-		side = await deviceSide();
+		side = (await phones())();
 	}, 120_000);
 	afterAll(() => {
 		vi.useRealTimers();

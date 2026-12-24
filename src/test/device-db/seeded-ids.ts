@@ -4,14 +4,21 @@
  * runs a second copy of every module (device-side.ts).
  */
 interface Seed {
+	/** The ledger: two in one database must not make the same ids. */
+	ledger: number;
 	call: number;
 	made: number;
 }
 const holder = globalThis as unknown as { deviceDbSeed?: Seed | null };
 
-/** Starts the ids of one call; null gives real random ones back. */
-export function seedIds(call: number | null): void {
-	holder.deviceDbSeed = call === null ? null : { call, made: 0 };
+/** Starts the ids of one call over a ledger. */
+export function seedIds(ledger: number, call: number): void {
+	holder.deviceDbSeed = { ledger, call, made: 0 };
+}
+
+/** Gives real random ids back. */
+export function stopSeeding(): void {
+	holder.deviceDbSeed = null;
 }
 
 const PREFIX = "5eed";
@@ -29,5 +36,5 @@ export function seededUuid(): string | null {
 	};
 	const hex = (length: number) => Array.from({ length }, digit).join("");
 	const place = (x: number) => String(x % 10_000).padStart(4, "0");
-	return `${PREFIX}${hex(4)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${place(seed.call)}${place(n)}${hex(4)}`;
+	return `${PREFIX}${place(seed.ledger)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${place(seed.call)}${place(n)}${hex(4)}`;
 }
