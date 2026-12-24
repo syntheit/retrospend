@@ -295,8 +295,12 @@ export async function sendList(
 	});
 	try {
 		await api.platform.me(undefined, { signal: asked.signal });
-		if (protectionState.saidOff(scope))
-			await (await listOf(account, api, asked)).sendAll();
+		if (!protectionState.saidOff(scope))
+			return { ok: false, reason: "changed" };
+		// Before anything is sent, since it may build on rows the server lost.
+		if (!(await receiptsHere.found()))
+			return { ok: false, reason: "server_incomplete" };
+		await (await listOf(account, api, asked)).sendAll();
 	} catch (error) {
 		if (protectionState.saidOff(scope)) return resultOf(error);
 	}

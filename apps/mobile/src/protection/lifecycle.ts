@@ -494,7 +494,7 @@ export function createLifecycle() {
 			(await theStore()?.issues()) ?? (await leftOvers())?.issues() ?? [],
 		async retry(id) {
 			const list = theStore() ?? (await leftOvers());
-			if (!list) return failed("locked");
+			if (!list || session?.confirming) return failed("locked");
 			try {
 				return answered(await list.retry(id));
 			} catch (error) {
@@ -505,6 +505,7 @@ export function createLifecycle() {
 			}
 		},
 		async discard(id) {
+			if (session?.confirming) throw new Error("locked");
 			await (theStore() ?? (await leftOvers()))?.discard(id);
 			await session?.open.drive.recount();
 			await count();

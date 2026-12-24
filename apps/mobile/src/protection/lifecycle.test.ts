@@ -774,6 +774,11 @@ describe("a turn-off that was sent and never answered", () => {
 		expect(await count(app, ACTIONS)).toBe(before);
 		expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
 
+		// Nor through a decision about an issue.
+		const { retry, discard } = app.protectedAccount.lifecycle;
+		expect(await retry("i1")).toMatchObject({ ok: false, detail: "locked" });
+		await expect(discard("i1")).rejects.toThrow("locked");
+
 		// It says ON, but the commit may still be at work.
 		mockProof.raised = false;
 		server.online = true;
@@ -816,6 +821,36 @@ describe("a turn-off that was sent and never answered", () => {
 		await lunch(app);
 		expect(await count(app, ACTIONS)).toBeGreaterThan(0);
 		expect((await titles(app)).sort()).toEqual(["Secret lunch", "Secret tea"]);
+	});
+});
+
+describe("protection turned off on another phone", () => {
+	it("the person's confirm alone sends and drops nothing: the server has to prove that it has the rows", async () => {
+		const app = startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => isOpen(app));
+		const rows = `protectedRows:${SCOPE}:record:`;
+		const before = await app.account.store.keys(rows);
+		expect(before.length).toBeGreaterThan(0);
+		server.protection = "OFF";
+		await app.protectionState.learn(SCOPE, { protection: "OFF" });
+		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
+		const real = global.fetch;
+		global.fetch = server.fetch as typeof fetch;
+		try {
+			expect(
+				await app.protectedAccount.lifecycle.sendOn(
+					() => undefined,
+					new AbortController().signal,
+				),
+			).toEqual({ ok: false, reason: "server_incomplete" });
+		} finally {
+			global.fetch = real;
+		}
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await app.account.store.keys(rows)).toEqual(before);
 	});
 });
 
