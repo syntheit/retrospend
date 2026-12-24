@@ -578,7 +578,7 @@ describe("no server answer takes a protected account's keys", () => {
 		const keys = (publicKey: Uint8Array): AccountKeys => ({
 			createdAt: MADE,
 			publicKey,
-			accountKey: new Uint8Array(32).fill(4),
+			accountKey: (ana.current()?.accountKey() ?? new Uint8Array(32)).slice(),
 			collectionKeys: [sealed().key],
 		});
 		const foreign = keys(new Uint8Array(32).fill(5));
