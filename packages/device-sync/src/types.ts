@@ -58,7 +58,7 @@ export interface DeviceDb {
 /**
  * A snapshot of every table. Snapshots nest: a rollback puts the tables back
  * as they were at `begin`, whatever was committed in between, and a commit
- * only says the snapshot is not needed any more.
+ * keeps them. Either one ends the snapshot and every later one.
  */
 export interface DeviceTx {
 	commit(): void;

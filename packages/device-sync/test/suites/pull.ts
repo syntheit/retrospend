@@ -155,16 +155,20 @@ export function pullSuite(newWorld: NewWorld) {
 		expect(await title(b, w.id.lunch)).toBe("Cake");
 	});
 
-	it("P12: a phone whose cache was cleared still knows the newest head it saw", async () => {
+	it("a phone whose cache was cleared still knows the newest head it saw", async () => {
 		const w = await newWorld();
-		const [a] = await w.phones(1);
+		// One that wrote it, and one that only pulled it.
+		const [a, b] = await w.phones(2);
 		const old = await all(w);
 		ok(await a.do("expenses.update", rename(w.id.lunch, "Cake")));
 		await a.sync();
-		a.faults.changes = pages(w, (page) => ({ ...page, records: old }));
-		await a.wipeCache();
-		await a.sync();
-		expect(await kinds(a)).toEqual(["older"]);
+		await b.sync();
+		for (const phone of [a, b]) {
+			phone.faults.changes = pages(w, (page) => ({ ...page, records: old }));
+			await phone.wipeCache();
+			await phone.sync();
+			expect(await kinds(phone)).toEqual(["older"]);
+		}
 	});
 
 	it("P13: one unreadable record never blocks the others", async () => {
@@ -209,7 +213,7 @@ export function pullSuite(newWorld: NewWorld) {
 		);
 	});
 
-	it("P13: an action never writes over a record this phone could not read", async () => {
+	it("an action never writes over a record this phone could not read", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const { lunch, head } = places(w);
@@ -245,6 +249,7 @@ export function pullSuite(newWorld: NewWorld) {
 		const cake = ok<{ expense: { id: string } }>(
 			await a.do("expenses.create", { ...rename("", "Cake"), id: undefined }),
 		).expense.id;
+		await a.sync();
 		ok(await a.do("expenses.update", rename(w.id.lunch, "Dinner")));
 		await a.sync();
 		const before = await a.rows();
@@ -268,9 +273,12 @@ export function pullSuite(newWorld: NewWorld) {
 		expect(await fresh.rows()).toEqual(before);
 		await b.sync();
 		expect(await b.rows()).toEqual(before);
+		// The mark came down with the head, so a cleared cache finds nothing wrong.
+		await a.wipeCache();
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 	});
 
-	it("P19: taking the server's copy after a restore drops this phone's", async () => {
+	it("taking the server's copy after a restore drops this phone's", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const { lunch } = places(w);
@@ -315,6 +323,59 @@ export function pullSuite(newWorld: NewWorld) {
 		await a.sync();
 		await a.sync();
 		expect(await a.issues()).toEqual([]);
+		expect(await title(a, w.id.lunch)).toBe("Lunch");
+	});
+
+	it("a first pull that was cut off goes on where it stopped", async () => {
+		const w = await newWorld();
+		await w.upload();
+		const phone = w.phone();
+		const asked: (string | undefined)[] = [];
+		phone.faults.changes = async (q) => {
+			asked.push(q.cursor);
+			if (asked.length === 2) throw new Error("offline");
+			return w.vault.changes(q);
+		};
+		await phone.restart();
+		expect(await phone.sync()).toMatchObject({ status: "offline" });
+		// Half the rows are not shown as if they were all.
+		expect(await phone.do("accounts.balance", {})).toMatchObject({
+			error: { code: "not_ready" },
+		});
+		await phone.restart();
+		expect(await phone.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(asked[2]).toBe(asked[1]);
+		expect(asked[2]).toBeDefined();
+		expect(await phone.rows()).toEqual(await (await w.fresh()).rows());
+	});
+
+	it("an unreadable version set aside stays quiet when the whole vault is pulled again", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const { lunch } = places(w);
+		let version = 2;
+		a.faults.changes = pages(w, (page) => ({
+			...page,
+			records: [
+				...page.records.filter((r) => r.id !== lunch),
+				{
+					id: lunch,
+					...VAULT_ENTITIES.row,
+					version,
+					ciphertext: "AAAA",
+					deletedAt: null,
+				},
+			],
+		}));
+		await a.sync();
+		expect(await kinds(a)).toEqual(["altered"]);
+		await a.store.discard(lunch);
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		// Another version is another question.
+		version = 3;
+		await a.sync();
+		expect(await kinds(a)).toEqual(["altered"]);
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
 	});
 

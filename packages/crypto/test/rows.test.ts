@@ -39,7 +39,12 @@ it("every entity has its own number and collection", () => {
 
 it("sealedSize is the size sealRecord makes, at each side of a bucket and of the limit", () => {
 	const key = generateCollectionKey(p);
-	const place = { userId: "u", recordId: "r", version: 1, ...VAULT_ENTITIES.row };
+	const place = {
+		userId: "u",
+		recordId: "r",
+		version: 1,
+		...VAULT_ENTITIES.row,
+	};
 	const note = (n: number) => ({ note: "x".repeat(n) });
 	const seal = (n: number) => sealRecord(p, key, place, 1, note(n)).length;
 	// 2 bytes of version and 11 of JSON around the text.

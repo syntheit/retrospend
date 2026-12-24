@@ -1,3 +1,16 @@
+// The protected store: what a screen reads and writes on a protected account.
+//
+//   confirmed   the records pulled from the vault
+//   view        confirmed plus the pending actions run on top, in order
+//
+// The database holds the view, over a snapshot of the confirmed rows (rows.ts).
+// An upload runs the pending actions again from there; `tip` is the snapshot
+// after the ones it carries, which are confirmed when the server has stored
+// them.
+//
+// Every upload also writes the head record on the version this phone last saw,
+// so an upload made over old rows is refused as a whole. The head names the
+// last upload each phone got in, which settles an upload whose answer was lost.
 import { sealedSize, toBase64Url } from "@retrospend/crypto";
 import {
 	type Batch,

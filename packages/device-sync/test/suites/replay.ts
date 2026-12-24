@@ -129,7 +129,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await row(b, w.id.lunch)).toBeUndefined();
 	});
 
-	it("P16: two phones moving money on one account end with the right balance", async () => {
+	it("two phones moving money on one account end with the right balance", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const balances = (phone: Phone) =>
@@ -151,7 +151,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await balances(b)).toEqual(["590", "1301"]);
 	});
 
-	it("P51: two phones moving budget money cannot break an envelope's cap", async () => {
+	it("two phones moving budget money cannot break an envelope's cap", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		ok(await a.do("budget.move", move(w, "a1", "70")));
@@ -196,7 +196,7 @@ export function replaySuite(newWorld: NewWorld) {
 		token: value.undo ?? value.redo,
 	});
 
-	it("P50: undo and redo work before a sync, after one, and after a restart", async () => {
+	it("undo and redo work before a sync, after one, and after a restart", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const cash = () => a.read("accounts.balance", { id: w.id.cash });
@@ -302,6 +302,23 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await a.issues()).toMatchObject([
 			{ kind: "refused", error: { code: "changed_since" } },
 		]);
+	});
+
+	it("the undo of an action the newer rows refused touches nothing", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const same = {
+			...spend(w, "100"),
+			id: w.id.lunch.replace(/^.{8}/, "00000000"),
+		};
+		const made = ok<{ undo: string }>(await a.do("expenses.create", same));
+		ok(await a.do("expenses.undo", undoOf(made)));
+		// The other phone got a row in under that id first.
+		ok(await b.do("expenses.create", same));
+		await b.sync();
+		await agree(w, a, b);
+		expect(await row(a, same.id)).toMatchObject({ title: "Taxi" });
+		expect(await a.issues()).toEqual([]);
 	});
 
 	it("an action the newer rows refuse goes without a word when it was undone", async () => {
