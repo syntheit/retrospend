@@ -48,7 +48,12 @@ function world() {
 		async sync() {
 			log.push("sync");
 			await onSync?.();
-			return { ...none(status), ...(other && { otherPeriod: true as const }) };
+			const ratesWait = waiting-- > 0;
+			return {
+				...none(status),
+				...(other && { otherPeriod: true as const }),
+				...(ratesWait && { ratesWait }),
+			};
 		},
 		issues: async () => issues,
 		notes: {
@@ -70,6 +75,7 @@ function world() {
 	let after = async () => {};
 	let startOver = async () => false;
 	let other = false;
+	let waiting = 0;
 	let items: object[] = [];
 	const cache = memoryStore();
 	const start = () =>
@@ -122,6 +128,10 @@ function world() {
 				}
 				return proven;
 			};
+		},
+		/** The next syncs end before the new rates could be used. */
+		ratesWait: (syncs: number) => {
+			waiting = syncs;
 		},
 		after: (work: typeof after) => {
 			after = work;
@@ -234,6 +244,39 @@ describe("due work", () => {
 			await drive.close();
 		}
 		expect(w.log.filter((x) => x !== "sync" && x !== "after")).toEqual([]);
+	});
+
+	it("waits while the new rates do, and goes again soon by itself", async () => {
+		const w = world();
+		w.items([auto("2026-12-01T00:00:00.000Z")]);
+		w.ratesWait(2);
+		const drive = await w.start();
+		await drive.kick();
+		expect(w.log).toEqual(["sync", "after"]);
+		expect(drive.status().sync).toBe("syncing");
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(posts(w)).toBe(0);
+		await vi.advanceTimersByTimeAsync(4000);
+		expect(posts(w)).toBe(1);
+		expect(drive.status().sync).toBe("ok");
+	});
+
+	it("goes again also when the rates wait after what was due is sent", async () => {
+		const w = world();
+		w.items([auto("2026-12-01T00:00:00.000Z")]);
+		w.writes(({ job }) => job === "post");
+		const drive = await w.start();
+		w.during(async () => {
+			if (posts(w) === 1) w.ratesWait(1);
+		});
+		await drive.kick();
+		w.during(undefined);
+		const syncs = () => w.log.filter((x) => x === "sync").length;
+		const before = syncs();
+		expect(drive.status().sync).toBe("syncing");
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(syncs()).toBeGreaterThan(before);
+		expect(drive.status().sync).toBe("ok");
 	});
 
 	it("goes by the server's time, whatever the phone's clock says, and never later than that clock", async () => {

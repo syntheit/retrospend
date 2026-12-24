@@ -60,6 +60,14 @@ export interface DriveParts {
 	after(): Promise<void>;
 }
 
+/**
+ * Whether newer rates are there and could not be used yet, because something
+ * was written while they were fetched. What is due would be booked at the old
+ * ones. The field is device-sync's; without it nothing is known to wait.
+ */
+const ratesWait = (result: SyncResult & { ratesWait?: boolean }): boolean =>
+	result.ratesWait === true;
+
 export type Drive = Awaited<ReturnType<typeof startDrive>>;
 
 export async function startDrive(parts: DriveParts) {
@@ -122,7 +130,7 @@ export async function startDrive(parts: DriveParts) {
 				? await store.sync()
 				: { ...result, status: "locked" };
 		}
-		if (result.status === "ok" && !closed) {
+		if (result.status === "ok" && !ratesWait(result) && !closed) {
 			const before = changes;
 			await dueWork();
 			if (changes !== before) result = await store.sync();
@@ -131,6 +139,11 @@ export async function startDrive(parts: DriveParts) {
 		if (result.status !== "ok") {
 			set({ sync: result.status, issues });
 			return result.status;
+		}
+		// Everything else is in; the next round, in a moment, does what is due.
+		if (ratesWait(result)) {
+			set({ sync: "syncing", issues });
+			return "syncing";
 		}
 		const at = new Date(host.now()).toISOString();
 		await cache.commit([[SYNCED, at]]);

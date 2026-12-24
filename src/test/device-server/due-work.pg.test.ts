@@ -88,6 +88,16 @@ const confirmed = async (phone: Phone, table: string) =>
 		.filter((p) => p?.table === table && p.row)
 		.map((p) => p.row as Record<string, unknown>);
 
+/** A month's money in, wherever its view has it. */
+function moneyIn(view: unknown): unknown {
+	let found: unknown;
+	JSON.stringify(view, (key, v) => {
+		if (key === "moneyIn") found ??= v;
+		return v;
+	});
+	return found;
+}
+
 interface Answers {
 	months: unknown[];
 	summary: unknown;
@@ -264,17 +274,55 @@ describe("two phones that open after a month edge", () => {
 		const theirs = await remote(() => serverHeaders).budget.month(month);
 		await phone.drive.kick();
 		const mine = await phone.read("budget.month", month);
-		const moneyIn = (view: unknown) => {
-			let found: unknown;
-			JSON.stringify(view, (key, v) => {
-				if (key === "moneyIn") found ??= v;
-				return v;
-			});
-			return found;
-		};
 		// USD 1,000 at 1,500: 1,500,000.00.
 		expect(moneyIn(theirs)).toEqual({ currency: "ARS", minor: 150_000_000 });
 		expect(moneyIn(mine)).toEqual(moneyIn(theirs));
+	});
+
+	// Fails until device-sync says that the new rates still wait (`ratesWait`):
+	// the drive holds due work then, but today the sync just answers "ok".
+	it.fails("a change made while the new rates are fetched does not let what is due go at the old one", async () => {
+		vi.setSystemTime(NOV_10);
+		await rate("1400");
+		const plain = await person();
+		const w = await protectedPerson();
+		const phone = await w.phone();
+		await phone.drive.kick();
+		const add = async (title: string) =>
+			phone.drive.forClient.write({
+				key: randomUUID(),
+				route: ["expenses", "create"],
+				input: { title, amount: "100", currency: "ARS", date: "2026-11-10" },
+				at: new Date().toISOString(),
+				seed: await stamps.seed(),
+			});
+		w.net.before = () => {
+			throw new TypeError("Network request failed");
+		};
+		await add("Coffee, offline");
+		await phone.drive.kick();
+
+		vi.setSystemTime(DEC_2);
+		await rate("1600");
+		await sweepRecurringAutoPost(new Date());
+		let isMade = false;
+		w.net.before = async (request) => {
+			if (isMade || !request.url.includes("/rates/daily")) return;
+			isMade = true;
+			await add("Tea, while it syncs");
+		};
+		await phone.drive.kick();
+		expect(isMade).toBe(true);
+		for (let i = 0; i < 4; i++) await phone.drive.kick();
+
+		const month = { month: 202611 };
+		const headers = await signedIn(plain.userId);
+		const theirs = await remote(() => headers).budget.month(month);
+		// USD 1,000 at 1,600: 1,600,000.00.
+		expect(moneyIn(theirs)).toEqual({ currency: "ARS", minor: 160_000_000 });
+		expect(moneyIn(await phone.read("budget.month", month))).toEqual(
+			moneyIn(theirs),
+		);
 	});
 
 	it("a foreign amount shown offline stays as shown when it is sent after the rate moved", async () => {
