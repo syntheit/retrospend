@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	MemoryStore,
@@ -941,7 +941,7 @@ describe("the key-value store (device-store.ts)", () => {
 
 		it("signing out with a damaged entry clears the outbox", async () => {
 			const { phone, outbox } = await damagedOutbox();
-			await outbox.clear();
+			await outbox.clear("drop");
 			expect(await outbox.all()).toEqual([]);
 			expect(await createOutbox(start(phone).store, SCOPE).all()).toEqual([]);
 		});
@@ -1254,9 +1254,8 @@ describe("the key-value store (device-store.ts)", () => {
 			const keys = [...phone.secrets.values.values()];
 			phone.files.set(DURABLE_FILE, "someone else's key");
 			const broken = start(phone, false, 1001);
-			await expect(broken.check()).rejects.toThrow(StoreNotReady);
+			await expect(broken.store.keys("")).rejects.toThrow(StoreNotReady);
 			await broken.wipe();
-			await broken.check();
 			// Empty, also of what the plain file and the cache held.
 			for (const prefix of ["outbox:", "cache:", "ui."])
 				expect(await broken.store.keys(prefix)).toEqual([]);
@@ -1306,7 +1305,7 @@ describe("the key-value store (device-store.ts)", () => {
 				);
 				mend();
 				expect(await contents(phone)).toEqual({
-					"app:first-run": "signing-out",
+					"app:first-run": "wiped",
 				});
 			},
 		);
@@ -1330,7 +1329,7 @@ describe("the key-value store (device-store.ts)", () => {
 				await expect(wipe()).rejects.toThrow(StoreNotReady);
 				Object.assign(phone.deps, { deleteFile, secrets });
 				expect(await contents(phone)).toEqual({
-					"app:first-run": "signing-out",
+					"app:first-run": "wiped",
 				});
 			},
 		);
@@ -1353,49 +1352,29 @@ describe("the key-value store (device-store.ts)", () => {
 			expect(await store.keys("outbox:")).toEqual([]);
 		});
 
-		it("a wipe gets past a lock file that is damaged", async () => {
+		const LOCK = "retrospend-store-lock.db";
+		it("garbage in the lock file does not shut a healthy store, and wipes nothing", async () => {
 			const phone = newPhone();
 			await start(phone).store.set("outbox:1", "unsent");
-			phone.files.set("retrospend-store-lock.db", "damaged");
-			const { wipe, store } = start(phone);
-			await expect(store.keys("outbox:")).rejects.toThrow(StoreNotReady);
-			await wipe();
-			expect(await store.keys("outbox:")).toEqual([]);
+			writeFileSync(join(dir, LOCK), "not a database ".repeat(400));
+			expect(await contents(phone)).toEqual({ "outbox:1": "unsent" });
+			// It is a lock again.
+			expect(nodeDriver(join(dir, LOCK)).all("PRAGMA user_version")).toEqual([
+				{ user_version: 0 },
+			]);
 		});
 
-		// The key index still lists everything when the rows' own pages are gone.
-		it("a file that lists its keys but takes no new row does not pass the check", async () => {
+		it("a wipe that a damaged lock file still names is done", async () => {
 			const phone = newPhone();
-			const { store } = start(phone);
-			await store.set("outbox:1", "kept");
-			let made = false;
-			const damaged = patched(phone, DURABLE_FILE, (driver) => {
-				let dead = false;
-				return {
-					runAsync: async (sql, params) => {
-						dead = !made && sql.startsWith("INSERT");
-						if (dead) throw new Error("SQL logic error");
-						await driver.runAsync(sql, params);
-					},
-					all: <T extends object>(
-						sql: string,
-						params?: readonly (string | number | null)[],
-					) => {
-						if (dead) throw new Error("file is not a database");
-						return driver.all<T>(sql, params);
-					},
-				};
-			});
-			damaged.deps.deleteFile = (name) => {
-				made ||= name === DURABLE_FILE;
-				return phone.deps.deleteFile(name);
-			};
-			const broken = start(damaged);
-			expect(await broken.store.keys("outbox:")).toEqual(["outbox:1"]);
-			await expect(broken.check()).rejects.toThrow(ValueDamaged);
-			await broken.wipe();
-			expect(await broken.store.keys("outbox:")).toEqual([]);
-			expect(await broken.store.keys("app:")).toEqual(["app:first-run"]);
+			await start(phone).store.set("outbox:1", "unsent");
+			const lock = nodeDriver(join(dir, LOCK));
+			lock.exec("PRAGMA user_version = 1; VACUUM");
+			lock.close();
+			const bytes = readFileSync(join(dir, LOCK));
+			// The header stays, the page's own content is garbage.
+			bytes.fill(0xab, 100);
+			writeFileSync(join(dir, LOCK), bytes);
+			expect(await contents(phone)).toEqual({ "app:first-run": "wiped" });
 		});
 
 		it("no key and a file the system will not let us read yet wipes nothing", async () => {

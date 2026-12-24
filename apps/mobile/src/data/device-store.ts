@@ -10,9 +10,9 @@ import { readKey } from "./engine-db/secrets";
 import {
 	FIRST_RUN_KEY,
 	type KeyValueStore,
-	SIGNING_OUT,
 	StoreNotReady,
 	ValueDamaged,
+	WIPED,
 } from "./store";
 
 // The app's key-value store on disk: two SQLCipher files behind one interface,
@@ -30,7 +30,6 @@ const CACHE_KEY = "retrospend.cache.key";
 /** The file expo-sqlite/kv-store used, in the same folder. */
 export const PLAIN_FILE = "ExpoSQLiteStorage";
 const LOCK_FILE = "retrospend-store-lock.db";
-const PROBE = "app:probe";
 
 const CHOICES = "ui.";
 
@@ -43,6 +42,7 @@ export const FILE_OF: Readonly<Record<string, "cache" | "durable">> = {
 	"outboxSeq:": "durable",
 	"acked:": "durable",
 	"undoGen:": "durable",
+	"app:leaving": "durable",
 	"discarded:": "durable",
 	"push.": "durable",
 	"poster.enabled": "durable",
@@ -218,6 +218,42 @@ async function erase(deps: OpenDeps): Promise<void> {
 		throw new Error("The store was not wiped");
 }
 
+/** Notes that everything here is to be wiped, in a new lock file. */
+function noteWipe(deps: OpenDeps): void {
+	deps.deleteFile(LOCK_FILE);
+	const lock = deps.openFile(LOCK_FILE);
+	try {
+		lock.exec(`PRAGMA user_version = ${WIPING}`);
+	} finally {
+		closeQuietly(lock);
+	}
+}
+
+/**
+ * The lock file, made again when it does not read as a database: garbage in it
+ * must not shut a healthy store. A wipe it still names is noted again; one it
+ * can no longer name is not guessed.
+ */
+function openLock(deps: OpenDeps): SqlDriver {
+	for (let again = false; ; again = true) {
+		const lock = deps.openFile(LOCK_FILE);
+		let wiping = false;
+		try {
+			lock.exec(WAIT_FOR_LOCK);
+			// The first page names it, also when the rest of the file is garbage.
+			wiping = version(lock) === WIPING;
+			lock.all(ANY_READ);
+			return lock;
+		} catch (error) {
+			closeQuietly(lock);
+			if (again || !["notadb", "corrupt"].includes(failureKind(error)))
+				throw error;
+			if (wiping) noteWipe(deps);
+			else deps.deleteFile(LOCK_FILE);
+		}
+	}
+}
+
 /**
  * Opens the durable file. The first start makes both files and moves the plain
  * one into them, one JS context at a time: two that both found no key would
@@ -241,9 +277,8 @@ export async function openDurable(
 		openFile(deps, host, DURABLE_FILE, DURABLE_KEY, PLAIN_FILE, () =>
 			host.report("key"),
 		);
-	const lock = deps.openFile(LOCK_FILE);
+	const lock = openLock(deps);
 	try {
-		lock.exec(WAIT_FOR_LOCK);
 		if (
 			version(lock) !== WIPING &&
 			(await readKey(deps.secrets, DURABLE_KEY)) !== null
@@ -260,8 +295,7 @@ export async function openDurable(
 			if (version(db) === 0) await copyPlain(deps, db, host);
 			else if (!copiedHere(db, host)) finishMove(deps, db);
 			if (wiping) {
-				// The next start is no reinstall, and has the rest of a sign-out to finish.
-				db.run(WRITE, [FIRST_RUN_KEY, SIGNING_OUT]);
+				db.run(WRITE, [FIRST_RUN_KEY, WIPED]);
 				lock.exec("PRAGMA user_version = 0");
 				lock.exec("COMMIT");
 			}
@@ -372,13 +406,11 @@ export interface DeviceStore {
 	};
 	/** Sign-out: what the plain file still holds is the person's who left, and is never copied again. */
 	forgetPlain(): Promise<void>;
-	/** Rejects when the durable file cannot be opened, or takes no new row. */
-	check(): Promise<void>;
 	/**
 	 * Deletes both files and their keys, whatever state they are in, and starts
-	 * empty. Only for the person who was told that unsent changes are dropped and
-	 * signs out all the same. When it rejects something is left, and nothing opens
-	 * before a later try has finished it.
+	 * empty. Every account's unsent changes go: only a sign-out may ask, by the
+	 * rule in auth/sign-out.ts. When it rejects something is left, and nothing
+	 * opens before a later try has finished it.
 	 */
 	wipe(): Promise<void>;
 }
@@ -472,14 +504,6 @@ export function createDeviceStore(
 				.filter((key) => key.startsWith(prefix))
 				.sort(),
 	};
-	// A list alone comes from the key index, and says nothing of the rows.
-	const check = () =>
-		durable(async (db) => {
-			await db.allAsync(KEYS);
-			await db.runAsync(WRITE, [PROBE, ""]);
-			await db.allAsync(READ, [PROBE]);
-			await db.runAsync(REMOVE, [PROBE]);
-		});
 	const now = () => {
 		if (!chosen) throw new StoreNotReady("The store is not open yet");
 		return chosen;
@@ -505,20 +529,12 @@ export function createDeviceStore(
 			durable(async (db) => {
 				finishMove(deps, db);
 			}),
-		check,
 		async wipe() {
 			await cacheClosed(() =>
 				closed(async () => {
 					chosen?.clear();
-					// A new one: a damaged lock file must not keep this from ever working.
-					deps.deleteFile(LOCK_FILE);
 					try {
-						const lock = deps.openFile(LOCK_FILE);
-						try {
-							lock.exec(`PRAGMA user_version = ${WIPING}`);
-						} finally {
-							closeQuietly(lock);
-						}
+						noteWipe(deps);
 					} catch {
 						// A full disk takes no note, and deleting is what frees it.
 						await erase(deps);
@@ -526,7 +542,7 @@ export function createDeviceStore(
 				}),
 			);
 			// Opening it is what wipes.
-			await check();
+			await durable(async () => undefined);
 		},
 	};
 }

@@ -238,7 +238,7 @@ describe("one change to the queue", () => {
 			(o) => o.retire(["k1", "k2"]),
 			["c", "a", "b", "d", "p1", "p2", "p3"],
 		],
-		["clear", (o) => o.clear(), []],
+		["clear", (o) => o.clear("drop"), []],
 	])(
 		"%s lands whole or not at all, whichever statement the app dies at",
 		async (_name, change, after) => {

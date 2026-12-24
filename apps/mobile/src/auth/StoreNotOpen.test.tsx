@@ -26,16 +26,16 @@ it("says the data could not be opened, and Try again asks again", async () => {
 	expect(onRetry).toHaveBeenCalledTimes(1);
 });
 
-it("offers to sign out, and says first that changes may be lost", async () => {
+it("offers to sign out, and says first whose changes go", async () => {
 	world.unsynced = null;
 	const tree = await mount(<StoreNotOpen onRetry={jest.fn()} />);
 	expect(words(tree)).toContain("Sign out");
 	await pressText(tree, -1);
 	const [, text, buttons] = mockAlert.mock.calls[0] ?? [];
-	expect(text).toContain("may lose changes");
+	expect(text).toContain("every account on this phone");
 	expect(world.signOut).not.toHaveBeenCalled();
 	await act(async () =>
 		buttons?.find((b) => b.style === "destructive")?.onPress?.(),
 	);
-	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: true });
+	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: "everyone" });
 });

@@ -312,7 +312,7 @@ describe("acked list", () => {
 		await outbox.markSent("e1", { version: T1 });
 		await outbox.enqueue(create("e2", device("e2")));
 		await outbox.nextUndoGeneration("e1");
-		await outbox.clear();
+		await outbox.clear("drop");
 		expect(await store.keys("")).toEqual([]);
 	});
 

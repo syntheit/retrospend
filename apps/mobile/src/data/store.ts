@@ -14,8 +14,8 @@ export interface KeyValueStore {
 
 /** The key that says this install has run before (auth/first-run.ts): a store without it is a reinstall's. */
 export const FIRST_RUN_KEY = "app:first-run";
-/** Its value while a sign-out is under way: a start that finds it finishes the sign-out. */
-export const SIGNING_OUT = "signing-out";
+/** Its value in a store made after a wipe: no reinstall, so the saved server stays, but the session on the phone is nobody's. */
+export const WIPED = "wiped";
 
 /**
  * The store cannot be opened right now (the keystore is locked, or another

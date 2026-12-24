@@ -37,10 +37,22 @@ import { createPushControl, forgetServerPush } from "@/push/control";
 import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { clearAll } from "./clearAll";
-import { isSessionEnded } from "./errors";
+import { isSessionEnded, notDeleted } from "./errors";
 import { clearStaleSession, startFresh } from "./first-run";
+import {
+	type Discard,
+	deletionNote,
+	endNote,
+	newNote,
+	writeNote,
+} from "./leaving";
 import { endSession, type FetchMe, ME_CACHE, openSession } from "./restore";
-import { clearSignedOut } from "./sign-out";
+import {
+	finishPending,
+	holdsRowsOf,
+	leave,
+	type SignOutDeps,
+} from "./sign-out";
 import { createTokenStore } from "./token-store";
 
 export type SessionState =
@@ -72,11 +84,17 @@ interface SessionValue {
 	/** While the state is `notReady`: tries the store again now. */
 	retryStore(): void;
 	/**
-	 * `discardUnsynced` drops the outbox, and a store that no longer works with
-	 * it; the screen asks first. False when something could not be removed from
-	 * the phone: the next start finishes it.
+	 * `discardUnsynced` says which unsent changes the person agreed to lose: the
+	 * screen asks first. False when something of the account is still on the
+	 * phone: the next start goes on with it.
 	 */
-	signOut(options?: { discardUnsynced?: boolean }): Promise<boolean>;
+	signOut(options?: { discardUnsynced?: Discard }): Promise<boolean>;
+	/**
+	 * Runs `remove`, which deletes the account on the server, and signs out with
+	 * its unsent changes. Noted before it is asked, so a phone that never hears
+	 * the answer still forgets the account once its session is gone.
+	 */
+	deleteAccount(remove: () => Promise<void>): Promise<boolean>;
 	/** Null until a server is connected. */
 	api: RetrospendClient | null;
 	/** The connected server's address; null until one is connected. */
@@ -124,10 +142,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
 	const [state, setState] = useState<SessionState>({ status: "loading" });
 	const [storeTry, setStoreTry] = useState(0);
-	const leaving = useRef(false);
+	const signingOut = useRef(false);
 	const retryStore = useCallback(() => {
 		// A sign-out under way is the last word: nothing opens the session again.
-		if (!leaving.current) setStoreTry((n) => n + 1);
+		if (!signingOut.current) setStoreTry((n) => n + 1);
 	}, []);
 
 	const tokens = useMemo(
@@ -159,28 +177,62 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const me = state.status === "signedIn" ? state.me : null;
 	const latest = useRef({ tokens, authApi, profileCache, local, baseUrl, me });
 	latest.current = { tokens, authApi, profileCache, local, baseUrl, me };
+	// A sign-out may be about another server than the connected one (Change server).
+	const [leaving] = useState(
+		(): SignOutDeps => ({
+			store,
+			serverOf(server) {
+				const { baseUrl, tokens, authApi, profileCache } = latest.current;
+				if (server === baseUrl && tokens && authApi && profileCache)
+					return { tokens, authApi, profileCache };
+				const own = createTokenStore(server);
+				return {
+					tokens: own,
+					authApi: createAuthApi(server, own),
+					profileCache: createReadCache(store, server),
+				};
+			},
+			localOf(server, meId) {
+				const { baseUrl, me, local } = latest.current;
+				return local && server === baseUrl && meId === me?.id
+					? local
+					: localOf(server, meId);
+			},
+		}),
+	);
 
 	/**
 	 * The session ended on the server: forget it here, keep the outbox. `me`
 	 * is null when it ended before the app opened; the push state of this
 	 * server goes all the same.
 	 */
-	const forgetEnded = useCallback(async (meId: string | null) => {
-		const { authApi, local, baseUrl } = latest.current;
-		sweepExports();
-		if (!baseUrl) return;
-		await clearAll([
-			// The server already dropped this session's devices; stop polling here.
-			forgetServerPush(store, baseUrl, meId),
-			local
-				? local.cache.clear()
-				: meId
-					? createReadCache(store, accountScope(baseUrl, meId)).clear()
-					: undefined,
-			authApi?.clearLocal(),
-			screenChoices.clear(),
-		]);
-	}, []);
+	const forgetEnded = useCallback(
+		async (meId: string | null) => {
+			const { authApi, local, baseUrl } = latest.current;
+			sweepExports();
+			if (!baseUrl) return;
+			// The account was being deleted: its session is gone, so nobody comes back for the rest.
+			const deleting = await deletionNote(store, baseUrl).catch(() => null);
+			if (deleting)
+				await clearAll([
+					writeNote(store, { ...deleting, deleting: false }).then(() =>
+						finishPending(leaving),
+					),
+				]);
+			await clearAll([
+				// The server already dropped this session's devices; stop polling here.
+				forgetServerPush(store, baseUrl, meId),
+				local
+					? local.cache.clear()
+					: meId
+						? createReadCache(store, accountScope(baseUrl, meId)).clear()
+						: undefined,
+				authApi?.clearLocal(),
+				screenChoices.clear(),
+			]);
+		},
+		[leaving],
+	);
 
 	const expire = useCallback(async () => {
 		const { tokens, profileCache, me } = latest.current;
@@ -252,6 +304,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		if (connection.status === "loading") return;
 		if (!baseUrl || !tokens || !profileCache) {
 			setState({ status: "signedOut", expired: false });
+			// Whatever server it was about, an unfinished sign-out is finished.
+			void clearAll([finishPending(leaving)]);
 			return;
 		}
 		let cancelled = false;
@@ -260,17 +314,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			cancelled = true;
 			clearTimeout(retry);
 		};
-		clearStaleSession(store, async () => {
-			await tokens.clear();
-			// Whatever state they are in.
-			await keySlot.wipe(null);
-		})
+		finishPending(leaving)
+			.then(() =>
+				clearStaleSession(store, async () => {
+					await tokens.clear();
+					// Whatever state they are in.
+					await keySlot.wipe(null);
+				}),
+			)
 			.then(() =>
 				openSession({
 					tokens,
 					fetchMe: async () => {
+						const deleting = await deletionNote(store, baseUrl);
 						const answer = await fetchMe();
-						return cancelled ? { ok: false, reason: "offline" } : answer;
+						if (cancelled) return { ok: false, reason: "offline" };
+						// The account is still there: that deletion did not happen.
+						if (answer.ok && deleting) await endNote(store, deleting);
+						return answer;
 					},
 					profileCache,
 					ended: forgetEnded,
@@ -311,6 +372,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		forgetEnded,
 		storeTry,
 		retryStore,
+		leaving,
 	]);
 
 	const finishSignIn = useCallback(
@@ -347,6 +409,45 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[fetchMe, profileCache, tokens, authApi, api, baseUrl],
 	);
 
+	const signOut = useCallback(
+		async (discard: Discard | null): Promise<boolean> => {
+			signingOut.current = true;
+			stopOpening.current();
+			// As of now: the store may have opened since the screen asked.
+			const { baseUrl, me, authApi } = latest.current;
+			const left = () => setState({ status: "signedOut", expired: false });
+			try {
+				if (!baseUrl) {
+					left();
+					return true;
+				}
+				const note = newNote({
+					server: baseUrl,
+					meId: me?.id ?? null,
+					discard,
+				});
+				// First: from here a start that finds it finishes what is below.
+				await clearAll([writeNote(store, note)]);
+				// Removing the device needs the session this ends.
+				await pushOf(baseUrl, me, api)
+					?.disable()
+					.catch(() => undefined);
+				await authApi?.signOut();
+				// No exported file outlives the session.
+				sweepExports();
+				// What the app recorded belongs to the person who was using it. Before
+				// the rest, so what fails there is still there to report.
+				await clearAll([getErrorLog().clear()]);
+				const gone = await leave(leaving, note, left);
+				if (gone) await clearAll([startFresh(store)]);
+				return gone;
+			} finally {
+				signingOut.current = false;
+			}
+		},
+		[api, leaving],
+	);
+
 	// An export left behind when the app last stopped is removed at launch.
 	useEffect(() => {
 		sweepExports();
@@ -358,12 +459,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			api,
 			baseUrl,
 			local,
-			signIn: async (email, password) =>
-				finishSignIn(
-					authApi
+			signIn: async (email, password) => {
+				// What the last person agreed to lose goes before anyone can send it.
+				const ready = authApi && (await clearAll([finishPending(leaving)]));
+				return finishSignIn(
+					ready
 						? await authApi.signIn(email, password)
 						: { status: "error", reason: "unknown" },
-				),
+				);
+			},
 			verifyCode: async (code) =>
 				finishSignIn(
 					authApi
@@ -385,47 +489,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				// Whose outbox it is cannot be read either: not the same as nothing waiting.
 				if (state.status === "notReady")
 					throw new StoreNotReady("The store is not open yet");
-				return (await local?.outbox.all())?.length ?? 0;
+				if (local) return (await local.outbox.all()).length;
+				if (baseUrl && (await holdsRowsOf(store, baseUrl)))
+					throw new Error("Nobody can say whose changes these are");
+				return 0;
 			},
-			async signOut(options) {
-				leaving.current = true;
-				stopOpening.current();
-				// As of now: the store may have opened since the screen asked.
-				const { baseUrl, me, local, tokens, profileCache, authApi } =
-					latest.current;
-				// First: removing the device needs the session this ends.
-				await pushOf(baseUrl, me, api)
-					?.disable()
-					.catch(() => undefined);
-				await authApi?.signOut();
-				// No exported file outlives the session.
-				sweepExports();
-				// What the app recorded belongs to the person who was using it. First,
-				// so what fails below is still there to report.
-				await clearAll([getErrorLog().clear()]);
-				const left = () => {
-					leaving.current = false;
-					setState({ status: "signedOut", expired: false });
-				};
-				if (!baseUrl || !tokens || !profileCache || !authApi) {
-					left();
-					return true;
+			signOut: (options) => signOut(options?.discardUnsynced ?? null),
+			async deleteAccount(remove) {
+				const { baseUrl, me } = latest.current;
+				if (!baseUrl || !me) throw new Error("Nobody is signed in");
+				const note = newNote({
+					server: baseUrl,
+					meId: me.id,
+					discard: "mine",
+					deleting: true,
+				});
+				await writeNote(store, note);
+				try {
+					await remove();
+				} catch (error) {
+					if (notDeleted(error)) await clearAll([endNote(store, note)]);
+					throw error;
 				}
-				return clearSignedOut(
-					{
-						store,
-						baseUrl,
-						meId: me?.id ?? null,
-						// The one in use, so a write under way does not land after the clear.
-						localOf: (id) =>
-							local && id === me?.id ? local : localOf(baseUrl, id),
-						tokens,
-						profileCache,
-						authApi,
-						left,
-					},
-					options?.discardUnsynced === true,
-				);
+				return signOut("mine");
 			},
 		}),
 		[
@@ -438,6 +524,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			fetchMe,
 			baseUrl,
 			retryStore,
+			signOut,
+			leaving,
 		],
 	);
 

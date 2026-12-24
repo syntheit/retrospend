@@ -4,6 +4,7 @@ import { createReadCache } from "@/data/cache";
 import { engineScope } from "@/data/engine-db/names";
 import { createMemoryStore, StoreNotReady } from "@/data/store";
 import { pushScope } from "@/push/enabled";
+import type { Discard } from "./leaving";
 import { SessionProvider, type SessionState, useSession } from "./session";
 import { tokenKey } from "./token-store";
 
@@ -22,7 +23,6 @@ const mockClearChoices = jest.fn(async () => {});
 const mockForgetPlain = jest.fn(async () => {});
 const mockForgetPush = jest.fn(async () => {});
 const mockWipe = jest.fn(async () => {});
-const mockCheck = jest.fn(async () => {});
 const mockRecord = jest.fn(async (_kind: string, _error: unknown) => {});
 const mockKeystore = new Map<string, string>();
 let mockConnection: { status: string; baseUrl?: string } = {
@@ -45,7 +45,6 @@ jest.mock("@/data/sqlite-store", () => ({
 	}),
 	screenChoices: { clear: () => mockClearChoices() },
 	forgetPlainStore: () => mockForgetPlain(),
-	checkStore: () => mockCheck(),
 	wipeStore: () => mockWipe(),
 }));
 jest.mock("@/lib/secure-store", () => ({
@@ -552,7 +551,7 @@ describe("unsent changes", () => {
 
 	it("go only when the person signs out and says to drop them", async () => {
 		await coldStart({ token: true, cached: true });
-		await act(async () => live.signOut({ discardUnsynced: true }));
+		await act(async () => live.signOut({ discardUnsynced: "mine" }));
 		expect(await waiting()).toBe(0);
 	});
 });
@@ -601,7 +600,7 @@ describe("a sign-out in which something cannot be cleared", () => {
 				if (prefix.startsWith("outbox:")) throw new Error("outbox");
 				return keys(prefix);
 			});
-		await act(async () => live.signOut({ discardUnsynced: true }));
+		await act(async () => live.signOut({ discardUnsynced: "mine" }));
 		outbox.mockRestore();
 		await mockStore.delete(entry);
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
@@ -613,17 +612,20 @@ describe("a sign-out in which something cannot be cleared", () => {
 		]);
 	});
 
-	it("wipes the store only when it does not work and the person said to drop what waits", async () => {
-		const leave = async (options?: { discardUnsynced: boolean }) => {
+	it("wipes the store only when it cannot be opened and the person said to drop everyone's changes", async () => {
+		const leave = async (discardUnsynced?: Discard) => {
 			await coldStart({ token: true, cached: true });
-			await act(async () => live.signOut(options));
+			const shut = jest
+				.spyOn(mockStore, "keys")
+				.mockRejectedValue(new StoreNotReady("locked"));
+			await act(async () => live.signOut({ discardUnsynced }));
+			shut.mockRestore();
+			await mockStore.delete("app:leaving");
 			return mockWipe.mock.calls.length;
 		};
-		expect(await leave({ discardUnsynced: true })).toBe(0);
-		mockCheck.mockRejectedValue(new StoreNotReady("locked"));
 		expect(await leave()).toBe(0);
-		expect(await leave({ discardUnsynced: true })).toBe(1);
-		mockCheck.mockReset();
+		expect(await leave("mine")).toBe(0);
+		expect(await leave("everyone")).toBe(1);
 	});
 
 	it("a session the server ended still loses its token and profile, and the failure is reported", async () => {

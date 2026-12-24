@@ -27,15 +27,12 @@ describe("clearStaleSession", () => {
 		expect(await clearStaleSession(store, async () => {})).toBe(true);
 	});
 
-	it("finishes a sign-out: the session and the cache go, the unsent changes stay", async () => {
+	it("takes the session on the phone for nobody's once the store was wiped", async () => {
 		const store = createMemoryStore();
-		await store.set("app:first-run", "signing-out");
-		for (const key of ["cache:a", "ui.b", "outbox:c"])
-			await store.set(key, "1");
+		await store.set("app:first-run", "wiped");
 		const clear = jest.fn(async () => {});
 		expect(await clearStaleSession(store, clear)).toBe(true);
 		expect(clear).toHaveBeenCalledTimes(1);
-		expect(await store.keys("")).toEqual(["app:first-run", "outbox:c"]);
 		expect(await clearStaleSession(store, clear)).toBe(false);
 	});
 });

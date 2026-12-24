@@ -8,16 +8,22 @@ import {
 	DURABLE_FILE,
 	PLAIN_FILE,
 } from "@/data/device-store";
+import type { SqlDriver } from "@/data/engine-db/driver";
 import { engineScope } from "@/data/engine-db/names";
-import { create } from "@/data/outboxFixtures";
+import { closeQuietly } from "@/data/engine-db/open";
+import { bookedRow, booking, create } from "@/data/outboxFixtures";
 import { accountScope } from "@/data/scope";
 import { FIRST_RUN_KEY } from "@/data/store";
 import { loadMessages } from "@/lib/i18n";
 import { type CipherFake, cipherFake } from "../../test/cipherFake";
 import type { Tree } from "../../test/harness";
 import { nodeDriver, removeDir, tempDir } from "../../test/nodeSqlite";
+import type { Discard } from "./leaving";
 import { StoreNotOpen } from "./StoreNotOpen";
-import { ServerConnectionProvider } from "./server-connection";
+import {
+	ServerConnectionProvider,
+	useServerConnection,
+} from "./server-connection";
 import { SessionProvider, useSession } from "./session";
 import { tokenKey } from "./token-store";
 
@@ -32,6 +38,12 @@ const BASE = "https://srv.example";
 const ME = { id: "u1", name: "Ana" };
 const MINE = accountScope(BASE, ME.id);
 const OTHER = accountScope(BASE, "u2");
+const unsent = `outbox:${MINE}:0000000001:mine`;
+const mine = [`acked:${MINE}:0000000002:sent`, unsent];
+const theirs = [
+	`acked:${OTHER}:0000000002:theirs`,
+	`outbox:${OTHER}:0000000001:theirs`,
+];
 const KEYS_ITEM = "retrospend.protection.keys";
 const SERVER_ITEM = "retrospend.serverUrl";
 
@@ -49,20 +61,22 @@ jest.mock("@/data/sqlite-store", () => {
 		}),
 		screenChoices: { clear: () => device().choices.clear() },
 		forgetPlainStore: () => device().forgetPlain(),
-		checkStore: () => device().check(),
 		wipeStore: () => device().wipe(),
 	};
 });
 jest.mock("@/lib/secure-store", () => {
 	const secrets = () => mockPhone.current.secrets;
+	const alive = async () => mockStep();
 	return {
 		secureStore: {
-			getItemAsync: (k: string) => secrets().get(k),
-			setItemAsync: (k: string, v: string) => secrets().set(k, v),
-			deleteItemAsync: (k: string) => secrets().delete(k),
+			getItemAsync: (k: string) => alive().then(() => secrets().get(k)),
+			setItemAsync: (k: string, v: string) =>
+				alive().then(() => secrets().set(k, v)),
+			deleteItemAsync: (k: string) => alive().then(() => secrets().delete(k)),
 		},
 	};
 });
+const mockStep = () => step();
 let mockMe: () => Promise<unknown>;
 jest.mock("@retrospend/api-client", () => ({
 	createRetrospendClient: () => ({
@@ -118,13 +132,22 @@ jest.mock("@/ui/alert", () => ({
 let dir: string;
 let phone: CipherFake;
 /** What the disk does with a file: it opens unless a test says otherwise. */
-let refuse: { open?: string; remove?: boolean };
+let refuse: { open?: string; remove?: boolean; full?: boolean };
+/** Counts what the app asks of the disk and the keystore; from `at` on, the process is dead. */
+let death: { at: number; steps: number };
+let drivers: SqlDriver[] = [];
+const step = () => {
+	death.steps += 1;
+	if (death.steps >= death.at) throw new Error("died");
+};
 let live: ReturnType<typeof useSession>;
+let server: ReturnType<typeof useServerConnection>;
 let tree: Tree | null = null;
 let processes = 0;
 
 function App() {
 	live = useSession();
+	server = useServerConnection();
 	return live.state.status === "notReady" ? (
 		<StoreNotOpen onRetry={live.retryStore} />
 	) : null;
@@ -137,17 +160,60 @@ const wait = (ms: number) =>
 /** The app starts, over whatever the disk and the keystore hold. */
 async function launch() {
 	await actOf(async () => tree?.unmount());
+	// What a process that ended had open is closed, and rolled back.
+	for (const driver of drivers) closeQuietly(driver);
+	drivers = [];
+	death = { at: Number.POSITIVE_INFINITY, steps: 0 };
 	processes += 1;
-	const { openFile, deleteFile } = phone.deps;
+	const { openFile, deleteFile, secrets } = phone.deps;
+	const write = (sql: string) => {
+		step();
+		if (refuse.full && /^(INSERT|DELETE)/.test(sql))
+			throw Object.assign(new Error("disk is full"), { errcode: 13 });
+	};
 	mockDevice.current = createDeviceStore(
 		{
 			...phone.deps,
+			secrets: {
+				get: async (name) => {
+					step();
+					return secrets.get(name);
+				},
+				set: async (name, value) => {
+					step();
+					await secrets.set(name, value);
+				},
+				delete: async (name) => {
+					step();
+					await secrets.delete(name);
+				},
+			},
 			openFile: (name) => {
+				step();
 				if (name === refuse.open)
 					throw Object.assign(new Error("unable to open"), { errcode: 14 });
-				return openFile(name);
+				const driver = openFile(name);
+				drivers.push(driver);
+				return {
+					...driver,
+					exec: (sql) => {
+						write(sql);
+						driver.exec(sql);
+					},
+					run: (sql, params) => {
+						write(sql);
+						driver.run(sql, params);
+					},
+					runAsync: async (sql, params) => {
+						write(sql);
+						await driver.runAsync(sql, params);
+					},
+				};
 			},
-			deleteFile: (name) => !refuse.remove && deleteFile(name),
+			deleteFile: (name) => {
+				death.steps += 1;
+				return death.steps < death.at && !refuse.remove && deleteFile(name);
+			},
 		},
 		{ allowPlain: false, process: processes, report: () => undefined },
 	);
@@ -176,7 +242,8 @@ function onDisk(name: string): string[] {
 	file.close();
 	return rows.map((r) => r.key);
 }
-const queued = () => onDisk(DURABLE_FILE).filter((k) => /^outbox:/.test(k));
+const queued = () =>
+	onDisk(DURABLE_FILE).filter((k) => /^(outbox|acked):/.test(k));
 const cached = () => onDisk(CACHE_FILE).filter((k) => k.startsWith("cache:"));
 const secrets = () => phone.secrets.values;
 
@@ -193,8 +260,12 @@ async function signedIn() {
 	await launch();
 	expect(live.state).toMatchObject({ status: "signedIn", me: ME });
 	await live.local?.outbox.enqueue(create("mine"));
+	await live.local?.outbox.enqueue(
+		create("sent", booking("sent", null, bookedRow("sent"))),
+	);
+	await live.local?.outbox.markSent("sent", { version: "v" });
 	await live.local?.cache.write("home", 1, { spent: 1 });
-	await mockDevice.current.store.set(`outbox:${OTHER}:0000000001:theirs`, "{}");
+	for (const key of theirs) await mockDevice.current.store.set(key, "{}");
 	secrets().set(
 		KEYS_ITEM,
 		JSON.stringify({
@@ -207,7 +278,7 @@ async function signedIn() {
 			collectionKeys: [["00112233445566778899aabbccddeeff", "A".repeat(43)]],
 		}),
 	);
-	expect(queued()).toHaveLength(2);
+	expect(queued()).toEqual([...mine, ...theirs].sort());
 	expect(cached().length).toBeGreaterThan(1);
 }
 
@@ -223,7 +294,9 @@ const press = async () => {
 	const onPress = button?.props.onPress as (() => void) | undefined;
 	await actOf(async () => onPress?.());
 	const [, text, buttons] = mockAlert.mock.calls[0] ?? [];
-	expect(text).toContain("may lose changes");
+	expect(text).toBe(
+		"Unsent changes of every account on this phone are deleted.",
+	);
 	mockAlert.mockClear();
 	return buttons ?? [];
 };
@@ -233,7 +306,7 @@ const confirm = (buttons: Button[]) =>
 	});
 
 /** Nothing of the account is left, and nothing comes back later or at the next start. */
-async function expectGone(theirs: string[] = []) {
+async function expectGone(kept: string[] = []) {
 	await wait(5000);
 	expect(live.state).toEqual({ status: "signedOut", expired: false });
 	const look = () => ({
@@ -242,7 +315,12 @@ async function expectGone(theirs: string[] = []) {
 		token: secrets().has(tokenKey(BASE)),
 		keys: secrets().has(KEYS_ITEM),
 	});
-	const nothing = { queue: theirs, cache: [], token: false, keys: false };
+	const nothing = {
+		queue: [...kept].sort(),
+		cache: [],
+		token: false,
+		keys: false,
+	};
 	expect(look()).toEqual(nothing);
 	await launch();
 	expect(live.state).toEqual({ status: "signedOut", expired: false });
@@ -258,6 +336,7 @@ beforeEach(() => {
 	phone = cipherFake(dir);
 	mockPhone.current = phone;
 	refuse = {};
+	death = { at: Number.POSITIVE_INFINITY, steps: 0 };
 	mockMe = async () => ME;
 	mockSignOut = async () => undefined;
 	mockAlert.mockClear();
@@ -266,12 +345,12 @@ beforeEach(() => {
 afterEach(async () => {
 	await actOf(async () => tree?.unmount());
 	tree = null;
+	for (const driver of drivers) closeQuietly(driver);
+	drivers = [];
 	jest.useRealTimers();
 	jest.restoreAllMocks();
 	removeDir(dir);
 });
-
-const theirs = [`outbox:${OTHER}:0000000001:theirs`];
 
 it("a store that never opens again: both files and their keys go, and sign-in stays on the screen", async () => {
 	await signedIn();
@@ -358,7 +437,9 @@ it("a keystore that deletes nothing now: it says so, and the next start ends the
 	phone.secrets.failing.delete = true;
 	await confirm(await press());
 	expect(mockAlert).toHaveBeenCalledTimes(1);
-	expect(mockAlert.mock.calls[0]?.[1]).toContain("stays on this phone");
+	expect(mockAlert.mock.calls[0]?.[1]).toBe(
+		"Some of your data is still on this phone.",
+	);
 	expect(live.state).toEqual({ status: "signedOut", expired: false });
 	phone.secrets.failing.delete = false;
 	refuse = {};
@@ -401,7 +482,7 @@ it("a profile that arrives after the sign-out is not written back", async () => 
 	mockMe = () => new Promise((resolve) => (answer = resolve));
 	await launch();
 	expect(live.state.status).toBe("signedIn");
-	await actOf(async () => live.signOut({ discardUnsynced: true }));
+	await actOf(async () => live.signOut({ discardUnsynced: "mine" }));
 	await actOf(async () => answer(ME));
 	await expectGone(theirs);
 });
@@ -451,7 +532,7 @@ it("a plain sign-out keeps the unsent changes, and a token that stays is ended b
 	expect(done).toBe(false);
 	phone.secrets.failing.delete = false;
 	await launch();
-	await expectGone([`outbox:${MINE}:0000000001:mine`, ...theirs]);
+	await expectGone([unsent, ...theirs]);
 });
 
 it("a plain sign-out clears this account's reads and keeps the unsent changes", async () => {
@@ -464,7 +545,7 @@ it("a plain sign-out clears this account's reads and keeps the unsent changes", 
 	});
 	expect(done).toBe(true);
 	expect(cached()).toEqual([]);
-	await expectGone([`outbox:${MINE}:0000000001:mine`, ...theirs]);
+	await expectGone([unsent, ...theirs]);
 });
 
 it.each([
@@ -481,7 +562,7 @@ it.each([
 		};
 		let done: boolean | undefined;
 		await actOf(async () => {
-			done = await live.signOut({ discardUnsynced: true });
+			done = await live.signOut({ discardUnsynced: "mine" });
 		});
 		expect(done).toBe(false);
 		expect(secrets().has(item)).toBe(true);
@@ -503,9 +584,314 @@ it("a write to the queue that is under way does not land after the queue was cle
 	};
 	await actOf(async () => {
 		void live.local?.outbox.markFailed("mine", "offline");
-		void live.signOut({ discardUnsynced: true });
+		void live.signOut({ discardUnsynced: "mine" });
 	});
 	await wait(1000);
 	store.get = get;
 	await expectGone(theirs);
+});
+
+const signOut = async (discardUnsynced?: Discard) => {
+	let done: boolean | undefined;
+	await actOf(async () => {
+		done = await live.signOut({ discardUnsynced });
+	});
+	return done;
+};
+
+it("a full disk with the store open: the files stay, the session goes, and the next start drops this account's rows only", async () => {
+	for (const discard of ["mine", "everyone"] as const) {
+		await signedIn();
+		refuse.full = true;
+		expect(await signOut(discard)).toBe(false);
+		expect(live.state).toEqual({ status: "signedOut", expired: false });
+		expect(queued()).toEqual([...mine, ...theirs].sort());
+		expect(secrets().has(tokenKey(BASE))).toBe(false);
+		expect(secrets().has(KEYS_ITEM)).toBe(false);
+		refuse = {};
+		await launch();
+		await expectGone(theirs);
+	}
+});
+
+it("a store that shuts after the count: the question named this account only, so nobody else's changes go", async () => {
+	await signedIn();
+	phone.damage(DURABLE_FILE, theirs[1] ?? "");
+	await launch();
+	refuse.open = DURABLE_FILE;
+	// The damaged row makes the store open its file again.
+	await mockDevice.current.store.get(theirs[1] ?? "").catch(() => undefined);
+	expect(await signOut("mine")).toBe(false);
+	expect(queued()).toEqual([...mine, ...theirs].sort());
+	refuse = {};
+	await launch();
+	await expectGone(theirs);
+});
+
+/** A phone of its own for each step the app dies at, until `work` outlives them all. */
+async function dyingAtEachStep(
+	work: () => Promise<unknown>,
+	check: (before: () => void) => Promise<void>,
+) {
+	let ended = 0;
+	for (let at = 1, dead = true; dead; at += 1) {
+		await actOf(async () => tree?.unmount());
+		tree = null;
+		for (const driver of drivers) closeQuietly(driver);
+		drivers = [];
+		removeDir(dir);
+		dir = tempDir();
+		phone = cipherFake(dir);
+		mockPhone.current = phone;
+		mockMe = async () => ME;
+		await signedIn();
+		death = { at, steps: 0 };
+		await work();
+		dead = death.steps >= at;
+		await launch();
+		ended += 1;
+		// Only the first deaths, before anything was noted, may change nothing.
+		await check(() => {
+			expect(ended).toBe(1);
+			ended = 0;
+		});
+	}
+	expect(ended).toBeGreaterThan(15);
+}
+
+it.each([
+	["mine" as const, theirs],
+	["keep" as const, [unsent, ...theirs].sort()],
+	["delete" as const, theirs],
+])(
+	"whichever step the app dies at, the next start has all of the account or ends exactly this sign-out (%s)",
+	async (what, kept) => {
+		let deleted = false;
+		await dyingAtEachStep(
+			async () => {
+				if (what !== "delete")
+					return signOut(what === "mine" ? what : undefined);
+				await actOf(async () => {
+					await live
+						.deleteAccount(async () => {
+							deleted = true;
+							mockMe = async () => Promise.reject({ status: 401 });
+						})
+						.catch(() => undefined);
+				});
+			},
+			async (before) => {
+				if (live.state.status === "signedIn") {
+					before();
+					expect(deleted).toBe(false);
+					expect(queued()).toEqual([...mine, ...theirs].sort());
+					return;
+				}
+				expect([queued(), cached(), live.state.status]).toEqual([
+					kept,
+					[],
+					"signedOut",
+				]);
+				expect(secrets().has(tokenKey(BASE))).toBe(false);
+				expect(secrets().has(KEYS_ITEM)).toBe(false);
+				// The discarded change is not there to be sent by whoever signs in next.
+				mockMe = async () => ME;
+				await actOf(async () => {
+					await live.signIn("ana@example.com", "typed");
+				});
+				expect(live.state.status).toBe("signedIn");
+				expect(queued()).toEqual(kept);
+			},
+		);
+	},
+	60_000,
+);
+
+it("the same for a store that does not open: it still asks, or everything is gone", async () => {
+	await dyingAtEachStep(
+		async () => {
+			phone.files.set(DURABLE_FILE, "someone else's key");
+			const { at } = death;
+			await launch();
+			death = { at, steps: 0 };
+			await signOut("everyone");
+		},
+		async (before) => {
+			if (live.state.status === "notReady") {
+				// The files are all there still; the person can say yes again.
+				before();
+				expect(queued()).toEqual([...mine, ...theirs].sort());
+				return;
+			}
+			expect([live.state.status, queued(), cached()]).toEqual([
+				"signedOut",
+				[],
+				[],
+			]);
+			expect(secrets().has(tokenKey(BASE))).toBe(false);
+			expect(secrets().has(KEYS_ITEM)).toBe(false);
+			expect(live.baseUrl).toBe(BASE);
+		},
+	);
+}, 60_000);
+
+it("a sign-in waits for the discard it would undo", async () => {
+	await signedIn();
+	refuse.full = true;
+	await signOut("mine");
+	let step: { status: string } | undefined;
+	const signIn = () =>
+		actOf(async () => {
+			step = await live.signIn("ana@example.com", "typed");
+		});
+	await signIn();
+	expect(step).toMatchObject({ status: "error" });
+	expect(live.state.status).toBe("signedOut");
+	refuse = {};
+	await signIn();
+	expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+	expect(queued()).toEqual(theirs);
+	// Finished once, it is not run again over what comes after.
+	await live.local?.outbox.enqueue(create("new"));
+	await launch();
+	expect(live.state.status).toBe("signedIn");
+	expect(queued()).toHaveLength(3);
+});
+
+it("a note the keystore brings back after it was finished is not run again", async () => {
+	await signedIn();
+	refuse.full = true;
+	await signOut("mine");
+	const note = secrets().get("retrospend.leaving") ?? "";
+	expect(note).toContain(ME.id);
+	refuse = {};
+	await launch();
+	await actOf(async () => {
+		await live.signIn("ana@example.com", "typed");
+	});
+	await live.local?.outbox.enqueue(create("new"));
+	secrets().set("retrospend.leaving", note);
+	await launch();
+	expect(live.state.status).toBe("signedIn");
+	expect(queued()).toHaveLength(3);
+});
+
+it("Change server after a sign-out that was not finished: the old server's token goes at the next start", async () => {
+	await signedIn();
+	const { delete: remove } = phone.secrets;
+	phone.secrets.delete = async (name) => {
+		if (name === tokenKey(BASE)) throw new Error("keystore");
+		await remove(name);
+	};
+	expect(await signOut("mine")).toBe(false);
+	await actOf(async () => server.disconnect());
+	expect(secrets().has(tokenKey(BASE))).toBe(true);
+	phone.secrets.delete = remove;
+	await launch();
+	expect(live.baseUrl).toBeNull();
+	expect(secrets().has(tokenKey(BASE))).toBe(false);
+	expect(secrets().has(KEYS_ITEM)).toBe(false);
+});
+
+describe("a row on a damaged page", () => {
+	it("is said to stay while another account has rows in the file, and is never listed", async () => {
+		await signedIn();
+		phone.damage(DURABLE_FILE, unsent, "stuck");
+		await launch();
+		expect(await signOut("mine")).toBe(false);
+		expect(queued()).toEqual([unsent, ...theirs].sort());
+		await launch();
+		// It does not stand in the way of a sign-in.
+		await actOf(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+		expect(live.state.status).toBe("signedIn");
+		expect(await live.local?.outbox.all()).toEqual([]);
+	});
+
+	it("of somebody else is not said to be this person's", async () => {
+		await signedIn();
+		await mockDevice.current.store.set(`discarded:${theirs[1]}`, "1");
+		expect(await signOut("mine")).toBe(true);
+		expect(queued()).toEqual(theirs);
+	});
+
+	it("goes with the file when nobody else has rows in it", async () => {
+		await signedIn();
+		await mockDevice.current.store.commit(theirs.map((key) => [key, null]));
+		phone.damage(DURABLE_FILE, unsent, "stuck");
+		await launch();
+		expect(await signOut("mine")).toBe(true);
+		await expectGone();
+	});
+});
+
+it("a session whose profile is lost asks for everyone's changes, and a yes takes them", async () => {
+	await signedIn();
+	await mockDevice.current.store.delete(`cache:${BASE}:me`);
+	mockMe = async () => Promise.reject(new Error("offline"));
+	await launch();
+	expect(live.state).toMatchObject({ status: "signedIn", me: null });
+	await expect(live.unsyncedCount()).rejects.toThrow("whose");
+	expect(await signOut()).toBe(false);
+	expect(queued()).toEqual([...mine, ...theirs].sort());
+	secrets().set(tokenKey(BASE), "t");
+	await launch();
+	expect(await signOut("everyone")).toBe(true);
+	await expectGone();
+});
+
+describe("deleting the account", () => {
+	const gone = async () => Promise.reject({ status: 401 });
+	const lost = async () => {
+		throw new Error("Network request failed");
+	};
+	const remove = (work: () => Promise<void>) =>
+		actOf(async () => {
+			await live.deleteAccount(work).catch(() => undefined);
+		});
+
+	it("takes this account's changes with it and says so when something stays", async () => {
+		await signedIn();
+		await remove(async () => undefined);
+		await expectGone(theirs);
+	});
+
+	it("whose answer never came is finished once the server says the session is gone", async () => {
+		await signedIn();
+		await remove(lost);
+		expect(live.state.status).toBe("signedIn");
+		mockMe = gone;
+		await launch();
+		expect(live.state).toEqual({ status: "signedOut", expired: true });
+		expect(queued()).toEqual(theirs);
+		expect(cached()).toEqual([]);
+		expect(secrets().has(KEYS_ITEM)).toBe(false);
+	});
+
+	it.each([
+		["the server answers for it at the next start", lost, true],
+		["the server refused", async () => Promise.reject({ status: 400 }), false],
+	])(
+		"that did not happen costs nothing, also when the session ends later: %s",
+		async (_why, answer, again) => {
+			await signedIn();
+			await remove(answer);
+			if (again) await launch();
+			mockMe = gone;
+			await launch();
+			expect(live.state.status).toBe("signedOut");
+			expect(queued()).toEqual([...mine, ...theirs].sort());
+		},
+	);
+
+	it("is not asked for while it cannot be noted", async () => {
+		await signedIn();
+		refuse.full = true;
+		phone.secrets.failing.set = true;
+		const work = jest.fn(async () => undefined);
+		await remove(work);
+		expect(work).not.toHaveBeenCalled();
+		expect(live.state.status).toBe("signedIn");
+	});
 });

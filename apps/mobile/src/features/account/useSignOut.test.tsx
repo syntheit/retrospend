@@ -30,16 +30,26 @@ it("a count drops the changes on confirm", async () => {
 	expect(text).toContain("2 changes");
 	await confirm();
 	expect(world.signOut).toHaveBeenCalledWith({
-		discardUnsynced: true,
+		discardUnsynced: "mine",
 	});
 });
 
-it("says changes may be lost when they cannot be counted, and only the confirm signs out", async () => {
+it("says every account's changes go when they cannot be counted, and only the confirm signs out", async () => {
 	const { text, confirm } = await ask(null);
-	expect(text).toContain("may lose changes");
+	expect(text).toBe(
+		"Unsent changes of every account on this phone are deleted.",
+	);
 	expect(world.signOut).not.toHaveBeenCalled();
 	await confirm();
 	expect(world.signOut).toHaveBeenCalledWith({
-		discardUnsynced: true,
+		discardUnsynced: "everyone",
 	});
+});
+
+it("says so when something of the account is still on the phone", async () => {
+	world.signOut.mockResolvedValue(false);
+	await ask(0);
+	expect(mockAlert.mock.calls[0]?.[1]).toBe(
+		"Some of your data is still on this phone.",
+	);
 });
