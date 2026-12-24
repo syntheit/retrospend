@@ -16,6 +16,7 @@ import {
 import { rowIdKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { fullRow } from "@retrospend/device-db";
+import { dayKey } from "@retrospend/domain/time-zone";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleV1Request } from "~/server/api/v1/handler";
 import {
@@ -41,7 +42,8 @@ vi.mock("next/headers", () => ({
 }));
 
 const ZONE = "America/Argentina/Buenos_Aires";
-const DAY = "2026-10-14";
+/** Today where the person is, so that a preview moves this month's figures. */
+const DAY = dayKey(new Date(), ZONE);
 const p = await createWebPrimitives();
 const idKey = rowIdKey(p, new Uint8Array(randomBytes(32)));
 
