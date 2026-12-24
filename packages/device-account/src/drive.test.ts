@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startDrive } from "./drive";
 
 const NOW = Date.parse("2026-12-24T12:00:00.000Z");
+const NEXT_YEAR = "2027-01-24T00:00:00.000Z";
 const none = (status: SyncResult["status"]): SyncResult => ({
 	pulled: 0,
 	sent: 0,
@@ -20,6 +21,7 @@ const none = (status: SyncResult["status"]): SyncResult => ({
 /** A store that says what it was asked; `rows` changes when a write is told to. */
 function world() {
 	const log: string[] = [];
+	const jobs: Action[] = [];
 	const listeners = new Set<() => void>();
 	const change = () => {
 		for (const tell of listeners) tell();
@@ -31,11 +33,16 @@ function world() {
 	const store: ProtectedStore = {
 		async read({ route }): Promise<Outcome> {
 			log.push(`read ${route.join(".")}`);
-			return { ok: true, value: { items: [], nextCursor: null } };
+			return { ok: true, value: { items, nextCursor: null } };
 		},
 		async write(action): Promise<Outcome> {
 			log.push(`${action.job ?? "write"} ${action.route.join(".")}`);
+			if (action.job) jobs.push(action);
 			if (writes(action)) change();
+			if (action.job === "post") {
+				items = items.map((i) => ({ ...i, dueAt: NEXT_YEAR }));
+				return { ok: true, value: { confirmed: { nextDueAt: NEXT_YEAR } } };
+			}
 			return { ok: true, value: "answer" };
 		},
 		async sync() {
@@ -56,20 +63,27 @@ function world() {
 			return () => listeners.delete(listener);
 		},
 	};
-	let trusted: number | null = NOW;
+	let server: number | null = NOW;
+	let phone = NOW;
+	let after = async () => {};
+	let items: object[] = [];
 	const cache = memoryStore();
 	const start = () =>
 		startDrive({
 			store,
-			host: { timeZone: () => "UTC", now: () => NOW, warn: () => {} },
+			host: { timeZone: () => "UTC", now: () => phone, warn: () => {} },
 			cache,
-			trustedNow: () => trusted,
+			serverNow: () => server,
 			stamps: { key: () => "k", seed: async () => "s" },
 			changed: () => {},
-			after: async () => void log.push("after"),
+			async after() {
+				log.push("after");
+				await after();
+			},
 		});
 	return {
 		log,
+		jobs,
 		change,
 		cache,
 		start,
@@ -83,8 +97,18 @@ function world() {
 		writes: (rule: typeof writes) => {
 			writes = rule;
 		},
-		clock: (next: number | null) => {
-			trusted = next;
+		server: (next: number | null) => {
+			server = next;
+		},
+		/** The phone's own clock. */
+		phone: (next: number) => {
+			phone = next;
+		},
+		after: (work: typeof after) => {
+			after = work;
+		},
+		items: (next: object[]) => {
+			items = next;
 		},
 	};
 }
@@ -101,12 +125,12 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("a round", () => {
-	it("does the due work first, then syncs, and says when it last did", async () => {
+	it("pulls first, then does the due work, and says when it last synced", async () => {
 		const w = world();
 		const drive = await w.start();
 		expect(drive.status().lastSyncedAt).toBeNull();
 		await drive.kick();
-		expect(w.log).toEqual([...DUE, "sync", "after"]);
+		expect(w.log).toEqual(["sync", ...DUE, "after"]);
 		expect(drive.status()).toEqual({
 			sync: "ok",
 			issues: 0,
@@ -143,9 +167,10 @@ describe("a round", () => {
 		const drive = await w.start();
 		await drive.kick();
 		w.log.length = 0;
-		w.clock(NOW + 12 * 3_600_000);
+		w.server(NOW + 12 * 3_600_000);
+		w.phone(NOW + 12 * 3_600_000);
 		await drive.kick();
-		expect(w.log.slice(0, 2)).toEqual(DUE);
+		expect(w.log).toEqual(["sync", ...DUE, "after"]);
 	});
 
 	it("never two at once: reasons during a round make one more after it", async () => {
@@ -167,6 +192,71 @@ describe("a round", () => {
 		expect(most).toBe(1);
 		expect(w.log.filter((x) => x === "sync")).toHaveLength(2);
 	});
+});
+
+describe("due work", () => {
+	const auto = (dueAt: string) => ({
+		id: "t",
+		dueAt,
+		autoPay: true,
+		paused: false,
+		amountMode: "fixed",
+	});
+	const posts = (w: ReturnType<typeof world>) =>
+		w.log.filter((x) => x.startsWith("post")).length;
+
+	it("waits while the pull does not go through", async () => {
+		const w = world();
+		w.items([auto("2026-12-01T00:00:00.000Z")]);
+		for (const status of ["offline", "syncing", "locked"] as const) {
+			w.is(status);
+			const drive = await w.start();
+			await drive.kick();
+			await drive.close();
+		}
+		expect(w.log.filter((x) => x !== "sync" && x !== "after")).toEqual([]);
+	});
+
+	it("goes by the server's time, whatever the phone's clock says, and never later than that clock", async () => {
+		const w = world();
+		w.items([auto("2026-12-24T20:00:00.000Z")]);
+		w.phone(NOW + 20 * 3_600_000);
+		const drive = await w.start();
+		await drive.kick();
+		expect(posts(w)).toBe(0);
+		// A server that names a later time than it is.
+		w.phone(NOW);
+		w.server(NOW + 40 * 24 * 3_600_000);
+		w.change();
+		await drive.kick();
+		expect(posts(w)).toBe(0);
+	});
+
+	it("happens later the same day too, when an item falls due while the app is open", async () => {
+		const w = world();
+		w.items([auto("2026-12-24T13:00:00.000Z")]);
+		const drive = await w.start();
+		await drive.kick();
+		await vi.advanceTimersByTimeAsync(58 * 60_000);
+		expect(posts(w)).toBe(0);
+		w.log.length = 0;
+		w.server(NOW + 62 * 60_000);
+		w.phone(NOW + 62 * 60_000);
+		await vi.advanceTimersByTimeAsync(3 * 60_000);
+		expect(posts(w)).toBe(1);
+		expect(w.log[0]).toBe("sync");
+		await drive.close();
+	});
+});
+
+it("a reminder that fails leaves a good sync a good sync", async () => {
+	const w = world();
+	w.after(async () => {
+		throw new Error("no preferences");
+	});
+	const drive = await w.start();
+	await drive.kick();
+	expect(drive.status().sync).toBe("ok");
 });
 
 describe("trying again", () => {
@@ -239,22 +329,15 @@ describe("trying again", () => {
 	});
 });
 
-describe("a clock that cannot be trusted", () => {
-	it("posts and closes nothing, says so, and still syncs", async () => {
-		const w = world();
-		w.clock(null);
-		const drive = await w.start();
-		await drive.kick();
-		expect(w.log).toEqual(["sync", "after"]);
-		expect(drive.status()).toMatchObject({ sync: "ok", clock: "unsure" });
-		await drive.forClient.read({ route: ["budget", "month"], input: {} });
-		expect(w.log.at(-1)).toBe("read budget.month");
-
-		w.clock(NOW);
-		await drive.kick();
-		expect(drive.status().clock).toBe("ok");
-		expect(w.log).toContain("close budget.verdict");
-	});
+it("a server that names no time: nothing is posted or closed, the status says so, and it still syncs", async () => {
+	const w = world();
+	w.server(null);
+	const drive = await w.start();
+	await drive.kick();
+	expect(w.log).toEqual(["sync", "after"]);
+	expect(drive.status()).toMatchObject({ sync: "ok", clock: "unsure" });
+	await drive.forClient.read({ route: ["budget", "month"], input: {} });
+	expect(w.log.at(-1)).toBe("read budget.month");
 });
 
 describe("what the app's client gets", () => {
@@ -272,14 +355,35 @@ describe("what the app's client gets", () => {
 		expect(w.log).toContain("sync");
 	});
 
-	it("the budget month is read as work the server does on it, and any other read as a read", async () => {
+	it("a foreign value written offline is frozen at once, as of the last pull, so no month closes on it", async () => {
 		const w = world();
 		const drive = await w.start();
+		await drive.kick();
+		w.is("offline");
+		w.phone(NOW + 10 * 24 * 3_600_000);
+		w.writes(({ job }) => !job);
+		await drive.forClient.write(action("expenses.create"));
+		expect(w.jobs.at(-1)).toMatchObject({
+			job: "close",
+			route: ["budget", "verdict"],
+			input: { month: 202701 },
+			at: "2026-12-24T12:00:00.000Z",
+		});
+	});
+
+	it("the budget month is read as work the server does on it until the month of the last pull is over, and any other read as a read", async () => {
+		const w = world();
+		const drive = await w.start();
+		await drive.kick();
+		w.log.length = 0;
 		const read = (route: string) =>
 			drive.forClient.read({ route: route.split("."), input: {} });
 		expect(await read("budget.month")).toEqual({ ok: true, value: "answer" });
 		await read("figures.glance");
 		expect(w.log).toEqual(["close budget.month", "read figures.glance"]);
+		w.phone(NOW + 10 * 24 * 3_600_000);
+		await read("budget.month");
+		expect(w.log.at(-1)).toBe("read budget.month");
 	});
 });
 

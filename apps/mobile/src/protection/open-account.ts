@@ -19,7 +19,6 @@ import {
 	serverClock,
 	startDrive,
 	type Timed,
-	trustedTime,
 	turnOff,
 	turnOn,
 } from "@retrospend/device-account";
@@ -121,8 +120,6 @@ async function hostOf(
 	);
 }
 
-const CLOCK = "clock";
-
 export async function openAccount(
 	account: OpenedAccount,
 	changed: () => void,
@@ -133,23 +130,17 @@ export async function openAccount(
 	const cache = rowsOf(account);
 	const host = await hostOf(account, cache, Date.now);
 	const store = await openProtectedStore({ ...host, cache, actions });
-	const clock = await actions.get(CLOCK);
-	serverClock.recall(baseUrl, clock ? JSON.parse(clock) : null);
 	const drive = await startDrive({
 		store,
 		host,
 		cache,
-		trustedNow: () => trustedTime(serverClock.last(baseUrl), Date.now()),
+		serverNow: () => serverClock.last(baseUrl)?.server ?? null,
 		stamps: {
 			key: newClientId,
 			seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
 		},
 		changed,
-		async after() {
-			const last = serverClock.last(baseUrl);
-			if (last) await actions.set(CLOCK, JSON.stringify(last));
-			await raiseReminders(account, store);
-		},
+		after: () => raiseReminders(account, store),
 	});
 	return {
 		host,

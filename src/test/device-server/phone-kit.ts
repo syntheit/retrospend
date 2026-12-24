@@ -52,6 +52,8 @@ export interface Net {
 	before?: (request: Request) => unknown;
 	/** Sees each answer; a throw is an answer that never arrived. */
 	after?: (request: Request, response: Response) => unknown;
+	/** Told the server's time with each answer that arrived (the Date header). */
+	hear?: ((serverTime: number) => void)[];
 }
 
 /** The API as a signed-in phone reaches it. */
@@ -68,6 +70,7 @@ export const remote = (
 			await net.before?.(request);
 			const response = await handleV1Request(request);
 			await net.after?.(request, response);
+			for (const hear of net.hear ?? []) hear(Date.now());
 			return response;
 		},
 	});

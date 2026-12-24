@@ -158,7 +158,7 @@ async function rowsOnServer(w: Awaited<ReturnType<typeof world>>) {
 }
 
 describe("turning on", () => {
-	it("P39: a turn-on cut off at any step leaves the account as it was, and the next one goes on and commits", async () => {
+	it("a turn-on cut off at any step leaves the account as it was, and the next one goes on and commits", async () => {
 		const w = await world();
 		// The first look at the months writes; from then on nothing may change.
 		const offline = (path: string, count: number) => {
@@ -214,7 +214,7 @@ describe("turning on", () => {
 		]);
 	}, 300_000);
 
-	it("P37: refuses, and names the answers, unless every one from the sealed copy equals the server's", async () => {
+	it("refuses, and names the answers, unless every one from the sealed copy equals the server's", async () => {
 		const w = await world();
 		const { handlers } = device;
 		const asked = new Set<string>();

@@ -18,10 +18,6 @@ import {
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
 import { startDrive } from "../../../packages/device-account/src/drive";
-import {
-	type ClockMark,
-	trustedTime,
-} from "../../../packages/device-account/src/server-clock";
 import { turnOn } from "../../../packages/device-account/src/switch";
 import { bundle } from "../../../packages/device-server/build";
 import { loadHere } from "../../../packages/device-server/test/phone";
@@ -195,23 +191,26 @@ export async function protectedPerson() {
 		}),
 	).toEqual({ ok: true });
 
-	/** A phone that pulled the account; `ahead` is how far its clock runs before the server's. */
+	/** A phone that pulled the account; `ahead` is how far its clock runs before the server's, and `setClock` moves it. */
 	async function phone(ahead = 0) {
+		const clock = { ahead };
 		const opened = await openPhone({
 			...input,
-			now: () => Date.now() + ahead,
+			now: () => Date.now() + clock.ahead,
 		});
-		let heard: ClockMark | null = null;
-		const hear = () => {
-			heard = { server: Date.now(), phone: Date.now() + ahead };
-		};
-		hear();
+		let heard: number | null = null;
+		net.hear = [
+			...(net.hear ?? []),
+			(server) => {
+				heard = server;
+			},
+		];
 		const { store, host, warned } = opened;
 		const drive = await startDrive({
 			store,
 			host,
 			cache: memoryStore(),
-			trustedNow: () => trustedTime(heard, Date.now() + ahead),
+			serverNow: () => heard,
 			stamps,
 			changed: () => {},
 			after: async () => {},
@@ -225,7 +224,10 @@ export async function protectedPerson() {
 			if (!outcome.ok) throw new Error(`${route}: ${outcome.error.code}`);
 			return outcome.value as T;
 		};
-		return { ...opened, warned, drive, read, hear };
+		const setClock = (next: number) => {
+			clock.ahead = next;
+		};
+		return { ...opened, warned, drive, read, setClock };
 	}
 	return { ...who, net, api, phone };
 }

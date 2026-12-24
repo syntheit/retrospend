@@ -36,8 +36,13 @@ export interface Account {
 
 const heavy = (): typeof OpenAccount => require("./open-account");
 
-/** How long the app waits behind the splash for a first pull. After that it opens on what it has. */
+/**
+ * How long the app waits behind the splash for the first round, which posts and
+ * closes what is due: with nothing pulled yet, and with rows to show. After
+ * that it opens on what it has.
+ */
 const FIRST_PULL_MS = 20_000;
+const FIRST_ROUND_MS = 5000;
 /** How often an app on screen looks whether another phone wrote. */
 const LOOK_EVERY_MS = 60_000;
 
@@ -128,14 +133,11 @@ export function createLifecycle() {
 		});
 		session = { account, scope, open: opened };
 		const { drive } = opened;
-		// Months close and items post before the first figure shows.
-		await drive.dueWork();
-		const first = drive.kick();
-		if (!(await opened.ready()))
-			await Promise.race([
-				first,
-				new Promise((done) => setTimeout(done, FIRST_PULL_MS)),
-			]);
+		const limit = (await opened.ready()) ? FIRST_ROUND_MS : FIRST_PULL_MS;
+		await Promise.race([
+			drive.kick(),
+			new Promise((done) => setTimeout(done, limit)),
+		]);
 		// The keys may have gone, or the account, while this opened.
 		if (!canOpen(account)) return closeNow();
 		localStore.open(scope, drive.forClient);

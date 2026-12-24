@@ -15,7 +15,7 @@
  *   Gym      ARS 9,000, asks first, due November 30: never posted by anyone
  *   Lunch    USD 10 spent on November 10: 14,000.00 ARS at first sight
  *   a rule   10% of any income goes to Dining
- * On November 11 the rate is rewritten to 1,600, and the phones hear of it.
+ * On November 11 the rate is rewritten to 1,600, while the phones are closed.
  * They open again on December 2.
  */
 import { randomUUID } from "node:crypto";
@@ -132,7 +132,7 @@ function shape({ summary, ...rest }: Answers): unknown {
 }
 
 describe("two phones that open after a month edge", () => {
-	it("P28 P29 P30: post, close, fund and run the rules once, as the server does", async () => {
+	it("P28: post, close, fund and run the rules once, as the server does", async () => {
 		vi.setSystemTime(NOV_10);
 		await rate("1400");
 		const plain = await person();
@@ -141,13 +141,10 @@ describe("two phones that open after a month edge", () => {
 		const serverHeaders = await signedIn(plain.userId);
 		const server = remote(() => serverHeaders);
 		await server.budget.month({});
+		for (const phone of [one, two]) await phone.drive.kick();
 
 		vi.setSystemTime(NOV_10 + 24 * HOUR);
 		await rate("1600");
-		for (const phone of [one, two]) {
-			phone.hear();
-			await phone.drive.kick();
-		}
 
 		vi.setSystemTime(DEC_2);
 		await sweepRecurringAutoPost(new Date());
@@ -162,23 +159,25 @@ describe("two phones that open after a month edge", () => {
 			recurring: (await server.recurring.list({})).items,
 		};
 
-		// Both open with no connection: each does all of it by itself.
-		one.hear();
-		two.hear();
+		// Without the server, what is due waits: the rates here are old.
 		w.net.before = () => {
 			throw new TypeError("Network request failed");
 		};
 		for (const phone of [one, two]) {
 			await phone.drive.kick();
 			expect(phone.drive.status()).toMatchObject({ sync: "offline" });
-			expect((await listed(phone)).map((r) => r.title).sort()).toEqual([
-				"Lunch",
-				"Rent",
-				"Salary",
-			]);
+			expect((await listed(phone)).map((r) => r.title)).toEqual(["Lunch"]);
 		}
+		// One pulled and did all of it; before its upload, two does the same.
+		let raced = false;
+		w.net.before = async (request) => {
+			if (raced || !request.url.endsWith("/vault/writes")) return;
+			raced = true;
+			await two.drive.kick();
+		};
+		await one.drive.kick();
+		expect(raced).toBe(true);
 		w.net.before = undefined;
-		await Promise.all([one.drive.kick(), two.drive.kick()]);
 		for (const phone of [one, two, one, two]) await phone.drive.kick();
 
 		const three = await w.phone();
@@ -239,14 +238,58 @@ describe("two phones that open after a month edge", () => {
 		);
 	});
 
-	it("P30: a foreign amount shown offline stays as shown when it is sent after the rate moved", async () => {
+	it("prices an item at its own day's rate, one the phone never had while it was closed, as the sweep does", async () => {
+		vi.setSystemTime(NOV_10);
+		await rate("1400");
+		const plain = await person();
+		const w = await protectedPerson();
+		const phone = await w.phone();
+		vi.setSystemTime(DEC_2);
+		// The day before Salary fell due, and the day after.
+		for (const [date, value] of [
+			["2026-11-29", "1500"],
+			["2026-12-01", "1600"],
+		] as const)
+			await adminDb.exchangeRate.create({
+				data: {
+					date: new Date(`${date}T00:00:00Z`),
+					currency: "ARS",
+					type: "blue",
+					rate: value,
+				},
+			});
+		await sweepRecurringAutoPost(new Date());
+		const serverHeaders = await signedIn(plain.userId);
+		const month = { month: 202611 };
+		const theirs = await remote(() => serverHeaders).budget.month(month);
+		await phone.drive.kick();
+		const mine = await phone.read("budget.month", month);
+		const moneyIn = (view: unknown) => {
+			let found: unknown;
+			JSON.stringify(view, (key, v) => {
+				if (key === "moneyIn") found ??= v;
+				return v;
+			});
+			return found;
+		};
+		// USD 1,000 at 1,500: 1,500,000.00.
+		expect(moneyIn(theirs)).toEqual({ currency: "ARS", minor: 150_000_000 });
+		expect(moneyIn(mine)).toEqual(moneyIn(theirs));
+	});
+
+	it("a foreign amount shown offline stays as shown when it is sent after the rate moved", async () => {
 		vi.setSystemTime(NOV_10);
 		await rate("1400");
 		const w = await protectedPerson();
 		const [one, two] = [await w.phone(), await w.phone()];
 		await one.drive.kick();
 		const spent = async (phone: Phone) => {
-			const month = await phone.read("budget.month", { month: 202611 });
+			// As the app's client reads it.
+			const outcome = await phone.drive.forClient.read({
+				route: ["budget", "month"],
+				input: { month: 202611 },
+			});
+			const month = outcome.ok ? outcome.value : null;
 			let found: number | undefined;
 			JSON.stringify(month, (_key, v) => {
 				if (v?.name === "Dining" && v.spent) found = v.spent.minor;
@@ -286,7 +329,7 @@ describe("two phones that open after a month edge", () => {
 	});
 });
 
-it("a payment one phone posted offline is taken back when the other had switched automatic payment off", async () => {
+it("a payment one phone was about to send is taken back when the other had switched automatic payment off", async () => {
 	vi.setSystemTime(NOV_10);
 	await rate("1400");
 	const w = await protectedPerson();
@@ -296,24 +339,24 @@ it("a payment one phone posted offline is taken back when the other had switched
 	).items;
 	const rent = templates.find((t) => t.title === "Rent")?.id;
 	vi.setSystemTime(DEC_2);
-	one.hear();
-	two.hear();
-	w.net.before = () => {
-		throw new TypeError("Network request failed");
+	let posted: string[] = [];
+	w.net.before = async (request) => {
+		if (posted.length > 0 || !request.url.endsWith("/vault/writes")) return;
+		posted = (await listed(one)).map((r) => r.title);
+		// Straight to the store: this phone's own round would post it too.
+		const off = await two.store.write({
+			key: randomUUID(),
+			route: ["recurring", "update"],
+			input: { id: rent, autoPay: false },
+			at: new Date().toISOString(),
+			seed: await stamps.seed(),
+		});
+		expect(off.ok).toBe(true);
+		expect((await two.store.sync()).status).toBe("ok");
 	};
 	await one.drive.kick();
-	expect((await listed(one)).map((r) => r.title)).toContain("Rent");
+	expect(posted).toContain("Rent");
 	w.net.before = undefined;
-	// Straight to the store: this phone's own round would post it first.
-	const off = await two.store.write({
-		key: randomUUID(),
-		route: ["recurring", "update"],
-		input: { id: rent, autoPay: false },
-		at: new Date().toISOString(),
-		seed: await stamps.seed(),
-	});
-	expect(off.ok).toBe(true);
-	expect((await two.store.sync()).status).toBe("ok");
 	for (const phone of [one, two, one]) await phone.drive.kick();
 	for (const phone of [one, two]) {
 		expect((await listed(phone)).map((r) => r.title).sort()).toEqual([
@@ -331,33 +374,39 @@ describe("a phone whose clock runs ahead", () => {
 		await rate("1400");
 	});
 
-	it("P31: posts and closes nothing early, whether it is ahead by hours, by days or was not online since", async () => {
+	it("posts and closes nothing early, however far ahead it is and whenever it was set, and nothing without the server", async () => {
 		const w = await protectedPerson();
 		vi.setSystemTime(Date.parse("2026-11-27T15:00:00.000Z"));
-		for (const ahead of [20 * HOUR, 6 * 24 * HOUR]) {
-			const phone = await w.phone(ahead);
+		const quiet = async (phone: Phone) => {
 			await phone.drive.kick();
 			expect((await listed(phone)).map((r) => r.title)).toEqual(["Lunch"]);
 			expect(await confirmed(phone, "MonthClose")).toEqual([]);
-			expect(phone.drive.status().clock).toBe(
-				ahead > 24 * HOUR ? "unsure" : "ok",
-			);
+		};
+		for (const ahead of [20 * HOUR, 6 * 24 * HOUR]) {
+			const phone = await w.phone(ahead);
+			await quiet(phone);
 			await phone.drive.close();
 		}
-		// Right clock, but last heard five days ago: it waits for the server.
-		const phone = await w.phone();
+		// Heard on time, and set 20 hours ahead since: Rent looks due.
+		const moved = await w.phone();
+		await quiet(moved);
+		moved.setClock(20 * HOUR);
+		await quiet(moved);
+		w.net.before = () => {
+			throw new TypeError("Network request failed");
+		};
+		await quiet(moved);
+		// The day came, but the server cannot be asked.
 		vi.setSystemTime(DEC_2);
-		await phone.drive.kick();
-		expect(phone.drive.status().clock).toBe("unsure");
-		expect((await listed(phone)).map((r) => r.title)).toEqual(["Lunch"]);
-		phone.hear();
-		await phone.drive.kick();
-		expect((await listed(phone)).map((r) => r.title).sort()).toEqual([
+		await quiet(moved);
+		w.net.before = undefined;
+		await moved.drive.kick();
+		expect((await listed(moved)).map((r) => r.title).sort()).toEqual([
 			"Lunch",
 			"Rent",
 			"Salary",
 		]);
-		expect(await confirmed(phone, "MonthClose")).toHaveLength(1);
-		await phone.drive.close();
+		expect(await confirmed(moved, "MonthClose")).toHaveLength(1);
+		await moved.drive.close();
 	});
 });

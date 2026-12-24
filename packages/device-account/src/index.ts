@@ -21,7 +21,7 @@ export {
 	openSendOn,
 	type SendOn,
 } from "./send-on";
-export { serverClock, trustedTime } from "./server-clock";
+export { serverClock } from "./server-clock";
 export {
 	dropStaged,
 	resultOf,

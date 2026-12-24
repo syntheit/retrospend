@@ -1,6 +1,10 @@
-// Keeps one open store current: does the work that is due, sends and pulls,
-// and tries again when the server could not be reached. One round at a time: a
+// Keeps one open store current: pulls, does the work that is due, sends it, and
+// tries again when the server could not be reached. One round at a time: a
 // reason to go again during a round makes one more round after it.
+//
+// Due work only ever follows a pull that just went through. Before one, the
+// rates here may be from before a break, and only the server's answers say what
+// time it is: the phone's clock may be wrong or moved.
 
 import type {
 	CacheStore,
@@ -9,20 +13,30 @@ import type {
 	SyncResult,
 } from "@retrospend/device-sync/types";
 import { dayKey } from "@retrospend/domain/time-zone";
-import { doDueWork, jobAction, type Stamps } from "./due-work";
+import {
+	doDueWork,
+	freezeShown,
+	isSameMonth,
+	jobAction,
+	type Stamps,
+} from "./due-work";
 
 /** After no answer. Doubles each time. */
 const FIRST_WAIT_MS = 15_000;
 /** While the feed lags or another opener of the store syncs, which passes in seconds. */
 const LAG_WAIT_MS = 2000;
 const LONGEST_WAIT_MS = 15 * 60_000;
+/** How often an open store looks whether something fell due. */
+const WATCH_EVERY_MS = 60_000;
 const SYNCED = "host:synced";
+/** The server's time at the last pull that went through. */
+const AS_OF = "host:asOf";
 
 export interface SyncStatus {
 	sync: "ok" | "syncing" | "offline" | "locked";
 	issues: number;
 	lastSyncedAt: string | null;
-	/** `unsure`: the phone's clock cannot be trusted, so nothing due is posted or closed until the server answers. */
+	/** `unsure`: the server's answers name no time, so nothing due is posted or closed. */
 	clock: "ok" | "unsure";
 }
 
@@ -30,8 +44,8 @@ export interface DriveParts {
 	store: ProtectedStore;
 	host: Pick<Host, "timeZone" | "now" | "warn">;
 	cache: CacheStore;
-	/** The time due work may run at (server-clock.ts), or null. */
-	trustedNow(): number | null;
+	/** The server's time as its latest answer told it (server-clock.ts). */
+	serverNow(): number | null;
 	stamps: Stamps;
 	/** The status, or what a screen shows, may have changed. */
 	changed(): void;
@@ -58,30 +72,43 @@ export async function startDrive(parts: DriveParts) {
 	/** Rows changed since the due work last ran, or it has not run yet. */
 	let stale = true;
 	let workedOn = "";
+	/** When the next item is due. */
+	let nextDue = Number.POSITIVE_INFINITY;
+	const kept = Number((await cache.entries(AS_OF))[0]?.[1]);
+	let asOf: number | null = kept || null;
+	/** Runs on while the app is open whatever is done to the phone's clock. */
+	let asOfTick = performance.now();
 	let changes = 0;
 	const off = store.onChange(() => {
 		stale = true;
 		changes++;
 	});
 
-	/** Before the first figure shows, after new rows and on a new day. */
+	const isDue = (now: number) =>
+		stale ||
+		now >= nextDue ||
+		dayKey(new Date(now), host.timeZone()) !== workedOn;
+
+	/** Right after a pull: when rows changed, an item fell due or a day began. */
 	async function dueWork(): Promise<void> {
-		const now = parts.trustedNow();
-		set({ clock: now === null ? "unsure" : "ok" });
-		if (now === null) return;
-		const day = dayKey(new Date(now), host.timeZone());
-		if (!stale && day === workedOn) return;
-		await doDueWork(store, now, stamps);
+		const server = parts.serverNow();
+		set({ clock: server === null ? "unsure" : "ok" });
+		if (server === null) return;
+		// Never later than the phone's own clock because a server says so.
+		const now = Math.min(server, host.now());
+		asOf = now;
+		asOfTick = performance.now();
+		await cache.commit([[AS_OF, String(now)]]);
+		if (!isDue(now)) return;
+		nextDue = await doDueWork(store, now, stamps);
 		stale = false;
-		workedOn = day;
+		workedOn = dayKey(new Date(now), host.timeZone());
 	}
 
 	async function round(): Promise<SyncResult["status"]> {
 		set({ sync: "syncing" });
-		await dueWork();
 		let result = await store.sync();
 		if (result.status === "ok" && !closed) {
-			// What came in may be due, or close another month.
 			const before = changes;
 			await dueWork();
 			if (changes !== before) result = await store.sync();
@@ -108,7 +135,12 @@ export async function startDrive(parts: DriveParts) {
 			let end: SyncResult["status"] = "offline";
 			try {
 				end = await round();
-				if (!closed) await parts.after();
+				if (!closed)
+					await parts
+						.after()
+						.catch((error: Error | null) =>
+							host.warn("The work after a sync failed", error?.name),
+						);
 			} catch (error) {
 				host.warn("A sync round failed", (error as Error | null)?.name);
 				set({ sync: "offline" });
@@ -146,27 +178,48 @@ export async function startDrive(parts: DriveParts) {
 		async write(action) {
 			const before = changes;
 			const outcome = await store.write(action);
-			if (changes !== before) void kick();
+			if (changes === before) return outcome;
+			// What the screen shows of it from here on is what stays.
+			if (asOf !== null)
+				await freezeShown(
+					store,
+					{ asOf, now: host.now(), zone: host.timeZone() },
+					stamps,
+				);
+			void kick();
 			return outcome;
 		},
 		/**
 		 * On the server this read also notes that the budget was opened and keeps
 		 * the shares' default categories, so it runs as a job here: one that
-		 * changes nothing is not kept.
+		 * changes nothing is not kept. Not once the month of the last pull is
+		 * over: it would close that month before what the server knows came in.
 		 */
 		async read(call) {
-			const now = parts.trustedNow();
-			if (call.route.join(".") !== "budget.month" || now === null)
+			const now = host.now();
+			const zone = host.timeZone();
+			if (
+				call.route.join(".") !== "budget.month" ||
+				asOf === null ||
+				!isSameMonth(asOf, now, zone)
+			)
 				return store.read(call);
-			return forClient.write(
+			const before = changes;
+			const outcome = await store.write(
 				await jobAction("close", call.route, call.input ?? {}, now, stamps),
 			);
+			if (changes !== before) void kick();
+			return outcome;
 		},
 	};
 
+	const watch = setInterval(() => {
+		if (asOf === null || status.sync !== "ok") return;
+		if (isDue(asOf + performance.now() - asOfTick)) void kick();
+	}, WATCH_EVERY_MS);
+
 	return {
 		forClient,
-		dueWork,
 		kick,
 		status: () => status,
 		/** After a decision about an issue. */
@@ -178,6 +231,7 @@ export async function startDrive(parts: DriveParts) {
 		async close(): Promise<void> {
 			closed = true;
 			clearTimeout(timer);
+			clearInterval(watch);
 			off();
 			await running;
 		},
