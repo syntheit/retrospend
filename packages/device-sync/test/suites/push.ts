@@ -273,6 +273,7 @@ export function pushSuite(newWorld: NewWorld) {
 		const [a, b] = await w.phones(2);
 		ok(await b.store.write(spend(w, "Tea", "50")));
 		await b.sync();
+		expect(await cash(w, a)).toBe("1000");
 		a.faults.fullDisk = true;
 		await expect(a.sync()).rejects.toThrow("disk full");
 		a.faults.fullDisk = false;

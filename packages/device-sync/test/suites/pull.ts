@@ -249,6 +249,7 @@ export function pullSuite(newWorld: NewWorld) {
 		const cake = ok<{ expense: { id: string } }>(
 			await a.do("expenses.create", { ...rename("", "Cake"), id: undefined }),
 		).expense.id;
+		await a.sync();
 		ok(await a.do("expenses.update", rename(w.id.lunch, "Dinner")));
 		await a.sync();
 		const before = await a.rows();
