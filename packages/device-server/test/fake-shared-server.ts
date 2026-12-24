@@ -25,7 +25,13 @@ import { memoryNotes } from "./notes";
 
 type Row = Record<string, unknown>;
 /** What becomes of the next requests that write. */
-type Fate = "answered" | "answer lost" | "never arrives" | "refused";
+type Fate =
+	| "answered"
+	| "answer lost"
+	| "never arrives"
+	| "refused"
+	/** Before anybody looks at the key. */
+	| "signed out";
 
 export function sharedWorld() {
 	const rows = new Map<string, Row>();
@@ -110,6 +116,7 @@ export function sharedWorld() {
 		} else if (world.fate === "never arrives")
 			throw new TypeError("no network");
 		if (!request.headers.has(REPLAY_ONLY_HEADER)) await world.road;
+		if (world.fate === "signed out") return refuse("forbidden");
 		if (stored)
 			return stored.sent === sent
 				? Response.json(stored.answer)

@@ -316,6 +316,55 @@ describe("a category on a shared expense", () => {
 		expect(category()).toBe("food");
 	});
 
+	it("is not forgotten when a retry is refused without a look at the write, or named another", async () => {
+		await create(world.start());
+		for (const [categoryId, again] of [
+			["fun", () => edit(world.start(), "fun", "edit-fun")],
+			["work", () => edit(world.start(), "x", "edit-work", { amount: "9" })],
+		] as const) {
+			world.fate = "answer lost";
+			await failing(edit(world.start(), categoryId, `edit-${categoryId}`));
+			world.fate = categoryId === "fun" ? "signed out" : "answered";
+			await failing(again());
+			world.fate = "answered";
+			await use(world.start());
+			expect(category()).toBe(categoryId);
+		}
+	});
+
+	it("is not forgotten when another write of the row is answered first", async () => {
+		const api = world.start();
+		await create(api);
+		await use(api);
+		let arrive: () => void = () => undefined;
+		world.road = new Promise((done) => {
+			arrive = done;
+		});
+		const slow = edit(api, "fun", "edit-1");
+		await new Promise((done) => setTimeout(done, 5));
+		world.road = Promise.resolve();
+		await edit(api, "work", "edit-2");
+		world.fate = "answer lost";
+		arrive();
+		await failing(slow);
+		await use(world.start());
+		// It was saved last.
+		expect(category()).toBe("fun");
+	});
+
+	it("leaves no note behind once no retry and no undo can ask for one", async () => {
+		const api = world.start();
+		await create(api);
+		await edit(api, "fun");
+		await use(api);
+		expect(world.notes.size).toBeGreaterThan(0);
+		world.clock += IDEMPOTENCY_TTL_MS + 1;
+		await create(api, "f", "tap-2");
+		await use(api);
+		const left = [...world.notes.keys()];
+		expect(left).toEqual(["link:tap-2"]);
+	});
+
 	it("stays when an undo never reached the server, and goes back when only its answer was lost", async () => {
 		const api = world.start();
 		await create(api);

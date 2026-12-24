@@ -186,10 +186,10 @@ function laying({ act, report }: LinkParts, store: NoteStore) {
 	 */
 	return async function lay(synced?: ReadonlySet<string>): Promise<boolean> {
 		let waits = false;
-		for (const [key] of await store.all()) {
-			// Read again: a newer write of the row may have been taken meanwhile.
-			const note = await store.get(key);
-			if (note?.state !== "taken") continue;
+		// A write of the same row that is taken meanwhile lays its own link after
+		// this one: the store runs actions in the order they are given.
+		for (const [key, note] of await store.all()) {
+			if (note.state !== "taken") continue;
 			const refusal = await act(LINK + key, note.link);
 			// No keys or no rows yet: later.
 			if (refusal?.status === 423 || refusal?.status === 503) return true;
