@@ -551,4 +551,34 @@ export function periodSuite(newWorld: NewWorld) {
 		await b.sync();
 		expect(await b.store.period.read([receipt])).toBe("whole");
 	});
+
+	it("records the server went back on in a vault that does not add up are not passed on as known either", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		// Restored, and one record held back from A: nothing is set aside yet.
+		const red = recordId(p, w.keys, "Category", w.id.red);
+		await w.restore(backup);
+		// Another phone went on from there, past the head A knows.
+		const c = await w.fresh();
+		for (const title of ["One", "Two"]) {
+			await buy(w, c, title, "1");
+			await c.sync();
+		}
+		a.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== red) };
+		};
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(await kinds(a)).toContain("missing");
+		ok(await a.do("categories.update", { id: w.id.blue, name: "Azul" }));
+		expect(await a.sync()).toMatchObject({ sent: 1 });
+		await c.sync();
+		const receipt = (await c.store.period.receiptFor()) as Receipt;
+		expect(await titles(c)).toEqual(["Lunch", "One", "Two"]);
+		expect(await b.store.period.read([receipt])).toBe("incomplete");
+	});
 }
