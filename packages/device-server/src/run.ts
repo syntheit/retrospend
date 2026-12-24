@@ -10,7 +10,8 @@ import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
 import { restartIds } from "@retrospend/device-db";
 import { encodeProblem, problem } from "~/server/api/v1/errors";
-import type { V1Context } from "~/server/api/v1/middleware";
+import type { V1Context, V1User } from "~/server/api/v1/middleware";
+import { phoneRoutes } from "./phone-routes";
 import { routers } from "./routers";
 import { leaveScopes } from "./stubs/async-hooks";
 import { db, withDb } from "./stubs/db";
@@ -51,7 +52,9 @@ const contextOf = ({ userId, timeZone }: HandlerCall): V1Context => ({
 			tokenId: "device",
 			expiresAt: null,
 			clientId: null,
-			protected: true,
+			// What the server withholds from a protected caller it has here: every
+			// row is open.
+			protected: false,
 		},
 	},
 });
@@ -59,10 +62,14 @@ const contextOf = ({ userId, timeZone }: HandlerCall): V1Context => ({
 async function outcomeOf(given: HandlerCall): Promise<Outcome> {
 	restartIds();
 	try {
-		const value = await call(handlerOf(given.route), given.input, {
-			context: contextOf(given),
-			path: [...given.route],
-		});
+		const context = contextOf(given);
+		const own = phoneRoutes[given.route.join(".")];
+		const value = own
+			? await own(context.user as V1User, given.input as never)
+			: await call(handlerOf(given.route), given.input, {
+					context,
+					path: [...given.route],
+				});
 		// What a client gets is what JSON carries.
 		return {
 			ok: true,

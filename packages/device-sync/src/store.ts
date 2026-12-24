@@ -456,11 +456,23 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	}
 
 	let syncing: Promise<SyncResult> | null = null;
-	const sync = () => {
-		syncing ??= syncOnce().finally(() => {
+	let next: Promise<SyncResult> | null = null;
+	const start = () => {
+		syncing = syncOnce().finally(() => {
 			syncing = null;
 		});
 		return syncing;
+	};
+	/** One runs at a time; everyone who asks meanwhile shares the one after it. */
+	const sync = () => {
+		if (!syncing && !next) return start();
+		next ??= (syncing ?? Promise.resolve())
+			.catch(() => undefined)
+			.then(() => {
+				next = null;
+				return start();
+			});
+		return next;
 	};
 
 	// ── Issues ──────────────────────────────────────────────────────────────
@@ -548,6 +560,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		issues: async () => [...held.problems.values(), ...log.issues.values()],
 		retry,
 		discard,
+		notes: log.notes,
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);

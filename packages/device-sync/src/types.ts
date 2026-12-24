@@ -94,12 +94,19 @@ export interface ProtectedStore {
 	read(call: { route: readonly string[]; input: unknown }): Promise<Outcome>;
 	/** Durable before it answers; the same key gives the same outcome. */
 	write(action: Action): Promise<Outcome>;
+	/** Always one that starts after the call: a sync already on its way may have read before a write it should show. */
 	sync(): Promise<SyncResult>;
 	issues(): Promise<Issue[]>;
 	/** An action: run it again. A record: send this phone's copy, or read the server's again when there is none to send. */
 	retry(id: string): Promise<Outcome>;
 	/** An action: drop it. A record: take the server's copy at the next sync. */
 	discard(id: string): Promise<void>;
+	/** What the router must still know after a restart. Durable before `set` and `delete` answer. */
+	notes: {
+		all(): Promise<[key: string, value: unknown][]>;
+		set(key: string, value: unknown): Promise<void>;
+		delete(key: string): Promise<void>;
+	};
 	/** Confirmed or pending rows changed: refresh the screens. */
 	onChange(listener: () => void): () => void;
 }

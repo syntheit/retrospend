@@ -1,4 +1,7 @@
-import type { RetrospendClient } from "@retrospend/api-client";
+import {
+	NOT_STORED_STATUSES,
+	type RetrospendClient,
+} from "@retrospend/api-client";
 import {
 	BUDGET_ENTITY,
 	type BudgetTarget,
@@ -123,13 +126,6 @@ type Body<T> = T extends (input: infer I, ...rest: never[]) => unknown
 const MAX_SERVER_ERRORS = 3;
 /** No answer for this long counts as no network; the write waits in the outbox. */
 export const SEND_TIMEOUT_MS = 10_000;
-
-/**
- * Answers that mean the server did not take the write, so a resend that gets
- * one of them proves there is nothing to undo. A 409 (a replay it can not
- * give back) or a 5xx says nothing about whether it holds the write.
- */
-export const NOT_STORED_STATUSES: readonly number[] = [400, 403, 404, 422];
 
 /** The codes a parked write is told apart by (Sync issues words them). */
 export { PARKED_STAMP };

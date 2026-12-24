@@ -62,6 +62,13 @@ function isProblem(body: unknown): body is Problem {
 	);
 }
 
+/**
+ * Answers that mean the server did not take the write, so a resend that gets
+ * one of them proves there is nothing to undo. A 409 (a replay it can not
+ * give back) or a 5xx says nothing about whether it holds the write.
+ */
+export const NOT_STORED_STATUSES: readonly number[] = [400, 403, 404, 422];
+
 /** The error a call throws for a problem body: from the server, or from a phone that answered itself. */
 export function problemError(body: Problem, status: number) {
 	return new ORPCError(body.code, {

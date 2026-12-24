@@ -11,6 +11,8 @@ import type {
 	PersonalStore,
 } from "../src/types";
 
+import { memoryNotes } from "./notes";
+
 export function memoryStore(
 	bundle: typeof Bundle,
 	who: { userId: string; timeZone: string; now: string },
@@ -47,6 +49,7 @@ export function memoryStore(
 			return answer;
 		},
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
+		notes: memoryNotes(),
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);

@@ -7,6 +7,7 @@
 //   issue:<key>       an action the newer rows refused, or one that overwrote
 //   undo:<id>         an undo copy a sent action left (undo-stash.ts), kept
 //                     here because it holds a deleted row and expires in a day
+//   note:<key>        what the router keeps for itself (packages/device-server)
 //   phone, head       this phone's name in the head record, and the highest
 //                     version of the head it has seen
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
@@ -114,6 +115,11 @@ export async function openActionLog(
 		async markHead(version: number) {
 			await store.set("head", String(version));
 			headMark = version;
+		},
+		notes: {
+			all: () => all<unknown>("note:"),
+			set: (key: string, value: unknown) => put(`note:${key}`, value),
+			delete: (key: string) => store.delete(`note:${key}`),
 		},
 		/** Keeps an action. Nothing is kept when the store refuses it. */
 		async add(entry: Omit<Entry, "n">): Promise<void> {

@@ -8,6 +8,11 @@ function fakeStore() {
 		read: async () => ({ ok: true, value: null }),
 		write: async () => ({ ok: true, value: null }),
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
+		notes: {
+			all: async () => [],
+			set: async () => undefined,
+			delete: async () => undefined,
+		},
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);

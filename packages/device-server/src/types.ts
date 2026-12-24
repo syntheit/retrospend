@@ -8,12 +8,13 @@ export type {
 	Handlers,
 	Outcome,
 	ProtectedStore,
+	Refusal,
 } from "@retrospend/device-sync/types";
 
 /** The part of the protected store the local router uses. */
 export type PersonalStore = Pick<
 	ProtectedStore,
-	"read" | "write" | "sync" | "onChange"
+	"read" | "write" | "sync" | "notes" | "onChange"
 >;
 
 /** One personal route run against a device database. */

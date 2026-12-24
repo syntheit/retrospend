@@ -1,9 +1,9 @@
-import { QueryClient } from "@tanstack/query-core";
 import {
 	contract,
 	EVENT_TYPES,
 	listContractRoutes,
 } from "@retrospend/api-contract";
+import { QueryClient } from "@tanstack/query-core";
 import { describe, expect, it, vi } from "vitest";
 import { startEventFeed } from "./event-feed";
 import { createRetrospendClient } from "./index";
@@ -21,7 +21,10 @@ function client(fetch: typeof globalThis.fetch) {
 }
 
 function seed(queryClient: QueryClient, group: string, route: string) {
-	queryClient.setQueryData([[QUERY_KEY_ROOT, group, route], { type: "query" }], 1);
+	queryClient.setQueryData(
+		[[QUERY_KEY_ROOT, group, route], { type: "query" }],
+		1,
+	);
 }
 
 const stale = (queryClient: QueryClient, group: string, route: string) =>
@@ -31,7 +34,8 @@ const stale = (queryClient: QueryClient, group: string, route: string) =>
 describe("event types and invalidation", () => {
 	it("knows every registered event type's resource", () => {
 		const unknown = EVENT_TYPES.filter(
-			(type) => invalidationFor(type) === EVERYTHING && !type.startsWith("user."),
+			(type) =>
+				invalidationFor(type) === EVERYTHING && !type.startsWith("user."),
 		);
 		expect(unknown, "event types with no invalidation entry").toEqual([]);
 	});
@@ -192,7 +196,9 @@ describe("event feed", () => {
 			const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = new URL(new Request(input, init).url);
 				afters.push(url.searchParams.get("after"));
-				return Response.json(pages.shift() ?? { items: [], cursor: "c2", hasMore: false });
+				return Response.json(
+					pages.shift() ?? { items: [], cursor: "c2", hasMore: false },
+				);
 			}) as typeof globalThis.fetch;
 			const queryClient = new QueryClient();
 			seed(queryClient, "webhooks", "list");

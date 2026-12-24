@@ -1,5 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, createElement, type ReactNode, useContext, useEffect, useMemo } from "react";
+import {
+	createContext,
+	createElement,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useMemo,
+} from "react";
 import { type EventFeedOptions, startEventFeed } from "./event-feed";
 import type { RetrospendClient } from "./index";
 import {

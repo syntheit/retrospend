@@ -15,6 +15,7 @@ import {
 } from "../src";
 import { ledger, NOW, USER, ZONE } from "./ledger";
 import { memoryStore } from "./memory-store";
+import { memoryNotes } from "./notes";
 import { loadOnPhone } from "./phone";
 
 vi.mock("~/env", () => ({ env: { BETTER_AUTH_SECRET: "the server's own" } }));
@@ -67,6 +68,7 @@ function listening() {
 			return { ok: true, value: "written here" };
 		},
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
+		notes: memoryNotes(),
 		onChange: () => () => undefined,
 	};
 	return { store, asked };
