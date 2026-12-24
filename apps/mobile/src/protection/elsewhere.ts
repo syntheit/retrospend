@@ -20,8 +20,11 @@ export function createElsewhere({
 
 	const unsentOf = async (account: Account) =>
 		(await heavy().unsentOf(account)) + (await account.outbox.all()).length;
-	const refusedOf = async ({ store }: Account, scope: string) =>
-		(await durablePart(store.durable, scope).keys("issue:")).length;
+	const refusedOf = async ({ store }: Account, scope: string) => {
+		const part = durablePart(store.durable, scope);
+		const keys = await Promise.all([part.keys("issue:"), part.keys("aside:")]);
+		return keys.flat().length;
+	};
 
 	/** Counts again; tells when it changed. */
 	async function count(): Promise<void> {

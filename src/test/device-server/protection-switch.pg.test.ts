@@ -668,9 +668,13 @@ describe("turning off, and the export", () => {
 		return w;
 	}
 	const giveUpAll = async (phone: Awaited<ReturnType<typeof openPhone>>) => {
-		for (const { id } of await phone.store.issues())
-			await phone.store.discard(id);
-		await phone.store.sync();
+		// A sync that looks at everything again may list it once more.
+		for (let round = 0; round < 5; round++) {
+			const issues = await phone.store.issues();
+			for (const { id } of issues) await phone.store.discard(id);
+			const { status } = await phone.store.sync();
+			if (status === "ok" && issues.length === 0) return;
+		}
 	};
 
 	it("a damaged record keeps protection on; a phone that has a good copy gives that one back", async () => {
