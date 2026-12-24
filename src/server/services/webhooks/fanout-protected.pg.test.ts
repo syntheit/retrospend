@@ -11,7 +11,7 @@ import {
 	createTestUser,
 	openTransactionsEnded,
 } from "~/test/pg-harness";
-import { unprotectedAmong } from "~/server/services/protection/now";
+import { unprotectedAmong } from "~/server/services/protection/unprotected";
 import { encryptSecret } from "./secret";
 import { fanOutEvents } from "./worker";
 
