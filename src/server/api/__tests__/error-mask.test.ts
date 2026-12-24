@@ -24,6 +24,7 @@ vi.mock("~/server/better-auth", () => ({
 
 import { describeInternalError } from "~/server/api/error-formatter";
 import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
+import { TransactionTimeoutError } from "~/server/db-tx";
 import { PreviewBusyError } from "~/server/services/preview/busy";
 import { Prisma } from "~prisma";
 
@@ -57,6 +58,11 @@ const router = createTRPCRouter({
 				`Invalid \`prisma.expense.updateMany()\` invocation in ${PATH}: could not serialize access`,
 				{ code: "P2034", clientVersion: "test" },
 			),
+		});
+	}),
+	outOfTime: publicProcedure.mutation(() => {
+		throw new TransactionTimeoutError({
+			cause: new TypeError(`Cannot read properties of null in ${PATH}`),
 		});
 	}),
 	refused: publicProcedure.mutation(() => {
@@ -111,6 +117,16 @@ describe("what a client reads from a failed procedure", () => {
 		expect(status).toBe(409);
 		expect(body.message).toBe("That id or name is already used");
 		expect(body.data.problem).toBe("conflict");
+	});
+
+	it("a write that ran out of time is a retryable 503 with a code, never internal", async () => {
+		const { status, text, body } = await call("outOfTime");
+		expect(status).toBe(503);
+		expect(body.data.code).toBe("SERVICE_UNAVAILABLE");
+		expect(body.data.problem).toBe("busy");
+		expect(body.message).toBe("The server is busy. Try again.");
+		expect(text).not.toContain("/home");
+		expect(text).not.toContain("null in");
 	});
 
 	it("a preview that stayed busy is a retryable 503 with a code, never internal", async () => {

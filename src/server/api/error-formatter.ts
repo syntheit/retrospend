@@ -6,6 +6,7 @@ import { ZodError, z } from "zod";
 import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
+import { TransactionTimeoutError } from "~/server/db-tx";
 import { AdminFailureError } from "~/server/services/admin-failure";
 import { envelopeRefusalOf } from "~/server/services/envelope/refusal-map";
 import { RateOutOfRangeError } from "~/server/services/payments/rate-band";
@@ -28,6 +29,7 @@ export function zodErrorData(error: TRPCError) {
  */
 export function problemCode(error: TRPCError) {
 	if (error.cause instanceof PreviewBusyError) return "preview_busy";
+	if (error.cause instanceof TransactionTimeoutError) return "busy";
 	if (error instanceof ProtectedAccountError) return "protected_account";
 	if (error instanceof ProtectedPasswordError) return "protected_password";
 	if (error instanceof RateOutOfRangeError) return "rate_out_of_range";

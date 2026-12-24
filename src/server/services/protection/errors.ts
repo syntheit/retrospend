@@ -1,4 +1,7 @@
-import type { ProtectionSwitchReason } from "@retrospend/api-contract/common";
+import type {
+	Problem,
+	ProtectionSwitchReason,
+} from "@retrospend/api-contract/common";
 
 /** Why turning protection on or off was refused. The contract owns the codes: they leave as the problem's `reason`. */
 export type ProtectionSwitchRefusal = ProtectionSwitchReason;
@@ -16,7 +19,11 @@ const MESSAGES: Record<ProtectionSwitchRefusal, string> = {
 
 /** Turning protection on or off was refused and nothing changed; the transport maps `code`. */
 export class ProtectionSwitchError extends Error {
-	constructor(readonly code: ProtectionSwitchRefusal) {
+	constructor(
+		readonly code: ProtectionSwitchRefusal,
+		/** The caller's own rows that caused it, when they are known. */
+		readonly rows?: Problem["rows"],
+	) {
 		super(MESSAGES[code]);
 		this.name = "ProtectionSwitchError";
 	}

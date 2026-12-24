@@ -31,6 +31,7 @@ import type { Session } from "~/server/better-auth/config";
 import { assertNoSealedText } from "~/server/crypto/response-guard";
 import { getWebSession } from "~/server/better-auth/web-session";
 import { createUserScopedDb, db } from "~/server/db";
+import { TransactionTimeoutError } from "~/server/db-tx";
 import { ENVELOPE_REFUSAL } from "~/server/services/envelope/refusal-map";
 import { PreviewBusyError } from "~/server/services/preview/busy";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
@@ -208,7 +209,12 @@ const timingMiddleware = t.middleware(async ({ next }) => {
 
 	// A preview that lost to a concurrent write twice wrote nothing: ask again.
 	// The code is `preview_busy` (error-formatter.ts), not a crash.
-	if (!result.ok && result.error.cause instanceof PreviewBusyError) {
+	// So did a write that ran out of time waiting for someone else's (`busy`).
+	if (
+		!result.ok &&
+		(result.error.cause instanceof PreviewBusyError ||
+			result.error.cause instanceof TransactionTimeoutError)
+	) {
 		throw new TRPCError({
 			code: "SERVICE_UNAVAILABLE",
 			message: result.error.cause.message,

@@ -96,6 +96,10 @@ export const PROBLEM_STATUS = {
 	// A money preview lost to a concurrent write twice in a row. It wrote
 	// nothing; asking again gives the answer.
 	preview_busy: 503,
+	// A write that waited too long for someone else's, or got no connection. It
+	// was rolled back: send the same request again, with the same key, after
+	// `retryAfter` seconds.
+	busy: 503,
 	// An admin action whose cause is known (admin-failure.ts): the email server
 	// refused or could not be reached, the sidecar's backup or rate sync did not
 	// go through. Never carries the server's own error text.
@@ -216,6 +220,9 @@ export function problemType(code: ProblemCode): string {
 	return `urn:retrospend:problem:${code}`;
 }
 
+/** Most rows a refusal names. */
+export const PROBLEM_MAX_ROWS = 20;
+
 export const problemIssueSchema = z.object({
 	path: z.string().meta({ description: "Dotted path of the bad field." }),
 	message: z.string(),
@@ -224,7 +231,7 @@ export const problemIssueSchema = z.object({
 /**
  * RFC 9457 problem details plus the extension members we use: the stable
  * `code`, field `errors` for validation failures, `requiredScope` for
- * missing_scope, `retryAfter` (seconds) for rate_limited, `conflictIds` for
+ * missing_scope, `retryAfter` (seconds) for rate_limited and busy, `conflictIds` for
  * a vault write conflict, and `reason` for a refused budget write (with
  * `availableMinor` on budget_over_cap) or a refused switch of protection. Advanced
  * protection adds three 403 codes:
@@ -251,6 +258,24 @@ export const problemSchema = z
 			.meta({
 				description:
 					"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch or receipts_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
+			}),
+		rows: z
+			.array(
+				z.object({
+					table: z.string().meta({
+						description: "The table, as the protection inventory names it.",
+					}),
+					id: z.string().meta({
+						description:
+							"The row's primary key; the parts of a key of two columns are separated by a space.",
+					}),
+				}),
+			)
+			.max(PROBLEM_MAX_ROWS)
+			.optional()
+			.meta({
+				description:
+					"On `reason` rows_invalid, when they are known: your own rows that name a row which is another person's, or which you did not send, 20 at most. File them again, or leave them out, and retry.",
 			}),
 		availableMinor: z.int().optional().meta({
 			description:
