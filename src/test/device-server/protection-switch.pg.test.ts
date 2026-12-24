@@ -18,11 +18,11 @@ import {
 	type SwitchParts,
 	turnOff,
 	turnOn,
-} from "../../../apps/mobile/src/protection/switch";
+} from "../../../packages/device-account/src/switch";
 import type {
 	Progress,
 	TurnResult,
-} from "../../../apps/mobile/src/protection/turn";
+} from "../../../packages/device-account/src/turn";
 import { bundle } from "../../../packages/device-server/build";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
 import { loadHere } from "../../../packages/device-server/test/phone";

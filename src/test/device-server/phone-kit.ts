@@ -11,13 +11,13 @@ import {
 } from "@retrospend/api-client";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { handleV1Request } from "~/server/api/v1/handler";
-import type { Stamps } from "../../../apps/mobile/src/protection/due-work";
+import type { Stamps } from "../../../packages/device-account/src/due-work";
 import {
 	type AccountHost,
 	accountHost,
 	type Timed,
-} from "../../../apps/mobile/src/protection/host";
-import type { CurrentKeys } from "../../../apps/mobile/src/protection/keys";
+} from "../../../packages/device-account/src/host";
+import type { CurrentKeys } from "../../../packages/device-account/src/keys";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
 import {
 	type Host,

@@ -1,5 +1,4 @@
-// How turning protection on or off goes on and ends, for the flow and the
-// screens. Without React, so the flow can be tested on Postgres.
+// How turning protection on or off goes on and ends, for the flow and the screens.
 export type TurnOnStep =
 	| "checking"
 	| "reading"

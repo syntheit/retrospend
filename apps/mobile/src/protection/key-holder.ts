@@ -35,6 +35,7 @@ import {
 	type PasswordUnlock,
 	wipeAccountKeys,
 } from "@retrospend/crypto/client";
+import type { CurrentKeys } from "@retrospend/device-account/keys";
 import { paintFrames } from "@/auth/paint";
 import {
 	callWithTimeout,
@@ -45,7 +46,6 @@ import { getPrimitives } from "@/crypto/native";
 import { engineScope } from "@/data/engine-db/names";
 import { accountScope } from "@/data/scope";
 import { secureStore } from "@/lib/secure-store";
-import type { CurrentKeys } from "./keys";
 import { serial } from "./serial";
 import { type Protection, protectionState } from "./state";
 

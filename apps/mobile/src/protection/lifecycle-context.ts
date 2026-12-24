@@ -1,11 +1,16 @@
 // What the protection screens call (the frozen "Phone wiring interfaces"). The
 // wiring layer implements it and provides it here; with none provided, no
 // screen offers to turn protection on or off.
+
+import type { Progress, TurnResult } from "@retrospend/device-account/turn";
 import type { Issue } from "@retrospend/device-server";
 import { createContext, useContext } from "react";
-import type { Progress, TurnResult } from "./turn";
 
-export type { Progress, TurnOnStep, TurnResult } from "./turn";
+export type {
+	Progress,
+	TurnOnStep,
+	TurnResult,
+} from "@retrospend/device-account/turn";
 
 export interface ProtectionLifecycle {
 	/** Resumes by itself after a restart. */
