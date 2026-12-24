@@ -9,7 +9,7 @@
 --    checked against it by src/test/migrations/protection-guard.pg.test.ts.
 --
 --    The state is read FOR SHARE. The commit that turns protection on locks the
---    user row FOR UPDATE before it reads a single row, so it waits for every
+--    user row FOR NO KEY UPDATE before it reads a single row, so it waits for every
 --    writer that already passed this trigger, and a writer that comes later
 --    waits for the commit and then reads ON. FOR SHARE and not FOR KEY SHARE, so
 --    the guard does not lean on how the state was changed: after a plain UPDATE

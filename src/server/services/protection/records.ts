@@ -204,12 +204,15 @@ export async function lockRecords(
 ): Promise<Map<SealedModel, number>> {
 	const counts = new Map<SealedModel, number>();
 	for (const model of RECORD_MODELS) {
+		// A row that stays is only kept from changing: other people's rows still
+		// point at it while the commit runs. A row about to go is locked whole.
+		const strength = isSealedModel(model) ? "UPDATE" : "NO KEY UPDATE";
 		const own = isSealedModel(model)
 			? sealedSql(sealedSpec(model), owner)
 			: columnsSql(model, owner);
 		const [row] = await tx.$queryRaw<{ n: number }[]>`
 			SELECT count(*)::int AS n FROM (
-				SELECT 1 FROM ${tableSql(recordSpec(model).table)} WHERE ${own} FOR UPDATE
+				SELECT 1 FROM ${tableSql(recordSpec(model).table)} WHERE ${own} FOR ${Prisma.raw(strength)}
 			) locked`;
 		if (isSealedModel(model)) counts.set(model, row?.n ?? 0);
 	}

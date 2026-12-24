@@ -194,7 +194,7 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 	},
 	AuditLogEntry: {
 		table: "audit_log_entry",
-		why: "Shared: the history of shared expenses, payments and projects",
+		why: "Shared: the history of shared costs, which everyone on them reads. Turning on takes the ids of the person's own categories and envelopes out of `changes` (services/protection/audit-ids.ts), for good: history then shows no category",
 		columns: cols(
 			"id timestamp actorType actorId action targetType targetId",
 			"changes context projectId",

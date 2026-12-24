@@ -1,6 +1,7 @@
 /** Accounts for the tests that turn protection on and off: a full ledger with a row in every sealed table. */
 import { signInSecret, wrapKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
+import { hashPassword } from "better-auth/crypto";
 import { P13_PROFILES } from "~/test/device-ledger";
 import {
 	type ParityLedger,
@@ -48,6 +49,14 @@ export const setProtection = (userId: string, state: "ON" | "OFF") =>
 	});
 
 const keyed: string[] = [];
+const secrets = new Map<string, string>();
+
+/** The sign-in secret `addKeys` gave the account. */
+export const secretOf = (userId: string): string => {
+	const secret = secrets.get(userId);
+	if (!secret) throw new Error("addKeys first");
+	return secret;
+};
 
 /** Removes the vault rows and keys these tests made: the rollback tests of those tables need them empty. */
 export async function cleanUpKeys(): Promise<void> {
@@ -92,6 +101,16 @@ export async function addKeys(
 		),
 	);
 	await wrapFixtureKey(userId);
+	const secret = signInSecret(p.randomBytes(32));
+	secrets.set(userId, secret);
+	await adminDb.account.create({
+		data: {
+			userId,
+			accountId: userId,
+			providerId: "credential",
+			password: await hashPassword(secret),
+		},
+	});
 	if (!recovery)
 		await adminDb.protectionKeyWrap.deleteMany({
 			where: { userId, role: "ak-recovery" },
