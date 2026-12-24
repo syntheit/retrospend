@@ -84,8 +84,13 @@ export type SyncResult = {
 	/** Actions the server now holds. */
 	sent: number;
 	issues: number;
-	/** `offline`: the server did not take everything; call again later. */
-	status: "ok" | "offline" | "locked";
+	/**
+	 * `offline`: the server did not take everything; call again later.
+	 * `syncing`: what the phone holds is not known to be up to date: the server's
+	 * feed is behind, no head record was opened yet, or another opener of the
+	 * same stores is syncing. Nothing is dropped; call again.
+	 */
+	status: "ok" | "offline" | "locked" | "syncing";
 };
 
 /** Provided by packages/device-sync. */
@@ -113,36 +118,56 @@ export interface ProtectedStore {
  * - `older`: the server went back to an older version than this phone holds.
  * - `forked`: another content under the version this phone holds.
  * - `missing`: this phone holds it and the server no longer does.
- * For the last five the phone keeps the copy it holds, if any.
+ * - `withheld`: the vault's checksum does not fit the records the server gave:
+ *   it holds one back, or gave an old copy of one.
+ * - `dropped`: the server said it stored this phone's last upload and does not
+ *   have it. For information: it is sent again.
+ * For the last seven the phone keeps the copy it holds, if any.
  */
 export type RecordProblem =
 	| "unreadable"
 	| "altered"
 	| "older"
 	| "forked"
-	| "missing";
+	| "missing"
+	| "withheld"
+	| "dropped";
 export type Issue =
 	| { id: string; kind: "refused"; action: Action; error: Refusal }
 	| { id: string; kind: "overwritten"; action: Action; clashes: Clash[] }
 	| { id: string; kind: RecordProblem; table?: string; rowId?: string };
 
-/** Fields two phones both changed, as the contract names them. The later change stays. */
+/** Fields two phones both changed, as the contract names them. The later change stays. A deleted row is `{deleted: true}`. */
 export interface Clash {
 	kept: "mine" | "theirs";
 	mine: Record<string, unknown>;
 	theirs: Record<string, unknown>;
 }
 
-/** The key-value store, encrypted under the phone's own key and not the account's: it is kept when the account's keys are wiped. A write that did not reach the disk rejects. */
+/**
+ * The key-value store of the actions: the only copy of an unsent write. It is
+ * encrypted at rest under the phone's own key and not the account's, because it
+ * is kept when the account's keys are wiped. A write that did not reach the disk
+ * rejects. The app and a background task may both have it open.
+ */
 export interface DurableStore {
 	get(key: string): Promise<string | null>;
 	set(key: string, value: string): Promise<void>;
 	delete(key: string): Promise<void>;
 	/** Every key that starts with the prefix, in ascending order. */
 	keys(prefix: string): Promise<string[]>;
+	/**
+	 * Sets the key to `to` only while it holds `from` (null: is not there), and
+	 * answers whether it did. One atomic step across every opener of the store.
+	 */
+	swap(key: string, from: string | null, to: string): Promise<boolean>;
 }
 
-/** Holds what the vault can give again. */
+/**
+ * Holds what the vault can give again. It holds the account's rows opened, so
+ * the host must keep it encrypted at rest, as the actions are, and wipe it when
+ * the session ends.
+ */
 export interface CacheStore {
 	/** Every entry whose key starts with the prefix. */
 	entries(prefix: string): Promise<[key: string, value: string][]>;
@@ -156,6 +181,8 @@ export interface Keys {
 	find(keyId: Uint8Array): Uint8Array | undefined;
 	/** `rowIdKey` of the account key. */
 	idKey: Uint8Array;
+	/** `setSumKey` of the account key. */
+	sumKey: Uint8Array;
 	userId: string;
 }
 

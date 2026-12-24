@@ -48,7 +48,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await a.rows());
 	});
 
-	it("P18: an upload whose answer was lost is settled as sent, even after another phone wrote", async () => {
+	it("an upload whose answer was lost is settled as sent, even after another phone wrote", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const taxi = spend(w, "Taxi", "100");
@@ -70,7 +70,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await (await w.fresh()).rows()).toEqual(await a.rows());
 	});
 
-	it("P18: an upload that arrives after its retry was made is still counted once", async () => {
+	it("an upload that arrives after its retry was made is still counted once", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		ok(await a.store.write(spend(w, "Taxi", "100")));
@@ -92,7 +92,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
-	it("P49: a double tap books once and gets the same answer, also after a restart and after it was sent", async () => {
+	it("a double tap books once and gets the same answer, also after a restart and after it was sent", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const taxi = spend(w, "Taxi", "100");
@@ -111,7 +111,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ sent: 0 });
 	});
 
-	it("P49: a crash before any step of a write or a sync never books twice and loses nothing", async () => {
+	it("a crash before any step of a write or a sync never books twice and loses nothing", async () => {
 		let steps = 0;
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();
@@ -146,7 +146,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(steps).toBeGreaterThan(15);
 	}, 120_000);
 
-	it("P48: unsent writes survive a session end, a failed disk write and an unreadable row", async () => {
+	it("unsent writes survive a session end, a failed disk write and an unreadable row", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const taxi = spend(w, "Taxi", "100");
@@ -184,7 +184,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.do("expenses.get", {})).toMatchObject({
 			error: { code: "not_ready" },
 		});
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 2, issues: 1 });
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 2, issues: 2 });
 		for (const one of [taxi, tea]) ok(await a.store.write(one));
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0 });
 		await b.sync();
@@ -247,7 +247,7 @@ export function pushSuite(newWorld: NewWorld) {
 			tries++;
 			throw Object.assign(new Error(), { status: 409, code: "conflict" });
 		};
-		expect(await a.sync()).toMatchObject({ status: "offline", sent: 0 });
+		expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
 		expect(tries).toBe(8);
 		a.faults.writes = undefined;
 		expect(await a.sync()).toMatchObject({ sent: 1 });
@@ -266,24 +266,32 @@ export function pushSuite(newWorld: NewWorld) {
 		await a.sync();
 		a.faults.changes = undefined;
 		ok(await a.store.write(spend(w, "Tea", "50")));
-		expect(await a.sync()).toMatchObject({ status: "offline", sent: 0 });
+		expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
-	it("a sync the disk stopped midway leaves no stale rows on the screen", async () => {
-		const w = await newWorld();
-		const [a, b] = await w.phones(2);
-		ok(await b.store.write(spend(w, "Tea", "50")));
-		await b.sync();
-		expect(await cash(w, a)).toBe("1000");
-		a.faults.fullDisk = true;
-		await expect(a.sync()).rejects.toThrow("disk full");
-		a.faults.fullDisk = false;
-		expect(await cash(w, a)).toBe("950");
-		expect(await a.sync()).toMatchObject({ status: "ok" });
-		expect(await cash(w, a)).toBe("950");
-	});
+	it("a sync the disk stopped at any write leaves no stale rows on the screen", async () => {
+		for (let diskIn = 0; ; diskIn++) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			ok(await a.store.write(spend(w, "Taxi", "100")));
+			ok(await b.store.write(spend(w, "Tea", "50")));
+			await b.sync();
+			a.faults.diskIn = diskIn;
+			const failed = await a.sync().then(
+				() => false,
+				(error) => /disk full/.test(String(error)),
+			);
+			a.faults.diskIn = undefined;
+			// The pull is in or it is not; the write shows once either way.
+			expect(["900", "850"], `write ${diskIn}`).toContain(await cash(w, a));
+			expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+			expect(await cash(w, a), `write ${diskIn}`).toBe("850");
+			expect(await a.rows()).toEqual(await (await w.fresh()).rows());
+			if (!failed && diskIn > 5) break;
+		}
+	}, 60_000);
 
 	it("a job the newer rows refuse is dropped without an issue, a person's action is not", async () => {
 		const w = await newWorld();

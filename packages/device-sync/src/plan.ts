@@ -19,6 +19,7 @@ import {
 	VAULT_MAX_WRITES,
 } from "@retrospend/api-contract/vault";
 import { sealedSize } from "@retrospend/crypto";
+import type { Times } from "./edits";
 import { type Held, sameContent, writable } from "./held";
 import { type Payload, rowIdOf } from "./records";
 import type { FullRow, Refusal, RowChange } from "./types";
@@ -77,6 +78,7 @@ export function withChanges(
 	changes: readonly RowChange[],
 	idOf: (table: string, rowId: string) => string,
 	held: ReadonlyMap<string, Held>,
+	timesOf: (recordId: string) => Times,
 ): Plan | Refusal {
 	const writes = new Map(plan.writes);
 	const undo = new Map(plan.undo);
@@ -98,10 +100,14 @@ export function withChanges(
 			? {
 					...known,
 					table,
+					times: timesOf(id),
 					row: { ...(known?.row as WireRow), ...toWireRow(table, after) },
 				}
-			: { table, id: rowId, deleted: true };
-		const same = now?.p ? sameContent(now.p, payload) : !after;
+			: { table, id: rowId, deleted: true, times: timesOf(id) };
+		// A row that is as it was is not sent for its times.
+		const same = now?.p
+			? sameContent({ ...now.p, times: null }, { ...payload, times: null })
+			: !after;
 		if (same) writes.delete(id);
 		else writes.set(id, planned(payload));
 	}

@@ -328,6 +328,10 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 				where: { id: text(input.id) },
 			})
 		).balance.toFixed(),
+	"test.rates": async ({ db }) =>
+		(await db.exchangeRate.findMany({ orderBy: { date: "asc" } })).map((r) =>
+			r.rate.toFixed(),
+		),
 	"budget.held": ({ db, input }) => heldIn(db, text(input.id)),
 	"boom.now": async ({ db, userId }) => {
 		await db.category.deleteMany({ where: { userId } });

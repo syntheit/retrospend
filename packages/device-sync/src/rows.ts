@@ -30,7 +30,9 @@ export async function openRows(
 	log: ActionLog,
 ) {
 	/** Rows the server still owns, as JSON lists. */
-	const plain = new Map(await host.cache.entries(PLAIN));
+	const plain = new Map<string, string>();
+	/** Records the database did not take. */
+	const refused = new Set<string>();
 	let db = host.newDb();
 	let base = db.begin();
 	/** `rows`: only good for a rollback to the confirmed rows. `none`: nothing to rely on. */
@@ -39,8 +41,16 @@ export async function openRows(
 	const plainRows = (name: PlainRows) =>
 		JSON.parse(plain.get(PLAIN + name) ?? "[]") as FullRow[];
 
-	/** Loads confirmed rows. One the database does not take is listed and does not keep the others out. */
-	async function load(rows: ReadonlyMap<string, FullRow>) {
+	async function load(): Promise<void> {
+		plain.clear();
+		for (const [key, value] of await host.cache.entries(PLAIN))
+			plain.set(key, value);
+		state = "none";
+	}
+
+	/** Puts confirmed rows in. One the database does not take does not keep the others out. */
+	function fill(rows: ReadonlyMap<string, FullRow>) {
+		for (const id of rows.keys()) refused.delete(id);
 		try {
 			db.load(rows.values());
 		} catch {
@@ -48,18 +58,14 @@ export async function openRows(
 				try {
 					db.load([row]);
 				} catch {
-					const bad = "unreadable";
-					const record = held.records.get(id) as Held;
-					await held.commit(
-						new Map([[id, { ...record, bad }]]),
-						new Map([[id, record.aside === record.s ? null : bad]]),
-					);
+					refused.add(id);
 				}
 		}
 	}
 
 	/** A new database with every confirmed row. */
-	async function reload() {
+	function reload() {
+		refused.clear();
 		const shared = plainRows("shared");
 		const at = new Map(shared.map((r) => [`${r.table}:${r.id}`, r]));
 		const own = new Map<string, FullRow>();
@@ -76,14 +82,14 @@ export async function openRows(
 		db = host.newDb();
 		db.load(plainRows("rates"));
 		db.load(shared);
-		await load(own);
+		fill(own);
 		db.load([...log.undo].map(([id, row]) => ({ table: UNDO_TABLE, id, row })));
 		base = db.begin();
 		state = "rows";
 	}
 
 	/** Puts records whose content is new on top of the confirmed rows. */
-	async function refresh(ids: readonly string[]) {
+	function refresh(ids: readonly string[]) {
 		const rows = new Map<string, FullRow>();
 		for (const id of ids) {
 			const row = rowOf(held.records.get(id));
@@ -92,20 +98,23 @@ export async function openRows(
 		}
 		state = "none";
 		base.rollback();
-		await load(rows);
+		fill(rows);
 		base = db.begin();
 		state = "rows";
 	}
 
 	/** Back to the confirmed rows. */
-	async function confirmed() {
+	function confirmed() {
 		if (state === "none") return reload();
 		base.rollback();
 		base = db.begin();
 		state = "rows";
 	}
 
+	await load();
 	return {
+		load,
+		refused: refused as ReadonlySet<string>,
 		db: () => db,
 		isView: () => state === "view",
 		confirmed,

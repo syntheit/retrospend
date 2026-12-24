@@ -1,9 +1,10 @@
 // A record is one full database row, or its deletion, sealed under a place of
 // its own:
 //
-//   row       {table, row: {every column}}
-//   deletion  {table, id, deleted: true}
-//   head      {phones: {<phone id>: <id of the last batch it stored>}}
+//   row       {table, row: {every column}, times: {row, <group>: <last change>}}
+//   deletion  {table, id, deleted: true, times}
+//   head      {phones: {<phone id>: <id of the last batch it stored>},
+//              sum: <checksum of every other record and its version>}
 //
 // A record id is derived from the table and the row id under a key only the
 // account's devices hold, so the server learns neither and two rows never share

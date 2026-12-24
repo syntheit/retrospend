@@ -65,25 +65,55 @@ const PROBLEM = "problem:";
 const FEED = "feed";
 
 export interface Feed {
+	/** The head record's id of the vault the records are from: another key set has another one. */
+	vault?: string;
 	/** Where the next pull starts; none starts over. */
 	cursor?: string;
 	/** Every record was pulled at least once: the rows can be shown. */
 	complete: boolean;
+	/**
+	 * The newest head the server gave that this phone opened, also one older than
+	 * its mark: the only word on what the server has stored.
+	 */
+	head?: { version: number; payload: Payload };
+}
+
+/** What taking in a page needs to know about the head record. */
+export interface HeadFacts {
+	id: string;
+	/** The highest version seen, which outlives the cache. */
+	mark: number;
+	/** The upload of this phone that a head names, with what it wrote. */
+	uploadIn(
+		head: Payload,
+	): { wrote: Record<string, { version: number; print: string }> } | undefined;
+	print(payload: Payload): string;
 }
 
 export type HeldRecords = Awaited<ReturnType<typeof openHeld>>;
 
 export async function openHeld(cache: CacheStore) {
-	const read = async <T>(prefix: string) =>
-		new Map(
-			(await cache.entries(prefix)).map(([key, value]) => [
-				key.slice(prefix.length),
-				JSON.parse(value) as T,
-			]),
-		);
-	const records = await read<Held>(RECORD);
-	const problems = await read<Issue>(PROBLEM);
-	let feed: Feed = (await read<Feed>(FEED)).get("") ?? { complete: false };
+	const records = new Map<string, Held>();
+	const problems = new Map<string, Issue>();
+	let feed: Feed = { complete: false };
+
+	async function load(): Promise<void> {
+		const fill = async <T>(map: Map<string, T>, prefix: string) => {
+			map.clear();
+			for (const [key, value] of await cache.entries(prefix))
+				map.set(key.slice(prefix.length), JSON.parse(value) as T);
+		};
+		await fill(records, RECORD);
+		await fill(problems, PROBLEM);
+		const at = new Map<string, Feed>();
+		await fill(at, FEED);
+		feed = at.get("") ?? { complete: false };
+	}
+
+	const entry = (key: string, value: unknown): [string, string | null] => [
+		key,
+		value === null ? null : JSON.stringify(value),
+	];
 
 	/** Stores changed records, their problems and the feed's position as one step, then shows them. */
 	async function commit(
@@ -96,10 +126,6 @@ export async function openHeld(cache: CacheStore) {
 			const place = payload && placeOf(payload);
 			return [id, kind && { id, kind, ...place }];
 		});
-		const entry = (key: string, value: unknown): [string, string | null] => [
-			key,
-			value === null ? null : JSON.stringify(value),
-		];
 		await cache.commit([
 			...[...changed].map(([id, held]) => entry(RECORD + id, held)),
 			...issues.map(([id, issue]) => entry(PROBLEM + id, issue)),
@@ -112,6 +138,22 @@ export async function openHeld(cache: CacheStore) {
 		feed = next;
 	}
 
+	/** The next pull goes over the whole vault. */
+	const startOver = (
+		changed: ReadonlyMap<string, Held | null> = new Map(),
+		found?: ReadonlyMap<string, RecordProblem | null>,
+	) => commit(changed, found, { ...feed, cursor: undefined });
+
+	/** The records are of another key set's vault: nothing of them, or of its marks, counts here. */
+	async function bind(vault: string): Promise<void> {
+		await cache.commit([
+			...[...records.keys()].map((id) => entry(RECORD + id, null)),
+			...[...problems.keys()].map((id) => entry(PROBLEM + id, null)),
+			entry(FEED, { vault, complete: false }),
+		]);
+		await load();
+	}
+
 	/**
 	 * Takes in pages of the feed as one step. `seen`: every id the vault has, so
 	 * what is held and not among them is missing. Answers the ids whose content
@@ -120,14 +162,41 @@ export async function openHeld(cache: CacheStore) {
 	async function takeIn(
 		wires: readonly WireRecordDto[],
 		open: (wire: WireRecordDto) => Opened,
-		next: Feed,
+		next: Pick<Feed, "cursor" | "complete">,
 		seen: ReadonlySet<string> | null,
+		head: HeadFacts,
 	): Promise<string[]> {
 		const after = new Map<string, Held | null>();
 		const found = new Map<string, RecordProblem | null>();
+		let given = feed.head;
 		for (const wire of wires) {
-			const before = after.get(wire.id) ?? records.get(wire.id);
-			const { held, problem } = take(before, wire.version, () => open(wire));
+			const opened = wire.id === head.id ? open(wire) : null;
+			if (opened && "payload" in opened)
+				given = { version: wire.version, payload: opened.payload };
+		}
+		const wrote = (given && head.uploadIn(given.payload)?.wrote) ?? {};
+		for (const wire of wires) {
+			let before = after.get(wire.id) ?? records.get(wire.id);
+			if (!before && wire.id === head.id && head.mark > 0)
+				before = { v: head.mark, s: 0, p: null };
+			const mine = wrote[wire.id];
+			const opened = open.bind(null, wire);
+			if (mine && before && before.v > mine.version) {
+				// After a restore an upload of this phone's writes lower versions than
+				// it holds. The head says that one is in: its own rows are the mark.
+				before = { ...before, v: mine.version - 1 };
+				const content = opened();
+				if (
+					wire.version === mine.version &&
+					"payload" in content &&
+					head.print(content.payload) !== mine.print
+				) {
+					after.set(wire.id, { ...before, s: wire.version, bad: "forked" });
+					found.set(wire.id, "forked");
+					continue;
+				}
+			}
+			const { held, problem } = take(before, wire.version, opened);
 			after.set(wire.id, held);
 			found.set(wire.id, problem);
 		}
@@ -140,15 +209,23 @@ export async function openHeld(cache: CacheStore) {
 		const changed = [...after]
 			.filter(([id, held]) => held?.p !== records.get(id)?.p)
 			.map(([id]) => id);
-		await commit(after, found, next);
+		await commit(after, found, {
+			vault: head.id,
+			...next,
+			...(given ? { head: given } : {}),
+		});
 		return changed;
 	}
 
+	await load();
 	return {
 		records: records as ReadonlyMap<string, Held>,
 		problems: problems as ReadonlyMap<string, Issue>,
 		feed: () => feed,
+		load,
 		commit,
+		startOver,
+		bind,
 		takeIn,
 	};
 }
