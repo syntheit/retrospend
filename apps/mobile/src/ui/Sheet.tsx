@@ -15,6 +15,7 @@ import { useTheme } from "@/theme";
 import { Button } from "./Button";
 import { Glyph } from "./Glyph";
 import { Menu } from "./Menu";
+import { holdSheet } from "./openSheets";
 import { HAIRLINE } from "./metrics";
 import { SheetFrame } from "./SheetFrame";
 import {
@@ -251,6 +252,8 @@ export function Sheet({
 	children,
 }: SheetProps) {
 	const { color, space } = useTheme();
+	// Counted while up, so nothing opens a second one over it by itself.
+	useEffect(() => (visible ? holdSheet() : undefined), [visible]);
 	// Android's back would close the sheet: while locked it is taken here.
 	useEffect(() => {
 		if (!locked || !visible || Platform.OS !== "android") return;

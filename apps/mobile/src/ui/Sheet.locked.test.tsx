@@ -1,4 +1,5 @@
 import { BackHandler, Platform, Text } from "react-native";
+import { sheetsOpen } from "./openSheets";
 import { Sheet } from "./Sheet";
 
 // A locked sheet (a job that must not be cut off is running) cannot be
@@ -209,4 +210,27 @@ describe("Sheet locked, on Android", () => {
 		expect(mockFrame.mounts).toBe(1);
 		spy.mockRestore();
 	});
+});
+
+// What must not open over a sheet (the question about protection) counts them.
+it("counts a sheet while it is up, and only then", async () => {
+	const at = (visible: boolean) => (
+		<Sheet onClose={() => undefined} visible={visible}>
+			<Text>body</Text>
+		</Sheet>
+	);
+	// Sheets of the tests above stay mounted.
+	const before = sheetsOpen();
+	let tree!: { update(e: unknown): void; unmount(): void };
+	await act(async () => {
+		tree = create(at(false));
+	});
+	expect(sheetsOpen()).toBe(before);
+	await act(async () => tree.update(at(true)));
+	expect(sheetsOpen()).toBe(before + 1);
+	await act(async () => tree.update(at(false)));
+	expect(sheetsOpen()).toBe(before);
+	await act(async () => tree.update(at(true)));
+	await act(async () => tree.unmount());
+	expect(sheetsOpen()).toBe(before);
 });
