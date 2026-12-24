@@ -14,37 +14,45 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { StepError } from "./EnableSteps";
 import { RunSteps } from "./RunSteps";
-import { protectionRun, type Run, targetOf } from "./run";
+import { protectionRun, type Reason, type Run, targetOf } from "./run";
 import { useProtectionRun } from "./useProtectionRun";
 
 const line = (label: string) => ({ key: label, label, value: "" });
 
-/** The one action of each refusal once it is known what protection is: try the run again, make a key, or close. */
-const ACTION = {
+/**
+ * The one action of each refusal once it is known what protection is: back to
+ * the password to try again, make a key, or close. Its words are the
+ * catalog's `reason`, by the same names.
+ */
+export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	unsent_changes: "retry",
 	offline: "retry",
 	changed: "retry",
 	figures_differ: "retry",
 	no_recovery_key: "key",
 	app_update: "close",
+	password: "retry",
+	// Trying again helps only once the budget is no longer shared.
+	shared_budget: "close",
 	failed: "retry",
-} as const;
+};
 
 type Ended = Extract<Run, { phase: "done" }>;
 
 /**
- * Try again goes on with the run, so it is the one action while nobody knows
- * what protection is, and while the switch is made but the run did not end.
+ * Try again asks for the password and goes on with the run, so it is the one
+ * action while nobody knows what protection is, and while the switch is made
+ * but the run did not end.
  */
 function actionOf(end: Ended): "retry" | "key" | "close" {
 	if (end.ok) return "close";
 	const { protection, direction, stopped, reason } = end;
 	if (protection === "unknown" || protection === targetOf(direction))
 		return "retry";
-	return stopped ? "close" : ACTION[reason];
+	return stopped ? "close" : REASON_ACTIONS[reason];
 }
 
-/** O1 asks for the password; opening the keys with it checks it. */
+/** Opening the keys with the password checks it, and is what the run proves to the server with. */
 function usePasswordCheck() {
 	const t = useTranslations("protection");
 	const { api, baseUrl, state } = useSession();
@@ -104,7 +112,7 @@ export function RunSheet({
 	const ts = useTranslations("mobile.signIn");
 	const { space } = useTheme();
 	const toast = useToast();
-	const { run, deps } = useProtectionRun();
+	const { scope, run, deps } = useProtectionRun();
 	const pw = usePasswordCheck();
 	const offDone = run?.phase === "done" && run.direction === "off" && run.ok;
 	useEffect(() => protectionRun.leave, []);
@@ -141,24 +149,29 @@ export function RunSheet({
 			);
 		if (current.phase === "done")
 			return <Text accessibilityRole="alert">{endText(current)}</Text>;
-		return on ? (
-			<ChangeList
-				changes={[
-					line(t("turnOn.deleted")),
-					line(t("enable.what.backups")),
-					line(t("enable.what.shared")),
-					line(t("turnOn.web")),
-					line(t("turnOn.key")),
-				]}
-				status="ready"
-			/>
-		) : (
+		// Said until the person types the next one.
+		const refused =
+			current.refused && pw.password === "" ? t("reason.password") : null;
+		return (
 			<View style={{ gap: space[4] }}>
-				<ChangeList
-					changes={[line(t("turnOff.readable"))]}
-					holds={[line(t("turnOff.keptData")), line(t("turnOff.keptSignIn"))]}
-					status="ready"
-				/>
+				{on ? (
+					<ChangeList
+						changes={[
+							line(t("turnOn.deleted")),
+							line(t("enable.what.backups")),
+							line(t("enable.what.shared")),
+							line(t("turnOn.web")),
+							line(t("turnOn.key")),
+						]}
+						status="ready"
+					/>
+				) : (
+					<ChangeList
+						changes={[line(t("turnOff.readable"))]}
+						holds={[line(t("turnOff.keptData")), line(t("turnOff.keptSignIn"))]}
+						status="ready"
+					/>
+				)}
 				<TextField
 					autoComplete="current-password"
 					disabled={pw.busy}
@@ -167,7 +180,7 @@ export function RunSheet({
 					secure
 					value={pw.password}
 				/>
-				<StepError text={pw.error} />
+				<StepError text={pw.error ?? refused} />
 			</View>
 		);
 	}
@@ -179,7 +192,7 @@ export function RunSheet({
 					<Button label={tc("cancel")} onPress={close} variant="text" />
 					<Button
 						busy={pw.busy}
-						disabled={pw.busy || (!on && pw.password === "")}
+						disabled={pw.busy || pw.password === ""}
 						label={on ? t("turnOn.confirm") : t("turnOff.confirm")}
 						onPress={() => {
 							if (deps) void protectionRun.confirm(current, deps, pw.check);
@@ -202,9 +215,7 @@ export function RunSheet({
 			return (
 				<Button
 					label={tc("retry")}
-					onPress={() => {
-						if (deps) void protectionRun.retry(current, deps);
-					}}
+					onPress={() => protectionRun.show(scope, current.direction)}
 					variant="filled"
 				/>
 			);

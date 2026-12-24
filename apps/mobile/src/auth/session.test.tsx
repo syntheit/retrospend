@@ -469,12 +469,12 @@ describe("a turn-on or turn-off under way", () => {
 			return new Promise(() => undefined);
 		};
 		await act(async () => {
-			expect(
-				protectionRun.resume(scopeOf("u1"), "on", {
-					lifecycle: { turnOn } as never,
-					readBack: async () => "unknown",
-				}),
-			).toBe(true);
+			expect(protectionRun.show(scopeOf("u1"), "on")).toBe(true);
+			void protectionRun.confirm(
+				protectionRun.get(scopeOf("u1")) as never,
+				{ lifecycle: { turnOn } as never, readBack: async () => "unknown" },
+				async () => true,
+			);
 		});
 		expect(protectionRun.get(scopeOf("u1"))?.phase).toBe("running");
 		return signal as AbortSignal;

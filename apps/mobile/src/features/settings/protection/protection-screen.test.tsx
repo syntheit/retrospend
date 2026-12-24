@@ -1,4 +1,12 @@
-import { act, mount, type TestNode, world } from "../../../../test/harness";
+import {
+	act,
+	flush,
+	mount,
+	type TestNode,
+	type Tree,
+	textOf,
+	world,
+} from "../../../../test/harness";
 import { accountScope } from "@/data/scope";
 import {
 	type ProtectionLifecycle,
@@ -19,7 +27,7 @@ jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 jest.mock("@/auth/enable", () => ({ phoneEnableCallbacks: () => null }));
 jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => null }));
 jest.mock("@/protection/key-holder", () => ({
-	keyHolderFor: () => ({ adopt: jest.fn(), unlock: jest.fn() }),
+	keyHolderFor: () => ({ adopt: jest.fn(), unlock: async () => undefined }),
 }));
 jest.mock("./EnableSheet", () => ({ EnableSheet: () => null }));
 jest.mock("./NewKeySheet", () => ({ NewKeySheet: () => null }));
@@ -105,6 +113,105 @@ it("says Syncing, and no time, while the phone is not known to be up to date", a
 	);
 	expect(json(tree)).toContain('"Syncing"');
 	expect(json(tree)).not.toContain("Dec 24");
+});
+
+describe("after a run that ended with nobody knowing", () => {
+	const me = "doubt";
+	const doubted = accountScope("https://example.test", me);
+	const turnOn = jest.fn();
+	const readMe = jest.fn();
+	const wired = { ...lifecycle, turnOn } as unknown as ProtectionLifecycle;
+	const under = (child: React.ReactElement) => (
+		<ProtectionLifecycleContext.Provider value={wired}>
+			{child}
+		</ProtectionLifecycleContext.Provider>
+	);
+	/** Taps the last control of that name: the sheet is drawn after the page. */
+	const tap = (tree: Tree, label: string) => {
+		const node = tree.root
+			.findAll(
+				(n) =>
+					(n.props.label === label || n.props.accessibilityLabel === label) &&
+					typeof n.props.onPress === "function",
+			)
+			.at(-1) as TestNode;
+		return act(async () => (node.props.onPress as () => void)());
+	};
+
+	/** The page with the run ended and its sheet still open. */
+	async function ended() {
+		world.me = { ...world.me, id: me };
+		world.api = { protection: {}, platform: { me: readMe } } as never;
+		await protectionState.turnedOff(doubted);
+		protectionRun.keepOnly(null);
+		protectionRun.keepOnly(doubted);
+		turnOn.mockReset().mockResolvedValue({ ok: false, reason: "failed" });
+		readMe.mockReset().mockRejectedValue(new Error("offline"));
+		protectionRun.show(doubted, "on");
+		const tree = await mount(under(<ProtectionScreen />));
+		const typed = tree.root.findAll(
+			(n) => typeof n.props.onChangeText === "function",
+		)[0];
+		act(() =>
+			(typed?.props.onChangeText as undefined | ((t: string) => void))?.(
+				"right horse",
+			),
+		);
+		await tap(tree, "Turn on");
+		await flush();
+		expect(turnOn).toHaveBeenCalledTimes(1);
+		return tree;
+	}
+	/** What the page's own state row says. */
+	const says = (tree: Tree) =>
+		textOf(
+			tree.root.findAll(
+				(n) => n.props.title === "Advanced protection",
+			)[0] as TestNode,
+		);
+	const NEITHER = /Off|^Advanced protectionOn|Turn o/;
+
+	it("says neither On nor Off until a read asked for after the sheet closed answers", async () => {
+		const tree = await ended();
+		expect(says(tree)).not.toMatch(NEITHER);
+		let answer!: (me: unknown) => void;
+		readMe.mockReturnValueOnce(
+			new Promise((resolve) => {
+				answer = resolve;
+			}),
+		);
+		const asked = readMe.mock.calls.length;
+		await act(async () => protectionRun.close());
+		expect(readMe).toHaveBeenCalledTimes(asked + 1);
+		expect(says(tree)).not.toMatch(NEITHER);
+		await act(async () => answer({ id: me, protection: "OFF" }));
+		await flush();
+		expect(says(tree)).toContain("Off");
+	});
+
+	it("says it could not confirm when that read has no answer, and Try again asks for the password", async () => {
+		const tree = await ended();
+		await act(async () => protectionRun.close());
+		await flush();
+		expect(says(tree)).toContain(
+			"We couldn't confirm whether protection is on.",
+		);
+		await tap(tree, "Try again");
+		expect(protectionRun.get(doubted)).toEqual({
+			phase: "confirm",
+			direction: "on",
+		});
+		expect(turnOn).toHaveBeenCalledTimes(1);
+	});
+
+	it("says neither on the Security row, which opens the page", async () => {
+		await ended();
+		await act(async () => protectionRun.close());
+		await protectionState.learn(doubted, { protection: "ON" });
+		const tree = await mount(under(<Row />));
+		await flush();
+		expect(says(tree)).toBe("Advanced protection");
+	});
 });
 
 it("keeps the Security row for a protected account with no server answer", async () => {

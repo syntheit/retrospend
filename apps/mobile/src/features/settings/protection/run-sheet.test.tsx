@@ -9,13 +9,14 @@ import {
 	world,
 } from "../../../../test/harness";
 import { accountScope } from "@/data/scope";
+import { SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
 	type ProtectionLifecycle,
 	ProtectionLifecycleContext,
 	type TurnResult,
 } from "@/protection/lifecycle-context";
 import { protectionState } from "@/protection/state";
-import { RunSheet } from "./RunSheet";
+import { REASON_ACTIONS, RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
 
 jest.mock("@/ui/Sheet", () => require("../../../../test/native").sheetMock);
@@ -85,6 +86,12 @@ const press = async (tree: Tree, label: string) => {
 	await act(async () => onPress());
 };
 
+/** Types the password a run needs and confirms turning on. */
+const turnOnWith = async (tree: Tree) => {
+	type(tree, "Password", "right horse");
+	await press(tree, "Turn on");
+};
+
 /** A turn the test drives: what it reports, when it ends, and its signal. */
 function held(turn: typeof turnOn) {
 	const run = {} as {
@@ -121,7 +128,7 @@ it("P42: the deletion and backup wording is shown, and nothing starts before the
 	])
 		expect(words(tree)).toContain(line);
 	expect(turnOn).not.toHaveBeenCalled();
-	await press(tree, "Turn on");
+	await turnOnWith(tree);
 	expect(turnOn).toHaveBeenCalledTimes(1);
 	expect(words(tree)).toContain("Advanced protection is on");
 });
@@ -135,7 +142,7 @@ it("says turning off keeps the password and the recovery key", async () => {
 it("names the step, and stops until the switch begins", async () => {
 	const run = held(turnOn);
 	const tree = await open("on");
-	await press(tree, "Turn on");
+	await turnOnWith(tree);
 	await act(async () =>
 		run.report({ step: "sealing", done: 6840, total: 12480 }),
 	);
@@ -155,7 +162,7 @@ it("says each step's state in words, and announces the step and not the constant
 		.mockClear();
 	const run = held(turnOn);
 	const tree = await open("on");
-	await press(tree, "Turn on");
+	await turnOnWith(tree);
 	await act(async () => run.report({ step: "sealing", done: 1, total: 2 }));
 	await act(async () => run.report({ step: "sealing", done: 2, total: 2 }));
 	const labels = tree.root
@@ -184,7 +191,7 @@ describe("how a run ended", () => {
 	) {
 		const run = held(direction === "on" ? turnOn : turnOff);
 		const tree = await open(direction);
-		if (direction === "off") type(tree, "Password", "right horse");
+		type(tree, "Password", "right horse");
 		await press(tree, direction === "on" ? "Turn on" : "Turn off");
 		await act(async () => run.report(step("verifying")));
 		await press(tree, "Stop");
@@ -220,7 +227,10 @@ describe("how a run ended", () => {
 				expect(words(tree)).toContain(`Stopped. ${UNKNOWN}`);
 				expect(button(tree, "Close")).toBeUndefined();
 				await press(tree, "Try again");
-				expect(direction === "on" ? turnOn : turnOff).toHaveBeenCalledTimes(2);
+				expect(protectionRun.get(scope)).toEqual({
+					phase: "confirm",
+					direction,
+				});
 				act(() => protectionRun.drop());
 			}
 		},
@@ -266,7 +276,7 @@ describe("how a run ended", () => {
 		readMe.mockRejectedValue(new Error("offline"));
 		turnOn.mockRejectedValue(new Error("boom"));
 		const tree = await open("on");
-		await press(tree, "Turn on");
+		await turnOnWith(tree);
 		expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
 	});
 });
@@ -282,13 +292,18 @@ it.each([
 	["figures_differ", "Your figures did not match.", "Try again"],
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
 	["app_update", "Update Retrospend to continue.", "Close"],
+	[
+		"shared_budget",
+		"You're in a budget with someone else, so leave it or stop sharing it first.",
+		"Close",
+	],
 	["failed", "Couldn't finish.", "Try again"],
 ] as const)(
 	"says why it stopped for %s, with one action",
 	async (reason, why, action) => {
 		turnOn.mockResolvedValue({ ok: false, reason });
 		const tree = await open("on");
-		await press(tree, "Turn on");
+		await turnOnWith(tree);
 		expect(words(tree)).toContain(`${why} Protection is off.`);
 		expect(button(tree, action)).toBeDefined();
 	},
@@ -378,11 +393,69 @@ describe("turning off", () => {
 	});
 });
 
+describe.each(["on", "off"] as const)(
+	"the password, turning %s",
+	(direction) => {
+		const label = direction === "on" ? "Turn on" : "Turn off";
+		const turn = direction === "on" ? turnOn : turnOff;
+		const waits = (tree: Tree) =>
+			expect(button(tree, label)?.props.accessibilityState).toEqual({
+				disabled: true,
+			});
+
+		it("is asked for before the run starts, and a wrong one starts nothing", async () => {
+			turn.mockResolvedValue({ ok: false, reason: "failed" });
+			mockUnlock.mockRejectedValueOnce(new Error("wrong"));
+			const tree = await open(direction);
+			waits(tree);
+			type(tree, "Password", "wrong horse");
+			await press(tree, label);
+			expect(turn).not.toHaveBeenCalled();
+			type(tree, "Password", "right horse");
+			await press(tree, label);
+			expect(mockUnlock.mock.calls.map(([password]) => password)).toEqual([
+				"wrong horse",
+				"right horse",
+			]);
+			expect(turn).toHaveBeenCalledTimes(1);
+		});
+
+		it("is asked for again by Try again, which starts nothing itself", async () => {
+			turn.mockResolvedValue({ ok: false, reason: "offline" });
+			readMe.mockRejectedValue(new Error("offline"));
+			const tree = await open(direction);
+			type(tree, "Password", "right horse");
+			await press(tree, label);
+			await press(tree, "Try again");
+			await flush();
+			expect(turn).toHaveBeenCalledTimes(1);
+			waits(tree);
+			type(tree, "Password", "right horse");
+			await press(tree, label);
+			expect(mockUnlock).toHaveBeenCalledTimes(2);
+			expect(turn).toHaveBeenCalledTimes(2);
+		});
+
+		it("is asked for again, with that said there, when the run was refused for it", async () => {
+			turn.mockResolvedValue({ ok: false, reason: "password" });
+			const tree = await open(direction);
+			type(tree, "Password", "old horse");
+			await press(tree, label);
+			await flush();
+			expect(words(tree)).toContain("Enter your current password to continue.");
+			waits(tree);
+			type(tree, "Password", "right horse");
+			expect(words(tree)).not.toContain("Enter your current password");
+			expect(turn).toHaveBeenCalledTimes(1);
+		});
+	},
+);
+
 describe("whose run it is", () => {
 	it("is aborted and forgotten when another account signs in, and its end lands nowhere", async () => {
 		const run = held(turnOn);
 		const tree = await open("on");
-		await press(tree, "Turn on");
+		await turnOnWith(tree);
 		await act(async () => protectionRun.keepOnly("other"));
 		expect(run.signal.aborted).toBe(true);
 		expect(protectionRun.get("other")).toBeNull();
@@ -404,10 +477,27 @@ describe("whose run it is", () => {
 	it("goes on when the screen is left", async () => {
 		const run = held(turnOn);
 		const tree = await open("on");
-		await press(tree, "Turn on");
+		await turnOnWith(tree);
 		await act(async () => tree.unmount());
 		expect(run.signal.aborted).toBe(false);
 		await act(async () => run.finish({ ok: true }));
 		expect(words(await sheet())).toContain("Advanced protection is on");
 	});
+});
+
+it("has words for every reason a run ends for, in every language", () => {
+	const reasons = Object.keys(REASON_ACTIONS);
+	for (const locale of SUPPORTED_LOCALES) {
+		// The file itself: loadMessages would fill a gap with English.
+		const { reason } = require(
+			`@retrospend/i18n/messages/${locale}/protection.json`,
+		) as {
+			reason: Record<string, string>;
+		};
+		expect([locale, Object.keys(reason).sort()]).toEqual([
+			locale,
+			[...reasons].sort(),
+		]);
+		expect(new Set(Object.values(reason)).size).toBe(reasons.length);
+	}
 });

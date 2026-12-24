@@ -37,7 +37,7 @@ export function useProtectionRow() {
 	const lifecycle = useLifecycle();
 	const protectedNow = useProtected();
 	const openRoute = useOpenSettingsRoute();
-	const { scope } = useProtectionRun();
+	const { scope, doubt } = useProtectionRun();
 	// Read when signing in again is needed: the session value changes on every state change.
 	const session = useRef({ signIn, verifyCode });
 	session.current = { signIn, verifyCode };
@@ -62,6 +62,18 @@ export function useProtectionRow() {
 		[api, baseUrl, meId, email],
 	);
 	const title = t("row.title");
+	// Neither On nor Off while nobody knows: the page asks the server again.
+	if (me && lifecycle && doubt)
+		return {
+			row: (
+				<ListRow
+					end={<NavEnd />}
+					onPress={() => openRoute("protection")}
+					title={title}
+				/>
+			),
+			sheet: null,
+		};
 	// Known on the phone, so it shows with no server.
 	if (me && lifecycle && protectedNow)
 		return {

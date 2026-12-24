@@ -28,6 +28,10 @@ export type TurnResult =
 				| "figures_differ"
 				| "no_recovery_key"
 				| "app_update"
+				/** Wrong, changed elsewhere, or not typed for this run. */
+				| "password"
+				/** A budget with someone else in it, whoever made it. */
+				| "shared_budget"
 				| "failed";
 			detail?: string;
 	  };

@@ -7,8 +7,8 @@ import { useProtectionRun } from "./useProtectionRun";
 
 /**
  * On opening the app with a turn-on or turn-off left unfinished, offers to
- * continue it on the protection page. Turning off asks for the password there,
- * as the first time.
+ * continue it on the protection page, which asks for the password as the first
+ * time.
  */
 export function ResumeProtection() {
 	const t = useTranslations("protection.resume");
@@ -27,7 +27,7 @@ export function ResumeProtection() {
 						text: t("continue"),
 						onPress: () => {
 							// Refused when someone else signed in under the question.
-							if (protectionRun.resume(scope, direction, deps))
+							if (protectionRun.show(scope, direction))
 								router.push("/settings/protection" as never);
 						},
 					},

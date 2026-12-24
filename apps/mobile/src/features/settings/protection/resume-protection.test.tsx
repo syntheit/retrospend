@@ -76,33 +76,30 @@ it("asks nothing when nothing was left", async () => {
 	expect(mockAlert).not.toHaveBeenCalled();
 });
 
-it("goes on with turning on without a password, once the person says so", async () => {
-	await start("on");
-	expect(mockAlert.mock.calls[0]?.[0]).toBe(
-		"Finish turning on Advanced protection?",
-	);
-	expect(turnOn).not.toHaveBeenCalled();
-	await goOn();
-	expect(turnOn).toHaveBeenCalledTimes(1);
-	expect(mockPush).toHaveBeenCalledWith("/settings/protection");
-});
-
-it("asks for the password before it goes on with turning off", async () => {
-	const tree = await start("off");
-	await goOn();
-	expect(mockPush).toHaveBeenCalledWith("/settings/protection");
-	expect(turnOff).not.toHaveBeenCalled();
-	type(tree, "Password", "right horse");
-	press(tree, "Turn off");
-	await flush();
-	expect(mockUnlock.mock.calls[0]?.[0]).toBe("right horse");
-	expect(turnOff).toHaveBeenCalledTimes(1);
-});
+it.each([
+	["on", "Finish turning on Advanced protection?", "Turn on", turnOn],
+	["off", "Finish turning off Advanced protection?", "Turn off", turnOff],
+] as const)(
+	"asks for the password before it goes on with turning %s",
+	async (direction, question, label, turn) => {
+		const tree = await start(direction);
+		expect(mockAlert.mock.calls[0]?.[0]).toBe(question);
+		await goOn();
+		expect(mockPush).toHaveBeenCalledWith("/settings/protection");
+		expect(turn).not.toHaveBeenCalled();
+		type(tree, "Password", "right horse");
+		press(tree, label);
+		await flush();
+		expect(mockUnlock.mock.calls[0]?.[0]).toBe("right horse");
+		expect(turn).toHaveBeenCalledTimes(1);
+	},
+);
 
 it("does nothing for an account that signed out under the question", async () => {
 	await start("on");
 	await act(async () => protectionRun.keepOnly("someone else"));
 	await goOn();
+	expect(protectionRun.get("someone else")).toBeNull();
 	expect(turnOn).not.toHaveBeenCalled();
 	expect(mockPush).not.toHaveBeenCalled();
 });

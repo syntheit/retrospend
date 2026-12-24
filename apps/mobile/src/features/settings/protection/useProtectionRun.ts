@@ -15,6 +15,9 @@ export function useProtectionRun() {
 	const run = useSyncExternalStore(protectionRun.subscribe, () =>
 		protectionRun.get(scope),
 	);
+	const doubt = useSyncExternalStore(protectionRun.subscribe, () =>
+		protectionRun.getDoubt(scope),
+	);
 	const deps = useMemo<RunDeps | null>(
 		() =>
 			lifecycle && scope && api
@@ -28,5 +31,5 @@ export function useProtectionRun() {
 				: null,
 		[lifecycle, scope, api],
 	);
-	return { scope, run, deps };
+	return { scope, run, doubt, deps };
 }

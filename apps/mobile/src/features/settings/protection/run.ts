@@ -12,10 +12,15 @@ import type { Protection } from "@/protection/state";
 
 export type Direction = "on" | "off";
 
-type Reason = Extract<TurnResult, { ok: false }>["reason"];
+export type Reason = Extract<TurnResult, { ok: false }>["reason"];
 
 export type Run =
-	| { phase: "confirm"; direction: Direction }
+	| {
+			phase: "confirm";
+			direction: Direction;
+			/** The last run was refused for its password. */
+			refused?: true;
+	  }
 	| {
 			phase: "running";
 			direction: Direction;
@@ -33,6 +38,9 @@ export type Run =
 			/** What the server said protection is, asked after the run ended. */
 			protection: Protection;
 	  };
+
+/** A run whose end nobody knows; until a later answer, no screen says what protection is. */
+export type Doubt = { direction: Direction };
 
 export interface RunDeps {
 	lifecycle: ProtectionLifecycle;
@@ -65,6 +73,7 @@ export function createRunStore() {
 	let run: Run | null = null;
 	/** The run under way; a result for any other one lands nowhere. */
 	let abort: AbortController | null = null;
+	let doubt: Doubt | null = null;
 	const listeners = new Set<() => void>();
 	function set(next: Run | null) {
 		run = next;
@@ -91,31 +100,36 @@ export function createRunStore() {
 		if (abort !== mine) return;
 		if (result.ok) {
 			abort = null;
+			doubt = null;
 			return set({ phase: "done", direction, ok: true });
 		}
 		const { reason } = result;
 		const stopped = mine.signal.aborted;
+		if (reason === "password" && !stopped) {
+			abort = null;
+			return set({ phase: "confirm", direction, refused: true });
+		}
 		const answer = await deps.readBack().catch((): Protection => "unknown");
 		if (abort !== mine) return;
 		abort = null;
-		set({
-			phase: "done",
-			direction,
-			ok: false,
-			reason,
-			stopped,
-			protection: sayable(direction, reason, switching, answer),
-		});
+		const protection = sayable(direction, reason, switching, answer);
+		doubt = protection === "unknown" ? { direction } : null;
+		set({ phase: "done", direction, ok: false, reason, stopped, protection });
 	}
 
 	/** Aborts what is under way and forgets it, for a session that ends. */
 	function drop() {
 		abort?.abort();
 		abort = null;
+		doubt = null;
 		set(null);
 	}
 
-	/** Opens the screen that says what happens; a run under way stays. False for an account that is not signed in. */
+	/**
+	 * Opens the screen that says what happens and asks for the password: the one
+	 * way to a first run, one left by an earlier start of the app and Try again.
+	 * A run under way stays. False for an account that is not signed in.
+	 */
 	function show(scope: string | null, direction: Direction): boolean {
 		if (scope === null || scope !== owner) return false;
 		if (run?.phase !== "running") set({ phase: "confirm", direction });
@@ -131,6 +145,13 @@ export function createRunStore() {
 				listeners.delete(tell);
 			};
 		},
+		getDoubt: (scope: string | null) =>
+			scope !== null && scope === owner ? doubt : null,
+		/** The server has said what protection is, asked after the run ended. */
+		settle() {
+			doubt = null;
+			set(run);
+		},
 		/** Says who is signed in (null for nobody), and drops anyone else's run. */
 		keepOnly(scope: string | null) {
 			if (scope === owner) return;
@@ -140,8 +161,9 @@ export function createRunStore() {
 		drop,
 		show,
 		/**
-		 * The confirm of the screen `seen` came from. Turning off waits for the
-		 * password; a screen closed or replaced meanwhile starts nothing.
+		 * The confirm of the screen `seen` came from, and the only start there is.
+		 * Every run waits for the password typed for it; a screen closed or
+		 * replaced meanwhile starts nothing.
 		 */
 		async confirm(
 			seen: Run,
@@ -149,25 +171,9 @@ export function createRunStore() {
 			checkPassword: () => Promise<boolean>,
 		) {
 			if (seen.phase !== "confirm" || run !== seen) return;
-			if (seen.direction === "off" && !(await checkPassword())) return;
+			if (!(await checkPassword())) return;
 			if (run !== seen) return;
 			await begin(seen.direction, deps);
-		},
-		/** Goes on with the run `seen` ended, which the person already confirmed. */
-		async retry(seen: Run, deps: RunDeps) {
-			if (seen.phase !== "done" || seen.ok || run !== seen) return;
-			await begin(seen.direction, deps);
-		},
-		/**
-		 * Goes on with a run an earlier start of the app left. Turning off asks
-		 * for the password again, on the same screen as the first time. False
-		 * when there is nothing to show for this account.
-		 */
-		resume(scope: string | null, direction: Direction, deps: RunDeps): boolean {
-			if (!show(scope, direction)) return false;
-			if (direction === "on" && run?.phase === "confirm")
-				void begin(direction, deps);
-			return true;
 		},
 		/** Not once it is switching: that step is one commit. */
 		stop() {

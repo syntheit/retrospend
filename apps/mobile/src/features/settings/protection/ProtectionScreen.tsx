@@ -9,12 +9,14 @@ import { useProtected } from "@/protection/useProtected";
 import { useTheme } from "@/theme";
 import { ListGroup, ListRow } from "@/ui/List";
 import { LoadingIndicator } from "@/ui/LoadingIndicator";
+import { Skeleton } from "@/ui/Skeleton";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { Block, GroupNote, SettingsPage } from "../parts";
 import { LockedList } from "./LockedList";
 import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
+import { useDoubt } from "./useDoubt";
 import { useNewKey } from "./useNewKey";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
@@ -68,12 +70,59 @@ function OnRows({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 	);
 }
 
+/**
+ * Whether protection is on, with the way to change it. After a run whose end
+ * nobody knows it says neither until the server has answered again.
+ */
+function StateRow({ known }: { known: boolean }) {
+	const t = useTranslations("protection");
+	const { scope } = useProtectionRun();
+	const { doubt, asking } = useDoubt();
+	if (doubt)
+		return (
+			<ListRow
+				end={
+					asking ? undefined : (
+						<TextAction
+							label={t("row.retry")}
+							onPress={() => protectionRun.show(scope, doubt.direction)}
+						/>
+					)
+				}
+				sub={
+					asking ? (
+						<Skeleton shape="line" width="33%" />
+					) : (
+						<Text tone="fg3" variant="meta">
+							{t("run.unknown")}
+						</Text>
+					)
+				}
+				title={t("row.title")}
+			/>
+		);
+	return (
+		<ListRow
+			end={
+				<TextAction
+					label={known ? t("turnOff.confirm") : t("turnOn.confirm")}
+					onPress={() => protectionRun.show(scope, known ? "off" : "on")}
+					tone={known ? "danger" : "brand"}
+				/>
+			}
+			sub={known ? t("row.on") : t("row.off")}
+			title={t("row.title")}
+		/>
+	);
+}
+
 /** Advanced protection: its state, what goes with it, and turning it on or off. */
 export function ProtectionScreen() {
 	const t = useTranslations("protection");
 	const lifecycle = useLifecycle();
-	const { scope } = useProtectionRun();
-	const on = useProtected();
+	const { doubt } = useProtectionRun();
+	const known = useProtected();
+	const on = known && !doubt;
 	const newKey = useNewKey();
 	// Without the wiring there is nothing to do here: fails closed.
 	if (!lifecycle) return null;
@@ -82,17 +131,7 @@ export function ProtectionScreen() {
 			<SettingsPage>
 				<Block>
 					<ListGroup>
-						<ListRow
-							end={
-								<TextAction
-									label={on ? t("turnOff.confirm") : t("turnOn.confirm")}
-									onPress={() => protectionRun.show(scope, on ? "off" : "on")}
-									tone={on ? "danger" : "brand"}
-								/>
-							}
-							sub={on ? t("row.on") : t("row.off")}
-							title={t("row.title")}
-						/>
+						<StateRow known={known} />
 						{newKey.open ? (
 							<ListRow
 								end={
