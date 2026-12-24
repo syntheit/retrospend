@@ -1018,7 +1018,7 @@ describe("moving from the files of earlier builds", () => {
 		const mine = await start(stuck).accountStore(SCOPE);
 		await mine?.durable.delete(ENTRY);
 		const again = await start(stuck).accountStore(SCOPE);
-		expect(await again?.durable.get(ENTRY)).toBeNull();
+		expect(await again?.durable.keys("outbox:")).toEqual([]);
 	});
 
 	describe("the old build is used again", () => {
