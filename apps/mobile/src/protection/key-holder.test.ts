@@ -298,17 +298,23 @@ describe("P07: opening the keys with the password", () => {
 		const slot = ph.start();
 		await slot.keepOnly(null);
 		const kept: PasswordUnlock[] = [];
-		const secret = await signInSecretFor(
+		const answer = await signInSecretFor(
 			{
 				primitives: async () => p,
-				lookup: async () => ({ body: { kdf: body.kdf } }),
-				lookupRoute: "prelogin",
-				record: { has: async () => false, set: async () => undefined },
+				prelogin: async () => ({ body: { kdf: body.kdf } }),
+				records: {
+					seen: { has: async () => false, set: async () => undefined },
+					keys: {
+						get: async () => null,
+						set: async () => undefined,
+						forget: async () => undefined,
+					},
+				},
 			},
 			PASSWORD,
 			(u) => kept.push(u),
 		);
-		expect(secret).toBe(body.authKey);
+		expect(answer).toMatchObject({ form: "secret", secret: body.authKey });
 		const unlock = kept[0] as PasswordUnlock;
 		await slot.openAtSignIn(ANA, unlock, s.api);
 		expect(h.keyHolderFor(ANA, slot).status()).toBe("ready");

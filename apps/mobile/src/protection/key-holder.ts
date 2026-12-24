@@ -336,7 +336,6 @@ export class KeySlot {
 				lookup: async () => ({
 					body: await callWithTimeout((o) => api.keys(undefined, o)),
 				}),
-				lookupRoute: "keys",
 			},
 			{ userId: account.userId, password },
 		);

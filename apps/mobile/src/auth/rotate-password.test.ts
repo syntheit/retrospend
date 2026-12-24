@@ -255,7 +255,9 @@ describe("rotatePassword", () => {
 			"wrappedAccountKey",
 		]);
 		// Still recorded as keyed.
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 	});
 
 	it("asks for the wraps with the new secret once the change is done, only for an empty holder", async () => {

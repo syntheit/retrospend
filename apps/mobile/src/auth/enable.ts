@@ -17,11 +17,14 @@ import type { SignInStep } from "./auth-api";
 import { paintFrames } from "./paint";
 import {
 	callWithTimeout,
-	keyedRecord,
+	type KdfLookup,
+	keysRecord,
+	lookupPort,
 	openPort,
 	type SecretDeps,
 	withTimeout,
 } from "./sign-in-secret";
+import { withTyped } from "./typed-text-for-now";
 
 /** Sign-in as the session holds it: the password step, then the code when the account has two-factor. */
 export interface SignInAgain {
@@ -35,6 +38,8 @@ export type PhoneEnableInput = {
 	email: string;
 	/** The account id: the wraps are bound to it. */
 	userId: string;
+	/** Prelogin for this email: how the account signs in now. */
+	prelogin: KdfLookup;
 	/** Read when it is needed, so a session that changed since the sheet opened is the one used. */
 	session: () => SignInAgain;
 	/** A fresh Idempotency-Key for each draft. */
@@ -75,11 +80,23 @@ async function timedStep(
 	}
 }
 
-function ports(input: PhoneEnableInput, deps: PhoneEnableDeps): EnablePorts {
+function ports(
+	input: PhoneEnableInput,
+	deps: PhoneEnableDeps,
+	typed: () => string,
+): EnablePorts {
 	return {
 		primitives: deps.primitives,
 		paint: deps.paint ?? paintFrames,
-		record: keyedRecord(input, deps),
+		prelogin: lookupPort({
+			...input.prelogin,
+			ask: () => withTimeout(() => input.prelogin.ask()),
+		}),
+		records: {
+			// Enable only reads this to refuse `old`, which it refuses anyway.
+			seen: { has: async () => false, set: async () => undefined },
+			keys: keysRecord(input, deps),
+		},
 		userId: input.userId,
 		newKey: input.newKey ?? newClientId,
 		enable: async (body, idempotencyKey) => {
@@ -89,8 +106,8 @@ function ports(input: PhoneEnableInput, deps: PhoneEnableDeps): EnablePorts {
 		},
 		...openPort(input.api),
 		adopt: input.adopt,
-		signIn: (password) =>
-			timedStep(() => input.session().signIn(input.email, password)),
+		// The session derives by itself, so it gets what was typed for now.
+		signIn: () => timedStep(() => input.session().signIn(input.email, typed())),
 		verifyCode: (code) => timedStep(() => input.session().verifyCode(code)),
 	};
 }
@@ -105,8 +122,10 @@ export function phoneEnableCallbacks(
 	deps: PhoneEnableDeps,
 	params?: { memoryKiB: number; passes: number },
 ): EnableCallbacks {
-	return createEnableCallbacks(
-		ports(input, deps),
-		params ? { params } : undefined,
+	return withTyped((typed) =>
+		createEnableCallbacks(
+			ports(input, deps, typed),
+			params ? { params } : undefined,
+		),
 	);
 }

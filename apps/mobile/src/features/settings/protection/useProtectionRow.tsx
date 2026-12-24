@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { phoneEnableCallbacks } from "@/auth/enable";
 import { phoneNewKeyCallbacks } from "@/auth/new-key";
+import { preloginLookup } from "@/auth/prelogin-lookup";
 import { useSession } from "@/auth/session";
 import { getPrimitives } from "@/crypto/native";
 import { secureStore } from "@/lib/secure-store";
@@ -43,6 +44,7 @@ export function useProtectionRow() {
 							baseUrl,
 							email,
 							userId: meId,
+							prelogin: preloginLookup(baseUrl, email),
 							session: () => session.current,
 							adopt: keyHolderFor({ baseUrl, userId: meId }).adopt,
 						},

@@ -15,22 +15,24 @@ import { passwordMeetsRules } from "@retrospend/api-contract";
 import type { Primitives } from "@retrospend/crypto";
 import {
 	type AdoptKeys,
-	accountIsKeyed,
 	classifyRefusal,
+	type DeviceRecords,
 	type FlowPorts,
-	type KeyedRecord,
 	type KeyFlowCode,
 	KeyFlowError,
-	type LookupRoute,
 	type OpenPorts,
 	type PasswordUnlock,
 	type RotatePorts,
 	rotatePassword as rotateKeyedPassword,
-	signInSecretFor,
 } from "@retrospend/crypto/client";
 import { getPrimitives } from "@/crypto/native";
 import { originOf, sha256Hex } from "@/lib/origin-key";
 import { secureStore } from "@/lib/secure-store";
+import {
+	keyedForNow,
+	type LookupRoute,
+	secretOrTyped,
+} from "./typed-text-for-now";
 
 // "keysMissing" is the one refusal a person can act on: a recorded account that
 // the server now says has no keys (a reset removed them). Everything else
@@ -120,34 +122,36 @@ export function lookupPort(lookup: KdfLookup): FlowPorts["lookup"] {
 	};
 }
 
-/** The "this email is keyed on this server" record, in the keystore. A store that cannot be read or written throws (the flows then refuse). */
-export function keyedRecord(
+/** The core's record of the account's keys (records.ts there), in the keystore. A store that cannot be read or written throws (the flows then refuse). */
+export function keysRecord(
 	input: { baseUrl: string; email: string },
 	deps: Pick<SecretDeps, "store">,
-): KeyedRecord {
+): DeviceRecords["keys"] {
+	const key = keyedRecordKey(input.baseUrl, input.email);
 	return {
-		has: async () =>
-			(await deps.store.getItemAsync(
-				keyedRecordKey(input.baseUrl, input.email),
-			)) !== null,
-		set: () => markKeyed(input.baseUrl, input.email, deps),
+		get: () => deps.store.getItemAsync(key),
+		set: (salt) => deps.store.setItemAsync(key, salt),
+		forget: () => deps.store.deleteItemAsync(key),
 	};
 }
 
 function portsFor(
 	input: { baseUrl: string; email: string; lookup: KdfLookup },
 	deps: SecretDeps,
-): FlowPorts {
+) {
 	return {
 		primitives: deps.primitives,
 		lookup: lookupPort(input.lookup),
-		lookupRoute: input.lookup.route,
-		record: keyedRecord(input, deps),
+		route: input.lookup.route,
+		keys: keysRecord(input, deps),
 	};
 }
 
 const SECRET_FAILURES: Record<KeyFlowCode, SecretFailure> = {
 	downgrade: "keysMissing",
+	// Not reached yet: typed-text-for-now.ts handles both answers.
+	notMoved: "unknown",
+	serverTooOld: "unknown",
 	rateLimited: "rateLimited",
 	unavailable: "network",
 	params: "protectionRefused",
@@ -185,7 +189,7 @@ export async function isKeyedAccount(
 	deps: SecretDeps = defaultDeps,
 ): Promise<boolean | null> {
 	try {
-		return await accountIsKeyed(portsFor(input, deps));
+		return await keyedForNow(portsFor(input, deps));
 	} catch {
 		return null;
 	}
@@ -207,7 +211,7 @@ export async function resolveSignInSecret(
 	deps: SecretDeps = defaultDeps,
 ): Promise<SecretResult> {
 	try {
-		const secret = await signInSecretFor(
+		const secret = await secretOrTyped(
 			portsFor(input, deps),
 			input.password,
 			input.keep,
@@ -239,6 +243,8 @@ const ROTATE_FAILURES: Record<KeyFlowCode, RotateFailure> = {
 	rateLimited: "rateLimited",
 	unavailable: "network",
 	downgrade: "keysMissing",
+	notMoved: "unknown",
+	serverTooOld: "unknown",
 	params: "protectionRefused",
 	malformed: "protectionRefused",
 	conflict: "conflict",
@@ -346,7 +352,9 @@ export const openPort = (
 
 function rotatePorts(input: RotateInput, deps: SecretDeps): RotatePorts {
 	return {
-		...portsFor(input, deps),
+		primitives: deps.primitives,
+		lookup: lookupPort(input.lookup),
+		records: { keys: keysRecord(input, deps) },
 		begin: (body) => call(() => input.api.beginPasswordRotation(body)),
 		commit: async (body, idempotencyKey) => {
 			await call(() =>

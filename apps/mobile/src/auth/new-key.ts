@@ -48,7 +48,6 @@ function ports(
 			route: "keys",
 			ask: () => withTimeout((o) => input.api.keys(undefined, o)),
 		}),
-		lookupRoute: "keys",
 		userId: input.userId,
 		...openPort(input.api),
 		adopt: input.adopt,

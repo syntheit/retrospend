@@ -13,7 +13,11 @@ import {
 	recoveryWrapDigest,
 	toBase64Url,
 } from "@retrospend/crypto";
-import { failureCode, isFinalFailure } from "@retrospend/crypto/client";
+import {
+	deriveSignInSecret,
+	failureCode,
+	isFinalFailure,
+} from "@retrospend/crypto/client";
 import { loadWebSodium } from "@retrospend/crypto/web";
 import type { SignInStep } from "./auth-api";
 import type { PhoneEnableInput, SignInAgain } from "./enable";
@@ -43,12 +47,23 @@ beforeAll(async () => {
 	jest.doMock("react-native-libsodium", () => ({ ...sodium }));
 	h = require("./enable") as Enable;
 	real = await require("@/crypto/native").getPrimitives();
+	oldSecret = await deriveSignInSecret(
+		{ primitives: async () => real },
+		OLD,
+		NOW,
+	);
 });
 
 const USER = "0b1f2e3d-4c5b-4a69-8877-665544332211";
 const EMAIL = "ana@example.com";
 const BASE = "https://retrospend.app";
 const OLD = "my old password";
+/** What prelogin answers before the account is keyed, and what OLD derives to. */
+const NOW = {
+	salt: toBase64Url(new Uint8Array(16).fill(7)),
+	...ARGON2_DEFAULT,
+};
+let oldSecret: string;
 const NEW = "A brand new passphrase 7";
 
 const refusal = (status: number, code?: string) =>
@@ -131,6 +146,10 @@ function rig(
 		baseUrl: BASE,
 		email: EMAIL,
 		userId: USER,
+		prelogin: {
+			route: "prelogin",
+			ask: async () => ({ signIn: "argon2id", kdf: NOW }),
+		},
 		session: () => session,
 		newKey: (() => {
 			let n = 0;
@@ -166,7 +185,7 @@ const code = async (run: Promise<unknown>) =>
 	);
 
 describe("phone enable", () => {
-	it("P01: sends the typed password and the keys once, then reads them back with the new sign-in secret", async () => {
+	it("P01: sends the current sign-in secret and the keys once, then reads them back with the new sign-in secret", async () => {
 		const r = rig();
 		const draft = await r.made.makeKeys(NEW);
 		expect(r.enable).not.toHaveBeenCalled();
@@ -178,7 +197,7 @@ describe("phone enable", () => {
 			context: { idempotencyKey: "idem-1" },
 			signal: expect.anything(),
 		});
-		expect(body.currentPassword).toBe(OLD);
+		expect(body.currentPassword).toBe(oldSecret);
 		expect("totpCode" in body).toBe(false);
 		expect(body.wraps).toHaveLength(4);
 		expect(JSON.stringify(body)).not.toContain(NEW);
@@ -189,7 +208,9 @@ describe("phone enable", () => {
 			expect.anything(),
 		);
 		// Recorded as keyed in the keystore, under a hash of the address.
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 		expect([...r.items.keys()][0]).not.toContain("ana");
 	});
 
@@ -241,7 +262,9 @@ describe("phone enable", () => {
 		expect(c).toBe("checkFailed");
 		expect(isFinalFailure(c as "checkFailed")).toBe(true);
 		// The keys are on the server: this phone remembers it.
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 	});
 
 	it("is final when the read-back is refused for the new sign-in secret", async () => {
@@ -283,7 +306,9 @@ describe("phone enable", () => {
 		).toBe("failed");
 		await r.made.save(draft, { password: OLD, code: "222222" });
 		expect(r.enable).toHaveBeenCalledTimes(1);
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 	});
 
 	it("C: a gateway 502 after the commit is read back when saved again, never sent under the used key", async () => {
@@ -294,7 +319,9 @@ describe("phone enable", () => {
 		).toBe("failed");
 		await r.made.save(draft, { password: OLD, code: "222222" });
 		expect(r.enable).toHaveBeenCalledTimes(1);
-		expect([...r.items.values()]).toEqual(["1"]);
+		expect([...r.items.values()]).toEqual([
+			expect.stringMatching(/^[\w-]{22}$/),
+		]);
 	});
 
 	it("sends nothing from a phone that holds the keyed record, or whose keystore cannot be read", async () => {
