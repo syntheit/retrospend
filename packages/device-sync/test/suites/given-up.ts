@@ -766,11 +766,13 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await phone.sync()).toMatchObject({ status: "ok" });
 		for (const phone of [a, b, await w.fresh()])
 			expect(await kinds(phone)).not.toContain("withheld");
-		// What A had alone is listed, and nobody vouches for the lost head.
-		expect((await kinds(a)).filter((k) => k !== "set_aside")).toEqual([]);
+		// What A had alone is listed. B was in step with the lost head, so it can
+		// vouch for its rows, but not to A, which knows of one more upload.
+		expect(await kinds(a)).toEqual(["set_aside"]);
 		expect(await titles(b)).toEqual(["Lunch", "Tea"]);
-		expect(await b.store.period.owed()).toEqual([head]);
-		expect(await receipt(b)).toBeNull();
+		const said = await receipt(b);
+		expect(said).not.toBeNull();
+		expect(await a.store.period.read(said ? [said] : [])).toBe("incomplete");
 	});
 
 	it("a new phone that cannot read the head shows every record it could open as possibly incomplete, sends nothing, and goes on once the head is back", async () => {

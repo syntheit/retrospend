@@ -77,7 +77,9 @@ export function createPrepare(core: Core) {
 			...mark,
 			period: periodIn(head?.p) ?? log.vault()?.period ?? newPeriod(p),
 			phones: { ...phones, [log.phone()]: batch },
-			counts: countsAfter(head?.p, passedOn(), {
+			// A copy of a damaged one may be from before a restore: what it counts is
+			// this phone's own knowledge, and passed on like that.
+			counts: countsAfter(head?.bad ? null : head?.p, passedOn(), {
 				...own,
 				at: (head?.s ?? 0) + 1,
 			}),

@@ -13,10 +13,8 @@ export function createSettling(core: Core) {
 	 * none is missing or older: an upload is stored whole or not at all, and one
 	 * that was never stored may have had a row in common with one that was.
 	 */
-	function isUnderLostHead({ base, wrote }: Batch, head: Payload): boolean {
-		const mended = mendedIn(head);
-		if (!mended || base + 1 <= mended.from || base + 1 >= mended.at)
-			return false;
+	function isUnderLostHead({ wrote }: Batch, head: Payload): boolean {
+		if (!mendedIn(head)) return false;
 		const rowsOfIt = Object.entries(wrote).filter(([id]) => id !== idOfHead());
 		const now = (id: string) => held.records.get(id);
 		return (
