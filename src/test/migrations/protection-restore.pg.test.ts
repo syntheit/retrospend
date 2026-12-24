@@ -13,6 +13,7 @@ import {
 	type SealedModel,
 } from "@retrospend/api-contract/protection-inventory";
 import { describe, expect, it } from "vitest";
+import { DELETE_ORDER } from "~/server/services/protection/turn-on";
 import { adminDb } from "~/test/pg-harness";
 import { inRolledBackTransaction } from "~/test/rolled-back-sql";
 import { REPO_ROOT } from "~/test/uiRules/paths";
@@ -70,6 +71,64 @@ describe("the foreign keys of a restore", () => {
 				if (!Object.hasOwn(refs, column)) missing.push(`${model}.${column}`);
 			}
 		expect(missing).toEqual([]);
+	});
+});
+
+/**
+ * References a delete empties row by row although their table goes later, and
+ * why that stays cheap. Everything else must be gone before what it names:
+ * emptying 100,000 references takes minutes (turn-on.ts, `DELETE_ORDER`).
+ */
+const EMPTIED: Readonly<Record<string, string>> = {
+	transfer_fromAccountId_fkey: "emptied up front, in parts",
+	transfer_toAccountId_fkey: "emptied up front, in parts",
+	envelope_wealthAccountId_fkey: "an envelope names an account at most once",
+	envelope_targetLiabilityId_fkey: "an envelope names an account at most once",
+	budget_book_startingBalanceExpenseId_fkey: "one a book",
+	envelope_group_mainEnvelopeId_fkey: "one a group, gone with the book",
+	envelope_groupId_fkey: "gone with the book in the same statement",
+};
+
+describe("the order a turn-on deletes in", () => {
+	const actions = () =>
+		adminDb.$queryRaw<
+			{ name: string; from: string; to: string; action: string; led: boolean }[]
+		>`
+			SELECT c.conname AS name, f.relname AS "from", t.relname AS "to", c.confdeltype::text AS action,
+			       EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indpred IS NULL
+			                 AND i.indkey[0] = ANY(c.conkey)) AS led
+			FROM pg_constraint c
+			JOIN pg_class f ON f.oid = c.conrelid
+			JOIN pg_class t ON t.oid = c.confrelid
+			WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace`;
+
+	it("takes a table before the ones it names, or says why emptying its references is cheap", async () => {
+		const keys = await actions();
+		expect([...DELETE_ORDER].sort()).toEqual([...SEALED_MODELS].sort());
+		const own = (table: string) =>
+			DELETE_ORDER.indexOf(modelOf.get(table) as SealedModel);
+		// A row also goes with whatever it cascades from.
+		const goneAt = (table: string): number =>
+			Math.min(
+				own(table),
+				...keys
+					.filter(
+						(k) => k.from === table && k.action === "c" && modelOf.has(k.to),
+					)
+					.map((k) => own(k.to)),
+			);
+		const late = keys
+			.filter((k) => k.action === "n" && modelOf.has(k.from))
+			.filter((k) => modelOf.has(k.to) && goneAt(k.from) >= own(k.to))
+			.map((k) => k.name);
+		expect(late.sort()).toEqual(Object.keys(EMPTIED).sort());
+	});
+
+	it("finds what names an expense by an index: there are too many expenses to read a table for each", async () => {
+		const unindexed = (await actions())
+			.filter((k) => ["expense", "transfer"].includes(k.to) && !k.led)
+			.map((k) => k.name);
+		expect(unindexed).toEqual([]);
 	});
 });
 

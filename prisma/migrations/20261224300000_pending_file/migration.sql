@@ -13,6 +13,11 @@
 -- a row must outlive the account. Row-level security is on with no policy and
 -- the app role has no grant: only the owner connection reads or writes it.
 --
+-- And an index on "budget_movement"."sourceExpenseId", which names an expense
+-- with ON DELETE SET NULL and had none: every deleted expense read every
+-- movement on the server, so turning protection on took 38 seconds for 10,000
+-- expenses beside 20,000 movements of other people.
+--
 -- Additive and idempotent. Rollback:
 -- prisma/rollback/20261224300000_pending_file.sql.
 
@@ -26,3 +31,6 @@ CREATE TABLE IF NOT EXISTS "pending_file" (
 );
 CREATE INDEX IF NOT EXISTS "pending_file_dueAt_idx" ON "pending_file"("dueAt");
 ALTER TABLE "pending_file" ENABLE ROW LEVEL SECURITY;
+
+CREATE INDEX IF NOT EXISTS "budget_movement_sourceExpenseId_idx"
+  ON "budget_movement"("sourceExpenseId");

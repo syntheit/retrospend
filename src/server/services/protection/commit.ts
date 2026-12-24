@@ -112,7 +112,7 @@ export async function runCommit<T, P>(input: {
  * or changing a shared cost this person is on marks their budget, which reads
  * this row FOR SHARE, and an edit also needs the shared row (`lockRecords`).
  * Both wait until the commit ends, so nothing belongs under this lock that
- * `prepare` could do. switch-wait.perf.pg.test.ts measures the wait.
+ * `prepare` could do. switch-10k.perf.pg.test.ts measures the wait.
  */
 export async function lockUser(
 	tx: Tx,

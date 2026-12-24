@@ -647,6 +647,8 @@ model BudgetMovement {
   @@index([bookId, month])
   @@index([bookId, createdAt])
   @@index([batchId])
+  // Deleting an expense empties this column (ON DELETE SET NULL).
+  @@index([sourceExpenseId])
   @@map("budget_movement")
 }
 
