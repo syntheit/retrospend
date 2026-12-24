@@ -1,5 +1,6 @@
 /** Runs the parity scenario on Postgres and on a phone over the same rows, and keeps what each answered. */
 
+import { SERVER_KEY_PREFIX } from "@retrospend/api-contract/common";
 import { type FullRow, fullRow, HELD_TABLES } from "@retrospend/device-db";
 import { vi } from "vitest";
 import { createUserScopedDb } from "~/server/db";
@@ -12,7 +13,7 @@ import { cuidsIn, differences, normalizer } from "./compare";
 import type { DeviceSide } from "./device-side";
 import { routers } from "./routers";
 import { type Answer, callerOf } from "./run-route";
-import { type Given, scenario } from "./scenario";
+import { type Given, type Hooks, type Point, scenario } from "./scenario";
 import { seedMore } from "./seed-more";
 
 export type Profile = LedgerProfile & {
@@ -29,9 +30,16 @@ async function atClock<T>(zone: string, work: () => Promise<T>): Promise<T> {
 	process.env.TZ = zone;
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(CLOCK);
+	// Each write has a 1 in 100 chance of deleting expired idempotency keys, on
+	// one side and not the other. Once the clock moves a month, that shows.
+	const random = Math.random;
+	const never = vi
+		.spyOn(Math, "random")
+		.mockImplementation(() => 0.01 + random() * 0.99);
 	try {
 		return await work();
 	} finally {
+		never.mockRestore();
 		vi.useRealTimers();
 		process.env.TZ = before;
 	}
@@ -87,13 +95,21 @@ const lastRefusal = (answers: readonly Answer[]) =>
 export interface Ran {
 	profile: Profile;
 	userId: string;
-	given: Omit<Given, "dropBook">;
+	given: Omit<Given, keyof Hooks>;
 	/** The rows both sides started from. */
 	start: FullRow[];
 	server: Answer[];
-	/** The rows the server ended with. */
-	end: FullRow[];
+	/** The server's rows at each point the scenario keeps them. */
+	kept: Kept;
 }
+
+/** All rows of one side, by the point of the scenario they were read at. */
+export type Kept = Partial<Record<Point, FullRow[]>>;
+
+/** Sets the clock both sides read, without waiting for it. */
+const moveClock = (to: Date) => {
+	vi.setSystemTime(to);
+};
 
 export async function runOnServer(
 	profile: Profile,
@@ -106,7 +122,7 @@ export async function runOnServer(
 		clocks: [CLOCK],
 	});
 	await seedRest(ledger);
-	await seedMore(ledger);
+	const { guestId } = await seedMore(ledger);
 	const { userId, bobId } = ledger;
 	const start = await rowsOf(userId, [bobId]);
 	const given = {
@@ -114,6 +130,7 @@ export async function runOnServer(
 		today: "2026-10-15",
 		bobId,
 		hiddenProjectId: ledger.hiddenProjectId,
+		guestId,
 		envelopeIds: ledger.envelopeIds,
 		rateIds: start
 			.filter((r) => r.table === "ExchangeRate")
@@ -121,6 +138,7 @@ export async function runOnServer(
 			.map((r) => r.id),
 	};
 	const server: Answer[] = [];
+	const kept: Kept = {};
 	const call = callerOf(
 		routers,
 		{
@@ -134,22 +152,26 @@ export async function runOnServer(
 	await atClock(SERVER_ZONE, () =>
 		scenario(call, () => lastRefusal(server), {
 			...given,
+			moveClock,
+			keepRows: async (point) => {
+				kept[point] = await rowsOf(userId, [bobId]);
+			},
 			dropBook: async () => {
 				await adminDb.budget.deleteMany({ where: { userId } });
 				await adminDb.budgetBook.deleteMany({ where: { createdById: userId } });
 			},
 		}),
 	);
-	const end = await rowsOf(userId, [bobId]);
-	return { profile, userId, given, start, server, end };
+	return { profile, userId, given, start, server, kept };
 }
 
 /** Runs the scenario over the rows the phone holds. */
 export async function runOnPhone(
 	side: DeviceSide,
-	{ profile, userId, given }: Omit<Ran, "server" | "start" | "end">,
-	answers: Answer[] = [],
-): Promise<Answer[]> {
+	{ profile, userId, given }: Pick<Ran, "profile" | "userId" | "given">,
+): Promise<{ answers: Answer[]; kept: Kept }> {
+	const answers: Answer[] = [];
+	const kept: Kept = {};
 	const db = side.client;
 	const call = callerOf(
 		side.routers,
@@ -163,13 +185,17 @@ export async function runOnPhone(
 	await atClock(PHONE_ZONE, () =>
 		scenario(call, () => lastRefusal(answers), {
 			...given,
+			moveClock,
+			keepRows: async (point) => {
+				kept[point] = await heldRows(side);
+			},
 			dropBook: async () => {
 				await budget?.deleteMany({ where: { userId } });
 				await budgetBook?.deleteMany({ where: { createdById: userId } });
 			},
 		}),
 	);
-	return answers;
+	return { answers, kept };
 }
 
 /** Each call whose two answers differ, by route. */
@@ -195,23 +221,73 @@ export function mismatches(ran: Ran, phone: Answer[]): Map<string, string[]> {
 	return out;
 }
 
-/** Tables a request leaves behind that a phone does not: keys of requests, and marks a read clears. */
-const NOT_COMPARED = new Set(["IdempotencyKey", "BudgetDirty"]);
+/**
+ * The marks of a book as the one thing its loader reads from them: the
+ * earliest month they name. How many there are depends on their stamps, which
+ * the server takes from the database's own clock and never from the frozen one
+ * the phone runs on here: two writes of one instant share a mark on a phone.
+ */
+function dirtyMonths(rows: readonly FullRow[]): [string, unknown][] {
+	const from = new Map<string, number>();
+	for (const { table, row } of rows)
+		if (table === "BudgetDirty")
+			from.set(
+				String(row.bookId),
+				Math.min(
+					from.get(String(row.bookId)) ?? 999_999,
+					Number(row.fromMonth),
+				),
+			);
+	return [...from].map(([book, month]) => [
+		`BudgetDirty of ${book}`,
+		{ month },
+	]);
+}
 
-/** The person's rows that ended differently, by table and key. */
-export function rowMismatches(ran: Ran, phone: readonly FullRow[]): string[] {
-	const known = cuidsIn(ran.start);
+/**
+ * What the undo of a write leaves (IdempotencyKey): a stash by its key, with
+ * all it holds, and how many tokens were spent. A spent token's row is a digest
+ * of the signed token, which has cuids of its own side in it, and nothing else;
+ * what the token held is compared in the answer that gave it.
+ */
+function undoRows(rows: readonly FullRow[]): [string, unknown][] {
+	const own = rows
+		.filter((r) => r.table === "IdempotencyKey")
+		.map(({ row: { id: _, ...row } }) => row);
+	const spent = own.filter((row) =>
+		String(row.key).startsWith(SERVER_KEY_PREFIX.undoSpend),
+	);
+	return [
+		["IdempotencyKey of spent tokens", { count: spent.length }],
+		...own
+			.filter((row) => !spent.includes(row))
+			.map((row): [string, unknown] => [`IdempotencyKey ${row.key}`, row]),
+	];
+}
+
+const SHAPED = new Set(["BudgetDirty", "IdempotencyKey"]);
+
+/** The rows that differ between two readings of one person's rows, by table and key. */
+export function rowMismatches(
+	start: readonly FullRow[],
+	server: readonly FullRow[],
+	phone: readonly FullRow[],
+): string[] {
+	const known = cuidsIn(start);
 	const shaped = (rows: readonly FullRow[]) => {
 		const walk = normalizer(known);
 		const out = new Map<string, unknown>();
-		const own = rows
-			.filter((r) => !NOT_COMPARED.has(r.table))
-			.map((r) => [`${r.table} ${r.id}`, r.row] as const)
-			.sort(([a], [b]) => (a < b ? -1 : 1));
+		const own = [
+			...rows
+				.filter((r) => !SHAPED.has(r.table))
+				.map((r): [string, unknown] => [`${r.table} ${r.id}`, r.row]),
+			...dirtyMonths(rows),
+			...undoRows(rows),
+		].sort(([a], [b]) => (a < b ? -1 : 1));
 		for (const [key, row] of own) out.set(walk(key) as string, walk(row));
 		return out;
 	};
-	const [a, b] = [shaped(ran.end), shaped(phone)];
+	const [a, b] = [shaped(server), shaped(phone)];
 	return [...new Set([...a.keys(), ...b.keys()])].flatMap((key) => {
 		const found = differences(a.get(key) ?? null, b.get(key) ?? null);
 		return found.length ? [`${key}\n    ${found.join("\n    ")}`] : [];

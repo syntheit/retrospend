@@ -42,6 +42,8 @@ async function mirrorRows(
 	const bookId = s.loaded.row.id;
 	const originals = await tx.budgetMovement.findMany({
 		where: { id: { in: [...movementIds] }, bookId },
+		// The answer lists the rows in this order.
+		orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 	});
 	const reverted = new Set(
 		(

@@ -30,6 +30,7 @@ import { resetEnvelopes } from "./fix.service";
 import { findPersonalBook } from "./inputs";
 import { forgetMonthViews, type MonthRead, monthViewIn } from "./month-read";
 import { lockBook } from "./movement-state";
+import { currentRateType } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
 
@@ -119,7 +120,7 @@ async function adjustTo(
 		id: p.id,
 		signedMinor: p.haveNow - holdsForAdjustment(view),
 		currency: view.loaded.book.currency,
-		rateType: view.loaded.valuation.defaultRateType,
+		rateType: currentRateType(view.loaded),
 		date: p.now,
 		today: view.loaded.today,
 	});
@@ -191,7 +192,7 @@ export async function reconcile(
 		id: input.id,
 		signedMinor: input.bankMinor - holdsForAdjustment(view),
 		currency: book.currency,
-		rateType: view.loaded.valuation.defaultRateType,
+		rateType: currentRateType(view.loaded),
 		date: now,
 		today: view.loaded.today,
 	});

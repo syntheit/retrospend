@@ -45,6 +45,15 @@ export const ELSEWHERE: Readonly<Record<string, string>> = {
 		"AI import reads titles on the server; locked on a protected account",
 };
 
+const SKIP_PREVIEW =
+	"A skip passes one due date over and books nothing, so its preview lists no figure";
+
+/** Routes whose answers never hold more than a yes, and why that is all they say. */
+export const WITHOUT_CONTENT: Readonly<Record<string, string>> = {
+	"recurring.previewSkip": SKIP_PREVIEW,
+	"recurring.previewUndoSkip": SKIP_PREVIEW,
+};
+
 /** Every other group of the contract, and why it is not here. */
 export const OTHER_GROUPS: Readonly<Record<string, string>> = {
 	account: "Identity and sign-in",

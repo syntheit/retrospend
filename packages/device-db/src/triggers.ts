@@ -159,9 +159,18 @@ function accountVersionMoves(old: Row, next: Row): Row {
 		: next;
 }
 
-/** The BEFORE UPDATE triggers: the row as they leave it. */
-export function beforeUpdate(m: Model, old: Row, row: Row): Row {
-	const next = stampMoves(m, old, row);
+/**
+ * The BEFORE UPDATE triggers: the row as they leave it. `stamp_moves` fires
+ * only for a statement that sets `updatedAt`, as every Prisma update does and
+ * no foreign key action or trigger's own UPDATE.
+ */
+export function beforeUpdate(
+	m: Model,
+	old: Row,
+	row: Row,
+	statement: "stamped" | "unstamped",
+): Row {
+	const next = statement === "stamped" ? stampMoves(m, old, row) : row;
 	switch (m.name) {
 		case "AssetAccount":
 			return accountVersionMoves(old, next);
@@ -234,7 +243,11 @@ export function put(view: View, model: string, old: Row, columns: Row): void {
 		]),
 	);
 	if (moved(Object.keys(stored), old, stored))
-		view.replace(m, old, beforeUpdate(m, old, { ...old, ...stored }));
+		view.replace(
+			m,
+			old,
+			beforeUpdate(m, old, { ...old, ...stored }, "unstamped"),
+		);
 }
 
 /** `budget_dirty_month`: never later than the row's real budget month. */
