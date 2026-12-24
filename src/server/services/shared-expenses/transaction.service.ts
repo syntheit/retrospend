@@ -578,7 +578,11 @@ export class SharedTransactionService {
 							projectAutoAccept,
 						);
 						return {
-							...keptShare(existing.splitParticipants, p),
+							// A row there now wins over one an earlier edit removed.
+							...keptShare(
+								[...existing.splitParticipants, ...(input.keptShares ?? [])],
+								p,
+							),
 							transactionId: input.id,
 							participantType: p.participantType,
 							participantId: p.participantId,

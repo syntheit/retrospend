@@ -171,6 +171,8 @@ export const sharedRestoreSchema = z.object({
 		)
 		.max(50)
 		.optional(),
+	// Names the server's record of who that edit took off (`restore` of its result).
+	removedShares: z.uuid().optional(),
 });
 
 /**
