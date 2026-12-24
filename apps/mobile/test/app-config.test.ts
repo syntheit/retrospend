@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import config, {
 	apnsEnvironment,
-	associatedDomains,
 	assertBuildProfile,
+	associatedDomains,
 	defaultServer,
 	LINK_HOSTS,
 	releaseVersion,
@@ -15,8 +15,8 @@ import config, {
 } from "../app.config";
 import { APP_LOCALES } from "../src/lib/locales";
 import {
-	WEB_LINK_HOSTS,
 	WEB_LINK_PATHS as ROUTED_PATHS,
+	WEB_LINK_HOSTS,
 } from "../src/surfaces/links";
 
 // Owner decision (2026-10-22): plain http servers are allowed after a
@@ -186,9 +186,9 @@ describe("app config", () => {
 			{ RETROSPEND_BUILD_PROFILE: "simulator" },
 			{ RETROSPEND_BUILD_PROFILE: "testflight" },
 		])("refuses EXPO_PUBLIC_E2E outside the e2e profile: %j", (env) => {
-			expect(() => assertBuildProfile({ ...env, EXPO_PUBLIC_E2E: "1" })).toThrow(
-				/EXPO_PUBLIC_E2E must not be set in a release build/,
-			);
+			expect(() =>
+				assertBuildProfile({ ...env, EXPO_PUBLIC_E2E: "1" }),
+			).toThrow(/EXPO_PUBLIC_E2E must not be set in a release build/);
 		});
 
 		it("allows EXPO_PUBLIC_E2E in the e2e profile only", () => {

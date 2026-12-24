@@ -80,9 +80,8 @@ jest.mock("@/push/control", () => ({
 const seen: SessionState[] = [];
 const seenBaseUrls: (string | null)[] = [];
 const seenOutboxScopes: (string | undefined)[] = [];
-let signOut: (options?: {
-	discardUnsynced?: boolean;
-}) => Promise<void> = async () => {};
+let signOut: (options?: { discardUnsynced?: boolean }) => Promise<void> =
+	async () => {};
 function Probe() {
 	const session = useSession();
 	signOut = session.signOut;

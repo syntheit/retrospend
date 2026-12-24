@@ -640,15 +640,19 @@ describe("the key-value store (device-store.ts)", () => {
 			const phone = newPhone();
 			seedPlain();
 			let journal: boolean | null = null;
-			const stuck = patched(phone, PLAIN_FILE, (driver) => ({
-				exec: (sql) => {
-					if (!sql.startsWith("DELETE")) return driver.exec(sql);
-					driver.exec("BEGIN");
-					driver.exec(sql);
-					journal = existsSync(`${plainPath()}-journal`);
-					driver.exec("COMMIT");
-				},
-			}));
+			const stuck = patched(phone, PLAIN_FILE, (driver) => {
+				// Node's SQLite overwrites deleted rows unasked; a phone's may not.
+				driver.exec("PRAGMA secure_delete = OFF");
+				return {
+					exec: (sql) => {
+						if (!sql.startsWith("DELETE")) return driver.exec(sql);
+						driver.exec("BEGIN");
+						driver.exec(sql);
+						journal = existsSync(`${plainPath()}-journal`);
+						driver.exec("COMMIT");
+					},
+				};
+			});
 			stuck.deps.deleteFile = (name) => {
 				if (name !== PLAIN_FILE) phone.deps.deleteFile(name);
 			};
