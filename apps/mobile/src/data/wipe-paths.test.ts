@@ -577,7 +577,10 @@ describe("the key-value store (device-store.ts)", () => {
 		it("keeps the plain file for as long as the process that made the key runs", async () => {
 			const phone = newPhone();
 			seedPlain();
-			await start(phone, false, 1001).store.set("later", "1");
+			const first = start(phone, false, 1001).store;
+			await first.set("later", "1");
+			const home = "cache:https://s|u1:home";
+			await first.set(home, "newer");
 			// Another JS context in the same process proves nothing about the disk.
 			await contents(phone, 1001);
 			expect(existsSync(plainPath())).toBe(true);
@@ -585,11 +588,13 @@ describe("the key-value store (device-store.ts)", () => {
 			expect(readFileSync(plainPath()).includes("later")).toBe(false);
 			// The key never reached the disk: the next process finds none.
 			phone.secrets.values.delete(DURABLE_KEY);
-			expect(await contents(phone, 1002)).toEqual(OLD);
+			// The cache kept its own key, and what it holds is newer than the copy.
+			const back = { ...OLD, [home]: "newer" };
+			expect(await contents(phone, 1002)).toEqual(back);
 			expect(lost.mock.calls).toEqual([["key"]]);
 			expect(existsSync(plainPath())).toBe(true);
 			// That copy is proved by the process after it.
-			expect(await contents(phone, 1003)).toEqual(OLD);
+			expect(await contents(phone, 1003)).toEqual(back);
 			noPlainFile();
 			expect(lost).toHaveBeenCalledTimes(1);
 		});
@@ -1113,6 +1118,15 @@ describe("the key-value store (device-store.ts)", () => {
 			expect(await next.get("cache:a")).toBe("1");
 		});
 
+		it("a new development build with no cipher keeps its store across starts too", async () => {
+			const phone = cipherFake(dir, { cipher: false });
+			const { store, forgetPlain } = start(phone, true);
+			await store.set("a", "1");
+			await forgetPlain();
+			for (const _again of [1, 2])
+				expect(await start(phone, true).store.get("a")).toBe("1");
+		});
+
 		it("the choices screens read are not an empty answer before the store is open", async () => {
 			const { store, choices } = start(newPhone());
 			expect(() => choices.get("search.recent")).toThrow(StoreNotReady);
@@ -1183,6 +1197,7 @@ describe("the key-value store (device-store.ts)", () => {
 		choices.set("people.segment", "projects");
 		await choices.clear();
 		expect(await store.keys("ui.")).toEqual([]);
+		expect(choices.get("settle.method")).toBeNull();
 		expect(await store.keys("outbox:")).toEqual(waiting);
 	});
 });
