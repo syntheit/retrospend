@@ -12,6 +12,7 @@ import {
 } from "@retrospend/api-contract";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SECURITY_HEADERS } from "~/lib/security-headers";
+import { resolvePrincipal } from "~/server/services/api-v1/principal.service";
 import { until } from "~/server/services/sync/sync-test-support";
 import { VAULT_WRITE_TIMEOUT_MS } from "~/server/services/vault/vault-api.service";
 import { vaultRowsOf } from "~/server/services/vault/vault-db-support";
@@ -23,9 +24,9 @@ import {
 } from "~/server/services/vault/vault-test-support";
 import { asKey, BASE, expectProblem } from "../../core/__tests__/harness";
 import { handleV1Request } from "../../handler";
-import { RATE_LIMITS } from "../../rate-limit";
+import { RATE_LIMITS, tokenKey } from "../../rate-limit";
 import { VAULT_WRITES_BODY_LIMIT } from "../body-limit";
-import { VAULT_WRITE_LIMIT } from "../index";
+import { VAULT_WRITE_LIMIT, vaultWriteKey } from "../index";
 import {
 	accountWithKeys,
 	adminDb,
@@ -130,6 +131,59 @@ describe("who may send a body", () => {
 			"missing_scope",
 		);
 		expect(limited.given()).toBe(0);
+	});
+
+	it("refuses a write from another site, and an account or an address over its limit, without reading a byte", async () => {
+		const id = await accountWithKeys();
+		const web = await webHeaders(id, 73);
+		const foreign = streamed(VAULT_WRITES_BODY_LIMIT);
+		await expectProblem(
+			await rawPost({ ...web, "sec-fetch-site": "cross-site" }, foreign.body),
+			403,
+			"forbidden",
+		);
+		expect(foreign.given()).toBe(0);
+		const full = async (key: string, count: number) => {
+			await adminDb.apiRateLimit.deleteMany({ where: { key } });
+			// A minute ahead, so the window cannot end during the test.
+			const windowStart = new Date(Date.now() + 60_000);
+			await adminDb.apiRateLimit.create({ data: { key, windowStart, count } });
+		};
+		const caller = await resolvePrincipal(new Headers(web));
+		if (!caller.ok) throw new Error("not signed in");
+		for (const [key, { limit }] of [
+			[vaultWriteKey(id), VAULT_WRITE_LIMIT],
+			[tokenKey(caller.principal), RATE_LIMITS.perToken],
+			["ip:198.51.100.73", RATE_LIMITS.perIp],
+		] as const) {
+			await full(key, limit);
+			const body = streamed(VAULT_WRITES_BODY_LIMIT);
+			const res = await rawPost(web, body.body);
+			await expectProblem(res.clone(), 429, "rate_limited");
+			expect(Number(res.headers.get("retry-after")), key).toBeGreaterThan(0);
+			expect(body.given(), key).toBe(0);
+			// One below it still goes through.
+			await full(key, limit - 1);
+			const last = await rawPost(web, JSON.stringify({ writes: [] }));
+			expect(last.status, key).not.toBe(429);
+			await adminDb.apiRateLimit.deleteMany({ where: { key } });
+		}
+	});
+
+	it("carries the headers the proxy would have set for every method on the path", async () => {
+		for (const method of ["GET", "PUT", "DELETE", "PATCH", "HEAD"]) {
+			const res = await handleV1Request(
+				new Request(`${BASE}/vault/writes`, { method, headers: ipFor(74) }),
+			);
+			expect(Object.fromEntries(res.headers), method).toMatchObject(
+				Object.fromEntries(
+					Object.entries(SECURITY_HEADERS).map(([k, v]) => [
+						k.toLowerCase(),
+						v,
+					]),
+				),
+			);
+		}
 	});
 
 	it("counts the refused by address, so nobody can keep guessing", async () => {

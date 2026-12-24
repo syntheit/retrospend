@@ -17,7 +17,7 @@ import { scopedDbFor } from "~/server/services/api-v1/scoped-db";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import { requestTimeZone } from "~/server/time-zone";
-import { appOriginFrom, isCrossSiteWrite } from "./csrf";
+import { refuseCrossSite } from "./csrf";
 import { problem } from "./errors";
 import { recordsEvent } from "./events/middleware";
 import { idempotency } from "./idempotency";
@@ -71,17 +71,7 @@ const authenticate = os
 
 		// A cookie session is attached by the browser to any site's request, so
 		// a write from another site is refused (csrf.ts). Tokens are not.
-		if (
-			principal?.kind === "web" &&
-			isWriteMethod(method) &&
-			isCrossSiteWrite(
-				context.headers,
-				appOriginFrom(
-					process.env.PUBLIC_URL ?? process.env.NEXT_PUBLIC_APP_URL,
-				),
-			)
-		)
-			throw problem("forbidden", "This request came from another site");
+		if (isWriteMethod(method)) refuseCrossSite(principal, context.headers);
 
 		if (scope !== "public") {
 			if (!principal) throw problem("unauthenticated");

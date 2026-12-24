@@ -8,23 +8,31 @@ import {
 import { contract, IMPORT_MAX_BYTES } from "@retrospend/api-contract";
 import { SECURITY_HEADERS } from "~/lib/security-headers";
 import { assertNoSealedText } from "~/server/crypto/response-guard";
-import { getClientIp } from "~/server/lib/rate-limiter";
 import { resolvePrincipal } from "~/server/services/api-v1/principal.service";
 import { notModifiedFor } from "./core/etag";
+import { refuseCrossSite } from "./csrf";
 import { encodeProblem, problem } from "./errors";
 import type { V1InitialContext } from "./middleware";
-import { enforceRateLimit, RATE_LIMITS } from "./rate-limit";
+import {
+	enforceRateLimit,
+	ipKey,
+	RATE_LIMITS,
+	refuseOverLimit,
+	tokenKey,
+} from "./rate-limit";
 import { v1Router } from "./router";
 import { mayCall } from "./scopes";
+import { VAULT_WRITE_LIMIT, vaultWriteKey } from "./vault";
 import { VAULT_WRITES_BODY_LIMIT, VAULT_WRITES_PATH } from "./vault/body-limit";
 
 /** The biggest file field is the 10 MB import; the rest is form overhead. */
 export const MULTIPART_LIMIT = IMPORT_MAX_BYTES + 1024 * 1024;
 
 /** The one route src/proxy.ts does not run for: its body may be larger than what the proxy holds. */
-const isVaultWrite = (request: Request) =>
-	request.method === "POST" &&
+const isOnVaultWrites = (request: Request) =>
 	new URL(request.url).pathname.replace(/\/+$/, "") === VAULT_WRITES_PATH;
+const isVaultWrite = (request: Request) =>
+	request.method === "POST" && isOnVaultWrites(request);
 
 /**
  * The byte limit of a request body, or null for a route with none of its own:
@@ -46,16 +54,26 @@ function uploadLimitOf(request: Request): number | null {
 async function refusedUnread(request: Request): Promise<Response | null> {
 	const resHeaders = new Headers();
 	try {
+		const byAddress = ipKey(request.headers);
+		await refuseOverLimit(byAddress, RATE_LIMITS.perIp, resHeaders);
 		const caller = await resolvePrincipal(request.headers);
 		if (!caller.ok) {
 			// A caller who is let through is counted by the middleware.
-			const key = `ip:${getClientIp(request.headers)}`;
-			await enforceRateLimit(key, RATE_LIMITS.perIp, resHeaders);
+			await enforceRateLimit(byAddress, RATE_LIMITS.perIp, resHeaders);
 			throw problem("unauthenticated");
 		}
+		const { principal } = caller;
+		refuseCrossSite(principal, request.headers);
 		const { scope } = contract.vault.writes["~orpc"].meta;
-		if (!scope || !mayCall(caller.principal, scope))
+		if (!scope || !mayCall(principal, scope))
 			throw problem("missing_scope", undefined, { requiredScope: scope });
+		const own = vaultWriteKey(principal.userId);
+		await refuseOverLimit(
+			tokenKey(principal),
+			RATE_LIMITS.perToken,
+			resHeaders,
+		);
+		await refuseOverLimit(own, VAULT_WRITE_LIMIT, resHeaders);
 		return null;
 	} catch (error) {
 		const known = error instanceof ORPCError ? error : problem("internal");
@@ -160,7 +178,7 @@ export function createV1Handler(
 
 	return async function handle(request: Request): Promise<Response> {
 		const res = await answer(request);
-		if (isVaultWrite(request))
+		if (isOnVaultWrites(request))
 			for (const [name, value] of Object.entries(SECURITY_HEADERS))
 				res.headers.set(name, value);
 		return res;
