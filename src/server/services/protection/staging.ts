@@ -26,6 +26,13 @@ const READ_BATCH = 1000;
 function checked(given: StageProtectionRows["rows"][number]): WireRecord {
 	const { table, row } = given;
 	if (!isRecordModel(table)) throw new ProtectionSwitchError("rows_invalid");
+	// A picture's path is the server's: a client could name anyone's file.
+	if (
+		table === "AssetAccount" &&
+		row.iconKind === "IMAGE" &&
+		row.iconValue !== null
+	)
+		throw new ProtectionSwitchError("rows_invalid");
 	try {
 		return { table, row: toWireRow(table, row) };
 	} catch (error) {
@@ -74,11 +81,12 @@ export async function stageRows(
 	});
 }
 
-/** The caller's staged rows that have not expired, inside the commit. */
+/** The caller's staged rows that have not expired; only one model's when `only` names it. */
 export async function readStaged(
 	tx: Prisma.TransactionClient,
 	userId: string,
 	now: Date,
+	only?: "AccountPicture",
 ): Promise<WireRecord[]> {
 	const out: WireRecord[] = [];
 	let after: string | undefined;
@@ -88,6 +96,7 @@ export async function readStaged(
 				userId,
 				expiresAt: { gt: now },
 				...(after && { id: { gt: after } }),
+				...(only && { recordKey: { startsWith: `["${only}",` } }),
 			},
 			orderBy: { id: "asc" },
 			take: READ_BATCH,

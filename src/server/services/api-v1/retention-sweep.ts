@@ -1,5 +1,6 @@
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { sweepPendingFiles } from "~/server/services/protection/pending-files";
 import { sweepStagedRows } from "~/server/services/protection/staging";
 import { sweepSyncTombstones } from "~/server/services/sync/tombstones";
 import { deleteFile } from "~/server/storage";
@@ -17,7 +18,9 @@ import { deleteFile } from "~/server/storage";
  * - sync tombstones older than SYNC_TOMBSTONE_DAYS go, and the sync floor
  *   rises with them (services/sync/tombstones.ts);
  * - rows a phone sent back to turn protection off go a day after they came,
- *   when the turn-off never finished (services/protection/staging.ts).
+ *   when the turn-off never finished (services/protection/staging.ts);
+ * - files a protection switch listed for deletion and could not delete then
+ *   (services/protection/pending-files.ts).
  */
 
 export const ERROR_REPORT_RETENTION_DAYS = 30;
@@ -100,6 +103,7 @@ export async function sweepSupportData(now = new Date()) {
 		importFiles: await sweepStaleImportFiles(now),
 		syncTombstones: await sweepSyncTombstones(now),
 		stagedRows: await sweepStagedRows(now),
+		pendingFiles: await sweepPendingFiles(now),
 	};
 }
 

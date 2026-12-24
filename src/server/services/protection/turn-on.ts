@@ -3,8 +3,9 @@
  * The phone has sealed every row, uploaded it and read it back; this checks
  * that what it sealed is what the server holds right now, deletes the plain
  * rows and every copy of them, and sets the state, in one transaction. A
- * refusal changes nothing. Files go only after the commit, so a rolled-back
- * turn-on never lost one.
+ * refusal changes nothing. Files are listed in the commit and deleted after it
+ * (pending-files.ts): a rolled-back turn-on never lost one, and a crash or a
+ * failed delete leaves none behind.
  *
  * Shared rows stay, without the person's own category and envelope: the phone
  * sealed those links with the rows (SEALED_COLUMNS).
@@ -18,16 +19,20 @@ import {
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { withOwnerRole } from "~/server/db-tx";
-import { removeUserExports } from "~/server/export-storage";
-import { deleteFile } from "~/server/storage";
 import { Prisma } from "~prisma";
-import { keptUndoFiles } from "../entry/undo-stash";
+import { isPictureOf } from "../accounts/picture";
 import { deleteHiddenEvents } from "../events/feed";
 import { endSessions } from "../protection-keys/password-writes";
+import { accountPictures } from "../user-files.service";
 import { clearAuditIds } from "./audit-ids";
 import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
+import {
+	deletePendingFilesById,
+	listPendingFiles,
+	type PendingFile,
+} from "./pending-files";
 import {
 	columnsSpec,
 	deleteRecords,
@@ -113,18 +118,22 @@ async function deleteCopies(
 	await tx.exportJob.deleteMany({ where: { userId } });
 }
 
-/** The uploaded account pictures, live and held for an undo. */
-async function iconFiles(tx: Tx, userId: string): Promise<string[]> {
-	const [accounts, held] = await Promise.all([
-		tx.assetAccount.findMany({
-			where: { userId, iconKind: "IMAGE" },
-			select: { iconValue: true },
-		}),
-		keptUndoFiles(tx, { userId }),
-	]);
-	return [...accounts.map((a) => a.iconValue), ...held].filter(
-		(path): path is string => !!path,
-	);
+/** What is on disk: uploaded account pictures, live and held for an undo, and finished exports. */
+async function filesOf(tx: Tx, userId: string): Promise<PendingFile[]> {
+	const pictures = await accountPictures(tx, userId);
+	const exports = await tx.exportJob.findMany({
+		where: { userId, storagePath: { not: null } },
+		select: { storagePath: true },
+	});
+	return [
+		...pictures
+			// Never a file the row names that is not the account's.
+			.filter((p) => !p.accountId || isPictureOf(p.accountId, p.path))
+			.map(({ path }) => ({ store: "upload" as const, path })),
+		...exports.flatMap(({ storagePath }) =>
+			storagePath ? [{ store: "export" as const, path: storagePath }] : [],
+		),
+	];
 }
 
 /** Books first (their cascade takes every budget row), then accounts (theirs take the legs without moving a balance). */
@@ -169,7 +178,7 @@ export async function turnProtectionOn(input: {
 				throw new Error(`${model} has rows its owner cannot read`);
 
 		return withOwnerRole(tx, async () => {
-			const files = await iconFiles(tx, userId);
+			const files = await listPendingFiles(tx, await filesOf(tx, userId));
 			await clearAuditIds(tx, owner);
 			await clearLinks(tx, records);
 			await deleteRows(tx, owner);
@@ -196,7 +205,6 @@ export async function turnProtectionOn(input: {
 			return { files, signedOut };
 		});
 	});
-	for (const path of done.files) await deleteFile(path).catch(() => {});
-	await removeUserExports(userId).catch(() => {});
+	await deletePendingFilesById(done.files);
 	return { signedOut: done.signedOut };
 }

@@ -7,9 +7,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-	RECORD_MODELS,
-	recordSpec,
+	SEALED_COLUMNS,
 	SEALED_MODELS,
+	SEALED_TABLES,
 	type SealedModel,
 } from "@retrospend/api-contract/protection-inventory";
 import { describe, expect, it } from "vitest";
@@ -20,7 +20,7 @@ import { REPO_ROOT } from "~/test/uiRules/paths";
 const NAME = "20261224200000_protection_restore";
 const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");
 const modelOf = new Map<string, SealedModel>(
-	SEALED_MODELS.map((m) => [recordSpec(m).table, m]),
+	SEALED_MODELS.map((m) => [SEALED_TABLES[m].table, m]),
 );
 
 const foreignKeys = () =>
@@ -60,8 +60,10 @@ describe("the foreign keys of a restore", () => {
 	it("each is a reference the inventory knows, so a row can only name rows sent with it", async () => {
 		const missing: string[] = [];
 		for (const key of await foreignKeys())
-			for (const model of RECORD_MODELS) {
-				const { table, columns, refs } = recordSpec(model);
+			for (const [model, { table, columns, refs }] of Object.entries({
+				...SEALED_TABLES,
+				...SEALED_COLUMNS,
+			})) {
 				const [column = ""] = key.columns;
 				if (table !== key.from || !Object.hasOwn(columns, column)) continue;
 				if (column === "id") continue;

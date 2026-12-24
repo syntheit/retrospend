@@ -31,12 +31,15 @@ const TRIES = 3;
  * statement after the user row's lock must see what the writers it waited for
  * committed, where a snapshot would show the rows as they were.
  */
-export async function runCommit<T>(
+export async function runCommit<T, P = undefined>(
 	userId: string,
 	proof: { authKey: string; sessionId: string },
-	work: (tx: Tx) => Promise<T>,
+	work: (tx: Tx, prepared: P) => Promise<T>,
+	/** Work that needs the proof and no lock, such as files. Runs once. */
+	prepare: () => Promise<P> = async () => undefined as P,
 ): Promise<T> {
 	const checked = await proveSignInSecret(userId, proof);
+	const prepared = await prepare();
 	// Loaded before the transaction: nothing slow runs under the locks for the first time.
 	await primitives();
 	for (let attempt = 1; ; attempt++) {
@@ -46,7 +49,7 @@ export async function runCommit<T>(
 				userId,
 				async (tx) => {
 					await withOwnerRole(tx, () => requireSameSecret(tx, userId, checked));
-					return work(tx);
+					return work(tx, prepared);
 				},
 				{
 					timeout: COMMIT_TIMEOUT_MS,

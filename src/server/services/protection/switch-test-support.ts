@@ -31,7 +31,17 @@ export async function fullAccount(seed = 3): Promise<FullAccount> {
 		profile: P13_PROFILES["ARS home, alias zone, official default"] as never,
 		clocks: [CLOCK],
 	});
-	return { ledger, links: await seedRest(ledger) };
+	const links = await seedRest(ledger);
+	// The parity seed files Bob's own expenses under this person's categories,
+	// which no route allows a contributor: a turn-off would not either.
+	await adminDb.sharedTransaction.updateMany({
+		where: {
+			createdById: ledger.bobId,
+			categoryId: { in: [...ledger.categoryIds] },
+		},
+		data: { categoryId: null },
+	});
+	return { ledger, links };
 }
 
 /** Sets the state alone, as a test's shortcut: no row is sealed or deleted. */

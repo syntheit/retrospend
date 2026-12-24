@@ -76,6 +76,12 @@ function wireValue(base: string, value: unknown): WireValue | null {
 	switch (base) {
 		case "String":
 			return typeof value === "string" ? value : null;
+		case "Base64":
+			return typeof value === "string" &&
+				value.length % 4 === 0 &&
+				/^[A-Za-z0-9+/]+={0,2}$/.test(value)
+				? value
+				: null;
 		case "Boolean":
 			return typeof value === "boolean" ? value : null;
 		case "Int":

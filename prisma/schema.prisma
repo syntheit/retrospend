@@ -2639,7 +2639,7 @@ model ProtectionKeyWrap {
 /// (20261224200000_protection_restore), held until the commit writes it into
 /// its own table, an abort, or "expiresAt". "rowText" is the row's JSON, sealed
 /// at rest; "recordKey" is its table and primary key as JSON. Read and written
-/// by services/protection/restore.ts alone.
+/// by services/protection/staging.ts alone.
 model ProtectionRestoreRow {
   id        String   @id @default(cuid())
   userId    String
@@ -2651,4 +2651,17 @@ model ProtectionRestoreRow {
   @@unique([userId, recordKey])
   @@index([expiresAt])
   @@map("protection_restore_row")
+}
+
+/// A file that must be deleted (20261224300000_pending_file): the row goes when
+/// the file is gone. "store" is "upload" or "export". Written and read on the
+/// owner connection only, by services/protection/pending-files.ts.
+model PendingFile {
+  id    String   @id @default(cuid())
+  store String
+  path  String
+  dueAt DateTime
+
+  @@index([dueAt])
+  @@map("pending_file")
 }

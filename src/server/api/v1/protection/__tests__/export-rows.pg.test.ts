@@ -31,6 +31,7 @@ import {
 	expectProblem,
 	webCookieFor,
 } from "../../core/__tests__/harness";
+import { givePicture } from "./switch-copies";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -63,6 +64,10 @@ let account: FullAccount;
 beforeAll(async () => {
 	rates = await seedParityRates(30);
 	account = await fullAccount();
+	await givePicture(
+		account.ledger.userId,
+		account.ledger.accountIds[2] as string,
+	);
 }, 180_000);
 
 afterAll(async () => {

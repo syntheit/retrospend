@@ -12,9 +12,7 @@
 import type { TurnProtectionOff } from "@retrospend/api-contract";
 import {
 	recordSpec,
-	SEALED_COLUMNS_MODELS,
 	SEALED_MODELS,
-	type SealedColumnsModel,
 	type SealedModel,
 } from "@retrospend/api-contract/protection-inventory";
 import {
@@ -22,19 +20,27 @@ import {
 	type WireRecord,
 	type WireRow,
 } from "@retrospend/api-contract/protection-rows";
+import { db } from "~/server/db";
 import { sqlstateOf } from "~/server/db-contention";
-import { withOwnerRole } from "~/server/db-tx";
+import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { Prisma } from "~prisma";
 import { categoryNameIndexesFor } from "../category-name-index.service";
 import { endSessions } from "../protection-keys/password-writes";
 import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
+import { restoreLinks } from "./links";
+import {
+	dropPictures,
+	keepPictures,
+	placePictures,
+	type Uploaded,
+	uploadPictures,
+} from "./pictures";
 import { delegateOf, ownerOf, readAllRecords } from "./records";
 import { readStaged } from "./staging";
 
 type Tx = Prisma.TransactionClient;
-type Link = Exclude<SealedColumnsModel, "User">;
 
 const INSERT_BATCH = 500;
 
@@ -107,7 +113,7 @@ async function withLiveRates(
 }
 
 /** A wire row as Prisma stores it: an empty JSON column is a database null. */
-function toStored(model: WireRecord["table"], row: WireRow) {
+function toStored(model: SealedModel | "User", row: WireRow) {
 	const { columns } = recordSpec(model);
 	return Object.fromEntries(
 		Object.entries(fromWireRow(model, row)).map(([column, value]) => [
@@ -157,60 +163,7 @@ async function insertRows(
 	});
 }
 
-/**
- * What makes a shared row the caller's to link, beside the link being empty:
- * the ids come from a client. A shared row that is gone, or that someone filed
- * under their own category since, is passed over.
- */
-const LINK_RULE: Record<Link, (userId: string) => Prisma.Sql> = {
-	SharedTransaction: (userId) => Prisma.sql`
-		(category_shown_on_split(v."categoryId", t."id")
-		 OR project_role(t."projectId", ${userId}) IS NOT NULL)`,
-	SplitParticipant: (userId) =>
-		Prisma.sql`t."participantType" = 'user' AND t."participantId" = ${userId}`,
-	ProjectParticipant: (userId) =>
-		Prisma.sql`t."participantType" = 'user' AND t."participantId" = ${userId}`,
-	Settlement: (userId) => Prisma.sql`t."kind" = 'FORGIVE' AND (
-		(t."fromParticipantType" = 'user' AND t."fromParticipantId" = ${userId})
-		OR (t."toParticipantType" = 'user' AND t."toParticipantId" = ${userId}))`,
-};
-
-/** Puts the person's own choices back on shared rows: their categories and envelopes, and how a project counts. Raw SQL, so "updatedAt" stays: it is the version other people's edits name. */
-async function restoreLinks(
-	tx: Tx,
-	records: readonly WireRecord[],
-	userId: string,
-): Promise<void> {
-	const enumOf: Record<string, string> = {
-		categorySource: `"ShareCategorySource"`,
-		budgetRouting: `"ProjectBudgetRouting"`,
-	};
-	const typeOf = (type: string | undefined) =>
-		type?.startsWith("Boolean") ? "boolean" : "text";
-	for (const model of SEALED_COLUMNS_MODELS) {
-		if (model === "User") continue;
-		const { table, columns, refs } = recordSpec(model);
-		const names = Object.keys(columns).filter((c) => c !== "id");
-		const [link] = Object.keys(refs);
-		await tx.$executeRaw`
-			UPDATE ${Prisma.raw(`"${table}"`)} t
-			SET ${Prisma.join(
-				names.map((c) =>
-					Prisma.raw(`"${c}" = v."${c}"${enumOf[c] ? `::${enumOf[c]}` : ""}`),
-				),
-			)}
-			FROM jsonb_to_recordset(${JSON.stringify(only(records, model))}::jsonb)
-				AS v(${Prisma.raw(
-					Object.keys(columns)
-						.map((c) => `"${c}" ${typeOf(columns[c])}`)
-						.join(", "),
-				)})
-			WHERE t."id" = v."id" AND t.${Prisma.raw(`"${link}"`)} IS NULL
-			  AND ${LINK_RULE[model](userId)}`;
-	}
-}
-
-/** The rows a restore must bring back exactly: all but the links, which follow the shared rows of today. */
+/** The rows a restore must bring back exactly: all but the links, which follow the shared rows of today, and the pictures, which are encoded again. */
 const exact = (records: readonly WireRecord[]) =>
 	records.filter(
 		(r) => r.table === "User" || SEALED_MODELS.includes(r.table as SealedModel),
@@ -238,55 +191,67 @@ export async function turnProtectionOff(input: {
 	body: TurnProtectionOff;
 }): Promise<{ signedOut: number }> {
 	const { userId, sessionId, body } = input;
-	try {
-		const proof = { authKey: body.authKey, sessionId };
-		return await runCommit(userId, proof, async (tx) => {
-			await withOwnerRole(tx, async () => {
-				await lockUser(tx, userId, "ON");
-				await lockVault(tx, userId, body.head);
-			});
-			const staged = await readStaged(tx, userId, new Date());
-			if ((await digestOf(staged)) !== body.digest)
-				throw new ProtectionSwitchError("stale");
-			if (!body.nothingToRestore) await requireRows(tx, staged, body.head.id);
-			requireOwnRows(staged, userId);
-			const records = await withLiveRates(tx, staged);
-			const [user] = only(records, "User");
-			if (!user) throw new ProtectionSwitchError("rows_invalid");
-			const { id: _, ...settings } = toStored("User", user);
-			// First, or the guard trigger refuses every row below. Nobody else sees
-			// it before the commit: they wait for the user row.
-			await withOwnerRole(tx, () =>
-				tx.user.update({
-					where: { id: userId },
-					select: { id: true },
-					data: { protectionState: "OFF", ...settings },
-				}),
-			);
-			await insertRows(tx, records);
-			const owner = await withOwnerRole(tx, () => ownerOf(tx, userId));
-			await requireExact(
-				exact(records),
-				await readAllRecords(tx, owner, [...SEALED_MODELS, "User"]),
-			);
-			return withOwnerRole(tx, async () => {
-				await restoreLinks(tx, records, userId);
-				await tx.$executeRaw`DELETE FROM "vault_record" WHERE "userId" = ${userId}`;
-				await tx.protectionRestoreRow.deleteMany({ where: { userId } });
-				// Another phone still holds records and actions for a vault that is
-				// gone: it signs in again and starts from the state it finds.
-				const signedOut = await endSessions(tx, userId, { keep: sessionId });
-				await tx.eventLog.create({
-					data: {
-						eventType: "SETTINGS_UPDATED",
-						userId,
-						metadata: { reason: "protection_off" },
-					},
-				});
-				return { signedOut };
-			});
+	const proof = { authKey: body.authKey, sessionId };
+	let uploaded: Uploaded | undefined;
+	const prepare = async () => {
+		uploaded = await uploadPictures(
+			await userTransaction(db, userId, (tx) =>
+				readStaged(tx, userId, new Date(), "AccountPicture"),
+			),
+		);
+		return uploaded;
+	};
+	const commit = async (tx: Tx, pictures: Uploaded) => {
+		await withOwnerRole(tx, async () => {
+			await lockUser(tx, userId, "ON");
+			await lockVault(tx, userId, body.head);
 		});
+		const staged = await readStaged(tx, userId, new Date());
+		if ((await digestOf(staged)) !== body.digest)
+			throw new ProtectionSwitchError("stale");
+		if (!body.nothingToRestore) await requireRows(tx, staged, body.head.id);
+		requireOwnRows(staged, userId);
+		const records = await withLiveRates(tx, staged);
+		const [user] = only(records, "User");
+		if (!user) throw new ProtectionSwitchError("rows_invalid");
+		const { id: _, ...settings } = toStored("User", user);
+		// First, or the guard trigger refuses every row below. Nobody else sees
+		// it before the commit: they wait for the user row.
+		await withOwnerRole(tx, () =>
+			tx.user.update({
+				where: { id: userId },
+				select: { id: true },
+				data: { protectionState: "OFF", ...settings },
+			}),
+		);
+		await insertRows(tx, placePictures(records, pictures));
+		const owner = await withOwnerRole(tx, () => ownerOf(tx, userId));
+		await requireExact(
+			exact(records),
+			await readAllRecords(tx, owner, [...SEALED_MODELS, "User"]),
+		);
+		return withOwnerRole(tx, async () => {
+			await restoreLinks(tx, records, userId);
+			await keepPictures(tx, pictures);
+			await tx.$executeRaw`DELETE FROM "vault_record" WHERE "userId" = ${userId}`;
+			await tx.protectionRestoreRow.deleteMany({ where: { userId } });
+			// Another phone still holds records and actions for a vault that is
+			// gone: it signs in again and starts from the state it finds.
+			const signedOut = await endSessions(tx, userId, { keep: sessionId });
+			await tx.eventLog.create({
+				data: {
+					eventType: "SETTINGS_UPDATED",
+					userId,
+					metadata: { reason: "protection_off" },
+				},
+			});
+			return { signedOut };
+		});
+	};
+	try {
+		return await runCommit(userId, proof, commit, prepare);
 	} catch (error) {
+		if (uploaded) await dropPictures(uploaded);
 		// A row the tables refuse (a check, a taken id, a number too large, a name
 		// no enum has): the phone's to mend.
 		if (

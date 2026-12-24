@@ -8,13 +8,16 @@
  * src/server/services/protection/inventory.test.ts fails on a table or column
  * of prisma/schema.prisma that is in neither file.
  *
- * Two kinds of sealed data:
+ * Three kinds of sealed data:
  * - `SEALED_TABLES`: whole rows. Every column goes into the record, the rows
  *   are deleted at turn-on, and a database trigger refuses new ones until
- *   protection is off again (migration 20261224100000_protection_switch).
+ *   protection is off again (migration 20261224100000_protection_guard).
  * - `SEALED_COLUMNS`: a row that stays on the server because other people or
  *   sign-in need it, with a few personal columns that move out. The record is
  *   the key and those columns; at turn-on they get their `cleared` value.
+ *
+ * - `SEALED_FILES`: an uploaded file that is deleted at turn-on. The record holds
+ *   its bytes, and the phone must seal it like a row: the digest covers it.
  *
  * Models are named as Prisma names them. A record's payload is `{ table, row }`
  * where `table` is the model name and `row` is the wire form (row-wire.ts).
@@ -798,27 +801,54 @@ export const SEALED_COLUMNS = {
 
 export type SealedColumnsModel = keyof typeof SEALED_COLUMNS;
 
+export interface SealedFile {
+	readonly key: readonly string[];
+	readonly columns: Readonly<Record<string, ColumnType>>;
+	readonly refs: Readonly<Record<string, string>>;
+	readonly why: string;
+}
+
+export const SEALED_FILES = {
+	AccountPicture: {
+		key: ["accountId"],
+		/** The stored picture's bytes (webp), base64 with padding. */
+		columns: { accountId: "String", image: "Base64" },
+		refs: { accountId: "AssetAccount" },
+		why: "The uploaded picture of an account whose `iconKind` is IMAGE. The account's `iconValue` is null in its record: the path is the server's, and turning off stores the picture again under a new one",
+	},
+} as const satisfies Record<string, SealedFile>;
+
+export type SealedFileModel = keyof typeof SEALED_FILES;
+
 /** Every model a sealed record can hold. */
-export type RecordModel = SealedModel | SealedColumnsModel;
+export type RecordModel = SealedModel | SealedColumnsModel | SealedFileModel;
 
 export const SEALED_MODELS = Object.keys(SEALED_TABLES) as SealedModel[];
 export const SEALED_COLUMNS_MODELS = Object.keys(
 	SEALED_COLUMNS,
 ) as SealedColumnsModel[];
+export const SEALED_FILE_MODELS = Object.keys(
+	SEALED_FILES,
+) as SealedFileModel[];
 /** Every model a sealed record can hold, whole rows first. */
 export const RECORD_MODELS: readonly RecordModel[] = [
 	...SEALED_MODELS,
 	...SEALED_COLUMNS_MODELS,
+	...SEALED_FILE_MODELS,
 ];
 
 export const isRecordModel = (name: string): name is RecordModel =>
-	Object.hasOwn(SEALED_TABLES, name) || Object.hasOwn(SEALED_COLUMNS, name);
+	Object.hasOwn(SEALED_TABLES, name) ||
+	Object.hasOwn(SEALED_COLUMNS, name) ||
+	Object.hasOwn(SEALED_FILES, name);
 
 /** The entry of a model, with the literal types widened. */
 export function recordSpec(
 	model: RecordModel,
-): Pick<SealedTable, "table" | "key" | "columns" | "refs"> {
-	return Object.hasOwn(SEALED_TABLES, model)
-		? SEALED_TABLES[model as SealedModel]
-		: SEALED_COLUMNS[model as SealedColumnsModel];
+): Pick<SealedTable, "key" | "columns" | "refs"> {
+	if (Object.hasOwn(SEALED_TABLES, model))
+		return SEALED_TABLES[model as SealedModel];
+	return Object.hasOwn(SEALED_COLUMNS, model)
+		? SEALED_COLUMNS[model as SealedColumnsModel]
+		: SEALED_FILES[model as SealedFileModel];
 }
