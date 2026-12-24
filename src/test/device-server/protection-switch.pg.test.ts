@@ -465,6 +465,7 @@ describe("turning off, and the export", () => {
 					...over,
 				})),
 				store: from.store,
+				sendBack: (rows, o) => w.input.api.protection.stageRows({ rows }, o),
 				confirmed: () => confirmedIn(from.host, from.cache),
 			});
 		return { ...w, before, phone, off };
