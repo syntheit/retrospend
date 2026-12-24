@@ -397,8 +397,19 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				return true;
 			});
 		} catch (error) {
-			if (error instanceof Locked) return result("locked");
-			if (!(error instanceof VaultFailure)) throw error;
+			if (!(error instanceof VaultFailure)) {
+				// A step stopped midway: records may be in that the rows lack.
+				await step(async () => rows.forget());
+				if (error instanceof Locked) return result("locked");
+				throw error;
+			}
+			// Conflicts that a pull does not explain: a version is known wrong.
+			if (error.conflict)
+				await step(() =>
+					held.commit(new Map(), new Map(), {
+						complete: held.feed().complete,
+					}),
+				);
 			host.warn("Sync stopped", error.code ?? String(error.status));
 			const stale = error.code === "protection_keys_missing";
 			return result(stale ? "locked" : "offline");
