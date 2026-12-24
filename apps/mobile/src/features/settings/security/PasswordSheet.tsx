@@ -2,15 +2,15 @@ import { passwordReady } from "@retrospend/api-contract";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView } from "react-native";
 import { useTranslations } from "use-intl";
-import { preloginLookup } from "@/auth/prelogin-lookup";
 import { useSession } from "@/auth/session";
+import { resolveSessionSecret, sessionIsKeyed } from "@/auth/session-secret";
 import {
-	isKeyedAccount,
 	keysLookup,
 	newPasswordText,
 	type RotateFailure,
-	resolveSignInSecret,
 	rotatePassword,
+	type SecretFailure,
+	statusOf,
 } from "@/auth/sign-in-secret";
 import { newClientId } from "@/data/ids";
 import { NotReadyNotice } from "@/features/protection/NotReadyNotice";
@@ -22,12 +22,6 @@ import { Text } from "@/ui/Text";
 import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { PasswordRules } from "./PasswordRules";
-
-/** The status of a refused change, read from the server's problem. */
-function statusOf(error: unknown): number | null {
-	const status = (error as { status?: unknown } | null)?.status;
-	return typeof status === "number" ? status : null;
-}
 
 /** The stable problem code of a refused change (an account with protection keys). */
 function codeOf(error: unknown): string | null {
@@ -70,7 +64,6 @@ export function PasswordSheet({
 	const t = useTranslations("mobile.settings.security.password");
 	const tSignIn = useTranslations("mobile.signIn.error");
 	const { api, baseUrl, state } = useSession();
-	const email = state.status === "signedIn" ? (state.me?.email ?? null) : null;
 	const userId = state.status === "signedIn" ? (state.me?.id ?? null) : null;
 	const toast = useToast();
 	const { space } = useTheme();
@@ -93,15 +86,10 @@ export function PasswordSheet({
 		setRefusal(null);
 		setNotReady(false);
 		key.current = newClientId();
-		if (!visible || !api || !baseUrl || !email || !userId) return;
+		if (!visible || !api || !baseUrl || !userId) return;
 		let cancelled = false;
-		void isKeyedAccount({
-			baseUrl,
-			email,
-			userId,
-			lookup: keysLookup(api),
-		}).then((is) => {
-			if (!cancelled) setKeyed(is === true);
+		void sessionIsKeyed({ api, baseUrl, userId }).then((is) => {
+			if (!cancelled) setKeyed(is.ok && is.keyed);
 		});
 		return () => {
 			cancelled = true;
@@ -110,34 +98,31 @@ export function PasswordSheet({
 
 	const ready = passwordReady({ current, next, confirm, keyed });
 
+	/** Nothing was sent, and why. */
+	function refuse(reason: SecretFailure) {
+		if (reason === "notMoved") setNotReady(true);
+		else setRefusal(reason === "unknown" ? t("error") : tSignIn(reason));
+	}
+
 	async function submit() {
 		if (!api || busy || !ready) return;
 		setBusy(true);
 		setRefusal(null);
 		setNotReady(false);
 		try {
-			if (!baseUrl || !email || !userId) {
+			if (!baseUrl || !userId) {
 				setRefusal(t("error"));
 				return;
 			}
-			const hasKeys = await isKeyedAccount({
-				baseUrl,
-				email,
-				userId,
-				lookup: keysLookup(api),
-			});
-			if (hasKeys === null) {
-				setRefusal(t("error"));
-				return;
-			}
-			if (hasKeys) {
+			const has = await sessionIsKeyed({ api, baseUrl, userId });
+			if (!has.ok) return refuse(has.reason);
+			if (has.keyed) {
 				// The keys stay the same: only an empty holder is filled, since
 				// that costs another counted password try.
 				const holder = keyHolderFor({ baseUrl, userId });
 				const done = await rotatePassword({
 					api: api.protection,
 					baseUrl,
-					email,
 					userId,
 					current,
 					next,
@@ -153,18 +138,13 @@ export function PasswordSheet({
 				toast.show({ message: t("changed") });
 				return;
 			}
-			const proof = await resolveSignInSecret({
+			const proof = await resolveSessionSecret({
+				api,
 				baseUrl,
-				email,
+				userId,
 				password: current,
-				prelogin: preloginLookup(baseUrl, email),
 			});
-			if (!proof.ok) {
-				const { reason } = proof;
-				if (reason === "notMoved") setNotReady(true);
-				else setRefusal(reason === "unknown" ? t("error") : tSignIn(reason));
-				return;
-			}
+			if (!proof.ok) return refuse(proof.reason);
 			const made = await newPasswordText(next);
 			if (!made.ok) {
 				setRefusal(t(made.reason === "weakPassword" ? "weak" : "error"));

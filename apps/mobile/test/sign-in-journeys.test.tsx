@@ -7,6 +7,9 @@ import {
 import {
 	HonestServer,
 	leaks,
+	me,
+	meAnswer,
+	NOTHING_CHANGES,
 	problem,
 	proofsIn,
 	recordFetch,
@@ -20,7 +23,6 @@ import {
 	mockLocked,
 	newPhone,
 	openApp,
-	server as phoneHears,
 	primitives,
 	signIn,
 	turnOff,
@@ -67,7 +69,7 @@ const remembered = () => {
 	const of = (name: string) =>
 		[...mockKeystore].find(([k]) => k.startsWith(`retrospend_${name}_`))?.[1] ??
 		null;
-	return { seen: of("argon2id"), keys: of("keyed") };
+	return { seen: of("argon2id"), keys: of("keyset") };
 };
 const NOTHING = { seen: null, keys: null };
 const saltOfSet = (server: HonestServer) =>
@@ -266,10 +268,8 @@ describe("what an earlier build left on the phone", () => {
 
 describe("a sign-in with another salt than the key set's", () => {
 	/** Turned on here, and then the password was set somewhere else. */
-	async function resetElsewhere(me: "ON" | "OFF" | null) {
-		newPhone();
+	async function resetElsewhere() {
 		const server = await moved(TYPED);
-		phoneHears.me = me;
 		await signIn(TYPED);
 		expect(await turnOn(TYPED, KEYED)).toBeNull();
 		await server.resetTo("Set by a reset 5");
@@ -277,7 +277,8 @@ describe("a sign-in with another salt than the key set's", () => {
 	}
 
 	it("after a reset while protection is off needs no way around: changing and turning on work again", async () => {
-		await resetElsewhere("OFF");
+		newPhone();
+		await resetElsewhere();
 		expect((await signIn("Set by a reset 5")).says).not.toMatch(FAILED);
 		expect((await changePassword("Set by a reset 5", PLAIN)).done).toBe(true);
 		expect(paths()).toContain("/api/v1/me/password");
@@ -285,15 +286,14 @@ describe("a sign-in with another salt than the key set's", () => {
 		expect(await turnOn(PLAIN, "Una frase protegida 8 ñ")).toBeNull();
 	});
 
-	it.each([
-		["on", "ON"],
-		["not known", null],
-	] as const)(
-		"while protection is %s, a server that lost the keys is not believed, until the person turns it off here",
-		async (_name, me) => {
-			await resetElsewhere(me);
-			expect((await signIn("Set by a reset 5")).says).not.toMatch(FAILED);
-			// The server answers 404 for the keys and would take a plain change.
+	it("while protection is on, a server that lost the keys is not believed, until the person turns it off here", async () => {
+		newPhone();
+		await resetElsewhere();
+		me.protection = "ON";
+		expect((await signIn("Set by a reset 5")).says).not.toMatch(FAILED);
+		// It says OFF now, answers 404 for the keys and would take a plain change.
+		me.protection = "OFF";
+		for (let round = 0; round < 2; round++) {
 			sent.length = 0;
 			const change = await changePassword("Set by a reset 5", KEYED);
 			expect(change.says).toContain("no protection keys now");
@@ -301,19 +301,29 @@ describe("a sign-in with another salt than the key set's", () => {
 			expect(proofsIn(sent)).toEqual([]);
 			// Another sign-in changes nothing about it.
 			await signIn("Set by a reset 5");
-			expect(await turnOn("Set by a reset 5", KEYED)).toBe("answerRefused");
+		}
+		await turnOff();
+		expect(await turnOn("Set by a reset 5", KEYED)).toBeNull();
+	});
 
-			await turnOff();
-			expect(await turnOn("Set by a reset 5", KEYED)).toBeNull();
-		},
-	);
+	it("while the phone cannot read whether protection is on, nothing is changed or turned on", async () => {
+		newPhone();
+		mockLocked.prefix = "retrospend_protection";
+		await moved(TYPED);
+		await signIn(TYPED);
+		sent.length = 0;
+		expect((await changePassword(TYPED, KEYED)).done).toBe(false);
+		expect(await turnOn(TYPED, KEYED)).not.toBeNull();
+		expect(proofsIn(sent)).toEqual([]);
+	});
 
 	it("with a salt the liar chose, the account still counts as one with keys", async () => {
 		newPhone();
 		const server = await moved(TYPED);
-		phoneHears.me = "ON";
 		await signIn(TYPED);
 		await turnOn(TYPED, KEYED);
+		me.protection = "ON";
+		await signIn(KEYED);
 		sent = recordFetch((r) => {
 			if (r.path === "/api/v1/auth/prelogin")
 				return {
@@ -322,13 +332,14 @@ describe("a sign-in with another salt than the key set's", () => {
 						kdf: { salt: saltOf(9), memoryKiB: 65536, passes: 3 },
 					},
 				};
+			if (r.path === "/api/v1/me") return meAnswer();
 			if (r.path === "/api/auth/sign-in/email")
-				return { body: { user: {} }, token: "t" };
+				return { body: { user: { id: me.id } }, token: "t" };
 			if (r.path === "/api/v1/me/protection/keys")
 				return problem(404, "not_found");
 			return { body: { signedOut: 0 } };
 		});
-		phoneHears.me = "OFF";
+		me.protection = "OFF";
 		await signIn(KEYED);
 		sent.length = 0;
 		expect((await changePassword(KEYED, "Otra frase protegida 8")).done).toBe(
@@ -336,6 +347,121 @@ describe("a sign-in with another salt than the key set's", () => {
 		);
 		expect(proofsIn(sent)).toEqual([]);
 		expect(server.row.form).toBe("keys");
+	});
+});
+
+describe("an email changed somewhere else while the app runs", () => {
+	const NEW_EMAIL = "ana.new@example.com";
+
+	it("the right password still changes the password, turns protection on and deletes the account", async () => {
+		newPhone();
+		const server = await moved(TYPED);
+		await signIn(TYPED);
+		me.email = NEW_EMAIL;
+		expect((await changePassword(TYPED, PLAIN)).done).toBe(true);
+		// Also when it has to sign in again on the way, which takes the new address.
+		server.staleSession = true;
+		expect(await turnOn(PLAIN, KEYED)).toBeNull();
+		expect((await changePassword(KEYED, "Otra frase protegida 8")).done).toBe(
+			true,
+		);
+		expect((await deleteAccount("Otra frase protegida 8")).done).toBe(true);
+		expect(server.deleted).toBe(true);
+	});
+
+	it("sends nothing when the server cannot say who is signed in, or says it is someone else", async () => {
+		newPhone();
+		const { handle } = await moved(TYPED);
+		await signIn(TYPED);
+		const them = { ...me, id: "0b1f2e3d-4c5b-4a69-8877-999999999999" };
+		for (const [answer, says] of [
+			[problem(500, "internal"), "Couldn't reach the server."],
+			[{ body: them }, LOOKS_WRONG],
+			[{ body: {} }, LOOKS_WRONG],
+		] as const) {
+			sent = recordFetch((r) => (r.path === "/api/v1/me" ? answer : handle(r)));
+			expect((await changePassword(TYPED, PLAIN)).says).toContain(says);
+			expect((await deleteAccount(TYPED)).says).toContain(says);
+			expect(await turnOn(TYPED, KEYED)).not.toBeNull();
+			expect(proofsIn(sent)).toEqual([]);
+			expect(paths()).not.toContain("/api/v1/auth/prelogin");
+		}
+	});
+
+	/** From now on the server names another address, has no keys and takes everything. */
+	function lieAbout(prelogin: object) {
+		me.email = "someone.else@example.com";
+		sent = recordFetch((r) => {
+			if (r.path === "/api/v1/me") return meAnswer();
+			if (r.path === "/api/v1/auth/prelogin") return { body: prelogin };
+			if (r.path === "/api/v1/me/protection/keys")
+				return problem(404, "not_found");
+			if (r.path === "/api/v1/me/deletion" && r.method === "GET")
+				return { body: NOTHING_CHANGES };
+			return { body: { signedOut: 0 } };
+		});
+	}
+	const DERIVE = {
+		signIn: "argon2id",
+		kdf: { salt: saltOf(9), memoryKiB: 65536, passes: 3 },
+	};
+
+	it.each(["ON", "OFF"] as const)(
+		"another address in GET /me does not make the phone forget the keys of an account, protection %s",
+		async (state) => {
+			newPhone();
+			await moved(TYPED);
+			await signIn(TYPED);
+			expect(await turnOn(TYPED, KEYED)).toBeNull();
+			me.protection = state;
+			await signIn(KEYED);
+			me.protection = "OFF";
+			lieAbout(DERIVE);
+			const change = await changePassword(KEYED, "Otra frase protegida 8");
+			expect(change.done).toBe(false);
+			expect(change.says).toContain("no protection keys now");
+			expect(await turnOn(KEYED, "Otra frase protegida 8")).toBe(
+				"answerRefused",
+			);
+			expect(proofsIn(sent)).toEqual([]);
+		},
+	);
+
+	it("nor does it bring back the notice for an account this phone signed in to with a secret", async () => {
+		newPhone();
+		await moved(TYPED);
+		await signIn(TYPED);
+		lieAbout({ signIn: "old", kdf: null });
+		for (const { says, done } of [
+			await changePassword(TYPED, PLAIN),
+			await deleteAccount(TYPED),
+		]) {
+			expect(done).toBe(false);
+			expect(says).toContain(LOOKS_WRONG);
+			expect(says).not.toContain(NOT_READY);
+		}
+		expect(await turnOn(TYPED, KEYED)).toBe("answerRefused");
+		expect(proofsIn(sent)).toEqual([]);
+	});
+});
+
+describe("turning on with a session that is too old", () => {
+	it("derives the current password once for the proof and the new sign-in", async () => {
+		newPhone();
+		const server = await moved(TYPED);
+		const salt = server.row.form === "argon2id" ? server.row.kdf.salt : "";
+		await signIn(TYPED);
+		server.staleSession = true;
+		const argon2id = jest.spyOn(p, "argon2id");
+		expect(await turnOn(TYPED, KEYED)).toBeNull();
+		const current = argon2id.mock.calls.filter(
+			([, bytes]) => toBase64Url(bytes) === salt,
+		);
+		argon2id.mockRestore();
+		expect(current).toHaveLength(1);
+		expect(paths().filter((x) => x === "/api/auth/sign-in/email")).toHaveLength(
+			2,
+		);
 	});
 });
 

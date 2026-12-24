@@ -13,21 +13,23 @@ import {
 	EnableFailure,
 	type EnablePorts,
 	type EnableSignInStep,
+	KeyFlowError,
 } from "@retrospend/crypto/client";
 import { newClientId } from "@/data/ids";
 import type { SignInStep } from "./auth-api";
+import { deviceRecords, mayBeProtected } from "./device-records";
 import { paintFrames } from "./paint";
+import { type AskMe, signedInEmail } from "./session-secret";
 import {
 	callWithTimeout,
-	deviceRecords,
-	type KdfLookup,
 	lookupPort,
 	openPort,
 	type SecretDeps,
+	withDerivedSecret,
 	withTimeout,
 } from "./sign-in-secret";
 
-/** Sign-in as the session holds it: it takes what was typed and sends only the secret derived from it (auth-api.ts), then the code when the account has two-factor. */
+/** Sign-in as the session holds it: the password step, then the code when the account has two-factor. */
 export interface SignInAgain {
 	signIn(email: string, password: string): Promise<SignInStep>;
 	verifyCode(code: string): Promise<SignInStep>;
@@ -39,8 +41,10 @@ export type PhoneEnableInput = {
 	email: string;
 	/** The account id: the wraps are bound to it. */
 	userId: string;
-	/** Prelogin for this email: how the account signs in now. */
-	prelogin: KdfLookup;
+	/** GET /me: the address may have changed since `email` was read. */
+	me: AskMe;
+	/** Prelogin: how this address signs in now. */
+	prelogin: (email: string) => Promise<unknown>;
 	/** Read when it is needed, so a session that changed since the sheet opened is the one used. */
 	session: () => SignInAgain;
 	/** A fresh Idempotency-Key for each draft. */
@@ -81,15 +85,19 @@ async function timedStep(
 	}
 }
 
-function ports(
-	input: PhoneEnableInput,
-	deps: PhoneEnableDeps,
-	typed: () => string,
-): EnablePorts {
+function ports(input: PhoneEnableInput, deps: PhoneEnableDeps): EnablePorts {
+	// The address the proof was derived for, for a sign-in with the same secret.
+	let address = input.email;
 	return {
 		primitives: deps.primitives,
 		paint: deps.paint ?? paintFrames,
-		prelogin: lookupPort(() => withTimeout(() => input.prelogin())),
+		prelogin: async () => {
+			address = await signedInEmail(input, input.me);
+			// A second key set would replace the one that opens the data.
+			if (await mayBeProtected(input, deps))
+				throw new KeyFlowError("downgrade");
+			return lookupPort(() => withTimeout(() => input.prelogin(address)))();
+		},
 		records: deviceRecords(input, deps),
 		userId: input.userId,
 		newKey: input.newKey ?? newClientId,
@@ -100,8 +108,12 @@ function ports(
 		},
 		...openPort(input.api),
 		adopt: input.adopt,
-		// Not the secret: the session derives its own, and keeps it as any sign-in's.
-		signIn: () => timedStep(() => input.session().signIn(input.email, typed())),
+		signIn: (secret) =>
+			timedStep(() =>
+				withDerivedSecret(secret, () =>
+					input.session().signIn(address, secret),
+				),
+			),
 		verifyCode: (code) => timedStep(() => input.session().verifyCode(code)),
 	};
 }
@@ -116,10 +128,8 @@ export function phoneEnableCallbacks(
 	deps: PhoneEnableDeps,
 	params?: { memoryKiB: number; passes: number },
 ): EnableCallbacks {
-	// What was typed, while a save runs, for a session that has to sign in again.
-	let typed = "";
 	const callbacks = createEnableCallbacks(
-		ports(input, deps, () => typed),
+		ports(input, deps),
 		params ? { params } : undefined,
 	);
 	return {
@@ -129,13 +139,6 @@ export function phoneEnableCallbacks(
 				throw new EnableFailure("failed");
 			return callbacks.makeKeys(password);
 		},
-		save: async (draft, confirm) => {
-			typed = confirm.password;
-			try {
-				await callbacks.save(draft, confirm);
-			} finally {
-				typed = "";
-			}
-		},
+		save: callbacks.save,
 	};
 }

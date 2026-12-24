@@ -146,6 +146,7 @@ function rig(
 		baseUrl: BASE,
 		email: EMAIL,
 		userId: USER,
+		me: async () => ({ id: USER, email: EMAIL }),
 		prelogin: async () => ({ signIn: "argon2id", kdf: NOW }),
 		session: () => session,
 		newKey: (() => {
@@ -159,6 +160,7 @@ function rig(
 		{
 			primitives: async () => real,
 			paint: async () => {},
+			protection: async () => "unprotected",
 			store: {
 				getItemAsync: async (k) => {
 					if (script.unreadable) throw new Error("keystore");
@@ -416,12 +418,12 @@ describe("an old session", () => {
 		};
 	};
 
-	it("signs in again through the session, which derives, and sends the same request again", async () => {
+	it("signs in again through the session with the secret it has, and sends the same request again", async () => {
 		const s = session({ status: "signedIn" });
 		const r = rig({ enable: stale, session: s });
 		const draft = await r.made.makeKeys(NEW);
 		await r.made.save(draft, { password: OLD, code: null });
-		expect(s.calls).toEqual([`signIn ${EMAIL} ${OLD}`]);
+		expect(s.calls).toEqual([`signIn ${EMAIL} ${oldSecret}`]);
 		const calls = r.enable.mock.calls as [
 			Sent,
 			{ context: { idempotencyKey: string } },
@@ -439,7 +441,7 @@ describe("an old session", () => {
 		const r = rig({ enable: stale, session: s });
 		const draft = await r.made.makeKeys(NEW);
 		await r.made.save(draft, { password: OLD, code: "123456" });
-		expect(s.calls).toEqual([`signIn ${EMAIL} ${OLD}`, "verify 123456"]);
+		expect(s.calls).toEqual([`signIn ${EMAIL} ${oldSecret}`, "verify 123456"]);
 	});
 
 	it.each([

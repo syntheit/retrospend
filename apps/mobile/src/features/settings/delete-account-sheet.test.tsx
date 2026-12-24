@@ -30,9 +30,12 @@ const mockApi = {
 	},
 };
 const mockState = {
-	current: { status: "signedIn", me: { email: "ana@example.com" } } as {
+	current: {
+		status: "signedIn",
+		me: { id: "u1", email: "ana@example.com" },
+	} as {
 		status: string;
-		me: { email: string } | null;
+		me: { id: string; email: string } | null;
 	},
 };
 jest.mock("@/auth/session", () => ({
@@ -43,12 +46,11 @@ jest.mock("@/auth/session", () => ({
 		signOut: mockSignOut,
 	}),
 }));
-jest.mock("@/auth/prelogin-lookup", () => ({
-	preloginLookup: (...args: unknown[]) => ["prelogin", ...args],
+jest.mock("@/auth/session-secret", () => ({
+	resolveSessionSecret: (...args: unknown[]) => mockResolve(...args),
 }));
-jest.mock("@/auth/sign-in-secret", () => ({
-	resolveSignInSecret: (...args: unknown[]) => mockResolve(...args),
-	forgetKeyed: (...args: unknown[]) => mockForget(...args),
+jest.mock("@/auth/device-records", () => ({
+	forgetAccount: (...args: unknown[]) => mockForget(...args),
 }));
 jest.mock("@/data/ids", () => ({ newClientId: () => "key-1" }));
 jest.mock("@/theme", () => ({
@@ -158,7 +160,10 @@ async function render() {
 beforeEach(() => {
 	for (const m of [mockDelete, mockSignOut, mockResolve, mockForget])
 		m.mockReset();
-	mockState.current = { status: "signedIn", me: { email: "ana@example.com" } };
+	mockState.current = {
+		status: "signedIn",
+		me: { id: "u1", email: "ana@example.com" },
+	};
 	mockDelete.mockResolvedValue({ ok: true });
 	mockForget.mockResolvedValue(undefined);
 });
@@ -169,19 +174,20 @@ describe("DeleteAccountSheet", () => {
 		const s = await render();
 		await s.remove();
 		expect(mockResolve).toHaveBeenCalledWith({
+			api: mockApi,
 			baseUrl: "https://retrospend.app",
-			email: "ana@example.com",
+			userId: "u1",
 			password: "typed pw",
-			prelogin: ["prelogin", "https://retrospend.app", "ana@example.com"],
 		});
 		expect(mockDelete).toHaveBeenCalledWith(
 			{ password: "SECRET" },
 			{ context: { idempotencyKey: "key-1" } },
 		);
-		expect(mockForget).toHaveBeenCalledWith(
-			"https://retrospend.app",
-			"ana@example.com",
-		);
+		expect(mockForget).toHaveBeenCalledWith({
+			baseUrl: "https://retrospend.app",
+			userId: "u1",
+			email: "ana@example.com",
+		});
 		expect(mockSignOut).toHaveBeenCalled();
 	});
 

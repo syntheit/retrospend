@@ -112,6 +112,20 @@ describe("createAuthApi signIn", () => {
 		});
 	});
 
+	it("says whose account the server signed in, once the sign-in stands", async () => {
+		const accepted = jest.fn(async () => undefined);
+		const api = createAuthApi("https://retrospend.app", tokens, (async () => ({
+			ok: true,
+			secret: "SECRET",
+			accepted,
+		})) as never);
+		mockSignIn.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+		await api.signIn("a@b.co", "typed");
+		mockSignIn.mockResolvedValue({ data: { user: { id: 7 } }, error: null });
+		await api.signIn("a@b.co", "typed");
+		expect(accepted.mock.calls).toEqual([["u1"], [undefined]]);
+	});
+
 	it("asks nobody for an empty password", async () => {
 		const resolve = jest.fn();
 		const api = createAuthApi(

@@ -39,14 +39,14 @@ jest.mock("@/auth/session", () => ({
 }));
 const mockResolve = jest.fn();
 const mockMake = jest.fn();
-jest.mock("@/auth/prelogin-lookup", () => ({
-	preloginLookup: () => "prelogin",
+jest.mock("@/auth/session-secret", () => ({
+	resolveSessionSecret: (...args: unknown[]) => mockResolve(...args),
+	sessionIsKeyed: (...args: unknown[]) => mockKeyed(...args),
 }));
 jest.mock("@/auth/sign-in-secret", () => ({
 	keysLookup: () => "lookup",
-	resolveSignInSecret: (...args: unknown[]) => mockResolve(...args),
+	statusOf: (error: { status?: number }) => error.status ?? null,
 	newPasswordText: (...args: unknown[]) => mockMake(...args),
-	isKeyedAccount: (...args: unknown[]) => mockKeyed(...args),
 	rotatePassword: (...args: unknown[]) => mockRotate(...args),
 }));
 const mockHolder = { status: jest.fn(() => "ready"), adopt: jest.fn() };
@@ -145,7 +145,7 @@ async function render() {
 beforeEach(() => {
 	mockChange.mockReset();
 	mockKeyed.mockReset();
-	mockKeyed.mockResolvedValue(false);
+	mockKeyed.mockResolvedValue({ ok: true, keyed: false });
 	mockRotate.mockReset();
 	mockResolve.mockReset();
 	mockResolve.mockResolvedValue({ ok: true, secret: "SECRET" });
@@ -170,10 +170,10 @@ describe("PasswordSheet", () => {
 		await s.submit();
 		expect(mockChange).toHaveBeenCalledTimes(1);
 		expect(mockResolve).toHaveBeenCalledWith({
+			api: expect.objectContaining({ protection: mockProtection }),
 			baseUrl: "https://retrospend.app",
-			email: "ana@example.com",
+			userId: "user-1",
 			password: "Old password 1",
-			prelogin: "prelogin",
 		});
 		expect(mockMake).toHaveBeenCalledWith("Battery staple 2");
 		expect(mockChange).toHaveBeenCalledWith(
@@ -241,7 +241,7 @@ describe("PasswordSheet", () => {
 
 	it("sends nothing when the account id is not known", async () => {
 		mockUserId = undefined;
-		mockKeyed.mockResolvedValue(true);
+		mockKeyed.mockResolvedValue({ ok: true, keyed: true });
 		const s = await render();
 		s.type("Current password", "Old password 1");
 		s.type("New password", "Battery staple 2");
@@ -256,7 +256,7 @@ describe("PasswordSheet", () => {
 
 	describe("a keyed account", () => {
 		async function filled() {
-			mockKeyed.mockResolvedValue(true);
+			mockKeyed.mockResolvedValue({ ok: true, keyed: true });
 			const s = await render();
 			s.type("Current password", "Old password 1");
 			s.type("New password", "Battery staple 2");
@@ -272,7 +272,6 @@ describe("PasswordSheet", () => {
 			expect(mockRotate).toHaveBeenCalledWith({
 				api: mockProtection,
 				baseUrl: "https://retrospend.app",
-				email: "ana@example.com",
 				userId: "user-1",
 				current: "Old password 1",
 				next: "Battery staple 2",
@@ -287,7 +286,7 @@ describe("PasswordSheet", () => {
 		});
 
 		it("asks for 14 characters", async () => {
-			mockKeyed.mockResolvedValue(true);
+			mockKeyed.mockResolvedValue({ ok: true, keyed: true });
 			const s = await render();
 			expect(s.texts()).toContain("14 or more characters");
 			s.type("Current password", "Old password 1");
@@ -334,14 +333,16 @@ describe("PasswordSheet", () => {
 	});
 
 	it("sends nothing when it cannot tell whether the account is keyed", async () => {
-		mockKeyed.mockResolvedValue(null);
+		mockKeyed.mockResolvedValue({ ok: false, reason: "network" });
 		const s = await render();
 		s.type("Current password", "Old password 1");
 		s.type("New password", "Battery staple 2");
 		s.type("Confirm new password", "Battery staple 2");
 		await s.submit();
 		expect(mockChange).not.toHaveBeenCalled();
-		expect(s.texts()).toContain("Couldn't change the password. Try again.");
+		expect(s.texts()).toContain(
+			"Couldn't reach the server. Check your connection.",
+		);
 	});
 
 	it("says when the new passwords differ", async () => {

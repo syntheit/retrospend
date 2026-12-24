@@ -60,7 +60,6 @@ const AK_VECTOR = vector(vectors.symmetricWraps[0]);
 const USER = AK_VECTOR.id;
 const AK = fromHex(AK_VECTOR.key);
 const BASE = "https://retrospend.app";
-const EMAIL = "ana@example.com";
 
 const OLD_KDF: PreloginKdf = {
 	salt: "oKGio6SlpqeoqaqrrK2urw",
@@ -200,7 +199,6 @@ function run(
 		{
 			api: client,
 			baseUrl: BASE,
-			email: EMAIL,
 			userId: USER,
 			current: OLD.password,
 			next: NEW.password,

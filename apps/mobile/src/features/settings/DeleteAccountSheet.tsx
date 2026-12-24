@@ -2,10 +2,10 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
+import { forgetAccount } from "@/auth/device-records";
 import { deleteFailureOf } from "@/auth/errors";
-import { preloginLookup } from "@/auth/prelogin-lookup";
 import { useSession } from "@/auth/session";
-import { forgetKeyed, resolveSignInSecret } from "@/auth/sign-in-secret";
+import { resolveSessionSecret } from "@/auth/session-secret";
 import { newClientId } from "@/data/ids";
 import { NotReadyNotice } from "@/features/protection/NotReadyNotice";
 import { useTheme } from "@/theme";
@@ -39,7 +39,7 @@ export function DeleteAccountSheet({
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.signIn.error");
 	const { api, baseUrl, state, signOut } = useSession();
-	const email = state.status === "signedIn" ? (state.me?.email ?? null) : null;
+	const me = state.status === "signedIn" ? state.me : null;
 	const { space } = useTheme();
 	const body = useSheetBodySize({ footer: true });
 	const [what, setWhat] = useState<Consequences | null>(null);
@@ -79,18 +79,18 @@ export function DeleteAccountSheet({
 		if (!api || busy || password === "") return;
 		setRefusal(null);
 		setNotReady(false);
-		// Without the profile there is no email to key the check on: send nothing.
-		if (!baseUrl || !email) {
+		// Without the profile nobody can say whose password it is: send nothing.
+		if (!baseUrl || !me) {
 			setRefusal(t("error"));
 			return;
 		}
 		setBusy(true);
 		try {
-			const secret = await resolveSignInSecret({
+			const secret = await resolveSessionSecret({
+				api,
 				baseUrl,
-				email,
+				userId: me.id,
 				password,
-				prelogin: preloginLookup(baseUrl, email),
 			});
 			if (!secret.ok) {
 				const { reason } = secret;
@@ -103,7 +103,11 @@ export function DeleteAccountSheet({
 				{ context: { idempotencyKey: key.current } },
 			);
 			// The account is gone: a new one with this email starts keyless.
-			await forgetKeyed(baseUrl, email).catch(() => undefined);
+			await forgetAccount({
+				baseUrl,
+				userId: me.id,
+				email: me.email,
+			}).catch(() => undefined);
 			onClose();
 			// The server ended every session; this clears the phone's own.
 			await signOut({ discardUnsynced: true });

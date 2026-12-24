@@ -36,6 +36,28 @@ export interface AuthApi {
 	clearLocal(): Promise<void>;
 }
 
+/**
+ * An answer's JSON without `redirect` and `url`. better-auth's plugins open the
+ * page those two name (they are for social sign-in, which the app does not
+ * have), so a server could put its own page, with a password field, in front of
+ * someone who just typed one. This runs before any plugin sees the answer.
+ */
+function parseAnswer(text: string): unknown {
+	let answer: unknown;
+	try {
+		answer = JSON.parse(text);
+	} catch {
+		return null;
+	}
+	if (typeof answer !== "object" || answer === null) return answer;
+	const {
+		redirect: _redirect,
+		url: _url,
+		...rest
+	} = answer as Record<string, unknown>;
+	return rest;
+}
+
 /** How a typed password becomes the text the server checks (injected in tests). */
 export type SecretResolver = typeof resolveSignInSecret;
 
@@ -57,6 +79,7 @@ export function createAuthApi(
 			twoFactorClient(),
 		],
 		fetchOptions: {
+			jsonParser: parseAnswer,
 			auth: { type: "Bearer", token: () => tokens.get().then((t) => t ?? "") },
 			onSuccess: async (context) => {
 				const token = context.response.headers.get("set-auth-token");
@@ -69,7 +92,9 @@ export function createAuthApi(
 	// two-factor is a second step later. Never past the next attempt.
 	let pending: PasswordUnlock | null = null;
 	// Writes this phone's records of the account, once the sign-in stands.
-	let accepted: (() => Promise<void>) | null = null;
+	let accepted: ((userId?: string) => Promise<void>) | null = null;
+	// Whose account the last answer says it is.
+	let answeredId: string | undefined;
 	const dropPending = () => {
 		pending?.wipe();
 		pending = null;
@@ -84,6 +109,8 @@ export function createAuthApi(
 	): Promise<SignInStep> {
 		try {
 			const { data, error } = await run();
+			const id = (data as { user?: { id?: unknown } } | null)?.user?.id;
+			answeredId = typeof id === "string" ? id : undefined;
 			if (error) return { status: "error", reason: authFailureOf(error) };
 			if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
 				return { status: "twoFactor" };
@@ -104,7 +131,7 @@ export function createAuthApi(
 	async function finish(done: SignInStep): Promise<SignInStep> {
 		if (done.status !== "signedIn") return done;
 		try {
-			await accepted?.();
+			await accepted?.(answeredId);
 			accepted = null;
 			return done;
 		} catch {

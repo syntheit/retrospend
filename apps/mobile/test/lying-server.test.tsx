@@ -1,10 +1,18 @@
-import { ARGON2_DEFAULT } from "@retrospend/crypto";
+import {
+	ARGON2_DEFAULT,
+	fromHex,
+	toBase64Url,
+	wrapKey,
+} from "@retrospend/crypto";
 import { deriveSignInSecret } from "@retrospend/crypto/client";
+import vectors from "@retrospend/crypto/vectors/keys.vectors.json";
 import {
 	type Answer,
 	formsOf,
 	json,
 	leaks,
+	me,
+	meAnswer,
 	NOTHING_CHANGES,
 	problem,
 	proofsIn,
@@ -17,8 +25,10 @@ import {
 	deleteAccount,
 	EMAIL,
 	mockKeystore,
+	mockOpened,
 	newPhone,
 	primitives,
+	recover,
 	signIn,
 	turnOn,
 	unlockAndMakeNewKey,
@@ -84,8 +94,39 @@ const REFUSED: [string, Lie, string][] = [
 
 const NO_KEYS: Lie = () => problem(404, "not_found");
 
+const RK = vectors.recoveryKeys[2] as (typeof vectors.recoveryKeys)[number];
+/** What a server that kept the account's wraps answers to the recovery key's proof. */
+async function recoveryAnswer() {
+	const p = await primitives();
+	const account = new Uint8Array(32).fill(5);
+	const pair = p.boxKeypair();
+	const wrap = (
+		role: "ak-recovery" | "private-key",
+		by: Uint8Array,
+		key: Uint8Array,
+	) => ({
+		role,
+		targetId: me.id,
+		wrapped: toBase64Url(wrapKey(p, by, role, me.id, key)),
+	});
+	return {
+		userId: me.id,
+		version: 1,
+		publicKey: toBase64Url(pair.publicKey),
+		wraps: [
+			wrap("ak-recovery", fromHex(RK.wrapKey), account),
+			wrap("private-key", account, pair.privateKey),
+		],
+	};
+}
+
 /** Says yes to everything but the lie. */
-function lyingServer(lie: Lie, keys: Lie, twoFactor = false): Sent[] {
+function lyingServer(
+	lie: Lie,
+	keys: Lie,
+	twoFactor = false,
+	signedIn: object = {},
+): Sent[] {
 	let enables = 0;
 	return recordFetch(async (r) => {
 		switch (r.path) {
@@ -95,10 +136,14 @@ function lyingServer(lie: Lie, keys: Lie, twoFactor = false): Sent[] {
 				return keys();
 			case "/api/auth/sign-in/email":
 				return twoFactor
-					? { body: { twoFactorRedirect: true } }
-					: { body: { user: { id: "u1" } }, token: "t" };
+					? { body: { twoFactorRedirect: true, ...signedIn } }
+					: { body: { user: { id: me.id }, ...signedIn }, token: "t" };
 			case "/api/auth/two-factor/verify-totp":
-				return { body: { user: { id: "u1" } }, token: "t" };
+				return { body: { user: { id: me.id }, ...signedIn }, token: "t" };
+			case "/api/v1/me":
+				return meAnswer();
+			case "/api/v1/auth/recovery/begin":
+				return { body: await recoveryAnswer() };
 			case "/api/v1/me/deletion":
 				return { body: r.method === "GET" ? NOTHING_CHANGES : { ok: true } };
 			case "/api/v1/me/protection/enable":
@@ -110,15 +155,19 @@ function lyingServer(lie: Lie, keys: Lie, twoFactor = false): Sent[] {
 	});
 }
 
-/** Every signed-in place that asks for a password, one after the other. */
+/** Every place past the sign-in that asks for a password, recovery included, one after the other. */
 async function everyPrompt(typed: string, next: string) {
 	return {
 		change: await changePassword(typed, next),
 		remove: await deleteAccount(typed),
 		on: await turnOn(typed, next),
 		opened: await unlockAndMakeNewKey(typed),
+		recovered: await recover(RK.text, next),
 	};
 }
+/** Recovery asks no lookup, so no lie stops it: it ends with the proof of a new password under a salt the phone made. */
+const beforeRecovery = (sent: readonly Sent[]) =>
+	sent.filter((r) => !r.path.startsWith("/api/v1/auth/recovery"));
 
 describe("P56: on a phone that never saw the account, a lying server cannot get its typed password", () => {
 	it.each(REFUSED)(
@@ -149,7 +198,9 @@ describe("P56: on a phone that never saw the account, a lying server cannot get 
 				const done = await everyPrompt(TYPED, NEXT);
 				expect(leaks(sent, TYPED)).toEqual([]);
 				expect(leaks(sent, NEXT)).toEqual([]);
-				expect(proofsIn(sent)).toEqual([]);
+				expect(proofsIn(beforeRecovery(sent))).toEqual([]);
+				expect(done.recovered).toBe("set");
+				expect(sent.at(-1)?.path).toBe("/api/v1/auth/recovery");
 				expect(done.change.done || done.remove.done).toBe(false);
 				expect(done.remove.says).toContain(says);
 				// A salt that is no salt is named like a wrap that does not open.
@@ -176,11 +227,21 @@ describe("P56: on a phone that never saw the account, a lying server cannot get 
 			await everyPrompt(TYPED, NEXT);
 			expect(leaks(sent, TYPED)).toEqual([]);
 			expect(leaks(sent, NEXT)).toEqual([]);
-			const proofs = proofsIn(sent);
+			const proofs = proofsIn(beforeRecovery(sent));
 			expect(proofs.length).toBeGreaterThan(2);
 			for (const proof of proofs)
 				if (!/ (newPassword|authKey) /.test(proof))
 					expect(proof.split(" ").at(-1)).toBe(secret);
+		}
+	});
+
+	it("opens no page the server names in a sign-in answer, with a code or without", async () => {
+		const page = { redirect: true, url: "https://evil.example/login" };
+		for (const code of [undefined, "123456"]) {
+			newPhone();
+			lyingServer(kdf({}), NO_KEYS, code !== undefined, page);
+			await signIn(TYPED, code);
+			expect(mockOpened).not.toHaveBeenCalled();
 		}
 	});
 
@@ -194,7 +255,8 @@ describe("P56: on a phone that never saw the account, a lying server cannot get 
 				await signIn(typed);
 				await everyPrompt(typed, NEXT);
 				expect(leaks(sent, typed)).toEqual([]);
-				expect(proofsIn(sent)).toEqual([]);
+				expect(leaks(sent, NEXT)).toEqual([]);
+				expect(proofsIn(beforeRecovery(sent))).toEqual([]);
 			}
 			newPhone();
 			const sent = lyingServer(kdf({}), NO_KEYS);

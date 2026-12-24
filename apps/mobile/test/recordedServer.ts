@@ -2,6 +2,7 @@
 // network under the app's real clients (better-auth's and API v1's), records
 // every request, and finds a typed password in any of them.
 import {
+	ARGON2_DEFAULT,
 	type Credential,
 	type Primitives,
 	parseCredentialText,
@@ -10,6 +11,17 @@ import {
 import { type Kdf, makeCredential } from "@retrospend/crypto/client";
 
 export const BASE = "https://srv.example";
+
+/**
+ * Who the server's one account is, as GET /me tells it now: a test changes the
+ * address for an email change, or for a lie. The phone kit sets the id.
+ */
+export const me = {
+	id: "",
+	email: "",
+	protection: "OFF" as "ON" | "OFF",
+};
+export const meAnswer = (): Answer => ({ body: { name: "Ana", ...me } });
 
 export interface Sent {
 	method: string;
@@ -181,6 +193,16 @@ export class HonestServer {
 		},
 	) {}
 
+	/** Prelogin's answer for an address that is not the account's: made up, the same each time. */
+	private static readonly NOBODY = {
+		signIn: "argon2id",
+		kdf: { salt: toBase64Url(new Uint8Array(16).fill(99)), ...ARGON2_DEFAULT },
+	};
+
+	private isMine(email: unknown): boolean {
+		return String(email).trim().toLowerCase() === me.email.toLowerCase();
+	}
+
 	/** What the web does at the next sign-in of an old account. */
 	async moveOnTheWeb() {
 		if (this.row.form !== "old") throw new Error("already moved");
@@ -218,7 +240,10 @@ export class HonestServer {
 		const { row } = this;
 		const wrong = problem(400, "wrong_password");
 		switch (`${r.method} ${r.path}`) {
+			case "GET /api/v1/me":
+				return meAnswer();
 			case "POST /api/v1/auth/prelogin":
+				if (!this.isMine(r.json.email)) return { body: HonestServer.NOBODY };
 				return {
 					body:
 						row.form === "old"
@@ -226,17 +251,17 @@ export class HonestServer {
 							: { signIn: "argon2id", kdf: row.kdf },
 				};
 			case "POST /api/auth/sign-in/email":
-				if (!this.takes(r.json.password))
+				if (!this.isMine(r.json.email) || !this.takes(r.json.password))
 					return {
 						status: 401,
 						body: { code: "INVALID_EMAIL_OR_PASSWORD", message: "x" },
 					};
 				return this.options.code
 					? { body: { twoFactorRedirect: true } }
-					: { body: { user: { id: "u1" } }, token: "bearer-1" };
+					: { body: { user: { id: me.id } }, token: "bearer-1" };
 			case "POST /api/auth/two-factor/verify-totp":
 				return r.json.code === this.options.code
-					? { body: { user: { id: "u1" } }, token: "bearer-1" }
+					? { body: { user: { id: me.id } }, token: "bearer-1" }
 					: { status: 401, body: { code: "INVALID_CODE", message: "x" } };
 			case "POST /api/v1/me/password":
 				if (row.form === "keys") return problem(403, "protected_password");

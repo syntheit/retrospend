@@ -40,7 +40,7 @@ jest.mock("@/features/settings/protection/EnableSteps", () => ({
 	},
 }));
 const mockForget = jest.fn(async (_address: unknown) => undefined);
-jest.mock("@/auth/sign-in-secret", () => ({
+jest.mock("@/auth/device-records", () => ({
 	forgetKeySet: (address: unknown) => mockForget(address),
 }));
 const mockAlert = jest.fn();
@@ -158,7 +158,7 @@ describe("UnlockScreen", () => {
 			]);
 			// The key set this phone knew the account by ends with it.
 			expect(mockForget.mock.calls).toEqual([
-				[{ baseUrl: "https://example.test", email: "ana@example.com" }],
+				[{ baseUrl: "https://example.test", userId: "me1" }],
 			]);
 		});
 

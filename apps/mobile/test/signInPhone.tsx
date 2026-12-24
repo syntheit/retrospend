@@ -6,7 +6,7 @@
 
 import type { Primitives } from "@retrospend/crypto";
 import { act, disabled, mount, pressAsync, type, wait, words } from "./harness";
-import { BASE } from "./recordedServer";
+import { BASE, me } from "./recordedServer";
 
 /** The keystore, as text by key. */
 export const mockKeystore = new Map<string, string>();
@@ -39,7 +39,15 @@ jest.mock("react-native-libsodium", () => {
 jest.mock("expo-linking", () => ({
 	createURL: (path: string) => `retrospend://${path}`,
 }));
-jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
+/** Every page the app opened, whoever asked for it. */
+export const mockOpened = jest.fn(async (..._page: unknown[]) => ({
+	type: "cancel",
+}));
+jest.mock("expo-web-browser", () => ({
+	openBrowserAsync: (...page: unknown[]) => mockOpened(...page),
+	openAuthSessionAsync: (...page: unknown[]) => mockOpened(...page),
+	dismissAuthSession: jest.fn(),
+}));
 jest.mock("expo-router", () => ({
 	Stack: { Screen: () => null },
 	useRouter: () => ({ push: jest.fn() }),
@@ -70,14 +78,13 @@ const mockSession: { current: Record<string, unknown> } = { current: {} };
 /** A phone with an empty keystore that never saw any account. */
 export function newPhone() {
 	user = `0b1f2e3d-4c5b-4a69-8877-${String(++phones).padStart(12, "0")}`;
-	server.me = "OFF";
+	Object.assign(me, { id: user, email: EMAIL, protection: "OFF" });
+	mockOpened.mockClear();
 	mockKeystore.clear();
 	mockLocked.prefix = null;
 	openApp();
 }
 
-/** What GET /me says about protection; null is a server that is not heard. */
-export const server: { me: "ON" | "OFF" | null } = { me: "OFF" };
 const protection = () =>
 	require("../src/protection/state")
 		.protectionState as typeof import("../src/protection/state").protectionState;
@@ -156,8 +163,7 @@ export async function signIn(
 	act(() => tree.unmount());
 	// The session reads GET /me before the app opens (auth/session.tsx).
 	const signedIn = [...mockKeystore.keys()].some((k) => k.includes("bearer"));
-	if (signedIn && server.me)
-		await protection().learn(`${BASE}|${user}`, { protection: server.me });
+	if (signedIn) await protection().learn(`${BASE}|${user}`, me);
 	return { says, labels };
 }
 
@@ -209,7 +215,7 @@ export async function turnOn(
 	const { secureStore } = require("../src/lib/secure-store");
 	const { failureCode } = require("@retrospend/crypto/client");
 	const session = mockSession.current as {
-		api: { protection: unknown };
+		api: { protection: unknown; platform: { me(): Promise<unknown> } };
 		signIn: unknown;
 		verifyCode: unknown;
 	};
@@ -219,7 +225,8 @@ export async function turnOn(
 			baseUrl: BASE,
 			email: EMAIL,
 			userId: user,
-			prelogin: preloginLookup(BASE, EMAIL),
+			me: () => session.api.platform.me(),
+			prelogin: (email = EMAIL) => preloginLookup(BASE, email)(),
 			session: () => session,
 		},
 		{ primitives, store: secureStore, paint: async () => undefined },
@@ -230,6 +237,23 @@ export async function turnOn(
 		return null;
 	} catch (error) {
 		return failureCode(error);
+	}
+}
+
+/** Recovery with the key `text`, up to the new password. Answers what finishing said, or the failure's code. */
+export async function recover(text: string, next: string): Promise<string> {
+	const { phoneRecoveryCallbacks } = require("../src/auth/recovery");
+	const { publicAuthApi } = require("../src/auth/public-api");
+	const callbacks = phoneRecoveryCallbacks(publicAuthApi(BASE), "link-token", {
+		primitives,
+		paint: async () => undefined,
+	});
+	try {
+		return await callbacks.finish(await callbacks.begin(text), {
+			password: next,
+		});
+	} catch (error) {
+		return String((error as { code?: unknown }).code);
 	}
 }
 

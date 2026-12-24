@@ -21,12 +21,14 @@ jest.mock("@retrospend/api-contract", () =>
 
 type Helper = typeof import("./sign-in-secret");
 let h: Helper;
+let r: typeof import("./device-records");
 let p: Primitives;
 
 beforeAll(async () => {
 	const sodium = await loadWebSodium();
 	jest.doMock("react-native-libsodium", () => ({ ...sodium }));
 	h = require("./sign-in-secret") as Helper;
+	r = require("./device-records");
 	p = await require("@/crypto/native").getPrimitives();
 });
 
@@ -56,7 +58,11 @@ function memory() {
 	};
 	return {
 		items,
-		deps: (): SecretDeps => ({ store, primitives: async () => p }),
+		deps: (): SecretDeps => ({
+			store,
+			primitives: async () => p,
+			protection: async () => "unprotected",
+		}),
 	};
 }
 
@@ -94,6 +100,10 @@ describe("resolveSignInSecret", () => {
 		if (answer.ok) await answer.accepted();
 		expect([...m.items]).toEqual([
 			[expect.stringMatching(/^retrospend_argon2id_[0-9a-f]{32}$/), "1"],
+			[
+				expect.stringMatching(/^retrospend_argon2id_session_[0-9a-f]{32}$/),
+				"1",
+			],
 		]);
 	});
 
@@ -166,6 +176,27 @@ describe("resolveSignInSecret", () => {
 	});
 });
 
+describe("withDerivedSecret", () => {
+	it("passes exactly that secret on while it runs, and derives from it before and after", async () => {
+		const m = memory();
+		const prelogin = jest.fn(async () => MOVED);
+		const go = (password: string) =>
+			h.resolveSignInSecret(
+				{ baseUrl: BASE, email: EMAIL, password, prelogin },
+				m.deps(),
+			);
+		const inside = await h.withDerivedSecret(SECRET, async () => [
+			await go(SECRET),
+			await go(PASSWORD),
+		]);
+		expect(inside.map((a) => a.ok && a.secret)).toEqual([SECRET, SECRET]);
+		// Only the typed one was asked about and derived.
+		expect(prelogin).toHaveBeenCalledTimes(1);
+		const after = await go(SECRET);
+		expect(after.ok && after.secret).not.toBe(SECRET);
+	});
+});
+
 describe("newPasswordText", () => {
 	it("refuses a password that breaks the rules before anything is derived", async () => {
 		const primitives = jest.fn(async () => p);
@@ -195,16 +226,13 @@ describe("newPasswordText", () => {
 
 describe("isKeyedAccount", () => {
 	const ask = (deps: SecretDeps, lookup: KdfLookup) =>
-		h.isKeyedAccount(
-			{ baseUrl: BASE, email: EMAIL, userId: USER_ID, lookup },
-			deps,
-		);
+		h.isKeyedAccount({ baseUrl: BASE, userId: USER_ID, lookup }, deps);
 
 	it("is true and recorded when the keys route says so, and then without asking", async () => {
 		const m = memory();
 		expect(await ask(m.deps(), async () => ({ kdf: KDF }))).toBe(true);
 		expect([...m.items]).toEqual([
-			[expect.stringMatching(/^retrospend_keyed_[0-9a-f]{32}$/), KDF.salt],
+			[expect.stringMatching(/^retrospend_keyset_[0-9a-f]{32}$/), KDF.salt],
 		]);
 		const lookup = jest.fn();
 		expect(await ask(m.deps(), lookup)).toBe(true);
@@ -217,34 +245,45 @@ describe("isKeyedAccount", () => {
 		};
 		const m = await seen();
 		expect(await ask(m.deps(), none)).toBe(false);
-		await h
-			.deviceRecords({ baseUrl: BASE, email: EMAIL }, m.deps())
+		await r
+			.deviceRecords({ baseUrl: BASE, userId: USER_ID }, m.deps())
 			.keys.set("1");
 		expect(await ask(m.deps(), none)).toBe(false);
 	});
 
-	it("cannot tell from an error or an answer of another shape, and records nothing", async () => {
+	it("is true without asking while the account is protected or that cannot be told", async () => {
+		const lookup = jest.fn();
+		for (const state of ["protected", "unknown"] as const)
+			expect(
+				await ask(
+					{ ...memory().deps(), protection: async () => state },
+					lookup,
+				),
+			).toBe(true);
+		expect(lookup).not.toHaveBeenCalled();
+	});
+
+	it("throws for an error or an answer of another shape, and records nothing", async () => {
 		const m = memory();
 		for (const body of [null, {}, { kdf: null }, { kdf: "keys" }])
-			expect(await ask(m.deps(), async () => body)).toBeNull();
-		expect(
-			await ask(m.deps(), async () => {
+			await expect(ask(m.deps(), async () => body)).rejects.toMatchObject({
+				code: "unavailable",
+			});
+		await expect(
+			ask(m.deps(), async () => {
 				throw status(500);
 			}),
-		).toBeNull();
+		).rejects.toMatchObject({ code: "unavailable" });
 		expect(m.items.size).toBe(0);
 	});
 });
 
 describe("the record of the key set", () => {
 	const account = { baseUrl: BASE, email: EMAIL, userId: USER_ID };
-	const kept = async (
-		protection: SecretDeps["protection"],
-		who: { userId?: string } = account,
-	) => {
+	const kept = async (protection: SecretDeps["protection"]) => {
 		const m = memory();
 		const deps = { ...m.deps(), protection };
-		const records = h.deviceRecords({ ...account, ...who }, deps);
+		const records = r.deviceRecords(account, deps);
 		await records.keys.set(KDF.salt);
 		await records.keys.forget();
 		await records.keys.forget();
@@ -261,9 +300,28 @@ describe("the record of the key set", () => {
 		expect(off.items.size).toBe(0);
 	});
 
-	it("stays while nobody can say whose it is, as at a sign-in", async () => {
-		const off = async () => "unprotected" as const;
-		expect((await kept(off, { userId: undefined })).salt).toBe(KDF.salt);
+	it("is another account's for nobody: a sign-in finds it only once the server said whose it is", async () => {
+		const m = memory();
+		const { keys } = r.deviceRecords(account, m.deps());
+		await keys.set(KDF.salt);
+		const signIn = r.deviceRecords({ baseUrl: BASE, email: EMAIL }, m.deps());
+		await signIn.keys.forget();
+		expect(await signIn.keys.get()).toBeNull();
+		expect(await keys.get()).toBe(KDF.salt);
+		signIn.belongsTo(USER_ID);
+		await signIn.keys.forget();
+		expect(await keys.get()).toBeNull();
+	});
+
+	it("is found whatever address the account has now", async () => {
+		const m = await seen();
+		await r.deviceRecords(account, m.deps()).keys.set(KDF.salt);
+		const other = r.deviceRecords(
+			{ ...account, email: "someone.else@example.com" },
+			m.deps(),
+		);
+		expect(await other.keys.get()).toBe(KDF.salt);
+		expect(await other.seen.has()).toBe(true);
 	});
 
 	it("is not touched by protection being off as long as every sign-in used its salt", async () => {
@@ -272,26 +330,31 @@ describe("the record of the key set", () => {
 			...m.deps(),
 			protection: async () => "unprotected" as const,
 		};
-		const { keys } = h.deviceRecords(account, deps);
+		const { keys } = r.deviceRecords(account, deps);
 		await keys.set(KDF.salt);
 		expect(await keys.get()).toBe(KDF.salt);
 	});
 
-	it("goes with the person's own turn-off, and both records with the account", async () => {
+	it("goes with the person's own turn-off, and everything with the account", async () => {
 		const m = await seen();
-		const { keys } = h.deviceRecords(account, m.deps());
+		const { store } = m.deps();
+		const { keys } = r.deviceRecords(account, m.deps());
 		await keys.set(KDF.salt);
-		await h.forgetKeySet(account, m.deps());
-		expect([...m.items.keys()].join()).toMatch(/^retrospend_argon2id_\w+$/);
+		await r.forgetKeySet(account, store);
+		expect([...m.items.keys()].join()).not.toContain("keyset");
+		expect(m.items.size).toBe(2);
 		await keys.set(KDF.salt);
-		await h.forgetKeyed(BASE, ` ${EMAIL.toUpperCase()}`, m.deps());
+		await r.forgetAccount(
+			{ ...account, email: ` ${EMAIL.toUpperCase()}` },
+			store,
+		);
 		expect(m.items.size).toBe(0);
 	});
 
 	it("holds no raw email, no host and only keystore-safe characters", async () => {
 		const m = await seen();
-		await h.deviceRecords(account, m.deps()).keys.set(KDF.salt);
-		expect(m.items.size).toBe(2);
+		await r.deviceRecords(account, m.deps()).keys.set(KDF.salt);
+		expect(m.items.size).toBe(3);
 		for (const name of m.items.keys()) {
 			expect(name).toMatch(/^[\w.-]+$/);
 			expect(name).not.toMatch(/ana|smith|example|retrospend\.app/i);

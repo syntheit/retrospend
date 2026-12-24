@@ -2,8 +2,9 @@ import { asKeyFlowError, enableFailureFor } from "@retrospend/crypto/client";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
+import { forgetKeySet } from "@/auth/device-records";
 import { useSession } from "@/auth/session";
-import { forgetKeySet } from "@/auth/sign-in-secret";
+
 import { useSignOut } from "@/features/account/useSignOut";
 import { StepError } from "@/features/settings/protection/EnableSteps";
 import { endProtectionWithoutKeys } from "@/protection/endProtection";
@@ -77,11 +78,7 @@ export function UnlockScreen() {
 							if (!ended) return setError(t("errors.failed"));
 							// The set this phone knew is gone with it: the person may turn on
 							// again. Not forgotten only means the phone still refuses that.
-							if (me)
-								await forgetKeySet({
-									baseUrl: account.baseUrl,
-									email: me.email,
-								}).catch(() => undefined);
+							await forgetKeySet(account).catch(() => undefined);
 						});
 				},
 			},

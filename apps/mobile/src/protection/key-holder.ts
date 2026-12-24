@@ -35,12 +35,9 @@ import {
 	type PasswordUnlock,
 	wipeAccountKeys,
 } from "@retrospend/crypto/client";
+import type { KeyedStore } from "@/auth/device-records";
 import { paintFrames } from "@/auth/paint";
-import {
-	callWithTimeout,
-	type KeyedStore,
-	openPort,
-} from "@/auth/sign-in-secret";
+import { callWithTimeout, openPort } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
 import { engineScope } from "@/data/engine-db/names";
 import { accountScope } from "@/data/scope";

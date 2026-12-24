@@ -1,9 +1,9 @@
 // The phone's side of "typed password to what the server checks". The flow
 // itself (derive, the downgrade decision, changing the password of a keyed
 // account) is @retrospend/crypto/client's, shared with the web; this file
-// fills in its ports: the typed API client and its errors, this phone's two
-// records of an account (the keystore), the native primitives, and the words
-// of the phone's results.
+// fills in its ports: the typed API client and its errors, this phone's records
+// of an account (device-records.ts), the native primitives, and the words of
+// the phone's results.
 //
 // No typed password leaves the phone, whatever a server answers. Sign-in and
 // every prompt go through resolveSignInSecret, which gives the derived secret
@@ -20,7 +20,6 @@ import {
 	type AdoptKeys,
 	accountIsKeyed,
 	classifyRefusal,
-	type DeviceRecords,
 	type FlowPorts,
 	type KeyFlowCode,
 	KeyFlowError,
@@ -32,15 +31,18 @@ import {
 	signInSecretFor,
 } from "@retrospend/crypto/client";
 import { getPrimitives } from "@/crypto/native";
-import { accountScope } from "@/data/scope";
-import { originOf, sha256Hex } from "@/lib/origin-key";
 import { secureStore } from "@/lib/secure-store";
-import { type Protection, protectionState } from "@/protection/state";
+import {
+	deviceRecords,
+	mayBeProtected,
+	type RecordDeps,
+	type SignedIn,
+} from "./device-records";
 
 export type SecretFailure =
 	| "network"
 	| "rateLimited"
-	/** The answer is not safe to derive from, or calls an account old that this phone signed in to with a derived secret. */
+	/** The answer is not safe to derive from, calls an account old that this phone signed in to with a derived secret, or is about someone else. */
 	| "protectionRefused"
 	/** The account still signs in with the typed password: one sign-in on the web first (NotReadyNotice). */
 	| "notMoved"
@@ -50,114 +52,23 @@ export type SecretResult =
 	| {
 			ok: true;
 			secret: string;
-			/** Sign-in only: call it once the whole sign-in stands, the two-factor code included. It writes this phone's records, and throws when it cannot. */
-			accepted: () => Promise<void>;
+			/**
+			 * Sign-in only: call it once the whole sign-in stands, the two-factor
+			 * code included, with the account id the server answered. It writes
+			 * this phone's records, and throws when it cannot.
+			 */
+			accepted: (userId?: string) => Promise<void>;
 	  }
 	| { ok: false; reason: SecretFailure };
 
-/** The small part of the keystore this needs. */
-export interface KeyedStore {
-	getItemAsync(key: string): Promise<string | null>;
-	setItemAsync(key: string, value: string): Promise<void>;
-	deleteItemAsync(key: string): Promise<void>;
-}
-
-export interface SecretDeps {
-	store: KeyedStore;
+export interface SecretDeps extends RecordDeps {
 	primitives: () => Promise<Primitives>;
-	/** The state owner's answer for an account, by its scope (tests pass their own). */
-	protection?: (scope: string) => Promise<Protection>;
 }
 
 const defaultDeps: SecretDeps = {
 	store: secureStore,
 	primitives: getPrimitives,
 };
-
-type Address = { baseUrl: string; email: string };
-/** `userId` where someone is signed in; at a sign-in nobody can say yet. */
-type Account = Address & { userId?: string };
-
-/**
- * The keystore keys of an email on a server: a hash of the server origin and
- * the lowercased email, so the address itself is never written. SecureStore
- * keys allow letters, digits, ".", "-" and "_".
- */
-function recordKeys({ baseUrl, email }: Address) {
-	const id = sha256Hex(
-		`${originOf(baseUrl)}\n${email.trim().toLowerCase()}`,
-	).slice(0, 32);
-	return { seen: `retrospend_argon2id_${id}`, keys: `retrospend_keyed_${id}` };
-}
-
-/** Behind the salt of a key set: a later sign-in used another salt. Not a base64url character. */
-const DOUBTED = "?";
-
-/**
- * This phone's two records of an account (what they mean and when they are
- * written is @retrospend/crypto/client's records.ts), in the keystore. A store
- * that cannot be read or written throws, and the flows then refuse.
- *
- * The core forgets the key set when a sign-in used another salt. A lying server
- * can bring that about, so here the record is only marked, and goes once the
- * account is known not to be protected (protection/state.ts, where ON stays
- * whatever a server answers). While it is ON or cannot be told, the account
- * keeps counting as one with keys.
- */
-export function deviceRecords(
-	account: Account,
-	{
-		store,
-		protection = protectionState.load,
-	}: Pick<SecretDeps, "store" | "protection">,
-): DeviceRecords {
-	const key = recordKeys(account);
-	return {
-		seen: {
-			has: async () => (await store.getItemAsync(key.seen)) !== null,
-			set: () => store.setItemAsync(key.seen, "1"),
-		},
-		keys: {
-			get: async () => {
-				const text = await store.getItemAsync(key.keys);
-				if (!text?.endsWith(DOUBTED)) return text;
-				const { baseUrl, userId } = account;
-				if (
-					userId &&
-					(await protection(accountScope(baseUrl, userId))) === "unprotected"
-				) {
-					await store.deleteItemAsync(key.keys);
-					return null;
-				}
-				return text.slice(0, -DOUBTED.length);
-			},
-			set: (salt) => store.setItemAsync(key.keys, salt),
-			forget: async () => {
-				const text = await store.getItemAsync(key.keys);
-				if (text !== null && !text.endsWith(DOUBTED))
-					await store.setItemAsync(key.keys, text + DOUBTED);
-			},
-		},
-	};
-}
-
-/** Forgets the key set, once the person themself ended protection on this phone. */
-export async function forgetKeySet(
-	address: Address,
-	{ store }: Pick<SecretDeps, "store"> = defaultDeps,
-): Promise<void> {
-	await store.deleteItemAsync(recordKeys(address).keys);
-}
-
-/** Forgets both records, for an account that was deleted: its address is free for a new one. */
-export async function forgetKeyed(
-	baseUrl: string,
-	email: string,
-	deps: Pick<SecretDeps, "store"> = defaultDeps,
-): Promise<void> {
-	await forgetKeySet({ baseUrl, email }, deps);
-	await deps.store.deleteItemAsync(recordKeys({ baseUrl, email }).seen);
-}
 
 /** Asks one of the two lookup routes; the answer comes back unread, and the shared core reads it the same way the web does. */
 export type KdfLookup = () => Promise<unknown>;
@@ -216,23 +127,44 @@ const SECRET_FAILURES: Record<KeyFlowCode, SecretFailure> = {
 const failureOf = (error: unknown): KeyFlowCode =>
 	error instanceof KeyFlowError ? error.code : "failed";
 
+export const secretFailureOf = (error: unknown): SecretFailure =>
+	SECRET_FAILURES[failureOf(error)];
+
 /**
  * Whether the signed-in account has protection keys, so that a password change
- * rotates them: true when this phone recorded them or the keys route says so
- * (then it is recorded too), false when the server says it has none, null when
- * that cannot be told: the caller sends nothing in that case.
+ * rotates them: true while it is protected or that cannot be told, when this
+ * phone recorded the keys, or when the keys route says so (then it is recorded
+ * too); false when the server says it has none. Throws KeyFlowError when nobody
+ * can tell. Prompts ask session-secret.ts, which first asks who is signed in.
  */
 export async function isKeyedAccount(
-	input: Address & { userId: string; lookup: KdfLookup },
+	input: SignedIn & { lookup: KdfLookup },
 	deps: SecretDeps = defaultDeps,
-): Promise<boolean | null> {
+): Promise<boolean> {
+	if (await mayBeProtected(input, deps)) return true;
+	return accountIsKeyed({
+		lookup: lookupPort(input.lookup),
+		records: deviceRecords(input, deps),
+	});
+}
+
+/** A secret this app just derived, while it signs in again with it. */
+let derived: string | null = null;
+
+/**
+ * Runs a sign-in with a secret that is already derived, for the session's
+ * sign-in, which takes a password: resolveSignInSecret then passes exactly this
+ * text on instead of deriving from it.
+ */
+export async function withDerivedSecret<T>(
+	secret: string,
+	signIn: () => Promise<T>,
+): Promise<T> {
+	derived = secret;
 	try {
-		return await accountIsKeyed({
-			lookup: lookupPort(input.lookup),
-			records: deviceRecords(input, deps),
-		});
-	} catch {
-		return null;
+		return await signIn();
+	} finally {
+		derived = null;
 	}
 }
 
@@ -240,9 +172,13 @@ export async function isKeyedAccount(
  * What to send as the password for `email` on `baseUrl`: the secret derived
  * with the values prelogin gives, or a reason and nothing to send. Never logs
  * or stores the password, the secret or the email (only the hashed records).
+ * `userId` for a prompt of a signed-in account (session-secret.ts).
  */
 export async function resolveSignInSecret(
-	input: Address & {
+	input: {
+		baseUrl: string;
+		email: string;
+		userId?: string;
 		password: string;
 		/** Prelogin for this email, signed in or not. */
 		prelogin: KdfLookup;
@@ -251,20 +187,30 @@ export async function resolveSignInSecret(
 	},
 	deps: SecretDeps = defaultDeps,
 ): Promise<SecretResult> {
+	const records = deviceRecords(input, deps);
+	if (input.password === derived)
+		return { ok: true, secret: derived, accepted: () => records.seen.set() };
 	try {
 		const answer = await signInSecretFor(
 			{
 				primitives: deps.primitives,
 				prelogin: lookupPort(input.prelogin),
-				records: deviceRecords(input, deps),
+				records,
 			},
 			input.password,
 			input.keep,
 		);
 		if (answer.form === "old") return { ok: false, reason: "notMoved" };
-		return { ok: true, secret: answer.secret, accepted: answer.accepted };
+		return {
+			ok: true,
+			secret: answer.secret,
+			accepted: (userId) => {
+				records.belongsTo(userId);
+				return answer.accepted();
+			},
+		};
 	} catch (error) {
-		return { ok: false, reason: SECRET_FAILURES[failureOf(error)] };
+		return { ok: false, reason: secretFailureOf(error) };
 	}
 }
 
@@ -339,7 +285,6 @@ export type RotateApi = Pick<
 export interface RotateInput {
 	api: RotateApi;
 	baseUrl: string;
-	email: string;
 	/** The account id: the wrap is bound to it. */
 	userId: string;
 	current: string;
