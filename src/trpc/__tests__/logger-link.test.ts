@@ -1,7 +1,7 @@
 import { createTRPCClient, TRPCClientError, type TRPCLink } from "@trpc/client";
 import { observable } from "@trpc/server/observable";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { REDACTED } from "~/lib/redact-secrets";
+import { REDACTED, redactSecrets } from "~/lib/redact-secrets";
 import type { AppRouter } from "~/server/api/root";
 import { appLoggerLink } from "../logger-link";
 
@@ -56,6 +56,19 @@ describe("the tRPC log in the browser console", () => {
 		expect(log).toHaveBeenCalledTimes(2);
 		for (const secret of [...Object.values(INPUT), "R3set"])
 			expect(printed()).not.toContain(secret);
+	});
+
+	it("takes out a reset link's token too, which the request fingerprint keeps", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		const reset = { token: "live-reset-token", newPassword: "x" };
+		await createTRPCClient<AppRouter>({
+			links: [appLoggerLink(), answers(true)],
+		})
+			.auth.resetPassword.mutate(reset)
+			.catch(() => undefined);
+		expect(printed()).toContain("auth.resetPassword");
+		expect(printed()).not.toContain(reset.token);
+		expect(redactSecrets(reset)).toEqual({ ...reset, newPassword: REDACTED });
 	});
 
 	it("prints nothing for a call that worked in production", async () => {
