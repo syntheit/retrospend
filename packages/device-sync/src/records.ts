@@ -10,7 +10,7 @@
 // an id. A reader derives the id again from what it opened: an authentic
 // payload in another record's place is refused. Keys a reader does not know
 // stay in the payload and are written back.
-import type { VaultChangesDto, VaultWriteDto } from "@retrospend/api-contract/vault";
+
 import {
 	isRecordModel,
 	type RecordModel,
@@ -19,6 +19,10 @@ import {
 	recordKey,
 	type WireRow,
 } from "@retrospend/api-contract/protection-rows";
+import type {
+	VaultChangesDto,
+	VaultWriteDto,
+} from "@retrospend/api-contract/vault";
 import {
 	ALGORITHM_XCHACHA20_POLY1305,
 	decodeSealed,

@@ -44,14 +44,18 @@ export async function uploadAll(
 	rows: readonly WireRecord[],
 ): Promise<Uploaded> {
 	const p = host.crypto;
-	const keys = host.keys();
-	if (!keys) throw new Error("The keys are locked");
-	const head = headId(p, keys);
+	// Asked for at each use, as in the store: a session end zeroes them.
+	const keys = (): Keys => {
+		const now = host.keys();
+		if (!now) throw new Error("The keys are locked");
+		return now;
+	};
+	const head = headId(p, keys());
 	const wanted = new Map<string, Payload>();
 	const given: string[] = [];
 	for (const { table, row } of rows) {
 		const wire = toWireRow(table, row);
-		wanted.set(recordId(p, keys, table, rowIdOf(table, wire)), {
+		wanted.set(recordId(p, keys(), table, rowIdOf(table, wire)), {
 			table,
 			row: wire,
 		});
@@ -91,7 +95,7 @@ export async function uploadAll(
 		const writes = new Map(plan.writes);
 		if (!full) writes.set(head, planned(headPayload));
 		const sealed = [...writes].map(([id, { payload }]) =>
-			sealWrite(p, keys, id, records.get(id)?.s ?? 0, payload),
+			sealWrite(p, keys(), id, records.get(id)?.s ?? 0, payload),
 		);
 		await fromVault(() => host.vault.writes({ writes: sealed }));
 		for (const { id, baseVersion } of sealed) {
@@ -132,13 +136,13 @@ export async function uploadAll(
 /** Everything the vault holds now, opened. */
 async function vaultNow(
 	host: Omit<Host, "actions" | "cache">,
-	keys: Keys,
+	keys: () => Keys,
 ): Promise<Map<string, Held>> {
 	const held = await openHeld(memoryStore());
 	const { wires, cursor, seen } = await pullPages(host, undefined);
 	await held.takeIn(
 		wires,
-		(wire) => openWire(host.crypto, keys, wire),
+		(wire) => openWire(host.crypto, keys(), wire),
 		{ cursor, complete: true },
 		seen,
 	);

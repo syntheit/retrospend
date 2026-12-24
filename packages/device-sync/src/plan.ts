@@ -1,10 +1,7 @@
 // What an upload holds: the rows a run of actions changed, as sealed records.
 // Later actions in one upload replace the row an earlier one wrote, so a batch
 // carries each record once, and a row that ends as it was is not sent.
-import {
-	VAULT_MAX_BATCH_BYTES,
-	VAULT_MAX_WRITES,
-} from "@retrospend/api-contract/vault";
+
 import {
 	isRecordModel,
 	recordSpec,
@@ -13,7 +10,14 @@ import {
 	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
 import { DROPPED_TABLES } from "@retrospend/api-contract/protection-inventory-plain";
-import { toWireRow, type WireRow } from "@retrospend/api-contract/protection-rows";
+import {
+	toWireRow,
+	type WireRow,
+} from "@retrospend/api-contract/protection-rows";
+import {
+	VAULT_MAX_BATCH_BYTES,
+	VAULT_MAX_WRITES,
+} from "@retrospend/api-contract/vault";
 import { sealedSize } from "@retrospend/crypto";
 import { type Held, sameContent, writable } from "./held";
 import { type Payload, rowIdOf } from "./records";

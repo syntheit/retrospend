@@ -59,7 +59,9 @@ export const EDITS: Record<string, Edit> = {
 			date: { from: "date", as: "day" },
 			rateType: { from: "rateType", quiet: true },
 			customRate: number(
-				(row) => rateInputOf(row as Parameters<typeof rateInputOf>[0]).customRate?.value,
+				(row) =>
+					rateInputOf(row as Parameters<typeof rateInputOf>[0]).customRate
+						?.value,
 			),
 			amortizeOver: {
 				from: (row, client) =>
@@ -160,7 +162,8 @@ export async function fieldsNow(
 	const row: Row = toWireRow(edit.table, stored as Row);
 	const fields: Fields = {};
 	for (const [name, { from, as }] of Object.entries(edit.fields)) {
-		const value = typeof from === "string" ? row[from] : await from(row, client);
+		const value =
+			typeof from === "string" ? row[from] : await from(row, client);
 		fields[name] =
 			as === "day" ? dayKey(new Date(value as string), zone) : (value ?? null);
 	}

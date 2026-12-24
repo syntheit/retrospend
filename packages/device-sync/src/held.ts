@@ -2,7 +2,12 @@
 // record id, with the marks that refuse a step back. Kept in the cache store,
 // one entry per record, so a restart does not pull again.
 import { canonicalJson } from "@retrospend/crypto";
-import { type Opened, type Payload, placeOf, type WireRecordDto } from "./records";
+import {
+	type Opened,
+	type Payload,
+	placeOf,
+	type WireRecordDto,
+} from "./records";
 import type { CacheStore, Issue, RecordProblem } from "./types";
 
 export interface Held {

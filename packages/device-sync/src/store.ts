@@ -48,7 +48,6 @@ import {
 	sealWrite,
 } from "./records";
 import type {
-	Action,
 	Clash,
 	DeviceTx,
 	FullRow,
@@ -66,7 +65,8 @@ const refuse = (code: string, status: number): Outcome => ({
 	ok: false,
 	error: { code, status },
 });
-const LOCKED = refuse("locked", 423);
+/** The keys are gone: also in the middle of a step, which then changes nothing. */
+class Locked extends Error {}
 const NOT_READY = refuse("not_ready", 503);
 const TOO_LARGE: Refusal = { code: "too_large", status: 413 };
 
@@ -88,6 +88,7 @@ interface Upload {
 	writes: ReturnType<typeof sealWrite>[];
 	stored: Map<string, Held>;
 	tip: DeviceTx;
+	headVersion: number;
 }
 
 export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
@@ -117,10 +118,19 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		return mine;
 	}
 
-	const head = (keys: Keys): Held | undefined =>
-		held.records.get(headId(p, keys));
-	const headPayload = (keys: Keys, batch: string): Payload => {
-		const last = head(keys)?.p;
+	/**
+	 * Asked for at each use, never held across an await: when a session ends
+	 * the key holder zeroes the keys, and nothing may be named or sealed with
+	 * what is left of them. What is stored on the phone never needs them.
+	 */
+	function keys(): Keys {
+		const now = host.keys();
+		if (!now) throw new Locked();
+		return now;
+	}
+	const head = (): Held | undefined => held.records.get(headId(p, keys()));
+	const headPayload = (batch: string): Payload => {
+		const last = head()?.p;
 		const phones = last?.phones as Payload | undefined;
 		return { ...last, phones: { ...phones, [log.phone]: batch } };
 	};
@@ -210,10 +220,15 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	// ── Running an action ───────────────────────────────────────────────────
 
 	async function handle(
-		call: { route: readonly string[]; input: unknown; at: string; seed: string },
+		call: {
+			route: readonly string[];
+			input: unknown;
+			at: string;
+			seed: string;
+		},
 		timeZone: string,
-		userId: string,
 	): Promise<Outcome> {
+		const { userId } = keys();
 		try {
 			return await host.handlers.run(db, { ...call, userId, timeZone });
 		} catch (error) {
@@ -259,7 +274,6 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	async function run(
 		entry: Omit<Entry, "n" | "outcome">,
 		pass: ReadonlyMap<string, Outcome>,
-		userId: string,
 	): Promise<Ran> {
 		const { action, zone, base: seen, undoes, saw } = entry;
 		let input = action.input;
@@ -274,7 +288,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			return { outcome: target, changes: [], clashes: [] };
 		input = withNewestToken(input, undoes, pass);
 		const tx = db.begin();
-		let outcome = await handle({ ...action, input }, zone, userId);
+		let outcome = await handle({ ...action, input }, zone);
 		const changes = outcome.ok ? db.changesSince(tx) : [];
 		if (
 			undoes &&
@@ -287,23 +301,23 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		return { outcome, changes, clashes };
 	}
 
-	const added = (plan: Plan, changes: readonly RowChange[], keys: Keys) =>
+	const added = (plan: Plan, changes: readonly RowChange[]) =>
 		withChanges(
 			plan,
 			changes,
-			(table, rowId) => recordId(p, keys, table, rowId),
+			(table, rowId) => recordId(p, keys(), table, rowId),
 			held.records,
 		);
-	const headBytes = (keys: Keys) => sealedSize(headPayload(keys, newName()));
+	const headBytes = () => sealedSize(headPayload(newName()));
 
 	/** Runs the pending actions on top of the confirmed rows, unless that is what the database holds. */
-	async function ensureView(keys: Keys) {
+	async function ensureView() {
 		if (state === "view") return;
 		await confirmed();
 		const pass = new Map<string, Outcome>();
 		for (const entry of log.pending()) {
 			const tx = db.begin();
-			const { outcome } = await run(entry, pass, keys.userId);
+			const { outcome } = await run(entry, pass);
 			pass.set(entry.action.key, outcome);
 			if (outcome.ok) tx.commit();
 			else tx.rollback();
@@ -313,19 +327,25 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	// ── Reading and writing ─────────────────────────────────────────────────
 
-	async function open(): Promise<Keys | Outcome> {
-		const keys = host.keys();
-		if (!keys) return LOCKED;
+	/** A step for a screen. It needs the keys and the rows. */
+	const answer = (work: () => Promise<Outcome>): Promise<Outcome> =>
+		step(work).catch((error) => {
+			if (error instanceof Locked) return refuse("locked", 423);
+			throw error;
+		});
+	/** Makes the database hold the view, or says why it cannot. */
+	async function open(): Promise<Outcome | null> {
+		keys();
 		if (!held.feed().complete || !plain.has("plain:shared")) return NOT_READY;
-		await settleKnown(keys);
-		await ensureView(keys);
-		return keys;
+		await settleKnown();
+		await ensureView();
+		return null;
 	}
 
 	const read: ProtectedStore["read"] = (call) =>
-		step(async () => {
-			const keys = await open();
-			if ("ok" in keys) return keys;
+		answer(async () => {
+			const closed = await open();
+			if (closed) return closed;
 			const tx = db.begin();
 			try {
 				const at = new Date(host.now()).toISOString();
@@ -335,7 +355,6 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				return await handle(
 					{ route: call.route, input, at, seed },
 					host.timeZone(),
-					keys.userId,
 				);
 			} finally {
 				tx.rollback();
@@ -353,19 +372,16 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		return undefined;
 	}
 
-	async function perform(
-		keys: Keys,
-		made: Omit<Entry, "n" | "outcome">,
-	): Promise<Outcome> {
+	async function perform(made: Omit<Entry, "n" | "outcome">): Promise<Outcome> {
 		const { action } = made;
 		const tx = db.begin();
 		let kept = false;
 		try {
-			const { outcome, changes } = await run(made, new Map(), keys.userId);
+			const { outcome, changes } = await run(made, new Map());
 			if (!outcome.ok) return outcome;
-			const plan = added(EMPTY_PLAN, changes, keys);
+			const plan = added(EMPTY_PLAN, changes);
 			if ("code" in plan) return { ok: false, error: plan };
-			if (!fits(plan, headBytes(keys))) return { ok: false, error: TOO_LARGE };
+			if (!fits(plan, headBytes())) return { ok: false, error: TOO_LARGE };
 			// Work the phone found already done.
 			if (action.job && plan.writes.size === 0) return outcome;
 			const saw = made.undoes ? (made.saw ?? prints(changes)) : undefined;
@@ -381,18 +397,18 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	}
 
 	const write: ProtectedStore["write"] = (action) =>
-		step(async () => {
+		answer(async () => {
 			const known = log.entries.get(action.key);
 			if (known) return known.outcome;
 			const issue = log.issues.get(action.key);
 			if (issue?.kind === "refused") return { ok: false, error: issue.error };
-			const keys = await open();
-			if ("ok" in keys) return keys;
+			const closed = await open();
+			if (closed) return closed;
 			const zone = host.timeZone();
 			const edit = editOf(action.route);
 			const now = edit && (await fieldsNow(edit, db, action.input, zone));
 			const undoes = undoneBy(action.input);
-			return perform(keys, {
+			return perform({
 				action,
 				zone,
 				...(now ? { base: now.fields } : {}),
@@ -408,9 +424,9 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	}
 
 	/** Settles every upload the head record speaks about: stored, or never to be. */
-	async function settleKnown(keys: Keys) {
+	async function settleKnown() {
 		if (log.batches.size === 0) return;
-		const last = head(keys);
+		const last = head();
 		const mine = (last?.p?.phones as Payload | undefined)?.[log.phone];
 		const stored = log.batches.get(String(mine));
 		if (stored) {
@@ -426,11 +442,10 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	/** Takes in pulled pages; answers how many rows have new content. */
 	async function takeIn(
-		keys: Keys,
 		{ wires, cursor, seen }: Pulled,
 		complete: boolean,
 	): Promise<number> {
-		const id = headId(p, keys);
+		const id = headId(p, keys());
 		// The mark outlives the cache: a wiped cache cannot be shown an old vault.
 		if (!held.records.has(id) && log.headMark() > 0)
 			await held.commit(new Map([[id, { v: log.headMark(), s: 0, p: null }]]));
@@ -438,16 +453,16 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		if (wires.length > 0 || seen || !held.feed().complete) {
 			const ids = await held.takeIn(
 				wires,
-				(wire) => openWire(p, keys, wire),
+				(wire) => openWire(p, keys(), wire),
 				{ cursor, complete },
 				seen,
 			);
 			rows = ids.filter((changedId) => changedId !== id);
-			const now = head(keys)?.v ?? 0;
+			const now = head()?.v ?? 0;
 			if (now > log.headMark()) await log.markHead(now);
 		}
 		if (!complete) return rows.length;
-		await settleKnown(keys);
+		await settleKnown();
 		if (rows.length > 0) {
 			if (state === "none") await reload();
 			else await refresh(rows);
@@ -480,21 +495,19 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	/** Whether a later pending action took this one back. */
 	const isUndone = (key: string): boolean =>
-		log
-			.pending()
-			.some((u) => u.undoes?.key === key && !isUndone(u.action.key));
+		log.pending().some((u) => u.undoes?.key === key && !isUndone(u.action.key));
 
 	/**
 	 * Runs the pending actions again over the confirmed rows and gathers what
 	 * fits in one upload, whole actions only and in order. Null when there is
 	 * nothing to send.
 	 */
-	async function prepare(keys: Keys): Promise<Upload | null> {
+	async function prepare(): Promise<Upload | null> {
 		const pending = log.pending();
 		const again = [...held.records].filter(([, h]) => h.send && h.p);
 		if (pending.length === 0 && again.length === 0) return null;
 		await confirmed();
-		const room = headBytes(keys);
+		const room = headBytes();
 		let plan = EMPTY_PLAN;
 		let tip: DeviceTx | null = null;
 		// Copies the person asked to send go alone: they are rows as they are.
@@ -502,16 +515,16 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			const writes = new Map(plan.writes).set(id, planned(h.p as Payload));
 			if (fits({ ...plan, writes }, room)) plan = { ...plan, writes };
 		}
-		if (again.length > 0 || !writable(head(keys))) tip = db.begin();
+		if (again.length > 0 || !writable(head())) tip = db.begin();
 		const pass = new Map<string, Outcome>();
 		const settles: Settled[] = [];
 		for (const entry of pending) {
 			const { key } = entry.action;
 			let tx = db.begin();
-			let ran = await run(entry, pass, keys.userId);
+			let ran = await run(entry, pass);
 			let error = ran.outcome.ok ? null : ran.outcome.error;
 			if (!tip && !error) {
-				const next = added(plan, ran.changes, keys);
+				const next = added(plan, ran.changes);
 				if ("code" in next) error = next;
 				else if (fits(next, room)) plan = next;
 				else if (plan.writes.size === 0) error = TOO_LARGE;
@@ -520,13 +533,14 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 					tx.rollback();
 					tip = db.begin();
 					tx = db.begin();
-					ran = await run(entry, pass, keys.userId);
+					ran = await run(entry, pass);
 					error = ran.outcome.ok ? null : ran.outcome.error;
 				}
 			}
 			const undone =
 				isUndone(key) ||
-				(entry.undoes !== undefined && targetOf(entry.undoes, pass)?.ok === false);
+				(entry.undoes !== undefined &&
+					targetOf(entry.undoes, pass)?.ok === false);
 			pass.set(key, error ? { ok: false, error } : ran.outcome);
 			if (error) tx.rollback();
 			else tx.commit();
@@ -543,21 +557,22 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		}
 		const id = newName();
 		const writes = new Map(plan.writes).set(
-			headId(p, keys),
-			planned(headPayload(keys, id)),
+			headId(p, keys()),
+			planned(headPayload(id)),
 		);
 		const stored = new Map<string, Held>();
 		const sealed = [...writes].map(([recordId, { payload }]) => {
 			const from = held.records.get(recordId)?.s ?? 0;
 			stored.set(recordId, { v: from + 1, s: from + 1, p: payload });
-			return sealWrite(p, keys, recordId, from, payload);
+			return sealWrite(p, keys(), recordId, from, payload);
 		});
-		const batch = { id, base: head(keys)?.s ?? 0, settles, undo };
+		const headBase = head()?.s ?? 0;
+		const batch = { id, base: headBase, settles, undo };
 		await log.sending(batch);
-		return { batch, writes: sealed, stored, tip };
+		return { batch, writes: sealed, stored, tip, headVersion: headBase + 1 };
 	}
 
-	async function accept({ batch, stored, tip }: Upload, keys: Keys) {
+	async function accept({ batch, stored, tip, headVersion }: Upload) {
 		// The head goes in with the rows, so a crash from here on settles by it.
 		state = "none";
 		await held.commit(
@@ -566,7 +581,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		);
 		base = tip;
 		state = "view";
-		await log.markHead(head(keys)?.v ?? 0);
+		await log.markHead(headVersion);
 		await settle(batch);
 	}
 
@@ -602,34 +617,38 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			issues: held.problems.size + log.issues.size,
 			status,
 		});
-		if (!host.keys()) return result("locked");
 		try {
+			keys();
 			await pullPlain();
 			await persist(host, async () => {
-				const keys = host.keys();
-				if (!keys) return false;
+				keys();
 				const { cursor, complete } = held.feed();
 				const store = (page: Pulled) =>
 					step(async () => {
-						pulled += await takeIn(keys, page, false);
+						pulled += await takeIn(page, false);
 					});
-				const pages = await pullPages(host, cursor, complete ? undefined : store);
+				const pages = await pullPages(
+					host,
+					cursor,
+					complete ? undefined : store,
+				);
 				const upload = await step(async () => {
-					pulled += await takeIn(keys, pages, true);
-					return prepare(keys);
+					pulled += await takeIn(pages, true);
+					return prepare();
 				});
 				if (!upload) return false;
 				await fromVault(() => host.vault.writes({ writes: upload.writes }));
-				await step(() => accept(upload, keys));
+				await step(() => accept(upload));
 				return true;
 			});
 		} catch (error) {
+			if (error instanceof Locked) return result("locked");
 			if (!(error instanceof VaultFailure)) throw error;
 			host.warn("Sync stopped", error.code ?? String(error.status));
 			const stale = error.code === "protection_keys_missing";
 			return result(stale ? "locked" : "offline");
 		}
-		return result(host.keys() ? "ok" : "locked");
+		return result("ok");
 	}
 
 	let syncing: Promise<SyncResult> | null = null;
@@ -650,13 +669,13 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	) {
 		await syncing?.catch(() => undefined);
 		await step(async () => {
+			const isHead = !next && id === headId(p, keys());
 			await held.commit(
 				new Map([[id, next]]),
 				listed ? new Map() : new Map([[id, null]]),
 				pullAgain ? { complete: held.feed().complete } : held.feed(),
 			);
-			const keys = host.keys();
-			if (!next && keys && id === headId(p, keys)) await log.markHead(0);
+			if (isHead) await log.markHead(0);
 			if (!next) state = "none";
 		});
 		changed();
@@ -679,7 +698,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				);
 			return { ok: true, value: null };
 		}
-		return step(async () => {
+		return answer(async () => {
 			const issue = log.issues.get(id);
 			if (!issue) return refuse("not_found", 404);
 			if (issue.kind !== "refused") {
@@ -688,13 +707,13 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			}
 			let outcome = log.entries.get(id)?.outcome;
 			if (!outcome) {
-				const keys = await open();
-				if ("ok" in keys) return keys;
+				const closed = await open();
+				if (closed) return closed;
 				const made = issue.entry ?? {
 					action: issue.action,
 					zone: host.timeZone(),
 				};
-				outcome = await perform(keys, made);
+				outcome = await perform(made);
 			}
 			if (outcome.ok) await log.dropIssue(id);
 			return outcome;

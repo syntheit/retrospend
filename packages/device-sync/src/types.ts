@@ -2,7 +2,10 @@
 // (docs/roadmap/e2ee-plan-2026-12-24.md, "Frozen interfaces"). This file owns
 // them; device-db, device-server and the app import them from here. A name may
 // gain a field and never lose or change one.
-import type { VaultChangesDto, VaultWritesDto } from "@retrospend/api-contract/vault";
+import type {
+	VaultChangesDto,
+	VaultWritesDto,
+} from "@retrospend/api-contract/vault";
 import type { Primitives, RecordKey } from "@retrospend/crypto";
 
 /** One personal write a person (or a background job) asked for. The durable unit. */
@@ -130,7 +133,7 @@ export interface Clash {
 	theirs: Record<string, unknown>;
 }
 
-/** The encrypted key-value store. A write that did not reach the disk rejects. */
+/** The key-value store, encrypted under the phone's own key and not the account's: it is kept when the account's keys are wiped. A write that did not reach the disk rejects. */
 export interface DurableStore {
 	get(key: string): Promise<string | null>;
 	set(key: string, value: string): Promise<void>;
@@ -163,7 +166,7 @@ export interface Host {
 		changes(q: { cursor?: string; limit?: number }): Promise<VaultChangesDto>;
 		writes(w: VaultWritesDto): Promise<unknown>;
 	};
-	/** Null while locked. */
+	/** Null while locked: no keys, or the server's key set is not the one this phone holds. Nothing is pulled, sent or dropped then. */
 	keys(): Keys | null;
 	crypto: Primitives;
 	actions: DurableStore;
