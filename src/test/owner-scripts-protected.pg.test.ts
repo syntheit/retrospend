@@ -53,6 +53,10 @@ const EXEMPT: Record<string, string> = {
 		"read only; prints counts per column, and an error's code",
 	"scripts/verify-sealing.ts":
 		"read only; prints counts per column, and an error's code; it looks for plaintext left behind, so it has to see every account",
+	"scripts/one-time-password.ts":
+		"sets one account's password and refuses a protected account itself (sign-in-scripts.pg.test.ts runs it); prints the new password, never an address",
+	"scripts/end-browser-sessions.ts":
+		"ends sessions and changes nothing else; prints a count",
 	"scripts/backup-db.sh":
 		"copies the whole database to a file; prints its name and size",
 	"scripts/sync-dev-db.sh":

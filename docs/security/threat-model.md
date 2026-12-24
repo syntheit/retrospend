@@ -129,7 +129,7 @@ A copy of the database dump, or of the sealed store, in someone else's hands.
 
 - TLS and HSTS protect the transport. A network attacker who breaks TLS sees ciphertext and metadata for protected accounts, and everything for default accounts.
 - Push services (APNs, FCM, UnifiedPush) and the mail provider see what push and email carry (section 8).
-- Prelogin (`POST /api/v1/auth/prelogin`, K1-1) returns the real salt and Argon2id parameters for an account with a key set and no parameters for every other email, unknown or not. It does not hide whether an account exists (sign-up and email change already say an address is taken); it does tell anyone who asks that an account has Advanced protection keys. It is limited per IP (an IPv6 /64 counts as one) and loosely per email (keyed by a hash of the address, never the address).
+- Prelogin (`POST /api/v1/auth/prelogin`) says how an account signs in. `argon2id`, with the real salt and strength, for an account with a key set and for one whose stored password was derived on the device; `argon2id` with a made-up salt (a keyed hash of the address, the same each time) for an address with no account; `old`, with no values, for an account that still signs in with the typed password. So it no longer tells anyone who asks that an account has Advanced protection keys. `old` does say that an account exists and has not moved; sign-up and email change already say an address is taken. It is limited per IP (an IPv6 /64 counts as one) and loosely per email (keyed by a hash of the address, never the address).
 
 ## 5. Key hierarchy as built
 
@@ -172,7 +172,7 @@ What this does and does not buy:
 
 The recovery auth key is sent by the client at enable and at recovery. The server keeps only its SHA-256 and compares it in constant time (enable stores it, K1-7; the recovery routes compare it, K3-2), so a stolen database holds no value that opens the recovery wrap; the proof has 256 bits, so no slow hash is needed. The server cannot check a recovery key itself: the proof only shows that the caller knows it.
 
-The auth key and the wrapping key are independent outputs of one keyed hash, so the server learning the auth key (it receives it at every sign-in) does not give it the wrapping key. The server hashes the auth key again with better-auth's password hash before storing it (K1-2, spike section 4.4). The auth key travels as base64url of its 32 bytes (`packages/crypto/src/sign-in-secret.ts`); prelogin (K1-1), the enable route (K1-2) and the web and mobile derivation (K1-3, K1-4, one shared flow in `packages/crypto/src/client/` with a thin adapter on each platform) are built behind `ADVANCED_PROTECTION_ENABLED`.
+The auth key and the wrapping key are independent outputs of one keyed hash, so the server learning the auth key (it receives it at every sign-in) does not give it the wrapping key. The server stores only the SHA-256 of the auth key (`src/server/services/auth/credential.ts`, the one owner of the stored forms): the key has the full 256 bits, so a slow hash would add nothing. Rows written before that form are scrypt hashes and still work. The auth key travels as base64url of its 32 bytes (`packages/crypto/src/sign-in-secret.ts`); prelogin (K1-1), the enable route (K1-2) and the web and mobile derivation (K1-3, K1-4, one shared flow in `packages/crypto/src/client/` with a thin adapter on each platform) are built behind `ADVANCED_PROTECTION_ENABLED`.
 
 ### 5.4 Account key and collection keys
 
