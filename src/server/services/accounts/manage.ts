@@ -336,7 +336,7 @@ function usdValue(
 export async function exportAccountsCsv(db: Db, userId: string) {
 	const assets = await db.assetAccount.findMany({
 		where: { userId, closedAt: null },
-		orderBy: { createdAt: "asc" },
+		orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 	});
 	const service = new WealthService(db);
 	const today = new Date();
@@ -412,7 +412,7 @@ export async function importAccounts(
 	for (const a of await db.assetAccount.findMany({
 		where: { userId, closedAt: null },
 		select: { id: true, name: true },
-		orderBy: { createdAt: "asc" },
+		orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 	}))
 		if (!open.has(a.name)) open.set(a.name, a.id);
 	for (const row of rows) {

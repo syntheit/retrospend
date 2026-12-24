@@ -71,7 +71,7 @@ async function recentCategoryIds(db: PrismaClient, userId: string) {
 			categoryId: { not: null },
 		},
 		_count: { _all: true },
-		orderBy: { _count: { categoryId: "desc" } },
+		orderBy: [{ _count: { categoryId: "desc" } }, { categoryId: "asc" }],
 		take: RECENT_COUNT,
 	});
 	return rows.flatMap((r) => (r.categoryId ? [r.categoryId] : []));
@@ -125,7 +125,7 @@ export async function entryCatalog(
 				closedAt: null,
 				type: { notIn: ["REAL_ESTATE", "VEHICLE"] },
 			},
-			orderBy: { type: "asc" },
+			orderBy: [{ type: "asc" }, { id: "asc" }],
 			select: {
 				id: true,
 				name: true,

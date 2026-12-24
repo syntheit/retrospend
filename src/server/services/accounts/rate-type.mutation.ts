@@ -69,7 +69,7 @@ async function valueOnDay(
 function switchesOf(tx: Tx, accountId: string) {
 	return tx.assetRateType.findMany({
 		where: { accountId },
-		orderBy: [{ from: "asc" }, { createdAt: "asc" }],
+		orderBy: [{ from: "asc" }, { createdAt: "asc" }, { id: "asc" }],
 	});
 }
 

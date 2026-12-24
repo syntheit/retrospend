@@ -6,9 +6,9 @@
  * dates are tagged so JSON keeps them exact.
  */
 import { TRPCError } from "@trpc/server";
+import { ownCategoryWhere } from "~/server/services/category/own";
 import type { Prisma } from "~prisma";
 import { packRow, type Row, unpackRow } from "./row-pack";
-import { ownCategoryWhere } from "~/server/services/category/own";
 
 type Tx = Prisma.TransactionClient;
 
@@ -28,7 +28,7 @@ export async function snapshotExpense(
 ): Promise<ExpenseSnapshot> {
 	const rows = await tx.expense.findMany({
 		where: { userId, OR: [{ id }, { parentId: id }] },
-		orderBy: { isAmortizedChild: "asc" },
+		orderBy: [{ isAmortizedChild: "asc" }, { id: "asc" }],
 	});
 	return {
 		userId,
