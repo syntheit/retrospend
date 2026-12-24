@@ -458,4 +458,19 @@ export function replaySuite(newWorld: NewWorld) {
 		});
 		expect(await a.kept()).toEqual([]);
 	});
+
+	it("a delete that was undone does not let an older edit of another phone win", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		ok(await b.do("expenses.update", lunch(w, { title: "Brunch" })));
+		ok(await a.do("expenses.update", lunch(w, { title: "Dinner" })));
+		const gone = ok<{ undo: string }>(
+			await a.do("expenses.delete", { params: { id: w.id.lunch } }),
+		);
+		ok(await a.do("expenses.undo", { token: gone.undo }));
+		await a.sync();
+		await b.sync();
+		await agree(w, a, b);
+		expect((await row(b, w.id.lunch))?.title).toBe("Dinner");
+	});
 }

@@ -239,7 +239,8 @@ export function timesAfter(
 	};
 	if (!before) {
 		const gone = known?.[ROW];
-		return { [ROW]: at, ...(gone ? { [DELETED]: gone } : {}) };
+		// Back again: an edit made before its last one is still the older one.
+		return { ...known, [ROW]: at, ...(gone ? { [DELETED]: gone } : {}) };
 	}
 	const times: Times = { ...known, [ROW]: later(ROW) };
 	for (const column of Object.keys(after ? before : {})) {

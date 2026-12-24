@@ -388,8 +388,11 @@ it("keeps a time for each group a change touched, and none for a balance that mo
 	expect(timesAfter(change("Expense", null, later), undefined, LATE)).toEqual({
 		row: LATE,
 	});
-	// A row that is there again says when it was deleted.
-	expect(timesAfter(change("Expense", null, later), known, LATE)).toEqual({
+	// A row that is there again says when it was deleted, and keeps the times of
+	// its columns: an edit made before those stays the older one.
+	const gone = { ...known, row: EARLY };
+	expect(timesAfter(change("Expense", null, later), gone, LATE)).toEqual({
+		...gone,
 		row: LATE,
 		deleted: EARLY,
 	});
