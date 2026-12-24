@@ -7,6 +7,11 @@
  * (packages/device-db), and the server's own v1 handlers answer the same calls
  * over it and over Postgres.
  *
+ * Many handlers open their transaction on the server's global client, not on
+ * the one in their context. While the phone answers, every way to a client
+ * leads to its own database, and the test counts the statements that reach
+ * Postgres: there must be none, or the server would be compared with itself.
+ *
  * The rows the phone gets come through the contract's JSON, so a value that
  * does not survive the wire fails here too.
  */
@@ -26,6 +31,7 @@ import {
 	withSharedLinks,
 } from "@retrospend/api-contract/protection-shared-links";
 import type { SharedRow } from "@retrospend/api-contract/protection-shared-rows";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createUserScopedDb } from "~/server/db";
 import { registerClient, userTransaction } from "~/server/db-tx";
@@ -38,6 +44,35 @@ import { adminDb } from "../pg-harness";
 import { type ParityLedger, SMALL_SIZE, seedParityLedger } from "./ledger";
 import { seedParityRates } from "./rates";
 import { seedRest } from "./seed-rest";
+
+type Db = ReturnType<typeof createUserScopedDb>;
+/** The phone's database while it answers, else null. */
+const onPhone = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("~/server/db", async (importOriginal) => {
+	const real = await importOriginal<typeof import("~/server/db")>();
+	return {
+		...real,
+		db: new Proxy(real.db, {
+			get: (target, key) => Reflect.get((onPhone.db ?? target) as object, key),
+		}),
+		createUserScopedDb: (userId: string) =>
+			(onPhone.db as Db | null) ?? real.createUserScopedDb(userId),
+	};
+});
+vi.mock("~/server/db-tx", async (importOriginal) => {
+	const real = await importOriginal<typeof import("~/server/db-tx")>();
+	const { db } =
+		await vi.importActual<typeof import("~/server/db")>("~/server/db");
+	const { db: switched } = await import("~/server/db");
+	return {
+		...real,
+		userTransaction: ((client, ...rest) =>
+			real.userTransaction(
+				(client as unknown) === switched ? ((onPhone.db as Db | null) ?? db) : client,
+				...rest,
+			)) as typeof real.userTransaction,
+	};
+});
 
 const CLOCK = new Date("2026-10-15T15:00:00Z");
 
@@ -126,7 +161,7 @@ function phone(parts: Parts) {
 		byModel.set(table, [...(byModel.get(table) ?? []), row]);
 	byModel.set("ExchangeRate", parts.rates);
 	for (const [model, rows] of byModel) device.load(model, rows);
-	const db = device.db as unknown as ReturnType<typeof createUserScopedDb>;
+	const db = device.db as unknown as Db;
 	registerClient(db, () => ({ client: db, ready: async () => {} }));
 	return db;
 }
@@ -152,6 +187,20 @@ async function answers(db: unknown, userId: string, timeZone: string) {
 		body,
 		error,
 	}));
+}
+
+/** The phone's answers, and how many statements reached Postgres meanwhile. */
+async function phoneAnswers(parts: Parts, userId: string, timeZone: string) {
+	const db = phone(parts);
+	const query = vi.spyOn(pg.Client.prototype, "query");
+	onPhone.db = db;
+	try {
+		const given = await answers(db, userId, timeZone);
+		return { given, statements: query.mock.calls.length };
+	} finally {
+		onPhone.db = null;
+		query.mockRestore();
+	}
 }
 
 const PROFILES = [
@@ -195,22 +244,25 @@ describe.each(PROFILES)("P33: %s", (name) => {
 
 	it("P33: spending, insights, owed and the budget month equal the server's", async () => {
 		expect(server.filter((a) => a.error)).toEqual([]);
-		const device = await answers(phone(parts), ledger.userId, zone);
+		const { given, statements } = await phoneAnswers(
+			parts,
+			ledger.userId,
+			zone,
+		);
+		expect(statements).toBe(0);
 		for (const [i, answer] of server.entries())
-			expect(device[i], answer.route).toEqual(answer);
+			expect(given[i], answer.route).toEqual(answer);
 	});
 
 	it("P33: the shared rows and the links are what makes them equal", async () => {
 		const differing = async (without: Partial<Parts>) => {
-			const device = await answers(
-				phone({ ...parts, ...without }),
+			const { given } = await phoneAnswers(
+				{ ...parts, ...without },
 				ledger.userId,
 				zone,
 			);
 			return server
-				.filter(
-					(a, i) => JSON.stringify(a) !== JSON.stringify(device[i]),
-				)
+				.filter((a, i) => JSON.stringify(a) !== JSON.stringify(given[i]))
 				.map((a) => a.route.split(" ")[0]);
 		};
 		const users = parts.shared.filter((r) => r.table === "User");

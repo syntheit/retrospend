@@ -234,34 +234,34 @@ describe("P32: GET /sync/shared-rows", () => {
 	});
 
 	it("P32: sends the caller's shared rows and nobody else's", () => {
-		expect(idsOf(rows, "SharedTransaction")).toEqual(
+		expect.soft(idsOf(rows, "SharedTransaction")).toEqual(
 			[s.bobPaid, s.annPaid].sort(),
 		);
-		expect(
+		expect.soft(
 			new Set(
 				rows
 					.filter((r) => r.table === "SplitParticipant")
 					.map((r) => r.row.transactionId),
 			),
 		).toEqual(new Set([s.bobPaid, s.annPaid]));
-		expect(idsOf(rows, "Payment")).toEqual([s.paid]);
-		expect(
+		expect.soft(idsOf(rows, "Payment")).toEqual([s.paid]);
+		expect.soft(
 			rows
 				.filter((r) => r.table === "Settlement")
 				.map((r) => r.row.paymentGroupId),
 		).toEqual([s.paid]);
-		expect(idsOf(rows, "Project")).toEqual([s.trip.id]);
-		expect(idsOf(rows, "BillingPeriod")).toEqual([s.trip.period]);
-		expect(
+		expect.soft(idsOf(rows, "Project")).toEqual([s.trip.id]);
+		expect.soft(idsOf(rows, "BillingPeriod")).toEqual([s.trip.period]);
+		expect.soft(
 			rows
 				.filter((r) => r.table === "ProjectParticipant")
 				.map((r) => r.row.participantId)
 				.sort(),
 		).toEqual([s.ann, s.bob, s.eve].sort());
-		expect(idsOf(rows, "GuestSession")).toEqual([s.trip.guest]);
-		expect(idsOf(rows, "ShadowProfile")).toEqual([s.mySam]);
-		expect(idsOf(rows, "FixRequest")).toEqual([s.ask]);
-		expect(idsOf(rows, "User")).toEqual([s.ann, s.bob, s.eve].sort());
+		expect.soft(idsOf(rows, "GuestSession")).toEqual([s.trip.guest]);
+		expect.soft(idsOf(rows, "ShadowProfile")).toEqual([s.mySam]);
+		expect.soft(idsOf(rows, "FixRequest")).toEqual([s.ask]);
+		expect.soft(idsOf(rows, "User")).toEqual([s.ann, s.bob, s.eve].sort());
 	});
 
 	it("P34: sends no category, envelope, contact detail or guest link, on any row", () => {
