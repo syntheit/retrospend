@@ -456,6 +456,39 @@ describe("a protected account on two phones", () => {
 		}
 		expect(await plainRows()).toEqual({});
 	}, 60_000);
+
+	it("leaves a project out of the reports on both phones, and tells the server nothing", async () => {
+		const one = await phone();
+		const project = await adminDb.project.create({
+			data: {
+				name: "Trip",
+				type: "TRIP",
+				createdById: userId,
+				participants: {
+					create: { participantType: "user", participantId: userId },
+				},
+			},
+		});
+		await one.sync();
+		sent.length = 0;
+		await one.api.projects.setAnalyticsExclusion({
+			id: project.id,
+			exclude: true,
+		});
+		expect(sent).toEqual([]);
+		expect(
+			(await one.api.projects.get({ id: project.id })).excludeFromAnalytics,
+		).toBe(true);
+		await one.sync();
+		const two = await phone();
+		expect(
+			(await two.api.projects.get({ id: project.id })).excludeFromAnalytics,
+		).toBe(true);
+		const member = await adminDb.projectParticipant.findFirstOrThrow({
+			where: { projectId: project.id },
+		});
+		expect(member.excludeFromAnalytics).toBe(false);
+	}, 60_000);
 });
 
 /** What the month counts as spent in an envelope, in minor units. */

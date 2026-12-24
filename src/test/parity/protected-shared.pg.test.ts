@@ -27,13 +27,13 @@ import {
 	withSharedLinks,
 } from "@retrospend/api-contract/protection-shared-links";
 import type { SharedRow } from "@retrospend/api-contract/protection-shared-rows";
+import { type FullRow, fullRow } from "@retrospend/device-db";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createUserScopedDb } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
 import { ownerOf, readAllRecords } from "~/server/services/protection/records";
 import { readSharedRows } from "~/server/services/sync/shared-rows";
-import { type FullRow, fullRow } from "@retrospend/device-db";
 import { type DeviceSide, phones } from "../device-db/device-side";
 import { routers } from "../device-db/routers";
 import { type Answer, callerOf, type Routers } from "../device-db/run-route";
@@ -119,12 +119,7 @@ async function phoneAnswers(
 			...withSharedLinks(parts.shared, parts.links).map(asFull),
 			...parts.rates,
 		]);
-		const given = await answers(
-			side.routers,
-			side.db.client,
-			userId,
-			timeZone,
-		);
+		const given = await answers(side.routers, side.db.client, userId, timeZone);
 		return { given, statements: query.mock.calls.length };
 	} finally {
 		query.mockRestore();
