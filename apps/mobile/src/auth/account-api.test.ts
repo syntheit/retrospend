@@ -2,7 +2,12 @@ import { callOn } from "@retrospend/api-client";
 import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
-import type { Action, PersonalStore } from "@retrospend/device-server";
+import {
+	type Action,
+	type PersonalStore,
+	type SendBack,
+	whileTurningOff,
+} from "@retrospend/device-server";
 import { accountScope } from "@/data/scope";
 import { localStore } from "@/protection/local-store";
 import { type Protection, protectionState } from "@/protection/state";
@@ -33,8 +38,9 @@ jest.mock("expo-crypto", () => {
 		getRandomBytesAsync: async (n: number) => new Uint8Array(randomBytes(n)),
 	};
 });
+let mockToken: Promise<string> = Promise.resolve("token");
 jest.mock("./token-store", () => ({
-	createTokenStore: () => ({ get: async () => "token" }),
+	createTokenStore: () => ({ get: () => mockToken }),
 }));
 
 const BASE = "https://example.test";
@@ -45,6 +51,8 @@ const routes = listContractRoutes(contract);
 let sent: string[];
 let protection: Protection;
 let me: () => Response;
+/** Who the session says is signed in; null while a sign-in is reading it. */
+let signedIn: string | null;
 const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
 	const request = new Request(input, init);
 	const path = new URL(request.url).pathname;
@@ -54,7 +62,7 @@ const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
 const api = () =>
 	createAccountApi({
 		baseUrl: BASE,
-		meId: () => ME,
+		meId: () => signedIn,
 		protection: async () => protection,
 		fetch: fetcher as typeof fetch,
 	});
@@ -91,6 +99,8 @@ const codeOf = (call: Promise<unknown>) =>
 
 beforeEach(() => {
 	sent = [];
+	signedIn = ME;
+	mockToken = Promise.resolve("token");
 	me = () => Response.json({ id: ME, protection: "OFF" });
 });
 afterEach(() => {
@@ -210,5 +220,77 @@ describe("before the phone has been told", () => {
 		expect(new Set(early.map((r) => r.key[0]))).toEqual(BEFORE_KNOWN);
 		for (const route of early)
 			expect([route.key, placeOf(route)]).not.toEqual([route.key, "phone"]);
+	});
+});
+
+describe("the rows a turn-off gives back", () => {
+	const ROWS = [{ table: "Category", row: { id: "c", name: "Bakery" } }];
+	const STAGED = "POST /api/v1/me/protection/off/rows";
+	const refused = async (call: Promise<unknown> | undefined) =>
+		expect(await codeOf(call as Promise<unknown>)).toMatch(/would send/);
+	/** What the phone may believe about the account when the call comes. */
+	const beliefs: Protection[] = ["protected", "unknown", "unprotected"];
+
+	it("leave while the turn-off of that account runs, and no other way", async () => {
+		protection = "protected";
+		const client = api();
+		await whileTurningOff(client, scope, async (sendBack) => {
+			await sendBack(ROWS as never);
+		});
+		expect(sent).toEqual([STAGED]);
+	});
+
+	it.each(beliefs)(
+		"never leave without a pass, for an account that is %s",
+		async (belief) => {
+			protection = belief;
+			for (signedIn of [ME, null])
+				await refused(api().protection.stageRows({ rows: ROWS } as never));
+			expect(sent).toEqual([]);
+		},
+	);
+
+	it.each(beliefs)(
+		"never leave once the turn-off has ended, for an account that is %s",
+		async (belief) => {
+			let kept: SendBack | undefined;
+			protection = "protected";
+			await whileTurningOff(api(), scope, async (sendBack) => {
+				kept = sendBack;
+			});
+			protection = belief;
+			for (signedIn of [ME, null]) await refused(kept?.(ROWS as never));
+			expect(sent).toEqual([]);
+		},
+	);
+
+	it.each(beliefs)(
+		"never leave under another session, or none, while it still runs, when that one is %s",
+		async (belief) => {
+			const client = api();
+			await whileTurningOff(client, scope, async (sendBack) => {
+				protection = belief;
+				for (signedIn of ["user-2", null])
+					await refused(sendBack(ROWS as never));
+			});
+			expect(sent).toEqual([]);
+		},
+	);
+
+	it("never leave when the account changes while the request is being made", async () => {
+		protection = "protected";
+		let token: (value: string) => void = () => undefined;
+		mockToken = new Promise((done) => {
+			token = done;
+		});
+		const client = api();
+		await whileTurningOff(client, scope, async (sendBack) => {
+			const call = codeOf(sendBack(ROWS as never));
+			await new Promise((done) => setTimeout(done, 5));
+			signedIn = "user-2";
+			token("token of user 2");
+			expect(await call).toMatch(/would send/);
+		});
+		expect(sent).toEqual([]);
 	});
 });

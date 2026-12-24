@@ -42,10 +42,14 @@ import {
 	withoutLink,
 } from "./links";
 import { isServerToken } from "./phone-signature";
-import { givesRowsBack } from "./turn-off";
+import { givesRowsBack, SealedFieldError } from "./turn-off";
 import type { Outcome, PersonalStore } from "./types";
 
-export { type SendBack, whileTurningOff } from "./turn-off";
+export {
+	SealedFieldError,
+	type SendBack,
+	whileTurningOff,
+} from "./turn-off";
 export type * from "./types";
 
 /**
@@ -84,14 +88,6 @@ const routes = new Map(
 		},
 	]),
 );
-
-/** A request was about to carry something only the phone may hold. A mistake in the app: nothing was sent. */
-export class SealedFieldError extends Error {
-	override readonly name = "SealedFieldError";
-	constructor(route: string, fields: readonly string[]) {
-		super(`${route} would send ${fields.join(", ")}`);
-	}
-}
 
 /** Whether a protected account's phone refuses a call to this route, as it refuses one the contract does not have. */
 export const isLocked = (path: readonly string[]): boolean =>
@@ -319,10 +315,10 @@ async function answerHere(
 
 /** Every request passes here. A null says nothing: a forgive must name an envelope, and has none. */
 function refuseSealed(route: string, input: unknown, options: Options): void {
-	const back = givesRowsBack(route, options.context.turnOff);
-	if (back === "yes") return;
-	// Whole rows: not all of them have a field the guard knows by name.
-	const sealed = back === "refused" ? ["rows"] : sealedValuesIn(input);
+	// Rows go back to the server only with a pass; the client's last step holds
+	// it to the account (turn-off.ts, refuseRowsBack).
+	if (givesRowsBack(route, options.context.turnOff)) return;
+	const sealed = sealedValuesIn(input);
 	if (sealed.length > 0) throw new SealedFieldError(route, sealed);
 }
 

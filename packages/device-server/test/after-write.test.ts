@@ -101,5 +101,5 @@ it("shows the new home currency when it was changed from ARS to EUR while a sync
 	expect(reads).toBeGreaterThan(before);
 	expect((await api.accounts.summary()).home).toBe("EUR");
 	expect((await api.settings.get()).homeCurrency).toBe("EUR");
-// It builds the bundle first, which takes longer on a busy machine.
+	// It builds the bundle first, which takes longer on a busy machine.
 }, 60_000);

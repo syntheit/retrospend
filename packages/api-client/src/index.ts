@@ -41,6 +41,11 @@ export type ClientOptions = {
 	authHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
 	fetch?: typeof globalThis.fetch;
 	/**
+	 * Called last, right before any request is handed to `fetch`, whoever made
+	 * the call. A throw keeps the request here.
+	 */
+	leaving?: (path: readonly string[], context: CallContext) => void;
+	/**
 	 * A fresh Idempotency-Key for a write called without one. Defaults to
 	 * `crypto.randomUUID()` where it exists (browsers, Node); React Native
 	 * has none, so pass one (expo-crypto) or give every write its own key.
@@ -128,7 +133,8 @@ export function createRetrospendClient(
 				...(context.replayOnly ? { [REPLAY_ONLY_HEADER]: "true" } : {}),
 			};
 		},
-		fetch: async (request, init, callOptions) => {
+		fetch: async (request, init, callOptions, path) => {
+			options.leaving?.(path, callOptions.context);
 			const response = await problemAwareFetch(
 				options.fetch ?? globalThis.fetch,
 			)(request, init);

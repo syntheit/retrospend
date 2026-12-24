@@ -13,6 +13,7 @@ import {
 } from "@retrospend/api-client";
 import { toBase64Url } from "@retrospend/crypto/base64url";
 import type * as DeviceServer from "@retrospend/device-server";
+import { refuseRowsBack } from "@retrospend/device-server/turn-off";
 import * as Crypto from "expo-crypto";
 import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
@@ -47,6 +48,10 @@ const stamps: DeviceServer.Stamps = {
 
 export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	const tokens = createTokenStore(input.baseUrl);
+	const scopeNow = () => {
+		const id = input.meId();
+		return id ? accountScope(input.baseUrl, id) : null;
+	};
 	const remote = createRetrospendClient({
 		baseUrl: input.baseUrl,
 		// Hermes has no crypto.randomUUID, and the server refuses a
@@ -56,6 +61,8 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			const token = await tokens.get();
 			return token ? { authorization: `Bearer ${token}` } : {};
 		},
+		// Every request made here passes, the router's and the ones around it.
+		leaving: (path, { turnOff }) => refuseRowsBack(path, scopeNow(), turnOff),
 		...(input.fetch && { fetch: input.fetch }),
 	});
 	const remotely = callOn(remote);
@@ -87,10 +94,8 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			protection = await ask();
 		}
 		if (protection === "unprotected") return remotely(path, value, options);
-		const meId = input.meId();
-		const store = meId
-			? localStore.of(accountScope(input.baseUrl, meId))
-			: null;
+		const scope = scopeNow();
+		const store = scope ? localStore.of(scope) : null;
 		const { protectedClient } = router();
 		return callOn(protectedClient(remote, store, stamps))(path, value, options);
 	});

@@ -277,7 +277,7 @@ describe("the client of a protected account", () => {
 		};
 		let kept: SendBack | undefined;
 		const context = { idempotencyKey: "page-1" };
-		await whileTurningOff(api, async (sendBack) => {
+		await whileTurningOff(api, "me", async (sendBack) => {
 			kept = sendBack;
 			await sendBack(ROWS as never, { context });
 			// Not without the pass, even now, and nothing else with it.
@@ -296,7 +296,7 @@ describe("the client of a protected account", () => {
 		]);
 		// The flow is over, and so is its pass, also when it failed.
 		const late = [kept];
-		await whileTurningOff(api, async (sendBack) => {
+		await whileTurningOff(api, "me", async (sendBack) => {
 			late.push(sendBack);
 			throw new Error("stopped");
 		}).catch(() => undefined);
