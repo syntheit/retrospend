@@ -5,6 +5,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
+import { WRITE_TRANSACTION } from "~/server/db-tx";
+import type { FigureDb } from "~/server/figures/registry";
 import { noticeMoney } from "~/server/services/notification-text";
 import { createNotification } from "~/server/services/notifications";
 import {
@@ -17,7 +19,6 @@ import { ledgerLines, payerLines } from "~/server/services/payments/ledger";
 import { paidOnDate } from "~/server/services/payments/record.mutation";
 import { writePayment } from "~/server/services/payments/write";
 import { userTimeZone } from "~/server/services/user-time-zone";
-import type { FigureDb } from "~/server/figures/registry";
 import type { PrismaClient } from "~prisma";
 import { computeBalanceByProject, computePairLedger } from "./balance";
 import { type ParticipantRef, sameParticipant } from "./types";
@@ -213,7 +214,10 @@ export async function squareUpProjects(
 	me: ParticipantRef,
 	input: SquareUpInput,
 ) {
-	const done = await db.$transaction((tx) => squareUpIn(tx, me, input));
+	const done = await db.$transaction(
+		(tx) => squareUpIn(tx, me, input),
+		WRITE_TRANSACTION,
+	);
 	await notifySquaredUp(me, input, done);
 	return {
 		settlements: done.settlements,
