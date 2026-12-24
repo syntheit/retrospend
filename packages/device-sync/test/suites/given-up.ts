@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { headId, recordId, sealWrite } from "../../src/records";
 import type { Issue } from "../../src/types";
 import { balanceOf, books, spend, titles } from "../ledger";
-import { type NewWorld, ok, type Phone, p, type World } from "../world";
+import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
 
 const kinds = async (phone: Phone) =>
 	(await phone.issues()).map((i) => i.kind).sort();
@@ -363,6 +363,28 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await titleOf(b, w.id.lunch)).toBe("Dinner");
 		await agree(w, a, b);
 		expect(await titleOf(a, w.id.lunch)).toBe("Dinner");
+	});
+
+	it("no receipt from a phone that stopped before it could put its newer copy back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await rename(w, b, "Dinner");
+		await b.sync();
+		await w.backend.damage(lunchIn(w));
+		await a.sync();
+		const { swap } = b.actions;
+		b.actions.swap = async (key, from, to) => {
+			if (key.startsWith("batch:")) throw new Crash("stopped");
+			return swap(key, from, to);
+		};
+		await b.sync().catch(() => undefined);
+		b.actions.swap = swap;
+		await b.restart();
+		expect(await b.actions.keys("batch:")).toEqual([]);
+		expect(await titleOf(b, w.id.lunch)).toBe("Dinner");
+		expect(await receipt(b)).toBeNull();
+		await b.sync();
+		await agree(w, a, b);
 	});
 
 	it("a person's own delete that came first wins over a copy that was put back", async () => {

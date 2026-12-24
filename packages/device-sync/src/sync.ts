@@ -31,6 +31,9 @@ import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
 /** Pulls made again, with a wait, before the feed is taken as it is. */
 const MAX_DOUBTS = 4;
 
+/** Rounds a sync goes again for new rates while somebody keeps writing. */
+const MORE_ROUNDS = 3;
+
 /** What one sync still wonders about. */
 interface Doubts {
 	/** Pulls made again so far. */
@@ -265,20 +268,11 @@ export function createSync(core: Core) {
 		return core.runner.startingOver(() => prepare(isLow));
 	}
 
-	async function run(
+	/** Pulls and sends until there is nothing left to send. */
+	async function exchange(
+		doubts: Doubts,
 		count: (pulled: number) => void,
-		raise: Raise | null,
-	): Promise<"ok" | "syncing"> {
-		if (!(await hold(isInVault))) return "syncing";
-		const ratesWait = await pullPlain();
-		const doubts: Doubts = {
-			tries: 0,
-			fromStart: false,
-			answered: null,
-			raise,
-			restored: false,
-			behind: false,
-		};
+	): Promise<void> {
 		await persist(host, async () => {
 			const { cursor, complete, fromStart } = held.feed();
 			const from = doubts.fromStart || fromStart ? undefined : cursor;
@@ -308,7 +302,39 @@ export function createSync(core: Core) {
 			doubts.answered = next.id;
 			return true;
 		});
-		if (ratesWait && log.pending().length === 0) await pullPlain();
+	}
+
+	/** `inStep`: told whenever it is known whether the rates in use are the server's. */
+	async function run(
+		count: (pulled: number) => void,
+		raise: Raise | null,
+		inStep: (isInStep: boolean) => void,
+	): Promise<"ok" | "syncing"> {
+		if (!(await hold(isInVault))) return "syncing";
+		const askRates = async () => {
+			const isWaiting = await pullPlain();
+			inStep(!isWaiting);
+			return isWaiting;
+		};
+		const doubts: Doubts = {
+			tries: 0,
+			fromStart: false,
+			answered: null,
+			raise,
+			restored: false,
+			behind: false,
+		};
+		let ratesWait = await askRates();
+		await exchange(doubts, count);
+		// A write that came in while they were fetched is sent first.
+		for (let n = 0; ratesWait && !doubts.behind && n < MORE_ROUNDS; n++) {
+			const waiting = log.pending().length;
+			if (waiting > 0) {
+				await exchange(doubts, count);
+				if (log.pending().length >= waiting) break;
+			}
+			ratesWait = await askRates();
+		}
 		return doubts.behind ? "syncing" : "ok";
 	}
 
@@ -341,6 +367,7 @@ export function createSync(core: Core) {
 	async function once(raise: Raise | null = null): Promise<SyncResult> {
 		const before = core.sent();
 		let pulled = 0;
+		let ratesWait = true;
 		const result = (status: SyncResult["status"]): SyncResult => ({
 			pulled,
 			sent: core.sent() - before,
@@ -349,6 +376,7 @@ export function createSync(core: Core) {
 			...(status === "syncing" && log.vault()?.isOther
 				? { otherPeriod: true }
 				: {}),
+			...(ratesWait && { ratesWait }),
 		});
 		let mine = false;
 		try {
@@ -364,7 +392,10 @@ export function createSync(core: Core) {
 			const count = (n: number) => {
 				pulled += n;
 			};
-			return result(await run(count, raise));
+			const inStep = (isInStep: boolean) => {
+				ratesWait = !isInStep;
+			};
+			return result(await run(count, raise, inStep));
 		} catch (error) {
 			return result(await stopped(error).catch(stopped));
 		} finally {

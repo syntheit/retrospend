@@ -117,6 +117,13 @@ export type SyncResult = {
 	 * phone's own vault again.
 	 */
 	otherPeriod?: true;
+	/**
+	 * The rates this phone uses are not known to be the ones the server has: it
+	 * could not be asked, or a write was priced with the old ones and is not sent
+	 * yet. Nothing that comes due should be booked meanwhile. Absent only when
+	 * they are in step.
+	 */
+	ratesWait?: true;
 };
 
 /** What the phone that turned protection off left with the server: the period ended on purpose, at this head. */

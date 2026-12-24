@@ -155,4 +155,78 @@ export function ratesSuite(newWorld: NewWorld) {
 		expect(await a.read("test.rates")).toEqual(["1000", "1100", "1600"]);
 		await storedAt(w, id, "1600", a, b);
 	});
+
+	/** The server's rates, with a write that comes in during each of the first fetches. */
+	const writingWhileFetched = (w: World, a: Phone, times: number) => {
+		const made: Promise<string>[] = [];
+		a.faults.rows = {
+			rates: async () => {
+				const all = await w.baseHost.rows.rates();
+				if (made.length < times) {
+					made.push(buy(w, a, `During ${made.length}`));
+					await made.at(-1);
+				}
+				return all;
+			},
+		};
+		return made;
+	};
+
+	it("a write during the fetch of new rates: the same sync sends it and takes them", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, a);
+		w.rate("1600");
+		const made = writingWhileFetched(w, a, 1);
+		const result = await a.sync();
+		expect(result).toMatchObject({ status: "ok", sent: 2 });
+		expect(result).not.toHaveProperty("ratesWait");
+		expect(await a.read("test.rates")).toEqual(["1000", "1600"]);
+		await storedAt(w, (await made[0]) as string, "1000", a, b);
+	});
+
+	it("steady writing does not keep a sync going: it says that the rates wait, and the next quiet one takes them", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		w.rate("1600");
+		const made = writingWhileFetched(w, a, 50);
+		expect(await a.sync()).toMatchObject({ status: "ok", ratesWait: true });
+		expect(made.length).toBeLessThan(6);
+		expect(await a.read("test.rates")).toEqual(["1000"]);
+		a.faults.rows = undefined;
+		expect(await a.sync()).not.toHaveProperty("ratesWait");
+		expect(await a.read("test.rates")).toEqual(["1000", "1600"]);
+		expect(await a.sync()).not.toHaveProperty("ratesWait");
+	});
+
+	it("rates that could not be asked for wait, whatever stopped the sync", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		w.rate("1600");
+		a.faults.rows = {
+			rates: async () => {
+				throw new Error("offline");
+			},
+		};
+		expect(await a.sync()).toMatchObject({
+			status: "offline",
+			ratesWait: true,
+		});
+		a.faults.rows = undefined;
+		a.lock();
+		expect(await a.sync()).toMatchObject({ status: "locked", ratesWait: true });
+		a.unlock();
+		// Taken before the pull failed: they are in step.
+		a.faults.changes = async () => {
+			throw new Error("offline");
+		};
+		const taken = await a.sync();
+		expect(taken.status).toBe("offline");
+		expect(taken).not.toHaveProperty("ratesWait");
+		expect(await a.read("test.rates")).toEqual(["1000", "1600"]);
+		// Something that cannot be sent keeps them waiting, and the sync ends.
+		await buy(w, a);
+		w.rate("1700");
+		expect(await a.sync()).toMatchObject({ ratesWait: true });
+	});
 }

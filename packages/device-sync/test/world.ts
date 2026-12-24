@@ -209,7 +209,10 @@ export async function newWorld(
 			return {
 				...baseHost,
 				keys: () => (faults.locked ? null : mine),
-				rows: { ...baseHost.rows, ...faults.rows },
+				rows: {
+					shared: () => (faults.rows?.shared ?? baseHost.rows.shared)(),
+					rates: () => (faults.rows?.rates ?? baseHost.rows.rates)(),
+				},
 				handlers: {
 					run: async (db, one) =>
 						faults.refuse
