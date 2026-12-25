@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
+import * as XLSX from "xlsx";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
 import { openPhone } from "./phone-kit";
 import {
@@ -16,6 +17,14 @@ import {
 } from "./protection-switch-support";
 
 switchSuite();
+
+/** Records, not lines: a description may have a line break in it. */
+const recordsIn = (csv: string) =>
+	XLSX.utils.sheet_to_json(
+		XLSX.read(csv, { type: "string", raw: true }).Sheets
+			.Sheet1 as XLSX.WorkSheet,
+		{ header: 1, blankrows: false },
+	).length;
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -115,7 +124,8 @@ describe("turning off, and the export", () => {
 			});
 			if (!outcome.ok) return outcome.error.code;
 			const files = await textOf((outcome.value as { base64: string }).base64);
-			return files["expenses.csv"]?.trim().split("\n").length;
+			const csv = files["expenses.csv"];
+			return csv === undefined ? undefined : recordsIn(csv);
 		};
 		const whole = Number(await exportOf(w.phone));
 		const vault = JSON.parse((await w.phone.actions.get("vault")) ?? "{}");
