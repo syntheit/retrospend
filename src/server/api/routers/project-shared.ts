@@ -9,7 +9,7 @@ import {
 	guestOrProtectedProcedure,
 	publicProcedure,
 } from "~/server/api/trpc";
-import { getClientIp, InMemoryRateLimiter, ipBucket } from "~/server/lib/rate-limiter";
+import { clientBucket, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
 import { projectInput } from "~/server/services/project/inputs";
 import {
 	type PageViewer,
@@ -57,20 +57,36 @@ export const projectSharedProcedures = {
 			await assertReader(ctx, input.id);
 			const { participantType, participantId } = ctx.participant;
 			if (participantType === "user")
-				return readProjectPage(ctx.db, input.id, participantId, requestTimeZone(ctx.headers));
+				return readProjectPage(
+					ctx.db,
+					input.id,
+					participantId,
+					requestTimeZone(ctx.headers),
+				);
 			const viewer: PageViewer =
 				participantType === "guest"
 					? { kind: "guest", guestId: participantId }
 					: { kind: "link" };
-			return readSharedProjectPage(ctx.db, input.id, viewer, requestTimeZone(ctx.headers));
+			return readSharedProjectPage(
+				ctx.db,
+				input.id,
+				viewer,
+				requestTimeZone(ctx.headers),
+			);
 		}),
 
 	/** The public page of a PUBLIC project: no balances, payments or emails. Null for any other project. */
 	publicPageView: publicProcedure
 		.input(projectInput.byId)
 		.query(async ({ ctx, input }) => {
-			const clientIp = ipBucket(getClientIp(ctx.headers));
-			if (!publicLimiter.check(`publicProject_${clientIp}`, PUBLIC_READS_PER_MINUTE, 60_000))
+			const clientIp = clientBucket(ctx.headers);
+			if (
+				!publicLimiter.check(
+					`publicProject_${clientIp}`,
+					PUBLIC_READS_PER_MINUTE,
+					60_000,
+				)
+			)
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
 					message: "Rate limit exceeded",

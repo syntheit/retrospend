@@ -314,7 +314,7 @@ describe("getById", () => {
 		expect(trip.sam.name).toBe("Sam");
 	});
 
-	it("says Deleted User for a removed account and Unknown for a missing one", async () => {
+	it("says Deleted User for a removed account, Deleted Guest for a guest with no session, and Unknown for anyone else missing", async () => {
 		const { trip } = await world();
 		const seed = async (paidBy: { type: ParticipantType; id: string }) =>
 			seedExpense(trip.project.id, {
@@ -341,7 +341,7 @@ describe("getById", () => {
 			).paidBy.name;
 		expect(await missing("user")).toBe("Unknown");
 		expect(await missing("shadow")).toBe("Unknown");
-		expect(await missing("guest")).toBe("Unknown");
+		expect(await missing("guest")).toBe("Deleted Guest");
 	});
 
 	it("gives a settled expense to nobody to change", async () => {

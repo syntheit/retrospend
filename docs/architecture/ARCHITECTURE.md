@@ -146,7 +146,7 @@ A single Go binary (`sidecar/main.go`) on port 8080, sharing the Postgres databa
 | Exchange rates from [syntheit/exchange-rates](https://github.com/syntheit/exchange-rates) | daily 09:05 UTC |
 | Heartbeat for the admin page | every 15 minutes |
 | Database backup (`pg_dump`) with retention | `BACKUP_CRON`, default 03:00 |
-| Data retention cleanup (old events, tokens, stale guests) | daily 03:00 |
+| Data retention cleanup (old events, tokens, stale guests that no record or project names) | daily 03:00 |
 
 - **Bank statement importer:** `POST /process` takes a PDF or CSV and streams progress as NDJSON. It keeps nothing of a file once it answered.
   - PDFs are parsed with poppler. The columns of a CSV come from the known bank layouts, or from the LLM for any other file.

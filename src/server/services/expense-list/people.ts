@@ -7,6 +7,13 @@ import {
 	personKeyOf,
 	type Who,
 } from "@retrospend/domain/activity-rows";
+import {
+	DELETED_SHADOW_NAME,
+	DELETED_USER_NAME,
+	DELETED_USER_SENTINEL,
+	guestNameOf,
+	isDeletedShadow,
+} from "~/server/services/deleted-sentinels";
 import type { Prisma } from "~prisma";
 
 type Db = Prisma.TransactionClient;
@@ -43,6 +50,16 @@ export async function resolvePeople(
 			: [],
 	]);
 	const out = new Map<string, Who>();
+	if (byType.user?.includes(DELETED_USER_SENTINEL))
+		out.set(personKeyOf("user", DELETED_USER_SENTINEL), {
+			name: DELETED_USER_NAME,
+			imageUrl: null,
+		});
+	for (const id of byType.shadow?.filter(isDeletedShadow) ?? [])
+		out.set(personKeyOf("shadow", id), {
+			name: DELETED_SHADOW_NAME,
+			imageUrl: null,
+		});
 	for (const u of users)
 		out.set(personKeyOf("user", u.id), {
 			name: u.name ?? "",
@@ -50,7 +67,11 @@ export async function resolvePeople(
 		});
 	for (const s of shadows)
 		out.set(personKeyOf("shadow", s.id), { name: s.name, imageUrl: null });
-	for (const g of guests)
-		out.set(personKeyOf("guest", g.id), { name: g.name, imageUrl: null });
+	const guestById = new Map(guests.map((g) => [g.id, g]));
+	for (const id of byType.guest ?? [])
+		out.set(personKeyOf("guest", id), {
+			name: guestNameOf(guestById.get(id)),
+			imageUrl: null,
+		});
 	return out;
 }

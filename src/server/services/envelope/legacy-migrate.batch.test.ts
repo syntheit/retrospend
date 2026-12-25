@@ -18,7 +18,7 @@ describe("needsAttention (the script's exit code, with and without --json)", () 
 				report("MIGRATED", good),
 				report("HAS_BOOK"),
 				report("NOTHING_TO_MIGRATE"),
-				report("NO_BUDGETS"),
+				report("NOT_THIS_MONTH"),
 			]),
 		).toBe(0);
 	});

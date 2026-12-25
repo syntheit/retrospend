@@ -31,7 +31,7 @@ import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getVerificationEmailTemplate } from "~/server/email-templates";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
-import { getClientIp, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
+import { clientBucket, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
 import { sendEmail } from "~/server/mailer";
 import { logEventAsync } from "~/server/services/audit.service";
 import {
@@ -267,7 +267,7 @@ export const auth = betterAuth({
 				"",
 			);
 			if (RATE_LIMITED_AUTH_PATHS.some((p) => path.startsWith(p))) {
-				const ip = getClientIp(context.request.headers);
+				const ip = clientBucket(context.request.headers);
 				if (
 					!authRateLimiter.check(
 						`auth_${path}_${ip}`,

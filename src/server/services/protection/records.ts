@@ -62,7 +62,7 @@ export const sealedSpec = (model: SealedModel): SealedTable =>
 export const columnsSpec = (model: SealedColumnsModel): SealedColumns =>
 	SEALED_COLUMNS[model];
 
-const isSealedModel = (model: RecordModel): model is SealedModel =>
+export const isSealedModel = (model: string): model is SealedModel =>
 	Object.hasOwn(SEALED_TABLES, model);
 
 /** On the owner connection: the app role may not ask who a book belongs to. */
@@ -209,6 +209,22 @@ export async function readAllRecords(
 	return out;
 }
 
+/** The table of a model, and which of its rows are the account's, for what the commit locks and asks. */
+export function accountRows(
+	model: SealedModel | SealedColumnsModel,
+	owner: Owner,
+): { table: Prisma.Sql; own: Prisma.Sql } {
+	return isSealedModel(model)
+		? {
+				table: tableSql(sealedSpec(model).table),
+				own: sealedSql(sealedSpec(model), owner),
+			}
+		: {
+				table: tableSql(columnsSpec(model).table),
+				own: columnsLockSql(model, owner),
+			};
+}
+
 /**
  * Locks every row the records come from, on the owner connection, and returns
  * how many each whole-row table holds. The guard trigger makes a writer hold
@@ -223,14 +239,14 @@ export async function lockRecords(
 	const counts = new Map<SealedModel, number>();
 	for (const model of [...SEALED_MODELS, ...SEALED_COLUMNS_MODELS]) {
 		// A row that stays is only kept from changing: other people's rows still
-		// point at it while the commit runs. A row about to go is locked whole.
+		// point at it while the commit runs. A row about to go is locked whole, so
+		// no row can come to name it (a foreign key asks for a key share lock):
+		// requireNamedByNoOther stands on that.
 		const strength = isSealedModel(model) ? "UPDATE" : "NO KEY UPDATE";
-		const own = isSealedModel(model)
-			? sealedSql(sealedSpec(model), owner)
-			: columnsLockSql(model, owner);
+		const { table, own } = accountRows(model, owner);
 		const [row] = await tx.$queryRaw<{ n: number }[]>`
 			SELECT count(*)::int AS n FROM (
-				SELECT 1 FROM ${tableSql(isSealedModel(model) ? sealedSpec(model).table : columnsSpec(model).table)} WHERE ${own} FOR ${Prisma.raw(strength)}
+				SELECT 1 FROM ${table} WHERE ${own} FOR ${Prisma.raw(strength)}
 			) locked`;
 		if (isSealedModel(model)) counts.set(model, row?.n ?? 0);
 	}

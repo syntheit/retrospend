@@ -149,7 +149,12 @@ export function RunSheet({
 				? t("run.stopped")
 				: t(`reason.${end.reason}`);
 		}
-		const why = end.stopped ? t("run.stopped") : t(`reason.${end.reason}`);
+		// The person's own rows are named, and listed instead of this text
+		// (StoppingExpenses): without any, someone else's stop it.
+		const isNamed = end.direction === "on" && end.reason === "rows_invalid";
+		const why = end.stopped
+			? t("run.stopped")
+			: t(isNamed ? "turnOn.named" : `reason.${end.reason}`);
 		return `${why} ${t(`run.${end.protection}`)}`;
 	}
 

@@ -218,7 +218,7 @@ export const PROTECTION_SWITCH_REASONS = [
 	"stale",
 	/** 400: only the settings row came back while the vault holds records, and `nothingToRestore` was not set. */
 	"nothing_staged",
-	/** 400: a row does not fit the inventory, names a row that is not the person's, or cannot be stored as sent. */
+	/** 400: a row does not fit the inventory, names a row that is not the person's, or cannot be stored as sent. With no `rows` at a turn-on: another person's row names one of theirs. */
 	"rows_invalid",
 	/** 400: the receipt names another vault head than the commit. */
 	"receipt_mismatch",

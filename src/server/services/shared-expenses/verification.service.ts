@@ -10,6 +10,7 @@ import { autoAcceptSplits } from "./split-sweep";
 import { type ParticipantRef, SHARE_ORDER } from "./types";
 import { serializeDecimal } from "./serialize";
 import { withShownCategoryOn } from "~/server/services/category/category-shown";
+import { guestNameOf } from "~/server/services/deleted-sentinels";
 
 type AppDb = PrismaClient;
 
@@ -432,12 +433,11 @@ export class VerificationService {
 		for (const s of shadows) {
 			nameMap.set(`shadow:${s.id}`, { name: s.name, avatarUrl: null });
 		}
-		for (const g of guests) {
-			nameMap.set(`guest:${g.id}`, {
-				name: g.name ?? "Guest",
+		for (const id of guestIds)
+			nameMap.set(`guest:${id}`, {
+				name: guestNameOf(guests.find((g) => g.id === id)),
 				avatarUrl: null,
 			});
-		}
 
 		// Group by participant
 		const grouped = new Map<

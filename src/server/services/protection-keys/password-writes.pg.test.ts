@@ -304,6 +304,37 @@ describe("changeOwnPassword", () => {
 		).toBe(true);
 	});
 
+	it("refuses a reset link asked for before the change", async () => {
+		const a = await passwordUser();
+		const token = await resetToken(a.id);
+		await change(a);
+		const changed = await storedHash(a.id);
+		await expect(
+			publicCaller().resetPassword({
+				token,
+				newPassword: madeCredential().text,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(await storedHash(a.id)).toBe(changed);
+	});
+
+	it("keeps the reset links when another write wins the race", async () => {
+		const a = await passwordUser();
+		await resetToken(a.id);
+		const meanwhile = await oldCredential("Set meanwhile 7");
+		const other = await holdCredentialLock(a.id, async (tx) => {
+			await tx.account.updateMany({
+				where: { userId: a.id, providerId: "credential" },
+				data: { password: meanwhile },
+			});
+		});
+		const { blocked, outcome } = await blockedBehindLock(change(a));
+		expect(blocked).toBe(true);
+		await other.commit();
+		expect(await outcome).toMatchObject({ error: { code: "CONFLICT" } });
+		expect(await tokenRows(a.id)).toBe(1);
+	});
+
 	it("refuses an account with keys with protected_password, not 'incorrect', and changes nothing", async () => {
 		const a = await passwordUser();
 		await giveKeys(a.id);
@@ -1111,6 +1142,26 @@ describe("better-auth session routes", () => {
 		);
 		expect(await deviceCodeRows(a.id)).toBe(1);
 		expect(code).toBeTruthy();
+	});
+});
+
+describe("the sign-in limit", () => {
+	it("is one allowance for every address of an IPv6 /64", async () => {
+		const signIn = (host: number) =>
+			auth.handler(
+				new Request("http://localhost:3101/api/auth/sign-in/email", {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						origin: "http://localhost:3101",
+						"x-forwarded-for": `2001:db8:77:1::${host.toString(16)}`,
+					},
+					body: JSON.stringify({}),
+				}),
+			);
+		for (let host = 1; host <= 10; host++)
+			expect((await signIn(host)).status).not.toBe(429);
+		expect((await signIn(11)).status).toBe(429);
 	});
 });
 

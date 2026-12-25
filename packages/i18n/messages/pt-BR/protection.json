@@ -160,7 +160,8 @@
 		"key": "Sem sua senha, a chave de recuperação é o único caminho de volta.",
 		"confirm": "Ativar",
 		"running": "Protegendo seus dados",
-		"done": "A proteção avançada está ativada"
+		"done": "A proteção avançada está ativada",
+		"named": "Um registro de outra pessoa usa uma das suas categorias, contas ou envelopes."
 	},
 	"turnOff": {
 		"title": "Desativar a proteção avançada",

@@ -65,14 +65,14 @@ export function EntryDetail({
 	if (state.status === "missing")
 		return (
 			<>
-				<PartialNote />
+				{titled ? <PartialNote /> : null}
 				<EmptyState title={t("gone")} />
 			</>
 		);
 	if (state.status === "error") {
 		return (
 			<>
-				<PartialNote />
+				{titled ? <PartialNote /> : null}
 				<EmptyState
 					actionLabel={tc("retry")}
 					detail={t("loadErrorDetail")}
@@ -168,7 +168,8 @@ export function EntryView({
 				</Text>
 			) : null}
 			<StaleNote since={staleSince ?? detail.staleSince} />
-			<PartialNote />
+			{/* A shared expense is read from the server; in a pane the list says it. */}
+			{titled && item.source !== "shared" ? <PartialNote /> : null}
 			{actions.sheets}
 		</View>
 	);

@@ -38,6 +38,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header CF-Connecting-IP "";
 
         # WebSocket support (required for some features)
         proxy_http_version 1.1;
@@ -55,6 +56,7 @@ const CADDY_CONFIG = `your-domain.com {
         header_up X-Real-IP {remote_host}
         header_up X-Forwarded-For {remote_host}
         header_up X-Forwarded-Proto {scheme}
+        header_up -CF-Connecting-IP
     }
 
     # Optional: increase body size limit for file imports
@@ -120,7 +122,9 @@ sudo certbot --nginx -d your-domain.com`}
 				lang="bash"
 			/>
 			<p className="my-3 text-muted-foreground text-sm">
-				Then create a site config:
+				Both examples here remove the CF-Connecting-IP header, so nobody can
+				fake their address to get around rate limits; keep it only if Cloudflare
+				is in front. Then create a site config:
 			</p>
 			<CodeBlock
 				code={NGINX_CONFIG}

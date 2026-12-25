@@ -352,6 +352,43 @@ it.each([
 	},
 );
 
+describe("a turn-on or turn-off that ends for rows", () => {
+	const OTHERS =
+		"Someone else's entry uses one of your categories, accounts or envelopes.";
+	const OWN = "The server can't store one of your entries as it is.";
+	const reason = "rows_invalid";
+
+	it("says that someone else's entry stops it when a turn-on names no rows, with Close", async () => {
+		turnOn.mockResolvedValue({ ok: false, reason });
+		const tree = await open("on");
+		await turnOnWith(tree);
+		expect(words(tree)).toContain(`${OTHERS} Protection is off.`);
+		expect(words(tree)).not.toContain(OWN);
+		expect(button(tree, "Close")).toBeDefined();
+		expect(button(tree, "Try again")).toBeUndefined();
+	});
+
+	it("keeps its words when a turn-on names the person's own rows", async () => {
+		const rows = [{ table: "Budget", id: "b" }];
+		turnOn.mockResolvedValue({ ok: false, reason, rows });
+		const tree = await open("on");
+		await turnOnWith(tree);
+		expect(words(tree)).toContain(OWN);
+		expect(words(tree)).not.toContain(OTHERS);
+	});
+
+	it("keeps its words when turning off", async () => {
+		says("ON");
+		turnOff.mockResolvedValue({ ok: false, reason });
+		const tree = await open("off");
+		type(tree, "Password", "right horse");
+		await press(tree, "Turn off");
+		await flush();
+		expect(words(tree)).toContain(`${OWN} Protection is on.`);
+		expect(words(tree)).not.toContain(OTHERS);
+	});
+});
+
 describe("turning off", () => {
 	it("starts only after the password opens the keys, and ends in a toast with no Undo", async () => {
 		turnOff.mockResolvedValue({ ok: true });

@@ -143,7 +143,7 @@ export async function startBudget(userId: string, input: SetupInput) {
 export const undoWith = (
 	userId: string,
 	token: Awaited<ReturnType<typeof startBudget>>["token"],
-) => forUser(userId).apply(undoSetupEnvelopeBook, { token });
+) => forUser(userId).apply(undoSetupEnvelopeBook, { token, timeZone: null });
 
 /** Rows of a book per table, counted by the tables themselves. */
 export async function counts(bookId: string) {

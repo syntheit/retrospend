@@ -7,7 +7,7 @@
  * Dining 200.00 planned from 1,000.00, so 300.00 is left to plan.
  */
 import { contract } from "@retrospend/api-contract";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	seedUser,
 	setupInput,
@@ -158,5 +158,56 @@ describe("/api/v1/budget undo of a first set-up", () => {
 		expect(await books(userId)).toBe(1);
 		// 100,000 from 1,000.00 less 70,000 planned: nothing carried over.
 		expect((await month())?.toAssign.amount.minor).toBe(30_000);
+	});
+});
+
+describe("/api/v1/budget undo while old limits wait in the device's month", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("asks in the request's zone, not the stored one", async () => {
+		// 00:30 on 1 January in Madrid is 20:30 on 31 December in Buenos Aires.
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-12-31T23:30:00Z"));
+		const s = await seedUser();
+		await adminDb.user.update({
+			where: { id: s.user.id },
+			data: { timeZone: "America/Argentina/Buenos_Aires" },
+		});
+		const home = await asMobile(s.user.id);
+		const madrid = { ...home, "x-timezone": "Europe/Madrid" };
+		const post = (path: string, body: unknown, headers: typeof home) =>
+			call(path, {
+				method: "POST",
+				headers,
+				body: toV1(body),
+				idempotent: true,
+			});
+		const books = () =>
+			adminDb.budgetBook.count({ where: { createdById: s.user.id } });
+		const started = await expectBody<Write>(
+			await post("/budget/setup", { ...setupInput(s), style: "FLEX" }, madrid),
+			c.setup,
+			201,
+		);
+		const token = started.undo as string;
+		await adminDb.budget.create({
+			data: {
+				userId: s.user.id,
+				categoryId: s.dining,
+				amount: "10",
+				currency: "USD",
+				type: "FIXED",
+				period: new Date(2027, 0, 1),
+			},
+		});
+		for (const path of ["/budget/undo/preview", "/budget/undo"])
+			await expectProblem(await post(path, { token }, madrid), 409, "conflict");
+		expect(await books()).toBe(1);
+
+		// Still December where the account lives: there no limits wait.
+		await expectBody(await post("/budget/undo", { token }, home), c.undo);
+		expect(await books()).toBe(0);
 	});
 });

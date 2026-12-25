@@ -1,5 +1,6 @@
 "use client";
 
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -20,7 +21,7 @@ import { type ReadNotice, ReadView, type Tx } from "./read-view";
 
 type View = "read" | "ask" | "respond" | "correct" | "edit";
 
-const first = (name: string | undefined) => name?.split(" ")[0] ?? "";
+const first = (name: string | undefined) => shortPersonName(name ?? "");
 
 /**
  * A shared expense from a row: you edit what you may edit (the sheet), and

@@ -13,7 +13,7 @@ import { db as globalDb } from "~/server/db";
 import { renderNoticeEmail } from "~/server/services/notice-email";
 import { buildNoticeText } from "~/server/services/notification-text";
 import { validateLinkOrThrow } from "~/server/lib/magic-link";
-import { InMemoryRateLimiter, getClientIp } from "~/server/lib/rate-limiter";
+import { clientBucket, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
 import { hashToken } from "~/server/lib/tokens";
 import { sendEmail } from "~/server/mailer";
 import { contactHashFor, contactLookup, matchesContact } from "~/server/services/keys/contact-hash";
@@ -48,7 +48,7 @@ export const guestRouter = createTRPCRouter({
 	validateLink: publicProcedure
 		.input(z.object({ linkId: z.string().min(1) }))
 		.query(async ({ ctx, input }) => {
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`guestValidate_${clientIp}`, 20, 60_000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
@@ -114,7 +114,7 @@ export const guestRouter = createTRPCRouter({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`guestRegister_${clientIp}`, 5, 60_000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
@@ -275,7 +275,7 @@ export const guestRouter = createTRPCRouter({
 	resume: publicProcedure
 		.input(z.object({ token: z.string().min(1).max(255) }))
 		.mutation(async ({ ctx, input }) => {
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`guestResume_${clientIp}`, 10, 60_000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
@@ -365,7 +365,7 @@ export const guestRouter = createTRPCRouter({
 		.input(z.object({ linkId: z.string().min(1) }))
 		.mutation(async ({ ctx, input }) => {
 			const userId = ctx.session.user.id;
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`guestJoinAccount_${clientIp}`, 10, 60_000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
