@@ -17,7 +17,15 @@ import {
 	type Times,
 	timesAfter,
 } from "./edits";
-import { areThere, isAnyThere, isKeep, type KeepInput, keepRows } from "./keep";
+import {
+	areThere,
+	isAnyThere,
+	isKeep,
+	isUndoKeep,
+	keepInputOf,
+	keepRows,
+	turnedAround,
+} from "./keep";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -241,8 +249,10 @@ export function createRunner(
 		const input = withNewestToken(fit.input, undoes, pass);
 		const db = rows.db();
 		const tx = rows.begin();
-		const { outcome, clashes } = isKeep(action.route)
-			? await keepRows(db, input as KeepInput, action.at, async (row) => {
+		const isOwn = isKeep(action.route) || isUndoKeep(action.route);
+		const kept = keepInputOf(action.route, input);
+		const { outcome: done, clashes } = isOwn
+			? await keepRows(db, kept, action.at, async (row) => {
 					const { checkMove } = host.handlers;
 					const call = { row, at: action.at, userId: userId(), timeZone: zone };
 					return checkMove?.(db, call) ?? refuse("cannot_keep", 409);
@@ -251,7 +261,11 @@ export function createRunner(
 					outcome: await handle({ ...action, input }, zone, action.key),
 					clashes: fit.clashes,
 				};
-		const changes = outcome.ok ? db.changesSince(tx) : [];
+		const changes = done.ok ? db.changesSince(tx) : [];
+		const outcome: Outcome =
+			done.ok && isKeep(action.route)
+				? { ok: true, value: { undo: undoOf(changes) } }
+				: done;
 		tx.commit();
 		if (!outcome.ok && told && (await isTakenBack(entry))) return stopped(told);
 		const {
@@ -267,6 +281,9 @@ export function createRunner(
 			times,
 		};
 	}
+
+	const undoOf = (changes: readonly RowChange[]) =>
+		JSON.stringify(turnedAround(changes, idOf));
 
 	/** Runs a step again, on a new database, when a stored action broke off: it is refused the next time. */
 	async function startingOver<T>(work: () => Promise<T>): Promise<T> {

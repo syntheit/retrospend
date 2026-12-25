@@ -4,6 +4,7 @@
 // row that is there already is left alone, so keeping the same choice on two
 // phones books it once.
 import {
+	isRecordModel,
 	recordSpec,
 	SEALED_MODELS,
 } from "@retrospend/api-contract/protection-inventory";
@@ -36,7 +37,15 @@ import {
 } from "./aside";
 import { follows } from "./derived";
 import { aloneColumns } from "./edits";
-import type { Clash, DeviceDb, FullRow, Outcome, SetAsideRow } from "./types";
+import { rowIdOf } from "./records";
+import type {
+	Clash,
+	DeviceDb,
+	FullRow,
+	Outcome,
+	RowChange,
+	SetAsideRow,
+} from "./types";
 
 type Row = FullRow["row"];
 type Table = SetAsideRow["table"];
@@ -47,7 +56,47 @@ type Client = Record<string, Record<string, (args: Args) => Promise<unknown>>>;
 export const KEEP_ROUTE: readonly string[] = ["sync", "keep"];
 export const isKeep = (route: readonly string[]) =>
 	route.join(".") === KEEP_ROUTE.join(".");
+/** Takes a kept choice out again. Its token is the choice turned around, so it runs like one. */
+export const UNDO_KEEP_ROUTE: readonly string[] = ["sync", "undo"];
+export const isUndoKeep = (route: readonly string[]) =>
+	route.join(".") === UNDO_KEEP_ROUTE.join(".");
 export type KeepInput = Pick<Aside, "rows" | "parents">;
+
+/** What a run changed, as the choice that puts it back. What only follows from other rows does so again. */
+export function turnedAround(
+	changes: readonly RowChange[],
+	idOf: (change: RowChange) => string,
+): KeepInput {
+	const rows = changes.flatMap((change): SetAsideRow[] => {
+		const { before, after } = change;
+		if (!isRecordModel(change.table)) return [];
+		const { table } = change;
+		const row = (before ?? after) as WireRow;
+		const base = { record: idOf(change), table, rowId: rowIdOf(table, row) };
+		const more = { ...base, mine: before, was: after, madeAt: [] };
+		if (!before) return [{ ...more, change: "removed" }];
+		if (!after) return [{ ...more, change: "added" }];
+		const columns = columnsApart(table, before, after);
+		return columns.length > 0 ? [{ ...more, change: "edited", columns }] : [];
+	});
+	return { rows, parents: [] };
+}
+
+/** The choice a token stands for; no rows for a token that is none. */
+export function keepInputOf(
+	route: readonly string[],
+	input: unknown,
+): KeepInput {
+	if (!isUndoKeep(route)) return input as KeepInput;
+	try {
+		const { token } = input as { token: string };
+		const { rows, parents } = JSON.parse(token) as KeepInput;
+		if (Array.isArray(rows) && Array.isArray(parents)) return { rows, parents };
+	} catch {
+		// Refused below.
+	}
+	return { rows: [], parents: [] };
+}
 
 /** Movements that may take no more than the envelope they leave holds. */
 const TAKES: readonly string[] = ["MOVE", "COVER", "UNASSIGN"];
@@ -145,6 +194,7 @@ export async function keepRows(
 	const having = (change: SetAsideRow["change"]) =>
 		sorted.filter((r) => r.change === change && !recorded.includes(r));
 	try {
+		if (rows.length === 0) throw new CannotKeep("undo_not_valid");
 		// Money moved in with no income behind it counted units on the account
 		// itself, and its row does not say how many.
 		const isBlind = ({ table, mine, was }: SetAsideRow) => {

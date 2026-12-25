@@ -11,7 +11,7 @@
 // second look at the whole vault, the server is holding something back, and the
 // person is told.
 
-import { isBack } from "./aside";
+import { type Aside, isBack } from "./aside";
 import type { Core } from "./core";
 import { Locked } from "./core";
 import { learned } from "./counts";
@@ -130,8 +130,15 @@ export function createSync(core: Core) {
 			await listRefused();
 			core.changed();
 		}
+		// One listed again by an undo (store.ts) has its rows until that is sent,
+		// and is stored before it.
+		const isUndoing = ({ id, undone }: Aside) =>
+			undone && !log.entries.get(id)?.sentAt;
 		for (const aside of log.asides())
-			if (isBack(aside, (record) => held.records.get(record)?.p))
+			if (
+				!isUndoing(aside) &&
+				isBack(aside, (record) => held.records.get(record)?.p)
+			)
 				await log.dropAside(aside.id);
 		return fresh.filter(([record, now]) => wrote[record]?.version !== now?.v)
 			.length;

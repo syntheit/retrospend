@@ -458,6 +458,23 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 };
 
 export const fakeHandlers: Handlers = {
+	/** Every balance the write moves, before and after. */
+	async preview({ client }, { write }) {
+		const balances = async () =>
+			new Map(
+				(await (client as PrismaClient).assetAccount.findMany()).map((a) => [
+					a.id,
+					a.balance.toFixed(),
+				]),
+			);
+		const before = await balances();
+		const done = await write();
+		if (!done.ok) return done;
+		const moved = [...(await balances())].flatMap(([id, now]) =>
+			before.get(id) === now ? [] : [[id, [before.get(id), now]]],
+		);
+		return { ok: true, value: { balances: Object.fromEntries(moved) } };
+	},
 	async checkMove({ client }, { row }) {
 		const held = await heldIn(client as PrismaClient, text(row.fromEnvelopeId));
 		return held < Number(row.amount)

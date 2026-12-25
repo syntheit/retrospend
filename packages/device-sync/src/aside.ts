@@ -35,6 +35,8 @@ export interface Aside {
 	id: string;
 	/** When the loss was found. */
 	at: string;
+	/** Kept once, and listed again by the undo of that, whose key is its id. */
+	undone?: true;
 	rows: SetAsideRow[];
 	/** Copies of the rows these name, for one that is gone when they are kept. An account's is as it was before its legs. */
 	parents: FullRow[];
@@ -277,7 +279,7 @@ export const usdText = (row: LegSnapshot) => ({
 
 /** Whether the server's rows have all of the choice by now: another phone kept it, or did the same. */
 export function isBack(
-	{ rows, at }: Aside,
+	{ rows, at, undone }: Aside,
 	held: (record: string) => Payload | null | undefined,
 ): boolean {
 	return rows.every(({ record, table, rowId, change, mine, columns }) => {
@@ -285,8 +287,9 @@ export function isBack(
 		const now = held(record) ?? null;
 		const row = rowOf(now) ?? clearedLink(table, rowId);
 		if (change === "removed") return !row;
-		// Back, and deleted by somebody who saw it.
-		if (!row) return change === "added" && (timesOf(now)?.[ROW] ?? "") > at;
+		// Back, and deleted by somebody who saw it: not by the undo that lists it.
+		if (!row)
+			return change === "added" && !undone && (timesOf(now)?.[ROW] ?? "") > at;
 		return (
 			change === "added" ||
 			(columns ?? []).every((c) => sameValue(row[c], mine?.[c]))

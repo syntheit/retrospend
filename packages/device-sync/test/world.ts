@@ -153,6 +153,8 @@ export async function newWorld(
 			/** The disk refuses every action. */
 			fullDisk?: boolean;
 			locked?: boolean;
+			/** A host that cannot preview what this package writes itself; read when the app starts. */
+			noPreview?: boolean;
 			/** Every handler refuses, as after a change this phone cannot see the reason of. */
 			refuse?: boolean;
 			rows?: Partial<Host["rows"]>;
@@ -219,6 +221,7 @@ export async function newWorld(
 							? { ok: false, error: { code: "moody", status: 409 } }
 							: (faults.run ?? fakeHandlers.run)(db, one),
 					checkMove: fakeHandlers.checkMove,
+					preview: faults.noPreview ? undefined : fakeHandlers.preview,
 				},
 				warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 				vault: {

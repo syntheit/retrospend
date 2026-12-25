@@ -45,6 +45,21 @@ export interface Handlers {
 		},
 	): Promise<Outcome>;
 	/**
+	 * The preview of a write this package runs itself (a kept choice): the figures
+	 * before and after `write`, as the preview twin of a money route answers them.
+	 * It calls `write` once and answers its refusal as it is. Whatever it leaves
+	 * in the database is rolled back.
+	 */
+	preview?(
+		db: DeviceDb,
+		call: {
+			write: () => Promise<Outcome>;
+			at: string;
+			userId: string;
+			timeZone: string;
+		},
+	): Promise<Outcome>;
+	/**
 	 * Whether a budget movement that is kept after a restore may go in now: the
 	 * check of the move itself, over the rows as they are before it. A refusal
 	 * (`not_enough_left`) leaves the choice listed. Without it such a movement is
@@ -164,10 +179,14 @@ export interface ProtectedStore {
 	report(action: Action, error: Refusal): Promise<void>;
 	/**
 	 * Run a refused action again, keep what was set aside, or read a record
-	 * again. A record the server went back on is kept: this phone's change of it
+	 * again. Of a kept choice the value is `{undo}`, a token: written with the
+	 * route ["sync", "undo"] as `{token}`, it takes the rows out again and lists
+	 * the choice as before. A record the server went back on is kept: this phone's change of it
 	 * is made again on the server's copy. A refusal leaves the issue.
 	 */
 	retry(id: string): Promise<Outcome>;
+	/** What `retry` of a set-aside choice would do, or why it cannot: a dry run of the same write (Handlers.preview). */
+	preview(id: string): Promise<Outcome>;
 	/** Drop a refused action or what was set aside. A record: what its `discarding` says, at the next sync; one that is `refused` rejects. */
 	discard(id: string): Promise<void>;
 	/** What the router must still know after a restart. Durable before `set` and `delete` answer. */

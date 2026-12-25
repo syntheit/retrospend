@@ -269,6 +269,8 @@ export async function openActionLog(
 				asides.delete(keptBy(key) ?? "");
 			} else {
 				entries.delete(key);
+				// An undo of a kept choice that was refused: its rows stay.
+				asides.delete(key);
 				answers.set(key, answerOf(entry, issue));
 			}
 		}
@@ -365,11 +367,13 @@ export async function openActionLog(
 		/** The server has the batch. Safe to run again: the batch goes last. Answers how many actions it sent. */
 		async settle(batch: Batch, at: number): Promise<number> {
 			const before = new Map(entries);
+			const listed = new Set(asides.keys());
 			const sent = apply(batch, at);
 			for (const { key, issue, outcome: isSent } of batch.settles) {
 				const entry = before.get(key);
 				const kept = isSent && keptBy(key);
 				if (kept) await store.delete("aside", kept);
+				if (!isSent && listed.has(key)) await store.delete("aside", key);
 				if (!entry) continue;
 				if (issue) await store.put("issue", key, issue);
 				const { n } = entry;
