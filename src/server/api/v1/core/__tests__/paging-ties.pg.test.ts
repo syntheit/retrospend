@@ -164,7 +164,7 @@ describe("a page edge between rows of one time", () => {
 		// An entry that is gone, or another project's, says no time: by id alone, as before.
 		const other = await adminDb.auditLogEntry.create({
 			data: {
-				id: `m9-${randomUUID()}`,
+				id: `m3-z${randomUUID()}`,
 				timestamp: new Date(0),
 				actorType: "user",
 				actorId: admin.user.id,
@@ -174,8 +174,8 @@ describe("a page edge between rows of one time", () => {
 				projectId: await seedProject(admin, []),
 			},
 		});
-		for (const gone of [`m9-${randomUUID()}`, other.id])
-			expect((await page(gone)).ids).toEqual(all.slice(0, 2));
+		for (const gone of [`m3-z${randomUUID()}`, other.id])
+			expect((await page(gone)).ids).toEqual([later, all[4]]);
 	});
 
 	it("gives an admin each message, account and invite code once", async () => {
