@@ -16,22 +16,15 @@ vi.mock("@retrospend/device-sync", () => ({
 		return onUpload();
 	},
 }));
+// Nothing to compare: what the reads answer has tests of its own.
+vi.mock("./reads", () => ({ personalReads: () => [] }));
 
 const LOST = new TypeError("Network request failed");
-/** What was sealed, and answers every read as the server does. */
-const COPY = {
-	head: { id: "h", version: 1 },
-	digest: "d",
-	store: { read: async () => ({ ok: false, error: { code: "none" } }) },
-};
+const COPY = { head: { id: "h", version: 1 }, digest: "d", store: {} };
 let made = 0;
 let commit: () => Promise<unknown>;
 const run = () => {
-	const refuse = async () => {
-		throw Object.assign(new Error("none"), { status: 404, code: "none" });
-	};
-	const group = new Proxy({}, { get: () => refuse });
-	const known: Record<string, unknown> = {
+	const api = {
 		platform: { me: async () => ({ protection: "OFF" }) },
 		protection: {
 			exportRows: async () => ({ rows: [], nextCursor: null }),
@@ -39,7 +32,7 @@ const run = () => {
 		},
 	};
 	return turnOn({
-		api: new Proxy({}, { get: (_, name) => known[String(name)] ?? group }),
+		api,
 		timed: {
 			short: (call: (o: object) => unknown) => call({}),
 			long: (call: (o: object) => unknown) => call({}),
