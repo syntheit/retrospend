@@ -304,6 +304,20 @@ describe("changeOwnPassword", () => {
 		).toBe(true);
 	});
 
+	it("refuses a reset link asked for before the change", async () => {
+		const a = await passwordUser();
+		const token = await resetToken(a.id);
+		await change(a);
+		const changed = await storedHash(a.id);
+		await expect(
+			publicCaller().resetPassword({
+				token,
+				newPassword: madeCredential().text,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(await storedHash(a.id)).toBe(changed);
+	});
+
 	it("refuses an account with keys with protected_password, not 'incorrect', and changes nothing", async () => {
 		const a = await passwordUser();
 		await giveKeys(a.id);
