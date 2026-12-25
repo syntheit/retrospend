@@ -161,4 +161,124 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		expect(await titles(a)).toEqual(["Lunch"]);
 		expect(await remaining(w, a)).toMatchObject({ lost: 0, older: 1 });
 	});
+
+	// ── The head record is gone ─────────────────────────────────────────────
+
+	/** Nothing of the head is left on the server; `more`: nor of these records. */
+	async function loseHead(w: World, ...more: string[]) {
+		const gone = [headId(p, w.keys), ...more];
+		await w.restore((await w.pulled()).filter((r) => !gone.includes(r.id)));
+	}
+	const settled = async (...phones: Phone[]) => {
+		for (let n = 0; n < 4; n++) for (const phone of phones) await phone.sync();
+	};
+
+	it("a phone with a copy makes it again in the same period: every phone goes on, and the ordinary receipt holds", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, a, "Taxi");
+		await a.sync();
+		await b.sync();
+		const before = await a.store.period.known();
+		const rows = await a.rows();
+		await loseHead(w);
+		await buy(w, b, "Tea");
+		await settled(a, b);
+		for (const phone of [a, b, await w.fresh()]) {
+			expect(await phone.sync()).toMatchObject({ status: "ok", issues: 0 });
+			expect(await titles(phone)).toEqual(["Lunch", "Taxi", "Tea"]);
+			expect((await phone.store.period.known())?.secret).toBe(before?.secret);
+			expect(await phone.store.period.owed()).toEqual([]);
+			expect(await phone.store.period.receiptFor()).not.toBeNull();
+		}
+		expect(Object.keys(await a.rows())).toEqual(
+			expect.arrayContaining(Object.keys(rows)),
+		);
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		expect(await b.store.period.read([receipt])).toBe("whole");
+	});
+
+	it("one whose copy went with its cache makes it too, and that head never says that nothing was lost", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await buy(w, a, "Taxi");
+		await a.sync();
+		const { secret } = (await a.store.period.known()) ?? {};
+		// A record went with the head, and nobody can tell.
+		await loseHead(w, lunchIn(w));
+		await a.wipeCache();
+		await settled(a);
+		expect(await a.sync()).toMatchObject({ status: "ok" });
+		expect(await titles(a)).toEqual(["Taxi"]);
+		const late = await w.fresh();
+		expect(await late.sync()).toMatchObject({ status: "ok" });
+		for (const phone of [a, late]) {
+			expect((await phone.store.period.known())?.secret).toBe(secret);
+			expect(await phone.store.period.owed()).toEqual([headId(p, w.keys)]);
+			expect(await phone.store.period.receiptFor()).toBeNull();
+			expect((await without(phone)).head).toBeGreaterThan(0);
+		}
+	});
+
+	it("nor does one made from a copy the vault does not add up to", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await loseHead(w, lunchIn(w));
+		await settled(a);
+		const late = await w.fresh();
+		expect(await late.store.period.owed()).toContain(headId(p, w.keys));
+		expect(await late.store.period.receiptFor()).toBeNull();
+	});
+
+	it("a phone that knows no period makes none, and nobody makes one in a vault that ended", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		let written = 0;
+		const count = async (batch: Parameters<World["vault"]["writes"]>[0]) => {
+			written++;
+			return w.vault.writes(batch);
+		};
+		await loseHead(w);
+		const late = w.phone();
+		late.faults.writes = count;
+		await late.restart();
+		for (let n = 0; n < 3; n++)
+			expect(await late.sync()).toMatchObject({ status: "syncing" });
+		await w.restore([]);
+		a.faults.writes = count;
+		await settled(a);
+		expect(written).toBe(0);
+	});
+
+	it("a head that is only on its way is never written over", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		b.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== head) };
+		};
+		await b.wipeCache();
+		await buy(w, a, "Taxi");
+		await a.sync();
+		const now = (await w.pulled()).find((r) => r.id === head);
+		let tried = 0;
+		b.faults.writes = async (batch) => {
+			tried++;
+			return w.vault.writes(batch);
+		};
+		for (let n = 1; n < 3; n++) {
+			expect(await b.sync()).toMatchObject({ status: "syncing" });
+			// Asked of the server once a sync, which refuses it.
+			expect(tried).toBe(n);
+		}
+		b.faults.writes = undefined;
+		expect((await w.pulled()).find((r) => r.id === head)).toEqual(now);
+		b.faults.changes = undefined;
+		await settled(b, a);
+		for (const phone of [a, b])
+			expect(await phone.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
+		expect(await b.store.period.owed()).toEqual([]);
+	});
 }

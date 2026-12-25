@@ -57,6 +57,8 @@ interface Doubts {
 	restored: boolean;
 	/** What the phone holds is not known to be up to date. */
 	behind: boolean;
+	/** A head was made for a vault that seemed to have none. */
+	madeHead: boolean;
 }
 
 export function createSync(core: Core) {
@@ -253,6 +255,9 @@ export function createSync(core: Core) {
 		if (isLate && again(false)) return "again";
 		const merged = merge(pages, true);
 		if (isLate) {
+			const head =
+				!doubts.madeHead && mend.headAgain(new Map(judging.after(merged)));
+			if (head) return { writes: [head] };
 			// Every look was in vain. A phone that has shown nothing yet shows what
 			// there is; the next sync takes the head when it was only behind.
 			const how = { isEnd: true, wentBack: false };
@@ -326,8 +331,12 @@ export function createSync(core: Core) {
 			// The step before may have outlived the lease: whoever went on from
 			// there may be sending the same actions.
 			await hold(async () => {});
-			await fromVault(() => host.vault.writes({ writes: next.writes }));
-			doubts.answered = next.id;
+			const { id, writes } = next;
+			doubts.madeHead ||= id === undefined;
+			await fromVault(() => host.vault.writes({ writes }));
+			if (id !== undefined) doubts.answered = id;
+			// The server had none, so what this phone remembers of one counts for nothing.
+			else await hold(naming.forgetMark);
 			return true;
 		});
 	}
@@ -351,6 +360,7 @@ export function createSync(core: Core) {
 			raise,
 			restored: false,
 			behind: false,
+			madeHead: false,
 		};
 		let rates = await askRates();
 		await exchange(doubts, count);
