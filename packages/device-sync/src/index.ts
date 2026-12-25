@@ -7,6 +7,9 @@ export * from "./types";
 export {
 	type Confirmed,
 	confirmedIn,
+	digestOf,
+	type Remaining,
+	remainingIn,
 	UploadError,
 	type Uploaded,
 	uploadAll,

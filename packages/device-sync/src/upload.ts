@@ -10,9 +10,10 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { createChecksum } from "./checksum";
-import { type Held, openHeld, sameContent } from "./held";
+import { type Held, isUnread, openHeld, sameContent } from "./held";
 import { onlyRead } from "./lease";
 import { memoryStore } from "./memory";
+import { gapIn } from "./mended";
 import {
 	fromVault,
 	MAX_TRIES,
@@ -25,6 +26,7 @@ import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { pullPages } from "./pull";
 import {
 	headId,
+	isGivenUp,
 	openWire,
 	type Payload,
 	placeOf,
@@ -59,25 +61,72 @@ export interface Uploaded extends Confirmed {
 	store: ProtectedStore;
 }
 
+/** The digest the server checks a set of rows by. */
+export const digestOf = (
+	p: Host["crypto"],
+	rows: readonly WireRecord[],
+): string =>
+	rowsDigest(
+		p,
+		rows.map((r) => rowPrint(p, recordKey(r), r.row)),
+	);
+
+async function heldIn(
+	{ crypto: p, keys }: Pick<Host, "crypto" | "keys">,
+	cache: CacheStore,
+) {
+	const now = keys();
+	if (!now) throw locked();
+	return { p, id: headId(p, now), held: await openHeld(onlyRead(cache)) };
+}
+
 /** Everything confirmed in a store's cache; pending actions are not in it. */
 export async function confirmedIn(
 	host: Pick<Host, "crypto" | "keys">,
 	cache: CacheStore,
 ): Promise<Confirmed> {
-	const keys = host.keys();
-	if (!keys) throw locked();
-	const p = host.crypto;
-	const id = headId(p, keys);
-	const { records } = await openHeld(onlyRead(cache));
-	const payloads = [...records.values()].flatMap((h) => (h.p ? [h.p] : []));
+	const { p, id, held } = await heldIn(host, cache);
+	const payloads = [...held.records.values()].flatMap((h) =>
+		h.p ? [h.p] : [],
+	);
 	const rows = payloads.filter((x) => x.row) as unknown as WireRecord[];
 	return {
 		rows,
-		digest: rowsDigest(
-			p,
-			rows.map((r) => rowPrint(p, recordKey(r), r.row)),
-		),
-		head: { id, version: records.get(id)?.v ?? 0 },
+		digest: digestOf(p, rows),
+		head: { id, version: held.records.get(id)?.v ?? 0 },
+	};
+}
+
+/** What this phone can still open of a vault that lost records. More may be lost than it can count: `isPartial` says so. */
+export interface Remaining {
+	rows: WireRecord[];
+	/** The head as the server has it, also when nobody can open it. */
+	head: Confirmed["head"];
+	/** Records whose row nobody here can open, or that were given up. */
+	lost: number;
+	/** Rows among `rows` from an older copy, which lack what was changed since. */
+	older: number;
+}
+export async function remainingIn(
+	host: Pick<Host, "crypto" | "keys">,
+	cache: CacheStore,
+): Promise<Remaining> {
+	const { id, held } = await heldIn(host, cache);
+	const rows: WireRecord[] = [];
+	let [lost, older] = [0, 0];
+	// Each record is a row, a deletion or lost.
+	for (const [record, one] of held.records) {
+		if (record === id) continue;
+		if (one.p?.row) {
+			rows.push(one.p as unknown as WireRecord);
+			if (gapIn(one.p) || isUnread(one)) older++;
+		} else if (!one.p || isGivenUp(one.p)) lost++;
+	}
+	return {
+		rows,
+		head: { id, version: held.records.get(id)?.s ?? 0 },
+		lost,
+		older,
 	};
 }
 

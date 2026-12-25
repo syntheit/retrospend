@@ -29,7 +29,13 @@ import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
 import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
-import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
+import type {
+	Accepted,
+	Issue,
+	Receipt,
+	RecordProblem,
+	SyncResult,
+} from "./types";
 
 /** Pulls made again, with a wait, before the feed is taken as it is. */
 const MAX_DOUBTS = 4;
@@ -432,12 +438,6 @@ export function createSync(core: Core) {
 		}
 	}
 
-	const readReceipts = (receipts: readonly Receipt[]) =>
-		core.step(async () => {
-			await core.upToDate();
-			return period.read(receipts);
-		});
-
 	let syncing: Promise<SyncResult> | null = null;
 	let next: Promise<SyncResult> | null = null;
 	const start = (raise?: Raise) => {
@@ -517,14 +517,29 @@ export function createSync(core: Core) {
 					await core.upToDate();
 					return period.owed();
 				}),
-			read: readReceipts,
-			fits: async (receipts: readonly Receipt[]) =>
-				(await readReceipts(receipts)) === "whole",
-			async startOver(receipts: readonly Receipt[]): Promise<boolean> {
+			receiptWithout: () =>
+				core.step(async () => {
+					await core.upToDate();
+					return period.receiptWithout();
+				}),
+			read: (receipts: readonly Receipt[]) =>
+				core.step(async () => {
+					await core.upToDate();
+					return period.read(receipts);
+				}),
+			fits: (receipts: readonly Receipt[], how?: Accepted) =>
+				core.step(async () => {
+					await core.upToDate();
+					return period.isEnded(receipts, how);
+				}),
+			async startOver(
+				receipts: readonly Receipt[],
+				how?: Accepted,
+			): Promise<boolean> {
 				let isDone = false;
 				await between(async () => {
 					// Checked where the rows are dropped, whatever the host asked before.
-					isDone = period.read(receipts) === "whole";
+					isDone = period.isEnded(receipts, how);
 					if (isDone) await period.leave();
 				});
 				return isDone;

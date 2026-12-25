@@ -23,7 +23,7 @@ import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import type { Payload } from "./records";
 import { openStored } from "./stored-keys";
-import type { DurableStore, Host, Receipt } from "./types";
+import type { Accepted, DurableStore, Host, Receipt } from "./types";
 import type { Confirmed } from "./upload";
 
 export const newPeriod = (p: Pick<Primitives, "randomBytes">): string =>
@@ -103,6 +103,23 @@ export function createPeriod(core: Core) {
 			return held.feed().unsure ? "incomplete" : "whole";
 		return said.includes("incomplete") ? "incomplete" : null;
 	}
+	/** Whether they are proof enough that the period ended: the one place that says which are. */
+	function isEnded(receipts: readonly Receipt[], how?: Accepted): boolean {
+		const said = read(receipts);
+		return said === "whole" || (said === "incomplete" && !!how?.without);
+	}
+	/** Made under the period's secret, over the uploads this phone knows. */
+	function receiptOf(
+		secret: Uint8Array,
+		userId: string,
+		head: number,
+		purpose?: ReceiptPurpose,
+	): Receipt {
+		const { knows: known = {} } = held.feed();
+		const knows = sealKnownUploads(p, secret, userId, known);
+		const tag = receiptTag(p, secret, userId, { head, knows }, purpose);
+		return { head, knows, tag };
+	}
 
 	const owed = () =>
 		[...held.records].flatMap(([id, { p }]) => (gapIn(p) ? [id] : []));
@@ -123,19 +140,25 @@ export function createPeriod(core: Core) {
 	return {
 		known,
 		read,
+		isEnded,
 		owed,
 		receiptFor(given?: number): Receipt | null {
 			const { period, userId } = log.vault() ?? {};
 			const secret = period && fromBase64Url(period);
 			const head = given ?? core.head()?.s;
 			if (!secret || !userId || !head || !isInStep(head)) return null;
-			const { knows: known = {} } = held.feed();
-			const knows = sealKnownUploads(p, secret, userId, known);
-			return {
-				head,
-				knows,
-				tag: receiptTag(p, secret, userId, { head, knows }),
-			};
+			return receiptOf(secret, userId, head);
+		},
+		receiptWithout(): Receipt | null {
+			const {
+				period,
+				userId = core.keys().userId,
+				isOther,
+			} = log.vault() ?? {};
+			const head = core.head()?.s;
+			const secret = fromBase64Url(period ?? newPeriod(p));
+			if (!head || !secret || isOther) return null;
+			return receiptOf(secret, userId, head, "turned-off-incomplete");
 		},
 		/** Leaves the period for whatever vault the server has. The actions stay pending. */
 		async leave(): Promise<void> {

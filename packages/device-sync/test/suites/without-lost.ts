@@ -1,0 +1,164 @@
+/** Turning off without the records that are lost: what a phone can still open, the receipt that says so, and who may go on with it. */
+import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
+import { expect, it } from "vitest";
+import { confirmedIn, digestOf, remainingIn } from "../../src";
+import { newPeriod } from "../../src/period";
+import { headId, recordId } from "../../src/records";
+import type { Receipt } from "../../src/types";
+import { spend, titles } from "../ledger";
+import { type NewWorld, ok, type Phone, p, type World } from "../world";
+
+const buy = async (w: World, phone: Phone, title: string) =>
+	ok(await phone.do("expenses.create", spend(w, title, "1")));
+const lunchIn = (w: World) => recordId(p, w.keys, "Expense", w.id.lunch);
+const without = (phone: Phone) =>
+	phone.store.period.receiptWithout() as Promise<Receipt>;
+const remaining = (w: World, phone: Phone) =>
+	remainingIn(w.baseHost, phone.cache());
+const accepted = { without: true } as const;
+
+export function withoutLostSuite(newWorld: NewWorld) {
+	it("a receipt without the lost records ends no phone's period by itself, only with the person's word", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, b, "Taxi");
+		const receipt = await without(a);
+		await w.restore([]);
+		await w.upload();
+		await b.sync();
+		for (const phone of [a, b]) {
+			expect(await phone.store.period.read([receipt])).toBe("incomplete");
+			expect(await phone.store.period.fits([receipt])).toBe(false);
+			expect(await phone.store.period.fits([receipt], accepted)).toBe(true);
+		}
+		expect(await b.store.period.startOver([receipt])).toBe(false);
+		expect((await b.store.period.known())?.head).toBe(1);
+		// The word is no proof: with no receipt of this period nothing ends.
+		const strange = { ...receipt, tag: newPeriod(p) };
+		for (const none of [[], [strange]]) {
+			expect(await b.store.period.fits(none, accepted)).toBe(false);
+			expect(await b.store.period.startOver(none, accepted)).toBe(false);
+		}
+		expect(await b.sync()).toMatchObject({ otherPeriod: true, sent: 0 });
+		expect(await b.store.period.startOver([receipt], accepted)).toBe(true);
+		expect(await b.sync()).toMatchObject({ status: "ok", sent: 1 });
+		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
+	});
+
+	it("is made where no whole one can be: with a record given up, a choice open or a damaged head", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await w.backend.damage(lunchIn(w));
+		const late = await w.fresh();
+		await late.sync();
+		await late.discard(lunchIn(w));
+		await late.sync();
+		expect(await late.store.period.owed()).toEqual([lunchIn(w)]);
+		expect(await late.store.period.receiptFor()).toBeNull();
+		const said = await without(late);
+		expect(said.head).toBe(2);
+		expect(await a.store.period.read([said])).toBe("incomplete");
+
+		// The head as the server has it, which this phone can not open any more.
+		await w.backend.damage(headId(p, w.keys), { raised: true });
+		for (let n = 0; n < 2; n++) await late.sync();
+		expect((await without(late)).head).toBe(3);
+		expect((await remaining(w, late)).head.version).toBe(3);
+	});
+
+	it("on a phone that never read a head no other phone can read it, not even with the word", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await w.backend.damage(headId(p, w.keys));
+		const late = await w.fresh();
+		await late.sync();
+		expect(await late.store.period.known()).toBeNull();
+		const [one, two] = [await without(late), await without(late)];
+		expect(one.head).toBe(1);
+		// A secret of its own each time, which nobody keeps.
+		expect(one.tag).not.toBe(two.tag);
+		expect(await a.store.period.read([one, two])).toBeNull();
+		expect(await a.store.period.fits([one, two], accepted)).toBe(false);
+	});
+
+	it("there is none for a vault of another period, and none without a head", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const all = await w.pulled();
+		await w.restore([]);
+		await w.upload();
+		expect(await a.sync()).toMatchObject({ otherPeriod: true });
+		expect(await a.store.period.receiptWithout()).toBeNull();
+		await w.restore(all.filter((r) => r.id !== headId(p, w.keys)));
+		const late = await w.fresh();
+		expect(await late.store.period.receiptWithout()).toBeNull();
+	});
+
+	it("each record is a row, a deletion or lost, and only the rows go back", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await buy(w, a, "Taxi");
+		await a.sync();
+		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await a.sync();
+		const whole = await remaining(w, a);
+		const confirmed = await confirmedIn(w.baseHost, a.cache());
+		expect(whole).toEqual({
+			rows: confirmed.rows,
+			head: confirmed.head,
+			lost: 0,
+			older: 0,
+		});
+		expect(digestOf(p, whole.rows)).toBe(confirmed.digest);
+
+		// A has a copy of one, and nobody has the other.
+		await w.backend.damage(recordId(p, w.keys, "Category", w.id.red));
+		const late = await w.fresh();
+		await late.sync();
+		const now = await remaining(w, late);
+		expect(now).toMatchObject({ lost: 1, older: 0 });
+		expect(now.rows).toHaveLength(whole.rows.length - 1);
+		// One deletion and the head are in the vault too.
+		expect(now.rows.length + now.lost + 2).toBe((await w.pulled()).length);
+		// Given up, it stays lost and is no deletion.
+		await late.discard(recordId(p, w.keys, "Category", w.id.red));
+		await late.sync();
+		expect(await remaining(w, late)).toMatchObject({ lost: 1 });
+	});
+
+	it("says which rows are from an older copy", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const edit = { id: w.id.red, name: "Rojo" };
+		ok(await b.do("categories.update", edit));
+		await b.sync();
+		// A never saw that name, and its own copy goes back.
+		await w.backend.damage(recordId(p, w.keys, "Category", w.id.red));
+		for (let n = 0; n < 3; n++) await a.sync();
+		expect(await remaining(w, a)).toMatchObject({
+			lost: 0,
+			older: 1,
+		});
+	});
+
+	it("a row whose newest version is a newer app's counts as an older copy", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const recordId = lunchIn(w);
+		const place = { userId: w.userId, recordId, version: 2 };
+		const record = { ...place, ...VAULT_ENTITIES.row };
+		await w.put({
+			[recordId]: {
+				id: recordId,
+				collectionId: record.collectionId,
+				entity: record.entity,
+				baseVersion: 1,
+				ciphertext: encodeSealed(sealRecord(p, w.keys.sealWith, record, 2, {})),
+			},
+		});
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect((await a.issues()).map((i) => i.kind)).toEqual(["unreadable"]);
+		expect(await titles(a)).toEqual(["Lunch"]);
+		expect(await remaining(w, a)).toMatchObject({ lost: 0, older: 1 });
+	});
+}
