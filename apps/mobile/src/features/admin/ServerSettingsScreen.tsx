@@ -112,7 +112,8 @@ export function ServerSettingsScreen() {
 						/>
 					</GroupItem>
 					<ListRow
-						onPress={testing ? undefined : () => void sendTest()}
+						disabled={testing}
+						onPress={() => void sendTest()}
 						title={testing ? t("testSending") : t("testSend")}
 					/>
 				</ListGroup>

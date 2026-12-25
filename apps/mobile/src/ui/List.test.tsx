@@ -288,3 +288,37 @@ describe("a row's words", () => {
 		expect(texts(root)).toContain("Erstellen");
 	});
 });
+
+describe("a row whose write is running", () => {
+	it("stays the same button, dimmed, and takes no press", () => {
+		const onPress = jest.fn();
+		const row = (disabled: boolean) => (
+			<ListRow disabled={disabled} onPress={onPress} title="Delete" />
+		);
+		let tree!: { root: TestNode; update(next: React.ReactElement): void };
+		act(() => {
+			tree = create(row(false));
+		});
+		const button = () =>
+			(
+				tree.root as TestNode & {
+					findAll(of: (n: TestNode) => boolean): TestNode[];
+				}
+			).findAll(
+				(n) => typeof n.type === "string" && n.props.accessible === true,
+			)[0];
+		const before = button();
+		act(() => tree.update(row(true)));
+		const busy = button();
+		expect(busy).toBe(before);
+		expect(busy?.props.accessibilityRole).toBe("button");
+		expect(busy?.props.accessibilityState).toMatchObject({ disabled: true });
+		const press = busy?.props.onClick as ((event: object) => void) | undefined;
+		act(() => press?.({ nativeEvent: {}, persist: () => undefined }));
+		expect(onPress).not.toHaveBeenCalled();
+		act(() => tree.update(row(false)));
+		const again = button()?.props.onClick as (event: object) => void;
+		act(() => again({ nativeEvent: {}, persist: () => undefined }));
+		expect(onPress).toHaveBeenCalledTimes(1);
+	});
+});

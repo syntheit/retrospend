@@ -44,7 +44,8 @@ export function ServerScreen() {
 		return `${format.number(value, { maximumFractionDigits: 1 })} ${unit}`;
 	};
 	const number = (n: number) => format.number(n);
-	const day = (iso: string) => format.dateTime(new Date(iso), { dateStyle: "medium" });
+	const day = (iso: string) =>
+		format.dateTime(new Date(iso), { dateStyle: "medium" });
 	const uptime = uptimeParts(stats.uptimeSeconds);
 	const state_ = backupState(backups);
 	const last = backups.lastBackup;
@@ -124,16 +125,15 @@ export function ServerScreen() {
 						title={t("latestRates")}
 					/>
 					<ListRow
-						onPress={
-							busy
-								? undefined
-								: () =>
-										void run(
-											"rates",
-											(call) => api?.currencies.sync(undefined, call) ?? Promise.resolve(),
-											t("ratesRequested"),
-											t("ratesFailed"),
-										)
+						disabled={Boolean(busy)}
+						onPress={() =>
+							void run(
+								"rates",
+								(call) =>
+									api?.currencies.sync(undefined, call) ?? Promise.resolve(),
+								t("ratesRequested"),
+								t("ratesFailed"),
+							)
 						}
 						title={busy === "rates" ? t("syncing") : t("syncNow")}
 					/>
@@ -171,17 +171,16 @@ export function ServerScreen() {
 					) : null}
 					{backups.available ? (
 						<ListRow
-							onPress={
-								busy || backups.running
-									? undefined
-									: () =>
-											void run(
-												"backup",
-												(call) =>
-													api?.admin.startBackup(undefined, call) ?? Promise.resolve(),
-												t("backupStarted"),
-												t("backupFailed"),
-											)
+							disabled={Boolean(busy) || backups.running}
+							onPress={() =>
+								void run(
+									"backup",
+									(call) =>
+										api?.admin.startBackup(undefined, call) ??
+										Promise.resolve(),
+									t("backupStarted"),
+									t("backupFailed"),
+								)
 							}
 							title={busy === "backup" ? t("backingUp") : t("backupNow")}
 						/>

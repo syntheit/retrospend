@@ -474,6 +474,7 @@ export function ListRow({
 	chevron,
 	onPress,
 	onLongPress,
+	disabled,
 	selected,
 	pickState,
 	accessibilityLabel,
@@ -490,6 +491,8 @@ export function ListRow({
 	chevron?: boolean;
 	onPress?: () => void;
 	onLongPress?: () => void;
+	/** For now it does nothing (a write is running) and is read as a dimmed button. */
+	disabled?: boolean;
 	selected?: boolean;
 	/** While expenses are picked: a row that cannot join is disabled, the others are checkboxes. */
 	pickState?: { checked: boolean; enabled: boolean };
@@ -576,7 +579,7 @@ export function ListRow({
 						? { selected: true }
 						: undefined
 			}
-			disabled={!onPress}
+			disabled={!onPress || disabled}
 			onLongPress={onLongPress}
 			onPress={onPress}
 			testID={testID}

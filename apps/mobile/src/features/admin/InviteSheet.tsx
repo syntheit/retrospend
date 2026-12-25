@@ -121,7 +121,8 @@ export function InviteSheet({
 						<ListRow onPress={() => void share()} title={t("share")} />
 					) : null}
 					<ListRow
-						onPress={busy ? undefined : askDelete}
+						disabled={busy}
+						onPress={askDelete}
 						title={
 							<Text numberOfLines={1} tone="danger" weight="medium">
 								{t("delete")}

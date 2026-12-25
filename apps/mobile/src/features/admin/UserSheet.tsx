@@ -276,17 +276,17 @@ export function UserSheet({
 				) : (
 					<ListGroup form>
 						<ListRow
+							disabled={busy}
 							onPress={
-								busy
-									? undefined
-									: person.isActive
-										? () => void begin("disable")
-										: () => void setActive(true)
+								person.isActive
+									? () => void begin("disable")
+									: () => void setActive(true)
 							}
 							title={person.isActive ? t("disable") : t("enable")}
 						/>
 						<ListRow
-							onPress={busy ? undefined : toggleVerified}
+							disabled={busy}
+							onPress={toggleVerified}
 							title={
 								person.emailVerified ? t("markUnverified") : t("markVerified")
 							}
@@ -302,7 +302,8 @@ export function UserSheet({
 							value={ai ?? aiChoiceOf(person.externalAiAllowed)}
 						/>
 						<ListRow
-							onPress={busy ? undefined : () => void begin("delete")}
+							disabled={busy}
+							onPress={() => void begin("delete")}
 							title={
 								<Text numberOfLines={1} tone="danger">
 									{t("delete")}

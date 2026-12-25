@@ -196,7 +196,8 @@ export function FeedbackSheet({
 						/>
 					)}
 					<ListRow
-						onPress={busy ? undefined : askDelete}
+						disabled={busy}
+						onPress={askDelete}
 						title={
 							<Text numberOfLines={1} tone="danger" weight="medium">
 								{t("delete")}

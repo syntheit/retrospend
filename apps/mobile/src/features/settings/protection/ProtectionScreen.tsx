@@ -65,7 +65,8 @@ function OnRows({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 			{exporter ? (
 				<ListRow
 					end={exporter.busy ? <LoadingIndicator size={space[6]} /> : undefined}
-					onPress={exporter.busy ? undefined : exporter.run}
+					disabled={exporter.busy}
+					onPress={exporter.run}
 					title={t("export")}
 				/>
 			) : null}
