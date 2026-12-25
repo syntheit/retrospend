@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { entryOutbox } from "@/features/entry/send";
+import { sha256Hex } from "@/lib/origin-key";
 import { type CipherFake, cipherFake } from "../../test/cipherFake";
 import { nodeDriver, removeDir, tempDir } from "../../test/nodeSqlite";
 import { fileOf, rowsIn, seedPlain, startStore } from "../../test/storeDisk";
@@ -24,6 +25,11 @@ import { flushOutbox } from "./sync";
 
 // The phone's store (device-store.ts, kv-file.ts, store-move.ts) on a fake
 // disk with a fake keystore: one key and two files per account.
+
+jest.mock("@/lib/origin-key", () => {
+	const real = jest.requireActual("@/lib/origin-key");
+	return { ...real, sha256Hex: jest.fn(real.sha256Hex) };
+});
 
 const NOW = new Date("2026-10-15T15:00:00.000Z");
 const SCOPE = "https://s|u1";
@@ -1457,6 +1463,16 @@ describe("moving from the files of earlier builds", () => {
 			expect(await start(phone).accountStore(SCOPE)).toBeNull();
 			await othersStand(phone);
 		});
+	});
+
+	it("an old file with nothing taken in before is not hashed: a long one takes seconds", async () => {
+		const phone = newPhone();
+		seedPlain(dir, OLD);
+		const hash = jest.mocked(sha256Hex).mockClear();
+		await start(phone).accountStore(SCOPE);
+		expect(
+			hash.mock.calls.filter(([text]) => text.includes("outbox:")),
+		).toEqual([]);
 	});
 
 	it("overwrites the plain rows with nothing of them going to a journal", async () => {

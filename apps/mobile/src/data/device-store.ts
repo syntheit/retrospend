@@ -293,7 +293,8 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		const old = readOld(deps, FIRST_RUN_KEY, () => host.report("key"));
 		const mark = old && markIn(db);
 		const taken = takenOf(mark);
-		const same = old && taken?.text === sha256Hex(old.text());
+		// Only against a mark: hashing a long queue takes seconds.
+		const same = old && taken && taken.text === sha256Hex(old.text());
 		const news = same ? null : old;
 		const due = (old?.accounts ?? []).filter(
 			({ scope }) => !same || taken?.waiting.includes(scope),
