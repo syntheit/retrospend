@@ -81,6 +81,11 @@ function fresh() {
 			newIdempotencyKey?: () => string;
 			fetch?: Send;
 		} | null,
+		/** An iPhone that may show notifications, once `supported`. */
+		push: {
+			supported: false,
+			register: jest.fn(async (_device: unknown) => ({ id: "device" })),
+		},
 		/** iOS stops taking this phone's pushes. */
 		unregister: jest.fn(async () => undefined),
 		sweep: jest.fn(async (_keep: string | null) => undefined),
@@ -125,6 +130,10 @@ jest.mock("@/lib/secure-store", () => ({
 	},
 }));
 const mockClient = () => ({
+	push: {
+		register: (device: unknown) => mockWorld().push.register(device),
+		remove: async () => ({ ok: true }),
+	},
 	platform: { me: () => mockWorld().me() },
 	protection: {
 		keys: () => mockWorld().keys(),
@@ -187,7 +196,12 @@ jest.mock("@/features/settings/security/exportFiles", () => ({
 }));
 jest.mock("@/push/apns", () => ({
 	apns: {
-		supported: false,
+		get supported() {
+			return mockWorld().push.supported;
+		},
+		permission: async () => "granted",
+		setupCategories: async () => undefined,
+		deviceToken: async () => "ab".repeat(32),
 		schedule: async () => undefined,
 		unregister: () => mockWorld().unregister(),
 	},

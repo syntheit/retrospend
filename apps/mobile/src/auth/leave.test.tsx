@@ -1,8 +1,10 @@
 import "../../test/phone";
 import { LEFT } from "@/data/device-store";
 import { bookedRow, booking, create } from "@/data/outboxFixtures";
+import type { KeyValueStore } from "@/data/store";
 import { protectionState } from "@/protection/state";
 import * as control from "@/push/control";
+import { createEnabledStore } from "@/push/enabled";
 import {
 	agree,
 	BASE,
@@ -696,6 +698,163 @@ describe("signing in again while signed in (turning protection on)", () => {
 		await wait(50);
 		expect(ended()).toEqual([]);
 		expect(secrets().get(TOKEN)).toBe("t");
+	});
+
+	describe("with notifications", () => {
+		const turnedOn = async () => {
+			world.push.supported = true;
+			await createEnabledStore(live.local?.store.durable as KeyValueStore).set({
+				baseUrl: BASE,
+				meId: ME.id,
+			});
+		};
+
+		it("this phone is registered under the new session before the old one ends", async () => {
+			await signedIn();
+			await turnedOn();
+			const order: string[] = [];
+			world.push.register.mockImplementation(async () => {
+				order.push(`register with ${secrets().get(TOKEN)}`);
+				await new Promise((done) => setTimeout(done, 20));
+				order.push("registered");
+				return { id: "device" };
+			});
+			world.endSession.mockImplementation(async (token) => {
+				order.push(`end ${token}`);
+				return undefined;
+			});
+			await again();
+			await wait(100);
+			expect(order).toEqual(["register with t2", "registered", "end t"]);
+		});
+
+		it.each([
+			["fails", async () => Promise.reject(new Error("offline"))],
+			["hangs", () => new Promise<never>(() => undefined)],
+		])(
+			"a registration that %s keeps the old session no longer than 3 seconds",
+			async (_how, answer) => {
+				await signedIn();
+				await turnedOn();
+				world.push.register.mockImplementation(answer);
+				await again();
+				await wait(3300);
+				expect(world.push.register).toHaveBeenCalledTimes(1);
+				expect(ended()).toEqual(["t"]);
+				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+			},
+		);
+
+		it("nothing is registered where they are off, or where no session was replaced", async () => {
+			await signedIn();
+			world.push.supported = true;
+			await again();
+			await wait(100);
+			expect(ended()).toEqual(["t"]);
+			expect(world.push.register).not.toHaveBeenCalled();
+			await turnedOn();
+			await launch();
+			await wait(100);
+			expect(world.push.register).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("a session it could not end", () => {
+		const KEPT = () => [...secrets().keys()].filter((k) => /replaced/.test(k));
+		const hangs = () => new Promise<never>(() => undefined);
+		/** Signed in again, with the session before it still alive on the server. */
+		async function leftOver() {
+			await signedIn();
+			world.endSession.mockRejectedValue(new Error("offline"));
+			await again();
+			await wait(50);
+			expect(KEPT()).toHaveLength(1);
+			world.endSession.mockClear();
+		}
+
+		it.each([
+			["and it is told", async () => undefined],
+			[
+				"and it does not hear of it",
+				async () => Promise.reject(new Error("x")),
+			],
+		])(
+			"is ended and forgotten when the server ends the new one, %s",
+			async (_how, answer) => {
+				await leftOver();
+				world.endSession.mockImplementation(answer);
+				await doing(async () => live.endSession());
+				await wait(100);
+				expect(ended()).toEqual(["t"]);
+				expect(KEPT()).toEqual([]);
+				expect(await held(MINE)).toContain(UNSENT);
+			},
+		);
+
+		it("is ended at the next start, which does not wait for that", async () => {
+			await leftOver();
+			world.endSession.mockImplementation(hangs);
+			const from = Date.now();
+			await launch();
+			expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+			expect(Date.now() - from).toBeLessThan(2000);
+			expect(ended()).toEqual(["t"]);
+			world.endSession.mockResolvedValue(undefined);
+			await launch();
+			await wait(50);
+			expect(KEPT()).toEqual([]);
+			expect(secrets().get(TOKEN)).toBe("t2");
+		});
+
+		it("goes at a start with nobody signed in too: the app died before it was told", async () => {
+			await leftOver();
+			secrets().delete(TOKEN);
+			await launch();
+			await wait(100);
+			expect(live.state.status).toBe("signedOut");
+			expect(ended()).toEqual(["t"]);
+			expect(KEPT()).toEqual([]);
+		});
+
+		it("does not hold up a sign-out that nobody answers", async () => {
+			await leftOver();
+			world.endSession.mockImplementation(hangs);
+			let out: SignedOut | undefined;
+			await doing(async () => {
+				void live.signOut({ discardUnsynced: 1 }).then((end) => {
+					out = end;
+				});
+			});
+			await wait(4900);
+			expect(out).toBeUndefined();
+			await wait(200);
+			expect(out).toBe("done");
+			expect(KEPT()).toEqual([]);
+		});
+
+		it.each(["is not JSON", "does not come out of the keystore"])(
+			"that %s keeps no account from leaving, and costs none",
+			async (how) => {
+				await leftOver();
+				const [name = ""] = KEPT();
+				const real = world.phone.secrets.get;
+				if (how === "is not JSON") secrets().set(name, "{no");
+				else
+					world.phone.secrets.get = async (k) => {
+						if (k === name) throw new Error("keystore");
+						return real(k);
+					};
+				await launch();
+				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+				expect(held(MINE)).toContain(UNSENT);
+				// Signing in again still works, and still ends the one before.
+				await again();
+				await wait(50);
+				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+				expect(await signOut(1)).toBe("done");
+				expect(KEPT()).toEqual([]);
+			},
+		);
 	});
 
 	it("the profile that does not come after the server's yes costs no session", async () => {

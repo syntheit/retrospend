@@ -53,13 +53,14 @@ import { protectionState } from "@/protection/state";
 import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
 import { useProtectedStore } from "@/protection/useProtectedStore";
 import { createPushControl } from "@/push/control";
+import { phoneControl } from "@/push/phoneControl";
 import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
 import { finishLeaving, leave, type SignedOut } from "./leave";
-import { endReplaced, noteReplaced } from "./replaced-session";
+import { dropReplaced, endReplaced, noteReplaced } from "./replaced-session";
 import {
 	type FetchMe,
 	ME_CACHE,
@@ -234,6 +235,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			epoch.current += 1;
 			setState({ status: "signedOut", expired });
 			sweepExports();
+			const { baseUrl: server, authApi: auth } = latest.current;
+			if (server && auth)
+				void dropReplaced(server, auth).catch(() => undefined);
 			return inTurn(async () => {
 				const { baseUrl, tokens, authApi } = latest.current;
 				if (!baseUrl) return;
@@ -319,6 +323,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	useRunOwner(baseUrl, state.status, meId);
 	useProtectedStore(baseUrl, meId, api, local);
 
+	/** Sessions that a sign-in replaced end on the server, all of them when nobody is signed in. Nothing waits for it. */
+	const endOthers = useCallback(async () => {
+		if (!authApi || !baseUrl || !tokens) return;
+		const inUse = await tokens.get();
+		if (!inUse) return dropReplaced(baseUrl, authApi);
+		await endReplaced(baseUrl, authApi, inUse, async () => {
+			const { local, meId } = latest.current;
+			const store = local?.store.durable;
+			if (store && meId)
+				await phoneControl({ store, api, who: { baseUrl, meId } }).refresh();
+		});
+	}, [api, authApi, baseUrl, tokens]);
+
 	useEffect(() => {
 		// A new try, after the store was not ready, starts this over.
 		void storeTry;
@@ -377,6 +394,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			});
 			if (over()) return;
 			setState(first);
+			void endOthers().catch(() => undefined);
 			// The server's answer, unless the session is another one by now.
 			const answer = await settled;
 			if (answer && !over()) setState(answer);
@@ -403,6 +421,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		fetchMe,
 		remember,
 		end,
+		endOthers,
 		inTurn,
 		storeTry,
 		retryStore,
@@ -453,17 +472,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		},
 		[fetchMe, remember, retryStore, tokens, authApi, api, baseUrl],
 	);
-
-	/** Sessions a sign-in replaced end on the server; the sign-in does not wait for that. */
-	const endOthers = useCallback(() => {
-		if (!authApi || !baseUrl || !tokens) return;
-		void tokens
-			.get()
-			.then(async (inUse) => {
-				if (inUse) await endReplaced(baseUrl, authApi, inUse);
-			})
-			.catch(() => undefined);
-	}, [authApi, baseUrl, tokens]);
 
 	const unsyncedCount = useCallback(async (): Promise<number> => {
 		const { baseUrl } = latest.current;
@@ -544,7 +552,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (baseUrl && had)
 					await noteReplaced(baseUrl, had).catch(() => undefined);
 				const step = await finishSignIn(await authApi.signIn(email, password));
-				endOthers();
+				void endOthers().catch(() => undefined);
 				return step;
 			},
 			verifyCode: async (code) => {
@@ -553,7 +561,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						? await authApi.verifyCode(code)
 						: { status: "error", reason: "unknown" },
 				);
-				endOthers();
+				void endOthers().catch(() => undefined);
 				return step;
 			},
 			dropCode: async () => authApi?.clearLocal(),

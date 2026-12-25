@@ -5,6 +5,7 @@ import type { KeyValueStore } from "@/data/store";
 import { keySlot } from "@/protection/key-holder";
 import { apns } from "@/push/apns";
 import { stopPolling } from "@/push/background";
+import { atMost } from "./atMost";
 import { type AuthApi, createAuthApi } from "./auth-api";
 import { clearAll } from "./clearAll";
 import { endReplaced, forgetReplaced } from "./replaced-session";
@@ -21,15 +22,6 @@ import { createTokenStore, type TokenStore } from "./token-store";
 
 /** How long the token waits for the server to hear of the sign-out. */
 const SERVER_MS = 5000;
-
-async function atMost(ms: number, work: Promise<void>): Promise<void> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const enough = new Promise<void>((done) => {
-		timer = setTimeout(done, ms);
-	});
-	await Promise.race([work.catch(() => undefined), enough]);
-	clearTimeout(timer);
-}
 
 /**
  * `left`: something of the account could not be destroyed; that is noted, and
@@ -75,9 +67,7 @@ export async function leave(
 	if (failure) await clearAll([Promise.reject(failure)]);
 	await atMost(
 		SERVER_MS,
-		Promise.all([authApi.signOut(), endReplaced(baseUrl, authApi, null)]).then(
-			() => undefined,
-		),
+		Promise.all([authApi.signOut(), endReplaced(baseUrl, authApi, null)]),
 	);
 	const session = await clearAll([
 		tokens.clear(),
