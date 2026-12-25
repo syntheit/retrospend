@@ -1533,6 +1533,11 @@ describe("protection turned off on another phone", () => {
 			server.receipts = server.receipts.map(change);
 			const app = await signedInAnew(before);
 			await until(() => waiting(app)?.unsent === 1);
+			// The store opens to no write before it knows a vault: what the person
+			// writes now stays in the outbox, and never keeps them from the exit.
+			await expect(book(app)).rejects.toMatchObject({
+				code: "protected_account",
+			});
 			expect(await offer(app)).toEqual({ waiting: 1 });
 			expect(await confirm(app, false)).toEqual({
 				ok: false,
