@@ -1791,4 +1791,21 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await row(a, "m1")).toBeUndefined();
 	});
+
+	it("a token of a Keep this phone knows nothing of takes no rows out: nobody could list the choice again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const { undo } = await keepOnly(a);
+		await a.sync();
+		await b.sync();
+		expect(await undoKeep(w, b, undo)).toMatchObject({
+			error: { code: "undo_not_valid" },
+		});
+		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
+	});
 }
