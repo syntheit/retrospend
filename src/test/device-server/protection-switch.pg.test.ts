@@ -30,7 +30,7 @@ import {
 import {
 	dropLeftStaged,
 	type OffParts,
-	type SwitchParts,
+	type OnParts,
 	settleOff,
 	turnOff,
 	turnOn,
@@ -100,6 +100,14 @@ const stateOf = async (userId: string) =>
 		})
 	).protectionState;
 
+const zoneOf = async (userId: string) =>
+	(
+		await adminDb.user.findUniqueOrThrow({
+			where: { id: userId },
+			select: { timeZone: true },
+		})
+	).timeZone;
+
 let worlds = 100;
 /** An account and one phone of it, signed in. */
 async function world({
@@ -125,7 +133,7 @@ async function world({
 	const input = { userId, api, keys, bundle: device };
 	let marker: Marker | null = null;
 	const steps: Progress[] = [];
-	const parts = async (over: Partial<SwitchParts> = {}) =>
+	const parts = async (over: Partial<OnParts> = {}) =>
 		({
 			api,
 			timed: { short: timed, long: timed },
@@ -139,10 +147,11 @@ async function world({
 				},
 			},
 			newKey: () => crypto.randomUUID(),
+			phoneZone: () => "Asia/Tokyo",
 			onProgress: (p) => void steps.push(p),
 			signal: new AbortController().signal,
 			...over,
-		}) satisfies SwitchParts;
+		}) satisfies OnParts;
 	return {
 		bobId: full?.ledger.bobId,
 		userId,
@@ -155,7 +164,7 @@ async function world({
 		steps,
 		parts,
 		marker: () => marker,
-		on: async (over?: Partial<SwitchParts>): Promise<TurnResult> =>
+		on: async (over?: Partial<OnParts>): Promise<TurnResult> =>
 			turnOn(await parts(over)),
 	};
 }
@@ -262,8 +271,25 @@ describe("turning on", () => {
 	}, 240_000);
 
 	it("an account with no budget and no entries turns on too", async () => {
-		const w = await world({ bare: true });
-		expect(await w.on()).toEqual({ ok: true });
+		// Already tomorrow on this phone, and still today where the server reads
+		// the days of an account that never said a zone.
+		vi.useFakeTimers({
+			toFake: ["Date"],
+			now: new Date().setUTCHours(20, 0, 0, 0),
+		});
+		try {
+			const w = await world({ bare: true });
+			expect(await zoneOf(w.userId)).toBeNull();
+			expect(await w.on()).toEqual({ ok: true });
+			expect(await zoneOf(w.userId)).toBe("Asia/Tokyo");
+			await openTransactionsEnded();
+			// Another phone, wherever it is, reads the days where this one did.
+			const other = await openPhone(w.input);
+			expect((await other.store.sync()).status).toBe("ok");
+			expect(other.host.timeZone()).toBe("Asia/Tokyo");
+		} finally {
+			vi.useRealTimers();
+		}
 	}, 240_000);
 
 	it.each([
@@ -416,7 +442,7 @@ describe("turning on", () => {
 		expect(await stateOf(twin.userId)).toBe("ON");
 	}, 300_000);
 
-	it("refuses with unsent changes, without keys, and says what else stands in the way", async () => {
+	it("P36: refuses with unsent changes, without keys, and says what else stands in the way", async () => {
 		const w = await world({ recovery: false });
 		expect(await w.on({ unsent: async () => 1 })).toEqual({
 			ok: false,
@@ -712,6 +738,41 @@ describe("turning off, and the export", () => {
 		).toBeGreaterThan(60);
 	}, 400_000);
 
+	it("a shared cost of a closed month that changed while protection was on counts in that month's figures afterward", async () => {
+		const w = await on();
+		const book = await adminDb.budgetBook.findFirst({
+			where: { createdById: w.userId },
+		});
+		expect(book).toBeNull();
+		const months = personalReads(
+			w.before.rows as never,
+			Date.now(),
+			"UTC",
+		).filter(({ route }) => /^budget\.month(Summary)?$/.test(route));
+		const phoneSays = async () =>
+			Promise.all(
+				months.map(({ route, input }) =>
+					w.phone.store.read({ route: route.split("."), input }),
+				),
+			);
+		const before = await phoneSays();
+		await adminDb.$executeRaw`
+			UPDATE "split_participant" SET "shareAmount" = "shareAmount" * 2
+			WHERE "participantType" = 'user' AND "participantId" = ${w.userId}`;
+		await openTransactionsEnded();
+		expect(await w.off()).toEqual({ ok: true });
+		const told = await answersOf(w, months);
+		// What the server says when it computes everything from the start.
+		const { id: bookId } = await adminDb.budgetBook.findFirstOrThrow({
+			where: { createdById: w.userId },
+		});
+		await adminDb.budgetDirty.create({ data: { bookId, fromMonth: 0 } });
+		expect(told).toEqual(await answersOf(w, months));
+		expect([...told.values()]).not.toEqual(
+			before.map((o) => o.ok && { value: o.value }),
+		);
+	}, 300_000);
+
 	it("gives the server every row back as it was, and this phone's later write with them", async () => {
 		const w = await on();
 		// Settled first: the first look after turning on may freeze or close.
@@ -731,6 +792,8 @@ describe("turning off, and the export", () => {
 		w.steps.length = 0;
 		expect(await w.off()).toEqual({ ok: true });
 		expect(await stateOf(w.userId)).toBe("OFF");
+		// The phone is in Tokyo; the account had a zone and keeps it.
+		expect(await zoneOf(w.userId)).toBe(PROFILE.timeZone);
 		expect(w.marker()?.flow).toBe("off");
 		expect(await staged(w.userId)).toBe(0);
 		expect(
@@ -760,7 +823,7 @@ describe("turning off, and the export", () => {
 
 	it("one that stops leaves protection on and nothing staged; so do a wrong password and a write that was not sent", async () => {
 		const w = await on();
-		const refused = async (over: Partial<SwitchParts>, result: object) => {
+		const refused = async (over: Partial<OnParts>, result: object) => {
 			expect(await w.off(over)).toEqual({ ok: false, ...result });
 			expect(await stateOf(w.userId)).toBe("ON");
 			expect(await staged(w.userId)).toBe(0);

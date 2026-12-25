@@ -97,7 +97,6 @@ export async function hostFor(
 			primitives,
 			keys: () => keys,
 			bundle,
-			phoneZone: () => "UTC",
 			now,
 			warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 		},

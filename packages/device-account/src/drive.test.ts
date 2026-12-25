@@ -298,23 +298,27 @@ describe("due work", () => {
 			expect(syncs(w)).toBe(before + 1);
 		});
 
-		it("says that it syncs for three rounds, and then when it last did, as with no connection", async () => {
+		it("says that it syncs for three rounds, and then when it last did", async () => {
 			const { w, drive } = await stuck();
+			w.ratesWait(0);
+			await drive.kick();
+			const LAST = drive.status().lastSyncedAt;
+			expect(LAST).not.toBeNull();
+			w.ratesWait(10_000);
+			vi.setSystemTime(Date.now() + 60_000);
 			await drive.kick();
 			await vi.advanceTimersByTimeAsync(2000);
 			expect(drive.status().sync).toBe("syncing");
 			await vi.advanceTimersByTimeAsync(4000);
-			expect(drive.status()).toMatchObject({
-				sync: "offline",
-				lastSyncedAt: null,
-			});
+			// The server answers, so it is not offline: the page says when it last was in.
+			expect(drive.status()).toMatchObject({ sync: "ok", lastSyncedAt: LAST });
 			const seen = new Set<string>();
 			w.during(async () => void seen.add(drive.status().sync));
 			for (let i = 0; i < 60; i++) {
 				await vi.advanceTimersByTimeAsync(5000);
 				seen.add(drive.status().sync);
 			}
-			expect([...seen]).toEqual(["offline"]);
+			expect([...seen]).toEqual(["ok"]);
 		});
 
 		it("leaves the screen to an issue that holds it up", async () => {

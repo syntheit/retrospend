@@ -49,15 +49,15 @@ export interface MarkerStore {
 	set(marker: Marker | null): Promise<void>;
 }
 
-/** Whether rows this phone gave back may still lie on the server in the clear. */
+/** That rows this phone gave back may still lie on the server in the clear, with a name for the run that did it. */
 export interface StagedMark {
-	get(): Promise<boolean>;
-	set(isStaged: boolean): Promise<void>;
+	get(): Promise<string | null>;
+	set(run: string | null): Promise<void>;
 }
 const STAGED = "staged";
 export const stagedMarkOf = (part: DurableStore): StagedMark => ({
-	get: async () => (await part.get(STAGED)) !== null,
-	set: (isStaged) => (isStaged ? part.set(STAGED, "1") : part.delete(STAGED)),
+	get: () => part.get(STAGED),
+	set: (run) => (run === null ? part.delete(STAGED) : part.set(STAGED, run)),
 });
 
 const MARKER = "switch";

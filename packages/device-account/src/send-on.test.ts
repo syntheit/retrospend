@@ -131,6 +131,41 @@ describe("a change the server has already, though the phone never heard so", () 
 		expect(await countToSend(w.actions)).toBe(0);
 	});
 
+	it("is not listed when a later edit of the same upload is what the server has", async () => {
+		const later = { ...MINE, title: "Lunch for two", version: 5 };
+		const [key, value] = entry(2, "expenses.update", {
+			input: { id: "e1", title: "Lunch for two" },
+		}) as [string, object];
+		const second = [
+			key,
+			{ ...value, outcome: { ok: true, value: { expense: later, undo: "u" } } },
+		];
+		const w = await world([edit(), second], {
+			"expenses.update": refuse(409, "conflict"),
+			"expenses.get": () => ({ ...later, updatedAt: "later" }),
+		});
+		const list = await w.open();
+		await list.sendAll();
+		expect(list.issues()).toEqual([]);
+	});
+
+	it("is not listed for a recurring item, whose answer is the row itself", async () => {
+		const rent = { id: "r1", name: "Rent", amount: { minor: 1 }, version: 2 };
+		const [key, value] = entry(1, "recurring.update", {
+			input: { id: "r1", amount: "260000" },
+		}) as [string, object];
+		const w = await world(
+			[[key, { ...value, outcome: { ok: true, value: rent } }]],
+			{
+				"recurring.update": refuse(409, "conflict"),
+				"recurring.get": () => ({ ...rent, version: 3 }),
+			},
+		);
+		const list = await w.open();
+		await list.sendAll();
+		expect(list.issues()).toEqual([]);
+	});
+
 	it("is listed when the row is another one, or is gone", async () => {
 		for (const get of [
 			() => ({ ...MINE, title: "Lunch with Ana" }),

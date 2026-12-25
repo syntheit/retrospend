@@ -26,8 +26,6 @@ export interface HostParts {
 	/** The holder's keys now; null when it has none. */
 	keys(): CurrentKeys | null;
 	bundle: Pick<Host, "handlers"> & { createDeviceDb: Host["newDb"] };
-	/** The phone's own zone, until the account's is known. */
-	phoneZone(): string;
 	now(): number;
 	warn(what: string, detail?: string): void;
 }
@@ -35,6 +33,8 @@ export interface HostParts {
 /** A host without its two stores, which a turn-on reads into memory. */
 export type AccountHost = Omit<Host, "actions" | "cache"> & {
 	forgetKeys(): void;
+	/** The zone of the account, once its own row was read; null while it has none. */
+	savedZone(): string | null;
 };
 
 const ZONE = "host:zone";
@@ -122,7 +122,10 @@ export async function accountHost(
 		rows: { shared, rates },
 		handlers: parts.bundle.handlers,
 		newDb: parts.bundle.createDeviceDb,
-		timeZone: () => zone ?? parts.phoneZone(),
+		savedZone: () => zone ?? null,
+		// Turning on saves one. Without it no phone uses its own: two of them
+		// would put one expense on two days.
+		timeZone: () => zone ?? "UTC",
 		now: parts.now,
 		sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
 		warn: parts.warn,

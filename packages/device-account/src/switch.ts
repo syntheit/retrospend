@@ -135,6 +135,15 @@ const KEPT_ON_ORDER: readonly Reason[] = [
 	"app_update",
 	"server_incomplete",
 ];
+/** What of the store's issues keeps protection on, if any does. */
+async function keptOnBy(store: ProtectedStore): Promise<Stop | null> {
+	const kinds = (await store.issues()).map(({ kind }) => kind);
+	for (const reason of KEPT_ON_ORDER) {
+		const kind = kinds.find((k) => KEEPS_ON[k] === reason);
+		if (kind) return new Stop(reason, kind);
+	}
+	return null;
+}
 const TRIES = 3;
 const WAIT_MS = 2000;
 const FEED_TRIES = 15;
@@ -420,7 +429,32 @@ async function differing(
 	return [...new Set(second.map((read) => read.route))];
 }
 
-export function turnOn(given: SwitchParts): Promise<TurnResult> {
+/**
+ * From here on every phone computes the person's days itself, all of them in
+ * the zone of their row and never in its own. An account that never said one
+ * was read in the server's; it gets this phone's now, before anything is
+ * compared. One that has one keeps it.
+ */
+async function haveZone(parts: OnParts): Promise<void> {
+	const { api, timed, host } = parts;
+	await host.rows.shared();
+	if (host.savedZone()) return;
+	await timed.short((o) =>
+		api.settings.update(
+			{ timeZone: parts.phoneZone() },
+			{ ...o, context: { idempotencyKey: parts.newKey() } },
+		),
+	);
+	await host.rows.shared();
+	if (!host.savedZone()) throw new Stop("failed", "time_zone");
+}
+
+export interface OnParts extends SwitchParts {
+	/** The zone this phone is in. */
+	phoneZone(): string;
+}
+
+export function turnOn(given: OnParts): Promise<TurnResult> {
 	const parts = patient(given);
 	const { api, host } = parts;
 
@@ -429,8 +463,7 @@ export function turnOn(given: SwitchParts): Promise<TurnResult> {
 		const authKey = secretOf(parts);
 		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
 		if (!host.keys()) throw new Stop("failed", "locked");
-		// The zone the person's days are read in comes with their own row.
-		await host.rows.shared();
+		await haveZone(parts);
 
 		// Reading writes on the server: months close and values freeze. It
 		// happens now, so that nothing moves between the export and the commit.
@@ -569,15 +602,19 @@ async function startOver({ api, timed, store }: OffParts): Promise<boolean> {
 /**
  * A commit of an earlier run that nobody can say the end of comes first: it may
  * land at any time, and starting over would forget that. Answers whether it
- * happened; throws while it cannot be told.
+ * happened; throws why it cannot be told. This is the one place that insists
+ * on it, for the ordinary turn-off: a way out of a vault that can not be read
+ * any more settles the doubt by its own commit and does not come through here.
  */
 async function settleEarlier(parts: OffParts): Promise<boolean> {
 	if (!isInDoubt(await parts.marker.get())) return false;
 	const end = await settleOff(parts);
 	if (end === "off") return true;
 	if (end === null) {
-		if ((await stateOnServer(parts)) === "OFF") await requireProof(parts);
-		throw new Stop("offline");
+		const now = await stateOnServer(parts);
+		if (now === "OFF") await requireProof(parts);
+		// It answered, so what is wrong is this vault: its head can not be raised.
+		throw (now && (await keptOnBy(parts.store))) || new Stop("offline");
 	}
 	await parts.marker.set(null);
 	return false;
@@ -598,11 +635,8 @@ export async function turnOff(
 	 * nothing of its own that is not in them. Anything else keeps protection on.
 	 */
 	async function allRows(): Promise<Confirmed> {
-		const kinds = (await store.issues()).map(({ kind }) => kind);
-		for (const reason of KEPT_ON_ORDER) {
-			const kind = kinds.find((k) => KEEPS_ON[k] === reason);
-			if (kind) throw new Stop(reason, kind);
-		}
+		const stop = await keptOnBy(store);
+		if (stop) throw stop;
 		await requireSent(parts);
 		return parts.confirmed();
 	}
@@ -626,7 +660,7 @@ export async function turnOff(
 		const { rows, digest, head } = all;
 		// What a run that was cut short left there would be in the digest.
 		await stagedGone(parts);
-		await parts.staged.set(true);
+		await parts.staged.set(parts.newKey());
 		try {
 			// The only time a protected account's own rows leave the phone.
 			await whileTurningOff(api, parts.scope, async (sendBack) => {
@@ -687,13 +721,15 @@ const stagedGone = ({ api, timed, newKey }: StagedParts): Promise<unknown> =>
 
 /** Leaves no plain copy waiting on the server. With no answer it stays noted, for the next time (`dropLeftStaged`). */
 async function dropStaged(parts: StagedParts): Promise<void> {
-	if (!(await parts.staged.get())) return;
+	const run = await parts.staged.get();
+	if (run === null) return;
 	try {
 		await stagedGone(parts);
 	} catch {
 		return;
 	}
-	await parts.staged.set(false);
+	// The answer may have taken its time, and a newer run staged meanwhile.
+	if ((await parts.staged.get()) === run) await parts.staged.set(null);
 }
 
 /** What an earlier turn-off left there, unless its commit may still need it. */

@@ -184,6 +184,7 @@ export async function protectedPerson() {
 			host: await hostFor(input),
 			authKey: secretOf(who.userId),
 			unsent: async () => 0,
+			phoneZone: () => ZONE,
 			marker: { get: async () => null, set: async () => {} },
 			newKey: () => randomUUID(),
 			onProgress: () => {},

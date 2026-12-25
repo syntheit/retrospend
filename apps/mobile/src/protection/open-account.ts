@@ -116,7 +116,6 @@ async function hostOf(
 			primitives: await getPrimitives(),
 			keys: () => keySlot.current(slot),
 			bundle: deviceServer(),
-			phoneZone: () => getCalendars()[0]?.timeZone ?? "UTC",
 			now,
 			warn,
 		},
@@ -205,7 +204,10 @@ export async function switchOn(account: OpenedAccount, asked: Asked) {
 		return Date.now() + (last ? last.server - last.phone : 0);
 	});
 	try {
-		return await turnOn(partsOf(account, host, actionsOf(account), asked));
+		return await turnOn({
+			...partsOf(account, host, actionsOf(account), asked),
+			phoneZone: () => getCalendars()[0]?.timeZone ?? "UTC",
+		});
 	} finally {
 		host.forgetKeys();
 	}

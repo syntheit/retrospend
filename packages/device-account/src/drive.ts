@@ -127,11 +127,12 @@ export async function startDrive(parts: DriveParts) {
 		workedOn = dayKey(new Date(now), host.timeZone());
 	}
 
-	/** Not there yet: what the screen says about it. An open issue may be what holds it up, and is shown as such. */
-	const unfinished = (issues: number): SyncStatus["sync"] => {
-		if (late + 1 < PATIENCE) return "syncing";
-		return issues > 0 ? "ok" : "offline";
-	};
+	/**
+	 * Not there yet, though the server answers: for a while the screen says that
+	 * it syncs, then when it last was in, beside an issue that may hold it up.
+	 */
+	const unfinished = (): SyncStatus["sync"] =>
+		late + 1 < PATIENCE ? "syncing" : "ok";
 
 	async function round(): Promise<RoundEnd> {
 		if (late < PATIENCE) set({ sync: "syncing" });
@@ -150,7 +151,7 @@ export async function startDrive(parts: DriveParts) {
 		}
 		const issues = (await store.issues()).length;
 		if (result.status === "syncing") {
-			set({ sync: unfinished(issues), issues });
+			set({ sync: unfinished(), issues });
 			return "syncing";
 		}
 		if (result.status !== "ok") {
@@ -159,7 +160,7 @@ export async function startDrive(parts: DriveParts) {
 		}
 		// Everything else is in; the next round, in a moment, does what is due.
 		if (ratesWait(result)) {
-			set({ sync: unfinished(issues), issues });
+			set({ sync: unfinished(), issues });
 			return "rates";
 		}
 		const at = new Date(host.now()).toISOString();

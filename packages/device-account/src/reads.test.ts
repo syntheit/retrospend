@@ -94,7 +94,7 @@ it("expects a refusal only where this person's own budget, or having none, expla
 	expect(none.has("accounts.netWorth")).toBe(false);
 });
 
-it("asks for every account, and for every month since the first row and since the budget began", () => {
+it("asks for every account, for every month with rows and for every month of the budget", () => {
 	const reads = personalReads(
 		[
 			...Array.from({ length: 9 }, (_, i) =>
@@ -120,12 +120,38 @@ it("asks for every account, and for every month since the first row and since th
 			month,
 		})),
 	);
-	const months = of("figures.insightsSummary");
-	// This year's quarter as before, and each month by itself.
-	expect(months).toHaveLength(1 + 15);
-	expect(months).toContainEqual({ from: "2024-10-01", to: "2024-10-31" });
-	expect(months).toContainEqual({ from: "2025-02-01", to: "2025-02-28" });
-	expect(months).not.toContainEqual({ from: "2024-09-01", to: "2024-09-30" });
+	// The last quarter as before, and the one month with a row by itself.
+	expect(of("figures.insightsSummary")).toEqual([
+		{ from: "2025-10-01", to: "2026-01-14", compare: "true" },
+		{ from: "2024-10-01", to: "2024-10-31" },
+	]);
+});
+
+it("a mistyped year costs one question, not one for every month since", () => {
+	const at = (date: string) =>
+		row("Expense", { ...LISTED, id: date, title: "x", date, currency: "ARS" });
+	const reads = personalReads(
+		[
+			at("0026-12-01T12:00:00.000Z"),
+			at("2023-02-10T12:00:00.000Z"),
+			at("2023-02-20T12:00:00.000Z"),
+			at("2202-02-10T12:00:00.000Z"),
+		],
+		NOW,
+		"UTC",
+	);
+	expect(reads.length).toBeLessThan(150);
+	const months = reads
+		.filter((r) => r.route === "figures.insightsSummary")
+		.map((r) => r.input);
+	expect(months.slice(1)).toEqual(
+		expect.arrayContaining([
+			{ from: "0026-12-01", to: "0026-12-31" },
+			{ from: "2023-02-01", to: "2023-02-28" },
+			{ from: "2202-02-01", to: "2202-02-28" },
+		]),
+	);
+	expect(months).toHaveLength(4);
 });
 
 it("asks a budget only about the months since it began", () => {

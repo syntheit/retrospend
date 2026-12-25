@@ -65,17 +65,23 @@ type Row = Record<string, unknown>;
 const text = (value: unknown) => String(value);
 
 const dayOfMonth = (month: number, day: number) =>
-	`${Math.floor(month / 100)}-${String(month % 100).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+	[Math.floor(month / 100), month % 100, day]
+		.map((n, i) => String(n).padStart(i === 0 ? 4 : 2, "0"))
+		.join("-");
 const firstOf = (month: number) => dayOfMonth(month, 1);
 const lastOf = (month: number) =>
 	dayOfMonth(
 		month,
-		new Date(Date.UTC(Math.floor(month / 100), month % 100, 0)).getUTCDate(),
+		// Of the year 2000 and later, whose leap years are the same: Date.UTC
+		// takes a year below 100 for one of the 1900s.
+		new Date(
+			Date.UTC(2000 + (Math.floor(month / 100) % 400), month % 100, 0),
+		).getUTCDate(),
 	);
 
 /**
  * What the inputs are taken from. Lists and lookups are asked for some rows,
- * what adds up for all: every account, and every month there ever was.
+ * what adds up for all: every account, and every month with rows or a budget.
  */
 function sampleOf(
 	records: readonly WireRecord[],
@@ -109,8 +115,16 @@ function sampleOf(
 		for (let n = 1; back(n) >= month; n++) found.push(back(n));
 		return found;
 	};
-	const days = of("Expense").map((e) => dayOf(new Date(text(e.date))));
-	const firstDay = days.reduce((a, b) => (b < a ? b : a), today);
+	// Never the ones in between: a mistyped year would make thousands of them.
+	const monthsWithRows = new Set(
+		of("Expense").map((e) =>
+			Number(
+				dayOf(new Date(text(e.date)))
+					.slice(0, 7)
+					.replace("-", ""),
+			),
+		),
+	);
 	return {
 		some,
 		dayOf,
@@ -122,8 +136,7 @@ function sampleOf(
 			(m) => !book || m >= Number(book.startMonth),
 		),
 		budgetMonths: book ? since(Number(book.startMonth)) : [back(1)],
-		/** The months that have rows, and the ones between them. */
-		pastMonths: since(Number(firstDay.slice(0, 7).replace("-", ""))),
+		monthsWithRows: [...monthsWithRows],
 		expenses: some("Expense", "date", "currency"),
 		accounts: of("AssetAccount"),
 	};
@@ -278,7 +291,7 @@ function expenseReads({ some, expenses, today, dayOf }: Sample): Read[] {
 	];
 }
 
-const figureReads = ({ from, today, pastMonths }: Sample): Read[] => [
+const figureReads = ({ from, today, monthsWithRows }: Sample): Read[] => [
 	...plain("figures.firstDay", "figures.glance"),
 	...withNoFilter("figures.insightsYtd"),
 	{
@@ -295,7 +308,7 @@ const figureReads = ({ from, today, pastMonths }: Sample): Read[] => [
 	},
 	...each(
 		"figures.insightsSummary",
-		pastMonths.map((m) => ({ from: firstOf(m), to: lastOf(m) })),
+		monthsWithRows.map((m) => ({ from: firstOf(m), to: lastOf(m) })),
 	),
 ];
 

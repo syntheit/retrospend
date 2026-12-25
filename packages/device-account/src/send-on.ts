@@ -222,17 +222,20 @@ export async function openSendOn(parts: SendOnParts) {
 		if (verb === "delete") return refusal.code === "not_found";
 		const get = [...route.slice(0, -1), "get"];
 		if (verb !== "update" || !routeOf(get) || !isObject(input)) return false;
-		const answer = answerOf(entry.outcome);
-		const mine = Object.values(isObject(answer) ? answer : {}).find(
-			(row): row is Json => isObject(row) && row.id === input.id,
-		);
-		if (!mine) return false;
+		// The row as this edit left it, or a later one that went up with it. An
+		// answer is the row itself or has it in a field.
+		const mine = [...log.entries.values()]
+			.filter(({ n }) => n >= entry.n)
+			.map(({ outcome }) => answerOf(outcome))
+			.flatMap((answer) =>
+				isObject(answer) ? [answer, ...Object.values(answer)] : [],
+			)
+			.filter((row): row is Json => isObject(row) && row.id === input.id);
+		if (mine.length === 0) return false;
 		const theirs = await send({ route: get }, { id: input.id });
-		return (
-			theirs.ok &&
-			isObject(theirs.value) &&
-			contentOf(theirs.value) === contentOf(mine)
-		);
+		if (!theirs.ok || !isObject(theirs.value)) return false;
+		const stored = contentOf(theirs.value);
+		return mine.some((row) => contentOf(row) === stored);
 	}
 
 	/**

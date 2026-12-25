@@ -26,10 +26,13 @@ function world(refuse: (call: number) => number = () => 0) {
 	const progress: Progress[] = [];
 	const calls: string[] = [];
 	const keys: string[] = [];
+	let made = 0;
 	const server = {
 		state: "ON" as "ON" | "OFF" | null,
 		/** What was staged and not dropped, a run before this one's too. */
 		staged: [] as unknown[],
+		/** Runs before the server drops what was staged. */
+		onDrop: undefined as undefined | (() => Promise<void>),
 		/** Whether the connection is gone, asked at each call about staged rows. */
 		isCut: undefined as undefined | (() => boolean),
 		/** Answers a commit; without it, it happens. */
@@ -54,7 +57,7 @@ function world(refuse: (call: number) => number = () => 0) {
 			| ((look: number) => { version?: number; digest?: string }),
 	};
 	let marker: Marker | null = null;
-	let mayBeStaged = false;
+	let mayBeStaged: string | null = null;
 	let sends = 0;
 	let commits = 0;
 	const parts = (): OffParts => ({
@@ -93,6 +96,7 @@ function world(refuse: (call: number) => number = () => 0) {
 				},
 				dropStagedRows: async () => {
 					if (server.isCut?.()) throw LOST;
+					await server.onDrop?.();
 					calls.push("drop");
 					server.staged.length = 0;
 				},
@@ -117,11 +121,11 @@ function world(refuse: (call: number) => number = () => 0) {
 		scope: "mine",
 		staged: {
 			get: async () => mayBeStaged,
-			set: async (next: boolean) => {
+			set: async (next: string | null) => {
 				mayBeStaged = next;
 			},
 		},
-		newKey: () => `key${keys.length}`,
+		newKey: () => `key${++made}`,
 		onProgress: (p: Progress) => void progress.push(p),
 		signal: new AbortController().signal,
 		store: {
@@ -161,7 +165,7 @@ function world(refuse: (call: number) => number = () => 0) {
 			marker = left;
 		},
 		settle: () => settleOff(parts()),
-		mayBeStaged: () => mayBeStaged,
+		mayBeStaged: () => mayBeStaged !== null,
 		clean: () => dropLeftStaged(parts()),
 		off: (over: Partial<OffParts> = {}) =>
 			turnOff({
@@ -272,7 +276,7 @@ describe("a commit without an answer", () => {
 			throw LOST;
 		};
 		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
-		expect(w.marker()).toMatchObject({ flow: "off", sent: "key0" });
+		expect(w.marker()).toMatchObject({ flow: "off", sent: w.keys[0] });
 		expect(await w.settle()).toBeNull();
 		w.server.state = happened ? "OFF" : "ON";
 		w.phone.fits = happened;
@@ -470,6 +474,36 @@ describe("rows that were staged", () => {
 		expect(w.calls).toEqual([]);
 	});
 
+	it("a drop that is slow never forgets the rows a newer turn-off staged meanwhile", async () => {
+		const w = world();
+		const cutAfterOnePage = () => {
+			let isCut = false;
+			w.server.isCut = () => {
+				if (w.server.staged.length > 0) isCut = true;
+				return isCut;
+			};
+		};
+		cutAfterOnePage();
+		await w.off();
+		w.server.isCut = undefined;
+		w.server.onDrop = async () => {
+			w.server.onDrop = undefined;
+			// The server did this one; its answer takes longer than the next turn-off.
+			w.server.staged.length = 0;
+			cutAfterOnePage();
+			expect(await w.off()).toMatchObject({ reason: "offline" });
+			const [...left] = w.server.staged;
+			expect(left.length).toBeGreaterThan(0);
+			w.server.isCut = undefined;
+			queueMicrotask(() => w.server.staged.push(...left));
+		};
+		await w.clean();
+		expect(w.mayBeStaged()).toBe(true);
+		await w.clean();
+		expect(w.server.staged).toEqual([]);
+		expect(w.mayBeStaged()).toBe(false);
+	});
+
 	it("stay while a commit over them may still be at work, and go once it is settled", async () => {
 		const w = world();
 		w.server.onCommit = () => {
@@ -540,6 +574,24 @@ describe("a commit nobody can say the end of", () => {
 		expect(await w.off()).toEqual({ ok: true });
 		expect(w.calls.indexOf("raise")).toBeLessThan(w.calls.indexOf("tag"));
 	});
+
+	it.each([
+		["withheld", "server_incomplete"],
+		["altered", "sync_issues"],
+	] as const)(
+		"over a vault with a broken head (%s) says what is wrong, not that nobody answered",
+		async (kind, reason) => {
+			const w = await inDoubt();
+			const first = w.marker();
+			w.phone.raise = async () => false;
+			w.phone.issues = [{ kind }] as never;
+			expect(await w.off()).toEqual({ ok: false, reason, detail: kind });
+			expect(w.marker()).toEqual(first);
+			// With no answer that is what is said, whatever is listed.
+			w.server.state = null;
+			expect(await w.off()).toMatchObject({ reason: "offline" });
+		},
+	);
 
 	it("that did happen ends the second one, with nothing staged again, and only with the password", async () => {
 		const w = await inDoubt();

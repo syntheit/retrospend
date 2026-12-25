@@ -341,7 +341,6 @@ async function sealLunch(server: Server, more: WireRecord[] = []) {
 				findKey: () => keys.collectionKeys[0]?.key,
 			}),
 			bundle: deviceServer(),
-			phoneZone: () => "UTC",
 			now: Date.now,
 			warn: () => undefined,
 		},
