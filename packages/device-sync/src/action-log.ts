@@ -120,18 +120,52 @@ const SETTLED: Record<NamesMarked<"unsent">, (value: never) => boolean> = {
 	aside: () => false,
 };
 
-/** What only this phone has: writes not sent yet, or refused or set aside and undecided. One that cannot be read counts. */
+/**
+ * What only this phone has: writes not sent yet, or refused or set aside and
+ * undecided. One that cannot be read counts. A retried action whose refusal is
+ * still there (the app died between the two) is the one change, not two. The
+ * phone's own work is left as it is: `countToSend` takes its action off again.
+ */
 export async function countUnsent(
 	store: Pick<DurableStore, "get" | "keys">,
 ): Promise<number> {
 	let unsent = 0;
+	/** The refusals that would repeat an action counted here. */
+	const again = new Set<string>();
 	for (const name of namesMarked("unsent"))
 		for (const key of await keysOf(store, name)) {
 			const value = await store.get(key);
-			if (value === null || !SETTLED[name](JSON.parse(value) as never))
-				unsent++;
+			const held = value === null ? null : JSON.parse(value);
+			if (held !== null && SETTLED[name](held as never)) continue;
+			unsent++;
+			if (name === "action" && held?.action && !held.action.job && !held.undoes)
+				again.add(held.action.key);
 		}
+	for (const key of await keysOf(store, "issue")) {
+		const value = await store.get(key);
+		if (value === null) continue;
+		const issue = JSON.parse(value) as Issue;
+		if (issue.kind === "refused" && again.has(issue.id)) unsent--;
+	}
 	return unsent;
+}
+
+/**
+ * The actions of `countUnsent` alone: writes that wait to be sent. A refused or
+ * set-aside change stays on the phone when protection ends; a waiting one does
+ * not. One that cannot be read counts.
+ */
+export async function countWaiting(
+	store: Pick<DurableStore, "get" | "keys">,
+): Promise<number> {
+	let waiting = 0;
+	for (const key of await keysOf(store, "action")) {
+		const value = await store.get(key);
+		const held = value === null ? null : (JSON.parse(value) as Entry | Gone);
+		if (held && ("gone" in held || held.sentAt || held.action.job)) continue;
+		waiting++;
+	}
+	return waiting;
 }
 
 /** Whether a phone's store holds a protection period that has not ended (period.ts). Rejects when that cannot be read: whoever asks must not take it for a no. */

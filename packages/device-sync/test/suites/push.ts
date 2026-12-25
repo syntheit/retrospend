@@ -490,6 +490,28 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(a.warned.join()).not.toMatch(/Lunch|1000|EUR/);
 	});
 
+	it("counts a retried change once when the app dies before its refusal is dropped", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const taxi = spend(w, "Taxi", "100");
+		await a.store.report(taxi, { code: "answer_expired", status: 409 });
+		expect(await countUnsent(a.actions)).toBe(1);
+		const { delete: drop } = a.actions;
+		a.actions.delete = async (key) => {
+			if (key.startsWith("issue:")) throw new Crash("stopped");
+			return drop(key);
+		};
+		await a.retry(taxi.key).catch(() => undefined);
+		a.actions.delete = drop;
+		// Both are there: the action waits, and its refusal was never dropped.
+		expect(await a.kept()).toHaveLength(1);
+		expect(await a.actions.keys("issue:")).toHaveLength(1);
+		expect(await countUnsent(a.actions)).toBe(1);
+		await a.restart();
+		await a.sync();
+		expect(await countUnsent(a.actions)).toBe(0);
+	});
+
 	it("counts what only this phone has", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

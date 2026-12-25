@@ -28,9 +28,11 @@ type Account = KeyAccount & { api: RetrospendClient };
  * - with keys, only a phone that signed in anew: it holds no period and no
  *   record, and it has heard OFF in this run. In a period its way is `sendOn`
  *   (switching.ts), which asks for the receipt.
- * - without a period, none with a change in its own store: it is sent on only
- *   with a receipt, and would be gone. What is written on a phone that signed in
- *   anew waits in the outbox, and goes. Signing out warns of the change.
+ * - without a period, none with a change that waits in its own store: it is
+ *   sent on only with a receipt, and would be gone. A refused or set-aside one
+ *   stays on the phone, so it is no reason to refuse. What is written on a phone
+ *   that signed in anew waits in the outbox, and goes. Signing out warns of the
+ *   change.
  */
 async function endable(account: Account) {
 	const keys = await keyHolderFor(account).load();
@@ -44,7 +46,7 @@ async function endable(account: Account) {
 	const opened = { ...account, store };
 	const isInPeriod = await holdsPeriod(part);
 	const mine = { scope, part, opened, isInPeriod, hasKeys };
-	if (!isInPeriod && (await heavy().unsentOf(opened)) > 0) return null;
+	if (!isInPeriod && (await heavy().waitingOf(opened)) > 0) return null;
 	if (hasKeys) {
 		const isEmpty = !isInPeriod && !(await heavy().holdsRows(opened));
 		return isEmpty && protectionState.saidOff(scope) ? mine : null;
