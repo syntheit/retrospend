@@ -74,7 +74,7 @@ export function SharedPane({ id, onClose, phone }: PaneProps & { id: string }) {
 							: undefined,
 					});
 				} catch (error) {
-					toast.failed(ta(`error.${saveError(error)}`));
+					toast.failed(ta(`error.${saveError(error)}`), error);
 				}
 				await utils.expense.listV2.invalidate();
 			},

@@ -1,5 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { deviceWrites } from "@/data/deviceWrites";
+import { failureOf } from "@/lib/failure";
 import type { PreviewState } from "./preview";
 import { SEND_TIMEOUT_MS, type UndoRef } from "./send";
 
@@ -16,7 +17,8 @@ export type DeleteOutcome =
 	/** No answer: the phone is offline. Nothing was deleted. */
 	| { status: "offline" }
 	/** The server said no (payments cover it, or it is not yours to delete). */
-	| { status: "refused" };
+	| { status: "refused" }
+	| { status: "busy" };
 
 export interface DeleteTarget {
 	id: string;
@@ -142,7 +144,7 @@ export async function runDelete(
 		if (status === undefined || status === 401 || status === 408) {
 			return { status: "offline" };
 		}
-		return { status: "refused" };
+		return { status: failureOf(error) === "busy" ? "busy" : "refused" };
 	} finally {
 		clearTimeout(timer);
 	}

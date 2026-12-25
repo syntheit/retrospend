@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { PreviewList } from "@/features/settle/PreviewList";
 import type { PaymentPreview } from "@/features/settle/plan";
+import { useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -36,6 +37,7 @@ export function SettleAllSheet({
 }) {
 	const t = useTranslations("mobile.projects.settleAll");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const toast = useToast();
 	const money = useMoneyText();
 	const { space } = useTheme();
@@ -187,8 +189,8 @@ export function SettleAllSheet({
 							{figures ? <PreviewList name="" preview={figures} /> : null}
 							{flow.recordFailed === "moved"
 								? note(t("moved"), "attention")
-								: flow.recordFailed === "error"
-									? note(t("error"), "attention")
+								: flow.recordFailed
+									? note(say(flow.recordFailed, t("error")), "attention")
 									: null}
 						</>
 					)}

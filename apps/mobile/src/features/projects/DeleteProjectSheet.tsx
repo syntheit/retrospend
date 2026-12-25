@@ -6,6 +6,7 @@ import { newClientId } from "@/data/ids";
 import { announceEntryChange } from "@/features/entry/events";
 import { PreviewList } from "@/features/settle/PreviewList";
 import type { PaymentPreview } from "@/features/settle/plan";
+import { type Failure, failureOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -35,12 +36,13 @@ export function DeleteProjectSheet({
 }) {
 	const t = useTranslations("mobile.projects.delete");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const { api } = useSession();
 	const toast = useToast();
 	const { space } = useTheme();
 	const body = useSheetBodySize({ footer: true });
 	const [preview, setPreview] = useState<PaymentPreview | null>(null);
-	const [failed, setFailed] = useState<"preview" | "delete" | null>(null);
+	const [failed, setFailed] = useState<"preview" | Failure | null>(null);
 	const [busy, setBusy] = useState(false);
 	const key = useRef(newClientId());
 
@@ -68,8 +70,8 @@ export function DeleteProjectSheet({
 				{ id: projectId },
 				{ context: { idempotencyKey: key.current } },
 			);
-		} catch {
-			setFailed("delete");
+		} catch (error) {
+			setFailed(failureOf(error));
 			setBusy(false);
 			return;
 		}
@@ -110,9 +112,9 @@ export function DeleteProjectSheet({
 					) : (
 						<Text tone="fg2">{t("checking")}</Text>
 					)}
-					{failed === "delete" ? (
+					{failed && failed !== "preview" ? (
 						<Text accessibilityRole="alert" tone="attention">
-							{t("error")}
+							{say(failed, t("error"))}
 						</Text>
 					) : null}
 				</ScrollView>

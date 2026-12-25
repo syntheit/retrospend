@@ -121,7 +121,7 @@ export function SharedEntrySheet({
 					}),
 			});
 		} catch (e) {
-			toast.failed(e instanceof Error ? e.message : t("failed"));
+			toast.failed(e instanceof Error ? e.message : t("failed"), e);
 		}
 	};
 

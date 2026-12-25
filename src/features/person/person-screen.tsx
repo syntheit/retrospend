@@ -3,11 +3,11 @@
 import { Banknote, Bell, Plus, Receipt } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { useEntryActions } from "~/features/entry/entry-actions";
 import { PageFrame } from "~/components/layout/page-frame";
 import { Button } from "~/components/ui/button";
 import { Empty } from "~/components/ui/empty-state";
 import { useToast } from "~/components/ui/toast";
+import { useEntryActions } from "~/features/entry/entry-actions";
 import { firstName } from "~/features/people/filter";
 import { NeedsBlock } from "~/features/people/needs-block";
 import type { PersonPage } from "~/features/people/types";
@@ -46,7 +46,7 @@ export function PersonScreen({
 			.mutateAsync({ participantType: p.type, participantId: p.id })
 			.then(() => toast.saved(t("toast.reminded", { name: named.person.name })))
 			.catch((e: unknown) =>
-				toast.failed(e instanceof Error ? e.message : t("toast.failed")),
+				toast.failed(e instanceof Error ? e.message : t("toast.failed"), e),
 			);
 	const canRemind = directionOf(page) === "owed" && p.onRetrospend;
 

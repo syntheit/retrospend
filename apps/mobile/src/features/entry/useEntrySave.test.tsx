@@ -640,6 +640,19 @@ describe("Save an edit", () => {
 			"Couldn't save this change. It may be locked.",
 		);
 		expect(b.onDone).not.toHaveBeenCalled();
+
+		const slow = fakeApi({
+			"expenses.update": Object.assign(refused(503), { code: "busy" }),
+		});
+		const c = await setup(editOf("JPY", "1,500"), {
+			api: slow.api,
+			editing: true,
+		});
+		await c.add();
+		expect(lastToast().message).toBe(
+			"The server is busy. Try again in a moment.",
+		);
+		expect(c.onDone).not.toHaveBeenCalled();
 		expect(changes).not.toHaveBeenCalled();
 	});
 

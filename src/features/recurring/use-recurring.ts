@@ -85,7 +85,7 @@ export function useRecurring() {
 						: undefined,
 				);
 			} catch (error) {
-				toast.failed(t(`error.${saveError(error)}`));
+				toast.failed(t(`error.${saveError(error)}`), error);
 			}
 			await refresh();
 		},
@@ -142,7 +142,7 @@ export function useRecurring() {
 					},
 				});
 			} catch (error) {
-				throw new Error(t(`error.${saveError(error)}`));
+				throw new Error(t(`error.${saveError(error)}`), { cause: error });
 			} finally {
 				mark(r.id, false);
 				await refresh();
@@ -168,7 +168,7 @@ export function useRecurring() {
 					},
 				});
 			} catch (error) {
-				throw new Error(t(`error.${saveError(error)}`));
+				throw new Error(t(`error.${saveError(error)}`), { cause: error });
 			} finally {
 				mark(r.id, false);
 				await refresh();
@@ -194,7 +194,7 @@ export function useRecurring() {
 					},
 				});
 			} catch (error) {
-				throw new Error(t(`error.${saveError(error)}`));
+				throw new Error(t(`error.${saveError(error)}`), { cause: error });
 			} finally {
 				mark(r.id, false);
 				await refresh();

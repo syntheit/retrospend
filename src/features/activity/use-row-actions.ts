@@ -130,7 +130,7 @@ export function useRowActions(rows: ActivityRowDTO[]) {
 						});
 					}
 				} catch (error) {
-					toast.failed(t(`error.${saveError(error)}`));
+					toast.failed(t(`error.${saveError(error)}`), error);
 				}
 				await refresh();
 			},

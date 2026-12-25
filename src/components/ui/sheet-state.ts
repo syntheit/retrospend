@@ -2,7 +2,6 @@
 
 import { useTranslations } from "next-intl";
 import * as React from "react";
-
 import {
 	initialFocus,
 	isSingleLineField,
@@ -20,6 +19,7 @@ import {
 	trackOpenSheet,
 	useSheetAlert,
 } from "~/components/ui/toast";
+import { failureWords } from "~/lib/busy";
 
 export interface SheetProps {
 	open: boolean;
@@ -73,6 +73,7 @@ export type SheetState = ReturnType<typeof useSheetState>;
 export function useSheetState(props: SheetProps) {
 	const { open, onOpenChange } = props;
 	const t = useTranslations("overlays.sheet");
+	const te = useTranslations("errors");
 	const contentRef = React.useRef<HTMLDivElement>(null);
 	const openers = React.useRef<(HTMLElement | null)[]>([]);
 	const guard = React.useRef(new SubmitGuard()).current;
@@ -113,8 +114,18 @@ export function useSheetState(props: SheetProps) {
 			setBusy,
 		);
 		if (out.status === "failed")
-			setFailure({ text: t("failed"), detail: errorDetail(out.error) });
-	}, [guard, onOpenChange, props.onSubmit, props.submitDisabled, sheetId, t]);
+			setFailure(
+				failureWords(out.error, { failed: t("failed"), busy: te("busy") }),
+			);
+	}, [
+		guard,
+		onOpenChange,
+		props.onSubmit,
+		props.submitDisabled,
+		sheetId,
+		t,
+		te,
+	]);
 
 	const onKeyDown = (e: React.KeyboardEvent) => {
 		if (!props.onSubmit || !enterSubmits(e, contentRef.current)) return;
@@ -184,9 +195,4 @@ function enterSubmits(
 		targetIsTextField: isSingleLineField(target as HTMLInputElement),
 		fieldCount: own.length,
 	});
-}
-
-/** The server's message, shown muted under "Couldn't save" (GUIDELINE §12). */
-function errorDetail(error: unknown): string | undefined {
-	return error instanceof Error && error.message ? error.message : undefined;
 }

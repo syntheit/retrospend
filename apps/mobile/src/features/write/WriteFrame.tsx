@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import type { BudgetEnvelope, BudgetMonth } from "@/features/budget/source";
+import { type Failed, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { usePinnedAction } from "@/ui/sheetContext";
@@ -50,13 +51,14 @@ export function WriteFrame({
 	submitLabel: string;
 	ready: boolean;
 	busy: boolean;
-	failed: boolean;
+	failed: Failed;
 	/** The sentence for a write that did not go through; the generic one by default. */
 	error?: string;
 	onSubmit: () => void;
 }) {
 	const t = useTranslations("mobile.budget.write");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const { space } = useTheme();
 	const label = busy ? tc("saving") : submitLabel;
 	// In a sheet, Save sits in the pinned footer under the scrolling body; the
@@ -71,7 +73,9 @@ export function WriteFrame({
 		<View style={{ gap: space[4] }}>
 			{children}
 			{changes}
-			{failed ? <Note tone="attention">{error ?? t("error")}</Note> : null}
+			{failed ? (
+				<Note tone="attention">{say(failed, error ?? t("error"))}</Note>
+			) : null}
 			{pinned ? null : (
 				<Button
 					busy={busy}

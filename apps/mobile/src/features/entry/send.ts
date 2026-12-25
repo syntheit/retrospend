@@ -354,7 +354,13 @@ export function classify(
 		code === "idempotency_in_progress" ||
 		isStoreClosed(error)
 	) {
-		return { status: "retry", reason, kind: "network" };
+		const after = data?.retryAfter;
+		return {
+			status: "retry",
+			reason,
+			kind: "network",
+			...(after !== undefined && { after }),
+		};
 	}
 	if (status >= 500) {
 		return serverErrors >= MAX_SERVER_ERRORS

@@ -409,6 +409,7 @@
     "deleteFailed": "Impossible de supprimer le code d'invitation"
   },
   "errors": {
+    "busy": "Le serveur est occupé. Réessaie dans un instant.",
     "somethingWentWrong": "Une erreur s’est produite",
     "dashboardError": "Une erreur inattendue s’est produite lors de l’affichage du tableau de bord. Tes données n’ont pas été affectées. Essaie d’actualiser la section concernée ci-dessous.",
     "tryAgain": "Réessayer",

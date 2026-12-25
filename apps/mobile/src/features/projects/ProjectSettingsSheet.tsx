@@ -6,6 +6,7 @@ import { announceEntryChange } from "@/features/entry/events";
 import { useFaces } from "@/features/read/faces";
 import { Note, SheetBody } from "@/features/write/parts";
 import { useApi, WriteFrame } from "@/features/write/WriteFrame";
+import { type Failed, failureOf } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
 import { ListGroup, ListRow } from "@/ui/List";
@@ -14,8 +15,8 @@ import { SwitchRow } from "@/ui/SwitchRow";
 import { Text } from "@/ui/Text";
 import { useToast } from "@/ui/Toast";
 import { useDayRange } from "./dates";
-import { canSetDates } from "./memberDates";
 import { MemberDatesPane } from "./MemberDatesPane";
+import { canSetDates } from "./memberDates";
 import {
 	type SettingsForm,
 	settingsChange,
@@ -87,7 +88,7 @@ export function ProjectSettingsSheet({
 	const [form, setForm] = useState<SettingsForm>(original);
 	const [editing, setEditing] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<Failed>(false);
 	// One id per request body: a retry replays, a changed switch is a new write.
 	const keys = useRef({ update: newClientId(), exclusion: newClientId() });
 
@@ -109,8 +110,8 @@ export function ProjectSettingsSheet({
 	async function write(
 		diff: Partial<SettingsForm>,
 		key: typeof keys.current,
-	): Promise<boolean> {
-		if (!api) return false;
+	): Promise<Failed> {
+		if (!api) return "error";
 		try {
 			if (diff.autoAccept !== undefined) {
 				await api.projects.update(
@@ -124,9 +125,9 @@ export function ProjectSettingsSheet({
 					{ context: { idempotencyKey: key.exclusion } },
 				);
 			}
-			return true;
-		} catch {
 			return false;
+		} catch (error) {
+			return failureOf(error);
 		}
 	}
 
@@ -134,10 +135,10 @@ export function ProjectSettingsSheet({
 		const diff = settingsChange(original, form);
 		setSaving(true);
 		setFailed(false);
-		const ok = await write(diff, keys.current);
+		const how = await write(diff, keys.current);
 		setSaving(false);
-		if (!ok) {
-			setFailed(true);
+		if (how) {
+			setFailed(how);
 			return;
 		}
 		const back = settingsChange(form, original);
@@ -148,10 +149,10 @@ export function ProjectSettingsSheet({
 			undo: {
 				label: tc("undo"),
 				onUndo: async () => {
-					const undone = await write(back, {
+					const undone = !(await write(back, {
 						update: newClientId(),
 						exclusion: newClientId(),
-					});
+					}));
 					toast.show({ message: undone ? t("undone") : t("undoError") });
 					if (undone) {
 						announceEntryChange();
