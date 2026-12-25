@@ -17,7 +17,7 @@ import {
 	checkMove,
 	isMadeAgain,
 	isStoredKind,
-} from "~/server/services/envelope/movement.service";
+} from "~/server/services/envelope/kept-movement";
 import { db } from "./stubs/db";
 import type { MoveRefusal, Outcome } from "./types";
 
