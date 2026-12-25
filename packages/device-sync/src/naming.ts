@@ -39,12 +39,6 @@ export function createNaming(core: Core) {
 			await log.setVault({ ...vault, writer: newWriter(core.p) });
 	}
 
-	/** The versions of the head start over: this phone made it again. */
-	async function forgetMark() {
-		const vault = log.vault();
-		if (vault) await log.setVault({ ...vault, mark: 0 });
-	}
-
 	const ownCount = (): Raise => {
 		const { writer } = log.vault() ?? {};
 		return { writer, count: held.feed().knows?.[writer ?? ""] ?? 0 };
@@ -62,7 +56,6 @@ export function createNaming(core: Core) {
 			return count < (knows?.[writer] ?? 0);
 		},
 		takeNewName,
-		forgetMark,
 		ownCount,
 		/** Whether a head was confirmed that counts an upload of this phone made since. */
 		isRaised(from: Raise): boolean {

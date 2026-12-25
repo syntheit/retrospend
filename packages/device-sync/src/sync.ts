@@ -335,8 +335,6 @@ export function createSync(core: Core) {
 			doubts.madeHead ||= id === undefined;
 			await fromVault(() => host.vault.writes({ writes }));
 			if (id !== undefined) doubts.answered = id;
-			// The server had none, so what this phone remembers of one counts for nothing.
-			else await hold(naming.forgetMark);
 			return true;
 		});
 	}

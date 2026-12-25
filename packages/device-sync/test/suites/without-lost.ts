@@ -208,7 +208,10 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		await loseHead(w, lunchIn(w));
 		await a.wipeCache();
 		await settled(a);
-		expect(await a.sync()).toMatchObject({ status: "ok" });
+		// Once: the head is older than the one it remembers.
+		expect(await a.discard(headId(p, w.keys))).toBe("done");
+		await settled(a);
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		expect(await titles(a)).toEqual(["Taxi"]);
 		const late = await w.fresh();
 		expect(await late.sync()).toMatchObject({ status: "ok" });
@@ -218,6 +221,24 @@ export function withoutLostSuite(newWorld: NewWorld) {
 			expect(await phone.store.period.receiptFor()).toBeNull();
 			expect((await without(phone)).head).toBeGreaterThan(0);
 		}
+	});
+
+	it("an old vault served without its head and then with it is still noticed, and gets no receipt", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await buy(w, a, "Taxi");
+		await a.sync();
+		const old = await w.pulled();
+		await buy(w, a, "Tea");
+		await a.sync();
+		await a.wipeCache();
+		const head = headId(p, w.keys);
+		await w.restore(old.filter((r) => r.id !== head));
+		await settled(a);
+		await w.restore(old);
+		await settled(a);
+		expect((await a.issues()).map((i) => i.kind)).toContain("older");
+		expect(await a.store.period.receiptFor()).toBeNull();
 	});
 
 	it("nor does one made from a copy the vault does not add up to", async () => {

@@ -233,7 +233,9 @@ export function createMend(core: Core) {
 	 * is none. Until then nothing of these looks is taken in. When what is there
 	 * does not add up to the copy, or there is none to hold it against, records
 	 * may have gone with the head, and the new one says so (its gap): no receipt
-	 * says then that nothing was lost. Null: it is not this phone's to make.
+	 * says then that nothing was lost. This phone still remembers the versions it
+	 * saw, so without its cache it lists the new head as older, for the person: an
+	 * old vault served again looks the same. Null: it is not this phone's to make.
 	 */
 	function headAgain(
 		after: ReadonlyMap<string, Held>,
