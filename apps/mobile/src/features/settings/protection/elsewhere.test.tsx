@@ -296,7 +296,7 @@ describe("a turn-off that left records out", () => {
 		const tree = await toPassword();
 		expect(words(tree)).not.toContain(MAY_HAVE);
 		await confirm(tree);
-		expect(sendOn.mock.calls[0]).toHaveLength(2);
+		expect(sendOn.mock.calls[0]?.[2]).toBeUndefined();
 	});
 
 	it("turned on again since: it goes on with the new data, and does not say that protection is off", async () => {
@@ -315,6 +315,48 @@ describe("a turn-off that left records out", () => {
 		expect(world.toast.show).toHaveBeenCalledWith({
 			message: "This phone uses the new data now.",
 		});
+	});
+
+	it("and says nothing of sending or of protection being off, while it runs and when it fails", async () => {
+		pending = { unsent: 2, way: "again" };
+		let finish = (_: TurnResult) => {};
+		sendOn.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finish = resolve;
+				}),
+		);
+		const tree = await opened();
+		press(tree, "Use the new data");
+		await settle();
+		type(tree, "Password", "right horse");
+		await act(async () => press(tree, "Use the new data"));
+		await flush();
+		const quiet = () =>
+			expect(words(tree)).not.toMatch(/sending|sent|turn(ing)? off|is on/i);
+		expect(words(tree)).toContain("Reading your data");
+		quiet();
+		await act(async () => finish({ ok: false, reason: "changed" }));
+		await flush();
+		expect(words(tree)).toContain("Use the new data");
+		expect(words(tree)).toContain("Couldn't finish.");
+		quiet();
+		press(tree, "Try again");
+		expect(protectionRun.get(scope)).toEqual({
+			phase: "confirm",
+			direction: "send",
+		});
+	});
+
+	it("the settings row and the page say that it was turned off and on again", async () => {
+		pending = { unsent: 0, way: "again" };
+		for (const screen of [<ProtectionScreen key="p" />, <Row key="r" />]) {
+			const tree = await mount(wrap(screen));
+			expect(words(tree)).toContain("Protection was turned off and on again.");
+			expect(words(tree)).not.toContain(
+				"The server reports protection as off.",
+			);
+		}
 	});
 
 	it("with nothing to prove it there is the export and signing out, which warns also with nothing unsent", async () => {

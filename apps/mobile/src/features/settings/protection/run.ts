@@ -43,19 +43,16 @@ export type Run =
 			stopping: boolean;
 			/** A `send` that started with no change waiting. */
 			empty?: true;
-	  }
-	| {
-			phase: "done";
-			direction: Direction;
-			ok: true;
-			/** A `send` that went on in a new vault: protection is on. */
+			/** A `send` that goes on in a new vault: protection stays on. */
 			again?: true;
 	  }
+	| { phase: "done"; direction: Direction; ok: true; again?: true }
 	| {
 			phase: "done";
 			direction: Direction;
 			ok: false;
 			reason: Reason;
+			again?: true;
 			/** The person asked to stop. */
 			stopped: boolean;
 			/** What stopped it can't be settled any more: it can go on without those records. */
@@ -127,11 +124,8 @@ export function createRunStore() {
 		if (direction === "without")
 			return lifecycle.turnOffWithout?.(digest, onProgress, signal);
 		const isTold = way === "accept" || way === "again";
-		return lifecycle.sendOn?.(
-			onProgress,
-			signal,
-			...(isTold ? [{ without: true } as const] : []),
-		);
+		const how = isTold ? { without: true as const } : undefined;
+		return lifecycle.sendOn?.(onProgress, signal, how);
 	}
 
 	async function begin(
@@ -142,6 +136,7 @@ export function createRunStore() {
 	) {
 		const mine = new AbortController();
 		abort = mine;
+		const again = (direction === "send" && seen.way === "again") || undefined;
 		let switching = false;
 		set({
 			phase: "running",
@@ -149,6 +144,7 @@ export function createRunStore() {
 			progress: null,
 			stopping: false,
 			empty,
+			again,
 		});
 		const onProgress = (progress: Progress) => {
 			if (progress.step === "finishing") switching = true;
@@ -173,7 +169,6 @@ export function createRunStore() {
 		if (result.ok) {
 			abort = null;
 			doubt = null;
-			const again = seen.way === "again" || undefined;
 			return set({ phase: "done", direction, ok: true, again });
 		}
 		const { reason } = result;
@@ -190,6 +185,7 @@ export function createRunStore() {
 				phase: "done",
 				direction,
 				ok: false,
+				again,
 				reason,
 				stopped,
 				protection: "unknown",

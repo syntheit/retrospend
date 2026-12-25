@@ -64,6 +64,7 @@ type Ended = Extract<Run, { phase: "done" }>;
 function actionOf(end: Ended): "retry" | "key" | "close" {
 	if (end.ok) return "close";
 	const { protection, direction, stopped, reason } = end;
+	if (end.again) return "retry";
 	// Sending goes on after a stop; `changed` means there is nothing left to send.
 	if (direction === "send")
 		return reason === "changed" ||
@@ -142,7 +143,8 @@ export function RunSheet({
 	function endText(end: Ended): string {
 		if (end.ok) return t("turnOn.done");
 		if (end.direction === "send") {
-			if (end.reason === "changed") return t("send.changed");
+			if (end.reason === "changed")
+				return t(end.again ? "reason.failed" : "send.changed");
 			// A refusal that holds says more than the stop does.
 			return end.stopped && end.reason !== "server_incomplete"
 				? t("run.stopped")
@@ -153,12 +155,12 @@ export function RunSheet({
 	}
 
 	function title(current: Run) {
-		if (current.direction === "send")
-			return current.phase !== "running"
-				? t(way === "again" ? "elsewhere.goOn" : "send.title")
-				: current.empty
-					? t("turnOff.running")
-					: t("send.running");
+		if (current.direction === "send") {
+			if (current.phase === "confirm" ? way === "again" : current.again)
+				return t("elsewhere.goOn");
+			if (current.phase !== "running") return t("send.title");
+			return t(current.empty ? "turnOff.running" : "send.running");
+		}
 		if (current.phase === "running")
 			return on ? t("turnOn.running") : t("turnOff.running");
 		if (current.direction === "without") return t("without.title");
@@ -169,6 +171,7 @@ export function RunSheet({
 		if (current.phase === "running")
 			return (
 				<RunSteps
+					again={current.again}
 					direction={current.direction}
 					empty={current.empty}
 					progress={current.progress}
