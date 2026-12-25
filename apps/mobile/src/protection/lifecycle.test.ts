@@ -1223,7 +1223,9 @@ describe("protection turned off on another phone", () => {
 					},
 				},
 			});
-			if (proof.ok) app.keySlot.proved(app.account, proof.secret);
+			// As the password step of the sheet does (usePasswordCheck.ts).
+			const { keyHolderFor } = require("./key-holder") as typeof KeyHolder;
+			if (proof.ok) keyHolderFor(app.account).proved(proof.secret);
 			expect(server.bytes).not.toContain(password);
 			return proof.ok;
 		} finally {
