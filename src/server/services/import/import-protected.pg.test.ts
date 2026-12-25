@@ -9,7 +9,7 @@
  * ARS home.
  */
 import { inspect } from "node:util";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { createUserScopedDb } from "~/server/db";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
@@ -174,6 +174,14 @@ describe("a protected account's import jobs", () => {
 });
 
 describe("a job created while protection turns on", () => {
+	// The queue would go on reading it into the next test.
+	beforeEach(() => {
+		vi.spyOn(ImportQueueService.prototype, "processQueue").mockResolvedValue();
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	const create = (userId: string) =>
 		new ImportQueueService(createUserScopedDb(userId)).createJob(userId, {
 			type: "CSV",
