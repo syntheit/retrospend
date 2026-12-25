@@ -135,6 +135,9 @@ jest.mock("@/features/settings/webPages", () => ({ openWebPage: jest.fn() }));
 
 type Send = NonNullable<ProtectionLifecycle["sendOn"]>;
 const sendOn = jest.fn<ReturnType<Send>, Parameters<Send>>();
+const exportData = jest.fn(async (..._: unknown[]) => {
+	throw new Error("no file in a test");
+});
 const turnOn = jest.fn();
 const turnOff = jest.fn();
 let pending: { unsent: number; way?: WayOut } | null;
@@ -148,6 +151,7 @@ const lifecycle = {
 	resumable: async () => "off",
 	status: () => ({ sync: "ok", issues: 0, lastSyncedAt: null }),
 	issues: async () => issues,
+	exportData: (...a: unknown[]) => exportData(...a),
 	subscribe(tell: () => void) {
 		listeners.add(tell);
 		return () => listeners.delete(tell);
@@ -255,6 +259,16 @@ it("updates the count while the sheet and the password step are open", async () 
 	expect(words(tree)).toContain("1 change on this phone has not been sent.");
 });
 
+/** What the export asks for once the person said yes to the last alert. */
+const exported = async () => {
+	const buttons = mockAlert.mock.calls.at(-1)?.[2] as {
+		text: string;
+		onPress?: () => void;
+	}[];
+	await act(async () => buttons.find((b) => b.text === "Export")?.onPress?.());
+	return exportData.mock.calls;
+};
+
 describe("a turn-off that left records out", () => {
 	const MAY_HAVE = "This phone may have records the server doesn't.";
 	const has = (tree: Tree, label: string) =>
@@ -267,7 +281,9 @@ describe("a turn-off that left records out", () => {
 			"Protection was turned off without some records.",
 		);
 		expect(words(tree)).toContain(MAY_HAVE);
-		expect(has(tree, "Export your data")).toBe(true);
+		press(tree, "Export your data");
+		// With the rows as they are, should the files not come out.
+		expect(await exported()).toEqual([[{ records: true }]]);
 		press(tree, "Turn off here");
 		await settle();
 		expect(words(tree)).toContain(MAY_HAVE);
@@ -688,6 +704,7 @@ describe("the run", () => {
 			expect.any(String),
 			expect.anything(),
 		);
+		expect(await exported()).toEqual([[{ records: true }]]);
 		expect(sendOn).toHaveBeenCalledTimes(1);
 	});
 });

@@ -35,9 +35,7 @@ export function useProtectedExport({
 		making.current = true;
 		setBusy(true);
 		try {
-			const { uri } = await lifecycle.exportData(
-				...(records ? [{ records }] : []),
-			);
+			const { uri } = await lifecycle.exportData(records && { records });
 			await shareThenDelete(new File(uri), async (file) => {
 				if (!(await Sharing.isAvailableAsync()))
 					throw new Error("no share sheet");

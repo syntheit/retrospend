@@ -70,7 +70,8 @@ export function ElsewhereSheet({
 	const way = useWayOut() ?? "confirm";
 	const mayBeLast = way !== "confirm";
 	const signOut = useSignOut(undefined, mayBeLast);
-	const exporter = useProtectedExport();
+	// Offered only where this phone may hold the last copy.
+	const exporter = useProtectedExport({ records: true });
 	const open = choice === host;
 	/**
 	 * The one go-on waiting: a later tap replaces it, and only it opens the next

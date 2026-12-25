@@ -105,9 +105,11 @@ export function RunSheet({
 	// Only a step that got that far can have been refused for its password.
 	const needsExport =
 		run?.phase === "confirm" && isWithout && triedIn !== run && !run.refused;
-	const exporter = useProtectedExport(
-		isWithout ? { records: true, onTried: () => setTriedIn(run) } : {},
-	);
+	// Offered only where records are lost, or the server may lack some.
+	const exporter = useProtectedExport({
+		records: true,
+		onTried: () => setTriedIn(run),
+	});
 	const stopping = useStoppingRows(run);
 	/** The expense that is open in this sheet, of the run that named it. */
 	const [open, setOpen] = useState<{ of: Run; id: string } | null>(null);
