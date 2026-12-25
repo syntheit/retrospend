@@ -34,6 +34,7 @@ import {
 import { assignEnvelopes, moveMoney, undoMovements } from "./movement.mutation";
 import { applyRuleToMonthMutation } from "./plan.mutation";
 import { getMonth } from "./read.service";
+import { runPendingRules } from "./rule.service";
 import { createRule } from "./rule-crud.service";
 import { setupEnvelopeBook } from "./setup.mutation";
 import { applyPlan } from "./use-my-plan";
@@ -409,4 +410,32 @@ describe("P5 tables are book tables (RLS)", () => {
 			}),
 		).rejects.toThrow();
 	});
+});
+
+it("runs on what waits of one day in the order it was logged, also after an edit of one", async () => {
+	const s = await seedUser();
+	const b = await book(s);
+	await rule(s, b.id("Rent"), 2_000);
+	const now = new Date();
+	const row = { direction: "IN", inType: "INCOME" } as const;
+	const first = await addRow(s.user.id, { ...row, amount: 500 }, now);
+	const second = await addRow(s.user.id, { ...row, amount: 1_000 }, now);
+	// Postgres writes an edited row anew, behind the other one.
+	await fixtureDb.expense.update({
+		where: { id: first.id },
+		data: { title: "Edited" },
+	});
+	const runs = await userTransaction(adminDb, s.user.id, async (tx) => {
+		// The indexes it may choose have an order of their own, which hides it.
+		await tx.$executeRaw`SET LOCAL enable_indexscan = off`;
+		await tx.$executeRaw`SET LOCAL enable_bitmapscan = off`;
+		return runPendingRules(tx, s.user.id, now);
+	});
+	// 20% of each, by itself.
+	expect(
+		runs.map((r) => [r.expenseId, r.lines.map((l) => l.amount.minor)]),
+	).toEqual([
+		[first.id, [10_000]],
+		[second.id, [20_000]],
+	]);
 });
