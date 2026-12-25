@@ -14,6 +14,7 @@ import type { V1Context, V1User } from "~/server/api/v1/middleware";
 import { checkKeptMove } from "./check-move";
 import { JOINED_PREVIEWS, onPhone as joinedOnPhone } from "./links";
 import { phoneRoutes } from "./phone-routes";
+import { previewWrite, readMoved } from "./preview-write";
 import { routers } from "./routers";
 import { leaveScopes } from "./stubs/async-hooks";
 import { db, withDb } from "./stubs/db";
@@ -105,11 +106,11 @@ const inTurn = createTurns();
 const RUN_LIMIT_MS = 30_000;
 
 /** The clock, the seed, the database and the scopes are one variable each, so one runs at a time. */
-const runOver = (
+const runOver = <T>(
 	device: DeviceDb,
 	{ at, seed }: Pick<HandlerCall, "at" | "seed">,
-	work: () => Promise<Outcome>,
-): Promise<Outcome> =>
+	work: () => Promise<T>,
+): Promise<T> =>
 	inTurn(() =>
 		inWorld(at, seed, () =>
 			withDb(device.client as object, () => {
@@ -125,4 +126,9 @@ export const handlers: Required<Handlers> = {
 	checkMove: (device, { row, at, userId }) =>
 		// It makes no id, so any seed will do.
 		runOver(device, { at, seed: "check" }, () => checkKeptMove(userId, row)),
+	preview: (device, { write, at, userId }) =>
+		previewWrite(
+			() => runOver(device, { at, seed: "read" }, () => readMoved(userId)),
+			write,
+		),
 };

@@ -7,7 +7,7 @@ import { placeOf } from "@retrospend/api-contract/protection-places";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ALIASES } from "../aliases";
 import { bundle, MAX_BYTES } from "../build";
-import type { HandlerCall } from "../src";
+import type { HandlerCall, Outcome } from "../src";
 import { freeNames } from "./free-names";
 import { ledger, NOW, USER, ZONE } from "./ledger";
 import { loadOnPhone, PHONE_GLOBALS } from "./phone";
@@ -45,7 +45,11 @@ const open = () => {
 			timeZone: ZONE,
 			...call,
 		});
-	return { run, context };
+	const previewed = (write: () => Promise<Outcome>) =>
+		device.handlers.preview(db, {
+			...{ write, at: NOW, userId: USER, timeZone: ZONE },
+		});
+	return { run, previewed, context };
 };
 const EXPENSE = {
 	title: "Bread",
@@ -253,6 +257,30 @@ describe("a run", () => {
 		});
 		expect(preview.ok).toBe(true);
 		expect(await run(list)).toEqual(before);
+	});
+
+	it("previews a write that is no route as the preview of a route does, and says what stays", async () => {
+		const { run, previewed } = open();
+		const asked = await run({
+			...create,
+			route: ["expenses", "previewCreate"],
+		});
+		type Lines = { id: string }[];
+		const { changes } = (asked as { value: { changes: Lines } }).value;
+		expect(changes.length).toBeGreaterThan(0);
+		// The write takes a turn of its own, as the check of a kept movement does.
+		const outcome = await previewed(() => run(create));
+		expect(outcome).toMatchObject({ ok: true, value: { changes } });
+		const { unchanged } = (outcome as { value: { unchanged: Lines } }).value;
+		expect(unchanged.map(({ id }) => id)).toEqual(
+			expect.arrayContaining(["netWorth", "accounts.balance"]),
+		);
+	});
+
+	it("answers the refusal of a write it previews as it is", async () => {
+		const error = { code: "month_closed", status: 409 };
+		const refused = async () => ({ ok: false, error }) as const;
+		expect(await open().previewed(refused)).toEqual({ ok: false, error });
 	});
 
 	it("refuses input the contract refuses, field by field", async () => {
