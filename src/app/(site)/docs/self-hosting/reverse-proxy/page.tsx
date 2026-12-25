@@ -122,12 +122,9 @@ sudo certbot --nginx -d your-domain.com`}
 				lang="bash"
 			/>
 			<p className="my-3 text-muted-foreground text-sm">
-				Then create a site config:
-			</p>
-			<p className="mb-3 text-muted-foreground text-sm leading-relaxed">
-				Both examples here remove the <code>CF-Connecting-IP</code> header, so
-				nobody can fake their address to get around rate limits; keep it only if
-				Cloudflare is in front.
+				Both examples here remove the CF-Connecting-IP header, so nobody can
+				fake their address to get around rate limits; keep it only if Cloudflare
+				is in front. Then create a site config:
 			</p>
 			<CodeBlock
 				code={NGINX_CONFIG}

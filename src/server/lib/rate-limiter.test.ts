@@ -68,10 +68,10 @@ describe("clientBucket", () => {
 				return calls ? [[relative(root, join(root, f)), calls]] : [];
 			});
 		expect(Object.fromEntries(bare)).toEqual({
-			// Its declaration and clientBucket.
-			"server/lib/rate-limiter.ts": 2,
-			// consentIp, and the audit entries of the two guest migrations.
-			"server/api/routers/auth.ts": 3,
+			// Its declaration, clientBucket and requestOrigin.
+			"server/lib/rate-limiter.ts": 3,
+			// auth.recordConsent writes consentIp.
+			"server/api/routers/auth.ts": 1,
 		});
 	});
 });
