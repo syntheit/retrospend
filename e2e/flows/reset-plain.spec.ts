@@ -1,5 +1,5 @@
-import { PLAIN_RESET_USER as USER } from "../fixtures/enable-user";
 import { issueResetLink } from "../fixtures/keyed-user";
+import { PLAIN_RESET_USER as USER } from "../fixtures/reset-user";
 import { expect, test } from "../fixtures/sealed-guard";
 import { gotoReady, waitUntilReady } from "../helpers/navigation";
 

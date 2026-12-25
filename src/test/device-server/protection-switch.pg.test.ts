@@ -46,7 +46,12 @@ import { bundle } from "../../../packages/device-server/build";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
 import { loadHere } from "../../../packages/device-server/test/phone";
-import { confirmedIn } from "../../../packages/device-sync/src";
+import {
+	confirmedIn,
+	memoryStore,
+	openProtectedStore,
+} from "../../../packages/device-sync/src";
+import { holdsPeriod } from "../../../packages/device-sync/src/action-log";
 import { type LedgerProfile, P13_PROFILES } from "../device-ledger";
 import {
 	dropParityRates,
@@ -148,6 +153,7 @@ async function world({
 	const keys = accountKeys();
 	const input = { userId, api, keys, bundle: device };
 	let marker: Marker | null = null;
+	const actions = memoryStore();
 	const steps: Progress[] = [];
 	const parts = async (over: Partial<OnParts> = {}) =>
 		({
@@ -164,6 +170,8 @@ async function world({
 			},
 			newKey: () => crypto.randomUUID(),
 			phoneZone: () => "Asia/Tokyo",
+			holdsForeignKeys: () => false,
+			actions,
 			onProgress: (p) => void steps.push(p),
 			signal: new AbortController().signal,
 			...over,
@@ -179,6 +187,7 @@ async function world({
 		input,
 		steps,
 		parts,
+		actions,
 		marker: () => marker,
 		on: async (over?: Partial<OnParts>): Promise<TurnResult> =>
 			turnOn(await parts(over)),
@@ -313,6 +322,25 @@ describe("turning on", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	}, 240_000);
+
+	it("the phone is in its period from the commit on, though the server gives it no head, and goes on in it", async () => {
+		const w = await world({ bare: true });
+		expect(await holdsPeriod(w.actions)).toBe(false);
+		expect(await w.on()).toEqual({ ok: true });
+		expect(await holdsPeriod(w.actions)).toBe(true);
+		await openTransactionsEnded();
+		const store = await openProtectedStore({
+			...(await hostFor(w.input)),
+			cache: memoryStore(),
+			actions: w.actions,
+		});
+		const begun = await store.period.known();
+		expect(begun?.head).toBeGreaterThan(0);
+		// The first pull finds that very period, and takes the head as the next one.
+		expect((await store.sync()).status).toBe("ok");
+		expect(await store.issues()).toEqual([]);
+		expect(await store.period.known()).toEqual(begun);
 	}, 240_000);
 
 	it("a phone that is set to an offset turns on too, and saves a place that has it", async () => {

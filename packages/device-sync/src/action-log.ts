@@ -30,6 +30,7 @@ import {
 	type NamesMarked,
 	namesMarked,
 	openStored,
+	storedKey,
 } from "./stored-keys";
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
 
@@ -131,6 +132,14 @@ export async function countUnsent(
 				unsent++;
 		}
 	return unsent;
+}
+
+/** Whether a phone's store holds a protection period that has not ended (period.ts). Rejects when that cannot be read: whoever asks must not take it for a no. */
+export async function holdsPeriod(
+	store: Pick<DurableStore, "get">,
+): Promise<boolean> {
+	const text = await store.get(storedKey("vault"));
+	return text !== null && (JSON.parse(text) as Vault).period !== undefined;
 }
 
 const numbered = (n: number) => String(n).padStart(12, "0");

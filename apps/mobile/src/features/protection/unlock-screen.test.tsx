@@ -21,16 +21,17 @@ jest.mock("@/ui/Screen", () => ({
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 const mockUnlock = jest.fn();
-let mockHolderStatus = "none";
+const mockOffer = jest.fn();
 const mockEnd = jest.fn();
 jest.mock("@/protection/endProtection", () => ({
+	offerToEnd: (...a: unknown[]) => mockOffer(...a),
 	endProtectionWithoutKeys: (...a: unknown[]) => mockEnd(...a),
 }));
 const mockFor = jest.fn();
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: (account: unknown) => {
 		mockFor(account);
-		return { unlock: mockUnlock, status: () => mockHolderStatus };
+		return { unlock: mockUnlock };
 	},
 }));
 jest.mock("@/features/settings/protection/EnableSteps", () => ({
@@ -52,8 +53,8 @@ const PROTECTION = { keys: jest.fn(), openKeys: jest.fn() };
 beforeEach(() => {
 	for (const m of [mockPush, mockUnlock, mockFor, mockAlert, mockEnd])
 		m.mockReset();
+	mockOffer.mockReset().mockResolvedValue({ waiting: 0 });
 	mockForget.mockClear();
-	mockHolderStatus = "none";
 	world.api = { protection: PROTECTION } as never;
 	Object.assign(world.me, { email: "ana@example.com" });
 });
@@ -65,10 +66,12 @@ describe("UnlockScreen", () => {
 		typeInto(tree, "Password", "Old passphrase 1");
 		mockUnlock.mockResolvedValue(undefined);
 		await pressAsync(tree, "Unlock");
-		expect(mockFor).toHaveBeenCalledWith({
-			baseUrl: "https://example.test",
-			userId: "me1",
-		});
+		expect(mockFor).toHaveBeenCalledWith(
+			expect.objectContaining({
+				baseUrl: "https://example.test",
+				userId: "me1",
+			}),
+		);
 		expect(mockUnlock.mock.calls).toEqual([["Old passphrase 1", PROTECTION]]);
 	});
 
@@ -102,14 +105,35 @@ describe("UnlockScreen", () => {
 		});
 	});
 
-	it("signs out, asking first when changes have not synced", async () => {
+	const ONLY = "This phone may hold the only copy of your entries.";
+	const asked = () => mockAlert.mock.lastCall?.[1] as string | undefined;
+
+	it("asks before signing out, though no unlock was tried", async () => {
 		const tree = await mount(<UnlockScreen />);
 		await pressAsync(tree, "Sign out");
-		expect(world.signOut).toHaveBeenCalledTimes(1);
+		expect(world.signOut).not.toHaveBeenCalled();
+		expect(asked()).toContain(ONLY);
+	});
+
+	it.each(["wrongPassword", "unavailable"] as const)(
+		"asks before signing out after %s, where the server may have keys",
+		async (code) => {
+			const tree = await mount(<UnlockScreen />);
+			typeInto(tree, "Password", "x");
+			mockUnlock.mockRejectedValue(new KeyFlowError(code));
+			await pressAsync(tree, "Unlock");
+			await pressAsync(tree, "Sign out");
+			expect(world.signOut).not.toHaveBeenCalled();
+			expect(asked()).toContain(ONLY);
+		},
+	);
+
+	it("also says how many changes have not synced", async () => {
 		world.unsynced = 2;
+		const tree = await mount(<UnlockScreen />);
 		await pressAsync(tree, "Sign out");
-		expect(mockAlert).toHaveBeenCalledTimes(1);
-		expect(world.signOut).toHaveBeenCalledTimes(1);
+		expect(asked()).toContain(ONLY);
+		expect(asked()).toContain("2");
 	});
 
 	describe("when the server has no keys for the account", () => {
@@ -145,32 +169,66 @@ describe("UnlockScreen", () => {
 			expect(mockEnd).not.toHaveBeenCalled();
 			const [title, body, buttons] = mockAlert.mock.calls[0] as [
 				string,
-				undefined,
+				string,
 				AlertButton[],
 			];
 			expect(title).toBe("Turn off protection on this phone?");
-			expect(body).toBeUndefined();
+			expect(body).toBe(
+				"If you didn't turn it off, don't continue. The server will be able to read new entries.",
+			);
 			expect(buttons[0]).toEqual({ text: "Cancel", style: "cancel" });
 			expect(buttons[1]?.style).toBe("destructive");
 			await act(async () => buttons[1]?.onPress?.());
-			expect(mockEnd.mock.calls).toEqual([
-				[{ baseUrl: "https://example.test", userId: "me1" }],
-			]);
+			const account = {
+				baseUrl: "https://example.test",
+				userId: "me1",
+				api: world.api,
+			};
+			expect(mockEnd.mock.calls).toEqual([[account]]);
 			// The key set this phone knew the account by ends with it.
-			expect(mockForget.mock.calls).toEqual([
-				[{ baseUrl: "https://example.test", userId: "me1" }],
-			]);
+			expect(mockForget.mock.calls).toEqual([[account]]);
 		});
 
-		it("offers it for no other failure, nor while keys are here but cannot be read", async () => {
+		it("offers it for no other failure", async () => {
 			expect(words(await refused("unavailable"))).not.toContain(TURN_OFF);
-			mockHolderStatus = "unreadable";
-			const tree = await refused("notFound");
-			expect(words(tree)).toContain(
-				"This server has no keys for your account.",
-			);
-			expect(words(tree)).not.toContain(TURN_OFF);
+			expect(mockOffer).not.toHaveBeenCalled();
 		});
+
+		it.each([
+			["it can't be ended here", async () => null],
+			["nobody can tell", () => Promise.reject(new Error("locked"))],
+		])(
+			"does not offer it when %s: the recovery key and signing out are left",
+			async (_, answer) => {
+				mockOffer.mockImplementation(answer);
+				const tree = await refused("notFound");
+				expect(words(tree)).toContain(
+					"This server has no keys for your account.",
+				);
+				expect(words(tree)).not.toContain(TURN_OFF);
+				expect(disabled(tree, "Use recovery key")).toBe(false);
+				expect(disabled(tree, "Sign out")).toBe(false);
+			},
+		);
+
+		it("says that what waits is sent, when the server proved it", async () => {
+			mockOffer.mockResolvedValue({ waiting: 2 });
+			await tapTurnOff(await refused("notFound"));
+			expect(mockAlert.mock.calls[0]?.[1]).toBe(
+				"If you didn't turn it off, don't continue. The server will be able to read new entries. 2 changes waiting on this phone will be sent.",
+			);
+		});
+
+		it.each([{ waiting: 0 }, null])(
+			"asks before signing out, with nothing waiting either (offer: %j)",
+			async (offer) => {
+				mockOffer.mockResolvedValue(offer);
+				const tree = await refused("notFound");
+				await pressAsync(tree, "Sign out");
+				expect(world.signOut).not.toHaveBeenCalled();
+				expect(asked()).toContain(ONLY);
+			},
+		);
 
 		it("says when it could not be ended", async () => {
 			mockEnd.mockRejectedValue(new Error("full"));

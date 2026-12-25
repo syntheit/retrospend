@@ -3,7 +3,9 @@
 		"title": "Advanced protection",
 		"off": "Off",
 		"keysReady": "Keys ready",
+		"foreignKeys": "Make new keys on this phone",
 		"turnOn": "Turn on",
+		"inApp": "Turn it on in the phone app",
 		"makeNewKey": "Make new key",
 		"verifyEmailFirst": "Verify your email first",
 		"loadFailed": "Couldn't load",
@@ -21,22 +23,20 @@
 			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
 			"features": "Some features turn off.",
 			"seeWhich": "See which",
-			"unchanged": "Your data, figures and sign-in.",
-			"unchangedTitle": "What does not change"
+			"unchanged": "Your data, figures and sign-in."
 		},
 		"newPassword": {
 			"title": "Set a new password",
-			"body": "This password unlocks your data. We cannot reset it.",
+			"body": "This password unlocks your data, and we cannot reset it. Use one you have never used here.",
 			"continue": "Continue"
 		},
 		"methods": {
 			"title": "Add a way to get back in",
-			"body": "Start with a recovery key.",
 			"continue": "Continue"
 		},
 		"confirmYou": {
 			"title": "Confirm it's you",
-			"body": "Enter your password.",
+			"body": "Enter your current password, not the new one.",
 			"continue": "Save keys"
 		},
 		"notice": "Your keys are ready. Turning on seals your data outside projects and shared expenses."
@@ -120,6 +120,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Wrong password",
+		"samePassword": "Your new password must differ from the current one.",
+		"recoveryKeyVoid": "The recovery key you saved no longer counts.",
 		"notMoved": "Sign in once on the web, then try again.",
 		"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
 		"answerRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
@@ -141,7 +143,9 @@
 		"useRecoveryKey": "Use recovery key",
 		"noKeys": "This server has no keys for your account.",
 		"turnOff": "Turn off protection on this phone",
-		"turnOffConfirm": "Turn off protection on this phone?"
+		"turnOffConfirm": "Turn off protection on this phone?",
+		"turnOffWarning": "If you didn't turn it off, don't continue. The server will be able to read new entries.",
+		"waitingSent": "{count, plural, one {# change waiting on this phone will be sent.} other {# changes waiting on this phone will be sent.}}"
 	},
 	"web": {
 		"title": "Your data is protected",
@@ -191,6 +195,7 @@
 		"changed": "Your data changed while this ran.",
 		"figures_differ": "Your figures did not match.",
 		"no_recovery_key": "Save a recovery key first.",
+		"foreign_keys": "This phone didn't make these keys. Make new ones in Security first.",
 		"app_update": "Update Retrospend to continue.",
 		"time_zone": "Your phone's time zone can't be used here, so pick a city in its settings.",
 		"failed": "Couldn't finish.",

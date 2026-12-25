@@ -1,13 +1,15 @@
-// What the enable sheet's callbacks (makeKeys, save) reject with, on the web
-// and on the phone: the codes, the error that carries one, and which codes end
-// the flow. Each platform keeps only its words for them (errors.* in
+// What the enable sheet's callbacks (makeKeys, save) reject with: the codes, the
+// error that carries one, and which codes end the flow. The phone app, the only
+// place that turns protection on, keeps only its words for them (errors.* in
 // protection.json). The one mapping from what the key flows throw
-// (KeyFlowCode) onto these is here; the platform adapters only throw.
+// (KeyFlowCode) onto these is here; the adapter only throws.
 import type { KeyFlowCode } from "./flow";
 
 /** What the caller's callbacks reject with, and the line each one gets (errors.* in protection.json). */
 export const FAILURE_CODES = [
 	"wrongPassword",
+	/** The new password is the current one: the keys need another. Nothing was sent. */
+	"samePassword",
 	"wrongCode",
 	/** The account still signs in with typed text: it signs in once on the web first. Nothing was sent. */
 	"notMoved",
@@ -60,6 +62,7 @@ export function isFinalFailure(code: FailureCode | null): boolean {
  */
 const FAILURE_FOR_FLOW: Record<KeyFlowCode, FailureCode> = {
 	wrongPassword: "wrongPassword",
+	samePassword: "samePassword",
 	wrongCode: "wrongCode",
 	rateLimited: "tooMany",
 	notOffered: "notOffered",

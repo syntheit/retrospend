@@ -3,7 +3,9 @@
 		"title": "Protection avancée",
 		"off": "Désactivée",
 		"keysReady": "Clés prêtes",
+		"foreignKeys": "Crée de nouvelles clés sur ce téléphone",
 		"turnOn": "Activer",
+		"inApp": "Active-la dans l'app du téléphone",
 		"makeNewKey": "Créer une nouvelle clé",
 		"verifyEmailFirst": "Vérifie d’abord ton e-mail",
 		"loadFailed": "Impossible de charger",
@@ -21,22 +23,20 @@
 			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
 			"features": "Certaines fonctions sont désactivées.",
 			"seeWhich": "Voir lesquelles",
-			"unchanged": "Tes données, tes chiffres et ta connexion.",
-			"unchangedTitle": "Ce qui ne change pas"
+			"unchanged": "Tes données, tes chiffres et ta connexion."
 		},
 		"newPassword": {
 			"title": "Choisis un nouveau mot de passe",
-			"body": "Ce mot de passe ouvre tes données. Nous ne pouvons pas le réinitialiser.",
+			"body": "Ce mot de passe ouvre tes données et nous ne pouvons pas le réinitialiser. Utilises-en un que tu n'as jamais utilisé ici.",
 			"continue": "Continuer"
 		},
 		"methods": {
 			"title": "Ajoute un moyen de reprendre l’accès",
-			"body": "Commence par une clé de récupération.",
 			"continue": "Continuer"
 		},
 		"confirmYou": {
 			"title": "Confirme que c’est toi",
-			"body": "Saisis ton mot de passe.",
+			"body": "Saisis ton mot de passe actuel, pas le nouveau.",
 			"continue": "Enregistrer les clés"
 		},
 		"notice": "Tes clés sont prêtes. L'activation scelle tes données hors projets et dépenses partagées."
@@ -120,6 +120,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Mot de passe incorrect",
+		"samePassword": "Ton nouveau mot de passe doit être différent de l'actuel.",
+		"recoveryKeyVoid": "La clé de récupération que tu as enregistrée n'est plus valable.",
 		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
 		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
 		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",
@@ -141,7 +143,9 @@
 		"useRecoveryKey": "Utiliser la clé de récupération",
 		"noKeys": "Ce serveur n'a pas de clés pour ton compte.",
 		"turnOff": "Désactiver la protection sur ce téléphone",
-		"turnOffConfirm": "Désactiver la protection sur ce téléphone ?"
+		"turnOffConfirm": "Désactiver la protection sur ce téléphone ?",
+		"turnOffWarning": "Si tu ne l'as pas désactivée, ne continue pas. Le serveur pourra lire les nouvelles entrées.",
+		"waitingSent": "{count, plural, one {# modification en attente sur ce téléphone sera envoyée.} other {# modifications en attente sur ce téléphone seront envoyées.}}"
 	},
 	"web": {
 		"title": "Tes données sont protégées",
@@ -191,6 +195,7 @@
 		"changed": "Tes données ont changé pendant l'opération.",
 		"figures_differ": "Tes chiffres ne correspondaient pas.",
 		"no_recovery_key": "Enregistre d'abord une clé de récupération.",
+		"foreign_keys": "Ce téléphone n'a pas créé ces clés. Crées-en d'abord de nouvelles dans Sécurité.",
 		"app_update": "Mets Retrospend à jour pour continuer.",
 		"time_zone": "Le fuseau horaire de ton téléphone ne peut pas être utilisé ici : choisis une ville dans ses réglages.",
 		"failed": "Impossible de terminer.",

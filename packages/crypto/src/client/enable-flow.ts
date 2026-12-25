@@ -1,7 +1,8 @@
-// The enable sheet's two callbacks (makeKeys and save), built once for the web
-// and the phone over the same ports. A platform supplies how to ask its server,
-// where its records live and how to sign in again; this makes the keys,
-// keeps each draft's secrets out of the sheet, sends them, reads them back and
+// The enable sheet's two callbacks (makeKeys and save), over ports. Only the
+// phone app uses them: a web page comes from the server, which must not see the
+// keys being made (threat-model.md section 9). The adapter supplies how to ask
+// its server, where its records live and how to sign in again; this makes the
+// keys, keeps each draft's secrets out of the sheet, sends them, reads them back and
 // words every failure as an EnableFailure. Nothing here touches the network or
 // storage.
 //
@@ -16,6 +17,11 @@
 //
 // The current password goes as the sign-in secret, never as typed. An account
 // that still signs in with typed text ends as `notMoved` before anything is sent.
+//
+// The new password must not be the current one (`samePassword`). The server may
+// know that as typed, from before the account moved or from an old backup, and
+// could then open every key made here. This is the one place that checks it, and
+// it can only know the current one (threat-model.md 4.2).
 import { type EnableBody, type PreparedEnable, prepareEnable } from "./enable";
 import { EnableFailure, enableFailureFor } from "./enable-failure";
 import type { KeyDraft } from "./enable-lifecycle";
@@ -27,14 +33,17 @@ import {
 	KeyFlowError,
 	mayHaveCommitted,
 } from "./flow";
-import type { AdoptKeys } from "./open-keys";
+import type { MadeSet } from "./made-set";
+import { type AccountKeys, type AdoptKeys, wipeAccountKeys } from "./open-keys";
 import { recordCall, recordedKeySet } from "./records";
-import { signInSecretFor } from "./secret";
+import { deriveSignInSecret, signInSecretFor } from "./secret";
 
 /** The enable route's body: the prepared body plus the person's proof (`currentPassword` is the current sign-in secret). */
 export type EnableRequest = EnableBody & {
 	currentPassword: string;
 	totpCode?: string;
+	/** In the place of the keys the account has. */
+	replace?: true;
 };
 
 /**
@@ -73,6 +82,16 @@ export interface EnablePorts
 	verifyCode(code: string): Promise<EnableSignInStep>;
 	/** A new Idempotency-Key for each send. */
 	newKey(): string;
+	/**
+	 * Whether the account has keys that this phone did not make, with protection
+	 * off: the new ones take their place. Read at each send.
+	 */
+	replaces(): boolean;
+	/**
+	 * Keeps the record that says this phone made the set (made-set.ts), without
+	 * which it never turns protection on. Encrypted, and written by nothing else.
+	 */
+	remember(made: MadeSet): Promise<void>;
 	/** The device's key holder, when it has one: it gets the keys once they read back. */
 	adopt?: AdoptKeys;
 }
@@ -94,6 +113,8 @@ type Held = {
 	sends: number;
 	/** The record of the keys was written. */
 	recorded: boolean;
+	/** The last send was to replace a set. */
+	replaced: boolean;
 	/** Its keys are gone: nothing may be sent with it. */
 	wiped: boolean;
 };
@@ -163,10 +184,17 @@ export function createEnableCallbacks(
 		}
 	}
 
+	/** Whether this is the password the draft's keys were made for. Only its own salt says so: the account's gives another secret. */
+	async function isPasswordOf({ prepared }: Held, password: string) {
+		const { kdf, authKey } = prepared.body;
+		return (await deriveSignInSecret(ports, password, kdf)) === authKey;
+	}
+
 	/**
 	 * The one send of a draft. A device that knows the account by its keys, or
 	 * whose record cannot be read, refuses first: a second key set would replace
-	 * the one that opens the data.
+	 * the one that opens the data. Unless that is what is asked: then nothing is
+	 * sealed yet, which the server holds it to.
 	 */
 	async function send(
 		held: Held,
@@ -179,9 +207,12 @@ export function createEnableCallbacks(
 			// Not `unreadable`: that says the keys are saved, and nothing was sent.
 			throw new KeyFlowError("failed");
 		}
-		if (keyed !== null) throw new KeyFlowError("downgrade");
+		held.replaced = ports.replaces();
+		if (keyed !== null && !held.replaced) throw new KeyFlowError("downgrade");
 		const proof = await signInSecretFor(ports, input.password);
 		if (proof.form === "old") throw new KeyFlowError("notMoved");
+		if (await isPasswordOf(held, input.password))
+			throw new KeyFlowError("samePassword");
 		// The sheet may have closed meanwhile: a wiped draft sends nothing.
 		if (held.wiped) throw new KeyFlowError("failed");
 		const earlier = held.sends++;
@@ -190,6 +221,7 @@ export function createEnableCallbacks(
 				{
 					...held.prepared.body,
 					currentPassword: proof.secret,
+					...(held.replaced && { replace: true as const }),
 					...(input.code ? { totpCode: input.code } : {}),
 				},
 				held.idempotencyKey,
@@ -207,7 +239,8 @@ export function createEnableCallbacks(
 
 	/**
 	 * Asks the server for the keys and compares them with the draft. `absent`
-	 * is an account with no keys; a mismatch, or a refusal that is neither "no
+	 * is an account with no keys, or still with the ones that were to be replaced
+	 * (they refuse the new secret); a mismatch, or a refusal that is neither "no
 	 * keys" nor "could not ask", is `readBackFailed`; an answer that never came
 	 * (`unavailable`, `serverError`, `rateLimited`) is thrown as it is, so it can be asked again.
 	 */
@@ -218,6 +251,7 @@ export function createEnableCallbacks(
 		} catch (error) {
 			const code = asKeyFlowError(error).code;
 			if (code === "notFound") return "absent";
+			if (code === "wrongPassword" && held.replaced) return "absent";
 			if (couldNotAsk(code)) throw error;
 			throw new KeyFlowError("readBackFailed");
 		}
@@ -239,11 +273,21 @@ export function createEnableCallbacks(
 		// Keys that are gone after the server accepted them are not ours.
 		const read = await readBack(held);
 		if (read === "absent") throw new KeyFlowError("readBackFailed");
+		const keys = held.prepared.openKeys(read.answer);
 		try {
-			await ports.adopt?.(held.prepared.openKeys(read.answer));
-		} catch {
-			// The keys are saved and checked; an empty holder asks for the password.
+			const { publicKey } = held.prepared.body;
+			const { createdAt } = keys;
+			await recordCall(() => ports.remember({ publicKey, createdAt }));
+		} catch (error) {
+			wipeAccountKeys(keys);
+			throw error;
 		}
+		await handToHolder(keys);
+	}
+	/** Best effort: the keys are saved and checked, and an empty holder asks for the password. */
+	async function handToHolder(keys: AccountKeys) {
+		if (!ports.adopt) return wipeAccountKeys(keys);
+		await ports.adopt(keys).catch(() => undefined);
 	}
 
 	return {
@@ -264,6 +308,7 @@ export function createEnableCallbacks(
 				phase: "unsent",
 				sends: 0,
 				recorded: false,
+				replaced: false,
 				wiped: false,
 			};
 			const draft: KeyDraft = {

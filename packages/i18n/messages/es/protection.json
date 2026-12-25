@@ -3,7 +3,9 @@
 		"title": "Protección avanzada",
 		"off": "Desactivada",
 		"keysReady": "Claves listas",
+		"foreignKeys": "Crea claves nuevas en este teléfono",
 		"turnOn": "Activar",
+		"inApp": "Actívala en la app del teléfono",
 		"makeNewKey": "Crear clave nueva",
 		"verifyEmailFirst": "Verifica primero tu correo",
 		"loadFailed": "No se pudo cargar",
@@ -21,22 +23,20 @@
 			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
 			"features": "Algunas funciones se desactivan.",
 			"seeWhich": "Ver cuáles",
-			"unchanged": "Tus datos, cifras e inicio de sesión.",
-			"unchangedTitle": "Lo que no cambia"
+			"unchanged": "Tus datos, cifras e inicio de sesión."
 		},
 		"newPassword": {
 			"title": "Elige una contraseña nueva",
-			"body": "Esta contraseña abre tus datos. No podemos restablecerla.",
+			"body": "Esta contraseña abre tus datos y no podemos restablecerla. Usa una que nunca hayas usado aquí.",
 			"continue": "Continuar"
 		},
 		"methods": {
 			"title": "Agrega una forma de volver a entrar",
-			"body": "Empieza con una clave de recuperación.",
 			"continue": "Continuar"
 		},
 		"confirmYou": {
 			"title": "Confirma que eres tú",
-			"body": "Escribe tu contraseña.",
+			"body": "Escribe tu contraseña actual, no la nueva.",
 			"continue": "Guardar claves"
 		},
 		"notice": "Tus claves están listas. Al activarla se sellan tus datos fuera de proyectos y gastos compartidos."
@@ -120,6 +120,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Contraseña incorrecta",
+		"samePassword": "La contraseña nueva debe ser distinta de la actual.",
+		"recoveryKeyVoid": "La clave de recuperación que guardaste ya no vale.",
 		"notMoved": "Inicia sesión una vez en la web e inténtalo de nuevo.",
 		"serverTooOld": "Este servidor es demasiado antiguo para esta app. Pide a la persona que lo administra que lo actualice.",
 		"answerRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contacta a la persona que administra este servidor.",
@@ -141,7 +143,9 @@
 		"useRecoveryKey": "Usar la clave de recuperación",
 		"noKeys": "Este servidor no tiene claves para tu cuenta.",
 		"turnOff": "Desactivar la protección en este teléfono",
-		"turnOffConfirm": "¿Desactivar la protección en este teléfono?"
+		"turnOffConfirm": "¿Desactivar la protección en este teléfono?",
+		"turnOffWarning": "Si no la desactivaste tú, no continúes. El servidor podrá leer las entradas nuevas.",
+		"waitingSent": "{count, plural, one {Se enviará # cambio pendiente en este teléfono.} other {Se enviarán # cambios pendientes en este teléfono.}}"
 	},
 	"web": {
 		"title": "Tus datos están protegidos",
@@ -191,6 +195,7 @@
 		"changed": "Tus datos cambiaron durante el proceso.",
 		"figures_differ": "Tus cifras no coincidieron.",
 		"no_recovery_key": "Primero guarda una clave de recuperación.",
+		"foreign_keys": "Este teléfono no creó estas claves. Crea unas nuevas primero en Seguridad.",
 		"app_update": "Actualiza Retrospend para continuar.",
 		"time_zone": "La zona horaria de tu teléfono no se puede usar aquí: elige una ciudad en sus ajustes.",
 		"failed": "No se pudo terminar.",

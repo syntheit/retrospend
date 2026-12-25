@@ -50,6 +50,7 @@ import { apns } from "@/push/apns";
 import { cachePart, clearCachePart } from "./cache-part";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
+import { madeSetOf } from "./made-keys";
 import { clearPlainCopies } from "./plain-copies";
 import { raiseReminders } from "./reminders";
 import { protectionState } from "./state";
@@ -110,6 +111,8 @@ async function hostOf(
 	{ baseUrl, userId, api }: OpenedAccount,
 	notes: HostNotes | null,
 	now: () => number,
+	/** Whether the keys held now may be used. */
+	mayUse: () => boolean = () => true,
 ): Promise<AccountHost> {
 	const slot = idOf({ baseUrl, userId });
 	return accountHost(
@@ -118,7 +121,7 @@ async function hostOf(
 			api,
 			timed,
 			primitives: await getPrimitives(),
-			keys: () => keySlot.current(slot),
+			keys: () => (mayUse() ? keySlot.current(slot) : null),
 			bundle: deviceServer(),
 			now,
 			warn,
@@ -215,15 +218,20 @@ const partsOf = (
 
 export async function switchOn(account: OpenedAccount, asked: Asked) {
 	const { baseUrl } = account;
+	const made = await madeSetOf(account, account.store);
+	const holdsForeignKeys = () => keySlot.holdsOthers(idOf(account), made);
 	// Both sides answer for the server's day, whatever this phone's clock says.
-	const host = await hostOf(account, null, () => {
+	const now = () => {
 		const last = serverClock.last(baseUrl);
 		return Date.now() + (last ? last.server - last.phone : 0);
-	});
+	};
+	const host = await hostOf(account, null, now, () => !holdsForeignKeys());
 	try {
 		return await turnOn({
 			...partsOf(account, host, actionsOf(account), asked),
 			phoneZone: () => getCalendars()[0]?.timeZone ?? "UTC",
+			holdsForeignKeys,
+			actions: actionsOf(account),
 		});
 	} finally {
 		host.forgetKeys();
@@ -282,6 +290,38 @@ export function dropLeftStaged(account: OpenedAccount): Promise<void> {
 }
 
 export { resultOf };
+
+// ── Protection ended while this phone holds no keys ─────────────────────────
+
+/** Opens the store for its period, which needs no keys. It pulls and sends nothing. */
+async function withPeriod<T>(
+	account: OpenedAccount,
+	work: (open: Pick<OpenStore, "store">) => Promise<T>,
+): Promise<T> {
+	const host = await hostOf(account, null, Date.now);
+	const parts = { cache: rowsOf(account), actions: actionsOf(account) };
+	const store = await openProtectedStore({ ...host, ...parts });
+	return work({ store });
+}
+
+/** Whether the server says OFF and proves that this phone's period ended on purpose. */
+export const isProvenOff = async (account: OpenedAccount): Promise<boolean> =>
+	protectionState.saidOff(accountScope(account.baseUrl, account.userId)) &&
+	withPeriod(account, async ({ store }) => {
+		const { receipts } = await timed((o) =>
+			account.api.protection.state(undefined, o),
+		);
+		return store.period.fits(receipts);
+	});
+
+/** What only this phone has goes out, as in `sendList`, which asks for the proof itself. */
+export const sendWithoutKeys = (account: OpenedAccount): Promise<TurnResult> =>
+	withPeriod(account, (open) =>
+		sendList(account, open, {
+			onProgress: () => undefined,
+			signal: new AbortController().signal,
+		}),
+	);
 
 // ── Protection was turned off on another phone ──────────────────────────────
 

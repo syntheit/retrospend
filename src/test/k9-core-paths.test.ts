@@ -385,6 +385,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "The phone's key holder asks /me/protection/keys and keys/open for the account's own key set; it reads no state.",
 	},
+	"apps/mobile/src/protection/useAppCover.ts": {
+		tags: ["protection-state"],
+		why: "Keeps the screens of a protected account out of the app switcher's picture. It reads the state and sends nothing.",
+	},
 	"apps/mobile/src/protection/useKeyUpkeep.ts": {
 		tags: ["protection-state"],
 		why: "Has the state owner read what it kept when an account is signed in.",
@@ -456,10 +460,6 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	"src/lib/protection/sign-in-secret.ts": {
 		tags: ["protection-state"],
 		why: "Web sign-in secret flow asks /me/protection/keys and posts the password routes. A reader the plan's Today list does not name.",
-	},
-	"src/lib/protection/enable.ts": {
-		tags: ["protection-state"],
-		why: "The web turn-on flow posts /me/protection/enable and /keys/open. It drives the change; it is not a reader of the state.",
 	},
 	"src/lib/protection/new-key.ts": {
 		tags: ["protection-state"],

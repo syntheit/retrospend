@@ -1,7 +1,7 @@
-// The enable sheet's lifecycle (packages/crypto/src/client/enable-lifecycle.ts) tied to React: the
+// The key sheets' lifecycle (packages/crypto/src/client/enable-lifecycle.ts) tied to React: the
 // controller is made once, and two effects tell it when the sheet closes and
-// when it unmounts. The recovery and Make new key sheets use it too, with
-// their own drafts.
+// when it unmounts. The recovery and Make new key sheets use it, with their own
+// drafts.
 import {
 	createEnableLifecycle,
 	type EnableLifecycle,

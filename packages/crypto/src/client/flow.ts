@@ -39,6 +39,8 @@ export type KeyFlowCode =
 	/** A record of this device cannot be read or written, so the defense cannot work. */
 	| "unreadable"
 	| "wrongPassword"
+	/** The new password is the current one, which the server may know as typed. Nothing was sent. */
+	| "samePassword"
 	/** The two-factor code was refused, or one is required and was not sent. */
 	| "wrongCode"
 	/** The server wants a sign-in made in the last minutes before it changes the keys. */

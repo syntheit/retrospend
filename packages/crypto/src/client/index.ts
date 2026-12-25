@@ -48,6 +48,12 @@ export {
 	NEW_PASSWORD_PARAMS,
 } from "./flow";
 export {
+	isDateOf,
+	isMadeHere,
+	type MadeSet,
+	readMadeSet,
+} from "./made-set";
+export {
 	makeNewRecoveryKey,
 	type NewKeyBody,
 	type NewKeyCommitBody,

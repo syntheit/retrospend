@@ -55,6 +55,7 @@ const FAILURE_FOR_FLOW: Record<KeyFlowCode, RecoveryFailureCode> = {
 	unavailable: "failed",
 	unreadable: "failed",
 	wrongCode: "failed",
+	samePassword: "failed",
 	sessionNotFresh: "failed",
 	notFound: "failed",
 	serverError: "failed",

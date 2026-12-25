@@ -477,6 +477,7 @@ const SWAP_DRIVEN_BY: Record<SwapWriter, { file: string }> = {
 		file: "src/server/services/protection-keys/password-writes.pg.test.ts",
 	},
 	enable: { file: "src/server/services/protection-keys/enable.pg.test.ts" },
+	replace: { file: "src/server/services/protection-keys/enable.pg.test.ts" },
 	rotate: { file: "src/server/services/protection-keys/rotate.pg.test.ts" },
 	recovery: { file: "src/server/services/protection-keys/recover.pg.test.ts" },
 	move: { file: "src/server/services/auth/credential.pg.test.ts" },
@@ -484,7 +485,7 @@ const SWAP_DRIVEN_BY: Record<SwapWriter, { file: string }> = {
 
 describe("the hash writer union", () => {
 	it("is the plan's writer table, and every member has a test that drives it", () => {
-		const plan = ["change", "enable", "rotate", "recovery", "move"];
+		const plan = ["change", "enable", "replace", "rotate", "recovery", "move"];
 		expect([...SWAP_WRITERS].sort()).toEqual([...plan].sort());
 		expect(Object.keys(SWAP_DRIVEN_BY).sort()).toEqual([...plan].sort());
 		for (const driven of Object.values(SWAP_DRIVEN_BY))
@@ -544,6 +545,7 @@ describe("the hash writer union", () => {
 			["rotate", { endAll: true }],
 			["change", { endAll: true }],
 			["enable", { endAll: true }],
+			["replace", { endAll: true }],
 			["move", { endAll: true }],
 			["move", { keep: "x" }],
 			["change", { endNone: true }],
@@ -573,6 +575,25 @@ describe("the hash writer union", () => {
 		expect(await adminDb.session.count({ where: { userId: a.id } })).toBe(
 			sessions,
 		);
+	});
+
+	it("lets a set be replaced only while protection is off, by the state under the lock", async () => {
+		const a = await passwordUser();
+		expect((await swapAs(a, "replace", { keep: "k" })).result).toEqual({
+			ok: false,
+			refusal: "keys_missing",
+		});
+		await giveKeys(a.id);
+		await adminDb.user.update({
+			where: { id: a.id },
+			data: { protectionState: "ON" },
+		});
+		const stored = await storedHash(a.id);
+		expect((await swapAs(a, "replace", { keep: "k" })).result).toEqual({
+			ok: false,
+			refusal: "protected",
+		});
+		expect(await storedHash(a.id)).toBe(stored);
 	});
 
 	it("applies each writer's key rule: recovery and rotate need keys, change, enable and move need none", async () => {

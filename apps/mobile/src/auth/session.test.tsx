@@ -1,5 +1,6 @@
 import "../../test/phone";
 import type { PasswordUnlock } from "@retrospend/crypto/client";
+import { light } from "@retrospend/tokens/theme";
 import { engineScope } from "@/data/engine-db/names";
 import { create } from "@/data/outboxFixtures";
 import { accountScope } from "@/data/scope";
@@ -30,6 +31,12 @@ import {
 	world,
 } from "../../test/phone";
 import { fileOf, rowsIn, startStore } from "../../test/storeDisk";
+
+const mockCover = jest.fn();
+jest.mock("../../modules/app-cover", () => ({
+	AppCover: { set: (color: string | null) => mockCover(color) },
+}));
+beforeEach(() => mockCover.mockReset());
 
 // The cold start: what the session says on each render while the saved
 // server and the keystore are read and /me is checked. Sign-in must never be
@@ -599,5 +606,34 @@ describe("a turn-on or turn-off under way", () => {
 		expect(signal.aborted).toBe(true);
 		expect(live.state.status).toBe("signedIn");
 		expect(protectionRun.show(MINE, "on")).toBe(true);
+	});
+});
+
+describe("the app switcher's picture", () => {
+	/** A signed-in phone; what it was told of the picture so far, latest last. */
+	async function phoneOf(id: string, protection: "ON" | "OFF") {
+		await phoneWith({ token: true, cached: true, id });
+		world.me = async () => ({ ...ME, id, protection });
+		await launch();
+		expect(live.state.status).toBe("signedIn");
+		return mockCover.mock.calls.map(([color]) => color);
+	}
+
+	it("shows nothing of a protected account, until protection ends here", async () => {
+		expect(await phoneOf("u51", "ON")).toEqual([light.color.bg]);
+		await doing(() => protectionState.turnedOff(accountScope(BASE, "u51")));
+		expect(mockCover.mock.calls.at(-1)).toEqual([null]);
+	});
+
+	it("is the ordinary one again after a sign-out", async () => {
+		expect(await phoneOf("u52", "ON")).toEqual([light.color.bg]);
+		await doing(async () => live.signOut());
+		expect(mockCover.mock.calls.at(-1)).toEqual([null]);
+	});
+
+	it("is never touched for an account without protection", async () => {
+		expect(await phoneOf("u53", "OFF")).toEqual([]);
+		await doing(async () => live.signOut());
+		expect(mockCover).not.toHaveBeenCalled();
 	});
 });

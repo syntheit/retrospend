@@ -7,7 +7,10 @@ import { useSession } from "@/auth/session";
 
 import { useSignOut } from "@/features/account/useSignOut";
 import { StepError } from "@/features/settings/protection/EnableSteps";
-import { endProtectionWithoutKeys } from "@/protection/endProtection";
+import {
+	endProtectionWithoutKeys,
+	offerToEnd,
+} from "@/protection/endProtection";
 import { keyHolderFor } from "@/protection/key-holder";
 import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
@@ -21,7 +24,9 @@ import { TextField } from "@/ui/TextField";
  * once and the app takes over; the recovery key and signing out are the other
  * ways on. The routes show it (app/_layout.tsx) and take it away by themselves.
  * When the server says it has no keys for the account, no password can work: the
- * person may then end protection on this phone.
+ * person may then end protection on this phone, where that can be offered
+ * (endProtection.ts). Signing out from here always asks first and says that
+ * this phone may hold the only copy.
  */
 export function UnlockScreen() {
 	const t = useTranslations("protection");
@@ -29,30 +34,29 @@ export function UnlockScreen() {
 	const ta = useTranslations("mobile.account");
 	const tc = useTranslations("mobile.common");
 	const router = useRouter();
-	const signOut = useSignOut();
 	const { api, baseUrl, state } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
 	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [noKeys, setNoKeys] = useState(false);
-	const account = baseUrl && me ? { baseUrl, userId: me.id } : null;
+	const [offer, setOffer] = useState<{ waiting: number } | null>(null);
+	const signOut = useSignOut(undefined, true);
+	const account = baseUrl && me && api ? { baseUrl, userId: me.id, api } : null;
 
 	async function unlock() {
-		if (busy || password === "" || !api || !account) return;
+		if (busy || password === "" || !account) return;
 		setBusy(true);
 		setError(null);
-		setNoKeys(false);
+		setOffer(null);
 		const holder = keyHolderFor(account);
 		try {
-			await holder.unlock(password, api.protection);
+			await holder.unlock(password, account.api.protection);
 			setPassword("");
 		} catch (failure) {
 			const { code } = asKeyFlowError(failure);
 			if (code === "notFound") {
 				setError(t("unlock.noKeys"));
-				// Keys that are here but cannot be read now are not given up.
-				setNoKeys(holder.status() === "none");
+				setOffer(await offerToEnd(account).catch(() => null));
 			} else {
 				// A protected account has moved: a server that says otherwise lies, and
 				// must not send the person to its web page.
@@ -64,22 +68,25 @@ export function UnlockScreen() {
 		}
 	}
 
-	function askTurnOff() {
+	function askTurnOff({ waiting }: { waiting: number }) {
 		if (!account) return;
-		showAlert(t("unlock.turnOffConfirm"), undefined, [
+		const told = [t("unlock.turnOffWarning")];
+		if (waiting > 0) told.push(t("unlock.waitingSent", { count: waiting }));
+		showAlert(t("unlock.turnOffConfirm"), told.join(" "), [
 			{ text: tc("cancel"), style: "cancel" },
 			{
 				text: t("unlock.turnOff"),
 				style: "destructive",
-				onPress: () => {
-					endProtectionWithoutKeys(account)
-						.catch(() => false)
-						.then(async (ended) => {
-							if (!ended) return setError(t("errors.failed"));
-							// The set this phone knew is gone with it: the person may turn on
-							// again. Not forgotten only means the phone still refuses that.
-							await forgetKeySet(account).catch(() => undefined);
-						});
+				onPress: async () => {
+					setBusy(true);
+					const ended = await endProtectionWithoutKeys(account).catch(
+						() => false,
+					);
+					setBusy(false);
+					if (!ended) return setError(t("errors.failed"));
+					// The set this phone knew is gone with it: the person may turn on
+					// again. Not forgotten only means the phone still refuses that.
+					await forgetKeySet(account).catch(() => undefined);
 				},
 			},
 		]);
@@ -103,11 +110,11 @@ export function UnlockScreen() {
 				value={password}
 			/>
 			<StepError text={error} />
-			{noKeys ? (
+			{offer ? (
 				<TextAction
 					disabled={busy}
 					label={t("unlock.turnOff")}
-					onPress={askTurnOff}
+					onPress={() => askTurnOff(offer)}
 					tone="danger"
 				/>
 			) : null}

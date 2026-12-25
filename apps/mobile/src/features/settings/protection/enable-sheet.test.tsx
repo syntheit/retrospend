@@ -274,6 +274,14 @@ describe("EnableSheet, what changes", () => {
 });
 
 describe("EnableSheet, new password", () => {
+	it("asks for a password that was never used here", async () => {
+		const s = render();
+		await s.press("Continue");
+		expect(s.texts()).toContain(
+			"This password unlocks your data, and we cannot reset it. Use one you have never used here.",
+		);
+	});
+
 	it("waits for every rule and two matching entries", async () => {
 		const s = render();
 		await s.press("Continue");
@@ -324,6 +332,16 @@ describe("EnableSheet, new password", () => {
 		expect(s.find("button:Continue")).toBeUndefined();
 		await s.press("Close");
 		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("says nothing of a recovery key when none was shown", async () => {
+		makeKeys.mockRejectedValue(new EnableFailure("samePassword"));
+		const s = render();
+		await toMethods(s);
+		expect(s.title()).toBe("Set a new password");
+		expect(s.texts()).toContain(
+			"Your new password must differ from the current one.",
+		);
 	});
 
 	it("keeps the person here with the failure words when the keys cannot be made", async () => {
@@ -498,6 +516,9 @@ describe("EnableSheet, confirm it is you", () => {
 		const s = render();
 		await toConfirmYou(s);
 		expect(s.title()).toBe("Confirm it's you");
+		expect(s.texts()).toContain(
+			"Enter your current password, not the new one.",
+		);
 		expect(s.find("field:Authentication code")).toBeUndefined();
 		expect(s.disabled("Save keys")).toBe(true);
 		s.type("Password", "old password");
@@ -568,6 +589,38 @@ describe("EnableSheet, confirm it is you", () => {
 			expect(s.disabled("Save keys")).toBe(false);
 		},
 	);
+
+	it("takes the current password for no new one: back to that step, with the keys made for it gone", async () => {
+		saveKeys.mockRejectedValueOnce(new EnableFailure("samePassword"));
+		const s = render({ twoFactor: true });
+		await toConfirmYou(s);
+		s.type("Password", PASSWORD);
+		s.type("Authentication code", "123456");
+		await s.press("Save keys");
+		expect(s.title()).toBe("Set a new password");
+		expect(s.texts()).toContain(
+			"Your new password must differ from the current one. The recovery key you saved no longer counts.",
+		);
+		expect(drafts[0]?.wipe).toHaveBeenCalledTimes(1);
+		// Another one goes all the way, with a recovery key of its own.
+		s.type("New password", "Correct horse 34");
+		s.type("Confirm new password", "Correct horse 34");
+		await s.press("Continue");
+		expect(s.disabled("Continue")).toBe(true);
+		await s.press("Create key");
+		await s.press("I saved it");
+		s.type("Group 1", GROUPS[0] as string);
+		s.type("Group 2", GROUPS[1] as string);
+		await s.press("Continue");
+		await s.press("Continue");
+		expect(s.find("field:Password")?.props.value).toBe("");
+		expect(s.find("field:Authentication code")?.props.value).toBe("");
+		s.type("Password", PASSWORD);
+		s.type("Authentication code", "123456");
+		await s.press("Save keys");
+		expect(saveKeys.mock.calls[1]?.[0]).toBe(drafts[1]);
+		expect(s.title()).toBe("Keys saved");
+	});
 
 	it("shows the notice, and no way to the web, for an account that has not moved; trying again clears it", async () => {
 		saveKeys.mockRejectedValueOnce(new EnableFailure("notMoved"));

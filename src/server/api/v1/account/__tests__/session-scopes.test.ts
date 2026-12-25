@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { mayCall, sessionScopesOf } from "../../scopes";
 
 const held = ["account:delete", "account:security"];
+/** What a phone allowed to change settings holds. */
+const phone = [...held, "account:keys"];
 
 describe("sessionScopesOf", () => {
 	it("gives account deletion and security to the web app and the Expo app only", () => {
@@ -14,10 +16,16 @@ describe("sessionScopesOf", () => {
 		expect(sessionScopesOf({ kind: "mobile", granted: null })).toEqual([]);
 		expect(
 			sessionScopesOf({ kind: "mobile", granted: ["write:settings"] }),
-		).toEqual(held);
+		).toEqual(phone);
 		expect(
 			sessionScopesOf({ kind: "mobile", granted: ["read", "write:settings"] }),
-		).toEqual([...held, "sync"]);
+		).toEqual([...phone, "sync"]);
+	});
+
+	it("gives the making of keys to the Expo app only, never to a web page", () => {
+		expect(sessionScopesOf({ kind: "web", granted: null })).not.toContain(
+			"account:keys",
+		);
 	});
 
 	it("gives sync to every web session, and to a mobile session with read stored, and to nothing else", () => {
@@ -64,7 +72,7 @@ describe("sessionScopesOf and the vault scope", () => {
 				kind: "mobile",
 				granted: [...needs, "write:settings", "admin"],
 			}),
-		).toEqual([...held, "sync", "vault"]);
+		).toEqual([...phone, "sync", "vault"]);
 		// Each missing scope alone takes it away.
 		for (const missing of needs) {
 			const granted = needs.filter((scope) => scope !== missing);
