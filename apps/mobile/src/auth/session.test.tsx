@@ -159,8 +159,9 @@ it("a start with an account and a neighbor reads each keystore item of the store
 	expect(live.state).toMatchObject({ status: "signedIn", me: ME });
 	const ofStore = reads.filter((name) => !/protection/.test(name)).sort();
 	expect(ofStore).toEqual([...new Set(ofStore)]);
-	// The server, the token, the device file and the two accounts.
-	expect(ofStore).toHaveLength(5);
+	// The server, the token, the device file, the two accounts and, once the app
+	// shows, whether a session that was replaced is left to end.
+	expect(ofStore).toHaveLength(6);
 });
 
 describe("the account's keys", () => {
