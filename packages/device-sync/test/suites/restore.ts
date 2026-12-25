@@ -1706,4 +1706,25 @@ export function restoreSuite(newWorld: NewWorld) {
 			expect(await balanceOf(a, w.id.cash), how).toBe("1000");
 		}
 	});
+
+	it("what came due and was booked again by another phone after a restore is back, though it was made at another moment", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const post = { templateId: w.id.rent, due: "2026-12-24" };
+		const book = async (phone: Phone) => {
+			ok(await phone.do("recurring.post", post));
+			await phone.sync();
+		};
+		await book(a);
+		const booked = await titles(a);
+		await w.restore(backup);
+		await a.sync();
+		expect((await choices(a)).length).toBeGreaterThan(0);
+		w.wait(60_000);
+		await book(await w.fresh());
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await titles(a)).toEqual(booked);
+	});
 }
