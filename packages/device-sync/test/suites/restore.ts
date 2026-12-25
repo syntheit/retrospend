@@ -1460,7 +1460,8 @@ export function restoreSuite(newWorld: NewWorld) {
 			const moved = async () =>
 				Object.values(await a.rows())
 					.filter((r) => r.table === "BudgetMovement")
-					.map((r) => r.row.id);
+					.map((r) => String(r.row.id))
+					.sort();
 			const before = await moved();
 			const outcome = await a.store.retry(choice?.id as string);
 			await a.sync();
@@ -1471,7 +1472,7 @@ export function restoreSuite(newWorld: NewWorld) {
 			} else {
 				ok(outcome);
 				expect(await choices(a)).toEqual([]);
-				expect(await moved()).toEqual([...before, "by hand"]);
+				expect(await moved()).toEqual([...before, "by hand"].sort());
 			}
 		}
 	});
