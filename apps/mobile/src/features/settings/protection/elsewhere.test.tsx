@@ -205,8 +205,9 @@ const app = (over?: ProtectionLifecycle) =>
 /** Past the wait for another sheet to leave. */
 const settle = () => wait(SHEET_LEAVES_MS + 20);
 const SAYS = "The server reports protection as turned off for this account.";
-const WARNING = "If you didn't turn it off, don't continue.";
-const READABLE = "The server will be able to read new entries.";
+const AGAIN_WARNING = "If you didn't turn it off, don't continue.";
+const READABLE = "After that, the server can read new entries.";
+const WARNING = `Only continue if you turned it off. ${READABLE}`;
 const opened = async () => {
 	const tree = await app();
 	await settle();
@@ -230,7 +231,7 @@ it("opens by itself with what the server says, the count and three choices", asy
 	const text = words(tree);
 	expect(text).toContain(SAYS);
 	expect(text).toContain("3 changes on this phone have not been sent.");
-	expect(text).toContain(`${WARNING} ${READABLE}`);
+	expect(text).toContain(WARNING);
 	for (const label of [
 		"Keep it on here",
 		"Turn off here",
@@ -288,7 +289,7 @@ describe("a turn-off that left records out", () => {
 		press(tree, "Turn off here");
 		await settle();
 		expect(words(tree)).toContain(MAY_HAVE);
-		expect(words(tree)).toContain(`${WARNING} ${READABLE}`);
+		expect(words(tree)).toContain(WARNING);
 		await confirm(tree);
 		expect(sendOn.mock.calls[0]?.[2]).toEqual({ without: true });
 	});
@@ -308,7 +309,7 @@ describe("a turn-off that left records out", () => {
 			"Protection was turned off without some records, then on again.",
 		);
 		expect(has(tree, "Turn off here")).toBe(false);
-		expect(words(tree)).toContain(WARNING);
+		expect(words(tree)).toContain(AGAIN_WARNING);
 		expect(words(tree)).not.toContain(READABLE);
 		press(tree, "Use the new data");
 		await settle();

@@ -174,7 +174,7 @@ describe("UnlockScreen", () => {
 			];
 			expect(title).toBe("Turn off protection on this phone?");
 			expect(body).toBe(
-				"If you didn't turn it off, don't continue. The server will be able to read new entries.",
+				"Only continue if you turned it off. After that, the server can read new entries.",
 			);
 			expect(buttons[0]).toEqual({ text: "Cancel", style: "cancel" });
 			expect(buttons[1]?.style).toBe("destructive");
@@ -215,7 +215,7 @@ describe("UnlockScreen", () => {
 			mockOffer.mockResolvedValue({ waiting: 2 });
 			await tapTurnOff(await refused("notFound"));
 			expect(mockAlert.mock.calls[0]?.[1]).toBe(
-				"If you didn't turn it off, don't continue. The server will be able to read new entries. 2 changes waiting on this phone will be sent.",
+				"Only continue if you turned it off. After that, the server can read new entries. 2 changes waiting on this phone will be sent.",
 			);
 		});
 

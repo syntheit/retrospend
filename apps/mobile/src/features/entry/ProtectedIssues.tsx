@@ -111,8 +111,9 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 	const { kind } = issue;
 	const actions = actionsOf(issue);
 	const isSetAside = kind === "set_aside";
+	const ownName = nameOf(issue);
 	const name =
-		nameOf(issue) ??
+		ownName ??
 		t(
 			"action" in issue || isSetAside
 				? "change"
@@ -201,7 +202,7 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 					<UpdateBalanceAction account={issue.account} disabled={busy} />
 				) : null}
 				{isSetAside && isProtected ? (
-					<KeepAction disabled={busy} id={issue.id} name={name} />
+					<KeepAction disabled={busy} id={issue.id} name={ownName} />
 				) : null}
 				{actions.retry && !isSetAside ? (
 					<TextAction

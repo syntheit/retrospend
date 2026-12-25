@@ -258,7 +258,7 @@ describe("EnableSheet, what changes", () => {
 				"Older server backups keep a copy until they expire, 30 days by default.",
 				"Some features turn off.",
 				"What stays the same",
-				"Your data, figures and sign-in.",
+				"Your data and figures.",
 			]),
 		);
 		await s.press("Cancel");

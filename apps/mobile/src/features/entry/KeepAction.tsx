@@ -29,7 +29,8 @@ export function KeepAction({
 	disabled,
 }: {
 	id: string;
-	name: string;
+	/** What the person called it; null when it has no name of its own. */
+	name: string | null;
 	disabled: boolean;
 }) {
 	const t = useTranslations("protection.issues");
@@ -109,7 +110,7 @@ export function KeepAction({
 		announceEntryChange();
 		const { undo } = answer;
 		toast.show({
-			message: t("kept", { name }),
+			message: name === null ? t("keptThis") : t("kept", { name }),
 			undo: undo
 				? { label: tc("undo"), onUndo: () => void takeOut(undo) }
 				: undefined,
@@ -125,7 +126,7 @@ export function KeepAction({
 	return (
 		<>
 			<TextAction
-				accessibilityLabel={`${t("keep")}, ${name}`}
+				accessibilityLabel={`${t("keep")}, ${name ?? t("change")}`}
 				disabled={busy || disabled}
 				label={t("keep")}
 				onPress={() => void open()}
@@ -144,7 +145,7 @@ export function KeepAction({
 					</>
 				}
 				onClose={close}
-				title={t("keepTitle", { name })}
+				title={name === null ? t("keepThis") : t("keepTitle", { name })}
 				visible={visible}
 			>
 				{diff ? (

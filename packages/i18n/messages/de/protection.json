@@ -3,10 +3,10 @@
 		"title": "Erweiterter Schutz",
 		"off": "Aus",
 		"keysReady": "Schlüssel bereit",
-		"foreignKeys": "Neue Schlüssel auf diesem Telefon erstellen",
+		"foreignKeys": "Hier neue Schlüssel erstellen",
 		"turnOn": "Einschalten",
 		"inApp": "In der Telefon-App einschalten",
-		"makeNewKey": "Neuen Schlüssel erstellen",
+		"makeNewKey": "Neuer Schlüssel",
 		"verifyEmailFirst": "Bestätige zuerst deine E-Mail-Adresse",
 		"loadFailed": "Konnte nicht geladen werden",
 		"retry": "Erneut versuchen",
@@ -23,7 +23,7 @@
 			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
 			"features": "Einige Funktionen werden ausgeschaltet.",
 			"seeWhich": "Welche das sind",
-			"unchanged": "Deine Daten, Zahlen und die Anmeldung."
+			"unchanged": "Deine Daten und Zahlen."
 		},
 		"newPassword": {
 			"title": "Neues Passwort festlegen",
@@ -76,10 +76,10 @@
 			"titleOff": "Passwort zurücksetzen",
 			"bodyOn": "Dein Passwort kann nicht per E-Mail zurückgesetzt werden. Nutze eine dieser Möglichkeiten.",
 			"bodyOff": "Nutze deinen Wiederherstellungsschlüssel, um deine Schlüssel zu behalten.",
-			"useKey": "Schlüssel verwenden",
+			"useKey": "Verwenden",
 			"nothingWorks": "Nichts klappt",
-			"resetMeta": "Entfernt deine Schlüssel und den Wiederherstellungsschlüssel.",
-			"reset": "Passwort zurücksetzen",
+			"resetMeta": "Entfernt alle deine Schlüssel.",
+			"reset": "Zurücksetzen",
 			"resetAccount": "Konto zurücksetzen"
 		},
 		"errors": {
@@ -112,8 +112,8 @@
 		"later": "Später hinzufügen",
 		"reason": "Noch nicht verfügbar",
 		"key": "Wiederherstellungsschlüssel",
-		"keyBody": "Auf Papier oder in einer Datei gespeichert",
-		"createKey": "Schlüssel erstellen",
+		"keyBody": "Auf Papier oder als Datei",
+		"createKey": "Erstellen",
 		"deviceBody": "Von diesem Gerät aus genehmigen",
 		"personBody": "Jemand, der Zugriff anfragen kann",
 		"done": "Fertig"
@@ -144,7 +144,7 @@
 		"noKeys": "Dieser Server hat keine Schlüssel für dein Konto.",
 		"turnOff": "Schutz auf diesem Telefon ausschalten",
 		"turnOffConfirm": "Schutz auf diesem Telefon ausschalten?",
-		"turnOffWarning": "Wenn du ihn nicht ausgeschaltet hast, fahre nicht fort. Der Server kann dann neue Einträge lesen.",
+		"turnOffWarning": "Fahre nur fort, wenn du ihn selbst ausgeschaltet hast. Danach kann der Server neue Einträge lesen.",
 		"waitingSent": "{count, plural, one {# wartende Änderung auf diesem Telefon wird gesendet.} other {# wartende Änderungen auf diesem Telefon werden gesendet.}}"
 	},
 	"web": {
@@ -164,29 +164,30 @@
 	},
 	"turnOff": {
 		"title": "Erweiterten Schutz ausschalten",
-		"readable": "Der Server speichert deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, wieder lesbar.",
+		"readable": "Der Server kann deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, wieder lesen.",
 		"keptData": "Deine Daten, Zahlen und geteilten Projekte.",
-		"keptSignIn": "Dein Passwort, dein Wiederherstellungsschlüssel und die Zwei-Faktor-Anmeldung.",
+		"keptSignIn": "Dein Passwort, dein Wiederherstellungsschlüssel und die Zwei-Faktor-Authentifizierung.",
 		"confirm": "Ausschalten",
 		"running": "Der Schutz wird ausgeschaltet",
 		"done": "Der erweiterte Schutz ist ausgeschaltet"
 	},
 	"without": {
-		"title": "Ohne verlorene Einträge ausschalten",
+		"title": "Ohne die verlorenen Einträge ausschalten",
 		"cantOpen": "Einige Einträge lassen sich nicht öffnen.",
-		"others": "Öffne Retrospend zuerst auf deinen anderen Handys. Vielleicht haben sie diese Einträge noch.",
-		"update": "Aktualisiere zuerst Retrospend auf diesem Handy.",
+		"others": "Öffne Retrospend zuerst auf deinen anderen Telefonen. Vielleicht haben sie diese Einträge noch.",
+		"update": "Aktualisiere zuerst Retrospend auf diesem Telefon.",
 		"continue": "Ohne sie fortfahren",
 		"nothingLost": "Jetzt fehlt nichts mehr.",
 		"lost": "{count, plural, one {# Eintrag ist verloren.} other {# Einträge sind verloren.}}",
-		"unsure": "Einige Einträge sind verloren. Wie viele, lässt sich nicht sagen.",
-		"along": "{count, plural, one {# zugehöriger Eintrag entfällt auch.} other {# zugehörige Einträge entfallen auch.}}",
+		"unsure": "Vielleicht sind noch mehr Einträge verloren. Wie viele, lässt sich nicht sagen.",
+		"unsureAny": "Vielleicht sind einige Einträge verloren. Wie viele, lässt sich nicht sagen.",
+		"along": "{count, plural, one {# zugehöriger Eintrag ist auch verloren.} other {# zugehörige Einträge sind auch verloren.}}",
 		"older": "{count, plural, one {# Eintrag stammt aus einer älteren Kopie.} other {# Einträge stammen aus einer älteren Kopie.}}",
 		"budget": "Dein Budget ist verloren.",
 		"settings": "Dein Einkommen und deine Standardkonten sind verloren.",
 		"past": "Vergangene Tage im Vermögen können sich ändern.",
 		"balances": "Kontostände",
-		"noPeriod": "Deine anderen Handys können dem nicht folgen. Mach es auf einem von ihnen, wenn du eines hast.",
+		"noPeriod": "Wenn du den Schutz hier ausschaltest, müssen sich deine anderen Telefone abmelden. Nimm stattdessen eines von ihnen, wenn du kannst.",
 		"confirm": "Ohne sie ausschalten"
 	},
 	"run": {
@@ -227,9 +228,9 @@
 		"rows_invalid": "Der Server kann einen deiner Einträge so nicht speichern."
 	},
 	"stopping": {
-		"pick": "Wähle für jede Ausgabe eine eigene Kategorie.",
+		"pick": "Wähle für jede Ausgabe eine deiner Kategorien.",
 		"more": "Einige sind noch übrig.",
-		"none": "Jede Ausgabe hat jetzt eine eigene Kategorie."
+		"none": "Jede Ausgabe hat jetzt eine deiner Kategorien."
 	},
 	"resume": {
 		"on": "Einschalten des erweiterten Schutzes abschließen?",
@@ -256,7 +257,7 @@
 		"reason": "Aus, solange der Schutz an ist",
 		"title": "Mit Schutz nicht verfügbar",
 		"import": "CSV- und KI-Import",
-		"exports": "Projekt- und Personenexporte",
+		"exports": "Exporte von Projekten und zu Personen",
 		"webhooks": "Webhooks",
 		"categories": "Deine Kategorien in Projektsummen",
 		"categoriesValue": "Als Keine Kategorie gezählt"
@@ -264,7 +265,7 @@
 	"issues": {
 		"change": "Eine Änderung",
 		"record": "Ein Eintrag",
-		"refused": "Die neueren Daten haben diese Änderung abgelehnt.",
+		"refused": "Diese Änderung passt nicht mehr zu deinen neueren Daten.",
 		"unconfirmed": "Wir konnten nicht bestätigen, dass deine Kategorie oder dein Umschlag gespeichert wurde.",
 		"overwritten": "Zwei Telefone haben dies geändert, die spätere Änderung blieb.",
 		"unreadable": "Dieses Telefon kann diesen Eintrag nicht lesen. Aktualisiere die App oder melde dich neu an.",
@@ -284,11 +285,13 @@
 		"missing_key": "Diesem Telefon fehlt der Schlüssel für diesen Eintrag. Melde dich neu an, um ihn zu erhalten.",
 		"lastCopy": "Beim Verwerfen geht er endgültig verloren. Ein anderes Telefon hat ihn vielleicht noch, öffne die App zuerst dort.",
 		"giveUp": "Endgültig verwerfen?",
-		"giveUpBalance": "Ein Kontostand kann danach falsch sein.",
+		"giveUpBalance": "Ein Saldo kann danach falsch sein.",
 		"keep": "Behalten",
 		"keepTitle": "{name} behalten?",
+		"keepThis": "Diese Änderung behalten?",
 		"kept": "{name} behalten",
-		"more": "{count, plural, one {# weiterer} other {# weitere}}",
+		"keptThis": "Änderung behalten",
+		"more": "{count, plural, one {# weitere} other {# weitere}}",
 		"check_balance": "Prüfe den Saldo von {account}",
 		"check_balance_budget": "Das Geld in {budget} ist vielleicht auch nicht aktuell.",
 		"check_balance_first": "Kläre zuerst das andere Problem mit diesem Konto.",
@@ -297,7 +300,7 @@
 			"month_closed": "Dieser Monat ist abgeschlossen, daher kann das nicht behalten werden.",
 			"not_enough_left": "In diesem Umschlag ist dafür nicht mehr genug übrig.",
 			"invalid": "Dein Budget lässt das nicht mehr zu.",
-			"no_book": "Es gibt kein Budget, in das das zurück kann.",
+			"no_book": "Es gibt kein Budget, in das das zurückgelegt werden kann.",
 			"make_again": "Diese Änderung am Budget kann nicht behalten werden. Wenn sie im Budget fehlt, mache sie dort noch einmal.",
 			"not_found": "Etwas, das dafür nötig ist, gibt es nicht mehr.",
 			"changed_since": "Das wurde seitdem geändert und bleibt, wie es jetzt ist.",
@@ -310,26 +313,26 @@
 	},
 	"elsewhere": {
 		"says": "Laut Server ist der Schutz für dieses Konto ausgeschaltet.",
-		"unsent": "{count, plural, =0 {Auf diesem Handy wartet keine Änderung auf das Senden.} one {# Änderung auf diesem Handy wurde nicht gesendet.} other {# Änderungen auf diesem Handy wurden nicht gesendet.}}",
+		"unsent": "{count, plural, =0 {Auf diesem Telefon gibt es keine nicht gesendeten Änderungen.} one {# Änderung auf diesem Telefon wurde nicht gesendet.} other {# Änderungen auf diesem Telefon wurden nicht gesendet.}}",
 		"warning": "Wenn du ihn nicht ausgeschaltet hast, fahre nicht fort.",
 		"confirm": "Hier ausschalten",
-		"keep": "Hier eingeschaltet lassen",
+		"keep": "Hier anlassen",
 		"signOut": "Abmelden und verwerfen",
 		"row": "Laut Server ist der Schutz aus.",
 		"open": "Prüfen",
 		"incomplete": "Der Schutz wurde ohne einige Einträge ausgeschaltet.",
 		"again": "Der Schutz wurde ohne einige Einträge ausgeschaltet und dann wieder eingeschaltet.",
-		"mayHave": "Dieses Handy hat vielleicht Einträge, die der Server nicht hat.",
+		"mayHave": "Dieses Telefon hat vielleicht Einträge, die der Server nicht hat.",
 		"noProof": "Der Server kann nicht zeigen, dass er deine Daten hat. Exportiere sie, bevor du dich abmeldest.",
 		"goOn": "Neue Daten verwenden",
 		"rowAgain": "Der Schutz wurde aus- und wieder eingeschaltet."
 	},
 	"send": {
-		"title": "Auf diesem Handy ausschalten",
+		"title": "Auf diesem Telefon ausschalten",
 		"running": "Deine Änderungen werden gesendet",
-		"done": "Der erweiterte Schutz ist auf diesem Handy aus.",
+		"done": "Der erweiterte Schutz ist auf diesem Telefon aus.",
 		"changed": "Laut Server ist der Schutz jetzt an, daher wurde nichts mehr gesendet.",
 		"refused": "Einige Änderungen wurden abgelehnt.",
-		"doneAgain": "Dieses Handy verwendet jetzt die neuen Daten."
+		"doneAgain": "Dieses Telefon verwendet jetzt die neuen Daten."
 	}
 }

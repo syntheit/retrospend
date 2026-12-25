@@ -189,7 +189,7 @@ it("shows what goes and what stays, then the export, and only then takes the pas
 	const tree = await atChanges();
 	for (const line of [
 		"2 records are lost.",
-		"3 records that belong to them go too.",
+		"3 records that belong to them are lost too.",
 		"1 record comes from an older copy.",
 		"Your budget is lost.",
 		"Your income and default accounts are lost.",
@@ -200,7 +200,7 @@ it("shows what goes and what stays, then the export, and only then takes the pas
 	// The figure that moves, and the one that does not.
 	expect(words(tree)).toMatch(/700/);
 	expect(words(tree)).toMatch(/net worth/i);
-	expect(words(tree)).not.toContain("Your other phones can't follow this");
+	expect(words(tree)).not.toContain("your other phones have to sign out");
 	expect(passwordIn(tree)).toBe(0);
 	expect(button(tree, "Turn off without them")).toBeUndefined();
 
@@ -273,12 +273,24 @@ it("says when it cannot count, and when the other phones will not follow", async
 	});
 	const tree = await atChanges();
 	expect(words(tree)).toContain(
-		"Some records are lost. We can't tell how many.",
+		"2 records are lost. More records may be lost. We can't tell how many.",
 	);
-	expect(words(tree)).not.toContain("2 records are lost.");
 	expect(words(tree)).toContain(
-		"Your other phones can't follow this, so do it on one of them if you have one.",
+		"If you turn it off here, your other phones have to sign out. Use one of them instead if you can.",
 	);
+});
+
+it("says that some may be lost when it knows of none", async () => {
+	previewWithout.mockResolvedValue({
+		ok: true,
+		preview: { ...PREVIEW, lost: 0, isUnsure: true },
+	});
+	const tree = await atChanges();
+	expect(words(tree)).toContain(
+		"Some records may be lost. We can't tell how many.",
+	);
+	expect(words(tree)).not.toContain("More records");
+	expect(words(tree)).not.toContain("0 records");
 });
 
 it("after a change since then it says so, and shows what it changes now", async () => {
