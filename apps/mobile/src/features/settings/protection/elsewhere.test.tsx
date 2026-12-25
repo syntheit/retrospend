@@ -1,14 +1,4 @@
-import {
-	act,
-	flush,
-	mount,
-	press,
-	type,
-	type Tree,
-	wait,
-	words,
-	world,
-} from "../../../../test/harness";
+import { KeyFlowError } from "@retrospend/crypto/client";
 import { accountScope } from "@/data/scope";
 import { SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
@@ -19,6 +9,17 @@ import {
 import { protectionState } from "@/protection/state";
 import { holdSheet } from "@/ui/openSheets";
 import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
+import {
+	act,
+	flush,
+	mount,
+	press,
+	type Tree,
+	type,
+	wait,
+	words,
+	world,
+} from "../../../../test/harness";
 import { ElsewhereOffer } from "./ElsewhereOffer";
 import { ProtectionScreen } from "./ProtectionScreen";
 import { ResumeProtection } from "./ResumeProtection";
@@ -115,7 +116,16 @@ jest.mock("@/auth/enable", () => ({ phoneEnableCallbacks: () => null }));
 jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => null }));
 const mockUnlock = jest.fn(async (_password: string) => undefined);
 jest.mock("@/protection/key-holder", () => ({
-	keyHolderFor: () => ({ unlock: mockUnlock, adopt: jest.fn() }),
+	keyHolderFor: () => ({
+		unlock: mockUnlock,
+		adopt: jest.fn(),
+		proved: mockProved,
+	}),
+}));
+const mockProved = jest.fn();
+const mockProve = jest.fn();
+jest.mock("@/auth/prove-password", () => ({
+	provePassword: (input: object) => mockProve(input),
 }));
 jest.mock("./EnableSheet", () => ({ EnableSheet: () => null }));
 jest.mock("./NewKeySheet", () => ({ NewKeySheet: () => null }));
@@ -255,6 +265,48 @@ it("calls sendOn only after a password typed for that run", async () => {
 	expect(sendOn).toHaveBeenCalledTimes(1);
 	expect(world.toast.show).toHaveBeenCalledWith({
 		message: "Advanced protection is off on this phone.",
+	});
+});
+
+describe("an account whose keys a password reset deleted meanwhile", () => {
+	const noKeys = () =>
+		mockUnlock.mockRejectedValueOnce(new KeyFlowError("notFound"));
+	beforeEach(() => {
+		mockProve.mockReset();
+		mockProved.mockReset();
+	});
+
+	it("sends once the server took the new password", async () => {
+		noKeys();
+		mockProve.mockResolvedValueOnce({ ok: true, secret: "derived" });
+		await confirm(await toPassword());
+		expect(mockProve.mock.calls[0]?.[0]).toMatchObject({
+			password: "right horse",
+			userId: world.me.id,
+		});
+		expect(mockProved).toHaveBeenCalledWith("derived");
+		expect(sendOn).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["wrongPassword", "Wrong password"],
+		["notMoved", "Sign in once on the web, then try again."],
+		["network", "Couldn't finish. Try again."],
+	])("sends nothing on %s, and says so", async (reason, line) => {
+		noKeys();
+		mockProve.mockResolvedValueOnce({ ok: false, reason });
+		const tree = await toPassword();
+		await confirm(tree);
+		expect(words(tree)).toContain(line);
+		expect(mockProved).not.toHaveBeenCalled();
+		expect(sendOn).not.toHaveBeenCalled();
+	});
+
+	it("one that has keys is never signed in again: a wrong password stays one", async () => {
+		mockUnlock.mockRejectedValueOnce(new KeyFlowError("wrongPassword"));
+		await confirm(await toPassword());
+		expect(mockProve).not.toHaveBeenCalled();
+		expect(sendOn).not.toHaveBeenCalled();
 	});
 });
 

@@ -336,6 +336,11 @@ export class KeySlot {
 			{ userId: account.userId, password },
 		);
 		await this.adopt(account, keys);
+		this.proved(account, authKey);
+	}
+
+	/** The server just took this as the account's sign-in secret, for the password typed on this phone. */
+	proved(account: KeyAccount, authKey: string): void {
 		const proof = { id: idOf(account), authKey };
 		this.proof = proof;
 		setTimeout(() => {
@@ -484,6 +489,8 @@ export interface KeyHolder {
 	load(): Promise<KeyStatus>;
 	/** One Argon2id run and one counted try. Throws KeyFlowError (`wrongPassword`, and `notFound` when the server has no key set) and keeps nothing. */
 	unlock(password: string, api: KeysApi): Promise<void>;
+	/** The password was proved another way, for an account without a key set (prove-password.ts). */
+	proved(secret: string): void;
 	/** Takes keys a flow opened (`openAccountKeys`) and owns them from then on. */
 	adopt(keys: AccountKeys): Promise<void>;
 	current(): CurrentKeys | null;
@@ -500,6 +507,7 @@ export function keyHolderFor(
 		status: () => slot.status(id),
 		load: () => slot.load(id),
 		unlock: (password, api) => slot.unlock(account, password, api),
+		proved: (secret) => slot.proved(account, secret),
 		adopt: (keys) => slot.adopt(account, keys),
 		current: () => slot.current(id),
 		wipe: () => slot.wipe(id),

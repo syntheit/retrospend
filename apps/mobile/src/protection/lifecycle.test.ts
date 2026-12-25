@@ -6,6 +6,7 @@ import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { VaultWritesDto } from "@retrospend/api-contract/vault";
 import type * as Crypto from "@retrospend/crypto";
 import type * as AccountApi from "@/auth/account-api";
+import type * as ProvePassword from "@/auth/prove-password";
 import type * as Native from "@/crypto/native";
 import type * as OutboxModule from "@/data/outbox";
 import type * as SqliteStore from "@/data/sqlite-store";
@@ -132,12 +133,16 @@ const RATE = {
 	updatedAt: "2026-10-01T00:00:00.000Z",
 };
 
+const KDF = { salt: "oKGio6SlpqeoqaqrrK2urw", memoryKiB: 65536, passes: 3 };
+
 /** The server: what it answers, and every byte it was sent. */
 async function newServer() {
 	const { vault } = await memoryBackend();
 	const self = {
 		protection: "ON" as "ON" | "OFF",
 		online: true,
+		/** Until a password reset deletes the key set. */
+		hasKeys: true,
 		receipts: [] as { head: number; tag: string }[],
 		events: [] as object[],
 		requests: [] as string[],
@@ -162,7 +167,16 @@ async function newServer() {
 					case "/me":
 						return isBo
 							? { id: BO, protection: "OFF" }
-							: { id: ME, protection: self.protection };
+							: {
+									id: ME,
+									email: "ana@example.com",
+									protection: self.protection,
+								};
+					case "/me/protection/keys":
+						if (!self.hasKeys) throw { status: 404, code: "not_found" };
+						return {};
+					case "/auth/prelogin":
+						return { signIn: "argon2id", kdf: KDF };
 					case "/vault/changes":
 						return vault.changes({
 							cursor: url.searchParams.get("cursor") ?? undefined,
@@ -1185,6 +1199,62 @@ describe("protection turned off on another phone", () => {
 		});
 		expect(app.protectionState.peek(SCOPE)).toBe("protected");
 		expect(await rowsOf(app)).toBe(rows);
+	});
+
+	/** The reset deleted the key set; the new password is proved by signing in with what it derives. */
+	async function proveNew(app: App) {
+		const { provePassword } =
+			require("@/auth/prove-password") as typeof ProvePassword;
+		server.hasKeys = false;
+		const password = "New passphrase 1";
+		const real = global.fetch;
+		global.fetch = server.fetch as typeof fetch;
+		try {
+			await expect(
+				app.keySlot.unlock(app.account, password, app.api.protection as never),
+			).rejects.toMatchObject({ code: "notFound" });
+			const proof = await provePassword({
+				...app.account,
+				password,
+				session: {
+					signIn: async (email, secret) => {
+						server.bytes += email + secret;
+						return { status: "signedIn" };
+					},
+				},
+			});
+			if (proof.ok) app.keySlot.proved(app.account, proof.secret);
+			expect(server.bytes).not.toContain(password);
+			return proof.ok;
+		} finally {
+			global.fetch = real;
+		}
+	}
+
+	it("with the key set gone since, the new password proves the person and the changes go out once", async () => {
+		const app = await ended();
+		await book(app);
+		expect(await proveNew(app)).toBe(true);
+		expect(await confirm(app, false)).toEqual({ ok: true });
+		expect(posts()).toHaveLength(1);
+		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		// The proof was for that one run.
+		expect(app.keySlot.takeProof(app.slot)).toBeNull();
+	});
+
+	it("a server that lies about the key set and about OFF gets no typed text, no change and no row", async () => {
+		const app = await ended();
+		await book(app);
+		const rows = await rowsOf(app);
+		server.receipts = [];
+		expect(await proveNew(app)).toBe(true);
+		expect(await confirm(app, false)).toEqual({
+			ok: false,
+			reason: "server_incomplete",
+		});
+		expect(posts()).toEqual([]);
+		expect(await rowsOf(app)).toBe(rows);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
 	});
 
 	it("the person's confirm alone sends and drops nothing: the server has to prove that it has the rows", async () => {
