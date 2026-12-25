@@ -129,7 +129,7 @@ export function createPrepare(core: Core) {
 			const tx = rows.begin();
 			const ran = await runner.run(entry, pass);
 			if (ran.outcome.ok) {
-				const next = core.added(plan, ran.changes, ran.times);
+				const next = core.added(plan, ran.changes, ran.times, entry);
 				if ("code" in next) ran.outcome = { ok: false, error: next };
 				else if (fits(next, room)) plan = next;
 				else if (plan.writes.size > 0) {

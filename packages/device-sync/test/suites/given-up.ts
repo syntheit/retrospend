@@ -1578,4 +1578,62 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await type(w, a, "925");
 		await settled(w, a, b);
 	});
+
+	it("only the person's own word on the balance settles it: no new name, no closing or reopening, no kept balance", async () => {
+		const { w, b } = await doubtful();
+		const id = w.id.cash;
+		for (const [route, more] of [
+			["accounts.update", { name: "Wallet" }],
+			["accounts.close", {}],
+			["accounts.reopen", {}],
+		] as const) {
+			ok(await b.do(route, { id, ...more }));
+			expect(await asked(b), route).toEqual([id]);
+			await b.sync();
+			expect(await asked(b), route).toEqual([id]);
+			expect(await receipt(b), route).toBeNull();
+		}
+	});
+
+	it("a balance typed before a restore and kept after it settles no question", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await type(w, b, "1500");
+		await b.sync();
+		await w.restore(backup);
+		await buy(w, a, "Taxi", "67");
+		await a.sync();
+		await w.backend.damage(cashIn(w), { key: true });
+		for (let n = 0; n < 2; n++) await b.sync();
+		const [choice] = (await b.issues()).filter((i) => i.kind === "set_aside");
+		await b.store.discard(cashIn(w));
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await asked(b)).toEqual([w.id.cash]);
+		ok(await b.store.retry(choice?.id as string));
+		await b.sync();
+		expect(await asked(b)).toEqual([w.id.cash]);
+	});
+
+	it("taking a typed balance back asks again, before and after it was sent, also of a figure that was right already and on another phone", async () => {
+		for (const balance of ["933", "1000"])
+			for (const isSent of [false, true]) {
+				const { w, b } = await doubtful();
+				const { undo } = await type(w, b, balance);
+				const name = `${balance} ${isSent}`;
+				if (isSent) {
+					await b.sync();
+					expect(await asked(b), name).toEqual([]);
+				}
+				ok(await b.do("accounts.undoBalance", { token: undo }));
+				for (let n = 0; n < 2; n++) {
+					await b.sync();
+					expect(await asked(b), name).toEqual([w.id.cash]);
+				}
+				const fresh = await w.fresh();
+				expect(await asked(fresh), name).toEqual([w.id.cash]);
+				expect(await balanceOf(fresh, w.id.cash), name).toBe("1000");
+				expect(await receipt(b), name).toBeNull();
+			}
+	});
 }

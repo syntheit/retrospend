@@ -7,12 +7,12 @@
 //
 // The database holds the view, over a snapshot of the confirmed rows (rows.ts).
 import { rowPrint, toBase64Url } from "@retrospend/crypto";
-import { type Batch, openActionLog } from "./action-log";
+import { type Batch, type Entry, openActionLog } from "./action-log";
 import { createChecksum } from "./checksum";
 import type { Times } from "./edits";
 import { type Held, isUnread, openHeld } from "./held";
 import { createLease } from "./lease";
-import { type Plan, withChanges } from "./plan";
+import { type Plan, withChanges, wordOf } from "./plan";
 import { headId, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
@@ -240,6 +240,7 @@ export async function openCore(host: Host) {
 			plan: Plan,
 			changes: readonly RowChange[],
 			times: ReadonlyMap<string, Times>,
+			{ action, undoes }: Pick<Entry, "action" | "undoes">,
 		) =>
 			withChanges(
 				plan,
@@ -247,6 +248,10 @@ export async function openCore(host: Host) {
 				idOf,
 				held.records,
 				(id) => times.get(id) ?? {},
+				wordOf(
+					action.route,
+					undoes && log.entries.get(undoes.key)?.action.route,
+				),
 			),
 		changed,
 		settle,

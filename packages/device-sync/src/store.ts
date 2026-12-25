@@ -85,7 +85,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			const ran = await runner.run(made, core.onView());
 			const { outcome, changes, times } = ran;
 			if (!outcome.ok) return outcome;
-			const plan = core.added(EMPTY_PLAN, changes, times);
+			const plan = core.added(EMPTY_PLAN, changes, times, made);
 			if ("code" in plan) return { ok: false, error: plan };
 			if (!fits(plan, HEAD_ROOM)) return { ok: false, error: TOO_LARGE };
 			// Work the phone found already done.
