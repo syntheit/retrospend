@@ -386,6 +386,8 @@ export function Sheet({
 				<View
 					style={{
 						flexDirection: "row",
+						// Buttons too wide for one row (long words, large text) stack.
+						flexWrap: "wrap",
 						justifyContent: footerApart ? "space-between" : "flex-end",
 						alignItems: "center",
 						gap: space[2],

@@ -628,9 +628,8 @@ describe("an iOS sheet under the keyboard", () => {
 
 	const contentHeight = (tree: Tree) => {
 		const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
-		return styleOf(
-			host.findAll((n) => n.props.style !== undefined)[0] as Node,
-		).height as number;
+		return styleOf(host.findAll((n) => n.props.style !== undefined)[0] as Node)
+			.height as number;
 	};
 	const at = (detent: "medium" | "large") =>
 		sheetContentHeight(detent, {
@@ -675,4 +674,31 @@ describe("an iOS sheet under the keyboard", () => {
 			act(() => tree.unmount());
 		},
 	);
+});
+
+describe("a sheet's footer", () => {
+	it("stacks buttons that do not fit one row instead of running off", () => {
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet
+						footer={<Text>Hier eingeschaltet lassen</Text>}
+						onClose={noop}
+						title="Form"
+						visible
+					>
+						<Text>Field</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["large"],
+		);
+		const footer = tree.root.findAll(
+			(n) =>
+				styleOf(n).borderTopWidth !== undefined &&
+				styleOf(n).flexDirection === "row",
+		)[0] as Node;
+		expect(styleOf(footer).flexWrap).toBe("wrap");
+		act(() => tree.unmount());
+	});
 });
