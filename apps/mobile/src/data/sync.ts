@@ -1,6 +1,7 @@
 import type { Outbox, OutboxEntry } from "./outbox";
 import {
 	heldBy,
+	isChainedTo,
 	isUnresolved,
 	PARKED_CATEGORY,
 	PARKED_CHAIN_LOST,
@@ -126,6 +127,38 @@ function nextToSend(
 			!entries.slice(0, i).some((before) => before.targetId === e.targetId) &&
 			!waitsForBudgetWrites(e, entries.slice(0, i)),
 	);
+}
+
+/** How many of `entries` a flush hands to the server, when the server takes each one. */
+export function toBeSent(entries: readonly OutboxEntry[]): number {
+	// One parked for a category that is no longer parked goes back in line.
+	let left = entries.map((e) =>
+		e.state === "conflict" &&
+		e.lastError === PARKED_CATEGORY &&
+		!heldBy(e, entries).parked
+			? { ...e, state: "pending" as const }
+			: e,
+	);
+	let count = 0;
+	for (;;) {
+		const entry = nextToSend(left, new Set());
+		if (!entry) return count;
+		if (isUnresolved(entry.baseVersion) || heldBy(entry, left).parked) {
+			left = left.map((e) =>
+				e === entry ? { ...e, state: "conflict" as const } : e,
+			);
+			continue;
+		}
+		count += 1;
+		// What was chained after it takes its version; a delete has none to give.
+		left = left
+			.filter((e) => e !== entry)
+			.map((e) =>
+				isChainedTo(e, entry.clientId) && entry.kind !== "delete"
+					? { ...e, baseVersion: "sent" }
+					: e,
+			);
+	}
 }
 
 /**

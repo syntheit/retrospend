@@ -1798,9 +1798,59 @@ describe("a server that ended the session and has no keys for the account any mo
 	it("on a phone that holds no period the person's confirm ends it", async () => {
 		const app = await signedInAgain(async () => []);
 		await app.account.store.durable.delete(VAULT);
-		expect(await tap(app)).toEqual({ offered: { waiting: 0 }, ended: true });
+		// The change in the outbox.
+		expect(await tap(app)).toEqual({ offered: { waiting: 1 }, ended: true });
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
 	});
+
+	/** A change like the one signedInAgain leaves waiting, under `n`. */
+	const waiting = (n: number, targetId?: string) => {
+		const clientId = `4b0c1f0a-0000-4000-8000-0000000000e${n}`;
+		return {
+			clientId,
+			entity: "expenses",
+			kind: "create" as const,
+			targetId: targetId ?? clientId,
+			baseVersion: null,
+			payload: { ...tea, id: clientId, title: `Secret ride ${n}` },
+		};
+	};
+
+	it.each([
+		{ period: false, queued: 0 },
+		{ period: false, queued: 1 },
+		{ period: false, queued: 3 },
+		{ period: true, queued: 0 },
+		{ period: true, queued: 1 },
+		{ period: true, queued: 3 },
+	])(
+		"offers the number that leaves after the tap (period: $period, in the outbox: $queued)",
+		async ({ period, queued }) => {
+			const app = await signedInAgain(async (first) => [
+				await receiptOf(first),
+			]);
+			if (!period) await app.account.store.durable.delete(VAULT);
+			const [taxi] = await app.outbox.pending();
+			if (queued === 0) await app.outbox.discard(taxi?.clientId ?? "");
+			for (let n = 1; n < queued; n++) await app.outbox.enqueue(waiting(n));
+			// Parked, and one behind it for the same row: neither ever goes.
+			const parked = waiting(8);
+			await app.outbox.enqueue(parked);
+			await app.outbox.markConflict(parked.clientId, "refused");
+			await app.outbox.enqueue(waiting(9, parked.clientId));
+			// Nothing sends a kind of write this build does not know.
+			await app.outbox.enqueue({ ...waiting(7), entity: "somethingElse" });
+
+			const { offered, ended } = await tap(app);
+			expect(ended).toBe(true);
+			await app.protectedAccount.lifecycle.resumable?.();
+			await app.flush();
+			// With a period, the change in the phone's own store goes too.
+			const leaving = queued + (period ? 1 : 0);
+			expect(posts()).toHaveLength(leaving);
+			expect(offered).toEqual({ waiting: leaving });
+		},
+	);
 
 	it.each(["ready", "keySetChanged", "unreadable"] as const)(
 		"ends nothing while the phone's keys are %s",

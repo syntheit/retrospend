@@ -1,7 +1,7 @@
 import { createOutbox } from "./outbox";
 import { confirm, confirmBooking, create, edit } from "./outboxFixtures";
 import { createMemoryStore } from "./store";
-import { flushOutbox, type Sender, templateAck } from "./sync";
+import { flushOutbox, type Sender, templateAck, toBeSent } from "./sync";
 
 const T0 = "2026-10-15T15:00:00.000Z";
 const T1 = "2026-10-15T15:00:01.000Z";
@@ -325,5 +325,73 @@ describe("recurring confirm and skip entries", () => {
 			["c1", "pending", null],
 			["c2", "pending", null],
 		]);
+	});
+});
+
+describe("how many a flush would send", () => {
+	type Box = ReturnType<typeof createOutbox>;
+	const gone = {
+		...edit("d1", "e1", T0),
+		kind: "delete" as const,
+		payload: null,
+	};
+	it.each<[string, number, (outbox: Box) => Promise<unknown>]>([
+		["nothing", 0, async () => undefined],
+		[
+			"a chain, sent one after the other",
+			2,
+			async (o) => {
+				await o.enqueue(edit("u1", "e1", T0));
+				await o.enqueue(edit("u2", "e1", { after: "u1" }));
+			},
+		],
+		[
+			"a parked one, one held behind it and one for another row",
+			1,
+			async (o) => {
+				await o.enqueue(edit("u1", "e1", T0));
+				await o.enqueue(edit("u2", "e1", { after: "u1" }));
+				await o.enqueue(create("e2"));
+				await o.markConflict("u1", "expense_changed");
+			},
+		],
+		[
+			"a chain to an entry that is gone",
+			0,
+			async (o) => o.enqueue(edit("u2", "e1", { after: "gone" })),
+		],
+		[
+			"an edit chained after a delete, which has no version to give",
+			1,
+			async (o) => {
+				await o.enqueue(gone);
+				await o.enqueue(edit("u2", "e1", { after: "d1" }));
+			},
+		],
+		[
+			"one that names a parked category",
+			0,
+			async (o) => {
+				await o.enqueue(create("c1"));
+				await o.markConflict("c1", "refused");
+				await o.enqueue({ ...create("e2"), chainOn: ["c1"] });
+			},
+		],
+		[
+			"one parked for a category that is gone",
+			1,
+			async (o) => {
+				await o.enqueue({ ...create("e2"), chainOn: ["c1"] });
+				await o.markConflict("e2", "category_parked");
+			},
+		],
+	])("%s: %i", async (_, count, fill) => {
+		const outbox = createOutbox(createMemoryStore(), "a");
+		await fill(outbox);
+		expect(toBeSent(await outbox.all())).toBe(count);
+		// The flush itself agrees.
+		const { sent, send } = recorder({ u1: T1, u2: T2 });
+		await flushOutbox(outbox, send);
+		expect(sent).toHaveLength(count);
 	});
 });

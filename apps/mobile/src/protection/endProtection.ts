@@ -4,6 +4,8 @@ import { holdsPeriod } from "@retrospend/device-sync/action-log";
 import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
 import { accountStore } from "@/data/sqlite-store";
+import { toBeSent } from "@/data/sync";
+import { entryOutbox } from "@/features/entry/send";
 import { heavy } from "./account-session";
 import { type KeyAccount, keyHolderFor } from "./key-holder";
 import { protectionState } from "./state";
@@ -41,11 +43,13 @@ export async function offerToEnd(
 ): Promise<{ waiting: number } | null> {
 	const mine = await withoutKeys(account);
 	if (!mine) return null;
-	if (!mine.isInPeriod) return { waiting: 0 };
-	if (!(await heavy().isProvenOff(mine.opened))) return null;
+	if (mine.isInPeriod && !(await heavy().isProvenOff(mine.opened))) return null;
 	const { durable } = mine.opened.store;
-	const queued = await createOutbox(durable, mine.scope).all();
-	return { waiting: queued.length + (await heavy().unsentOf(mine.opened)) };
+	const outbox = entryOutbox(createOutbox(durable, mine.scope));
+	const queued = toBeSent(await outbox.all());
+	// Without a period, the changes in the phone's own store are not sent.
+	const own = mine.isInPeriod ? await heavy().unsentOf(mine.opened) : 0;
+	return { waiting: queued + own };
 }
 
 /**
