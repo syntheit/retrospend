@@ -200,6 +200,11 @@
 		"records_lost": "Some records are lost. Protection can't be turned off normally.",
 		"rows_invalid": "The server can't store one of your entries as it is."
 	},
+	"stopping": {
+		"pick": "Pick a category of your own for each expense.",
+		"more": "Some are left.",
+		"none": "Every expense has a category of yours now."
+	},
 	"resume": {
 		"on": "Finish turning on Advanced protection?",
 		"off": "Finish turning off Advanced protection?",

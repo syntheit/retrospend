@@ -200,6 +200,11 @@
 		"records_lost": "Einige Einträge sind verloren. Der Schutz lässt sich nicht normal ausschalten.",
 		"rows_invalid": "Der Server kann einen deiner Einträge so nicht speichern."
 	},
+	"stopping": {
+		"pick": "Wähle für jede Ausgabe eine eigene Kategorie.",
+		"more": "Einige sind noch übrig.",
+		"none": "Jede Ausgabe hat jetzt eine eigene Kategorie."
+	},
 	"resume": {
 		"on": "Einschalten des erweiterten Schutzes abschließen?",
 		"off": "Ausschalten des erweiterten Schutzes abschließen?",

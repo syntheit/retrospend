@@ -200,6 +200,11 @@
 		"records_lost": "Alguns registros se perderam. A proteção não pode ser desativada do jeito normal.",
 		"rows_invalid": "O servidor não consegue guardar um dos seus registros como está."
 	},
+	"stopping": {
+		"pick": "Escolha uma categoria sua para cada gasto.",
+		"more": "Ainda restam alguns.",
+		"none": "Todos os gastos já têm uma categoria sua."
+	},
 	"resume": {
 		"on": "Concluir a ativação da proteção avançada?",
 		"off": "Concluir a desativação da proteção avançada?",

@@ -553,6 +553,64 @@ describe("turning on", () => {
 		expect(await stateOf(w.userId)).toBe("OFF");
 	}, 240_000);
 
+	it("names the expenses under someone else's category, interest that moved money among them, and goes on once each has one of the person's own", async () => {
+		const w = await world();
+		const { bobId, userId } = w;
+		const { api } = w.input;
+		const his = await adminDb.category.create({
+			data: { name: "Bob's fees", color: "red", userId: bobId as string },
+		});
+		const account = await adminDb.assetAccount.findFirstOrThrow({
+			where: { userId, closedAt: null },
+		});
+		// What a debt payment made of its interest while it still took a "Fees"
+		// that a shared expense showed: from the budget, and from outside it.
+		const rows = await Promise.all(
+			(["STANDARD", "NOT_SPENDING"] as const).map(async (entryKind) => {
+				const id = randomUUID();
+				await api.transfers.create({
+					id,
+					fromAccountId: account.id,
+					toAccountId: null,
+					toCurrency: account.currency,
+					fromAmount: "100",
+					fee: { amount: "12.34", accountId: account.id },
+					date: "2026-11-05",
+				});
+				const { feeExpenseId } = await adminDb.transfer.findUniqueOrThrow({
+					where: { id },
+				});
+				await adminDb.expense.update({
+					where: { id: feeExpenseId as string },
+					data: { categoryId: his.id, entryKind },
+				});
+				return feeExpenseId as string;
+			}),
+		);
+		const refused = await w.on();
+		expect(refused).toMatchObject({ ok: false, reason: "rows_invalid" });
+		expect((refused as { rows: { id: string }[] }).rows).toEqual(
+			expect.arrayContaining(rows.map((id) => ({ table: "Expense", id }))),
+		);
+		const own = (await api.entry.catalog()).categories;
+		expect(own.map((c) => c.id)).not.toContain(his.id);
+		for (const id of rows) {
+			const e = await api.expenses.get({ id });
+			expect(e.categoryId).toBe(his.id);
+			// As the composer saves it.
+			await api.expenses.update({
+				id,
+				title: e.title,
+				amount: "12.34",
+				currency: e.amount.currency,
+				date: e.date,
+				categoryId: own[0]?.id,
+				excludeFromAnalytics: e.excludeFromAnalytics,
+			});
+		}
+		expect(await w.on()).toEqual({ ok: true });
+	}, 240_000);
+
 	it("says when a budget shared with someone else stands in the way", async () => {
 		const w = await world();
 		const bobId = w.bobId as string;

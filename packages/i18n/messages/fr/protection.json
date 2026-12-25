@@ -200,6 +200,11 @@
 		"records_lost": "Des enregistrements sont perdus. La protection ne peut pas être désactivée normalement.",
 		"rows_invalid": "Le serveur ne peut pas enregistrer l'une de tes entrées telle quelle."
 	},
+	"stopping": {
+		"pick": "Choisis une catégorie à toi pour chaque dépense.",
+		"more": "Il en reste.",
+		"none": "Chaque dépense a maintenant une catégorie à toi."
+	},
 	"resume": {
 		"on": "Terminer l'activation de la protection avancée ?",
 		"off": "Terminer la désactivation de la protection avancée ?",

@@ -42,6 +42,10 @@ export type Run =
 			reason: Reason;
 			/** The person asked to stop. */
 			stopped: boolean;
+			/** With `rows_invalid`: the person's own rows that stopped it, as many as the server names at once. */
+			rows?: { table: string; id: string }[];
+			/** The run before this one was stopped by rows too: these are what was left. */
+			more?: true;
 			/** What the server said protection is, asked after the run ended; `send` does not ask. */
 			protection: Protection;
 	  };
@@ -82,6 +86,8 @@ export function createRunStore() {
 	let abort: AbortController | null = null;
 	let doubt: Doubt | null = null;
 	let choice: ChoiceHost | null = null;
+	/** The last run that ended was stopped by rows. */
+	let hadRows = false;
 	/** The question has opened by itself for this account, in this start of the app. */
 	let offered = false;
 	const listeners = new Set<() => void>();
@@ -121,6 +127,9 @@ export function createRunStore() {
 			result = { ok: false, reason: "failed" };
 		}
 		if (abort !== mine) return;
+		const { rows } = result.ok ? {} : result;
+		const more = rows && hadRows ? true : undefined;
+		hadRows = rows !== undefined;
 		if (result.ok) {
 			abort = null;
 			doubt = null;
@@ -150,7 +159,16 @@ export function createRunStore() {
 		abort = null;
 		const protection = sayable(direction, reason, switching, answer);
 		doubt = protection === "unknown" ? { direction } : null;
-		set({ phase: "done", direction, ok: false, reason, stopped, protection });
+		set({
+			phase: "done",
+			direction,
+			ok: false,
+			reason,
+			stopped,
+			protection,
+			rows,
+			more,
+		});
 	}
 
 	/** Aborts what is under way and forgets it, for a session that ends. */
@@ -159,6 +177,7 @@ export function createRunStore() {
 		abort = null;
 		doubt = null;
 		choice = null;
+		hadRows = false;
 		set(null);
 	}
 
