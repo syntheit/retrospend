@@ -36,7 +36,7 @@
 		},
 		"confirmYou": {
 			"title": "Confirm it's you",
-			"body": "Enter your password.",
+			"body": "Enter your current password, not the new one.",
 			"continue": "Save keys"
 		},
 		"notice": "Your keys are ready. Turning on seals your data outside projects and shared expenses."
@@ -120,7 +120,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Wrong password",
-		"samePassword": "That's your current password. Set one you have never used here.",
+		"samePassword": "Your new password must differ from the current one.",
+		"recoveryKeyVoid": "The recovery key you saved no longer counts.",
 		"notMoved": "Sign in once on the web, then try again.",
 		"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
 		"answerRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",

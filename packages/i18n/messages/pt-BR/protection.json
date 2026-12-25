@@ -36,7 +36,7 @@
 		},
 		"confirmYou": {
 			"title": "Confirme que é você",
-			"body": "Digite sua senha.",
+			"body": "Digite sua senha atual, não a nova.",
 			"continue": "Salvar chaves"
 		},
 		"notice": "Suas chaves estão prontas. Ao ativar, seus dados fora de projetos e despesas compartilhadas são selados."
@@ -120,7 +120,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Senha incorreta",
-		"samePassword": "Essa é sua senha atual. Escolha uma que você nunca usou aqui.",
+		"samePassword": "A nova senha precisa ser diferente da atual.",
+		"recoveryKeyVoid": "A chave de recuperação que você salvou não vale mais.",
 		"notMoved": "Entre uma vez na web e tente de novo.",
 		"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
 		"answerRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",

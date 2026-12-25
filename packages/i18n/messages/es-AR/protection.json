@@ -36,7 +36,7 @@
 		},
 		"confirmYou": {
 			"title": "Confirmá que sos vos",
-			"body": "Escribí tu contraseña.",
+			"body": "Escribí tu contraseña actual, no la nueva.",
 			"continue": "Guardar claves"
 		},
 		"notice": "Tus claves están listas. Al activarla se sellan tus datos fuera de proyectos y gastos compartidos."
@@ -120,7 +120,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Contraseña incorrecta",
-		"samePassword": "Esa es tu contraseña actual. Elegí una que nunca hayas usado acá.",
+		"samePassword": "La contraseña nueva tiene que ser distinta de la actual.",
+		"recoveryKeyVoid": "La clave de recuperación que guardaste ya no vale.",
 		"notMoved": "Iniciá sesión una vez en la web y probá de nuevo.",
 		"serverTooOld": "Este servidor es demasiado viejo para esta app. Pedile a la persona que lo administra que lo actualice.",
 		"answerRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contactá a la persona que administra este servidor.",
