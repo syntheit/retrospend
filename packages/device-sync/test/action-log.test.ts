@@ -92,3 +92,21 @@ it("cleaning up after a month keeps the count and the rates in use, so another o
 	await app.catchUp();
 	expect(app.pending().map((e) => e.action.key)).toEqual(["pie"]);
 });
+
+it("closing an action that says nothing leaves a refusal of it, which is all there is once protection is off", async () => {
+	const store = memoryStore();
+	const log = await open(store);
+	await log.add(write("taxi"));
+	const { action } = write("taxi");
+	const error = { code: "invalid", status: 400 };
+	await log.list({ id: "taxi", kind: "refused", action, error });
+	// Not for the list of a protected account: it runs again there.
+	expect(log.listed()).toEqual([]);
+	// As send-on.ts does after a run that stopped between the two.
+	const settles = [{ key: "taxi" }];
+	await log.settle({ id: "", base: 0, wrote: {}, settles, undo: [] }, NOW);
+	for (const one of [log, await open(store)]) {
+		expect(one.pending()).toEqual([]);
+		expect(one.issues.get("taxi")).toMatchObject({ kind: "refused", error });
+	}
+});

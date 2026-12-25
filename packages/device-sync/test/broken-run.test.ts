@@ -6,9 +6,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import type { Host } from "../src";
+import { headId } from "../src/records";
 import { fakeHandlers } from "./fake-handlers";
 import { memoryBackend } from "./memory-vault";
-import { newWorld, ok, type Phone } from "./world";
+import { newWorld, ok, type Phone, p } from "./world";
 
 type Run = Host["handlers"]["run"];
 type Client = { $transaction(work: () => Promise<never>): Promise<never> };
@@ -115,4 +116,39 @@ it("takes an upload in although a read broke off while it was on its way", async
 	expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
 	expect(await titleOf(a, idOf(tea))).toBe("Tea");
 	expect(await a.sync()).toMatchObject({ status: "ok", sent: 0 });
+});
+
+it("a write that broke off for a screen that shows incomplete rows is sent once they are complete, and not listed", async () => {
+	const { w, a, buy } = await start();
+	const tea = buy("Tea");
+	ok(await a.store.write(tea));
+	// What the write needs is not among the rows a cleared phone could read yet.
+	let isHalf = true;
+	a.faults.run = (db, call) =>
+		(isHalf ? breaksOn("Tea") : fakeHandlers.run)(db, call);
+	a.faults.changes = async (q) => {
+		const page = await w.vault.changes(q);
+		const head = headId(p, w.keys);
+		return { ...page, records: page.records.filter(({ id }) => id !== head) };
+	};
+	await a.wipeCache();
+	await a.sync();
+	expect(await a.store.isPartial()).toBe(true);
+	expect(await titleOf(a, w.id.lunch)).toBe("Lunch");
+	isHalf = false;
+	a.faults.changes = undefined;
+	expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
+	expect(await titleOf(await w.fresh(), idOf(tea))).toBe("Tea");
+});
+
+it("a write that was given up on in a screen, as by a phone that slept meanwhile, is run anew when it is sent", async () => {
+	const { w, a, buy } = await start();
+	const tea = buy("Tea");
+	ok(await a.store.write(tea));
+	await a.restart();
+	a.faults.run = breaksOn("Tea");
+	expect(await titleOf(a, w.id.lunch)).toBe("Lunch");
+	a.faults.run = undefined;
+	expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
+	expect(await titleOf(a, idOf(tea))).toBe("Tea");
 });

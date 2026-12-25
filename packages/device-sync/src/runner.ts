@@ -12,6 +12,7 @@ import { LEG_MOVES } from "./derived";
 import {
 	editOf,
 	fieldsNow,
+	leftAloneBy,
 	ROW,
 	rebase,
 	type Times,
@@ -180,12 +181,18 @@ export function createRunner(
 
 	/** The new times of what an action changed, and what of it is not as the person saw it. */
 	function compared(
-		{ action, undoes, saw }: Pick<Entry, "action" | "undoes" | "saw">,
+		{
+			action,
+			undoes,
+			saw,
+			base,
+		}: Pick<Entry, "action" | "undoes" | "saw" | "base">,
 		changes: readonly RowChange[],
 		pass: Pass,
 	): Pick<Ran, "times" | "clashes"> & { changedSince: boolean } {
 		const times = new Map<string, Times>();
 		const clashes: Clash[] = [];
+		const leftAlone = leftAloneBy(action.route, action.input, base);
 		let changedSince =
 			undoes !== undefined &&
 			saw !== undefined &&
@@ -194,7 +201,7 @@ export function createRunner(
 		for (const change of sealed(changes)) {
 			const id = idOf(change);
 			const known = timesOf(id, pass);
-			times.set(id, timesAfter(change, known, action.at));
+			times.set(id, timesAfter(change, known, action.at, leftAlone));
 			if (
 				change.after ||
 				!saw ||
@@ -332,6 +339,8 @@ export function createRunner(
 		handle,
 		/** The person asked for it again. */
 		allowAgain: (key: string) => broken.delete(key),
+		/** An upload is made: what broke off for a screen, on fewer rows or while the phone slept, says nothing of that. */
+		allowAll: () => broken.clear(),
 		startingOver,
 		prints,
 		madeBy,

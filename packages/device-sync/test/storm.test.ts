@@ -28,8 +28,8 @@ it("whatever happens, each write is stored once, pending or listed, no undone on
 					...round.log,
 					JSON.stringify(round.refused),
 					...(round.wrong ? [`WRONG ${seed}: ${round.wrong}`] : []),
+					...round.accused.map((kind) => `ACCUSED ${seed}: ${kind}`),
 					...round.limits.map((what) => `LIMIT ${seed}: ${what}`),
-					...round.faults.map((what) => `FAULT ${seed}: ${what}`),
 					"",
 				].join("\n"),
 			);
@@ -37,7 +37,6 @@ it("whatever happens, each write is stored once, pending or listed, no undone on
 			...round.accused.map((kind) => `accused: ${kind}`),
 			...round.refused.map((why) => `refused: ${why}`),
 			...round.limits.map((what) => `a known limit: ${what}`),
-			...round.faults.map((what) => `a fault to be fixed: ${what}`),
 			...(round.lost > 0 ? ["with a record lost for good"] : []),
 			...(round.headless ? ["without a head at the end"] : []),
 		]))

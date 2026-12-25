@@ -31,7 +31,8 @@ const lunch = (w: World, title: string) => ({
 });
 
 export function doubtSuite(newWorld: NewWorld) {
-	// Carries P48 again once entry 2 of docs/roadmap/e2ee-sync-restore-faults.md is fixed.
+	// Not P48 yet: an unsent undo of an expense whose rows are all unreadable is
+	// taken for one that has nothing left to undo, and is not listed (runner.ts isTakenBack).
 	it("Unsent writes survive session end, a failed disk write and an unreadable row", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

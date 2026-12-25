@@ -12,6 +12,7 @@ import {
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { KEY_AT } from "../../../packages/device-sync/test/memory-vault";
 import { doubtSuite } from "../../../packages/device-sync/test/suites/doubt";
+import { faultsSuite } from "../../../packages/device-sync/test/suites/faults";
 import { givenUpSuite } from "../../../packages/device-sync/test/suites/given-up";
 import { openersSuite } from "../../../packages/device-sync/test/suites/openers";
 import { periodSuite } from "../../../packages/device-sync/test/suites/period";
@@ -153,6 +154,7 @@ replaySuite(world);
 periodSuite(world);
 givenUpSuite(world);
 doubtSuite(world);
+faultsSuite(world);
 ratesSuite(world);
 restoreSuite(world);
 uploadSuite(world);

@@ -207,12 +207,16 @@ export function aloneColumns(table: string): string[] {
 /**
  * When a row was last changed: at all (`row`), by group of edited fields, under
  * the first field's name, and by any other column, under its own. `deleted`:
- * when the row was deleted, if it came back since. Sealed beside the row: the
- * row's own stamp says only that something changed.
+ * when the row was deleted, if it came back since. `filled`: when a save
+ * changed what the person had left alone, as a rate the row did not have yet:
+ * that is nobody's edit. Sealed beside the row: the row's own stamp says only
+ * that something changed.
  */
 export type Times = Record<string, string>;
 export const ROW = "row";
 const DELETED = "deleted";
+/** When something changed that the person had left alone. */
+const FILLED = "filled";
 
 /** The name a column's time goes by. */
 function timeNameOf(table: string, column: string): string {
@@ -232,6 +236,7 @@ export function timesAfter(
 	{ table, before, after }: RowChange,
 	known: Times | undefined,
 	at: string,
+	leftAlone: readonly string[] = [],
 ): Times {
 	const later = (name: string) => {
 		const last = known?.[name];
@@ -247,7 +252,8 @@ export function timesAfter(
 		if (follows(table, column)) continue;
 		if (JSON.stringify(before[column]) === JSON.stringify(after?.[column]))
 			continue;
-		const name = timeNameOf(table, column);
+		const isFilled = leftAlone.includes(column);
+		const name = isFilled ? FILLED : timeNameOf(table, column);
 		times[name] = later(name);
 	}
 	return times;
@@ -288,6 +294,39 @@ function same(field: Field | undefined, a: unknown, b: unknown): boolean {
 	return a === b;
 }
 
+/** Whether the person changed any of these fields: what they sent is not what they saw. */
+function hasSaid(
+	edit: Edit,
+	group: readonly string[],
+	sent: Fields,
+	base: Fields,
+): boolean {
+	return group.some((name) => {
+		const field = edit.fields[name];
+		return says(edit, name, sent) && !same(field, sent[name], base[name]);
+	});
+}
+/** Whether the input says anything of a field, also by leaving it out. */
+function says(edit: Edit, name: string, sent: Fields): boolean {
+	const quiet = edit.fields[name]?.quiet;
+	const silent = quiet === true || (quiet !== undefined && !(quiet in sent));
+	return name in sent || (edit.replaces && !silent);
+}
+
+/** The columns this edit changes, if it does, without the person's doing: every one that belongs to nothing they changed. */
+export function leftAloneBy(
+	route: readonly string[],
+	input: unknown,
+	base: Fields | undefined,
+): string[] {
+	const edit = base && editOf(route);
+	return edit
+		? groupsOf(edit)
+				.filter((group) => !hasSaid(edit, group, input as Fields, base))
+				.flatMap((group) => columnsOf(edit, group))
+		: [];
+}
+
 /**
  * The input to replay, given what the person saw (`base`) and what the row
  * holds now. `madeAt` against the time of the group's last change says which is
@@ -304,16 +343,18 @@ export function rebase(
 	const sent = input as Fields;
 	const out = { ...sent };
 	const clashes: Clash[] = [];
-	const says = (name: string) => {
-		const quiet = edit.fields[name]?.quiet;
-		const silent = quiet === true || (quiet !== undefined && !(quiet in sent));
-		return name in sent || (edit.replaces && !silent);
-	};
 	for (const group of groupsOf(edit)) {
 		const differs = (a: Fields, b: Fields) =>
 			group.filter((f) => !same(edit.fields[f], a[f], b[f]));
 		if (differs(base, now).length === 0) continue;
-		if (differs(sent, base).some(says)) {
+		if (hasSaid(edit, group, sent, base)) {
+			// A rate the person did not see, filled in since, is in nobody's way. One
+			// they saw is: what stands there now may be somebody's choice.
+			const isFilled =
+				(times[FILLED] ?? "") > (times[group[0] as string] ?? "");
+			const isNew = (f: string) =>
+				edit.fields[f]?.fits !== undefined && (base[f] ?? null) === null;
+			if (isFilled && differs(base, now).every(isNew)) continue;
 			// Said in full: a part left out of the input is what the person saw.
 			const whole = { ...sent };
 			for (const f of group) {
@@ -321,7 +362,8 @@ export function rebase(
 				const moot =
 					fits !== undefined &&
 					!same(edit.fields[fits], sent[fits], base[fits]);
-				if (!says(f) && !moot && (base[f] ?? null) !== null) whole[f] = base[f];
+				if (!says(edit, f, sent) && !moot && (base[f] ?? null) !== null)
+					whole[f] = base[f];
 			}
 			const both = differs(whole, now);
 			if (both.length === 0) continue;
