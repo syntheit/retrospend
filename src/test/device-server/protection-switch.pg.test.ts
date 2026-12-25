@@ -324,6 +324,87 @@ describe("turning on", () => {
 		}
 	}, 240_000);
 
+	it("an account of a few weeks turns on, though the phone asks for each figure seconds after the server answered", async () => {
+		const zone = "America/Argentina/Buenos_Aires";
+		vi.useFakeTimers({
+			toFake: ["Date"],
+			now: new Date().setUTCHours(15, 0, 0, 0),
+		});
+		try {
+			// 45 days ago, as the app stores a day: at midnight there (UTC-3).
+			const first = new Date();
+			first.setUTCDate(first.getUTCDate() - 45);
+			first.setUTCHours(3, 0, 0, 0);
+			const w = await world({
+				bare: true,
+				before: async (userId) => {
+					await adminDb.user.update({
+						where: { id: userId },
+						data: {
+							homeCurrency: "ARS",
+							timeZone: zone,
+							defaultRateTypes: { ARS: "blue" },
+						},
+					});
+					const row = {
+						userId,
+						date: first,
+						status: "FINALIZED" as const,
+						pricingSource: "MANUAL" as const,
+					};
+					await fixtureDb.expense.createMany({
+						data: [
+							{
+								...row,
+								title: "Rent",
+								amount: 60_000,
+								currency: "ARS",
+								exchangeRate: 1500,
+								amountInUSD: 40,
+							},
+							// Booked at blue: 20 * 1,500 = 30,000.
+							{
+								...row,
+								title: "Books",
+								amount: 20,
+								currency: "USD",
+								exchangeRate: 1,
+								amountInUSD: 20,
+								rateType: "blue",
+								homeCurrency: "ARS",
+								homeRate: 1500,
+								homeAmount: 30_000,
+							},
+						],
+					});
+					await fixtureDb.assetAccount.create({
+						data: {
+							userId,
+							name: "Savings",
+							type: "CASH",
+							currency: "ARS",
+							balance: 182_621.25,
+							isLiquid: true,
+						},
+					});
+				},
+			});
+			w.net.after = () => vi.setSystemTime(Date.now() + 5000);
+			const { accounts } = w.input.api;
+			const runway = await accounts.runway({});
+			const summary = await accounts.summary();
+			expect(await w.on()).toEqual({ ok: true });
+			// 90,000 in 45 days, and a month has 30.436875: 60,873.75 a month, of
+			// which 182,621.25 is three.
+			const monthly = { minor: 6_087_375, currency: "ARS" };
+			expect(runway.averageMonthlySpend).toEqual(monthly);
+			expect(summary.runway).toEqual({ months: 3, monthly });
+			expect(await stateOf(w.userId)).toBe("ON");
+		} finally {
+			vi.useRealTimers();
+		}
+	}, 240_000);
+
 	it("the phone is in its period from the commit on, though the server gives it no head, and goes on in it", async () => {
 		const w = await world({ bare: true });
 		expect(await holdsPeriod(w.actions)).toBe(false);
