@@ -543,4 +543,47 @@ describe("shares with no envelope", () => {
 			getUnroutedShares(s.user.id, { limit: 100 }),
 		).resolves.toMatchObject({ count: 0, total: usd(0), shares: [] });
 	});
+
+	it("keeps the first by id of the shares of one day, in whatever order they are stored", async () => {
+		const s = await seedUser();
+		await forUser(s.user.id).apply(setupEnvelopeBook, {
+			...setupInput(s),
+			timeZone: "UTC",
+		});
+		const paz = await adminDb.shadowProfile.create({
+			data: { createdById: s.user.id, name: "Paz" },
+		});
+		const party = {
+			participantType: "user",
+			participantId: s.user.id,
+		} as const;
+		const share = (letter: string) => `${s.user.id}-${letter}`;
+		const date = new Date();
+		for (const letter of ["c", "e", "b", "d", "a"])
+			await adminDb.sharedTransaction.create({
+				data: {
+					description: "Coffee",
+					amount: 10,
+					currency: "USD",
+					date,
+					paidByType: "shadow",
+					paidById: paz.id,
+					createdByType: "shadow",
+					createdById: paz.id,
+					splitParticipants: {
+						create: {
+							...party,
+							id: share(letter),
+							shareAmount: 10,
+							verificationStatus: "ACCEPTED",
+						},
+					},
+				},
+			});
+		const read = await getUnroutedShares(s.user.id, { limit: 3 });
+		expect(read?.count).toBe(5);
+		expect(read?.shares.map((r) => r.shareId)).toEqual(
+			["a", "b", "c"].map(share),
+		);
+	});
 });
