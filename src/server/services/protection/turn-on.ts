@@ -167,10 +167,16 @@ async function deleteRows(tx: Tx, owner: Owner): Promise<void> {
 	// Deleting the accounts empties both ends of a transfer in one statement, and
 	// both accounts an envelope names, and the sync log's trigger cannot stamp one
 	// row twice: they are emptied here, once.
-	await tx.$executeRaw`
-		UPDATE "envelope" SET "targetLiabilityId" = NULL, "wealthAccountId" = NULL
-		WHERE "bookId" = ANY(${[...owner.books]}::text[])
-		  AND ("targetLiabilityId" IS NOT NULL OR "wealthAccountId" IS NOT NULL)`;
+	await tx.envelope.updateMany({
+		where: {
+			bookId: { in: [...owner.books] },
+			OR: [
+				{ targetLiabilityId: { not: null } },
+				{ wealthAccountId: { not: null } },
+			],
+		},
+		data: { targetLiabilityId: null, wealthAccountId: null },
+	});
 	// In parts, because that trigger compares every updated row of a statement
 	// with every other.
 	for (;;) {
