@@ -354,11 +354,11 @@ async function gaveUp() {
 }
 
 describe("only what the person saw is sent", () => {
-	it("a change of another phone since then stops it, and the vault stays", async () => {
+	it("a change made since then stops it, and the vault stays", async () => {
 		const { w, phone } = await gaveUp();
 		const seen = await look(w, phone);
-		await w.a.store.sync();
-		const client = protectedClient(w.api, w.a.store, {
+		// The lost record stays lost: only what goes back is not the same.
+		const client = protectedClient(w.api, phone.store, {
 			...stamps,
 			now: () => new Date(),
 		});
@@ -366,12 +366,11 @@ describe("only what the person saw is sent", () => {
 			{ name: "New", type: "CASH", currency: "ARS", balance: "5" },
 			{ context: { idempotencyKey: randomUUID() } },
 		);
-		await w.a.store.sync();
-		await openTransactionsEnded();
 		expect(await turnOffWithout(partsOf(w, phone), seen.digest)).toEqual({
 			ok: false,
 			reason: "changed",
 		});
+		expect(await phone.store.period.owed()).toHaveLength(1);
 		expect(await stateOf(w.userId)).toBe("ON");
 		expect(
 			await adminDb.protectionRestoreRow.count({ where: { userId: w.userId } }),

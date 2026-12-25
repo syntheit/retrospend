@@ -34,6 +34,7 @@ import {
 	type CacheStore,
 	confirmedIn,
 	type DurableStore,
+	holdsRecords,
 	openProtectedStore,
 	type ProtectedStore,
 } from "@retrospend/device-sync";
@@ -303,6 +304,10 @@ async function withPeriod<T>(
 	const store = await openProtectedStore({ ...host, ...parts });
 	return work({ store });
 }
+
+/** Whether this phone has anything of the vault: rows, or records it cannot open. */
+export const holdsRows = (account: OpenedAccount): Promise<boolean> =>
+	holdsRecords(rowsOf(account));
 
 /** Whether the server says OFF and proves that this phone's period ended on purpose. */
 export const isProvenOff = async (account: OpenedAccount): Promise<boolean> =>

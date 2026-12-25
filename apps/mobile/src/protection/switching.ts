@@ -13,6 +13,7 @@ import {
 	scopeOf,
 } from "./account-session";
 import type { Elsewhere } from "./elsewhere";
+import { endProtectionHere, offerToEnd } from "./endProtection";
 import { idOf, keySlot } from "./key-holder";
 import type { ProtectionLifecycle, TurnResult } from "./lifecycle-context";
 import type { OpenStore } from "./open-account";
@@ -122,9 +123,20 @@ export function createSwitching(
 				if (run.authKey === null) return { ok: false, reason: "password" };
 				if (!protectionState.saidOff(scopeOf(account)))
 					return { ok: false, reason: "changed" };
-				const result = await overStore(account, (open) =>
-					heavy().sendList(account, open, { onProgress, signal: run.signal }),
-				);
+				// Nothing may come in while it is looked at.
+				await session.closeNow();
+				// A phone that signed in anew holds nothing a receipt could be read with.
+				const isNew = (await offerToEnd(account)) !== null;
+				const result: TurnResult = isNew
+					? (await endProtectionHere(account, run.authKey))
+						? { ok: true }
+						: { ok: false, reason: "changed" }
+					: await overStore(account, (open) =>
+							heavy().sendList(account, open, {
+								onProgress,
+								signal: run.signal,
+							}),
+						);
 				if (result.ok) {
 					// A run that stops from here on is finished at the next start.
 					await markerFor(account).set({ flow: "off" });

@@ -153,6 +153,8 @@ async function newServer() {
 		before: async (_path: string) => {},
 		bytes: "",
 		vault,
+		/** The commit of a turn-off deletes it. */
+		dropVault: () => restore([]),
 		/** The vault as it is now; the answer puts it back, as a restored server has it. */
 		async backup() {
 			const { records } = await vault.changes({});
@@ -1263,6 +1265,152 @@ describe("protection turned off on another phone", () => {
 		expect(await rowsOf(app)).toBe(rows);
 	});
 
+	// ── Signed out and in again since ─────────────────────────────────────────
+
+	const VAULT = `protected:${SCOPE}:vault`;
+	const UNREADABLE = "A".repeat(43);
+	const ending = () => require("./endProtection") as typeof EndProtection;
+	const offer = (app: App) => ending().offerToEnd(app.account);
+	const taxi = "4b0c1f0a-0000-4000-8000-0000000000dd";
+	/**
+	 * The person signed out, which destroyed the keys and the account's files, and
+	 * in again. Turning off left the key set on the server, so the password opened
+	 * it. One entry waits in the outbox.
+	 */
+	async function signedInAnew(app: App) {
+		await server.dropVault();
+		await app.protectedAccount.letGo();
+		const { phoneStore } = require("@/data/sqlite-store") as typeof SqliteStore;
+		await phoneStore.destroyAccount(SCOPE);
+		await app.keySlot.keepOnly(null);
+		for (const close of open.splice(0)) close();
+
+		const again = await startApp(server);
+		await attached(again);
+		await again.keySlot.adopt(again.account, accountKeys());
+		await again.api.platform.me();
+		await again.outbox.enqueue({
+			clientId: taxi,
+			entity: "expenses",
+			kind: "create",
+			targetId: taxi,
+			baseVersion: null,
+			payload: {
+				id: taxi,
+				title: "Secret taxi",
+				amount: "1",
+				currency: "ARS",
+				date: "2026-10-06",
+			},
+		});
+		// The ON of before outlived the sign-out.
+		expect(again.protectionState.peek(SCOPE)).toBe("protected");
+		return again;
+	}
+
+	it.each([
+		["everything this phone knew", (r: Receipt) => r],
+		["what no phone can read", (r: Receipt) => ({ ...r, tag: UNREADABLE })],
+	])(
+		"with a receipt of %s, the person who signed out and in again ends it with the password",
+		async (_, change) => {
+			const before = await ended();
+			server.receipts = server.receipts.map(change);
+			const app = await signedInAnew(before);
+			await until(() => waiting(app)?.unsent === 1);
+			expect(await offer(app)).toEqual({ waiting: 1 });
+			expect(await confirm(app, false)).toEqual({
+				ok: false,
+				reason: "password",
+			});
+			expect(app.protectionState.peek(SCOPE)).toBe("protected");
+			expect(posts()).toEqual([]);
+
+			expect(await confirm(app)).toEqual({ ok: true });
+			expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+			expect(waiting(app)).toBeNull();
+			await until(() => posts().length === 1);
+			for (let n = 0; n < 2; n++) await app.flush();
+			expect(posts()).toHaveLength(1);
+		},
+	);
+
+	it("a phone that holds its period and its keys gives up nothing without a receipt it can read", async () => {
+		const app = await ended();
+		server.receipts = server.receipts.map((r) => ({ ...r, tag: UNREADABLE }));
+		const rows = await rowsOf(app);
+		expect(await offer(app)).toBeNull();
+		expect(await ending().endProtectionHere(app.account, "typed")).toBe(false);
+		expect(await confirm(app)).toEqual({
+			ok: false,
+			reason: "server_incomplete",
+		});
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await rowsOf(app)).toBe(rows);
+	});
+
+	/** What makes a phone that signed in anew one that may not end it. */
+	const REFUSED: [string, (app: App) => Promise<unknown>][] = [
+		[
+			"holds a period",
+			async (app) =>
+				app.account.store.durable.set(VAULT, JSON.stringify({ period: "p" })),
+		],
+		[
+			"holds a record it cannot open",
+			async (app) =>
+				app.account.store.cache.commit([[`${ROWS}r1`, '{"p":null}']]),
+		],
+		[
+			"heard ON",
+			async () => {
+				server.protection = "ON";
+			},
+		],
+	];
+	it.each(REFUSED)(
+		"one that signed in anew and %s is offered nothing and ends nothing",
+		async (_, change) => {
+			const app = await signedInAnew(await ended());
+			await app.protectedAccount.letGo();
+			await change(app);
+			await app.api.platform.me();
+			expect(await offer(app)).toBeNull();
+			expect(await ending().endProtectionHere(app.account, "typed")).toBe(
+				false,
+			);
+			expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		},
+	);
+
+	it.each(REFUSED)("nor when it %s only after the tap", async (_, change) => {
+		const app = await signedInAnew(await ended());
+		await app.protectedAccount.letGo();
+		expect(await offer(app)).toEqual({ waiting: 1 });
+		server.before = async (path) => {
+			if (path === "/me") await change(app);
+		};
+		expect(await ending().endProtectionHere(app.account, "typed")).toBe(false);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+	});
+
+	it("nor without the password, or when its store cannot be read", async () => {
+		const app = await signedInAnew(await ended());
+		await app.protectedAccount.letGo();
+		expect(await ending().endProtectionHere(app.account, null)).toBe(false);
+		const { durable } = app.account.store;
+		const { get } = durable;
+		jest.spyOn(durable, "get").mockImplementation(async (key) => {
+			if (key === VAULT) throw new Error("database is locked");
+			return get(key);
+		});
+		await expect(offer(app)).rejects.toThrow();
+		await expect(
+			ending().endProtectionHere(app.account, "typed"),
+		).rejects.toThrow();
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+	});
+
 	/** The reset deleted the key set; the new password is proved by signing in with what it derives. */
 	async function proveNew(app: App) {
 		const { provePassword } =
@@ -1689,14 +1837,14 @@ describe("a server that ended the session and has no keys for the account any mo
 	const ending = () => require("./endProtection") as typeof EndProtection;
 	/** What the unlock screen offers, and what the tap and its confirm come to, whatever it offered. */
 	async function tap(app: App) {
-		const { offerToEnd, endProtectionWithoutKeys } = ending();
+		const { offerToEnd, endProtectionHere } = ending();
 		const real = global.fetch;
 		global.fetch = server.fetch as typeof fetch;
 		try {
 			const settled = <T>(ask: Promise<T>) => ask.catch(() => "threw");
 			return {
 				offered: await settled(offerToEnd(app.account)),
-				ended: await settled(endProtectionWithoutKeys(app.account)),
+				ended: await settled(endProtectionHere(app.account, null)),
 			};
 		} finally {
 			global.fetch = real;

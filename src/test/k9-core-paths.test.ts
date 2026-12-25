@@ -383,7 +383,7 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	},
 	"apps/mobile/src/protection/endProtection.ts": {
 		tags: ["protection-state"],
-		why: "Clears a kept ON after the person confirms, for a phone with no keys whose server has no key set; it reads no state.",
+		why: "Clears a kept ON after the person confirms, for a phone with no keys whose server has none either, or one that signed in anew; asks whether the server said OFF.",
 	},
 	"apps/mobile/src/protection/key-holder.ts": {
 		tags: ["protection-state"],

@@ -10,7 +10,7 @@ import {
 	placeOf,
 	type WireRecordDto,
 } from "./records";
-import type { Issue, RecordProblem, UnreadableWhy } from "./types";
+import type { CacheStore, Issue, RecordProblem, UnreadableWhy } from "./types";
 
 export interface Held {
 	/** The version of `p`: the high-water mark. Nothing below it is accepted. 0 for a copy from before a restore, whose number says nothing. */
@@ -120,6 +120,10 @@ function closedAgain(
 }
 
 const RECORD = "record:";
+/** Whether a cache holds anything of a vault, also what nobody can open. */
+export const holdsRecords = async (
+	cache: Pick<CacheStore, "entries">,
+): Promise<boolean> => (await cache.entries(RECORD)).length > 0;
 const PROBLEM = "problem:";
 const FEED = "feed";
 

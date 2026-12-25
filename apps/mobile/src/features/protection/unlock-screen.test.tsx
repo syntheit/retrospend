@@ -25,7 +25,7 @@ const mockOffer = jest.fn();
 const mockEnd = jest.fn();
 jest.mock("@/protection/endProtection", () => ({
 	offerToEnd: (...a: unknown[]) => mockOffer(...a),
-	endProtectionWithoutKeys: (...a: unknown[]) => mockEnd(...a),
+	endProtectionHere: (...a: unknown[]) => mockEnd(...a),
 }));
 const mockFor = jest.fn();
 jest.mock("@/protection/key-holder", () => ({
