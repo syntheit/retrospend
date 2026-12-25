@@ -35,33 +35,42 @@ describe("what a kept budget change moves", () => {
 	it.each([
 		[202610, undefined],
 		[202611, 202611],
-	])("names the month of %i only when it is not this one", async (month, named) => {
-		const { bundle: device } = loadOnPhone(code);
-		const db = device.createDeviceDb();
-		db.load([...ledger(), ...book()]);
-		const who = { at: NOW, userId: USER, timeZone: ZONE };
-		const outcome = await device.handlers.preview(db, {
-			...who,
-			write: () =>
-				device.handlers.run(db, {
-					...who,
-					seed: "s",
-					route: ["budget", "assign"],
-					input: {
-						batchId: "5f8b0c1e-2a3d-4c5b-9e7f-1a2b3c4d5e6f",
-						month,
-						mode: "add",
-						items: [
-							{ id: "6a9c1d2f-3b4e-4d6c-8f80-2b3c4d5e6f70", envelopeId: FUN, amount: "400" },
-						],
-					},
-				}),
-		});
-		expect(outcome).toMatchObject({ ok: true });
-		const { detail } = (outcome as { value: { detail: { result: object } } })
-			.value;
-		const { envelopes } = detail.result as { envelopes: { month?: number }[] };
-		expect(envelopes).toHaveLength(1);
-		expect(envelopes[0]?.month).toBe(named);
-	});
+	])(
+		"names the month of %i only when it is not this one",
+		async (month, named) => {
+			const { bundle: device } = loadOnPhone(code);
+			const db = device.createDeviceDb();
+			db.load([...ledger(), ...book()]);
+			const who = { at: NOW, userId: USER, timeZone: ZONE };
+			const outcome = await device.handlers.preview(db, {
+				...who,
+				write: () =>
+					device.handlers.run(db, {
+						...who,
+						seed: "s",
+						route: ["budget", "assign"],
+						input: {
+							batchId: "5f8b0c1e-2a3d-4c5b-9e7f-1a2b3c4d5e6f",
+							month,
+							mode: "add",
+							items: [
+								{
+									id: "6a9c1d2f-3b4e-4d6c-8f80-2b3c4d5e6f70",
+									envelopeId: FUN,
+									amount: "400",
+								},
+							],
+						},
+					}),
+			});
+			expect(outcome).toMatchObject({ ok: true });
+			const { detail } = (outcome as { value: { detail: { result: object } } })
+				.value;
+			const { envelopes } = detail.result as {
+				envelopes: { month?: number }[];
+			};
+			expect(envelopes).toHaveLength(1);
+			expect(envelopes[0]?.month).toBe(named);
+		},
+	);
 });

@@ -25,10 +25,10 @@ describe("a part of a spread expense that stops the switch", () => {
 			expense({ id: "whole" }),
 			expense({ id: "part", parentId: "whole", categoryId: "his" }),
 		];
-		await expect(
-			requireOwnRows(db as never, rows, "me"),
-		).rejects.toMatchObject({
-			rows: [{ table: "Expense", id: "part whole" }],
-		});
+		await expect(requireOwnRows(db as never, rows, "me")).rejects.toMatchObject(
+			{
+				rows: [{ table: "Expense", id: "part whole" }],
+			},
+		);
 	});
 });

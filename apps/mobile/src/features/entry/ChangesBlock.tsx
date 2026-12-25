@@ -72,13 +72,13 @@ export function ChangesBlock({
 			),
 		),
 		...(shown?.moved ?? []).map((line) => ({
-				key: line.key,
-				label: label(line.figure).name,
-				value: marked(money(line.delta, "exceptZero"), line.approx),
-				detail: line.after
-					? t("to", { amount: marked(money(line.after), line.approx) })
-					: undefined,
-			})),
+			key: line.key,
+			label: label(line.figure).name,
+			value: marked(money(line.delta, "exceptZero"), line.approx),
+			detail: line.after
+				? t("to", { amount: marked(money(line.after), line.approx) })
+				: undefined,
+		})),
 	];
 	const groups: ChangeGroup[] = [];
 	if (shares && shares.length > 0) {
