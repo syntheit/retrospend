@@ -375,6 +375,32 @@ describe.each(PATHS)("title suggestions on %s", (_name, ring) => {
 		]);
 	});
 
+	it("of more titles with equal counts than a source keeps, keeps the first by text", async () => {
+		// 5 texts used twice and 40 used once: beside the 5, a source keeps 10 of
+		// the 40, and 3 of those are shown. Postgres makes room for the 5 by
+		// dropping whichever it holds.
+		const uses = (what: string) => [
+			...Array.from(
+				{ length: 40 },
+				(_, i) => `${what} ${String(i + 1).padStart(2, "0")}`,
+			),
+			...[1, 2, 3, 4, 5].flatMap((n) => [`${what} x${n}`, `${what} x${n}`]),
+		];
+		const kept = (what: string) => [
+			...[1, 2, 3, 4, 5].map((n) => [`${what} x${n}`, 2]),
+			...[1, 2, 3].map((n) => [`${what} 0${n}`, 1]),
+		];
+		const own = await createTestUser();
+		await seed(
+			own,
+			uses("Even").map((title) => ({ title, date: 1 })),
+		);
+		const theirs = await createTestUser();
+		for (const text of uses("Odd")) await shared(text, [theirs.user.id]);
+		expect(await summary(own, "even")).toEqual(kept("Even"));
+		expect(await summary(theirs, "odd")).toEqual(kept("Odd"));
+	});
+
 	it("with shared titles only, counts them", async () => {
 		const solo = await createTestUser();
 		await shared("Pizza night", [solo.user.id]);
@@ -392,10 +418,10 @@ describe.each(PATHS)("title suggestions on %s", (_name, ring) => {
 });
 
 describe("both paths agree on plaintext", () => {
-	// Not "_" or "%": they match every title, and with more than 15 titles of
-	// equal count Postgres picks which 15 groups to keep, which the app cannot
-	// reproduce (it keeps the first by text).
 	const QUERIES = [
+		// These two match every title, of which more than 15 have equal counts.
+		"_",
+		"%",
 		"café con leche",
 		"CAFE",
 		"caf",
@@ -528,12 +554,9 @@ describe("rows that hold ciphertext", () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		const code = async () =>
 			(
-				(await titleSuggestions(
-					lost.db as PrismaClient,
-					lost.user.id,
-					"pan",
-					{ keyring },
-				).catch((e: unknown) => e)) as TextUnavailableError
+				(await titleSuggestions(lost.db as PrismaClient, lost.user.id, "pan", {
+					keyring,
+				}).catch((e: unknown) => e)) as TextUnavailableError
 			).code;
 		// The scan reads in a transaction, where no key loads: the first call
 		// is the retryable key_rotated while the reload runs in the background,
