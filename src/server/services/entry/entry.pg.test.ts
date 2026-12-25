@@ -11,7 +11,7 @@
  * - Income with Use my plan: USD 1,000 fills Rent 500 and Dining 200; 300
  *   stays Not planned yet; the preview lists the same lines and writes none.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { forUser } from "~/server/services/preview";
 import { createUserScopedDb } from "~/server/db";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
@@ -326,11 +326,7 @@ describe("entry catalog", () => {
 			usd100(crypto.randomUUID(), cat.id, "blue"),
 		);
 		await openAccount(user.id, "Wallet", "CASH", "ARS", 1_000);
-		const c = await entryCatalog(
-			createUserScopedDb(user.id),
-			user.id,
-			"UTC",
-		);
+		const c = await entryCatalog(createUserScopedDb(user.id), user.id, "UTC");
 		expect(c.homeCurrency).toBe("ARS");
 		expect(c.recentCategoryIds).toEqual([cat.id]);
 		expect(c.categories.some((x) => x.kind === "INCOME")).toBe(true);
@@ -341,5 +337,47 @@ describe("entry catalog", () => {
 				inBudget: true,
 			}),
 		]);
+	});
+
+	it("calls a category recent for 45 whole days, whatever the time of day", async () => {
+		const { user } = await arsUser();
+		const row = (categoryId: string, date: string) => ({
+			userId: user.id,
+			title: "Row",
+			amount: 100,
+			currency: "ARS",
+			exchangeRate: 1000,
+			amountInUSD: 0.1,
+			pricingSource: "MANUAL" as const,
+			categoryId,
+			date: new Date(date),
+		});
+		const kept = await category(user.id, "Kept");
+		const gone = await category(user.id, "Gone");
+		// Oct 15 in Buenos Aires (UTC-3): Aug 31 is 45 days ago, Aug 30 is 46.
+		await fixtureDb.expense.createMany({
+			data: [
+				row(kept.id, "2026-08-31T03:00:00.000Z"),
+				row(gone.id, "2026-08-30T03:00:00.000Z"),
+				row(gone.id, "2026-08-31T02:59:59.999Z"),
+			],
+		});
+		const recent = async (now: string) => {
+			vi.setSystemTime(new Date(now));
+			const c = await entryCatalog(
+				createUserScopedDb(user.id),
+				user.id,
+				"America/Argentina/Buenos_Aires",
+			);
+			return c.recentCategoryIds;
+		};
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			expect(await recent("2026-10-15T03:00:00.000Z")).toEqual([kept.id]);
+			expect(await recent("2026-10-16T02:59:59.999Z")).toEqual([kept.id]);
+			expect(await recent("2026-10-16T03:00:00.000Z")).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

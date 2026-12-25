@@ -164,4 +164,38 @@ describe("recurring.listView", () => {
 			["Gym", "2026-10-05"],
 		]);
 	});
+
+	it("counts all of today and nothing of tomorrow as logged", async () => {
+		const { user, db } = await createTestUser();
+		const template = await fixtureDb.recurringTemplate.create({
+			data: {
+				userId: user.id,
+				name: "Gym",
+				amount: "62000",
+				currency: "ARS",
+				frequency: "MONTHLY",
+				nextDueDate: day(30),
+			},
+		});
+		const logged = (title: string, date: Date) => ({
+			userId: user.id,
+			title,
+			amount: "62000",
+			currency: "ARS",
+			amountInUSD: "62",
+			exchangeRate: "1000",
+			pricingSource: "RECURRING" as const,
+			date,
+			recurringTemplateId: template.id,
+		});
+		await fixtureDb.expense.createMany({
+			data: [
+				// NOW is noon on Oct 21 there, and that day ends at 03:00 in UTC.
+				logged("Later today", new Date("2026-10-22T02:59:59.999Z")),
+				logged("Tomorrow", new Date("2026-10-22T03:00:00.000Z")),
+			],
+		});
+		const v = await listRecurringView(db, user.id, TZ, NOW);
+		expect(v.logged.map((r) => r.title)).toEqual(["Later today"]);
+	});
 });
