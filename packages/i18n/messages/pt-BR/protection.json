@@ -4,6 +4,7 @@
 		"off": "Desativada",
 		"keysReady": "Chaves prontas",
 		"turnOn": "Ativar",
+		"inApp": "Ative no app do celular",
 		"makeNewKey": "Criar nova chave",
 		"verifyEmailFirst": "Verifique seu e-mail primeiro",
 		"loadFailed": "Não foi possível carregar",
@@ -21,8 +22,7 @@
 			"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
 			"features": "Alguns recursos são desativados.",
 			"seeWhich": "Ver quais",
-			"unchanged": "Seus dados, números e acesso à conta.",
-			"unchangedTitle": "O que não muda"
+			"unchanged": "Seus dados, números e acesso à conta."
 		},
 		"newPassword": {
 			"title": "Defina uma nova senha",
@@ -31,7 +31,6 @@
 		},
 		"methods": {
 			"title": "Adicione uma forma de recuperar o acesso",
-			"body": "Comece com uma chave de recuperação.",
 			"continue": "Continuar"
 		},
 		"confirmYou": {

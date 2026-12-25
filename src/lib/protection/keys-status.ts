@@ -4,7 +4,7 @@
 
 export type KeysStatus = "none" | "keyed";
 
-/** The query key the Security row reads and the enable sheet refreshes. */
+/** The query key the Security row and the password sheet read under. */
 export const KEYS_STATUS_KEY = ["protection", "keys-status"] as const;
 
 /** Throws for any answer that is neither "has keys" nor "has none", so the row can say it could not load. */

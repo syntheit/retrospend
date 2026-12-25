@@ -4,6 +4,7 @@
 		"off": "Desactivada",
 		"keysReady": "Claves listas",
 		"turnOn": "Activar",
+		"inApp": "Activala en la app del teléfono",
 		"makeNewKey": "Crear clave nueva",
 		"verifyEmailFirst": "Verificá primero tu correo",
 		"loadFailed": "No se pudo cargar",
@@ -21,8 +22,7 @@
 			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
 			"features": "Algunas funciones se desactivan.",
 			"seeWhich": "Ver cuáles",
-			"unchanged": "Tus datos, cifras e inicio de sesión.",
-			"unchangedTitle": "Lo que no cambia"
+			"unchanged": "Tus datos, cifras e inicio de sesión."
 		},
 		"newPassword": {
 			"title": "Elegí una contraseña nueva",
@@ -31,7 +31,6 @@
 		},
 		"methods": {
 			"title": "Agregá una forma de volver a entrar",
-			"body": "Empezá con una clave de recuperación.",
 			"continue": "Continuar"
 		},
 		"confirmYou": {

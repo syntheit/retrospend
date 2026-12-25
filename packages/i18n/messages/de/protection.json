@@ -4,6 +4,7 @@
 		"off": "Aus",
 		"keysReady": "Schlüssel bereit",
 		"turnOn": "Einschalten",
+		"inApp": "In der Telefon-App einschalten",
 		"makeNewKey": "Neuen Schlüssel erstellen",
 		"verifyEmailFirst": "Bestätige zuerst deine E-Mail-Adresse",
 		"loadFailed": "Konnte nicht geladen werden",
@@ -21,8 +22,7 @@
 			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
 			"features": "Einige Funktionen werden ausgeschaltet.",
 			"seeWhich": "Welche das sind",
-			"unchanged": "Deine Daten, Zahlen und die Anmeldung.",
-			"unchangedTitle": "Was sich nicht ändert"
+			"unchanged": "Deine Daten, Zahlen und die Anmeldung."
 		},
 		"newPassword": {
 			"title": "Neues Passwort festlegen",
@@ -31,7 +31,6 @@
 		},
 		"methods": {
 			"title": "Weg zurück ins Konto hinzufügen",
-			"body": "Beginne mit einem Wiederherstellungsschlüssel.",
 			"continue": "Weiter"
 		},
 		"confirmYou": {

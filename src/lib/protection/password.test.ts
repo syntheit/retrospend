@@ -12,6 +12,7 @@ import {
 	newPasswordText,
 	type PasswordDeps,
 	sessionSecret,
+	signInStepOf,
 	signInWithPassword,
 } from "./password";
 import { accountIsKeyed, SignInSecretError } from "./sign-in-secret";
@@ -376,5 +377,20 @@ describe("a new password", () => {
 				"weakPassword",
 			);
 		expect(primitives).not.toHaveBeenCalled();
+	});
+});
+
+describe("signInStepOf", () => {
+	it("reads better-auth's answer: 400 and 401 are the server refusing what was typed", () => {
+		const err = (status?: number) =>
+			signInStepOf({ data: null, error: { status } });
+		expect(err(401)).toEqual({ status: "error", kind: "rejected" });
+		expect(err(400)).toEqual({ status: "error", kind: "rejected" });
+		expect(err(429)).toEqual({ status: "error", kind: "rateLimited" });
+		expect(err(undefined)).toEqual({ status: "error", kind: "unreachable" });
+		expect(err(500)).toEqual({ status: "error", kind: "other" });
+		expect(err(403)).toEqual({ status: "error", kind: "other" });
+		expect(signInStepOf(CODE)).toEqual({ status: "twoFactor" });
+		expect(signInStepOf(OK)).toEqual({ status: "signedIn" });
 	});
 });

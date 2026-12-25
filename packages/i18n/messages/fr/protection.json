@@ -4,6 +4,7 @@
 		"off": "Désactivée",
 		"keysReady": "Clés prêtes",
 		"turnOn": "Activer",
+		"inApp": "Active-la dans l'app du téléphone",
 		"makeNewKey": "Créer une nouvelle clé",
 		"verifyEmailFirst": "Vérifie d’abord ton e-mail",
 		"loadFailed": "Impossible de charger",
@@ -21,8 +22,7 @@
 			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
 			"features": "Certaines fonctions sont désactivées.",
 			"seeWhich": "Voir lesquelles",
-			"unchanged": "Tes données, tes chiffres et ta connexion.",
-			"unchangedTitle": "Ce qui ne change pas"
+			"unchanged": "Tes données, tes chiffres et ta connexion."
 		},
 		"newPassword": {
 			"title": "Choisis un nouveau mot de passe",
@@ -31,7 +31,6 @@
 		},
 		"methods": {
 			"title": "Ajoute un moyen de reprendre l’accès",
-			"body": "Commence par une clé de récupération.",
 			"continue": "Continuer"
 		},
 		"confirmYou": {

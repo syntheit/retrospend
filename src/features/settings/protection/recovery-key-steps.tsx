@@ -17,7 +17,6 @@ import {
 	type KeyFile,
 	keyFileText,
 } from "./recovery-key-actions";
-import { StepError } from "./step-error";
 
 /** R1: the key in nine groups, and the ways to keep it. Shown once; it is not read back from the server. */
 export function SaveKeyStep({
@@ -30,6 +29,7 @@ export function SaveKeyStep({
 	file: KeyFile;
 }) {
 	const t = useTranslations("protection.recoveryKey");
+	const errors = useTranslations("protection.errors");
 	const toast = useToast();
 	const [copyFailed, setCopyFailed] = useState(false);
 	const copy = async () => {
@@ -74,7 +74,11 @@ export function SaveKeyStep({
 					{t("print")}
 				</Button>
 			</div>
-			<StepError code={copyFailed ? "failed" : null} />
+			{copyFailed ? (
+				<p className="text-danger text-small" role="alert">
+					{errors("failed")}
+				</p>
+			) : null}
 		</div>
 	);
 }

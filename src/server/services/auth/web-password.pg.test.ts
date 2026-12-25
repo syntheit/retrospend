@@ -6,10 +6,16 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { fromBase64Url } from "@retrospend/crypto";
+import {
+	createEnableCallbacks,
+	deriveSignInSecret,
+	type EnablePorts,
+	type Kdf,
+	KeyFlowError,
+} from "@retrospend/crypto/client";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { TRPCError } from "@trpc/server";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { webEnableCallbacks } from "~/lib/protection/enable";
 import {
 	type AuthResult,
 	newPasswordText,
@@ -73,6 +79,56 @@ const userId = async () =>
 
 type Account = { id: string; email: string };
 const signedIn = async (): Promise<Account> => ({ id: await userId(), email });
+
+/** The person's phone turns protection on: the web makes no keys. The shared flow over the real routes, with a session of its own. */
+async function phoneTurnsOn(current: string, next = PROTECTED) {
+	await adminDb.user.update({
+		where: { email },
+		data: { emailVerified: true },
+	});
+	let cookie = "";
+	const ask = async (path: string, body: object, key?: string) => {
+		const res = await call(path, {
+			method: "POST",
+			headers: {
+				...freshIp(),
+				cookie,
+				...(key ? { "idempotency-key": key } : {}),
+			},
+			body,
+		});
+		if (res.status !== 200) throw new KeyFlowError("failed");
+		return res.json();
+	};
+	const prelogin = async () => ({
+		body: await ask("/auth/prelogin", { email }),
+	});
+	const none = async () => undefined;
+	const ports: EnablePorts = {
+		userId: await userId(),
+		primitives: createWebPrimitives,
+		prelogin,
+		records: {
+			seen: { has: async () => false, set: none },
+			keys: { get: async () => null, set: none, forget: none },
+		},
+		enable: async (body, key) => {
+			await ask("/me/protection/enable", body, key);
+		},
+		open: (body) => ask("/me/protection/keys/open", body),
+		signIn: async () => ({ status: "error", kind: "other" }),
+		verifyCode: async () => ({ status: "error", kind: "other" }),
+		newKey: randomUUID,
+	};
+	const { kdf } = (await prelogin()).body as { kdf: Kdf };
+	const secret = await deriveSignInSecret(ports, current, kdf);
+	const res = await authPost("/sign-in/email", { email, password: secret });
+	cookie = (res.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "";
+	const { makeKeys, save } = createEnableCallbacks(ports);
+	const draft = await makeKeys(next);
+	await save(draft, { password: current, code: null });
+	draft.wipe();
+}
 
 /** One browser: what it stores, its session, and every request it makes. */
 function browser() {
@@ -175,16 +231,6 @@ function browser() {
 					};
 				})(),
 			),
-		turnOn: async (current: string, next = PROTECTED, account?: Account) => {
-			await adminDb.user.update({
-				where: { email },
-				data: { emailVerified: true },
-			});
-			const sheet = webEnableCallbacks(account ?? (await signedIn()), { deps });
-			const draft = await sheet.makeKeys(next);
-			await sheet.save(draft, { password: current, code: null });
-			draft.wipe();
-		},
 	};
 }
 
@@ -220,30 +266,14 @@ describe("an old account", () => {
 		expect(await a.signIn()).toBe(true);
 		expect(await b.signIn()).toBe(true);
 	});
-
-	it("that is still signed in turns protection on: it is moved in the same step", async () => {
-		await oldAccount();
-		const b = browser();
-		b.deps.old.move = async () => {
-			throw new TypeError("offline");
-		};
-		expect(await b.signIn()).toBe(true);
-		expect(formOf(await row())).toBe("old");
-		const again = browser();
-		b.deps.old.move = again.deps.old.move;
-		await b.turnOn(PASSWORD);
-		expect(formOf(await row())).toBe("keys");
-		expect(await b.signIn(PROTECTED)).toBe(true);
-	});
 });
 
 describe("a moved account", () => {
-	it("turns protection on after signing in, and then changes that password", async () => {
+	it("whose phone turned protection on signs in with the new password, and then changes that", async () => {
 		await oldAccount();
 		const b = browser();
 		await b.signIn();
-		await b.signIn();
-		await b.turnOn(PASSWORD);
+		await phoneTurnsOn(PASSWORD);
 		expect(formOf(await row())).toBe("keys");
 		expect(await b.signIn(PROTECTED)).toBe(true);
 		expect(await accountIsKeyed(email, { deps: b.deps })).toBe(true);
@@ -267,7 +297,7 @@ describe("a moved account", () => {
 		expect(await b.signIn("Battery staple 2")).toBe(true);
 	});
 
-	it("whose email changed while this tab was open changes its password and turns protection on", async () => {
+	it("whose email changed while this tab was open changes its password", async () => {
 		await browser().signUp();
 		const b = browser();
 		await b.signIn();
@@ -276,17 +306,16 @@ describe("a moved account", () => {
 		email = `${randomUUID()}@pg-test.invalid`;
 		await adminDb.user.update({ where: { id: cached.id }, data: { email } });
 		await b.change(PASSWORD, "Battery staple 2", cached);
-		// This test's tRPC session is not the browser's, so the change ended that.
-		await b.signIn("Battery staple 2");
-		await b.turnOn("Battery staple 2", PROTECTED, cached);
-		expect(await b.signIn(PROTECTED)).toBe(true);
+		expect(await b.signIn("Battery staple 2")).toBe(true);
 	});
 
 	it("that lost its keys to a reset elsewhere is not a keyed one here any more", async () => {
 		await browser().signUp();
 		const b = browser();
 		await b.signIn();
-		await b.turnOn(PASSWORD);
+		await phoneTurnsOn(PASSWORD);
+		// That ended this browser's session.
+		expect(await b.signIn(PROTECTED)).toBe(true);
 		expect(await accountIsKeyed(email, { deps: b.deps })).toBe(true);
 		const elsewhere = browser();
 		await createCallerFactory(authRouter)({

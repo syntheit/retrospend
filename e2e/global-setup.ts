@@ -9,10 +9,10 @@ import {
 } from "./constants";
 import { assertE2eDatabase } from "./db-guard";
 import { newPasswordText } from "./fixtures/credentials";
-import { seedEnableUser } from "./fixtures/enable-user";
 import { seedKeyedUser } from "./fixtures/keyed-user";
 import { seedOldUser } from "./fixtures/old-user";
 import { seedProtectedUser } from "./fixtures/protected-user";
+import { seedResetUser } from "./fixtures/reset-user";
 import { seedE2eDatabase } from "./fixtures/seed";
 import { indexSeedCategories, snapshotSeed } from "./sealing-seed";
 
@@ -100,7 +100,7 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
 	// After the sign-ups, so the account counts of the older specs hold; this
 	// one is not a persona and has no ledger.
 	await seedKeyedUser(E2E_DATABASE_URL, signUpUser);
-	await seedEnableUser(E2E_DATABASE_URL, signUpUser);
+	await seedResetUser(E2E_DATABASE_URL, signUpUser);
 	await seedOldUser(E2E_DATABASE_URL, signUpUser);
 	await seedProtectedUser(E2E_DATABASE_URL);
 	console.log("E2E database seeded");

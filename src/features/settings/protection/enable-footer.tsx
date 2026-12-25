@@ -1,8 +1,8 @@
 "use client";
 
+import type { NewKeyView, RecoverView } from "@retrospend/crypto/client";
 import { useTranslations } from "next-intl";
 import { Button } from "~/components/ui/button";
-import type { EnableView } from "./enable-model";
 
 /** Back (or Cancel, or Close) on the left, the step's one verb on the right. */
 export function EnableFooter({
@@ -11,7 +11,7 @@ export function EnableFooter({
 	onLeft,
 	onPrimary,
 }: {
-	view: EnableView;
+	view: NewKeyView | RecoverView;
 	busy: boolean;
 	onLeft: () => void;
 	onPrimary: () => void;

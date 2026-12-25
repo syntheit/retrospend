@@ -4,6 +4,7 @@
 		"off": "Off",
 		"keysReady": "Keys ready",
 		"turnOn": "Turn on",
+		"inApp": "Turn it on in the phone app",
 		"makeNewKey": "Make new key",
 		"verifyEmailFirst": "Verify your email first",
 		"loadFailed": "Couldn't load",
@@ -21,8 +22,7 @@
 			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
 			"features": "Some features turn off.",
 			"seeWhich": "See which",
-			"unchanged": "Your data, figures and sign-in.",
-			"unchangedTitle": "What does not change"
+			"unchanged": "Your data, figures and sign-in."
 		},
 		"newPassword": {
 			"title": "Set a new password",
@@ -31,7 +31,6 @@
 		},
 		"methods": {
 			"title": "Add a way to get back in",
-			"body": "Start with a recovery key.",
 			"continue": "Continue"
 		},
 		"confirmYou": {
