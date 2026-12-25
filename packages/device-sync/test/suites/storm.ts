@@ -763,6 +763,8 @@ async function listen(r: Round) {
 			// Nobody can say that a restored vault is whole while its head is lost.
 			const isApart = ["older", "missing", "forked"].includes(kind);
 			if (r.rots && r.restored && isApart) continue;
+			// Stored, answered, and lost in a restore before the next pull: it is true.
+			if (r.restored && kind === "dropped") continue;
 			if (ACCUSES.includes(kind)) r.tally.accused.push(kind);
 		}
 }
