@@ -92,6 +92,12 @@ async function foreignIds(
 	return out;
 }
 
+/** A part of a spread expense can only be edited through its parent, so it names that one too. */
+const namedBy = (record: WireRecord): string[] =>
+	record.table === "Expense" && typeof record.row.parentId === "string"
+		? [...keyOf(record), record.row.parentId]
+		: keyOf(record);
+
 /**
  * Refuses a set in which a row names another person's row, and says which rows
  * do: they are the caller's own, so they can file them again. The log gets the
@@ -118,7 +124,7 @@ export async function requireOwnRows(
 		"rows_invalid",
 		foreign.slice(0, PROBLEM_MAX_ROWS).map((r) => ({
 			table: r.table,
-			id: keyOf(r).join(" "),
+			id: namedBy(r).join(" "),
 		})),
 	);
 }
