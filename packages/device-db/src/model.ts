@@ -1,8 +1,7 @@
 /** The tables a device holds, as model-schema.json lists them (scripts/gen-schema.ts). */
 import { Prisma } from "~prisma";
 import json from "./model-schema.json";
-
-export type OnDelete = "Cascade" | "SetNull" | "Restrict" | "NoAction";
+import type { OnDelete } from "./on-delete";
 
 export interface Field {
 	/** A Prisma scalar, or `Enum`. */
