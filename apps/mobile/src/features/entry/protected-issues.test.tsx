@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Issue } from "@retrospend/device-server";
+import { useState } from "react";
 import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
 	type ProtectionLifecycle,
@@ -13,6 +14,7 @@ import {
 	type IssueKind,
 	REFUSALS,
 } from "./issueKinds";
+import { KeepAction } from "./KeepAction";
 import { SyncIssues } from "./SyncIssues";
 
 jest.mock("./parked", () => ({
@@ -318,6 +320,14 @@ async function screenOf(listed: Issue[], over: object = {}) {
 	);
 	await flush();
 	return {
+		unmount: () => act(async () => tree.unmount()),
+		swipeAway: (title: string) =>
+			act(async () => {
+				const [sheet] = tree.root.findAll(
+					(n) => n.props.title === title && "onClose" in n.props,
+				);
+				(sheet?.props.onClose as (() => void) | undefined)?.();
+			}),
 		isOpen: (title: string) =>
 			tree.root.findAll(
 				(n) => n.props.title === title && n.props.visible === true,
@@ -338,6 +348,7 @@ async function screenOf(listed: Issue[], over: object = {}) {
 		},
 	};
 }
+type Screen = Awaited<ReturnType<typeof screenOf>>;
 const only = (id: string) => issues.filter((i) => i.id === id);
 
 it("names what was set aside with its amount and day, never a table, and Keep puts it back", async () => {
@@ -401,6 +412,70 @@ it("Keep asks once more, and shows what became of it instead of writing somethin
 	await screen.press("Keep");
 	expect(keep).toHaveBeenCalledTimes(1);
 	expect(ask).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+	["cancelled", (s: Screen) => s.press("Cancel")],
+	["swiped away", (s: Screen) => s.swipeAway("Keep Taxi?")],
+	["gone with its choice", (s: Screen) => s.unmount()],
+])(
+	"Keep writes nothing once its sheet is %s while it looks again",
+	async (_how, leave) => {
+		const keep = jest.fn(async () => ({ ok: true }) as const);
+		const looks: ((answer: object) => void)[] = [];
+		let isSlow = false;
+		const previewKeep = () =>
+			isSlow
+				? new Promise<object>((done) => looks.push(done))
+				: Promise.resolve({ ok: true, diff: taxi });
+		const screen = await screenOf(only("k"), { retry: keep, previewKeep });
+		await screen.press("Keep, Taxi");
+		isSlow = true;
+		await screen.press("Keep");
+		isSlow = false;
+		expect(looks).toHaveLength(1);
+		world.toast.show.mockClear();
+		await leave(screen);
+		await act(async () => looks[0]?.({ ok: true, diff: taxi }));
+		expect(keep).not.toHaveBeenCalled();
+		expect(said()).toEqual([]);
+	},
+);
+
+let turnTo: (id: string) => void = () => undefined;
+function Turning() {
+	const [id, setId] = useState("one");
+	turnTo = setId;
+	return <KeepAction disabled={false} id={id} name={id} />;
+}
+it("Keep writes nothing when another choice took its place while it looks again", async () => {
+	const keep = jest.fn(async () => ({ ok: true }) as const);
+	const looks: ((answer: object) => void)[] = [];
+	const previewKeep = jest
+		.fn<Promise<object>, []>()
+		.mockResolvedValueOnce({ ok: true, diff: taxi })
+		.mockImplementationOnce(() => new Promise((done) => looks.push(done)));
+	const value = { ...lifecycle, retry: keep, previewKeep } as never;
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={value}>
+			<Turning />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	const press = (label: string) =>
+		act(async () => {
+			const [button] = tree.root.findAll(
+				(n) =>
+					"onPress" in n.props &&
+					(n.props.accessibilityLabel ?? n.props.label) === label,
+			);
+			(button?.props.onPress as (() => void) | undefined)?.();
+		});
+	await press("Keep, one");
+	await press("Keep");
+	expect(looks).toHaveLength(1);
+	await act(async () => turnTo("two"));
+	await act(async () => looks[0]?.({ ok: true, diff: taxi }));
+	expect(keep).not.toHaveBeenCalled();
 });
 
 it("Keep says why when it can no longer be kept, and closes", async () => {

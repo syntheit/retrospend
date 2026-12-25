@@ -1,5 +1,5 @@
 import type { PreviewResult } from "@retrospend/api-contract";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import {
 	type ProtectionLifecycle,
@@ -42,6 +42,21 @@ export function KeepAction({
 	// Stays while the sheet slides away.
 	const [diff, setDiff] = useState<PreviewResult | null>(null);
 
+	/** The choice whose sheet is open, as of now and not of a render. */
+	const shownFor = useRef<string | null>(null);
+	const close = () => {
+		shownFor.current = null;
+		setVisible(false);
+	};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another choice closes the sheet of this one
+	useEffect(
+		() => () => {
+			shownFor.current = null;
+			setVisible(false);
+		},
+		[id],
+	);
+
 	/** One call of the store; it answers, whatever goes wrong. */
 	async function ask<T>(job: (on: ProtectionLifecycle) => Promise<T>) {
 		if (!lifecycle || busy) return null;
@@ -56,7 +71,7 @@ export function KeepAction({
 	};
 
 	const refused = (detail: string | undefined) => {
-		setVisible(false);
+		close();
 		sayWhy(detail, ts("sync.retryFailed"));
 	};
 
@@ -65,12 +80,15 @@ export function KeepAction({
 		if (!answer) return;
 		if (!answer.ok) return refused(answer.detail);
 		setDiff(answer.diff);
+		shownFor.current = id;
 		setVisible(true);
 	}
 	async function keep() {
 		const shown = JSON.stringify(diff);
 		const answer = await ask(async (on) => {
 			const now = await on.previewKeep(id);
+			// Cancelled, swiped away or gone meanwhile: nothing is written or said.
+			if (shownFor.current !== id) return null;
 			if (!now.ok || JSON.stringify(now.diff) !== shown) return now;
 			return on.retry(id);
 		});
@@ -80,7 +98,7 @@ export function KeepAction({
 			return refused(answer.detail);
 		}
 		if ("diff" in answer) return setDiff(answer.diff);
-		setVisible(false);
+		close();
 		announceEntryChange();
 		const { undo } = answer;
 		toast.show({
@@ -108,11 +126,7 @@ export function KeepAction({
 			<Sheet
 				footer={
 					<>
-						<Button
-							label={tc("cancel")}
-							onPress={() => setVisible(false)}
-							variant="text"
-						/>
+						<Button label={tc("cancel")} onPress={close} variant="text" />
 						<Button
 							busy={busy}
 							disabled={busy}
@@ -122,7 +136,7 @@ export function KeepAction({
 						/>
 					</>
 				}
-				onClose={() => setVisible(false)}
+				onClose={close}
 				title={t("keepTitle", { name })}
 				visible={visible}
 			>
