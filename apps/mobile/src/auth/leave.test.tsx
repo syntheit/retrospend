@@ -603,8 +603,9 @@ describe("the screen for an account whose store does not open", () => {
 		await gone(key);
 	});
 
-	it("a sign-in to an account with files and no key writes over nothing: the same screen asks first", async () => {
+	it("on Android, where nothing may mean unreadable, a sign-in to an account with files and no key writes over nothing: the same screen asks first", async () => {
 		const key = await signedIn();
+		world.missingIsGone = false;
 		await doing(async () => live.endSession());
 		for (const [name, value] of [...secrets()])
 			if (value === key) secrets().delete(name);

@@ -208,9 +208,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		return who?.baseUrl === baseUrl ? who.meId : null;
 	}, []);
 
-	/** Takes the profile the server gave for this token: whoever it is, is signed in. False when that session is over. */
+	/** Takes the profile the server gave for this token: whoever it is, is signed in. `accepted`: by a sign-in just now. False when that session is over. */
 	const remember = useCallback(
-		({ me, token }: { me: Me; token: string }, at: number) =>
+		({ me, token }: { me: Me; token: string }, at: number, accepted = false) =>
 			inTurn(async () => {
 				const { baseUrl } = latest.current;
 				if (!baseUrl || epoch.current !== at) return false;
@@ -218,7 +218,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				const who = { baseUrl, meId: me.id, token: tokenTag(token) };
 				let store: AccountStore;
 				try {
-					store = await phoneStore.createAccount(scope);
+					store = await phoneStore.createAccount(scope, accepted);
 				} catch (error) {
 					// It is here and does not open: it is still this person's to leave.
 					if (error instanceof StoreNotReady) await phoneStore.setSignedIn(who);
@@ -448,7 +448,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					return { status: "error", reason: "network" };
 				}
 				await markRun(deviceStore);
-				if (!(await remember(answer, at))) return step;
+				if (!(await remember(answer, at, true))) return step;
 				// Before the app opens, so a protected account never sees the unlock
 				// screen right after typing its password.
 				if (unlock && api && baseUrl)

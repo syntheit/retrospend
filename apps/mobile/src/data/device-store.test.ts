@@ -5,7 +5,9 @@ import { type CipherFake, cipherFake } from "../../test/cipherFake";
 import { nodeDriver, removeDir, tempDir } from "../../test/nodeSqlite";
 import { fileOf, rowsIn, seedPlain, startStore } from "../../test/storeDisk";
 import {
+	accountFile,
 	accountKeyName,
+	asideNote,
 	DEVICE_FILE,
 	DEVICE_KEY,
 	LEFT,
@@ -145,6 +147,10 @@ function dying(phone: Phone, at: number) {
 		deleteFile: (name) => {
 			count.steps += 1;
 			return count.steps < at && deps.deleteFile(name);
+		},
+		renameFile: (name, to) => {
+			step();
+			deps.renameFile(name, to);
 		},
 	});
 	const end = () => {
@@ -303,6 +309,120 @@ describe("a key that reads as nothing", () => {
 		expect(await store.signedInAs()).toBeNull();
 		const mine = await store.accountStore(SCOPE);
 		expect(await mine?.durable.keys("")).toEqual([ENTRY]);
+	});
+});
+
+// An iPhone set up from the backup of another has every file and no keystore item.
+describe("a phone restored from a backup", () => {
+	async function restored() {
+		const phone = await twoAccounts();
+		const key = keyItem(phone) ?? "";
+		phone.secrets.values.clear();
+		return { phone, key, old: accountFile(SCOPE, key, "queue") };
+	}
+	const aside = () => files().filter((name) => name.startsWith("aside-"));
+
+	it("a sign-in the server took gets new files, and the old ones are set aside whole", async () => {
+		const { phone, old } = await restored();
+		const store = start(phone);
+		const mine = await store.createAccount(SCOPE, true);
+		expect(await mine.durable.keys("")).toEqual([]);
+		await mine.durable.set("new", "1");
+		expect(aside()).toHaveLength(2);
+		expect(rowsIn(dir, `aside-${old}`)).toEqual([ENTRY]);
+		expect(await store.device.get(asideNote(SCOPE))).not.toBeNull();
+		// The next start finds the new files, and leaves the ones aside alone.
+		const next = start(phone);
+		await next.sweepLeft();
+		const again = await next.accountStore(SCOPE);
+		expect(await again?.durable.keys("")).toEqual(["new"]);
+		expect(rowsIn(dir, `aside-${old}`)).toEqual([ENTRY]);
+		// The other account's wait for its own sign-in.
+		await expect(next.accountStore(OTHER)).rejects.toThrow(StoreNotReady);
+	});
+
+	it("nothing changes without a sign-in the server took", async () => {
+		const { phone } = await restored();
+		const store = start(phone);
+		await expect(store.accountStore(SCOPE)).rejects.toThrow(StoreNotReady);
+		await expect(store.createAccount(SCOPE)).rejects.toThrow(StoreNotReady);
+		await store.sweepLeft();
+		expect(aside()).toEqual([]);
+		expect(accountFiles()).toHaveLength(4);
+		expect(keyItem(phone)).toBeUndefined();
+	});
+
+	it("a keystore that cannot be read, or whose nothing may mean unreadable, sets nothing aside", async () => {
+		const { phone } = await restored();
+		const android = startStore(phone, lost, false, false);
+		await expect(android.createAccount(SCOPE, true)).rejects.toThrow(
+			StoreNotReady,
+		);
+		const store = start(phone);
+		await store.signedInAs();
+		phone.secrets.failing.get = true;
+		await expect(store.createAccount(SCOPE, true)).rejects.toThrow(
+			StoreNotReady,
+		);
+		phone.secrets.failing.get = false;
+		phone.secrets.values.set(accountKeyName(SCOPE), "not a key");
+		await expect(store.createAccount(SCOPE, true)).rejects.toThrow(
+			StoreNotReady,
+		);
+		expect(aside()).toEqual([]);
+		expect(accountFiles()).toHaveLength(4);
+	});
+
+	it("an account whose key is there is opened as ever", async () => {
+		const phone = await twoAccounts();
+		const store = start(phone);
+		const mine = await store.createAccount(SCOPE, true);
+		expect(await mine.durable.keys("")).toEqual([ENTRY]);
+		expect(aside()).toEqual([]);
+		expect(await store.device.get(asideNote(SCOPE))).toBeNull();
+	});
+
+	it("whichever step the app dies at, the old rows are in one place, and the next sign-in works", async () => {
+		for (let at = 1; ; at++) {
+			removeDir(dir);
+			dir = tempDir();
+			const { phone, old } = await restored();
+			await start(phone).device.set("x", "1");
+			const { dead, count, end } = dying(phone, at);
+			const done = await start(dead)
+				.createAccount(SCOPE, true)
+				.then(
+					() => true,
+					() => false,
+				);
+			end();
+			const store = start(phone);
+			const mine = await store.createAccount(SCOPE, true);
+			expect(await mine.durable.keys("")).toEqual([]);
+			await store.sweepLeft();
+			expect(rowsIn(dir, `aside-${old}`)).toEqual([ENTRY]);
+			expect(aside()).toHaveLength(2);
+			expect(await store.device.get(asideNote(SCOPE))).not.toBeNull();
+			if (done && count.steps < at) break;
+		}
+	});
+
+	it("an old key that reads again after its files were set aside mixes nothing", async () => {
+		const { phone, key, old } = await restored();
+		// The app dies before the new key is made.
+		const cut = start(phone);
+		await cut.signedInAs();
+		phone.secrets.failing.set = true;
+		await expect(cut.createAccount(SCOPE, true)).rejects.toThrow();
+		phone.secrets.failing.set = false;
+		phone.secrets.values.set(accountKeyName(SCOPE), key);
+		const store = start(phone);
+		expect(await store.accountStore(SCOPE)).toBeNull();
+		const mine = await store.createAccount(SCOPE, true);
+		expect(await mine.durable.keys("")).toEqual([]);
+		expect(keyItem(phone)).not.toBe(key);
+		await store.sweepLeft();
+		expect(rowsIn(dir, `aside-${old}`)).toEqual([ENTRY]);
 	});
 });
 

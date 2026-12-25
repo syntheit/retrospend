@@ -2,6 +2,7 @@
 import { readdirSync } from "node:fs";
 import type { Send } from "@retrospend/api-client";
 import { IntlProvider } from "use-intl";
+import { SetAsideNotice } from "@/auth/SetAsideNotice";
 import { StoreNotOpen } from "@/auth/StoreNotOpen";
 import {
 	ServerConnectionProvider,
@@ -56,6 +57,8 @@ function fresh() {
 		},
 		/** Counts what the app asks of the disk and the keystore; from `at` on, the process is dead. */
 		death: { at: Number.POSITIVE_INFINITY, steps: 0 },
+		/** An iPhone's keystore; an Android phone's says "nothing" of an item it cannot read too. */
+		missingIsGone: true,
 		/** What GET /me answers. */
 		me: (async () => ME) as () => Promise<unknown>,
 		serverSignOut: jest.fn(async () => undefined),
@@ -316,7 +319,12 @@ function deps() {
 export async function launch(settle = 100) {
 	await kill();
 	world.death = { at: Number.POSITIVE_INFINITY, steps: 0 };
-	world.store = startStore({ deps: deps() });
+	world.store = startStore(
+		{ deps: deps() },
+		undefined,
+		false,
+		world.missingIsGone,
+	);
 	world.choices = createScreenChoices();
 	seen.length = 0;
 	await act(async () => {
@@ -325,6 +333,7 @@ export async function launch(settle = 100) {
 				<SessionProvider>
 					<IntlProvider locale="en" messages={loadMessages("en")}>
 						<App />
+						<SetAsideNotice />
 					</IntlProvider>
 				</SessionProvider>
 			</ServerConnectionProvider>,

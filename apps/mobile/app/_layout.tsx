@@ -13,6 +13,7 @@ import {
 	useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import { SetAsideNotice } from "@/auth/SetAsideNotice";
 import { StoreNotOpen } from "@/auth/StoreNotOpen";
 import {
 	ServerConnectionProvider,
@@ -162,6 +163,7 @@ export default function RootLayout() {
 													<Routes />
 													<ErrorReportsFlusher />
 													<AlertHost />
+													<SetAsideNotice />
 													{DevAutoSignIn ? <DevAutoSignIn /> : null}
 													{E2eLink ? <E2eLink /> : null}
 												</FeedbackProvider>

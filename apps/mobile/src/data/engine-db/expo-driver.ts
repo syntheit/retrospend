@@ -60,6 +60,17 @@ export function deleteExpoFile(name: string): boolean {
 	}
 }
 
+/** Renames the file with its journal and write-ahead files, which go first: what they hold belongs to it. Throws when it cannot. */
+export function renameExpoFile(name: string, to: string): void {
+	const { File } = require("expo-file-system") as typeof ExpoFiles;
+	for (const suffix of ["-journal", "-wal", "-shm", ""]) {
+		const file = new File(
+			`file://${sqlite().defaultDatabaseDirectory}/${name}${suffix}`,
+		);
+		if (file.exists) file.rename(to + suffix);
+	}
+}
+
 /** The names of the files in the app's database folder; none before the first database. */
 export function listExpoFiles(): string[] {
 	const { Directory } = require("expo-file-system") as typeof ExpoFiles;
