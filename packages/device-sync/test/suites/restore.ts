@@ -57,7 +57,7 @@ async function agree(
 const isOfTransfer = ({ table, row: r }: SealedRow) =>
 	table === "Transfer" || (table === "AccountLeg" && r.transferId !== null);
 /** A dinner somebody else paid, with this person's share. */
-function sharedCost(w: World) {
+export function sharedCost(w: World) {
 	return [
 		wholeRow("SharedTransaction", {
 			id: "dinner",

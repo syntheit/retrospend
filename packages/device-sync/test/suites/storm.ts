@@ -1189,7 +1189,7 @@ export async function stormRound(
 		raised: false,
 		past,
 		lineage,
-		watch: createWatch(w, lineage, (what) => void r.tally.faults.push(what)),
+		watch: createWatch(w, lineage),
 		balances: createBalances(w),
 		journal,
 		restores: 0,

@@ -1,0 +1,176 @@
+/**
+ * What a restored server, a damaged record or an app that died at one step once
+ * took from a person without a word, or told them wrongly: each as they see it,
+ * by rows, balances, the list and the receipt.
+ */
+import { expect, it } from "vitest";
+import type { Batch } from "../../src/action-log";
+import { headId, recordId } from "../../src/records";
+import type { Issue, SetAsideRow } from "../../src/types";
+import { balanceOf, books, spend, titles } from "../ledger";
+import { type NewWorld, ok, type Phone, p, type World } from "../world";
+import { sharedCost } from "./restore";
+
+const kinds = async (phone: Phone) =>
+	(await phone.issues()).map((i) => i.kind).sort();
+type Choice = Extract<Issue, { kind: "set_aside" }>;
+const choices = async (phone: Phone) =>
+	(await phone.issues()).filter((i): i is Choice => i.kind === "set_aside");
+const lostRows = async (phone: Phone) =>
+	(await choices(phone)).flatMap(({ rows }) => rows);
+const receipt = (phone: Phone) => phone.store.period.receiptFor();
+const row = async (phone: Phone, id: string) =>
+	Object.values(await phone.rows()).find((r) => r.row.id === id)?.row;
+const lunch = (w: World, title: string, amount = "12.5") => ({
+	id: w.id.lunch,
+	title,
+	amount,
+	currency: "ARS",
+	date: "2026-12-23",
+});
+interface Made {
+	id: string;
+	expense: { id: string };
+	undo: string;
+}
+const make = async (phone: Phone, route: string, input: object) =>
+	ok<Made & Record<string, unknown>>(await phone.do(route, input));
+/** Gives a record up at the person's word, on a phone that never had it. */
+async function giveUp(w: World, record: string) {
+	const guest = await w.fresh();
+	expect(await guest.discard(record)).toBe("done");
+	await guest.sync();
+	return guest;
+}
+const move = (w: World, id: string, amount: string) => ({
+	id,
+	fromEnvelopeId: w.id.food,
+	toEnvelopeId: w.id.fun,
+	amount,
+});
+
+/** B's upload is stored and its answer lost; `then` follows, and what B tries next goes in the journal and never gets there. */
+async function twoInDoubt(w: World, b: Phone, then: () => Promise<unknown>) {
+	const { changes } = w.vault;
+	const before = await w.pulled();
+	b.faults.writes = async (batch) => {
+		await w.vault.writes(batch);
+		throw new Error("the connection dropped");
+	};
+	await b.sync();
+	await then();
+	b.faults.changes = async () => ({
+		records: before,
+		cursor: "",
+		hasMore: false,
+	});
+	b.faults.writes = async () => {
+		throw new Error("offline");
+	};
+	await b.sync();
+	b.faults.changes = changes;
+	b.faults.writes = undefined;
+	expect(await b.actions.keys("batch:")).toHaveLength(2);
+}
+/** The phone starts with the later upload first in its journal, which is in the order of their random names. */
+async function startsWithTheLater(b: Phone) {
+	const all = (await b.actions.entries("batch:")).map(
+		([key, text]): [string, Batch] => [key, JSON.parse(text)],
+	);
+	const sorted = all.sort(
+		([, x], [, y]) => y.settles.length - x.settles.length,
+	);
+	for (const [key] of sorted) await b.actions.delete(key);
+	for (const [n, [, batch]] of sorted.entries())
+		await b.actions.set(`batch:${n}`, JSON.stringify({ ...batch, id: `${n}` }));
+	await b.restart();
+}
+/** The head is damaged, and phone `a` writes it again from its own copy. */
+async function headPutBack(w: World, a: Phone) {
+	const head = headId(p, w.keys);
+	await w.backend.damage(head);
+	for (let n = 0; n < 2; n++) await a.sync();
+	expect(await a.discard(head)).toBe("done");
+	await a.sync();
+}
+
+export function faultsSuite(newWorld: NewWorld) {
+	// ── A row given up after a restore ──────────────────────────────────────
+
+	it("a row nobody edited since protection came on, given up by one phone after a restore, is listed by the one that had it", async () => {
+		const seeds = {
+			Category: ["red", "name"],
+			AssetAccount: ["cash", "name"],
+			RecurringTemplate: ["rent", "name"],
+			Envelope: ["fun", "name"],
+			Expense: ["lunch", "title"],
+		} as const;
+		for (const [table, [name, column]] of Object.entries(seeds)) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const id = recordId(p, w.keys, table, w.id[name]);
+			const had = (await a.rows())[id]?.row;
+			await w.restore(await w.pulled());
+			await w.backend.damage(id);
+			await giveUp(w, id);
+			for (const phone of [a, b]) {
+				await phone.sync();
+				expect((await phone.rows())[id], table).toBeUndefined();
+				expect(await lostRows(phone), table).toMatchObject([
+					{ record: id, change: "added", mine: had },
+				]);
+				expect(await receipt(phone), table).toBeNull();
+			}
+			const [choice] = await choices(a);
+			ok(await a.retry(choice?.id as string));
+			for (const phone of [a, b, a]) await phone.sync();
+			for (const phone of [a, b, await w.fresh()]) {
+				expect((await phone.rows())[id]?.row[column], table).toBe(
+					had?.[column],
+				);
+				expect(await choices(phone), table).toEqual([]);
+			}
+		}
+	}, 60_000);
+
+	it("the category of a shared cost from before protection came on is listed too when it is given up after a restore", async () => {
+		const w = await newWorld();
+		w.shared.push(...sharedCost(w));
+		await w.upload();
+		const id = "my-share";
+		const link = recordId(p, w.keys, "SplitParticipant", id);
+		await w.put({
+			[link]: {
+				table: "SplitParticipant",
+				row: { id, categoryId: w.id.red, categorySource: "USER" },
+			},
+		});
+		const a = await w.fresh();
+		expect(await a.read("test.linked", { id })).toBe(w.id.red);
+		await w.restore(await w.pulled());
+		await w.backend.damage(link);
+		await giveUp(w, link);
+		await a.sync();
+		expect(await a.read("test.linked", { id })).toBe(null);
+		const [choice] = await choices(a);
+		expect(choice?.rows).toMatchObject([{ record: link, change: "edited" }]);
+		ok(await a.retry(choice?.id as string));
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await (await w.fresh()).read("test.linked", { id })).toBe(w.id.red);
+	});
+
+	it("a deletion under a record that was given up after a restore needs no entry", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await a.sync();
+		const id = recordId(p, w.keys, "Expense", w.id.lunch);
+		await w.restore(await w.pulled());
+		await w.backend.damage(id);
+		await giveUp(w, id);
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await titles(await w.fresh())).toEqual([]);
+	});
+}

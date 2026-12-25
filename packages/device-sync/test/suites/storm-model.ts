@@ -151,20 +151,14 @@ interface Lost {
  * behind it. Each is told by its exact shape; whoever fixes one takes it out.
  */
 export const FAULTS = {
-	/** Nobody edited the row since protection was turned on, and somebody gave it up after a restore. */
-	untimed: "1, a row without times is given up after a restore and not listed",
 	/** The action is marked as sent, and is in no upload the server ever stored. */
 	dropped: "2, a write is dropped as if it was sent",
 	/** Its refusal is listed, and the action is in the journal all the same. */
 	refused: "3, a write that is stored is listed as refused",
 };
 
-/** What each phone once held, and what of it is still owed to the person. `meets`: a fault that is known. */
-export function createWatch(
-	w: World,
-	lineage: Lineage,
-	meets: (what: string) => void,
-) {
+/** What each phone once held, and what of it is still owed to the person. */
+export function createWatch(w: World, lineage: Lineage) {
 	const seen = new Map<Phone, Map<string, Payload>>();
 	const owing = new Map<Phone, Map<string, Lost>>();
 	/** Contents the person let go of, or wants back, whoever asked them. */
@@ -214,13 +208,6 @@ export function createWatch(
 				else if (isListed(listed, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
-					owed.delete(name);
-				} else if (
-					held.get(lost.id)?.p?.givenUp === true &&
-					rowOf(lost.had) &&
-					!timesOf(lost.had).row
-				) {
-					meets(FAULTS.untimed);
 					owed.delete(name);
 				} else return `lost without a word: ${say(lost, now.get(lost.id))}`;
 			}
