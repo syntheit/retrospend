@@ -470,7 +470,7 @@ describe("a budget movement that is kept", () => {
 		rows = await rowsOf(userId);
 	}, 60_000);
 
-	type Case = [name: string, row: Kept, code: string | null, setTo?: string];
+	type Case = [name: string, row: Kept, code: string | null];
 	it.each<Case>([
 		["all of it", row("MOVE", NOW_MONTH, "food", "rest", "300"), null],
 		["a cent more", row("MOVE", NOW_MONTH, "food", "rest", "300.01"), OVER],
@@ -500,68 +500,29 @@ describe("a budget movement that is kept", () => {
 		["added too far ahead", row("ASSIGN", LATER, null, "food", "1"), "invalid"],
 		["added to an old", row("ASSIGN", NOW_MONTH, null, "old", "1"), "invalid"],
 		["added to none", row("ASSIGN", NEXT, null, "nobodys", "1"), "not_found"],
-
-		// Set to the amount that makes the row's difference.
-		["raised", row("SET", NOW_MONTH, null, "food", "5"), null, "305"],
-		["set, its own", row("SET", NEXT, "food", null, "50"), null, "20"],
-		[
-			"set, a cent more",
-			row("SET", NEXT, "food", null, "50.01"),
-			OVER,
-			"19.99",
-		],
-		[
-			"set last month",
-			row("SET", LAST, null, "food", "1"),
-			"month_closed",
-			"1",
-		],
-		[
-			"set an archived",
-			row("SET", NOW_MONTH, null, "old", "1"),
-			"invalid",
-			"1",
-		],
 	])(
 		"is refused on the phone when the server refuses it: %s",
-		async (_name, kept, code, setTo) => {
+		async (_name, kept, code) => {
 			const { api, ids, assign, onPhone } = budget;
 			const { kind, month, from, to, amount } = kept;
 			const envelope = (from ?? to) as string;
 			const asked =
 				kind === "ASSIGN"
 					? api.budget.previewAssign(assign(month, envelope, amount))
-					: kind === "SET"
-						? api.budget.previewAssign(
-								assign(month, envelope, setTo as string, "set"),
-							)
-						: api.budget.previewMove({
-								id: randomUUID(),
-								month,
-								from: from && (ids[from] as string),
-								to: to && (ids[to] as string),
-								amount,
-								kind: kind as "MOVE",
-							});
+					: api.budget.previewMove({
+							id: randomUUID(),
+							month,
+							from: from && (ids[from] as string),
+							to: to && (ids[to] as string),
+							amount,
+							kind: kind as "MOVE",
+						});
 			expect([await isTaken(asked), await onPhone(kept, rows)]).toEqual([
 				code === null,
 				code,
 			]);
 		},
 	);
-
-	it("a SET that would leave less than nothing is refused, though the server may set it", async () => {
-		const { api, assign, onPhone } = budget;
-		// Fun was given 40.00 and spent 30.00.
-		expect(
-			await isTaken(
-				api.budget.previewAssign(assign(NOW_MONTH, "fun", "0", "set")),
-			),
-		).toBe(true);
-		const lower = (by: string) =>
-			onPhone(row("SET", NOW_MONTH, "fun", null, by), rows);
-		expect([await lower("40"), await lower("10")]).toEqual([OVER, null]);
-	});
 
 	it("an undo takes back what is spent this month, and of a later month only what was given there", async () => {
 		const { api, userId, assign, archive, move, onPhone } = await newBudget();
@@ -593,11 +554,11 @@ describe("a budget movement that is kept", () => {
 
 	/** What becomes of each kind. A new one does not compile until it is sorted here too. */
 	const SORTED: Record<MovementKind, "kept" | "made again" | "make again"> = {
-		...{ ASSIGN: "kept", SET: "kept", COVER: "kept", UNASSIGN: "kept" },
+		...{ ASSIGN: "kept", COVER: "kept", UNASSIGN: "kept" },
 		...{ MOVE: "kept", UNDO: "kept", RULE: "made again" },
 		...{ PLAN_FUND: "make again", PLAN_APPLY: "make again" },
 		...{ FIX_NEGATIVE: "make again", CARRY_OVERSPEND: "make again" },
-		...{ RESET: "make again", ARCHIVE: "make again" },
+		...{ SET: "make again", RESET: "make again", ARCHIVE: "make again" },
 		...{ MIGRATION: "make again", AUTO_FILL: "make again" },
 	};
 	const KINDS = Object.values(MovementKind);
@@ -623,8 +584,13 @@ describe("a budget movement that is kept", () => {
 		// These two always go to an envelope.
 		const to = kind === "MOVE" || kind === "COVER" ? "rest" : null;
 		const revertsId = rows.find((r) => r.row.kind === "ASSIGN")?.id;
-		const ask = (month: number, from: string, batchId: string | null = null) =>
-			refusal(row(kind, month, from, to, "1", { batchId, revertsId }), rows);
+		const ask = (
+			month: number,
+			from: string,
+			batchId: string | null = null,
+			amount = "1",
+		) =>
+			refusal(row(kind, month, from, to, amount, { batchId, revertsId }), rows);
 
 		if (SORTED[kind] === "make again") {
 			// In any month and of any envelope: nobody can tell what else it needs.
@@ -633,14 +599,17 @@ describe("a budget movement that is kept", () => {
 			expect(await undoOf(null)).toEqual(MAKE_AGAIN);
 		} else {
 			const mark = SORTED[kind] === "made again" ? MADE_AGAIN : {};
-			const archived = kind === "UNDO" ? null : "invalid";
+			const [archived, over] =
+				kind === "UNDO" ? [null, null] : ["invalid", OVER];
 			expect([
 				await ask(NOW_MONTH, "food"),
 				await ask(LAST, "food"),
 				await ask(NOW_MONTH, "old"),
 				await ask(NOW_MONTH, "nobodys"),
+				// Food holds 300.00; an undo of this month has no cap.
+				await ask(NOW_MONTH, "food", null, "300.01"),
 			]).toEqual(
-				[null, "month_closed", archived, "not_found"].map(
+				[null, "month_closed", archived, "not_found", over].map(
 					(code) => code && { code, status: 409, ...mark },
 				),
 			);
@@ -761,6 +730,13 @@ describe("a budget movement that is kept", () => {
 			"two edits of one category",
 			"EVERY_DOLLAR",
 			(b) => [newEnvelope(b, "films"), newEnvelope(b, "cinema")],
+		],
+		[
+			// Its row is the difference: 100.00 set to 300.00 twice would make 500.00.
+			"an amount set again by hand",
+			"EVERY_DOLLAR",
+			(b) => [["budget.assign", b.assign(NOW_MONTH, "food", "300", "set")]],
+			(b) => [["budget.assign", b.assign(NOW_MONTH, "food", "300", "set")]],
 		],
 		[
 			"a What if",

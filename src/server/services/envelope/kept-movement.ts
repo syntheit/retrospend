@@ -30,33 +30,34 @@ export type KeptMovement = Leaving & {
  * - `undo`: kept when the row it takes back is there and could be kept, or is a
  *   rule's.
  * - `rule`: an income rule's. The rules run again where it cannot be kept.
- * - `step`: one step of something bigger. The row does not say what else it
- *   needs, so nobody can tell whether it still fits: never kept.
+ * - `never`: the row does not say all of what was done, so nobody can tell
+ *   whether it still fits: one step of something bigger, or an amount that was
+ *   set, of which the row is only the difference to what was there.
  */
-const KEPT: Record<StoredKind, "alone" | "undo" | "rule" | "step"> = {
+const KEPT: Record<StoredKind, "alone" | "undo" | "rule" | "never"> = {
 	ASSIGN: "alone",
-	SET: "alone",
 	COVER: "alone",
 	UNASSIGN: "alone",
-	/** One with a batch is a step of an envelope edit. */
+	/** One with a batch is a step of an envelope edit: never. */
 	MOVE: "alone",
 	UNDO: "undo",
 	RULE: "rule",
-	PLAN_FUND: "step",
-	PLAN_APPLY: "step",
-	FIX_NEGATIVE: "step",
-	RESET: "step",
-	CARRY_OVERSPEND: "step",
-	ARCHIVE: "step",
-	MIGRATION: "step",
-	AUTO_FILL: "step",
+	SET: "never",
+	PLAN_FUND: "never",
+	PLAN_APPLY: "never",
+	FIX_NEGATIVE: "never",
+	RESET: "never",
+	CARRY_OVERSPEND: "never",
+	ARCHIVE: "never",
+	MIGRATION: "never",
+	AUTO_FILL: "never",
 };
 export const isStoredKind = (kind: string): kind is StoredKind =>
 	Object.hasOwn(KEPT, kind);
 
 type Sorted = Pick<KeptMovement, "kind" | "batchId">;
 const sortOf = ({ kind, batchId }: Sorted) =>
-	kind === "MOVE" && batchId ? "step" : KEPT[kind];
+	kind === "MOVE" && batchId ? "never" : KEPT[kind];
 
 /** A movement that is never kept: the person makes the change again. */
 export class NeverKept extends Error {
@@ -79,14 +80,14 @@ export async function checkMove(
 	now: Date,
 ): Promise<void> {
 	const sort = sortOf(row);
-	if (sort === "step") throw new NeverKept();
+	if (sort === "never") throw new NeverKept();
 	const s = await lockedSnapshot(tx, userId, now);
 	if (sort === "undo") {
 		const original = await tx.budgetMovement.findFirst({
 			where: { id: row.revertsId ?? "", bookId: s.loaded.row.id },
 			select: { kind: true, batchId: true },
 		});
-		if (!original || sortOf(original) === "step") throw new NeverKept();
+		if (!original || sortOf(original) === "never") throw new NeverKept();
 	}
 	checkMonth(row.month, s);
 	const envelopes = s.envelopes.map((e) => ({
