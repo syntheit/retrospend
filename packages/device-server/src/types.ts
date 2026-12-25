@@ -14,10 +14,10 @@ export type {
 	UnreadableWhy,
 } from "@retrospend/device-sync/types";
 
-/** The part of the protected store the local router uses. */
+/** The part of the protected store the local router uses, and what a screen has to know of what it reads there. */
 export type PersonalStore = Pick<
 	ProtectedStore,
-	"read" | "write" | "sync" | "notes" | "report" | "onChange"
+	"read" | "write" | "sync" | "isPartial" | "notes" | "report" | "onChange"
 >;
 
 /** One personal route run against a device database. */

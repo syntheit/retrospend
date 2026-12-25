@@ -14,6 +14,10 @@ export const localStore = {
 	of: (scope: string): PersonalStore | null =>
 		held?.scope === scope ? held.store : null,
 
+	/** Whether what is read for this account may be incomplete: no head of its vault could be read to check the rows by. */
+	isPartial: async (scope: string): Promise<boolean> =>
+		(await localStore.of(scope)?.isPartial()) ?? false,
+
 	/** From now on a change in the store, a write here or a pull, makes every read stale. */
 	open(scope: string, store: PersonalStore): void {
 		localStore.close();

@@ -102,6 +102,7 @@ function openStore(owner = scope) {
 			set: async () => undefined,
 			delete: async () => undefined,
 		},
+		isPartial: async () => false,
 		report: async () => undefined,
 		onChange: () => () => undefined,
 	};

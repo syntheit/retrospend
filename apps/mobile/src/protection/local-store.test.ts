@@ -2,7 +2,7 @@ import type { PersonalStore } from "@retrospend/device-server";
 import { isFresh, loadShared } from "@/features/read/readLedger";
 import { localStore } from "./local-store";
 
-function fakeStore() {
+function fakeStore(partial = false) {
 	const listeners = new Set<() => void>();
 	const store: PersonalStore = {
 		read: async () => ({ ok: true, value: null }),
@@ -14,6 +14,7 @@ function fakeStore() {
 			delete: async () => undefined,
 		},
 		report: async () => undefined,
+		isPartial: async () => partial,
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
@@ -55,4 +56,13 @@ it("belongs to one account, and a new one replaces it", () => {
 	expect([localStore.of("a"), localStore.of("b")]).toEqual([a, null]);
 	localStore.open("b", b);
 	expect([localStore.of("a"), localStore.of("b")]).toEqual([null, b]);
+});
+
+it("says of the open account alone that its rows may be incomplete", async () => {
+	expect(await localStore.isPartial("a")).toBe(false);
+	localStore.open("a", fakeStore(true).store);
+	expect(await localStore.isPartial("a")).toBe(true);
+	expect(await localStore.isPartial("b")).toBe(false);
+	localStore.open("a", fakeStore().store);
+	expect(await localStore.isPartial("a")).toBe(false);
 });

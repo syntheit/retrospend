@@ -50,6 +50,7 @@ export function memoryStore(
 		},
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		notes: memoryNotes(),
+		isPartial: async () => false,
 		report: async () => undefined,
 		onChange(listener) {
 			listeners.add(listener);

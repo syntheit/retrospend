@@ -51,6 +51,7 @@ export function sharedWorld() {
 		answersLeft: Number.POSITIVE_INFINITY,
 		/** How many times a stored answer was asked for. */
 		asked: 0,
+		isPartial: async () => false,
 		reported: [] as { action: Action; error: Refusal }[],
 		fate: "answered" as Fate,
 		offline: false,
@@ -153,6 +154,7 @@ export function sharedWorld() {
 	function start(): RetrospendClient {
 		const store: PersonalStore = {
 			notes: memoryNotes(notes),
+			isPartial: async () => false,
 			report: async (action, error) => {
 				world.reported.push({ action, error });
 			},
