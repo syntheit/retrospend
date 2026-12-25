@@ -288,6 +288,7 @@ export function createSync(core: Core) {
 		} else if (doubts.answered) doubts.tries = 0;
 		doubts.answered = null;
 		const isLow = doubts.raise !== null && !naming.isRaised(doubts.raise);
+		core.runner.allowAll();
 		return core.runner.startingOver(() => prepare(isLow));
 	}
 

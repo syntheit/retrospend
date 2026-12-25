@@ -332,6 +332,8 @@ export function createRunner(
 		handle,
 		/** The person asked for it again. */
 		allowAgain: (key: string) => broken.delete(key),
+		/** An upload is made: what broke off for a screen, on fewer rows or while the phone slept, says nothing of that. */
+		allowAll: () => broken.clear(),
 		startingOver,
 		prints,
 		madeBy,
