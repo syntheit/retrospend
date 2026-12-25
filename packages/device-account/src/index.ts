@@ -32,3 +32,9 @@ export {
 	settleOff,
 	turnOff,
 } from "./turn-off";
+export {
+	previewWithout,
+	turnOffWithout,
+	type WithoutParts,
+	type WithoutPreview,
+} from "./turn-off-without";

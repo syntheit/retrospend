@@ -54,9 +54,14 @@ type Refused = Extract<TurnResult, { ok: false }>;
 /** Ends a flow with its result. `detail` is a code or names of tables and routes. */
 export class Stop extends Error {
 	readonly result: Refused;
-	constructor(reason: Refused["reason"], detail?: string) {
+	constructor(reason: Refused["reason"], detail?: string, without = false) {
 		super(reason);
-		this.result = { ok: false, reason, ...(detail && { detail }) };
+		this.result = {
+			ok: false,
+			reason,
+			...(detail && { detail }),
+			...(without && { without }),
+		};
 	}
 }
 

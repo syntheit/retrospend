@@ -1,7 +1,13 @@
 // Turning protection off: every row goes back to the server in one commit
 // (switch.ts has what this shares with turning on).
 import { whileTurningOff } from "@retrospend/device-server";
-import type { Confirmed, Issue, ProtectedStore } from "@retrospend/device-sync";
+import type {
+	Accepted,
+	Confirmed,
+	Issue,
+	ProtectedStore,
+	Receipt,
+} from "@retrospend/device-sync";
 import type { Marker, StagedMark } from "./durable-part";
 import {
 	commit,
@@ -46,21 +52,41 @@ const KEPT_ON_ORDER: readonly Reason[] = [
 	"app_update",
 	"server_incomplete",
 ];
-/** What of the store's issues keeps protection on, if any does. */
-async function keptOnBy(store: ProtectedStore): Promise<Stop | null> {
-	const kinds = (await store.issues()).map(({ kind }) => kind);
+/** Whether nobody can settle an issue on this phone. */
+const isForGood = (issue: Issue): boolean =>
+	"discarding" in issue && issue.discarding === "refused";
+const isNewer = (issue: Issue): boolean =>
+	"why" in issue && issue.why === "newer_app";
+
+/**
+ * What of the store's issues keeps protection on, if any does. When nobody can
+ * settle any of them, and no update of the app can either, going on without
+ * those records is all that is left, and the stop says so (`without`).
+ */
+export async function keptOnBy({
+	store,
+	isAppCurrent,
+}: Pick<OffParts, "store" | "isAppCurrent">): Promise<Stop | null> {
+	const open = (await store.issues()).filter(({ kind }) => KEEPS_ON[kind]);
 	for (const reason of KEPT_ON_ORDER) {
-		const kind = kinds.find((k) => KEEPS_ON[k] === reason);
-		if (kind) return new Stop(reason, kind);
+		const issue = open.find(({ kind }) => KEEPS_ON[kind] === reason);
+		if (!issue) continue;
+		const without =
+			open.every(isForGood) && (!open.some(isNewer) || (await isAppCurrent()));
+		return new Stop(reason, issue.kind, without);
 	}
 	return null;
 }
 
 /** Syncs until the phone is known to hold all there is. The feed lags for a moment after a write. */
-async function everything(parts: SwitchParts, store: ProtectedStore) {
+export async function everything(parts: OffParts) {
+	const { store } = parts;
 	for (let tries = 1; ; tries++) {
 		const { status } = await store.sync();
 		if (status === "ok") return;
+		// Under a head nobody can read it never is; its issue says why.
+		if (status === "syncing" && (await store.isPartial()))
+			if (await keptOnBy(parts)) return;
 		if (status === "locked") throw new Stop("failed", status);
 		// The store does not say why it got no answer. When the limit on requests
 		// is used up this asks once it is free again, and the next sync gets through.
@@ -77,6 +103,8 @@ export interface OffParts extends SwitchParts {
 	/** The account the person started this for (accountScope); its rows leave for no other. */
 	scope: string;
 	staged: StagedMark;
+	/** Whether this app is not older than the server: then a form it does not know is no newer app's work that an update could read. */
+	isAppCurrent(): Promise<boolean>;
 }
 
 /** What only this phone has would be lost with its store. */
@@ -85,13 +113,13 @@ async function requireSent({ unsent }: Pick<OffParts, "unsent">) {
 }
 
 /** That the server says OFF proves nothing: it has to show that it got this phone's rows. */
-async function requireProof(parts: OffParts): Promise<void> {
+async function requireProof(parts: OffParts, how?: Accepted): Promise<void> {
 	const { receipts } = await parts.timed.short((o) =>
 		parts.api.protection.state(undefined, o),
 	);
-	if (!(await parts.store.period.fits(receipts)))
+	if (!(await parts.store.period.fits(receipts, how)))
 		throw new Stop("server_incomplete");
-	await requireSent(parts);
+	if (!how?.without) await requireSent(parts);
 }
 
 /** Over a newer head a commit or a receipt for an older one counts for nothing. Rejects unless the server is known to have it. */
@@ -152,10 +180,22 @@ async function settleEarlier(parts: OffParts): Promise<boolean> {
 		const now = await stateOnServer(parts);
 		if (now === "OFF") await requireProof(parts);
 		// It answered, so what is wrong is this vault: its head can not be raised.
-		throw (now && (await keptOnBy(parts.store))) || new Stop("offline");
+		throw (now && (await keptOnBy(parts))) || new Stop("offline");
 	}
 	await parts.marker.set(null);
 	return false;
+}
+
+/** What goes back to the server, and the receipt that says what it is. */
+export interface Source {
+	/**
+	 * The rows, or a stop when they may not go. Asked once more right before the
+	 * commit. `nothingToRestore`: the account really has none but its settings.
+	 */
+	take(): Promise<Confirmed & { nothingToRestore?: true }>;
+	receipt(head: number): Promise<Receipt | null>;
+	/** What the person said yes to. */
+	how?: Accepted;
 }
 
 export async function turnOff(
@@ -165,38 +205,52 @@ export async function turnOff(
 	},
 ): Promise<TurnResult> {
 	const parts = patient(given);
-	const { api, timed, store } = parts;
+	const { store } = parts;
+	return handBack(parts, {
+		/**
+		 * The vault's rows, when this phone is known to hold them all: pulled up to
+		 * the head, with a checksum that fits, no record it has no good copy of and
+		 * nothing of its own that is not in them. Anything else keeps protection on.
+		 */
+		async take() {
+			const stop = await keptOnBy(parts);
+			if (stop) throw stop;
+			await requireSent(parts);
+			// A record was given up and no phone put it back. The one place that says
+			// so: a way out has its action here.
+			if ((await store.period.owed()).length > 0)
+				throw new Stop("records_lost", undefined, true);
+			const all = await parts.confirmed();
+			const isEmpty = all.rows.every(({ table }) => table === "User");
+			return { ...all, ...(isEmpty && { nothingToRestore: true }) };
+		},
+		receipt: (head) => store.period.receiptFor(head),
+	});
+}
 
-	/**
-	 * The vault's rows, when this phone is known to hold them all: pulled up to
-	 * the head, with a checksum that fits, no record it has no good copy of and
-	 * nothing of its own that is not in them. Anything else keeps protection on.
-	 */
-	async function allRows(): Promise<Confirmed> {
-		const stop = await keptOnBy(store);
-		if (stop) throw stop;
-		await requireSent(parts);
-		// A record was given up and no phone put it back. The one place that says
-		// so: a way out has its action here.
-		if ((await store.period.owed()).length > 0) throw new Stop("records_lost");
-		return parts.confirmed();
-	}
+/** Stages the rows, and commits them with their receipt. */
+export async function handBack(
+	parts: OffParts,
+	{ take, receipt, how }: Source,
+): Promise<TurnResult> {
+	const { api, timed } = parts;
+
 	/** The receipt for the rows that were staged. There is none for a head whose rows were not. */
 	async function receiptFor({ digest, head }: Confirmed) {
-		const now = await allRows();
+		const now = await take();
 		if (now.digest !== digest || now.head.version !== head.version)
 			throw new Stop("changed");
-		const receipt = await store.period.receiptFor(head.version);
-		if (!receipt) throw new Stop("changed");
-		return receipt;
+		const made = await receipt(head.version);
+		if (!made) throw new Stop("changed");
+		return made;
 	}
 
 	async function work(): Promise<boolean> {
 		report(parts, "checking", 0, 1);
 		const authKey = secretOf(parts);
-		await everything(parts, store);
-		const all = await allRows();
-		const { rows, digest, head } = all;
+		await everything(parts);
+		const all = await take();
+		const { rows, digest, head, nothingToRestore } = all;
 		// What a run that was cut short left there would be in the digest.
 		await stagedGone(parts);
 		await parts.staged.set(parts.newKey());
@@ -213,16 +267,15 @@ export async function turnOff(
 					);
 				}
 			});
-			const empty = rows.every(({ table }) => table === "User");
-			const receipt = await receiptFor(all);
+			const made = await receiptFor(all);
 			return await commit(parts, "off", (options) =>
 				api.protection.turnOff(
 					{
 						authKey,
 						head,
 						digest,
-						...(empty && { nothingToRestore: true }),
-						receipt,
+						...(nothingToRestore && { nothingToRestore }),
+						receipt: made,
 					},
 					options,
 				),
@@ -234,7 +287,9 @@ export async function turnOff(
 	}
 	try {
 		secretOf(parts);
-		if (await settleEarlier(parts)) return { ok: true };
+		// Without the lost records its own commit settles that: a vault that can not
+		// be read any more has no other end.
+		if (!how?.without && (await settleEarlier(parts))) return { ok: true };
 	} catch (error) {
 		// Its marker stays.
 		return resultOf(error);
@@ -243,7 +298,7 @@ export async function turnOff(
 		work,
 		async already() {
 			secretOf(parts);
-			await requireProof(parts);
+			await requireProof(parts, how);
 		},
 		undone: () => raiseHead(parts),
 	});

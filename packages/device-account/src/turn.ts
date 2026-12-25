@@ -39,12 +39,16 @@ export type TurnResult =
 				| "sync_issues"
 				/** A record is lost for good, so no turn-off can say that it gave everything back. */
 				| "records_lost"
+				/** Of an account that lost records, no row but its settings can be read. */
+				| "nothing_left"
 				/** The server cannot store a row as it is, so trying again changes nothing. */
 				| "rows_invalid"
 				/** The account was turned on and off as many times as it can be. */
 				| "too_many_switches"
 				| "failed";
 			detail?: string;
+			/** What stopped a turn-off can't be settled any more: all that is left is turning it off without those records. */
+			without?: true;
 			/** With `rows_invalid`: the person's own rows it is about, as the server named them. */
 			rows?: { table: string; id: string }[];
 	  };

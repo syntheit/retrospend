@@ -46,6 +46,7 @@ function world(refuse: (call: number) => number = () => 0) {
 		unsent: 0,
 		raise: async () => true,
 		authKey: "k" as string | null,
+		isAppCurrent: true,
 		/** How a sync ends, and what the store lists after it. */
 		sync: "ok" as string,
 		issues: [] as { id: string; kind: string }[],
@@ -127,6 +128,7 @@ function world(refuse: (call: number) => number = () => 0) {
 				mayBeStaged = next;
 			},
 		},
+		isAppCurrent: async () => phone.isAppCurrent,
 		newKey: () => `key${++made}`,
 		onProgress: (p: Progress) => void progress.push(p),
 		signal: new AbortController().signal,
@@ -388,7 +390,7 @@ describe("the tag says that this phone gave back every row of that head", () => 
 	it("no row leaves the phone after a record was given up that nobody put back", async () => {
 		const w = world();
 		w.phone.owed = ["r1"];
-		await refused(w, { reason: "records_lost" });
+		await refused(w, { reason: "records_lost", without: true });
 		expect(w.progress.some((p) => p.step === "reading")).toBe(false);
 	});
 

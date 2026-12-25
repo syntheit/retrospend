@@ -101,6 +101,7 @@ async function turnItOff(w: World, a: Phone) {
 			store: a.store,
 			scope: w.userId,
 			staged: stagedMarkOf(a.actions),
+			isAppCurrent: async () => true,
 			confirmed: () => confirmedIn(a.host, a.cache),
 		}),
 	).toEqual({ ok: true });
