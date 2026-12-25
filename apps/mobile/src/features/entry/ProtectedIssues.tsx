@@ -151,10 +151,11 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 		);
 		setBusy(false);
 		announceEntryChange();
+		// Settled already, by the tap before this one or elsewhere: the row goes.
+		if (result.ok || result.detail === "not_listed") return;
 		// A change that was refused is sent again, and the code is then the
 		// server's: only the others are answered by the store itself.
-		if (result.ok) return;
-		const isStores = kind !== "refused" || result.detail === "not_listed";
+		const isStores = kind !== "refused";
 		const refusal = isStores ? refusalOf(result.detail) : null;
 		toast.show({ message: refusal ? t(refusal) : ts("sync.retryFailed") });
 	}
@@ -170,9 +171,13 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 				? { ok: false, reason: "failed", detail: done }
 				: { ok: true };
 		});
-	/** Title only, as the system asks: what it means is on the screen. */
+	/**
+	 * Title only, as the system asks: what it means is on the screen. A record
+	 * that cannot be read may be the leg of a deleted expense, and then a
+	 * balance keeps the old figure, so that is said of every record.
+	 */
 	const askToGiveUp = () =>
-		showAlert(t("giveUp"), undefined, [
+		showAlert(t("giveUp"), isSetAside ? undefined : t("giveUpBalance"), [
 			{ text: tc("cancel"), style: "cancel" },
 			{ text: put, style: "destructive", onPress: discard },
 		]);

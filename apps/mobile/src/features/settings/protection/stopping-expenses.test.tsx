@@ -198,6 +198,13 @@ it("a tap opens that expense, a fixed one leaves the list, and with none left it
 	expect(turnOn).toHaveBeenCalledTimes(2);
 });
 
+it("a part of a spread expense named alone opens its parent", async () => {
+	const tree = await run(stoppedBy(row("a p")));
+	await press(tree, "Interest a, Oct 5, USD\u00a012.34, ARS\u00a018,510");
+	expect(get).toHaveBeenCalledWith({ id: "a" });
+	expect(mockComposer.mock.calls.at(-1)?.[0]).toMatchObject({ editId: "p" });
+});
+
 it("Undo brings the expense back to the list", async () => {
 	const tree = await run(stoppedBy(row("a")));
 	await press(tree, "Interest a, Oct 5, USD\u00a012.34, ARS\u00a018,510");

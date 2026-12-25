@@ -35,7 +35,7 @@ export function StoppingExpenses({
 			))}
 			{expenses.length > 0 ? (
 				<ListGroup>
-					{expenses.map(({ id, title, date, amount, home }) => (
+					{expenses.map(({ id, open, title, date, amount, home }) => (
 						<ListRow
 							accessibilityLabel={[
 								title,
@@ -49,7 +49,7 @@ export function StoppingExpenses({
 							end={<MoneyAmount home={home} value={amount} />}
 							key={id}
 							lead={<CategoryTile category={null} />}
-							onPress={() => onOpen(id)}
+							onPress={() => onOpen(open)}
 							sub={day(date)}
 							title={title}
 						/>
