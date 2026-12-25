@@ -26,7 +26,7 @@
 		},
 		"newPassword": {
 			"title": "Set a new password",
-			"body": "This password unlocks your data. We cannot reset it.",
+			"body": "This password unlocks your data, and we cannot reset it. Use one you have never used here.",
 			"continue": "Continue"
 		},
 		"methods": {
@@ -120,6 +120,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Wrong password",
+		"samePassword": "That's your current password. Set one you have never used here.",
 		"notMoved": "Sign in once on the web, then try again.",
 		"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
 		"answerRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",

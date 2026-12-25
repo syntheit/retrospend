@@ -26,7 +26,7 @@
 		},
 		"newPassword": {
 			"title": "Defina uma nova senha",
-			"body": "Esta senha abre seus dados. Não conseguimos redefini-la.",
+			"body": "Esta senha abre seus dados e não conseguimos redefini-la. Use uma que você nunca usou aqui.",
 			"continue": "Continuar"
 		},
 		"methods": {
@@ -120,6 +120,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Senha incorreta",
+		"samePassword": "Essa é sua senha atual. Escolha uma que você nunca usou aqui.",
 		"notMoved": "Entre uma vez na web e tente de novo.",
 		"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
 		"answerRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",

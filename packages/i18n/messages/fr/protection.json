@@ -26,7 +26,7 @@
 		},
 		"newPassword": {
 			"title": "Choisis un nouveau mot de passe",
-			"body": "Ce mot de passe ouvre tes données. Nous ne pouvons pas le réinitialiser.",
+			"body": "Ce mot de passe ouvre tes données et nous ne pouvons pas le réinitialiser. Utilises-en un que tu n'as jamais utilisé ici.",
 			"continue": "Continuer"
 		},
 		"methods": {
@@ -120,6 +120,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Mot de passe incorrect",
+		"samePassword": "C'est ton mot de passe actuel. Choisis-en un que tu n'as jamais utilisé ici.",
 		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
 		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
 		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",

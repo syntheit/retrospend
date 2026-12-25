@@ -73,6 +73,11 @@ An attacker who controls the app, the database and the master key, or a maliciou
 
   It cannot move a record to another id, entity, version, user or collection, or present a genuine wrap as another role or id, without the tag check failing (sections 5.5 and 6).
 
+  A password the server has seen (`samePassword`, `packages/crypto/src/client/enable-flow.ts`):
+  - An account from before the move to derived secrets sent its typed password to the server, and old backups hold a scrypt hash of it, cheaper to guess than Argon2id. A key set made with that password would open for whoever has either.
+  - So turning on refuses a new password that equals the current one: the phone derives the current password with the new salt and compares. Nothing is sent then. The password step also says to use one never used here.
+  - What no code can refuse is an older password: the phone does not have it and the server must not be asked. That holds for turning on, for a later password change back to a password from before protection, and for the new password after a recovery. The account key stays the same through all of them, so such a password opens the wrap that was made with it.
+
   Changing the password of a keyed account (K2):
   - `POST /me/protection/password/begin` releases the `ak-password` wrap only to a caller that proved the current auth key. A wrong key is a counted try (5 per session and 20 per account in 15 minutes, shared with every password check), so a stolen session cookie gets no wrap to guess against offline, only online guesses at that rate.
   - `POST /me/protection/keys/open` is the read an unlock and the enable read-back share. It releases the `ak-password`, `private-key` and `collection-key` wraps under the same proof and the same tries, and never the `ak-recovery` wrap or a public-key wrap: of the recovery wrap it shows only `recoveryWrapDigest` (BLAKE2b-256), so a stolen session that guessed the password still gets no offline target for the recovery key. One function, `releaseWraps` (`src/server/services/protection-keys/release.ts`), decides which roles leave under which proof and is the only reader of wrap bytes. The digest shows a device that the server stores the recovery wrap it sent; a server that holds the wrap can compute it, so it is no proof against a hostile server.

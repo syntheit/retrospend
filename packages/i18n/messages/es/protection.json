@@ -26,7 +26,7 @@
 		},
 		"newPassword": {
 			"title": "Elige una contraseña nueva",
-			"body": "Esta contraseña abre tus datos. No podemos restablecerla.",
+			"body": "Esta contraseña abre tus datos y no podemos restablecerla. Usa una que nunca hayas usado aquí.",
 			"continue": "Continuar"
 		},
 		"methods": {
@@ -120,6 +120,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Contraseña incorrecta",
+		"samePassword": "Esa es tu contraseña actual. Elige una que nunca hayas usado aquí.",
 		"notMoved": "Inicia sesión una vez en la web e inténtalo de nuevo.",
 		"serverTooOld": "Este servidor es demasiado antiguo para esta app. Pide a la persona que lo administra que lo actualice.",
 		"answerRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contacta a la persona que administra este servidor.",

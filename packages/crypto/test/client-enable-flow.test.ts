@@ -310,6 +310,39 @@ describe("save", () => {
 	});
 });
 
+describe("the account's current password as the new one", () => {
+	it("is refused before anything is sent: the server may know it as typed", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys(INPUT.password);
+		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
+		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
+		expect(s.ports.enable).not.toHaveBeenCalled();
+		expect(s.ports.open).not.toHaveBeenCalled();
+		expect(s.ports.records.keys.set).not.toHaveBeenCalled();
+		// The way on: new keys, for a password that is a new one.
+		const other = await s.callbacks.makeKeys("new password 1A");
+		await s.callbacks.save(other, INPUT);
+		expect(s.sent).toHaveLength(1);
+	});
+
+	it("is the same password however its letters are composed", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys("pass\u00e9 parfait 12");
+		await failsWith(
+			s.callbacks.save(draft, {
+				password: "passe\u0301 parfait 12",
+				code: null,
+			}),
+			"samePassword",
+		);
+		expect(s.ports.enable).not.toHaveBeenCalled();
+	});
+
+	it("does not end the flow", () => {
+		expect(isFinalFailure("samePassword")).toBe(false);
+	});
+});
+
 describe("read-back", () => {
 	const wrapItem = (a: Answer, role: string) =>
 		(a.wraps as Answer[]).find((x) => x.role === role) as Answer;

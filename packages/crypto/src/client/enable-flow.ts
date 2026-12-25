@@ -16,6 +16,11 @@
 //
 // The current password goes as the sign-in secret, never as typed. An account
 // that still signs in with typed text ends as `notMoved` before anything is sent.
+//
+// The new password must not be the current one (`samePassword`). The server may
+// know that as typed, from before the account moved or from an old backup, and
+// could then open every key made here. This is the one place that checks it, and
+// it can only know the current one (threat-model.md 4.2).
 import { type EnableBody, type PreparedEnable, prepareEnable } from "./enable";
 import { EnableFailure, enableFailureFor } from "./enable-failure";
 import type { KeyDraft } from "./enable-lifecycle";
@@ -29,7 +34,7 @@ import {
 } from "./flow";
 import type { AdoptKeys } from "./open-keys";
 import { recordCall, recordedKeySet } from "./records";
-import { signInSecretFor } from "./secret";
+import { deriveSignInSecret, signInSecretFor } from "./secret";
 
 /** The enable route's body: the prepared body plus the person's proof (`currentPassword` is the current sign-in secret). */
 export type EnableRequest = EnableBody & {
@@ -163,6 +168,12 @@ export function createEnableCallbacks(
 		}
 	}
 
+	/** Whether this is the password the draft's keys were made for. Only its own salt says so: the account's gives another secret. */
+	async function isPasswordOf({ prepared }: Held, password: string) {
+		const { kdf, authKey } = prepared.body;
+		return (await deriveSignInSecret(ports, password, kdf)) === authKey;
+	}
+
 	/**
 	 * The one send of a draft. A device that knows the account by its keys, or
 	 * whose record cannot be read, refuses first: a second key set would replace
@@ -182,6 +193,8 @@ export function createEnableCallbacks(
 		if (keyed !== null) throw new KeyFlowError("downgrade");
 		const proof = await signInSecretFor(ports, input.password);
 		if (proof.form === "old") throw new KeyFlowError("notMoved");
+		if (await isPasswordOf(held, input.password))
+			throw new KeyFlowError("samePassword");
 		// The sheet may have closed meanwhile: a wiped draft sends nothing.
 		if (held.wiped) throw new KeyFlowError("failed");
 		const earlier = held.sends++;

@@ -26,7 +26,7 @@
 		},
 		"newPassword": {
 			"title": "Neues Passwort festlegen",
-			"body": "Dieses Passwort öffnet deine Daten. Wir können es nicht zurücksetzen.",
+			"body": "Dieses Passwort öffnet deine Daten, und wir können es nicht zurücksetzen. Nimm eines, das du hier noch nie benutzt hast.",
 			"continue": "Weiter"
 		},
 		"methods": {
@@ -120,6 +120,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Falsches Passwort",
+		"samePassword": "Das ist dein aktuelles Passwort. Wähle eines, das du hier noch nie benutzt hast.",
 		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
 		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
 		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",

@@ -8,6 +8,8 @@ import type { KeyFlowCode } from "./flow";
 /** What the caller's callbacks reject with, and the line each one gets (errors.* in protection.json). */
 export const FAILURE_CODES = [
 	"wrongPassword",
+	/** The new password is the current one: the keys need another. Nothing was sent. */
+	"samePassword",
 	"wrongCode",
 	/** The account still signs in with typed text: it signs in once on the web first. Nothing was sent. */
 	"notMoved",
@@ -60,6 +62,7 @@ export function isFinalFailure(code: FailureCode | null): boolean {
  */
 const FAILURE_FOR_FLOW: Record<KeyFlowCode, FailureCode> = {
 	wrongPassword: "wrongPassword",
+	samePassword: "samePassword",
 	wrongCode: "wrongCode",
 	rateLimited: "tooMany",
 	notOffered: "notOffered",
