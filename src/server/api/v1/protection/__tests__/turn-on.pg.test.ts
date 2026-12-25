@@ -70,6 +70,8 @@ import {
 	openVault,
 	type Phone,
 	protect,
+	stage,
+	turnOff,
 	turnOn,
 	upload,
 } from "./switch-phone";
@@ -1113,6 +1115,91 @@ describe("P38: a write in flight", () => {
 			await gate.end();
 		}
 	}, 30_000);
+});
+
+describe("a row that names two rows which go in one delete", () => {
+	/** From the inventory and the catalog: the columns a delete of one table empties, where a row has two of them. */
+	async function emptiedTogether() {
+		const found = await adminDb.$queryRaw<{ table: string; column: string }[]>`
+			SELECT f.relname::text AS "table", a.attname::text AS "column"
+			FROM pg_constraint c JOIN pg_class f ON f.oid = c.conrelid
+			JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+			WHERE c.contype = 'f' AND c.confdeltype = 'n' AND c.connamespace = 'public'::regnamespace`;
+		const emptied = new Set(found.map((r) => `${r.table}.${r.column}`));
+		return SEALED_MODELS.flatMap((model) => {
+			const { table: name, refs }: SealedTable = SEALED_TABLES[model];
+			const columns = Object.keys(refs).filter((c) =>
+				emptied.has(`${name}.${c}`),
+			);
+			return [...new Set(Object.values(refs))]
+				.map((target) => columns.filter((c) => refs[c] === target))
+				.filter((together) => together.length > 1)
+				.map((together) => `${model} ${together.join(" ")}`);
+		});
+	}
+
+	it("turns on, and turning off brings every link back", async () => {
+		const { userId, phone } = await small();
+		const account = (name: string, type: "LIABILITY_LOAN" | "CASH") =>
+			fixtureDb.assetAccount.create({
+				data: { userId, name, type, currency: "ARS", balance: 1 },
+				select: { id: true },
+			});
+		const loan = await account("Loan", "LIABILITY_LOAN");
+		const cash = await account("Cash", "CASH");
+		const book = await adminDb.budgetBook.create({
+			data: {
+				currency: "ARS",
+				startDate: new Date("2026-01-01T00:00:00Z"),
+				startMonth: 202601,
+				createdById: userId,
+				members: { create: { userId } },
+			},
+			select: { id: true },
+		});
+		await fixtureDb.envelope.create({
+			data: {
+				bookId: book.id,
+				name: "Pay it off",
+				sortOrder: 1,
+				targetLiabilityId: loan.id,
+				wealthAccountId: cash.id,
+			},
+		});
+		await adminDb.transfer.create({
+			data: {
+				userId,
+				fromAccountId: cash.id,
+				toAccountId: loan.id,
+				fromAmount: 1,
+				fromCurrency: "ARS",
+				toAmount: 1,
+				toCurrency: "ARS",
+				kind: "DEBT_PAYMENT",
+				date: new Date("2026-12-01T12:00:00Z"),
+			},
+		});
+		expect(await emptiedTogether()).toEqual([
+			"Transfer fromAccountId toAccountId",
+			"Envelope targetLiabilityId wealthAccountId",
+		]);
+
+		const rows = await protect(phone);
+		expect(await stateOf(userId)).toBe("ON");
+		await stage(phone, rows);
+		await expectBody(await turnOff(phone, rows), contract.protection.turnOff);
+		const back = await exportAll(phone);
+		const row = (table: string) => back.find((r) => r.table === table)?.row;
+		expect(row("Envelope")).toMatchObject({
+			targetLiabilityId: loan.id,
+			wealthAccountId: cash.id,
+		});
+		expect(row("Transfer")).toMatchObject({
+			fromAccountId: cash.id,
+			toAccountId: loan.id,
+		});
+		expect(await digest(back)).toBe(await digest(rows));
+	});
 });
 
 describe("a budget with someone else in it", () => {
