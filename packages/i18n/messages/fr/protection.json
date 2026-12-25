@@ -160,7 +160,8 @@
 		"key": "Sans ton mot de passe, la clé de récupération est le seul moyen de revenir.",
 		"confirm": "Activer",
 		"running": "Protection de tes données",
-		"done": "La protection avancée est activée"
+		"done": "La protection avancée est activée",
+		"named": "L'entrée d'une autre personne utilise l'une de tes catégories, l'un de tes comptes ou l'une de tes enveloppes."
 	},
 	"turnOff": {
 		"title": "Désactiver la protection avancée",
