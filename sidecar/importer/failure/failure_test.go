@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestNameNeverQuotesWhatTheErrorQuotes(t *testing.T) {
+func TestCodeNeverQuotesWhatTheErrorQuotes(t *testing.T) {
 	var into struct {
 		Count int `json:"count"`
 	}
@@ -15,14 +15,14 @@ func TestNameNeverQuotesWhatTheErrorQuotes(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "918273.45") {
 		t.Fatalf("the decoder no longer quotes the value, pick another error: %v", err)
 	}
-	if got := Name(fmt.Errorf("decode failed: %w", err)); got != "*json.UnmarshalTypeError" {
-		t.Errorf("Name = %q, want the type of the root error", got)
+	if got := Code(fmt.Errorf("decode failed: %w", err)); got != "*json.UnmarshalTypeError" {
+		t.Errorf("Code = %q, want the type of the root error", got)
 	}
 }
 
-func TestNameKeepsTheStatusOfAService(t *testing.T) {
-	err := fmt.Errorf("enrichment: %w", &Status{Service: "openrouter", Code: 401})
-	if got := Name(err); got != "openrouter status 401" {
-		t.Errorf("Name = %q", got)
+func TestCodeKeepsTheStatusOfAService(t *testing.T) {
+	err := fmt.Errorf("enrichment: %w", &Status{Service: "openrouter", Status: 401})
+	if got := Code(err); got != "openrouter status 401" {
+		t.Errorf("Code = %q", got)
 	}
 }

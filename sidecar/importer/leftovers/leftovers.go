@@ -67,7 +67,7 @@ func erase(path string) error {
 		return err
 	}
 	if err := os.Remove(path); err != nil {
-		log.Printf("Warning: an old import cache was emptied and could not be removed (%s)", failure.Name(err))
+		log.Printf("Warning: an old import cache was emptied and could not be removed (%s)", failure.Code(err))
 		return nil
 	}
 	log.Println("Deleted an import cache of an older version")

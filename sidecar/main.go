@@ -291,7 +291,7 @@ func main() {
 		// Create a temp file
 		tempFile, err := os.CreateTemp("", "import-*"+ext)
 		if err != nil {
-			log.Printf("[HTTP] Failed to create a temp file (%s)", failure.Name(err))
+			log.Printf("[HTTP] Failed to create a temp file (%s)", failure.Code(err))
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -460,7 +460,7 @@ func importedExt(fileName string) (ext string, ok bool) {
 // processingFailed answers with the whole error, which may quote the person's
 // own file, and logs only its name.
 func processingFailed(w io.Writer, err error, metadata *models.ImportMetadata) {
-	log.Printf("[HTTP] Processing failed (%s)", failure.Name(err))
+	log.Printf("[HTTP] Processing failed (%s)", failure.Code(err))
 	json.NewEncoder(w).Encode(StreamMessage{
 		Type:     "error",
 		Message:  fmt.Sprintf("Processing failed: %v", err),
@@ -531,7 +531,7 @@ func handleCSV(file *os.File, provider llm.Provider, model string, batchSize int
 	})
 	totalTokens += enrichTokens
 	if err != nil {
-		log.Printf("WARNING: enrichment error, using raw data (%s)", failure.Name(err))
+		log.Printf("WARNING: enrichment error, using raw data (%s)", failure.Code(err))
 		metadata.Warnings = append(metadata.Warnings, fmt.Sprintf("Enrichment failed: %v", err))
 
 		validatedTx := processor.ValidateTransactions(parsedTransactions, metadata)
@@ -604,7 +604,7 @@ func handlePDF(filePath string, provider llm.Provider, model string, batchSize i
 	})
 	totalTokens += enrichTokens
 	if err != nil {
-		log.Printf("WARNING: enrichment error, using raw data (%s)", failure.Name(err))
+		log.Printf("WARNING: enrichment error, using raw data (%s)", failure.Code(err))
 		metadata.Warnings = append(metadata.Warnings, fmt.Sprintf("Enrichment failed: %v", err))
 
 		validatedTx := processor.ValidateTransactions(parsedTx, metadata)

@@ -180,7 +180,7 @@ func ParsePDFTransactions(provider llm.Provider, model string, rawText string, m
 			if err != nil {
 				atomic.AddInt32(&atomicFailedChunks, 1)
 				warningMsg := fmt.Sprintf("Failed to parse pages %d-%d: %v", j.startPage+1, j.endPage, err)
-				log.Printf("WARNING: failed to parse pages %d-%d (%s)", j.startPage+1, j.endPage, failure.Name(err))
+				log.Printf("WARNING: failed to parse pages %d-%d (%s)", j.startPage+1, j.endPage, failure.Code(err))
 				results[j.index] = pdfChunkResult{warning: warningMsg}
 			} else {
 				results[j.index] = pdfChunkResult{transactions: transactions, tokens: tokens}

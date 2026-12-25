@@ -156,7 +156,7 @@ func (p *OpenRouterProvider) generateOnce(req GenerateRequest) (GenerateResponse
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return GenerateResponse{}, &failure.Status{Service: "openrouter", Code: resp.StatusCode}
+		return GenerateResponse{}, &failure.Status{Service: "openrouter", Status: resp.StatusCode}
 	}
 
 	var chatResp chatResponse

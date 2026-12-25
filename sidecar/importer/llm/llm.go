@@ -80,7 +80,7 @@ func callOllamaOnce(endpoint string, request OllamaRequest) (string, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return "", &failure.Status{Service: "ollama", Code: resp.StatusCode}
+		return "", &failure.Status{Service: "ollama", Status: resp.StatusCode}
 	}
 
 	var ollamaResp OllamaResponse

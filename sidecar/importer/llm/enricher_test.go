@@ -87,7 +87,7 @@ func TestAFailedBatchIsLoggedByNameOnly(t *testing.T) {
 	if quoting == nil || !strings.Contains(quoting.Error(), "918273.45") {
 		t.Fatalf("the error no longer quotes the value: %v", quoting)
 	}
-	for _, err := range []error{quoting, &failure.Status{Service: "openrouter", Code: 401}} {
+	for _, err := range []error{quoting, &failure.Status{Service: "openrouter", Status: 401}} {
 		if _, failed := enrich(t, &answering{err: err}, "CAFE MARTINEZ"); failed == nil {
 			t.Fatal("an import whose every batch failed went through")
 		}

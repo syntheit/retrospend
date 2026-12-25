@@ -172,7 +172,7 @@ func EnrichTransactions(provider Provider, model string, transactions []models.N
 			resp, err := provider.Generate(genReq)
 			if err != nil {
 				errMsg := fmt.Sprintf("Enrichment failed for batch %d-%d: %v", j.startIdx, j.endIdx-1, err)
-				log.Printf("WARNING: enrichment failed for batch %d-%d (%s)", j.startIdx, j.endIdx-1, failure.Name(err))
+				log.Printf("WARNING: enrichment failed for batch %d-%d (%s)", j.startIdx, j.endIdx-1, failure.Code(err))
 
 				progressMu.Lock()
 				failedBatches++
