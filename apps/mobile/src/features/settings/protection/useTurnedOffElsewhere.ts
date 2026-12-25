@@ -1,12 +1,8 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { useLifecycle } from "@/protection/lifecycle-context";
+import { useLifecycle, type WayOut } from "@/protection/lifecycle-context";
 
-/**
- * The changes never sent while the server says OFF and this phone still holds
- * the account as protected (0 or more), and null when that is not so. Null too
- * until the wiring can also send them: then nothing shows.
- */
-export function useTurnedOffElsewhere(): number | null {
+/** One fact of it at a time, so that a store that answers a new object each time changes nothing. */
+function useElsewhere<K extends "unsent" | "way">(key: K) {
 	const lifecycle = useLifecycle();
 	const wired = lifecycle?.sendOn ? lifecycle : null;
 	const subscribe = useCallback(
@@ -15,6 +11,17 @@ export function useTurnedOffElsewhere(): number | null {
 	);
 	return useSyncExternalStore(
 		subscribe,
-		() => wired?.turnedOffElsewhere?.()?.unsent ?? null,
+		() => wired?.turnedOffElsewhere?.()?.[key] ?? null,
 	);
 }
+
+/**
+ * The changes never sent while the server says OFF and this phone still holds
+ * the account as protected (0 or more), and null when that is not so. Null too
+ * until the wiring can also send them: then nothing shows.
+ */
+export const useTurnedOffElsewhere = (): number | null =>
+	useElsewhere("unsent");
+
+/** What the person can do about it here; null as above. */
+export const useWayOut = (): WayOut | null => useElsewhere("way");

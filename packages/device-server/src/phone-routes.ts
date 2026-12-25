@@ -16,7 +16,7 @@ import {
 } from "~/server/services/category/own";
 import { findPersonalBook } from "~/server/services/envelope/inputs";
 import { exportAccountZip } from "~/server/services/export/account-zip";
-import { type Category, Prisma } from "~prisma";
+import type { Category, Prisma } from "~prisma";
 import type { LinksInput, OwnCategory, OwnLinks, SetLinks } from "./links";
 
 type Tx = Prisma.TransactionClient;
@@ -131,6 +131,7 @@ async function links(
 	};
 }
 
+const RECORDS_FILE = "records.json";
 /** Two tables of the server's export that stay in plain sight there, and no phone holds: its copy has no file for them. */
 const NOT_HERE = { findMany: async () => [] };
 const ON_SERVER: Readonly<Record<string, unknown>> = {
@@ -138,14 +139,23 @@ const ON_SERVER: Readonly<Record<string, unknown>> = {
 	notificationPreference: NOT_HERE,
 };
 
-/** Everything the phone holds of the account as a zip of CSV files, made by the server's own export. It writes nothing. */
-async function exportZip({ db, principal, timeZone }: V1User) {
+/**
+ * Everything the phone holds of the account as a zip of CSV files, made by the
+ * server's own export. It writes nothing. `records`: the rows as the phone keeps
+ * them, for an account that lost some, whose files may leave out what belonged
+ * to a lost one.
+ */
+async function exportZip(
+	{ db, principal, timeZone }: V1User,
+	input?: { records?: string },
+) {
 	const { bytes, filename } = await exportAccountZip(
 		new Proxy(db, {
 			get: (rows, key) => ON_SERVER[key as string] ?? Reflect.get(rows, key),
 		}),
 		principal.userId,
 		timeZone,
+		input?.records === undefined ? {} : { [RECORDS_FILE]: input.records },
 	);
 	return { filename, base64: bytes.toString("base64") };
 }

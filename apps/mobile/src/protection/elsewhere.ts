@@ -8,13 +8,21 @@ import {
 	heavy,
 	scopeOf,
 } from "./account-session";
+import { offerToEnd } from "./endProtection";
+import type { WayOut } from "./lifecycle-context";
 import { protectionState } from "./state";
 
-export function createElsewhere({
-	holder,
-	tell,
-}: Pick<AccountSession, "holder" | "tell">) {
-	let waiting: { scope: string; unsent: number } | null = null;
+/** The feed has the vault of another period, which this phone does not follow by itself. */
+export const isShutOut = ({ current }: Pick<AccountSession, "current">) =>
+	current()?.open.drive.status().sync === "locked";
+
+export function createElsewhere(
+	session: Pick<AccountSession, "holder" | "tell" | "current">,
+) {
+	const { holder, tell } = session;
+	let waiting: { scope: string; unsent: number; way: WayOut } | null = null;
+	/** What the receipts came to, for as long as the server says the same of the account. */
+	let read: { of: string; way: WayOut | null } | null = null;
 	/** Refused changes of an account that is ordinary again. */
 	let refused: { scope: string; issues: number } | null = null;
 
@@ -26,18 +34,47 @@ export function createElsewhere({
 		return keys.flat().length;
 	};
 
+	/** What the receipts leave this phone to do; null when nothing ended. */
+	async function wayOut(
+		account: Account,
+		scope: string,
+		isOff: boolean,
+	): Promise<WayOut | null> {
+		const of = `${scope} ${isOff}`;
+		if (read?.of === of) return read.way;
+		const open = session.current()?.open;
+		if (!open) throw new Error("No store is open");
+		const end = await heavy().readEnd(account, open);
+		let way: WayOut | null = null;
+		if (!isOff) way = end === "incomplete" ? "again" : null;
+		else if (end === "incomplete") way = "accept";
+		else if (end === "whole" || (await offerToEnd(account))) way = "confirm";
+		else way = "leave";
+		read = { of, way };
+		return way;
+	}
+
 	/** Counts again; tells when it changed. */
 	async function count(): Promise<void> {
 		const account = holder();
 		const scope = account ? scopeOf(account) : "";
 		const before = JSON.stringify([waiting, refused]);
 		const isOff = account !== undefined && protectionState.saidOff(scope);
-		const unsent = isOff ? await unsentOf(account) : 0;
+		const isOut = account !== undefined && !isOff && isShutOut(session);
+		if (!isOff && !isOut) read = null;
+		const way =
+			account && (isOff || isOut)
+				? await wayOut(account, scope, isOff).catch(() =>
+						// Not told: the run asks for the proof itself.
+						isOff ? ("confirm" as const) : null,
+					)
+				: null;
+		const unsent = account && way ? await unsentOf(account) : 0;
 		const issues =
 			account && protectionState.peek(scope) === "unprotected"
 				? await refusedOf(account, scope)
 				: 0;
-		waiting = isOff ? { scope, unsent } : null;
+		waiting = way ? { scope, unsent, way } : null;
 		refused = issues > 0 ? { scope, issues } : null;
 		if (JSON.stringify([waiting, refused]) !== before) tell();
 	}
@@ -53,7 +90,9 @@ export function createElsewhere({
 				console.warn("Unsent changes were not counted", error?.name),
 			),
 		turnedOff: () =>
-			waiting && isMine(waiting) ? { unsent: waiting.unsent } : null,
+			waiting && isMine(waiting)
+				? { unsent: waiting.unsent, way: waiting.way }
+				: null,
 		refusals: () => (refused && isMine(refused) ? refused.issues : 0),
 		/** The refused changes; the account's ordinary client sends them. */
 		async list() {

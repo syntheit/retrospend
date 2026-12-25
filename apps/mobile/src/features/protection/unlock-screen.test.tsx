@@ -184,7 +184,7 @@ describe("UnlockScreen", () => {
 				userId: "me1",
 				api: world.api,
 			};
-			expect(mockEnd.mock.calls).toEqual([[account]]);
+			expect(mockEnd.mock.calls).toEqual([[account, null]]);
 			// The key set this phone knew the account by ends with it.
 			expect(mockForget.mock.calls).toEqual([[account]]);
 		});

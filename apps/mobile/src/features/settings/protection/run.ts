@@ -8,11 +8,21 @@ import type {
 	Progress,
 	ProtectionLifecycle,
 	TurnResult,
+	WayOut,
 } from "@/protection/lifecycle-context";
 import type { Protection } from "@/protection/state";
 
-/** `send`: turned off elsewhere, so this phone sends what it had not. */
-export type Direction = "on" | "off" | "send";
+/**
+ * `send`: turned off elsewhere, so this phone sends what it had not. `without`:
+ * off, for an account that lost records, without those.
+ */
+export type Direction = "on" | "off" | "send" | "without";
+
+/** What the person was shown when they confirmed: the preview's digest of a `without`, the way out of a `send`. */
+export interface Seen {
+	digest?: string;
+	way?: WayOut | null;
+}
 
 /** Where the question shows: over the tabs, where it opens by itself, or on the protection page. */
 export type ChoiceHost = "app" | "page";
@@ -34,7 +44,13 @@ export type Run =
 			/** A `send` that started with no change waiting. */
 			empty?: true;
 	  }
-	| { phase: "done"; direction: Direction; ok: true }
+	| {
+			phase: "done";
+			direction: Direction;
+			ok: true;
+			/** A `send` that went on in a new vault: protection is on. */
+			again?: true;
+	  }
 	| {
 			phase: "done";
 			direction: Direction;
@@ -42,6 +58,8 @@ export type Run =
 			reason: Reason;
 			/** The person asked to stop. */
 			stopped: boolean;
+			/** What stopped it can't be settled any more: it can go on without those records. */
+			without?: true;
 			/** With `rows_invalid`: the person's own rows that stopped it, as many as the server names at once. */
 			rows?: { table: string; id: string }[];
 			/** The run before this one was stopped by rows too: these are what was left. */
@@ -96,7 +114,32 @@ export function createRunStore() {
 		for (const tell of [...listeners]) tell();
 	}
 
-	async function begin(direction: Direction, deps: RunDeps, empty?: true) {
+	/** The flow of a direction. */
+	function start(
+		{ lifecycle }: RunDeps,
+		direction: Direction,
+		{ digest = "", way }: Seen,
+		onProgress: (progress: Progress) => void,
+		signal: AbortSignal,
+	): Promise<TurnResult> | undefined {
+		if (direction === "on") return lifecycle.turnOn(onProgress, signal);
+		if (direction === "off") return lifecycle.turnOff(onProgress, signal);
+		if (direction === "without")
+			return lifecycle.turnOffWithout?.(digest, onProgress, signal);
+		const isTold = way === "accept" || way === "again";
+		return lifecycle.sendOn?.(
+			onProgress,
+			signal,
+			...(isTold ? [{ without: true } as const] : []),
+		);
+	}
+
+	async function begin(
+		direction: Direction,
+		deps: RunDeps,
+		seen: Seen,
+		empty?: true,
+	) {
 		const mine = new AbortController();
 		abort = mine;
 		let switching = false;
@@ -112,17 +155,14 @@ export function createRunStore() {
 			if (abort === mine && run?.phase === "running") set({ ...run, progress });
 		};
 		let result: TurnResult;
-		const { lifecycle } = deps;
 		try {
-			result =
-				direction === "on"
-					? await lifecycle.turnOn(onProgress, mine.signal)
-					: direction === "off"
-						? await lifecycle.turnOff(onProgress, mine.signal)
-						: ((await lifecycle.sendOn?.(onProgress, mine.signal)) ?? {
-								ok: false,
-								reason: "failed",
-							});
+			result = (await start(
+				deps,
+				direction,
+				seen,
+				onProgress,
+				mine.signal,
+			)) ?? { ok: false, reason: "failed" };
 		} catch {
 			result = { ok: false, reason: "failed" };
 		}
@@ -133,7 +173,8 @@ export function createRunStore() {
 		if (result.ok) {
 			abort = null;
 			doubt = null;
-			return set({ phase: "done", direction, ok: true });
+			const again = seen.way === "again" || undefined;
+			return set({ phase: "done", direction, ok: true, again });
 		}
 		const { reason } = result;
 		const stopped = mine.signal.aborted;
@@ -165,6 +206,7 @@ export function createRunStore() {
 			ok: false,
 			reason,
 			stopped,
+			without: result.without,
 			protection,
 			rows,
 			more,
@@ -249,6 +291,7 @@ export function createRunStore() {
 			seen: Run,
 			deps: RunDeps,
 			checkPassword: () => Promise<boolean>,
+			told: Seen = {},
 		) {
 			if (seen.phase !== "confirm" || run !== seen) return;
 			if (!(await checkPassword())) return;
@@ -259,7 +302,8 @@ export function createRunStore() {
 					? deps.lifecycle.turnedOffElsewhere?.()
 					: undefined;
 			if (seen.direction === "send" && !waiting) return set(null);
-			await begin(seen.direction, deps, waiting?.unsent === 0 || undefined);
+			const empty = waiting?.unsent === 0 || undefined;
+			await begin(seen.direction, deps, told, empty);
 		},
 		/** Not once it is switching: that step is one commit. */
 		stop() {

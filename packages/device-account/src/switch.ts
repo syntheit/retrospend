@@ -27,7 +27,7 @@ import type { Marker, MarkerStore } from "./durable-part";
 import type { AccountHost, Timed } from "./host";
 import { namedZone } from "./named-zone";
 import { personalReads, type Read } from "./reads";
-import type { Progress, TurnOnStep, TurnResult } from "./turn";
+import type { Progress, Refused, TurnOnStep, TurnResult } from "./turn";
 
 export interface SwitchParts {
 	api: RetrospendClient;
@@ -48,8 +48,6 @@ export interface SwitchParts {
 	onProgress(progress: Progress): void;
 	signal: AbortSignal;
 }
-
-type Refused = Extract<TurnResult, { ok: false }>;
 
 /** Ends a flow with its result. `detail` is a code or names of tables and routes. */
 export class Stop extends Error {

@@ -171,6 +171,23 @@
 		"running": "Desactivando la protección",
 		"done": "La protección avanzada está desactivada"
 	},
+	"without": {
+		"title": "Desactivar sin los registros perdidos",
+		"cantOpen": "Algunos registros no se pueden abrir.",
+		"others": "Abrí Retrospend primero en tus otros teléfonos. Puede que todavía tengan estos registros.",
+		"update": "Actualizá primero Retrospend en este teléfono.",
+		"continue": "Continuar sin ellos",
+		"lost": "{count, plural, one {Se perdió # registro.} other {Se perdieron # registros.}}",
+		"unsure": "Se perdieron algunos registros. No podemos saber cuántos.",
+		"along": "{count, plural, one {También se va # registro que depende de ellos.} other {También se van # registros que dependen de ellos.}}",
+		"older": "{count, plural, one {# registro viene de una copia anterior.} other {# registros vienen de una copia anterior.}}",
+		"budget": "Se perdió tu presupuesto.",
+		"settings": "Se perdieron tus ingresos y tus cuentas predeterminadas.",
+		"past": "Los días pasados de Patrimonio pueden cambiar.",
+		"balances": "Saldos de las cuentas",
+		"noPeriod": "Tus otros teléfonos no pueden seguir este cambio, así que hacelo en uno de ellos si tenés otro.",
+		"confirm": "Desactivar sin ellos"
+	},
 	"run": {
 		"reading": "Leyendo tus datos",
 		"sealing": "Sellando registros",
@@ -205,6 +222,7 @@
 		"sync_issues": "Resolvé primero los problemas de sincronización.",
 		"too_many_switches": "La protección se activó y desactivó demasiadas veces.",
 		"records_lost": "Se perdieron algunos registros. La protección no se puede desactivar de la forma normal.",
+		"nothing_left": "Acá no se puede leer ningún registro. Solo queda eliminar la cuenta.",
 		"rows_invalid": "El servidor no puede guardar uno de tus registros tal como está."
 	},
 	"stopping": {
@@ -295,13 +313,20 @@
 		"keep": "Dejarla activada acá",
 		"signOut": "Cerrar sesión y descartar",
 		"row": "El servidor indica que la protección está desactivada.",
-		"open": "Revisar"
+		"open": "Revisar",
+		"incomplete": "La protección se desactivó sin algunos registros.",
+		"again": "La protección se desactivó sin algunos registros y luego se volvió a activar.",
+		"mayHave": "Este teléfono puede tener registros que el servidor no tiene.",
+		"noProof": "El servidor no puede demostrar que tiene tus datos. Exportalos antes de cerrar sesión.",
+		"goOn": "Usar los datos nuevos",
+		"rowAgain": "La protección se desactivó y se volvió a activar."
 	},
 	"send": {
 		"title": "Desactivar en este teléfono",
 		"running": "Enviando tus cambios",
 		"done": "La protección avanzada está desactivada en este teléfono.",
 		"changed": "El servidor ahora indica que la protección está activada, así que no se envió nada más.",
-		"refused": "Se rechazaron algunos cambios."
+		"refused": "Se rechazaron algunos cambios.",
+		"doneAgain": "Este teléfono ya usa los datos nuevos."
 	}
 }

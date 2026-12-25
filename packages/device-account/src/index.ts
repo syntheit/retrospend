@@ -36,5 +36,4 @@ export {
 	previewWithout,
 	turnOffWithout,
 	type WithoutParts,
-	type WithoutPreview,
 } from "./turn-off-without";

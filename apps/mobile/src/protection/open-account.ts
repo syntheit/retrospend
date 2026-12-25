@@ -17,6 +17,7 @@ import {
 	notesPrefix,
 	type OffParts,
 	openSendOn,
+	previewWithout,
 	resultOf,
 	type SendOn,
 	type SwitchParts,
@@ -26,10 +27,13 @@ import {
 	startDrive,
 	type Timed,
 	turnOff,
+	turnOffWithout,
 	turnOn,
+	type WithoutParts,
 } from "@retrospend/device-account";
 import type { TurnResult } from "@retrospend/device-account/turn";
 import {
+	type Accepted,
 	type Action,
 	type CacheStore,
 	confirmedIn,
@@ -37,6 +41,7 @@ import {
 	holdsRecords,
 	openProtectedStore,
 	type ProtectedStore,
+	remainingIn,
 } from "@retrospend/device-sync";
 import { countUnsent } from "@retrospend/device-sync/action-log";
 import * as Crypto from "expo-crypto";
@@ -47,7 +52,10 @@ import { getPrimitives } from "@/crypto/native";
 import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
 import { AccountGone, type AccountStore, ValueDamaged } from "@/data/store";
+import { appBuild } from "@/lib/appVersion";
+import { compareVersions } from "@/lib/server-info";
 import { apns } from "@/push/apns";
+import { makeTranslator } from "@/push/texts";
 import { cachePart, clearCachePart } from "./cache-part";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
@@ -246,6 +254,12 @@ const offPartsOf = (
 ): OffParts => ({
 	scope: accountScope(account.baseUrl, account.userId),
 	staged: stagedMarkOf(actions),
+	async isAppCurrent() {
+		const { version } = await timed((o) =>
+			account.api.platform.serverInfo(undefined, o),
+		);
+		return compareVersions(appBuild().version, version) >= 0;
+	},
 	...partsOf(account, host, actions, {
 		...asked,
 		unsent: async () => (await asked.unsent()) + (await countUnsent(actions)),
@@ -263,20 +277,56 @@ export const switchOff = (
 		confirmed: () => confirmedIn(open.host, open.cache),
 	});
 
+/** Asks for nothing and shows no progress. */
+const quietly = (): Asked => ({
+	authKey: null,
+	unsent: async () => 0,
+	onProgress: () => undefined,
+	signal: new AbortController().signal,
+});
+
+const withoutPartsOf = (
+	account: OpenedAccount,
+	open: OpenStore,
+	asked: Asked,
+): WithoutParts => ({
+	...offPartsOf(account, open, asked),
+	remaining: () => remainingIn(open.host, open.cache),
+	defaultName: makeTranslator()("budgetSheets.splits.everythingElse"),
+});
+
+/** What turning off without the lost records changes; it only looks. */
+export const previewOffWithout = (account: OpenedAccount, open: OpenStore) =>
+	previewWithout(withoutPartsOf(account, open, quietly()));
+
+/**
+ * Turns it off without them, as the person saw it (`seen`). A change this phone
+ * could not upload any more, under a head nobody can read, goes to the server
+ * after that as an ordinary call, before the phone's copy goes.
+ */
+export async function switchOffWithout(
+	account: OpenedAccount,
+	open: OpenStore,
+	asked: Asked,
+	seen: string,
+): Promise<TurnResult> {
+	const parts = withoutPartsOf(account, open, asked);
+	const result = await turnOffWithout(parts, seen);
+	if (!result.ok || (await unsentOf(account)) === 0) return result;
+	return sendList(account, open, asked, { without: true });
+}
+
+/** Every row this phone can open, as it is, for a copy nothing can keep from being made. */
+export const readableRows = async ({ host, cache }: OpenStore) =>
+	JSON.stringify((await remainingIn(host, cache)).rows);
+
 /**
  * How a turn-off that was sent and never answered ended (turn-off.ts). What waits
  * in the outbox since is no reason to stay: it outlives this store, and goes
  * wherever the account is then.
  */
 export const settleLostOff = (account: OpenedAccount, open: OpenStore) =>
-	settleOff(
-		offPartsOf(account, open, {
-			authKey: null,
-			unsent: async () => 0,
-			onProgress: () => undefined,
-			signal: new AbortController().signal,
-		}),
-	);
+	settleOff(offPartsOf(account, open, quietly()));
 
 /** What a turn-off that was cut short left on the server in the clear. Asks nothing when there is none. */
 export function dropLeftStaged(account: OpenedAccount): Promise<void> {
@@ -321,12 +371,16 @@ export const isProvenOff = async (account: OpenedAccount): Promise<boolean> =>
 
 /** What only this phone has goes out, as in `sendList`, which asks for the proof itself. */
 export const sendWithoutKeys = (account: OpenedAccount): Promise<TurnResult> =>
-	withPeriod(account, (open) =>
-		sendList(account, open, {
-			onProgress: () => undefined,
-			signal: new AbortController().signal,
-		}),
-	);
+	withPeriod(account, (open) => sendList(account, open, quietly()));
+
+/** What the server's receipts say of this phone's period (device-sync, period.ts). Rejects without an answer. */
+export async function readEnd(
+	{ api }: OpenedAccount,
+	{ store }: Pick<OpenStore, "store">,
+): Promise<"whole" | "incomplete" | null> {
+	const { receipts } = await timed((o) => api.protection.state(undefined, o));
+	return store.period.read(receipts);
+}
 
 // ── Protection was turned off on another phone ──────────────────────────────
 
@@ -354,12 +408,14 @@ export const listOf = (
 /**
  * Sends them, now that the person confirmed it. The server is asked once more
  * first; it saying ON again, then or to any of the calls, ends this with the
- * account protected and the rest unsent.
+ * account protected and the rest unsent. `how`: what the person said yes to on
+ * this phone.
  */
 export async function sendList(
 	account: OpenedAccount,
 	{ store }: Pick<OpenStore, "store">,
 	asked: Pick<SwitchParts, "onProgress" | "signal">,
+	how?: Accepted,
 ): Promise<TurnResult> {
 	const { baseUrl, userId } = account;
 	const scope = accountScope(baseUrl, userId);
@@ -374,7 +430,7 @@ export async function sendList(
 		if (!protectionState.saidOff(scope))
 			return { ok: false, reason: "changed" };
 		const isProven = async () =>
-			store.period.fits((await api.protection.state()).receipts);
+			store.period.fits((await api.protection.state()).receipts, how);
 		const lost = { ok: false, reason: "server_incomplete" } as const;
 		// Before anything is sent, since it may build on rows the server lost, and
 		// again before this phone's copy goes.
@@ -387,4 +443,23 @@ export async function sendList(
 	return protectionState.saidOff(scope)
 		? { ok: true }
 		: { ok: false, reason: "changed" };
+}
+
+/**
+ * Protection was turned off without some records and on again since. The person
+ * said yes to that: this phone drops the rows of the period that ended and goes
+ * on in the new vault, with its unsent changes.
+ */
+export async function goOnAnew(
+	{ api }: OpenedAccount,
+	{ store }: Pick<OpenStore, "store">,
+): Promise<TurnResult> {
+	try {
+		const { receipts } = await timed((o) => api.protection.state(undefined, o));
+		return (await store.period.startOver(receipts, { without: true }))
+			? { ok: true }
+			: { ok: false, reason: "changed" };
+	} catch (error) {
+		return resultOf(error);
+	}
 }

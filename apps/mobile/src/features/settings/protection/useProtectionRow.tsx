@@ -19,7 +19,7 @@ import { protectionRun } from "./run";
 import { useNewKey } from "./useNewKey";
 import { useProtectionRun } from "./useProtectionRun";
 import { useProtectionStatus } from "./useProtectionStatus";
-import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
+import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 
 /**
  * The Advanced protection row of Security and its enable sheet, apart because
@@ -47,6 +47,7 @@ export function useProtectionRow() {
 	const openRoute = useOpenSettingsRoute();
 	const { scope, doubt } = useProtectionRun();
 	const elsewhere = useTurnedOffElsewhere() !== null;
+	const isAgain = useWayOut() === "again";
 	// Read when signing in again is needed: the session value changes on every state change.
 	const session = useRef({ signIn, verifyCode });
 	session.current = { signIn, verifyCode };
@@ -86,7 +87,11 @@ export function useProtectionRow() {
 				<ListRow
 					end={<NavEnd />}
 					onPress={() => openRoute("protection")}
-					sub={elsewhere ? t("elsewhere.row") : undefined}
+					sub={
+						elsewhere
+							? t(isAgain ? "elsewhere.rowAgain" : "elsewhere.row")
+							: undefined
+					}
 					title={title}
 				/>
 			),

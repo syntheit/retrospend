@@ -6,6 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
+import JSZip from "jszip";
 import {
 	afterAll,
 	beforeAll,
@@ -23,12 +24,12 @@ import {
 	markerOf,
 	stagedMarkOf,
 } from "../../../packages/device-account/src/durable-part";
+import type { WithoutPreview } from "../../../packages/device-account/src/turn";
 import { turnOff } from "../../../packages/device-account/src/turn-off";
 import {
 	previewWithout,
 	turnOffWithout,
 	type WithoutParts,
-	type WithoutPreview,
 } from "../../../packages/device-account/src/turn-off-without";
 import { protectedClient } from "../../../packages/device-server/src";
 import {
@@ -352,6 +353,23 @@ async function gaveUp() {
 	await openTransactionsEnded();
 	return { w, phone };
 }
+
+it("the export holds what is left as files, and every row as it is beside them", async () => {
+	const { phone } = await gaveUp();
+	const { rows } = await remainingIn(phone.host, phone.cache);
+	const outcome = await phone.store.read({
+		route: ["phone", "export"],
+		input: { records: JSON.stringify(rows) },
+	});
+	if (!outcome.ok) throw new Error(outcome.error.code);
+	const { base64 } = outcome.value as { base64: string };
+	const zip = await JSZip.loadAsync(base64, { base64: true });
+	// Legs of the lost move are in no file made for reading.
+	expect(
+		JSON.parse((await zip.file("records.json")?.async("string")) ?? ""),
+	).toEqual(JSON.parse(JSON.stringify(rows)));
+	expect(await zip.file("expenses.csv")?.async("string")).toContain("Lunch");
+});
 
 describe("only what the person saw is sent", () => {
 	it("a change made since then stops it, and the vault stays", async () => {

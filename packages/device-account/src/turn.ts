@@ -1,4 +1,6 @@
 // How turning protection on or off goes on and ends, for the flow and the screens.
+import type { PreviewResult } from "@retrospend/api-contract";
+
 export type TurnOnStep =
 	| "checking"
 	| "reading"
@@ -52,3 +54,24 @@ export type TurnResult =
 			/** With `rows_invalid`: the person's own rows it is about, as the server named them. */
 			rows?: { table: string; id: string }[];
 	  };
+export type Refused = Extract<TurnResult, { ok: false }>;
+
+/** What the person is shown before they say yes. */
+export interface WithoutPreview {
+	/** Of the rows that go back: the turn-off sends these, or stops. */
+	digest: string;
+	/** Records nobody here can open. */
+	lost: number;
+	/** More may be lost than that: the vault holds something back, or its head cannot be read. */
+	isUnsure: boolean;
+	/** Rows that go because one they belong to is lost. */
+	along: number;
+	/** Rows from an older copy. */
+	older: number;
+	losesBudget: boolean;
+	losesSettings: boolean;
+	/** Whether other phones can read the receipt. Without it each of them has to sign out to go on. */
+	knowsPeriod: boolean;
+	/** The figures that move and those that do not. One that cannot be read is in neither. */
+	diff: PreviewResult;
+}

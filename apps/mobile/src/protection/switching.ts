@@ -20,7 +20,15 @@ import type { OpenStore } from "./open-account";
 import { protectionState } from "./state";
 
 type Flows = Required<
-	Pick<ProtectionLifecycle, "turnOn" | "turnOff" | "sendOn" | "resumable">
+	Pick<
+		ProtectionLifecycle,
+		| "turnOn"
+		| "turnOff"
+		| "previewWithout"
+		| "turnOffWithout"
+		| "sendOn"
+		| "resumable"
+	>
 >;
 type Run = { authKey: string | null; signal: AbortSignal };
 
@@ -32,7 +40,7 @@ export const failed = (detail: string): TurnResult => ({
 
 export function createSwitching(
 	session: AccountSession,
-	elsewhere: Pick<Elsewhere, "count">,
+	elsewhere: Pick<Elsewhere, "count" | "recount">,
 ): Flows {
 	/** The account with a client that ends with it: a run may outlast a sign-out by a step, and that step is not the next person's. */
 	const boundTo = (account: Account): Account => ({
@@ -117,12 +125,38 @@ export function createSwitching(
 				return result;
 			}),
 
-		sendOn: (onProgress, signal) =>
+		async previewWithout() {
+			// The store opens again behind a run that just ended.
+			await session.settle();
+			const open = session.current();
+			if (!open || session.isSwitching())
+				return { ok: false, reason: "failed", detail: "locked" };
+			return heavy().previewOffWithout(open.account, open.open);
+		},
+
+		turnOffWithout: (seen, onProgress, signal) =>
+			alone(signal, async (account, run) => {
+				const unsent = waitingIn(account);
+				const asked = { ...run, unsent, onProgress };
+				const result = await overStore(account, (open) =>
+					heavy().switchOffWithout(account, open, asked, seen),
+				);
+				if (result.ok) await becomeOrdinary(account);
+				return result;
+			}),
+
+		sendOn: (onProgress, signal, how) =>
 			alone(signal, async (account, run) => {
 				// The server's word alone releases nothing: the person says so here.
 				if (run.authKey === null) return { ok: false, reason: "password" };
-				if (!protectionState.saidOff(scopeOf(account)))
-					return { ok: false, reason: "changed" };
+				if (!protectionState.saidOff(scopeOf(account))) {
+					if (!how?.without) return { ok: false, reason: "changed" };
+					const result = await overStore(account, (open) =>
+						heavy().goOnAnew(account, open),
+					);
+					elsewhere.recount();
+					return result;
+				}
 				// Nothing may come in while it is looked at.
 				await session.closeNow();
 				// A phone that signed in anew holds nothing a receipt could be read with.
@@ -132,10 +166,12 @@ export function createSwitching(
 						? { ok: true }
 						: { ok: false, reason: "changed" }
 					: await overStore(account, (open) =>
-							heavy().sendList(account, open, {
-								onProgress,
-								signal: run.signal,
-							}),
+							heavy().sendList(
+								account,
+								open,
+								{ onProgress, signal: run.signal },
+								how,
+							),
 						);
 				if (result.ok) {
 					// A run that stops from here on is finished at the next start.

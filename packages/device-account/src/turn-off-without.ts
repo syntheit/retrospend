@@ -26,7 +26,7 @@ import {
 	preferredRateType,
 } from "@retrospend/domain/rate-booking";
 import { patient, resultOf, Stop } from "./switch";
-import type { TurnResult } from "./turn";
+import type { TurnResult, WithoutPreview } from "./turn";
 import { everything, handBack, keptOnBy, type OffParts } from "./turn-off";
 import { type Cut, cutLoose } from "./without-lost";
 
@@ -35,26 +35,6 @@ export interface WithoutParts extends OffParts {
 	remaining(): Promise<Remaining>;
 	/** The name of a default envelope that has to be made again. */
 	defaultName: string;
-}
-
-/** What the person is shown before they say yes. */
-export interface WithoutPreview {
-	/** Of the rows that go back: the turn-off sends these, or stops. */
-	digest: string;
-	/** Records nobody here can open. */
-	lost: number;
-	/** More may be lost than that: the vault holds something back, or its head cannot be read. */
-	isUnsure: boolean;
-	/** Rows that go because one they belong to is lost. */
-	along: number;
-	/** Rows from an older copy. */
-	older: number;
-	losesBudget: boolean;
-	losesSettings: boolean;
-	/** Whether other phones can read the receipt. Without it each of them has to sign out to go on. */
-	knowsPeriod: boolean;
-	/** The figures that move and those that do not. One that cannot be read is in neither. */
-	diff: PreviewResult;
 }
 
 /** The rows and what was done to them, or a stop: nothing is lost any more, something can still be settled, or nothing is left. */

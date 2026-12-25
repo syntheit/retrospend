@@ -11,9 +11,17 @@ import { shareThenDelete } from "../security/exportFiles";
 /**
  * Export your data for a protected account: the phone's own readable copy,
  * made once the person has read what it is, and deleted when the share sheet
- * is done with it, however that ended. Null for any other account.
+ * is done with it, however that ended. Null for any other account. `records`:
+ * for an account that lost some. `onTried` runs once one was shared or could not
+ * be made.
  */
-export function useProtectedExport() {
+export function useProtectedExport({
+	records,
+	onTried,
+}: {
+	records?: true;
+	onTried?: () => void;
+} = {}) {
 	const t = useTranslations("protection.page");
 	const tc = useTranslations("mobile.common");
 	const toast = useToast();
@@ -27,7 +35,9 @@ export function useProtectedExport() {
 		making.current = true;
 		setBusy(true);
 		try {
-			const { uri } = await lifecycle.exportData();
+			const { uri } = await lifecycle.exportData(
+				...(records ? [{ records }] : []),
+			);
 			await shareThenDelete(new File(uri), async (file) => {
 				if (!(await Sharing.isAvailableAsync()))
 					throw new Error("no share sheet");
@@ -38,6 +48,7 @@ export function useProtectedExport() {
 		} finally {
 			making.current = false;
 			setBusy(false);
+			onTried?.();
 		}
 	}
 	const run = () =>

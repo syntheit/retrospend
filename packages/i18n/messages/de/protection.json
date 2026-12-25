@@ -171,6 +171,23 @@
 		"running": "Der Schutz wird ausgeschaltet",
 		"done": "Der erweiterte Schutz ist ausgeschaltet"
 	},
+	"without": {
+		"title": "Ohne verlorene Einträge ausschalten",
+		"cantOpen": "Einige Einträge lassen sich nicht öffnen.",
+		"others": "Öffne Retrospend zuerst auf deinen anderen Handys. Vielleicht haben sie diese Einträge noch.",
+		"update": "Aktualisiere zuerst Retrospend auf diesem Handy.",
+		"continue": "Ohne sie fortfahren",
+		"lost": "{count, plural, one {# Eintrag ist verloren.} other {# Einträge sind verloren.}}",
+		"unsure": "Einige Einträge sind verloren. Wie viele, lässt sich nicht sagen.",
+		"along": "{count, plural, one {# zugehöriger Eintrag entfällt auch.} other {# zugehörige Einträge entfallen auch.}}",
+		"older": "{count, plural, one {# Eintrag stammt aus einer älteren Kopie.} other {# Einträge stammen aus einer älteren Kopie.}}",
+		"budget": "Dein Budget ist verloren.",
+		"settings": "Dein Einkommen und deine Standardkonten sind verloren.",
+		"past": "Vergangene Tage im Vermögen können sich ändern.",
+		"balances": "Kontostände",
+		"noPeriod": "Deine anderen Handys können dem nicht folgen. Mach es auf einem von ihnen, wenn du eines hast.",
+		"confirm": "Ohne sie ausschalten"
+	},
 	"run": {
 		"reading": "Deine Daten werden gelesen",
 		"sealing": "Einträge werden versiegelt",
@@ -205,6 +222,7 @@
 		"sync_issues": "Kläre zuerst die Synchronisierungsprobleme.",
 		"too_many_switches": "Der Schutz wurde zu oft ein- und ausgeschaltet.",
 		"records_lost": "Einige Einträge sind verloren. Der Schutz lässt sich nicht normal ausschalten.",
+		"nothing_left": "Hier lässt sich kein Eintrag lesen. Es bleibt nur, das Konto zu löschen.",
 		"rows_invalid": "Der Server kann einen deiner Einträge so nicht speichern."
 	},
 	"stopping": {
@@ -295,13 +313,20 @@
 		"keep": "Hier eingeschaltet lassen",
 		"signOut": "Abmelden und verwerfen",
 		"row": "Laut Server ist der Schutz aus.",
-		"open": "Prüfen"
+		"open": "Prüfen",
+		"incomplete": "Der Schutz wurde ohne einige Einträge ausgeschaltet.",
+		"again": "Der Schutz wurde ohne einige Einträge ausgeschaltet und dann wieder eingeschaltet.",
+		"mayHave": "Dieses Handy hat vielleicht Einträge, die der Server nicht hat.",
+		"noProof": "Der Server kann nicht zeigen, dass er deine Daten hat. Exportiere sie, bevor du dich abmeldest.",
+		"goOn": "Neue Daten verwenden",
+		"rowAgain": "Der Schutz wurde aus- und wieder eingeschaltet."
 	},
 	"send": {
 		"title": "Auf diesem Handy ausschalten",
 		"running": "Deine Änderungen werden gesendet",
 		"done": "Der erweiterte Schutz ist auf diesem Handy aus.",
 		"changed": "Laut Server ist der Schutz jetzt an, daher wurde nichts mehr gesendet.",
-		"refused": "Einige Änderungen wurden abgelehnt."
+		"refused": "Einige Änderungen wurden abgelehnt.",
+		"doneAgain": "Dieses Handy verwendet jetzt die neuen Daten."
 	}
 }

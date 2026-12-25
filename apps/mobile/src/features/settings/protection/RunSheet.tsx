@@ -19,7 +19,12 @@ import { usePasswordCheck } from "./usePasswordCheck";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
 import { useStoppingRows } from "./useStoppingRows";
-import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
+import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
+import {
+	useWithoutPreview,
+	WithoutChanges,
+	WithoutOffer,
+} from "./WithoutSteps";
 
 const line = (label: string) => ({ key: label, label, value: "" });
 
@@ -44,6 +49,7 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	sync_issues: "close",
 	too_many_switches: "close",
 	records_lost: "close",
+	nothing_left: "close",
 	rows_invalid: "close",
 	failed: "retry",
 };
@@ -90,7 +96,15 @@ export function RunSheet({
 	const { scope, run, deps } = useProtectionRun();
 	const pw = usePasswordCheck(run?.phase === "confirm" ? run : null);
 	const unsent = useTurnedOffElsewhere();
-	const exporter = useProtectedExport();
+	const way = useWayOut() ?? "confirm";
+	const without = useWithoutPreview(run);
+	const preview = without && "preview" in without ? without.preview : null;
+	/** The step an export was tried in: a `without` goes on only then. */
+	const [triedIn, setTriedIn] = useState<Run | null>(null);
+	const isWithout = run?.direction === "without";
+	const exporter = useProtectedExport(
+		isWithout ? { records: true, onTried: () => setTriedIn(run) } : {},
+	);
 	const stopping = useStoppingRows(run);
 	/** The expense that is open in this sheet, of the run that named it. */
 	const [open, setOpen] = useState<{ of: Run; id: string } | null>(null);
@@ -98,7 +112,11 @@ export function RunSheet({
 	// These end in a toast; turning on ends on its own screen.
 	const toasted =
 		run?.phase === "done" && run.ok && run.direction !== "on"
-			? run.direction
+			? run.direction === "send"
+				? run.again
+					? "send.doneAgain"
+					: "send.done"
+				: "turnOff.done"
 			: null;
 	// The server says protected again before anything started.
 	const moot =
@@ -109,9 +127,7 @@ export function RunSheet({
 	}, [moot]);
 	useEffect(() => {
 		if (!toasted) return;
-		toast.show({
-			message: toasted === "off" ? t("turnOff.done") : t("send.done"),
-		});
+		toast.show({ message: t(toasted) });
 		protectionRun.close();
 	}, [toasted, t, toast]);
 	if (!run || toasted || moot) return null;
@@ -134,12 +150,13 @@ export function RunSheet({
 	function title(current: Run) {
 		if (current.direction === "send")
 			return current.phase !== "running"
-				? t("send.title")
+				? t(way === "again" ? "elsewhere.goOn" : "send.title")
 				: current.empty
 					? t("turnOff.running")
 					: t("send.running");
 		if (current.phase === "running")
 			return on ? t("turnOn.running") : t("turnOff.running");
+		if (current.direction === "without") return t("without.title");
 		return on ? t("turnOn.title") : t("turnOff.title");
 	}
 
@@ -159,15 +176,25 @@ export function RunSheet({
 					rows={stopping}
 				/>
 			);
+		if (current.phase === "done" && !current.ok && current.without)
+			return <WithoutOffer update={current.reason === "app_update"} />;
 		if (current.phase === "done")
 			return <Text accessibilityRole="alert">{endText(current)}</Text>;
+		if (without && "reason" in without)
+			return (
+				<Text accessibilityRole="alert">{t(`reason.${without.reason}`)}</Text>
+			);
+		if (isWithout && triedIn !== current)
+			return <WithoutChanges preview={preview} />;
 		// Said until the person types the next one.
 		const refused =
 			current.refused && pw.password === "" ? t("reason.password") : null;
 		return (
 			<View style={{ gap: space[4] }}>
 				{current.direction === "send" ? (
-					<ElsewhereWords unsent={unsent ?? 0} />
+					<ElsewhereWords unsent={unsent ?? 0} way={way} />
+				) : isWithout ? (
+					<WithoutChanges preview={preview} />
 				) : on ? (
 					<ChangeList
 						changes={[
@@ -200,26 +227,63 @@ export function RunSheet({
 	}
 
 	function footer(current: Run) {
+		// Nothing is lost any more, or it can be settled: the ordinary way again.
+		if (without && "reason" in without && without.reason !== "nothing_left")
+			return (
+				<Button
+					label={tc("retry")}
+					onPress={() => protectionRun.show(scope, "off")}
+					variant="filled"
+				/>
+			);
+		if (current.phase === "confirm" && without && "reason" in without)
+			return (
+				<Button
+					label={tc("close")}
+					onPress={protectionRun.close}
+					variant="filled"
+				/>
+			);
+		const cancel = (
+			<Button
+				label={tc("cancel")}
+				onPress={protectionRun.close}
+				variant="text"
+			/>
+		);
+		if (current.phase === "confirm" && isWithout && triedIn !== current)
+			return (
+				<>
+					{cancel}
+					<Button
+						busy={exporter?.busy}
+						disabled={!preview || !exporter || exporter.busy}
+						label={t("page.export")}
+						onPress={() => exporter?.run()}
+						variant="filled"
+					/>
+				</>
+			);
 		if (current.phase === "confirm")
 			return (
 				<>
-					<Button
-						label={tc("cancel")}
-						onPress={protectionRun.close}
-						variant="text"
-					/>
+					{cancel}
 					<Button
 						busy={pw.busy}
 						disabled={pw.busy || pw.password === ""}
 						label={
 							current.direction === "send"
-								? t("elsewhere.confirm")
-								: on
-									? t("turnOn.confirm")
-									: t("turnOff.confirm")
+								? t(way === "again" ? "elsewhere.goOn" : "elsewhere.confirm")
+								: isWithout
+									? t("without.confirm")
+									: on
+										? t("turnOn.confirm")
+										: t("turnOff.confirm")
 						}
 						onPress={() => {
-							if (deps) void protectionRun.confirm(current, deps, pw.check);
+							const told = { digest: preview?.digest, way };
+							if (deps)
+								void protectionRun.confirm(current, deps, pw.check, told);
 						}}
 						variant={on ? "filled" : "danger"}
 					/>
@@ -233,6 +297,21 @@ export function RunSheet({
 					onPress={protectionRun.stop}
 					variant="outlined"
 				/>
+			);
+		if (!current.ok && current.without)
+			return (
+				<>
+					<Button
+						label={tc("retry")}
+						onPress={() => protectionRun.show(scope, "off")}
+						variant="outlined"
+					/>
+					<Button
+						label={t("without.continue")}
+						onPress={() => protectionRun.show(scope, "without")}
+						variant="filled"
+					/>
+				</>
 			);
 		const action = stopping?.next ?? actionOf(current);
 		if (action === "retry" || action === "reload")
