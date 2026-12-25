@@ -318,6 +318,23 @@ describe("changeOwnPassword", () => {
 		expect(await storedHash(a.id)).toBe(changed);
 	});
 
+	it("keeps the reset links when another write wins the race", async () => {
+		const a = await passwordUser();
+		await resetToken(a.id);
+		const meanwhile = await oldCredential("Set meanwhile 7");
+		const other = await holdCredentialLock(a.id, async (tx) => {
+			await tx.account.updateMany({
+				where: { userId: a.id, providerId: "credential" },
+				data: { password: meanwhile },
+			});
+		});
+		const { blocked, outcome } = await blockedBehindLock(change(a));
+		expect(blocked).toBe(true);
+		await other.commit();
+		expect(await outcome).toMatchObject({ error: { code: "CONFLICT" } });
+		expect(await tokenRows(a.id)).toBe(1);
+	});
+
 	it("refuses an account with keys with protected_password, not 'incorrect', and changes nothing", async () => {
 		const a = await passwordUser();
 		await giveKeys(a.id);
