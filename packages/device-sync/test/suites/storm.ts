@@ -17,7 +17,12 @@ import {
 	recordId,
 	type WireRecordDto,
 } from "../../src/records";
-import type { Action, Issue, ProtectedStore } from "../../src/types";
+import type {
+	Action,
+	Issue,
+	ProtectedStore,
+	SetAsideRow,
+} from "../../src/types";
 import { wholeRow } from "../fake-db";
 import { balanceOf, books, spend } from "../ledger";
 import { memoryBackend } from "../memory-vault";
@@ -358,15 +363,42 @@ function rowsAbout(r: Round, record: string): string[] {
 	return [id, expenseId, transferId].filter((x) => typeof x === "string");
 }
 
+/** The person kept a choice and thinks again: it is listed as before, so nothing is decided. */
+async function takeBack(
+	r: Round,
+	phone: Phone,
+	rows: readonly SetAsideRow[],
+	token: string,
+) {
+	if (r.dice.chance(0.5)) await sync(r, phone);
+	const action = { ...r.w.action("x", { token }), route: ["sync", "undo"] };
+	const lives = await survives(async () => {
+		const out = await phone.store.write(action);
+		note(r, phone, `undoes the keep: ${out.ok ? "ok" : out.error.code}`);
+		const isListed = (await phone.issues()).some((i) => i.id === action.key);
+		if (out.ok && !isListed) throw new Error("A choice undone is not listed");
+	});
+	if (lives) return;
+	await start(phone);
+	// Nobody was told whether it was.
+	for (const { rowId } of rows) {
+		const one = r.saved.get(rowId);
+		if (one) one.unsure = true;
+	}
+}
+
 /** The person decides over what is listed. */
 async function decide(r: Round, phone: Phone, keeps: number) {
 	for (const issue of await phone.issues()) {
 		if (issue.kind === "refused") continue;
 		if ("discarding" in issue && issue.discarding === "refused") continue;
 		const isKept = issue.kind === "set_aside" && r.dice.chance(keeps);
-		const lives = await survives(() =>
-			isKept ? phone.store.retry(issue.id) : phone.store.discard(issue.id),
-		);
+		let undo: string | undefined;
+		const lives = await survives(async () => {
+			if (!isKept) return phone.store.discard(issue.id);
+			const out = await phone.store.retry(issue.id);
+			undo = out.ok ? (out.value as { undo: string }).undo : undefined;
+		});
 		note(
 			r,
 			phone,
@@ -381,6 +413,10 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			}
 		// A discard the app died in may have gone through.
 		if (issue.kind !== "set_aside") continue;
+		if (undo && r.dice.chance(0.3)) {
+			await takeBack(r, phone, issue.rows, undo);
+			continue;
+		}
 		const isGone = !(await phone.issues()).some((i) => i.id === issue.id);
 		for (const { rowId, change } of isGone ? issue.rows : []) {
 			const one = r.saved.get(rowId);
