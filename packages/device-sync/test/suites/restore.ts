@@ -1572,4 +1572,32 @@ export function restoreSuite(newWorld: NewWorld) {
 		const fresh = await agree(w, {}, b);
 		expect(await balanceOf(fresh, w.id.bank)).toBe("1100");
 	});
+
+	const undoKeep = (w: World, phone: Phone, token: string) =>
+		phone.store.write({
+			...w.action("x", { token }),
+			route: ["sync", "undo"],
+		});
+
+	it("the undo of a kept edit does not write over what somebody changed since", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.update", lunch(w, { amount: "20" }));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const { undo } = await keepOnly(a);
+		await a.sync();
+		await b.sync();
+		await make(b, "expenses.update", lunch(w, { amount: "30" }));
+		await b.sync();
+		await a.sync();
+		expect(await undoKeep(w, a, undo)).toMatchObject({
+			error: { code: "changed_since" },
+		});
+		await agree(w, {}, a, b);
+		expect(await row(a, w.id.lunch)).toMatchObject({ amount: "30" });
+		expect(await a.issues()).toEqual([]);
+	});
 }

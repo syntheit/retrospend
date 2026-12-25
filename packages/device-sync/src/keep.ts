@@ -58,7 +58,10 @@ export const isKeep = (route: readonly string[]) =>
 export const UNDO_KEEP_ROUTE: readonly string[] = ["sync", "undo"];
 export const isUndoKeep = (route: readonly string[]) =>
 	route.join(".") === UNDO_KEEP_ROUTE.join(".");
-export type KeepInput = Pick<Aside, "rows" | "parents">;
+export type KeepInput = Pick<Aside, "rows" | "parents"> & {
+	/** It takes a kept choice back, so nothing that was changed since is touched. */
+	isUndo?: true;
+};
 
 /** What a run changed, as the choice that puts it back. What only follows from other rows does so again. */
 export function turnedAround(
@@ -89,7 +92,8 @@ export function keepInputOf(
 	try {
 		const { token } = input as { token: string };
 		const { rows, parents } = JSON.parse(token) as KeepInput;
-		if (Array.isArray(rows) && Array.isArray(parents)) return { rows, parents };
+		if (Array.isArray(rows) && Array.isArray(parents))
+			return { rows, parents, isUndo: true };
 	} catch {
 		// Refused below.
 	}
@@ -217,7 +221,7 @@ const refused = (code: string): Kept => ({
 /** Runs one choice. Nothing of it stays when it is refused: the caller rolls back. */
 export async function keepRows(
 	db: DeviceDb,
-	{ rows, parents }: KeepInput,
+	{ rows, parents, isUndo }: KeepInput,
 	at: string,
 	checkMove: (row: Row) => Promise<Outcome>,
 ): Promise<Kept> {
@@ -225,7 +229,8 @@ export async function keepRows(
 	for (;;) {
 		const tx = db.begin();
 		try {
-			const kept = await keepOnce(db, { rows: left, parents }, at, checkMove);
+			const input = { rows: left, parents, ...(isUndo && { isUndo }) };
+			const kept = await keepOnce(db, input, at, checkMove);
 			tx.commit();
 			return kept;
 		} catch (error) {
@@ -243,7 +248,7 @@ export async function keepRows(
 
 async function keepOnce(
 	db: DeviceDb,
-	{ rows, parents }: KeepInput,
+	{ rows, parents, isUndo }: KeepInput,
 	at: string,
 	checkMove: (row: Row) => Promise<Outcome>,
 ): Promise<Kept> {
@@ -290,6 +295,7 @@ async function keepOnce(
 		}
 		for (const row of [...having("edited"), ...again])
 			clashes.push(...(await editAgain(tables, row, put, at)));
+		if (isUndo && clashes.length > 0) throw new CannotKeep("changed_since");
 		for (const row of recorded) await setSnapshot(tables, row.mine as Row);
 		for (const { mine } of having("added").filter(isTransfer))
 			await checkWhole(tables, mine as Row);
