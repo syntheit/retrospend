@@ -198,11 +198,9 @@ export function createAccountSession(changed: (account: Account) => void) {
 			if (session || !wanted || !canOpen(wanted)) return;
 			try {
 				await openNow(wanted);
-			} catch (error) {
-				console.warn(
-					"The protected store did not open",
-					(error as Error | null)?.name,
-				);
+			} catch (e) {
+				const error = e as Error | null;
+				console.warn("The protected store did not open", error?.name);
 				broken.add(scopeOf(wanted));
 				await closeNow();
 				tell();
