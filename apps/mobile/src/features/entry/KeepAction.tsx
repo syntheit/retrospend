@@ -36,6 +36,8 @@ export function KeepAction({
 	const lifecycle = useLifecycle();
 	const toast = useToast();
 	const [busy, setBusy] = useState(false);
+	const [visible, setVisible] = useState(false);
+	// Stays while the sheet slides away.
 	const [diff, setDiff] = useState<PreviewResult | null>(null);
 
 	/** One call of the store; it answers, whatever goes wrong. */
@@ -53,13 +55,15 @@ export function KeepAction({
 
 	async function open() {
 		const answer = await ask((on) => on.previewKeep(id));
-		if (answer?.ok) setDiff(answer.diff);
-		else if (answer) sayWhy(answer.detail, ts("sync.retryFailed"));
+		if (answer?.ok) {
+			setDiff(answer.diff);
+			setVisible(true);
+		} else if (answer) sayWhy(answer.detail, ts("sync.retryFailed"));
 	}
 	async function keep() {
 		const answer = await ask((on) => on.retry(id));
 		if (!answer) return;
-		setDiff(null);
+		setVisible(false);
 		announceEntryChange();
 		if (!answer.ok) return sayWhy(answer.detail, ts("sync.retryFailed"));
 		const { undo } = answer;
@@ -90,7 +94,7 @@ export function KeepAction({
 					<>
 						<Button
 							label={tc("cancel")}
-							onPress={() => setDiff(null)}
+							onPress={() => setVisible(false)}
 							variant="text"
 						/>
 						<Button
@@ -102,9 +106,9 @@ export function KeepAction({
 						/>
 					</>
 				}
-				onClose={() => setDiff(null)}
+				onClose={() => setVisible(false)}
 				title={t("keepTitle", { name })}
-				visible={diff !== null}
+				visible={visible}
 			>
 				{diff ? (
 					<ChangesBlock idle="" state={{ status: "ready", diff }} />

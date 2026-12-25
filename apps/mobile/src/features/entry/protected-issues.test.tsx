@@ -297,6 +297,9 @@ async function screenOf(listed: Issue[], over: object = {}) {
 	);
 	await flush();
 	return {
+		isOpen: (title: string) =>
+			tree.root.findAll((n) => n.props.title === title && n.props.visible)
+				.length > 0,
 		has: (label: string) =>
 			tree.root.findAll((n) => n.props.accessibilityLabel === label).length > 0,
 		text: () =>
@@ -328,13 +331,13 @@ it("names what was set aside with its amount and day, never a table, and Keep pu
 	// First what it changes and what it does not, and nothing is written.
 	await screen.press("Keep, Taxi");
 	expect(previewKeep).toHaveBeenCalledWith("k");
-	expect(screen.text()).toContain("Keep Taxi?");
+	expect(screen.isOpen("Keep Taxi?")).toBe(true);
 	expect(screen.text()).toContain("ARS 500000");
 	expect(screen.text()).toContain("netWorth");
 	expect(keep).not.toHaveBeenCalled();
 	await screen.press("Keep");
 	expect(keep).toHaveBeenCalledWith("k");
-	expect(screen.text()).not.toContain("Keep Taxi?");
+	expect(screen.isOpen("Keep Taxi?")).toBe(false);
 	const [toast] = world.toast.show.mock.lastCall ?? [];
 	expect(toast).toMatchObject({ message: "Kept Taxi" });
 	// And the way back.
@@ -455,7 +458,7 @@ it.each([
 	const early = await screenOf(only("k"), { previewKeep: refused });
 	world.toast.show.mockClear();
 	await early.press("Keep, Taxi");
-	expect(early.text()).not.toContain("Keep Taxi?");
+	expect(early.isOpen("Keep Taxi?")).toBe(false);
 	expect(said()).toEqual([words]);
 	// Or only once it is written: something changed while the sheet was open.
 	const late = await screenOf(only("k"), { retry: refused });
