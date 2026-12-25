@@ -102,6 +102,9 @@ export function RunSheet({
 	/** The step an export was tried in: a `without` goes on only then. */
 	const [triedIn, setTriedIn] = useState<Run | null>(null);
 	const isWithout = run?.direction === "without";
+	// Only a step that got that far can have been refused for its password.
+	const needsExport =
+		run?.phase === "confirm" && isWithout && triedIn !== run && !run.refused;
 	const exporter = useProtectedExport(
 		isWithout ? { records: true, onTried: () => setTriedIn(run) } : {},
 	);
@@ -184,8 +187,7 @@ export function RunSheet({
 			return (
 				<Text accessibilityRole="alert">{t(`reason.${without.reason}`)}</Text>
 			);
-		if (isWithout && triedIn !== current)
-			return <WithoutChanges preview={preview} />;
+		if (needsExport) return <WithoutChanges preview={preview} />;
 		// Said until the person types the next one.
 		const refused =
 			current.refused && pw.password === "" ? t("reason.password") : null;
@@ -251,7 +253,7 @@ export function RunSheet({
 				variant="text"
 			/>
 		);
-		if (current.phase === "confirm" && isWithout && triedIn !== current)
+		if (needsExport)
 			return (
 				<>
 					{cancel}
@@ -270,7 +272,7 @@ export function RunSheet({
 					{cancel}
 					<Button
 						busy={pw.busy}
-						disabled={pw.busy || pw.password === ""}
+						disabled={pw.busy || pw.password === "" || (isWithout && !preview)}
 						label={
 							current.direction === "send"
 								? t(way === "again" ? "elsewhere.goOn" : "elsewhere.confirm")

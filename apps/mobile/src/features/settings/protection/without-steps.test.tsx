@@ -40,10 +40,18 @@ jest.mock("expo-sharing", () => ({
 	isAvailableAsync: async () => true,
 	shareAsync: async () => undefined,
 }));
-/** Says yes to whatever an alert asks. */
+/** What the person answers an alert with. */
+let mockAnswer = "Export";
 jest.mock("@/ui/alert", () => ({
-	showAlert: (_t: string, _b: string, buttons: { onPress?: () => void }[]) =>
-		buttons.at(-1)?.onPress?.(),
+	showAlert: (
+		_t: string,
+		_b: string,
+		buttons: { text: string; onPress?: () => void }[],
+	) => {
+		const button = buttons.find(({ text }) => text === mockAnswer);
+		if (!button) throw new Error(`no ${mockAnswer}`);
+		button.onPress?.();
+	},
 }));
 
 const PREVIEW: WithoutPreview = {
@@ -88,6 +96,7 @@ let accounts = 0;
 let scope: string;
 beforeEach(async () => {
 	jest.clearAllMocks();
+	mockAnswer = "Export";
 	previewWithout.mockResolvedValue({ ok: true, preview: PREVIEW });
 	turnOffWithout.mockResolvedValue({ ok: true });
 	exportData.mockResolvedValue({ uri: "file:///copy.zip" });
@@ -192,6 +201,51 @@ it("shows what goes and what stays, then the export, and only then takes the pas
 	expect(turnOffWithout.mock.calls[0]?.[0]).toBe("seen");
 });
 
+it("a canceled export is none: the way on stays closed", async () => {
+	mockAnswer = "Cancel";
+	const tree = await atChanges();
+	await press(tree, "Export your data");
+	expect(exportData).not.toHaveBeenCalled();
+	expect(passwordIn(tree)).toBe(0);
+	expect(button(tree, "Turn off without them")).toBeUndefined();
+});
+
+/** Through the export and the password, to a run that ends like this. */
+async function ended(result: Extract<TurnResult, { ok: false }>) {
+	turnOffWithout.mockResolvedValueOnce(result);
+	const tree = await atChanges();
+	await press(tree, "Export your data");
+	type(tree, "Password", "right horse");
+	await press(tree, "Turn off without them");
+	return tree;
+}
+
+it("refused for the password it says so where the password goes, and asks for no second export", async () => {
+	const tree = await ended({ ok: false, reason: "password" });
+	expect(words(tree)).toContain("Enter your current password to continue.");
+	expect(button(tree, "Export your data")).toBeUndefined();
+	expect(passwordIn(tree)).toBeGreaterThan(0);
+	type(tree, "Password", "right horse");
+	await press(tree, "Turn off without them");
+	expect(turnOffWithout.mock.calls.map(([seen]) => seen)).toEqual([
+		"seen",
+		"seen",
+	]);
+	expect(exportData).toHaveBeenCalledTimes(1);
+});
+
+it("after that refusal nothing is confirmed before what it changes is shown again", async () => {
+	turnOffWithout.mockResolvedValueOnce({ ok: false, reason: "password" });
+	const tree = await atChanges();
+	await press(tree, "Export your data");
+	type(tree, "Password", "right horse");
+	previewWithout.mockReturnValue(new Promise(() => undefined));
+	await press(tree, "Turn off without them");
+	type(tree, "Password", "right horse");
+	await expect(press(tree, "Turn off without them")).rejects.toThrow();
+	expect(turnOffWithout).toHaveBeenCalledTimes(1);
+});
+
 it("goes on also when the export could not be made", async () => {
 	exportData.mockRejectedValue(new Error("no zip"));
 	const tree = await atChanges();
@@ -212,6 +266,21 @@ it("says when it cannot count, and when the other phones will not follow", async
 	expect(words(tree)).toContain(
 		"Your other phones can't follow this, so do it on one of them if you have one.",
 	);
+});
+
+it("after a change since then it says so, and shows what it changes now", async () => {
+	const tree = await ended({ ok: false, reason: "changed" });
+	expect(words(tree)).toContain(
+		"Your data changed while this ran. Protection is on.",
+	);
+	previewWithout.mockResolvedValue({
+		ok: true,
+		preview: { ...PREVIEW, digest: "newer", lost: 5 },
+	});
+	await press(tree, "Try again");
+	expect(words(tree)).toContain("5 records are lost.");
+	// It is another copy to make.
+	expect(button(tree, "Turn off without them")).toBeUndefined();
 });
 
 it("with nothing left to read there is only the way to close", async () => {
