@@ -521,8 +521,8 @@ describe("own shares after protection is turned on", () => {
 			exclude: true,
 		});
 		const of = { bobId, projectId: trip.id };
-		const { name } = await adminDb.category.findUniqueOrThrow({
-			where: { id: categoryIds[0] },
+		const { name } = await phones.server.categories.get({
+			id: categoryIds[0] as string,
 		});
 		const calls = await readsOf(full);
 		// A first look closes months and freezes values, as the phone's own does
