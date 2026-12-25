@@ -273,7 +273,10 @@ export type UnreadableWhy = "newer_app" | "missing_key";
  * - `gives_up`: neither has a good copy, so the row is lost here. Another phone
  *   may still have it: the person should open the app there first, and it puts
  *   the row back whenever it wakes. Until then the account cannot be turned
- *   off the ordinary way (`period.owed`).
+ *   off the ordinary way (`period.owed`). The confirm has to say that balances
+ *   may be off: nobody here can read what the row moved, so no account asks for
+ *   its balance. When the leg of an expense of 100 is given up and the expense is
+ *   deleted later, the 100 stays gone from the account and nothing lists it.
  * - `confirms`: the balance is right as it is.
  * - `refused`: it cannot be discarded; `discard` rejects with DiscardRefused.
  */
