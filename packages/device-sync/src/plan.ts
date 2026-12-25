@@ -23,7 +23,7 @@ import { sealedSize } from "@retrospend/crypto";
 import type { Times } from "./edits";
 import { type Held, sameContent, writable } from "./held";
 import { isKeep, isUndoKeep } from "./keep";
-import { type Payload, rowIdOf } from "./records";
+import { isGivenUp, type Payload, rowIdOf } from "./records";
 import type { FullRow, Refusal, RowChange } from "./types";
 
 /** Where undo-stash.ts keeps the rows a delete took. They stay on this phone. */
@@ -89,20 +89,28 @@ export function wordOf(
  * person typed settles one. Every edit of an account records the day's balance
  * anew, so that says nothing.
  */
-function wordOnBalances(changes: readonly RowChange[], word?: Word) {
+function wordOnBalances(
+	changes: readonly RowChange[],
+	word: Word | undefined,
+	isOverGivenUp: (legId: string) => boolean,
+) {
 	/** The accounts whose balance was typed, with the leg that booked it, if any. */
 	const typed = new Map<unknown, unknown>();
 	/** Typed balances that were taken back, by their legs. */
 	const gone = new Set<unknown>();
+	/** Accounts a leg moves that moved them before it was given up. */
+	const twice = new Set<unknown>();
 	for (const { table, before, after } of changes) {
 		const row = after ?? before;
+		if (table === "AccountLeg" && after && isOverGivenUp(String(after.id)))
+			twice.add(after.accountId);
 		if (table === "AssetSnapshot" && word === "typed")
 			typed.set(row?.accountId, typed.get(row?.accountId) ?? true);
 		if (table !== "AccountLeg" || row?.source !== "BALANCE_UPDATE") continue;
 		if (!after) gone.add(row.id);
 		else if (!before && word !== "kept") typed.set(row.accountId, row.id);
 	}
-	return { typed, gone, isUntyped: word === "untyped" };
+	return { typed, gone, twice, isUntyped: word === "untyped" };
 }
 
 const withoutQuestion = (p: Payload | null | undefined): Payload => {
@@ -115,11 +123,11 @@ const withoutQuestion = (p: Payload | null | undefined): Payload => {
 function questionAfter(
 	state: Payload | null | undefined,
 	account: string,
-	{ typed, gone, isUntyped }: ReturnType<typeof wordOnBalances>,
+	{ typed, gone, twice, isUntyped }: ReturnType<typeof wordOnBalances>,
 ): Payload {
 	const { check, checked } = state ?? {};
-	if (checked !== undefined && (isUntyped || gone.has(checked)))
-		return { check: true };
+	const isTakenBack = checked !== undefined && (isUntyped || gone.has(checked));
+	if (isTakenBack || twice.has(account)) return { check: true };
 	if (check === true)
 		return typed.has(account)
 			? { checked: typed.get(account) as Payload[string] }
@@ -142,7 +150,9 @@ export function withChanges(
 ): Plan | Refusal {
 	const writes = new Map(plan.writes);
 	const undo = new Map(plan.undo);
-	const said = wordOnBalances(changes, word);
+	const isOverGivenUp = (rowId: string) =>
+		isGivenUp(held.get(idOf("AccountLeg", rowId))?.p);
+	const said = wordOnBalances(changes, word, isOverGivenUp);
 	for (const change of changes) {
 		const { table, before, after } = change;
 		if (table === UNDO_TABLE) {

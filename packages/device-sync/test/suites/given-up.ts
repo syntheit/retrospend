@@ -1636,4 +1636,32 @@ export function givenUpSuite(newWorld: NewWorld) {
 				expect(await receipt(b), name).toBeNull();
 			}
 	});
+
+	it("a leg kept over one that was given up asks for the balance: it moves it once more", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const taxi = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		await a.sync();
+		await b.sync();
+		const keep = async (phone: Phone) => {
+			for (const issue of await phone.issues())
+				if (issue.kind === "set_aside") ok(await phone.store.retry(issue.id));
+		};
+		await keep(a);
+		await a.sync();
+		await w.backend.damage((await legOf(a, taxi))[0]);
+		await b.sync();
+		await b.store.discard((await legOf(a, taxi))[0]);
+		await b.sync();
+		await keep(b);
+		// More is spent on it before it is sent.
+		await buy(w, b, "Tea", "5");
+		await b.sync();
+		for (const phone of [b, await w.fresh()])
+			expect(await asked(phone)).toEqual([w.id.cash]);
+	});
 }
