@@ -409,6 +409,7 @@ export function createSync(core: Core) {
 		}
 		host.warn("Sync stopped", error.code ?? String(error.status));
 		if (error.code === "protection_keys_missing") return "locked";
+		if (error.full) return "full";
 		if (!error.conflict) return "offline";
 		// Conflicts that no pull explains: the feed is behind, or a version is
 		// known wrong. The next pull goes over everything.

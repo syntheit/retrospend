@@ -34,6 +34,10 @@ export class VaultFailure extends Error {
 	get passing() {
 		return this.conflict || this.status === 429;
 	}
+	/** The account holds as much as it may: only an upload that adds nothing goes in. */
+	get full() {
+		return this.code === "vault_full";
+	}
 	get startOver() {
 		return this.status === 410;
 	}
