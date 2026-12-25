@@ -19,6 +19,7 @@ import {
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
 import { isKnownTo, together } from "./counts";
+import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import type { Payload } from "./records";
 import type { Receipt } from "./types";
@@ -86,7 +87,9 @@ export function createPeriod(core: Core) {
 	function isInStep(version: number): boolean {
 		const head = core.head();
 		if (!head?.p || head.s !== version || log.vault()?.isOther) return false;
-		const isOpen = [...held.records.values()].some((r) => r.bad || r.fix);
+		const isOpen = [...held.records.values()].some(
+			(r) => r.bad || r.fix || toCheck(r),
+		);
 		const isWaiting =
 			log.pending().length + log.batches.size + log.asides().length > 0;
 		if (isOpen || isWaiting || owed().length > 0) return false;

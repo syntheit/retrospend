@@ -6,7 +6,7 @@
 import { type KnownUploads, sealedSize } from "@retrospend/crypto";
 import type { Batch, Entry, Settled } from "./action-log";
 import type { Core } from "./core";
-import { countsAfter, newWriter, together } from "./counts";
+import { countsAfter, isNews, newWriter, together } from "./counts";
 import { isApart, writable } from "./held";
 import { isKeep } from "./keep";
 import { mendedPayload } from "./mend";
@@ -179,11 +179,16 @@ export function createPrepare(core: Core) {
 
 	/**
 	 * The next upload, in the journal before it leaves, or null when there is
-	 * nothing to send. `raise`: a head is wanted even when nothing goes with it.
+	 * nothing to send. `isWanted`: a head is wanted even when nothing goes with it.
 	 */
-	async function prepare(raise: boolean): Promise<Upload | null> {
+	async function prepare(isWanted: boolean): Promise<Upload | null> {
 		await core.catchUp();
 		const isMending = [...held.records.values()].some((r) => r.fix);
+		// All a restore lost is decided by now, and only this phone knows: one head
+		// tells the others.
+		const now = core.head()?.p;
+		const isTelling = !!now && isNews(passedOn(), now);
+		const raise = isWanted || isTelling;
 		if (log.pending().length === 0 && !raise && !isMending) return null;
 		if (!writable(core.head())) return null;
 		// A record is written again only in a vault that adds up without it, or
@@ -221,7 +226,7 @@ export function createPrepare(core: Core) {
 		const wrote: Batch["wrote"] = {};
 		const sealed = [...writes].map(([record, { payload }]) => {
 			const from = baseOf(record);
-			wrote[record] = { version: from + 1, print: core.print(payload) };
+			wrote[record] = { version: from + 1, payload };
 			return sealWrite(p, keys(), record, from, payload);
 		});
 		await log.sending({ id, base: baseOf(at), wrote, settles, undo });

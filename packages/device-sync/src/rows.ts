@@ -7,6 +7,7 @@ import { withSharedLinks } from "@retrospend/api-contract/protection-shared-link
 import type { SharedRow } from "@retrospend/api-contract/protection-shared-rows";
 import type { ActionLog } from "./action-log";
 import type { Held, HeldRecords } from "./held";
+import type { LeasedCache } from "./lease";
 import { UNDO_TABLE } from "./plan";
 import { placeOf } from "./records";
 import type { DeviceTx, FullRow, Host } from "./types";
@@ -27,7 +28,7 @@ const rowOf = (record: Held | undefined): FullRow | null => {
 export type Rows = Awaited<ReturnType<typeof openRows>>;
 
 export async function openRows(
-	host: Pick<Host, "cache" | "newDb">,
+	host: Pick<Host, "newDb"> & { cache: LeasedCache },
 	held: HeldRecords,
 	log: ActionLog,
 ) {
@@ -162,6 +163,12 @@ export async function openRows(
 			state = "none";
 		},
 		hasShared: () => shared !== null,
+		/** The person's home currency, by the shared rows. */
+		homeCurrency(): string {
+			const all = JSON.parse(shared ?? "[]") as SharedRow[];
+			const user = all.find(({ table }) => table === "User");
+			return String(user?.row.homeCurrency ?? "");
+		},
 		/** Keeps the shared rows the server gave; answers whether they changed. */
 		async keepShared(given: FullRow[]): Promise<boolean> {
 			const next = JSON.stringify(given);

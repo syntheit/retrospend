@@ -24,14 +24,12 @@
 // lease (lease.ts), and only over what this opener read.
 import type { KnownUploads } from "@retrospend/crypto";
 import type { Aside } from "./aside";
+import type { Payload } from "./records";
 import {
 	keysOf,
 	type NamesMarked,
 	namesMarked,
 	openStored,
-	STORED,
-	type StoredName,
-	storedKey,
 } from "./stored-keys";
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
 
@@ -68,7 +66,7 @@ interface Gone {
 }
 
 /** A refused action keeps its entry, so trying again still knows what it was based on. */
-export type KeptIssue = Issue & { entry?: Entry };
+type KeptIssue = Issue & { entry?: Entry };
 
 /** What storing a batch means for one action: sent with this outcome, or dropped. */
 export interface Settled {
@@ -84,7 +82,7 @@ export interface Batch {
 	/** It had nothing for the server, so it is settled as it is. */
 	local?: true;
 	/** The version and content it gives each record, the head among them. */
-	wrote: Record<string, { version: number; print: string }>;
+	wrote: Record<string, { version: number; payload: Payload }>;
 	settles: Settled[];
 	/** Undo copies written or used up. */
 	undo: [id: string, row: FullRow["row"] | null][];
@@ -133,34 +131,6 @@ export async function countUnsent(
 				unsent++;
 		}
 	return unsent;
-}
-
-/**
- * Removes the actions: the person signed out, or (`all`) turned protection
- * off. `phone` and `vault` outlive a sign-out, as the mark is what tells an
- * older vault. Of `vault` the periods that ended stay for good: a server that
- * gives one of their vaults again is never taken for a new one.
- */
-export async function dropActions(
-	store: Pick<DurableStore, "keys" | "delete" | "get" | "set">,
-	{ all }: { all: boolean },
-): Promise<void> {
-	const at = storedKey("vault");
-	const names = (Object.keys(STORED) as StoredName[]).filter(
-		(name) => STORED[name] !== "kept",
-	);
-	const keys = all
-		? (await store.keys("")).filter((key) => key !== at)
-		: (await Promise.all(names.map((name) => keysOf(store, name)))).flat();
-	for (const key of keys) await store.delete(key);
-	const text = all && (await store.get(at));
-	if (!text) return;
-	const { period, left = [] } = JSON.parse(text) as Vault;
-	const ended = period ? [...left, period] : left;
-	const next: Vault = { head: "", mark: 0, highest: 0, left: ended };
-	await (ended.length > 0
-		? store.set(at, JSON.stringify(next))
-		: store.delete(at));
 }
 
 const numbered = (n: number) => String(n).padStart(12, "0");
@@ -269,6 +239,8 @@ export async function openActionLog(
 				asides.delete(keptBy(key) ?? "");
 			} else {
 				entries.delete(key);
+				// An undo of a kept choice that was refused: its rows stay.
+				asides.delete(key);
 				answers.set(key, answerOf(entry, issue));
 			}
 		}
@@ -365,11 +337,13 @@ export async function openActionLog(
 		/** The server has the batch. Safe to run again: the batch goes last. Answers how many actions it sent. */
 		async settle(batch: Batch, at: number): Promise<number> {
 			const before = new Map(entries);
+			const listed = new Set(asides.keys());
 			const sent = apply(batch, at);
 			for (const { key, issue, outcome: isSent } of batch.settles) {
 				const entry = before.get(key);
 				const kept = isSent && keptBy(key);
 				if (kept) await store.delete("aside", kept);
+				if (!isSent && listed.has(key)) await store.delete("aside", key);
 				if (!entry) continue;
 				if (issue) await store.put("issue", key, issue);
 				const { n } = entry;

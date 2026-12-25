@@ -11,7 +11,7 @@ import {
 	subtractSums,
 	toBase64Url,
 } from "@retrospend/crypto";
-import type { Held } from "./held";
+import { type Held, isUnread } from "./held";
 import { headId, type Payload } from "./records";
 import type { Keys } from "./types";
 
@@ -65,10 +65,7 @@ export function createChecksum(p: Primitives, keys: () => Keys) {
 	): Map<string, number> | null {
 		if (fits(head, records)) return new Map();
 		const hurt = [...records].filter(
-			([id, { bad, theirs }]) =>
-				id !== headId(p, keys()) &&
-				(bad === "altered" || bad === "unreadable") &&
-				!theirs,
+			([id, held]) => id !== headId(p, keys()) && isUnread(held),
 		);
 		if (hurt.length === 0) return null;
 		const wanted = text(told(head));

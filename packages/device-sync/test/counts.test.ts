@@ -4,6 +4,7 @@ import {
 	countsAfter,
 	countsIn,
 	isKnownTo,
+	isNews,
 	learned,
 	MOST_WRITERS,
 } from "../src/counts";
@@ -64,6 +65,12 @@ describe("the next head", () => {
 			me: [3, 9],
 		});
 		expect(countsIn({ counts: null })).toEqual({});
+	});
+	it("is only written for what it does not count yet, and never when it is full: it would be written again and again", () => {
+		expect(isNews({ w00: 1 }, head("w00"))).toBe(false);
+		expect(isNews({ w00: 2 }, head("w00"))).toBe(true);
+		expect(isNews({ old: 1 }, head("w00"))).toBe(true);
+		expect(isNews({ old: 1 }, head(...many(MOST_WRITERS)))).toBe(false);
 	});
 	it("one more upload of anybody is not known", () => {
 		expect(isKnownTo({ a: 1 }, { a: 1, b: 2 })).toBe(true);

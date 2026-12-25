@@ -34,7 +34,7 @@ export function countsIn(head: Payload | null | undefined): InHead {
 	}
 	return counts;
 }
-const uploadsIn = (head: Payload | null | undefined): KnownUploads =>
+export const uploadsIn = (head: Payload | null | undefined): KnownUploads =>
 	Object.fromEntries(
 		Object.entries(countsIn(head)).map(([writer, [count]]) => [writer, count]),
 	);
@@ -51,6 +51,11 @@ export function together(...all: (KnownUploads | undefined)[]): KnownUploads {
 /** Whether `mine` has no upload that `theirs` lacks. */
 export const isKnownTo = (mine: KnownUploads, theirs: KnownUploads) =>
 	Object.entries(mine).every(([writer, n]) => (theirs[writer] ?? 0) >= n);
+
+/** Whether a head could tell others of an upload it does not count yet. */
+export const isNews = (known: KnownUploads, head: Payload): boolean =>
+	Object.keys(countsIn(head)).length < MOST_WRITERS &&
+	!isKnownTo(known, uploadsIn(head));
 
 /**
  * What is known once a head is accepted. `next`: it follows from the one held

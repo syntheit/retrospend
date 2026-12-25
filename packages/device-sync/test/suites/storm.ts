@@ -17,7 +17,12 @@ import {
 	recordId,
 	type WireRecordDto,
 } from "../../src/records";
-import type { Action, Issue, ProtectedStore } from "../../src/types";
+import type {
+	Action,
+	Issue,
+	ProtectedStore,
+	SetAsideRow,
+} from "../../src/types";
 import { wholeRow } from "../fake-db";
 import { balanceOf, books, spend } from "../ledger";
 import { memoryBackend } from "../memory-vault";
@@ -94,6 +99,8 @@ interface Round {
 	/** A clock went back, so the newest edit is not the last one. */
 	turnedBack: boolean;
 	moves: number;
+	/** The accounts that asked for their balance at some time: their legs need not explain it any more. */
+	asked: Set<string>;
 	/** Every record that was damaged. */
 	hurt: Set<string>;
 	/** A budget movement was damaged. */
@@ -358,15 +365,42 @@ function rowsAbout(r: Round, record: string): string[] {
 	return [id, expenseId, transferId].filter((x) => typeof x === "string");
 }
 
+/** The person kept a choice and thinks again: it is listed as before, so nothing is decided. */
+async function takeBack(
+	r: Round,
+	phone: Phone,
+	rows: readonly SetAsideRow[],
+	token: string,
+) {
+	if (r.dice.chance(0.5)) await sync(r, phone);
+	const action = { ...r.w.action("x", { token }), route: ["sync", "undo"] };
+	const lives = await survives(async () => {
+		const out = await phone.store.write(action);
+		note(r, phone, `undoes the keep: ${out.ok ? "ok" : out.error.code}`);
+		const isListed = (await phone.issues()).some((i) => i.id === action.key);
+		if (out.ok && !isListed) throw new Error("A choice undone is not listed");
+	});
+	if (lives) return;
+	await start(phone);
+	// Nobody was told whether it was.
+	for (const { rowId } of rows) {
+		const one = r.saved.get(rowId);
+		if (one) one.unsure = true;
+	}
+}
+
 /** The person decides over what is listed. */
 async function decide(r: Round, phone: Phone, keeps: number) {
 	for (const issue of await phone.issues()) {
 		if (issue.kind === "refused") continue;
 		if ("discarding" in issue && issue.discarding === "refused") continue;
 		const isKept = issue.kind === "set_aside" && r.dice.chance(keeps);
-		const lives = await survives(() =>
-			isKept ? phone.store.retry(issue.id) : phone.store.discard(issue.id),
-		);
+		let undo: string | undefined;
+		const lives = await survives(async () => {
+			if (!isKept) return phone.store.discard(issue.id);
+			const out = await phone.store.retry(issue.id);
+			undo = out.ok ? (out.value as { undo: string }).undo : undefined;
+		});
 		note(
 			r,
 			phone,
@@ -381,6 +415,10 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			}
 		// A discard the app died in may have gone through.
 		if (issue.kind !== "set_aside") continue;
+		if (undo && r.dice.chance(0.3)) {
+			await takeBack(r, phone, issue.rows, undo);
+			continue;
+		}
 		const isGone = !(await phone.issues()).some((i) => i.id === issue.id);
 		for (const { rowId, change } of isGone ? issue.rows : []) {
 			const one = r.saved.get(rowId);
@@ -491,7 +529,7 @@ function brew(r: Round, phone: Phone) {
 			await within(async () => {
 				if (d.chance(0.5)) r.release ??= await w.backend.hold();
 				await act(r, other());
-				await survives(() => other().sync());
+				if (!(await survives(() => other().sync()))) await start(other());
 			});
 		return page;
 	};
@@ -578,7 +616,8 @@ function remember(r: Pick<Round, "w" | "past" | "log">, writes: Writes) {
 		if (row) rows.set(id, row as SealedRow["row"]);
 		const { table = "head", id: gone } = opened.payload;
 		const kept = row as SealedRow["row"] | undefined;
-		const name = `${table} ${short(String(kept?.id ?? gone ?? ""))}`;
+		const money = kept?.balance ?? kept?.amount ?? "";
+		const name = `${table} ${short(String(kept?.id ?? gone ?? ""))} ${money}`;
 		wrote.push(
 			`${short(id)} v${version}${at === version ? ` from ${copy}` : ""} ${row || table === "head" ? "" : "gone "}${name}`,
 		);
@@ -621,19 +660,22 @@ async function visit(r: Round, isLast = false) {
 		(wire) => "payload" in openWire(p, w.keys, wire),
 	);
 	const isHeadGood = all.some((wire) => wire.id === headId(p, w.keys));
-	if (
-		isPartial &&
-		(isHeadGood || !(await balanceOf(guest, w.id.cash).catch(() => "gone")))
-	)
+	const isWithheld = (await guest.issues()).some((i) => i.kind === "withheld");
+	const isKnown = r.release !== null || isWithheld || !isHeadGood;
+	const shows = async () =>
+		!!(await balanceOf(guest, w.id.cash).catch(() => "gone"));
+	if (isPartial && !(isKnown && (await shows())))
 		throw new Error("A new phone does not show what it opened");
 	if (!r.release && !isHeadGood && !isPartial)
 		throw new Error("A new phone does not say that rows may be missing");
 	if (isLast || d.chance(0.7)) {
-		for (const issue of await guest.issues())
+		for (const issue of await guest.issues()) {
+			if (issue.kind === "check_balance") r.asked.add(issue.account.id);
 			if ("discarding" in issue && issue.discarding !== "refused") {
 				note(r, null, `the visitor ${issue.discarding} ${short(issue.id)}`);
 				await guest.store.discard(issue.id);
 			}
+		}
 		await guest.sync();
 	}
 	await vouch(r, guest);
@@ -709,7 +751,9 @@ async function missesNothing(r: Round, phone: Phone, other: Phone) {
 /** Notes what is said of the server, and by whom. */
 async function listen(r: Round) {
 	for (const phone of r.phones)
-		for (const { kind } of await phone.issues()) {
+		for (const issue of await phone.issues()) {
+			const { kind } = issue;
+			if (issue.kind === "check_balance") r.asked.add(issue.account.id);
 			// Without its rows a phone only knows that the server is older than its mark.
 			if (kind === "older" && r.cleared.has(phone)) continue;
 			// Said of a damaged record, and of several whose versions moved.
@@ -719,6 +763,8 @@ async function listen(r: Round) {
 			// Nobody can say that a restored vault is whole while its head is lost.
 			const isApart = ["older", "missing", "forked"].includes(kind);
 			if (r.rots && r.restored && isApart) continue;
+			// Stored, answered, and lost in a restore before the next pull: it is true.
+			if (r.restored && kind === "dropped") continue;
 			if (ACCUSES.includes(kind)) r.tally.accused.push(kind);
 		}
 }
@@ -747,14 +793,13 @@ async function verdict(r: Round): Promise<string | null> {
 	// choice, so what is kept of the rest lacks it.
 	if (r.restored)
 		for (const id of r.hurt) for (const x of rowsAbout(r, id)) about.add(x);
-	// Without a leg that is lost the books of its account cannot be right.
-	const isHurtLeg =
-		r.restored &&
-		[...r.hurt].some((id) => r.past.rows.get(id)?.source !== undefined);
-	for (const [stored, byLegs] of Object.values(await books(fresh)))
-		if (stored !== byLegs && lost.size === 0 && !isHurtLeg)
+	// Without a leg that is lost the books of its account cannot be right. Else a
+	// balance is never off without a word: its account asked for it.
+	for (const [id, [stored, byLegs]] of Object.entries(await books(fresh)))
+		if (stored !== byLegs && lost.size === 0 && !r.asked.has(id))
 			return `a balance is ${stored}, its legs say ${byLegs}`;
-	const said = lost.size === 0 && !isHurtLeg && (await money(r, fresh, rows));
+	const said =
+		lost.size === 0 && r.asked.size === 0 && (await money(r, fresh, rows));
 	if (said) return said;
 	for (const id of r.never)
 		if (wrote(rows, id)) return `${id} was refused, and is stored`;
@@ -948,6 +993,7 @@ export async function stormRound(
 		moves: 0,
 		blind: false,
 		hurt: new Set(),
+		asked: new Set(),
 		never: new Set(),
 		raised: false,
 		past,

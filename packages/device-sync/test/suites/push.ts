@@ -7,7 +7,7 @@ import {
 	type VaultWritesDto,
 } from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
-import { countUnsent, dropActions } from "../../src/action-log";
+import { countUnsent } from "../../src/action-log";
 import { pullPages } from "../../src/pull";
 import { headId, recordId } from "../../src/records";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -29,8 +29,7 @@ const dies = (work: Promise<unknown>) =>
 	});
 
 export function pushSuite(newWorld: NewWorld) {
-	// Carries P17, whose label waits for the re-check of the review.
-	it("an offline phone keeps its writes through a restart and sends them once", async () => {
+	it("P17: An offline phone keeps its writes through a restart and sends them once", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		a.faults.changes = a.faults.writes = async () => {
@@ -491,7 +490,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(a.warned.join()).not.toMatch(/Lunch|1000|EUR/);
 	});
 
-	it("counts what only this phone has, and removes it but keeps the mark of the newest vault", async () => {
+	it("counts what only this phone has", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const lunch = (title: string) => ({
@@ -510,15 +509,5 @@ export function pushSuite(newWorld: NewWorld) {
 		// Refused by the newer rows and still undecided.
 		expect(await a.issues()).toMatchObject([{ kind: "refused" }]);
 		expect(await countUnsent(a.actions)).toBe(1);
-		await dropActions(a.actions, { all: false });
-		expect(await countUnsent(a.actions)).toBe(0);
-		expect(await a.actions.keys("")).toEqual(["lease", "phone", "vault"]);
-		const { period } = JSON.parse((await a.actions.get("vault")) as string);
-		await dropActions(a.actions, { all: true });
-		// Only the periods it has left, so none of them is taken for a new one.
-		expect(await a.actions.keys("")).toEqual(["vault"]);
-		expect(JSON.parse((await a.actions.get("vault")) as string)).toMatchObject({
-			left: [period],
-		});
 	});
 }

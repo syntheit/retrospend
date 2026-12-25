@@ -4,6 +4,7 @@
 // row that is there already is left alone, so keeping the same choice on two
 // phones books it once.
 import {
+	isRecordModel,
 	recordSpec,
 	SEALED_MODELS,
 } from "@retrospend/api-contract/protection-inventory";
@@ -28,15 +29,21 @@ import {
 	type Aside,
 	columnsApart,
 	legAccount,
-	legSnapshot,
 	moneyOf,
 	movingLeg,
 	namedBy,
-	usdText,
 } from "./aside";
 import { follows } from "./derived";
 import { aloneColumns } from "./edits";
-import type { Clash, DeviceDb, FullRow, Outcome, SetAsideRow } from "./types";
+import { rowIdOf } from "./records";
+import type {
+	Clash,
+	DeviceDb,
+	FullRow,
+	Outcome,
+	RowChange,
+	SetAsideRow,
+} from "./types";
 
 type Row = FullRow["row"];
 type Table = SetAsideRow["table"];
@@ -47,10 +54,87 @@ type Client = Record<string, Record<string, (args: Args) => Promise<unknown>>>;
 export const KEEP_ROUTE: readonly string[] = ["sync", "keep"];
 export const isKeep = (route: readonly string[]) =>
 	route.join(".") === KEEP_ROUTE.join(".");
+/** Takes a kept choice out again. Its token is the choice turned around, so it runs like one. */
+export const UNDO_KEEP_ROUTE: readonly string[] = ["sync", "undo"];
+export const isUndoKeep = (route: readonly string[]) =>
+	route.join(".") === UNDO_KEEP_ROUTE.join(".");
 export type KeepInput = Pick<Aside, "rows" | "parents">;
 
-/** Movements that may take no more than the envelope they leave holds. */
-const TAKES: readonly string[] = ["MOVE", "COVER", "UNASSIGN"];
+/** What a run changed, as the choice that puts it back. What only follows from other rows does so again. */
+export function turnedAround(
+	changes: readonly RowChange[],
+	idOf: (change: RowChange) => string,
+): KeepInput {
+	const rows = changes.flatMap((change): SetAsideRow[] => {
+		const { before, after } = change;
+		if (!isRecordModel(change.table)) return [];
+		const { table } = change;
+		const row = (before ?? after) as WireRow;
+		const base = { record: idOf(change), table, rowId: rowIdOf(table, row) };
+		const more = { ...base, mine: before, was: after, madeAt: [] };
+		if (!before) return [{ ...more, change: "removed" }];
+		if (!after) return [{ ...more, change: "added" }];
+		const columns = columnsApart(table, before, after);
+		return columns.length > 0 ? [{ ...more, change: "edited", columns }] : [];
+	});
+	return { rows, parents: [] };
+}
+
+/** The choice a token stands for; no rows for a token that is none. */
+export function keepInputOf(
+	route: readonly string[],
+	input: unknown,
+): KeepInput {
+	if (!isUndoKeep(route)) return input as KeepInput;
+	try {
+		const { token } = input as { token: string };
+		const { rows, parents } = JSON.parse(token) as KeepInput;
+		if (Array.isArray(rows) && Array.isArray(parents)) return { rows, parents };
+	} catch {
+		// Refused below.
+	}
+	return { rows: [], parents: [] };
+}
+
+/** A row that may not go in, of a kind the app makes by itself. */
+class MadeAgain extends Error {
+	constructor(readonly row: Row) {
+		super("The app makes it again");
+	}
+}
+
+/**
+ * The choice without what an income rule moved for the income of this row. The
+ * rules run on an income once, and its run record says so: kept beside missing
+ * movements it would claim what never happened, and movements kept beside a new
+ * run would count twice. So they go together, and the rules run again where they
+ * still apply. A run the person took back stays: it says that none may.
+ */
+function withoutRuleOf(
+	rows: readonly SetAsideRow[],
+	{ id, ruleId, sourceExpenseId, batchId }: Row,
+): SetAsideRow[] {
+	const isOfRule = (row: Row | null) =>
+		!!row?.ruleId &&
+		(sourceExpenseId
+			? row.sourceExpenseId === sourceExpenseId
+			: row.batchId === batchId);
+	const gone = new Set(
+		rows.flatMap(({ table, rowId, mine }) =>
+			table === "BudgetMovement" && (rowId === id || (ruleId && isOfRule(mine)))
+				? [rowId]
+				: [],
+		),
+	);
+	return rows.filter(({ table, rowId, mine }) => {
+		if (table === "IncomeRuleRun")
+			return rowId !== sourceExpenseId || mine?.skipped === true;
+		return !(
+			table === "BudgetMovement" &&
+			(gone.has(rowId) || gone.has(String(mine?.revertsId)))
+		);
+	});
+}
 
 class CannotKeep extends Error {
 	constructor(readonly code: string) {
@@ -124,13 +208,45 @@ export async function isAnyThere(
 	return false;
 }
 
+type Kept = { outcome: Outcome; clashes: Clash[] };
+const refused = (code: string): Kept => ({
+	outcome: { ok: false, error: { code, status: 409 } },
+	clashes: [],
+});
+
 /** Runs one choice. Nothing of it stays when it is refused: the caller rolls back. */
 export async function keepRows(
 	db: DeviceDb,
 	{ rows, parents }: KeepInput,
 	at: string,
 	checkMove: (row: Row) => Promise<Outcome>,
-): Promise<{ outcome: Outcome; clashes: Clash[] }> {
+): Promise<Kept> {
+	let left = rows;
+	for (;;) {
+		const tx = db.begin();
+		try {
+			const kept = await keepOnce(db, { rows: left, parents }, at, checkMove);
+			tx.commit();
+			return kept;
+		} catch (error) {
+			tx.rollback();
+			if (!(error instanceof MadeAgain)) throw error;
+			const fewer = withoutRuleOf(left, error.row);
+			// Only named by the choice: without it the rest cannot stand.
+			if (fewer.length === left.length) return refused("cannot_keep");
+			if (fewer.length === 0)
+				return { outcome: { ok: true, value: {} }, clashes: [] };
+			left = fewer;
+		}
+	}
+}
+
+async function keepOnce(
+	db: DeviceDb,
+	{ rows, parents }: KeepInput,
+	at: string,
+	checkMove: (row: Row) => Promise<Outcome>,
+): Promise<Kept> {
 	const tables = tablesOf(db);
 	const madeAt = ({ mine, was }: SetAsideRow) =>
 		String((mine ?? was)?.createdAt ?? "");
@@ -145,6 +261,7 @@ export async function keepRows(
 	const having = (change: SetAsideRow["change"]) =>
 		sorted.filter((r) => r.change === change && !recorded.includes(r));
 	try {
+		if (rows.length === 0) throw new CannotKeep("undo_not_valid");
 		// Money moved in with no income behind it counted units on the account
 		// itself, and its row does not say how many.
 		const isBlind = ({ table, mine, was }: SetAsideRow) => {
@@ -166,12 +283,9 @@ export async function keepRows(
 		for (const row of recorded) await setSnapshot(tables, row.mine as Row);
 		return { outcome: { ok: true, value: {} }, clashes };
 	} catch (error) {
+		if (error instanceof MadeAgain) throw error;
 		// Also a row the database does not take beside the ones there are now.
-		const code = error instanceof CannotKeep ? error.code : "cannot_keep";
-		return {
-			outcome: { ok: false, error: { code, status: 409 } },
-			clashes: [],
-		};
+		return refused(error instanceof CannotKeep ? error.code : "cannot_keep");
 	}
 }
 
@@ -224,9 +338,13 @@ function adder(
 				row[ref.column] = null;
 			} else if (copy) await put(ref.table as Table, copy);
 		}
-		if (table === "BudgetMovement" && TAKES.includes(String(row.kind))) {
+		if (table === "BudgetMovement") {
 			const checked = await checkMove(row);
-			if (!checked.ok) throw new CannotKeep(checked.error.code);
+			if (!checked.ok) {
+				const { code, data } = checked.error;
+				const is = data as { madeAgain?: boolean } | undefined;
+				throw is?.madeAgain ? new MadeAgain(row) : new CannotKeep(code);
+			}
 		}
 		await tables.create(table, row);
 		under.delete(name);
@@ -297,6 +415,20 @@ async function moneyAt(tables: Tables, accountId: string) {
 	const snapshots = await tables.all("AssetSnapshot", { accountId });
 	return account && { account, snapshots };
 }
+const legSnapshot = (row: Row): LegSnapshot => ({
+	id: String(row.id),
+	accountId: String(row.accountId),
+	date: new Date(row.date as string),
+	balance: String(row.balance),
+	balanceInUSD: String(row.balanceInUSD),
+	currency: row.currency as string | null,
+	recordedAt: new Date(row.recordedAt as string),
+});
+const usdText = (row: LegSnapshot) => ({
+	balance: dec(row.balance).toFixed(),
+	balanceInUSD: dec(row.balanceInUSD).toFixed(),
+});
+
 /** Moves the balance by the leg of a typed balance, which the trigger leaves to the one who writes it. */
 async function typedLeg(
 	tables: Tables,

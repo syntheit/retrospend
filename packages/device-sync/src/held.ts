@@ -2,6 +2,7 @@
 // record id, with the marks that refuse a step back. Kept in the cache store,
 // one entry per record, so a restart does not pull again.
 import { canonicalJson, type KnownUploads } from "@retrospend/crypto";
+import type { LeasedCache } from "./lease";
 import { gapIn, standing, withGap } from "./mended";
 import {
 	type Opened,
@@ -9,7 +10,7 @@ import {
 	placeOf,
 	type WireRecordDto,
 } from "./records";
-import type { CacheStore, Issue, RecordProblem, UnreadableWhy } from "./types";
+import type { Issue, RecordProblem, UnreadableWhy } from "./types";
 
 export interface Held {
 	/** The version of `p`: the high-water mark. Nothing below it is accepted. 0 for a copy from before a restore, whose number says nothing. */
@@ -39,6 +40,10 @@ export const sameContent = (a: Payload, b: Payload) =>
 
 /** Whether a write may replace what the server has. */
 export const writable = (held: Held | undefined) => !held?.bad || !!held.fix;
+
+/** The server has a version of it that this phone could not read. */
+export const isUnread = (held: Held | undefined) =>
+	(held?.bad === "altered" || held?.bad === "unreadable") && !held.theirs;
 
 /** The server's copy is not the one this phone holds: older, another one, or none. */
 export const isApart = ({ bad, p }: Held) =>
@@ -145,7 +150,7 @@ export interface Merged {
 }
 
 /** What taking in a page needs to know about the head record. */
-export interface HeadFacts {
+interface HeadFacts {
 	id: string;
 	/** The highest version seen, which outlives the cache. */
 	mark: number;
@@ -153,7 +158,7 @@ export interface HeadFacts {
 
 export type HeldRecords = Awaited<ReturnType<typeof openHeld>>;
 
-export async function openHeld(cache: CacheStore) {
+export async function openHeld(cache: LeasedCache) {
 	const records = new Map<string, Held>();
 	const problems = new Map<string, Issue>();
 	let feed: Feed = { complete: false };

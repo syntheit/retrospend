@@ -5,8 +5,9 @@ import {
 } from "@retrospend/api-contract/protection-inventory";
 import type { Batch } from "./action-log";
 import type { Core } from "./core";
+import { sameContent } from "./held";
 import { mendedIn } from "./mended";
-import { type Payload, placeOf } from "./records";
+import { isGivenUp, type Payload, placeOf } from "./records";
 
 /** Whether a row's id was drawn by the action that made it, so nobody else can have made it. */
 function isOnlyOurs(payload: Payload): boolean {
@@ -33,11 +34,15 @@ export function createSettling(core: Core) {
 		const rowsOfIt = Object.entries(wrote).filter(([id]) => id !== idOfHead());
 		const now = (id: string) => held.records.get(id);
 		return (
-			rowsOfIt.every(([id, { version }]) => (now(id)?.s ?? 0) >= version) &&
-			rowsOfIt.some(([id, { version, print }]) => {
+			// Of one given up this phone has the only copy: it runs again, and is listed.
+			rowsOfIt.every(
+				([id, { version }]) =>
+					(now(id)?.s ?? 0) >= version && !isGivenUp(now(id)?.p),
+			) &&
+			rowsOfIt.some(([id, { version, payload }]) => {
 				const { v, p } = now(id) ?? {};
 				if (!p) return false;
-				if (v === version && core.print(p) === print) return true;
+				if (v === version && sameContent(p, payload)) return true;
 				// It made this row, and somebody has changed or deleted it since.
 				return version === 1 && isOnlyOurs(p);
 			})

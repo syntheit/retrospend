@@ -25,7 +25,7 @@ import {
 } from "../src";
 import { createChecksum } from "../src/checksum";
 import { type Held, openHeld } from "../src/held";
-import { LEASE_MS } from "../src/lease";
+import { LEASE_MS, onlyRead } from "../src/lease";
 import { pullPages } from "../src/pull";
 import { headId, openWire, type Payload, sealWrite } from "../src/records";
 import type { Backend, Vault } from "./backend";
@@ -153,6 +153,8 @@ export async function newWorld(
 			/** The disk refuses every action. */
 			fullDisk?: boolean;
 			locked?: boolean;
+			/** A host that cannot preview what this package writes itself; read when the app starts. */
+			noPreview?: boolean;
 			/** Every handler refuses, as after a change this phone cannot see the reason of. */
 			refuse?: boolean;
 			rows?: Partial<Host["rows"]>;
@@ -219,6 +221,7 @@ export async function newWorld(
 							? { ok: false, error: { code: "moody", status: 409 } }
 							: (faults.run ?? fakeHandlers.run)(db, one),
 					checkMove: fakeHandlers.checkMove,
+					preview: faults.noPreview ? undefined : fakeHandlers.preview,
 				},
 				warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 				vault: {
@@ -255,10 +258,10 @@ export async function newWorld(
 				},
 				cache: {
 					...now,
-					commit: async (entries) => {
+					commit: async (entries, turn) => {
 						if (!extra) await faults.nap?.();
 						disk();
-						return now.commit(entries);
+						return now.commit(entries, turn);
 					},
 				},
 			};
@@ -319,7 +322,7 @@ export async function newWorld(
 			},
 			/** Every confirmed row, by record. */
 			async rows() {
-				const { records } = await openHeld(cache);
+				const { records } = await openHeld(onlyRead(cache));
 				return Object.fromEntries(
 					[...records]
 						.filter(([, h]) => h.p?.row)

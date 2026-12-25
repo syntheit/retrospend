@@ -3,11 +3,26 @@
 // settles. It runs out by itself, so an opener that died does not block the
 // others for long.
 import { LeaseLost, storedKey } from "./stored-keys";
-import type { DurableStore } from "./types";
+import type { CacheStore, DurableStore } from "./types";
 
 const KEY = storedKey("lease");
 /** Longer than any step between two renewals; a slow upload may outlive it, and is then given up. */
 export const LEASE_MS = 30_000;
+
+/** A cache whose writes carry the turn by themselves. */
+export interface LeasedCache extends Pick<CacheStore, "entries"> {
+	commit(entries: Iterable<[key: string, value: string | null]>): Promise<void>;
+}
+
+/** For a look at what is stored, without a lease. */
+export const onlyRead = ({
+	entries,
+}: Pick<CacheStore, "entries">): LeasedCache => ({
+	entries,
+	commit: async () => {
+		throw new LeaseLost();
+	},
+});
 
 interface Lease {
 	owner: string;
@@ -20,6 +35,7 @@ export function createLease(
 	store: Pick<DurableStore, "get" | "swap">,
 	owner: string,
 	now: () => number,
+	cache: CacheStore,
 ) {
 	/** The lease as this opener last saw it: another one wrote since if it is not that. */
 	let seen: string | null | undefined;
@@ -35,15 +51,42 @@ export function createLease(
 		return holder !== owner && until > now() && until <= now() + LEASE_MS;
 	};
 
-	async function write(from: string | null, until: number): Promise<boolean> {
-		const turn = from === null ? 1 : (JSON.parse(from) as Lease).turn + 1;
+	const turnIn = (text: string | null | undefined) =>
+		text ? (JSON.parse(text) as Lease).turn : 0;
+
+	async function write(
+		from: string | null,
+		until: number,
+		turn = turnIn(from) + 1,
+	): Promise<boolean> {
 		const next = JSON.stringify({ owner, until, turn } satisfies Lease);
 		if (!(await store.swap(KEY, from, next))) return false;
 		seen = next;
 		return true;
 	}
 
+	/**
+	 * Writes the cache with the number of this turn. Refused while the lease is
+	 * still this opener's, nobody has overtaken it: the cache has outlived the
+	 * durable store, and the count goes on past it.
+	 */
+	async function commit(entries: [string, string | null][]): Promise<void> {
+		for (;;)
+			try {
+				return await cache.commit(entries, turnIn(seen));
+			} catch (error) {
+				if (!(error instanceof LeaseLost)) throw error;
+				const past = turnIn(seen) * 2 + 1;
+				if (!seen || !(await write(seen, now() + LEASE_MS, past))) throw error;
+			}
+	}
+
 	return {
+		/** The cache as only the holder of the lease may write it. */
+		cache: {
+			entries: (prefix) => cache.entries(prefix),
+			commit: (entries) => commit([...entries]),
+		} satisfies LeasedCache as LeasedCache,
 		/**
 		 * Takes the lease when it is free. `fresh` is true when nobody else had it
 		 * since this opener last looked, so what it holds in memory is current.

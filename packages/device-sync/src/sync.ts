@@ -11,11 +11,12 @@
 // second look at the whole vault, the server is holding something back, and the
 // person is told.
 
-import { isBack } from "./aside";
+import { type Aside, isBack } from "./aside";
+import { balancesToCheck } from "./check";
 import type { Core } from "./core";
 import { Locked } from "./core";
 import { learned } from "./counts";
-import type { Held, Merged } from "./held";
+import { type Held, isUnread, type Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
 import { createMend } from "./mend";
 import { createNaming, type Raise } from "./naming";
@@ -95,10 +96,10 @@ export function createSync(core: Core) {
 		const feed = held.feed();
 		// Without its rows of before, or before they are all here, a phone cannot
 		// tell what is missing under a head it cannot read.
-		const { bad, p, theirs } = changed.get(id) ?? held.records.get(id) ?? {};
-		const isUnread = (bad === "altered" || bad === "unreadable") && !theirs;
+		const headNow = changed.get(id) ?? held.records.get(id);
+		const isHeadless = !headNow && held.records.size + changed.size > 0;
 		const partial = isEnd
-			? isUnread && !(complete && p)
+			? (isHeadless || isUnread(headNow)) && !(complete && headNow?.p)
 			: !!feed.partial && !complete;
 		const { bad: badHead, p: head } = changed.get(id) ?? core.head() ?? {};
 		const knows =
@@ -114,6 +115,8 @@ export function createSync(core: Core) {
 				complete,
 				...(given ? { head: given } : {}),
 				...(partial && { partial }),
+				// Whoever kept the head back may have moved the cursor past it.
+				...(partial && isHeadless && { fromStart: true as const }),
 				...(knows && { knows }),
 				...(verdict !== "whole" &&
 					(feed.unsure || fresh.length > 0) && { unsure: true as const }),
@@ -130,8 +133,15 @@ export function createSync(core: Core) {
 			await listRefused();
 			core.changed();
 		}
+		// One listed again by an undo (store.ts) has its rows until that is sent,
+		// and is stored before it.
+		const isUndoing = ({ id, undone }: Aside) =>
+			undone && !log.entries.get(id)?.sentAt;
 		for (const aside of log.asides())
-			if (isBack(aside, (record) => held.records.get(record)?.p))
+			if (
+				!isUndoing(aside) &&
+				isBack(aside, (record) => held.records.get(record)?.p)
+			)
 				await log.dropAside(aside.id);
 		return fresh.filter(([record, now]) => wrote[record]?.version !== now?.v)
 			.length;
@@ -193,8 +203,9 @@ export function createSync(core: Core) {
 		restored: boolean,
 	): Promise<boolean> {
 		const isBack = restored || wentBack(merged);
-		if (isBack) {
+		if (isBack || naming.isForgotten(merged.given?.payload))
 			await naming.takeNewName();
+		if (isBack) {
 			const after = new Map(judging.after(merged));
 			const replaced = mend.forgetAges(merged, after);
 			await keepLostUnder({ ...merged, replaced });
@@ -207,7 +218,7 @@ export function createSync(core: Core) {
 			const after = new Map(judging.after(merged));
 			mend.putBack(merged, after, merged.given.payload);
 		}
-		mend.mendMoney(merged);
+		mend.askBalances(merged);
 		return isBack;
 	}
 
@@ -226,9 +237,18 @@ export function createSync(core: Core) {
 			return "again" as const;
 		};
 		doubts.restored ||= pages.restored;
-		if (isBehind(pages)) return again(false);
+		const isLate = isBehind(pages);
+		if (isLate && again(false)) return "again";
 		const merged = merge(pages, true);
-		judging.refuseForeign(merged);
+		if (isLate) {
+			// Every look was in vain. A phone that has shown nothing yet shows what
+			// there is; the next sync takes the head when it was only behind.
+			const how = { isEnd: true, wentBack: false };
+			if (pages.whole && !held.feed().complete)
+				count(await takeIn(merged, pages, false, "unknown", how));
+			return null;
+		}
+		judging.compareOwn(merged);
 		// Without a head yet there is nothing to tell a period by.
 		const { given } = merged;
 		const isOther = !!given && isOtherPeriod(log.vault(), given.payload);
@@ -338,12 +358,14 @@ export function createSync(core: Core) {
 	}
 
 	/** Everything listed, with what a discard of it does. */
-	const issues = (): Issue[] =>
-		core.issues((issue) => {
+	const issues = (): Issue[] => [
+		...core.issues((issue) => {
 			const { why } = held.records.get(issue.id) ?? {};
 			const discarding = mend.discardingOf(issue.id, issue.kind);
 			return { ...issue, ...(why && { why }), discarding } as Issue;
-		});
+		}),
+		...balancesToCheck(core),
+	];
 
 	/** What a sync that stopped came to. */
 	async function stopped(error: unknown): Promise<SyncResult["status"]> {

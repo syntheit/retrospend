@@ -35,6 +35,11 @@ it("whatever happens, each write is stored once, pending or listed, no undone on
 		]))
 			seen.set(what, [...(seen.get(what) ?? []), seed]);
 	}
+	if (process.env.STORM_LOG)
+		appendFileSync(
+			process.env.STORM_LOG,
+			`${rounds} rounds, ${wrong.length} wrong, ${vouched} receipts looked at\n`,
+		);
 	if (rounds > 60)
 		console.log(
 			`${rounds} rounds, ${wrong.length} wrong, ${vouched} receipts looked at`,

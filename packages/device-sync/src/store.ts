@@ -8,8 +8,8 @@ import type { Aside } from "./aside";
 import { Locked, openCore } from "./core";
 import { editOf, fieldsNow } from "./edits";
 import { type Held, isApart } from "./held";
-import { KEEP_ROUTE, type KeepInput } from "./keep";
-import { DiscardRefused } from "./mend";
+import { isKeep, isUndoKeep, KEEP_ROUTE, type KeepInput } from "./keep";
+import { DiscardRefused, toCheck } from "./mend";
 import { EMPTY_PLAN, fits, planned } from "./plan";
 import { TOO_LARGE } from "./prepare";
 import { BrokenRun, refuse } from "./runner";
@@ -90,6 +90,9 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			if (!fits(plan, HEAD_ROOM)) return { ok: false, error: TOO_LARGE };
 			// Work the phone found already done.
 			if (action.job && plan.writes.size === 0) return outcome;
+			// Before the undo is kept: once its rows are gone, this is all there is.
+			const again = choiceAgain(made);
+			if (again) await log.setAside(again);
 			const saw = made.saw ?? runner.prints(made.undoes, changes);
 			const put = made.made ?? runner.madeBy(changes);
 			kept = await log.add({
@@ -168,24 +171,59 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			.asides()
 			.find(({ rows: lost }) => lost.some((r) => r.record === record));
 
+	const keepAction = ({ id, rows: lost, parents }: Aside): Action => ({
+		key: keepKeyOf(id),
+		route: KEEP_ROUTE,
+		input: { rows: lost, parents } satisfies KeepInput,
+		at: new Date(host.now()).toISOString(),
+		seed: toBase64Url(core.p.randomBytes(32)),
+	});
 	/** Puts a choice back. It stays listed until the server has it. */
 	const keep = (aside: Aside): Promise<Outcome> =>
 		answer(async () => {
-			const input: KeepInput = { rows: aside.rows, parents: aside.parents };
-			const action: Action = {
-				key: keepKeyOf(aside.id),
-				route: KEEP_ROUTE,
-				input,
-				at: new Date(host.now()).toISOString(),
-				seed: toBase64Url(core.p.randomBytes(32)),
-			};
+			const action = keepAction(aside);
 			const made = { action, zone: host.timeZone() };
 			const outcome = await perform(action.key, async () => made, {
 				again: true,
 			});
 			core.changed();
-			return outcome.ok ? DONE : outcome;
+			return outcome;
 		});
+
+	const preview: ProtectedStore["preview"] = (id) =>
+		answer(async () => {
+			const closed = await open();
+			if (closed) return closed;
+			const aside = log.asides().find((a) => a.id === id);
+			if (!aside) return refuse("not_found", 404);
+			if (!host.handlers.preview) return refuse("no_preview", 501);
+			const [action, zone] = [keepAction(aside), host.timeZone()];
+			const tx = rows.begin();
+			try {
+				return await host.handlers.preview(rows.db(), {
+					write: async () =>
+						(await runner.run({ action, zone }, core.onView())).outcome,
+					at: action.at,
+					userId: keys().userId,
+					timeZone: zone,
+				});
+			} finally {
+				rows.rollback(tx);
+			}
+		});
+
+	/** The choice an undo takes back, to be listed again: under a name of its own, as keeping the first one has its answer. */
+	function choiceAgain({
+		action,
+		undoes,
+	}: Omit<Entry, "n" | "outcome">): Aside | null {
+		if (!isUndoKeep(action.route) || !undoes) return null;
+		const kept = log.entries.get(undoes.key);
+		if (!kept || !isKeep(kept.action.route)) return null;
+		const { rows: lost, parents } = kept.action.input as KeepInput;
+		const { key: id, at } = action;
+		return { id, at, undone: true, rows: lost, parents };
+	}
 
 	async function retryRecord(id: string): Promise<Outcome> {
 		const record = held.records.get(id);
@@ -243,6 +281,11 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const discard: ProtectedStore["discard"] = async (id) => {
 		if (isHeld(id)) return between(() => core.dropPending(id));
 		if (held.problems.has(id)) return discardRecord(id);
+		if (toCheck(held.records.get(id)))
+			return between(async () => {
+				const record = held.records.get(id);
+				if (record && toCheck(record)) await mend.confirm(id, record);
+			});
 		const isAside = log.asides().some((a) => a.id === id);
 		await core.step(() => (isAside ? log.dropAside(id) : log.dropIssue(id)));
 		core.changed();
@@ -260,6 +303,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		issues: async () => issues(),
 		isPartial: () => core.step(async () => core.isPartial()),
 		retry,
+		preview,
 		discard,
 		notes: log.notes,
 		period,

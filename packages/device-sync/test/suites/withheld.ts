@@ -35,7 +35,7 @@ const cash = (w: World, phone: Phone) =>
 	phone.read<string>("accounts.balance", { id: w.id.cash });
 
 export function withheldSuite(newWorld: NewWorld) {
-	it("P57: A record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one", async () => {
+	it("A record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));
@@ -74,7 +74,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await (await w.fresh()).rows());
 	});
 
-	it("P57: a deletion the server holds back is noticed and listed once the phone is given a head that counts it", async () => {
+	it("a deletion the server holds back is noticed and listed once the phone is given a head that counts it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
@@ -94,7 +94,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.read("expenses.get", { id: w.id.lunch })).toBeDefined();
 	});
 
-	it("P57: an old copy of a record is noticed and listed once the phone is given a head that counts the new one", async () => {
+	it("an old copy of a record is noticed and listed once the phone is given a head that counts the new one", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
@@ -211,6 +211,62 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		expect(await cash(w, a)).toBe("800");
 		expect(await a.actions.keys("batch:")).toEqual([]);
+	});
+
+	it("a first pull compares this phone's own upload also with the pages stored before the head came", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		await made(a, w, "One");
+		await a.sync();
+		const before = (await w.pulled()).filter((r) => r.id === account);
+		await w.restore(backup);
+		await a.sync();
+		for (const { id } of await a.issues()) await a.store.discard(id);
+		await a.sync();
+		ok(
+			await a.do("expenses.create", {
+				title: "Taxi",
+				amount: "50",
+				currency: "ARS",
+				date: "2026-12-24",
+				accountId: w.id.cash,
+			}),
+		);
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		// The account is the one from before the restore, and the head comes last.
+		const head = headId(p, w.keys);
+		const all = (await w.pulled()).flatMap((r) =>
+			r.id === account ? before : [r],
+		);
+		expect(before[0]?.version).toBe(
+			(await w.pulled()).find((r) => r.id === account)?.version,
+		);
+		a.faults.changes = async ({ cursor }) => {
+			const { cursor: end } = await w.vault.changes({ cursor });
+			return cursor
+				? {
+						records: all.filter((r) => r.id === head),
+						cursor: end,
+						hasMore: false,
+					}
+				: {
+						records: all.filter((r) => r.id !== head),
+						cursor: end,
+						hasMore: true,
+					};
+		};
+		await a.wipeCache();
+		await a.sync();
+		expect((await a.issues()).find((i) => i.id === account)).toMatchObject({
+			kind: "altered",
+		});
 	});
 
 	it("an upload stored after a restore, with its answer lost, is settled by the head that names it", async () => {
