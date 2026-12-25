@@ -1,4 +1,5 @@
 import { useTranslations } from "use-intl";
+import { useSession } from "@/auth/session";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useDayText } from "@/features/recurring/ConfirmSheet";
 import { CategoryTile, ListGroup, ListRow } from "@/ui/List";
@@ -18,6 +19,8 @@ export function StoppingExpenses({
 	const t = useTranslations("protection");
 	const day = useDayText();
 	const money = useMoneyText();
+	const { state } = useSession();
+	const own = state.status === "signedIn" ? state.me?.homeCurrency : null;
 	if (loading) return <SkeletonRows />;
 	const lines = [
 		more && expenses.length > 0 && t("stopping.more"),
@@ -35,25 +38,30 @@ export function StoppingExpenses({
 			))}
 			{expenses.length > 0 ? (
 				<ListGroup>
-					{expenses.map(({ id, open, title, date, amount, home }) => (
-						<ListRow
-							accessibilityLabel={[
-								title,
-								day(date),
-								money(amount),
-								home ? money(home) : null,
-							]
-								.filter(Boolean)
-								.join(", ")}
-							chevron
-							end={<MoneyAmount home={home} value={amount} />}
-							key={id}
-							lead={<CategoryTile category={null} />}
-							onPress={() => onOpen(open)}
-							sub={day(date)}
-							title={title}
-						/>
-					))}
+					{expenses.map(({ id, open, title, date, amount, ...expense }) => {
+						// The server sends no home value for an expense already in the
+						// home currency: that is no missing rate, the amount stands alone.
+						const home = amount.currency === own ? undefined : expense.home;
+						return (
+							<ListRow
+								accessibilityLabel={[
+									title,
+									day(date),
+									money(amount),
+									home ? money(home) : null,
+								]
+									.filter(Boolean)
+									.join(", ")}
+								chevron
+								end={<MoneyAmount home={home} value={amount} />}
+								key={id}
+								lead={<CategoryTile category={null} />}
+								onPress={() => onOpen(open)}
+								sub={day(date)}
+								title={title}
+							/>
+						);
+					})}
 				</ListGroup>
 			) : null}
 		</>

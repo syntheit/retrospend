@@ -265,6 +265,18 @@ describe("EnableSheet, what changes", () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
+	it("keeps See which and its list with what changes, above what stays", async () => {
+		const s = render();
+		const order = () => {
+			const texts = s.texts();
+			return (word: string) => texts.indexOf(word);
+		};
+		expect(order()("See which")).toBeLessThan(order()("What stays the same"));
+		await s.seeWhich();
+		expect(order()("Webhooks")).toBeGreaterThan(-1);
+		expect(order()("Webhooks")).toBeLessThan(order()("What stays the same"));
+	});
+
 	it("lists what turns off in place", async () => {
 		const s = render();
 		await s.seeWhich();

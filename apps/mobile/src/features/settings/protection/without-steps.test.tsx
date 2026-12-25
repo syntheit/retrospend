@@ -162,6 +162,23 @@ it("offers it only where nothing can be settled any more, after the other phones
 	});
 });
 
+it("makes trying again the primary action, at the end", async () => {
+	const button = jest.spyOn(
+		require("../../../../test/native").buttonMock,
+		"Button",
+	);
+	await lost();
+	const drawn = button.mock.calls.slice(-2).map(([props]) => {
+		const { label, variant } = props as { label: string; variant: string };
+		return [label, variant];
+	});
+	expect(drawn).toEqual([
+		["Continue without them", "outlined"],
+		["Try again", "filled"],
+	]);
+	button.mockRestore();
+});
+
 it("offers it also when the server holds a record back, and not the export alone", async () => {
 	const tree = await refused({
 		ok: false,
@@ -194,7 +211,7 @@ it("shows what goes and what stays, then the export, and only then takes the pas
 		"Your budget is lost.",
 		"Your income and default accounts are lost.",
 		"Past days in Wealth may change.",
-		"Account balances",
+		"Your account balances.",
 	])
 		expect(words(tree)).toContain(line);
 	// The figure that moves, and the one that does not.

@@ -32,7 +32,8 @@ export function DataSection() {
 					{own ? (
 						<ListRow
 							end={own.busy ? <LoadingIndicator size={space[6]} /> : undefined}
-							onPress={own.busy ? undefined : own.run}
+							disabled={own.busy}
+							onPress={own.run}
 							title={tp("export")}
 						/>
 					) : null}
@@ -59,7 +60,8 @@ export function DataSection() {
 								)
 							}
 							key={kind}
-							onPress={exporter.busy ? undefined : () => void runExport(kind)}
+							disabled={Boolean(exporter.busy)}
+							onPress={() => void runExport(kind)}
 							title={t(`kinds.${kind}`)}
 						/>
 					))}

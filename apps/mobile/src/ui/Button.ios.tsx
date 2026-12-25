@@ -5,12 +5,12 @@ import {
 	accessibilityLabel as a11yLabel,
 	background,
 	buttonStyle,
+	contentShape,
 	disabled as disabledModifier,
 	dynamicTypeSize,
 	font,
 	foregroundStyle,
 	frame,
-	opacity,
 	padding,
 	shapes,
 	strokeBorder,
@@ -37,9 +37,6 @@ export const BUTTON_STYLE = {
 	danger: "plain",
 	dangerText: "plain",
 } as const;
-
-/** A disabled kit button fades to this (kit.css .btn:disabled). */
-const DISABLED_OPACITY = 0.45;
 
 /**
  * The largest Dynamic Type size a text button's own label grows to: the
@@ -68,32 +65,42 @@ const SYMBOL = {
  * 36 point one at 14/500, so buttons in one row share one height. The
  * control height is a minimum and the label grows with the user's text size
  * up to the chrome cap (useChromeTextSize), so a larger label never clips.
+ * A disabled one is faded by the system, once: a fade of our own on top of it
+ * left the label unreadable. A solid one is also neutral (line fill, fg label).
  */
 function KitLabel({
 	label,
 	variant,
 	small,
 	icon,
-	disabled,
 	stretch,
+	touchTarget,
+	disabled,
 }: {
 	label: string;
 	variant: KitVariant;
 	small: boolean;
 	icon?: ButtonIcon;
-	disabled?: boolean;
 	stretch?: boolean;
+	touchTarget?: boolean;
+	disabled?: boolean;
 }) {
 	const { color, radius, size, space, type } = useTheme();
-	const ink = {
-		filled: color.brandFg,
-		danger: color.dangerFg,
-		outlined: color.fg,
-		dangerText: color.danger,
-		text: color.brand,
-	}[variant];
-	const fill =
-		variant === "filled"
+	// A disabled solid button goes neutral: faded in its own colors, a light
+	// label on a light fill (dark on dark in the dark theme) cannot be read.
+	const off = disabled && (variant === "filled" || variant === "danger");
+	const ink = off
+		? color.fg
+		: {
+				filled: color.brandFg,
+				danger: color.dangerFg,
+				outlined: color.fg,
+				dangerText: color.danger,
+				text: color.brand,
+			}[variant];
+	const fill = off
+		? color.line
+		: variant === "filled"
 			? color.brand
 			: variant === "danger"
 				? color.danger
@@ -121,7 +128,13 @@ function KitLabel({
 							}),
 						]
 					: []),
-				...(disabled ? [opacity(DISABLED_OPACITY)] : []),
+				// Outside the drawn control, so only the area that takes a touch grows.
+				...(touchTarget
+					? [
+							frame({ minHeight: size.touchMin.phone }),
+							contentShape(shapes.rectangle()),
+						]
+					: []),
 			]}
 			spacing={space[2]}
 		>
@@ -160,6 +173,7 @@ export function Button({
 	icon,
 	disabled,
 	fill,
+	touchTarget,
 }: ButtonProps) {
 	const { color } = useTheme();
 	const scheme = useColorScheme();
@@ -184,6 +198,7 @@ export function Button({
 					label={label}
 					small={size === "small"}
 					stretch={fill}
+					touchTarget={touchTarget}
 					variant={variant}
 				/>
 			</SwiftButton>

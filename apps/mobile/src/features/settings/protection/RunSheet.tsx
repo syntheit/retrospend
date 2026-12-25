@@ -163,6 +163,8 @@ export function RunSheet({
 		if (current.phase === "running")
 			return on ? t("turnOn.running") : t("turnOff.running");
 		if (current.direction === "without") return t("without.title");
+		// Once it ran, on or not, "before you turn it on" is over.
+		if (on && current.phase === "done") return t("row.title");
 		return on ? t("turnOn.title") : t("turnOff.title");
 	}
 
@@ -313,17 +315,19 @@ export function RunSheet({
 					variant="outlined"
 				/>
 			);
+		// The text says to open the other phones first: trying again is the
+		// verb, going on without the records the quiet way.
 		if (!current.ok && current.without)
 			return (
 				<>
 					<Button
-						label={tc("retry")}
-						onPress={() => protectionRun.show(scope, "off")}
+						label={t("without.continue")}
+						onPress={() => protectionRun.show(scope, "without")}
 						variant="outlined"
 					/>
 					<Button
-						label={t("without.continue")}
-						onPress={() => protectionRun.show(scope, "without")}
+						label={tc("retry")}
+						onPress={() => protectionRun.show(scope, "off")}
 						variant="filled"
 					/>
 				</>

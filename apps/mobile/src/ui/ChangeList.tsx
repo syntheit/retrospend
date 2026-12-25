@@ -100,6 +100,7 @@ export function ChangeList({
 	unavailable = [],
 	message,
 	onRetry,
+	afterChanges,
 }: {
 	status: ChangeStatus;
 	/** The figures that moved. */
@@ -115,6 +116,8 @@ export function ChangeList({
 	message?: string;
 	/** Asks the server again after an answer that did not come or was refused. */
 	onRetry?: () => void;
+	/** More about what changes, above what stays. */
+	afterChanges?: ReactNode;
 }) {
 	const t = useTranslations("mobile.changes");
 	const tc = useTranslations("mobile.common");
@@ -217,6 +220,7 @@ export function ChangeList({
 					) : null}
 				</View>
 			))}
+			{afterChanges}
 			{holds.length > 0 ? (
 				<View style={{ gap: space[1], paddingTop: space[2] }}>
 					<Text accessibilityRole="header" tone="fg2" weight="semibold">

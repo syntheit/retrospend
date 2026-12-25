@@ -72,12 +72,14 @@ export function SecuritySection() {
 				<Block title={ts("account.title")}>
 					<ListGroup>
 						<ListRow
-							onPress={signingOut ? undefined : confirmSignOut}
+							disabled={signingOut}
+							onPress={confirmSignOut}
 							title={signingOut ? ta("signingOut") : ts("account.signOut")}
 						/>
 						{baseUrl ? (
 							<ListRow
-								onPress={signingOut ? undefined : confirmChangeServer}
+								disabled={signingOut}
+								onPress={confirmChangeServer}
 								sub={hostOf(baseUrl)}
 								title={ts("server.change")}
 							/>
