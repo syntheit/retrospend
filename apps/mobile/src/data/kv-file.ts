@@ -89,7 +89,12 @@ function answers(db: SqlDriver): boolean {
 
 type Op<T> = (db: SqlDriver) => Promise<T>;
 
-/** Runs `work` in one transaction. The file's queue runs nothing beside it. */
+/**
+ * Runs `work` in one transaction. The file's queue runs nothing beside it.
+ * IMMEDIATE, as `work` may read before it writes: another connection then waits
+ * here for its turn. After a plain BEGIN both could read, and the second one's
+ * write would fail at once, without the wait of busy_timeout.
+ */
 async function inTransaction(db: SqlDriver, work: () => Promise<void>) {
 	await db.runAsync("BEGIN IMMEDIATE");
 	try {

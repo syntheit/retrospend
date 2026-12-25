@@ -84,6 +84,45 @@ it("nobody writes between the look at the kept turn and the rows", async () => {
 	expect(await task.entries("")).toEqual([["account", "new"]]);
 });
 
+it("of two that write at once, the second waits for the first instead of failing", async () => {
+	const connect = cacheFile();
+	const sleep = () => new Promise((done) => setTimeout(done, 5));
+	let looked = 0;
+	const opener = () =>
+		cachePart(
+			connect((db) => ({
+				// As SQLite's busy_timeout: it waits for a lock, but not for one that a
+				// transaction needs beside what it has read already.
+				runAsync: async (sql, params) => {
+					for (let tries = 0; ; tries++)
+						try {
+							return await db.runAsync(sql, params);
+						} catch (error) {
+							const waits = /^(BEGIN|COMMIT)/.test(sql);
+							if (!waits || tries > 100) throw error;
+							await sleep();
+						}
+				},
+				// Both look at the turn before either writes, if they can.
+				allAsync: async (sql, params) => {
+					const rows = await db.allAsync(sql, params);
+					looked += 1;
+					for (let n = 0; n < 10 && looked < 2; n++) await sleep();
+					return rows as never;
+				},
+			})),
+			SCOPE,
+		);
+	const [app, task] = [opener(), opener()];
+	expect(
+		await Promise.allSettled([
+			app.commit([["account", "old"]], 1),
+			task.commit([["account", "new"]], 2),
+		]),
+	).toMatchObject([{ status: "fulfilled" }, { status: "fulfilled" }]);
+	expect(await app.entries("")).toEqual([["account", "new"]]);
+});
+
 it("is one account's alone, and a clear leaves its turn in place", async () => {
 	const store = createMemoryStore();
 	const [mine, other] = [
