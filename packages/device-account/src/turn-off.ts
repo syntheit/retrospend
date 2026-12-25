@@ -298,7 +298,10 @@ export async function handBack(
 		work,
 		async already() {
 			secretOf(parts);
-			await requireProof(parts, how);
+			// Said of a turn-off this phone sent. Of another one's the person is
+			// told first: this phone may have what that one lacked.
+			const isOwn = (await parts.marker.get())?.sent !== undefined;
+			await requireProof(parts, isOwn ? how : undefined);
 		},
 		undone: () => raiseHead(parts),
 	});

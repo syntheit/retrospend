@@ -494,6 +494,22 @@ describe("nothing left to read", () => {
 	});
 });
 
+it("a turn-off another phone made without some records is not taken for this one's own", async () => {
+	const { w, phone } = await gaveUp();
+	const other = await w.late();
+	await other.store.sync();
+	const mine = await look(w, phone);
+	const theirs = await look(w, other);
+	expect(await turnOffWithout(partsOf(w, other), theirs.digest)).toEqual({
+		ok: true,
+	});
+	// The person has not been told yet that this phone may have more.
+	expect(await turnOffWithout(partsOf(w, phone), mine.digest)).toEqual({
+		ok: false,
+		reason: "server_incomplete",
+	});
+});
+
 describe("a lost answer", () => {
 	it("ends well: the phone reads its own receipt, in the same run and after a restart", async () => {
 		for (const isCut of [false, true]) {
