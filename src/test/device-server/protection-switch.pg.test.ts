@@ -15,13 +15,14 @@ import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { createUserScopedDb } from "~/server/db";
 import { seedUser } from "~/server/services/envelope/__tests__/pg-fixture";
 import { exportAccountZip } from "~/server/services/export/account-zip";
+import { GENERAL_SETTINGS_SELECT } from "~/server/services/general-settings.service";
 import {
 	addKeys,
 	cleanUpKeys,
 	fullAccount,
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
-import type { AssetType } from "~prisma";
+import type { AssetType, Prisma } from "~prisma";
 import {
 	type Marker,
 	stagedMarkOf,
@@ -44,6 +45,7 @@ import {
 	settleOff,
 	turnOff,
 } from "../../../packages/device-account/src/turn-off";
+import schema from "../../../packages/device-db/src/model-schema.json";
 import { bundle } from "../../../packages/device-server/build";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
@@ -126,6 +128,70 @@ const DEBTS = [
 	"LIABILITY_CREDIT_CARD",
 	"LIABILITY_MORTGAGE",
 ] satisfies AssetType[];
+
+interface Column {
+	type: string;
+	optional?: boolean;
+	max?: number;
+	values?: string[];
+	default?: { fn?: string; value?: unknown };
+}
+const USER_COLUMNS = Object.entries(
+	schema.User.fields as Record<string, Column>,
+);
+/** Columns of a user no test can set and still turn protection on. */
+const LEFT_AS_THEY_ARE: Readonly<Record<string, string>> = {
+	isActive: "a disabled account cannot sign in",
+	protectionState: "what the turn-on itself sets",
+	dataKeySince: "names a key in the keystore, which the account may not have",
+};
+/** Where a text has to mean something. */
+const TEXTS: Readonly<Record<string, string>> = {
+	defaultCurrency: "EUR",
+	homeCurrency: "ARS",
+	language: "es",
+	monthlyIncomeCurrency: "EUR",
+	timeZone: "Asia/Tokyo",
+};
+
+const isDefault = (value: unknown, { default: given }: Column) =>
+	!given?.fn &&
+	JSON.stringify(value ?? null) === JSON.stringify(given?.value ?? null);
+
+/** Another value than the default, by the column's type. */
+function otherValue(name: string, column: Column): unknown {
+	const { type, values, max } = column;
+	if (type === "Boolean") return column.default?.value !== true;
+	if (type === "Enum") return values?.find((v) => v !== column.default?.value);
+	if (type === "Int") return Number(column.default?.value ?? 0) + 1;
+	if (type === "DateTime") return new Date("2026-02-03T04:05:06Z");
+	if (type === "String" && TEXTS[name]) return TEXTS[name];
+	if (type === "String" && column.optional)
+		return `${name} ${randomUUID()}`.slice(0, max);
+	throw new Error(`User.${name}: say what another value than its default is`);
+}
+
+/** Gives the account another value than the default in every column of its user row. */
+async function noDefaultLeft(userId: string) {
+	const row = () =>
+		adminDb.user.findUniqueOrThrow({ where: { id: userId } }) as Promise<
+			Record<string, unknown>
+		>;
+	const columns = USER_COLUMNS.filter(([name]) => !LEFT_AS_THEY_ARE[name]);
+	const before = await row();
+	await adminDb.user.update({
+		where: { id: userId },
+		data: Object.fromEntries(
+			columns
+				.filter(([name, column]) => isDefault(before[name], column))
+				.map(([name, column]) => [name, otherValue(name, column)]),
+		) as Prisma.UserUpdateInput,
+	});
+	const after = await row();
+	expect(
+		columns.filter(([name, c]) => isDefault(after[name], c)).map(([n]) => n),
+	).toEqual([]);
+}
 
 let worlds = 100;
 /** An account and one phone of it, signed in. */
@@ -302,6 +368,13 @@ describe("turning on", () => {
 			expect.arrayContaining(["budget.month", "accounts.netWorth"]),
 		);
 		expect(await stateOf(w.userId)).toBe("OFF");
+	}, 240_000);
+
+	it("an account with no setting left at its default turns on: the phone answers with the person's own", async () => {
+		for (const name of Object.keys(GENERAL_SETTINGS_SELECT))
+			expect(LEFT_AS_THEY_ARE).not.toHaveProperty(name);
+		const w = await world({ before: noDefaultLeft });
+		expect(await w.on()).toEqual({ ok: true });
 	}, 240_000);
 
 	it("an account with no budget and no entries turns on too", async () => {
