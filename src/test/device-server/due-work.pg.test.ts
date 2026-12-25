@@ -30,6 +30,7 @@ import {
 } from "vitest";
 import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
 import { sweepRecurringAutoPost } from "~/server/services/recurring-auto-post";
+import { protectedClient } from "../../../packages/device-server/src";
 import { adminDb } from "../pg-harness";
 import { endsWithProtectionOff } from "../protected-accounts";
 import {
@@ -391,56 +392,74 @@ describe("P29: two phones that open after a month edge", () => {
 		expect((await listed(phone)).map((r) => r.title)).not.toContain("Salary");
 	});
 
-	it("P30: a foreign amount shown offline stays as shown when it is sent after the rate moved", async () => {
-		vi.setSystemTime(NOV_10);
-		await rate("1400");
-		const w = await protectedPerson();
-		const [one, two] = [await w.phone(), await w.phone()];
-		await one.drive.kick();
-		const spent = async (phone: Phone) => {
-			// As the app's client reads it.
-			const outcome = await phone.drive.forClient.read({
-				route: ["budget", "month"],
-				input: { month: 202611 },
+	// In the second only the write freezes: the month of the last pull is over,
+	// so the budget read freezes nothing, and the home currency is not the
+	// budget's, so no value in the budget's currency was saved with the row.
+	it.each([
+		// Lunch and the taxi, USD 15 at 1,400: 21,000.00.
+		["at home in the budget's currency", "ARS", NOV_10, 202611, 2_100_000],
+		// The taxi alone, USD 5 at 1,400: 7,000.00.
+		["abroad after that month ended", "USD", DEC_2, 202612, 700_000],
+	])(
+		"P30: a foreign amount shown offline %s stays as shown when it is sent after the rate moved",
+		async (_, home, at, month, expected) => {
+			vi.setSystemTime(NOV_10);
+			await rate("1400");
+			const w = await protectedPerson();
+			const [one, two] = [await w.phone(), await w.phone()];
+			if (home !== "ARS") {
+				// As the app changes it: the server has the column, the phone the rest.
+				await protectedClient(w.api, one.drive.forClient, {
+					...stamps,
+					now: () => new Date(),
+				}).settings.update({ homeCurrency: home });
+			}
+			await one.drive.kick();
+			await two.drive.kick();
+			const spent = async (phone: Phone) => {
+				// As the app's client reads it.
+				const outcome = await phone.drive.forClient.read({
+					route: ["budget", "month"],
+					input: { month },
+				});
+				let found: number | undefined;
+				JSON.stringify(outcome.ok ? outcome.value : null, (_key, v) => {
+					if (v?.name === "Dining" && v.spent) found = v.spent.minor;
+					return v;
+				});
+				return found;
+			};
+			w.net.before = () => {
+				throw new TypeError("Network request failed");
+			};
+			vi.setSystemTime(at);
+			await one.drive.forClient.write({
+				key: randomUUID(),
+				route: ["expenses", "create"],
+				input: {
+					title: "Taxi",
+					amount: "5",
+					currency: "USD",
+					date: new Date(at).toISOString().slice(0, 10),
+					categoryId: (await confirmed(one, "EnvelopeCategory")).find(
+						(l) => l.envelopeId === w.dining,
+					)?.categoryId,
+				},
+				at: new Date().toISOString(),
+				seed: await stamps.seed(),
 			});
-			const month = outcome.ok ? outcome.value : null;
-			let found: number | undefined;
-			JSON.stringify(month, (_key, v) => {
-				if (v?.name === "Dining" && v.spent) found = v.spent.minor;
-				return v;
-			});
-			return found;
-		};
-		w.net.before = () => {
-			throw new TypeError("Network request failed");
-		};
-		await one.drive.forClient.write({
-			key: randomUUID(),
-			route: ["expenses", "create"],
-			input: {
-				title: "Taxi",
-				amount: "5",
-				currency: "USD",
-				date: "2026-11-10",
-				categoryId: (await confirmed(one, "EnvelopeCategory")).find(
-					(l) => l.envelopeId === w.dining,
-				)?.categoryId,
-			},
-			at: new Date().toISOString(),
-			seed: await stamps.seed(),
-		});
-		await one.drive.kick();
-		// USD 15 at 1,400: 21,000.00.
-		const shown = await spent(one);
-		expect(shown).toBe(2_100_000);
+			await one.drive.kick();
+			const shown = await spent(one);
+			expect(shown).toBe(expected);
 
-		await rate("1600");
-		w.net.before = undefined;
-		await one.drive.kick();
-		await two.drive.kick();
-		expect(await spent(one)).toBe(shown);
-		expect(await spent(two)).toBe(shown);
-	});
+			await rate("1600");
+			w.net.before = undefined;
+			await one.drive.kick();
+			await two.drive.kick();
+			expect(await spent(one)).toBe(shown);
+			expect(await spent(two)).toBe(shown);
+		},
+	);
 });
 
 it("a payment one phone was about to send is taken back when the other had switched automatic payment off", async () => {
