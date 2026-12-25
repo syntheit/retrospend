@@ -234,13 +234,18 @@ function storeOver(
 			.map(({ key }) => key)
 			.filter((key) => key.startsWith(prefix))
 			.sort();
-	async function commit(entries: Iterable<[string, string | null]>) {
-		const changes = [...entries];
-		if (changes.length === 0) return;
+	/** Writes them all in one transaction, when `may` says yes in it. */
+	async function write(
+		changes: readonly [string, string | null][],
+		may: Op<boolean> = async () => true,
+	): Promise<boolean> {
 		let at: string | null = null;
+		let done = false;
 		await run(
 			(file) =>
 				inTransaction(file, async () => {
+					done = await may(file);
+					if (!done) return;
 					for (const [key, value] of changes) {
 						at = key;
 						if (value === null) await file.runAsync(REMOVE, [key]);
@@ -250,11 +255,21 @@ function storeOver(
 				}),
 			() => at,
 		);
+		return done;
+	}
+	async function commit(entries: Iterable<[string, string | null]>) {
+		const changes = [...entries];
+		if (changes.length > 0) await write(changes);
 	}
 	return {
 		get,
 		keys,
 		commit,
+		commitInTurn: (entries, turnKey, turn) =>
+			write([...entries, [turnKey, String(turn)]], async (file) => {
+				const [kept] = await file.allAsync<Entry>(READ, [turnKey]);
+				return Number(kept?.value ?? 0) <= turn;
+			}),
 		set: (key, value) => commit([[key, value]]),
 		delete: (key) => commit([[key, null]]),
 		swap: (key, from, to) =>

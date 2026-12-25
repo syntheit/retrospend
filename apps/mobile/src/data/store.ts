@@ -13,6 +13,16 @@ export interface KeyValueStore {
 	/** All of the entries or none; null deletes. When it rejects, nothing changed. */
 	commit(entries: Iterable<[key: string, value: string | null]>): Promise<void>;
 	/**
+	 * A commit of whoever has turn number `turn`. In the same step it looks at the
+	 * highest turn kept under `turnKey`: when that is higher, nothing changes and
+	 * the answer is false. Otherwise `turn` is kept there with the entries.
+	 */
+	commitInTurn(
+		entries: Iterable<[key: string, value: string | null]>,
+		turnKey: string,
+		turn: number,
+	): Promise<boolean>;
+	/**
 	 * Sets the key to `to` only while it holds `from` (null: is not there), and
 	 * answers whether it did. One step for every JS context that has the file.
 	 * Rejects with ValueDamaged when what it holds cannot be read, like `get`.
@@ -73,6 +83,11 @@ export function createMemoryStore(): KeyValueStore {
 		set: (key, value) => commit([[key, value]]),
 		delete: (key) => commit([[key, null]]),
 		commit,
+		async commitInTurn(entries, turnKey, turn) {
+			if (Number(map.get(turnKey) ?? 0) > turn) return false;
+			await commit([...entries, [turnKey, String(turn)]]);
+			return true;
+		},
 		async swap(key, from, to) {
 			if ((map.get(key) ?? null) !== from) return false;
 			map.set(key, to);
