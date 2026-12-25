@@ -294,6 +294,60 @@ describe("protection was turned off on another phone", () => {
 		expect(await countToSend(b.actions)).toBe(0);
 	});
 
+	it("a change whose answer is lost goes again under its own key: done once, and not listed as refused", async () => {
+		const w = await protectedPerson();
+		const [a, b] = [await w.phone(), await w.phone()];
+		const mine = clientOf(w, b);
+		await mine.budget.move({
+			id: randomUUID(),
+			month: 202611,
+			from: w.rent,
+			to: w.dining,
+			amount: "100",
+			kind: "MOVE",
+		});
+		// An undo names a token and no row: only its key says it is the same one.
+		const juice = await mine.expenses.create({
+			title: "Juice",
+			amount: "800",
+			...day("2026-11-10"),
+		});
+		await mine.expenses.undo({ token: juice.undo });
+		await turnItOff(w, a);
+		const { api, net, open } = await ordinary(w, b);
+		// The first answer to each write is lost, and the app stops there.
+		const lost = new Set<string>();
+		net.after = (request) => {
+			const path = new URL(request.url).pathname;
+			if (request.method === "GET" || lost.has(path)) return;
+			lost.add(path);
+			throw new TypeError("connection lost");
+		};
+		for (let i = 0; i < 3; i++)
+			await expect((await open()).sendAll()).rejects.toThrow();
+		await (await open()).sendAll();
+
+		expect(writes(net)).toEqual(
+			["budget/move", "expenses", "expenses/undo"].flatMap((path) =>
+				Array(2).fill(`POST /api/v1/${path}`),
+			),
+		);
+		expect((await open()).issues()).toEqual([]);
+		expect(await countToSend(b.actions)).toBe(0);
+		// Rent had 500 pesos and Dining 200; 100 moved, once.
+		const assigned = new Map(
+			(await api.budget.month({}))?.groups
+				.flatMap((g) => g.envelopes)
+				.map((e) => [e.id, e.assigned.minor]),
+		);
+		expect([assigned.get(w.rent), assigned.get(w.dining)]).toEqual([
+			40_000, 30_000,
+		]);
+		expect((await api.expenses.list(all)).items.map((e) => e.title)).toEqual([
+			"Lunch",
+		]);
+	});
+
 	it("an edit that reached the vault without an answer is not said to be refused", async () => {
 		const w = await protectedPerson();
 		const [a, b] = [await w.phone(), await w.phone()];
