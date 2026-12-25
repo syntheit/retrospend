@@ -197,6 +197,8 @@
 		"password": "Escribe tu contraseña actual para continuar.",
 		"shared_budget": "Un presupuesto que compartes con alguien todavía no se puede proteger.",
 		"server_incomplete": "El servidor no tiene todos tus datos, así que no se borró nada aquí.",
+		"sync_issues": "Resuelve primero los problemas de sincronización.",
+		"too_many_switches": "La protección se activó y desactivó demasiadas veces.",
 		"records_lost": "Se perdieron algunos registros. La protección no se puede desactivar de la forma normal.",
 		"rows_invalid": "El servidor no puede guardar uno de tus registros tal como está."
 	},

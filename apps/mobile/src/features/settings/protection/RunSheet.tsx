@@ -40,6 +40,8 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	// Trying again helps only once the budget is no longer shared.
 	shared_budget: "close",
 	server_incomplete: "close",
+	sync_issues: "close",
+	too_many_switches: "close",
 	records_lost: "close",
 	rows_invalid: "close",
 	failed: "retry",

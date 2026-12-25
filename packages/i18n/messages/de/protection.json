@@ -197,6 +197,8 @@
 		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
 		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden.",
 		"server_incomplete": "Der Server hat nicht alle deine Daten, daher wurde hier nichts gelöscht.",
+		"sync_issues": "Kläre zuerst die Synchronisierungsprobleme.",
+		"too_many_switches": "Der Schutz wurde zu oft ein- und ausgeschaltet.",
 		"records_lost": "Einige Einträge sind verloren. Der Schutz lässt sich nicht normal ausschalten.",
 		"rows_invalid": "Der Server kann einen deiner Einträge so nicht speichern."
 	},

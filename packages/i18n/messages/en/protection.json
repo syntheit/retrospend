@@ -197,6 +197,8 @@
 		"password": "Enter your current password to continue.",
 		"shared_budget": "A budget you share with someone can't be protected yet.",
 		"server_incomplete": "The server doesn't have all your data, so nothing was deleted here.",
+		"sync_issues": "Settle your sync issues first.",
+		"too_many_switches": "Protection was turned on and off too many times.",
 		"records_lost": "Some records are lost. Protection can't be turned off normally.",
 		"rows_invalid": "The server can't store one of your entries as it is."
 	},
