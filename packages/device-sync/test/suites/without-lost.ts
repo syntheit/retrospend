@@ -271,6 +271,38 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		expect(written).toBe(0);
 	});
 
+	it("an old phone puts no head into the half-made vault of a second turn-on, and keeps its change", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, b, "Taxi");
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		// Off, and on again elsewhere: the head goes with the last upload.
+		await w.restore([]);
+		await w.upload();
+		const whole = await w.pulled();
+		await loseHead(w);
+		const half = await w.pulled();
+		w.protection.state = "OFF";
+		w.protection.receipts = [receipt];
+		await settled(b);
+		expect(await w.pulled()).toEqual(half);
+		// Nor for a server that says ON too early: the receipt tells.
+		w.protection.state = "ON";
+		await settled(b);
+		expect(await w.pulled()).toEqual(half);
+		// Nor on the word OFF alone.
+		Object.assign(w.protection, { state: "OFF", receipts: [] });
+		await settled(b);
+		expect(await w.pulled()).toEqual(half);
+
+		await w.restore(whole);
+		Object.assign(w.protection, { state: "ON", receipts: [receipt] });
+		expect(await b.sync()).toMatchObject({ otherPeriod: true, sent: 0 });
+		expect(await b.store.period.startOver([receipt])).toBe(true);
+		expect(await b.sync()).toMatchObject({ status: "ok", sent: 1 });
+		expect(await titles(await w.fresh())).toEqual(["Lunch", "Taxi"]);
+	});
+
 	it("a head that is only on its way is never written over", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

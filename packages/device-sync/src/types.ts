@@ -439,6 +439,8 @@ export interface Host {
 		changes(q: { cursor?: string; limit?: number }): Promise<VaultChangesDto>;
 		writes(w: VaultWritesDto): Promise<unknown>;
 	};
+	/** What the server says of protection now, and every receipt it has. */
+	protection(): Promise<{ state: "ON" | "OFF"; receipts: readonly Receipt[] }>;
 	/** Null while locked: no keys, or the server's key set is not the one this phone holds. Nothing is pulled, sent or dropped then. */
 	keys(): Keys | null;
 	crypto: Primitives;

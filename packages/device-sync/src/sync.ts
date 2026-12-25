@@ -301,6 +301,15 @@ export function createSync(core: Core) {
 		return core.runner.startingOver(() => prepare(isLow));
 	}
 
+	/**
+	 * Whether the vault can be this period's at all. After it ended, records without
+	 * a head are the first uploads of the next turn-on, whose head goes last.
+	 */
+	async function isPeriodOn(): Promise<boolean> {
+		const { state, receipts } = await fromVault(() => host.protection());
+		return state === "ON" && period.read(receipts) === null;
+	}
+
 	/** Pulls and sends until there is nothing left to send. */
 	async function exchange(
 		doubts: Doubts,
@@ -333,6 +342,7 @@ export function createSync(core: Core) {
 			await hold(async () => {});
 			const { id, writes } = next;
 			doubts.madeHead ||= id === undefined;
+			if (id === undefined && !(await isPeriodOn())) return true;
 			await fromVault(() => host.vault.writes({ writes }));
 			if (id !== undefined) doubts.answered = id;
 			return true;

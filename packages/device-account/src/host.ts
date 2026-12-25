@@ -113,6 +113,7 @@ export async function accountHost(
 			changes: (q) => timed((o) => api.vault.changes(q, o)),
 			writes: (w) => timed((o) => api.vault.writes(w, o)),
 		},
+		protection: () => timed((o) => api.protection.state(undefined, o)),
 		keys,
 		crypto: primitives,
 		rows: { shared, rates },

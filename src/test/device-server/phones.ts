@@ -107,6 +107,7 @@ export function phonesOf({ userId, headers, zone, bundle }: Person) {
 			changes: (q) => server.vault.changes(q),
 			writes: (w) => server.vault.writes(w),
 		},
+		protection: () => server.protection.state(),
 		keys: () => keys,
 		crypto: p,
 		...disk,
