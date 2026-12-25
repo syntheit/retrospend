@@ -12,7 +12,7 @@
 import { isCrypto } from "@retrospend/domain/currency-format";
 import { FigureUnavailable } from "@retrospend/domain/figures/unavailable";
 import { USD } from "@retrospend/domain/money";
-import { type Money, toMinor } from "@retrospend/domain/money-minor";
+import { type Money, roundedMinor } from "@retrospend/domain/money-minor";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { findExchangeRate } from "~/server/exchange-rates";
 import type { FigureDb, FigureDefinition } from "~/server/figures/registry";
@@ -69,7 +69,7 @@ export async function dollarTodayIn(
 	return {
 		id: DOLLAR_TODAY,
 		value: {
-			minor: toMinor(picked.rate, homeCurrency),
+			minor: roundedMinor(picked.rate, homeCurrency),
 			currency: homeCurrency,
 		},
 		rate: String(picked.rate),
@@ -79,7 +79,7 @@ export async function dollarTodayIn(
 		others: sameDay.map((r) => ({
 			rateType: r.type,
 			value: {
-				minor: toMinor(r.rate, homeCurrency),
+				minor: roundedMinor(r.rate, homeCurrency),
 				currency: homeCurrency,
 			},
 		})),

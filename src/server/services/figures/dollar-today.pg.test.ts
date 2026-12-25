@@ -3,7 +3,7 @@
  * file prices it): official 10.20 and blue 10.80, both dated before any run
  * date, so the number does not move with the clock.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFigures } from "~/server/figures/read";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 import { glance } from "./glance";
@@ -79,6 +79,43 @@ describe("glance dollarToday", () => {
 			rateDate: "2026-10-20",
 			home: "PLN",
 			others: [],
+		});
+	});
+
+	describe("a stored rate with more decimals than the peso has", () => {
+		// An instant no other file stores ARS at, and the newest one at NOW.
+		const date = new Date("2026-10-24T14:59:00Z");
+		afterAll(() =>
+			adminDb.exchangeRate.deleteMany({ where: { currency: "ARS", date } }),
+		);
+
+		it("rounds the main rate and the others half to even", async () => {
+			await adminDb.exchangeRate.createMany({
+				data: [
+					{ type: "blue", rate: "1743.665" },
+					{ type: "crypto", rate: "1743.665" },
+					{ type: "official", rate: "1743.675" },
+				].map((r) => ({ ...r, currency: "ARS", date })),
+			});
+			const g = await glance(adminDb, await user("ARS"), {
+				now: NOW,
+				timeZone: "UTC",
+			});
+			// 1,743.665 is halfway between 1,743.66 and 1,743.67, and 1,743.675
+			// between 1,743.67 and 1,743.68: the even centavo of each is taken.
+			const ars = (minor: number) => ({ minor, currency: "ARS" });
+			expect(g.dollarToday).toEqual({
+				id: "rate.dollarToday",
+				value: ars(174_366),
+				rate: "1743.665",
+				rateType: "blue",
+				rateDate: "2026-10-24",
+				home: "ARS",
+				others: [
+					{ rateType: "crypto", value: ars(174_366) },
+					{ rateType: "official", value: ars(174_368) },
+				],
+			});
 		});
 	});
 
