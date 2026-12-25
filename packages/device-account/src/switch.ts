@@ -25,6 +25,7 @@ import {
 } from "@retrospend/device-sync";
 import type { Marker, MarkerStore, StagedMark } from "./durable-part";
 import type { AccountHost, Timed } from "./host";
+import { namedZone } from "./named-zone";
 import { personalReads, type Read } from "./reads";
 import type { Progress, TurnOnStep, TurnResult } from "./turn";
 
@@ -441,7 +442,7 @@ async function haveZone(parts: OnParts): Promise<void> {
 	if (host.savedZone()) return;
 	await timed.short((o) =>
 		api.settings.update(
-			{ timeZone: parts.phoneZone() },
+			{ timeZone: namedZone(parts.phoneZone()) },
 			{ ...o, context: { idempotencyKey: parts.newKey() } },
 		),
 	);

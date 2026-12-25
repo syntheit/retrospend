@@ -304,6 +304,12 @@ describe("turning on", () => {
 		}
 	}, 240_000);
 
+	it("a phone that is set to an offset turns on too, and saves a place that has it", async () => {
+		const w = await world({ bare: true });
+		expect(await w.on({ phoneZone: () => "GMT+03:00" })).toEqual({ ok: true });
+		expect(await zoneOf(w.userId)).toBe("Asia/Riyadh");
+	}, 240_000);
+
 	it.each<[string, (userId: string) => Promise<unknown>]>([
 		[
 			"no budget and a row of every other kind",
