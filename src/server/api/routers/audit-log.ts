@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { formatCurrency } from "@retrospend/domain/currency-format";
+import { ACTIVITY_ORDER, activityAfter } from "~/server/services/shared-expenses/activity-page";
 import { buildActivitySummary } from "~/server/services/shared-expenses/activity-summary";
 
 export { buildActivitySummary };
@@ -703,32 +704,15 @@ export const auditLogRouter = createTRPCRouter({
 					: {}),
 			};
 
-			// The cursor is the id of the last entry shown; the list goes on after
-			// it in time, then id. One that is gone names no time: by id alone.
-			const last = cursor
-				? await globalDb.auditLogEntry.findFirst({
-						where: { id: cursor, projectId },
-						select: { timestamp: true },
-					})
-				: null;
 			const paginatedWhere = {
 				...baseWhere,
-				...(last
-					? {
-							OR: [
-								{ timestamp: { lt: last.timestamp } },
-								{ timestamp: last.timestamp, id: { lt: cursor } },
-							],
-						}
-					: cursor
-						? { id: { lt: cursor } }
-						: {}),
+				...(await activityAfter(globalDb, projectId, cursor)),
 			};
 
 			const [rawEntries, totalCount] = await Promise.all([
 				globalDb.auditLogEntry.findMany({
 					where: paginatedWhere,
-					orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+					orderBy: ACTIVITY_ORDER,
 					take: limit + 1,
 				}),
 				globalDb.auditLogEntry.count({ where: baseWhere }),
