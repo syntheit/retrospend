@@ -65,7 +65,7 @@ export async function readAiStatus(caller: LedgerCaller) {
 	return (await trpcSettings(caller, V1_GUARDED)).getAiStatus();
 }
 
-export async function readRunway(caller: Caller, currency?: string) {
+export async function readRunway(caller: LedgerCaller, currency?: string) {
 	const home =
 		currency ??
 		(
@@ -74,7 +74,12 @@ export async function readRunway(caller: Caller, currency?: string) {
 				select: { homeCurrency: true },
 			})
 		).homeCurrency;
-	const stats = await runwayStats(caller.db, caller.principal.userId, home);
+	const stats = await runwayStats(
+		caller.db,
+		caller.principal.userId,
+		home,
+		caller.timeZone,
+	);
 	return {
 		averageMonthlySpend: {
 			minor: toMinor(dec(stats.averageMonthlySpend), home),

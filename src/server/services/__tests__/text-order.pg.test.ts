@@ -238,7 +238,7 @@ describe("category lists", () => {
 				).id,
 			);
 
-		const catalog = await entryCatalog(db, user.id);
+		const catalog = await entryCatalog(db, user.id, "UTC");
 		const oldCategories = await adminDb.$queryRaw<Id[]>`
 			SELECT c.id FROM category c WHERE c."userId" = ${user.id}
 			ORDER BY (SELECT count(*) FROM expense e WHERE e."categoryId" = c.id) DESC,

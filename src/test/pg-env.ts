@@ -3,6 +3,10 @@
  * `~/env` and `~/server/db` read process.env when first imported, so the
  * worker's database has to be in place before any test imports them.
  */
+// First, as a Next server does: its request storage takes AsyncLocalStorage
+// from the global when it is first loaded, and stays broken without it. v1
+// tests run inside that storage (next-route.ts).
+import "next/dist/server/node-environment-baseline";
 import { createHash } from "node:crypto";
 import { relative } from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";

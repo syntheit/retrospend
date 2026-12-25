@@ -20,6 +20,7 @@ import { USD } from "@retrospend/domain/money";
 import {
 	fromWallTime,
 	normalizeTimeZone,
+	startOfNextDayIn,
 	wallTime,
 } from "@retrospend/domain/time-zone";
 import { userTransaction } from "~/server/db-tx";
@@ -59,7 +60,10 @@ async function loggedThisMonth(
 		where: {
 			userId,
 			recurringTemplateId: { not: null },
-			date: { gte: fromWallTime({ year, month, day: 1 }, timeZone), lte: now },
+			date: {
+				gte: fromWallTime({ year, month, day: 1 }, timeZone),
+				lt: startOfNextDayIn(now, timeZone),
+			},
 		},
 		orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }],
 		select: { id: true, date: true, createdAt: true },

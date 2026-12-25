@@ -5,8 +5,8 @@
  * (`new Request(request, ...)`) throws on it. A test that passes its own
  * Request does not see that, so v1 tests go through here. The wrapping is done
  * by Next's own compiled runtime, the file a build runs, not by a copy of it.
+ * It needs the global pg-env.ts sets up.
  */
-import "next/dist/server/node-environment-baseline";
 import { createRequire } from "node:module";
 import type * as AppRoute from "next/dist/server/route-modules/app-route/module";
 import { NextRequest } from "next/server";

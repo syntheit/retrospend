@@ -13,6 +13,7 @@ import {
 } from "@retrospend/domain/accounts/places";
 import { categoryTone } from "@retrospend/domain/category-tone";
 import { dec, toMinor } from "@retrospend/domain/envelope/units";
+import { startOfWallDayIn, wallTime } from "@retrospend/domain/time-zone";
 import { type AccountIcon, iconOf } from "~/lib/account-icons";
 import type { Money } from "~/server/figures/registry";
 import type { PrismaClient } from "~prisma";
@@ -58,9 +59,17 @@ export interface EntryCatalog {
 	readonly defaultAccounts: Readonly<Record<string, string>>;
 }
 
-/** Your expense categories used most in the last RECENT_DAYS, most used first. */
-async function recentCategoryIds(db: PrismaClient, userId: string) {
-	const since = new Date(Date.now() - RECENT_DAYS * 86_400_000);
+/** Your expense categories used most in the last RECENT_DAYS, whole days in your zone, most used first. */
+async function recentCategoryIds(
+	db: PrismaClient,
+	userId: string,
+	timeZone: string,
+) {
+	const { year, month, day } = wallTime(new Date(), timeZone);
+	const since = startOfWallDayIn(
+		{ year, month, day: day - RECENT_DAYS },
+		timeZone,
+	);
 	const rows = await db.expense.groupBy({
 		by: ["categoryId"],
 		where: {
@@ -98,6 +107,7 @@ function byTypeThenName<T extends { id: string; type: string; name: string }>(
 export async function entryCatalog(
 	db: PrismaClient,
 	userId: string,
+	timeZone: string,
 ): Promise<EntryCatalog> {
 	// Income categories exist from the first Add income on (same as income.add).
 	await ensureIncomeCategories(db, userId);
@@ -118,7 +128,7 @@ export async function entryCatalog(
 				_count: { select: { expenses: true } },
 			},
 		}),
-		recentCategoryIds(db, userId),
+		recentCategoryIds(db, userId, timeZone),
 		db.assetAccount.findMany({
 			where: {
 				userId,
