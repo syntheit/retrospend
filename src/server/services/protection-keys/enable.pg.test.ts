@@ -35,6 +35,7 @@ import {
 import { auth } from "~/server/better-auth";
 import { oldCredential, verify } from "~/server/services/auth/credential";
 import { lockUser } from "~/server/services/protection/commit";
+import { clearVault } from "~/server/services/vault/vault-db-support";
 import {
 	contextOf,
 	type Sealer,
@@ -847,9 +848,13 @@ describe("replacing a key set while protection is off", () => {
 	beforeAll(async () => {
 		seal = await sealer();
 	});
+	const withRecords: string[] = [];
+	// The tests of the vault's migration need its table empty.
+	afterAll(() => clearVault(withRecords));
 	/** An account with a key set, one record sealed under it, and what proves its password. */
 	async function keyed() {
 		const u = await passwordUser();
+		withRecords.push(u.id);
 		const me = await mobile(u.id);
 		const old = made(u.id);
 		await expectBody(await enable(me.headers, bodyOf(old)), route.enable);
