@@ -419,6 +419,9 @@ export function faultsSuite(newWorld: NewWorld) {
 			a.faults.crashIn = undefined;
 			await a.restart();
 			const listed = (await a.issues()).filter((i) => i.kind === "refused");
+			// The outbox, which never heard, gets the answer that holds now.
+			if (listed.length === 0 && issue?.kind === "refused")
+				expect((await a.store.write(issue.action)).ok).toBe(true);
 			for (const { id } of listed) expect(await a.discard(id)).toBe("done");
 			for (let n = 0; n < 2; n++) await a.sync();
 			const isStored = !!(await row(await w.fresh(), expense.id));
