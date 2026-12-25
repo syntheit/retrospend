@@ -46,7 +46,7 @@ const made = (
 		purpose,
 	);
 const decideAll = async (phone: Phone) => {
-	for (const { id } of await phone.issues()) await phone.store.discard(id);
+	for (const { id } of await phone.issues()) await phone.discard(id);
 };
 /** One phone turns protection off and leaves its receipt; then it is turned on again. `keys`: with another key set. */
 async function offAndOn(w: World, by: Phone, keys: "same" | "new") {
@@ -140,11 +140,11 @@ export function periodSuite(newWorld: NewWorld) {
 				await b.restart();
 			}
 			const [held] = await b.issues();
-			expect(await b.store.retry(held?.id as string)).toMatchObject({
+			expect(await b.retry(held?.id as string)).toMatchObject({
 				error: { code: "other_period" },
 			});
 			expect(await kinds(b)).toEqual(["held"]);
-			await b.store.discard(held?.id as string);
+			await b.discard(held?.id as string);
 			expect(await b.issues()).toEqual([]);
 			expect(await b.kept()).toHaveLength(1);
 		}
@@ -305,7 +305,7 @@ export function periodSuite(newWorld: NewWorld) {
 		);
 		// Awake, it sets them aside, and once that is settled A knows of it too.
 		await b.sync();
-		for (const { id } of await b.issues()) ok(await b.store.retry(id));
+		for (const { id } of await b.issues()) ok(await b.retry(id));
 		for (const phone of [b, b, a]) await phone.sync();
 		await buy(w, b, "Tea", "1");
 		for (const phone of [b, a, b]) await phone.sync();
@@ -370,7 +370,7 @@ export function periodSuite(newWorld: NewWorld) {
 		const early = (await d.store.period.receiptFor()) as Receipt;
 		expect(await b.store.period.read([early])).toBe("incomplete");
 		// Kept and confirmed, it is told with the same sync.
-		ok(await a.store.retry((await a.issues())[0]?.id as string));
+		ok(await a.retry((await a.issues())[0]?.id as string));
 		await a.sync();
 		await d.sync();
 		expect(await titles(d)).toContain("Taxi");
@@ -626,7 +626,7 @@ export function periodSuite(newWorld: NewWorld) {
 			expect((await a.issues()).length, how).toBe(how === "not read" ? 1 : 0);
 			await w.restore(backup);
 			await a.sync();
-			for (const issue of await a.issues()) await a.store.discard(issue.id);
+			for (const issue of await a.issues()) await a.discard(issue.id);
 			for (let n = 0; n < 2; n++) await a.sync();
 			const receipt = (await a.store.period.receiptFor()) as Receipt;
 			expect(receipt, how).not.toBeNull();

@@ -67,7 +67,7 @@ export function withheldSuite(newWorld: NewWorld) {
 			expect(await kinds(phone)).toEqual(["withheld"]);
 			// Given at last, it is taken back.
 			phone.faults.changes = undefined;
-			await phone.store.retry(headId(p, w.keys));
+			await phone.retry(headId(p, w.keys));
 			expect(await phone.sync()).toMatchObject({ status: "ok", issues: 0 });
 		}
 		await b.sync();
@@ -135,7 +135,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		const [a, b] = phones;
 		await a.sync();
 		expect(new Set(await kinds(a))).toEqual(new Set(["set_aside"]));
-		for (const { id } of await a.issues()) ok(await a.store.retry(id));
+		for (const { id } of await a.issues()) ok(await a.retry(id));
 		await a.sync();
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		// The other phone holds newer versions than the ones sent again.
@@ -205,7 +205,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ sent: 1 });
 		for (const { id, kind } of await a.issues()) {
 			expect(["older", "missing"]).toContain(kind);
-			await a.store.retry(id);
+			await a.retry(id);
 		}
 		await a.sync();
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
@@ -223,7 +223,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		const before = (await w.pulled()).filter((r) => r.id === account);
 		await w.restore(backup);
 		await a.sync();
-		for (const { id } of await a.issues()) await a.store.discard(id);
+		for (const { id } of await a.issues()) await a.discard(id);
 		await a.sync();
 		ok(
 			await a.do("expenses.create", {
@@ -305,13 +305,13 @@ export function withheldSuite(newWorld: NewWorld) {
 				discarding: "takes_servers",
 			});
 			if (decide === "discard") {
-				await a.store.discard(account);
+				await a.discard(account);
 				await a.sync();
 				expect((await a.issues()).some((i) => i.id === account)).toBe(false);
 				continue;
 			}
 			a.faults.changes = undefined;
-			ok(await a.store.retry(account));
+			ok(await a.retry(account));
 			await a.sync();
 			expect(await cash(w, a)).toBe("900");
 			expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual(
@@ -370,7 +370,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		await b.sync();
 		expect(await cash(w, b)).toBe("800");
 		expect(await b.rows()).toEqual(await a.rows());
-		for (const { id } of await a.issues()) await a.store.discard(id);
+		for (const { id } of await a.issues()) await a.discard(id);
 		expect(await a.issues()).toEqual([]);
 	});
 }

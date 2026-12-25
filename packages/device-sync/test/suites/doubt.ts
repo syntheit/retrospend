@@ -401,7 +401,7 @@ export function doubtSuite(newWorld: NewWorld) {
 		});
 		await a.sync();
 		const lost = (await a.issues()).find((i) => i.kind === "set_aside");
-		ok(await a.store.retry(lost?.id as string));
+		ok(await a.retry(lost?.id as string));
 		expect(await a.sync()).toMatchObject({ sent: 0 });
 		expect((await w.pulled()).find((r) => r.id === id)?.ciphertext).toBe(
 			ciphertext,
@@ -450,7 +450,7 @@ export function doubtSuite(newWorld: NewWorld) {
 		a.faults.refuse = true;
 		await a.sync();
 		a.faults.refuse = false;
-		await a.store.discard(bus.key);
+		await a.discard(bus.key);
 		await a.restart();
 		expect(await a.store.write(bus)).toMatchObject({
 			error: { code: "moody" },
@@ -530,7 +530,7 @@ export function doubtSuite(newWorld: NewWorld) {
 		expect(await countUnsent(a.actions)).toBe(1);
 		a.faults.changes = undefined;
 		for (let n = 0; n < 2; n++) {
-			for (const issue of await a.issues()) await a.store.retry(issue.id);
+			for (const issue of await a.issues()) await a.retry(issue.id);
 			await a.sync();
 		}
 		expect(await titles(await w.fresh())).toEqual(["Lunch", "Taxi"]);

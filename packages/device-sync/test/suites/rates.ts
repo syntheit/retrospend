@@ -247,7 +247,7 @@ export function ratesSuite(newWorld: NewWorld) {
 		// Nothing got out, so it does not go round again.
 		expect(pulls).toBeLessThanOrEqual(4);
 		a.faults.changes = undefined;
-		await a.store.discard(head);
+		await a.discard(head);
 		const settled = await a.sync();
 		expect(settled).toMatchObject({ status: "ok", sent: 1 });
 		expect(settled).not.toHaveProperty("ratesWait");

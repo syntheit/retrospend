@@ -3,9 +3,11 @@
  * copy does, what giving one up means, and when a receipt may say that
  * everything any phone had confirmed was handed back.
  */
+
 import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
 import { expect, it } from "vitest";
 import { LEASE_MS } from "../../src/lease";
+import { DiscardRefused } from "../../src/mend";
 import { pullPages } from "../../src/pull";
 import { headId, recordId, sealWrite } from "../../src/records";
 import type { Issue } from "../../src/types";
@@ -124,7 +126,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await kinds(a)).toEqual(["set_aside"]);
 		expect(await receipt(a, 1)).toBeNull();
-		await a.store.discard((await a.issues())[0]?.id as string);
+		await a.discard((await a.issues())[0]?.id as string);
 		expect((await receipt(a, 1))?.head).toBe(1);
 	});
 
@@ -152,7 +154,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			kind: "withheld",
 			discarding: "refused",
 		});
-		await expect(b.store.discard(head)).rejects.toMatchObject({
+		await expect(b.discard(head)).rejects.toMatchObject({
 			name: "DiscardRefused",
 			kind: "withheld",
 		});
@@ -160,7 +162,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await kinds(b)).toEqual(["withheld"]);
 		expect(await receipt(b)).toBeNull();
 		b.faults.changes = undefined;
-		await b.store.retry(head);
+		await b.retry(head);
 		await agree(w, b, a);
 	});
 
@@ -182,7 +184,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await about(fresh, lunchIn(w))).toMatchObject({
 			discarding: "refused",
 		});
-		await expect(fresh.store.discard(lunchIn(w))).rejects.toMatchObject({
+		await expect(fresh.discard(lunchIn(w))).rejects.toMatchObject({
 			name: "DiscardRefused",
 			kind: "altered",
 		});
@@ -190,10 +192,10 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await versionOf(w, lunchIn(w))).toBe(1);
 		// Given everything, it may be.
 		fresh.faults.changes = undefined;
-		await fresh.store.retry(headId(p, w.keys));
+		await fresh.retry(headId(p, w.keys));
 		await fresh.sync();
 		expect(await kinds(fresh)).toEqual(["altered"]);
-		await fresh.store.discard(lunchIn(w));
+		await fresh.discard(lunchIn(w));
 		expect(await fresh.sync()).toMatchObject({ status: "ok", issues: 0 });
 	});
 
@@ -238,7 +240,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 					why: "newer_app",
 					discarding: "refused",
 				});
-				await expect(phone.store.discard(lunch), name).rejects.toMatchObject({
+				await expect(phone.discard(lunch), name).rejects.toMatchObject({
 					name: "DiscardRefused",
 				});
 				await phone.sync();
@@ -335,7 +337,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 				discarding: "gives_up",
 			});
 			expect(await receipt(fresh)).toBeNull();
-			await fresh.store.discard(lunchIn(w));
+			await fresh.discard(lunchIn(w));
 			// Before it was sent, and after a restart.
 			expect(await receipt(fresh)).toBeNull();
 			await fresh.restart();
@@ -427,7 +429,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			{ kind: "set_aside", rows: [{ change: "edited", columns: ["title"] }] },
 		]);
 		expect(await receipt(b)).toBeNull();
-		ok(await b.store.retry((await b.issues())[0]?.id as string));
+		ok(await b.retry((await b.issues())[0]?.id as string));
 		await agree(w, b, a);
 		expect(await a.read("expenses.get", { id: w.id.lunch })).toMatchObject({
 			title: "Dinner",
@@ -450,13 +452,13 @@ export function givenUpSuite(newWorld: NewWorld) {
 		// B has version 2 of 3.
 		for (let n = 0; n < 2; n++) {
 			await b.sync();
-			for (const { id } of await b.issues()) await b.store.discard(id);
+			for (const { id } of await b.issues()) await b.discard(id);
 		}
 		expect(await b.store.period.owed()).toEqual([lunchIn(w)]);
 		expect(await receipt(b)).toBeNull();
 		await c.sync();
 		expect(await kinds(c)).toEqual(["set_aside"]);
-		for (const { id } of await c.issues()) ok(await c.store.retry(id));
+		for (const { id } of await c.issues()) ok(await c.retry(id));
 		await agree(w, c, a, b);
 		expect(await titleOf(b, w.id.lunch)).toBe("Three");
 	});
@@ -489,8 +491,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			await b.sync();
 			expect(await kinds(b), at).toEqual(isEdited ? ["set_aside"] : []);
 			for (const phone of [a, b])
-				for (const { id } of await phone.issues())
-					await phone.store.discard(id);
+				for (const { id } of await phone.issues()) await phone.discard(id);
 			await agree(w, b, a, c);
 			expect(await titleOf(a, w.id.lunch), at).toBe(
 				isEdited ? "Lunch" : "Brunch",
@@ -522,7 +523,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await a.issues()).toMatchObject([
 			{ kind: "set_aside", rows: [{ mine: { title: "Dinner" } }] },
 		]);
-		await a.store.discard((await a.issues())[0]?.id as string);
+		await a.discard((await a.issues())[0]?.id as string);
 		await agree(w, a, b);
 		expect(await amount(a)).toBe("77");
 	});
@@ -547,7 +548,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			};
 			await b.sync();
 			expect(await receipt(b), between).toBeNull();
-			await b.store.discard((await b.issues())[0]?.id as string);
+			await b.discard((await b.issues())[0]?.id as string);
 			if (between === "another change") {
 				await rename(w, a, "Lunch", "98");
 				await a.sync();
@@ -565,7 +566,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		const [a] = await w.phones(1);
 		await w.backend.damage(lunchIn(w), { raised: true });
 		const fresh = await w.fresh();
-		await fresh.store.discard(lunchIn(w));
+		await fresh.discard(lunchIn(w));
 		const taxi = recordId(p, w.keys, "Expense", await buy(w, a, "Taxi", "1"));
 		// A knows nothing of the damage: the feed did not get that far.
 		const { changes } = w.vault;
@@ -583,7 +584,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await kinds(fresh)).toEqual(["withheld"]);
 		expect(await versionOf(w, lunchIn(w))).toBe(2);
 		a.faults.changes = fresh.faults.changes = undefined;
-		await fresh.store.retry(headId(p, w.keys));
+		await fresh.retry(headId(p, w.keys));
 		await fresh.sync();
 		await agree(w, fresh, a);
 		expect(await titles(fresh)).toEqual(["Lunch", "Taxi"]);
@@ -616,7 +617,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		});
 		expect(await versionOf(w, lunchIn(w))).toBe(1);
 		expect(await receipt(a)).toBeNull();
-		await a.store.discard(lunchIn(w));
+		await a.discard(lunchIn(w));
 		await agree(w, a);
 		expect(await titles(a)).toEqual(["Lunch"]);
 	});
@@ -663,7 +664,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await about(a, lunchIn(w)), String(key)).toMatchObject({
 				discarding: "refused",
 			});
-			await expect(a.store.discard(lunchIn(w))).rejects.toMatchObject({
+			await expect(a.discard(lunchIn(w))).rejects.toMatchObject({
 				name: "DiscardRefused",
 			});
 			await a.sync();
@@ -683,7 +684,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await w.backend.damage(rent, { raised: true });
 		const fresh = await w.fresh();
 		expect(await kinds(fresh)).toEqual(["altered", "altered", "altered"]);
-		for (const id of [red, rent, lunchIn(w)]) await fresh.store.discard(id);
+		for (const id of [red, rent, lunchIn(w)]) await fresh.discard(id);
 		expect(await fresh.sync()).toMatchObject({ status: "ok", issues: 0 });
 	});
 
@@ -753,7 +754,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 				ok(await b.do("categories.update", { id: w.id.red, name: "Rojo" }));
 				await b.sync();
 				await b.restart();
-				await b.store.retry(cashIn(w));
+				await b.retry(cashIn(w));
 				for (const phone of [b, fresh, a, b]) {
 					await phone.sync();
 					expect(await asked(phone), end).toEqual([w.id.cash]);
@@ -762,7 +763,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			}
 			if (end === "typed") await type(w, b, "895");
 			if (end === "typed as it is") await type(w, b, "995");
-			if (end === "right") await b.store.discard(cashIn(w));
+			if (end === "right") await b.discard(cashIn(w));
 			if (end === "newest copy") await a.sync();
 			await settled(w, b, a);
 			expect(await balanceOf(a, w.id.cash), end).toBe(
@@ -826,7 +827,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		await w.backend.damage(cashIn(w));
 		const fresh = await w.fresh();
-		await fresh.store.discard(cashIn(w));
+		await fresh.discard(cashIn(w));
 		await fresh.sync();
 		ok(await fresh.do("expenses.delete", { params: { id: taxi } }));
 		await fresh.sync();
@@ -846,7 +847,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		const [leg] = await legOf(a, taxi);
 		await w.backend.damage(leg);
 		const fresh = await w.fresh();
-		await fresh.store.discard(leg);
+		await fresh.discard(leg);
 		await fresh.sync();
 		ok(await fresh.do("expenses.delete", { params: { id: taxi } }));
 		await fresh.sync();
@@ -934,7 +935,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await w.backend.damage(head);
 		const fresh = await w.fresh();
 		expect(await about(fresh, head)).toMatchObject({ discarding: "refused" });
-		await expect(fresh.store.discard(head)).rejects.toMatchObject({
+		await expect(fresh.discard(head)).rejects.toMatchObject({
 			name: "DiscardRefused",
 		});
 		await buy(w, a, "Taxi", "100");
@@ -942,7 +943,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await a.sync()).toMatchObject({ sent: 0 });
 		expect(await about(a, head)).toMatchObject({ discarding: "puts_back" });
 		expect(await receipt(a)).toBeNull();
-		await a.store.discard(head);
+		await a.discard(head);
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
 		// Its copy was of the head before, so it cannot say what the lost one did.
 		expect(await receipt(a)).toBeNull();
@@ -962,7 +963,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await b.sync();
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		await a.sync();
 		expect(await a.store.period.owed()).toEqual([head]);
 		await b.sync();
@@ -984,11 +985,11 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await kinds(b)).toEqual(["withheld"]);
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		await a.sync();
 		b.faults.changes = undefined;
 		for (let n = 0; n < 3; n++) await b.sync();
-		if ((await kinds(b)).length > 0) await b.store.retry(head);
+		if ((await kinds(b)).length > 0) await b.retry(head);
 		for (const phone of [b, a, b]) await phone.sync();
 		expect(await b.issues()).toEqual([]);
 		for (const phone of [a, b]) {
@@ -1010,7 +1011,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await versionOf(w, head)).toBe(2);
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		for (const phone of [a, b, a, b])
 			expect(await phone.sync()).toMatchObject({ status: "ok" });
 		for (const phone of [a, b, await w.fresh()])
@@ -1063,7 +1064,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			if (how === "damaged") {
 				await a.sync();
 				await a.sync();
-				await a.store.discard(head);
+				await a.discard(head);
 				await a.sync();
 			} else await w.restore(good);
 			b.faults.writes = undefined;
@@ -1205,7 +1206,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await b.sync();
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		ok(await a.do("expenses.delete", { params: { id: tea } }));
 		await a.sync();
 		expect(await b.sync()).toMatchObject({ sent: 1, issues: 0 });
@@ -1228,9 +1229,9 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await w.backend.damage(head);
 		await w.backend.damage(id);
 		for (let n = 0; n < 2; n++) await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		await a.sync();
-		await a.store.discard(id);
+		await a.discard(id);
 		await a.sync();
 		// Its leg is still there, so it cannot simply be booked again.
 		for (let n = 0; n < 2; n++) await b.sync();
@@ -1252,7 +1253,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await b.sync();
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		await a.sync();
 		expect(await b.sync()).toMatchObject({ sent: 1, issues: 0 });
 		expect(await titles(b)).toEqual([]);
@@ -1276,7 +1277,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		ok(await b.do("expenses.undo", { token: undo }));
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		await a.sync();
 		for (let n = 0; n < 2; n++) await b.sync();
 		const fresh = await w.fresh();
@@ -1295,7 +1296,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		// Under a head nobody can read either, nothing goes back by itself.
 		const head = headId(p, w.keys);
 		const c = await w.fresh();
-		await c.store.discard(cashIn(w));
+		await c.discard(cashIn(w));
 		await c.sync();
 		for (const id of [cashIn(w), head]) await w.backend.damage(id);
 		for (let n = 0; n < 2; n++) await b.sync();
@@ -1309,10 +1310,10 @@ export function givenUpSuite(newWorld: NewWorld) {
 			"check_balance",
 		]);
 		expect(await mark()).toEqual(["refused"]);
-		await b.store.discard(head);
+		await b.discard(head);
 		for (let n = 0; n < 2; n++) await b.sync();
 		expect(await mark()).toEqual(["confirms"]);
-		await b.store.discard(cashIn(w));
+		await b.discard(cashIn(w));
 		await b.sync();
 		expect(await mark()).toEqual([]);
 	});
@@ -1348,7 +1349,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await w.backend.damage(head);
 		await a.sync();
 		await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		await a.sync();
 		expect(await b.sync()).toMatchObject({ issues: 0 });
 		expect(await titles(await w.fresh())).toEqual(["Dinner", "Taxi", "Tea"]);
@@ -1387,7 +1388,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			await w.backend.damage(head);
 			await a.sync();
 			await a.sync();
-			await a.store.discard(head);
+			await a.discard(head);
 			await a.sync();
 			b.faults.crashIn = crashIn;
 			await b.sync().catch(() => undefined);
@@ -1411,7 +1412,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		const tea = () => a.do("expenses.create", spend(w, "Tea", "5"));
 		expect(await tea()).toMatchObject({ error: { code: "record_unreadable" } });
-		await a.store.discard(cashIn(w));
+		await a.discard(cashIn(w));
 		ok(await tea());
 		await a.sync();
 		await b.sync();
@@ -1453,7 +1454,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		const [leg] = await legOf(a, taxi);
 		await w.backend.damage(leg);
 		const fresh = await w.fresh();
-		await fresh.store.discard(leg);
+		await fresh.discard(leg);
 		await fresh.sync();
 		await type(w, fresh, "750");
 		await fresh.sync();
@@ -1464,7 +1465,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await balanceOf(phone, w.id.cash)).toBe("750");
 			expect(await asked(phone)).toEqual([w.id.cash]);
 		}
-		await fresh.store.discard(cashIn(w));
+		await fresh.discard(cashIn(w));
 		await settled(w, fresh, a);
 		expect(await balanceOf(a, w.id.cash)).toBe("750");
 	});
@@ -1533,14 +1534,14 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await buy(w, a, "Taxi", "1");
 		expect(await a.sync()).toMatchObject({ sent: 1 });
 		a.faults.changes = undefined;
-		await a.store.retry(head);
+		await a.retry(head);
 		await a.sync();
 		expect(await a.store.isPartial()).toBe(false);
 		await w.backend.damage(head);
 		await a.sync();
 		expect(await about(a, head)).toMatchObject({ kind: "altered" });
 		expect(await a.store.isPartial()).toBe(true);
-		await a.store.discard(head);
+		await a.discard(head);
 		await a.sync();
 		expect(await a.store.isPartial()).toBe(false);
 	});
@@ -1560,7 +1561,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 	it("the question a phone could not send yet survives somebody else's change of the account", async () => {
 		const { w, a, b } = await doubtful();
 		await buy(w, b, "Tea", "5");
-		await b.store.discard(cashIn(w));
+		await b.discard(cashIn(w));
 		await b.sync();
 		expect(await asked(b)).toEqual([]);
 		a.faults.writes = offline;
@@ -1607,10 +1608,10 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await w.backend.damage(cashIn(w), { key: true });
 		for (let n = 0; n < 2; n++) await b.sync();
 		const [choice] = (await b.issues()).filter((i) => i.kind === "set_aside");
-		await b.store.discard(cashIn(w));
+		await b.discard(cashIn(w));
 		for (let n = 0; n < 2; n++) await b.sync();
 		expect(await asked(b)).toEqual([w.id.cash]);
-		ok(await b.store.retry(choice?.id as string));
+		ok(await b.retry(choice?.id as string));
 		await b.sync();
 		expect(await asked(b)).toEqual([w.id.cash]);
 	});
@@ -1649,13 +1650,13 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await b.sync();
 		const keep = async (phone: Phone) => {
 			for (const issue of await phone.issues())
-				if (issue.kind === "set_aside") ok(await phone.store.retry(issue.id));
+				if (issue.kind === "set_aside") ok(await phone.retry(issue.id));
 		};
 		await keep(a);
 		await a.sync();
 		await w.backend.damage((await legOf(a, taxi))[0]);
 		await b.sync();
-		await b.store.discard((await legOf(a, taxi))[0]);
+		await b.discard((await legOf(a, taxi))[0]);
 		await b.sync();
 		await keep(b);
 		// More is spent on it before it is sent.
@@ -1663,5 +1664,86 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await b.sync();
 		for (const phone of [b, await w.fresh()])
 			expect(await asked(phone)).toEqual([w.id.cash]);
+	});
+
+	it("of two issues of one id only the one that was meant is acted on", async () => {
+		const { w, b } = await doubtful();
+		const cash = cashIn(w);
+		const c = await w.fresh();
+		await c.discard(cash);
+		await c.sync();
+		for (const id of [cash, headId(p, w.keys)]) await w.backend.damage(id);
+		for (let n = 0; n < 2; n++) await b.sync();
+		await b.discard(headId(p, w.keys));
+		b.faults.writes = offline;
+		for (let n = 0; n < 2; n++) await b.sync();
+		const both = (await b.issues()).filter(({ id }) => id === cash);
+		expect(both.map((i) => i.kind)).toEqual(["altered", "check_balance"]);
+		// It waits for the other one, and says so.
+		await expect(b.store.discard(cash, "check_balance")).rejects.toThrow(
+			DiscardRefused,
+		);
+		expect(await b.store.retry(cash, "check_balance")).toMatchObject({
+			error: { code: "cannot_retry" },
+		});
+		expect((await b.issues()).filter(({ id }) => id === cash)).toEqual(both);
+		b.faults.writes = undefined;
+		for (let n = 0; n < 3; n++) await b.sync();
+		expect(await b.store.discard(cash, "altered")).toBe("not_listed");
+		expect(await b.store.retry(cash, "altered")).toMatchObject({
+			error: { code: "not_listed" },
+		});
+		expect(await asked(b)).toEqual([w.id.cash]);
+		expect(await b.store.discard(cash, "check_balance")).toBe("done");
+		await b.sync();
+		expect(await asked(b)).toEqual([]);
+	});
+
+	it("an issue that became another one between the look and the call is left alone", async () => {
+		const w = await newWorld();
+		const [, b] = await w.phones(2);
+		const lunch = lunchIn(w);
+		await rename(w, b, "Dinner");
+		await b.sync();
+		await w.backend.damage(lunch);
+		const fresh = await w.fresh();
+		const looked = await about(fresh, lunch);
+		expect(looked).toMatchObject({ kind: "altered", discarding: "gives_up" });
+		// The key it is under is said to be missing now.
+		await w.backend.damage(lunch, { key: true });
+		await fresh.sync();
+		expect(await fresh.kindOf(lunch)).not.toBe(looked.kind);
+		const issues = await fresh.issues();
+		expect(await fresh.store.discard(lunch, looked.kind)).toBe("not_listed");
+		expect(await fresh.store.retry(lunch, looked.kind)).toMatchObject({
+			error: { code: "not_listed" },
+		});
+		expect(await fresh.issues()).toEqual(issues);
+	});
+
+	it("an issue another opener dealt with meanwhile is not dealt with again: a choice that was dropped does not come back", async () => {
+		for (const how of ["discard", "retry"] as const) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			await buy(w, a, "Taxi", "100");
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			const [choice] = await a.issues();
+			const id = choice?.id as string;
+			expect(choice?.kind).toBe("set_aside");
+			const task = await a.second();
+			expect(await task.discard(id, "set_aside")).toBe("done");
+			const again = await a.store[how](id, "set_aside");
+			expect(again).toEqual(
+				how === "discard"
+					? "not_listed"
+					: { ok: false, error: { code: "not_listed", status: 409 } },
+			);
+			await a.sync();
+			expect(await a.issues()).toEqual([]);
+			expect(await balanceOf(a, w.id.cash)).toBe("1000");
+		}
 	});
 }

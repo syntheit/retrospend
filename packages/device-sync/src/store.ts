@@ -18,6 +18,7 @@ import type { Action, Host, Issue, Outcome, ProtectedStore } from "./types";
 
 const NOT_READY = refuse("not_ready", 503);
 const DONE: Outcome = { ok: true, value: null };
+const NOT_LISTED = refuse("not_listed", 409);
 /** Room for the head record of an account with many phones, when a write is measured. */
 const HEAD_ROOM = planned({ phones: { x: "x".repeat(6144) } }).bytes;
 
@@ -156,15 +157,24 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	// ── Issues ──────────────────────────────────────────────────────────────
 
-	/** Changes a record that has a problem, when it still has it. */
-	const amend = (
+	type Kind = Issue["kind"];
+	const isListed = (id: string, kind: Kind) =>
+		issues().some((issue) => issue.id === id && issue.kind === kind);
+
+	/** Changes a record that has this problem, when it still has it; false when it does not. */
+	async function amend(
 		id: string,
-		change: (record: Held, problem: Issue) => Promise<void>,
-	) =>
-		between(async () => {
-			const [record, problem] = [held.records.get(id), held.problems.get(id)];
-			if (record && problem) await change(record, problem);
+		kind: Kind,
+		change: (record: Held) => Promise<void>,
+	): Promise<boolean> {
+		let isThere = false;
+		await between(async () => {
+			const record = held.records.get(id);
+			isThere = held.problems.get(id)?.kind === kind;
+			if (record && isThere) await change(record);
 		});
+		return isThere;
+	}
 	/** The choice a record is part of. */
 	const asideWith = (record: string): Aside | undefined =>
 		log
@@ -181,6 +191,9 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	/** Puts a choice back. It stays listed until the server has it. */
 	const keep = (aside: Aside): Promise<Outcome> =>
 		answer(async () => {
+			await core.upToDate();
+			// Another opener may have dropped it, or kept it, since this one looked.
+			if (!isListed(aside.id, "set_aside")) return NOT_LISTED;
 			const action = keepAction(aside);
 			const made = { action, zone: host.timeZone() };
 			const outcome = await perform(action.key, async () => made, {
@@ -225,25 +238,28 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		return { id, at, undone: true, rows: lost, parents };
 	}
 
-	async function retryRecord(id: string): Promise<Outcome> {
-		const record = held.records.get(id);
-		if (!record || !isApart(record)) {
-			await amend(id, () => held.startOver());
-			return DONE;
-		}
-		await amend(id, takeServers);
-		const aside = asideWith(id);
+	async function retryRecord(id: string, kind: Kind): Promise<Outcome> {
+		let isRead = false;
+		const isThere = await amend(id, kind, async (record) => {
+			isRead = !isApart(record);
+			if (isRead) await held.startOver();
+			else await takeServers();
+		});
+		if (!isThere) return NOT_LISTED;
+		const aside = isRead ? undefined : asideWith(id);
 		return aside ? keep(aside) : DONE;
 	}
 
-	const retry: ProtectedStore["retry"] = async (id) => {
-		if (held.problems.has(id)) return retryRecord(id);
+	const retry: ProtectedStore["retry"] = async (id, kind) => {
+		if (held.problems.get(id)?.kind === kind) return retryRecord(id, kind);
 		const aside = log.asides().find((a) => a.id === id);
-		if (aside) return keep(aside);
-		if (isHeld(id)) return refuse("other_period", 409);
+		if (aside && kind === "set_aside") return keep(aside);
 		return answer(async () => {
+			await core.upToDate();
+			if (!isListed(id, kind)) return NOT_LISTED;
+			if (kind === "held") return refuse("other_period", 409);
 			const issue = log.issues.get(id);
-			if (!issue) return refuse("not_found", 404);
+			if (issue?.kind !== kind) return refuse("cannot_retry", 409);
 			if (issue.kind !== "refused") {
 				await log.dropIssue(id);
 				return DONE;
@@ -258,15 +274,12 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		});
 	};
 
-	const isHeld = (id: string) =>
-		issues().some((issue) => issue.kind === "held" && issue.id === id);
-
 	/** Lets go of the problem of a record, as its `discarding` says. */
-	async function discardRecord(id: string): Promise<void> {
-		let refused: Issue["kind"] | undefined;
-		await amend(id, async (record, { kind }) => {
+	async function discardRecord(id: string, kind: Kind): Promise<boolean> {
+		let refused = false;
+		const isThere = await amend(id, kind, async (record) => {
 			const to = mend.discardingOf(id, kind);
-			if (to === "refused") refused = kind;
+			if (to === "refused") refused = true;
 			else if (to !== "takes_servers") await mend.letGo(id, record);
 			else {
 				await takeServers();
@@ -275,20 +288,48 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			}
 			rows.forget();
 		});
-		if (refused) throw new DiscardRefused(refused);
+		if (refused) throw new DiscardRefused(kind);
+		return isThere;
 	}
 
-	const discard: ProtectedStore["discard"] = async (id) => {
-		if (isHeld(id)) return between(() => core.dropPending(id));
-		if (held.problems.has(id)) return discardRecord(id);
-		if (toCheck(held.records.get(id)))
-			return between(async () => {
-				const record = held.records.get(id);
-				if (record && toCheck(record)) await mend.confirm(id, record);
-			});
-		const isAside = log.asides().some((a) => a.id === id);
-		await core.step(() => (isAside ? log.dropAside(id) : log.dropIssue(id)));
+	/** The person says that the balance of an account is right. One whose record has a problem of its own waits for that. */
+	async function confirm(id: string): Promise<boolean> {
+		let [isThere, isRefused] = [false, false];
+		await between(async () => {
+			const record = held.records.get(id);
+			isThere = !!record && !!toCheck(record);
+			isRefused = held.problems.has(id);
+			if (record && isThere && !isRefused) await mend.confirm(id, record);
+		});
+		if (isThere && isRefused) throw new DiscardRefused("check_balance");
+		return isThere;
+	}
+
+	/** Lets go of something of the list, when it is still there. In turn, so other openers hear of it. */
+	async function drop(
+		id: string,
+		kind: Kind,
+		work: () => Promise<void>,
+	): Promise<boolean> {
+		let isThere = false;
+		await between(async () => {
+			isThere = isListed(id, kind);
+			if (isThere) await work();
+		});
+		return isThere;
+	}
+
+	async function letGoOf(id: string, kind: Kind): Promise<boolean> {
+		if (kind === "check_balance") return confirm(id);
+		if (held.problems.get(id)?.kind === kind) return discardRecord(id, kind);
+		if (kind === "held") return drop(id, kind, () => core.dropPending(id));
+		if (kind === "set_aside") return drop(id, kind, () => log.dropAside(id));
+		return drop(id, kind, () => log.dropIssue(id));
+	}
+	const discard: ProtectedStore["discard"] = async (id, kind) => {
+		const isDone = await letGoOf(id, kind);
 		core.changed();
+		return isDone ? "done" : "not_listed";
 	};
 
 	return {

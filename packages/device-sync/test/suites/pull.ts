@@ -179,9 +179,9 @@ export function pullSuite(newWorld: NewWorld) {
 			await expect(title(phone, w.id.lunch)).rejects.toThrow("not_ready");
 			// It has no copy to send, so only taking the server's helps.
 			const [issue] = await phone.issues();
-			ok(await phone.store.retry(issue?.id as string));
+			ok(await phone.retry(issue?.id as string));
 			expect(await phone.sync()).toMatchObject({ status: "syncing" });
-			await phone.store.discard(issue?.id as string);
+			await phone.discard(issue?.id as string);
 			await phone.sync();
 			expect(await title(phone, w.id.lunch)).toBe("Lunch");
 		}
@@ -243,7 +243,7 @@ export function pullSuite(newWorld: NewWorld) {
 			sealed.ciphertext,
 		);
 		// Nor does the person's word help: a newer app wrote it.
-		await expect(a.store.discard(lunch)).rejects.toMatchObject({
+		await expect(a.discard(lunch)).rejects.toMatchObject({
 			name: "DiscardRefused",
 		});
 	});
@@ -257,7 +257,7 @@ export function pullSuite(newWorld: NewWorld) {
 		await a.sync();
 		a.faults.changes = pages(w, (page) => ({ ...page, records: old }));
 		await a.sync();
-		for (const { id } of await a.issues()) await a.store.discard(id);
+		for (const { id } of await a.issues()) await a.discard(id);
 		expect(await a.sync()).toMatchObject({ issues: 0 });
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
 		expect((await a.rows())[lunch]).toBeDefined();
@@ -319,7 +319,7 @@ export function pullSuite(newWorld: NewWorld) {
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
 		// The same content again is no fork.
 		a.faults.changes = undefined;
-		await a.store.discard(lunch);
+		await a.discard(lunch);
 		await a.sync();
 		await a.sync();
 		expect(await a.issues()).toEqual([]);

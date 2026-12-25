@@ -70,8 +70,8 @@ export function pushSuite(newWorld: NewWorld) {
 			});
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 2 });
 		expect(await cash(w, a)).toBe("1000");
-		ok(await a.store.retry(taxi.key));
-		await a.store.discard(tea.key);
+		ok(await a.retry(taxi.key));
+		await a.discard(tea.key);
 		expect(await a.issues()).toEqual([]);
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
 		expect(await cash(w, a)).toBe("900");
@@ -387,7 +387,7 @@ export function pushSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await a.store.write(mine)).toMatchObject({ ok: false });
 		// Asked to, it does.
-		ok(await a.store.retry(mine.key));
+		ok(await a.retry(mine.key));
 		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
 	});
 
@@ -409,7 +409,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 1 });
 		expect(await cash(w, a)).toBe("850");
 		a.faults.changes = a.faults.writes = undefined;
-		await a.store.discard(head);
+		await a.discard(head);
 		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});

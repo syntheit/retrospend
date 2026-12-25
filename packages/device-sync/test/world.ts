@@ -318,6 +318,14 @@ export async function newWorld(
 				return result;
 			},
 			issues: (): Promise<Issue[]> => self.store.issues(),
+			/** The person looks at the list and acts on what it says of this id. */
+			async kindOf(id: string): Promise<Issue["kind"]> {
+				const found = (await self.store.issues()).find((i) => i.id === id);
+				return found?.kind ?? "refused";
+			},
+			discard: async (id: string) =>
+				self.store.discard(id, await self.kindOf(id)),
+			retry: async (id: string) => self.store.retry(id, await self.kindOf(id)),
 			do: (route: string, input: unknown, over: Partial<Action> = {}) =>
 				self.store.write(action(route, input, over)),
 			async read<T>(route: string, input: unknown = {}): Promise<T> {
