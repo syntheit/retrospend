@@ -279,9 +279,7 @@ describe("two phones that open after a month edge", () => {
 		expect(moneyIn(mine)).toEqual(moneyIn(theirs));
 	});
 
-	// Fails until device-sync says that the new rates still wait (`ratesWait`):
-	// the drive holds due work then, but today the sync just answers "ok".
-	it.fails("a change made while the new rates are fetched does not let what is due go at the old one", async () => {
+	it("a change made while the new rates are fetched does not let what is due go at the old one", async () => {
 		vi.setSystemTime(NOV_10);
 		await rate("1400");
 		const plain = await person();
@@ -357,9 +355,9 @@ describe("two phones that open after a month edge", () => {
 		).toEqual({ currency: "ARS", minor: 160_000_000 });
 	});
 
-	// Fails until device-sync says that the new rates wait: they do for as long
-	// as the change does, and that cannot be sent over a head nobody can read.
-	it.fails("a change that cannot be sent holds back what is due, rather than let it go at the old rate", async () => {
+	// The new rates wait for as long as the change does, and that cannot be sent
+	// over a head nobody can read.
+	it("a change that cannot be sent holds back what is due, rather than let it go at the old rate", async () => {
 		vi.setSystemTime(NOV_10);
 		await rate("1400");
 		const w = await protectedPerson();

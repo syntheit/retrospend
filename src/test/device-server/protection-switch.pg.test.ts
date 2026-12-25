@@ -236,13 +236,19 @@ describe("turning on", () => {
 		expect(await stateOf(w.userId)).toBe("OFF");
 		expect(await rowsOnServer(w)).toEqual(before);
 
-		// What is in the vault already is not sent again.
-		w.net.sent.length = 0;
+		// What is in the vault already is not sent again, but for its head: a run
+		// that ended has given up its period, and the next one is of its own.
+		const written: number[] = [];
+		w.net.before = async (request) => {
+			if (!request.url.endsWith("/vault/writes")) return;
+			const { writes } = await request.clone().json();
+			written.push(writes.length);
+		};
 		w.steps.length = 0;
 		const from = Date.now();
 		expect(await w.on()).toEqual({ ok: true });
 		console.log("turn-on, already uploaded:", Date.now() - from, "ms");
-		expect(w.net.sent).not.toContain("POST /api/v1/vault/writes");
+		expect(written).toEqual([1]);
 		expect(await stateOf(w.userId)).toBe("ON");
 		expect([...new Set(w.steps.map((s) => s.step))]).toEqual([
 			"checking",
@@ -999,10 +1005,7 @@ describe("turning off, and the export", () => {
 		else expect(await stateOf(w.userId)).toBe("ON");
 	}, 300_000);
 
-	// Fails until device-sync makes the deletion for a record that was given up:
-	// today the list is empty then, the head still counts the record, and the
-	// account is turned off without it.
-	it.fails("a damaged record that was given up on a phone without a good copy: no turn-off over a head that still counts it", async () => {
+	it("a damaged record that was given up on a phone without a good copy: no turn-off over a head that still counts it", async () => {
 		const w = await damaged();
 		const fresh = await openPhone(w.input);
 		await fresh.store.sync();
@@ -1014,19 +1017,20 @@ describe("turning off, and the export", () => {
 		});
 	}, 300_000);
 
-	// The same, for the phone that still has a good copy: today it takes that
-	// receipt for the end of its period, and would drop the last copy there is.
-	it.fails("after such a turn-off a phone with a good copy still has the record, or gave it back", async () => {
+	it("once a phone with a good copy has put such a record back, a turn-off gives the server every row", async () => {
 		const w = await damaged();
 		const fresh = await openPhone(w.input);
 		await fresh.store.sync();
 		await giveUpAll(fresh);
-		await w.off({}, fresh);
+		await w.phone.store.sync();
+		await giveUpAll(w.phone);
+		await giveUpAll(fresh);
+		expect(await w.off({}, fresh)).toEqual({ ok: true });
 		await w.signInAgain();
+		expect(await rowsOnServer(w)).toHaveLength(w.before.rows.length);
+		// And that is what the receipt says to the phone that put it back.
 		const { receipts } = await w.input.api.protection.state();
-		const drops = await w.phone.store.period.fits(receipts);
-		const isBack = (await rowsOnServer(w)).length === w.before.rows.length;
-		expect(drops && !isBack).toBe(false);
+		expect(await w.phone.store.period.fits(receipts)).toBe(true);
 	}, 300_000);
 
 	type Broken = "record" | "withheld" | "head";
@@ -1083,8 +1087,7 @@ describe("turning off, and the export", () => {
 		300_000,
 	);
 
-	// device-sync answers no read (not_ready) until it could read a head once.
-	it.fails("the export of a new phone that cannot read the head has the records it got", async () => {
+	it("the export of a new phone that cannot read the head has the records it got", async () => {
 		const w = await brokenVault("head");
 		expect(await w.exportOf(await openPhone(w.input))).toBe(w.whole);
 	}, 300_000);
