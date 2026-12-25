@@ -171,7 +171,7 @@ describe("who uses the movement rules", () => {
 		});
 	});
 
-	it("movement.service.ts (insert, replay, result, assignPlan, undo, assign, move) is imported by", () => {
+	it("movement.service.ts (insert, replay, result, assignPlan, undo, assign, move, checkMove) is imported by", () => {
 		expect(Object.keys(importersOf("movement.service"))).toEqual([
 			"src/server/services/api-v1/budget/undo.ts",
 			`${E}/crud-shared.ts`,
@@ -187,6 +187,8 @@ describe("who uses the movement rules", () => {
 
 	it("planning.ts is imported by", () => {
 		expect(importersOf("planning")).toEqual({
+			// The phone's check of a move it keeps after a restore.
+			"packages/device-server/src/check-move.ts": ["checkMove"],
 			[`${E}/draft-preview.ts`]: ["coverSources"],
 			[`${E}/draft-store.ts`]: ["SavedPlanLine"],
 			[`${E}/month-read.ts`]: ["coverOverview", "fillFromTargets"],

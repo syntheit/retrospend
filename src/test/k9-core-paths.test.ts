@@ -409,6 +409,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "Phone sign-in asks /me/protection/keys to learn whether the account has keys (404 means none). A reader the plan's Today list does not name.",
 	},
+	"apps/mobile/src/features/entry/ProtectedIssues.tsx": {
+		tags: ["protection-state"],
+		why: "Offers to keep what a restored server lost only for a protected account: once protection is off there are no rows here to put it back into.",
+	},
 	"apps/mobile/src/features/settings/protection/useProtectionStatus.ts": {
 		tags: ["protection-state"],
 		why: "The phone's Settings row asks /me/protection/keys for its status. A reader the plan's Today list does not name.",
