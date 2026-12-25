@@ -1,13 +1,19 @@
 import { join } from "node:path";
-import { LeaseLost } from "@retrospend/device-server/sync-next";
+import { LeaseLost } from "@retrospend/device-sync";
 import type { SqlDriver } from "@/data/engine-db/driver";
 import { createKvFile, fill } from "@/data/kv-file";
 import { createMemoryStore } from "@/data/store";
-import { cacheStoreContract } from "../../test/cacheStoreContract";
+import { cacheContract } from "../../../../packages/device-sync/test/cache-contract";
 import { cipherFake } from "../../test/cipherFake";
 import { nodeDriver, removeDir, tempDir } from "../../test/nodeSqlite";
 import { fileOf, startAccount } from "../../test/storeDisk";
 import { cachePart, clearCachePart } from "./cache-part";
+
+// The contract is written for vitest, whose `expect` and `it` read the same.
+jest.mock("vitest", () => {
+	const { it: mockIt } = global as unknown as { it: typeof it };
+	return { expect, it: mockIt };
+});
 
 const SCOPE = "https://s|u1";
 let dir: string;
@@ -33,13 +39,38 @@ function cacheFile() {
 		);
 }
 
-cacheStoreContract("the account's cache file, two connections", () => {
-	const connect = cacheFile();
-	return { open: async () => cachePart(connect(), SCOPE) };
+const sleep = () => new Promise((done) => setTimeout(done, 5));
+/** As SQLite's busy_timeout: it waits for a lock, but not for one that a transaction needs beside what it has read already. */
+const waiting = (db: SqlDriver): Pick<SqlDriver, "runAsync"> => ({
+	runAsync: async (sql, params) => {
+		for (let tries = 0; ; tries++)
+			try {
+				return await db.runAsync(sql, params);
+			} catch (error) {
+				if (!/^(BEGIN|COMMIT)/.test(sql) || tries > 100) throw error;
+				await sleep();
+			}
+	},
 });
-cacheStoreContract("the store in memory", () => {
-	const store = createMemoryStore();
-	return { open: async () => cachePart(store, SCOPE) };
+
+// The system clears a cache by taking its file away.
+cacheContract("the account's cache file", async () => {
+	let connect = cacheFile();
+	return {
+		open: async () => cachePart(connect(waiting), SCOPE),
+		clear: async () => {
+			connect = cacheFile();
+		},
+	};
+});
+cacheContract("the store in memory", async () => {
+	let store = createMemoryStore();
+	return {
+		open: async () => cachePart(store, SCOPE),
+		clear: async () => {
+			store = createMemoryStore();
+		},
+	};
 });
 
 it("a write that slept before it began is refused by what landed meanwhile", async () => {
@@ -86,23 +117,11 @@ it("nobody writes between the look at the kept turn and the rows", async () => {
 
 it("of two that write at once, the second waits for the first instead of failing", async () => {
 	const connect = cacheFile();
-	const sleep = () => new Promise((done) => setTimeout(done, 5));
 	let looked = 0;
 	const opener = () =>
 		cachePart(
 			connect((db) => ({
-				// As SQLite's busy_timeout: it waits for a lock, but not for one that a
-				// transaction needs beside what it has read already.
-				runAsync: async (sql, params) => {
-					for (let tries = 0; ; tries++)
-						try {
-							return await db.runAsync(sql, params);
-						} catch (error) {
-							const waits = /^(BEGIN|COMMIT)/.test(sql);
-							if (!waits || tries > 100) throw error;
-							await sleep();
-						}
-				},
+				...waiting(db),
 				// Both look at the turn before either writes, if they can.
 				allAsync: async (sql, params) => {
 					const rows = await db.allAsync(sql, params);

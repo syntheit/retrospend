@@ -362,6 +362,9 @@ importers:
       '@retrospend/device-server':
         specifier: workspace:*
         version: link:../../packages/device-server
+      '@retrospend/device-sync':
+        specifier: workspace:*
+        version: link:../../packages/device-sync
       '@retrospend/domain':
         specifier: workspace:*
         version: link:../../packages/domain

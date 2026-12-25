@@ -2,10 +2,8 @@
 // pulled again. The app and a background task both write them, and the one
 // whose turn is over must not: a late write would leave an old account beside
 // newer transactions.
-import {
-	type CacheStore,
-	LeaseLost,
-} from "@retrospend/device-server/sync-next";
+import { LeaseLost } from "@retrospend/device-sync";
+import type { CacheStore } from "@retrospend/device-sync/types";
 import type { KeyValueStore } from "@/data/store";
 
 const rowsAt = (scope: string) => `protectedRows:${scope}:`;

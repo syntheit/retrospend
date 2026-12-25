@@ -5,14 +5,15 @@ import type { Handlers, ProtectedStore } from "@retrospend/device-sync/types";
 export type {
 	Action,
 	DeviceDb,
+	Discarding,
 	FullRow,
 	Handlers,
+	Issue,
 	Outcome,
 	ProtectedStore,
 	Refusal,
 	UnreadableWhy,
 } from "@retrospend/device-sync/types";
-export type { Discarding, Issue } from "./sync-next";
 
 /** The part of the protected store the local router uses, and what a screen has to know of what it reads there. */
 export type PersonalStore = Pick<
