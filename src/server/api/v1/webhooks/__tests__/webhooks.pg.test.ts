@@ -23,6 +23,7 @@ import {
 	runWebhookWorker,
 } from "~/server/services/webhooks/worker";
 import { openTransactionsEnded } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	adminDb,
 	asKey,
@@ -32,6 +33,8 @@ import {
 	expectBody,
 	expectProblem,
 } from "../../core/__tests__/harness";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

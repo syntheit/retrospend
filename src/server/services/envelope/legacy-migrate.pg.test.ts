@@ -29,6 +29,7 @@ import { userTransaction } from "~/server/db-tx";
 import { needsYou, needsYouIn } from "~/server/services/needs-you";
 import { forUser } from "~/server/services/preview";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { Prisma } from "~prisma";
 import { addRow, at, invariantAt } from "./__tests__/pg-fixture";
 import { envelopeExportFiles } from "./envelope-export";
@@ -51,6 +52,8 @@ import {
 	getPacing,
 } from "./migration-read.service";
 import { getMonth } from "./read.service";
+
+endsWithProtectionOff();
 
 type Kind = "FIXED" | "PEG_TO_ACTUAL" | "PEG_TO_LAST_MONTH";
 const D = (v: number | string) => new Prisma.Decimal(v);

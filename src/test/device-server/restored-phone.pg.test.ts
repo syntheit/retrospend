@@ -16,7 +16,10 @@ import { loadHere } from "../../../packages/device-server/test/phone";
 import type { Outcome } from "../../../packages/device-sync/src";
 import { seedRates } from "../device-ledger";
 import { adminDb } from "../pg-harness";
+import { endsWithProtectionOff } from "../protected-accounts";
 import { phonesOf } from "./phones";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

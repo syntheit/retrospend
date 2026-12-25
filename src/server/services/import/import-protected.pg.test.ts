@@ -12,12 +12,15 @@ import { createUserScopedDb } from "~/server/db";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
 import { ImportQueueService } from "~/server/services/import-queue.service";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	arsUser,
 	isoDay,
 	seedArsRates,
 	TODAY,
 } from "../accounts/test-fixtures";
+
+endsWithProtectionOff();
 
 // The importer call is faked and the importer's key is set before ~/env is read.
 vi.hoisted(() => {

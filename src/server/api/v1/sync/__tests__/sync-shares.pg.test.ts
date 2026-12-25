@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { userTransaction } from "~/server/db-tx";
 import { owedOnce } from "~/server/services/payments/figures";
 import { readShareSnapshot } from "~/server/services/sync/snapshots";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { Prisma } from "~prisma";
 import {
 	adminDb,
@@ -24,6 +25,8 @@ import {
 	sessionFor,
 	webCookieFor,
 } from "../../core/__tests__/harness";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

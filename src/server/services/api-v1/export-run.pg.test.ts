@@ -7,7 +7,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { runExportJob } from "./export-run";
+
+endsWithProtectionOff();
 
 const storage = vi.hoisted(() => ({
 	deleteJobOnPut: false,

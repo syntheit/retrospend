@@ -7,10 +7,13 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { openUrls } from "./open-urls";
 import { decryptSecret, encryptSecret } from "./secret";
 import { sendWebhook } from "./send";
 import { processDueDeliveries } from "./worker";
+
+endsWithProtectionOff();
 
 vi.mock("./open-urls", async (importOriginal) => {
 	const real = await importOriginal<typeof import("./open-urls")>();

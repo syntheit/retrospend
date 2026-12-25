@@ -38,6 +38,7 @@ import {
 	seedParityRates,
 } from "~/test/parity/rates";
 import { fixtureNameIndex, sealedSuite } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import {
 	adminDb,
@@ -59,6 +60,8 @@ import {
 	upload,
 } from "./switch-phone";
 import { protectedSmall } from "./switch-small";
+
+endsWithProtectionOff();
 
 vi.setConfig({ testTimeout: 60_000 });
 

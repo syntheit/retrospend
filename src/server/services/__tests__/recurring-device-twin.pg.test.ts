@@ -29,6 +29,7 @@ import {
 	fixtureDb,
 	fixtureNameIndex,
 } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { bookedChangesOf } from "../../../../packages/engine/src/device/book";
 import type { PendingChange } from "../../../../packages/engine/src/device/pending";
 import { LocalDb } from "../../../../packages/engine/src/local-db";
@@ -68,6 +69,8 @@ import {
 	v1For,
 	v1TemplateBody,
 } from "./recurring-write-kit";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

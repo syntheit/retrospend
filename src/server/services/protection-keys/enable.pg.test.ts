@@ -36,10 +36,13 @@ import vectors from "../../../../packages/crypto/vectors/keys.vectors.json";
 import { auth } from "~/server/better-auth";
 import { enableProtection } from "./enable";
 import { deriveCredential, madeCredential, signsIn } from "~/test/credentials";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { issueLinkFor } from "~/test/reset-links";
 import { lockCredential } from "./password-writes";
 import { verifyTwoFactorCode } from "./two-factor";
 import { stayInWindow } from "~/test/rate-window";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

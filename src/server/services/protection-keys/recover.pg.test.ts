@@ -41,6 +41,7 @@ import { approvedDeviceCode, deviceCodeRows, pollDeviceCode } from "~/test/devic
 import { holdCredentialLock, holdSetLock } from "~/test/locks";
 import { stayInWindow } from "~/test/rate-window";
 import { deriveCredential, signsIn } from "~/test/credentials";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import * as fixture from "~/test/recoverable";
 import { issueLinkFor } from "~/test/reset-links";
 import { ProtectionKeysError, ReleaseError } from "./errors";
@@ -52,6 +53,8 @@ import {
 import { settleKeysForReset } from "./password-writes";
 import { applyKeyChanges } from "./protection-keys.service";
 import { hashRecoveryProof } from "./validate";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

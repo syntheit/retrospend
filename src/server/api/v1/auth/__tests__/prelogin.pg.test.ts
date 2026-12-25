@@ -17,6 +17,7 @@ import {
 } from "~/server/services/auth/credential";
 import { readPrelogin } from "~/server/services/protection-keys/prelogin";
 import { madeCredential } from "~/test/credentials";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import {
 	adminDb,
@@ -26,6 +27,8 @@ import {
 	expectProblem,
 	sessionFor,
 } from "../../core/__tests__/harness";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

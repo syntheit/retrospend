@@ -53,6 +53,7 @@ import {
 	seedParityRates,
 } from "../parity/rates";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
+import { endsWithProtectionOff } from "../protected-accounts";
 import {
 	accountKeys,
 	hostFor,
@@ -62,6 +63,8 @@ import {
 	stamps,
 	timed,
 } from "./phone-kit";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

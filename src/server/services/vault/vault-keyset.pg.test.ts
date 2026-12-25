@@ -12,6 +12,7 @@ import { UNUSABLE } from "~/server/services/auth/credential";
 import { resetPasswordHash } from "~/server/services/account-security.service";
 import { settleKeysForReset } from "~/server/services/protection-keys/password-writes";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { VaultError } from "./errors";
 import { writeVaultRecords } from "./vault-api.service";
 import { vaultRowsOf, wrapFixtureKey } from "./vault-db-support";
@@ -24,6 +25,8 @@ import {
 	sealer,
 	writeOf,
 } from "./vault-test-support";
+
+endsWithProtectionOff();
 
 let seal: Sealer;
 const users: string[] = [];

@@ -41,6 +41,7 @@ import {
 } from "~/server/services/needs-you/activity";
 import { forUser } from "~/server/services/preview";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import type { Prisma } from "~prisma";
 import {
 	AUTO_POST_STATUS_KEY,
@@ -48,6 +49,8 @@ import {
 	sweepRecurringAutoPost,
 } from "./recurring-auto-post";
 import { confirmRecurringExpense } from "./recurring-confirm.mutation";
+
+endsWithProtectionOff();
 
 // The real state read, with a hook that runs just before it: a test flips the
 // state at a chosen step. The real key function, watched.

@@ -15,6 +15,7 @@ import {
 	until,
 } from "~/server/services/sync/sync-test-support";
 import { sealedSuite } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import type { AccountIconKind } from "~prisma";
 import {
 	adminDb,
@@ -28,6 +29,8 @@ import {
 	sessionFor,
 	webCookieFor,
 } from "../../core/__tests__/harness";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

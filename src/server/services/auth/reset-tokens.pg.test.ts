@@ -23,6 +23,7 @@ import {
 } from "~/server/services/profile.service";
 import { madeCredential, signUpOldAccount } from "~/test/credentials";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { issueLinkFor } from "~/test/reset-links";
 import { makeSession } from "~/test/trpc-test-utils";
 import {
@@ -40,6 +41,8 @@ import {
 	resolveRecoveryToken,
 	spendResetToken,
 } from "./reset-tokens";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

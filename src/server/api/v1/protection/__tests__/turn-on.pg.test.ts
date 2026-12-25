@@ -46,6 +46,7 @@ import {
 	type RateSeed,
 	seedParityRates,
 } from "~/test/parity/rates";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	adminDb,
 	apiKeyFor,
@@ -72,6 +73,8 @@ import {
 	turnOn,
 	upload,
 } from "./switch-phone";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

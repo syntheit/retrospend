@@ -8,6 +8,7 @@
 import { contract } from "@retrospend/api-contract";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { openTransactionsEnded } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	adminDb,
 	asKey,
@@ -18,6 +19,8 @@ import {
 	sessionFor,
 	webCookieFor,
 } from "../../core/__tests__/harness";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

@@ -40,12 +40,15 @@ import {
 } from "~/server/api/v1/core/__tests__/harness";
 import { InvalidResetTokenError } from "~/server/services/auth/reset-tokens";
 import { holdCredentialLock, holdSetLock } from "~/test/locks";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import * as fixture from "~/test/recoverable";
 import { applyKeyChanges } from "./protection-keys.service";
 import { beginRecovery, checkRecovery, commitRecovery } from "./recover";
 import { digestOfRecoveryWrap } from "./recovery-digest";
 import { hashRecoveryProof } from "./validate";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

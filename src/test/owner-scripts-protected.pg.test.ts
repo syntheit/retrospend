@@ -20,8 +20,12 @@ import {
 	fixtureNameIndex,
 	sealedSuite,
 } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { scanSources, withoutCommentsAndStrings } from "~/test/source-scan";
 import { REPO_ROOT } from "~/test/uiRules/paths";
+import { Prisma } from "~prisma";
+
+endsWithProtectionOff();
 
 const ENVELOPE_BATCH = "src/server/services/envelope/legacy-migrate.batch.ts";
 
@@ -223,7 +227,13 @@ describe("owner scripts and protection", () => {
 		).map((u) => u.id);
 		await adminDb.user.updateMany({
 			where: { id: { in: others } },
-			data: { protectionState: "ON" },
+			// Turning on takes these with it, and the database holds an account to that.
+			data: {
+				protectionState: "ON",
+				monthlyIncome: null,
+				monthlyIncomeCurrency: "USD",
+				defaultAccounts: Prisma.DbNull,
+			},
 		});
 	});
 	beforeEach(async () => {

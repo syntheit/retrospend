@@ -32,6 +32,9 @@ import { adminDb, createTestUser } from "~/test/pg-harness";
 import { inRolledBackTransaction } from "~/test/rolled-back-sql";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 import { Prisma } from "~prisma";
+import { endsWithProtectionOff } from "../protected-accounts";
+
+endsWithProtectionOff();
 
 const NAME = "20261224100000_protection_guard";
 const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");

@@ -45,7 +45,10 @@ import {
 	seedParityRates,
 } from "../parity/rates";
 import { adminDb } from "../pg-harness";
+import { endsWithProtectionOff } from "../protected-accounts";
 import { forgetLimits, newDisk, phonesOf } from "./phones";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

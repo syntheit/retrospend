@@ -8,7 +8,10 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { trpcSettings, V1_GUARDED } from "../trpc-bridge";
+
+endsWithProtectionOff();
 
 async function account(state: "OFF" | "ON") {
 	const { user } = await createTestUser();

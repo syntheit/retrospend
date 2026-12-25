@@ -9,9 +9,12 @@ import { sessionFor } from "~/server/api/v1/core/__tests__/harness";
 import { accepts, signsIn } from "~/test/credentials";
 import { approvedDeviceCode, deviceCodeRows } from "~/test/device-codes";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { issueLinkFor } from "~/test/reset-links";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 import { formOf, oldCredential } from "./credential";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
