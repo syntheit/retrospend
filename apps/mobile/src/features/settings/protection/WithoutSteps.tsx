@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { ChangesBlock } from "@/features/entry/ChangesBlock";
@@ -27,17 +27,13 @@ export function useWithoutPreview(
 	const step =
 		run?.phase === "confirm" && run.direction === "without" ? run : null;
 	const [held, setHeld] = useState<{ of: Run; answer: Answer } | null>(null);
-	const ask = useCallback(
-		async (of: Run) => {
-			const failed = { ok: false, reason: "failed" } as const;
-			const answer = await lifecycle?.previewWithout?.().catch(() => failed);
-			setHeld({ of, answer: answer ?? failed });
-		},
-		[lifecycle],
-	);
 	useEffect(() => {
-		if (step) void ask(step);
-	}, [step, ask]);
+		if (!step) return;
+		const failed = { ok: false, reason: "failed" } as const;
+		void Promise.resolve(lifecycle?.previewWithout?.())
+			.catch(() => failed)
+			.then((answer) => setHeld({ of: step, answer: answer ?? failed }));
+	}, [step, lifecycle]);
 	if (!step || held?.of !== step) return null;
 	const { answer } = held;
 	return answer.ok ? { preview: answer.preview } : { reason: answer.reason };

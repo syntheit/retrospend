@@ -460,6 +460,12 @@ export function createSync(core: Core) {
 		while (syncing) await syncing.catch(() => undefined);
 		return begin();
 	}
+	/** Answers over what every opener stored by now. */
+	const upToDate = <T>(ask: () => T): Promise<T> =>
+		core.step(async () => {
+			await core.upToDate();
+			return ask();
+		});
 	/** Runs a change of what is held between two syncs, this opener's and any other's. */
 	async function between(work: () => Promise<void>): Promise<void> {
 		await persist(host, async () => {
@@ -511,36 +517,14 @@ export function createSync(core: Core) {
 			rows.forget();
 		},
 		period: {
-			known: () =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.known();
-				}),
-			receiptFor: (head?: number) =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.receiptFor(head);
-				}),
-			owed: () =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.owed();
-				}),
-			receiptWithout: () =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.receiptWithout();
-				}),
+			known: () => upToDate(period.known),
+			receiptFor: (head?: number) => upToDate(() => period.receiptFor(head)),
+			owed: () => upToDate(period.owed),
+			receiptWithout: () => upToDate(period.receiptWithout),
 			read: (receipts: readonly Receipt[]) =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.read(receipts);
-				}),
+				upToDate(() => period.read(receipts)),
 			fits: (receipts: readonly Receipt[], how?: Accepted) =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.isEnded(receipts, how);
-				}),
+				upToDate(() => period.isEnded(receipts, how)),
 			settleKnown: (receipts: readonly Receipt[]) =>
 				between(() => period.settleKnown(receipts)),
 			async startOver(

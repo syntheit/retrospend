@@ -344,6 +344,9 @@ export { resultOf };
 
 // ── Protection ended while this phone holds no keys ─────────────────────────
 
+const receiptsOf = async ({ api }: OpenedAccount) =>
+	(await timed((o) => api.protection.state(undefined, o))).receipts;
+
 /** Opens the store for its period, which needs no keys. It pulls and sends nothing. */
 async function withPeriod<T>(
 	account: OpenedAccount,
@@ -363,9 +366,7 @@ export const holdsRows = (account: OpenedAccount): Promise<boolean> =>
 export const isProvenOff = async (account: OpenedAccount): Promise<boolean> =>
 	protectionState.saidOff(accountScope(account.baseUrl, account.userId)) &&
 	withPeriod(account, async ({ store }) => {
-		const { receipts } = await timed((o) =>
-			account.api.protection.state(undefined, o),
-		);
+		const receipts = await receiptsOf(account);
 		return store.period.fits(receipts);
 	});
 
@@ -375,10 +376,10 @@ export const sendWithoutKeys = (account: OpenedAccount): Promise<TurnResult> =>
 
 /** What the server's receipts say of this phone's period (device-sync, period.ts). Rejects without an answer. */
 export async function readEnd(
-	{ api }: OpenedAccount,
+	account: OpenedAccount,
 	{ store }: Pick<OpenStore, "store">,
 ): Promise<"whole" | "incomplete" | null> {
-	const { receipts } = await timed((o) => api.protection.state(undefined, o));
+	const receipts = await receiptsOf(account);
 	return store.period.read(receipts);
 }
 
@@ -455,11 +456,11 @@ export async function sendList(
  * on in the new vault, with its unsent changes.
  */
 export async function goOnAnew(
-	{ api }: OpenedAccount,
+	account: OpenedAccount,
 	{ store }: Pick<OpenStore, "store">,
 ): Promise<TurnResult> {
 	try {
-		const { receipts } = await timed((o) => api.protection.state(undefined, o));
+		const receipts = await receiptsOf(account);
 		return (await store.period.startOver(receipts, { without: true }))
 			? { ok: true }
 			: { ok: false, reason: "changed" };
