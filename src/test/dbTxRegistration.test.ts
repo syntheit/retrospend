@@ -33,6 +33,8 @@ const ALLOW_UNREGISTERED: Record<string, string> = {
 
 const AS_OWNER: Record<string, string> = {
 	"src/server/db-tx.ts": "defines it",
+	"src/server/services/api-v1/export-drop.ts":
+		"lists the files of the caller's dropped jobs for deletion, which the app role may not touch",
 	"src/server/services/api-v1/export-run.ts":
 		"takes the finished file off the deletion list, which the app role may not touch",
 	"src/server/services/protection/commit.ts":

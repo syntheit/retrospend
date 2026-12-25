@@ -9,15 +9,12 @@ import { TRPCError } from "@trpc/server";
 import * as z from "zod";
 import { after } from "next/server";
 import { errorCode } from "~/server/error-code";
-import {
-	exportExists,
-	openExport,
-	removeExport,
-} from "~/server/export-storage";
+import { exportExists, openExport } from "~/server/export-storage";
 import type { ExportJobStatus, Prisma } from "~prisma";
 import type { Caller } from "./caller";
 import { decodeCursor, toPage } from "./cursor";
 import { checkExportLink, signExportLink } from "./export-link";
+import { dropExpiredExports, dropExport } from "./export-drop";
 import { runExportJob } from "./export-run";
 
 /**
@@ -105,27 +102,13 @@ async function readJob(caller: Caller, id: string): Promise<JobRow> {
 	return row;
 }
 
-/** Deletes this user's expired files and rows; a failure never blocks the request. */
-async function purgeExpired(caller: Caller) {
-	const expired = await caller.db.exportJob.findMany({
-		where: { userId: caller.principal.userId, expiresAt: { lt: new Date() } },
-		select: { id: true, storagePath: true },
-	});
-	for (const job of expired) {
-		if (job.storagePath) await removeExport(job.storagePath).catch(() => {});
-	}
-	if (expired.length > 0)
-		await caller.db.exportJob.deleteMany({
-			where: { id: { in: expired.map((j) => j.id) } },
-		});
-}
-
 export async function requestExport(
 	caller: Caller & { timeZone: string },
 	input: ExportRequest,
 ) {
 	const userId = caller.principal.userId;
-	await purgeExpired(caller).catch(() => {});
+	// The sweep does this for everyone: a failure never blocks the request.
+	await dropExpiredExports(caller).catch(() => {});
 	const fresh = new Date(Date.now() - STALE_MS);
 	const active = await caller.db.exportJob.count({
 		where: {
@@ -220,11 +203,8 @@ export async function getJob(caller: Caller, id: string) {
 }
 
 export async function deleteJob(caller: Caller, id: string) {
-	const row = await readJob(caller, id);
-	if (row.storagePath) await removeExport(row.storagePath).catch(() => {});
-	await caller.db.exportJob.deleteMany({
-		where: { id, userId: caller.principal.userId },
-	});
+	await readJob(caller, id);
+	await dropExport(caller, id);
 	return { ok: true as const };
 }
 

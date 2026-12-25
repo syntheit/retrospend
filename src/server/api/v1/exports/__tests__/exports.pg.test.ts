@@ -3,7 +3,13 @@
  * carries a short-lived download link, the link opens only for its owner,
  * and an expired or foreign link, job or file opens nothing.
  */
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { contract } from "@retrospend/api-contract";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,7 +17,9 @@ import { GET as serveImage } from "~/app/api/images/[...path]/route";
 import { env } from "~/env";
 import { signExportLink } from "~/server/services/api-v1/export-link";
 import { sweepExpiredExports } from "~/server/services/api-v1/export-sweep";
+import { sweepPendingFiles } from "~/server/services/protection/pending-files";
 import { anonymizeAndDeleteUser } from "~/server/services/user-deletion.service";
+import { holdLock } from "~/test/locks";
 import {
 	adminDb,
 	asMobile,
@@ -433,6 +441,87 @@ describe("/api/v1/exports", () => {
 			fixtureDb.exportJob.findUnique({ where: { id: keep.id } }),
 		).resolves.not.toBeNull();
 		expect(onDisk(keep.storagePath ?? "")).toBe(true);
+	});
+
+	describe("a file that cannot be deleted with its job", () => {
+		/** A finished export of Alice's whose folder lets nothing be removed. */
+		async function stuck(tag: string, expiresAt: Date) {
+			const path = `${alice}/${tag}/job`;
+			putOnDisk(path);
+			chmodSync(dirname(join(exportDir, path)), 0o555);
+			const { id } = await fixtureDb.exportJob.create({
+				data: {
+					userId: alice,
+					kind: "data",
+					params: {},
+					timeZone: "UTC",
+					status: "READY",
+					fileName: "x.zip",
+					storagePath: path,
+					expiresAt,
+				},
+			});
+			return { id, path };
+		}
+		const past = () => new Date(Date.now() - 60_000);
+		const remove = (id: string) =>
+			call(`/exports/jobs/${id}`, {
+				method: "DELETE",
+				headers: asAlice,
+				idempotent: true,
+			});
+
+		it.each([
+			[
+				"the person deletes",
+				() => new Date(Date.now() + 3_600_000),
+				async (id: string) => void (await remove(id)),
+			],
+			[
+				"the next request purges",
+				past,
+				async () => void (await request(asAlice, { kind: "data" })),
+			],
+			["the sweep drops", past, async () => void (await sweepExpiredExports())],
+		])("stays listed when %s it, and goes at a later sweep", async (name, expiresAt, drop) => {
+			const { id, path } = await stuck(name.replaceAll(" ", "-"), expiresAt());
+			await drop(id);
+			expect(await adminDb.exportJob.count({ where: { id } })).toBe(0);
+			expect(onDisk(path)).toBe(true);
+			expect(
+				await adminDb.pendingFile.findMany({ where: { path } }),
+			).toMatchObject([{ store: "export", path }]);
+
+			chmodSync(dirname(join(exportDir, path)), 0o755);
+			await sweepPendingFiles();
+			expect(onDisk(path)).toBe(false);
+			expect(await adminDb.pendingFile.count({ where: { path } })).toBe(0);
+		});
+
+		it("is found also when the job got its file while the person deleted it", async () => {
+			const path = `${alice}/late/job`;
+			const { id } = await fixtureDb.exportJob.create({
+				data: {
+					userId: alice,
+					kind: "data",
+					params: {},
+					timeZone: "UTC",
+					status: "RUNNING",
+					expiresAt: new Date(Date.now() + 3_600_000),
+				},
+			});
+			putOnDisk(path);
+			// The builder names the file; its commit comes after the delete was asked for.
+			const res = await holdLock(
+				(tx) =>
+					tx.exportJob.update({ where: { id }, data: { storagePath: path } }),
+				async () => {},
+				() => remove(id),
+			);
+			expect(res.status).toBe(200);
+			expect(await adminDb.exportJob.count({ where: { id } })).toBe(0);
+			expect(onDisk(path)).toBe(false);
+		});
 	});
 
 	it("removes a deleted user's export folder", async () => {

@@ -1,12 +1,12 @@
 import { env } from "~/env";
-import { db } from "~/server/db";
 import { errorCode } from "~/server/error-code";
-import { removeExport } from "~/server/export-storage";
+import { dropExpiredOfAll } from "./export-drop";
 
 /**
  * The hourly sweep that makes "files live 24 hours" true for every user, not
  * only those who export again. It runs on the owner connection (no RLS) over
- * all users' expired export_job rows, removing each file and then the row.
+ * all users' expired export_job rows, dropping each with its file
+ * (export-drop.ts).
  */
 
 const BATCH = 200;
@@ -15,19 +15,9 @@ const EVERY_MS = 60 * 60 * 1000;
 export async function sweepExpiredExports(now = new Date()): Promise<number> {
 	let removed = 0;
 	for (;;) {
-		const batch = await db.exportJob.findMany({
-			where: { expiresAt: { lt: now } },
-			take: BATCH,
-			select: { id: true, storagePath: true },
-		});
-		if (batch.length === 0) return removed;
-		for (const job of batch) {
-			if (job.storagePath) await removeExport(job.storagePath).catch(() => {});
-		}
-		await db.exportJob.deleteMany({
-			where: { id: { in: batch.map((j) => j.id) } },
-		});
-		removed += batch.length;
+		const dropped = await dropExpiredOfAll(now, BATCH);
+		if (dropped === 0) return removed;
+		removed += dropped;
 	}
 }
 
