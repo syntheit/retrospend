@@ -29,8 +29,7 @@ const dies = (work: Promise<unknown>) =>
 	});
 
 export function pushSuite(newWorld: NewWorld) {
-	// Carries P17 again once entry 2 of docs/roadmap/e2ee-sync-restore-faults.md is fixed.
-	it("an offline phone keeps its writes through a restart and sends them once", async () => {
+	it("P17: an offline phone keeps its writes through a restart and sends them once", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		a.faults.changes = a.faults.writes = async () => {
@@ -122,7 +121,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
-	it("P49: a double tap books once and gets the same answer, also after a restart and after it was sent", async () => {
+	it("a double tap books once and gets the same answer, also after a restart and after it was sent", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const taxi = spend(w, "Taxi", "100");
@@ -141,7 +140,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ sent: 0 });
 	});
 
-	it("P49: a crash before any step of a write or a sync never books twice and loses nothing", async () => {
+	it("a crash before any step of a write or a sync never books twice and loses nothing", async () => {
 		let steps = 0;
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();

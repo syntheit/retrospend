@@ -36,7 +36,7 @@ const move = (w: World, id: string, amount: string) => ({
 });
 
 export function replaySuite(newWorld: NewWorld) {
-	it("P14: two phones editing different fields of one row keep both edits", async () => {
+	it("two phones editing different fields of one row keep both edits", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const { updatedAt } = (await row(a, w.id.lunch)) ?? {};
@@ -65,7 +65,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect([...(await a.issues()), ...(await b.issues())]).toEqual([]);
 	});
 
-	it("P15: two phones editing the same field keep the later one and list it, whichever syncs first", async () => {
+	it("two phones editing the same field keep the later one and list it, whichever syncs first", async () => {
 		for (const laterSyncsFirst of [false, true]) {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);
@@ -242,7 +242,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await row(b, w.id.lunch)).toBeUndefined();
 	});
 
-	it("P16: Two phones moving money on one account end with the right balance", async () => {
+	it("two phones moving money on one account end with the right balance", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const balances = (phone: Phone) =>
@@ -264,7 +264,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await balances(b)).toEqual(["590", "1301"]);
 	});
 
-	it("P51: Two phones moving budget money cannot break an envelope's cap", async () => {
+	it("two phones moving budget money cannot break an envelope's cap", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		ok(await a.do("budget.move", move(w, "a1", "70")));
@@ -309,8 +309,7 @@ export function replaySuite(newWorld: NewWorld) {
 		token: value.undo ?? value.redo,
 	});
 
-	// Carries P50 again once entry 2 of docs/roadmap/e2ee-sync-restore-faults.md is fixed.
-	it("Undo works after a sync and after a restart, and redo and one before a sync too", async () => {
+	it("P50: undo works after a sync and after a restart, and redo and one before a sync too", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const cash = () => a.read("accounts.balance", { id: w.id.cash });
