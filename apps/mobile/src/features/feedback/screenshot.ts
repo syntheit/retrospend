@@ -1,6 +1,7 @@
 import { FEEDBACK_SCREENSHOT_MAX_BYTES } from "@retrospend/api-contract/feedback-client";
 import { File as FsFile } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
+import { keepInExports } from "@/features/settings/security/exportFiles";
 import { asFile } from "@/lib/asFile";
 
 export type ScreenshotPick =
@@ -24,11 +25,13 @@ interface ViewShot {
 export async function captureScreen(): Promise<string | null> {
 	try {
 		const shot = require("react-native-view-shot") as ViewShot;
-		return await shot.captureScreen({
-			format: "jpg",
-			quality: 0.7,
-			result: "tmpfile",
-		});
+		return keepInExports(
+			await shot.captureScreen({
+				format: "jpg",
+				quality: 0.7,
+				result: "tmpfile",
+			}),
+		);
 	} catch {
 		return null;
 	}
@@ -49,7 +52,7 @@ export async function pickScreenshot(): Promise<ScreenshotPick> {
 	if (!asset) return { status: "canceled" };
 	if ((asset.fileSize ?? 0) > FEEDBACK_SCREENSHOT_MAX_BYTES)
 		return { status: "tooLarge" };
-	return { status: "picked", uri: asset.uri };
+	return { status: "picked", uri: keepInExports(asset.uri) };
 }
 
 /** The picture as a file for the multipart upload; null when it is over the limit. */

@@ -117,6 +117,14 @@ export function putBackInOutbox(
 	);
 }
 
+type Busy = (outbox: Outbox, seconds: number) => void;
+const whenBusy = new Set<Busy>();
+/** Told when a run ended because the server asked to come back later, whoever started it. */
+export function subscribeBusy(listener: Busy): () => void {
+	whenBusy.add(listener);
+	return () => void whenBusy.delete(listener);
+}
+
 /** One flush of the composers' entries, alone on the outbox. */
 export function flushEntries(
 	outbox: Outbox,
@@ -148,6 +156,8 @@ export function flushEntries(
 			},
 			{ pullsBegun },
 		);
+		if (report.after !== undefined)
+			for (const tell of [...whenBusy]) tell(outbox, report.after);
 		// The engine reads the lists as of the last refresh: it sees the acks of this run.
 		await writes?.refresh().catch(() => undefined);
 		// What left the outbox was sent: lists hold it until the server's row lands.

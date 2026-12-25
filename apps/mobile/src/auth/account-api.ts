@@ -1,7 +1,8 @@
 // The phone's API v1 client for a signed-in account, made in one place for the
 // app and for both background tasks (the push poll and the recurring poster).
 // Every request of a signed-in phone leaves through a client from here, so the
-// local router can answer a protected account's personal routes here, once.
+// local router can answer a protected account's personal routes here, once, and
+// no personal call leaves before this run's GET /me has said what the account is.
 // The clients made before there is an account (prelogin-lookup.ts,
 // public-api.ts) are the only others; test/transport-owner.test.ts holds the
 // list.
@@ -9,9 +10,15 @@ import {
 	callOn,
 	clientOver,
 	createRetrospendClient,
+	isPublicRoute,
+	isWriteRoute,
 	type RetrospendClient,
+	type RouteCall,
 } from "@retrospend/api-client";
+import type { Me } from "@retrospend/api-contract";
+import type { ProblemCode } from "@retrospend/api-contract/errors";
 import { toBase64Url } from "@retrospend/crypto/base64url";
+import { serverClock } from "@retrospend/device-account/server-clock";
 import type * as DeviceServer from "@retrospend/device-server";
 import { refuseRowsBack } from "@retrospend/device-server/turn-off";
 import * as Crypto from "expo-crypto";
@@ -27,30 +34,17 @@ export interface AccountApiInput {
 	baseUrl: string;
 	/** Whose client it is; null while a sign-in is still reading who it is. */
 	meId: () => string | null;
-	/** Whether that account is protected, asked before every request. */
+	/** What the phone last heard about that account's protection. */
 	protection: () => Promise<Protection>;
+	/**
+	 * The person confirmed that protection was turned off elsewhere: what only
+	 * this phone has goes out, though the account is still protected here.
+	 */
+	confirmedOff?: true;
 	/** The app's own, so the token is read from the keystore once. */
 	tokens?: TokenStore;
 	/** The app adds what a 401 and a finished write mean to it. */
 	fetch?: typeof globalThis.fetch;
-}
-
-/** How long the server may take to say whose a token is. */
-const OWNER_MS = 10_000;
-
-/** Waits for `work` no longer than the request itself does. */
-function unlessAborted(
-	work: Promise<void>,
-	signal: AbortSignal | null | undefined,
-): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const stop = () => reject(new Error("The request was aborted"));
-		if (signal?.aborted) stop();
-		signal?.addEventListener("abort", stop);
-		work
-			.then(resolve, reject)
-			.finally(() => signal?.removeEventListener("abort", stop));
-	});
 }
 
 /** Groups that say who the account is and give it its keys. None has a route the phone answers (a test holds it). */
@@ -68,10 +62,18 @@ const stamps: DeviceServer.Stamps = {
 	now: () => new Date(),
 };
 
+/** How long the server may take to say who a token is for, and what that account is. */
+const ANSWER_MS = 10_000;
+
 export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	const tokens = input.tokens ?? createTokenStore(input.baseUrl);
 	const { baseUrl } = input;
-	const base = input.fetch ?? ((request, init) => fetch(request, init));
+	const base: typeof fetch = async (request, init) => {
+		const response = await (input.fetch ?? fetch)(request, init);
+		serverClock.note(baseUrl, response.headers.get("date"));
+		return response;
+	};
+
 	const scopeNow = () => {
 		const id = input.meId();
 		return id ? accountScope(baseUrl, id) : null;
@@ -79,30 +81,32 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 
 	/** The last token that was proved, with whose it is. */
 	let proved: { token: string; meId: string } | null = null;
-	/** The question to the server that is under way. */
-	let asking: { token: string; meId: Promise<string> } | null = null;
+	/** The question to the server that is under way, and the token it was asked with. */
+	let asking: { token: string; me: Promise<Me> } | null = null;
 
-	function ask(token: string): Promise<string> {
-		if (asking?.token === token) return asking.meId;
+	/** GET /me for this very token, one at a time however many calls wait for it. */
+	function whoIs(token: string): Promise<Me> {
+		if (asking?.token === token) return asking.me;
 		const client = createRetrospendClient({
 			baseUrl,
-			authHeaders: () => ({ authorization: `Bearer ${token}` }),
+			authHeaders: (): Record<string, string> =>
+				token ? { authorization: `Bearer ${token}` } : {},
 			fetch: base,
 		});
-		const meId = withTimeout(
+		const me = withTimeout(
 			(options) => client.platform.me(undefined, options),
-			OWNER_MS,
-		).then((me) => {
-			proved = { token, meId: me.id };
-			return me.id;
+			ANSWER_MS,
+		).then((answer) => {
+			proved = { token, meId: answer.id };
+			return answer;
 		});
-		const mine = { token, meId };
+		const mine = { token, me };
 		asking = mine;
 		const over = () => {
 			if (asking === mine) asking = null;
 		};
-		meId.then(over, over);
-		return meId;
+		me.then(over, over);
+		return me;
 	}
 	/** Whose the token is: what the session wrote down, or the server's own answer. */
 	async function ownerOf(token: string): Promise<string> {
@@ -110,7 +114,7 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		// Looked at by every request: the session may have learned it while a question hangs.
 		const who = await phoneStore.signedInAs();
 		if (who?.baseUrl !== baseUrl || who.token !== tokenTag(token))
-			return ask(token);
+			return (await whoIs(token)).id;
 		proved = { token, meId: who.meId };
 		return who.meId;
 	}
@@ -125,7 +129,7 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	}
 
 	const remote = createRetrospendClient({
-		baseUrl,
+		baseUrl: input.baseUrl,
 		// Hermes has no crypto.randomUUID, and the server refuses a
 		// write without a key (a sort or a setting saved from the phone).
 		newIdempotencyKey: newClientId,
@@ -136,48 +140,109 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		// Every request made here passes, the router's and the ones around it.
 		fetch: async (request, init, { path, context }) => {
 			// The client always makes a Request. Copying it would use up its body on React Native.
-			const { url, headers, signal } = request as Request;
+			const { headers, signal } = request as Request;
 			const token = headers.get("authorization")?.replace("Bearer ", "");
 			const meId = input.meId();
-			// Who it is may always be asked: that is how a session finds out.
-			if (meId && token && !new URL(url).pathname.endsWith("/api/v1/me"))
-				await unlessAborted(mustBeOf(meId, token), signal);
+			if (meId && token)
+				await orAborted(signal ?? undefined, mustBeOf(meId, token));
 			// Last, with nothing left to wait for: the proof may have taken a while.
 			const same = input.meId() === meId;
 			refuseRowsBack(path, same ? scopeNow() : null, context.turnOff);
 			return base(request, init);
 		},
 	});
-	const remotely = callOn(remote);
-
-	/**
-	 * The phone has never been told (a first launch after an update): asked
-	 * once, before a personal request could leave. With no answer the call
-	 * fails as it would have failed itself.
-	 */
-	let learning: Promise<Protection> | null = null;
-	const learn = () => {
-		learning ??= remote.platform
-			.me()
-			.then((me) => protectionState.learn(accountScope(baseUrl, me.id), me))
-			.finally(() => {
-				learning = null;
-			});
-		return learning;
+	/** Sends a call, and tells the state's owner what its answer says about the account. */
+	const send: RouteCall = async (path, value, options) => {
+		const scope = scopeNow();
+		try {
+			const answer = await callOn(remote)(path, value, options);
+			if (scope && !isPublicRoute(path)) protectionState.heard(scope);
+			return answer;
+		} catch (error) {
+			const { status, code } = (error ?? {}) as ErrorFields;
+			if (scope && status === undefined) protectionState.unheard(scope);
+			// It came on elsewhere: from here on this phone sends nothing personal.
+			if (scope && code === PROTECTED)
+				await protectionState.learn(scope, { protection: "ON" });
+			throw error;
+		}
 	};
 
-	return clientOver(async (path, value, options) => {
-		let protection = await input.protection();
-		if (protection === "unknown") {
-			// Who it is, and the keys at a sign-in: asked before anything is known.
-			if (BEFORE_KNOWN.has(path[0] ?? ""))
-				return remotely(path, value, options);
-			protection = await learn();
-		}
-		if (protection === "unprotected") return remotely(path, value, options);
+	/**
+	 * Who is signed in, and what that account is. An answer counts only for the
+	 * token it was asked with: when that was replaced meanwhile it is none, and
+	 * has no status, so nobody takes it for the end of a session.
+	 */
+	async function askMe(): Promise<{ me: Me; protection: Protection }> {
+		const token = (await tokens.get()) ?? "";
+		const me = await whoIs(token);
+		if (((await tokens.get()) ?? "") !== token)
+			throw new Error("Someone else signed in meanwhile");
+		const scope = accountScope(baseUrl, me.id);
+		return { me, protection: await protectionState.learn(scope, me) };
+	}
+
+	/**
+	 * Whether the account is protected, as far as this call needs to know. An
+	 * OFF from an earlier run, from before a call that got no answer or (for a
+	 * write) from before a quiet minute is asked about again first: protection
+	 * may have come on elsewhere meanwhile. With no answer the call fails as it
+	 * would have failed itself.
+	 */
+	async function protectionFor(path: readonly string[]) {
+		const kept = await input.protection();
+		if (kept === "protected") return kept;
+		// Who it is, and the keys at a sign-in: asked before anything is known.
+		if (BEFORE_KNOWN.has(path[0] ?? "")) return "unprotected";
 		const scope = scopeNow();
-		const store = scope ? localStore.of(scope) : null;
+		const fresh = isWriteRoute(path) ? QUIET_MS : Number.POSITIVE_INFINITY;
+		if (
+			kept === "unprotected" &&
+			scope &&
+			protectionState.heardWithin(scope, fresh)
+		)
+			return kept;
+		const { me, protection } = await askMe();
+		const meId = input.meId();
+		if (meId !== null && meId !== me.id)
+			throw new Error("The call is another account's");
+		return protection;
+	}
+
+	return clientOver(async (path, value, options) => {
+		if (path.join(".") === "platform.me")
+			return (await orAborted(options.signal, askMe())).me;
+		if (input.confirmedOff) return send(path, value, options);
+		const protection = await orAborted(options.signal, protectionFor(path));
+		if (protection === "unprotected") return send(path, value, options);
+		const scope = scopeNow();
 		const { protectedClient } = router();
-		return callOn(protectedClient(remote, store, stamps))(path, value, options);
+		const client = protectedClient(
+			clientOver(send),
+			scope ? localStore.of(scope) : null,
+			stamps,
+		);
+		return callOn(client)(path, value, options);
+	});
+}
+
+type ErrorFields = { status?: number; code?: string };
+const PROTECTED: ProblemCode = "protected_account";
+/** A write after this long without an answer asks again who the account is. */
+const QUIET_MS = 60_000;
+
+/** `work`, or a rejection as soon as the caller gives up on it. */
+function orAborted<T>(
+	signal: AbortSignal | undefined,
+	work: Promise<T>,
+): Promise<T> {
+	if (!signal) return work;
+	return new Promise((resolve, reject) => {
+		const stop = () => reject(new Error("The call was given up"));
+		if (signal.aborted) return stop();
+		signal.addEventListener("abort", stop);
+		work.then(resolve, reject).finally(() => {
+			signal.removeEventListener("abort", stop);
+		});
 	});
 }

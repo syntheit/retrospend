@@ -2,6 +2,7 @@
 import { readdirSync } from "node:fs";
 import type { Send } from "@retrospend/api-client";
 import { IntlProvider } from "use-intl";
+import { SetAsideNotice } from "@/auth/SetAsideNotice";
 import { StoreNotOpen } from "@/auth/StoreNotOpen";
 import {
 	ServerConnectionProvider,
@@ -56,9 +57,15 @@ function fresh() {
 		},
 		/** Counts what the app asks of the disk and the keystore; from `at` on, the process is dead. */
 		death: { at: Number.POSITIVE_INFINITY, steps: 0 },
+		/** An iPhone's keystore; an Android phone's says "nothing" of an item it cannot read too. */
+		missingIsGone: true,
 		/** What GET /me answers. */
 		me: (async () => ME) as () => Promise<unknown>,
 		serverSignOut: jest.fn(async () => undefined),
+		/** The server ends the session of this token. */
+		endSession: jest.fn(async (_token: string) => undefined),
+		/** What a sign-in that stopped at a code left behind goes. */
+		clearLocal: jest.fn(async () => undefined),
 		/** The server's answer to a sign-in; a yes brings the token "t2". */
 		signIn: jest.fn(
 			async (): Promise<{ status: string; reason?: string }> => ({
@@ -77,6 +84,13 @@ function fresh() {
 			newIdempotencyKey?: () => string;
 			fetch?: Send;
 		} | null,
+		/** An iPhone that may show notifications, once `supported`. */
+		push: {
+			supported: false,
+			register: jest.fn(async (_device: unknown) => ({ id: "device" })),
+			/** iOS gives the address, which can take a while. */
+			token: async () => "ab".repeat(32),
+		},
 		/** iOS stops taking this phone's pushes. */
 		unregister: jest.fn(async () => undefined),
 		sweep: jest.fn(async (_keep: string | null) => undefined),
@@ -121,27 +135,52 @@ jest.mock("@/lib/secure-store", () => ({
 	},
 }));
 const mockClient = () => ({
+	push: {
+		register: (device: unknown) => mockWorld().push.register(device),
+		remove: async () => ({ ok: true }),
+	},
 	platform: { me: () => mockWorld().me() },
 	protection: {
 		keys: () => mockWorld().keys(),
 		openKeys: (input: unknown) => mockWorld().openKeys(input),
 	},
 });
+type MockRoute = (path: string[], input: unknown, o: object) => unknown;
 jest.mock("@retrospend/api-client", () => ({
-	// Where each call goes is account-api.test.ts; here they all go out.
-	clientOver: () => mockClient(),
+	// Who is signed in is asked the way the app asks it. Where the other calls
+	// go is account-api.test.ts; here they all go out.
+	clientOver: (route: MockRoute) => ({
+		...mockClient(),
+		platform: { me: () => route(["platform", "me"], undefined, {}) },
+	}),
 	callOn: () => undefined,
-	createRetrospendClient: (options: object) => {
-		mockWorld().clientOptions = options;
+	isPublicRoute: () => false,
+	isWriteRoute: () => false,
+	createRetrospendClient: (
+		options: NonNullable<typeof world.clientOptions>,
+	) => {
+		// The account's own client, not the one that asks whose a token is.
+		if ("newIdempotencyKey" in options) mockWorld().clientOptions = options;
 		return mockClient();
 	},
+}));
+// What opens a protected account's rows has its own test (protection/lifecycle.test.ts).
+jest.mock("@/protection/open-account", () => ({
+	openAccount: async () => {
+		throw new Error("not in this test");
+	},
+	unsentOf: async () => 0,
+}));
+jest.mock("expo-network", () => ({
+	addNetworkStateListener: () => ({ remove: () => undefined }),
 }));
 jest.mock("@/crypto/native", () => ({ getPrimitives: async () => ({}) }));
 jest.mock("@retrospend/api-contract", () => ({}));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "key-1" }));
 jest.mock("@/auth/auth-api", () => ({
 	createAuthApi: (_baseUrl: string, tokens: TokenStore) => ({
-		clearLocal: async () => undefined,
+		clearLocal: () => mockWorld().clearLocal(),
+		endSession: (token: string) => mockWorld().endSession(token),
 		signOut: () => mockWorld().serverSignOut(),
 		signIn: async () => {
 			const step = await mockWorld().signIn();
@@ -161,7 +200,16 @@ jest.mock("@/features/settings/security/exportFiles", () => ({
 	sweepExports: () => undefined,
 }));
 jest.mock("@/push/apns", () => ({
-	apns: { supported: false, unregister: () => mockWorld().unregister() },
+	apns: {
+		get supported() {
+			return mockWorld().push.supported;
+		},
+		permission: async () => "granted",
+		setupCategories: async () => undefined,
+		deviceToken: () => mockWorld().push.token(),
+		schedule: async () => undefined,
+		unregister: () => mockWorld().unregister(),
+	},
 }));
 jest.mock("@/push/local", () => ({ local: { supported: false } }));
 jest.mock("@/push/background", () => ({
@@ -271,7 +319,12 @@ function deps() {
 export async function launch(settle = 100) {
 	await kill();
 	world.death = { at: Number.POSITIVE_INFINITY, steps: 0 };
-	world.store = startStore({ deps: deps() });
+	world.store = startStore(
+		{ deps: deps() },
+		undefined,
+		false,
+		world.missingIsGone,
+	);
 	world.choices = createScreenChoices();
 	seen.length = 0;
 	await act(async () => {
@@ -280,6 +333,7 @@ export async function launch(settle = 100) {
 				<SessionProvider>
 					<IntlProvider locale="en" messages={loadMessages("en")}>
 						<App />
+						<SetAsideNotice />
 					</IntlProvider>
 				</SessionProvider>
 			</ServerConnectionProvider>,

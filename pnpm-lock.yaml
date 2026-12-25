@@ -359,6 +359,9 @@ importers:
       '@retrospend/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
+      '@retrospend/device-account':
+        specifier: workspace:*
+        version: link:../../packages/device-account
       '@retrospend/device-server':
         specifier: workspace:*
         version: link:../../packages/device-server
@@ -594,6 +597,27 @@ importers:
       vitest:
         specifier: ^5.0.5
         version: 5.0.5(@types/node@24.19.2)(@vitest/coverage-v8@5.0.5)(jsdom@26.1.0)(msw@2.14.2(@types/node@24.19.2)(typescript@7.0.2))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/device-account:
+    dependencies:
+      '@retrospend/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@retrospend/api-contract':
+        specifier: workspace:*
+        version: link:../api-contract
+      '@retrospend/crypto':
+        specifier: workspace:*
+        version: link:../crypto
+      '@retrospend/device-server':
+        specifier: workspace:*
+        version: link:../device-server
+      '@retrospend/device-sync':
+        specifier: workspace:*
+        version: link:../device-sync
+      '@retrospend/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/device-db:
     dependencies:

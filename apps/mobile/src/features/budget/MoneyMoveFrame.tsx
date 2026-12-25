@@ -10,6 +10,7 @@ import { Note, useAmountLocale } from "@/features/write/parts";
 import { useAmountLine } from "@/features/write/useAmountLine";
 import { useFoldingPad } from "@/features/write/useFoldingPad";
 import type { PreviewStatus } from "@/features/write/useMoneyWrite";
+import { type Failed, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import type { PagerTab } from "@/ui/DetailPager";
 import {
@@ -160,7 +161,7 @@ export function MoneyMoveFrame({
 		preview: BudgetPreview | null;
 		status: PreviewStatus;
 		committing: boolean;
-		commitFailed: boolean;
+		commitFailed: Failed;
 	};
 	ready: boolean;
 	onSubmit: () => void;
@@ -182,6 +183,7 @@ export function MoneyMoveFrame({
 }) {
 	const tm = useTranslations("mobile.budget.move");
 	const tb = useTranslations("mobile.budget");
+	const say = useFailureText();
 	const tc = useTranslations("mobile.composer");
 	const { space } = useTheme();
 	const { pad, line, draft, setDraft, entered, currency } = amount;
@@ -199,7 +201,9 @@ export function MoneyMoveFrame({
 			/>
 			{note ? <Note tone="attention">{note}</Note> : null}
 			{flow.commitFailed ? (
-				<Note tone="attention">{tb("write.error")}</Note>
+				<Note tone="attention">
+					{say(flow.commitFailed, tb("write.error"))}
+				</Note>
 			) : null}
 		</View>,
 	];

@@ -443,6 +443,7 @@
 		"signOutDiscard": "Sair e descartar",
 		"signOutUnfinished": "Alguns dos seus dados ainda estão neste celular.",
 		"unsyncedUnknown": "Suas alterações não enviadas neste celular podem ser perdidas.",
+		"oldPhoneUnsent": "Não foi possível abrir as alterações não enviadas do seu celular antigo",
 		"unsynced": "{count, plural, one {# alteração não sincronizada. Ao sair, ela será descartada.} other {# alterações não sincronizadas. Ao sair, elas serão descartadas.}}",
 		"settings": "Ajustes",
 		"profileHint": "Abre seu perfil",

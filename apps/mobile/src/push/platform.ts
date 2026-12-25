@@ -6,7 +6,21 @@
 // other platform's stub, so a bundle never imports a library its platform
 // does not have.
 
+import type { PushPayload } from "./kinds";
+
 export type PermissionState = "granted" | "denied" | "undetermined";
+
+/** A notification the phone shows by itself at a time to come. */
+export interface ScheduledReminder {
+	/** The same key replaces the one before. */
+	key: string;
+	at: Date;
+	title: string;
+	body: string;
+	channel: string;
+	/** What a tap hands to `onTap`: the shape of the server's payload. */
+	payload: PushPayload & { v: 1 };
+}
 
 export interface Apns {
 	/** False off iOS: nothing below does anything. */
@@ -18,6 +32,8 @@ export interface Apns {
 	setupCategories(categories: string[]): Promise<void>;
 	/** The native APNs device token (hex), or null when the system gives none. */
 	deviceToken(): Promise<string | null>;
+	/** Makes these the only reminders that are scheduled; none clears them. */
+	schedule(reminders: readonly ScheduledReminder[]): Promise<void>;
 	/** The system stops taking pushes for this phone, until `deviceToken` is asked for again. */
 	unregister(): Promise<void>;
 	/** Called when the system hands the app a new token. */

@@ -1,8 +1,10 @@
 import "../../test/phone";
 import { LEFT } from "@/data/device-store";
 import { bookedRow, booking, create } from "@/data/outboxFixtures";
+import type { KeyValueStore } from "@/data/store";
 import { protectionState } from "@/protection/state";
 import * as control from "@/push/control";
+import { createEnabledStore } from "@/push/enabled";
 import {
 	agree,
 	BASE,
@@ -27,6 +29,9 @@ import {
 } from "../../test/phone";
 import { fileOf, seedPlain, startStore } from "../../test/storeDisk";
 import type { SignedOut } from "./leave";
+import * as tokenStore from "./token-store";
+
+const { tokenTag } = tokenStore;
 
 // Every way an account leaves the phone, over the real session, store and disk:
 // a sign-out, a confirmed discard and an account the server deleted destroy its
@@ -56,7 +61,10 @@ async function signedIn() {
 	await live.local?.outbox.markSent("sent", { version: "v" });
 	await live.local?.cache.write("home", 1, { spent: 1 });
 	// What other parts of the app keep, whatever they call it.
-	await live.local?.store.durable.set(`protected:${MINE}:action:1`, "{}");
+	await live.local?.store.durable.set(
+		`protected:${MINE}:action:1`,
+		JSON.stringify({ n: 1, gone: 1 }),
+	);
 	await live.local?.store.cache.set(`protectedRows:${MINE}:record:1`, "{}");
 	secrets().set(KEYS_ITEM, storedKeys());
 	expect(held(MINE)).toContain(UNSENT);
@@ -125,6 +133,24 @@ describe("a sign-out", () => {
 		expect(keyItem(MINE)).toBe(key);
 		await live.local?.outbox.discard("mine");
 		expect(await signOut()).toBe("done");
+	});
+
+	it("counts a protected account's own changes and what a restore set aside, and asks about them", async () => {
+		const key = await signedIn();
+		await live.local?.outbox.discard("mine");
+		expect(await live.unsyncedCount()).toBe(0);
+		const durable = live.local?.store.durable;
+		await durable?.set(
+			`protected:${MINE}:action:2`,
+			JSON.stringify({ n: 2, action: { key: "k" } }),
+		);
+		await durable?.set(`protected:${MINE}:aside:a1`, JSON.stringify({}));
+		expect(await live.unsyncedCount()).toBe(2);
+		expect(await signOut()).toBe("unsent");
+		expect(await signOut(1)).toBe("unsent");
+		expect(live.state.status).toBe("signedIn");
+		expect(keyItem(MINE)).toBe(key);
+		expect(await signOut(2)).toBe("done");
 	});
 
 	it("destroys the key in the step that counts last: with a server that never answers, no save that was taken is lost", async () => {
@@ -577,8 +603,9 @@ describe("the screen for an account whose store does not open", () => {
 		await gone(key);
 	});
 
-	it("a sign-in to an account with files and no key writes over nothing: the same screen asks first", async () => {
+	it("on Android, where nothing may mean unreadable, a sign-in to an account with files and no key writes over nothing: the same screen asks first", async () => {
 		const key = await signedIn();
+		world.missingIsGone = false;
 		await doing(async () => live.endSession());
 		for (const [name, value] of [...secrets()])
 			if (value === key) secrets().delete(name);
@@ -612,6 +639,261 @@ describe("signing in again while signed in (turning protection on)", () => {
 			expect(await live.unsyncedCount()).toBe(1);
 		},
 	);
+
+	const again = () =>
+		doing(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+	const ended = () => world.endSession.mock.calls.map(([token]) => token);
+	/** Notifications are on for this phone. */
+	const turnedOn = async () => {
+		world.push.supported = true;
+		await createEnabledStore(live.local?.store.durable as KeyValueStore).set({
+			baseUrl: BASE,
+			meId: ME.id,
+		});
+	};
+
+	it("ends the session it had, once the new one stands", async () => {
+		await signedIn();
+		let had: string | undefined;
+		world.endSession.mockImplementation(async () => {
+			had = secrets().get(TOKEN);
+			return undefined;
+		});
+		await again();
+		await wait(50);
+		expect(ended()).toEqual(["t"]);
+		expect(had).toBe("t2");
+		expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+		// Nobody is told twice, now or at the sign-out.
+		expect(await signOut(1)).toBe("done");
+		expect(ended()).toEqual(["t"]);
+	});
+
+	it("a server that did not hear of it changes nothing here, and is told again at the sign-out", async () => {
+		await signedIn();
+		world.endSession.mockRejectedValue(new Error("offline"));
+		await again();
+		await wait(50);
+		expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+		expect(ended()).toEqual(["t"]);
+		// Also after the app was closed in between.
+		await launch();
+		world.endSession.mockClear();
+		world.endSession.mockResolvedValue(undefined);
+		expect(await signOut(1)).toBe("done");
+		expect(ended()).toEqual(["t"]);
+	});
+
+	it("a sign-out that reaches nobody leaves no token of either session on the phone", async () => {
+		await signedIn();
+		world.endSession.mockRejectedValue(new Error("offline"));
+		await again();
+		expect(await signOut(1)).toBe("done");
+		expect([...secrets().values()].join()).not.toMatch(/"t2?"|^t2?$/);
+		expect(
+			[...secrets().keys()].filter((k) => /bearer|replaced/.test(k)),
+		).toEqual([]);
+	});
+
+	it.each([
+		{ status: "twoFactor" },
+		{ status: "error", reason: "invalidCredentials" },
+	])("$status: the session it has goes on", async (step) => {
+		await signedIn();
+		await turnedOn();
+		world.signIn.mockResolvedValue(step);
+		await again();
+		await wait(50);
+		expect(ended()).toEqual([]);
+		expect(world.push.register).not.toHaveBeenCalled();
+		// It is not kept aside either: a start that cannot read the token would
+		// take it for one that nobody uses.
+		expect([...secrets().keys()].filter((k) => /replaced/.test(k))).toEqual([]);
+		const real = world.phone.secrets.get;
+		world.phone.secrets.get = async (k) => {
+			if (k === TOKEN) throw new Error("keystore");
+			return real(k);
+		};
+		await launch();
+		await wait(100);
+		expect(ended()).toEqual([]);
+		expect(secrets().get(TOKEN)).toBe("t");
+	});
+
+	describe("with notifications", () => {
+		it("this phone is registered under the new session before the old one ends", async () => {
+			await signedIn();
+			await turnedOn();
+			const order: string[] = [];
+			world.push.register.mockImplementation(async () => {
+				order.push(`register with ${secrets().get(TOKEN)}`);
+				await new Promise((done) => setTimeout(done, 20));
+				order.push("registered");
+				return { id: "device" };
+			});
+			world.endSession.mockImplementation(async (token) => {
+				order.push(`end ${token}`);
+				return undefined;
+			});
+			await again();
+			await wait(100);
+			expect(order).toEqual(["register with t2", "registered", "end t"]);
+		});
+
+		it.each([
+			["fails", async () => Promise.reject(new Error("offline"))],
+			["hangs", () => new Promise<never>(() => undefined)],
+		])(
+			"a registration that %s keeps the old session no longer than 3 seconds",
+			async (_how, answer) => {
+				await signedIn();
+				await turnedOn();
+				world.push.register.mockImplementation(answer);
+				await again();
+				await wait(3300);
+				expect(world.push.register).toHaveBeenCalledTimes(1);
+				expect(ended()).toEqual(["t"]);
+				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+			},
+		);
+
+		it("an address that comes once somebody else is signed in registers nobody", async () => {
+			await signedIn();
+			await turnedOn();
+			let arrives = (_token: string) => {};
+			world.push.token = () =>
+				new Promise((done) => {
+					arrives = done;
+				});
+			await again();
+			await wait(50);
+			await doing(async () => live.endSession());
+			world.me = async () => ({ id: "u3", name: "Bo" });
+			await doing(async () => {
+				await live.signIn("bo@example.com", "typed");
+			});
+			expect(live.state).toMatchObject({ me: { id: "u3" } });
+			await doing(async () => arrives("ab".repeat(32)));
+			await wait(50);
+			expect(world.push.register).not.toHaveBeenCalled();
+		});
+
+		it("nothing is registered where they are off, or where no session was replaced", async () => {
+			await signedIn();
+			world.push.supported = true;
+			await again();
+			await wait(100);
+			expect(ended()).toEqual(["t"]);
+			expect(world.push.register).not.toHaveBeenCalled();
+			await turnedOn();
+			await launch();
+			await wait(100);
+			expect(world.push.register).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("a session it could not end", () => {
+		const KEPT = () => [...secrets().keys()].filter((k) => /replaced/.test(k));
+		const hangs = () => new Promise<never>(() => undefined);
+		/** Signed in again, with the session before it still alive on the server. */
+		async function leftOver() {
+			await signedIn();
+			world.endSession.mockRejectedValue(new Error("offline"));
+			await again();
+			await wait(50);
+			expect(KEPT()).toHaveLength(1);
+			world.endSession.mockClear();
+		}
+
+		it.each([
+			["and it is told", async () => undefined],
+			[
+				"and it does not hear of it",
+				async () => Promise.reject(new Error("x")),
+			],
+		])(
+			"is ended and forgotten when the server ends the new one, %s",
+			async (_how, answer) => {
+				await leftOver();
+				world.endSession.mockImplementation(answer);
+				await doing(async () => live.endSession());
+				await wait(100);
+				expect(ended()).toEqual(["t"]);
+				expect(KEPT()).toEqual([]);
+				expect(await held(MINE)).toContain(UNSENT);
+			},
+		);
+
+		it("is ended at the next start, which does not wait for that", async () => {
+			await leftOver();
+			world.endSession.mockImplementation(hangs);
+			const from = Date.now();
+			await launch();
+			expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+			expect(Date.now() - from).toBeLessThan(2000);
+			expect(ended()).toEqual(["t"]);
+			world.endSession.mockResolvedValue(undefined);
+			await launch();
+			await wait(50);
+			expect(KEPT()).toEqual([]);
+			expect(secrets().get(TOKEN)).toBe("t2");
+		});
+
+		it("goes at a start with nobody signed in too: the app died before it was told", async () => {
+			await leftOver();
+			secrets().delete(TOKEN);
+			await launch();
+			await wait(100);
+			expect(live.state.status).toBe("signedOut");
+			expect(ended()).toEqual(["t"]);
+			expect(KEPT()).toEqual([]);
+		});
+
+		it("does not hold up a sign-out that nobody answers", async () => {
+			await leftOver();
+			world.endSession.mockImplementation(hangs);
+			let out: SignedOut | undefined;
+			await doing(async () => {
+				void live.signOut({ discardUnsynced: 1 }).then((end) => {
+					out = end;
+				});
+			});
+			await wait(4900);
+			expect(out).toBeUndefined();
+			await wait(200);
+			expect(out).toBe("done");
+			expect(KEPT()).toEqual([]);
+		});
+
+		it.each(["is not JSON", "does not come out of the keystore"])(
+			"that %s keeps no account from leaving, and costs none",
+			async (how) => {
+				await leftOver();
+				const [name = ""] = KEPT();
+				const real = world.phone.secrets.get;
+				if (how === "is not JSON") secrets().set(name, "{no");
+				else
+					world.phone.secrets.get = async (k) => {
+						if (k === name) throw new Error("keystore");
+						return real(k);
+					};
+				secrets().set(TOKEN, "t3");
+				await launch();
+				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+				expect(held(MINE)).toContain(UNSENT);
+				world.endSession.mockResolvedValue(undefined);
+				await again();
+				await wait(50);
+				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+				// Signing in again still ends the one before, if that can be kept aside.
+				if (how === "is not JSON") expect(ended()).toEqual(["t3"]);
+				expect(await signOut(1)).toBe("done");
+				expect(KEPT()).toEqual([]);
+			},
+		);
+	});
 
 	it("the profile that does not come after the server's yes costs no session", async () => {
 		await signedIn();
@@ -684,6 +966,71 @@ describe("a session the server ends", () => {
 		theirsStand();
 	});
 
+	it.each([
+		["signed out", () => signOut(true)],
+		[
+			"was signed out by the server, with changes waiting",
+			() => doing(async () => live.endSession()),
+		],
+	])(
+		"an answer that comes for the one who %s says nothing about who signed in since",
+		async (how, end) => {
+			await signedIn();
+			let answer: (me: unknown) => void = () => undefined;
+			world.me = () =>
+				new Promise((done) => {
+					answer = done;
+				});
+			await doing(async () => void live.refreshMe());
+			await wait(50);
+			await end();
+			expect(live.state.status).toBe("signedOut");
+
+			world.me = async () => ({ id: "u3", name: "Bo" });
+			await doing(async () => void live.signIn("bo@example.com", "typed"));
+			await wait(50);
+			await doing(async () => answer(ME));
+			await wait(200);
+			expect(live.state).toMatchObject({
+				status: "signedIn",
+				me: { id: "u3" },
+			});
+			expect(await startStore(world.phone).signedInAs()).toMatchObject({
+				meId: "u3",
+				token: tokenTag("t2"),
+			});
+			expect(await live.local?.outbox.all()).toEqual([]);
+			if (how !== "signed out") expect(held(MINE)).toContain(UNSENT);
+		},
+	);
+
+	it("a token that is replaced while the profile is asked for is never written down for the wrong person", async () => {
+		const { createTokenStore } = tokenStore;
+		let replaced = 0;
+		const made = jest
+			.spyOn(tokenStore, "createTokenStore")
+			.mockImplementation((baseUrl) => {
+				const real = createTokenStore(baseUrl);
+				// The first look still finds the old one.
+				return {
+					...real,
+					get: async () => (replaced && replaced++ > 1 ? "t2" : real.get()),
+				};
+			});
+		await signedIn();
+		world.me = async () => ({ id: "u3", name: "Bo" });
+		replaced = 1;
+		await doing(async () => live.refreshMe());
+		await wait(200);
+		replaced = 0;
+		made.mockRestore();
+		expect(live.state).toMatchObject({ me: ME });
+		expect(await startStore(world.phone).signedInAs()).toMatchObject({
+			meId: ME.id,
+			token: tokenTag("t"),
+		});
+	});
+
 	it("somebody else's sign-in that is cut off never opens the first one's account with the new token", async () => {
 		await signedIn();
 		// The token went, and what says whose it was could not be taken out.
@@ -716,7 +1063,7 @@ describe("a session the server ends", () => {
 			await live.signIn("ana@example.com", "typed");
 		});
 		await doing(async () => {
-			answers[0]?.({ status: 401, ok: false } as Response);
+			answers[0]?.(new Response(null, { status: 401 }));
 			await call;
 		});
 		global.fetch = real;

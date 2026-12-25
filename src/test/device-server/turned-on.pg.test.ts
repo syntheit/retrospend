@@ -523,7 +523,7 @@ describe("own shares after protection is turned on", () => {
 			);
 	});
 
-	it("gets an answer to all but three, which refuse the same before and after", () => {
+	it("gets an answer to all but two, which refuse the same before and after", () => {
 		for (const { before } of seen()) {
 			const refused = Object.keys(before).filter(
 				(call) =>
@@ -532,9 +532,7 @@ describe("own shares after protection is turned on", () => {
 					!(call.startsWith("figures.read") && !call.includes("personId")),
 			);
 			expect(refused.map((call) => call.split(" ")[0])).toEqual([
-				// The seeded draft has no plan in it, the account no debt terms, and a
-				// budget is there already.
-				"budget.draftOutcome",
+				// The account is no debt, and a budget is there already.
 				"budget.interestEstimate",
 				"budget.setupPreset",
 			]);

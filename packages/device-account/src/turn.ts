@@ -1,0 +1,48 @@
+// How turning protection on or off goes on and ends, for the flow and the screens.
+export type TurnOnStep =
+	| "checking"
+	| "reading"
+	| "sealing"
+	| "verifying"
+	| "finishing"
+	/** Changes this phone still had, after protection was turned off elsewhere. */
+	| "sending";
+
+export interface Progress {
+	step: TurnOnStep;
+	done: number;
+	total: number;
+}
+
+export type TurnResult =
+	| { ok: true }
+	| {
+			ok: false;
+			reason:
+				| "unsent_changes"
+				| "offline"
+				| "changed"
+				| "figures_differ"
+				| "no_recovery_key"
+				/** The account has no time zone yet, and the server does not take this phone's. */
+				| "time_zone"
+				| "app_update"
+				/** The password is wrong, was changed elsewhere, or nobody typed it for this run. */
+				| "password"
+				/** The person is in a budget with someone else, which cannot be protected yet. */
+				| "shared_budget"
+				/** The server says OFF and shows no proof that it has this phone's rows: everything stays here. */
+				| "server_incomplete"
+				/** Something among the sync issues has to be settled first; `detail` is its kind. */
+				| "sync_issues"
+				/** A record is lost for good, so no turn-off can say that it gave everything back. */
+				| "records_lost"
+				/** The server cannot store a row as it is, so trying again changes nothing. */
+				| "rows_invalid"
+				/** The account was turned on and off as many times as it can be. */
+				| "too_many_switches"
+				| "failed";
+			detail?: string;
+			/** With `rows_invalid`: the person's own rows it is about, as the server named them. */
+			rows?: { table: string; id: string }[];
+	  };

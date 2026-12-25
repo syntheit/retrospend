@@ -192,10 +192,20 @@
 		"figures_differ": "Your figures did not match.",
 		"no_recovery_key": "Save a recovery key first.",
 		"app_update": "Update Retrospend to continue.",
+		"time_zone": "Your phone's time zone can't be used here, so pick a city in its settings.",
 		"failed": "Couldn't finish.",
 		"password": "Enter your current password to continue.",
 		"shared_budget": "A budget you share with someone can't be protected yet.",
-		"server_incomplete": "The server doesn't have all your data, so nothing was deleted here."
+		"server_incomplete": "The server doesn't have all your data, so nothing was deleted here.",
+		"sync_issues": "Settle your sync issues first.",
+		"too_many_switches": "Protection was turned on and off too many times.",
+		"records_lost": "Some records are lost. Protection can't be turned off normally.",
+		"rows_invalid": "The server can't store one of your entries as it is."
+	},
+	"stopping": {
+		"pick": "Pick a category of your own for each expense.",
+		"more": "Some are left.",
+		"none": "Every expense has a category of yours now."
 	},
 	"resume": {
 		"on": "Finish turning on Advanced protection?",
@@ -207,6 +217,7 @@
 		"recoveryKey": "Recovery key",
 		"lastSync": "Last sync",
 		"never": "Not yet",
+		"confirming": "Checking if protection is off",
 		"syncing": "Syncing",
 		"offline": "Offline",
 		"locked": "Locked",

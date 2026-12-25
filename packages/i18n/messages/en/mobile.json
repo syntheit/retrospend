@@ -443,6 +443,7 @@
 		"signOutDiscard": "Sign out and discard",
 		"signOutUnfinished": "Some of your data is still on this phone.",
 		"unsyncedUnknown": "Your unsent changes on this phone may be lost.",
+		"oldPhoneUnsent": "Unsent changes from your old phone couldn't be opened",
 		"unsynced": "{count, plural, one {# change isn't synced yet. Signing out discards it.} other {# changes aren't synced yet. Signing out discards them.}}",
 		"settings": "Settings",
 		"profileHint": "Opens your profile",

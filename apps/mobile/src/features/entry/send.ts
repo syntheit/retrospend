@@ -153,8 +153,20 @@ export const PARKED_NO_BODY = "no_body";
 const problem = <C extends ProblemCode>(code: C): C => code;
 /** The id a confirm named for its expense is held by another row: nothing was booked. */
 export const PARKED_ID_TAKEN = problem("id_taken");
-/** The server read the account as protected: the run stops and the entry stays. */
+/** The server read the account as protected. */
 export const PROTECTED_ACCOUNT = problem("protected_account");
+/**
+ * Protection is on and the phone's own store cannot take the write now: it is
+ * not open yet, has no keys (`locked`) or not every row (`not_ready`). The run
+ * stops and the entry stays, for as long as that takes.
+ */
+const STORE_CLOSED: readonly string[] = [
+	PROTECTED_ACCOUNT,
+	"locked",
+	"not_ready",
+];
+export const isStoreClosed = (error: unknown): boolean =>
+	STORE_CLOSED.includes((error as { code?: string } | null)?.code ?? "");
 /** The server's typed answers to a recurring write that name why it did not book. */
 export const RECURRING_ALREADY_POSTED = problem("recurring_already_posted");
 export const RECURRING_NOT_DUE = problem("recurring_not_due");
@@ -305,9 +317,6 @@ function recurringAnswer(
 		// The day has not come: waits, never parked, never held against it.
 		case RECURRING_NOT_DUE:
 			return { status: "later" };
-		// Protection turned on: nothing more goes this run, and the entry stays.
-		case PROTECTED_ACCOUNT:
-			return { status: "retry", reason, kind: "network" };
 		default:
 			return null;
 	}
@@ -324,7 +333,11 @@ export function classify(
 	serverErrors = 0,
 	entry?: Pick<OutboxEntry, "entity" | "origin">,
 ): SendResult {
-	const { status, code } = (error ?? {}) as { status?: number; code?: string };
+	const { status, code, data } = (error ?? {}) as {
+		status?: number;
+		code?: string;
+		data?: { retryAfter?: number };
+	};
 	const reason = code ?? (error instanceof Error ? error.message : "unknown");
 	// No status: the request never got an answer (offline, timeout).
 	if (status === undefined) return { status: "retry", reason, kind: "network" };
@@ -334,10 +347,20 @@ export function classify(
 		status === 401 ||
 		status === 408 ||
 		status === 429 ||
+		// Busy, and it says for how long (a shared cost behind another member's
+		// switch of protection): that passes, however often it is said.
+		(status === 503 && data?.retryAfter !== undefined) ||
 		code === "missing_scope" ||
-		code === "idempotency_in_progress"
+		code === "idempotency_in_progress" ||
+		isStoreClosed(error)
 	) {
-		return { status: "retry", reason, kind: "network" };
+		const after = data?.retryAfter;
+		return {
+			status: "retry",
+			reason,
+			kind: "network",
+			...(after !== undefined && { after }),
+		};
 	}
 	if (status >= 500) {
 		return serverErrors >= MAX_SERVER_ERRORS

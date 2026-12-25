@@ -1,10 +1,10 @@
 import { useRef } from "react";
-
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
+import { useFailureText } from "@/lib/failure";
 import { showAlert } from "@/ui/alert";
 import { useToast } from "@/ui/Toast";
 import { previewDelete, runDelete } from "./deleteEntry";
@@ -38,6 +38,7 @@ export function useDeleteEntry(
 ): (target?: Partial<DeleteTargetArgs>) => void {
 	const t = useTranslations("mobile.composer.delete");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const tt = useTranslations("mobile.composer.toast");
 	const { api, local } = useSession();
 	const toast = useToast();
@@ -107,7 +108,9 @@ export function useDeleteEntry(
 		if (await queueDelete({ id, shared, title, onDeleted })) return;
 		const outcome = await runDelete(api, { id, shared }, key, confirmed);
 		if (outcome.status !== "deleted") {
-			toast.show({ message: t("failed") });
+			toast.show({
+				message: say(outcome.status === "busy" && "busy", t("failed")),
+			});
 			return;
 		}
 		announceEntryChange();

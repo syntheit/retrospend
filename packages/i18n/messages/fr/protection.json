@@ -192,10 +192,20 @@
 		"figures_differ": "Tes chiffres ne correspondaient pas.",
 		"no_recovery_key": "Enregistre d'abord une clé de récupération.",
 		"app_update": "Mets Retrospend à jour pour continuer.",
+		"time_zone": "Le fuseau horaire de ton téléphone ne peut pas être utilisé ici : choisis une ville dans ses réglages.",
 		"failed": "Impossible de terminer.",
 		"password": "Saisis ton mot de passe actuel pour continuer.",
 		"shared_budget": "Un budget que tu partages avec quelqu'un ne peut pas encore être protégé.",
-		"server_incomplete": "Le serveur n'a pas toutes tes données, rien n'a été supprimé ici."
+		"server_incomplete": "Le serveur n'a pas toutes tes données, rien n'a été supprimé ici.",
+		"sync_issues": "Règle d'abord les problèmes de synchronisation.",
+		"too_many_switches": "La protection a été activée et désactivée trop de fois.",
+		"records_lost": "Des enregistrements sont perdus. La protection ne peut pas être désactivée normalement.",
+		"rows_invalid": "Le serveur ne peut pas enregistrer l'une de tes entrées telle quelle."
+	},
+	"stopping": {
+		"pick": "Choisis une catégorie à toi pour chaque dépense.",
+		"more": "Il en reste.",
+		"none": "Chaque dépense a maintenant une catégorie à toi."
 	},
 	"resume": {
 		"on": "Terminer l'activation de la protection avancée ?",
@@ -207,6 +217,7 @@
 		"recoveryKey": "Clé de récupération",
 		"lastSync": "Dernière synchronisation",
 		"never": "Pas encore",
+		"confirming": "Vérification de la désactivation",
 		"syncing": "Synchronisation",
 		"offline": "Hors ligne",
 		"locked": "Verrouillé",

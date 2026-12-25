@@ -255,3 +255,27 @@ describe("classify", () => {
 		expect(classify(new TypeError("offline"), 99).status).toBe("retry");
 	});
 });
+
+it("a shared cost the server is too busy for stays in line, and lands once under its first key", async () => {
+	const behavior: { refuse?: unknown } = {
+		refuse: Object.assign(new Error("busy"), {
+			status: 503,
+			code: "unavailable",
+			data: { retryAfter: 2 },
+		}),
+	};
+	const server = fakeServer(behavior);
+	const outbox = createOutbox(createMemoryStore(), "s");
+	const { api } = server;
+	const transport = apiTransport(api);
+	expect(
+		await saveEntry({ outbox, api, transport, write: coffee }),
+	).toMatchObject({ status: "queued" });
+	for (let i = 0; i < 10; i++) await flushEntries(outbox, api, transport);
+	expect(await outbox.pending()).toHaveLength(1);
+	behavior.refuse = undefined;
+	await flushEntries(outbox, api, transport);
+	expect(await outbox.all()).toEqual([]);
+	expect(server.rows.size).toBe(1);
+	expect(new Set(server.calls.map((c) => c.key)).size).toBe(1);
+});

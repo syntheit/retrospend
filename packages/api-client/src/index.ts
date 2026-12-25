@@ -56,15 +56,20 @@ export type ClientOptions = {
 	newIdempotencyKey?: () => string;
 };
 
-/** Whether the route at this router path is a write (POST, PUT, PATCH, DELETE). */
-function isWriteRoute(path: readonly string[]): boolean {
+type RouteDef = { route?: { method?: string }; meta?: { scope?: string } };
+function routeAt(path: readonly string[]): RouteDef | undefined {
 	let node: unknown = contract;
 	for (const key of path) node = (node as Record<string, unknown>)?.[key];
-	const route = (node as { "~orpc"?: { route?: { method?: string } } })?.[
-		"~orpc"
-	]?.route;
-	return isWriteMethod(route?.method ?? "POST");
+	return (node as { "~orpc"?: RouteDef } | undefined)?.["~orpc"];
 }
+
+/** Whether the route at this router path is a write (POST, PUT, PATCH, DELETE). */
+export const isWriteRoute = (path: readonly string[]): boolean =>
+	isWriteMethod(routeAt(path)?.route?.method ?? "POST");
+
+/** Whether it answers anyone, so an answer says nothing about the session. */
+export const isPublicRoute = (path: readonly string[]): boolean =>
+	routeAt(path)?.meta?.scope === "public";
 
 function isProblem(body: unknown): body is Problem {
 	return (

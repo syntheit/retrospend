@@ -1,0 +1,345 @@
+// Opens a protected account's store on this phone. lifecycle.ts reads this
+// file only once an account is protected (or being turned on), so any other
+// account loads none of the packages behind it.
+import type { RetrospendClient } from "@retrospend/api-client";
+import { toBase64Url } from "@retrospend/crypto/base64url";
+import {
+	type AccountHost,
+	accountHost,
+	countToSend,
+	type Drive,
+	dropAllButRefused,
+	dropLeftStaged as dropLeft,
+	durablePart,
+	type HostNotes,
+	markerOf,
+	notesPart,
+	notesPrefix,
+	type OffParts,
+	openSendOn,
+	resultOf,
+	type SendOn,
+	type SwitchParts,
+	serverClock,
+	settleOff,
+	stagedMarkOf,
+	startDrive,
+	type Timed,
+	turnOff,
+	turnOn,
+} from "@retrospend/device-account";
+import type { TurnResult } from "@retrospend/device-account/turn";
+import {
+	type Action,
+	type CacheStore,
+	confirmedIn,
+	type DurableStore,
+	openProtectedStore,
+	type ProtectedStore,
+} from "@retrospend/device-sync";
+import { countUnsent } from "@retrospend/device-sync/action-log";
+import * as Crypto from "expo-crypto";
+import { getCalendars } from "expo-localization";
+import { createAccountApi } from "@/auth/account-api";
+import { withTimeout } from "@/auth/sign-in-secret";
+import { getPrimitives } from "@/crypto/native";
+import { newClientId } from "@/data/ids";
+import { accountScope } from "@/data/scope";
+import { AccountGone, type AccountStore, ValueDamaged } from "@/data/store";
+import { apns } from "@/push/apns";
+import { cachePart, clearCachePart } from "./cache-part";
+import { idOf, keySlot } from "./key-holder";
+import { deviceServer } from "./local-store";
+import { clearPlainCopies } from "./plain-copies";
+import { raiseReminders } from "./reminders";
+import { protectionState } from "./state";
+
+export interface OpenedAccount {
+	baseUrl: string;
+	userId: string;
+	api: RetrospendClient;
+	/** The one store this is opened with, for its whole life: after a sign-out it answers nothing any more (AccountGone). */
+	store: AccountStore;
+}
+
+export interface OpenStore {
+	host: AccountHost;
+	cache: CacheStore;
+	actions: DurableStore;
+	store: ProtectedStore;
+	drive: Drive;
+	/** Every row was pulled at least once, so figures can be shown. */
+	ready(): Promise<boolean>;
+	/** Resolves once nothing runs any more. */
+	close(): Promise<void>;
+}
+
+const warn = (what: string, detail?: string) =>
+	console.warn(`RetrospendProtected: ${what}`, detail ?? "");
+const COMMIT_MS = 150_000;
+const long: Timed = (run) => withTimeout(run, COMMIT_MS);
+/** A call that moves many rows on a slow connection. */
+const TRANSFER_MS = 60_000;
+const timed: Timed = (run) => withTimeout(run, TRANSFER_MS);
+
+/** The account's actions, and its marker, in the durable store. A value on a damaged page is gone (the store reported it) and does not keep the others from opening. */
+export function actionsOf({
+	baseUrl,
+	userId,
+	store,
+}: Omit<OpenedAccount, "api">): DurableStore {
+	const part = durablePart(store.durable, accountScope(baseUrl, userId));
+	return {
+		...part,
+		get: (key) =>
+			part.get(key).catch((error) => {
+				if (error instanceof ValueDamaged) return null;
+				throw error;
+			}),
+	};
+}
+
+const rowsOf = ({
+	baseUrl,
+	userId,
+	store,
+}: Omit<OpenedAccount, "api">): CacheStore =>
+	cachePart(store.cache, accountScope(baseUrl, userId));
+
+async function hostOf(
+	{ baseUrl, userId, api }: OpenedAccount,
+	notes: HostNotes | null,
+	now: () => number,
+): Promise<AccountHost> {
+	const slot = idOf({ baseUrl, userId });
+	return accountHost(
+		{
+			userId,
+			api,
+			timed,
+			primitives: await getPrimitives(),
+			keys: () => keySlot.current(slot),
+			bundle: deviceServer(),
+			now,
+			warn,
+		},
+		notes,
+	);
+}
+
+const stamps = {
+	key: newClientId,
+	seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
+};
+
+export async function openAccount(
+	account: OpenedAccount,
+	changed: () => void,
+): Promise<OpenStore> {
+	const { api, baseUrl, userId } = account;
+	await clearPlainCopies(accountScope(baseUrl, userId));
+	const actions = actionsOf(account);
+	const cache = rowsOf(account);
+	const notes = notesPart(account.store.cache, accountScope(baseUrl, userId));
+	const host = await hostOf(account, notes, Date.now);
+	const store = await openProtectedStore({ ...host, cache, actions });
+	const drive = await startDrive({
+		store,
+		host,
+		notes,
+		serverNow: () => serverClock.last(baseUrl)?.server ?? null,
+		stamps,
+		changed,
+		startOver: async () =>
+			store.period.startOver((await api.protection.state()).receipts),
+		isGone: (error) => error instanceof AccountGone,
+		after: () => raiseReminders(account, store),
+	});
+	return {
+		host,
+		cache,
+		actions,
+		store,
+		drive,
+		async ready() {
+			const outcome = await store.read({
+				route: ["entry", "defaultRateTypes"],
+				input: undefined,
+			});
+			return outcome.ok || outcome.error.code !== "not_ready";
+		},
+		async close() {
+			await drive.close();
+			host.forgetKeys();
+		},
+	};
+}
+
+/** The action that takes a kept choice out again. */
+export const undoOf = async (token: string): Promise<Action> => ({
+	key: stamps.key(),
+	route: ["sync", "undo"],
+	input: { token },
+	at: new Date().toISOString(),
+	seed: await stamps.seed(),
+});
+
+/** Protection was turned off: the actions, the marks and the rows go, and the server reminds again. A change the server refused stays until the person decides. */
+export async function forgetAccount(account: OpenedAccount): Promise<void> {
+	await dropAllButRefused(actionsOf(account));
+	const { cache } = account.store;
+	const scope = accountScope(account.baseUrl, account.userId);
+	await clearCachePart(cache, scope);
+	const notes = await cache.keys(notesPrefix(scope));
+	await cache.commit(notes.map((key): [string, null] => [key, null]));
+	await apns.schedule([]).catch(() => undefined);
+}
+
+// ── Turning on and off ────────────────────────────────────────────────────
+
+type Asked = Pick<SwitchParts, "authKey" | "unsent" | "onProgress" | "signal">;
+
+const partsOf = (
+	{ api }: OpenedAccount,
+	host: AccountHost,
+	actions: DurableStore,
+	asked: Asked,
+): SwitchParts => ({
+	...asked,
+	api,
+	host,
+	timed: { short: timed, long },
+	marker: markerOf(actions),
+	newKey: newClientId,
+});
+
+export async function switchOn(account: OpenedAccount, asked: Asked) {
+	const { baseUrl } = account;
+	// Both sides answer for the server's day, whatever this phone's clock says.
+	const host = await hostOf(account, null, () => {
+		const last = serverClock.last(baseUrl);
+		return Date.now() + (last ? last.server - last.phone : 0);
+	});
+	try {
+		return await turnOn({
+			...partsOf(account, host, actionsOf(account), asked),
+			phoneZone: () => getCalendars()[0]?.timeZone ?? "UTC",
+		});
+	} finally {
+		host.forgetKeys();
+	}
+}
+
+const offPartsOf = (
+	account: OpenedAccount,
+	{ host, actions, store }: OpenStore,
+	asked: Asked,
+): OffParts => ({
+	scope: accountScope(account.baseUrl, account.userId),
+	staged: stagedMarkOf(actions),
+	...partsOf(account, host, actions, {
+		...asked,
+		unsent: async () => (await asked.unsent()) + (await countUnsent(actions)),
+	}),
+	store,
+});
+
+export const switchOff = (
+	account: OpenedAccount,
+	open: OpenStore,
+	asked: Asked,
+) =>
+	turnOff({
+		...offPartsOf(account, open, asked),
+		confirmed: () => confirmedIn(open.host, open.cache),
+	});
+
+/**
+ * How a turn-off that was sent and never answered ended (switch.ts). What waits
+ * in the outbox since is no reason to stay: it outlives this store, and goes
+ * wherever the account is then.
+ */
+export const settleLostOff = (account: OpenedAccount, open: OpenStore) =>
+	settleOff(
+		offPartsOf(account, open, {
+			authKey: null,
+			unsent: async () => 0,
+			onProgress: () => undefined,
+			signal: new AbortController().signal,
+		}),
+	);
+
+/** What a turn-off that was cut short left on the server in the clear. Asks nothing when there is none. */
+export function dropLeftStaged(account: OpenedAccount): Promise<void> {
+	const actions = actionsOf(account);
+	return dropLeft({
+		api: account.api,
+		timed: { short: timed, long },
+		newKey: newClientId,
+		marker: markerOf(actions),
+		staged: stagedMarkOf(actions),
+	});
+}
+
+export { resultOf };
+
+// ── Protection was turned off on another phone ──────────────────────────────
+
+/** The person's own changes that only this phone has. */
+export const unsentOf = (account: OpenedAccount): Promise<number> =>
+	countToSend(actionsOf(account));
+
+/** The list of changes as the server is told of them, through `api`. */
+export const listOf = (
+	account: OpenedAccount,
+	api: RetrospendClient,
+	asked: Partial<Pick<SwitchParts, "onProgress" | "signal">> = {},
+): Promise<SendOn> =>
+	openSendOn({
+		api,
+		timed,
+		actions: actionsOf(account),
+		now: Date.now,
+		newName: newClientId,
+		onProgress: (done, total) =>
+			asked.onProgress?.({ step: "sending", done, total }),
+		...(asked.signal && { signal: asked.signal }),
+	});
+
+/**
+ * Sends them, now that the person confirmed it. The server is asked once more
+ * first; it saying ON again, then or to any of the calls, ends this with the
+ * account protected and the rest unsent.
+ */
+export async function sendList(
+	account: OpenedAccount,
+	{ store }: Pick<OpenStore, "store">,
+	asked: Pick<SwitchParts, "onProgress" | "signal">,
+): Promise<TurnResult> {
+	const { baseUrl, userId } = account;
+	const scope = accountScope(baseUrl, userId);
+	const api = createAccountApi({
+		baseUrl,
+		meId: () => userId,
+		protection: async () => "protected",
+		confirmedOff: true,
+	});
+	try {
+		await api.platform.me(undefined, { signal: asked.signal });
+		if (!protectionState.saidOff(scope))
+			return { ok: false, reason: "changed" };
+		const isProven = async () =>
+			store.period.fits((await api.protection.state()).receipts);
+		const lost = { ok: false, reason: "server_incomplete" } as const;
+		// Before anything is sent, since it may build on rows the server lost, and
+		// again before this phone's copy goes.
+		if (!(await isProven())) return lost;
+		await (await listOf(account, api, asked)).sendAll();
+		if (!(await isProven())) return lost;
+	} catch (error) {
+		if (protectionState.saidOff(scope)) return resultOf(error);
+	}
+	return protectionState.saidOff(scope)
+		? { ok: true }
+		: { ok: false, reason: "changed" };
+}

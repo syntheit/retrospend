@@ -7,6 +7,8 @@
 // the next sign-in. Only leaving (leave.ts) destroys those.
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { Me } from "@retrospend/api-contract";
+import { durablePart } from "@retrospend/device-account/durable-part";
+import { countUnsent as countActions } from "@retrospend/device-sync/action-log";
 import {
 	createContext,
 	type ReactNode,
@@ -44,16 +46,26 @@ import { useRunOwner } from "@/features/settings/protection/useRunOwner";
 import { sweepExports } from "@/features/settings/security/exportFiles";
 import { appBuild } from "@/lib/appVersion";
 import { keySlot } from "@/protection/key-holder";
+import { protectedAccount } from "@/protection/lifecycle";
+import { ProtectionLifecycleContext } from "@/protection/lifecycle-context";
 import { serial } from "@/protection/serial";
 import { protectionState } from "@/protection/state";
 import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
+import { useProtectedStore } from "@/protection/useProtectedStore";
 import { createPushControl } from "@/push/control";
+import { phoneControl } from "@/push/phoneControl";
 import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
 import { finishLeaving, leave, type SignedOut } from "./leave";
+import {
+	dropReplaced,
+	endReplaced,
+	noteReplaced,
+	takeOff,
+} from "./replaced-session";
 import {
 	type FetchMe,
 	ME_CACHE,
@@ -85,6 +97,8 @@ interface SessionValue {
 	state: SessionState;
 	signIn(email: string, password: string): Promise<SignInStep>;
 	verifyCode(code: string): Promise<SignInStep>;
+	/** Nobody will type the code a sign-in asked for: what waits for it goes. */
+	dropCode(): Promise<void>;
 	/** Changes of this account the server does not have yet. Rejects when its store cannot say. */
 	unsyncedCount(): Promise<number>;
 	/**
@@ -138,11 +152,13 @@ const localOf = (store: AccountStore, scope: string): Local => ({
 const profileOf = (store: AccountStore, scope: string) =>
 	createReadCache(store.cache, scope);
 
-/** What of the account the server does not have, in its durable store. A row another part keeps unsent is counted here too. */
+/** What of the account the server does not have, in its durable store: what waits in the outbox, and a protected account's own changes and what a restore set aside. */
 const countUnsent = async (
 	durable: KeyValueStore,
 	scope: string,
-): Promise<number> => (await createOutbox(durable, scope).all()).length;
+): Promise<number> =>
+	(await createOutbox(durable, scope).all()).length +
+	(await countActions(durablePart(durable, scope)));
 
 export function SessionProvider({ children }: { children: ReactNode }) {
 	const { connection } = useServerConnection();
@@ -192,9 +208,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		return who?.baseUrl === baseUrl ? who.meId : null;
 	}, []);
 
-	/** Takes the profile the server gave for this token: whoever it is, is signed in. False when that session is over. */
+	/** Takes the profile the server gave for this token: whoever it is, is signed in. `accepted`: by a sign-in just now. False when that session is over. */
 	const remember = useCallback(
-		({ me, token }: { me: Me; token: string }, at: number) =>
+		({ me, token }: { me: Me; token: string }, at: number, accepted = false) =>
 			inTurn(async () => {
 				const { baseUrl } = latest.current;
 				if (!baseUrl || epoch.current !== at) return false;
@@ -202,7 +218,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				const who = { baseUrl, meId: me.id, token: tokenTag(token) };
 				let store: AccountStore;
 				try {
-					store = await phoneStore.createAccount(scope);
+					store = await phoneStore.createAccount(scope, accepted);
 				} catch (error) {
 					// It is here and does not open: it is still this person's to leave.
 					if (error instanceof StoreNotReady) await phoneStore.setSignedIn(who);
@@ -224,6 +240,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			epoch.current += 1;
 			setState({ status: "signedOut", expired });
 			sweepExports();
+			const { baseUrl: server, authApi: auth } = latest.current;
+			if (server && auth)
+				void dropReplaced(server, auth).catch(() => undefined);
 			return inTurn(async () => {
 				const { baseUrl, tokens, authApi } = latest.current;
 				if (!baseUrl) return;
@@ -241,6 +260,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 							api: null,
 							who: { baseUrl, meId },
 							sandbox: false,
+							isCurrent: async () => false,
 						}).disable(),
 					store && scope && profileOf(store, scope).clear(),
 					screenChoices.clear(),
@@ -293,7 +313,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		if (!api || !baseUrl || !token) return { ok: false, reason: "offline" };
 		try {
 			const me = await api.platform.me();
-			await protectionState.learn(accountScope(baseUrl, me.id), me);
+			// The client answers for the token of now: is that still this one?
+			if ((await tokens?.get()) !== token)
+				return { ok: false, reason: "offline" };
 			return { ok: true, me, token };
 		} catch (error) {
 			return {
@@ -304,6 +326,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	}, [api, baseUrl, tokens]);
 	useKeyUpkeep(baseUrl, state.status, meId, api);
 	useRunOwner(baseUrl, state.status, meId);
+	useProtectedStore(baseUrl, meId, api, local);
+
+	/** Sessions that a sign-in replaced end on the server, all of them when nobody is signed in. Nothing waits for it. */
+	const endOthers = useCallback(async () => {
+		if (!authApi || !baseUrl || !tokens) return;
+		const inUse = await tokens.get();
+		if (!inUse) return dropReplaced(baseUrl, authApi);
+		await endReplaced(baseUrl, authApi, inUse, async () => {
+			const { local, meId } = latest.current;
+			const store = local?.store.durable;
+			if (store && meId)
+				await phoneControl({ store, api, who: { baseUrl, meId } }).refresh();
+		});
+	}, [api, authApi, baseUrl, tokens]);
 
 	useEffect(() => {
 		// A new try, after the store was not ready, starts this over.
@@ -363,6 +399,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			});
 			if (over()) return;
 			setState(first);
+			void endOthers().catch(() => undefined);
 			// The server's answer, unless the session is another one by now.
 			const answer = await settled;
 			if (answer && !over()) setState(answer);
@@ -389,6 +426,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		fetchMe,
 		remember,
 		end,
+		endOthers,
 		inTurn,
 		storeTry,
 		retryStore,
@@ -409,7 +447,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					return { status: "error", reason: "network" };
 				}
 				await markRun(deviceStore);
-				if (!(await remember(answer, at))) return step;
+				if (!(await remember(answer, at, true))) return step;
 				// Before the app opens, so a protected account never sees the unlock
 				// screen right after typing its password.
 				if (unlock && api && baseUrl)
@@ -438,6 +476,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			}
 		},
 		[fetchMe, remember, retryStore, tokens, authApi, api, baseUrl],
+	);
+
+	/** A step of a sign-in, which may replace the session there is. */
+	const replacing = useCallback(
+		async (ask: () => Promise<SignInStep>): Promise<SignInStep> => {
+			const had = latest.current.meId ? await tokens?.get() : null;
+			if (baseUrl && had)
+				await noteReplaced(baseUrl, had).catch(() => undefined);
+			const step = await finishSignIn(await ask());
+			// Refused, or stopped at a code: it is in use, and nobody may end it.
+			if (baseUrl && had && (await tokens?.get()) === had)
+				await takeOff(baseUrl, had).catch(() => undefined);
+			void endOthers().catch(() => undefined);
+			return step;
+		},
+		[baseUrl, tokens, finishSignIn, endOthers],
 	);
 
 	const unsyncedCount = useCallback(async (): Promise<number> => {
@@ -474,7 +528,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				const scope = accountScope(baseUrl, meId ?? "");
 				const may = async (durable: KeyValueStore) =>
 					(await countUnsent(durable, scope)) <= agreed;
-				return leave(
+				// Nothing of it writes to the store any more when that ends.
+				const goOn = await protectedAccount.letGo();
+				const end = await leave(
 					{ baseUrl, meId, tokens, authApi },
 					agreed === Number.POSITIVE_INFINITY ? undefined : may,
 					async () => {
@@ -488,6 +544,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						await clearAll([getErrorLog().clear()]);
 					},
 				);
+				if (end === "unsent") goOn();
+				return end;
 			}).finally(() => {
 				setSigningOut(false);
 			});
@@ -511,14 +569,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (!authApi) return { status: "error", reason: "unknown" };
 				// After a sign-out under way, whose last steps would take the new token.
 				await inTurn(() => clearAll([finishLeaving()]));
-				return finishSignIn(await authApi.signIn(email, password));
+				return replacing(() => authApi.signIn(email, password));
 			},
 			verifyCode: async (code) =>
-				finishSignIn(
-					authApi
-						? await authApi.verifyCode(code)
-						: { status: "error", reason: "unknown" },
-				),
+				authApi
+					? replacing(() => authApi.verifyCode(code))
+					: { status: "error", reason: "unknown" },
+			dropCode: async () => authApi?.clearLocal(),
 			async refreshMe() {
 				const at = epoch.current;
 				const fresh = await fetchMe();
@@ -547,7 +604,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			meId,
 			local,
 			authApi,
-			finishSignIn,
+			tokens,
+			replacing,
 			fetchMe,
 			remember,
 			unsyncedCount,
@@ -561,7 +619,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	);
 
 	return (
-		<SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+		<SessionContext.Provider value={value}>
+			<ProtectionLifecycleContext.Provider value={protectedAccount.lifecycle}>
+				{children}
+			</ProtectionLifecycleContext.Provider>
+		</SessionContext.Provider>
 	);
 }
 

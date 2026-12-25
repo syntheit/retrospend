@@ -7,9 +7,10 @@ import type { KeyValueStore } from "./store";
 // without anyone bumping its schema number, and a screen that reads the old
 // shape crashes on the first frame (build 2202 died on Home that way).
 //
-// This is a plain file. For a protected account it holds nothing but the
-// person's own per-phone choices: an answer is not written, and one kept from
-// before is dropped when it is next asked for.
+// For a protected account it holds nothing but the person's own per-phone
+// choices: an answer is not written, and those kept from before are dropped
+// when protection comes on (protection/plain-copies.ts), or when one is asked
+// for before that.
 
 interface Entry<T> {
 	schema: number;
@@ -41,6 +42,8 @@ export interface ReadCache {
 	 * lot does not grow without bound.
 	 */
 	prune(prefix: string, keep: number): Promise<void>;
+	/** Everything but the person's own choices (`sticky`). */
+	dropAnswers(): Promise<void>;
 	/** The server ended the session: nothing it answered this account stays. */
 	clear(): Promise<void>;
 }
@@ -125,6 +128,10 @@ export function createReadCache(
 			);
 			dated.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 			for (const { key } of dated.slice(keep)) await store.delete(key);
+		},
+		async dropAnswers() {
+			for (const key of await store.keys(prefix))
+				if (!isSticky(key.slice(prefix.length))) await store.delete(key);
 		},
 		async clear() {
 			for (const key of await store.keys(prefix)) await store.delete(key);

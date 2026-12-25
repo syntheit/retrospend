@@ -13,6 +13,8 @@ interface RetrospendSurfacesNative {
 	 * left alone.
 	 */
 	releaseShared?(uri: string): void;
+	/** iOS only: drops the note that waits and every copy the share extension made. */
+	clearShared?(): void;
 	/** Android only: a share arrived while the app was running. */
 	addListener(event: "onPending", listener: () => void): { remove(): void };
 }

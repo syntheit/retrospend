@@ -72,7 +72,7 @@ function PersonalPane({ id, onClose, phone }: PaneProps & { id: string }) {
 						},
 					});
 				} catch (error) {
-					toast.failed(ta(`error.${saveError(error)}`));
+					toast.failed(ta(`error.${saveError(error)}`), error);
 				}
 				await refresh();
 			},

@@ -5,8 +5,8 @@ import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import type { ProjectTarget } from "~/components/actions/registry";
 import type { ActionHandlers } from "~/components/actions/types";
-import { useEntryActions } from "~/features/entry/entry-actions";
 import { useToast } from "~/components/ui/toast";
+import { useEntryActions } from "~/features/entry/entry-actions";
 import { api } from "~/trpc/react";
 
 /** What a project action needs beyond its registry target. */
@@ -52,8 +52,8 @@ export function useProjectActions(
 			const back = archived ? "ACTIVE" : "ARCHIVED";
 			try {
 				await update.mutateAsync({ id: x.id, status });
-			} catch {
-				toast.failed(t("failed"));
+			} catch (error) {
+				toast.failed(t("failed"), error);
 				return;
 			}
 			toast.saved(t(archived ? "archived" : "restored", { name: x.name }), {
@@ -82,8 +82,8 @@ export function useProjectActions(
 			delete: async (x) => {
 				try {
 					await remove.mutateAsync({ id: x.id });
-				} catch {
-					toast.failed(t("failed"));
+				} catch (error) {
+					toast.failed(t("failed"), error);
 					return;
 				}
 				toast.saved(t("deleted", { name: x.name }));

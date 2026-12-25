@@ -4,6 +4,7 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { screenChoices } from "@/data/sqlite-store";
 import type { PersonRef, SettleContext } from "@/features/people/source";
+import { type Failure, failureOf } from "@/lib/failure";
 import {
 	type AmountChoice,
 	allocationDetail,
@@ -97,7 +98,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 		overpaid: Overpaid | null;
 	} | null>(null);
 	const [recording, setRecording] = useState(false);
-	const [recordFailed, setRecordFailed] = useState<"error" | "overpay" | null>(
+	const [recordFailed, setRecordFailed] = useState<Failure | "overpay" | null>(
 		null,
 	);
 	// One id (also the idempotency key) per distinct request: a retry of the
@@ -302,7 +303,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 			writeLastMethod(input.paymentMethod ?? null);
 			return { status: result.status, undoToken: result.undo };
 		} catch (error) {
-			setRecordFailed(isOverpay(error) ? "overpay" : "error");
+			setRecordFailed(isOverpay(error) ? "overpay" : failureOf(error));
 			return null;
 		} finally {
 			setRecording(false);
@@ -348,7 +349,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 		/** By how much, and the exact payment, when the dry run said. */
 		overpaidBy: current?.overpaid ?? null,
 		recording,
-		recordFailed: recordFailed === "error",
+		recordFailed: recordFailed !== "overpay" && (recordFailed ?? false),
 		record,
 		undo,
 		retryLoad: () => read(direction ?? undefined, rateType),

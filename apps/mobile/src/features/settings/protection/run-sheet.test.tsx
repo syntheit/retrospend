@@ -1,4 +1,13 @@
+import { KeyFlowError } from "@retrospend/crypto/client";
 import { AccessibilityInfo } from "react-native";
+import { accountScope } from "@/data/scope";
+import { SUPPORTED_LOCALES } from "@/lib/i18n";
+import {
+	type ProtectionLifecycle,
+	ProtectionLifecycleContext,
+	type TurnResult,
+} from "@/protection/lifecycle-context";
+import { protectionState } from "@/protection/state";
 import {
 	act,
 	flush,
@@ -8,14 +17,6 @@ import {
 	words,
 	world,
 } from "../../../../test/harness";
-import { accountScope } from "@/data/scope";
-import { SUPPORTED_LOCALES } from "@/lib/i18n";
-import {
-	type ProtectionLifecycle,
-	ProtectionLifecycleContext,
-	type TurnResult,
-} from "@/protection/lifecycle-context";
-import { protectionState } from "@/protection/state";
 import { REASON_ACTIONS, RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
 
@@ -34,6 +35,10 @@ jest.mock("@/lib/secure-store", () => ({
 	},
 }));
 const mockUnlock = jest.fn();
+const mockProve = jest.fn();
+jest.mock("@/auth/prove-password", () => ({
+	provePassword: () => mockProve(),
+}));
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ unlock: mockUnlock }),
 }));
@@ -131,6 +136,13 @@ it("P42: the deletion and backup wording is shown, and nothing starts before the
 	await turnOnWith(tree);
 	expect(turnOn).toHaveBeenCalledTimes(1);
 	expect(words(tree)).toContain("Advanced protection is on");
+});
+
+it("turning on or off without a key set never signs in again instead", async () => {
+	mockUnlock.mockRejectedValue(new KeyFlowError("notFound"));
+	await turnOnWith(await open("on"));
+	expect(mockProve).not.toHaveBeenCalled();
+	expect(turnOn).not.toHaveBeenCalled();
 });
 
 it("says turning off keeps the password and the recovery key", async () => {
@@ -292,6 +304,11 @@ it.each([
 	["figures_differ", "Your figures did not match.", "Try again"],
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
 	["app_update", "Update Retrospend to continue.", "Close"],
+	[
+		"time_zone",
+		"Your phone's time zone can't be used here, so pick a city in its settings.",
+		"Try again",
+	],
 	[
 		"shared_budget",
 		"A budget you share with someone can't be protected yet.",

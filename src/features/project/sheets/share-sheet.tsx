@@ -32,7 +32,7 @@ export function ShareSheet({
 	const again = () =>
 		utils.project.listMagicLinks.invalidate({ projectId: view.id });
 	// Failures say so in our words, never the server's text.
-	const onError = () => toast.failed(te("failed"));
+	const onError = (error: unknown) => toast.failed(te("failed"), error);
 	const create = api.project.createMagicLink.useMutation({
 		onSuccess: again,
 		onError,
@@ -59,8 +59,8 @@ export function ShareSheet({
 		const back = on ? "PRIVATE" : "PUBLIC";
 		try {
 			await update.mutateAsync({ id: view.id, visibility: to });
-		} catch {
-			toast.failed(te("failed"));
+		} catch (error) {
+			toast.failed(te("failed"), error);
 			return;
 		}
 		toast.saved(on ? t("nowPublic") : t("nowPrivate"), {

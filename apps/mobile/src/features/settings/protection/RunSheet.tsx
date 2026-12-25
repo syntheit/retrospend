@@ -1,11 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { EntryComposer } from "@/features/entry/EntryComposer";
 import { SheetBody } from "@/features/write/parts";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { ChangeList } from "@/ui/ChangeList";
-import { Sheet } from "@/ui/Sheet";
+import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
 import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
@@ -13,9 +14,11 @@ import { ElsewhereWords } from "./ElsewhereSheet";
 import { StepError } from "./EnableSteps";
 import { RunSteps } from "./RunSteps";
 import { protectionRun, type Reason, type Run, targetOf } from "./run";
+import { StoppingExpenses } from "./StoppingExpenses";
 import { usePasswordCheck } from "./usePasswordCheck";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
+import { useStoppingRows } from "./useStoppingRows";
 import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
 
 const line = (label: string) => ({ key: label, label, value: "" });
@@ -32,10 +35,15 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	figures_differ: "retry",
 	no_recovery_key: "key",
 	app_update: "close",
+	time_zone: "retry",
 	password: "retry",
 	// Trying again helps only once the budget is no longer shared.
 	shared_budget: "close",
 	server_incomplete: "close",
+	sync_issues: "close",
+	too_many_switches: "close",
+	records_lost: "close",
+	rows_invalid: "close",
 	failed: "retry",
 };
 
@@ -82,6 +90,10 @@ export function RunSheet({
 	const pw = usePasswordCheck(run?.phase === "confirm" ? run : null);
 	const unsent = useTurnedOffElsewhere();
 	const exporter = useProtectedExport();
+	const stopping = useStoppingRows(run);
+	/** The expense that is open in this sheet, of the run that named it. */
+	const [open, setOpen] = useState<{ of: Run; id: string } | null>(null);
+	const composerSize = useSheetBodySize();
 	// These end in a toast; turning on ends on its own screen.
 	const toasted =
 		run?.phase === "done" && run.ok && run.direction !== "on"
@@ -137,6 +149,13 @@ export function RunSheet({
 					direction={current.direction}
 					empty={current.empty}
 					progress={current.progress}
+				/>
+			);
+		if (stopping)
+			return (
+				<StoppingExpenses
+					onOpen={(id) => setOpen({ of: current, id })}
+					rows={stopping}
 				/>
 			);
 		if (current.phase === "done")
@@ -214,12 +233,15 @@ export function RunSheet({
 					variant="outlined"
 				/>
 			);
-		const action = actionOf(current);
-		if (action === "retry")
+		const action = stopping?.next ?? actionOf(current);
+		if (action === "retry" || action === "reload")
 			return (
 				<Button
 					label={tc("retry")}
-					onPress={() => protectionRun.show(scope, current.direction)}
+					onPress={() => {
+						if (action === "reload") stopping?.reload();
+						else protectionRun.show(scope, current.direction);
+					}}
 					variant="filled"
 				/>
 			);
@@ -258,6 +280,15 @@ export function RunSheet({
 		return done;
 	}
 
+	const back = () => setOpen(null);
+	if (open?.of === run)
+		return (
+			<Sheet detents={["large"]} dismiss="none" grouped onClose={back} visible>
+				<View style={composerSize}>
+					<EntryComposer editId={open.id} onDone={back} surface />
+				</View>
+			</Sheet>
+		);
 	return (
 		<Sheet
 			detents={["large"]}

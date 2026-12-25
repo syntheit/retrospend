@@ -5,8 +5,8 @@ import { useTranslations } from "next-intl";
 import { useCallback } from "react";
 import type { PersonTarget } from "~/components/actions/registry";
 import type { ActionHandlers } from "~/components/actions/types";
-import { useEntryActions } from "~/features/entry/entry-actions";
 import { useToast } from "~/components/ui/toast";
+import { useEntryActions } from "~/features/entry/entry-actions";
 import { api } from "~/trpc/react";
 import type { PersonIdentityDTO } from "./types";
 
@@ -32,7 +32,7 @@ export function usePersonActions(onSettle: (p: PersonIdentityDTO) => void) {
 				.mutateAsync({ participantType: p.type, participantId: p.id })
 				.then(() => toast.saved(t("reminded", { name: p.name })))
 				.catch((e: unknown) =>
-					toast.failed(e instanceof Error ? e.message : t("failed")),
+					toast.failed(e instanceof Error ? e.message : t("failed"), e),
 				),
 		[remind, toast, t],
 	);

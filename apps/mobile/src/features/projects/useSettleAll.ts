@@ -2,6 +2,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
+import { type Failure, failureOf } from "@/lib/failure";
 import { isConflict } from "./settleAll";
 
 export type SettleAllPlan = Awaited<
@@ -30,7 +31,7 @@ export function useSettleAll(projectId: string, active: boolean) {
 	const [preview, setPreview] = useState<SettleAllPreview | null>(null);
 	const [previewFailed, setPreviewFailed] = useState(false);
 	const [recording, setRecording] = useState(false);
-	const [recordFailed, setRecordFailed] = useState<"error" | "moved" | null>(
+	const [recordFailed, setRecordFailed] = useState<Failure | "moved" | null>(
 		null,
 	);
 	const write = useRef({ body: "", id: newClientId() });
@@ -97,7 +98,7 @@ export function useSettleAll(projectId: string, active: boolean) {
 				setRecordFailed("moved");
 				read();
 			} else {
-				setRecordFailed("error");
+				setRecordFailed(failureOf(error));
 			}
 			return null;
 		} finally {

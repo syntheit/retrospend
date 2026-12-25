@@ -150,6 +150,16 @@ describe("refusals park", () => {
 		});
 	});
 
+	it("a server that is busy and says when to come back never parks a write", () => {
+		const busy = Object.assign(problem(503, "unavailable"), {
+			data: { retryAfter: 2 },
+		});
+		expect(classify(busy, 50)).toMatchObject({
+			status: "retry",
+			kind: "network",
+		});
+	});
+
 	it("a 5xx retries twice more, then parks", () => {
 		expect(classify(problem(503, "unavailable"), 2).status).toBe("retry");
 		expect(classify(problem(503, "unavailable"), 3).status).toBe("conflict");

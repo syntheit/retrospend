@@ -141,7 +141,7 @@ function StateRow({ known }: { known: boolean }) {
 function RefusedAfterSending() {
 	const t = useTranslations("protection.send");
 	const refused = useProtectionIssues().some(
-		(issue) => issue.kind === "refused",
+		({ kind }) => kind === "refused" || kind === "set_aside",
 	);
 	if (!refused) return null;
 	return (

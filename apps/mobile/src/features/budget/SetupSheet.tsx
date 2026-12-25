@@ -7,6 +7,7 @@ import { Note, SheetBody, useAmountLocale } from "@/features/write/parts";
 import { useMoneyWrite, useWriteIds } from "@/features/write/useMoneyWrite";
 import { useUndoToast } from "@/features/write/useUndoToast";
 import { noSession, useApi } from "@/features/write/WriteFrame";
+import { useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { EmptyState } from "@/ui/EmptyState";
@@ -77,6 +78,7 @@ export function SetupSheet({
 }) {
 	const t = useTranslations("mobile.budget.setup");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const tn = useTranslations("mobile.budget.setup.names");
 	const api = useApi();
 	const announce = useUndoToast("budget");
@@ -241,7 +243,9 @@ export function SetupSheet({
 							/>
 						) : null}
 						{flow.commitFailed ? (
-							<Note tone="attention">{t("failed")}</Note>
+							<Note tone="attention">
+								{say(flow.commitFailed, t("failed"))}
+							</Note>
 						) : null}
 					</>
 				)}

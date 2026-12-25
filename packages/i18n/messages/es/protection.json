@@ -192,10 +192,20 @@
 		"figures_differ": "Tus cifras no coincidieron.",
 		"no_recovery_key": "Primero guarda una clave de recuperación.",
 		"app_update": "Actualiza Retrospend para continuar.",
+		"time_zone": "La zona horaria de tu teléfono no se puede usar aquí: elige una ciudad en sus ajustes.",
 		"failed": "No se pudo terminar.",
 		"password": "Escribe tu contraseña actual para continuar.",
 		"shared_budget": "Un presupuesto que compartes con alguien todavía no se puede proteger.",
-		"server_incomplete": "El servidor no tiene todos tus datos, así que no se borró nada aquí."
+		"server_incomplete": "El servidor no tiene todos tus datos, así que no se borró nada aquí.",
+		"sync_issues": "Resuelve primero los problemas de sincronización.",
+		"too_many_switches": "La protección se activó y desactivó demasiadas veces.",
+		"records_lost": "Se perdieron algunos registros. La protección no se puede desactivar de la forma normal.",
+		"rows_invalid": "El servidor no puede guardar uno de tus registros tal como está."
+	},
+	"stopping": {
+		"pick": "Elige una categoría tuya para cada gasto.",
+		"more": "Quedan algunos.",
+		"none": "Todos los gastos tienen ya una categoría tuya."
 	},
 	"resume": {
 		"on": "¿Terminar de activar la protección avanzada?",
@@ -207,6 +217,7 @@
 		"recoveryKey": "Clave de recuperación",
 		"lastSync": "Última sincronización",
 		"never": "Todavía no",
+		"confirming": "Comprobando si la protección está desactivada",
 		"syncing": "Sincronizando",
 		"offline": "Sin conexión",
 		"locked": "Bloqueado",

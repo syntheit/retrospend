@@ -10,6 +10,7 @@ jest.mock("./apns", () => ({
 		unregister: jest.fn(),
 		onTokenChange: jest.fn(),
 		onTap: jest.fn(),
+		schedule: jest.fn(async () => undefined),
 	},
 }));
 jest.mock("./local", () => ({ local: { supported: false } }));
@@ -35,6 +36,9 @@ const mockApns = apns as unknown as {
 };
 const TOKEN = "ab".repeat(32);
 
+/** Whether the account is still the one signed in. */
+let isCurrent = true;
+
 function setup(sandbox = false) {
 	const store = createMemoryStore();
 	const register = jest.fn(async (_input: unknown) => ({ id: "d1" }));
@@ -44,6 +48,7 @@ function setup(sandbox = false) {
 		api: { push: { register, remove } } as never,
 		who: { baseUrl: "https://s", meId: "me" },
 		sandbox,
+		isCurrent: async () => isCurrent,
 	});
 	return {
 		store,
@@ -56,6 +61,7 @@ function setup(sandbox = false) {
 
 beforeEach(() => {
 	jest.clearAllMocks();
+	isCurrent = true;
 	mockApns.permission.mockResolvedValue("granted");
 });
 
@@ -147,7 +153,41 @@ describe("a session that ended", () => {
 			api: null,
 			who: { baseUrl: "https://s", meId: "me" },
 			sandbox: false,
+			isCurrent: async () => false,
 		}).disable();
 		expect(await store.keys("")).toEqual([]);
+	});
+});
+
+describe("an address that iOS was slow to give", () => {
+	async function slow(meanwhile: (s: ReturnType<typeof setup>) => unknown) {
+		const s = setup();
+		await s.enabled.set({ baseUrl: "https://s", meId: "me" });
+		mockApns.deviceToken.mockImplementation(async () => {
+			await meanwhile(s);
+			return TOKEN;
+		});
+		await s.control.refresh();
+		return s.register;
+	}
+
+	it("is registered while nothing changed", async () => {
+		expect(await slow(() => undefined)).toHaveBeenCalledTimes(1);
+	});
+
+	it("is not registered once Push was turned off", async () => {
+		expect(await slow((s) => s.enabled.clear())).not.toHaveBeenCalled();
+	});
+
+	it("is not registered, nor turned on, for an account that is not signed in any more", async () => {
+		const leaves = () => {
+			isCurrent = false;
+		};
+		expect(await slow(leaves)).not.toHaveBeenCalled();
+		const { control, enabled, register } = setup();
+		mockApns.requestPermission.mockResolvedValue("granted");
+		expect(await control.enable()).toBe("unavailable");
+		expect(await enabled.get()).toBeNull();
+		expect(register).not.toHaveBeenCalled();
 	});
 });

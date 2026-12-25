@@ -2,44 +2,15 @@
 // wiring layer implements it and provides it here; with none provided, no
 // screen offers to turn protection on or off.
 import type { PreviewResult } from "@retrospend/api-contract";
+import type { Progress, TurnResult } from "@retrospend/device-account/turn";
 import type { Issue } from "@retrospend/device-server";
 import { createContext, useContext } from "react";
 
-export type TurnOnStep =
-	| "checking"
-	| "reading"
-	| "sealing"
-	| "verifying"
-	| "finishing"
-	/** Changes this phone had not sent, after protection was turned off elsewhere. */
-	| "sending";
-
-export interface Progress {
-	step: TurnOnStep;
-	done: number;
-	total: number;
-}
-
-export type TurnResult =
-	| { ok: true }
-	| {
-			ok: false;
-			reason:
-				| "unsent_changes"
-				| "offline"
-				| "changed"
-				| "figures_differ"
-				| "no_recovery_key"
-				| "app_update"
-				/** Wrong, changed elsewhere, or not typed for this run. */
-				| "password"
-				/** A budget with someone else in it, whoever made it. */
-				| "shared_budget"
-				/** The server does not hold all of the person's rows, so nothing was deleted on the phone. */
-				| "server_incomplete"
-				| "failed";
-			detail?: string;
-	  };
+export type {
+	Progress,
+	TurnOnStep,
+	TurnResult,
+} from "@retrospend/device-account/turn";
 
 export interface ProtectionLifecycle {
 	/** Resumes by itself after a restart. */
@@ -52,10 +23,32 @@ export interface ProtectionLifecycle {
 		signal: AbortSignal,
 	): Promise<TurnResult>;
 	resumable(): Promise<null | "on" | "off">;
+	// Both or neither: nothing of it shows without both.
+	/**
+	 * The server says protection was turned off on another phone. Nothing
+	 * follows from that until the person confirms it here (`sendOn`): until then
+	 * the account stays protected on this phone and keeps everything. `unsent`:
+	 * the person's own changes only this phone has.
+	 */
+	turnedOffElsewhere?(): { unsent: number } | null;
+	/**
+	 * The person confirmed it with the password: sends the changes only this
+	 * phone has, and the account is an ordinary one here. What the server
+	 * refuses is among `issues`. Called again, it goes on where it stopped.
+	 */
+	sendOn?(
+		onProgress: (p: Progress) => void,
+		signal: AbortSignal,
+	): Promise<TurnResult>;
 	/** A readable copy, made on the phone. */
 	exportData(): Promise<{ uri: string }>;
 	status(): {
-		sync: "ok" | "syncing" | "offline" | "locked";
+		/**
+		 * `confirming`: a turn-off was sent and its answer never came. The
+		 * records can be read, and nothing can be changed until the server says
+		 * how it ended.
+		 */
+		sync: "ok" | "syncing" | "offline" | "locked" | "confirming";
 		issues: number;
 		lastSyncedAt: string | null;
 	};
@@ -80,22 +73,6 @@ export interface ProtectionLifecycle {
 	/** `kind` as for `retry`. */
 	discard(id: string, kind: Issue["kind"]): Promise<"done" | "not_listed">;
 	subscribe(listener: () => void): () => void;
-	// Both optional until the wiring has them; nothing shows without both.
-	/**
-	 * Not null while the server says OFF and this phone still holds the account
-	 * as protected; `unsent` counts the changes never sent, and may be 0.
-	 * `subscribe` tells of changes.
-	 */
-	turnedOffElsewhere?(): { unsent: number } | null;
-	/**
-	 * Sends those changes, after the password step. `offline` stopped partway and
-	 * calling again goes on; `changed` means the server says it is protected
-	 * after all and nothing more was sent.
-	 */
-	sendOn?(
-		onProgress: (p: Progress) => void,
-		signal: AbortSignal,
-	): Promise<TurnResult>;
 }
 
 export const ProtectionLifecycleContext =

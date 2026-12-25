@@ -1,11 +1,9 @@
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
-import { createAccountApi } from "@/auth/account-api";
 import { signedInAccount } from "@/data/sqlite-store";
-import { protectionState } from "@/protection/state";
-import { createEnabledStore, pushScope } from "./enabled";
-import { createFeedState, pollFeed } from "./feed";
+import { createEnabledStore } from "./enabled";
 import { local } from "./local";
+import { pollAccount } from "./pollAccount";
 import { runPoll } from "./runPoll";
 import { channelDefs, makeTranslator, postFor } from "./texts";
 
@@ -24,16 +22,7 @@ TaskManager.defineTask(POLL_TASK, async () => {
 		const { durable } = account.store;
 		const posted = await runPoll({
 			enabled: () => createEnabledStore(durable).get(),
-			poll: (enabled) =>
-				pollFeed({
-					api: createAccountApi({
-						baseUrl: enabled.baseUrl,
-						meId: () => enabled.meId,
-						protection: () => protectionState.load(pushScope(enabled)),
-					}),
-					state: createFeedState(durable, pushScope(enabled)),
-					meId: enabled.meId,
-				}),
+			poll: (enabled) => pollAccount(enabled, account.store),
 			local,
 			translate: makeTranslator,
 			channels: channelDefs,

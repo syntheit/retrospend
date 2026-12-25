@@ -5,6 +5,7 @@ import { useLock } from "./useLock";
 // knows is protected and only when its keys are not here.
 let mockProtection: string | null = null;
 let mockKeys = "unread";
+let mockOpening = false;
 const mockTell = new Set<() => void>();
 const mockSubscribe = (tell: () => void) => {
 	mockTell.add(tell);
@@ -20,6 +21,12 @@ jest.mock("./key-holder", () => ({
 	idOf: () => "id",
 	keySlot: {
 		status: () => mockKeys,
+		subscribe: (tell: () => void) => mockSubscribe(tell),
+	},
+}));
+jest.mock("./lifecycle", () => ({
+	protectedAccount: {
+		isOpening: () => mockOpening,
 		subscribe: (tell: () => void) => mockSubscribe(tell),
 	},
 }));
@@ -62,6 +69,18 @@ describe("useLock", () => {
 			mockKeys = "none";
 		});
 		expect(result.current).toBe("locked");
+	});
+
+	it("shows nothing of a protected account until its store is open", async () => {
+		mockProtection = "protected";
+		mockKeys = "ready";
+		mockOpening = true;
+		const { result } = await renderHook(useLock);
+		expect(result.current).toBe("reading");
+		await change(() => {
+			mockOpening = false;
+		});
+		expect(result.current).toBe("open");
 	});
 
 	it("is open when nobody is signed in on a server", async () => {

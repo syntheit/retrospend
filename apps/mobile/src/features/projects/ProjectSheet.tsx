@@ -7,10 +7,11 @@ import { useCurrencyChoices } from "@/features/entry/currencyChoices";
 import { announceEntryChange } from "@/features/entry/events";
 import { Note, SheetBody, useAmountLocale } from "@/features/write/parts";
 import { useApi, WriteFrame } from "@/features/write/WriteFrame";
+import { type Failed, failureOf } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { AmountField } from "@/ui/AmountField";
-import { CurrencyPicker } from "@/ui/CurrencyPicker";
 import { Button } from "@/ui/Button";
+import { CurrencyPicker } from "@/ui/CurrencyPicker";
 import { Segmented } from "@/ui/Segmented";
 import { Sheet } from "@/ui/Sheet";
 import { FieldLabel, TextField } from "@/ui/TextField";
@@ -71,7 +72,7 @@ export function ProjectSheet({
 	const [form, setForm] = useState<ProjectForm>(emptyForm(home));
 	const [keypad, setKeypad] = useState(false);
 	const [saving, setSaving] = useState(false);
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<Failed>(false);
 	// One id per opening: sending it twice is a conflict, not a second project.
 	const projectId = useRef(newClientId());
 	const writeKey = useRef(newClientId());
@@ -133,8 +134,8 @@ export function ProjectSheet({
 			});
 			onClose();
 			if (!editing) onCreated?.(saved, form.who === "others");
-		} catch {
-			setFailed(true);
+		} catch (error) {
+			setFailed(failureOf(error));
 		} finally {
 			setSaving(false);
 		}

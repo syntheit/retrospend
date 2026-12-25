@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { StoreDeps } from "../src/data/device-store";
 import type { SqlDriver, SqlValue } from "../src/data/engine-db/driver";
@@ -92,6 +92,14 @@ export function cipherFake(
 		for (const suffix of ["", "-journal", "-wal", "-shm"])
 			rmSync(join(dir, name + suffix), { force: true });
 		return had;
+	};
+
+	const rename = (name: string, to: string) => {
+		for (const suffix of ["-journal", "-wal", ""])
+			if (existsSync(join(dir, name + suffix)))
+				renameSync(join(dir, name + suffix), join(dir, to + suffix));
+		files.set(to, files.get(name) ?? "");
+		files.delete(name);
 	};
 
 	function openFile(name: string): SqlDriver {
@@ -238,6 +246,7 @@ export function cipherFake(
 			openFile,
 			listFiles: () => readdirSync(dir),
 			deleteFile: remove,
+			renameFile: rename,
 			log: (what, code) => logs.push({ what, ...(code ? { code } : {}) }),
 		},
 	};

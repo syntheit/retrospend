@@ -5,6 +5,7 @@ import { newClientId } from "@/data/ids";
 import { useOptionalAddEntry } from "@/features/entry/AddEntryProvider";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useDataExport } from "@/features/settings/security/useDataExport";
+import { failureOf, useFailureText } from "@/lib/failure";
 import { menuOf } from "@/ui/actionRegistry";
 import { useToast } from "@/ui/Toast";
 import type { MenuItem } from "@/ui/types";
@@ -22,6 +23,7 @@ import type { PersonRef, PersonSummary } from "./source";
  */
 export function useRemind() {
 	const t = useTranslations("mobile.person");
+	const say = useFailureText();
 	const toast = useToast();
 	const money = useMoneyText();
 	const { api } = useSession();
@@ -58,8 +60,8 @@ export function useRemind() {
 				{ context: { idempotencyKey: newClientId() } },
 			);
 			toast.show({ message: t("reminded") });
-		} catch {
-			toast.show({ message: t("remindFailed") });
+		} catch (error) {
+			toast.show({ message: say(failureOf(error), t("remindFailed")) });
 		}
 	};
 }

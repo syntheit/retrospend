@@ -1,6 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
+import { useFailureText } from "@/lib/failure";
 import { Button } from "@/ui/Button";
 import { Sheet, type SheetDetent } from "@/ui/Sheet";
 import type { FigureDiff } from "./figures";
@@ -275,6 +276,7 @@ function DestructiveSheet<I, P extends FigureDiff, W extends WriteAnswer>({
 }) {
 	const tc = useTranslations("mobile.common");
 	const t = useTranslations("mobile.budget.write");
+	const say = useFailureText();
 	const { flow, ready, submit } = useWriteForm({ ...spec, active: visible });
 	return (
 		<Sheet
@@ -301,7 +303,9 @@ function DestructiveSheet<I, P extends FigureDiff, W extends WriteAnswer>({
 				{changes(flow)}
 				{typeof after === "function" ? after(flow.preview) : after}
 				{flow.commitFailed ? (
-					<Note tone="attention">{error ?? t("error")}</Note>
+					<Note tone="attention">
+						{say(flow.commitFailed, error ?? t("error"))}
+					</Note>
 				) : null}
 			</SheetBody>
 		</Sheet>

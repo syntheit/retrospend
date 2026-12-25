@@ -1,0 +1,23 @@
+{
+	"name": "@retrospend/device-account",
+	"version": "0.0.0",
+	"private": true,
+	"description": "What a phone does with a protected account's store: keeps it current, does the work the server used to do, and turns protection on and off.",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts",
+		"./durable-part": "./src/durable-part.ts",
+		"./keys": "./src/keys.ts",
+		"./server-clock": "./src/server-clock.ts",
+		"./turn": "./src/turn.ts"
+	},
+	"dependencies": {
+		"@retrospend/api-client": "workspace:*",
+		"@retrospend/api-contract": "workspace:*",
+		"@retrospend/crypto": "workspace:*",
+		"@retrospend/device-server": "workspace:*",
+		"@retrospend/device-sync": "workspace:*",
+		"@retrospend/domain": "workspace:*"
+	}
+}

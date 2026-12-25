@@ -2,8 +2,10 @@ import "../../test/phone";
 import type { PasswordUnlock } from "@retrospend/crypto/client";
 import { engineScope } from "@/data/engine-db/names";
 import { create } from "@/data/outboxFixtures";
+import { accountScope } from "@/data/scope";
 import { StoreNotReady } from "@/data/store";
 import { protectionRun } from "@/features/settings/protection/run";
+import { protectionState } from "@/protection/state";
 import { pushScope } from "@/push/enabled";
 import {
 	BASE,
@@ -11,6 +13,7 @@ import {
 	files,
 	held,
 	KEYS_ITEM,
+	keyItem,
 	launch,
 	live,
 	ME,
@@ -26,7 +29,7 @@ import {
 	wait,
 	world,
 } from "../../test/phone";
-import { startStore } from "../../test/storeDisk";
+import { fileOf, rowsIn, startStore } from "../../test/storeDisk";
 
 // The cold start: what the session says on each render while the saved
 // server and the keystore are read and /me is checked. Sign-in must never be
@@ -159,8 +162,9 @@ it("a start with an account and a neighbor reads each keystore item of the store
 	expect(live.state).toMatchObject({ status: "signedIn", me: ME });
 	const ofStore = reads.filter((name) => !/protection/.test(name)).sort();
 	expect(ofStore).toEqual([...new Set(ofStore)]);
-	// The server, the token, the device file and the two accounts.
-	expect(ofStore).toHaveLength(5);
+	// The server, the token, the device file, the two accounts and, once the app
+	// shows, whether a session that was replaced is left to end.
+	expect(ofStore).toHaveLength(6);
 });
 
 describe("the account's keys", () => {
@@ -411,6 +415,95 @@ describe("a store that cannot be opened yet", () => {
 		await wait(0);
 		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me: ME });
 		expect(statuses()).not.toContain("signedOut");
+	});
+});
+
+describe("an iPhone restored from a backup: every file, no keystore item", () => {
+	/** The account's files as the old phone left them, with an unsent change, and nobody of this run knowing it. */
+	async function restored(id: string) {
+		await phoneWith({ token: true, cached: true, id });
+		const scope = accountScope(BASE, id);
+		const { durable } = await startStore(world.phone).createAccount(scope);
+		await durable.set(`outbox:${scope}:0000000001:a`, "unsent");
+		const old = fileOf(world.phone, scope);
+		secrets().clear();
+		return { scope, aside: `aside-${old}` };
+	}
+	/** The person finds the server again and signs in. */
+	async function signIn() {
+		await launch();
+		expect(live.state).toEqual({ status: "signedOut", expired: false });
+		await doing(async () => server.connect(BASE));
+		await wait(100);
+		let step: unknown;
+		await doing(async () => {
+			step = await live.signIn("ana@example.com", "typed");
+		});
+		await wait(0);
+		return step;
+	}
+	const TOLD = "Unsent changes from your old phone couldn't be opened";
+
+	it("the person signs in, is told once, and the old changes are kept aside", async () => {
+		const { scope, aside } = await restored("u31");
+		world.me = async () => ({ ...ME, id: "u31" });
+		expect(await signIn()).toEqual({ status: "signedIn" });
+		expect(live.state).toMatchObject({ status: "signedIn", offline: false });
+		expect(await live.unsyncedCount()).toBe(0);
+		expect(rowsIn(world.dir, aside)).toEqual([`outbox:${scope}:0000000001:a`]);
+		// Until the person has closed it, it is said again.
+		await launch();
+		expect(world.alert.mock.calls.map(([title]) => title)).toEqual([
+			TOLD,
+			TOLD,
+		]);
+		await doing(async () => world.alert.mock.calls[1]?.[2]?.[0]?.onPress?.());
+		world.alert.mockClear();
+		await launch();
+		expect(live.state.status).toBe("signedIn");
+		expect(world.alert).not.toHaveBeenCalled();
+	});
+
+	it("a protected account is known as protected again before its files are made", async () => {
+		const { scope } = await restored("u32");
+		world.me = async () => ({ ...ME, id: "u32", protection: "ON" });
+		const known: unknown[] = [];
+		const { createAccount } = await launch().then(() => world.store);
+		expect(protectionState.peek(scope)).toBeNull();
+		world.store.createAccount = async (...args) => {
+			known.push(protectionState.peek(scope));
+			return createAccount(...args);
+		};
+		await doing(async () => server.connect(BASE));
+		await wait(100);
+		await doing(async () => live.signIn("ana@example.com", "typed"));
+		await wait(0);
+		expect(live.state.status).toBe("signedIn");
+		expect(known[0]).toBe("protected");
+		expect([...secrets().values()]).toContain("ON");
+		expect(world.alert.mock.calls.map(([title]) => title)).toEqual([TOLD]);
+	});
+
+	it("without the profile nothing is made, set aside or said", async () => {
+		await restored("u33");
+		const before = files().filter((name) => /-(queue|cache)\.db$/.test(name));
+		world.me = async () => {
+			throw new Error("Network request failed");
+		};
+		expect(await signIn()).toEqual({ status: "error", reason: "network" });
+		expect(files()).toEqual(expect.arrayContaining(before));
+		expect(files().filter((name) => name.startsWith("aside-"))).toEqual([]);
+		expect(world.alert).not.toHaveBeenCalled();
+	});
+
+	it("a start with a session but no key changes nothing, even once the server answers", async () => {
+		const { scope, aside } = await restored("u34");
+		secrets().set(SERVER_ITEM, BASE).set(TOKEN, "t");
+		world.me = async () => ({ ...ME, id: "u34" });
+		await launch();
+		expect(live.state).toEqual({ status: "notReady" });
+		expect(files()).toContain(aside.replace("aside-", ""));
+		expect(keyItem(scope)).toBeUndefined();
 	});
 });
 

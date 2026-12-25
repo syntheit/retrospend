@@ -409,6 +409,7 @@
     "deleteFailed": "Einladungscode konnte nicht gelöscht werden"
   },
   "errors": {
+    "busy": "Der Server ist beschäftigt. Versuch es gleich noch einmal.",
     "somethingWentWrong": "Ein Fehler ist aufgetreten",
     "dashboardError": "Beim Anzeigen des Dashboards ist ein unerwarteter Fehler aufgetreten. Deine Daten sind nicht betroffen. Aktualisiere den unten angegebenen Bereich.",
     "tryAgain": "Erneut versuchen",

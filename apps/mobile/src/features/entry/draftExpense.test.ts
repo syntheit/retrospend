@@ -517,6 +517,19 @@ describe("opening a saved expense", () => {
 		expect(body).toMatchObject({ customRate: "0.00671234" });
 	});
 
+	it("never sends back a category that is someone else's: one of the person's own has to be picked", () => {
+		const opened = expenseFromEntry(
+			{ ...saved(1500, "JPY", { rateType: "official" }), categoryId: "his" },
+			"en-US",
+		);
+		expect(input.catalog.categories.map((c) => c.id)).not.toContain("his");
+		expect(buildExpenseUpdate(opened, input)).toBeNull();
+		const own = input.catalog.categories[0]?.id as string;
+		expect(
+			buildExpenseUpdate({ ...opened, categoryId: own }, input)?.body,
+		).toMatchObject({ categoryId: own });
+	});
+
 	it("keeps the saved type of the rate and sends it back", () => {
 		const opened = expenseFromEntry(
 			saved(1500, "JPY", { rateType: "official" }),

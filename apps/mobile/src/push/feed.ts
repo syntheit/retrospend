@@ -1,6 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { KeyValueStore } from "@/data/store";
-import { PROTECTED_ACCOUNT } from "@/features/entry/send";
+import { isStoreClosed } from "@/features/entry/send";
 import type { NotificationPreference } from "@/features/settings/source";
 import { PUSH_KINDS, type PushKind, pushKindOf } from "./kinds";
 
@@ -152,16 +152,15 @@ export interface Poll {
 }
 
 /**
- * What Needs you holds, or null for an account with Advanced protection on:
- * the server refuses that one call, and the shared events of the same run
- * must still be posted. Any other failure ends the run, which then retries.
+ * What Needs you holds, or null for an account with Advanced protection on
+ * whose store is not open here: the shared events of the same run must still
+ * be posted. Any other failure ends the run, which then retries.
  */
 async function needsYou(api: FeedApi) {
 	try {
 		return await api["needs-you"].list();
 	} catch (error) {
-		if ((error as { code?: string } | null)?.code === PROTECTED_ACCOUNT)
-			return null;
+		if (isStoreClosed(error)) return null;
 		throw error;
 	}
 }

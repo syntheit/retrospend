@@ -40,15 +40,18 @@ export function createPushControl(args: {
 	who: PushEnabled;
 	sandbox: boolean;
 	device?: DeviceInfo;
+	/** Whether that account is the one signed in now: a request leaves with whoever's token is there. */
+	isCurrent(): Promise<boolean>;
 }): PushControl {
-	const { store, api, who, sandbox, device } = args;
+	const { store, api, who, sandbox, device, isCurrent } = args;
 	const scope = pushScope(who);
 	const enabled = createEnabledStore(store);
 	const registration = createRegistrationStore(store, scope);
 	const feed = createFeedState(store, scope);
 
-	async function register(token: string) {
-		if (!api) return;
+	/** The system may have taken its time over the token: false when the account is not signed in any more. */
+	async function register(token: string): Promise<boolean> {
+		if (!api || !(await isCurrent())) return false;
 		await syncRegistration({
 			api: api.push,
 			store: registration,
@@ -56,6 +59,7 @@ export function createPushControl(args: {
 			sandbox,
 			device,
 		});
+		return true;
 	}
 
 	return {
@@ -72,7 +76,7 @@ export function createPushControl(args: {
 				const token = await apns.deviceToken();
 				if (!token) return "unavailable";
 				await apns.setupCategories([...PUSH_CHANNELS]);
-				await register(token);
+				if (!(await register(token))) return "unavailable";
 			} else if (local.supported) {
 				if (!(await local.requestPermission())) return "denied";
 				local.ensureChannels(channelDefs(makeTranslator()));
@@ -88,6 +92,8 @@ export function createPushControl(args: {
 			await Promise.all([
 				enabled.clear(),
 				feed.clear(),
+				// The reminders this phone set for itself.
+				apns.schedule([]).catch(() => undefined),
 				stopPolling().catch(() => undefined),
 			]);
 		},
@@ -97,7 +103,8 @@ export function createPushControl(args: {
 				if ((await apns.permission()) !== "granted") return;
 				await apns.setupCategories([...PUSH_CHANNELS]);
 				const token = await apns.deviceToken();
-				if (token) await register(token);
+				// Push may have been turned off meanwhile.
+				if (token && (await enabled.get())) await register(token);
 			} else if (local.supported && local.enabled()) {
 				local.ensureChannels(channelDefs(makeTranslator()));
 				await startPolling();

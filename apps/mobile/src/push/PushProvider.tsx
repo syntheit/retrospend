@@ -1,4 +1,3 @@
-import Constants from "expo-constants";
 import {
 	createContext,
 	type ReactNode,
@@ -8,15 +7,16 @@ import {
 	useMemo,
 	useState,
 } from "react";
-import { AppState, Platform } from "react-native";
+import { AppState } from "react-native";
 import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { openTarget } from "@/features/notifications/openTarget";
 import { pushTarget } from "@/features/notifications/rules";
 import { apns } from "./apns";
-import { createPushControl, type EnableResult } from "./control";
+import type { EnableResult } from "./control";
 import { createEnabledStore } from "./enabled";
 import { parsePushPayload } from "./kinds";
+import { phoneControl } from "./phoneControl";
 
 // Push for the signed-in account, for the screens that show or change it.
 // Keeping it alive across launches (registering the iOS token again, taps
@@ -34,11 +34,6 @@ interface PushValue {
 
 const PushContext = createContext<PushValue | null>(null);
 
-/** Which APNs host this build's tokens belong to (app.config.ts). */
-function sandboxBuild(): boolean {
-	return Constants.expoConfig?.extra?.apnsSandbox === true;
-}
-
 export function PushProvider({ children }: { children: ReactNode }) {
 	const { connection } = useServerConnection();
 	const { state, api, local } = useSession();
@@ -50,17 +45,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
 	const control = useMemo(
 		() =>
 			store && baseUrl && meId
-				? createPushControl({
-						store,
-						api,
-						who: { baseUrl, meId },
-						sandbox: sandboxBuild(),
-						device: {
-							appVersion: Constants.expoConfig?.version,
-							deviceName:
-								Platform.OS === "ios" && Platform.isPad ? "iPad" : undefined,
-						},
-					})
+				? phoneControl({ store, api, who: { baseUrl, meId } })
 				: null,
 		[store, baseUrl, meId, api],
 	);

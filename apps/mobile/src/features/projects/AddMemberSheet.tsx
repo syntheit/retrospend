@@ -9,6 +9,7 @@ import type { ParticipantType, PersonSummary } from "@/features/people/source";
 import { usePeopleOverview } from "@/features/people/usePeople";
 import { useFaces } from "@/features/read/faces";
 import { Note, SheetBody } from "@/features/write/parts";
+import { type Failed, failureOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
 import { Button } from "@/ui/Button";
@@ -57,6 +58,7 @@ export function AddMemberSheet({
 }) {
 	const t = useTranslations("mobile.projects.addPerson");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const { api } = useSession();
 	const toast = useToast();
 	const faces = useFaces();
@@ -76,7 +78,7 @@ export function AddMemberSheet({
 	const [email, setEmail] = useState("");
 	const [joins, setJoins] = useState(() => dayKey(new Date()));
 	const [saving, setSaving] = useState(false);
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<Failed>(false);
 	// One id per opening, and the person once made: a retry after the join
 	// failed adds the same person, never a second one.
 	const personId = useRef(newClientId());
@@ -162,8 +164,8 @@ export function AddMemberSheet({
 				},
 			});
 			onClose();
-		} catch {
-			setFailed(true);
+		} catch (error) {
+			setFailed(failureOf(error));
 		} finally {
 			setSaving(false);
 		}
@@ -274,7 +276,9 @@ export function AddMemberSheet({
 					/>
 					<Note>{t("joinsHint")}</Note>
 				</View>
-				{failed ? <Note tone="attention">{t("error")}</Note> : null}
+				{failed ? (
+					<Note tone="attention">{say(failed, t("error"))}</Note>
+				) : null}
 			</SheetBody>
 		</Sheet>
 	);

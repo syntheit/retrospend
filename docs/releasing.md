@@ -40,12 +40,13 @@ Keep the previous image tagged before each deploy. A migration is not undone by 
 
 Once a server has run with `DATA_KEYS_WRITE` on, never roll back to an image from before the sealing floor (`SEALING_FLOOR` in `src/server/crypto/release.ts`), and never retag an older image over `:latest` or a previous-version tag you may restart from. The server refuses to start below the floor, but an image from before the check cannot. See [encryption-at-rest.md](encryption-at-rest.md).
 
+An account moves to the new stored password form (`rs2:` in `src/server/services/auth/credential.ts`) when its person signs in on the web. An image from before that form refuses everyone who has moved. Moving a person back takes a new password: from the new image, just before starting the older one, run `node_modules/.bin/tsx scripts/one-time-password.ts <email> --old` for the admin, who then resets the others. It refuses an account with Advanced protection keys.
+
 ## Draft notes: encryption at rest
 
 For the release that first allows `DATA_KEYS_WRITE` in production. The maintainer edits and publishes; keep the wording "encrypted at rest; the server holds the keys", never "end-to-end".
 
 **Before you update**
-
 - New setting `DATA_KEYS_WRITE` (default off). Nothing is sealed until you turn it on, and you should not until you have read [encryption-at-rest.md](encryption-at-rest.md). Keep the master key off the data disk and in two places.
 - Before turning it on: run `scripts/scan-control-chars.ts --fail` and `scripts/backfill-category-name-index.ts --apply`, and keep a fresh main and keystore backup pair.
 - The app and sidecar images must be from the same release.
@@ -53,7 +54,6 @@ For the release that first allows `DATA_KEYS_WRITE` in production. The maintaine
 - Self-hosters on a `tr_TR` database collation: ghost email matching before the flag is on can miss a dotted capital I. Non-ASCII addresses are not supported by the contact hash.
 
 **Changed**
-
 - The account deletion preview in API v1 can give a null `name` and `newOrganizerName` when the server cannot open a name. The apps show "A project" or "another member".
 - `shared_transaction.receiptUrl` is sealed with the other shared text. No client reads it. An older server build shows ciphertext for it.
 - Error reports are kept 30 days, not 90. The first sweep deletes reports 30 to 90 days old.

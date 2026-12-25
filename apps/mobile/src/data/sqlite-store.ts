@@ -1,7 +1,8 @@
+import { Platform } from "react-native";
 import type * as Feedback from "@/features/feedback/runtime";
 import { createPhoneStore, type StoreLoss } from "./device-store";
 import { appOpenDeps } from "./engine-db/app-deps";
-import { listExpoFiles } from "./engine-db/expo-driver";
+import { listExpoFiles, renameExpoFile } from "./engine-db/expo-driver";
 import { createScreenChoices } from "./screen-choices";
 
 const LOSSES: Record<StoreLoss, string> = {
@@ -20,9 +21,11 @@ export const phoneStore = createPhoneStore(
 			console.warn(`RetrospendStore: ${what}`, code ?? ""),
 		),
 		listFiles: listExpoFiles,
+		renameFile: renameExpoFile,
 	},
 	{
 		allowPlain: __DEV__,
+		missingIsGone: Platform.OS === "ios",
 		report: (loss) => {
 			// Loaded here because the error log keeps its entries in this store.
 			const { getErrorLog } =

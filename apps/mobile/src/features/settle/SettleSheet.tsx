@@ -6,6 +6,7 @@ import type { PersonIdentity } from "@/features/people/source";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { readAmount } from "@/features/write/amount";
 import { useFoldingPad } from "@/features/write/useFoldingPad";
+import { useFailureText } from "@/lib/failure";
 import { useFormatMoney, useMoneyLocale } from "@/lib/money";
 import { useRateFormat } from "@/lib/rateFormat";
 import { useRateTypeName } from "@/lib/rateTypes";
@@ -113,6 +114,7 @@ function SettleComposer({
 }) {
 	const t = useTranslations("mobile.settle");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const tx = useTranslations("mobile.composer");
 	const toast = useToast();
 	const format = useMoneyText();
@@ -398,7 +400,9 @@ function SettleComposer({
 					) : !flow.preview && !(custom && amountMinor === 0) ? (
 						note(t("checking"))
 					) : null}
-					{flow.recordFailed ? note(t("error"), "attention") : null}
+					{flow.recordFailed
+						? note(say(flow.recordFailed, t("error")), "attention")
+						: null}
 				</View>
 			}
 			summary={parts}

@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { PreviewList } from "@/features/settle/PreviewList";
 import { previewRows } from "@/features/settle/plan";
+import { useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Segmented } from "@/ui/Segmented";
@@ -41,6 +42,7 @@ export function ReviewSheet({
 }) {
 	const t = useTranslations("mobile.review");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const toast = useToast();
 	const money = useMoneyText();
 	const { space } = useTheme();
@@ -185,7 +187,7 @@ export function ReviewSheet({
 				) : (
 					note(t("checking"))
 				)}
-				{flow.failed ? note(t("error"), "attention") : null}
+				{flow.failed ? note(say(flow.failed, t("error")), "attention") : null}
 			</ScrollView>
 		</Sheet>
 	);

@@ -39,7 +39,11 @@ import {
 // files goes at the next start. Nothing, and no file: it was never here.
 // Nothing, but a file: nobody can say. Android answers "nothing" for an item it
 // fails to decrypt, so then nothing is deleted or made anew, and the account
-// "cannot be opened" until its key is back or the person takes it off.
+// "cannot be opened" until its key is back or the person takes it off. A phone
+// restored from a backup is the one way out of that: it has the files and will
+// never have the key. Where the keystore's "nothing" means just that (iOS), a
+// sign-in the server accepted sets them aside, never deletes them, and starts
+// the account anew.
 
 export const DEVICE_FILE = "retrospend-device.db";
 export const DEVICE_KEY = "retrospend.device.key";
@@ -50,6 +54,8 @@ export const LEFT = "left";
 const hasLeft = (item: string | null) => item === LEFT || item === "";
 const SESSION = "session";
 const NOTE = "left:";
+/** In the device file until the person was told: the account's files were set aside, and what was unsent in them could not be opened. */
+export const asideNote = (scope: string) => `aside:${scope}`;
 
 /** An account's names on this phone: a hash, so neither a file nor a keystore item says who it is. */
 const idOf = (scope: string) => sha256Hex(scope).slice(0, 32);
@@ -94,10 +100,16 @@ export type StoreLoss = "key" | "value";
 export interface StoreHost {
 	/** Only a development build may keep its files plain when it has no cipher. */
 	allowPlain: boolean;
+	/** Whether a keystore that answers "nothing" has no such item. Not on Android, which says it of an item it fails to decrypt too. */
+	missingIsGone: boolean;
 	/** Hears that something is gone for good. */
 	report(loss: StoreLoss): void;
 }
-export type StoreDeps = OpenDeps & MoveDeps;
+export type StoreDeps = OpenDeps &
+	MoveDeps & {
+		/** Renames the file with its journal files. Throws when it did not. */
+		renameFile(name: string, to: string): void;
+	};
 
 export interface SignedIn {
 	baseUrl: string;
@@ -128,8 +140,12 @@ export interface PhoneStore {
 	/** The same with the store; null when nobody is, or the account is not here. */
 	signedInAccount(): Promise<SignedInAccount | null>;
 	setSignedIn(who: SignedIn | null): Promise<void>;
-	/** A sign-in: the account's store, made when it is not on this phone. */
-	createAccount(scope: string): Promise<AccountStore>;
+	/**
+	 * The account's store, made when it is not on this phone. `accepted`: the
+	 * server has just taken this person's sign-in. Only then are files whose key
+	 * is gone set aside, with a note for the person (`asideNote`).
+	 */
+	createAccount(scope: string, accepted?: boolean): Promise<AccountStore>;
 	/**
 	 * Takes the account off this phone. Rejects while the keystore still holds
 	 * its key, or the old file its rows. `may` is asked in the same step, over the
@@ -277,7 +293,8 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		const old = readOld(deps, FIRST_RUN_KEY, () => host.report("key"));
 		const mark = old && markIn(db);
 		const taken = takenOf(mark);
-		const same = old && taken?.text === sha256Hex(old.text());
+		// Only against a mark: hashing a long queue takes seconds.
+		const same = old && taken && taken.text === sha256Hex(old.text());
 		const news = same ? null : old;
 		const due = (old?.accounts ?? []).filter(
 			({ scope }) => !same || taken?.waiting.includes(scope),
@@ -496,6 +513,19 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		return null;
 	}
 
+	/**
+	 * Files whose key is gone get names no account looks at. The queue goes last:
+	 * while it is there the account does not open, and the next sign-in goes on.
+	 */
+	async function setAside(scope: string): Promise<void> {
+		await device.ready();
+		if (!host.missingIsGone || queuesOf(scope).length === 0) return;
+		if ((await keyItem(idOf(scope))) !== null || (await noted(scope))) return;
+		await device.set(asideNote(scope), "1");
+		for (const name of filesOf(scope).reverse())
+			deps.renameFile(name, `aside-${name}`);
+	}
+
 	async function open(scope: string, make: boolean): Promise<Files | null> {
 		await device.ready();
 		const key =
@@ -669,8 +699,11 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			// Nothing to take out is no write, which a full disk would refuse.
 			if ((await device.get(SESSION)) !== null) await device.delete(SESSION);
 		},
-		createAccount: (scope) =>
-			inTurn(async () => (await open(scope, true)) as AccountStore),
+		createAccount: (scope, accepted = false) =>
+			inTurn(async () => {
+				if (accepted) await setAside(scope);
+				return (await open(scope, true)) as AccountStore;
+			}),
 		destroyAccount: destroy,
 		async leaveUnmoved(baseUrl) {
 			const moved = await device.ready().then(

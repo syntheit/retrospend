@@ -31,7 +31,8 @@ export function usePaymentActions(name: string) {
 	const unconfirm = api.settlement.paymentUnconfirm.useMutation();
 	const reject = api.settlement.reject.useMutation();
 	const fail = useCallback(
-		(e: unknown) => toast.failed(e instanceof Error ? e.message : t("failed")),
+		(e: unknown) =>
+			toast.failed(e instanceof Error ? e.message : t("failed"), e),
 		[toast, t],
 	);
 	return useCallback(

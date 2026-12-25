@@ -2,6 +2,7 @@
  * What the router asks of the phone's rows beside the contract: the person's
  * own links on shared rows, which the server never sees. `setLinks` is an
  * action like any other (stored, replayed, sealed); `links` reads them back.
+ * And the export, which the server only makes for accounts it can read.
  */
 import { deviceAccess, put } from "@retrospend/device-db";
 import { categoryTone } from "@retrospend/domain/category-tone";
@@ -14,7 +15,8 @@ import {
 	ownCategoryWhere,
 } from "~/server/services/category/own";
 import { findPersonalBook } from "~/server/services/envelope/inputs";
-import type { Category, Prisma } from "~prisma";
+import { exportAccountZip } from "~/server/services/export/account-zip";
+import { type Category, Prisma } from "~prisma";
 import type { LinksInput, OwnCategory, OwnLinks, SetLinks } from "./links";
 
 type Tx = Prisma.TransactionClient;
@@ -129,7 +131,30 @@ async function links(
 	};
 }
 
-/** By route name. Only the router makes these; no contract route has one of these names. */
+/** Two tables of the server's export that stay in plain sight there, and no phone holds: its copy has no file for them. */
+const NOT_HERE = { findMany: async () => [] };
+const ON_SERVER: Readonly<Record<string, unknown>> = {
+	inviteCode: NOT_HERE,
+	notificationPreference: NOT_HERE,
+};
+
+/** Everything the phone holds of the account as a zip of CSV files, made by the server's own export. It writes nothing. */
+async function exportZip({ db, principal, timeZone }: V1User) {
+	const { bytes, filename } = await exportAccountZip(
+		new Proxy(db, {
+			get: (rows, key) => ON_SERVER[key as string] ?? Reflect.get(rows, key),
+		}),
+		principal.userId,
+		timeZone,
+	);
+	return { filename, base64: bytes.toString("base64") };
+}
+
+/** By route name. Only the router and the app itself make these; no contract route has one of these names. */
 export const phoneRoutes: Readonly<
 	Record<string, (user: V1User, input: never) => Promise<unknown>>
-> = { "phone.setLinks": setLinks, "phone.links": links };
+> = {
+	"phone.setLinks": setLinks,
+	"phone.links": links,
+	"phone.export": exportZip,
+};

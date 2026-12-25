@@ -443,6 +443,7 @@
 		"signOutDiscard": "Abmelden und verwerfen",
 		"signOutUnfinished": "Einige deiner Daten sind noch auf diesem Telefon.",
 		"unsyncedUnknown": "Deine nicht gesendeten Änderungen auf diesem Telefon gehen möglicherweise verloren.",
+		"oldPhoneUnsent": "Nicht gesendete Änderungen von deinem alten Telefon konnten nicht geöffnet werden",
 		"unsynced": "{count, plural, one {# Änderung ist noch nicht synchronisiert. Beim Abmelden wird sie verworfen.} other {# Änderungen sind noch nicht synchronisiert. Beim Abmelden werden sie verworfen.}}",
 		"settings": "Einstellungen",
 		"profileHint": "Öffnet dein Profil",

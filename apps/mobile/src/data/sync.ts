@@ -52,8 +52,14 @@ export type SendResult =
 	/**
 	 * No network or a server error: keep the entry and stop, to keep order.
 	 * `kind` says which; without it the try counts as a network failure.
+	 * `after`: the server said in how many seconds to come back.
 	 */
-	| { status: "retry"; reason: string; kind?: "network" | "server" };
+	| {
+			status: "retry";
+			reason: string;
+			kind?: "network" | "server";
+			after?: number;
+	  };
 
 /**
  * The stamp a recurring confirm or skip answer names (contract 1.10.0
@@ -82,6 +88,8 @@ export interface FlushReport {
 	later: number;
 	/** True when a retryable failure stopped the run. */
 	stopped: boolean;
+	/** The seconds the server asked for before the next try, when that is what stopped it. */
+	after?: number;
 }
 
 export interface FlushOptions {
@@ -235,6 +243,7 @@ export async function flushOutbox(
 				outbox.markFailed(entry.clientId, result.reason, result.kind),
 			);
 			report.stopped = true;
+			if (result.after !== undefined) report.after = result.after;
 			return report;
 		}
 	}

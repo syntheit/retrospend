@@ -21,7 +21,9 @@ export const startStore = (
 	phone: { deps: StoreDeps },
 	report: (loss: StoreLoss) => void = () => undefined,
 	allowPlain = false,
-): PhoneStore => createPhoneStore(phone.deps, { allowPlain, report });
+	missingIsGone = true,
+): PhoneStore =>
+	createPhoneStore(phone.deps, { allowPlain, missingIsGone, report });
 
 /** The account's store in a new JS context, made when the phone has none. */
 export const startAccount = (

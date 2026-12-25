@@ -1,9 +1,11 @@
 import type { PhoneStore } from "@/data/device-store";
 import { createOutbox } from "@/data/outbox";
 import { create } from "@/data/outboxFixtures";
+import { accountScope } from "@/data/scope";
 import { createMemoryStore } from "@/data/store";
 import { flushOutbox } from "@/data/sync";
 import { createEntrySender, SEND_TIMEOUT_MS } from "@/features/entry/send";
+import { protectionState } from "@/protection/state";
 import { cipherFake } from "../../test/cipherFake";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
 import { startStore } from "../../test/storeDisk";
@@ -169,6 +171,10 @@ describe("a server that never answers whose the token is", () => {
 	beforeEach(async () => {
 		jest.useFakeTimers();
 		await createTokenStore(BASE).set("ana");
+		// What the account is was just heard: this is about the token alone.
+		await protectionState.learn(accountScope(BASE, "u1"), {
+			protection: "OFF",
+		});
 		hung = true;
 	});
 	afterEach(() => jest.useRealTimers());
@@ -260,5 +266,66 @@ describe("a server that never answers whose the token is", () => {
 		await jest.advanceTimersByTimeAsync(10);
 		expect(stopped()).toMatchObject({ sent: 0, stopped: true });
 		expect((await outbox.all()).map((e) => e.clientId)).toEqual(["e1"]);
+	});
+});
+
+describe("the question who it is", () => {
+	const name = (client: ReturnType<typeof clientOf>) =>
+		client.platform.me().then(
+			(me) => me.id,
+			(error: { status?: number }) => ["rejected", error.status],
+		);
+	/** The answer for Ana's token waits until it is let go; the others come at once. */
+	function slowForAna(tokens: ReturnType<typeof createTokenStore>) {
+		let letGo = () => {};
+		const waits = new Promise<void>((done) => {
+			letGo = done;
+		});
+		const client = createAccountApi({
+			baseUrl: BASE,
+			// The session's own, which knows of a new token at once.
+			tokens,
+			meId: () => null,
+			protection: async () => "unprotected",
+			fetch: (async (request: Request) => {
+				if (request.headers.get("authorization") === "Bearer ana") await waits;
+				return server(request);
+			}) as typeof fetch,
+		});
+		return { client, letGo };
+	}
+
+	it("is asked again for a token that came since, and an answer for one that is gone is none", async () => {
+		const tokens = createTokenStore(BASE);
+		await tokens.set("ana");
+		const { client, letGo } = slowForAna(tokens);
+		const first = name(client);
+		const alongside = name(client);
+		await new Promise((done) => setTimeout(done, 10));
+		await tokens.set("bo");
+		expect(await name(client)).toBe("u2");
+		letGo();
+		// No status: nobody takes it for a session that ended.
+		expect(await first).toEqual(["rejected", undefined]);
+		expect(await alongside).toEqual(["rejected", undefined]);
+		expect(sent.map(({ token }) => token)).toEqual(["Bearer bo", "Bearer ana"]);
+	});
+
+	it("waits 10 seconds for an answer, and no longer", async () => {
+		jest.useFakeTimers();
+		try {
+			await createTokenStore(BASE).set("ana");
+			hung = true;
+			let end: unknown = "waiting";
+			void name(clientOf(null)).then((v) => {
+				end = v;
+			});
+			await jest.advanceTimersByTimeAsync(9_900);
+			expect(end).toBe("waiting");
+			await jest.advanceTimersByTimeAsync(200);
+			expect(end).toEqual(["rejected", undefined]);
+		} finally {
+			jest.useRealTimers();
+		}
 	});
 });

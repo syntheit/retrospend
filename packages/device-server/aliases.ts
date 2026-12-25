@@ -39,6 +39,11 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 		of: "@prisma/client",
 		why: "Decimal, Sql and the errors, without the Node client around them",
 	},
+	jszip: {
+		use: "jszip.ts",
+		why: "100 KB of compression, for an export that is a few text files",
+	},
+
 	"src/server/db.ts": { use: "db.ts", why: "Connects to Postgres" },
 	"src/env.js": { use: "env.ts", why: "Checks the server's settings" },
 	"src/server/lib/keyed-hash.ts": {
@@ -99,10 +104,6 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 	"src/server/services/auth/reset-tokens.ts": {
 		never: true,
 		why: "Password resets; serve.ts asks whether an error is one of theirs",
-	},
-	"src/server/services/envelope/envelope-export.ts": {
-		never: true,
-		why: "A zip (jszip), for a locked route",
 	},
 	"src/server/services/notification-text.ts": {
 		never: true,

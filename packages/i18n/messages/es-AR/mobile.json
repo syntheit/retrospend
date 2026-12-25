@@ -443,6 +443,7 @@
 		"signOutDiscard": "Cerrar sesión y descartar",
 		"signOutUnfinished": "Algunos de tus datos siguen en este teléfono.",
 		"unsyncedUnknown": "Es posible que se pierdan tus cambios sin enviar en este teléfono.",
+		"oldPhoneUnsent": "No se pudieron abrir los cambios sin enviar de tu teléfono anterior",
 		"unsynced": "{count, plural, one {# cambio sin sincronizar. Al cerrar sesión se descarta.} other {# cambios sin sincronizar. Al cerrar sesión se descartan.}}",
 		"settings": "Ajustes",
 		"profileHint": "Abre tu perfil",

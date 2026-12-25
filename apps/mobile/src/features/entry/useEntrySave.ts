@@ -4,6 +4,7 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
+import { useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 import type { PendingWrite } from "./draft";
 import { saveExpenseEdit } from "./edit";
@@ -40,6 +41,7 @@ export function useEntrySave({
 }) {
 	const t = useTranslations("mobile.composer");
 	const ts = useTranslations("mobile.settings");
+	const say = useFailureText();
 	const toast = useToast();
 	const { api, local } = useSession();
 	const [busy, setBusy] = useState(false);
@@ -124,7 +126,7 @@ export function useEntrySave({
 				message:
 					outcome.status === "offline"
 						? t("toast.editOffline")
-						: t("toast.editRefused"),
+						: say(outcome.status === "busy" && "busy", t("toast.editRefused")),
 			});
 			return;
 		}

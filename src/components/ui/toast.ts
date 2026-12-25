@@ -13,6 +13,7 @@
 import { useTranslations } from "next-intl";
 import { useMemo, useSyncExternalStore } from "react";
 import { toast as sonner } from "sonner";
+import { isBusy } from "~/lib/busy";
 
 export const MAX_TOASTS = 3;
 /** Long enough to reach Undo; hovering pauses it (sonner). */
@@ -211,6 +212,7 @@ export function showToast(
  */
 export function useToast() {
 	const t = useTranslations("overlays.toast");
+	const te = useTranslations("errors");
 	return useMemo(() => {
 		const copy: ToastCopy = {
 			undo: t("undo"),
@@ -221,7 +223,11 @@ export function useToast() {
 			saved: (message: string, options?: Omit<ToastOptions, "kind">) =>
 				showToast(message, copy, { ...options, kind: "success" }),
 			info: (message: string) => showToast(message, copy, { kind: "info" }),
-			failed: (message: string) => showToast(message, copy, { kind: "error" }),
+			/** `error`: what failed. A busy server has words of its own. */
+			failed: (message: string, error?: unknown) =>
+				showToast(isBusy(error) ? te("busy") : message, copy, {
+					kind: "error",
+				}),
 		};
-	}, [t]);
+	}, [t, te]);
 }

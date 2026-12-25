@@ -162,3 +162,47 @@ describe("createAuthApi signIn", () => {
 		expect(mockSignIn).not.toHaveBeenCalled();
 	});
 });
+
+describe("ending another session", () => {
+	const fetched = jest.fn();
+	const real = global.fetch;
+	beforeEach(() => {
+		fetched.mockReset();
+		global.fetch = fetched;
+	});
+	afterEach(() => {
+		global.fetch = real;
+	});
+	const api = () => createAuthApi("https://retrospend.app", tokens);
+
+	it("shows that session's own token and nothing of this one", async () => {
+		fetched.mockResolvedValue(new Response("{}"));
+		await api().endSession("old");
+		const [url, init] = fetched.mock.calls[0] as [string, RequestInit];
+		expect(url).toBe("https://retrospend.app/api/auth/sign-out");
+		expect(init).toMatchObject({ method: "POST", credentials: "omit" });
+		expect(init.headers).toEqual({
+			authorization: "Bearer old",
+			"content-type": "application/json",
+			"expo-origin": "retrospend://",
+		});
+	});
+
+	it.each([
+		[200, true],
+		// The server does not know it any more.
+		[401, true],
+		[403, false],
+		[429, false],
+		[500, false],
+	])("an answer of %i: ended %s", async (status, isEnded) => {
+		fetched.mockResolvedValue(new Response("{}", { status }));
+		const end = api()
+			.endSession("old")
+			.then(
+				() => true,
+				() => false,
+			);
+		expect(await end).toBe(isEnded);
+	});
+});

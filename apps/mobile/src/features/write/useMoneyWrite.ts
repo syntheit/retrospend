@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newClientId } from "@/data/ids";
+import { type Failed, failureOf } from "@/lib/failure";
 
 // The shape of every money write on the phone (R30, R15): the server's dry
 // run of the exact body shows what changes and what does not, Save stays off
@@ -30,7 +31,7 @@ export interface MoneyWrite<P, W> {
 	preview: P | null;
 	status: PreviewStatus;
 	committing: boolean;
-	commitFailed: boolean;
+	commitFailed: Failed;
 	/** Sends the write; null when it did not go through (the sheet stays open). */
 	commit: () => Promise<W | null>;
 }
@@ -79,7 +80,7 @@ export function useMoneyWrite<I, P, W>(options: {
 	// this body's and must not read as ready.
 	const [answeredKey, setAnsweredKey] = useState<string | null>(null);
 	const [committing, setCommitting] = useState(false);
-	const [commitFailed, setCommitFailed] = useState(false);
+	const [commitFailed, setCommitFailed] = useState<Failed>(false);
 	const busy = useRef(false);
 	const bodyKey =
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
@@ -127,7 +128,7 @@ export function useMoneyWrite<I, P, W>(options: {
 			spentKeys.add(idempotencyKey);
 			return answer;
 		} catch (error) {
-			if (!(error instanceof WriteKept)) setCommitFailed(true);
+			if (!(error instanceof WriteKept)) setCommitFailed(failureOf(error));
 			return null;
 		} finally {
 			busy.current = false;

@@ -5,6 +5,7 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import type { PersonIdentity } from "@/features/people/source";
 import { useMoneyText } from "@/features/read/useMoneyText";
+import { type Failed, failureOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -33,6 +34,7 @@ export function ConfirmSheet({
 }) {
 	const t = useTranslations("mobile.settle");
 	const tc = useTranslations("mobile.common");
+	const say = useFailureText();
 	const { api } = useSession();
 	const toast = useToast();
 	const money = useMoneyText();
@@ -40,7 +42,7 @@ export function ConfirmSheet({
 	const body = useSheetBodySize({ footer: true });
 	const [preview, setPreview] = useState<PaymentPreview | null>(null);
 	const [failed, setFailed] = useState(false);
-	const [confirmFailed, setConfirmFailed] = useState(false);
+	const [confirmFailed, setConfirmFailed] = useState<Failed>(false);
 	const [busy, setBusy] = useState(false);
 	const key = useRef(newClientId());
 	const first = person.name.split(/\s+/)[0] ?? person.name;
@@ -90,8 +92,8 @@ export function ConfirmSheet({
 					},
 				},
 			});
-		} catch {
-			setConfirmFailed(true);
+		} catch (error) {
+			setConfirmFailed(failureOf(error));
 		} finally {
 			setBusy(false);
 		}
@@ -125,7 +127,9 @@ export function ConfirmSheet({
 						<Text tone="fg2">{failed ? t("previewError") : t("checking")}</Text>
 					)}
 					{confirmFailed ? (
-						<Text tone="attention">{t("confirmError")}</Text>
+						<Text tone="attention">
+							{say(confirmFailed, t("confirmError"))}
+						</Text>
 					) : null}
 				</ScrollView>
 			</View>
