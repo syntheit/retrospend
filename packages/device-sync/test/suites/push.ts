@@ -29,7 +29,8 @@ const dies = (work: Promise<unknown>) =>
 	});
 
 export function pushSuite(newWorld: NewWorld) {
-	it("P17: An offline phone keeps its writes through a restart and sends them once", async () => {
+	// Carries P17 again once entry 2 of docs/roadmap/e2ee-sync-restore-faults.md is fixed.
+	it("an offline phone keeps its writes through a restart and sends them once", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		a.faults.changes = a.faults.writes = async () => {

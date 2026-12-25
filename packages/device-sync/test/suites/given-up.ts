@@ -1709,9 +1709,11 @@ export function givenUpSuite(newWorld: NewWorld) {
 		const fresh = await w.fresh();
 		const looked = await about(fresh, lunch);
 		expect(looked).toMatchObject({ kind: "altered", discarding: "gives_up" });
-		// The key it is under is said to be missing now.
+		// The key it is under is said to be missing now, and only the task knows.
 		await w.backend.damage(lunch, { key: true });
-		await fresh.sync();
+		await (await fresh.second()).sync();
+		expect(await fresh.kindOf(lunch)).toBe(looked.kind);
+		expect(await fresh.store.discard(lunch, looked.kind)).toBe("not_listed");
 		expect(await fresh.kindOf(lunch)).not.toBe(looked.kind);
 		const issues = await fresh.issues();
 		expect(await fresh.store.discard(lunch, looked.kind)).toBe("not_listed");
@@ -1745,5 +1747,17 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await a.issues()).toEqual([]);
 			expect(await balanceOf(a, w.id.cash)).toBe("1000");
 		}
+	});
+
+	it("a typed balance that settled the question asks again when its leg goes in any other way", async () => {
+		const { w, b } = await doubtful();
+		const { undo } = await type(w, b, "933");
+		await b.sync();
+		// Another phone never saw it typed: for it that is only a leg that goes.
+		const c = await w.fresh();
+		expect(await asked(c)).toEqual([]);
+		ok(await c.do("accounts.undoBalance", { token: undo }));
+		await c.sync();
+		expect(await asked(c)).toEqual([w.id.cash]);
 	});
 }
