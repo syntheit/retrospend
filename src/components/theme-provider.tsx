@@ -1,16 +1,10 @@
 "use client";
 
 import { createContext, useContext, useEffect } from "react";
+import { HeadScript } from "~/components/head-script";
 import { useTheme } from "~/hooks/use-theme";
 
-// Client-side script to apply theme immediately before React hydration
-function ThemeScript({ nonce }: { nonce?: string }) {
-	return (
-		<script
-			nonce={nonce}
-			// biome-ignore lint/security/noDangerouslySetInnerHtml: Required for theme script before React hydration
-			dangerouslySetInnerHTML={{
-				__html: `
+const THEME_SCRIPT = `
           try {
             const pref = localStorage.getItem("theme-preference") || localStorage.getItem("theme") || "dark";
             let theme = pref;
@@ -27,10 +21,11 @@ function ThemeScript({ nonce }: { nonce?: string }) {
           } catch (e) {
             document.documentElement.classList.add("dark");
           }
-        `,
-			}}
-		/>
-	);
+        `;
+
+// Client-side script to apply theme immediately before React hydration
+function ThemeScript({ nonce }: { nonce?: string }) {
+	return <HeadScript code={THEME_SCRIPT} nonce={nonce} />;
 }
 
 const ThemeContext = createContext<ReturnType<typeof useTheme> | null>(null);
