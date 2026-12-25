@@ -195,3 +195,45 @@ describe("heroCents", () => {
 		expect(heroCents("USD")).toBe("auto");
 	});
 });
+
+describe("a row that opens nothing", () => {
+	type Node = TestNode & { findAll(of: (n: TestNode) => boolean): TestNode[] };
+	const hosts = (root: TestNode, of: (n: TestNode) => boolean) =>
+		(root as Node).findAll((n) => typeof n.type === "string" && of(n));
+	const elements = (root: TestNode) =>
+		hosts(root, (n) => n.props.accessible === true);
+	const disabled = (root: TestNode) =>
+		hosts(
+			root,
+			(n) =>
+				(n.props.accessibilityState as { disabled?: boolean })?.disabled ===
+				true,
+		);
+
+	it("is no disabled button and reads as one element", () => {
+		const root = render(
+			<ListRow accessibilityLabel="Uptime, 2 days" title="Uptime" />,
+		);
+		expect(disabled(root)).toEqual([]);
+		expect(elements(root).map((n) => n.props.accessibilityLabel)).toEqual([
+			"Uptime, 2 days",
+		]);
+	});
+
+	it("leaves a control inside it reachable, beside its words", () => {
+		const root = render(
+			<ListRow
+				end={<View testID="turn-off" {...{ onPress: () => undefined }} />}
+				sub="On"
+				title="Advanced protection"
+			/>,
+		);
+		const [words, ...others] = elements(root);
+		expect(others).toEqual([]);
+		expect(texts(words as TestNode)).toEqual(["Advanced protection", "On"]);
+		const inside = (node: TestNode) =>
+			hosts(node, (n) => n.props.testID === "turn-off").length;
+		expect(inside(words as TestNode)).toBe(0);
+		expect(inside(root)).toBe(1);
+	});
+});

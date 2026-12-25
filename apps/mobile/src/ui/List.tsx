@@ -365,16 +365,47 @@ export function useInGroup(): boolean {
 export const WRAP_FROM_SCALE = 1.3;
 
 /**
- * The middle of a row: the title (14/500) over a sub line (12, fg-3). Either
- * can be a string or a node (a StatusText, a stack of faces).
+ * Whether anything in these nodes can be pressed or changed (a callback prop,
+ * at any depth). A screen reader reads a grouped view as one element and cannot
+ * reach a control inside it, so a row is grouped only when this is false.
  */
-export function RowText({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
+function hasControl(node: ReactNode): boolean {
+	if (Array.isArray(node)) return node.some(hasControl);
+	if (!isValidElement(node)) return false;
+	return Object.entries(node.props as Record<string, unknown>).some(
+		([name, value]) =>
+			/^on[A-Z]/.test(name)
+				? typeof value === "function"
+				: hasControl(value as ReactNode),
+	);
+}
+
+/**
+ * The middle of a row: the title (14/500) over a sub line (12, fg-3). Either
+ * can be a string or a node (a StatusText, a stack of faces). `grouped` makes
+ * the two one element for a screen reader, `spoken` saying it.
+ */
+export function RowText({
+	title,
+	sub,
+	grouped,
+	spoken,
+}: {
+	title: ReactNode;
+	sub?: ReactNode;
+	grouped?: boolean;
+	spoken?: string;
+}) {
 	const form = useContext(InForm);
 	// At the largest text sizes a title wraps whole words instead of ending in an ellipsis.
 	const fontScale = useFontScale();
 	const titleLines = fontScale > WRAP_FROM_SCALE ? undefined : 1;
 	return (
-		<View style={{ flex: 1, minWidth: 0 }}>
+		<View
+			accessibilityLabel={spoken}
+			accessible={grouped}
+			style={{ flex: 1, minWidth: 0 }}
+		>
 			{typeof title === "string" ? (
 				<Text numberOfLines={titleLines} weight={form ? "normal" : "medium"}>
 					{title}
@@ -435,6 +466,54 @@ export function ListRow({
 	const { color, size, space } = useTheme();
 	const inGroup = useInGroup();
 	const rest = inGroup ? color.surface : color.bg;
+	const look = (pressed: boolean) => ({
+		minHeight: size.row.phone,
+		flexDirection: "row" as const,
+		alignItems: "center" as const,
+		gap: space[3],
+		paddingHorizontal: space[4],
+		paddingVertical: space[2],
+		backgroundColor: selected
+			? color.brandSoft
+			: pressed
+				? color.raised
+				: rest,
+		...(inGroup
+			? null
+			: { borderBottomWidth: 1, borderBottomColor: color.line }),
+	});
+	// A row that opens nothing is no button, so it is not read as a disabled
+	// one. Its words are one element; a control inside stays its own.
+	const inert = !onPress && !pickState;
+	const control = inert && hasControl([lead, title, sub, children, end]);
+	const body = (
+		<>
+			{lead}
+			{title !== undefined ? (
+				<RowText
+					grouped={control || undefined}
+					spoken={control ? accessibilityLabel : undefined}
+					sub={sub}
+					title={title}
+				/>
+			) : null}
+			{children}
+			{end}
+			{chevron ? <Chevron /> : null}
+		</>
+	);
+	if (inert)
+		return (
+			<View
+				accessibilityLabel={control ? undefined : accessibilityLabel}
+				accessibilityState={selected ? { selected: true } : undefined}
+				accessible={!control}
+				style={look(false)}
+				testID={testID}
+			>
+				{body}
+			</View>
+		);
 	return (
 		<Pressable
 			accessibilityLabel={accessibilityLabel}
@@ -452,28 +531,9 @@ export function ListRow({
 			onLongPress={onLongPress}
 			onPress={onPress}
 			testID={testID}
-			style={({ pressed }) => ({
-				minHeight: size.row.phone,
-				flexDirection: "row",
-				alignItems: "center",
-				gap: space[3],
-				paddingHorizontal: space[4],
-				paddingVertical: space[2],
-				backgroundColor: selected
-					? color.brandSoft
-					: pressed
-						? color.raised
-						: rest,
-				...(inGroup
-					? null
-					: { borderBottomWidth: 1, borderBottomColor: color.line }),
-			})}
+			style={({ pressed }) => look(pressed)}
 		>
-			{lead}
-			{title !== undefined ? <RowText sub={sub} title={title} /> : null}
-			{children}
-			{end}
-			{chevron ? <Chevron /> : null}
+			{body}
 		</Pressable>
 	);
 }
