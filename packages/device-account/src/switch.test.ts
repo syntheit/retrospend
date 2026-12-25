@@ -7,7 +7,7 @@ import type { Progress } from "./turn";
 import { dropLeftStaged, type OffParts, settleOff, turnOff } from "./turn-off";
 
 // The whole flows are tested over the real routes
-// (src/test/device-server/protection-switch.pg.test.ts). Here: a server that
+// (src/test/device-server/protection-*.pg.test.ts). Here: a server that
 // asks the phone to wait, lies, or never answers, which only a stand-in can do
 // on cue.
 
