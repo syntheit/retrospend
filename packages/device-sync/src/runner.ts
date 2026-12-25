@@ -74,6 +74,7 @@ export function createRunner(
 	records: {
 		idOf(table: string, rowId: string): string;
 		timesOf(recordId: string): Times | undefined;
+		isUnknown(recordId: string): boolean;
 	},
 ) {
 	const p = host.crypto;
@@ -227,13 +228,19 @@ export function createRunner(
 	/**
 	 * Whether what a kept action was to do is so already. Its rows are there: its
 	 * upload was taken for lost, and another phone put them back. Or what it was
-	 * to take back is gone: a restore or another phone took it.
+	 * to take back is gone: a restore or another phone took it. Not while it is
+	 * only that nobody here can read it.
 	 */
 	const isDone = async ({ made }: Pick<Entry, "made">) =>
 		made !== undefined && (await areThere(rows.db(), made));
 	const isTakenBack = async ({ undoes }: Pick<Entry, "undoes">) => {
 		const made = undoes && log.entries.get(undoes.key)?.made;
-		return made !== undefined && !(await isAnyThere(rows.db(), made));
+		if (!made || (await isAnyThere(rows.db(), made))) return false;
+		return !made.some(({ table, key }) =>
+			records.isUnknown(
+				records.idOf(table, rowIdOf(table as RecordModel, key as WireRow)),
+			),
+		);
 	};
 
 	/** Runs an action on the rows as they are; `pass` holds what the actions before it came to in this run. */

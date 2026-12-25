@@ -16,7 +16,7 @@ import { balancesToCheck } from "./check";
 import type { Core } from "./core";
 import { Locked } from "./core";
 import { learned, ownIn, together } from "./counts";
-import { type Held, isUnread, type Merged } from "./held";
+import { type Held, isUnknown, isUnread, type Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
 import { createMend } from "./mend";
 import { gapIn } from "./mended";
@@ -153,9 +153,12 @@ export function createSync(core: Core) {
 		// and is stored before it.
 		const isUndoing = ({ id, undone }: Aside) =>
 			undone && !log.entries.get(id)?.sentAt;
+		const isOpen = ({ rows: lost }: Aside) =>
+			lost.some(({ record }) => isUnknown(held.records.get(record)));
 		for (const aside of log.asides())
 			if (
 				!isUndoing(aside) &&
+				!isOpen(aside) &&
 				isBack(aside, (record) => held.records.get(record)?.p)
 			)
 				await log.dropAside(aside.id);

@@ -482,6 +482,38 @@ export function restoreSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("a lost deletion stays listed while nobody here can read the row it is about, or somebody gave that up", async () => {
+		for (const isGivenUp of [false, true]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			await b.sync();
+			const removed = async () =>
+				(await choices(a)).flatMap(({ rows }) => rows.map((r) => r.change));
+			expect(await removed()).toEqual(["removed"]);
+			const record = recordId(p, w.keys, "Expense", w.id.lunch);
+			await w.backend.damage(record);
+			await a.wipeCache();
+			if (isGivenUp) {
+				const c = await w.fresh();
+				await c.discard(record);
+				await c.sync();
+			}
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await removed()).toEqual(["removed"]);
+			for (const phone of [b, a, b, a]) await phone.sync();
+			expect(await titles(a)).toEqual(["Lunch"]);
+			const [choice] = await choices(a);
+			ok(await a.retry(choice?.id as string));
+			const fresh = await agree(w, {}, a, b);
+			expect(await titles(fresh)).toEqual([]);
+		}
+	});
+
 	it("a choice kept offline that the newer rows refuse is listed again", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

@@ -31,9 +31,53 @@ const lunch = (w: World, title: string) => ({
 });
 
 export function doubtSuite(newWorld: NewWorld) {
-	// Not P48 yet: an unsent undo of an expense whose rows are all unreadable is
-	// taken for one that has nothing left to undo, and is not listed (runner.ts isTakenBack).
-	it("Unsent writes survive session end, a failed disk write and an unreadable row", async () => {
+	it("P48: an unsent undo, edit or delete of a row that nobody here can read is listed, and never taken for done", async () => {
+		for (const what of ["undo", "edit", "delete"])
+			for (const isGivenUp of [false, true]) {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const { expense, undo } = await buy(w, a, "Taxi");
+				await a.sync();
+				await b.sync();
+				const { id } = expense;
+				const legs = Object.entries(await a.rows()).flatMap(([record, r]) =>
+					r.row.expenseId === id ? [record] : [],
+				);
+				const hurt = [recordId(p, w.keys, "Expense", id), ...legs];
+				expect(hurt).toHaveLength(2);
+				const made = {
+					undo: ["expenses.undo", { token: undo }],
+					edit: ["expenses.update", { ...lunch(w, "Bus"), id }],
+					delete: ["expenses.delete", { params: { id } }],
+				}[what] as [string, object];
+				ok(await a.do(...made));
+				for (const record of hurt) await w.backend.damage(record);
+				await a.wipeCache();
+				if (isGivenUp) {
+					const c = await w.fresh();
+					for (const record of hurt) await c.discard(record);
+					await c.sync();
+				}
+				for (let n = 0; n < 2; n++) await a.sync();
+				const refused = async () =>
+					(await a.issues()).flatMap((i) =>
+						i.kind === "refused" ? [i.action.route.join(".")] : [],
+					);
+				expect(await refused(), what).toEqual([made[0]]);
+				// The other phone puts the row back, and the person still finds it.
+				for (const phone of [b, a, b, a]) await phone.sync();
+				expect(await titles(await w.fresh()), what).toEqual(["Lunch", "Taxi"]);
+				expect(await refused(), what).toEqual([made[0]]);
+				const [issue] = (await a.issues()).filter((i) => i.kind === "refused");
+				ok(await a.retry(issue?.id as string));
+				await a.sync();
+				expect(await titles(await w.fresh()), what).toEqual(
+					what === "edit" ? ["Bus", "Lunch"] : ["Lunch"],
+				);
+			}
+	});
+
+	it("P48: Unsent writes survive session end, a failed disk write and an unreadable row", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();

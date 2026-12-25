@@ -21,10 +21,13 @@ import { protectedClient } from "../../../packages/device-server/src";
 import {
 	type Action,
 	type Host,
+	type Keys,
+	memoryStore,
 	openProtectedStore,
 	type ProtectedStore,
 } from "../../../packages/device-sync/src";
 import { LEASE_MS } from "../../../packages/device-sync/src/lease";
+import { recordId } from "../../../packages/device-sync/src/records";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
 import { endsWithProtectionOff } from "../protected-accounts";
 import { NOV_10, protectedPerson, rate } from "./due-person";
@@ -60,6 +63,21 @@ beforeEach(async () => {
 	vi.setSystemTime(NOV_10);
 	await rate("1400");
 });
+
+/** A phone's cache that asks for the whole feed at the next sync: a byte lost on the server's disk moves nothing in it. */
+async function staleFeed(cache: Host["cache"]) {
+	const copy = memoryStore();
+	await copy.commit(
+		(await cache.entries("")).map(([key, value]) => [
+			key,
+			key === "feed"
+				? JSON.stringify({ ...JSON.parse(value), fromStart: true })
+				: value,
+		]),
+		0,
+	);
+	return copy;
+}
 
 /** A minute passes, so no two things happen at once. */
 const tick = () => vi.setSystemTime(Date.now() + 60_000);
@@ -213,6 +231,72 @@ describe("two phones over the real handlers", () => {
 					],
 				},
 			]);
+		}
+	});
+
+	it("P48: an unsent undo, edit or delete of an expense nobody here can read is listed, and works once it is back", async () => {
+		for (const what of ["undo", "edit", "delete"]) {
+			const { w, a, b } = await twoPhones();
+			const taxi = {
+				title: "Taxi",
+				amount: "100",
+				currency: "ARS",
+				date: "2026-11-10",
+			};
+			const made = await a.store.write(action("expenses.create", taxi));
+			if (!made.ok) throw new Error(made.error.code);
+			const { expense, undo } = made.value as {
+				expense: { id: string };
+				undo: string;
+			};
+			await a.sync();
+			await b.sync();
+			const { id } = expense;
+			const unsent = {
+				undo: action("expenses.undo", { token: undo }),
+				edit: action("expenses.update", {
+					...taxi,
+					id,
+					title: "Bus",
+					excludeFromAnalytics: false,
+				}),
+				delete: action("expenses.delete", { params: { id }, query: {} }),
+			}[what] as Action;
+			tick();
+			expect(await a.store.write(unsent)).toMatchObject({ ok: true });
+			// The disk of the server loses a byte, and the phone its cache.
+			const keys = a.host.keys() as Keys;
+			const record = recordId(a.host.crypto, keys, "Expense", id);
+			const hurt = await adminDb.$executeRaw`
+				UPDATE "vault_record" SET "ciphertext" = set_byte("ciphertext",
+					length("ciphertext") - 1,
+					255 - get_byte("ciphertext", length("ciphertext") - 1))
+				WHERE "userId" = ${w.userId} AND "id" = ${record}`;
+			expect(hurt).toBe(1);
+			const host = { ...a.host, cache: memoryStore() };
+			const store = await openProtectedStore(host);
+			await synced(store);
+			const refused = async () =>
+				(await store.issues()).filter((i) => i.kind === "refused");
+			const listed = [{ id: unsent.key, action: { route: unsent.route } }];
+			expect(await refused(), what).toMatchObject(listed);
+			// The other phone looks at everything, and puts its copy back.
+			const other = await openProtectedStore({
+				...b.host,
+				cache: await staleFeed(b.host.cache),
+			});
+			for (const phone of [other, store, other, store]) await synced(phone);
+			expect(await refused(), what).toMatchObject(listed);
+			expect(await store.retry(unsent.key, "refused"), what).toMatchObject({
+				ok: true,
+			});
+			await synced(store);
+			expect(await store.issues(), what).toEqual([]);
+			const fresh = await phoneOf(w);
+			expect(
+				(await expenses(fresh)).map(({ title }) => title).sort(),
+				what,
+			).toEqual(what === "edit" ? ["Bus", "Lunch"] : ["Lunch"]);
 		}
 	});
 
