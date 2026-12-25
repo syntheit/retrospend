@@ -255,6 +255,7 @@
 		"refusal": {
 			"month_closed": "That month is closed, so this can't be kept.",
 			"not_enough_left": "That envelope no longer has enough left for this.",
+			"not_overspent": "That envelope didn't go over by that much last month.",
 			"invalid": "Your budget no longer allows this.",
 			"no_book": "There is no budget to put this back into.",
 			"not_found": "Something this needs no longer exists.",

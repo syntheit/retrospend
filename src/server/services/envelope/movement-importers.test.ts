@@ -138,6 +138,7 @@ describe("who uses the movement rules", () => {
 
 	it("movement-state.ts (snapshots, lock, and the NewMovement and Snapshot types) is imported by", () => {
 		expect(importersOf("movement-state")).toEqual({
+			[`${E}/carry-cap.ts`]: ["Snapshot"],
 			[`${E}/change-undo.service.ts`]: ["NewMovement", "Snapshot"],
 			[`${E}/combine.service.ts`]: ["NewMovement", "Snapshot", "snapshot"],
 			[`${E}/crud-shared.ts`]: [
@@ -315,8 +316,8 @@ describe("who uses the movement rules", () => {
 		// Each non-domain entry is a different rule: it does not decide a movement.
 		expect(throwers("OVER_CAP")).toEqual([
 			D,
+			`${E}/carry-cap.ts`, // carry overspend: at most what the closed month went over
 			`${E}/draft.service.ts`, // what-if apply: out of To assign, at most what it holds
-			`${E}/fix.service.ts`, // carry overspend: at most what the closed month went over
 			`${E}/splits.service.ts`, // forgive: at most what they owe
 		]);
 		expect(throwers("MONTH_CLOSED")).toEqual([

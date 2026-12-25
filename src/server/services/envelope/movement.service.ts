@@ -37,7 +37,8 @@ import type {
 	MovementResult,
 	UndoInput,
 } from "~/lib/schemas/envelope";
-import type { Prisma } from "~prisma";
+import type { Prisma, MovementKind as StoredKind } from "~prisma";
+import { checkCarry } from "./carry-cap";
 import { forgetMonthViews } from "./month-read";
 import {
 	lockedSnapshot,
@@ -262,19 +263,85 @@ function allowedMove(input: MoveInput, s: Snapshot): NewMovement {
 	return moveRow(input, s);
 }
 
+type Leaving = Pick<NewMovement, "from" | "to" | "month" | "minor">;
+
+/** A later month never hands carried money back to To assign; this month a row that mirrors or sets may go below zero (B5). */
+function checkHandedBack(t: Tracker, r: Leaving, s: Snapshot) {
+	if (r.to === null && r.month > s.current) t.check(r);
+}
+
+/** A stored movement, as a phone that keeps it after a restore asks about it. */
+export type KeptMovement = Leaving & { kind: StoredKind };
+
 /**
- * Whether a move could be made now, by the check `move` itself runs; it throws
- * the refusal and writes nothing. For a protected account's phone, which keeps
- * the movement of an earlier `move` after a server was restored
- * (packages/device-server/src/check-move.ts).
+ * What each kind of movement may take out of an envelope when it is kept, by
+ * the check of the write that makes it:
+ * - `move`: everything `move` checks, for MOVE, COVER and UNASSIGN.
+ * - `held`: no more than the envelope holds. `fixNegative` never takes more.
+ * - `handedBack`: what `undo` and a SET check: only a later month has a cap.
+ * - `overspent`: what `carryOverspend` checks.
+ * - `asItIs`: no cap. It only adds, or it is one step of something bigger that
+ *   was made whole.
+ * `madeAgain`: the app writes such a row by itself, so nothing the person did
+ * is lost without it.
+ */
+const KEPT: Record<
+	StoredKind,
+	{
+		cap: "move" | "held" | "handedBack" | "overspent" | "asItIs";
+		madeAgain: boolean;
+	}
+> = {
+	MOVE: { cap: "move", madeAgain: false },
+	COVER: { cap: "move", madeAgain: false },
+	UNASSIGN: { cap: "move", madeAgain: false },
+	FIX_NEGATIVE: { cap: "held", madeAgain: false },
+	SET: { cap: "handedBack", madeAgain: false },
+	UNDO: { cap: "handedBack", madeAgain: false },
+	CARRY_OVERSPEND: { cap: "overspent", madeAgain: false },
+	ASSIGN: { cap: "asItIs", madeAgain: false },
+	PLAN_FUND: { cap: "asItIs", madeAgain: false },
+	PLAN_APPLY: { cap: "asItIs", madeAgain: false },
+	RESET: { cap: "asItIs", madeAgain: false },
+	ARCHIVE: { cap: "asItIs", madeAgain: false },
+	MIGRATION: { cap: "asItIs", madeAgain: false },
+	// Nothing writes it.
+	AUTO_FILL: { cap: "asItIs", madeAgain: false },
+	RULE: { cap: "asItIs", madeAgain: true },
+};
+export const isStoredKind = (kind: string): kind is StoredKind =>
+	Object.hasOwn(KEPT, kind);
+export const isMadeAgain = (kind: StoredKind) => KEPT[kind].madeAgain;
+
+/**
+ * Whether a movement could go in now, by the checks of the write that makes
+ * its kind; it throws the refusal and writes nothing. For a protected account's
+ * phone, which keeps movements a restored server lost
+ * (packages/device-server/src/check-move.ts). Every kind is refused in a closed
+ * month and for an envelope that is archived or gone, an UNDO too, though
+ * `undo` itself does not look at the envelopes.
  */
 export async function checkMove(
 	tx: Tx,
 	userId: string,
-	input: MoveInput,
+	row: KeptMovement,
 	now: Date,
 ): Promise<void> {
-	allowedMove(input, await lockedSnapshot(tx, userId, now));
+	const s = await lockedSnapshot(tx, userId, now);
+	const { kind, month, from, to, minor } = row;
+	const { cap } = KEPT[kind];
+	if (cap === "move") {
+		const input = { id: "", month, from, to, amountMinor: minor };
+		allowedMove({ ...input, kind: kind as MoveInput["kind"] }, s);
+		return;
+	}
+	checkMonth(month, s);
+	for (const id of [from, to]) if (id) checkEnvelope(id, s);
+	const t = new Tracker(s);
+	if (cap === "held") t.check(row);
+	if (cap === "handedBack") checkHandedBack(t, row, s);
+	if (cap === "overspent" && from)
+		await checkCarry(tx, s, { envelopeId: from, amountMinor: minor });
 }
 
 export async function move(
@@ -407,7 +474,7 @@ export async function undo(
 	// An exact mirror, but next month it may not hand carried money back to To assign.
 	const t = new Tracker(s);
 	for (const r of rows) {
-		if (r.to === null && r.month > s.current) t.check(r);
+		checkHandedBack(t, r, s);
 		t.apply(r);
 	}
 	await insert(tx, s, userId, rows);

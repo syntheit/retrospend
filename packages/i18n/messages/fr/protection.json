@@ -255,6 +255,7 @@
 		"refusal": {
 			"month_closed": "Ce mois est clôturé, donc ceci ne peut pas être conservé.",
 			"not_enough_left": "Il ne reste plus assez dans cette enveloppe pour ceci.",
+			"not_overspent": "Cette enveloppe n'a pas été dépassée d'autant le mois dernier.",
 			"invalid": "Ton budget ne permet plus ceci.",
 			"no_book": "Il n'y a pas de budget où remettre ceci.",
 			"not_found": "Un élément nécessaire n'existe plus.",

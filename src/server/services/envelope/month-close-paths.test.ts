@@ -125,6 +125,8 @@ const EXPECTED: Readonly<Record<string, readonly Tag[]>> = {
 	// fundDelta and fundedThisMonth: limit deltas.
 	[`${ENV}/limit-target.ts`]: ["plan-fund-call", "plan-fund-literal"],
 	[`${ENV}/limits.service.ts`]: ["plan-fund-call", "plan-fund-literal"],
+	// checkMove sorts every kind a phone may keep after a restore; it writes none of them.
+	[`${ENV}/movement.service.ts`]: ["plan-fund-literal"],
 	// Legacy migration's first plan funding (topUp) and its check.
 	[`${ENV}/legacy-migrate.service.ts`]: ["plan-fund-literal"],
 	// The kind in the contract and the domain's movement type, and the doc of the client id.

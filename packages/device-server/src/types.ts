@@ -24,6 +24,7 @@ export type PersonalStore = Pick<
 /** Why a budget move may not be kept now (check-move.ts). */
 export type MoveRefusal =
 	| "not_enough_left"
+	| "not_overspent"
 	| "month_closed"
 	| "not_found"
 	| "invalid"
