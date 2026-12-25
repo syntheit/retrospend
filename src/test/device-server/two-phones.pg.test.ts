@@ -234,6 +234,57 @@ describe("two phones over the real handlers", () => {
 		}
 	});
 
+	it("a rate somebody named on an expense without one is listed when a third phone names another, whatever filled one in before or after", async () => {
+		const { w, a, b } = await twoPhones();
+		const c = await phoneOf(w);
+		const [lunch] = await expenses(a);
+		const id = lunch?.entityId as string;
+		expect((await a.api.expenses.get({ id })).rateType).toBeNull();
+		const form = {
+			id,
+			title: "Lunch",
+			amount: "10",
+			currency: "USD",
+			date: "2026-11-10",
+			excludeFromAnalytics: false,
+		};
+		await b.api.expenses.update({ ...form, rateType: "official" });
+		tick();
+		// This save fills in blue, and reaches the server first.
+		await a.api.expenses.update({ ...form, title: "Dinner" });
+		tick();
+		await c.api.expenses.update({ ...form, customRate: "1500" });
+		await a.sync();
+		await b.sync();
+		await a.sync();
+		expect((await a.api.expenses.get({ id })).rateType).toBe("official");
+		// One more save that leaves the money alone, over the rate that was named.
+		tick();
+		await a.api.expenses.update({
+			...form,
+			title: "Supper",
+			rateType: "official",
+		});
+		await a.sync();
+		await c.sync();
+		expect(await c.store.issues()).toMatchObject([
+			{
+				kind: "overwritten",
+				clashes: [
+					{
+						kept: "mine",
+						mine: { customRate: "1500" },
+						theirs: { rateType: "official" },
+					},
+				],
+			},
+		]);
+		await agree(w, a, b, c);
+		const now = await b.api.expenses.get({ id });
+		expect(now).toMatchObject({ title: "Supper", rateType: "custom" });
+		for (const { store } of [a, b]) expect(await store.issues()).toEqual([]);
+	});
+
 	it("P48: an unsent undo, edit or delete of an expense nobody here can read is listed, and works once it is back", async () => {
 		for (const what of ["undo", "edit", "delete"]) {
 			const { w, a, b } = await twoPhones();
