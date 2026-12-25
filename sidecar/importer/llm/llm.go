@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"retrospend-sidecar/importer/failure"
 	"strings"
 	"time"
 )
@@ -79,7 +80,7 @@ func callOllamaOnce(endpoint string, request OllamaRequest) (string, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("ollama API failed with status %d (response body %d bytes)", resp.StatusCode, len(bodyBytes))
+		return "", &failure.Status{Service: "ollama", Code: resp.StatusCode}
 	}
 
 	var ollamaResp OllamaResponse

@@ -20,6 +20,8 @@ import (
 	"retrospend-sidecar/config"
 	"retrospend-sidecar/db"
 	"retrospend-sidecar/importer/adapters"
+	"retrospend-sidecar/importer/failure"
+	"retrospend-sidecar/importer/leftovers"
 	"retrospend-sidecar/importer/llm"
 	"retrospend-sidecar/importer/models"
 	"retrospend-sidecar/importer/pdf"
@@ -38,6 +40,12 @@ func main() {
 	}
 
 	log.Printf("Retrospend Sidecar %s starting...", Version)
+
+	// Backups and rates go on without it; nobody's file is read until it worked.
+	cleared := leftovers.Clear()
+	if cleared != nil {
+		log.Printf("WARNING: the importer stays off: what earlier imports left on disk could not be deleted: %v", cleared)
+	}
 
 	// Load configuration
 	cfg, err := config.Load()
@@ -126,7 +134,7 @@ func main() {
 	// Check importer availability, use raw env vars, not config defaults.
 	// OllamaEndpoint always has a default, so checking the config value
 	// would make importerAvailable unconditionally true.
-	importerAvailable := os.Getenv("OLLAMA_ENDPOINT") != "" || cfg.OpenRouterAPIKey != ""
+	importerAvailable := canImport(cleared, cfg)
 	validCategories := []string{"Groceries", "Dining Out", "Cafe", "Food Delivery", "Health", "Transport", "Travel", "Misc", "Social", "Education", "Transfer"}
 
 	mux := http.NewServeMux()
@@ -219,15 +227,6 @@ func main() {
 
 	// ── Importer routes ────────────────────────────────────────────
 
-	// Message types for NDJSON streaming
-	type StreamMessage struct {
-		Type     string                 `json:"type"`
-		Percent  float64                `json:"percent,omitempty"`
-		Message  string                 `json:"message,omitempty"`
-		Data     interface{}            `json:"data,omitempty"`
-		Metadata *models.ImportMetadata `json:"metadata,omitempty"`
-	}
-
 	mux.HandleFunc("/process", authMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -279,7 +278,11 @@ func main() {
 		}
 		defer file.Close()
 
-		ext := strings.ToLower(filepath.Ext(header.Filename))
+		ext, ok := importedExt(header.Filename)
+		if !ok {
+			http.Error(w, "Unsupported file format", http.StatusBadRequest)
+			return
+		}
 		log.Printf("[HTTP] Processing a %s file", ext)
 
 		var transactions []models.NormalizedTransaction
@@ -288,7 +291,7 @@ func main() {
 		// Create a temp file
 		tempFile, err := os.CreateTemp("", "import-*"+ext)
 		if err != nil {
-			log.Printf("Failed to create temp file: %v", err)
+			log.Printf("[HTTP] Failed to create a temp file (%s)", failure.Name(err))
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -329,21 +332,12 @@ func main() {
 				return
 			}
 			transactions, metadata, err = handleCSV(tempFile, provider, activeModel, cfg.EnrichBatchSize, enrichConcurrency, validCategories, defaultCurrency, sendProgress)
-		} else if ext == ".pdf" {
-			transactions, metadata, err = handlePDF(tempFile.Name(), provider, activeModel, cfg.EnrichBatchSize, enrichConcurrency, pdfConcurrency, validCategories, defaultCurrency, sendProgress)
 		} else {
-			http.Error(w, "Unsupported file format", http.StatusBadRequest)
-			return
+			transactions, metadata, err = handlePDF(tempFile.Name(), provider, activeModel, cfg.EnrichBatchSize, enrichConcurrency, pdfConcurrency, validCategories, defaultCurrency, sendProgress)
 		}
 
 		if err != nil {
-			log.Printf("Processing failed: %v", err)
-			errMsg := StreamMessage{
-				Type:     "error",
-				Message:  fmt.Sprintf("Processing failed: %v", err),
-				Metadata: metadata,
-			}
-			json.NewEncoder(w).Encode(errMsg)
+			processingFailed(w, err, metadata)
 			return
 		}
 
@@ -430,7 +424,7 @@ func main() {
 		if importerAvailable {
 			log.Println("  - Importer: available")
 		} else {
-			log.Println("  - Importer: no LLM provider configured")
+			log.Println("  - Importer: off (no LLM provider configured, or see the warning above)")
 		}
 	})
 	if err != nil {
@@ -439,6 +433,39 @@ func main() {
 	if code != 0 {
 		os.Exit(code)
 	}
+}
+
+// StreamMessage is one line of the answer to /process (NDJSON).
+type StreamMessage struct {
+	Type     string                 `json:"type"`
+	Percent  float64                `json:"percent,omitempty"`
+	Message  string                 `json:"message,omitempty"`
+	Data     interface{}            `json:"data,omitempty"`
+	Metadata *models.ImportMetadata `json:"metadata,omitempty"`
+}
+
+// canImport tells whether files are read here. cleared is what deleting the
+// leftovers of earlier imports came to.
+func canImport(cleared error, cfg *config.Config) bool {
+	return cleared == nil && (os.Getenv("OLLAMA_ENDPOINT") != "" || cfg.OpenRouterAPIKey != "")
+}
+
+// importedExt is the ending of a file that is read here. Another one is
+// refused before it is logged: it can be a part of the name the person gave.
+func importedExt(fileName string) (ext string, ok bool) {
+	ext = strings.ToLower(filepath.Ext(fileName))
+	return ext, ext == ".csv" || ext == ".pdf"
+}
+
+// processingFailed answers with the whole error, which may quote the person's
+// own file, and logs only its name.
+func processingFailed(w io.Writer, err error, metadata *models.ImportMetadata) {
+	log.Printf("[HTTP] Processing failed (%s)", failure.Name(err))
+	json.NewEncoder(w).Encode(StreamMessage{
+		Type:     "error",
+		Message:  fmt.Sprintf("Processing failed: %v", err),
+		Metadata: metadata,
+	})
 }
 
 func handleCSV(file *os.File, provider llm.Provider, model string, batchSize int, enrichConcurrency int, categories []string, defaultCurrency string, onProgress func(float64, string)) ([]models.NormalizedTransaction, *models.ImportMetadata, error) {
@@ -504,7 +531,7 @@ func handleCSV(file *os.File, provider llm.Provider, model string, batchSize int
 	})
 	totalTokens += enrichTokens
 	if err != nil {
-		log.Printf("WARNING: enrichment error: %v (using raw data)", err)
+		log.Printf("WARNING: enrichment error, using raw data (%s)", failure.Name(err))
 		metadata.Warnings = append(metadata.Warnings, fmt.Sprintf("Enrichment failed: %v", err))
 
 		validatedTx := processor.ValidateTransactions(parsedTransactions, metadata)
@@ -577,7 +604,7 @@ func handlePDF(filePath string, provider llm.Provider, model string, batchSize i
 	})
 	totalTokens += enrichTokens
 	if err != nil {
-		log.Printf("WARNING: enrichment error: %v (using raw data)", err)
+		log.Printf("WARNING: enrichment error, using raw data (%s)", failure.Name(err))
 		metadata.Warnings = append(metadata.Warnings, fmt.Sprintf("Enrichment failed: %v", err))
 
 		validatedTx := processor.ValidateTransactions(parsedTx, metadata)

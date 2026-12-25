@@ -3,8 +3,9 @@ package llm
 import (
 	"encoding/json"
 	"fmt"
-	"retrospend-sidecar/importer/models"
 	"log"
+	"retrospend-sidecar/importer/failure"
+	"retrospend-sidecar/importer/models"
 	"strings"
 	"sync"
 )
@@ -72,30 +73,13 @@ func EnrichTransactions(provider Provider, model string, transactions []models.N
 		return transactions, metadata, totalTokens, nil
 	}
 
-	// 2. Check enrichment cache for already-known merchants
+	// 2. Ask once for each text. The answers live as long as this import: kept
+	// longer, one person's would serve another.
 	rawToResult := make(map[string]EnrichOutput)
-	var uncachedRawTexts []string
-	cacheHits := 0
-
+	uniqueRawTexts := make([]string, 0, len(uniqueRawToIndices))
 	for raw := range uniqueRawToIndices {
-		if cached, ok := GetCachedEnrichment(raw); ok {
-			rawToResult[raw] = EnrichOutput{
-				Title:    cached.Title,
-				Location: cached.Location,
-				Category: cached.Category,
-			}
-			cacheHits++
-		} else {
-			uncachedRawTexts = append(uncachedRawTexts, raw)
-		}
+		uniqueRawTexts = append(uniqueRawTexts, raw)
 	}
-
-	if cacheHits > 0 {
-		log.Printf("Enrichment cache hit: %d/%d unique merchants cached, %d need LLM", cacheHits, len(uniqueRawToIndices), len(uncachedRawTexts))
-	}
-
-	// Use uncached texts for batching (may be empty if everything is cached)
-	uniqueRawTexts := uncachedRawTexts
 
 	if batchSize <= 0 {
 		batchSize = 20
@@ -188,7 +172,7 @@ func EnrichTransactions(provider Provider, model string, transactions []models.N
 			resp, err := provider.Generate(genReq)
 			if err != nil {
 				errMsg := fmt.Sprintf("Enrichment failed for batch %d-%d: %v", j.startIdx, j.endIdx-1, err)
-				log.Printf("WARNING: %s", errMsg)
+				log.Printf("WARNING: enrichment failed for batch %d-%d (%s)", j.startIdx, j.endIdx-1, failure.Name(err))
 
 				progressMu.Lock()
 				failedBatches++
@@ -254,19 +238,6 @@ func EnrichTransactions(provider Provider, model string, transactions []models.N
 	}
 
 	wg.Wait() // Wait for all batches to complete
-
-	// Save new LLM results to enrichment cache
-	newCacheEntries := make(map[string]EnrichCacheEntry)
-	for _, rawText := range uniqueRawTexts {
-		if result, ok := rawToResult[rawText]; ok {
-			newCacheEntries[rawText] = EnrichCacheEntry{
-				Title:    result.Title,
-				Location: result.Location,
-				Category: result.Category,
-			}
-		}
-	}
-	SaveBatchToEnrichmentCache(newCacheEntries)
 
 	// Populate metadata
 	metadata.TotalChunks = totalBatches
