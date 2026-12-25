@@ -177,6 +177,7 @@
 		"others": "Öffne Retrospend zuerst auf deinen anderen Handys. Vielleicht haben sie diese Einträge noch.",
 		"update": "Aktualisiere zuerst Retrospend auf diesem Handy.",
 		"continue": "Ohne sie fortfahren",
+		"nothingLost": "Jetzt fehlt nichts mehr.",
 		"lost": "{count, plural, one {# Eintrag ist verloren.} other {# Einträge sind verloren.}}",
 		"unsure": "Einige Einträge sind verloren. Wie viele, lässt sich nicht sagen.",
 		"along": "{count, plural, one {# zugehöriger Eintrag entfällt auch.} other {# zugehörige Einträge entfallen auch.}}",

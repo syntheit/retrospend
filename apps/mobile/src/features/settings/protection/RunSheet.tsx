@@ -190,7 +190,13 @@ export function RunSheet({
 			return <Text accessibilityRole="alert">{endText(current)}</Text>;
 		if (without && "reason" in without)
 			return (
-				<Text accessibilityRole="alert">{t(`reason.${without.reason}`)}</Text>
+				<Text accessibilityRole="alert">
+					{t(
+						without.reason === "changed"
+							? "without.nothingLost"
+							: `reason.${without.reason}`,
+					)}
+				</Text>
 			);
 		if (needsExport) return <WithoutChanges preview={preview} />;
 		// Said until the person types the next one.
@@ -234,23 +240,26 @@ export function RunSheet({
 	}
 
 	function footer(current: Run) {
-		// Nothing is lost any more, or it can be settled: the ordinary way again.
-		if (without && "reason" in without && without.reason !== "nothing_left")
+		if (without && "reason" in without) {
+			const { reason } = without;
+			const isLeft = reason !== "nothing_left";
 			return (
 				<Button
-					label={tc("retry")}
-					onPress={() => protectionRun.show(scope, "off")}
+					label={
+						// Nothing is lost any more: the ordinary turn-off does it.
+						reason === "changed"
+							? t("turnOff.confirm")
+							: isLeft
+								? tc("retry")
+								: tc("close")
+					}
+					onPress={() =>
+						isLeft ? protectionRun.show(scope, "off") : protectionRun.close()
+					}
 					variant="filled"
 				/>
 			);
-		if (current.phase === "confirm" && without && "reason" in without)
-			return (
-				<Button
-					label={tc("close")}
-					onPress={protectionRun.close}
-					variant="filled"
-				/>
-			);
+		}
 		const cancel = (
 			<Button
 				label={tc("cancel")}

@@ -162,6 +162,19 @@ it("offers it only where nothing can be settled any more, after the other phones
 	});
 });
 
+it("offers it also when the server holds a record back, and not the export alone", async () => {
+	const tree = await refused({
+		ok: false,
+		reason: "server_incomplete",
+		without: true,
+	});
+	expect(words(tree)).toContain("Some records can't be opened.");
+	expect(words(tree)).not.toContain("nothing was deleted");
+	expect(button(tree, "Export your data")).toBeUndefined();
+	await press(tree, "Continue without them");
+	expect(words(tree)).toContain("2 records are lost.");
+});
+
 it("asks to update this phone first when a newer app may have made the record", async () => {
 	const tree = await refused({
 		ok: false,
@@ -297,7 +310,9 @@ it("with nothing left to read there is only the way to close", async () => {
 it("leads back to the ordinary turn-off when nothing is lost any more", async () => {
 	previewWithout.mockResolvedValue({ ok: false, reason: "changed" });
 	const tree = await atChanges();
-	await press(tree, "Try again");
+	expect(words(tree)).toContain("Nothing is lost now.");
+	expect(words(tree)).not.toContain("changed while");
+	await press(tree, "Turn off");
 	expect(protectionRun.get(scope)).toEqual({
 		phase: "confirm",
 		direction: "off",

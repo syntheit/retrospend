@@ -177,6 +177,7 @@
 		"others": "Ouvre d'abord Retrospend sur tes autres téléphones. Ils ont peut-être encore ces enregistrements.",
 		"update": "Mets d'abord Retrospend à jour sur ce téléphone.",
 		"continue": "Continuer sans eux",
+		"nothingLost": "Il ne manque plus rien.",
 		"lost": "{count, plural, one {# enregistrement est perdu.} other {# enregistrements sont perdus.}}",
 		"unsure": "Des enregistrements sont perdus. Impossible de dire combien.",
 		"along": "{count, plural, one {# enregistrement qui en dépend part aussi.} other {# enregistrements qui en dépendent partent aussi.}}",

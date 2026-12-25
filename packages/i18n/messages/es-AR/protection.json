@@ -177,6 +177,7 @@
 		"others": "Abrí Retrospend primero en tus otros teléfonos. Puede que todavía tengan estos registros.",
 		"update": "Actualizá primero Retrospend en este teléfono.",
 		"continue": "Continuar sin ellos",
+		"nothingLost": "Ya no falta nada.",
 		"lost": "{count, plural, one {Se perdió # registro.} other {Se perdieron # registros.}}",
 		"unsure": "Se perdieron algunos registros. No podemos saber cuántos.",
 		"along": "{count, plural, one {También se va # registro que depende de ellos.} other {También se van # registros que dependen de ellos.}}",

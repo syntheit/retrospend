@@ -177,6 +177,7 @@
 		"others": "Open Retrospend on your other phones first. They may still have these records.",
 		"update": "Update Retrospend on this phone first.",
 		"continue": "Continue without them",
+		"nothingLost": "Nothing is lost now.",
 		"lost": "{count, plural, one {# record is lost.} other {# records are lost.}}",
 		"unsure": "Some records are lost. We can't tell how many.",
 		"along": "{count, plural, one {# record that belongs to them goes too.} other {# records that belong to them go too.}}",
