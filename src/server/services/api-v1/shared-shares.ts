@@ -1,4 +1,5 @@
 import type { MoneyMutation } from "~/server/services/preview/types";
+import { SHARE_ORDER } from "~/server/services/shared-expenses/types";
 
 type Kind = "user" | "guest" | "shadow";
 
@@ -37,6 +38,7 @@ export function withShares<I extends { id: string }, V>(
 						currency: true,
 						updatedAt: true,
 						splitParticipants: {
+							orderBy: SHARE_ORDER,
 							select: {
 								participantType: true,
 								participantId: true,

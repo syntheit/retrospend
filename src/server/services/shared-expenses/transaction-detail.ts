@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { shownCategoryOf } from "~/server/services/category/category-shown";
 import { getImageUrl } from "~/server/storage";
 import type { Prisma, PrismaClient } from "~prisma";
-import { sameParticipant } from "./types";
+import { SHARE_ORDER, sameParticipant } from "./types";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -165,6 +165,7 @@ export async function getSharedTransactionDetail(
 			category: { select: { id: true, name: true, color: true } },
 			project: { select: { id: true, name: true } },
 			splitParticipants: {
+				orderBy: SHARE_ORDER,
 				select: {
 					participantType: true,
 					participantId: true,

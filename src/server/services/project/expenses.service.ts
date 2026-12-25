@@ -2,6 +2,7 @@
  * A project's expense list, for members and for the public page. Both pages
  * show the same rows; only status and edit rights differ.
  */
+import { SHARE_ORDER } from "~/server/services/shared-expenses/types";
 import { computeTransactionStatus } from "~/server/services/shared-expenses/verification.service";
 import type { Prisma, PrismaClient } from "~prisma";
 import { batchResolveIdentities, type Identity } from "./identities";
@@ -124,6 +125,7 @@ export async function listProjectExpenses(
 			include: {
 				category: categorySelect,
 				splitParticipants: {
+					orderBy: SHARE_ORDER,
 					select: {
 						id: true,
 						participantType: true,

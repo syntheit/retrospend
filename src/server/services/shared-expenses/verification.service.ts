@@ -7,7 +7,7 @@ import { logAudit } from "./audit-log";
 import { buildCallerRoleMap, deriveCanModify } from "./project-permissions";
 import { removeSelfIn } from "./remove-self";
 import { autoAcceptSplits } from "./split-sweep";
-import type { ParticipantRef } from "./types";
+import { type ParticipantRef, SHARE_ORDER } from "./types";
 import { serializeDecimal } from "./serialize";
 import { withShownCategoryOn } from "~/server/services/category/category-shown";
 
@@ -362,7 +362,7 @@ export class VerificationService {
 					},
 				},
 			},
-			orderBy: { transaction: { date: "desc" } },
+			orderBy: [{ transaction: { date: "desc" } }, ...SHARE_ORDER],
 		});
 
 		if (pendingParticipants.length === 0) return [];
