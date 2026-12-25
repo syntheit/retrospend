@@ -8,6 +8,7 @@ import { useDeviceReads } from "@/data/useDeviceEngine";
 import { AccountTopBar } from "@/features/account/AccountTopBar";
 import { currenciesHref } from "@/features/account/places";
 import { useOptionalAddEntry } from "@/features/entry/AddEntryProvider";
+import { PartialNote } from "@/features/entry/ProtectedIssues";
 import { useCachedRead } from "@/features/read/useCachedRead";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useReloadOnEntryChange } from "@/features/read/useReloadOnEntryChange";
@@ -432,6 +433,7 @@ export function WealthView() {
 	const hero = (
 		<View style={{ gap: space[2] }}>
 			<StaleNote since={state.staleSince} />
+			<PartialNote />
 			{missing > 0 ? (
 				<Text
 					style={{ paddingHorizontal: space[4] }}

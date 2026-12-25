@@ -2,6 +2,7 @@ import { File } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { usePartial } from "@/features/entry/ProtectedIssues";
 import { useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { showAlert } from "@/ui/alert";
@@ -27,6 +28,7 @@ export function useProtectedExport({
 	const toast = useToast();
 	const lifecycle = useLifecycle();
 	const protectedNow = useProtected();
+	const partial = usePartial();
 	const [busy, setBusy] = useState(false);
 	const making = useRef(false);
 	if (!lifecycle || !protectedNow) return null;
@@ -50,9 +52,13 @@ export function useProtectedExport({
 		}
 	}
 	const run = () =>
-		showAlert(t("exportTitle"), t("exportBody"), [
-			{ text: tc("cancel"), style: "cancel" },
-			{ text: t("exportConfirm"), onPress: () => void exportCopy() },
-		]);
+		showAlert(
+			t("exportTitle"),
+			t(partial ? "exportPartialBody" : "exportBody"),
+			[
+				{ text: tc("cancel"), style: "cancel" },
+				{ text: t("exportConfirm"), onPress: () => void exportCopy() },
+			],
+		);
 	return { busy, run };
 }

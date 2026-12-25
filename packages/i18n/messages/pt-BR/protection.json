@@ -251,6 +251,7 @@
 		"exportFailed": "Não foi possível exportar.",
 		"exportTitle": "Exportar uma cópia legível?",
 		"exportBody": "Quem tiver o arquivo pode ler.",
+		"exportPartialBody": "Podem faltar registros, e quem tiver o arquivo pode lê-lo.",
 		"exportConfirm": "Exportar"
 	},
 	"locked": {
@@ -309,7 +310,8 @@
 			"not_listed": "Outro celular já resolveu isso.",
 			"undo_not_valid": "Não dá mais para desfazer.",
 			"discard": "Isto não pode ser descartado agora."
-		}
+		},
+		"partial": "Pode haver registros faltando aqui."
 	},
 	"elsewhere": {
 		"says": "O servidor informa que a proteção está desativada para esta conta.",
