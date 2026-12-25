@@ -12,11 +12,11 @@ import { LEG_MOVES } from "./derived";
 import {
 	editOf,
 	fieldsNow,
+	leftAloneBy,
 	ROW,
 	rebase,
 	type Times,
 	timesAfter,
-	unnamedBy,
 } from "./edits";
 import {
 	areThere,
@@ -181,12 +181,18 @@ export function createRunner(
 
 	/** The new times of what an action changed, and what of it is not as the person saw it. */
 	function compared(
-		{ action, undoes, saw }: Pick<Entry, "action" | "undoes" | "saw">,
+		{
+			action,
+			undoes,
+			saw,
+			base,
+		}: Pick<Entry, "action" | "undoes" | "saw" | "base">,
 		changes: readonly RowChange[],
 		pass: Pass,
 	): Pick<Ran, "times" | "clashes"> & { changedSince: boolean } {
 		const times = new Map<string, Times>();
 		const clashes: Clash[] = [];
+		const leftAlone = leftAloneBy(action.route, action.input, base);
 		let changedSince =
 			undoes !== undefined &&
 			saw !== undefined &&
@@ -195,8 +201,7 @@ export function createRunner(
 		for (const change of sealed(changes)) {
 			const id = idOf(change);
 			const known = timesOf(id, pass);
-			const unnamed = unnamedBy(action.route, action.input);
-			times.set(id, timesAfter(change, known, action.at, unnamed));
+			times.set(id, timesAfter(change, known, action.at, leftAlone));
 			if (
 				change.after ||
 				!saw ||

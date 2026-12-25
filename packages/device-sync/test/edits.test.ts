@@ -3,7 +3,13 @@ import { contract } from "@retrospend/api-contract";
 import { dueInstant } from "@retrospend/domain/recurring-post/template";
 import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "~prisma";
-import { EDITS, fieldsNow, rebase, timesAfter, unnamedBy } from "../src/edits";
+import {
+	EDITS,
+	fieldsNow,
+	leftAloneBy,
+	rebase,
+	timesAfter,
+} from "../src/edits";
 import type { RowChange } from "../src/types";
 import { newDeviceDb, wholeRow } from "./fake-db";
 
@@ -228,17 +234,23 @@ describe("an edit on newer rows", () => {
 		const { rateType: _r, customRate: _c, ...unpriced } = taxi;
 		const saw = { ...taxi, rateType: null };
 		const cab = { ...unpriced, title: "Cab" };
-		const row = (over: object) => ({ ...saw, homeRate: null, ...over });
+		const row = (over: object) => ({
+			...saw,
+			homeRate: null,
+			// The save also writes the time of the day it was sent, on the same day.
+			date: "2026-12-23T15:00:00.000Z",
+			...over,
+		});
 		/** The row once the other phone saved `input` over it, and when that says it changed. */
 		const saved = (input: object, over: object) => {
 			const change = {
 				table: "Expense",
 				id: "x",
 				before: row({}),
-				after: row(over),
+				after: row({ date: "2026-12-23T12:00:00.000Z", ...over }),
 			} as RowChange;
-			const unnamed = unnamedBy(["expenses", "update"], input);
-			const times = timesAfter(change, { row: EARLY }, EARLY, unnamed);
+			const leftAlone = leftAloneBy(["expenses", "update"], input, saw);
+			const times = timesAfter(change, { row: EARLY }, EARLY, leftAlone);
 			return { fields: { ...saw, ...over }, times };
 		};
 		const filled = saved(cab, { rateType: "mep", homeRate: "1500" });
