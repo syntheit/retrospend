@@ -29,7 +29,7 @@ import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
 import { recordLinks } from "./links";
-import { requireOwnRows } from "./own-rows";
+import { requireNamedByNoOther, requireOwnRows } from "./own-rows";
 import {
 	deletePendingFilesById,
 	listPendingFiles,
@@ -213,6 +213,7 @@ async function commitOn(
 	return withOwnerRole(tx, async () => {
 		// What turning off would refuse to write back is not deleted.
 		await requireOwnRows(tx, records, userId);
+		await requireNamedByNoOther(tx, owner);
 		const files = await listPendingFiles(tx, await filesOf(tx, userId));
 		await clearAuditIds(tx, owner, audit);
 		await recordLinks(tx, records, userId);

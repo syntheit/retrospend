@@ -10,7 +10,9 @@
  * lose what was filed while protected; the second alone would lose the links of
  * someone who is a viewer now, left the project or is off the split. A category
  * chosen while protected follows the same rule. A shared row that is gone, that is
- * someone else's to file, or that has a value again, is passed over.
+ * someone else's to file, or that has a value again, is passed over. A link on
+ * a shared row the person could not see when protection turned on was never
+ * kept, and does not come back.
  */
 import {
 	recordSpec,

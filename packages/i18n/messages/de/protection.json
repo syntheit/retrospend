@@ -160,7 +160,8 @@
 		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
 		"confirm": "Einschalten",
 		"running": "Deine Daten werden geschützt",
-		"done": "Der erweiterte Schutz ist eingeschaltet"
+		"done": "Der erweiterte Schutz ist eingeschaltet",
+		"named": "Ein Eintrag einer anderen Person nutzt eine deiner Kategorien, eines deiner Konten oder einen deiner Umschläge."
 	},
 	"turnOff": {
 		"title": "Erweiterten Schutz ausschalten",
