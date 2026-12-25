@@ -131,7 +131,7 @@ it("an expense dated back into a month the phone closed counts in it once the se
 	const mine = clientOf(w, phone);
 	const month = { month: 202611 };
 	const overspent = async (client: RetrospendClient) =>
-		(await client.budget.monthSummary(month)).summary.overspent;
+		(await client.budget.monthSummary(month))?.summary.overspent;
 	// Lunch 14,000 and Rent 250,000, less the 700 that were assigned.
 	expect(await overspent(mine)).toBe(26_330_000);
 	await mine.expenses.create({
