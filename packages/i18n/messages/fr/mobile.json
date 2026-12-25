@@ -763,6 +763,7 @@
 			"checking": "Vérification",
 			"beforeAfter": "{before}, puis {after}",
 			"leftOf": "Reste dans {name}",
+			"leftOfIn": "Reste dans {name} en {month}",
 			"envelopeFallback": "Enveloppe",
 			"notAvailable": "Indisponible (pas encore de taux)",
 			"targetOf": "Objectif de {name}",

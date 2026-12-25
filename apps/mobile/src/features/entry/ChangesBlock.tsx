@@ -1,4 +1,5 @@
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
+import { monthDate } from "@/features/budget/months";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import {
 	type ChangeGroup,
@@ -43,6 +44,7 @@ export function ChangesBlock({
 	const t = useTranslations("mobile.composer.changes");
 	const tp = useTranslations("mobile.budget.preview");
 	const { money, marked } = useChangeWords();
+	const format = useFormatter();
 	const label = useFigureLabel();
 	const lines: ChangeLines | null =
 		state.status === "ready" ? changeLines(state.diff) : null;
@@ -64,7 +66,18 @@ export function ChangesBlock({
 	const changes: ChangeRow[] = [
 		...(places?.accounts ?? []).map((a) => place(a.name, a)),
 		...(places?.envelopes ?? []).map((e) =>
-			place(tp("leftOf", { name: e.name }), e),
+			place(
+				e.month
+					? tp("leftOfIn", {
+							name: e.name,
+							month: format.dateTime(monthDate(e.month), {
+								month: "long",
+								timeZone: "UTC",
+							}),
+						})
+					: tp("leftOf", { name: e.name }),
+				e,
+			),
 		),
 		...(lines?.moved ?? [])
 			// Their sum, once each account is named.

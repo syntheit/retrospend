@@ -398,6 +398,27 @@ it("the Keep sheet names each account and envelope that moves, from what to what
 	);
 });
 
+it("the Keep sheet names the month of an envelope that moves in another one", async () => {
+	const next = {
+		...between,
+		detail: {
+			kind: "sync.keep",
+			result: {
+				accounts: [],
+				envelopes: between.detail.result.envelopes.map((e) => ({
+					...e,
+					month: 202611,
+				})),
+			},
+		},
+	};
+	const screen = await screenOf(only("k"), {
+		previewKeep: async () => ({ ok: true, diff: next }),
+	});
+	await screen.press("Keep, Taxi");
+	expect(screen.has("Fun left in November, ARS 90 to ARS 50")).toBe(true);
+});
+
 it("Keep asks once more, and shows what became of it instead of writing something else", async () => {
 	const keep = jest.fn(async () => ({ ok: true }) as const);
 	let diff: object = taxi;

@@ -763,6 +763,7 @@
 			"checking": "Verificando",
 			"beforeAfter": "{before} para {after}",
 			"leftOf": "Resta em {name}",
+			"leftOfIn": "Resta em {name} em {month}",
 			"envelopeFallback": "Envelope",
 			"notAvailable": "Indisponível (sem cotação ainda)",
 			"targetOf": "Meta de {name}",

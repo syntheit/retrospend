@@ -763,6 +763,7 @@
 			"checking": "Проверяем",
 			"beforeAfter": "{before}, затем {after}",
 			"leftOf": "Осталось в «{name}»",
+			"leftOfIn": "Осталось в «{name}», {month}",
 			"envelopeFallback": "Конверт",
 			"notAvailable": "Недоступно (пока нет курса)",
 			"targetOf": "Цель «{name}»",

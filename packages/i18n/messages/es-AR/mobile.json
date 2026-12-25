@@ -763,6 +763,7 @@
 			"checking": "Verificando",
 			"beforeAfter": "{before} a {after}",
 			"leftOf": "Queda en {name}",
+			"leftOfIn": "Queda en {name} en {month}",
 			"envelopeFallback": "Sobre",
 			"notAvailable": "No disponible (todavía sin cotización)",
 			"targetOf": "Objetivo de {name}",

@@ -193,6 +193,8 @@ export function sharesOf(diff: PreviewDto): ShareLine[] | null {
 export interface PlaceLine {
 	key: string;
 	name: string;
+	/** An envelope's month, when it is not the current one. */
+	month?: number;
 	before: Money;
 	after: Money;
 }

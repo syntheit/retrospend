@@ -32,7 +32,14 @@ export interface KeptChoiceDetail {
 			before: Money;
 			after: Money;
 		}[];
-		envelopes: { id: string; name: string; before: Money; after: Money }[];
+		/** `month` (YYYYMM): the month that moves, when it is not the current one. */
+		envelopes: {
+			id: string;
+			name: string;
+			month?: number;
+			before: Money;
+			after: Money;
+		}[];
 	};
 }
 
