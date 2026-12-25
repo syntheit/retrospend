@@ -315,17 +315,19 @@ export function RunSheet({
 					variant="outlined"
 				/>
 			);
+		// The text says to open the other phones first: trying again is the
+		// verb, going on without the records the quiet way.
 		if (!current.ok && current.without)
 			return (
 				<>
 					<Button
-						label={tc("retry")}
-						onPress={() => protectionRun.show(scope, "off")}
+						label={t("without.continue")}
+						onPress={() => protectionRun.show(scope, "without")}
 						variant="outlined"
 					/>
 					<Button
-						label={t("without.continue")}
-						onPress={() => protectionRun.show(scope, "without")}
+						label={tc("retry")}
+						onPress={() => protectionRun.show(scope, "off")}
 						variant="filled"
 					/>
 				</>
