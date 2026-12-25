@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Issue } from "@retrospend/device-server";
 import { useState } from "react";
+import { PartialNote } from "@/features/read/PartialNote";
 import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
 	type ProtectionLifecycle,
@@ -15,7 +16,6 @@ import {
 	REFUSALS,
 } from "./issueKinds";
 import { KeepAction } from "./KeepAction";
-import { PartialNote } from "./ProtectedIssues";
 import { SyncIssues } from "./SyncIssues";
 
 jest.mock("./parked", () => ({

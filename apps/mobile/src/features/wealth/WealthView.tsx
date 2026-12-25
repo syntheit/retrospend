@@ -8,7 +8,7 @@ import { useDeviceReads } from "@/data/useDeviceEngine";
 import { AccountTopBar } from "@/features/account/AccountTopBar";
 import { currenciesHref } from "@/features/account/places";
 import { useOptionalAddEntry } from "@/features/entry/AddEntryProvider";
-import { PartialNote } from "@/features/entry/ProtectedIssues";
+import { PartialNote } from "@/features/read/PartialNote";
 import { useCachedRead } from "@/features/read/useCachedRead";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useReloadOnEntryChange } from "@/features/read/useReloadOnEntryChange";
@@ -383,6 +383,7 @@ export function WealthView() {
 			<>
 				{title}
 				<Screen flush>
+					<PartialNote />
 					<WealthSkeleton />
 				</Screen>
 			</>
@@ -392,6 +393,7 @@ export function WealthView() {
 			<>
 				{title}
 				<Screen>
+					<PartialNote />
 					<EmptyState
 						actionLabel={tc("retry")}
 						detail={t("errorDetail")}
@@ -417,6 +419,7 @@ export function WealthView() {
 			<>
 				{title}
 				<Screen onRefresh={refresh} refreshing={refreshing}>
+					<PartialNote />
 					<EmptyState
 						actionLabel={t("account.addTitle")}
 						detail={t("emptyDetail")}

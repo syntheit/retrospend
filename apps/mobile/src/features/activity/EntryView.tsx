@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { PartialNote } from "@/features/read/PartialNote";
 import { useTheme } from "@/theme";
 import { DetailActions } from "@/ui/DetailActions";
 import { EmptyState } from "@/ui/EmptyState";
@@ -61,15 +62,24 @@ export function EntryDetail({
 			<SkeletonRows count={3} grouped={false} />
 		);
 	}
-	if (state.status === "missing") return <EmptyState title={t("gone")} />;
+	if (state.status === "missing")
+		return (
+			<>
+				<PartialNote />
+				<EmptyState title={t("gone")} />
+			</>
+		);
 	if (state.status === "error") {
 		return (
-			<EmptyState
-				actionLabel={tc("retry")}
-				detail={t("loadErrorDetail")}
-				onAction={() => void reload()}
-				title={t("loadError")}
-			/>
+			<>
+				<PartialNote />
+				<EmptyState
+					actionLabel={tc("retry")}
+					detail={t("loadErrorDetail")}
+					onAction={() => void reload()}
+					title={t("loadError")}
+				/>
+			</>
 		);
 	}
 	return (
@@ -158,6 +168,7 @@ export function EntryView({
 				</Text>
 			) : null}
 			<StaleNote since={staleSince ?? detail.staleSince} />
+			<PartialNote />
 			{actions.sheets}
 		</View>
 	);

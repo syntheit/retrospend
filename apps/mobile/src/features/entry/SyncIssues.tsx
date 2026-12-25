@@ -13,6 +13,7 @@ import {
 } from "@/data/outbox-chain";
 import type { MovementAsk } from "@/features/budget/rebaseMovement";
 import { envelopeById } from "@/features/budget/source";
+import { usePartial } from "@/features/read/PartialNote";
 import { categoryNameValid } from "@/features/settings/categories/source";
 import { Note } from "@/features/write/parts";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
@@ -26,11 +27,7 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { useChangeWords } from "./changeWords";
 import { announceEntryChange } from "./events";
-import {
-	ProtectedIssue,
-	usePartial,
-	useProtectionIssues,
-} from "./ProtectedIssues";
+import { ProtectedIssue, useProtectionIssues } from "./ProtectedIssues";
 import { type RebaseOffer, useParkedEntries } from "./parked";
 import { isBudgetKind, type ParkedEntry, rebases } from "./parked-entry";
 import { changeLines } from "./preview";

@@ -3,8 +3,8 @@ import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
-import { PartialNote } from "@/features/entry/ProtectedIssues";
 import { ENTITY_CACHE_LIMIT } from "@/features/read/loadCached";
+import { PartialNote } from "@/features/read/PartialNote";
 import { useCachedRead } from "@/features/read/useCachedRead";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useReloadOnEntryChange } from "@/features/read/useReloadOnEntryChange";
@@ -114,6 +114,7 @@ export function AccountView({ id }: { id: string }) {
 			<>
 				<Stack.Screen options={{ title: "" }} />
 				<Screen flush>
+					<PartialNote />
 					{state.status === "error" ? (
 						<EmptyState
 							actionLabel={tc("retry")}

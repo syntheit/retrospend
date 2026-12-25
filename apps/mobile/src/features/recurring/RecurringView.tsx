@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { useDeviceReads } from "@/data/useDeviceEngine";
 import { AccountTopBar } from "@/features/account/AccountTopBar";
+import { PartialNote } from "@/features/read/PartialNote";
 import { useCachedRead } from "@/features/read/useCachedRead";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useHeaderSearch } from "@/layout/headerSearch";
@@ -406,6 +407,7 @@ export function RecurringView({
 				{title}
 				<Screen flush onRefresh={() => void reload()}>
 					{header}
+					<PartialNote />
 					{!failed && !empty ? (
 						<SkeletonRows count={4} />
 					) : (
@@ -430,6 +432,7 @@ export function RecurringView({
 			<Screen flush onRefresh={() => void reload()}>
 				{/* The tabs lead, as in the other segment, so a switch moves nothing. */}
 				{header}
+				<PartialNote />
 				<View style={{ paddingHorizontal: space[4] }}>
 					<Text tone="fg2" variant="small">
 						{t("count", { count: data.items.length })}

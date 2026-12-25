@@ -2,7 +2,7 @@ import { File } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { usePartial } from "@/features/entry/ProtectedIssues";
+import { usePartial } from "@/features/read/PartialNote";
 import { useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { showAlert } from "@/ui/alert";

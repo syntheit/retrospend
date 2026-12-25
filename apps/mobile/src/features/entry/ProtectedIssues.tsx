@@ -5,7 +5,6 @@ import { useTranslations } from "use-intl";
 import { useDayText } from "@/features/currencies/parts";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { UpdateBalanceAction } from "@/features/wealth/UpdateBalanceAction";
-import { Note } from "@/features/write/parts";
 import { type TurnResult, useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { useTheme } from "@/theme";
@@ -42,44 +41,6 @@ export function useProtectionIssues(): Issue[] {
 		};
 	}, [lifecycle]);
 	return issues;
-}
-
-/** Whether records may be missing from what the screens show and export. */
-export function usePartial(): boolean {
-	const lifecycle = useLifecycle();
-	const [partial, setPartial] = useState(false);
-	useEffect(() => {
-		if (!lifecycle?.isPartial) return setPartial(false);
-		const ask = lifecycle.isPartial;
-		let gone = false;
-		const read = () => {
-			ask()
-				.then((is) => {
-					if (!gone) setPartial(is);
-				})
-				// The last answer stays: an unread store is not a whole one.
-				.catch(() => undefined);
-		};
-		read();
-		const stop = lifecycle.subscribe(read);
-		return () => {
-			gone = true;
-			stop();
-		};
-	}, [lifecycle]);
-	return partial;
-}
-
-/** That line, on a screen with no sync issues of its own. */
-export function PartialNote() {
-	const t = useTranslations("protection.issues");
-	const { space } = useTheme();
-	if (!usePartial()) return null;
-	return (
-		<View style={{ paddingHorizontal: space[4], paddingVertical: space[2] }}>
-			<Note tone="attention">{t("partial")}</Note>
-		</View>
-	);
 }
 
 /** What the person typed, when the change has a name of its own. */
