@@ -56,6 +56,7 @@ export type KeepRefusal =
 	| MoveRefusal
 	| "changed_since"
 	| "cannot_keep"
+	| "cannot_retry"
 	| "not_listed";
 /** Why a kept choice is not taken out again: a newer change (`changed_since`), or a token that is none. */
 export type UndoKeepRefusal = "undo_not_valid";

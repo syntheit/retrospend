@@ -657,6 +657,8 @@ it.each([
 	],
 	["a_code_of_tomorrow", GENERAL],
 	["toString", GENERAL],
+	["cannot_retry", "There is nothing to try again here."],
+	["not_listed", "Another phone already settled this."],
 	[undefined, GENERAL],
 ])("a Keep refused with %s says why", async (detail, words) => {
 	const refused = async () => ({ ok: false, reason: "failed", detail });
@@ -791,7 +793,7 @@ describe("an account whose balance has to be looked at", () => {
 		expect((await screenOf([wallet])).text()).not.toContain(FIRST);
 	});
 
-	const LISTED = "This is no longer on the list.";
+	const LISTED = "Another phone already settled this.";
 	it.each([
 		["It's right, Wallet", wallet, "check_balance"],
 		["Discard, A record", older, "older"],

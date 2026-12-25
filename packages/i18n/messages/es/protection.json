@@ -283,7 +283,8 @@
 			"not_found": "Algo que esto necesita ya no existe.",
 			"changed_since": "Esto cambió desde entonces, así que queda como está ahora.",
 			"cannot_keep": "Esto no se puede conservar.",
-			"not_listed": "Esto ya no está en la lista.",
+			"cannot_retry": "Aquí no hay nada que reintentar.",
+			"not_listed": "Otro teléfono ya lo resolvió.",
 			"undo_not_valid": "Esto ya no se puede deshacer.",
 			"discard": "Esto no se puede descartar en este momento."
 		}
