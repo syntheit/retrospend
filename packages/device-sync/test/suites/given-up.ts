@@ -839,6 +839,50 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await settled(w, fresh, a);
 	});
 
+	it("a balance is asked for only once the copy of its account has gone back: a word on it before that would hide that the copy is old", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		ok(await b.do("accounts.update", { id: w.id.cash, name: "Wallet" }));
+		await b.sync();
+		await w.backend.damage(cashIn(w));
+		a.faults.writes = offline;
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await a.store.discard(cashIn(w), "check_balance")).toBe(
+			"not_listed",
+		);
+		expect(await receipt(a)).toBeNull();
+		a.faults.writes = undefined;
+		await a.sync();
+		expect(await asked(a)).toEqual([w.id.cash]);
+		// The other phone still learns that its newer copy is the one that counts.
+		const fresh = await settled(w, b, a);
+		for (const phone of [a, b, fresh])
+			expect((await phone.rows())[cashIn(w)]?.row.name).toBe("Wallet");
+	});
+
+	it("an account that was given up and is on its way back is not lost by a word on its balance", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await w.backend.damage(cashIn(w));
+		const other = await w.fresh();
+		await other.discard(cashIn(w));
+		await other.sync();
+		a.faults.writes = offline;
+		await a.sync();
+		await a.store.discard(cashIn(w), "check_balance");
+		// The vault is looked over again before the copy has left.
+		await w.backend.damage(cashIn(w));
+		a.faults.writes = undefined;
+		for (let n = 0; n < 3; n++) await a.sync();
+		for (const phone of [a, await w.fresh()]) {
+			expect(await balanceOf(phone, w.id.cash)).toBe("900");
+			expect(await asked(phone)).toEqual([w.id.cash]);
+		}
+	});
+
 	it("a leg whose expense was deleted while nobody could read it goes too, and its account asks for the balance", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);

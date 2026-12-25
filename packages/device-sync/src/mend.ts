@@ -56,6 +56,14 @@ export function toCheck(held: Held | undefined): Row | null {
 	return check === true && row ? (row as Row) : null;
 }
 
+/**
+ * Whether the person can be asked about the balance now. Not while the copy of
+ * the account still has to go back: that says itself how old it is, and a word
+ * on the balance would send it as a plain change instead.
+ */
+export const isAsking = (held: Held | undefined): boolean =>
+	held?.fix !== "put_back" && toCheck(held) !== null;
+
 export function createMend(core: Core) {
 	const { held, log, checksum, idOf, idOfHead } = core;
 
