@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { contract } from "@retrospend/api-contract";
@@ -17,11 +17,13 @@ beforeAll(async () => {
 	code = await bundle();
 }, 60_000);
 
-// Beside the packages an entry may import, and where no test that reads the
-// source tree looks: one listed a file here that was gone when it opened it.
-const scratch = mkdtempSync(
-	path.join(import.meta.dirname, "../node_modules/tmp-"),
-);
+// In dist, which every test that reads the source tree skips: one of them
+// listed a file here that was gone when it opened it.
+const DIST = path.join(import.meta.dirname, "../dist");
+mkdirSync(DIST, { recursive: true });
+const scratch = mkdtempSync(path.join(DIST, "tmp-"));
+/** `~/server`, which tsconfig does not give a file in dist. */
+const SERVER = path.join(import.meta.dirname, "../../../src/server");
 afterAll(() => rmSync(scratch, { recursive: true }));
 /** The refusal of a bundle whose entry is `source`. */
 async function refusal(
@@ -87,7 +89,7 @@ describe("the build", () => {
 
 	it("fails on a server module a personal route starts to import, by the Node modules it brings", async () => {
 		expect(
-			await refusal(`export { sendEmail } from "~/server/mailer";`),
+			await refusal(`export { sendEmail } from "${SERVER}/mailer";`),
 		).toMatch(/node:net from .*nodemailer/);
 	});
 
@@ -121,7 +123,7 @@ describe("the build", () => {
 		const entry = path.join(scratch, "never.ts");
 		writeFileSync(
 			entry,
-			`import { AdminFailureError, smtpFailure } from "~/server/services/admin-failure";
+			`import { AdminFailureError, smtpFailure } from "${SERVER}/services/admin-failure";
 			export const asked = new Error("x") instanceof AdminFailureError;
 			export const call = () => smtpFailure(null);`,
 		);
