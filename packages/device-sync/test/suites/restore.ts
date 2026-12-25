@@ -1808,4 +1808,32 @@ export function restoreSuite(newWorld: NewWorld) {
 		});
 		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
 	});
+
+	it("a choice found while the vault holds something back takes along the leg that is missing there", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const { expense } = await make(
+			a,
+			"expenses.create",
+			spend(w, "Taxi", "100"),
+		);
+		await a.sync();
+		await w.restore(backup);
+		// Somebody deleted it over there, more than once, long before.
+		const record = recordId(p, w.keys, "Expense", expense.id);
+		for (const at of ["2026-12-01", "2026-12-02"]) {
+			const times = { row: `${at}T00:00:00.000Z` };
+			const gone = { table: "Expense", id: expense.id, deleted: true, times };
+			await w.put({ [record]: gone });
+		}
+		const red = recordId(p, w.keys, "Category", w.id.red);
+		a.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== red) };
+		};
+		for (let n = 0; n < 2; n++) await a.sync();
+		const taxi = await withTitle(a, "Taxi");
+		expect(tablesOf(taxi)).toEqual(["AccountLeg", "Expense"]);
+	});
 }
