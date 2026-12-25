@@ -51,7 +51,6 @@ export function sharedWorld() {
 		answersLeft: Number.POSITIVE_INFINITY,
 		/** How many times a stored answer was asked for. */
 		asked: 0,
-		isPartial: async () => false,
 		reported: [] as { action: Action; error: Refusal }[],
 		fate: "answered" as Fate,
 		offline: false,
