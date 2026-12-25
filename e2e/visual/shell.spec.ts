@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "../fixtures/trusted-types";
 import { loginAsAdmin } from "../helpers/auth";
 import { gotoReady } from "../helpers/navigation";
 import {
