@@ -192,6 +192,7 @@
 		"figures_differ": "Tus cifras no coincidieron.",
 		"no_recovery_key": "Primero guardá una clave de recuperación.",
 		"app_update": "Actualizá Retrospend para continuar.",
+		"time_zone": "La zona horaria de tu teléfono no se puede usar acá: elegí una ciudad en sus ajustes.",
 		"failed": "No se pudo terminar.",
 		"password": "Escribí tu contraseña actual para continuar.",
 		"shared_budget": "Un presupuesto que compartís con alguien todavía no se puede proteger.",

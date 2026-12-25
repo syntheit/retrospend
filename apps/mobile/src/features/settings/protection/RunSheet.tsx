@@ -32,6 +32,7 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	figures_differ: "retry",
 	no_recovery_key: "key",
 	app_update: "close",
+	time_zone: "retry",
 	password: "retry",
 	// Trying again helps only once the budget is no longer shared.
 	shared_budget: "close",

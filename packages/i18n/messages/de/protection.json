@@ -192,6 +192,7 @@
 		"figures_differ": "Deine Zahlen stimmten nicht überein.",
 		"no_recovery_key": "Speichere zuerst einen Wiederherstellungsschlüssel.",
 		"app_update": "Aktualisiere Retrospend, um fortzufahren.",
+		"time_zone": "Die Zeitzone deines Telefons geht hier nicht, wähle in seinen Einstellungen eine Stadt.",
 		"failed": "Konnte nicht abgeschlossen werden.",
 		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
 		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden.",

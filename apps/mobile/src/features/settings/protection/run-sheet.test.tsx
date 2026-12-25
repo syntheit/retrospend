@@ -305,6 +305,11 @@ it.each([
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
 	["app_update", "Update Retrospend to continue.", "Close"],
 	[
+		"time_zone",
+		"Your phone's time zone can't be used here, so pick a city in its settings.",
+		"Try again",
+	],
+	[
 		"shared_budget",
 		"A budget you share with someone can't be protected yet.",
 		"Close",

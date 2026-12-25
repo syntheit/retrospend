@@ -24,6 +24,8 @@ export type TurnResult =
 				| "changed"
 				| "figures_differ"
 				| "no_recovery_key"
+				/** The account has no time zone yet, and the server does not take this phone's. */
+				| "time_zone"
 				| "app_update"
 				/** The password is wrong, was changed elsewhere, or nobody typed it for this run. */
 				| "password"

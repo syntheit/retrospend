@@ -440,12 +440,16 @@ async function haveZone(parts: OnParts): Promise<void> {
 	const { api, timed, host } = parts;
 	await host.rows.shared();
 	if (host.savedZone()) return;
-	await timed.short((o) =>
-		api.settings.update(
-			{ timeZone: namedZone(parts.phoneZone()) },
-			{ ...o, context: { idempotencyKey: parts.newKey() } },
-		),
-	);
+	await timed
+		.short((o) =>
+			api.settings.update(
+				{ timeZone: namedZone(parts.phoneZone()) },
+				{ ...o, context: { idempotencyKey: parts.newKey() } },
+			),
+		)
+		.catch((error: { status?: number } | null) => {
+			throw error?.status === 400 ? new Stop("time_zone") : error;
+		});
 	await host.rows.shared();
 	if (!host.savedZone()) throw new Stop("failed", "time_zone");
 }

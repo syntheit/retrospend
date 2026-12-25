@@ -310,6 +310,23 @@ describe("turning on", () => {
 		expect(await zoneOf(w.userId)).toBe("Asia/Riyadh");
 	}, 240_000);
 
+	it("says that it is the phone's time zone when no place has its offset, and saves nothing", async () => {
+		const w = await world({ bare: true });
+		expect(await w.on({ phoneZone: () => "GMT+08:45" })).toEqual({
+			ok: false,
+			reason: "time_zone",
+		});
+		expect(await zoneOf(w.userId)).toBeNull();
+		expect(await stateOf(w.userId)).toBe("OFF");
+		expect(w.marker()).toBeNull();
+		// A server that cannot answer is not the time zone's fault.
+		w.net.before = (request) => {
+			if (request.url.endsWith("/settings"))
+				throw new TypeError("Network request failed");
+		};
+		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
+	}, 240_000);
+
 	it.each<[string, (userId: string) => Promise<unknown>]>([
 		[
 			"no budget and a row of every other kind",

@@ -1,6 +1,8 @@
 /**
  * Zones with one offset all year, by it in minutes. The server saves only
  * zones from its runtime's list, which has names of places and no offsets.
+ * Tehran had summer time until 2022 and Tongatapu in 2016; no better place has
+ * their offset, and only days from back then could shift.
  */
 export const FIXED_ZONES: Readonly<Record<number, string>> = {
 	[-660]: "Pacific/Pago_Pago",
@@ -12,7 +14,7 @@ export const FIXED_ZONES: Readonly<Record<number, string>> = {
 	[-360]: "America/Costa_Rica",
 	[-300]: "America/Bogota",
 	[-240]: "America/Puerto_Rico",
-	[-180]: "America/Sao_Paulo",
+	[-180]: "America/Cayenne",
 	[-120]: "America/Noronha",
 	[-60]: "Atlantic/Cape_Verde",
 	0: "UTC",
@@ -38,14 +40,15 @@ export const FIXED_ZONES: Readonly<Record<number, string>> = {
 	840: "Pacific/Kiritimati",
 };
 
-/** What a phone set to an offset calls its zone: "GMT+03:00", "UTC-3", "+05:30". */
-const OFFSET = /^(?:GMT|UTC)?([+-])(\d{1,2})(?::?(\d{2}))?$/;
+/** What a phone set to an offset calls its zone: "GMT+03:00", "UTC-3", "+05:30", or "Etc/GMT-3", which means three hours ahead. */
+const OFFSET = /^(Etc\/)?(?:GMT|UTC)?([+-])(\d{1,2})(?::?(\d{2}))?$/;
 
 /** The zone to save for a phone that is in `zone`: a named one with its offset when it has none. */
 export function namedZone(zone: string): string {
-	if (zone === "GMT") return "UTC";
-	const [, sign, hours, minutes = 0] = OFFSET.exec(zone) ?? [];
+	if (/^(Etc\/)?(GMT|UTC)$/.test(zone)) return "UTC";
+	const [, reversed, sign, hours, minutes = 0] = OFFSET.exec(zone) ?? [];
 	if (hours === undefined) return zone;
 	const offset = Number(hours) * 60 + Number(minutes);
-	return FIXED_ZONES[sign === "-" ? -offset : offset] ?? zone;
+	const isBehind = (sign === "-") !== (reversed !== undefined);
+	return FIXED_ZONES[isBehind ? -offset : offset] ?? zone;
 }

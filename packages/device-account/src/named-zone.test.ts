@@ -26,11 +26,16 @@ it("each has its offset in every season, and a name the server's list has", () =
 
 it.each([
 	["GMT+03:00", "Asia/Riyadh"],
-	["GMT-0300", "America/Sao_Paulo"],
-	["UTC-3", "America/Sao_Paulo"],
+	["GMT-0300", "America/Cayenne"],
+	["UTC-3", "America/Cayenne"],
 	["+05:30", "Asia/Kolkata"],
 	["GMT", "UTC"],
 	["GMT+00:00", "UTC"],
+	["Etc/UTC", "UTC"],
+	["Etc/GMT", "UTC"],
+	// These count from the other side: hours to reach UTC.
+	["Etc/GMT-3", "Asia/Riyadh"],
+	["Etc/GMT+3", "America/Cayenne"],
 	// A place is what it says, and an offset no place has is left for the server to refuse.
 	["America/Argentina/Buenos_Aires", "America/Argentina/Buenos_Aires"],
 	["GMT+01:07", "GMT+01:07"],
