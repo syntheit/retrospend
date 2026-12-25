@@ -1,7 +1,8 @@
-// The enable sheet's two callbacks (makeKeys and save), built once for the web
-// and the phone over the same ports. A platform supplies how to ask its server,
-// where its records live and how to sign in again; this makes the keys,
-// keeps each draft's secrets out of the sheet, sends them, reads them back and
+// The enable sheet's two callbacks (makeKeys and save), over ports. Only the
+// phone app uses them: a web page comes from the server, which must not see the
+// keys being made (threat-model.md section 9). The adapter supplies how to ask
+// its server, where its records live and how to sign in again; this makes the
+// keys, keeps each draft's secrets out of the sheet, sends them, reads them back and
 // words every failure as an EnableFailure. Nothing here touches the network or
 // storage.
 //

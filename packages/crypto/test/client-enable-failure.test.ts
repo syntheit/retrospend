@@ -1,5 +1,4 @@
-// The failure codes the enable sheet's callbacks reject with, shared by the
-// web and the phone: what a thrown value reads as, and which codes end the flow.
+// The failure codes the enable sheet's callbacks reject with: what a thrown value reads as, and which codes end the flow.
 import { describe, expect, it } from "vitest";
 import {
 	EnableFailure,

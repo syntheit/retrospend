@@ -1,7 +1,7 @@
 // Turning on Advanced protection, the phone's side: the sheet's two callbacks
 // (makeKeys, save) over this phone's ports. The flow (make the keys, check
 // them before sending, send, read them back with the digest, word every
-// failure) is @retrospend/crypto/client's, shared with the web; this file
+// failure) is @retrospend/crypto/client's; this file
 // only calls the typed API client, signs in again when the session is too
 // old, and keeps the keystore record. It throws EnableFailure and nothing else.
 import type { RetrospendClient } from "@retrospend/api-client";
