@@ -44,6 +44,7 @@ jest.mock("@expo/ui/swift-ui/modifiers", () => ({
 	presentationDetents: () => ({ id: "detents" }),
 	presentationDragIndicator: () => ({ id: "indicator" }),
 	interactiveDismissDisabled: () => ({ id: "interactiveDismissDisabled" }),
+	ignoreSafeArea: () => ({ id: "ignoreSafeArea" }),
 }));
 jest.mock("@expo/ui/swift-ui", () => ({
 	Host: ({ children }: { children: unknown }) => children,
