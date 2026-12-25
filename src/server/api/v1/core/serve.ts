@@ -115,6 +115,7 @@ function vaultProblem(error: VaultError) {
 		});
 	if (error.code === "keys_missing")
 		return problem("protection_keys_missing", error.message);
+	if (error.code === "full") return problem("vault_full", error.message);
 	return problem("bad_request", error.message);
 }
 
@@ -127,6 +128,7 @@ const SWITCH_PROBLEM = {
 	rows_invalid: "bad_request",
 	receipt_mismatch: "bad_request",
 	receipts_full: "conflict",
+	rows_full: "conflict",
 } as const satisfies Record<ProtectionSwitchRefusal, ProblemCode>;
 
 const RECURRING_PROBLEM = {

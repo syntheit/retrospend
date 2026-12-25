@@ -4,12 +4,15 @@ export type VaultErrorCode =
 	/** The batch is malformed. The message never carries the offending bytes. */
 	| "invalid_input"
 	/** The account has no protection key set, so nothing sealed could be opened. */
-	| "keys_missing";
+	| "keys_missing"
+	/** The batch would take the account past what it may hold in all (room.ts). */
+	| "full";
 
 const MESSAGES: Record<VaultErrorCode, string> = {
 	conflict: "The vault records changed since they were read",
 	invalid_input: "Invalid vault write",
 	keys_missing: "The account has no protection keys",
+	full: "The vault holds as much as an account may store",
 };
 
 /**

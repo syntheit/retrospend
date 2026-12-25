@@ -14,6 +14,7 @@ const MESSAGES: Record<ProtectionSwitchRefusal, string> = {
 	rows_invalid: "The rows do not fit together",
 	receipt_mismatch: "The receipt names another vault head",
 	receipts_full: "Protection was turned off as many times as it can be",
+	rows_full: "More rows were sent back than an account may hold",
 	stale: "Something changed since your device last looked. Read again.",
 };
 

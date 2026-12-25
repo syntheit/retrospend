@@ -7,6 +7,8 @@
 import { createHash } from "node:crypto";
 import {
 	AVATAR_MAX_BYTES,
+	STAGED_MAX_BYTES,
+	STAGED_MAX_ROWS,
 	type StageProtectionRows,
 } from "@retrospend/api-contract";
 import { isRecordModel } from "@retrospend/api-contract/protection-inventory";
@@ -18,6 +20,7 @@ import {
 	WireValueError,
 } from "@retrospend/api-contract/protection-rows";
 import { db, type db as globalDb } from "~/server/db";
+import { lockName } from "~/server/db.sql";
 import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import type { Prisma } from "~prisma";
 import { lockUser } from "./commit";
@@ -25,6 +28,47 @@ import { ProtectionSwitchError } from "./errors";
 
 export const STAGED_TTL_MS = 24 * 60 * 60 * 1000;
 const READ_BATCH = 1000;
+
+/**
+ * Fewest bytes of a row for each JSON value in it. The commit holds every row in
+ * memory as objects: 20 MB of `{},{},` take it over 3 GB. A real row has 17 or
+ * more (a closed month, the densest there is).
+ */
+const BYTES_PER_VALUE = 8;
+
+function valuesIn(value: unknown): number {
+	if (typeof value !== "object" || value === null) return 1;
+	let count = 1;
+	for (const inner of Object.values(value)) count += valuesIn(inner);
+	return count;
+}
+
+/** What waits for the commit, as its JSON. */
+function textOf(record: WireRecord): string {
+	const text = JSON.stringify(record);
+	if (valuesIn(record.row) * BYTES_PER_VALUE > text.length)
+		throw new ProtectionSwitchError("rows_invalid");
+	return text;
+}
+
+/**
+ * Refuses (`rows_full`) when more waits for the account than any vault holds,
+ * expired rows that the sweep has not taken yet included. Asked after the rows
+ * are written, in their transaction: the lock is held to its end, so of parts
+ * sent at once the later one counts the earlier one too.
+ */
+export async function requireStagedRoom(
+	tx: Prisma.TransactionClient,
+	userId: string,
+): Promise<void> {
+	await lockName(tx, `staged-room:${userId}`);
+	const [held] = await tx.$queryRaw<{ rows: number; bytes: number }[]>`
+		SELECT count(*)::int AS "rows",
+		       coalesce(sum(octet_length("rowText")), 0)::float8 AS "bytes"
+		FROM "protection_restore_row" WHERE "userId" = ${userId}`;
+	if (!held || held.rows > STAGED_MAX_ROWS || held.bytes > STAGED_MAX_BYTES)
+		throw new ProtectionSwitchError("rows_full");
+}
 
 /** A row as its table can hold it, every column present, or `rows_invalid`. */
 function checked(given: StageProtectionRows["rows"][number]): WireRecord {
@@ -68,6 +112,9 @@ export async function stageRows(
 	);
 	if (records.size !== rows.length)
 		throw new ProtectionSwitchError("rows_invalid");
+	const texts = [...records].map(
+		([key, record]) => [key, textOf(record)] as const,
+	);
 	const expiresAt = new Date(now.getTime() + STAGED_TTL_MS);
 	return userTransaction(userDb, userId, async (tx) => {
 		// Held to the end: a commit or another switch waits, and no row lands
@@ -77,13 +124,14 @@ export async function stageRows(
 			where: { userId, recordKey: { in: [...records.keys()] } },
 		});
 		await tx.protectionRestoreRow.createMany({
-			data: [...records].map(([key, record]) => ({
+			data: texts.map(([recordKey, rowText]) => ({
 				userId,
-				recordKey: key,
-				rowText: JSON.stringify(record),
+				recordKey,
+				rowText,
 				expiresAt,
 			})),
 		});
+		await requireStagedRoom(tx, userId);
 		const staged = await tx.protectionRestoreRow.count({
 			where: { userId, expiresAt: { gt: now } },
 		});
@@ -105,18 +153,20 @@ export async function readStaged(
 ): Promise<{ records: WireRecord[]; mark: StagedMark }> {
 	const records: WireRecord[] = [];
 	const ids: string[] = [];
+	let after: string | undefined;
 	for (;;) {
-		const after = ids.at(-1);
 		const batch = await tx.protectionRestoreRow.findMany({
 			where: {
 				userId,
 				expiresAt: { gt: now },
-				...(after && { id: { gt: after } }),
+				...(after !== undefined && { recordKey: { gt: after } }),
 			},
-			orderBy: { id: "asc" },
+			// The order of the unique index: by id, every page sorts all the rows.
+			orderBy: { recordKey: "asc" },
 			take: READ_BATCH,
-			select: { id: true, userId: true, rowText: true },
+			select: { id: true, userId: true, recordKey: true, rowText: true },
 		});
+		after = batch.at(-1)?.recordKey;
 		for (const { id, rowText } of batch) {
 			ids.push(id);
 			records.push(JSON.parse(rowText) as { table: never; row: WireRow });

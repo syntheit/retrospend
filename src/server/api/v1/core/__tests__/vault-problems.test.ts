@@ -27,6 +27,13 @@ describe("a vault error as problem+json", () => {
 		);
 	});
 
+	it("answers a full vault with a code of its own, which no client takes for a stale version", () => {
+		expect(encoded(new VaultError("full"))).toMatchObject({
+			status: 409,
+			code: "vault_full",
+		});
+	});
+
 	it("answers a malformed batch with 400 bad_request", () => {
 		expect(encoded(new VaultError("invalid_input"))).toMatchObject({
 			status: 400,
