@@ -1,4 +1,5 @@
 import type { MoneyMutation } from "~/server/services/preview/types";
+import { SHARE_ORDER } from "~/server/services/shared-expenses/types";
 
 type Kind = "user" | "guest" | "shadow";
 
@@ -12,14 +13,21 @@ export interface ShareChange {
 	readonly after: { amount: string; currency: string } | null;
 }
 
+/** What the dry run adds to a write's value. */
+interface Shares {
+	shares: readonly ShareChange[];
+	/** When the expense was last changed before this write; null when there was none. */
+	changedAt: Date | null;
+}
+
 /**
  * A split-expense write that also reports what each person owes before and
- * after it, read in its own transaction. A preview rolls it back, so the
+ * after it, and since when it stood, read in its own transaction. A preview rolls it back, so the
  * shares are the dry run's: what Save would leave.
  */
 export function withShares<I extends { id: string }, V>(
 	mutation: MoneyMutation<I, V>,
-): MoneyMutation<I, V & { shares: readonly ShareChange[] }> {
+): MoneyMutation<I, V & Shares> {
 	return {
 		...mutation,
 		run: async (tx, input, actor) => {
@@ -28,7 +36,9 @@ export function withShares<I extends { id: string }, V>(
 					where: { id: input.id },
 					select: {
 						currency: true,
+						updatedAt: true,
 						splitParticipants: {
+							orderBy: SHARE_ORDER,
 							select: {
 								participantType: true,
 								participantId: true,
@@ -37,7 +47,7 @@ export function withShares<I extends { id: string }, V>(
 						},
 					},
 				});
-				return new Map(
+				const shares = new Map(
 					(row?.splitParticipants ?? []).map((p) => [
 						`${p.participantType}:${p.participantId}`,
 						{
@@ -50,10 +60,11 @@ export function withShares<I extends { id: string }, V>(
 						},
 					]),
 				);
+				return { shares, changedAt: row?.updatedAt ?? null };
 			};
-			const before = await read();
+			const { shares: before, changedAt } = await read();
 			const done = await mutation.run(tx, input, actor);
-			const after = await read();
+			const { shares: after } = await read();
 			const keys = [...new Set([...before.keys(), ...after.keys()])];
 			const shares = keys.map((key): ShareChange => {
 				const was = before.get(key);
@@ -66,7 +77,7 @@ export function withShares<I extends { id: string }, V>(
 					after: now?.share ?? null,
 				};
 			});
-			return { value: { ...done.value, shares }, undo: done.undo };
+			return { value: { ...done.value, shares, changedAt }, undo: done.undo };
 		},
 	};
 }

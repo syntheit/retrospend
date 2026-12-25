@@ -13,7 +13,16 @@ interface TestNode {
 }
 
 const mockDelete = jest.fn();
-const mockSignOut = jest.fn();
+const mockSignedOut = jest.fn(async () => "done");
+const mockAlert = jest.fn();
+jest.mock("@/ui/alert", () => ({
+	showAlert: (...args: unknown[]) => mockAlert(...args),
+}));
+/** As the session does it: signs out once the server took the deletion. */
+const mockDeleteAccount = jest.fn(async (remove: () => Promise<void>) => {
+	await remove();
+	return mockSignedOut();
+});
 const mockResolve = jest.fn();
 const mockForget = jest.fn();
 const mockApi = {
@@ -30,9 +39,12 @@ const mockApi = {
 	},
 };
 const mockState = {
-	current: { status: "signedIn", me: { email: "ana@example.com" } } as {
+	current: {
+		status: "signedIn",
+		me: { id: "u1", email: "ana@example.com" },
+	} as {
 		status: string;
-		me: { email: string } | null;
+		me: { id: string; email: string } | null;
 	},
 };
 jest.mock("@/auth/session", () => ({
@@ -40,13 +52,14 @@ jest.mock("@/auth/session", () => ({
 		api: mockApi,
 		baseUrl: "https://retrospend.app",
 		state: mockState.current,
-		signOut: mockSignOut,
+		deleteAccount: mockDeleteAccount,
 	}),
 }));
-jest.mock("@/auth/sign-in-secret", () => ({
-	keysLookup: () => "lookup",
-	resolveSignInSecret: (...args: unknown[]) => mockResolve(...args),
-	forgetKeyed: (...args: unknown[]) => mockForget(...args),
+jest.mock("@/auth/session-secret", () => ({
+	resolveSessionSecret: (...args: unknown[]) => mockResolve(...args),
+}));
+jest.mock("@/auth/device-records", () => ({
+	forgetAccount: (...args: unknown[]) => mockForget(...args),
 }));
 jest.mock("@/data/ids", () => ({ newClientId: () => "key-1" }));
 jest.mock("@/theme", () => ({
@@ -154,9 +167,13 @@ async function render() {
 }
 
 beforeEach(() => {
-	for (const m of [mockDelete, mockSignOut, mockResolve, mockForget])
+	for (const m of [mockDelete, mockResolve, mockForget, mockAlert])
 		m.mockReset();
-	mockState.current = { status: "signedIn", me: { email: "ana@example.com" } };
+	mockSignedOut.mockReset().mockResolvedValue("done");
+	mockState.current = {
+		status: "signedIn",
+		me: { id: "u1", email: "ana@example.com" },
+	};
 	mockDelete.mockResolvedValue({ ok: true });
 	mockForget.mockResolvedValue(undefined);
 });
@@ -167,20 +184,34 @@ describe("DeleteAccountSheet", () => {
 		const s = await render();
 		await s.remove();
 		expect(mockResolve).toHaveBeenCalledWith({
+			api: mockApi,
 			baseUrl: "https://retrospend.app",
-			email: "ana@example.com",
+			userId: "u1",
 			password: "typed pw",
-			lookup: "lookup",
 		});
 		expect(mockDelete).toHaveBeenCalledWith(
 			{ password: "SECRET" },
 			{ context: { idempotencyKey: "key-1" } },
 		);
-		expect(mockForget).toHaveBeenCalledWith(
-			"https://retrospend.app",
-			"ana@example.com",
+		expect(mockForget).toHaveBeenCalledWith({
+			baseUrl: "https://retrospend.app",
+			userId: "u1",
+			email: "ana@example.com",
+		});
+		expect(mockSignedOut).toHaveBeenCalled();
+	});
+
+	it("says so when something of the account is still on the phone", async () => {
+		mockResolve.mockResolvedValue({ ok: true, secret: "SECRET" });
+		const s = await render();
+		await s.remove();
+		expect(mockAlert).not.toHaveBeenCalled();
+		mockSignedOut.mockResolvedValue("left");
+		await s.remove();
+		expect(mockAlert).toHaveBeenCalledWith(
+			"Delete account",
+			"Some of your data is still on this phone.",
 		);
-		expect(mockSignOut).toHaveBeenCalled();
 	});
 
 	it("deletes nothing and says why when the helper refuses", async () => {
@@ -189,8 +220,20 @@ describe("DeleteAccountSheet", () => {
 		await s.remove();
 		expect(mockDelete).not.toHaveBeenCalled();
 		expect(s.texts()).toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
+	});
+});
+
+describe("DeleteAccountSheet for an account that has not moved", () => {
+	it("shows the notice and deletes nothing; closing drops it", async () => {
+		mockResolve.mockResolvedValue({ ok: false, reason: "notMoved" });
+		const s = await render();
+		await s.remove();
+		expect(mockDelete).not.toHaveBeenCalled();
+		expect(s.texts()).toContain("Not ready for the app");
+		await s.setVisible(false);
+		expect(s.texts()).not.toContain("Not ready for the app");
 	});
 });
 
@@ -201,12 +244,12 @@ describe("DeleteAccountSheet closing", () => {
 		await s.remove();
 		expect(s.typed()).toBe("typed pw");
 		expect(s.texts()).toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
 		await s.setVisible(false);
 		expect(s.typed()).toBe("");
 		expect(s.texts()).not.toContain(
-			"The server's answer about this account's protection looks wrong. Nothing was deleted.",
+			"The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		);
 	});
 });
@@ -226,13 +269,13 @@ describe("DeleteAccountSheet when the server refuses the call", () => {
 				refused(429, "rate_limited"),
 				"Too many tries. Wait a minute and try again.",
 			],
-			[refused(undefined), "Couldn't reach the server. Check your connection."],
+			// Nobody knows whether the server did it: no answer, one that says nothing, or one an earlier try would also get.
+			...[undefined, 500, 401, 404, 409].map((status): [unknown, string] => [
+				refused(status),
+				"We couldn't confirm whether your account was deleted.",
+			]),
 			[
 				refused(400, "bad_request"),
-				"Couldn't delete the account. Check your password and try again.",
-			],
-			[
-				refused(500, "internal"),
 				"Couldn't delete the account. Check your password and try again.",
 			],
 		];
@@ -243,7 +286,7 @@ describe("DeleteAccountSheet when the server refuses the call", () => {
 			await s.remove();
 			expect(s.texts()).toContain(words);
 			expect(s.texts().join("\n")).not.toContain("raw server text");
-			expect(mockSignOut).not.toHaveBeenCalled();
+			expect(mockSignedOut).not.toHaveBeenCalled();
 		}
 	});
 });

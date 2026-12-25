@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Prisma, PrismaClient } from "~prisma";
+import { setRlsUser } from "./db.sql";
 
 const transactionScope = new AsyncLocalStorage<true>();
 
@@ -59,6 +60,65 @@ export interface UserTransactionOptions {
 
 type TransactionClient = Pick<PrismaClient, "$transaction">;
 
+/** Prisma's own limit for an interactive transaction that names none. */
+const DEFAULT_TIMEOUT_MS = 5_000;
+
+/**
+ * How long a person's write may take, waits for other people's locks included.
+ * More than Prisma's default: a write on a shared cost waits while someone on
+ * it turns Advanced protection on.
+ */
+export const WRITE_TIMEOUT_MS = 15_000;
+export const WRITE_TRANSACTION: UserTransactionOptions = {
+	timeout: WRITE_TIMEOUT_MS,
+};
+
+/** What a person reads, in every transport, when a transaction ran out of time. */
+export const BUSY_MESSAGE = "The server is busy. Try again.";
+
+/**
+ * A transaction that ran out of time, or got no connection to begin on. It
+ * was rolled back, so nothing was stored and the same request can be sent
+ * again; both transports answer it as `busy` (503), never as an internal error.
+ */
+export class TransactionTimeoutError extends Error {
+	constructor(options?: { cause?: unknown }) {
+		super(BUSY_MESSAGE, options);
+		this.name = "TransactionTimeoutError";
+	}
+}
+
+/** The clock of a transaction starts a moment before its work does. */
+const CLOCK_SLACK_MS = 50;
+
+/**
+ * Opens an interactive transaction and gives its running out of time one name.
+ * Prisma answers a query of an expired transaction with nothing or with an
+ * error of its own, and the work makes of that whatever it does with a missing
+ * row, so past the limit the error says nothing and the clock decides.
+ */
+export async function namingTimeout<Args extends unknown[], T>(
+	work: (...args: Args) => Promise<T>,
+	options: UserTransactionOptions | undefined,
+	open: (work: (...args: Args) => Promise<T>) => Promise<T>,
+): Promise<T> {
+	const limit = options?.timeout ?? DEFAULT_TIMEOUT_MS;
+	let began: number | undefined;
+	try {
+		return await open((...args) => {
+			began = performance.now();
+			return work(...args);
+		});
+	} catch (error) {
+		const ranOut =
+			began === undefined
+				? (error as { code?: unknown } | null)?.code === "P2028"
+				: performance.now() - began >= limit - CLOCK_SLACK_MS;
+		if (ranOut) throw new TransactionTimeoutError({ cause: error });
+		throw error;
+	}
+}
+
 /** A user's crypto client (db-core.ts) and the load of that user's keys. */
 type CryptoClient = { client: TransactionClient; ready(): Promise<void> };
 
@@ -103,14 +163,14 @@ function runAs<T>(
 	work: (tx: Prisma.TransactionClient) => Promise<T>,
 	options: UserTransactionOptions | undefined,
 ): Promise<T> {
-	return client.$transaction(
-		(tx) =>
+	return namingTimeout(
+		(tx: Prisma.TransactionClient) =>
 			insideTransaction(async () => {
-				await tx.$executeRaw`SELECT set_config('app.current_user_id', ${userId}, true),
-				                            set_config('role', 'retrospend_app', true)`;
+				await setRlsUser(tx, userId);
 				return work(tx);
 			}),
 		options,
+		(timed) => client.$transaction(timed, options),
 	);
 }
 
@@ -174,6 +234,35 @@ export async function userTransaction<T>(
 	const crypto = cryptoClientFor(userId);
 	await crypto.ready();
 	return runAs(crypto.client, userId, joinable, options);
+}
+
+/**
+ * Runs `work` on the owner's own role inside an open user transaction, then
+ * drops back to retrospend_app: row-level security does not hold in it, while
+ * the transaction and the user's keys stay the same. For a change that is
+ * atomic across both, which only turning Advanced protection on and off is
+ * (services/protection); src/test/dbTxRegistration.test.ts lists the callers.
+ * A `tx` that userTransaction did not open throws, and the role drops again
+ * when `work` throws and the caller goes on.
+ */
+export async function withOwnerRole<T>(
+	tx: Prisma.TransactionClient,
+	work: () => Promise<T>,
+): Promise<T> {
+	if (!openTransactions.has(tx))
+		throw new Error("withOwnerRole runs inside a userTransaction only");
+	const dropBack = () =>
+		tx.$executeRaw`SELECT set_config('role', 'retrospend_app', true)`;
+	await tx.$executeRaw`SELECT set_config('role', 'none', true)`;
+	try {
+		const result = await work();
+		await dropBack();
+		return result;
+	} catch (error) {
+		// A failed statement aborted the transaction: nothing runs in it anymore.
+		await dropBack().catch(() => undefined);
+		throw error;
+	}
 }
 
 /**

@@ -55,9 +55,12 @@ export function ForgotPasswordScreen({
 	const router = useRouter();
 	const toast = useToast();
 	const { connection } = useServerConnection();
-	const { state, signOut } = useSession();
+	const { state, endSession } = useSession();
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
-	const api = useMemo(() => (baseUrl ? publicAuthApi(baseUrl) : null), [baseUrl]);
+	const api = useMemo(
+		() => (baseUrl ? publicAuthApi(baseUrl) : null),
+		[baseUrl],
+	);
 
 	const [step, setStep] = useState<Step>("email");
 	const [email, setEmail] = useState(initialEmail);
@@ -148,7 +151,7 @@ export function ForgotPasswordScreen({
 		toast.show({ message: p("recover.signInNew") });
 		// Opened from the unlock screen: the new password ended this phone's
 		// session on the server, so the phone's own goes and sign-in shows.
-		if (state.status === "signedIn") return void signOut();
+		if (state.status === "signedIn") return void endSession();
 		if (router.canGoBack()) router.back();
 		else router.replace("/sign-in");
 	}
@@ -193,7 +196,9 @@ export function ForgotPasswordScreen({
 					<Text tone="fg2">{t("codeBody")}</Text>
 					<TextField
 						autoCapitalize="characters"
-						autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
+						autoComplete={
+							Platform.OS === "android" ? "sms-otp" : "one-time-code"
+						}
 						disabled={busy}
 						invalid={failure !== null}
 						label={t("code")}

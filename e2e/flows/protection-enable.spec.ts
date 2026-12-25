@@ -76,8 +76,8 @@ test("a plain account turns Advanced protection on, and signs in with the new pa
 	await expect(page.getByText("Keys saved")).toBeVisible();
 	await expect(row.getByText("Keys ready")).toBeVisible();
 
-	// Enable, then the read-back with the new sign-in secret. The old password
-	// goes once, as the proof; the new password and the recovery key never go.
+	// Enable, then the read-back with the new sign-in secret. The proof is the
+	// secret of the old password; no password and no recovery key ever goes.
 	const calls = sent.filter(
 		(c) => c.url.endsWith("/enable") || c.url.endsWith("/keys/open"),
 	);
@@ -88,9 +88,10 @@ test("a plain account turns Advanced protection on, and signs in with the new pa
 	const [enable, open] = calls.map(
 		(c) => JSON.parse(c.body) as Record<string, unknown>,
 	);
-	expect(enable?.currentPassword).toBe(USER.password);
+	expect(enable?.currentPassword).toMatch(/^[\w-]{43}$/);
 	expect(open).toEqual({ authKey: enable?.authKey });
 	for (const c of sent) {
+		expect(c.body).not.toContain(USER.password);
 		expect(c.body).not.toContain(USER.newPassword);
 		expect(c.body).not.toContain(groups.join("-"));
 	}

@@ -51,6 +51,14 @@ public final class RetrospendSurfacesModule: Module {
       else { return }
       try? FileManager.default.removeItem(at: url)
     }
+
+    // Protection came on: the note that waits and every shared copy go.
+    Function("clearShared") {
+      if let group = self.group {
+        UserDefaults(suiteName: group)?.removeObject(forKey: "pending")
+      }
+      if let folder = self.sharedFolder() { try? FileManager.default.removeItem(at: folder) }
+    }
   }
 
   private var group: String? {

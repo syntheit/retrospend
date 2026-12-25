@@ -105,6 +105,12 @@ export const FIELD_MAP = {
 		table: "project",
 		columns: { name: "instance", description: "instance" },
 	},
+	// A row on its way back into its own table (services/protection/staging.ts):
+	// its JSON holds the titles and names of whatever row it is.
+	ProtectionRestoreRow: {
+		table: "protection_restore_row",
+		columns: { rowText: "user" },
+	},
 	RecurringTemplate: {
 		table: "recurring_template",
 		columns: { name: "user", paymentSource: "user", websiteUrl: "user" },

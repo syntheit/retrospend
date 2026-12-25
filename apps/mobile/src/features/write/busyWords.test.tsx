@@ -1,0 +1,115 @@
+import "../../../test/harness";
+import { useReview } from "@/features/people/useReview";
+import { DeleteProjectSheet } from "@/features/projects/DeleteProjectSheet";
+import { useArchiveProject } from "@/features/projects/useArchiveProject";
+import { useSettleAll } from "@/features/projects/useSettleAll";
+import { ConfirmSheet } from "@/features/settle/ConfirmSheet";
+import {
+	act,
+	lastToast,
+	mount,
+	pressAsync,
+	renderHook,
+	wait,
+	words,
+	world,
+} from "../../../test/harness";
+
+jest.mock("@/ui/Sheet", () => require("../../../test/native").sheetMock);
+jest.mock("@/ui/Button", () => require("../../../test/native").buttonMock);
+jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
+jest.mock("@/ui/LoadingIndicator", () => ({ LoadingIndicator: () => null }));
+
+// A shared write can wait behind someone who turns Advanced protection on, and
+// past the server's limit it is told so (`busy`, 503): nothing was stored, and
+// the screens say that instead of their own "Couldn't".
+
+const BUSY = "The server is busy. Try again in a moment.";
+let error: { status: number; code: string };
+const refuses = async () => {
+	throw Object.assign(new Error("English of the server's"), error);
+};
+const nothing = { changes: [], unchanged: [], unavailable: [] };
+beforeEach(() => {
+	error = { status: 503, code: "busy" };
+	world.api = {
+		payments: { previewConfirm: async () => nothing, confirm: refuses },
+		projects: {
+			previewDelete: async () => nothing,
+			delete: refuses,
+			update: refuses,
+			settleAllPlan: async () => ({ planned: [{ id: "x" }] }),
+			previewSettleAll: async () => nothing,
+			settleAll: refuses,
+		},
+		"shared-expenses": { previewAccept: async () => nothing, accept: refuses },
+	} as never;
+});
+const other = () => {
+	error = { status: 500, code: "internal" };
+};
+const none = () => undefined;
+
+it("confirming a payment", async () => {
+	const show = () =>
+		mount(
+			<ConfirmSheet
+				onClose={none}
+				onDone={none}
+				payment={{ id: "p", amount: { minor: 100, currency: "ARS" } }}
+				person={{ name: "Bob Ray" } as never}
+				visible
+			/>,
+		);
+	const tree = await show();
+	await wait(0);
+	await pressAsync(tree, "Confirm");
+	expect(words(tree)).toContain(BUSY);
+	other();
+	const again = await show();
+	await wait(0);
+	await pressAsync(again, "Confirm");
+	expect(words(again)).not.toContain(BUSY);
+	expect(words(again)).toContain("Couldn't");
+});
+
+it("deleting a project", async () => {
+	const tree = await mount(
+		<DeleteProjectSheet
+			onClose={none}
+			onDeleted={none}
+			projectId="p"
+			projectName="Trip"
+			visible
+		/>,
+	);
+	await wait(0);
+	await pressAsync(tree, "Delete project");
+	expect(words(tree)).toContain(BUSY);
+	expect(words(tree)).not.toContain("Couldn't delete");
+});
+
+it("restoring a project", async () => {
+	const { result } = await renderHook(() => useArchiveProject(none));
+	const restore = () =>
+		act(async () => result.current.restore({ id: "p", name: "Trip" }));
+	await restore();
+	expect(lastToast().message).toBe(BUSY);
+	other();
+	await restore();
+	expect(lastToast().message).not.toBe(BUSY);
+});
+
+it("settling everything in a project, and answering a share, tell their sheets", async () => {
+	const all = await renderHook(() => useSettleAll("p", true));
+	await wait(0);
+	await act(async () => void (await all.result.current.record()));
+	expect(all.result.current.recordFailed).toBe("busy");
+	const review = await renderHook(() => useReview("e", "accept", "", true));
+	await wait(0);
+	await act(async () => void (await review.result.current.send()));
+	expect(review.result.current.failed).toBe("busy");
+	other();
+	await act(async () => void (await review.result.current.send()));
+	expect(review.result.current.failed).toBe("error");
+});

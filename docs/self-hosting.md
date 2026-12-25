@@ -69,7 +69,7 @@ Set these in `.env`. Runtime settings are read at start; nothing is baked into t
 | `DATABASE_OWNER_PASSWORD` | No | derived | A secret of your own for the `retrospend_owner` database role, in place of the one derived from `POSTGRES_PASSWORD`. Set the same value on the app and the sidecar, or on neither (see [Database access](#database-access)) |
 | `DATA_MASTER_KEY` or `DATA_MASTER_KEY_FILE` | No | | Master key for encryption at rest: 64 hex characters (`openssl rand -hex 32`) or a file path; the server will not start if it is malformed. It wraps every other key, so text sealed under it cannot be read without it and no other copy exists. Keep it in two places, apart from the backup files and off the data disk. Prefer a file on a separate mount over `DATA_MASTER_KEY`, because `docker inspect` shows environment values. Once sealing has been on, the server will not start without it. See [encryption-at-rest.md](encryption-at-rest.md) |
 | `DATA_KEYS_WRITE` | No | `false` | `true` seals new and edited text as ciphertext. Needs the master key. Read [encryption-at-rest.md](encryption-at-rest.md) and follow its steps first: once it has been on, the master key may never be removed and the server will not start on an older build. Unset it to stop sealing; sealed text still opens |
-| `ADVANCED_PROTECTION_ENABLED` | No | `false` | Turns on the Advanced protection screens. It is in development: leave it off |
+| `ADVANCED_PROTECTION_ENABLED` | No | `false` | Turns on the Advanced protection screens and the routes that turn it on and off. It is in development: leave it off |
 | `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` | No | | Apple push (iPhone and iPad); all four APNs settings are needed |
 | `APNS_KEY` or `APNS_KEY_FILE` | No | | The APNs auth key (`.p8`) as text (newlines written `\n`) or as a file path |
 | `ANDROID_APP_CERT_SHA256` | No | | More SHA-256 fingerprint(s), comma-separated, of Android app signing certificates, besides the release key. Served in `/.well-known/assetlinks.json` for app links and password manager autofill |
@@ -196,6 +196,8 @@ The dumps carry no owners and no privileges, so a restored database has tables w
    Any other error is a real failure. From anywhere but inside the container, set `PGPASSWORD` to the derived password, which `printf %s retrospend_owner | openssl dgst -sha256 -hmac "$POSTGRES_PASSWORD" | awk '{print $NF}'` prints, or use your `DATABASE_OWNER_PASSWORD`.
 5. Start again with `docker compose up -d`. On start the server checks whether the sync log survived the restore (a restore into another database or cluster, or from a dump) and rebuilds it when it did not: devices pull their data again from the start. The rebuild waits up to 30 seconds for each of the sync log and the sealed record store; if another connection holds one, the start fails with `sync_reset_lock_timeout` and a log line, and starting again once that connection is gone works. A restore of the whole cluster (a filesystem, volume or point-in-time restore) is not found, because the restored tables and their ids come back together; run `SELECT sync_reset();` as `retrospend_owner` before you start the app. If you are unsure whether a restore was found, run it anyway; it is safe to repeat.
 
+**Advanced protection and an older dump.** A dump made before an account turned Advanced protection on brings that account back as it was then: protection off, with its plain rows, and without what its phone sealed later. A dump made while it was on brings back the sealed records of that moment and no plain rows. A dump made while the person was turning it off can also hold rows in `protection_restore_row`; the hourly sweep removes them a day after they were sent. The database refuses plain personal rows for a protected account (the `protection_guard` triggers), so never load such rows by hand with `--data-only` or `INSERT`.
+
 ### Data key backups
 
 Per-user data keys, and the one instance key that seals text shared between accounts, live in their own database schema, `keystore`. User keys are made when a person first needs one (the category name index, category writes, and a first sealed write with `DATA_KEYS_WRITE` on); the instance key is made at the first start with the flag on. The sidecar leaves that schema out of the main dump and writes it on its own as `keystore-<time>.dump` (or `.dump.age` when `BACKUP_AGE_RECIPIENT` is set), right after the main backup. These files are kept for `BACKUP_RETENTION_DAYS`, like the main backups, and a failed dump removes nothing, so the last good key backup lasts as long as the last good main backup. Deleting an account destroys its key in the live database at once, but a copy stays in every key backup made before the deletion until that backup ages out, so lower `BACKUP_RETENTION_DAYS` if that window is too long for you. If dumps keep failing, nothing is pruned, so old key backups (and the keys of deleted accounts in them) stay past the retention time. Check that `keystore-*.dump` files are being replaced. Destroying a key erases only text that was sealed with it, and nothing for rows that are still plaintext (see [encryption-at-rest.md](encryption-at-rest.md)). A keystore dump older than a key does not have that key, so take a backup right after the first start with the flag on. The keys inside are sealed with `DATA_MASTER_KEY`, so a keystore backup is useless without it: keep the master key in two places, apart from the backup files and off the data disk.
@@ -232,6 +234,18 @@ The migrations run again on start, in order, and are safe to repeat. An empty ke
 ```sh
 docker exec retrospend-postgres psql -U retrospend_owner -d retrospend -c 'UPDATE "user" SET "dataKeySince" = NULL WHERE "dataKeySince" IS NOT NULL AND (SELECT "fieldEncryptionSince" IS NULL FROM app_settings LIMIT 1) AND NOT EXISTS (SELECT 1 FROM keystore.user_data_key k WHERE k."userId" = "user".id)'
 ```
+
+## Letting one person back in
+
+An admin can reset anyone's password in Settings, and the reset page works when the server sends email. If the only admin is locked out and there is no email, run this in the app container:
+
+```bash
+docker exec retrospend node_modules/.bin/tsx scripts/one-time-password.ts person@example.com
+```
+
+It prints a new password once, signs the account out everywhere and drops its pending reset links. An account with Advanced protection keys is refused: only its password or its recovery key opens it.
+
+At each start the server logs how many accounts still sign in with the typed password. An account moves to the newer sign-in, which the phone app needs, when its password is set again or at a sign-in on the web. An image from before that change cannot read a moved account. Before going back to one, run the script from the newer image with `--old` for the admin, who then resets the others. After coming back to the newer release, run it again without `--old` for each account it was used for, or have the person sign in on the web once: until then a phone that signed in to the account before refuses it and says to contact you.
 
 ## Updating
 

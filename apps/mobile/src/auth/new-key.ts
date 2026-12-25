@@ -44,11 +44,7 @@ function ports(
 	return {
 		primitives: deps.primitives,
 		paint: deps.paint ?? paintFrames,
-		lookup: lookupPort({
-			route: "keys",
-			ask: () => withTimeout((o) => input.api.keys(undefined, o)),
-		}),
-		lookupRoute: "keys",
+		lookup: lookupPort(() => withTimeout((o) => input.api.keys(undefined, o))),
 		userId: input.userId,
 		...openPort(input.api),
 		adopt: input.adopt,

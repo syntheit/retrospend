@@ -1,9 +1,9 @@
 // The phone's keys over a map for the keystore (a new slot over the same map
 // is an app restart) and a small keys server holding a real key set, made by
-// the shared enable step with the floor's Argon2id parameters. Jest cannot load
+// the shared enable step with the default Argon2id parameters. Jest cannot load
 // the native module, so react-native-libsodium is libsodium.js (same API).
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	openRecord,
 	type Primitives,
@@ -57,7 +57,7 @@ beforeAll(async () => {
 		const made = await prepareEnable(
 			{ primitives: async () => p },
 			{ userId: ANA.userId, password: PASSWORD },
-			{ params: ARGON2_FLOOR },
+			{ params: ARGON2_DEFAULT },
 		);
 		made.wipe();
 		return made.body;
@@ -298,17 +298,23 @@ describe("P07: opening the keys with the password", () => {
 		const slot = ph.start();
 		await slot.keepOnly(null);
 		const kept: PasswordUnlock[] = [];
-		const secret = await signInSecretFor(
+		const answer = await signInSecretFor(
 			{
 				primitives: async () => p,
-				lookup: async () => ({ body: { kdf: body.kdf } }),
-				lookupRoute: "prelogin",
-				record: { has: async () => false, set: async () => undefined },
+				prelogin: async () => ({ body: { kdf: body.kdf } }),
+				records: {
+					seen: { has: async () => false, set: async () => undefined },
+					keys: {
+						get: async () => null,
+						set: async () => undefined,
+						forget: async () => undefined,
+					},
+				},
 			},
 			PASSWORD,
 			(u) => kept.push(u),
 		);
-		expect(secret).toBe(body.authKey);
+		expect(answer).toMatchObject({ form: "secret", secret: body.authKey });
 		const unlock = kept[0] as PasswordUnlock;
 		await slot.openAtSignIn(ANA, unlock, s.api);
 		expect(h.keyHolderFor(ANA, slot).status()).toBe("ready");

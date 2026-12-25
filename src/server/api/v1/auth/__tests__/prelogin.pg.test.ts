@@ -1,11 +1,23 @@
 /**
- * POST /api/v1/auth/prelogin on Postgres: every address gets the same shape,
- * only an account with a protection key set gets its salt and parameters, a
- * session changes nothing, and the limits count without keeping the address.
+ * POST /api/v1/auth/prelogin on Postgres: how each kind of account signs in,
+ * a made-up answer for an address with none, the same queries for all of them,
+ * a session changes nothing, and the limits count without keeping the address.
  */
-import { createHash } from "node:crypto";
-import { contract } from "@retrospend/api-contract";
+import { createHash, randomUUID } from "node:crypto";
+import { contract, type PreloginResult } from "@retrospend/api-contract";
+import { fromBase64Url } from "@retrospend/crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { db } from "~/server/db";
+import { keyedHash } from "~/server/lib/keyed-hash";
+import {
+	keyedCredential,
+	newCredential,
+	oldCredential,
+	UNUSABLE,
+} from "~/server/services/auth/credential";
+import { readPrelogin } from "~/server/services/protection-keys/prelogin";
+import { madeCredential } from "~/test/credentials";
+import { stayInWindow } from "~/test/rate-window";
 import {
 	adminDb,
 	call,
@@ -14,8 +26,6 @@ import {
 	expectProblem,
 	sessionFor,
 } from "../../core/__tests__/harness";
-import { keyedHash } from "~/server/lib/keyed-hash";
-import { stayInWindow } from "~/test/rate-window";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -23,7 +33,16 @@ vi.mock("next/headers", () => ({
 }));
 
 // Real implementations, watched: prelogin must not call them, /me must.
-const spies = vi.hoisted(() => ({ keyring: vi.fn(), zone: vi.fn() }));
+const spies = vi.hoisted(() => ({
+	keyring: vi.fn(),
+	zone: vi.fn(),
+	keyedHash: vi.fn(),
+}));
+vi.mock("~/server/lib/keyed-hash", async (original) => {
+	const actual = await original<typeof import("~/server/lib/keyed-hash")>();
+	spies.keyedHash.mockImplementation(actual.keyedHash);
+	return { ...actual, keyedHash: spies.keyedHash };
+});
 vi.mock("~/server/services/keys/data-key.service", async (original) => {
 	const actual =
 		await original<typeof import("~/server/services/keys/data-key.service")>();
@@ -82,20 +101,86 @@ afterAll(async () => {
 const stayInMinute = () => stayInWindow(60_000, 12_000);
 
 describe("POST /auth/prelogin", () => {
-	it("answers null for a keyless account and an unknown address, the stored salt and parameters for a keyed one", async () => {
-		const keyless = await createTestUser();
-		const keyed = await keyedUser();
-		const unknown = `nobody-${keyed.user.id}@pg-test.invalid`;
-
-		const a = await expectBody(await prelogin(keyless.user.email), route);
-		const b = await expectBody(await prelogin(unknown), route);
-		const c = await expectBody(await prelogin(keyed.user.email), route);
-
-		expect(a).toEqual({ kdf: null });
-		expect(b).toEqual({ kdf: null });
-		expect(c).toEqual({
-			kdf: { salt: SALT_TEXT, memoryKiB: 65536, passes: 3 },
+	const ask = async (email: string) =>
+		expectBody<PreloginResult>(await prelogin(email), route);
+	/** An account with this row, and a key set when asked. */
+	const rowOf = async (password: string, keys = false) => {
+		const { user } = keys ? await keyedUser() : await createTestUser();
+		await adminDb.account.create({
+			data: {
+				userId: user.id,
+				accountId: user.id,
+				providerId: "credential",
+				password,
+			},
 		});
+		return user.email;
+	};
+	const strength = { memoryKiB: 65536, passes: 3 };
+
+	it("answers old with no kdf for an account that has not moved, and the stored values for a moved and a keyed one", async () => {
+		const { kdf, secret, text } = madeCredential();
+		expect(
+			await ask(await rowOf(await oldCredential("Correct horse 1"))),
+		).toEqual({ signIn: "old", kdf: null });
+		expect(await ask(await rowOf(newCredential(text)))).toEqual({
+			signIn: "argon2id",
+			kdf,
+		});
+		const keyed = { signIn: "argon2id", kdf: { salt: SALT_TEXT, ...strength } };
+		expect(await ask(await rowOf(keyedCredential(secret), true))).toEqual(
+			keyed,
+		);
+		// Test accounts keyed before the new form keep an old row under the key set.
+		expect(await ask(await rowOf(await oldCredential(secret), true))).toEqual(
+			keyed,
+		);
+	});
+
+	it("makes an answer up for an address with no usable password: the same each time, never old, shaped like a moved account's", async () => {
+		const nobody = `nobody-${randomUUID()}@pg-test.invalid`;
+		const passwordless = (await createTestUser()).user.email;
+		const unusable = await rowOf(UNUSABLE);
+		const salts = new Set<string>();
+		for (const email of [nobody, passwordless, unusable]) {
+			const first = await ask(email);
+			expect(first).toEqual({
+				signIn: "argon2id",
+				kdf: { salt: expect.any(String), ...strength },
+			});
+			expect(fromBase64Url(first.kdf?.salt ?? "")).toHaveLength(16);
+			expect(await ask(email.toUpperCase())).toEqual(first);
+			salts.add(first.kdf?.salt ?? "");
+		}
+		expect(salts.size).toBe(3);
+		// Nobody can work the salt out from the address: it hangs on the server's secret.
+		const [salt] = salts;
+		expect(salt).toBe(
+			Buffer.from(keyedHash("preloginSalt", nobody), "hex")
+				.subarray(0, 16)
+				.toString("base64url"),
+		);
+	});
+
+	it("runs the same queries and makes the salt up for every address", async () => {
+		const { secret, text } = madeCredential();
+		const emails = [
+			`nobody-${randomUUID()}@pg-test.invalid`,
+			await rowOf(await oldCredential("Correct horse 1")),
+			await rowOf(newCredential(text)),
+			await rowOf(keyedCredential(secret), true),
+		];
+		const query = vi.spyOn(db, "$queryRaw");
+		for (const email of emails) {
+			query.mockClear();
+			spies.keyedHash.mockClear();
+			await readPrelogin(email);
+			expect(query.mock.calls.map(([sql]) => String(sql))).toEqual([
+				expect.stringContaining("protection_key_set"),
+			]);
+			expect(spies.keyedHash.mock.calls).toEqual([["preloginSalt", email]]);
+		}
+		query.mockRestore();
 	});
 
 	it("matches the address without regard to case or surrounding spaces", async () => {

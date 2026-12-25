@@ -24,11 +24,11 @@ import { CsvNumber, generateCsv } from "~/lib/csv";
 import { userTransaction } from "~/server/db-tx";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import { WealthService } from "~/server/services/wealth.service";
-import { deleteFile } from "~/server/storage";
 import type { AssetType, Prisma, PrismaClient } from "~prisma";
 import { writeCheckpoint } from "./checkpoint";
 import { moveDay } from "./dates";
 import { homeCurrencyOf, lockOpenAccount } from "./ledger";
+import { deletePicture } from "./picture";
 import { switchRateType } from "./rate-type.mutation";
 
 type Db = PrismaClient;
@@ -317,7 +317,7 @@ export async function deleteAccount(db: Db, userId: string, id: string) {
 		if (row?.iconKind === "IMAGE") picture = row.iconValue;
 		return deleteAccountIn(tx, userId, id);
 	});
-	if (picture) await deleteFile(picture).catch(() => {});
+	if (picture) await deletePicture(id, picture).catch(() => {});
 	return result;
 }
 
@@ -336,7 +336,7 @@ function usdValue(
 export async function exportAccountsCsv(db: Db, userId: string) {
 	const assets = await db.assetAccount.findMany({
 		where: { userId, closedAt: null },
-		orderBy: { createdAt: "asc" },
+		orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 	});
 	const service = new WealthService(db);
 	const today = new Date();
@@ -412,7 +412,7 @@ export async function importAccounts(
 	for (const a of await db.assetAccount.findMany({
 		where: { userId, closedAt: null },
 		select: { id: true, name: true },
-		orderBy: { createdAt: "asc" },
+		orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 	}))
 		if (!open.has(a.name)) open.set(a.name, a.id);
 	for (const row of rows) {

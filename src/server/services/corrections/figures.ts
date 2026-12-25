@@ -81,6 +81,7 @@ async function changed(
 
 const correctionFigure = (part: Part): FigureDefinition => ({
 	id: `correction.${part}`,
+	shared: true,
 	scope: ["transactionId", "personId"],
 	compute: (db, scope) => changed(db, scope, part),
 });

@@ -53,7 +53,7 @@ describe("openapi.json", () => {
 		const syncPaths = Object.keys(doc.paths).filter((path) =>
 			path.startsWith("/sync/"),
 		);
-		const snapshots = ["/sync/settings", "/sync/shares"];
+		const snapshots = ["/sync/settings", "/sync/shared-rows", "/sync/shares"];
 		const cursorPaths = syncPaths.filter((path) => !snapshots.includes(path));
 		expect(cursorPaths).toHaveLength(21);
 		expect(syncPaths.filter((path) => snapshots.includes(path)).sort()).toEqual(
@@ -90,7 +90,7 @@ describe("openapi.json", () => {
 			if ((label as { allowed: boolean }).allowed)
 				allowed.push(`${route.method} ${route.path}`);
 		}
-		// Public routes are never checked, so they are allowed without being listed.
+		// The public routes have a list of their own (V1_PUBLIC).
 		const publicRoutes = routes
 			.filter((r) => r.meta.scope === "public")
 			.map((r) => `${r.method} ${r.path}`);
@@ -98,7 +98,7 @@ describe("openapi.json", () => {
 			[...new Set([...Object.keys(V1_ALLOWED), ...publicRoutes])].sort(),
 		);
 		expect(publicRoutes).toContain("GET /server-info");
-		expect(doc.info.version).toBe("1.21.0");
+		expect(doc.info.version).toBe("1.22.0");
 		expect(doc.info.description).toContain("protected_account");
 		// The reasons are review notes and stay out of the document.
 		expect(JSON.stringify(doc)).not.toContain("Identity: the profile");

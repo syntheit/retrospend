@@ -3,23 +3,29 @@
 // them before sending, send, read them back with the digest, word every
 // failure) is @retrospend/crypto/client's, shared with the web; this file
 // only calls the typed API client, signs in again when the session is too
-// old, and keeps the keystore record. It throws KeyFlowError and nothing else.
+// old, and keeps the keystore record. It throws EnableFailure and nothing else.
 import type { RetrospendClient } from "@retrospend/api-client";
+import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import {
 	type AdoptKeys,
 	createEnableCallbacks,
 	type EnableCallbacks,
+	EnableFailure,
 	type EnablePorts,
 	type EnableSignInStep,
+	KeyFlowError,
 } from "@retrospend/crypto/client";
 import { newClientId } from "@/data/ids";
 import type { SignInStep } from "./auth-api";
+import { deviceRecords, mayBeProtected } from "./device-records";
 import { paintFrames } from "./paint";
+import { type AskMe, signedInEmail } from "./session-secret";
 import {
 	callWithTimeout,
-	keyedRecord,
+	lookupPort,
 	openPort,
 	type SecretDeps,
+	withDerivedSecret,
 	withTimeout,
 } from "./sign-in-secret";
 
@@ -35,6 +41,10 @@ export type PhoneEnableInput = {
 	email: string;
 	/** The account id: the wraps are bound to it. */
 	userId: string;
+	/** GET /me: the address may have changed since `email` was read. */
+	me: AskMe;
+	/** Prelogin: how this address signs in now. */
+	prelogin: (email: string) => Promise<unknown>;
 	/** Read when it is needed, so a session that changed since the sheet opened is the one used. */
 	session: () => SignInAgain;
 	/** A fresh Idempotency-Key for each draft. */
@@ -43,7 +53,7 @@ export type PhoneEnableInput = {
 	adopt?: AdoptKeys;
 };
 
-export type PhoneEnableDeps = Pick<SecretDeps, "primitives" | "store"> & {
+export type PhoneEnableDeps = SecretDeps & {
 	/** Lets the busy state paint before Argon2id blocks the JS thread. */
 	paint?: () => Promise<void>;
 };
@@ -76,10 +86,19 @@ async function timedStep(
 }
 
 function ports(input: PhoneEnableInput, deps: PhoneEnableDeps): EnablePorts {
+	// The address the proof was derived for, for a sign-in with the same secret.
+	let address = input.email;
 	return {
 		primitives: deps.primitives,
 		paint: deps.paint ?? paintFrames,
-		record: keyedRecord(input, deps),
+		prelogin: async () => {
+			address = await signedInEmail(input, input.me);
+			// A second key set would replace the one that opens the data.
+			if (await mayBeProtected(input, deps))
+				throw new KeyFlowError("downgrade");
+			return lookupPort(() => withTimeout(() => input.prelogin(address)))();
+		},
+		records: deviceRecords(input, deps),
 		userId: input.userId,
 		newKey: input.newKey ?? newClientId,
 		enable: async (body, idempotencyKey) => {
@@ -89,8 +108,12 @@ function ports(input: PhoneEnableInput, deps: PhoneEnableDeps): EnablePorts {
 		},
 		...openPort(input.api),
 		adopt: input.adopt,
-		signIn: (password) =>
-			timedStep(() => input.session().signIn(input.email, password)),
+		signIn: (secret) =>
+			timedStep(() =>
+				withDerivedSecret(secret, () =>
+					input.session().signIn(address, secret),
+				),
+			),
 		verifyCode: (code) => timedStep(() => input.session().verifyCode(code)),
 	};
 }
@@ -105,8 +128,17 @@ export function phoneEnableCallbacks(
 	deps: PhoneEnableDeps,
 	params?: { memoryKiB: number; passes: number },
 ): EnableCallbacks {
-	return createEnableCallbacks(
+	const callbacks = createEnableCallbacks(
 		ports(input, deps),
 		params ? { params } : undefined,
 	);
+	return {
+		makeKeys: async (password) => {
+			// The server never sees this password: the rule holds here.
+			if (!protectedPasswordMeetsRules(password))
+				throw new EnableFailure("failed");
+			return callbacks.makeKeys(password);
+		},
+		save: callbacks.save,
+	};
 }

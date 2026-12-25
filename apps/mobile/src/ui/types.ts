@@ -12,6 +12,8 @@ import type { MenuIcon } from "./menuIcons";
 export interface SheetFrameProps {
 	visible: boolean;
 	onClose: () => void;
+	/** The sheet has left the screen, where the platform says so (iOS). */
+	onDismissed?: () => void;
 	/** A job is running that must not be cut off: the platform's own ways to dismiss are off (see Sheet). */
 	locked?: boolean;
 	detents?: ("medium" | "large")[];
@@ -48,6 +50,12 @@ export interface MenuItem {
 	 * it unset on a menu of actions.
 	 */
 	selected?: boolean;
+	/**
+	 * Why the action cannot be used now. The item stays in the menu, disabled,
+	 * with this as its second line; `onPress` still runs from the row's
+	 * accessibility actions, which have no disabled state, so it must refuse too.
+	 */
+	disabledReason?: string;
 }
 
 export interface MenuProps {

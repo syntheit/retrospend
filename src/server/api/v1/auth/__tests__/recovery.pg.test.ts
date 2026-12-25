@@ -9,7 +9,6 @@
 import { randomBytes } from "node:crypto";
 import { contract } from "@retrospend/api-contract";
 import { type Primitives, signInSecret, toBase64Url } from "@retrospend/crypto";
-import { verifyPassword } from "better-auth/crypto";
 import {
 	afterAll,
 	beforeAll,
@@ -19,6 +18,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { verify } from "~/server/services/auth/credential";
 import { getClientIp, ipBucket } from "~/server/lib/rate-limiter";
 import { RECOVERY_TRIES } from "~/server/services/account-security.service";
 import { hashToken } from "~/server/lib/tokens";
@@ -344,7 +344,7 @@ describe("POST /auth/recovery", () => {
 		expect(body).toEqual({ version: 2, signedOut: 2 });
 
 		expect(
-			await verifyPassword({
+			await verify({
 				password: mine.newAuthKey,
 				hash: await storedHash(k.id),
 			}),
@@ -525,7 +525,7 @@ describe("with another account's session", () => {
 		const done = await expectBody<{ signedOut: number }>(res, routes.recover);
 		expect(done.signedOut).toBe(0);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: mine.newAuthKey,
 				hash: await storedHash(victim.id),
 			}),

@@ -488,7 +488,11 @@ describe("the sync group", () => {
 	});
 
 	it("has the snapshots, which take no cursor and say so", () => {
-		expect(pathsOf(true).sort()).toEqual(["/sync/settings", "/sync/shares"]);
+		expect(pathsOf(true).sort()).toEqual([
+			"/sync/settings",
+			"/sync/shared-rows",
+			"/sync/shares",
+		]);
 		for (const route of Object.values(syncContract)) {
 			if (route["~orpc"].meta.snapshot !== true) continue;
 			// No `since` or `limit`: a snapshot is one table, replaced on each pull.

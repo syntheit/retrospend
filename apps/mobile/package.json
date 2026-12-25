@@ -15,9 +15,9 @@
 		}
 	},
 	"scripts": {
-		"start": "expo start",
-		"android": "expo run:android",
-		"ios": "expo run:ios",
+		"start": "pnpm --filter @retrospend/device-server build && expo start",
+		"android": "pnpm --filter @retrospend/device-server build && expo run:android",
+		"ios": "pnpm --filter @retrospend/device-server build && expo run:ios",
 		"test": "jest",
 		"typecheck": "tsc --noEmit"
 	},
@@ -29,6 +29,9 @@
 		"@retrospend/api-client": "workspace:*",
 		"@retrospend/api-contract": "workspace:*",
 		"@retrospend/crypto": "workspace:*",
+		"@retrospend/device-account": "workspace:*",
+		"@retrospend/device-server": "workspace:*",
+		"@retrospend/device-sync": "workspace:*",
 		"@retrospend/domain": "workspace:*",
 		"@retrospend/engine": "workspace:*",
 		"@retrospend/i18n": "workspace:*",

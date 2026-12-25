@@ -19,6 +19,7 @@ db.sqlite
 
 # generated files
 /generated/
+/packages/device-server/dist/
 
 # next.js
 /.next/

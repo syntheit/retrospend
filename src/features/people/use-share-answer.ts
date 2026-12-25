@@ -75,6 +75,7 @@ export function useShareAnswer({
 		} catch (e) {
 			toast.failed(
 				failureSentence(e, (code) => t(`refused.${code}`), t("failed")),
+				e,
 			);
 		}
 	};

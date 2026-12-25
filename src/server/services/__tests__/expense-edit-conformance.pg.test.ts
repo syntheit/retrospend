@@ -105,6 +105,7 @@ function serverAdapter(): ExpenseEditAdapter {
 		async create(input) {
 			await forUser(userId).apply(createExpense, {
 				...input,
+				timeZone: "UTC",
 				id: prefix + input.id,
 			});
 		},
@@ -123,6 +124,7 @@ function serverAdapter(): ExpenseEditAdapter {
 			const { value } = await forUser(userId).apply(updateExpenseEntry, {
 				...base,
 				...fields,
+				timeZone: "UTC",
 				id: prefix + base.id,
 				...(fields.categoryId && { categoryId: prefix + fields.categoryId }),
 			});
@@ -132,7 +134,10 @@ function serverAdapter(): ExpenseEditAdapter {
 				expense,
 				// The edit's undo is another edit with the values it had, signed.
 				undo: async () => {
-					await forUser(userId).apply(updateExpenseEntry, value.restore);
+					await forUser(userId).apply(updateExpenseEntry, {
+						...value.restore,
+						timeZone: "UTC",
+					});
 				},
 			};
 		},

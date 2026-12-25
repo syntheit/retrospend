@@ -27,6 +27,7 @@ import { findPersonalBook, type LoadedBook, loadBook } from "./inputs";
 import { freeze } from "./load-state";
 import { forgetMonthViews } from "./month-read";
 import { lockBook } from "./movement-state";
+import { type BookHead, ruleHead } from "./rule-head.sql";
 import {
 	fingerprintOf,
 	type IncomeRowFields,
@@ -74,12 +75,6 @@ export type IncomeRow = IncomeRowFields & {
 	title: string;
 	createdAt: Date;
 };
-
-interface BookHead {
-	id: string;
-	userId: string;
-	startDate: Date;
-}
 
 interface Pending {
 	/** Eligible rows created after a rule with no run yet. */
@@ -314,32 +309,6 @@ export async function runOne(
 	};
 }
 
-/**
- * TODO(P7): fold this idle check into the loader's book query, so a budget
- * read without rules costs no extra query.
- *
- * The book and whether any rule could be waiting, in one query: an active
- * rule exists, or a run has a standing batch its row may have changed.
- */
-async function headOf(
-	tx: Tx,
-	userId: string,
-): Promise<(BookHead & { currency: string; idle: boolean }) | null> {
-	const [b] = await tx.$queryRaw<
-		Array<{ id: string; startDate: Date; currency: string; idle: boolean }>
-	>`
-		SELECT b.id, b."startDate", b.currency,
-		       NOT EXISTS (SELECT 1 FROM income_rule r
-		                    WHERE r."bookId" = b.id AND r.active AND r."archivedAt" IS NULL)
-		   AND NOT EXISTS (SELECT 1 FROM income_rule_run x
-		                    WHERE x."bookId" = b.id AND NOT x.skipped AND x."batchId" IS NOT NULL)
-		       AS idle
-		  FROM budget_book b
-		 WHERE b."createdById" = ${userId} AND b."isPersonal" AND b."defaultEnvelopeId" IS NOT NULL
-		 LIMIT 1`;
-	return b ? { ...b, userId } : null;
-}
-
 async function previousOf(tx: Tx, expenseId: string) {
 	const run = await tx.incomeRuleRun.findUnique({ where: { expenseId } });
 	return run ? loadRecord(run.record, run.skipped) : null;
@@ -354,7 +323,7 @@ export async function runPendingRules(
 	userId: string,
 	now: Date,
 ): Promise<RuleRunDto[]> {
-	const b = await headOf(tx, userId);
+	const b = await ruleHead(tx, userId);
 	if (!b || b.idle) return [];
 	const book = b;
 	const quick = await pendingFor(

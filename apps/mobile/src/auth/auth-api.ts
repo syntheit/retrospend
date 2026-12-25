@@ -28,16 +28,46 @@ export interface AuthApi {
 	verifyCode(code: string): Promise<SignInStep>;
 	/**
 	 * What the password of the sign-in that just finished opens, once, for the
-	 * caller to use and wipe; null for an account without keys.
+	 * caller to use and wipe.
 	 */
 	takeUnlock(): PasswordUnlock | null;
 	signOut(): Promise<void>;
+	/** Ends the session of a token this phone does not use any more. Rejects when the server did not say so. */
+	endSession(token: string): Promise<void>;
 	/** Forget the Expo client's cookie and session data on this phone. */
 	clearLocal(): Promise<void>;
 }
 
+/**
+ * An answer's JSON without `redirect` and `url`. better-auth's plugins open the
+ * page those two name (they are for social sign-in, which the app does not
+ * have), so a server could put its own page, with a password field, in front of
+ * someone who just typed one. This runs before any plugin sees the answer.
+ */
+export function parseAnswer(text: string): unknown {
+	let answer: unknown;
+	try {
+		// A key named __proto__ would become the prototype of a copy, and with it
+		// the two fields taken out below.
+		answer = JSON.parse(text, (key, value) =>
+			key === "__proto__" ? undefined : value,
+		);
+	} catch {
+		return null;
+	}
+	if (typeof answer === "object" && answer !== null) {
+		const fields = answer as Record<string, unknown>;
+		delete fields.redirect;
+		delete fields.url;
+	}
+	return answer;
+}
+
 /** How a typed password becomes the text the server checks (injected in tests). */
 export type SecretResolver = typeof resolveSignInSecret;
+
+/** The app's own, by which the server knows a request of the phone. */
+const SCHEME = "retrospend";
 
 export function createAuthApi(
 	baseUrl: string,
@@ -50,13 +80,14 @@ export function createAuthApi(
 		baseURL: baseUrl,
 		plugins: [
 			expoClient({
-				scheme: "retrospend",
+				scheme: SCHEME,
 				storagePrefix,
 				storage: secureStore,
 			}),
 			twoFactorClient(),
 		],
 		fetchOptions: {
+			jsonParser: parseAnswer,
 			auth: { type: "Bearer", token: () => tokens.get().then((t) => t ?? "") },
 			onSuccess: async (context) => {
 				const token = context.response.headers.get("set-auth-token");
@@ -68,9 +99,14 @@ export function createAuthApi(
 	// Held from the password step until the sign-in is done, which with
 	// two-factor is a second step later. Never past the next attempt.
 	let pending: PasswordUnlock | null = null;
+	// Writes this phone's records of the account, once the sign-in stands.
+	let accepted: ((userId?: string) => Promise<void>) | null = null;
+	// Whose account the last answer says it is.
+	let answeredId: string | undefined;
 	const dropPending = () => {
 		pending?.wipe();
 		pending = null;
+		accepted = null;
 	};
 
 	async function step(
@@ -81,6 +117,8 @@ export function createAuthApi(
 	): Promise<SignInStep> {
 		try {
 			const { data, error } = await run();
+			const id = (data as { user?: { id?: unknown } } | null)?.user?.id;
+			answeredId = typeof id === "string" ? id : undefined;
 			if (error) return { status: "error", reason: authFailureOf(error) };
 			if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
 				return { status: "twoFactor" };
@@ -93,33 +131,65 @@ export function createAuthApi(
 		}
 	}
 
+	/**
+	 * The end of a sign-in, with or without a code. A phone that cannot write
+	 * that it saw this account would trust a lying server the next time, so the
+	 * sign-in does not stand.
+	 */
+	async function finish(done: SignInStep): Promise<SignInStep> {
+		if (done.status !== "signedIn") return done;
+		try {
+			await accepted?.(answeredId);
+			accepted = null;
+			return done;
+		} catch {
+			dropPending();
+			await signOut();
+			await tokens.clear();
+			return { status: "error", reason: "unknown" };
+		}
+	}
+
+	async function signOut() {
+		try {
+			await client.signOut();
+		} catch {
+			// Offline sign out still forgets the token on this phone.
+		}
+	}
+
 	return {
 		signIn: async (email, password) => {
 			dropPending();
-			// Prelogin and Argon2id first when the account has protection keys.
+			if (password === "")
+				return { status: "error", reason: "invalidCredentials" };
+			// Prelogin and Argon2id first: only what they give is ever sent.
 			const result = await resolveSecret({
 				baseUrl,
 				email,
 				password,
-				lookup: preloginLookup(baseUrl, email),
+				prelogin: preloginLookup(baseUrl, email),
 				keep: (unlock) => {
 					pending = unlock;
 				},
 			});
 			if (!result.ok) return { status: "error", reason: result.reason };
+			accepted = result.accepted;
 			const done = await step(() =>
 				client.signIn.email({ email, password: result.secret }),
 			);
 			if (done.status === "error") dropPending();
-			return done;
+			return finish(done);
 		},
-		verifyCode: (code) => {
+		verifyCode: async (code) => {
 			const clean = code.replace(/\s/g, "");
 			// A backup code is longer than the digits an authenticator shows.
-			return step(() =>
-				clean.length > TWO_FACTOR_CODE_LENGTH
-					? client.twoFactor.verifyBackupCode({ code: clean })
-					: client.twoFactor.verifyTotp({ code: clean }),
+			return finish(
+				await step(() =>
+					clean.length > TWO_FACTOR_CODE_LENGTH
+						? client.twoFactor.verifyBackupCode({ code: clean })
+						: client.twoFactor.verifyTotp({ code: clean }),
+				),
 			);
 		},
 		takeUnlock() {
@@ -127,12 +197,22 @@ export function createAuthApi(
 			pending = null;
 			return unlock;
 		},
-		async signOut() {
-			try {
-				await client.signOut();
-			} catch {
-				// Offline sign out still forgets the token on this phone.
-			}
+		signOut,
+		async endSession(token) {
+			// Not through the client, which would forget the cookie of the session in use.
+			const answer = await fetch(`${baseUrl}/api/auth/sign-out`, {
+				method: "POST",
+				credentials: "omit",
+				headers: {
+					authorization: `Bearer ${token}`,
+					"content-type": "application/json",
+					"expo-origin": `${SCHEME}://`,
+				},
+				body: "{}",
+			});
+			// 401: it is gone already.
+			if (!answer.ok && answer.status !== 401)
+				throw new Error(`The session was not ended: ${answer.status}`);
 		},
 		async clearLocal() {
 			dropPending();

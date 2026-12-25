@@ -1,0 +1,3701 @@
+{
+	"User": {
+		"name": "User",
+		"table": "user",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"name": { "type": "String" },
+			"username": { "type": "String", "max": 64 },
+			"email": { "type": "String", "max": 255 },
+			"emailVerified": { "type": "Boolean", "default": { "value": false } },
+			"image": { "type": "String", "optional": true, "max": 2048 },
+			"homeCurrency": { "type": "String", "default": { "value": "USD" } },
+			"categoryClickBehavior": {
+				"type": "Enum",
+				"values": ["navigate", "toggle"],
+				"default": { "value": "toggle" }
+			},
+			"role": {
+				"type": "Enum",
+				"values": ["USER", "ADMIN"],
+				"default": { "value": "USER" }
+			},
+			"isActive": { "type": "Boolean", "default": { "value": true } },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": {
+				"type": "DateTime",
+				"default": { "fn": "now" },
+				"updatedAt": true
+			},
+			"defaultCurrency": { "type": "String", "default": { "value": "USD" } },
+			"currencySymbolStyle": {
+				"type": "Enum",
+				"values": ["native", "standard"],
+				"default": { "value": "standard" }
+			},
+			"monthlyIncome": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 10,
+				"scale": 2
+			},
+			"monthlyIncomeCurrency": {
+				"type": "String",
+				"default": { "value": "USD" }
+			},
+			"smartCurrencyFormatting": {
+				"type": "Boolean",
+				"default": { "value": true }
+			},
+			"defaultPrivacyMode": {
+				"type": "Boolean",
+				"default": { "value": false }
+			},
+			"autoAcceptSplits": { "type": "Boolean", "default": { "value": true } },
+			"fiscalMonthStartDay": { "type": "Int", "default": { "value": 1 } },
+			"defaultExpenseDateBehavior": {
+				"type": "Enum",
+				"values": ["TODAY", "LAST_USED"],
+				"default": { "value": "TODAY" }
+			},
+			"defaultAccounts": { "type": "Json", "optional": true },
+			"defaultRateTypes": { "type": "Json", "default": { "value": {} } },
+			"timeZone": { "type": "String", "optional": true, "max": 64 },
+			"numberFormat": {
+				"type": "Enum",
+				"values": ["comma_dot", "dot_comma", "space_comma"],
+				"optional": true
+			},
+			"twoFactorEnabled": {
+				"type": "Boolean",
+				"optional": true,
+				"default": { "value": false }
+			},
+			"language": { "type": "String", "default": { "value": "en" } },
+			"aiMode": {
+				"type": "Enum",
+				"values": ["LOCAL", "EXTERNAL"],
+				"default": { "value": "LOCAL" }
+			},
+			"externalAiAllowed": { "type": "Boolean", "optional": true },
+			"aiImportEnabled": { "type": "Boolean", "default": { "value": false } },
+			"dataKeySince": { "type": "DateTime", "optional": true },
+			"protectionState": {
+				"type": "Enum",
+				"values": ["OFF", "ON"],
+				"default": { "value": "OFF" }
+			},
+			"avatarPath": { "type": "String", "optional": true, "max": 500 },
+			"lastUsernameChangeAt": { "type": "DateTime", "optional": true },
+			"pendingEmail": { "type": "String", "optional": true, "max": 255 },
+			"pendingEmailToken": { "type": "String", "optional": true, "max": 255 },
+			"pendingEmailExpiresAt": { "type": "DateTime", "optional": true },
+			"consentedAt": { "type": "DateTime", "optional": true },
+			"consentVersion": { "type": "String", "optional": true, "max": 20 },
+			"consentIp": { "type": "String", "optional": true, "max": 45 }
+		},
+		"relations": {
+			"assetAccounts": {
+				"to": "AssetAccount",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"assetSnapshots": {
+				"to": "AssetSnapshot",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"assetHistories": {
+				"to": "AssetHistory",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"accountLegs": {
+				"to": "AccountLeg",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"transfers": {
+				"to": "Transfer",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"assetRateTypes": {
+				"to": "AssetRateType",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"categories": {
+				"to": "Category",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"favoriteExchangeRates": {
+				"to": "ExchangeRateFavorite",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"expenses": {
+				"to": "Expense",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"budgets": {
+				"to": "Budget",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"recurringTemplates": {
+				"to": "RecurringTemplate",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"pageSettings": {
+				"to": "UserPageSetting",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"needsYouSnoozes": {
+				"to": "NeedsYouSnooze",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"analyticsPreferences": {
+				"to": "AnalyticsCategoryPreference",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"importJobs": {
+				"to": "ImportJob",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"createdShadowProfiles": {
+				"to": "ShadowProfile",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["createdById"]
+			},
+			"claimedShadowProfiles": {
+				"to": "ShadowProfile",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["claimedById"]
+			},
+			"createdProjects": {
+				"to": "Project",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["createdById"]
+			},
+			"paymentMethods": {
+				"to": "PaymentMethod",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"budgetBooks": {
+				"to": "BudgetBook",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["createdById"]
+			},
+			"budgetMemberships": {
+				"to": "BudgetMember",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			},
+			"idempotencyKeys": {
+				"to": "IdempotencyKey",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["userId"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "username", "fields": ["username"] },
+			{ "name": "email", "fields": ["email"] },
+			{ "name": "pendingEmailToken", "fields": ["pendingEmailToken"] }
+		],
+		"keys": []
+	},
+	"Expense": {
+		"name": "Expense",
+		"table": "expense",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"title": { "type": "String" },
+			"amount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"currency": { "type": "String" },
+			"date": { "type": "DateTime" },
+			"categoryId": { "type": "String", "optional": true },
+			"amountInUSD": { "type": "Decimal", "precision": 12, "scale": 2 },
+			"exchangeRate": { "type": "Decimal", "precision": 18, "scale": 6 },
+			"pricingSource": { "type": "String" },
+			"location": { "type": "String", "optional": true },
+			"description": { "type": "String", "optional": true },
+			"status": {
+				"type": "Enum",
+				"values": ["DRAFT", "FINALIZED"],
+				"default": { "value": "FINALIZED" }
+			},
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true },
+			"isAmortizedParent": { "type": "Boolean", "default": { "value": false } },
+			"isAmortizedChild": { "type": "Boolean", "default": { "value": false } },
+			"parentId": { "type": "String", "optional": true },
+			"recurringTemplateId": { "type": "String", "optional": true },
+			"excludeFromAnalytics": {
+				"type": "Boolean",
+				"default": { "value": false }
+			},
+			"direction": {
+				"type": "Enum",
+				"values": ["OUT", "IN"],
+				"default": { "value": "OUT" }
+			},
+			"entryKind": {
+				"type": "Enum",
+				"values": [
+					"STANDARD",
+					"STARTING_BALANCE",
+					"ADJUSTMENT",
+					"NOT_SPENDING"
+				],
+				"default": { "value": "STANDARD" }
+			},
+			"inType": {
+				"type": "Enum",
+				"values": ["INCOME", "REFUND"],
+				"optional": true
+			},
+			"amortizeMode": {
+				"type": "Enum",
+				"values": ["INSTALLMENTS", "REPORTS_ONLY"],
+				"default": { "value": "INSTALLMENTS" }
+			},
+			"keepInWealth": { "type": "Boolean", "default": { "value": false } },
+			"budgetEnvelopeId": { "type": "String", "optional": true },
+			"movedInAt": { "type": "DateTime", "optional": true },
+			"planBatchId": { "type": "String", "optional": true },
+			"rateType": { "type": "String", "optional": true, "max": 32 },
+			"homeCurrency": { "type": "String", "optional": true, "max": 10 },
+			"homeRate": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 28,
+				"scale": 12
+			},
+			"homeAmount": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"importFingerprint": { "type": "String", "optional": true, "max": 64 }
+		},
+		"relations": {
+			"parent": {
+				"to": "Expense",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["parentId"],
+				"theirs": ["id"]
+			},
+			"children": {
+				"to": "Expense",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["parentId"]
+			},
+			"recurringTemplate": {
+				"to": "RecurringTemplate",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["recurringTemplateId"],
+				"theirs": ["id"]
+			},
+			"category": {
+				"to": "Category",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["categoryId"],
+				"theirs": ["id"]
+			},
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"accountLegs": {
+				"to": "AccountLeg",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["expenseId"]
+			},
+			"feeOf": {
+				"to": "Transfer",
+				"many": false,
+				"optional": true,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["feeExpenseId"]
+			},
+			"startingBalanceOf": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": true,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["startingBalanceExpenseId"]
+			},
+			"budgetMovements": {
+				"to": "BudgetMovement",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["sourceExpenseId"]
+			},
+			"budgetMoveIn": {
+				"to": "WealthTransfer",
+				"many": false,
+				"optional": true,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["sourceExpenseId"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["budgetEnvelopeId"],
+				"to": "Envelope",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["parentId"],
+				"to": "Expense",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["recurringTemplateId"],
+				"to": "RecurringTemplate",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["categoryId"],
+				"to": "Category",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"Category": {
+		"name": "Category",
+		"table": "category",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"name": { "type": "String" },
+			"nameIndex": { "type": "String", "optional": true },
+			"color": {
+				"type": "Enum",
+				"values": [
+					"emerald",
+					"blue",
+					"sky",
+					"cyan",
+					"teal",
+					"orange",
+					"amber",
+					"violet",
+					"pink",
+					"fuchsia",
+					"indigo",
+					"slate",
+					"zinc",
+					"lime",
+					"neutral",
+					"gray",
+					"purple",
+					"yellow",
+					"stone",
+					"rose",
+					"red"
+				]
+			},
+			"icon": { "type": "String", "optional": true, "max": 32 },
+			"isFixed": { "type": "Boolean", "default": { "value": false } },
+			"excludeByDefault": { "type": "Boolean", "default": { "value": false } },
+			"kind": {
+				"type": "Enum",
+				"values": ["EXPENSE", "INCOME"],
+				"default": { "value": "EXPENSE" }
+			},
+			"version": { "type": "Int", "default": { "value": 0 } },
+			"userId": { "type": "String" }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"expenses": {
+				"to": "Expense",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["categoryId"]
+			},
+			"budgets": {
+				"to": "Budget",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["categoryId"]
+			},
+			"recurringTemplates": {
+				"to": "RecurringTemplate",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["categoryId"]
+			},
+			"analyticsPreferences": {
+				"to": "AnalyticsCategoryPreference",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["categoryId"]
+			},
+			"sharedTransactions": {
+				"to": "SharedTransaction",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["categoryId"]
+			},
+			"envelopeLinks": {
+				"to": "EnvelopeCategory",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["categoryId"]
+			},
+			"shareCategories": {
+				"to": "SplitParticipant",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["categoryId"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "name_userId", "fields": ["name", "userId"] },
+			{ "name": "userId_nameIndex", "fields": ["userId", "nameIndex"] }
+		],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"RecurringTemplate": {
+		"name": "RecurringTemplate",
+		"table": "recurring_template",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"name": { "type": "String" },
+			"amount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"currency": { "type": "String", "default": { "value": "USD" } },
+			"categoryId": { "type": "String", "optional": true },
+			"direction": {
+				"type": "Enum",
+				"values": ["OUT", "IN"],
+				"default": { "value": "OUT" }
+			},
+			"amountMode": {
+				"type": "Enum",
+				"values": ["FIXED", "ASK"],
+				"default": { "value": "FIXED" }
+			},
+			"frequency": {
+				"type": "Enum",
+				"values": ["WEEKLY", "BIWEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"]
+			},
+			"nextDueDate": { "type": "DateTime" },
+			"anchorDay": { "type": "Int", "optional": true },
+			"websiteUrl": { "type": "String", "optional": true },
+			"paymentSource": { "type": "String", "optional": true },
+			"autoPay": { "type": "Boolean", "default": { "value": true } },
+			"isActive": { "type": "Boolean", "default": { "value": true } },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"category": {
+				"to": "Category",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["categoryId"],
+				"theirs": ["id"]
+			},
+			"expenses": {
+				"to": "Expense",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["recurringTemplateId"]
+			},
+			"envelopes": {
+				"to": "Envelope",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["targetTemplateId"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["categoryId"],
+				"to": "Category",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"Budget": {
+		"name": "Budget",
+		"table": "budget",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"amount": { "type": "Decimal", "precision": 10, "scale": 2 },
+			"currency": { "type": "String", "default": { "value": "USD" } },
+			"period": { "type": "DateTime" },
+			"isRollover": { "type": "Boolean", "default": { "value": false } },
+			"rolloverAmount": {
+				"type": "Decimal",
+				"default": { "value": 0 },
+				"precision": 10,
+				"scale": 2
+			},
+			"pegToActual": { "type": "Boolean", "default": { "value": false } },
+			"type": {
+				"type": "Enum",
+				"values": ["FIXED", "PEG_TO_ACTUAL", "PEG_TO_LAST_MONTH"],
+				"default": { "value": "FIXED" }
+			},
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true },
+			"userId": { "type": "String" },
+			"categoryId": { "type": "String", "optional": true }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"category": {
+				"to": "Category",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["categoryId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{
+				"name": "userId_categoryId_period",
+				"fields": ["userId", "categoryId", "period"]
+			}
+		],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["categoryId"],
+				"to": "Category",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"BudgetBook": {
+		"name": "BudgetBook",
+		"table": "budget_book",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"name": { "type": "String", "default": { "value": "Personal" } },
+			"isPersonal": { "type": "Boolean", "default": { "value": true } },
+			"currency": { "type": "String" },
+			"style": {
+				"type": "Enum",
+				"values": [
+					"LIMITS",
+					"FLEX",
+					"EVERY_DOLLAR",
+					"SAVE_FIRST",
+					"FIFTY_THIRTY_TWENTY",
+					"WEEKLY",
+					"DEBT_PAYOFF"
+				],
+				"default": { "value": "FLEX" }
+			},
+			"fundingSource": {
+				"type": "Enum",
+				"values": ["INCOME", "TARGETS"],
+				"default": { "value": "INCOME" }
+			},
+			"pausedAt": { "type": "DateTime", "optional": true },
+			"weekStartDay": { "type": "Int", "default": { "value": 1 } },
+			"monthStartDay": { "type": "Int", "default": { "value": 1 } },
+			"dirtyFromMonth": { "type": "Int", "optional": true },
+			"timeZone": {
+				"type": "String",
+				"default": { "value": "UTC" },
+				"max": 64
+			},
+			"timeZoneConfirmed": { "type": "Boolean", "default": { "value": false } },
+			"startDate": { "type": "DateTime" },
+			"startMonth": { "type": "Int" },
+			"defaultEnvelopeId": { "type": "String", "optional": true },
+			"startingBalanceExpenseId": { "type": "String", "optional": true },
+			"startingMoneyConfirmedAt": { "type": "DateTime", "optional": true },
+			"legacyMigrationRunId": { "type": "String", "optional": true, "max": 64 },
+			"legacyMigratedAt": { "type": "DateTime", "optional": true },
+			"legacyNoticeSeenAt": { "type": "DateTime", "optional": true },
+			"legacyHiddenIds": {
+				"type": "String",
+				"list": true,
+				"default": { "value": [] }
+			},
+			"lastOpenedAt": { "type": "DateTime", "optional": true },
+			"welcomeBackFrom": { "type": "DateTime", "optional": true },
+			"reconciledAt": { "type": "DateTime", "optional": true },
+			"planFundFrom": { "type": "Int", "optional": true },
+			"styleUndo": { "type": "Json", "optional": true },
+			"payFrequency": {
+				"type": "Enum",
+				"values": ["MONTHLY", "EVERY_TWO_WEEKS", "WEEKLY", "VARIES"],
+				"optional": true
+			},
+			"payAnchor": { "type": "DateTime", "optional": true, "date": true },
+			"createdById": { "type": "String" },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"createdBy": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["createdById"],
+				"theirs": ["id"]
+			},
+			"defaultEnvelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["defaultEnvelopeId", "id"],
+				"theirs": ["id", "bookId"]
+			},
+			"startingBalanceExpense": {
+				"to": "Expense",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["startingBalanceExpenseId"],
+				"theirs": ["id"]
+			},
+			"members": {
+				"to": "BudgetMember",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"periods": {
+				"to": "BookPeriod",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"groups": {
+				"to": "EnvelopeGroup",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"envelopes": {
+				"to": "Envelope",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"links": {
+				"to": "EnvelopeCategory",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"movements": {
+				"to": "BudgetMovement",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"closes": {
+				"to": "MonthClose",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"wealthTransfers": {
+				"to": "WealthTransfer",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"dirtyMarks": {
+				"to": "BudgetDirty",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"rowValues": {
+				"to": "BudgetRowValue",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"drafts": {
+				"to": "BudgetDraft",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"incomeRules": {
+				"to": "IncomeRule",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"incomeRuleRuns": {
+				"to": "IncomeRuleRun",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"payoffPlan": {
+				"to": "PayoffPlan",
+				"many": false,
+				"optional": true,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			},
+			"envelopeChanges": {
+				"to": "EnvelopeChange",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["bookId"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "defaultEnvelopeId", "fields": ["defaultEnvelopeId"] },
+			{
+				"name": "startingBalanceExpenseId",
+				"fields": ["startingBalanceExpenseId"]
+			}
+		],
+		"keys": [
+			{
+				"fields": ["createdById"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["defaultEnvelopeId", "id"],
+				"to": "Envelope",
+				"refs": ["id", "bookId"],
+				"onDelete": "NoAction"
+			},
+			{
+				"fields": ["startingBalanceExpenseId"],
+				"to": "Expense",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"EnvelopeChange": {
+		"name": "EnvelopeChange",
+		"table": "envelope_change",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"bookId": { "type": "String" },
+			"kind": {
+				"type": "Enum",
+				"values": [
+					"SET_TARGET",
+					"CREATE",
+					"UPDATE",
+					"MERGE",
+					"ARCHIVE",
+					"CONFIRM_STARTING_MONEY"
+				]
+			},
+			"envelopeId": { "type": "String", "optional": true },
+			"previousName": { "type": "String", "optional": true },
+			"before": { "type": "Json" },
+			"actorUserId": { "type": "String" },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"undoneAt": { "type": "DateTime", "optional": true }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"BookPeriod": {
+		"name": "BookPeriod",
+		"table": "book_period",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"bookId": { "type": "String" },
+			"fromMonth": { "type": "Int" },
+			"startDay": { "type": "Int" },
+			"rateType": { "type": "String", "max": 32 },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "bookId_fromMonth", "fields": ["bookId", "fromMonth"] }
+		],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"BudgetMember": {
+		"name": "BudgetMember",
+		"table": "budget_member",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"bookId": { "type": "String" },
+			"userId": { "type": "String" },
+			"role": {
+				"type": "Enum",
+				"values": ["OWNER", "EDITOR", "VIEWER"],
+				"default": { "value": "OWNER" }
+			},
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			},
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "bookId_userId", "fields": ["bookId", "userId"] }
+		],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"EnvelopeGroup": {
+		"name": "EnvelopeGroup",
+		"table": "envelope_group",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"bookId": { "type": "String" },
+			"name": { "type": "String" },
+			"sortOrder": { "type": "Int" },
+			"role": {
+				"type": "Enum",
+				"values": ["BILLS", "SPENDING", "SAVINGS"],
+				"optional": true
+			},
+			"targetKind": {
+				"type": "Enum",
+				"values": ["NONE", "AMOUNT", "PERCENT_OF_INCOME"],
+				"default": { "value": "NONE" }
+			},
+			"targetValue": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"mainEnvelopeId": { "type": "String", "optional": true },
+			"archivedAt": { "type": "DateTime", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			},
+			"envelopes": {
+				"to": "Envelope",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["groupId"]
+			},
+			"mainEnvelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["mainEnvelopeId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["mainEnvelopeId"],
+				"to": "Envelope",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"Envelope": {
+		"name": "Envelope",
+		"table": "envelope",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"bookId": { "type": "String" },
+			"groupId": { "type": "String", "optional": true },
+			"name": { "type": "String" },
+			"icon": { "type": "String", "optional": true, "max": 32 },
+			"color": {
+				"type": "Enum",
+				"values": [
+					"emerald",
+					"blue",
+					"sky",
+					"cyan",
+					"teal",
+					"orange",
+					"amber",
+					"violet",
+					"pink",
+					"fuchsia",
+					"indigo",
+					"slate",
+					"zinc",
+					"lime",
+					"neutral",
+					"gray",
+					"purple",
+					"yellow",
+					"stone",
+					"rose",
+					"red"
+				],
+				"optional": true
+			},
+			"kind": {
+				"type": "Enum",
+				"values": ["MONTHLY", "BILL", "SAVINGS", "NONE"],
+				"default": { "value": "MONTHLY" }
+			},
+			"sortOrder": { "type": "Int" },
+			"targetAmount": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"targetMode": {
+				"type": "Enum",
+				"values": ["REFILL", "SET_ASIDE"],
+				"default": { "value": "REFILL" }
+			},
+			"targetCadence": {
+				"type": "Enum",
+				"values": ["MONTH", "WEEK"],
+				"default": { "value": "MONTH" }
+			},
+			"targetMonthlyAmount": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"targetCurrency": { "type": "String", "optional": true },
+			"targetDueDate": { "type": "DateTime", "optional": true, "date": true },
+			"targetRepeat": {
+				"type": "Enum",
+				"values": ["WEEKLY", "BIWEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"],
+				"optional": true
+			},
+			"targetStartMonth": { "type": "Int", "optional": true },
+			"targetTemplateId": { "type": "String", "optional": true },
+			"targetLiabilityId": { "type": "String", "optional": true },
+			"leftoverRule": {
+				"type": "Enum",
+				"values": ["CARRY", "RETURN", "SWEEP"],
+				"default": { "value": "CARRY" }
+			},
+			"leftoverSweepToId": { "type": "String", "optional": true },
+			"wealthAccountId": { "type": "String", "optional": true },
+			"wealthDedicated": { "type": "Boolean", "default": { "value": false } },
+			"limitUndo": { "type": "Json", "optional": true },
+			"archivedAt": { "type": "DateTime", "optional": true },
+			"version": { "type": "Int", "default": { "value": 0 } },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			},
+			"group": {
+				"to": "EnvelopeGroup",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["groupId"],
+				"theirs": ["id"]
+			},
+			"targetTemplate": {
+				"to": "RecurringTemplate",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["targetTemplateId"],
+				"theirs": ["id"]
+			},
+			"targetLiability": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["targetLiabilityId"],
+				"theirs": ["id"]
+			},
+			"wealthAccount": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["wealthAccountId"],
+				"theirs": ["id"]
+			},
+			"leftoverSweepTo": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["leftoverSweepToId", "bookId"],
+				"theirs": ["id", "bookId"]
+			},
+			"sweptFrom": {
+				"to": "Envelope",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["leftoverSweepToId", "bookId"]
+			},
+			"categories": {
+				"to": "EnvelopeCategory",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["envelopeId", "bookId"]
+			},
+			"defaultOf": {
+				"to": "BudgetBook",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["defaultEnvelopeId", "id"]
+			},
+			"mainOfGroups": {
+				"to": "EnvelopeGroup",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["mainEnvelopeId"]
+			},
+			"movementsOut": {
+				"to": "BudgetMovement",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["fromEnvelopeId", "bookId"]
+			},
+			"incomeRules": {
+				"to": "IncomeRule",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["envelopeId", "bookId"]
+			},
+			"payoffPlans": {
+				"to": "PayoffPlan",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["envelopeId", "bookId"]
+			},
+			"movementsIn": {
+				"to": "BudgetMovement",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["toEnvelopeId", "bookId"]
+			},
+			"projectRoutes": {
+				"to": "ProjectParticipant",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["budgetEnvelopeId"]
+			},
+			"wealthTransfers": {
+				"to": "WealthTransfer",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["envelopeId", "bookId"]
+			},
+			"forgives": {
+				"to": "Settlement",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["forgiveEnvelopeId"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "id_bookId", "fields": ["id", "bookId"] }
+		],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["groupId"],
+				"to": "EnvelopeGroup",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["targetTemplateId"],
+				"to": "RecurringTemplate",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["targetLiabilityId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["wealthAccountId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["leftoverSweepToId", "bookId"],
+				"to": "Envelope",
+				"refs": ["id", "bookId"],
+				"onDelete": "NoAction"
+			}
+		]
+	},
+	"EnvelopeCategory": {
+		"name": "EnvelopeCategory",
+		"table": "envelope_category",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"bookId": { "type": "String" },
+			"envelopeId": { "type": "String" },
+			"categoryId": { "type": "String" },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			},
+			"envelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["envelopeId", "bookId"],
+				"theirs": ["id", "bookId"]
+			},
+			"category": {
+				"to": "Category",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["categoryId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "bookId_categoryId", "fields": ["bookId", "categoryId"] }
+		],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["envelopeId", "bookId"],
+				"to": "Envelope",
+				"refs": ["id", "bookId"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["categoryId"],
+				"to": "Category",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"BudgetMovement": {
+		"name": "BudgetMovement",
+		"table": "budget_movement",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"bookId": { "type": "String" },
+			"month": { "type": "Int" },
+			"fromEnvelopeId": { "type": "String", "optional": true },
+			"toEnvelopeId": { "type": "String", "optional": true },
+			"amount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"kind": {
+				"type": "Enum",
+				"values": [
+					"ASSIGN",
+					"SET",
+					"MOVE",
+					"COVER",
+					"UNASSIGN",
+					"AUTO_FILL",
+					"RULE",
+					"PLAN_FUND",
+					"PLAN_APPLY",
+					"CARRY_OVERSPEND",
+					"FIX_NEGATIVE",
+					"RESET",
+					"ARCHIVE",
+					"MIGRATION",
+					"UNDO"
+				]
+			},
+			"batchId": { "type": "String", "optional": true },
+			"revertsId": { "type": "String", "optional": true },
+			"sourceExpenseId": { "type": "String", "optional": true },
+			"ruleId": { "type": "String", "optional": true },
+			"note": { "type": "String", "optional": true },
+			"actorUserId": { "type": "String" },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			},
+			"fromEnvelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["fromEnvelopeId", "bookId"],
+				"theirs": ["id", "bookId"]
+			},
+			"toEnvelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["toEnvelopeId", "bookId"],
+				"theirs": ["id", "bookId"]
+			},
+			"reverts": {
+				"to": "BudgetMovement",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["revertsId", "bookId"],
+				"theirs": ["id", "bookId"]
+			},
+			"undoneBy": {
+				"to": "BudgetMovement",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id", "bookId"],
+				"theirs": ["revertsId", "bookId"]
+			},
+			"sourceExpense": {
+				"to": "Expense",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["sourceExpenseId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "revertsId", "fields": ["revertsId"] },
+			{ "name": "id_bookId", "fields": ["id", "bookId"] }
+		],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["fromEnvelopeId", "bookId"],
+				"to": "Envelope",
+				"refs": ["id", "bookId"],
+				"onDelete": "NoAction"
+			},
+			{
+				"fields": ["toEnvelopeId", "bookId"],
+				"to": "Envelope",
+				"refs": ["id", "bookId"],
+				"onDelete": "NoAction"
+			},
+			{
+				"fields": ["revertsId", "bookId"],
+				"to": "BudgetMovement",
+				"refs": ["id", "bookId"],
+				"onDelete": "NoAction"
+			},
+			{
+				"fields": ["sourceExpenseId"],
+				"to": "Expense",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"MonthClose": {
+		"name": "MonthClose",
+		"table": "month_close",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"bookId": { "type": "String" },
+			"month": { "type": "Int" },
+			"mode": {
+				"type": "Enum",
+				"values": ["AUTO", "USER"],
+				"default": { "value": "AUTO" }
+			},
+			"closedAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"revision": { "type": "Int", "default": { "value": 1 } },
+			"summary": { "type": "Json" },
+			"acknowledgedAt": { "type": "DateTime", "optional": true },
+			"ackRevision": { "type": "Int", "optional": true },
+			"checkpoint": { "type": "Json", "optional": true },
+			"recalc": { "type": "Json", "optional": true },
+			"lateEntries": { "type": "Int", "default": { "value": 0 } }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "bookId_month", "fields": ["bookId", "month"] }
+		],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"BudgetDirty": {
+		"name": "BudgetDirty",
+		"table": "budget_dirty",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "BigInt", "default": { "fn": "autoincrement" } },
+			"bookId": { "type": "String" },
+			"fromMonth": { "type": "Int" },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"BudgetRowValue": {
+		"name": "BudgetRowValue",
+		"table": "budget_row_value",
+		"id": ["bookId", "key"],
+		"fields": {
+			"bookId": { "type": "String" },
+			"key": { "type": "String", "max": 400 },
+			"minor": { "type": "BigInt" },
+			"rateDate": { "type": "DateTime", "optional": true, "date": true },
+			"approximate": { "type": "Boolean", "default": { "value": false } },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "bookId_key", "fields": ["bookId", "key"] }],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"BudgetDraft": {
+		"name": "BudgetDraft",
+		"table": "budget_draft",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"bookId": { "type": "String" },
+			"month": { "type": "Int" },
+			"kind": {
+				"type": "Enum",
+				"values": ["PLAN", "WHAT_IF"],
+				"default": { "value": "PLAN" }
+			},
+			"status": {
+				"type": "Enum",
+				"values": ["OPEN", "APPLIED", "DISCARDED"],
+				"default": { "value": "OPEN" }
+			},
+			"lines": { "type": "Json", "default": { "value": [] } },
+			"moves": { "type": "Json", "default": { "value": [] } },
+			"expectedIn": { "type": "Json", "default": { "value": [] } },
+			"pretend": { "type": "Json", "default": { "value": [] } },
+			"appliedAt": { "type": "DateTime", "optional": true },
+			"supersedesId": { "type": "String", "optional": true },
+			"fundedBatchId": { "type": "String", "optional": true },
+			"createdById": { "type": "String" },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"IncomeRule": {
+		"name": "IncomeRule",
+		"table": "income_rule",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"bookId": { "type": "String" },
+			"sortOrder": { "type": "Int" },
+			"name": { "type": "String" },
+			"matchKind": {
+				"type": "Enum",
+				"values": ["ANY", "CATEGORY", "TEMPLATE", "TITLE", "CURRENCY"],
+				"default": { "value": "ANY" }
+			},
+			"matchValue": { "type": "String", "optional": true, "max": 64 },
+			"matchTitle": { "type": "String", "optional": true },
+			"action": {
+				"type": "Enum",
+				"values": ["PERCENT", "AMOUNT", "REMAINDER"]
+			},
+			"value": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"envelopeId": { "type": "String" },
+			"active": { "type": "Boolean", "default": { "value": true } },
+			"archivedAt": { "type": "DateTime", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			},
+			"envelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["envelopeId", "bookId"],
+				"theirs": ["id", "bookId"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["envelopeId", "bookId"],
+				"to": "Envelope",
+				"refs": ["id", "bookId"],
+				"onDelete": "NoAction"
+			}
+		]
+	},
+	"IncomeRuleRun": {
+		"name": "IncomeRuleRun",
+		"table": "income_rule_run",
+		"id": ["expenseId"],
+		"fields": {
+			"expenseId": { "type": "String" },
+			"bookId": { "type": "String" },
+			"batchId": { "type": "String", "optional": true },
+			"skipped": { "type": "Boolean", "default": { "value": false } },
+			"record": { "type": "Json" },
+			"fingerprint": { "type": "String", "max": 200 },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "expenseId", "fields": ["expenseId"] }],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"PayoffPlan": {
+		"name": "PayoffPlan",
+		"table": "payoff_plan",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"bookId": { "type": "String" },
+			"strategy": {
+				"type": "Enum",
+				"values": ["SNOWBALL", "AVALANCHE", "CUSTOM"],
+				"default": { "value": "AVALANCHE" }
+			},
+			"extraMonthly": {
+				"type": "Decimal",
+				"default": { "value": 0 },
+				"precision": 19,
+				"scale": 8
+			},
+			"customOrder": { "type": "Json", "default": { "value": [] } },
+			"envelopeId": { "type": "String", "optional": true },
+			"undo": { "type": "Json", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			},
+			"envelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["envelopeId", "bookId"],
+				"theirs": ["id", "bookId"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "bookId", "fields": ["bookId"] }
+		],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["envelopeId", "bookId"],
+				"to": "Envelope",
+				"refs": ["id", "bookId"],
+				"onDelete": "NoAction"
+			}
+		]
+	},
+	"WealthTransfer": {
+		"name": "WealthTransfer",
+		"table": "wealth_transfer",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"bookId": { "type": "String" },
+			"direction": { "type": "Enum", "values": ["TO_WEALTH", "FROM_WEALTH"] },
+			"envelopeId": { "type": "String", "optional": true },
+			"transferId": { "type": "String", "optional": true },
+			"sourceExpenseId": { "type": "String", "optional": true },
+			"assetAccountId": { "type": "String", "optional": true },
+			"countOnly": { "type": "Boolean", "default": { "value": false } },
+			"date": { "type": "DateTime", "date": true },
+			"amount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"note": { "type": "String", "optional": true },
+			"actorUserId": { "type": "String" },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"book": {
+				"to": "BudgetBook",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["bookId"],
+				"theirs": ["id"]
+			},
+			"envelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["envelopeId", "bookId"],
+				"theirs": ["id", "bookId"]
+			},
+			"transfer": {
+				"to": "Transfer",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["transferId"],
+				"theirs": ["id"]
+			},
+			"sourceExpense": {
+				"to": "Expense",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["sourceExpenseId"],
+				"theirs": ["id"]
+			},
+			"assetAccount": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["assetAccountId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "transferId", "fields": ["transferId"] },
+			{ "name": "sourceExpenseId", "fields": ["sourceExpenseId"] }
+		],
+		"keys": [
+			{
+				"fields": ["bookId"],
+				"to": "BudgetBook",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["envelopeId", "bookId"],
+				"to": "Envelope",
+				"refs": ["id", "bookId"],
+				"onDelete": "NoAction"
+			},
+			{
+				"fields": ["transferId"],
+				"to": "Transfer",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["sourceExpenseId"],
+				"to": "Expense",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["assetAccountId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"ExchangeRate": {
+		"name": "ExchangeRate",
+		"table": "exchange_rate",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"date": { "type": "DateTime" },
+			"currency": { "type": "String" },
+			"type": {
+				"type": "String",
+				"default": { "value": "official" },
+				"max": 32
+			},
+			"rate": { "type": "Decimal", "precision": 18, "scale": 6 },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"favorites": {
+				"to": "ExchangeRateFavorite",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["exchangeRateId"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "date_currency_type", "fields": ["date", "currency", "type"] }
+		],
+		"keys": []
+	},
+	"ExchangeRateHistory": {
+		"name": "ExchangeRateHistory",
+		"table": "exchange_rate_history",
+		"id": ["date", "currency", "type"],
+		"fields": {
+			"date": { "type": "DateTime", "date": true },
+			"currency": { "type": "String" },
+			"type": {
+				"type": "String",
+				"default": { "value": "official" },
+				"max": 32
+			},
+			"rate": { "type": "Decimal", "precision": 18, "scale": 6 }
+		},
+		"relations": {},
+		"uniques": [
+			{ "name": "date_currency_type", "fields": ["date", "currency", "type"] }
+		],
+		"keys": []
+	},
+	"ExchangeRateFavorite": {
+		"name": "ExchangeRateFavorite",
+		"table": "exchange_rate_favorite",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"exchangeRateId": { "type": "String" },
+			"order": { "type": "Int", "default": { "value": 0 } },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"exchangeRate": {
+				"to": "ExchangeRate",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["exchangeRateId"],
+				"theirs": ["id"]
+			},
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{
+				"name": "userId_exchangeRateId",
+				"fields": ["userId", "exchangeRateId"]
+			},
+			{ "name": "userId_order", "fields": ["userId", "order"] }
+		],
+		"keys": [
+			{
+				"fields": ["exchangeRateId"],
+				"to": "ExchangeRate",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"AssetAccount": {
+		"name": "AssetAccount",
+		"table": "asset_account",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"name": { "type": "String" },
+			"type": {
+				"type": "Enum",
+				"values": [
+					"CASH",
+					"INVESTMENT",
+					"CRYPTO",
+					"REAL_ESTATE",
+					"VEHICLE",
+					"LIABILITY_LOAN",
+					"LIABILITY_CREDIT_CARD",
+					"LIABILITY_MORTGAGE"
+				]
+			},
+			"currency": { "type": "String" },
+			"balance": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"exchangeRate": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 18,
+				"scale": 6
+			},
+			"exchangeRateType": { "type": "String", "optional": true, "max": 32 },
+			"isLiquid": { "type": "Boolean", "default": { "value": false } },
+			"interestRate": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 9,
+				"scale": 6
+			},
+			"minimumPayment": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"dueDate": { "type": "Int", "optional": true },
+			"inBudget": { "type": "Boolean", "optional": true },
+			"countedUnits": {
+				"type": "Decimal",
+				"default": { "value": 0 },
+				"precision": 19,
+				"scale": 8
+			},
+			"closedAt": { "type": "DateTime", "optional": true },
+			"iconKind": {
+				"type": "Enum",
+				"values": ["BRAND", "MONOGRAM", "IMAGE", "GLYPH", "FLAG"],
+				"optional": true
+			},
+			"iconValue": { "type": "String", "optional": true, "max": 500 },
+			"version": { "type": "Int", "default": { "value": 0 } },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"snapshots": {
+				"to": "AssetSnapshot",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["accountId"]
+			},
+			"history": {
+				"to": "AssetHistory",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["assetId"]
+			},
+			"legs": {
+				"to": "AccountLeg",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["accountId"]
+			},
+			"rateTypes": {
+				"to": "AssetRateType",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["accountId"]
+			},
+			"transfersOut": {
+				"to": "Transfer",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["fromAccountId"]
+			},
+			"transfersIn": {
+				"to": "Transfer",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["toAccountId"]
+			},
+			"liabilityEnvelopes": {
+				"to": "Envelope",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["targetLiabilityId"]
+			},
+			"wealthTransfers": {
+				"to": "WealthTransfer",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["assetAccountId"]
+			},
+			"goalEnvelopes": {
+				"to": "Envelope",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["wealthAccountId"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"AssetSnapshot": {
+		"name": "AssetSnapshot",
+		"table": "asset_snapshot",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"accountId": { "type": "String" },
+			"userId": { "type": "String" },
+			"date": { "type": "DateTime" },
+			"balance": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"balanceInUSD": { "type": "Decimal", "precision": 12, "scale": 2 },
+			"currency": { "type": "String", "optional": true },
+			"type": {
+				"type": "Enum",
+				"values": [
+					"CASH",
+					"INVESTMENT",
+					"CRYPTO",
+					"REAL_ESTATE",
+					"VEHICLE",
+					"LIABILITY_LOAN",
+					"LIABILITY_CREDIT_CARD",
+					"LIABILITY_MORTGAGE"
+				],
+				"optional": true
+			},
+			"exchangeRateType": { "type": "String", "optional": true, "max": 32 },
+			"recordedAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"account": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["accountId"],
+				"theirs": ["id"]
+			},
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "accountId_date", "fields": ["accountId", "date"] }
+		],
+		"keys": [
+			{
+				"fields": ["accountId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"Transfer": {
+		"name": "Transfer",
+		"table": "transfer",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"kind": {
+				"type": "Enum",
+				"values": [
+					"TRANSFER",
+					"EXCHANGE",
+					"CARD_PAYMENT",
+					"WITHDRAWAL",
+					"DEBT_PAYMENT"
+				]
+			},
+			"date": { "type": "DateTime" },
+			"fromAccountId": { "type": "String", "optional": true },
+			"fromAmount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"fromCurrency": { "type": "String" },
+			"toAccountId": { "type": "String", "optional": true },
+			"toAmount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"toCurrency": { "type": "String" },
+			"referenceRateType": { "type": "String", "optional": true, "max": 32 },
+			"feeExpenseId": { "type": "String", "optional": true },
+			"countedFromUnits": {
+				"type": "Decimal",
+				"default": { "value": 0 },
+				"precision": 19,
+				"scale": 8
+			},
+			"countedToUnits": {
+				"type": "Decimal",
+				"default": { "value": 0 },
+				"precision": 19,
+				"scale": 8
+			},
+			"note": { "type": "String", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"fromAccount": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["fromAccountId"],
+				"theirs": ["id"]
+			},
+			"toAccount": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["toAccountId"],
+				"theirs": ["id"]
+			},
+			"feeExpense": {
+				"to": "Expense",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["feeExpenseId"],
+				"theirs": ["id"]
+			},
+			"legs": {
+				"to": "AccountLeg",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["transferId"]
+			},
+			"budgetSide": {
+				"to": "WealthTransfer",
+				"many": false,
+				"optional": true,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["transferId"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "feeExpenseId", "fields": ["feeExpenseId"] }
+		],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["fromAccountId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["toAccountId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["feeExpenseId"],
+				"to": "Expense",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"AccountLeg": {
+		"name": "AccountLeg",
+		"table": "account_leg",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"accountId": { "type": "String", "optional": true },
+			"currency": { "type": "String" },
+			"amount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"homeAmount": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"homeCurrency": { "type": "String", "optional": true },
+			"date": { "type": "DateTime" },
+			"source": {
+				"type": "Enum",
+				"values": ["INCOME", "TRANSFER", "FEE", "BALANCE_UPDATE"]
+			},
+			"transferId": { "type": "String", "optional": true },
+			"expenseId": { "type": "String", "optional": true },
+			"countedUnits": {
+				"type": "Decimal",
+				"default": { "value": 0 },
+				"precision": 19,
+				"scale": 8
+			},
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"account": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["accountId"],
+				"theirs": ["id"]
+			},
+			"transfer": {
+				"to": "Transfer",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["transferId"],
+				"theirs": ["id"]
+			},
+			"expense": {
+				"to": "Expense",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["expenseId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["accountId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["transferId"],
+				"to": "Transfer",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["expenseId"],
+				"to": "Expense",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"AssetRateType": {
+		"name": "AssetRateType",
+		"table": "asset_rate_type",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"accountId": { "type": "String" },
+			"from": { "type": "DateTime" },
+			"type": { "type": "String", "optional": true, "max": 32 },
+			"previousType": { "type": "String", "optional": true, "max": 32 },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"account": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["accountId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["accountId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"AssetHistory": {
+		"name": "AssetHistory",
+		"table": "asset_history",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"assetId": { "type": "String" },
+			"userId": { "type": "String" },
+			"balance": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"recordedAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"asset": {
+				"to": "AssetAccount",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["assetId"],
+				"theirs": ["id"]
+			},
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["assetId"],
+				"to": "AssetAccount",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"NeedsYouSnooze": {
+		"name": "NeedsYouSnooze",
+		"table": "needs_you_snooze",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"userId": { "type": "String" },
+			"itemId": { "type": "String", "max": 255 },
+			"until": { "type": "DateTime" },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": {
+				"type": "DateTime",
+				"default": { "fn": "now" },
+				"updatedAt": true
+			}
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "userId_itemId", "fields": ["userId", "itemId"] }
+		],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"UserPageSetting": {
+		"name": "UserPageSetting",
+		"table": "user_page_setting",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"page": {
+				"type": "Enum",
+				"values": [
+					"DASHBOARD",
+					"BUDGET",
+					"ANALYTICS",
+					"WEALTH",
+					"EXCHANGE_RATES",
+					"SETTINGS",
+					"TABLE",
+					"ACCOUNT",
+					"INVITE_CODES",
+					"ADMIN",
+					"EXPENSE",
+					"PROFILE"
+				]
+			},
+			"settings": { "type": "Json" }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "userId_page", "fields": ["userId", "page"] }
+		],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"AnalyticsCategoryPreference": {
+		"name": "AnalyticsCategoryPreference",
+		"table": "analytics_category_preference",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"categoryId": { "type": "String" },
+			"isFlexible": { "type": "Boolean", "default": { "value": false } }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			},
+			"category": {
+				"to": "Category",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["categoryId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "userId_categoryId", "fields": ["userId", "categoryId"] }
+		],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["categoryId"],
+				"to": "Category",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"ImportJob": {
+		"name": "ImportJob",
+		"table": "import_job",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"status": {
+				"type": "Enum",
+				"values": [
+					"QUEUED",
+					"PROCESSING",
+					"READY_FOR_REVIEW",
+					"REVIEWING",
+					"COMPLETED",
+					"FAILED",
+					"CANCELLED"
+				],
+				"default": { "value": "QUEUED" }
+			},
+			"type": { "type": "Enum", "values": ["CSV", "BANK_STATEMENT"] },
+			"fileName": { "type": "String" },
+			"fileSize": { "type": "Int" },
+			"fileType": { "type": "String" },
+			"fileData": { "type": "String", "optional": true },
+			"transactions": { "type": "Json", "optional": true },
+			"warnings": { "type": "Json", "optional": true },
+			"errorMessage": { "type": "String", "optional": true },
+			"totalTransactions": { "type": "Int", "default": { "value": 0 } },
+			"importedCount": { "type": "Int", "optional": true },
+			"skippedDuplicates": { "type": "Int", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"processingAt": { "type": "DateTime", "optional": true },
+			"readyForReviewAt": { "type": "DateTime", "optional": true },
+			"reviewingAt": { "type": "DateTime", "optional": true },
+			"completedAt": { "type": "DateTime", "optional": true },
+			"failedAt": { "type": "DateTime", "optional": true },
+			"progressPercent": { "type": "Float", "optional": true },
+			"statusMessage": { "type": "String", "optional": true }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"ShadowProfile": {
+		"name": "ShadowProfile",
+		"table": "shadow_profile",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"createdById": { "type": "String" },
+			"name": { "type": "String" },
+			"email": { "type": "String", "optional": true },
+			"emailHash": { "type": "String", "optional": true },
+			"phone": { "type": "String", "optional": true },
+			"claimedById": { "type": "String", "optional": true },
+			"claimedAt": { "type": "DateTime", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": {
+				"type": "DateTime",
+				"default": { "fn": "now" },
+				"updatedAt": true
+			}
+		},
+		"relations": {
+			"createdBy": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["createdById"],
+				"theirs": ["id"]
+			},
+			"claimedBy": {
+				"to": "User",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["claimedById"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["createdById"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["claimedById"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"GuestSession": {
+		"name": "GuestSession",
+		"table": "guest_session",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"name": { "type": "String" },
+			"email": { "type": "String" },
+			"emailHash": { "type": "String", "optional": true },
+			"magicLinkId": { "type": "String" },
+			"projectId": { "type": "String" },
+			"sessionToken": { "type": "String", "max": 255 },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"lastActiveAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "sessionToken", "fields": ["sessionToken"] }
+		],
+		"keys": []
+	},
+	"SharedTransaction": {
+		"name": "SharedTransaction",
+		"table": "shared_transaction",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"description": { "type": "String" },
+			"amount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"currency": { "type": "String" },
+			"date": { "type": "DateTime" },
+			"categoryId": { "type": "String", "optional": true },
+			"splitMode": {
+				"type": "Enum",
+				"values": ["EQUAL", "EXACT", "PERCENTAGE", "SHARES"],
+				"default": { "value": "EQUAL" }
+			},
+			"exchangeRate": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 18,
+				"scale": 6
+			},
+			"notes": { "type": "String", "optional": true },
+			"receiptUrl": { "type": "String", "optional": true },
+			"isLocked": { "type": "Boolean", "default": { "value": false } },
+			"lockedByPaymentId": { "type": "String", "optional": true },
+			"correctsId": { "type": "String", "optional": true },
+			"paidByType": { "type": "Enum", "values": ["user", "guest", "shadow"] },
+			"paidById": { "type": "String" },
+			"createdByType": {
+				"type": "Enum",
+				"values": ["user", "guest", "shadow"]
+			},
+			"createdById": { "type": "String" },
+			"projectId": { "type": "String", "optional": true },
+			"billingPeriodId": { "type": "String", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": {
+				"type": "DateTime",
+				"default": { "fn": "now" },
+				"updatedAt": true
+			}
+		},
+		"relations": {
+			"category": {
+				"to": "Category",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["categoryId"],
+				"theirs": ["id"]
+			},
+			"project": {
+				"to": "Project",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["projectId"],
+				"theirs": ["id"]
+			},
+			"billingPeriod": {
+				"to": "BillingPeriod",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["billingPeriodId"],
+				"theirs": ["id"]
+			},
+			"splitParticipants": {
+				"to": "SplitParticipant",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["transactionId"]
+			},
+			"corrects": {
+				"to": "SharedTransaction",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["correctsId"],
+				"theirs": ["id"]
+			},
+			"corrections": {
+				"to": "SharedTransaction",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["correctsId"]
+			},
+			"fixRequests": {
+				"to": "FixRequest",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["transactionId"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["categoryId"],
+				"to": "Category",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["projectId"],
+				"to": "Project",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["billingPeriodId"],
+				"to": "BillingPeriod",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["correctsId"],
+				"to": "SharedTransaction",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"SplitParticipant": {
+		"name": "SplitParticipant",
+		"table": "split_participant",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"transactionId": { "type": "String" },
+			"participantType": {
+				"type": "Enum",
+				"values": ["user", "guest", "shadow"]
+			},
+			"participantId": { "type": "String" },
+			"shareAmount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"sharePercentage": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 7,
+				"scale": 4
+			},
+			"shareUnits": { "type": "Int", "optional": true },
+			"verificationStatus": {
+				"type": "Enum",
+				"values": ["PENDING", "ACCEPTED", "REJECTED", "AUTO_ACCEPTED"],
+				"default": { "value": "PENDING" }
+			},
+			"verifiedAt": { "type": "DateTime", "optional": true },
+			"rejectionReason": { "type": "String", "optional": true },
+			"hasUnseenChanges": { "type": "Boolean", "default": { "value": false } },
+			"categoryId": { "type": "String", "optional": true },
+			"categorySource": {
+				"type": "Enum",
+				"values": ["USER", "NAME_MATCH", "PROJECT", "PERSON", "TITLE"],
+				"optional": true
+			},
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": {
+				"type": "DateTime",
+				"default": { "fn": "now" },
+				"updatedAt": true
+			}
+		},
+		"relations": {
+			"transaction": {
+				"to": "SharedTransaction",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["transactionId"],
+				"theirs": ["id"]
+			},
+			"category": {
+				"to": "Category",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["categoryId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{
+				"name": "transactionId_participantType_participantId",
+				"fields": ["transactionId", "participantType", "participantId"]
+			}
+		],
+		"keys": [
+			{
+				"fields": ["transactionId"],
+				"to": "SharedTransaction",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["categoryId"],
+				"to": "Category",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"Settlement": {
+		"name": "Settlement",
+		"table": "settlement",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"fromParticipantType": {
+				"type": "Enum",
+				"values": ["user", "guest", "shadow"]
+			},
+			"fromParticipantId": { "type": "String" },
+			"toParticipantType": {
+				"type": "Enum",
+				"values": ["user", "guest", "shadow"]
+			},
+			"toParticipantId": { "type": "String" },
+			"amount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"currency": { "type": "String" },
+			"convertedAmount": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"convertedCurrency": { "type": "String", "optional": true },
+			"exchangeRateUsed": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 18,
+				"scale": 6
+			},
+			"paymentMethod": { "type": "String", "optional": true },
+			"billingPeriodId": { "type": "String", "optional": true },
+			"status": {
+				"type": "Enum",
+				"values": ["PROPOSED", "CONFIRMED", "FINALIZED", "REJECTED"],
+				"default": { "value": "PROPOSED" }
+			},
+			"confirmedByPayer": { "type": "Boolean", "default": { "value": false } },
+			"confirmedByPayee": { "type": "Boolean", "default": { "value": false } },
+			"note": { "type": "String", "optional": true },
+			"initiatedAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"settledAt": { "type": "DateTime", "optional": true },
+			"rejectedAt": { "type": "DateTime", "optional": true },
+			"rejectedReason": { "type": "String", "optional": true },
+			"reminderSentAt": { "type": "DateTime", "optional": true },
+			"reminderCount": { "type": "Int", "default": { "value": 0 } },
+			"autoConfirmedReason": { "type": "String", "optional": true, "max": 200 },
+			"projectId": { "type": "String", "optional": true },
+			"paymentGroupId": { "type": "String", "optional": true },
+			"isOffset": { "type": "Boolean", "default": { "value": false } },
+			"kind": {
+				"type": "Enum",
+				"values": ["PAYMENT", "FORGIVE"],
+				"default": { "value": "PAYMENT" }
+			},
+			"rateType": { "type": "String", "optional": true, "max": 32 },
+			"forgiveEnvelopeId": { "type": "String", "optional": true }
+		},
+		"relations": {
+			"project": {
+				"to": "Project",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["projectId"],
+				"theirs": ["id"]
+			},
+			"forgiveEnvelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["forgiveEnvelopeId"],
+				"theirs": ["id"]
+			},
+			"payment": {
+				"to": "Payment",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["paymentGroupId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["projectId"],
+				"to": "Project",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["forgiveEnvelopeId"],
+				"to": "Envelope",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			},
+			{
+				"fields": ["paymentGroupId"],
+				"to": "Payment",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"Payment": {
+		"name": "Payment",
+		"table": "payment",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"payerType": { "type": "Enum", "values": ["user", "guest", "shadow"] },
+			"payerId": { "type": "String" },
+			"payeeType": { "type": "Enum", "values": ["user", "guest", "shadow"] },
+			"payeeId": { "type": "String" },
+			"amount": { "type": "Decimal", "precision": 19, "scale": 8 },
+			"currency": { "type": "String" },
+			"rateType": { "type": "String", "optional": true, "max": 32 },
+			"rate": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 30,
+				"scale": 12
+			},
+			"rateCurrency": { "type": "String", "optional": true },
+			"paymentMethod": { "type": "String", "optional": true },
+			"paidOn": { "type": "DateTime", "date": true },
+			"note": { "type": "String", "optional": true },
+			"recordedByType": {
+				"type": "Enum",
+				"values": ["user", "guest", "shadow"]
+			},
+			"recordedById": { "type": "String" },
+			"status": {
+				"type": "Enum",
+				"values": ["PROPOSED", "CONFIRMED", "FINALIZED", "REJECTED"],
+				"default": { "value": "PROPOSED" }
+			},
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": {
+				"type": "DateTime",
+				"default": { "fn": "now" },
+				"updatedAt": true
+			}
+		},
+		"relations": {
+			"settlements": {
+				"to": "Settlement",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["paymentGroupId"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": []
+	},
+	"FixRequest": {
+		"name": "FixRequest",
+		"table": "fix_request",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String" },
+			"transactionId": { "type": "String" },
+			"requestedByType": {
+				"type": "Enum",
+				"values": ["user", "guest", "shadow"]
+			},
+			"requestedById": { "type": "String" },
+			"askedType": { "type": "Enum", "values": ["user", "guest", "shadow"] },
+			"askedId": { "type": "String" },
+			"message": { "type": "String", "optional": true },
+			"reply": { "type": "String", "optional": true },
+			"status": {
+				"type": "Enum",
+				"values": ["PENDING", "ACCEPTED", "DECLINED", "FIXED", "CANCELLED"],
+				"default": { "value": "PENDING" }
+			},
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": {
+				"type": "DateTime",
+				"default": { "fn": "now" },
+				"updatedAt": true
+			},
+			"answeredAt": { "type": "DateTime", "optional": true },
+			"fixedById": { "type": "String", "optional": true }
+		},
+		"relations": {
+			"transaction": {
+				"to": "SharedTransaction",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["transactionId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["transactionId"],
+				"to": "SharedTransaction",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"Project": {
+		"name": "Project",
+		"table": "project",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"name": { "type": "String" },
+			"description": { "type": "String", "optional": true },
+			"budgetAmount": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"budgetCurrency": { "type": "String", "optional": true },
+			"primaryCurrency": { "type": "String", "default": { "value": "USD" } },
+			"createdById": { "type": "String" },
+			"visibility": {
+				"type": "Enum",
+				"values": ["PRIVATE", "PUBLIC"],
+				"default": { "value": "PRIVATE" }
+			},
+			"status": {
+				"type": "Enum",
+				"values": ["ACTIVE", "ARCHIVED"],
+				"default": { "value": "ACTIVE" }
+			},
+			"billingCycleLength": {
+				"type": "Enum",
+				"values": ["WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM"],
+				"optional": true
+			},
+			"billingCycleDays": { "type": "Int", "optional": true },
+			"billingAutoClose": { "type": "Boolean", "default": { "value": false } },
+			"billingCloseReminderDays": { "type": "Int", "default": { "value": 3 } },
+			"billingClosePermission": {
+				"type": "Enum",
+				"values": ["ORGANIZER_ONLY", "ANY_PARTICIPANT"],
+				"default": { "value": "ORGANIZER_ONLY" }
+			},
+			"autoAcceptSplits": { "type": "Boolean", "default": { "value": true } },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": {
+				"type": "DateTime",
+				"default": { "fn": "now" },
+				"updatedAt": true
+			},
+			"imagePath": { "type": "String", "optional": true, "max": 500 }
+		},
+		"relations": {
+			"createdBy": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["createdById"],
+				"theirs": ["id"]
+			},
+			"participants": {
+				"to": "ProjectParticipant",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["projectId"]
+			},
+			"billingPeriods": {
+				"to": "BillingPeriod",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["projectId"]
+			},
+			"sharedTransactions": {
+				"to": "SharedTransaction",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["projectId"]
+			},
+			"settlements": {
+				"to": "Settlement",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["projectId"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["createdById"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"ProjectParticipant": {
+		"name": "ProjectParticipant",
+		"table": "project_participant",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"projectId": { "type": "String" },
+			"participantType": {
+				"type": "Enum",
+				"values": ["user", "guest", "shadow"]
+			},
+			"participantId": { "type": "String" },
+			"role": {
+				"type": "Enum",
+				"values": ["ORGANIZER", "EDITOR", "CONTRIBUTOR", "VIEWER"],
+				"default": { "value": "CONTRIBUTOR" }
+			},
+			"joinedAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"joinedOn": { "type": "DateTime", "optional": true, "date": true },
+			"leftOn": { "type": "DateTime", "optional": true, "date": true },
+			"excludeFromAnalytics": {
+				"type": "Boolean",
+				"default": { "value": false }
+			},
+			"budgetRouting": {
+				"type": "Enum",
+				"values": ["CATEGORY", "ENVELOPE", "NOT_IN_BUDGET"],
+				"default": { "value": "CATEGORY" }
+			},
+			"budgetEnvelopeId": { "type": "String", "optional": true }
+		},
+		"relations": {
+			"project": {
+				"to": "Project",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["projectId"],
+				"theirs": ["id"]
+			},
+			"budgetEnvelope": {
+				"to": "Envelope",
+				"many": false,
+				"optional": true,
+				"owns": true,
+				"mine": ["budgetEnvelopeId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{
+				"name": "projectId_participantType_participantId",
+				"fields": ["projectId", "participantType", "participantId"]
+			}
+		],
+		"keys": [
+			{
+				"fields": ["projectId"],
+				"to": "Project",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			},
+			{
+				"fields": ["budgetEnvelopeId"],
+				"to": "Envelope",
+				"refs": ["id"],
+				"onDelete": "SetNull"
+			}
+		]
+	},
+	"BillingPeriod": {
+		"name": "BillingPeriod",
+		"table": "billing_period",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"projectId": { "type": "String" },
+			"label": { "type": "String" },
+			"startDate": { "type": "DateTime" },
+			"endDate": { "type": "DateTime" },
+			"status": {
+				"type": "Enum",
+				"values": ["OPEN", "CLOSING", "SETTLED", "ARCHIVED"],
+				"default": { "value": "OPEN" }
+			},
+			"closedById": { "type": "String", "optional": true },
+			"closedAt": { "type": "DateTime", "optional": true },
+			"settledAt": { "type": "DateTime", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } }
+		},
+		"relations": {
+			"project": {
+				"to": "Project",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["projectId"],
+				"theirs": ["id"]
+			},
+			"sharedTransactions": {
+				"to": "SharedTransaction",
+				"many": true,
+				"optional": false,
+				"owns": false,
+				"mine": ["id"],
+				"theirs": ["billingPeriodId"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["projectId"],
+				"to": "Project",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"PaymentMethod": {
+		"name": "PaymentMethod",
+		"table": "payment_method",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"type": { "type": "String", "max": 50 },
+			"label": { "type": "String", "optional": true },
+			"identifier": { "type": "String", "optional": true },
+			"rank": { "type": "Int" },
+			"visibility": {
+				"type": "Enum",
+				"values": ["PUBLIC", "FRIENDS_ONLY", "PAYMENT_ONLY"],
+				"default": { "value": "PAYMENT_ONLY" }
+			},
+			"minAmount": {
+				"type": "Decimal",
+				"optional": true,
+				"precision": 19,
+				"scale": 8
+			},
+			"currency": { "type": "String", "optional": true, "max": 10 },
+			"network": { "type": "String", "optional": true, "max": 50 },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"updatedAt": { "type": "DateTime", "updatedAt": true }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [{ "name": "id", "fields": ["id"] }],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	},
+	"IdempotencyKey": {
+		"name": "IdempotencyKey",
+		"table": "idempotency_key",
+		"id": ["id"],
+		"fields": {
+			"id": { "type": "String", "default": { "fn": "cuid" } },
+			"userId": { "type": "String" },
+			"key": { "type": "String", "max": 255 },
+			"requestHash": { "type": "String", "max": 64 },
+			"completedAt": { "type": "DateTime", "optional": true },
+			"status": { "type": "Int", "optional": true },
+			"responseBody": { "type": "Json", "optional": true },
+			"createdAt": { "type": "DateTime", "default": { "fn": "now" } },
+			"expiresAt": { "type": "DateTime" }
+		},
+		"relations": {
+			"user": {
+				"to": "User",
+				"many": false,
+				"optional": false,
+				"owns": true,
+				"mine": ["userId"],
+				"theirs": ["id"]
+			}
+		},
+		"uniques": [
+			{ "name": "id", "fields": ["id"] },
+			{ "name": "userId_key", "fields": ["userId", "key"] }
+		],
+		"keys": [
+			{
+				"fields": ["userId"],
+				"to": "User",
+				"refs": ["id"],
+				"onDelete": "Cascade"
+			}
+		]
+	}
+}

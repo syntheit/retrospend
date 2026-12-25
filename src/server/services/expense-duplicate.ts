@@ -1,8 +1,4 @@
-import {
-	dayKey,
-	parseDateOnlyIn,
-	startOfNextDayIn,
-} from "@retrospend/domain/time-zone";
+import { startOfDayIn, startOfNextDayIn } from "@retrospend/domain/time-zone";
 import type { Keyring } from "~/server/crypto/field-crypto";
 import type { PrismaClient } from "~prisma";
 import { pgLower, searchesInAppLoaded } from "./search-fold";
@@ -14,8 +10,8 @@ const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
 /**
  * An expense with the same title (any case), amount, currency and day, for
  * the duplicate warning: 50 EUR is not a duplicate of 50 USD. `amount` as
- * decimal text is compared exactly; with a `timeZone` the day is the user's,
- * not the server's. Without a `currency`, any currency matches.
+ * decimal text is compared exactly; the day is the one `date` falls on in the
+ * user's `timeZone`. Without a `currency`, any currency matches.
  *
  * Titles may be ciphertext, so with a
  * `keyring` (the same switch as search and title suggestions, `searchesInApp`)
@@ -36,34 +32,20 @@ export async function findDuplicateExpense(
 		amount: number | string;
 		currency?: string;
 		date: Date;
-		timeZone?: string;
+		timeZone: string;
 	},
 	options: { keyring?: Keyring } = {},
 ) {
-	let startOfDay: Date;
-	let endOfDay: Date;
-	if (input.timeZone) {
-		startOfDay = parseDateOnlyIn(
-			dayKey(input.date, input.timeZone),
-			input.timeZone,
-		);
-		endOfDay = new Date(
-			startOfNextDayIn(input.date, input.timeZone).getTime() - 1,
-		);
-	} else {
-		startOfDay = new Date(input.date);
-		startOfDay.setHours(0, 0, 0, 0);
-		endOfDay = new Date(input.date);
-		endOfDay.setHours(23, 59, 59, 999);
-	}
-
 	const { keyring } = options;
 	const where = {
 		// Money in never makes an expense look like a duplicate.
 		...listedEntryWhere(userId),
 		amount: { equals: input.amount },
 		...(input.currency ? { currency: input.currency } : {}),
-		date: { gte: startOfDay, lte: endOfDay },
+		date: {
+			gte: startOfDayIn(input.date, input.timeZone),
+			lt: startOfNextDayIn(input.date, input.timeZone),
+		},
 	};
 
 	if (!(await searchesInAppLoaded(keyring)))

@@ -10,6 +10,8 @@ set -euo pipefail
 app=$(cd "$(dirname "$0")/.." && pwd)
 cd "$app"
 
+# The server's own handlers for a protected account, which Metro embeds.
+pnpm --filter @retrospend/device-server build
 # android/ is generated (continuous native generation) and never committed.
 CI=1 pnpm exec expo prebuild --platform android --clean --no-install
 

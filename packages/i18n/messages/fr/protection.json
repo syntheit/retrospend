@@ -7,17 +7,18 @@
 		"makeNewKey": "Créer une nouvelle clé",
 		"verifyEmailFirst": "Vérifie d’abord ton e-mail",
 		"loadFailed": "Impossible de charger",
-		"retry": "Réessayer"
+		"retry": "Réessayer",
+		"on": "Activée"
 	},
 	"enable": {
 		"back": "Retour",
 		"making": "Création de tes clés",
 		"what": {
 			"title": "Activer la protection avancée",
-			"body": "Tes dépenses, budgets et ton patrimoine sont scellés par une clé que seuls tes appareils détiennent.",
+			"body": "Tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet sont scellés par une clé que seuls tes appareils détiennent.",
 			"continue": "Continuer",
-			"shared": "Les dépenses et projets partagés restent visibles pour le serveur et les personnes concernées.",
-			"backups": "Les montants des anciennes sauvegardes sont conservés 30 jours.",
+			"shared": "Les projets, même ceux où il n'y a que toi, et les dépenses partagées restent visibles pour le serveur et les personnes concernées.",
+			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
 			"features": "Certaines fonctions sont désactivées.",
 			"seeWhich": "Voir lesquelles",
 			"unchanged": "Tes données, tes chiffres et ta connexion.",
@@ -38,11 +39,11 @@
 			"body": "Saisis ton mot de passe.",
 			"continue": "Enregistrer les clés"
 		},
-		"notice": "Tes clés sont prêtes. Tes données sont scellées quand la protection avancée est activée."
+		"notice": "Tes clés sont prêtes. L'activation scelle tes données hors projets et dépenses partagées."
 	},
 	"recoveryKey": {
 		"saveTitle": "Enregistre ta clé de récupération",
-		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données, nous non plus.",
+		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données scellées, nous non plus.",
 		"copy": "Copier",
 		"copied": "Copié",
 		"download": "Télécharger",
@@ -119,6 +120,9 @@
 	},
 	"errors": {
 		"wrongPassword": "Mot de passe incorrect",
+		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
+		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
+		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",
 		"wrongCode": "Ce code n’a pas fonctionné",
 		"tooMany": "Trop de tentatives, attends une minute et réessaie.",
 		"notOffered": "La protection avancée n’est pas disponible ici.",
@@ -144,5 +148,155 @@
 		"body": "Ouvre Retrospend sur ton téléphone pour les voir.",
 		"action": "Réglages de sécurité",
 		"locked": "Indisponible tant que la protection avancée est activée."
+	},
+	"turnOn": {
+		"title": "Avant de l'activer",
+		"deleted": "À la fin, la copie lisible du serveur est supprimée, sauf pour les projets et les dépenses partagées.",
+		"web": "L'application web affiche seulement un avis.",
+		"key": "Sans ton mot de passe, la clé de récupération est le seul moyen de revenir.",
+		"confirm": "Activer",
+		"running": "Protection de tes données",
+		"done": "La protection avancée est activée"
+	},
+	"turnOff": {
+		"title": "Désactiver la protection avancée",
+		"readable": "Le serveur conserve de nouveau sous forme lisible tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet.",
+		"keptData": "Tes données, chiffres et projets partagés.",
+		"keptSignIn": "Ton mot de passe, ta clé de récupération et la double authentification.",
+		"confirm": "Désactiver",
+		"running": "Désactivation de la protection",
+		"done": "La protection avancée est désactivée"
+	},
+	"run": {
+		"reading": "Lecture de tes données",
+		"sealing": "Scellement des données",
+		"unsealing": "Ouverture des données",
+		"verifying": "Vérification de tes chiffres",
+		"switchingOn": "Activation",
+		"switchingOff": "Désactivation",
+		"count": "{done} sur {total}",
+		"keepOpen": "Garde Retrospend ouvert jusqu'à la fin.",
+		"stop": "Arrêter",
+		"stopping": "Arrêt en cours",
+		"now": "En cours",
+		"stopped": "Arrêté.",
+		"protected": "La protection est activée.",
+		"unprotected": "La protection est désactivée.",
+		"unknown": "Nous n'avons pas pu confirmer si la protection est activée.",
+		"sending": "Envoi des modifications"
+	},
+	"reason": {
+		"unsent_changes": "Certaines modifications n'ont pas encore atteint le serveur.",
+		"offline": "Tu es hors ligne.",
+		"changed": "Tes données ont changé pendant l'opération.",
+		"figures_differ": "Tes chiffres ne correspondaient pas.",
+		"no_recovery_key": "Enregistre d'abord une clé de récupération.",
+		"app_update": "Mets Retrospend à jour pour continuer.",
+		"time_zone": "Le fuseau horaire de ton téléphone ne peut pas être utilisé ici : choisis une ville dans ses réglages.",
+		"failed": "Impossible de terminer.",
+		"password": "Saisis ton mot de passe actuel pour continuer.",
+		"shared_budget": "Un budget que tu partages avec quelqu'un ne peut pas encore être protégé.",
+		"server_incomplete": "Le serveur n'a pas toutes tes données, rien n'a été supprimé ici.",
+		"sync_issues": "Règle d'abord les problèmes de synchronisation.",
+		"too_many_switches": "La protection a été activée et désactivée trop de fois.",
+		"records_lost": "Des enregistrements sont perdus. La protection ne peut pas être désactivée normalement.",
+		"rows_invalid": "Le serveur ne peut pas enregistrer l'une de tes entrées telle quelle."
+	},
+	"stopping": {
+		"pick": "Choisis une catégorie à toi pour chaque dépense.",
+		"more": "Il en reste.",
+		"none": "Chaque dépense a maintenant une catégorie à toi."
+	},
+	"resume": {
+		"on": "Terminer l'activation de la protection avancée ?",
+		"off": "Terminer la désactivation de la protection avancée ?",
+		"continue": "Continuer",
+		"later": "Pas maintenant"
+	},
+	"page": {
+		"recoveryKey": "Clé de récupération",
+		"lastSync": "Dernière synchronisation",
+		"never": "Pas encore",
+		"confirming": "Vérification de la désactivation",
+		"syncing": "Synchronisation",
+		"offline": "Hors ligne",
+		"locked": "Verrouillé",
+		"issues": "Problèmes de synchronisation",
+		"export": "Exporter tes données",
+		"exportFailed": "Impossible d'exporter.",
+		"exportTitle": "Exporter une copie lisible ?",
+		"exportBody": "Toute personne qui a le fichier peut le lire.",
+		"exportConfirm": "Exporter"
+	},
+	"locked": {
+		"reason": "Indisponible avec la protection",
+		"title": "Indisponible sous protection",
+		"import": "Import CSV et IA",
+		"exports": "Exports de projets et de personnes",
+		"webhooks": "Webhooks",
+		"categories": "Tes catégories dans les totaux des projets",
+		"categoriesValue": "Comptées comme Sans catégorie"
+	},
+	"issues": {
+		"change": "Une modification",
+		"record": "Un enregistrement",
+		"refused": "Les données plus récentes ont refusé cette modification.",
+		"unconfirmed": "Nous n'avons pas pu confirmer que ta catégorie ou ton enveloppe a été enregistrée.",
+		"overwritten": "Deux téléphones ont modifié ceci et la dernière modification est restée.",
+		"unreadable": "Ce téléphone ne peut pas lire cet enregistrement. Mets l'app à jour ou reconnecte-toi.",
+		"altered": "Cet enregistrement a été modifié hors de tes appareils.",
+		"older": "Le serveur a envoyé une ancienne version de cet enregistrement.",
+		"forked": "Le serveur a une copie différente de cet enregistrement.",
+		"missing": "Le serveur n'a plus cet enregistrement.",
+		"withheld": "Le serveur retient un enregistrement ou en a envoyé une ancienne copie.",
+		"dropped": "Le serveur a perdu un envoi qu'il disait avoir enregistré, mais ce téléphone l'a encore.",
+		"upload": "Un envoi",
+		"held": "Cette modification en attend une autre.",
+		"set_aside_added": "Le serveur a été restauré et n'a plus ceci.",
+		"set_aside_edited": "Le serveur a été restauré à un état antérieur à cette modification.",
+		"set_aside_removed": "Tu as supprimé ceci, et le serveur restauré l'a de nouveau.",
+		"other_period": "La protection a été désactivée ou réactivée sur un autre téléphone. Cette modification attend ici.",
+		"newer_app": "Une version plus récente de l'app a créé cet enregistrement. Mets l'app à jour pour le lire.",
+		"missing_key": "Ce téléphone n'a pas la clé de cet enregistrement. Reconnecte-toi pour l'obtenir.",
+		"lastCopy": "L'abandonner le supprime pour de bon. Un autre téléphone l'a peut-être encore : ouvre d'abord l'app là-bas.",
+		"giveUp": "L'abandonner pour de bon ?",
+		"keep": "Conserver",
+		"keepTitle": "Conserver {name} ?",
+		"kept": "{name} conservé",
+		"more": "{count, plural, one {# autre} many {# autres} other {# autres}}",
+		"check_balance": "Vérifie le solde de {account}",
+		"check_balance_budget": "L'argent dans {budget} n'est peut-être plus à jour non plus.",
+		"check_balance_first": "Règle d’abord l’autre problème de ce compte.",
+		"balanceRight": "Il est correct",
+		"refusal": {
+			"month_closed": "Ce mois est clôturé, donc ceci ne peut pas être conservé.",
+			"not_enough_left": "Il ne reste plus assez dans cette enveloppe pour ceci.",
+			"invalid": "Ton budget ne permet plus ceci.",
+			"no_book": "Il n'y a pas de budget où remettre ceci.",
+			"make_again": "Cette modification du budget ne peut pas être conservée. Si elle manque dans Budget, refais-la là-bas.",
+			"not_found": "Un élément nécessaire n'existe plus.",
+			"changed_since": "Ceci a changé depuis et reste donc tel quel.",
+			"cannot_keep": "Ceci ne peut pas être conservé.",
+			"not_listed": "Ceci n’est plus dans la liste.",
+			"undo_not_valid": "Impossible d’annuler maintenant.",
+			"discard": "Ceci ne peut pas être abandonné pour le moment."
+		}
+	},
+	"elsewhere": {
+		"says": "Le serveur indique que la protection est désactivée pour ce compte.",
+		"unsent": "{count, plural, =0 {Aucune modification de ce téléphone n'attend d'être envoyée.} one {# modification de ce téléphone n'a pas été envoyée.} other {# modifications de ce téléphone n'ont pas été envoyées.}}",
+		"warning": "Si tu ne l'as pas désactivée, ne continue pas.",
+		"confirm": "Désactiver ici",
+		"keep": "La garder activée ici",
+		"signOut": "Se déconnecter et abandonner",
+		"row": "Le serveur indique que la protection est désactivée.",
+		"open": "Vérifier"
+	},
+	"send": {
+		"title": "Désactiver sur ce téléphone",
+		"running": "Envoi de tes modifications",
+		"done": "La protection avancée est désactivée sur ce téléphone.",
+		"changed": "Le serveur indique maintenant que la protection est activée, rien d'autre n'a été envoyé.",
+		"refused": "Certaines modifications ont été refusées."
 	}
 }

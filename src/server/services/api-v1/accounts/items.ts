@@ -72,7 +72,7 @@ export type AccountItem = ReturnType<typeof accountItem>;
 export async function accountItemsIn(tx: Tx, userId: string) {
 	const rows = await tx.assetAccount.findMany({
 		where: { userId },
-		orderBy: { createdAt: "asc" },
+		orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 	});
 	const home = await homeCurrencyOf(tx, userId);
 	const pick = await ratePickFor(tx, [home, ...rows.map((r) => r.currency)]);

@@ -19,17 +19,24 @@ import {
 	type SavedRate,
 	storedAmount,
 } from "@retrospend/domain/rate-booking";
+import { startOfDayIn, startOfNextDayIn } from "@retrospend/domain/time-zone";
 import { CUSTOM_RATE_TYPE } from "~/lib/rate-selection";
 import { userTransaction } from "~/server/db-tx";
+import { ownCategoryWhere } from "~/server/services/category/own";
 import type { Prisma, PrismaClient } from "~prisma";
 import { AmortizationService } from "./amortization.service";
 import { bookContextOf, expenseEditPort } from "./entry/expense-edit.prisma";
-import { type RestoreToken, readRowRestore } from "./entry/restore-token";
+import { restoreParts } from "./entry/expense-snapshot";
+import {
+	type RestoreToken,
+	type RowRestore,
+	readRowToken,
+} from "./entry/restore-token";
+import type { AlikeRows } from "./entry/row-pack";
 import { findDuplicateExpense } from "./expense-duplicate";
 import { asBadRequestAsync } from "./rate-types";
 import { listedEntryWhere } from "./spending";
 import { sortByText } from "./text-order";
-import { ownCategoryWhere } from "~/server/services/category/own";
 
 /** pricingSource of a rate the user typed in by hand. */
 export const CUSTOM_PRICING_SOURCE = CUSTOM_RATE_TYPE;
@@ -38,6 +45,16 @@ export type { RateInput, SavedRate };
 
 /** The kind of signed restore an expense edit's undo carries (restore-token.ts). */
 export const EXPENSE_RESTORE = "expense.update";
+
+/**
+ * What that restore holds: the booked figures, and the spread parts as stored.
+ * The parts stay out of `figures`: a server from before them writes every
+ * figure it finds, so after a rollback no undo of an edit would work.
+ */
+export type ExpenseRestore = RowRestore<SavedFigures> & {
+	/** Missing from a token signed before parts were kept: they are spread again. */
+	readonly parts?: AlikeRows;
+};
 
 export interface CreateExpenseInput {
 	id: string;
@@ -50,6 +67,8 @@ export interface CreateExpenseInput {
 	rateType?: string;
 	customRate?: { base: string; value: string; home?: string };
 	date: Date;
+	/** The user's zone (userTimeZone), which `date` is a day in. */
+	timeZone: string;
 	location?: string;
 	description?: string;
 	categoryId?: string;
@@ -107,7 +126,11 @@ export async function createExpenseIn(
 
 	if (input.amortizeOver && input.amortizeOver > 1) {
 		const amortization = new AmortizationService(tx);
-		await amortization.syncAmortization(expense, input.amortizeOver);
+		await amortization.syncAmortization(
+			expense,
+			input.amortizeOver,
+			input.timeZone,
+		);
 	}
 
 	return expense;
@@ -116,6 +139,8 @@ export async function createExpenseIn(
 /** The fields the expense form saves; `restore` is set only by the undo of an edit. */
 export interface UpdateExpenseInput extends Omit<EditInput, "pricingSource"> {
 	pricingSource?: string;
+	/** The user's zone (userTimeZone), which `date` is a day in. */
+	timeZone: string;
 	/** Old forms send it; the server books its own and never reads it. */
 	amountInUSD?: number;
 	/** The figures the edit was saved with, signed, written back as they were. */
@@ -147,15 +172,30 @@ export class ExpenseService {
 			const port = expenseEditPort(tx, userId);
 			const spread = new AmortizationService(tx);
 			const { restore } = input;
+			let parts: AlikeRows | undefined;
 			const done = await asBadRequestAsync(() =>
 				editStoredExpense(port, input, policy, {
 					...options,
 					// An undo puts back what was stored; booking again could round differently.
 					restoredFigures: restore
-						? () => this.restoredFigures(tx, userId, { ...input, restore })
+						? async () => {
+								const signed = await this.signedRestore(tx, userId, {
+									...input,
+									restore,
+								});
+								parts = signed.parts;
+								return signed.figures;
+							}
 						: undefined,
 					afterWrite: (after, amortizeOver) =>
-						spread.syncAmortization({ ...after, userId }, amortizeOver),
+						// An undo that asks for another spread than it signed is spread again.
+						parts && amortizeOver > 1 && parts.each.length === amortizeOver
+							? restoreParts(tx, userId, after.id, parts)
+							: spread.syncAmortization(
+									{ ...after, userId },
+									amortizeOver,
+									input.timeZone,
+								),
 				}),
 			);
 			return { ...done, row: port.written() };
@@ -239,21 +279,16 @@ export class ExpenseService {
 		);
 	}
 
-	async getExpensesByDate(userId: string, date: Date) {
-		const startOfDay = new Date(date);
-		startOfDay.setHours(0, 0, 0, 0);
-
-		const endOfDay = new Date(date);
-		endOfDay.setHours(23, 59, 59, 999);
-
+	/** The entries of the day `date` falls on in the user's `timeZone`. */
+	async getExpensesByDate(userId: string, date: Date, timeZone: string) {
 		return await (this.db as PrismaClient).expense.findMany({
 			where: {
 				...listedEntryWhere(userId),
 				status: "FINALIZED",
 				isAmortizedChild: false,
 				date: {
-					gte: startOfDay,
-					lte: endOfDay,
+					gte: startOfDayIn(date, timeZone),
+					lt: startOfNextDayIn(date, timeZone),
 				},
 			},
 			orderBy: {
@@ -295,10 +330,10 @@ export class ExpenseService {
 	}
 
 	/**
-	 * The figures an edit's undo signed, once they prove to be this row's: its
-	 * id, amount, currency and date, under the home the user still has.
+	 * The figures and parts an edit's undo signed, once they prove to be this
+	 * row's: its id, amount, currency and date, under the home the user still has.
 	 */
-	private async restoredFigures(
+	private async signedRestore(
 		tx: Prisma.TransactionClient,
 		userId: string,
 		input: {
@@ -308,12 +343,12 @@ export class ExpenseService {
 			date: Date;
 			restore: RestoreToken;
 		},
-	): Promise<SavedFigures> {
+	): Promise<ExpenseRestore> {
 		const user = await tx.user.findUnique({
 			where: { id: userId },
 			select: { homeCurrency: true },
 		});
-		return readRowRestore<SavedFigures>(
+		return readRowToken<ExpenseRestore>(
 			input.restore,
 			EXPENSE_RESTORE,
 			userId,

@@ -114,6 +114,9 @@ model User {
   protectionKeySet        ProtectionKeySet?
   passwordResetTokens     PasswordResetToken[]
   protectionKeyWraps      ProtectionKeyWrap[]
+  protectionRestoreRows   ProtectionRestoreRow[]
+  protectionSharedLinks   ProtectionSharedLink[]
+  protectionReceipts      ProtectionReceipt[]
   vaultRecords            VaultRecord[]
   webhooks                Webhook[]
 
@@ -644,6 +647,8 @@ model BudgetMovement {
   @@index([bookId, month])
   @@index([bookId, createdAt])
   @@index([batchId])
+  // Deleting an expense empties this column (ON DELETE SET NULL).
+  @@index([sourceExpenseId])
   @@map("budget_movement")
 }
 
@@ -2632,4 +2637,67 @@ model ProtectionKeyWrap {
 
   @@unique([userId, role, targetId])
   @@map("protection_key_wrap")
+}
+
+/// One plain row a phone sent back to turn Advanced protection off
+/// (20261224200000_protection_restore), held until the commit writes it into
+/// its own table, an abort, or "expiresAt". "rowText" is the row's JSON, sealed
+/// at rest; "recordKey" is its table and primary key as JSON. Read and written
+/// by services/protection/staging.ts alone.
+model ProtectionRestoreRow {
+  id        String   @id @default(cuid())
+  userId    String
+  recordKey String
+  rowText   String   @db.Text
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, recordKey])
+  @@index([expiresAt])
+  @@map("protection_restore_row")
+}
+
+/// A shared row that was linked to the person's own category or envelope when
+/// protection turned on (20261224200000_protection_restore): its model and id,
+/// never the category. Written and read on the owner connection only, by
+/// services/protection/links.ts, and gone once protection is off.
+model ProtectionSharedLink {
+  userId String
+  entity String
+  rowId  String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, entity, rowId])
+  @@map("protection_shared_link")
+}
+
+/// Proof for the person's own other phones that protection was turned off and
+/// their rows came back (20261224200000_protection_restore): the version of the
+/// vault's head, a tag only the secret of that protection period makes and what
+/// the phone sealed for the others. One a turn-off, kept as long as the
+/// account. Written on the owner connection by services/protection/receipts.ts.
+model ProtectionReceipt {
+  id        String   @id @default(cuid())
+  userId    String
+  head      BigInt
+  tag       Bytes
+  knows     Bytes
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("protection_receipt")
+}
+
+/// A file that must be deleted (20261224300000_pending_file): the row goes when
+/// the file is gone. "store" is "upload" or "export". Written and read on the
+/// owner connection only, by services/protection/pending-files.ts.
+model PendingFile {
+  id    String   @id @default(cuid())
+  store String
+  path  String
+  dueAt DateTime
+
+  @@index([dueAt])
+  @@map("pending_file")
 }

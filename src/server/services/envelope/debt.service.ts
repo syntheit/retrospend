@@ -31,7 +31,7 @@ import type {
 import { Prisma } from "~prisma";
 import { findPersonalBook } from "./inputs";
 import { forgetMonthViews } from "./month-read";
-import { loadRateRows } from "./rate-book";
+import { loadRateRows } from "./rate-rows.sql";
 import { LIABILITY_TYPES } from "./target-write";
 
 type Tx = Prisma.TransactionClient;
@@ -200,7 +200,8 @@ export async function savePayoffPlan(
 	};
 }
 
-const undoSchema = z.object({
+/** payoff_plan.undo: the plan the last save replaced, and the target it set. */
+export const payoffUndoSchema = z.object({
 	plan: z
 		.object({
 			strategy: z.enum(["SNOWBALL", "AVALANCHE", "CUSTOM"]),
@@ -232,7 +233,7 @@ export async function revertPayoffPlan(
 	const book = await requireBook(tx, userId);
 	const H = book.currency;
 	const row = await tx.payoffPlan.findUnique({ where: { bookId: book.id } });
-	const undo = row?.undo ? undoSchema.parse(row.undo) : null;
+	const undo = row?.undo ? payoffUndoSchema.parse(row.undo) : null;
 	if (!row || !undo) invalid("nothing to undo");
 	// The save set the extra envelope's target; a later edit of it is not ours to overwrite.
 	if (undo.target) {

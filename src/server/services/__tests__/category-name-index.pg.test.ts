@@ -11,6 +11,7 @@
  *   no master key                      -> nameIndex null, names still unique by name
  *   backfill, 3 rows with no index     -> 3 updated, then 0 updated
  *   rows "Food" and "Food "            -> 1 updated, 1 conflict, one stays null
+ *   the same pair written back at once -> one index, one null; while sealing, two that differ
  *   another user's session             -> its keyring gives a different index
  *   no signed-in user                  -> no key, no index
  *   key replaced, "Food" indexed       -> its index is stale: "Food " still refused by name
@@ -25,14 +26,15 @@ import { TRPCError } from "@trpc/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blindIndexTag } from "~/server/crypto/blind-index";
 import { Keyring } from "~/server/crypto/field-crypto";
+import { setSealingForTests } from "~/server/crypto/sealing";
 import { registerClient, userTransaction } from "~/server/db-tx";
+import { createCategory, updateCategory } from "~/test/category-writes";
 import {
 	adminDb,
 	createTestUser,
 	fixtureDb,
 	withSuperuser,
 } from "~/test/pg-harness";
-import { createCategory, updateCategory } from "~/test/category-writes";
 import type { CategoryWriteOptions } from "../category.service";
 import {
 	backfillCategoryNameIndexes,
@@ -40,6 +42,7 @@ import {
 	CATEGORY_NAME_INDEX_LABEL,
 	categoryNameIndexFor,
 	computeCategoryNameIndex,
+	restoredNameIndexes,
 } from "../category-name-index.service";
 import {
 	DataKeyError,
@@ -295,6 +298,29 @@ describe("category name index", () => {
 		expect(
 			await backfillCategoryNameIndexForUser(adminDb, a.user.id, master),
 		).toEqual({ updated: 0, conflicts: 1, stale: 0 });
+	});
+
+	it("gives two old names that are one name one index when they are written back, and while sealing one each", async () => {
+		const a = await createTestUser();
+		// The one with an edge space comes first: ids are random, so either may.
+		const names = ["Food ", "Rent", "Food", " Food"];
+		const restored = () =>
+			a.db.$transaction((tx) => restoredNameIndexes(tx, names, master));
+		const ring = await ringOf(a);
+		const [food, rent] = ["Food", "Rent"].map((n) =>
+			computeCategoryNameIndex(ring, n),
+		);
+		expect(await restored()).toEqual([null, rent, food, null]);
+		setSealingForTests(() => true);
+		try {
+			const sealed = await restored();
+			expect(sealed.slice(1, 3)).toEqual([rent, food]);
+			// None is missing, none repeats: the unique key and the seal both hold.
+			expect(sealed).not.toContain(null);
+			expect(new Set(sealed).size).toBe(4);
+		} finally {
+			setSealingForTests();
+		}
 	});
 
 	it("cannot be computed without the user's own keyring", async () => {

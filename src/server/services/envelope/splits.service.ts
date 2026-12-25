@@ -33,7 +33,7 @@ import type {
 } from "~/lib/schemas/envelope";
 import type { Prisma } from "~prisma";
 import { lockSettledSplits, relockPair } from "../corrections/locks";
-import { lockPair } from "../payments/access";
+import { lockPair } from "../payments/locks.sql";
 import { allocatePayment } from "../payments/allocate";
 import { ledgerLines, payerLines } from "../payments/ledger";
 import { logAudit } from "../shared-expenses/audit-log";
@@ -309,7 +309,7 @@ export async function forgive(
 			forgiveEnvelopeId: input.envelopeId,
 		})),
 	});
-	// The audit entry names ids, never a title; both people can read it.
+	// The audit entry names ids, never a title or the envelope: both people read it.
 	await logAudit(tx, {
 		actor: me,
 		action: "FORGIVEN",
@@ -321,7 +321,6 @@ export async function forgive(
 			counterparty: `${them.participantType}:${them.participantId}`,
 			currency: input.currency,
 			amountMinor: input.amountMinor,
-			envelopeId: input.envelopeId,
 		},
 	});
 	await lockSettledSplits(tx, me, input.id);

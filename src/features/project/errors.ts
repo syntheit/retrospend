@@ -20,6 +20,9 @@ export async function inOurWords<T>(
 	try {
 		return await work();
 	} catch (error) {
-		throw new Error(byCode[errorCode(error) ?? ""] ?? fallback);
+		// The cause goes along: the sheet has words of its own for a busy server.
+		throw new Error(byCode[errorCode(error) ?? ""] ?? fallback, {
+			cause: error,
+		});
 	}
 }

@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { failureOf } from "@/lib/failure";
 import type { PendingWrite } from "./draft";
 import { SEND_TIMEOUT_MS, type UndoRef } from "./send";
 
@@ -12,7 +13,9 @@ export type EditOutcome =
 	/** No answer: the phone is offline. Nothing was changed. */
 	| { status: "offline" }
 	/** The server read it and said no (a split, or money that moved in an account). */
-	| { status: "refused" };
+	| { status: "refused" }
+	/** Another change took too long; nothing was stored, and it can be sent again. */
+	| { status: "busy" };
 
 /**
  * `idempotencyKey` belongs to this exact body: a retry of the same edit (after
@@ -54,7 +57,7 @@ export async function saveExpenseEdit(
 		if (status === undefined || status === 401 || status === 408) {
 			return { status: "offline" };
 		}
-		return { status: "refused" };
+		return { status: failureOf(error) === "busy" ? "busy" : "refused" };
 	} finally {
 		clearTimeout(timer);
 	}

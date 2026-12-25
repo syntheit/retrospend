@@ -6,9 +6,15 @@
  * dates are tagged so JSON keeps them exact.
  */
 import { TRPCError } from "@trpc/server";
-import type { Prisma } from "~prisma";
-import { packRow, type Row, unpackRow } from "./row-pack";
 import { ownCategoryWhere } from "~/server/services/category/own";
+import type { Prisma } from "~prisma";
+import {
+	type AlikeRows,
+	packRow,
+	type Row,
+	unpackAlike,
+	unpackRow,
+} from "./row-pack";
 
 type Tx = Prisma.TransactionClient;
 
@@ -28,7 +34,7 @@ export async function snapshotExpense(
 ): Promise<ExpenseSnapshot> {
 	const rows = await tx.expense.findMany({
 		where: { userId, OR: [{ id }, { parentId: id }] },
-		orderBy: { isAmortizedChild: "asc" },
+		orderBy: [{ isAmortizedChild: "asc" }, { id: "asc" }],
 	});
 	return {
 		userId,
@@ -44,13 +50,36 @@ export async function restoreExpense(
 ): Promise<string> {
 	const rows = snapshot.rows.map(unpack);
 	const first = rows[0];
-	if (
-		snapshot.userId !== userId ||
-		!first ||
-		rows.some((r) => r.userId !== userId)
-	) {
-		throw new TRPCError({ code: "FORBIDDEN", message: "Expense not found" });
-	}
+	if (snapshot.userId !== userId || !first) throw notYours();
+	await putBack(tx, userId, rows);
+	return first.id as string;
+}
+
+/**
+ * The parts of a spread expense as an edit found them, in place of the ones
+ * that edit wrote: stepping the months again could land on other days than
+ * the stored rows have (parts written before the zone was right, or in
+ * another zone).
+ */
+export async function restoreParts(
+	tx: Tx,
+	userId: string,
+	parentId: string,
+	parts: AlikeRows,
+): Promise<void> {
+	await tx.expense.deleteMany({ where: { parentId, userId } });
+	await putBack(tx, userId, unpackAlike(parts).map(unpack));
+}
+
+const notYours = () =>
+	new TRPCError({ code: "FORBIDDEN", message: "Expense not found" });
+
+async function putBack(
+	tx: Tx,
+	userId: string,
+	rows: readonly Prisma.ExpenseCreateManyInput[],
+): Promise<void> {
+	if (rows.some((r) => r.userId !== userId)) throw notYours();
 	const ids = (key: "categoryId" | "recurringTemplateId") => [
 		...new Set(rows.map((r) => r[key]).filter((v): v is string => !!v)),
 	];
@@ -75,5 +104,4 @@ export async function restoreExpense(
 					: null,
 		})),
 	});
-	return first.id as string;
 }

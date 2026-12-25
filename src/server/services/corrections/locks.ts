@@ -23,6 +23,7 @@ import {
 } from "~/server/services/shared-expenses/types";
 import type { Prisma } from "~prisma";
 import type { PairEvent } from "../payments/ledger";
+import { lockSplits } from "../payments/locks.sql";
 import { dec } from "@retrospend/domain/precise-decimal";
 
 type Tx = Prisma.TransactionClient;
@@ -140,9 +141,7 @@ export async function lockSettledSplits(
 		if (all) settled.push(t.id);
 	}
 	if (settled.length === 0) return 0;
-	const [{ locked }] = await tx.$queryRaw<[{ locked: number }]>`
-		SELECT lock_settled_splits(${paymentId}, ${settled}::text[]) AS locked`;
-	return Number(locked);
+	return lockSplits(tx, paymentId, settled);
 }
 
 const between = (

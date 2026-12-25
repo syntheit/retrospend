@@ -20,7 +20,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asKey, call } from "~/server/api/v1/core/__tests__/harness";
-import { auth } from "~/server/better-auth";
 import {
 	type FieldAad,
 	FieldCryptoError,
@@ -31,6 +30,7 @@ import {
 import { userTransaction } from "~/server/db-tx";
 import { deleteOwnAccount } from "~/server/services/account-deletion.service";
 import { anonymizeAndDeleteUser } from "~/server/services/user-deletion.service";
+import { signUpOldAccount } from "~/test/credentials";
 import { adminDb, createTestUser, withSuperuser } from "~/test/pg-harness";
 import { DataKeyError, getOrCreateDataKeyring } from "./data-key.service";
 
@@ -50,7 +50,7 @@ const cell: FieldAad = { table: "expense", column: "title", rowId: "e1" };
 
 /** A user who can sign in, so the self-service delete can check the password. */
 async function passwordUser() {
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email: `${randomUUID()}@pg-test.invalid`,
 			password: PASSWORD,

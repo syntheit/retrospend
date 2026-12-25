@@ -21,6 +21,7 @@
  */
 import { trimmedCategoryName } from "@retrospend/domain/category-name";
 import type { db as globalDb } from "~/server/db";
+import { inSavepoint } from "~/server/db.sql";
 import { userTransaction } from "~/server/db-tx";
 import { Prisma } from "~prisma";
 import { blindIndex, blindIndexTag } from "../crypto/blind-index";
@@ -35,11 +36,12 @@ import {
 
 export const CATEGORY_NAME_INDEX_LABEL = "retrospend category name index v1";
 
-export function computeCategoryNameIndex(
+export const computeCategoryNameIndex = (
 	keyring: Keyring,
 	name: string,
-): string {
-	const text = trimmedCategoryName(name);
+): string => indexOfText(keyring, trimmedCategoryName(name));
+
+function indexOfText(keyring: Keyring, text: string): string {
 	return `${blindIndexTag(keyring, CATEGORY_NAME_INDEX_LABEL)}:${blindIndex(keyring, CATEGORY_NAME_INDEX_LABEL, text)}`;
 }
 
@@ -90,39 +92,85 @@ export async function categoryNameIndexFor(
 }
 
 /** `categoryNameIndexFor` for several names at once, with one key load: all null or none. */
-export async function categoryNameIndexesFor(
+export const categoryNameIndexesFor = (
+	tx: Prisma.TransactionClient,
+	names: readonly string[],
+	masterKeyring: Keyring | null | undefined = getMasterKeyring(),
+): Promise<(string | null)[]> =>
+	indexesOf(tx, names, masterKeyring, computeCategoryNameIndex);
+
+/**
+ * The indexes of an account's categories written back together, in the order of
+ * `names`. Of two old names that differ only by edge spaces one gets the index
+ * and the other none, as the backfill leaves them; here it is the one without
+ * edge spaces, whichever comes first. While sealing, a name is stored only
+ * beside an index, so the other gets one of its exact text: with its edge
+ * spaces, no trimmed name has that, so it still stands in nobody's way.
+ */
+export async function restoredNameIndexes(
 	tx: Prisma.TransactionClient,
 	names: readonly string[],
 	masterKeyring: Keyring | null | undefined = getMasterKeyring(),
 ): Promise<(string | null)[]> {
+	const indexes = await categoryNameIndexesFor(tx, names, masterKeyring);
+	const taken = new Set<string>();
+	const claimed: (string | null)[] = names.map(() => null);
+	for (const trimmed of [true, false])
+		for (const [i, name] of names.entries())
+			if ((trimmedCategoryName(name) === name) === trimmed)
+				claimed[i] = claimNameIndex(taken, indexes[i] ?? null);
+	if (!sealing() || claimed.every((index) => index !== null)) return claimed;
+	const exact = await indexesOf(tx, names, masterKeyring, indexOfText);
+	return claimed.map((index, i) => index ?? exact[i] ?? null);
+}
+
+async function indexesOf(
+	tx: Prisma.TransactionClient,
+	names: readonly string[],
+	masterKeyring: Keyring | null | undefined,
+	compute: (keyring: Keyring, name: string) => string,
+): Promise<(string | null)[]> {
 	if (!masterKeyring || names.length === 0) return names.map(() => null);
-	await tx.$executeRaw`SAVEPOINT category_name_index`;
-	try {
-		// While sealing, the key is made before the transaction, never in it.
-		const keyring = sealing()
-			? await dataKeyringInTransaction(tx, masterKeyring)
-			: await getOrCreateDataKeyring(tx, masterKeyring);
-		const indexes = names.map((name) =>
-			keyring ? computeCategoryNameIndex(keyring, name) : null,
-		);
-		await tx.$executeRaw`RELEASE SAVEPOINT category_name_index`;
-		return indexes;
-	} catch (error) {
-		// Only what a broken key store looks like. no_user (no signed-in
-		// transaction) is a programming error and must surface.
-		const fallback =
-			error instanceof FieldCryptoError ||
-			(error instanceof DataKeyError &&
-				(error.code === "keystore_missing" ||
-					error.code === "keystore_grants_missing" ||
-					error.code === "keystore_lost"));
-		if (!fallback) throw error;
-		await tx.$executeRaw`ROLLBACK TO SAVEPOINT category_name_index`;
-		console.warn(
-			`Category name index skipped, the key store gave no usable key (${error.code})`,
-		);
-		return names.map(() => null);
-	}
+	return inSavepoint<(string | null)[]>(
+		tx,
+		"category_name_index",
+		async () => {
+			// While sealing, the key is made before the transaction, never in it.
+			const keyring = sealing()
+				? await dataKeyringInTransaction(tx, masterKeyring)
+				: await getOrCreateDataKeyring(tx, masterKeyring);
+			return names.map((name) => (keyring ? compute(keyring, name) : null));
+		},
+		(error) => {
+			// Only what a broken key store looks like. no_user (no signed-in
+			// transaction) is a programming error and must surface.
+			const fallback =
+				error instanceof FieldCryptoError ||
+				(error instanceof DataKeyError &&
+					(error.code === "keystore_missing" ||
+						error.code === "keystore_grants_missing" ||
+						error.code === "keystore_lost"));
+			if (!fallback) throw error;
+			console.warn(
+				`Category name index skipped, the key store gave no usable key (${error.code})`,
+			);
+			return names.map(() => null);
+		},
+	);
+}
+
+/**
+ * `index`, or null when a row before it took it: two old names that differ only
+ * by edge spaces are one name here, and only one row may hold the index. The
+ * other stays without, as it was, until someone renames or merges it.
+ */
+function claimNameIndex(
+	taken: Set<string>,
+	index: string | null,
+): string | null {
+	if (index === null || taken.has(index)) return null;
+	taken.add(index);
+	return index;
 }
 
 export type CategoryNameIndexBackfill = {
@@ -188,12 +236,14 @@ export async function backfillCategoryNameIndexForUser(
 		let updated = 0;
 		let conflicts = 0;
 		for (const row of todo) {
-			const nameIndex = computeCategoryNameIndex(keyring, row.name);
-			if (taken.has(nameIndex)) {
+			const nameIndex = claimNameIndex(
+				taken,
+				computeCategoryNameIndex(keyring, row.name),
+			);
+			if (nameIndex === null) {
 				conflicts += 1;
 				continue;
 			}
-			taken.add(nameIndex);
 			await tx.category.update({
 				where: { id: row.id, userId },
 				data: { nameIndex },

@@ -5,11 +5,17 @@ import {
 	PasswordTriesExceededError,
 	spendPasswordTry,
 } from "~/server/services/account-security.service";
+import {
+	refuseTypedText,
+	TypedPasswordError,
+} from "~/server/services/auth/credential";
 
 /**
  * better-auth's two-factor routes that check the account password. They are
  * what a stolen cookie could guess with, so each call that carries a password
  * spends one of the session's tries, the same counters as a password change.
+ * Typed text for an account that signs in with a derived secret is no guess: it
+ * is refused by name (`typed_password_refused`) and spends none.
  */
 export const PASSWORD_CHECKING_PATHS = [
 	"/two-factor/enable",
@@ -41,9 +47,19 @@ export async function spendTryForPasswordCheck(input: {
 	});
 	// No session: the route answers 401 itself.
 	if (!session) return;
+	const credential = await db.account.findFirst({
+		where: { userId: session.userId, providerId: "credential" },
+		select: { password: true },
+	});
 	try {
+		if (credential?.password) refuseTypedText(credential.password, password);
 		await spendPasswordTry(session.userId, session.id);
 	} catch (error) {
+		if (error instanceof TypedPasswordError)
+			throw new APIError("BAD_REQUEST", {
+				code: "typed_password_refused",
+				message: error.message,
+			});
 		if (!(error instanceof PasswordTriesExceededError)) throw error;
 		throw new APIError(
 			"TOO_MANY_REQUESTS",

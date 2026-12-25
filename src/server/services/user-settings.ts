@@ -1,13 +1,13 @@
-import { randomUUID } from "node:crypto";
 import { ACCOUNT_SORTS, MAX_CUSTOM_ORDER } from "@retrospend/api-contract";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { generateDefaultCategoryPreferences } from "~/lib/analytics-defaults";
 import { BASE_CURRENCY, DEFAULT_PAGE_SIZE } from "~/lib/constants";
 import type { db as globalDb } from "~/server/db";
+import { lockRows } from "~/server/db.sql";
 import { userTransaction } from "~/server/db-tx";
-import type { Page, Prisma } from "~prisma";
 import { ownCategoryWhere } from "~/server/services/category/own";
+import type { Page, Prisma } from "~prisma";
 
 type AppDb = typeof globalDb;
 
@@ -217,15 +217,25 @@ export async function lockPageSettings(
 	userId: string,
 	page: Page,
 ): Promise<unknown> {
-	await tx.$executeRaw`
-		INSERT INTO "user_page_setting" ("id", "userId", "page", "settings")
-		VALUES (${randomUUID()}, ${userId}, ${page}::"Page", ${JSON.stringify(DEFAULT_PAGE_SETTINGS[page])}::jsonb)
-		ON CONFLICT ("userId", "page") DO NOTHING`;
-	const rows = await tx.$queryRaw<{ settings: unknown }[]>`
-		SELECT "settings" FROM "user_page_setting"
-		WHERE "userId" = ${userId} AND "page" = ${page}::"Page"
-		FOR UPDATE`;
-	return rows[0]?.settings;
+	await tx.userPageSetting.createMany({
+		data: {
+			userId,
+			page,
+			settings: DEFAULT_PAGE_SETTINGS[page] as Prisma.InputJsonValue,
+		},
+		skipDuplicates: true,
+	});
+	const { id } = await tx.userPageSetting.findUniqueOrThrow({
+		where: { userId_page: { userId, page } },
+		select: { id: true },
+	});
+	const [row] = await lockRows(
+		tx,
+		"UserPageSetting",
+		{ by: "id", in: [id], userId },
+		["settings"],
+	);
+	return row?.settings;
 }
 
 /**

@@ -70,6 +70,26 @@ export const apns: Apns = {
 			return null;
 		}
 	},
+	async schedule(reminders) {
+		// Reminders are all this app ever schedules.
+		await Notifications.cancelAllScheduledNotificationsAsync();
+		for (const { key, at, title, body, channel, payload } of reminders)
+			await Notifications.scheduleNotificationAsync({
+				identifier: key,
+				content: {
+					title,
+					body,
+					sound: "default",
+					categoryIdentifier: channel,
+					data: { retrospend: payload },
+				},
+				trigger: {
+					type: Notifications.SchedulableTriggerInputTypes.DATE,
+					date: at,
+				},
+			});
+	},
+	unregister: () => Notifications.unregisterForNotificationsAsync(),
 	onTokenChange(listener) {
 		const subscription = Notifications.addPushTokenListener((token) => {
 			if (typeof token.data === "string") listener(token.data);

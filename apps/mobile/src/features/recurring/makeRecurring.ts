@@ -5,12 +5,14 @@ import type { ActivityItem } from "@/features/activity/source";
 import { wireAmount } from "@/features/write/amount";
 import { dayDate, dayKey } from "@/lib/days";
 
+// dayDate and dayKey read days in the phone's own zone, so the steps do too.
+
 /**
  * The day one month after `day` ("2026-01-31" gives "2026-02-28"): the month
  * moves on and the day stays, or is the last of a shorter month.
  */
 export function nextMonthly(day: string): string {
-	return dayKey(addMonthsClamped(dayDate(day), 1));
+	return dayKey(addMonthsClamped(dayDate(day), 1, undefined));
 }
 
 /**
@@ -20,7 +22,7 @@ export function nextMonthly(day: string): string {
 export function nextOnDay(today: string, day: number): string {
 	const from = dayDate(today);
 	for (let step = 0; step < 2; step++) {
-		const on = dayKey(addMonthsClamped(from, step, day));
+		const on = dayKey(addMonthsClamped(from, step, undefined, day));
 		if (on >= today) return on;
 	}
 	return today;

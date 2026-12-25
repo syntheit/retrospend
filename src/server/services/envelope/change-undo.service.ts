@@ -17,6 +17,7 @@ import type {
 	UndoChangeResult,
 } from "~/lib/schemas/envelope-crud";
 import type { Prisma } from "~prisma";
+import { type IdTarget, idsIn } from "../protection/row-ids";
 import { removeAdjustment } from "./adjustment";
 import { begin, restoreLinks, writeAndList } from "./crud-shared";
 import {
@@ -42,6 +43,8 @@ async function mirrorRows(
 	const bookId = s.loaded.row.id;
 	const originals = await tx.budgetMovement.findMany({
 		where: { id: { in: [...movementIds] }, bookId },
+		// The answer lists the rows in this order.
+		orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 	});
 	const reverted = new Set(
 		(
@@ -66,8 +69,59 @@ async function mirrorRows(
 		}));
 }
 
+/**
+ * Envelope and group ids of a stored edit that the undo never writes into a
+ * row. One that is gone is no reason to refuse: the envelope of a combine can
+ * have been deleted by the undo of its creation.
+ */
+const LOOKED_UP: Readonly<Record<string, string>> = {
+	"links[].to": "where a category went, for the record",
+	"sources[]": "brought back in the person's book only",
+	"groupMains[]": "given this envelope, in the person's book only",
+	payoffFrom: "asked for where it is written, if a plan still takes it",
+};
+
+const ownEnvelopes = (s: Snapshot) =>
+	new Set(s.loaded.row.envelopes.map((e) => e.id));
+
+function refuseForeign(): never {
+	throw new EnvelopeError("INVALID", "that change cannot be undone");
+}
+
+/**
+ * Refuses an edit whose undo would write an envelope or a group that is not in
+ * the person's book: a project's routing and an envelope's group take any that
+ * exists, and the JSON can come back from a device. Which ids `before` holds
+ * is protection/row-ids.ts's to say; one that is not in `LOOKED_UP` is written.
+ */
+async function requireOwnBefore(tx: Tx, s: Snapshot, before: unknown) {
+	const written = idsIn("EnvelopeChange.before", before).filter(
+		(n) => !Object.hasOwn(LOOKED_UP, n.path),
+	);
+	const of = (target: IdTarget) => [
+		...new Set(
+			written.filter((n) => n.targets.includes(target)).map((n) => n.id),
+		),
+	];
+	const own = ownEnvelopes(s);
+	const groups = of("EnvelopeGroup");
+	const ownGroups = await tx.envelopeGroup.count({
+		where: { bookId: s.loaded.row.id, id: { in: groups } },
+	});
+	if (ownGroups !== groups.length || of("Envelope").some((id) => !own.has(id)))
+		refuseForeign();
+}
+
+/** The person's own memberships among these: an organizer may write everyone's, and the ids are stored JSON. */
+const ownMemberships = (userId: string, ids: readonly string[]) => ({
+	id: { in: [...ids] },
+	participantType: "user" as const,
+	participantId: userId,
+});
+
 async function undoCreate(
 	tx: Tx,
+	userId: string,
 	s: Snapshot,
 	envelopeId: string,
 	b: Before<"CREATE">,
@@ -90,7 +144,7 @@ async function undoCreate(
 			"INVALID",
 			"it has money history now: archive it instead",
 		);
-	await restoreLinks(tx, bookId, b.links);
+	await restoreLinks(tx, userId, bookId, b.links);
 	// The ledger is append-only and its rows keep their envelope: one that ever had a row is archived.
 	const everUsed = await tx.budgetMovement.count({
 		where: {
@@ -116,13 +170,14 @@ async function undoCreate(
 
 async function undoUpdate(
 	tx: Tx,
+	userId: string,
 	s: Snapshot,
 	envelopeId: string,
 	name: string | null,
 	b: Before<"UPDATE">,
 	changeId: string,
 ) {
-	await restoreLinks(tx, s.loaded.row.id, b.links);
+	await restoreLinks(tx, userId, s.loaded.row.id, b.links);
 	await tx.envelope.update({
 		where: { id: envelopeId },
 		data: {
@@ -137,6 +192,7 @@ async function undoUpdate(
 
 async function undoArchive(
 	tx: Tx,
+	userId: string,
 	s: Snapshot,
 	envelopeId: string,
 	b: Before<"ARCHIVE">,
@@ -146,13 +202,13 @@ async function undoArchive(
 		where: { id: envelopeId },
 		data: { archivedAt: null },
 	});
-	await restoreLinks(tx, s.loaded.row.id, b.links);
+	await restoreLinks(tx, userId, s.loaded.row.id, b.links);
 	await tx.projectParticipant.updateMany({
-		where: { id: { in: b.routes } },
+		where: ownMemberships(userId, b.routes),
 		data: { budgetRouting: "ENVELOPE", budgetEnvelopeId: envelopeId },
 	});
 	await tx.envelopeGroup.updateMany({
-		where: { id: { in: b.groupMains } },
+		where: { id: { in: b.groupMains }, bookId: s.loaded.row.id },
 		data: { mainEnvelopeId: envelopeId },
 	});
 	return mirrorRows(tx, s, b.movementIds, changeId);
@@ -160,6 +216,7 @@ async function undoArchive(
 
 async function undoMerge(
 	tx: Tx,
+	userId: string,
 	s: Snapshot,
 	intoId: string,
 	name: string | null,
@@ -168,18 +225,18 @@ async function undoMerge(
 ) {
 	const bookId = s.loaded.row.id;
 	await tx.envelope.updateMany({
-		where: { id: { in: b.sources } },
+		where: { id: { in: b.sources }, bookId },
 		data: { archivedAt: null },
 	});
-	await restoreLinks(tx, bookId, b.links);
+	await restoreLinks(tx, userId, bookId, b.links);
 	for (const r of b.rules)
 		await tx.incomeRule.update({
 			where: { id: r.id },
 			data: { envelopeId: r.from },
 		});
 	for (const r of b.routes)
-		await tx.projectParticipant.update({
-			where: { id: r.id },
+		await tx.projectParticipant.updateMany({
+			where: ownMemberships(userId, [r.id]),
 			data: { budgetEnvelopeId: r.from },
 		});
 	for (const w of b.sweeps)
@@ -192,11 +249,14 @@ async function undoMerge(
 			where: { id: g.groupId },
 			data: { mainEnvelopeId: g.from },
 		});
-	if (b.payoffFrom)
+	const plan = { bookId, envelopeId: intoId };
+	if (b.payoffFrom && (await tx.payoffPlan.count({ where: plan })) > 0) {
+		if (!ownEnvelopes(s).has(b.payoffFrom)) refuseForeign();
 		await tx.payoffPlan.updateMany({
-			where: { bookId, envelopeId: intoId },
+			where: plan,
 			data: { envelopeId: b.payoffFrom },
 		});
+	}
 	// The name goes back in the target's own statement, so the stayer's version moves once (a rename is an increment, which the trigger does not double).
 	await restoreTarget(
 		tx,
@@ -249,6 +309,7 @@ export async function undoChange(
 		if (!envelopeId) throw new EnvelopeError("INVALID", "no envelope to undo");
 		return envelopeId;
 	};
+	await requireOwnBefore(tx, s, row.before);
 	let rows: NewMovement[] = [];
 	switch (row.kind) {
 		case "SET_TARGET":
@@ -257,6 +318,7 @@ export async function undoChange(
 		case "CREATE":
 			rows = await undoCreate(
 				tx,
+				userId,
 				s,
 				need(),
 				parseBefore("CREATE", row.before),
@@ -266,6 +328,7 @@ export async function undoChange(
 		case "UPDATE":
 			rows = await undoUpdate(
 				tx,
+				userId,
 				s,
 				need(),
 				row.previousName,
@@ -276,6 +339,7 @@ export async function undoChange(
 		case "MERGE":
 			rows = await undoMerge(
 				tx,
+				userId,
 				s,
 				need(),
 				row.previousName,
@@ -286,6 +350,7 @@ export async function undoChange(
 		case "ARCHIVE":
 			rows = await undoArchive(
 				tx,
+				userId,
 				s,
 				need(),
 				parseBefore("ARCHIVE", row.before),

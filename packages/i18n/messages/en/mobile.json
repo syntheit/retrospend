@@ -17,6 +17,7 @@
 		"undo": "Undo",
 		"dismiss": "Dismiss",
 		"retry": "Try again",
+		"storeError": "Couldn't open your data on this phone",
 		"save": "Save",
 		"saving": "Saving",
 		"deleting": "Deleting",
@@ -116,6 +117,7 @@
 			"deleted": "Deleted on another device",
 			"lost": "An earlier change to this didn't sync.",
 			"maybeSaved": "This may have been saved.",
+			"unreadable": "Unreadable change",
 			"waiting": "Waiting for its category, which didn't sync.",
 			"rebaseTitle": "Save your change again?",
 			"rebaseConfirm": "Confirm again?",
@@ -287,7 +289,8 @@
 			"eachPays": "Each pays {amount}",
 			"yourShare": "Your share {amount}",
 			"youOwe": "You owe {name} {amount}",
-			"paidByPerson": "Paid by {name}"
+			"paidByPerson": "Paid by {name}",
+			"serverSees": "The server can see split expenses."
 		},
 		"extras": {
 			"add": "Add",
@@ -399,17 +402,20 @@
 		"codeHint": "Enter the 6 digits from your authenticator app, or a backup code.",
 		"submit": "Sign in",
 		"verify": "Verify",
-		"resetAction": "I reset my password",
 		"forgot": "Forgot password",
-		"resetConfirm": "Sign in with your new password?",
 		"signingIn": "Signing in",
+		"notReady": {
+			"title": "Not ready for the app",
+			"body": "The server says this account needs one new sign-in on the web. Sign out there, sign in again, then come back.",
+			"warning": "If you ever turned on Advanced protection, stop. This message is wrong. Don't enter your password on the web, and contact the person who runs this server."
+		},
 		"error": {
 			"invalidCredentials": "That email and password don't match.",
 			"invalidCode": "That code isn't right. Try again.",
 			"emailNotVerified": "Verify your email first, then sign in.",
 			"rateLimited": "Too many tries. Wait a minute and try again.",
-			"keysMissing": "The server says this account has no protection keys now.",
-			"protectionRefused": "The server's answer about this account's protection looks wrong. Sign-in stopped.",
+			"protectionRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
+			"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
 			"network": "Couldn't reach the server. Check your connection.",
 			"unknown": "Couldn't sign in. Try again."
 		}
@@ -433,7 +439,11 @@
 	"account": {
 		"open": "Account",
 		"signOut": "Sign out",
+		"signingOut": "Signing out",
 		"signOutDiscard": "Sign out and discard",
+		"signOutUnfinished": "Some of your data is still on this phone.",
+		"unsyncedUnknown": "Your unsent changes on this phone may be lost.",
+		"oldPhoneUnsent": "Unsent changes from your old phone couldn't be opened",
 		"unsynced": "{count, plural, one {# change isn't synced yet. Signing out discards it.} other {# changes aren't synced yet. Signing out discards them.}}",
 		"settings": "Settings",
 		"profileHint": "Opens your profile",
@@ -2348,9 +2358,9 @@
 			"password": "Password",
 			"delete": "Delete account",
 			"deleting": "Deleting",
-			"protectionRefused": "The server's answer about this account's protection looks wrong. Nothing was deleted.",
 			"onlyAdmin": "You're the only admin. Make someone else an admin first, then you can delete your account.",
-			"error": "Couldn't delete the account. Check your password and try again."
+			"error": "Couldn't delete the account. Check your password and try again.",
+			"notKnown": "We couldn't confirm whether your account was deleted."
 		},
 		"numbers": {
 			"title": "Numbers",
@@ -2434,7 +2444,7 @@
 				"confirm": "Confirm new password",
 				"rules": "Password rules",
 				"check": {
-					"length": "8 or more characters",
+					"length": "{min} or more characters",
 					"case": "A lowercase and an uppercase letter",
 					"number": "A number"
 				},
@@ -2448,6 +2458,7 @@
 				"tooMany": "Too many tries. Try again later.",
 				"protected": "Locked while Advanced protection is on.",
 				"weak": "The new password doesn't meet the rules.",
+				"keysMissing": "The server says this account has no protection keys now.",
 				"error": "Couldn't change the password. Try again."
 			},
 			"sessions": {
@@ -2473,7 +2484,8 @@
 					"mcp": "MCP client",
 					"device": "Approved device"
 				}
-			}
+			},
+			"protection": "Advanced protection"
 		},
 		"data": {
 			"title": "Data",

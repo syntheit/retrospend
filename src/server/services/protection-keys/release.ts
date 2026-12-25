@@ -29,10 +29,14 @@ import {
 	RECOVERY_WRAP_ROLES,
 } from "@retrospend/api-contract";
 import { isSignInSecret } from "@retrospend/crypto";
-import { verifyPassword } from "better-auth/crypto";
 import { db } from "~/server/db";
 import type { Prisma } from "~prisma";
-import { spendPasswordTry, spendRecoveryTry } from "../account-security.service";
+import {
+	returnPasswordTry,
+	spendPasswordTry,
+	spendRecoveryTry,
+} from "../account-security.service";
+import { verify } from "../auth/credential";
 import { ReleaseError } from "./errors";
 import { hasKeySet, lockCredential } from "./password-writes";
 import { plain } from "./protection-keys.service";
@@ -41,7 +45,11 @@ import { invalid, readCredentialHash } from "./shared";
 import { recoveryProofMatches, type WrapRole } from "./validate";
 
 /** Every caller of `releaseWraps`; the test holds one case per member. */
-export const RELEASE_READERS = ["rotateBegin", "keysOpen", "recoveryBegin"] as const;
+export const RELEASE_READERS = [
+	"rotateBegin",
+	"keysOpen",
+	"recoveryBegin",
+] as const;
 export type ReleaseReader = (typeof RELEASE_READERS)[number];
 
 /** What the caller proves. */
@@ -163,33 +171,69 @@ export async function proveRecovery(
 	await checkRecoveryProof(client, input);
 }
 
-/** Checks the password proof (a counted try, under the credential lock). */
-async function provePassword(
+/**
+ * Counts a try, then checks the sign-in secret derived from the current
+ * password against the stored hash. Slow (it hashes), so it runs before any
+ * transaction; the answer is the hash it matched, which the caller hands to
+ * `requireSameSecret` inside its transaction. The one owner of this proof:
+ * keys/open, rotate begin and turning protection on and off (services/protection)
+ * use it. Throws `ReleaseError` (`no_keys` before a try is spent, then
+ * `no_password`, `wrong_proof`) and `PasswordTriesExceededError`.
+ */
+export async function proveSignInSecret(
 	userId: string,
-	proof: Extract<ReleaseProof, { reader: "rotateBegin" | "keysOpen" }>,
-): Promise<Row[]> {
+	proof: { authKey: string; sessionId: string },
+	/**
+	 * Gives the try back when the secret is right, so the person's own repeats
+	 * never lock them out. Only for a caller with a limit of its own on what the
+	 * secret opens (protection/commit.ts): everywhere else a right one counts too.
+	 */
+	{ returnTry = false }: { returnTry?: boolean } = {},
+): Promise<string> {
 	if (!isSignInSecret(proof.authKey)) invalid();
 	// A keyless account has nothing to release; answered before a try is spent.
 	if (!(await hasKeySet(db, userId))) throw new ReleaseError("no_keys");
 
-	await spendPasswordTry(userId, proof.sessionId);
+	const spent = await spendPasswordTry(userId, proof.sessionId);
 	const checked = await readCredentialHash(userId);
 	if (!checked) throw new ReleaseError("no_password");
-	if (!(await verifyPassword({ password: proof.authKey, hash: checked }))) {
+	if (!(await verify({ password: proof.authKey, hash: checked }))) {
 		// A reset that removed the keys since the first look replaced the hash.
 		if (!(await hasKeySet(db, userId))) throw new ReleaseError("no_keys");
 		throw new ReleaseError("wrong_proof");
 	}
+	if (returnTry) await returnPasswordTry(spent);
+	return checked;
+}
 
+/**
+ * Locks the credential on the owner connection and refuses unless the hash
+ * `proveSignInSecret` matched is still the stored one and the keys are there.
+ * Take it before any other lock: a password write locks the credential first.
+ */
+export async function requireSameSecret(
+	tx: Prisma.TransactionClient,
+	userId: string,
+	checked: string,
+): Promise<void> {
+	const locked = await lockCredential(tx, userId);
+	if (!locked?.hasKeySet) throw new ReleaseError("no_keys");
+	const current = await tx.account.findFirst({
+		where: { userId, providerId: "credential" },
+		select: { password: true },
+	});
+	// The hash changed since it was checked: the proof is for an old password.
+	if (current?.password !== checked) throw new ReleaseError("changed");
+}
+
+/** The set and wraps that belong to the hash the proof matched. */
+async function readProved(
+	userId: string,
+	proof: Extract<ReleaseProof, { reader: "rotateBegin" | "keysOpen" }>,
+): Promise<Row[]> {
+	const checked = await proveSignInSecret(userId, proof);
 	return db.$transaction(async (tx) => {
-		const locked = await lockCredential(tx, userId);
-		if (!locked?.hasKeySet) throw new ReleaseError("no_keys");
-		const current = await tx.account.findFirst({
-			where: { userId, providerId: "credential" },
-			select: { password: true },
-		});
-		// The hash changed since it was checked: the proof is for an old password.
-		if (current?.password !== checked) throw new ReleaseError("changed");
+		await requireSameSecret(tx, userId, checked);
 		return readSetAndWraps(tx, userId);
 	});
 }
@@ -223,7 +267,7 @@ export async function releaseWraps<P extends ReleaseProof>(
 			return readSetAndWraps(tx, userId);
 		});
 	} else {
-		rows = await provePassword(userId, given);
+		rows = await readProved(userId, given);
 	}
 	const first = rows[0];
 	if (!first) throw new ReleaseError("no_keys");

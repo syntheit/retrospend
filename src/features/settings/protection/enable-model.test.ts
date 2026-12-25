@@ -32,7 +32,7 @@ describe("the order of the steps", () => {
 		expect(s.step).toBe("newPassword");
 		s = run(
 			[
-				{ type: "text", field: "password", value: "Abcdef12" },
+				{ type: "text", field: "password", value: "Abcdefghijkl12" },
 				{ type: "busy" },
 				{ type: "keysMade", keyText: KEY },
 			],
@@ -68,29 +68,41 @@ describe("the order of the steps", () => {
 describe("the new password step", () => {
 	it("needs every rule met and the same text twice", () => {
 		expect(newPasswordReady({ password: "abc", confirm: "abc" })).toBe(false);
-		expect(newPasswordReady({ password: "Abcdef12", confirm: "Abcdef1" })).toBe(
-			false,
-		);
+		// 13 characters: enough for an account without keys, not for this one.
 		expect(
-			newPasswordReady({ password: "Abcdef12", confirm: "Abcdef12" }),
+			newPasswordReady({ password: "Abcdefghij123", confirm: "Abcdefghij123" }),
+		).toBe(false);
+		expect(
+			newPasswordReady({
+				password: "Abcdefghijkl12",
+				confirm: "Abcdefghijkl1",
+			}),
+		).toBe(false);
+		expect(
+			newPasswordReady({
+				password: "Abcdefghijkl12",
+				confirm: "Abcdefghijkl12",
+			}),
 		).toBe(true);
 		const s = at({
 			step: "newPassword",
-			password: "Abcdef12",
-			confirm: "Abcdef12",
+			password: "Abcdefghijkl12",
+			confirm: "Abcdefghijkl12",
 		});
 		expect(enableView(s, OPTIONS).primaryDisabled).toBe(false);
 		expect(
-			enableView(at({ step: "newPassword", password: "Abcdef12" }), OPTIONS)
-				.primaryDisabled,
+			enableView(
+				at({ step: "newPassword", password: "Abcdefghijkl12" }),
+				OPTIONS,
+			).primaryDisabled,
 		).toBe(true);
 	});
 
 	it("drops the password the moment the keys exist", () => {
 		const s = run(
 			[
-				{ type: "text", field: "password", value: "Abcdef12" },
-				{ type: "text", field: "confirm", value: "Abcdef12" },
+				{ type: "text", field: "password", value: "Abcdefghijkl12" },
+				{ type: "text", field: "confirm", value: "Abcdefghijkl12" },
 				{ type: "forward" },
 			],
 			at({ step: "newPassword" }),
@@ -113,7 +125,7 @@ describe("the new password step", () => {
 	it("shows a failure, lets the person try again, and clears it on typing", () => {
 		let s = run(
 			[
-				{ type: "text", field: "password", value: "Abcdef12" },
+				{ type: "text", field: "password", value: "Abcdefghijkl12" },
 				{ type: "busy" },
 				{ type: "failed", code: "failed" },
 			],
@@ -316,7 +328,11 @@ describe("a final failure", () => {
 	it("also holds on the password step when the keys could not be made", () => {
 		const s = run(
 			[{ type: "busy" }, { type: "failed", code: "notOffered" }],
-			at({ step: "newPassword", password: "Abcdef12", confirm: "Abcdef12" }),
+			at({
+				step: "newPassword",
+				password: "Abcdefghijkl12",
+				confirm: "Abcdefghijkl12",
+			}),
 		);
 		expect(
 			enableReducer(s, { type: "text", field: "password", value: "x" }),

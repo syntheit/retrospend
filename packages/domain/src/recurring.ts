@@ -1,5 +1,11 @@
 import { differenceInCalendarDays, getDay, isSameDay } from "date-fns";
-import { dayKey, startOfWallDayIn, type WallTime, wallTime } from "./time-zone";
+import {
+	dayKey,
+	fromWallTime,
+	startOfWallDayIn,
+	type WallTime,
+	wallTime,
+} from "./time-zone";
 
 export const FREQUENCY_LABELS: Record<string, string> = {
 	WEEKLY: "Weekly",
@@ -19,24 +25,26 @@ export type RecurringFrequency =
 /**
  * Adds months to a date, landing on `anchorDay` (default: the date's own day)
  * or the last day of the target month when that month is shorter. Jan 31 + 1
- * is Feb 28 (or 29), and Feb 28 + 1 with anchor 31 is back to Mar 31.
+ * is Feb 28 (or 29), and Feb 28 + 1 with anchor 31 is back to Mar 31. The day
+ * is read, and the time of day kept, in `timeZone` (where DST skips that time,
+ * the first instant of the day). It has no default: the same code runs on a
+ * server and on a phone, so the process's own zone (what undefined means) is
+ * only right for a day that was made in it.
  */
 export function addMonthsClamped(
 	date: Date,
 	months: number,
+	timeZone: string | undefined,
 	anchorDay?: number | null,
 ): Date {
-	const result = new Date(date);
-	const day = anchorDay ?? date.getDate();
-	result.setDate(1);
-	result.setMonth(result.getMonth() + months);
-	const lastDay = new Date(
-		result.getFullYear(),
-		result.getMonth() + 1,
-		0,
-	).getDate();
-	result.setDate(Math.min(day, lastDay));
-	return result;
+	const wall = wallTime(date, timeZone);
+	const month = wall.month + months;
+	const lastDay = new Date(Date.UTC(wall.year, month + 1, 0)).getUTCDate();
+	const day = Math.min(anchorDay ?? wall.day, lastDay);
+	const at = fromWallTime({ ...wall, month, day }, timeZone);
+	return timeZone && wallTime(at, timeZone).day !== day
+		? startOfWallDayIn({ year: wall.year, month, day }, timeZone)
+		: at;
 }
 
 /**
@@ -149,8 +157,6 @@ export interface PaidOnSchedule {
 	readonly anchorDay: number | null;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
 /**
  * The day before this one in the template's schedule, as YYYY-MM-DD. Income
  * keeps its day as UTC midnight and an expense the start of the day in the
@@ -167,27 +173,28 @@ export function previousDueDay(
 	)
 		.split("-")
 		.map(Number) as [number, number, number];
-	const due = new Date(y, m - 1, d);
+	// Days of the calendar, so stepped in UTC whatever zone this runs in.
+	const due = new Date(Date.UTC(y, m - 1, d));
 	const anchor = schedule.anchorDay ?? d;
 	let prev: Date;
 	switch (schedule.frequency) {
 		case "WEEKLY":
-			prev = new Date(y, m - 1, d - 7);
+			prev = new Date(Date.UTC(y, m - 1, d - 7));
 			break;
 		case "BIWEEKLY":
-			prev = new Date(y, m - 1, d - 14);
+			prev = new Date(Date.UTC(y, m - 1, d - 14));
 			break;
 		case "MONTHLY":
-			prev = addMonthsClamped(due, -1, anchor);
+			prev = addMonthsClamped(due, -1, "UTC", anchor);
 			break;
 		case "QUARTERLY":
-			prev = addMonthsClamped(due, -3, anchor);
+			prev = addMonthsClamped(due, -3, "UTC", anchor);
 			break;
 		case "YEARLY":
-			prev = addMonthsClamped(due, -12, anchor);
+			prev = addMonthsClamped(due, -12, "UTC", anchor);
 			break;
 	}
-	return `${String(prev.getFullYear()).padStart(4, "0")}-${pad(prev.getMonth() + 1)}-${pad(prev.getDate())}`;
+	return prev.toISOString().slice(0, 10);
 }
 
 /**

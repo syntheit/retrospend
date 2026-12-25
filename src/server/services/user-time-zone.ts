@@ -4,7 +4,14 @@ import type { Prisma, PrismaClient } from "~prisma";
 /** The zone when a user has none stored and DEFAULT_TIME_ZONE is unset. */
 export const FALLBACK_TIME_ZONE = "America/Argentina/Buenos_Aires";
 
-const SUPPORTED = new Set(Intl.supportedValuesOf("timeZone"));
+/** Built on first use: a phone runs this file too (packages/device-server), and Hermes has no such list. */
+let listed: ReadonlySet<string> | undefined;
+function isListed(zone: string): boolean {
+	// Without the list, a zone the formatter took (normalizeTimeZone) is good.
+	if (typeof Intl.supportedValuesOf !== "function") return true;
+	listed ??= new Set(Intl.supportedValuesOf("timeZone"));
+	return listed.has(zone);
+}
 
 /**
  * `value` as a zone the runtime lists (Intl.supportedValuesOf), in its
@@ -19,9 +26,7 @@ export function supportedTimeZone(value: unknown): string | undefined {
 	const canonical = new Intl.DateTimeFormat("en-US", {
 		timeZone: zone,
 	}).resolvedOptions().timeZone;
-	return canonical === "UTC" || SUPPORTED.has(canonical)
-		? canonical
-		: undefined;
+	return canonical === "UTC" || isListed(canonical) ? canonical : undefined;
 }
 
 export function defaultTimeZone(): string {

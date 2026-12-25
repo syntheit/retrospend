@@ -6,9 +6,17 @@ import {
 	type TestNode,
 	type Tree,
 	textOf,
+	wait,
 	words,
 	world,
 } from "../../../../test/harness";
+import { accountScope } from "@/data/scope";
+import {
+	type ProtectionLifecycle,
+	ProtectionLifecycleContext,
+} from "@/protection/lifecycle-context";
+import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
+import { protectionRun } from "./run";
 import { useProtectionRow } from "./useProtectionRow";
 
 // The Security row's view states: hidden until the server says it offers
@@ -29,12 +37,19 @@ jest.mock("@/auth/enable", () => ({
 	phoneEnableCallbacks: (...a: unknown[]) =>
 		(mockEnableFactory as (...a: unknown[]) => unknown)(...a),
 }));
+jest.mock("@/auth/prelogin-lookup", () => ({
+	preloginLookup: () => "prelogin",
+}));
 const mockSheet = jest.fn();
 jest.mock("./EnableSheet", () => ({
 	EnableSheet: (props: Record<string, unknown>) => {
 		mockSheet(props);
 		return null;
 	},
+}));
+const mockOpenRoute = jest.fn();
+jest.mock("@/layout/settingsPath", () => ({
+	useOpenSettingsRoute: () => mockOpenRoute,
 }));
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 const mockNewKeyCallbacks = { makeKey: jest.fn(), save: jest.fn() };
@@ -244,5 +259,57 @@ describe("the Advanced protection row", () => {
 			},
 		});
 		expect(words(await show())).not.toContain("Make new key");
+	});
+});
+
+describe("the row with the wiring in place", () => {
+	const scope = accountScope("https://example.test", "me1");
+	const lifecycle = {} as ProtectionLifecycle;
+	const shown = async () => {
+		const tree = await mount(
+			<ProtectionLifecycleContext.Provider value={lifecycle}>
+				<Probe />
+			</ProtectionLifecycleContext.Provider>,
+		);
+		await flush();
+		return tree;
+	};
+	beforeEach(() => {
+		mockOpenRoute.mockClear();
+		protectionRun.keepOnly(null);
+		protectionRun.keepOnly(scope);
+	});
+
+	it("opens the protection page on keys ready, and starts to turn nothing on", async () => {
+		setApi({});
+		const tree = await shown();
+		expect(words(tree)).toContain("Keys ready");
+		expect(words(tree)).not.toContain("Turn on");
+		act(() => tap(button(tree, "Advanced protection")));
+		expect(mockOpenRoute).toHaveBeenCalledWith("protection");
+		expect(protectionRun.get(scope)).toBeNull();
+	});
+
+	it("reads the status again on Continue after the keys are saved, then opens the page with the confirm", async () => {
+		let saved = false;
+		setApi({
+			keys: async () => {
+				if (!saved) throw missing();
+				return { version: 1 };
+			},
+		});
+		const tree = await shown();
+		expect(words(tree)).toContain("Turn on");
+		saved = true;
+		const sheet = mockSheet.mock.lastCall as [{ onContinue: () => void }];
+		await act(async () => sheet[0].onContinue());
+		await flush();
+		expect(words(tree)).toContain("Keys ready");
+		await wait(SHEET_LEAVES_MS + 20);
+		expect(mockOpenRoute).toHaveBeenCalledWith("protection");
+		expect(protectionRun.get(scope)).toEqual({
+			phase: "confirm",
+			direction: "on",
+		});
 	});
 });

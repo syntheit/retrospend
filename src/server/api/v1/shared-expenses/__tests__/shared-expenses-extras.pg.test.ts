@@ -136,6 +136,74 @@ describe("shared expense reads and verification", () => {
 		);
 	});
 
+	it("lists the people in the order they were put on it, wherever their rows lie", async () => {
+		const id = await addDinner("Reversed");
+		const people = [sofia, martin, lucia].map((u) => u.user.id);
+		const rows = await adminDb.splitParticipant.findMany({
+			where: { transactionId: id },
+		});
+		// The last one's row is written first, so a read without an order starts there.
+		await adminDb.splitParticipant.deleteMany({ where: { transactionId: id } });
+		for (const who of [...people].reverse()) {
+			const row = rows.find((r) => r.participantId === who);
+			if (!row) throw new Error("No share");
+			const at = Date.UTC(2020, 0, 1 + people.indexOf(who));
+			await adminDb.splitParticipant.create({
+				data: { ...row, createdAt: new Date(at) },
+			});
+		}
+		const ids = (list: { id: string }[]) => list.map((x) => x.id);
+		const split = {
+			amount: "600",
+			currency: "ARS",
+			description: "Reversed",
+			date: "2026-10-10",
+			paidBy: { type: "user", id: sofia.user.id },
+			splitMode: "EQUAL",
+			projectId: trip,
+		};
+		type Shares = { detail: { shares: { id: string }[] } };
+
+		const one = await expectBody<Detail>(
+			await call(`/shared-expenses/${id}`, { headers: asSofia }),
+			c.get,
+		);
+		expect(ids(one.splits)).toEqual(people);
+		const listed = await expectBody<{ items: Detail[] }>(
+			await call(`/projects/${trip}/expenses`, { headers: asSofia }),
+			contract.projects.expenses,
+		);
+		const inProject = listed.items.find((e) => e.id === id);
+		expect(ids(inProject?.splits ?? [])).toEqual(people);
+		const edited = await expectBody<Shares>(
+			await send("POST", `/shared-expenses/${id}/preview`, asSofia, split),
+			c.previewUpdate,
+		);
+		expect(ids(edited.detail.shares)).toEqual(people);
+		const added = await expectBody<Shares>(
+			await send("POST", "/shared-expenses/preview", asSofia, {
+				...split,
+				splitWith: people.map((who) => ({ type: "user", id: who })),
+			}),
+			c.previewCreate,
+		);
+		expect(ids(added.detail.shares)).toEqual(people);
+		await adminDb.splitParticipant.updateMany({
+			where: { transactionId: id, participantId: { not: sofia.user.id } },
+			data: { verificationStatus: "PENDING" },
+		});
+		await adminDb.sharedTransaction.update({
+			where: { id },
+			data: { date: new Date("2099-01-01") },
+		});
+		const waiting = await expectBody<{ items: { id: string }[] }>(
+			await call("/shared-expenses/outgoing", { headers: asSofia }),
+			c.outgoing,
+		);
+		expect(ids(waiting.items)).toEqual(people.slice(1));
+		await adminDb.sharedTransaction.delete({ where: { id } });
+	});
+
 	it("lists the shares others have not answered, by person", async () => {
 		const id = await addDinner("Taxi");
 		const out = await expectBody<{

@@ -64,6 +64,12 @@ const AUDITED: { file: string; columns: string[]; reason: string }[] = [
 			"B16: the start's fill reads only plaintext shadow_profile and guest_session emails (a sealed one fails the prefix test), writes only emailHash, and the update repeats the plaintext equality",
 	},
 	{
+		file: "src/server/services/protection/audit-ids.ts",
+		columns: ["changes"],
+		reason:
+			"takes ids out of an entry when protection turns on and writes the rest back as stored: sealed text stays the ciphertext it is, and nothing is compared or returned",
+	},
+	{
 		file: "src/server/services/payments/auto-finalize.ts",
 		columns: ["changes"],
 		reason:

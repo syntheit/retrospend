@@ -6,6 +6,7 @@
  */
 import { CATEGORY_NOT_FOUND } from "@retrospend/domain/expense-write/refusals";
 import { TRPCError } from "@trpc/server";
+import { lockRows } from "~/server/db.sql";
 import type { Prisma } from "~prisma";
 import { ownCategoryWhere } from "./own";
 
@@ -18,8 +19,7 @@ export async function lockedCategory(
 	userId: string,
 	id: string,
 ) {
-	const [row] = await tx.$queryRaw<{ id: string }[]>`
-		SELECT "id" FROM "category" WHERE "id" = ${id} AND "userId" = ${userId} FOR UPDATE`;
+	const [row] = await lockRows(tx, "Category", { by: "id", in: [id], userId });
 	if (!row) throw categoryNotFound();
 	return tx.category.findFirstOrThrow({ where: ownCategoryWhere(userId, id) });
 }

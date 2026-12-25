@@ -6,12 +6,10 @@ import {
 	useMemo,
 	useState,
 } from "react";
+import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import { FeedbackSheet } from "./FeedbackSheet";
 import { currentScreen } from "./runtime";
 import { captureScreen, discardTempImage } from "./screenshot";
-
-/** How long the account sheet takes to leave, so it is not in the picture. */
-const SHEET_LEAVES_MS = 450;
 
 interface FeedbackApi {
 	/**

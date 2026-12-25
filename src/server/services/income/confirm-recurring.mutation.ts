@@ -324,7 +324,7 @@ export async function unconfirmRecurringIncomeIn(
 		});
 	}
 	if (row.planBatchId) await undoPlan(tx, userId, row.planBatchId);
-	const accounts = await reverseLegs(tx, { expenseId: row.id });
+	const accounts = await reverseLegs(tx, userId, { expenseId: row.id });
 	await tx.expense.delete({ where: { id: row.id } });
 	forgetMonthViews(tx);
 	if (template) {

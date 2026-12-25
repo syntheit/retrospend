@@ -1,5 +1,7 @@
+import { isProtected } from "@retrospend/api-contract/protection-state";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
+import { useSession } from "@/auth/session";
 import { useFormatMoney } from "@/lib/money";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
@@ -44,12 +46,24 @@ export function useSplitLine(split: SplitView | null): string | null {
 }
 
 /**
+ * Whether the signed-in account has Advanced protection on, as GET /me says it.
+ * A server that does not say it cannot turn it on.
+ */
+function useProtectedAccount(): boolean {
+	const { state } = useSession();
+	const me: { protection?: unknown } | null =
+		state.status === "signedIn" ? state.me : null;
+	return me?.protection !== undefined && isProtected(me.protection);
+}
+
+/**
  * Who it is split with, in place. The face row picks the people (you are
  * always on it). Once it is shared, Paid by is a row of the people on the
  * split and Split is a row of how it divides: Equally needs nothing typed;
  * Amounts, Percent and Shares show each person's part, and a tap on a part
  * puts the keypad on it. The server says whether the parts add up; Save
- * waits on it.
+ * waits on it. With Advanced protection on it says once that the server can see
+ * a split expense, unlike everything else the person enters (P35).
  */
 export function WhoPanel({
 	form,
@@ -76,6 +90,7 @@ export function WhoPanel({
 	const ts = useTranslations("mobile.composer.split");
 	const { format } = useFormatMoney();
 	const { color, radius, size, space } = useTheme();
+	const isProtectedAccount = useProtectedAccount();
 	const draft = form.expense;
 	const editing = draft.editing !== null;
 	const youKey = personKey({ type: "user", id: form.meId });
@@ -217,6 +232,11 @@ export function WhoPanel({
 							{line}
 						</Text>
 					)}
+					{isProtectedAccount ? (
+						<Text tone="fg3" variant="meta">
+							{tw("serverSees")}
+						</Text>
+					) : null}
 				</View>
 			) : null}
 		</View>

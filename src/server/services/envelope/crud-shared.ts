@@ -9,6 +9,7 @@ import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { MovementResult } from "~/lib/schemas/envelope";
 import type { RoutedCategory } from "~/lib/schemas/envelope-crud";
+import { ownCategoryWhere } from "~/server/services/category/own";
 import type { Prisma } from "~prisma";
 import { settleDeltas } from "./crud-math";
 import { ensureMonthsClosed } from "./month-close.service";
@@ -20,7 +21,6 @@ import {
 	type Snapshot,
 	snapshot,
 } from "./movement-state";
-import { ownCategoryWhere } from "~/server/services/category/own";
 
 type Tx = Prisma.TransactionClient;
 
@@ -102,18 +102,35 @@ export async function moveLinks(
 	return moved;
 }
 
-/** Puts links back as they were (an undo): `from` is the envelope that had the category. */
+/**
+ * Puts links back as they were (an undo): `from` is the envelope that had the
+ * category. The links come from stored JSON, so only a category of the
+ * person's own is linked: one that is gone, or that a split only lets them
+ * read, is passed over.
+ */
 export async function restoreLinks(
 	tx: Tx,
+	userId: string,
 	bookId: string,
 	links: readonly RoutedCategory[],
 ) {
+	const own = new Set(
+		(
+			await tx.category.findMany({
+				where: ownCategoryWhere(
+					userId,
+					links.map((l) => l.categoryId),
+				),
+				select: { id: true },
+			})
+		).map((c) => c.id),
+	);
 	for (const l of links) {
 		if (l.from === null)
 			await tx.envelopeCategory.deleteMany({
 				where: { bookId, categoryId: l.categoryId },
 			});
-		else {
+		else if (own.has(l.categoryId)) {
 			const exists = await tx.envelopeCategory.updateMany({
 				where: { bookId, categoryId: l.categoryId },
 				data: { envelopeId: l.from },

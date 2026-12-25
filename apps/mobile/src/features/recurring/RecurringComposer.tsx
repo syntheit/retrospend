@@ -28,6 +28,7 @@ import {
 	useWriteIds,
 } from "@/features/write/useMoneyWrite";
 import { noSession, useApi } from "@/features/write/WriteFrame";
+import { type Failed, useFailureText } from "@/lib/failure";
 import { useFormatMoney } from "@/lib/money";
 import { useTheme } from "@/theme";
 import { CurrencyPicker } from "@/ui/CurrencyPicker";
@@ -409,8 +410,9 @@ function LinePreview({
 }: {
 	status: PreviewStatus;
 	preview: FigureDiff | null;
-	failed: boolean;
+	failed: Failed;
 }) {
+	const say = useFailureText();
 	const tcc = useTranslations("mobile.composer.changes");
 	const tr = useTranslations("mobile.recurring");
 	const tp = useTranslations("mobile.budget.preview");
@@ -419,7 +421,7 @@ function LinePreview({
 	if (failed) {
 		return (
 			<Text numberOfLines={1} tone="attention" variant="small">
-				{tr("add.error")}
+				{say(failed, tr("add.error"))}
 			</Text>
 		);
 	}

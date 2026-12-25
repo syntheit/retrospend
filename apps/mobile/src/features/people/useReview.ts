@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import type { PaymentPreview } from "@/features/settle/plan";
+import { type Failed, failureOf } from "@/lib/failure";
 import { type ReviewRefusal, refusalOf } from "./reviewRefusal";
 
 export type ReviewChoice = "accept" | "reject" | "fix";
@@ -32,7 +33,7 @@ export function useReview(
 		refusal: ReviewRefusal | null;
 	} | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<Failed>(false);
 	const write = useRef({ body: "", id: newClientId() });
 
 	// Each opening starts clean, with a fresh write id.
@@ -106,8 +107,8 @@ export function useReview(
 				{ context },
 			);
 			return { undoToken: done.undo };
-		} catch {
-			setFailed(true);
+		} catch (error) {
+			setFailed(failureOf(error));
 			return null;
 		} finally {
 			setBusy(false);

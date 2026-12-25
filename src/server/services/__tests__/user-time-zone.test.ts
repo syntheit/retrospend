@@ -7,6 +7,7 @@ import {
 
 afterEach(() => {
 	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
 });
 
 describe("supportedTimeZone", () => {
@@ -23,6 +24,19 @@ describe("supportedTimeZone", () => {
 		for (const bad of ["Mars/Olympus_Mons", "Etc/GMT+3", "", null, 42]) {
 			expect(supportedTimeZone(bad)).toBeUndefined();
 		}
+	});
+});
+
+describe("on a phone, whose Intl has no list of zones", () => {
+	it("loads, and takes a zone the formatter takes", async () => {
+		vi.stubGlobal(
+			"Intl",
+			Object.assign(Object.create(Intl), { supportedValuesOf: undefined }),
+		);
+		vi.resetModules();
+		const phone = await import("../user-time-zone");
+		expect(phone.supportedTimeZone("Asia/Tokyo")).toBe("Asia/Tokyo");
+		expect(phone.supportedTimeZone("Mars/Olympus_Mons")).toBeUndefined();
 	});
 });
 

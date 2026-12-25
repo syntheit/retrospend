@@ -495,9 +495,8 @@ describe("protected accounts", () => {
 	const protect = (id: string) =>
 		adminDb.user.update({ where: { id }, data: { protectionState: "ON" } });
 
-	it("posts only the unprotected user's template: ARS 120,000 at blue 1200 is USD 100.00", async () => {
+	it("P22: posts only the unprotected user's template: ARS 120,000 at blue 1200 is USD 100.00", async () => {
 		const [open, closed] = [await user("ARS", BA), await user("ARS", BA)];
-		await protect(closed);
 		await template(open, { amount: "120000", currency: "ARS" });
 		const spend = await template(closed, { amount: "120000", currency: "ARS" });
 		const salary = await template(closed, {
@@ -505,6 +504,8 @@ describe("protected accounts", () => {
 			currency: "ARS",
 			direction: "IN",
 		});
+		// Last: the database takes no plain row once protection is on.
+		await protect(closed);
 		expect(await sweep(NOW, [open, closed])).toEqual({ ...NONE, posted: 1 });
 		// The due query itself leaves the protected owner's templates out.
 		expect(listed).toContain(open);
@@ -521,7 +522,7 @@ describe("protected accounts", () => {
 			expect(await dueOf(id)).toBe("2027-03-05T03:00:00.000Z");
 	});
 
-	it("skips an owner who turned protection on after the due list was read, and makes no key", async () => {
+	it("P22: skips an owner who turned protection on after the due list was read, and makes no key", async () => {
 		const me = await user("ARS", BA);
 		const id = await template(me, { amount: "120000", currency: "ARS" });
 		vi.mocked(ensureUserKeyringWhenSealing).mockClear();
@@ -531,7 +532,7 @@ describe("protected accounts", () => {
 		expect(await dueOf(id)).toBe("2027-03-05T03:00:00.000Z");
 	});
 
-	it("stops a catch-up between periods when the owner turns protection on", async () => {
+	it("P22: stops a catch-up between periods when the owner turns protection on", async () => {
 		const me = await user("ARS", BA);
 		const id = await template(me, { amount: "120000", currency: "ARS" });
 		// Mar, Apr, May and Jun 5 are due; protection turns on after the first posts.

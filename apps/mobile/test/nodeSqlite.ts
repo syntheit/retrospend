@@ -23,6 +23,12 @@ export function nodeDriver(path = ":memory:"): SqlDriver & {
 	raw: DatabaseSync;
 } {
 	const db = new DatabaseSync(path);
+	// A test's process dies, its machine does not: no wait for the disk.
+	try {
+		db.exec("PRAGMA synchronous = OFF");
+	} catch {
+		// Garbage: said by the first statement of whoever opened it.
+	}
 	return {
 		raw: db,
 		exec: (sql) => db.exec(sql),
@@ -35,6 +41,13 @@ export function nodeDriver(path = ":memory:"): SqlDriver & {
 		},
 		all: <T extends object>(sql: string, params: readonly SqlValue[] = []) =>
 			db.prepare(sql).all(...params) as T[],
+		runAsync: async (sql, params = []) => {
+			db.prepare(sql).run(...params);
+		},
+		allAsync: async <T extends object>(
+			sql: string,
+			params: readonly SqlValue[] = [],
+		) => db.prepare(sql).all(...params) as T[],
 		transaction: (fn) => {
 			db.exec("BEGIN");
 			try {

@@ -4,7 +4,13 @@ import { sameCategoryName } from "@retrospend/domain/category-name";
 import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
-import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
+import {
+	PARKED_CATEGORY,
+	PARKED_CHAIN_LOST,
+	PARKED_UNREADABLE,
+	UNWRITABLE,
+	UNWRITABLE_SENT,
+} from "@/data/outbox-chain";
 import type { MovementAsk } from "@/features/budget/rebaseMovement";
 import { envelopeById } from "@/features/budget/source";
 import { categoryNameValid } from "@/features/settings/categories/source";
@@ -20,6 +26,7 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { useChangeWords } from "./changeWords";
 import { announceEntryChange } from "./events";
+import { ProtectedIssue, useProtectionIssues } from "./ProtectedIssues";
 import { type RebaseOffer, useParkedEntries } from "./parked";
 import { isBudgetKind, type ParkedEntry, rebases } from "./parked-entry";
 import { changeLines } from "./preview";
@@ -45,8 +52,10 @@ function lineOf(
 	| "sync.changed"
 	| "sync.lost"
 	| "sync.maybeSaved"
+	| "sync.retryFailed"
 	| "sync.refused" {
 	if (entry.gone) return "sync.deleted";
+	if (entry.reason === UNWRITABLE) return "sync.retryFailed";
 	if (entry.reason === PARKED_CATEGORY) return "sync.waiting";
 	if (entry.reason === PARKED_BUDGET_MONTH_CLOSED) return "sync.monthClosed";
 	if (
@@ -61,8 +70,9 @@ function lineOf(
 	if (entry.reason === PARKED_CHAIN_LOST) return "sync.lost";
 	// An envelope edit whose change id the server holds was most likely saved (its answer was lost past the replay window): the next pull shows it.
 	if (
-		entry.reason === PARKED_BUDGET_ID_REUSED &&
-		isEnvelopeEntry({ entity: entry.entity })
+		entry.reason === UNWRITABLE_SENT ||
+		(entry.reason === PARKED_BUDGET_ID_REUSED &&
+			isEnvelopeEntry({ entity: entry.entity }))
 	)
 		return "sync.maybeSaved";
 	return "sync.refused";
@@ -93,9 +103,13 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 	const [typed, setTyped] = useState<Record<string, string>>({});
 	// The entry being sent again: Android shows the loading indicator beside it.
 	const [retrying, setRetrying] = useState<string | null>(null);
-	if (entries.length === 0) return null;
+	const issues = useProtectionIssues();
+	if (entries.length === 0 && issues.length === 0) return null;
+	/** Nothing of it is known but that it is there: the name says all, with no second line. */
+	const unreadable = (entry: ParkedEntry) => entry.reason === PARKED_UNREADABLE;
 	/** A delete names the row by id only: it reads as the delete it is. */
-	const name = (entry: ParkedEntry) => entry.title || td("button");
+	const name = (entry: ParkedEntry) =>
+		unreadable(entry) ? t("sync.unreadable") : entry.title || td("button");
 
 	/** The dry run as the alert's one line: the first place that moves, and how many more. */
 	function previewLine(offer: RebaseOffer): string | undefined {
@@ -247,6 +261,10 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 			<Text accessibilityRole="header" tone="attention" variant="section">
 				{t("sync.title")}
 			</Text>
+			{issues.map((issue) => (
+				// An account and its own record are two issues with one id.
+				<ProtectedIssue issue={issue} key={`${issue.kind}:${issue.id}`} />
+			))}
 			{entries.map((entry) => (
 				<View key={entry.clientId} style={{ gap: space[1] }}>
 					{/* One stop for what it is; Try again and Discard stay their own stops. */}
@@ -261,9 +279,11 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 								</Text>
 							) : null}
 						</View>
-						<Text tone="fg2" variant="small">
-							{lineText(entry)}
-						</Text>
+						{unreadable(entry) ? null : (
+							<Text tone="fg2" variant="small">
+								{lineText(entry)}
+							</Text>
+						)}
 					</View>
 					{entry.nameTaken ? (
 						<TextField

@@ -4,6 +4,7 @@ import { AndroidHaptics, performAndroidHapticsAsync } from "expo-haptics";
 import { useRef, useState } from "react";
 import { type HostInstance, Pressable, View } from "react-native";
 import { useTheme } from "@/theme";
+import { menuActionLabel } from "./actionRegistry";
 import { DropdownPanel } from "./DropdownItems";
 import { NativeHost } from "./NativeHost";
 import { useTransient } from "./transient";
@@ -40,7 +41,7 @@ export function RowMenu({
 			<Pressable
 				accessibilityActions={items.map((item) => ({
 					name: item.id,
-					label: item.label,
+					label: menuActionLabel(item),
 				}))}
 				accessibilityLabel={accessibilityLabel}
 				accessibilityRole={onPress ? "button" : undefined}

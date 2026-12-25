@@ -53,7 +53,7 @@ export async function setupPreset(
 	});
 	const templates = await tx.recurringTemplate.findMany({
 		where: { userId, isActive: true, direction: "OUT" },
-		orderBy: { nextDueDate: "asc" },
+		orderBy: [{ nextDueDate: "asc" }, { id: "asc" }],
 		select: { id: true, name: true, categoryId: true, frequency: true },
 	});
 	// By name, sorted here: a name may be ciphertext in the database (text-order.ts).
@@ -81,7 +81,7 @@ export async function setupPreset(
 						closedAt: null,
 						minimumPayment: { gt: 0 },
 					},
-					orderBy: { createdAt: "asc" },
+					orderBy: [{ createdAt: "asc" }, { id: "asc" }],
 					select: { id: true, name: true },
 				})
 			: [];

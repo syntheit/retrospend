@@ -141,13 +141,16 @@ describe("Forgot password, the email", () => {
 		["cannotSend", "This server can't send email."],
 		["network", "Couldn't reach the server. Check your connection."],
 		["failed", "Couldn't finish. Try again."],
-	] as const)("stays on the email with the words for %s", async (reason, text) => {
-		mockAsk.requestResetCode.mockResolvedValue({ ok: false, reason });
-		const tree = await show();
-		await toCode(tree);
-		expect(words(tree)).toContain(text);
-		expect(present(tree, "Send code")).toBe(true);
-	});
+	] as const)(
+		"stays on the email with the words for %s",
+		async (reason, text) => {
+			mockAsk.requestResetCode.mockResolvedValue({ ok: false, reason });
+			const tree = await show();
+			await toCode(tree);
+			expect(words(tree)).toContain(text);
+			expect(present(tree, "Send code")).toBe(true);
+		},
+	);
 });
 
 describe("Forgot password, the code", () => {
@@ -179,7 +182,10 @@ describe("Forgot password, the code", () => {
 	});
 
 	it("says a wrong code and keeps the code step", async () => {
-		mockAsk.redeemResetCode.mockResolvedValue({ ok: false, reason: "wrongCode" });
+		mockAsk.redeemResetCode.mockResolvedValue({
+			ok: false,
+			reason: "wrongCode",
+		});
 		const tree = await show();
 		await toCode(tree);
 		typeInto(tree, "Code", "7K2M9PQ4");
@@ -204,7 +210,9 @@ describe("Forgot password, the code", () => {
 
 	it("never reads a check that could not be answered as the plain reset", async () => {
 		mockAsk.redeemResetCode.mockResolvedValue({ ok: true, value: "t" });
-		mockAsk.checkRecoveryLink.mockRejectedValue(new KeyFlowError("unavailable"));
+		mockAsk.checkRecoveryLink.mockRejectedValue(
+			new KeyFlowError("unavailable"),
+		);
 		const tree = await show();
 		await toCode(tree);
 		typeInto(tree, "Code", "7K2M9PQ4");
@@ -293,7 +301,9 @@ describe("Forgot password, a check that failed after the swap", () => {
 
 	it("going Back to the email forgets the token", async () => {
 		mockAsk.redeemResetCode.mockResolvedValue({ ok: true, value: "token-1" });
-		mockAsk.checkRecoveryLink.mockRejectedValue(new KeyFlowError("unavailable"));
+		mockAsk.checkRecoveryLink.mockRejectedValue(
+			new KeyFlowError("unavailable"),
+		);
 		const tree = await show();
 		await toCode(tree);
 		typeInto(tree, "Code", "7K2M9PQ4");
@@ -391,12 +401,13 @@ describe("Forgot password, the choices", () => {
 		expect(mockRouter.back).toHaveBeenCalledTimes(1);
 	});
 
-	it("opened from the unlock screen, a finished recovery signs this phone out", async () => {
+	it("opened from the unlock screen, a finished recovery ends this phone's session, and discards nothing", async () => {
 		world.status = "signedIn";
 		const tree = await show();
 		await toChoices(tree, true);
 		act(() => lastSheet().onDone("set"));
-		expect(world.signOut).toHaveBeenCalledTimes(1);
+		expect(world.endSession).toHaveBeenCalledTimes(1);
+		expect(world.signOut).not.toHaveBeenCalled();
 		expect(mockRouter.back).not.toHaveBeenCalled();
 	});
 

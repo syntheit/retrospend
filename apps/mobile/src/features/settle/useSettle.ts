@@ -1,9 +1,10 @@
 import type { Money } from "@retrospend/domain/money-minor";
-import Storage from "expo-sqlite/kv-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
+import { screenChoices } from "@/data/sqlite-store";
 import type { PersonRef, SettleContext } from "@/features/people/source";
+import { type Failure, failureOf } from "@/lib/failure";
 import {
 	type AmountChoice,
 	allocationDetail,
@@ -17,12 +18,12 @@ import {
 	type TypeRates,
 } from "./plan";
 
-const LAST_METHOD = "ui.settle.method";
+const LAST_METHOD = "settle.method";
 
 /** How the last payment was made; a convenience, so a failed read is none. */
 function readLastMethod(): string | null {
 	try {
-		return Storage.getItemSync(LAST_METHOD);
+		return screenChoices.get(LAST_METHOD);
 	} catch {
 		return null;
 	}
@@ -31,7 +32,7 @@ function readLastMethod(): string | null {
 function writeLastMethod(method: string | null): void {
 	if (!method) return;
 	try {
-		Storage.setItemSync(LAST_METHOD, method);
+		screenChoices.set(LAST_METHOD, method);
 	} catch {
 		// Remembering is a convenience; the payment is recorded either way.
 	}
@@ -97,7 +98,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 		overpaid: Overpaid | null;
 	} | null>(null);
 	const [recording, setRecording] = useState(false);
-	const [recordFailed, setRecordFailed] = useState<"error" | "overpay" | null>(
+	const [recordFailed, setRecordFailed] = useState<Failure | "overpay" | null>(
 		null,
 	);
 	// One id (also the idempotency key) per distinct request: a retry of the
@@ -302,7 +303,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 			writeLastMethod(input.paymentMethod ?? null);
 			return { status: result.status, undoToken: result.undo };
 		} catch (error) {
-			setRecordFailed(isOverpay(error) ? "overpay" : "error");
+			setRecordFailed(isOverpay(error) ? "overpay" : failureOf(error));
 			return null;
 		} finally {
 			setRecording(false);
@@ -348,7 +349,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 		/** By how much, and the exact payment, when the dry run said. */
 		overpaidBy: current?.overpaid ?? null,
 		recording,
-		recordFailed: recordFailed === "error",
+		recordFailed: recordFailed !== "overpay" && (recordFailed ?? false),
 		record,
 		undo,
 		retryLoad: () => read(direction ?? undefined, rateType),

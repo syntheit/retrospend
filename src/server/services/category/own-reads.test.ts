@@ -11,6 +11,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { lockRows } from "~/server/db.sql";
+import type { Prisma } from "~prisma";
 
 const ROOT = join(__dirname, "../../../..");
 const CALL =
@@ -58,12 +60,6 @@ const ALLOWED: readonly Allowed[] = [
 		reason: "deletes the locked source, which lockedCategory found by owner",
 	},
 	{
-		file: "src/server/services/category/lock.ts",
-		call: "raw",
-		arg: '"userId" = ${userId} FOR UPDATE',
-		reason: "the owner's row lock, userId in the filter",
-	},
-	{
 		file: "src/server/services/shared-expenses/audit-category-name.ts",
 		call: "findUnique",
 		arg: "where: { id: categoryId }",
@@ -92,6 +88,18 @@ const ALLOWED: readonly Allowed[] = [
 		call: "raw",
 		arg: 'FROM "category" WHERE "nameIndex" IS NULL',
 		reason: "start check across all users, reads no id",
+	},
+	{
+		file: "src/server/services/protection/audit-ids.ts",
+		call: "raw",
+		arg: 'FROM "category" WHERE "userId" = ${userId}',
+		reason: "the owner's own ids, userId in the filter",
+	},
+	{
+		file: "src/server/services/protection/audit-ids.ts",
+		call: "raw",
+		arg: 'FROM "category" WHERE "id" = ANY(${named}::text[])',
+		reason: "only asks which ids in the shared history still have a row, on the owner connection, to leave other people's alone; no row or name leaves",
 	},
 ];
 
@@ -180,6 +188,18 @@ describe("category lookups by id", () => {
 		).map((a) => `${a.file} ${a.call}: ${a.arg}`);
 		expect(stale).toEqual([]);
 		for (const a of ALLOWED) expect(a.reason.length, a.file).toBeGreaterThan(20);
+	});
+});
+
+describe("the lock on a category row", () => {
+	it("names the owner, or it does not compile", () => {
+		// Never run: the typecheck fails when the line below it is accepted.
+		const unowned = (tx: Prisma.TransactionClient) =>
+			// @ts-expect-error a category is locked for its owner only
+			lockRows(tx, "Category", { by: "id", in: ["c"] });
+		const owned = (tx: Prisma.TransactionClient) =>
+			lockRows(tx, "Category", { by: "id", in: ["c"], userId: "u" });
+		expect([unowned, owned]).toHaveLength(2);
 	});
 });
 

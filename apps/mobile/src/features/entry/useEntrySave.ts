@@ -4,15 +4,16 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
+import { useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 import type { PendingWrite } from "./draft";
 import { saveExpenseEdit } from "./edit";
 import { announceEntryChange } from "./events";
 import {
 	queueExpenseChange,
+	replaceEntry,
 	type SaveOutcome,
 	saveEntry,
-	takeFromOutbox,
 	undoSaved,
 } from "./queue";
 import { undoWith } from "./send";
@@ -39,9 +40,13 @@ export function useEntrySave({
 	onDone: () => void;
 }) {
 	const t = useTranslations("mobile.composer");
+	const ts = useTranslations("mobile.settings");
+	const say = useFailureText();
 	const toast = useToast();
 	const { api, local } = useSession();
 	const [busy, setBusy] = useState(false);
+	/** Nothing was written: the composer stays open with what was typed. */
+	const showFailed = () => toast.show({ message: ts("saveError") });
 
 	// One key per edit body, kept across retries of the same body (R30).
 	const editKey = useRef({ body: "", key: "" });
@@ -66,7 +71,13 @@ export function useEntrySave({
 			writes,
 			change: { kind: "update", body: write.body },
 			opened: form.expense.editing?.updatedAt ?? null,
-		}).finally(() => setBusy(false));
+		})
+			.catch(() => null)
+			.finally(() => setBusy(false));
+		if (!queued) {
+			showFailed();
+			return true;
+		}
 		if (queued.status !== "queued") {
 			toast.show({
 				message: t(
@@ -115,7 +126,7 @@ export function useEntrySave({
 				message:
 					outcome.status === "offline"
 						? t("toast.editOffline")
-						: t("toast.editRefused"),
+						: say(outcome.status === "busy" && "busy", t("toast.editRefused")),
 			});
 			return;
 		}
@@ -167,32 +178,30 @@ export function useEntrySave({
 		if (form.editing) return saveEdit();
 		if (!write || !api || !local || busy || blocked) return;
 		setBusy(true);
-		let outcome: SaveOutcome;
+		const input = {
+			outbox: local.outbox,
+			api,
+			transport: transportFor(api),
+			write,
+		};
+		let outcome: SaveOutcome | null;
 		try {
-			// Editing a waiting entry: the old write leaves the outbox first. If a
-			// flush sent it meanwhile the server has it, and this edit would not
-			// replace anything: say so and leave it to Activity.
-			if (
-				replaceId &&
-				(await takeFromOutbox(
-					local.outbox,
-					replaceId,
-					deviceWrites(api) !== null,
-				)) === null
-			) {
-				toast.show({ message: t("toast.editSynced") });
-				announceEntryChange();
-				onDone();
-				return;
-			}
-			outcome = await saveEntry({
-				outbox: local.outbox,
-				api,
-				transport: transportFor(api),
-				write,
-			});
+			outcome = replaceId
+				? await replaceEntry({ ...input, replaceId })
+				: await saveEntry(input);
+		} catch {
+			showFailed();
+			return;
 		} finally {
 			setBusy(false);
+		}
+		// Editing a waiting entry that a flush sent meanwhile: the server has it,
+		// so say so and leave it to Activity.
+		if (!outcome) {
+			toast.show({ message: t("toast.editSynced") });
+			announceEntryChange();
+			onDone();
+			return;
 		}
 		announceEntryChange();
 		const clientId = String(write.body.id);

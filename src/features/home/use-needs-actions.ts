@@ -64,7 +64,8 @@ export function useNeedsActions(list: NeedsYouList | undefined) {
 	const unsnooze = api.home.unsnoozeNeedsYou.useMutation();
 	const [review, setReview] = useState<NeedsItemDTO | null>(null);
 	const failed = useCallback(
-		(e: unknown) => toast.failed(e instanceof Error ? e.message : t("failed")),
+		(e: unknown) =>
+			toast.failed(e instanceof Error ? e.message : t("failed"), e),
 		[toast, t],
 	);
 

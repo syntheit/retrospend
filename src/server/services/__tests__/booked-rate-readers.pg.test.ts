@@ -71,6 +71,7 @@ async function seed() {
 			amount,
 			currency,
 			date: at(day),
+			timeZone: "UTC",
 			categoryId: groceries.id,
 		});
 	await save("A", 10, "USD", "2026-03-10");

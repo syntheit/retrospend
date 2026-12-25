@@ -1,6 +1,6 @@
 import { MemoryStore } from "@retrospend/engine";
 import { fixtureRow } from "@retrospend/engine/fixtures";
-import { deleteExpoFile, openExpoFile } from "./expo-driver";
+import { deleteExpoFile, openExpoFile, renameExpoFile } from "./expo-driver";
 import { createPersistence, loadEngineDb } from "./persist";
 
 // expo-sqlite's native half is not in jest, so this stands in for the part of
@@ -57,12 +57,24 @@ jest.mock("expo-sqlite", () => {
 				},
 			};
 		},
+		defaultDatabaseDirectory: "/db",
 		deleteDatabaseSync: (name: string) => {
 			if (!files.has(name)) throw new Error("database not found");
 			files.delete(name);
 		},
 	};
 });
+
+const mockDisk = new Set<string>();
+jest.mock("expo-file-system", () => ({
+	File: jest.fn((uri: string) => ({
+		exists: mockDisk.has(uri),
+		rename: (name: string) => {
+			mockDisk.delete(uri);
+			mockDisk.add(uri.replace(/[^/]+$/, name));
+		},
+	})),
+}));
 
 const { __opened } = jest.requireMock("expo-sqlite") as {
 	__opened: { name: string; options: unknown; closed: boolean }[];
@@ -111,10 +123,19 @@ describe("the expo-sqlite driver", () => {
 		db.close();
 	});
 
-	it("deletes a file and does not mind one that is already gone", () => {
+	it("deletes a file, and says when there was none it could delete", () => {
 		openExpoFile("d.db").close();
-		deleteExpoFile("d.db");
-		expect(() => deleteExpoFile("d.db")).not.toThrow();
+		expect(deleteExpoFile("d.db")).toBe(true);
+		expect(deleteExpoFile("d.db")).toBe(false);
+	});
+
+	it("renames a file with its journal, and no file that is not there", () => {
+		mockDisk.add("file:///db/f.db").add("file:///db/f.db-journal");
+		renameExpoFile("f.db", "aside-f.db");
+		expect([...mockDisk].sort()).toEqual([
+			"file:///db/aside-f.db",
+			"file:///db/aside-f.db-journal",
+		]);
 	});
 
 	it("carries the engine's rows through a restart", async () => {

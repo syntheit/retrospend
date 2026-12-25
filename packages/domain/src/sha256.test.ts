@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sha256Base64url, sha256Hex } from "./sha256";
+import { sha256Base64url, sha256Bytes, sha256Hex } from "./sha256";
 
 // Known answers made with node's createHash("sha256") (the server's digest;
 // src/server/services/envelope/month-close-domain.test.ts holds the two equal
@@ -57,6 +57,17 @@ const KNOWN: ReadonlyArray<readonly [string, string, string]> = [
 describe("sha256", () => {
 	it.each(KNOWN)("hex of %j", (text, hex) => {
 		expect(sha256Hex(text)).toBe(hex);
+	});
+
+	it("takes bytes as they are, and leaves them alone", () => {
+		const bytes = [0xff, 0x00, 0x80];
+		const hex = sha256Bytes(bytes)
+			.map((b) => b.toString(16).padStart(2, "0"))
+			.join("");
+		expect(hex).toBe(
+			"ef192b7af54e943f206ab27075ec1805384c972c9959fc5820f1fa7d5268fcef",
+		);
+		expect(bytes).toEqual([0xff, 0x00, 0x80]);
 	});
 
 	it.each(KNOWN)(

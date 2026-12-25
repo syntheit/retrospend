@@ -22,6 +22,7 @@ import { dayKey } from "@retrospend/domain/time-zone";
 import { logAudit } from "~/server/services/shared-expenses/audit-log";
 import { resolveVerification } from "~/server/services/shared-expenses/auto-accept";
 import { resolveClaimAliases } from "~/server/services/shared-expenses/identity";
+import { keptShare } from "~/server/services/shared-expenses/kept-share";
 import { sameParticipant } from "~/server/services/shared-expenses/types";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import type { ParticipantType, Prisma } from "~prisma";
@@ -69,7 +70,13 @@ function loadCandidates(tx: Prisma.TransactionClient, input: RebalanceInput) {
 			paidByType: true,
 			paidById: true,
 			splitParticipants: {
-				select: { participantType: true, participantId: true },
+				select: {
+					participantType: true,
+					participantId: true,
+					id: true,
+					categoryId: true,
+					categorySource: true,
+				},
 			},
 		},
 	});
@@ -121,7 +128,8 @@ async function pickExpenses(
 }
 
 /**
- * Replaces every split row of `e` with the recomputed equal shares. Everyone's
+ * Writes every split row of `e` again with the recomputed equal shares, each
+ * keeping what is the person's own (kept-share.ts). Everyone's
  * share changed, so verification is resolved again per row: the actor stays
  * accepted; when the project auto-accepts, others are auto-accepted,
  * otherwise they wait for review.
@@ -137,7 +145,13 @@ async function resplit(
 		mode: "EQUAL",
 		amount: toFloat(e.amount),
 		currency: e.currency,
-		participants: [...e.splitParticipants, newcomer] as SplitParticipantRef[],
+		// People only: the split math never sees what else the row holds.
+		participants: [...e.splitParticipants, newcomer].map(
+			({ participantType, participantId }) => ({
+				participantType,
+				participantId,
+			}),
+		) as SplitParticipantRef[],
 		paidBy: { participantType: e.paidByType, participantId: e.paidById },
 	});
 	await tx.splitParticipant.deleteMany({ where: { transactionId: e.id } });
@@ -153,6 +167,7 @@ async function resplit(
 				autoAccept,
 			);
 			return {
+				...keptShare(e.splitParticipants, ref),
 				transactionId: e.id,
 				...ref,
 				shareAmount: columnText(p.shareAmount, 8),

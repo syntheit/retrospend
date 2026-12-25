@@ -31,11 +31,22 @@ import { loadTargetSources } from "./target-sources";
 
 type Tx = Prisma.TransactionClient;
 
+/** The order things were made in; the id settles two made at once. */
+const AS_MADE = [{ createdAt: "asc" }, { id: "asc" }] as const;
+
+// Each list has a full order. The first period's rate type is the book's
+// default, and equal sort keys keep the order read, so without one an update
+// that moves a row on disk could change an answer.
 const BOOK_INCLUDE = {
-	periods: true,
-	groups: { where: { archivedAt: null } },
-	envelopes: { include: { categories: { select: { categoryId: true } } } },
-} as const;
+	periods: { orderBy: { fromMonth: "asc" } },
+	groups: { where: { archivedAt: null }, orderBy: [...AS_MADE] },
+	envelopes: {
+		include: {
+			categories: { select: { categoryId: true }, orderBy: [...AS_MADE] },
+		},
+		orderBy: [...AS_MADE],
+	},
+} satisfies Prisma.BudgetBookInclude;
 
 export type BookRow = NonNullable<Awaited<ReturnType<typeof findPersonalBook>>>;
 

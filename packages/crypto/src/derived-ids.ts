@@ -28,12 +28,19 @@ function lengthPrefixed(text: string): Uint8Array {
 }
 
 /** The id of `parts` under `idKey`. `invalid_input` for a wrong key or a part that is empty, over-long or not UTF-8. */
-export function derivedId(
+export const derivedId = (
 	p: Primitives,
 	idKey: Uint8Array,
 	parts: readonly string[],
-): string {
-	if (!isBytes(idKey) || idKey.length !== KEY_BYTES) bad();
+): string => toBase64Url(partsHash(p, idKey, parts));
+
+/** The keyed hash an id is the text of. */
+export function partsHash(
+	p: Primitives,
+	key: Uint8Array,
+	parts: readonly string[],
+): Uint8Array {
+	if (!isBytes(key) || key.length !== KEY_BYTES) bad();
 	const framed = parts.map(lengthPrefixed);
 	const message = new Uint8Array(
 		framed.reduce((n, part) => n + part.length, 0),
@@ -43,7 +50,7 @@ export function derivedId(
 		message.set(part, at);
 		at += part.length;
 	}
-	return toBase64Url(p.blake2b(message, ID_HASH_BYTES, idKey));
+	return p.blake2b(message, ID_HASH_BYTES, key);
 }
 
 /** A text the derivation accepts, so a payload that reads is one that can be named. */

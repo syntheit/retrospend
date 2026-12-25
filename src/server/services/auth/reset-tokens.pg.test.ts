@@ -8,20 +8,21 @@
  * sleeping.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminRouter } from "~/server/api/routers/admin";
 import { authRouter } from "~/server/api/routers/auth";
 import { createCallerFactory } from "~/server/api/trpc";
 import { auth } from "~/server/better-auth";
-import { makeAdminResetLink } from "~/server/services/auth/reset-request";
+import { keyedHash } from "~/server/lib/keyed-hash";
 import { resetPasswordHash } from "~/server/services/account-security.service";
+import { oldCredential, verify } from "~/server/services/auth/credential";
+import { makeAdminResetLink } from "~/server/services/auth/reset-request";
 import {
 	applyConfirmedEmail,
 	updateProfile,
 } from "~/server/services/profile.service";
+import { madeCredential, signUpOldAccount } from "~/test/credentials";
 import { adminDb, createTestUser } from "~/test/pg-harness";
-import { keyedHash } from "~/server/lib/keyed-hash";
 import { issueLinkFor } from "~/test/reset-links";
 import { makeSession } from "~/test/trpc-test-utils";
 import {
@@ -31,11 +32,11 @@ import {
 	issueResetToken,
 	LIVE_ADMIN_LINKS,
 	lockUserRow,
-	PLAIN_RESET_ORIGINS,
-	resetAddressKey,
 	lookupResetToken,
+	PLAIN_RESET_ORIGINS,
 	RESET_LINK_TTL_MS,
 	RESET_REQUESTS_PER_ADDRESS,
+	resetAddressKey,
 	resolveRecoveryToken,
 	spendResetToken,
 } from "./reset-tokens";
@@ -71,7 +72,7 @@ type Account = { id: string; email: string };
 
 async function passwordUser(): Promise<Account> {
 	const email = `${randomUUID()}@pg-test.invalid`;
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email,
 			password: PASSWORD,
@@ -88,8 +89,19 @@ const storedHash = async (userId: string) =>
 			where: { userId, providerId: "credential" },
 		})
 	).password ?? "";
+const credentials = new Map<string, ReturnType<typeof madeCredential>>();
+/** What the page sends for a new password. No derivation: a random secret stands for each. */
+const credentialOf = (password: string) => {
+	const made = credentials.get(password) ?? madeCredential();
+	credentials.set(password, made);
+	return made;
+};
+/** Whether the account's password is the one a reset set to `password`. */
 const passwordIs = async (userId: string, password: string) =>
-	verifyPassword({ password, hash: await storedHash(userId) });
+	verify({
+		password: credentialOf(password).secret,
+		hash: await storedHash(userId),
+	});
 const rows = (userId: string) =>
 	adminDb.passwordResetToken.findMany({ where: { userId } });
 const sha256 = (value: string) =>
@@ -107,7 +119,10 @@ const publicCaller = () =>
 const request = (email: string) =>
 	publicCaller().requestPasswordReset({ email });
 const reset = (token: string, newPassword = NEW_PASSWORD) =>
-	publicCaller().resetPassword({ token, newPassword });
+	publicCaller().resetPassword({
+		token,
+		newPassword: credentialOf(newPassword).text,
+	});
 async function adminCaller() {
 	const admin = await createTestUser({ role: "ADMIN" });
 	return createCallerFactory(adminRouter)({
@@ -207,7 +222,7 @@ describe("who a token opens", () => {
 		const bBefore = await storedHash(b.id);
 		const error = await resetPasswordHash({
 			userId: b.id,
-			hashed: await hashPassword(NEW_PASSWORD),
+			hashed: await oldCredential(NEW_PASSWORD),
 			by: { kind: "email" },
 			token,
 			whenNoCredential: "continue",
@@ -237,8 +252,12 @@ describe("what ends a link", () => {
 		const issued = new Date(Date.now());
 		const token = await issueLinkFor(user.id, "email", issued);
 		const expires = issued.getTime() + HOUR;
-		expect(await lookupResetToken(token, PLAIN_RESET_ORIGINS, new Date(expires - 1))).not.toBeNull();
-		expect(await lookupResetToken(token, PLAIN_RESET_ORIGINS, new Date(expires))).toBeNull();
+		expect(
+			await lookupResetToken(token, PLAIN_RESET_ORIGINS, new Date(expires - 1)),
+		).not.toBeNull();
+		expect(
+			await lookupResetToken(token, PLAIN_RESET_ORIGINS, new Date(expires)),
+		).toBeNull();
 	});
 
 	it("is refused by the spend itself once expired, and the row stays for the purge", async () => {
@@ -382,7 +401,9 @@ describe("a new request", () => {
 			tokens.push(
 				await issueLinkFor(user.id, "admin", new Date(start + i * 1_000)),
 			);
-		const live = await Promise.all(tokens.map((t) => lookupResetToken(t, PLAIN_RESET_ORIGINS)));
+		const live = await Promise.all(
+			tokens.map((t) => lookupResetToken(t, PLAIN_RESET_ORIGINS)),
+		);
 		expect(live.map((l) => l !== null)).toEqual([false, true, true, true]);
 		expect(await rows(user.id)).toHaveLength(LIVE_ADMIN_LINKS);
 	});
@@ -397,7 +418,9 @@ describe("a new request", () => {
 			);
 		for (let i = 0; i < LIVE_ADMIN_LINKS + 2; i++)
 			await issueLinkFor(user.id, "admin", new Date(start + i * 1_000));
-		const live = await Promise.all(mine.map((t) => lookupResetToken(t, PLAIN_RESET_ORIGINS)));
+		const live = await Promise.all(
+			mine.map((t) => lookupResetToken(t, PLAIN_RESET_ORIGINS)),
+		);
 		expect(live.every((l) => l !== null)).toBe(true);
 	});
 
@@ -423,7 +446,9 @@ describe("a new request", () => {
 		});
 		expect(await rows(user.id)).toHaveLength(4);
 		for (const t of stranger)
-			expect(await lookupResetToken(t, PLAIN_RESET_ORIGINS, at(63))).not.toBeNull();
+			expect(
+				await lookupResetToken(t, PLAIN_RESET_ORIGINS, at(63)),
+			).not.toBeNull();
 	});
 
 	it("sweeps the user's expired links when it makes a new one", async () => {
@@ -770,7 +795,9 @@ describe("an admin link", () => {
 		});
 		const adminToken = /token=([0-9a-f]+)/.exec(resetUrl)?.[1] ?? "";
 		await request(a.email);
-		expect(await lookupResetToken(adminToken, PLAIN_RESET_ORIGINS)).not.toBeNull();
+		expect(
+			await lookupResetToken(adminToken, PLAIN_RESET_ORIGINS),
+		).not.toBeNull();
 		expect(await rows(a.id)).toHaveLength(2);
 	});
 });

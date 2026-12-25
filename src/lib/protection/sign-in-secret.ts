@@ -1,35 +1,35 @@
-// The text a web password prompt sends to the server as "the password", the
-// web's side of it. The flow itself (derive, the downgrade decision, changing
-// the password of a keyed account) is @retrospend/crypto/client's, shared
-// with the phone; this file fills in its ports (fetch and its errors, the
-// localStorage record, the WebAssembly primitives) and words the results.
-// Every prompt that checks the password goes through here.
+// What a web password prompt sends to the server as "the password": the ports
+// (fetch and its errors, this browser's record, the primitives) and the words
+// of the results. The flow itself (derive, the downgrade decision, changing the
+// password of a keyed account) is @retrospend/crypto/client's, shared with the
+// phone. password.ts builds the prompts from it.
 //
-// An account without Advanced protection keys signs in with what was typed.
-// An account with keys signs in with the auth key made from it (prelogin when
-// signed out, the keys route when signed in).
-//
-// Downgrade: a server that answers "no keys" to an account that has them would
-// get the typed password. After a keyed answer this browser remembers that
-// the address is keyed, and from then on a null answer, an error or a missing
-// route is refused. The record is best effort: it lives in localStorage, and a
-// server that serves this very page can also serve a page that skips the check
-// (spike 4.8). It stops a server that only controls the API answers, and an
-// account's first sign-in on a new browser is not covered.
-import { passwordMeetsRules } from "@retrospend/api-contract";
+// Nothing here sends typed text. An account that has not moved yet comes back
+// as `old`, and old-account.ts is the one file that deals with it.
+import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import type { Primitives } from "@retrospend/crypto";
 import type {
 	FlowPorts,
-	KeyedRecord,
 	RotatePorts,
+	SignInAnswer,
 } from "@retrospend/crypto/client";
 import { generateId } from "~/lib/id";
+import {
+	browserStorage,
+	deviceRecords,
+	normalizeEmail,
+	type RecordStorage,
+} from "./device-records";
 
 export type SignInSecretFailure =
 	| "unavailable"
 	| "downgrade"
 	| "params"
-	| "rateLimited";
+	| "rateLimited"
+	/** Only from a prompt of a signed-in account that has not moved: the move checks the password. */
+	| "wrongPassword"
+	/** A new password that breaks the rules: refused before anything is derived. */
+	| "weakPassword";
 
 /** Fixed text only: nothing typed, derived or stored ever lands in a message. */
 export class SignInSecretError extends Error {
@@ -42,25 +42,14 @@ export class SignInSecretError extends Error {
 export type SignInSecretDeps = {
 	fetch: typeof fetch;
 	/** Null where storage is blocked: the record is then neither read nor written. */
-	storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
+	storage: RecordStorage | null;
 	/** Lets the busy state paint before Argon2id blocks the main thread. */
 	paint: () => Promise<void>;
 	/** The primitives (the WebAssembly build by default); the tests wrap them to corrupt or watch a step. */
 	primitives?: () => Promise<Primitives>;
 };
 
-const KEYED_PREFIX = "rs.keyed.";
-const REQUEST_TIMEOUT_MS = 15_000;
-
-const normalizeEmail = (email: string) => email.trim().toLowerCase();
-
-function browserStorage(): SignInSecretDeps["storage"] {
-	try {
-		return typeof localStorage === "undefined" ? null : localStorage;
-	} catch {
-		return null;
-	}
-}
+export const REQUEST_TIMEOUT_MS = 15_000;
 
 const paintFrame = (): Promise<void> =>
 	new Promise((resolve) => {
@@ -84,133 +73,90 @@ export const webPrimitives = async () =>
 	(await import("@retrospend/crypto/web")).createWebPrimitives();
 
 /**
- * The storage key for an address: a SHA-256 of it, so the browser never holds
- * the address itself. Null where SubtleCrypto is missing (a page served over
- * plain http), which turns the record off.
+ * Asks one of the two lookup routes and hands the answer to the core unread: a
+ * 404 is `missing`, a rate limit or any other failure throws "rateLimited" or
+ * "unavailable". What the body means is the core's, the same for the phone.
  */
-async function recordKey(email: string): Promise<string | null> {
-	const subtle = globalThis.crypto?.subtle;
-	if (!subtle) return null;
-	const digest = await subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(normalizeEmail(email)),
-	);
-	const hex = Array.from(new Uint8Array(digest), (b) =>
-		b.toString(16).padStart(2, "0"),
-	).join("");
-	return KEYED_PREFIX + hex;
-}
-
-/**
- * The record of "this address is keyed" in localStorage. Best effort on both
- * sides, unlike the phone's: storage is blocked in some private windows, and a
- * sign-in must still work there (the downgrade check is then off).
- */
-function keyedRecord(deps: SignInSecretDeps, email: string): KeyedRecord {
-	return {
-		has: async () => {
-			try {
-				const key = await recordKey(email);
-				return key !== null && deps.storage?.getItem(key) === "1";
-			} catch {
-				return false;
-			}
-		},
-		set: async () => {
-			try {
-				const key = await recordKey(email);
-				if (key !== null) deps.storage?.setItem(key, "1");
-			} catch {
-				// Only the downgrade check is lost.
-			}
-		},
-	};
-}
-
-/**
- * Forgets that an address was keyed, for the person who says they reset the
- * password (a reset removes the keys while protection is off, and an address
- * that is still recorded would be refused for good). Then the next sign-in
- * takes whatever the server says.
- */
-export async function forgetKeyed(
-	email: string,
-	deps: Partial<SignInSecretDeps> = {},
-): Promise<void> {
-	const { storage } = { ...defaults(), ...deps };
-	try {
-		const key = await recordKey(email);
-		if (key !== null) storage?.removeItem(key);
-	} catch {
-		// Best effort, like the record itself.
-	}
-}
-
-/**
- * Asks the server about the sign-in secret and hands the answer to the core
- * unread: a missing route or account (404) is `missing`, a rate limit or any
- * other failure throws "rateLimited" or "unavailable". What the body means is
- * the core's (lookupKdf), the same for the phone.
- */
-function lookupPort(
+async function ask(
 	core: Core,
 	deps: SignInSecretDeps,
-	email: string,
-	signedIn: boolean,
-): FlowPorts["lookup"] {
+	path: string,
+	init: RequestInit,
+): ReturnType<FlowPorts["lookup"]> {
 	const fail = (code: "rateLimited" | "unavailable") =>
 		new core.KeyFlowError(code);
-	return async () => {
-		let res: Response;
-		try {
-			const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-			res = signedIn
-				? await deps.fetch("/api/v1/me/protection/keys", {
-						credentials: "same-origin",
-						headers: { accept: "application/json" },
-						signal,
-					})
-				: await deps.fetch("/api/v1/auth/prelogin", {
-						method: "POST",
-						credentials: "same-origin",
-						headers: {
-							accept: "application/json",
-							"content-type": "application/json",
-						},
-						body: JSON.stringify({ email: normalizeEmail(email) }),
-						signal,
-					});
-		} catch {
-			throw fail("unavailable");
-		}
-		if (res.status === 404) return { missing: true };
-		if (res.status === 429) throw fail("rateLimited");
-		if (!res.ok) throw fail("unavailable");
-		try {
-			return { body: await res.json() };
-		} catch {
-			throw fail("unavailable");
-		}
-	};
+	let res: Response;
+	try {
+		res = await deps.fetch(path, {
+			credentials: "same-origin",
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+			...init,
+		});
+	} catch {
+		throw fail("unavailable");
+	}
+	if (res.status === 404) return { missing: true };
+	if (res.status === 429) throw fail("rateLimited");
+	if (!res.ok) throw fail("unavailable");
+	try {
+		return { body: await res.json() };
+	} catch {
+		throw fail("unavailable");
+	}
 }
 
 export function flowPorts(
 	core: Core,
 	deps: SignInSecretDeps,
 	email: string,
-	signedIn: boolean,
 ): FlowPorts {
 	return {
 		primitives: deps.primitives ?? webPrimitives,
 		paint: deps.paint,
-		lookup: lookupPort(core, deps, email, signedIn),
-		lookupRoute: signedIn ? "keys" : "prelogin",
-		record: keyedRecord(deps, email),
+		prelogin: () =>
+			ask(core, deps, "/api/v1/auth/prelogin", {
+				method: "POST",
+				headers: {
+					accept: "application/json",
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({ email: normalizeEmail(email) }),
+			}),
+		lookup: () =>
+			ask(core, deps, "/api/v1/me/protection/keys", {
+				headers: { accept: "application/json" },
+			}),
+		records: deviceRecords(deps.storage, email),
 	};
+}
+
+/** The signed-in account as this tab's cached session has it. */
+export type SessionAccount = { id: string; email: string };
+
+/**
+ * The account's address now. Another tab or the phone may have changed it since
+ * the session was cached, and prelogin answers made-up values for an address
+ * that is no longer the account's, so the right password would be a wrong one.
+ * Every signed-in prompt asks this right before it asks prelogin. Throws
+ * KeyFlowError.
+ */
+export async function signedInEmail(
+	core: Core,
+	deps: SignInSecretDeps,
+	account: SessionAccount,
+): Promise<string> {
+	const answer = await ask(core, deps, "/api/v1/me", {
+		headers: { accept: "application/json" },
+	});
+	const { id, email } = asObject(answer.missing ? null : answer.body);
+	if (id !== account.id || typeof email !== "string" || email === "")
+		throw new core.KeyFlowError("unavailable");
+	return email;
 }
 
 /** Words a flow failure as a sign-in secret failure. */
 function secretError(core: Core, error: unknown): SignInSecretError {
+	if (error instanceof SignInSecretError) return error;
 	const { code } = core.asKeyFlowError(error);
 	return new SignInSecretError(
 		code === "params" || code === "downgrade" || code === "rateLimited"
@@ -219,9 +165,10 @@ function secretError(core: Core, error: unknown): SignInSecretError {
 	);
 }
 
-async function withCore<T>(
+/** Runs over the core, loaded now; whatever is thrown leaves as a SignInSecretError unless `fail` words it otherwise. */
+export async function withCore<T>(
 	run: (core: Core) => Promise<T>,
-	fail: (core: Core, error: unknown) => Error,
+	fail: (core: Core, error: unknown) => Error = secretError,
 ): Promise<T> {
 	let core: Core;
 	try {
@@ -236,44 +183,36 @@ async function withCore<T>(
 	}
 }
 
+export type WebDeps = Partial<SignInSecretDeps>;
+
 /**
- * The text to send as the password for `email`. `signedIn` takes the
- * parameters from the keys route (the session proves whose they are) instead
- * of prelogin. Throws SignInSecretError; the typed password is never sent
- * after a failure.
+ * What to sign `email` in with: the secret derived from the password with the
+ * values prelogin gives, or `old`. Asks prelogin in signed-in prompts too.
+ * Throws SignInSecretError.
  */
 export function signInSecretFor(
 	email: string,
 	password: string,
-	options: { signedIn?: boolean; deps?: Partial<SignInSecretDeps> } = {},
-): Promise<string> {
+	options: { deps?: WebDeps } = {},
+): Promise<SignInAnswer> {
 	const deps = { ...defaults(), ...options.deps };
-	return withCore(
-		(core) =>
-			core.signInSecretFor(
-				flowPorts(core, deps, email, options.signedIn === true),
-				password,
-			),
-		secretError,
+	return withCore((core) =>
+		core.signInSecretFor(flowPorts(core, deps, email), password),
 	);
 }
 
 /**
- * Whether the signed-in account has protection keys, for a prompt that must
- * not send a typed password at all for such an account (password change).
- * True too when this browser remembers the address as keyed and the server now
- * says otherwise: sending nothing is the safe answer there. Throws
- * SignInSecretError when the server cannot be asked.
+ * Whether the signed-in account has protection keys, for the password change,
+ * which then rotates them. True too when this browser knows the account by its
+ * keys and the server now says otherwise. Throws SignInSecretError when the
+ * server cannot be asked.
  */
 export function accountIsKeyed(
 	email: string,
-	options: { deps?: Partial<SignInSecretDeps> } = {},
+	options: { deps?: WebDeps } = {},
 ): Promise<boolean> {
 	const deps = { ...defaults(), ...options.deps };
-	return withCore(
-		(core) => core.accountIsKeyed(flowPorts(core, deps, email, true)),
-		secretError,
-	);
+	return withCore((core) => core.accountIsKeyed(flowPorts(core, deps, email)));
 }
 
 export type RotationFailure =
@@ -340,7 +279,7 @@ export function rotationPorts(
 	email: string,
 ): RotatePorts {
 	return {
-		...flowPorts(core, deps, email, true),
+		...flowPorts(core, deps, email),
 		begin: async (body) => {
 			const begin = await post(
 				core,
@@ -395,11 +334,11 @@ export async function rotatePassword(
 	email: string,
 	current: string,
 	next: string,
-	options: { deps?: Partial<SignInSecretDeps> } = {},
+	options: { deps?: WebDeps } = {},
 ): Promise<void> {
 	// A keyed account's password is never sent, so the server cannot refuse a
 	// weak one: this is the only place the rules are enforced for it.
-	if (!passwordMeetsRules(next))
+	if (!protectedPasswordMeetsRules(next))
 		throw new PasswordRotationError("weakPassword");
 	const deps: SignInSecretDeps = { ...defaults(), ...options.deps };
 	let core: Core;

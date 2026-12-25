@@ -1,0 +1,27 @@
+{
+	"name": "@retrospend/device-server",
+	"version": "0.0.0",
+	"private": true,
+	"description": "The server's own v1 handlers bundled to run on a protected account's phone, and the client that keeps its personal routes there.",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts",
+		"./turn-off": "./src/turn-off.ts",
+		"./bundle": {
+			"types": "./src/bundle.d.ts",
+			"default": "./dist/device-server.js"
+		}
+	},
+	"scripts": {
+		"build": "tsx build.ts"
+	},
+	"dependencies": {
+		"@retrospend/api-client": "workspace:*",
+		"@retrospend/api-contract": "workspace:*",
+		"@retrospend/crypto": "workspace:*",
+		"@retrospend/device-db": "workspace:*",
+		"@retrospend/device-sync": "workspace:*",
+		"@retrospend/domain": "workspace:*"
+	}
+}

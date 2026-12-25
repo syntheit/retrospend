@@ -7,17 +7,18 @@
 		"makeNewKey": "Make new key",
 		"verifyEmailFirst": "Verify your email first",
 		"loadFailed": "Couldn't load",
-		"retry": "Try again"
+		"retry": "Try again",
+		"on": "On"
 	},
 	"enable": {
 		"back": "Back",
 		"making": "Making your keys",
 		"what": {
 			"title": "Turn on Advanced protection",
-			"body": "Your expenses, budgets and Wealth are sealed with a key only your devices hold.",
+			"body": "Your budgets, Wealth and expenses that are not shared or in a project are sealed with a key only your devices hold.",
 			"continue": "Continue",
-			"shared": "Shared expenses and projects stay visible to the server and the people in them.",
-			"backups": "Amounts in older backups stay for 30 days.",
+			"shared": "Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
+			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
 			"features": "Some features turn off.",
 			"seeWhich": "See which",
 			"unchanged": "Your data, figures and sign-in.",
@@ -38,11 +39,11 @@
 			"body": "Enter your password.",
 			"continue": "Save keys"
 		},
-		"notice": "Your keys are ready. Your data is sealed when Advanced protection turns on."
+		"notice": "Your keys are ready. Turning on seals your data outside projects and shared expenses."
 	},
 	"recoveryKey": {
 		"saveTitle": "Save your recovery key",
-		"saveBody": "Without this key or your password, nobody can open your data, including us.",
+		"saveBody": "Without this key or your password, nobody can open your sealed data, including us.",
 		"copy": "Copy",
 		"copied": "Copied",
 		"download": "Download",
@@ -119,6 +120,9 @@
 	},
 	"errors": {
 		"wrongPassword": "Wrong password",
+		"notMoved": "Sign in once on the web, then try again.",
+		"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
+		"answerRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		"wrongCode": "That code didn't work",
 		"tooMany": "Too many tries, wait a minute and try again.",
 		"notOffered": "Advanced protection is not available here.",
@@ -144,5 +148,155 @@
 		"body": "Open Retrospend on your phone to see it.",
 		"action": "Security settings",
 		"locked": "Not available while Advanced protection is on."
+	},
+	"turnOn": {
+		"title": "Before you turn it on",
+		"deleted": "At the end, the server's readable copy is deleted, except for projects and shared expenses.",
+		"web": "The web app shows only a notice.",
+		"key": "Without your password, your recovery key is the only way back.",
+		"confirm": "Turn on",
+		"running": "Protecting your data",
+		"done": "Advanced protection is on"
+	},
+	"turnOff": {
+		"title": "Turn off Advanced protection",
+		"readable": "Your budgets, Wealth and expenses that are not shared or in a project are stored readable by the server again.",
+		"keptData": "Your data, figures and shared projects.",
+		"keptSignIn": "Your password, recovery key and two-factor.",
+		"confirm": "Turn off",
+		"running": "Turning off protection",
+		"done": "Advanced protection is off"
+	},
+	"run": {
+		"reading": "Reading your data",
+		"sealing": "Sealing records",
+		"unsealing": "Unsealing records",
+		"verifying": "Checking your figures",
+		"switchingOn": "Switching on",
+		"switchingOff": "Switching off",
+		"count": "{done} of {total}",
+		"keepOpen": "Keep Retrospend open until this finishes.",
+		"stop": "Stop",
+		"stopping": "Stopping",
+		"now": "In progress",
+		"stopped": "Stopped.",
+		"protected": "Protection is on.",
+		"unprotected": "Protection is off.",
+		"unknown": "We couldn't confirm whether protection is on.",
+		"sending": "Sending changes"
+	},
+	"reason": {
+		"unsent_changes": "Some changes have not reached the server yet.",
+		"offline": "You're offline.",
+		"changed": "Your data changed while this ran.",
+		"figures_differ": "Your figures did not match.",
+		"no_recovery_key": "Save a recovery key first.",
+		"app_update": "Update Retrospend to continue.",
+		"time_zone": "Your phone's time zone can't be used here, so pick a city in its settings.",
+		"failed": "Couldn't finish.",
+		"password": "Enter your current password to continue.",
+		"shared_budget": "A budget you share with someone can't be protected yet.",
+		"server_incomplete": "The server doesn't have all your data, so nothing was deleted here.",
+		"sync_issues": "Settle your sync issues first.",
+		"too_many_switches": "Protection was turned on and off too many times.",
+		"records_lost": "Some records are lost. Protection can't be turned off normally.",
+		"rows_invalid": "The server can't store one of your entries as it is."
+	},
+	"stopping": {
+		"pick": "Pick a category of your own for each expense.",
+		"more": "Some are left.",
+		"none": "Every expense has a category of yours now."
+	},
+	"resume": {
+		"on": "Finish turning on Advanced protection?",
+		"off": "Finish turning off Advanced protection?",
+		"continue": "Continue",
+		"later": "Not now"
+	},
+	"page": {
+		"recoveryKey": "Recovery key",
+		"lastSync": "Last sync",
+		"never": "Not yet",
+		"confirming": "Checking if protection is off",
+		"syncing": "Syncing",
+		"offline": "Offline",
+		"locked": "Locked",
+		"issues": "Sync issues",
+		"export": "Export your data",
+		"exportFailed": "Couldn't export.",
+		"exportTitle": "Export a readable copy?",
+		"exportBody": "Anyone who has the file can read it.",
+		"exportConfirm": "Export"
+	},
+	"locked": {
+		"reason": "Off while protected",
+		"title": "Not available while protected",
+		"import": "CSV and AI import",
+		"exports": "Project and person exports",
+		"webhooks": "Webhooks",
+		"categories": "Your categories in project totals",
+		"categoriesValue": "Counted as No category"
+	},
+	"issues": {
+		"change": "A change",
+		"record": "A record",
+		"refused": "The newer data refused this change.",
+		"unconfirmed": "We couldn't confirm that your category or envelope was saved.",
+		"overwritten": "Two phones changed this, and the later change stayed.",
+		"unreadable": "This phone can't read this record. Update the app, or sign in again.",
+		"altered": "This record was changed outside your devices.",
+		"older": "The server sent an older version of this record.",
+		"forked": "The server has a different copy of this record.",
+		"missing": "The server no longer has this record.",
+		"withheld": "The server is holding back a record, or sent an old copy of one.",
+		"dropped": "The server lost an upload it said it saved, but this phone still has it.",
+		"upload": "An upload",
+		"held": "This change waits for an earlier one.",
+		"set_aside_added": "The server was restored and no longer has this.",
+		"set_aside_edited": "The server was restored to before this change.",
+		"set_aside_removed": "You deleted this, and the restored server has it again.",
+		"other_period": "Protection was turned off or on again on another phone. This change waits here.",
+		"newer_app": "A newer version of the app made this record. Update the app to read it.",
+		"missing_key": "This phone doesn't have the key for this record. Sign in again to get it.",
+		"lastCopy": "Discarding loses it for good. Another phone may still have it, so open the app there first.",
+		"giveUp": "Discard it for good?",
+		"keep": "Keep",
+		"keepTitle": "Keep {name}?",
+		"kept": "Kept {name}",
+		"more": "{count, plural, one {# more} other {# more}}",
+		"check_balance": "Check the balance of {account}",
+		"check_balance_budget": "The money in {budget} may be out of date too.",
+		"check_balance_first": "Settle the other issue with this account first.",
+		"balanceRight": "It's right",
+		"refusal": {
+			"month_closed": "That month is closed, so this can't be kept.",
+			"not_enough_left": "That envelope no longer has enough left for this.",
+			"invalid": "Your budget no longer allows this.",
+			"no_book": "There is no budget to put this back into.",
+			"make_again": "This budget change can't be kept. If it's missing in Budget, make it there again.",
+			"not_found": "Something this needs no longer exists.",
+			"changed_since": "This was changed since, so it stays as it is now.",
+			"cannot_keep": "This can't be kept.",
+			"not_listed": "This is no longer on the list.",
+			"undo_not_valid": "This can't be undone anymore.",
+			"discard": "This can't be discarded right now."
+		}
+	},
+	"elsewhere": {
+		"says": "The server reports protection as turned off for this account.",
+		"unsent": "{count, plural, =0 {No changes on this phone are waiting to be sent.} one {# change on this phone has not been sent.} other {# changes on this phone have not been sent.}}",
+		"warning": "If you didn't turn it off, don't continue.",
+		"confirm": "Turn off here",
+		"keep": "Keep it on here",
+		"signOut": "Sign out and discard",
+		"row": "The server reports protection as off.",
+		"open": "Review"
+	},
+	"send": {
+		"title": "Turn off on this phone",
+		"running": "Sending your changes",
+		"done": "Advanced protection is off on this phone.",
+		"changed": "The server now says protection is on, so nothing more was sent.",
+		"refused": "Some changes were refused."
 	}
 }

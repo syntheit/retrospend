@@ -1,4 +1,3 @@
-import Constants from "expo-constants";
 import {
 	createContext,
 	type ReactNode,
@@ -8,23 +7,21 @@ import {
 	useMemo,
 	useState,
 } from "react";
-import { AppState, Platform } from "react-native";
+import { AppState } from "react-native";
 import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
-import { createSqliteStore } from "@/data/sqlite-store";
 import { openTarget } from "@/features/notifications/openTarget";
 import { pushTarget } from "@/features/notifications/rules";
 import { apns } from "./apns";
-import { createPushControl, type EnableResult } from "./control";
-import { createEnabledStore, pushScope } from "./enabled";
+import type { EnableResult } from "./control";
+import { createEnabledStore } from "./enabled";
 import { parsePushPayload } from "./kinds";
+import { phoneControl } from "./phoneControl";
 
 // Push for the signed-in account, for the screens that show or change it.
 // Keeping it alive across launches (registering the iOS token again, taps
 // that open a screen) happens here; the Android poll is a background task
 // (background.android.ts) and needs no component.
-
-const store = createSqliteStore();
 
 interface PushValue {
 	/** iOS (APNs) or Android (local notifications): false means no Push section. */
@@ -37,50 +34,33 @@ interface PushValue {
 
 const PushContext = createContext<PushValue | null>(null);
 
-/** Which APNs host this build's tokens belong to (app.config.ts). */
-function sandboxBuild(): boolean {
-	return Constants.expoConfig?.extra?.apnsSandbox === true;
-}
-
 export function PushProvider({ children }: { children: ReactNode }) {
 	const { connection } = useServerConnection();
-	const { state, api } = useSession();
+	const { state, api, local } = useSession();
+	const store = local?.store.durable ?? null;
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
 	const meId = state.status === "signedIn" ? (state.me?.id ?? null) : null;
 	const [on, setOn] = useState(false);
 
 	const control = useMemo(
 		() =>
-			baseUrl && meId
-				? createPushControl({
-						store,
-						api,
-						who: { baseUrl, meId },
-						sandbox: sandboxBuild(),
-						device: {
-							appVersion: Constants.expoConfig?.version,
-							deviceName:
-								Platform.OS === "ios" && Platform.isPad ? "iPad" : undefined,
-						},
-					})
+			store && baseUrl && meId
+				? phoneControl({ store, api, who: { baseUrl, meId } })
 				: null,
-		[baseUrl, meId, api],
+		[store, baseUrl, meId, api],
 	);
 
 	// Whether Push is on, and a fresh registration (or poll) at every start
 	// and every return to the app.
 	useEffect(() => {
-		if (!control || !baseUrl || !meId) {
+		if (!control || !store) {
 			setOn(false);
 			return;
 		}
 		let alive = true;
 		const refresh = async () => {
 			const who = await createEnabledStore(store).get();
-			const here = who
-				? pushScope(who) === pushScope({ baseUrl, meId })
-				: false;
-			if (alive) setOn(here);
+			if (alive) setOn(who !== null);
 			await control.refresh().catch(() => undefined);
 		};
 		refresh();
@@ -91,7 +71,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
 			alive = false;
 			sub.remove();
 		};
-	}, [control, baseUrl, meId]);
+	}, [control, store]);
 
 	// iOS: a new token reaches the server, a tap opens the screen it is about.
 	useEffect(() => {

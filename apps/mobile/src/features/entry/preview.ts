@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import type { KeptChoiceDetail } from "@retrospend/device-server";
 import type { WriteBody } from "@retrospend/engine/device";
 import { deviceWrites } from "@/data/deviceWrites";
 import type { PendingWrite } from "./draft";
@@ -186,6 +187,33 @@ export function sharesOf(diff: PreviewDto): ShareLine[] | null {
 			after: s.after,
 		}))
 		.sort((a, b) => Number(b.you) - Number(a.you));
+}
+
+/** An account or envelope a kept choice moves, by name. */
+export interface PlaceLine {
+	key: string;
+	name: string;
+	before: Money;
+	after: Money;
+}
+
+/** The accounts and envelopes a kept choice moves (device-server's preview). Empty for any other write, whose own form names them. */
+export function placesOf(diff: PreviewDto): {
+	accounts: PlaceLine[];
+	envelopes: PlaceLine[];
+} {
+	if (diff.detail?.kind !== "sync.keep") return { accounts: [], envelopes: [] };
+	const { result } = diff.detail as unknown as KeptChoiceDetail;
+	return {
+		accounts: result.accounts.map(({ accountId, ...line }) => ({
+			key: accountId,
+			...line,
+		})),
+		envelopes: result.envelopes.map(({ id, ...line }) => ({
+			key: id,
+			...line,
+		})),
+	};
 }
 
 /** One person's share of a new split, as the server splits it. */

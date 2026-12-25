@@ -1,0 +1,42 @@
+// The accounts whose balance the person has to check (mend.ts), as issues.
+import { type AssetType, inBudget } from "@retrospend/domain/accounts/places";
+import { dec } from "@retrospend/domain/precise-decimal";
+import type { Core } from "./core";
+import { toCheck } from "./mend";
+import type { FullRow, Issue } from "./types";
+
+type Row = FullRow["row"];
+
+export function balancesToCheck({ held, rows }: Core): Issue[] {
+	const asked = [...held.records].flatMap(([id, record]) => {
+		const row = toCheck(record);
+		return row ? [{ id, row }] : [];
+	});
+	if (asked.length === 0) return [];
+	const book = [...held.records.values()].flatMap(({ p }) =>
+		p?.table === "BudgetBook" && (p.row as Row | undefined)?.isPersonal
+			? [p.row as Row]
+			: [],
+	)[0];
+	const home = rows.homeCurrency();
+	return asked.map(({ id, row }) => {
+		const account = {
+			type: String(row.type) as AssetType,
+			currency: String(row.currency),
+			inBudget: row.inBudget as boolean | null,
+		};
+		const isCounted =
+			inBudget(account, home) || !dec(String(row.countedUnits)).isZero();
+		return {
+			id,
+			kind: "check_balance",
+			account: { id: String(row.id), name: String(row.name) },
+			budget:
+				book && isCounted
+					? { id: String(book.id), name: String(book.name) }
+					: null,
+			// The record shares its id, and is settled first.
+			discarding: held.problems.has(id) ? "refused" : "confirms",
+		};
+	});
+}

@@ -1,6 +1,9 @@
 import * as z from "zod";
 import { v1 } from "../common/meta";
 import { timestampSchema } from "../core";
+import { VAULT_MAX_WRITES } from "./limits";
+
+export * from "./limits";
 
 const TAG = ["Vault"];
 
@@ -12,12 +15,6 @@ const TAG = ["Vault"];
  * buckets, at most 1 MiB of plaintext); the server's tests pin these numbers
  * against the library, so a format change fails there first.
  */
-
-/** Most writes in one POST. */
-export const VAULT_MAX_WRITES = 500;
-
-/** Most ciphertext in one POST, in bytes, before base64url. */
-export const VAULT_MAX_BATCH_BYTES = 8 * 1024 * 1024;
 
 /** One sealed record: 58 bytes of header and tag plus up to 1 MiB of plaintext. */
 export const VAULT_MAX_RECORD_BYTES = 58 + 1024 * 1024;
@@ -149,7 +146,7 @@ export const vaultContract = {
 			tags: TAG,
 			summary: "Store a batch of sealed records",
 			description:
-				"1 to 500 writes, at most 8 MiB of ciphertext in all, all or nothing. A stale base version or a taken id is 409 conflict with `conflictIds` and nothing stored. A write that is already stored exactly (same version and bytes) answers as applied, so a retry is safe. An account without protection keys is 409 protection_keys_missing. A body over about 11.3 MB is 413. Limited to 30 batches a minute per account. The event vault.changed carries record ids only.",
+				"1 to 10,000 writes, at most 24 MiB of ciphertext in all, all or nothing. A stale base version or a taken id is 409 conflict with `conflictIds` and nothing stored. A write that is already stored exactly (same version and bytes) answers as applied, so a retry is safe. An account without protection keys is 409 protection_keys_missing. A body over about 36.1 MB is 413. A caller who may not write, or is over a limit, is refused before the body is read. Limited to 30 batches a minute per account. The event vault.changed carries record ids only.",
 		})
 		.meta({ scope: "vault", event: "vault.changed" })
 		.input(vaultWritesSchema)

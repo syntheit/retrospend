@@ -44,13 +44,17 @@ export type FeedRow = {
  *
  * Events a protected account wrote before turning protection on stay in the
  * table; the allowlist, not their absence, is what keeps them out of this
- * feed. K9's turn-on deletes the account's personal-resource rows.
+ * feed. Turning protection on deletes the rest (deleteHiddenEvents).
  */
 export const PROTECTED_FEED_TYPES: readonly string[] = [
 	"vault.changed",
 	"user.deleted",
 	"user.password_changed",
 	"user.protection_keys_created",
+	"user.protection_off",
+	"user.protection_on",
+	"user.protection_rows_dropped",
+	"user.protection_rows_staged",
 	"user.recovery_key_replaced",
 	"user.session_ended",
 	"token.created",
@@ -89,11 +93,25 @@ export const WHOLE_FEED: FeedAccess = {
  * checks the payload as well, so a row that somehow carried data stays out.
  */
 function protectedFeedFilter() {
-	return Prisma.sql`AND ("type" IN (${Prisma.join(PROTECTED_FEED_TYPES)})
+	return Prisma.sql`("type" IN (${Prisma.join(PROTECTED_FEED_TYPES)})
 		OR ("sourceEventId" IS NOT NULL
 			AND "actorUserId" IS DISTINCT FROM "userId"
 			AND "payload"->'ids' = '{}'::jsonb
 			AND "payload"->'amounts' = '[]'::jsonb))`;
+}
+
+/**
+ * Deletes every event of the account its protected feed would not show, on the
+ * owner connection, when protection turns on. Their webhook deliveries go with
+ * them.
+ */
+export async function deleteHiddenEvents(
+	tx: Pick<Prisma.TransactionClient, "$executeRaw">,
+	userId: string,
+): Promise<void> {
+	await tx.$executeRaw`
+		DELETE FROM "api_event"
+		WHERE "userId" = ${userId} AND ${protectedFeedFilter()} IS NOT TRUE`;
 }
 
 const EMPTY: EventData = { ids: {}, amounts: [], truncated: false };
@@ -140,7 +158,7 @@ export async function readEventFeed(
 			WHERE "userId" = ${userId}
 			  AND "txid" < pg_snapshot_xmin(pg_current_snapshot())
 			  ${access.includeVault ? Prisma.empty : Prisma.sql`AND "type" <> 'vault.changed'`}
-			  ${access.protectedAccount ? protectedFeedFilter() : Prisma.empty}
+			  ${access.protectedAccount ? Prisma.sql`AND ${protectedFeedFilter()}` : Prisma.empty}
 			  ${
 					after
 						? Prisma.sql`AND ("txid", "seq") > (${after.t}::xid8, ${after.s}::bigint)`

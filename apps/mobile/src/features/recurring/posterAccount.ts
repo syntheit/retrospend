@@ -11,7 +11,8 @@ import { type PosterOutcome, type PosterWho, runPoster } from "./poster";
 
 export interface AccountPorts {
 	makeClient(who: PosterWho): RetrospendClient;
-	makeOutbox(who: PosterWho): Outbox;
+	/** Rejects when the account is not on this phone (any more). */
+	makeOutbox(who: PosterWho): Promise<Outbox>;
 	/** The engine's storage deps; the app's own unless a test passes others. */
 	openDeps?: OpenDeps;
 }
@@ -30,7 +31,7 @@ export async function postForAccount(
 		return runPoster({ api: live.api, outbox: live.outbox });
 	}
 	const api = ports.makeClient(who);
-	const outbox = ports.makeOutbox(who);
+	const outbox = await ports.makeOutbox(who);
 	const engine = module.engineFor(
 		api,
 		who.meId,

@@ -35,19 +35,19 @@ import {
 	type PasswordUnlock,
 	wipeAccountKeys,
 } from "@retrospend/crypto/client";
+import type { CurrentKeys } from "@retrospend/device-account/keys";
+import type { KeyedStore } from "@/auth/device-records";
 import { paintFrames } from "@/auth/paint";
-import {
-	callWithTimeout,
-	type KeyedStore,
-	openPort,
-} from "@/auth/sign-in-secret";
+import { callWithTimeout, openPort } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
 import { engineScope } from "@/data/engine-db/names";
 import { accountScope } from "@/data/scope";
+import { destroyItem } from "@/lib/secure-items";
 import { secureStore } from "@/lib/secure-store";
 import { serial } from "./serial";
 import { type Protection, protectionState } from "./state";
 
+export type { CurrentKeys };
 export type KeyAccount = { baseUrl: string; userId: string };
 
 /**
@@ -65,18 +65,6 @@ export type KeyStatus =
 	| "ready"
 	| "keySetChanged";
 
-/**
- * The keys in use. Ask for each key when it is needed: once the holder is
- * wiped every one of these throws, so nothing is ever sealed with a zeroed key.
- */
-export interface CurrentKeys {
-	accountKey(): Uint8Array;
-	/** The key new records are sealed with; throws while the key set is changed. Every device holds every key, so any one opens everywhere. */
-	sealKey(): RecordKey;
-	/** The key of a record's key id, in the shape `openRecord` asks for. */
-	findKey(keyId: Uint8Array): Uint8Array | undefined;
-}
-
 type KeysApi = Pick<RetrospendClient["protection"], "keys" | "openKeys">;
 
 export interface KeySlotDeps {
@@ -88,6 +76,7 @@ export interface KeySlotDeps {
 }
 
 const ITEM = "retrospend.protection.keys";
+const PROOF_MS = 60_000;
 
 /** What the server says differs from the keys held: the set (another one, or none), or its keys under the same date. */
 type Change = "set" | "keys";
@@ -169,6 +158,8 @@ export class KeySlot {
 	private held: Held | null = null;
 	/** What the last look found when it found no keys. */
 	private seen: { id: string; status: "none" | "unreadable" } | null = null;
+	/** From the password last typed on this phone, for the step it was asked for. */
+	private proof: { id: string; authKey: string } | null = null;
 	/** The account the app is signed in as; keys for any other are refused. */
 	private signedInAs: string | null = null;
 	private readonly listeners = new Set<() => void>();
@@ -215,7 +206,7 @@ export class KeySlot {
 
 	/** A delete that fails is made again by the next sweep. */
 	private erase(): Promise<void> {
-		return this.deps.store.deleteItemAsync(ITEM).catch(() => undefined);
+		return destroyItem(ITEM, this.deps.store).catch(() => undefined);
 	}
 
 	/** What the keystore holds; one that cannot be read now throws. */
@@ -326,21 +317,45 @@ export class KeySlot {
 		password: string,
 		api: KeysApi,
 	): Promise<void> {
+		let authKey = "";
+		const { open } = openPort(api);
 		const keys = await openKeysWithPassword(
 			{
 				primitives: this.deps.primitives,
-				...openPort(api),
+				open: (body) => {
+					authKey = body.authKey;
+					return open(body);
+				},
 				paint: this.deps.paint ?? paintFrames,
 				// The server saying it has no key set is `notFound`, apart from any
 				// other failure: the unlock screen acts on it.
 				lookup: async () => ({
 					body: await callWithTimeout((o) => api.keys(undefined, o)),
 				}),
-				lookupRoute: "keys",
 			},
 			{ userId: account.userId, password },
 		);
 		await this.adopt(account, keys);
+		this.proved(account, authKey);
+	}
+
+	/** The server just took this as the account's sign-in secret, for the password typed on this phone. */
+	proved(account: KeyAccount, authKey: string): void {
+		const proof = { id: idOf(account), authKey };
+		this.proof = proof;
+		setTimeout(() => {
+			if (this.proof === proof) this.proof = null;
+		}, PROOF_MS);
+	}
+
+	/**
+	 * The sign-in secret of the password just typed (`unlock`), once: turning
+	 * protection on or off proves it to the server. Null a minute later.
+	 */
+	takeProof(id: string): string | null {
+		const { proof } = this;
+		this.proof = null;
+		return proof?.id === id ? proof.authKey : null;
 	}
 
 	current(id: string): CurrentKeys | null {
@@ -367,9 +382,11 @@ export class KeySlot {
 
 	/**
 	 * Forgets the keys now, whatever they are, and the stored copy as soon as the
-	 * steps before it are done. With no account: nobody is signed in any more.
+	 * steps before it are done; rejects when that copy is still there. With no
+	 * account: nobody is signed in any more.
 	 */
 	wipe(id: string | null): Promise<void> {
+		this.proof = null;
 		if (id === null) this.signedInAs = null;
 		const gone = () => {
 			this.forget();
@@ -380,7 +397,7 @@ export class KeySlot {
 		return this.inTurn(async () => {
 			// Keys a step before this one put back go too.
 			gone();
-			await this.erase();
+			await destroyItem(ITEM, this.deps.store);
 		});
 	}
 
@@ -408,7 +425,7 @@ export class KeySlot {
 		const keep = same || (await this.mayBeProtected(account));
 		// Keys adopted while the server was asked are newer than its answer.
 		if (this.held !== mine) return;
-		if (!keep) return this.wipe(mine.id);
+		if (!keep) return this.wipe(mine.id).catch(() => undefined);
 		const change = same ? null : "set";
 		if (mine.change === "keys" || mine.change === change) return;
 		mine.change = change;
@@ -472,6 +489,8 @@ export interface KeyHolder {
 	load(): Promise<KeyStatus>;
 	/** One Argon2id run and one counted try. Throws KeyFlowError (`wrongPassword`, and `notFound` when the server has no key set) and keeps nothing. */
 	unlock(password: string, api: KeysApi): Promise<void>;
+	/** The password was proved another way, for an account without a key set (prove-password.ts). */
+	proved(secret: string): void;
 	/** Takes keys a flow opened (`openAccountKeys`) and owns them from then on. */
 	adopt(keys: AccountKeys): Promise<void>;
 	current(): CurrentKeys | null;
@@ -488,6 +507,7 @@ export function keyHolderFor(
 		status: () => slot.status(id),
 		load: () => slot.load(id),
 		unlock: (password, api) => slot.unlock(account, password, api),
+		proved: (secret) => slot.proved(account, secret),
 		adopt: (keys) => slot.adopt(account, keys),
 		current: () => slot.current(id),
 		wipe: () => slot.wipe(id),

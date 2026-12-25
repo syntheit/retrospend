@@ -2,6 +2,7 @@
  * What the shared expense service takes, split out of transaction.service.ts
  * to keep that file under its size limit.
  */
+import type { KeptShare } from "./kept-share";
 import type { ParticipantRef } from "./types";
 
 export interface SplitParticipantInput {
@@ -41,6 +42,12 @@ export interface UpdateSharedTransactionInput {
 	 * do not carry it.
 	 */
 	restoredFromServerRecord?: boolean;
+	/**
+	 * Rows of people an earlier edit took off, from the server's undo stash
+	 * (entry/removed-shares.ts): who comes back keeps their id and category.
+	 * The transport schemas do not carry it.
+	 */
+	keptShares?: readonly KeptShare[];
 	date?: Date;
 	paidBy?: ParticipantRef;
 	splitWith?: SplitParticipantInput[];

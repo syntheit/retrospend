@@ -3,12 +3,13 @@
  * participant type. Only display fields, never contact details, so no
  * contact-visibility rule applies (people.service redacts those).
  */
-import { parsePersonKey } from "~/server/services/payments/view";
+
 import {
 	DELETED_GUEST_SENTINEL,
-	isDeletedShadow,
 	DELETED_USER_SENTINEL,
-} from "~/server/services/user-deletion.service";
+	isDeletedShadow,
+} from "~/server/services/deleted-sentinels";
+import { parsePersonKey } from "~/server/services/payments/view";
 import { getImageUrl } from "~/server/storage";
 import type { Prisma } from "~prisma";
 import type { NeedsYouFace, PersonKey } from "./types";
@@ -31,9 +32,7 @@ export async function loadFaces(
 	const userIds = idsOf(refs, "user").filter(
 		(id) => id !== DELETED_USER_SENTINEL,
 	);
-	const shadowIds = idsOf(refs, "shadow").filter(
-		(id) => !isDeletedShadow(id),
-	);
+	const shadowIds = idsOf(refs, "shadow").filter((id) => !isDeletedShadow(id));
 	const guestIds = idsOf(refs, "guest").filter(
 		(id) => id !== DELETED_GUEST_SENTINEL,
 	);

@@ -16,7 +16,7 @@ import {
 	budgetRefundWhere,
 	budgetSpendingWhere,
 } from "../spending";
-import { loadRateRows } from "./rate-book";
+import { loadRateRows } from "./rate-rows.sql";
 
 type Tx = Prisma.TransactionClient;
 

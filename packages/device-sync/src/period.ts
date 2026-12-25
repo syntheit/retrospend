@@ -1,0 +1,131 @@
+// The protection period: from one turning on to the next turning off. Its
+// secret is made with the vault and carried by every head, so a vault of
+// another period is never taken for a newer state of this one: neither the one
+// that was made when protection was turned on again, nor an old one served once
+// more. Only a receipt under the secret (crypto receipt.ts) says that the period
+// ended on purpose, and only one that knows of every upload this phone knows says
+// that nothing of it was lost.
+import {
+	fromBase64Url,
+	type KnownUploads,
+	openKnownUploads,
+	PERIOD_BYTES,
+	type Primitives,
+	type ReceiptPurpose,
+	receiptTag,
+	sealKnownUploads,
+	toBase64Url,
+} from "@retrospend/crypto";
+import type { Vault } from "./action-log";
+import type { Core } from "./core";
+import { isKnownTo, together } from "./counts";
+import { toCheck } from "./mend";
+import { gapIn } from "./mended";
+import type { Payload } from "./records";
+import type { Receipt } from "./types";
+
+export const newPeriod = (p: Pick<Primitives, "randomBytes">): string =>
+	toBase64Url(p.randomBytes(PERIOD_BYTES));
+
+export const periodIn = (head: Payload | null | undefined) =>
+	typeof head?.period === "string" ? head.period : undefined;
+
+/** Whether a head is of another period than the vault this phone is in. */
+export const isOtherPeriod = (
+	vault: Vault | null,
+	head: Payload | null | undefined,
+): boolean => {
+	const theirs = periodIn(head);
+	if (vault?.period !== undefined) return theirs !== vault.period;
+	return theirs !== undefined && (vault?.left ?? []).includes(theirs);
+};
+
+export function createPeriod(core: Core) {
+	const { p, log, held, rows, checksum, idOfHead } = core;
+
+	function known(): { secret: string; head: number } | null {
+		const vault = log.vault();
+		return vault?.period && vault.highest > 0
+			? { secret: vault.period, head: vault.highest }
+			: null;
+	}
+
+	/** What one receipt says of the period this phone is in, to a phone that knows these uploads. */
+	function readOne(
+		{ head, tag, knows }: Receipt,
+		mine: KnownUploads,
+	): "whole" | "incomplete" | null {
+		const { period, userId } = log.vault() ?? {};
+		const secret = period && fromBase64Url(period);
+		if (!secret || !userId) return null;
+		try {
+			const tagOf = (purpose: ReceiptPurpose) =>
+				receiptTag(p, secret, userId, { head, knows }, purpose);
+			const isWhole = tag === tagOf("turned-off");
+			if (!isWhole && tag !== tagOf("turned-off-incomplete")) return null;
+			const theirs = openKnownUploads(p, secret, userId, knows);
+			if (!theirs) return null;
+			return isWhole && isKnownTo(mine, theirs) ? "whole" : "incomplete";
+		} catch {
+			// Not a receipt: whoever wrote it.
+			return null;
+		}
+	}
+	function read(receipts: readonly Receipt[]): "whole" | "incomplete" | null {
+		// The cache is written before the durable store: either may know more.
+		const mine = together(log.vault()?.knows, held.feed().knows);
+		const said = receipts.map((receipt) => readOne(receipt, mine));
+		if (said.includes("whole"))
+			return held.feed().unsure ? "incomplete" : "whole";
+		return said.includes("incomplete") ? "incomplete" : null;
+	}
+
+	const owed = () =>
+		[...held.records].flatMap(([id, { p }]) => (gapIn(p) ? [id] : []));
+
+	/** Whether the held rows are all there is to this head, and nothing is left to send or decide. */
+	function isInStep(version: number): boolean {
+		const head = core.head();
+		if (!head?.p || head.s !== version || log.vault()?.isOther) return false;
+		const isOpen = [...held.records.values()].some(
+			(r) => r.bad || r.fix || toCheck(r),
+		);
+		const isWaiting =
+			log.pending().length + log.batches.size + log.asides().length > 0;
+		if (isOpen || isWaiting || owed().length > 0) return false;
+		return checksum.fits(head.p, held.records);
+	}
+
+	return {
+		known,
+		read,
+		owed,
+		receiptFor(given?: number): Receipt | null {
+			const { period, userId } = log.vault() ?? {};
+			const secret = period && fromBase64Url(period);
+			const head = given ?? core.head()?.s;
+			if (!secret || !userId || !head || !isInStep(head)) return null;
+			const { knows: known = {} } = held.feed();
+			const knows = sealKnownUploads(p, secret, userId, known);
+			return {
+				head,
+				knows,
+				tag: receiptTag(p, secret, userId, { head, knows }),
+			};
+		},
+		/** Leaves the period for whatever vault the server has. The actions stay pending. */
+		async leave(): Promise<void> {
+			const { period, left = [] } = log.vault() ?? {};
+			const id = idOfHead();
+			await held.bind(id);
+			rows.forget();
+			for (const batch of [...log.batches.values()]) await log.forget(batch.id);
+			await log.setVault({
+				head: id,
+				mark: 0,
+				highest: 0,
+				left: period ? [...left, period] : left,
+			});
+		},
+	};
+}

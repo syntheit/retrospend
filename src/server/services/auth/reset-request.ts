@@ -3,10 +3,8 @@
  * that may get a link: make the link and mail it. Kept out of the router so
  * the router only validates, limits and answers.
  */
-import { randomBytes } from "node:crypto";
 import { isProtected } from "@retrospend/api-contract/protection-state";
 import { TRPCError } from "@trpc/server";
-import { hashPassword } from "better-auth/crypto";
 import { env } from "~/env";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
@@ -18,6 +16,7 @@ import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import { sendEmail } from "~/server/mailer";
 import { normalizeEmail } from "../protection-keys/prelogin";
 import { hasKeySet } from "../protection-keys/password-writes";
+import { spendHashWork } from "./credential";
 import {
 	allowResetRequest,
 	groupResetCode,
@@ -143,7 +142,7 @@ export async function requestResetCode(email: string): Promise<void> {
 				select: { id: true, email: true },
 			})
 		: null;
-	await hashPassword(randomBytes(32).toString("hex"));
+	await spendHashWork();
 	if (!user || !(await mayGetResetCode(user.id))) return;
 	await sendResetCode(user);
 }

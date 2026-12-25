@@ -6,6 +6,7 @@ import type { TextKeys } from "~/server/crypto/text-keys";
 import { appPoolConfig } from "~/server/db-pool-config";
 import {
 	insideTransaction,
+	namingTimeout,
 	registerClient,
 	registerKeystoreClient,
 	type UserTransactionOptions,
@@ -191,19 +192,20 @@ export function buildClients(
 		return { client: slot(base, userKeys), ready: () => userKeys.ready() };
 	};
 
-	const globalTransaction = (first: unknown, ...rest: unknown[]) => {
-		const arg =
-			typeof first === "function"
-				? (tx: unknown) =>
-						insideTransaction(() =>
-							(first as (tx: unknown) => Promise<unknown>)(tx),
-						)
-				: first;
-		return keys.instance
-			.ready()
-			.then(() =>
-				(extendedGlobal.$transaction as AnyTransaction)(arg, ...rest),
-			);
+	const globalTransaction = async (first: unknown, ...rest: unknown[]) => {
+		await keys.instance.ready();
+		// A member call: the client is its own `this`.
+		const open: AnyTransaction = (...args) =>
+			(extendedGlobal.$transaction as AnyTransaction)(...args);
+		if (typeof first !== "function") return open(first, ...rest);
+		return namingTimeout(
+			(tx: unknown) =>
+				insideTransaction(() =>
+					(first as (tx: unknown) => Promise<unknown>)(tx),
+				),
+			rest[0] as UserTransactionOptions | undefined,
+			(timed) => open(timed, ...rest),
+		);
 	};
 
 	// A Proxy only for the `$transaction` override. better-auth receives this

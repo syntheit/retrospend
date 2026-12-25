@@ -2,7 +2,7 @@
 import "./harness";
 
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	openRecord,
 	type Primitives,
 	sealRecord,
@@ -18,7 +18,14 @@ import { mount, pressAsync, type, wait, words, world } from "./harness";
 
 // From a typed password to an open app: the real entry route, lock, unlock
 // screen, key holder, state owner and cryptography. Only the server, the
-// session, the keystore and the native widgets stand in.
+// session, the keystore, the native widgets and the protected store (opened by
+// the session: src/protection/lifecycle.test.ts) stand in.
+jest.mock("@/protection/lifecycle", () => ({
+	protectedAccount: {
+		isOpening: () => false,
+		subscribe: () => () => undefined,
+	},
+}));
 jest.mock("react-native-libsodium", () => {
 	// The native module's API from libsodium.js, filled in when it has loaded.
 	const box: Record<string, unknown> = { __esModule: true };
@@ -90,7 +97,7 @@ async function server(p: Primitives) {
 	const made = await prepareEnable(
 		{ primitives: async () => p },
 		{ userId: "me1", password: PASSWORD },
-		{ params: ARGON2_FLOOR },
+		{ params: ARGON2_DEFAULT },
 	);
 	const { body } = made;
 	made.wipe();

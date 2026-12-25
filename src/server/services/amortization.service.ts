@@ -36,13 +36,16 @@ export class AmortizationService {
 	/**
 	 * Calculates monthly amortization splits with penny-perfect accuracy. The
 	 * amount is split in the currency's own minor units (satoshis for BTC,
-	 * fils for KWD, whole yen for JPY), the USD amount in cents.
+	 * fils for KWD, whole yen for JPY), the USD amount in cents. Each part
+	 * keeps the expense's day of the month as it reads in `timeZone`, the
+	 * user's zone: the date is stored as that zone's midnight.
 	 */
 	calculateSplits(
 		startDate: Date,
 		totalAmount: DecimalInput,
 		totalAmountInUSD: DecimalInput,
 		months: number,
+		timeZone: string,
 		currency = USD,
 	): AmortizationSplit[] {
 		const amounts = splitMinorUnits(totalAmount, months, currency);
@@ -50,14 +53,15 @@ export class AmortizationService {
 
 		return amounts.map((amount, i) => ({
 			id: randomUUID(),
-			date: addMonthsClamped(startDate, i),
+			date: addMonthsClamped(startDate, i, timeZone),
 			amount,
 			amountInUSD: amountsInUSD[i]!,
 		}));
 	}
 
 	/**
-	 * Clears existing child expenses and creates new ones based on amortization rules.
+	 * Clears existing child expenses and creates new ones based on amortization
+	 * rules, one a month in the user's `timeZone`.
 	 */
 	async syncAmortization(
 		expense: {
@@ -78,6 +82,7 @@ export class AmortizationService {
 			homeAmount?: number | string | Prisma.Decimal | null;
 		},
 		amortizeOver: number,
+		timeZone: string,
 	) {
 		// 1. Delete existing children
 		await this.db.expense.deleteMany({
@@ -92,6 +97,7 @@ export class AmortizationService {
 			expense.amount,
 			expense.amountInUSD,
 			amortizeOver,
+			timeZone,
 			expense.currency,
 		);
 

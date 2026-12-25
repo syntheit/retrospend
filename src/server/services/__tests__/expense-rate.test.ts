@@ -20,7 +20,7 @@ import { recurringEntryData } from "../money-in.service";
 import { asBadRequest } from "../rate-types";
 
 const DATE = new Date("2026-08-10T12:00:00Z");
-const BASE = { id: "exp-1", title: "Netflix", date: DATE };
+const BASE = { id: "exp-1", title: "Netflix", date: DATE, timeZone: "UTC" };
 
 type Row = Record<string, unknown>;
 

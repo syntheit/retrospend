@@ -4,6 +4,7 @@ import {
 } from "@retrospend/domain/envelope/verdict";
 import { TRPCError } from "@trpc/server";
 import type { MovementResult, UndoInput } from "~/lib/schemas/envelope";
+import { problem } from "~/server/api/v1/errors";
 import {
 	removeAdjustmentMutation,
 	revertLimitMutation,
@@ -30,6 +31,7 @@ import {
 	setDebtTermsMutation,
 	setGroupTargetMutation,
 } from "./plan-mutations";
+import { readUndo } from "../undo";
 import type { BudgetCaller } from "./serve";
 import type { UndoOp } from "./write";
 
@@ -111,8 +113,29 @@ const INVERSES: Record<UndoOp, AnyMutation> = {
 
 const undoer = createUndoer<UndoOp, BudgetCaller>("budget", INVERSES);
 
-export const undoBudgetWrite = (caller: BudgetCaller, token: string) =>
-	undoer.undo(caller, token);
+/** The inverses that write shared rows only, so a protected account's token may run them here. */
+const SHARED_INVERSES: readonly string[] = ["forgive.undo" satisfies UndoOp];
 
-export const previewUndoBudgetWrite = (caller: BudgetCaller, token: string) =>
-	undoer.preview(caller, token);
+/**
+ * A protected account's budget is on its phone, so the only budget write the
+ * server took from it is a forgive. Any other token (one made before
+ * protection was turned on) is refused from the token alone: no row is read.
+ */
+function assertTokenAllowed(caller: BudgetCaller, token: string): void {
+	if (!caller.principal.protected) return;
+	const { op } = readUndo(caller.principal.userId, "budget", token);
+	if (!SHARED_INVERSES.includes(op)) throw problem("protected_account");
+}
+
+export async function undoBudgetWrite(caller: BudgetCaller, token: string) {
+	assertTokenAllowed(caller, token);
+	return undoer.undo(caller, token);
+}
+
+export async function previewUndoBudgetWrite(
+	caller: BudgetCaller,
+	token: string,
+) {
+	assertTokenAllowed(caller, token);
+	return undoer.preview(caller, token);
+}

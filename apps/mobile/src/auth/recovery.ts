@@ -8,6 +8,7 @@
 // This file only asks the server and holds the reset token. It never logs or
 // stores the code, the token, the recovery key or the new password.
 import type { RetrospendClient } from "@retrospend/api-client";
+import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import { readResetCode } from "@retrospend/crypto";
 import {
 	createRecoveryCallbacks,
@@ -170,8 +171,17 @@ export function phoneRecoveryCallbacks(
 	deps: PhoneRecoveryDeps = { primitives: getPrimitives },
 	params?: { memoryKiB: number; passes: number },
 ): RecoveryCallbacks {
-	return createRecoveryCallbacks(
+	const callbacks = createRecoveryCallbacks(
 		ports(api, token, deps),
 		params ? { params } : undefined,
 	);
+	return {
+		begin: callbacks.begin,
+		finish: async (handle, input) => {
+			// The server never sees this password: the rule holds here.
+			if (!protectedPasswordMeetsRules(input.password))
+				throw new KeyFlowError("failed");
+			return callbacks.finish(handle, input);
+		},
+	};
 }

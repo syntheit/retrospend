@@ -9,6 +9,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "~/env";
 import { auth } from "~/server/better-auth";
+import { madeCredential, signUpOldAccount } from "~/test/credentials";
 import { adminDb } from "~/test/pg-harness";
 import { resolvePrincipal } from "../principal.service";
 
@@ -30,7 +31,7 @@ afterAll(async () => {
 });
 
 async function passwordUser() {
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email: `${randomUUID()}@pg-test.invalid`,
 			password: PASSWORD,
@@ -132,7 +133,7 @@ describe("the protection state column", () => {
 			auth.api.signUpEmail({
 				body: {
 					email: `${randomUUID()}@pg-test.invalid`,
-					password: PASSWORD,
+					password: madeCredential().text,
 					name: "Sneaky",
 					username: `s${randomBytes(6).toString("hex")}`,
 					protectionState: "ON",

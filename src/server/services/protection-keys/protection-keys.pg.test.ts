@@ -259,7 +259,7 @@ describe("changing", () => {
 		await u.run((tx) =>
 			apply(tx, u.id, {
 				baseVersion: 1,
-				set: { kdfSalt: salt, kdfMemoryKiB: 100_000, kdfPasses: 4 },
+				set: { kdfSalt: salt, kdfMemoryKiB: 65_536, kdfPasses: 3 },
 				put: [],
 				remove: [
 					{ role: "ak-device", targetId: "d1" },
@@ -273,7 +273,7 @@ describe("changing", () => {
 			["ak-device|d2", `ak-password|${u.id}`, `ak-recovery|${u.id}`].sort(),
 		);
 		expect(hex(stored?.kdfSalt as Uint8Array)).toBe(hex(salt));
-		expect([stored?.kdfMemoryKiB, stored?.kdfPasses]).toEqual([100_000, 4]);
+		expect([stored?.kdfMemoryKiB, stored?.kdfPasses]).toEqual([65_536, 3]);
 		expect(hex(stored?.publicKey as Uint8Array)).toBe(
 			hex(made.set?.publicKey as Uint8Array),
 		);
@@ -388,9 +388,10 @@ describe("two writers and a failing change", () => {
 		);
 		// A new wrap reusing a stored wrap's id: the insert fails after the
 		// delete and the version bump have run.
+		const before = await u.run((tx) => getProtectionKeys(tx, u.id));
 		const failing: KeyChanges = {
 			baseVersion: 1,
-			set: { kdfSalt: p.randomBytes(16), kdfMemoryKiB: 70_000, kdfPasses: 2 },
+			set: { kdfSalt: p.randomBytes(16), kdfMemoryKiB: 65_536, kdfPasses: 3 },
 			put: [akPassword(u.id), { ...device("d9"), id }],
 			remove: [{ role: "ak-device", targetId: "keep" }],
 		};
@@ -399,7 +400,9 @@ describe("two writers and a failing change", () => {
 		);
 		const stored = await u.run((tx) => getProtectionKeys(tx, u.id));
 		expect(stored?.version).toBe(1);
-		expect(stored?.kdfMemoryKiB).toBe(64 * 1024);
+		expect(hex(stored?.kdfSalt as Uint8Array)).toBe(
+			hex(before?.kdfSalt as Uint8Array),
+		);
 		expect(stored?.wraps.map((w) => `${w.role}|${w.targetId}`).sort()).toEqual(
 			[
 				"ak-device|keep",

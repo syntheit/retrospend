@@ -1,4 +1,7 @@
-import type { RetrospendClient } from "@retrospend/api-client";
+import {
+	NOT_STORED_STATUSES,
+	type RetrospendClient,
+} from "@retrospend/api-client";
 import {
 	BUDGET_ENTITY,
 	type BudgetTarget,
@@ -32,7 +35,7 @@ import type {
 } from "@retrospend/api-contract/errors";
 import { envelopeLaneOf } from "@retrospend/domain/envelope/envelope-lane";
 import type { Outbox, OutboxEntry, OutboxKind } from "@/data/outbox";
-import { originOf, PARKED_STAMP } from "@/data/outbox-chain";
+import { isUnreadable, originOf, PARKED_STAMP } from "@/data/outbox-chain";
 import type { Sender, SendResult } from "@/data/sync";
 
 // Sends the composers' outbox entries to API v1. The entry's client id is the
@@ -107,11 +110,13 @@ const sendable = (e: OutboxEntry): e is OutboxEntry & { entity: EntryEntity } =>
 
 /** The outbox as the composers' flush sees it: only what `sendable` names. */
 export function entryOutbox(outbox: Outbox): Outbox {
+	// An entry that cannot be read is never sent, but holds what waits for it.
+	const kept = (e: OutboxEntry) => sendable(e) || isUnreadable(e);
 	return {
 		...outbox,
-		pending: async () => (await outbox.pending()).filter(sendable),
+		pending: async () => (await outbox.pending()).filter(kept),
 		// The flush reads `all()`: `pending()` hides the parked entries its hold rule needs.
-		all: async () => (await outbox.all()).filter(sendable),
+		all: async () => (await outbox.all()).filter(kept),
 	};
 }
 
@@ -123,13 +128,6 @@ type Body<T> = T extends (input: infer I, ...rest: never[]) => unknown
 const MAX_SERVER_ERRORS = 3;
 /** No answer for this long counts as no network; the write waits in the outbox. */
 export const SEND_TIMEOUT_MS = 10_000;
-
-/**
- * Answers that mean the server did not take the write, so a resend that gets
- * one of them proves there is nothing to undo. A 409 (a replay it can not
- * give back) or a 5xx says nothing about whether it holds the write.
- */
-export const NOT_STORED_STATUSES: readonly number[] = [400, 403, 404, 422];
 
 /** The codes a parked write is told apart by (Sync issues words them). */
 export { PARKED_STAMP };
@@ -155,8 +153,20 @@ export const PARKED_NO_BODY = "no_body";
 const problem = <C extends ProblemCode>(code: C): C => code;
 /** The id a confirm named for its expense is held by another row: nothing was booked. */
 export const PARKED_ID_TAKEN = problem("id_taken");
-/** The server read the account as protected: the run stops and the entry stays. */
+/** The server read the account as protected. */
 export const PROTECTED_ACCOUNT = problem("protected_account");
+/**
+ * Protection is on and the phone's own store cannot take the write now: it is
+ * not open yet, has no keys (`locked`) or not every row (`not_ready`). The run
+ * stops and the entry stays, for as long as that takes.
+ */
+const STORE_CLOSED: readonly string[] = [
+	PROTECTED_ACCOUNT,
+	"locked",
+	"not_ready",
+];
+export const isStoreClosed = (error: unknown): boolean =>
+	STORE_CLOSED.includes((error as { code?: string } | null)?.code ?? "");
 /** The server's typed answers to a recurring write that name why it did not book. */
 export const RECURRING_ALREADY_POSTED = problem("recurring_already_posted");
 export const RECURRING_NOT_DUE = problem("recurring_not_due");
@@ -307,9 +317,6 @@ function recurringAnswer(
 		// The day has not come: waits, never parked, never held against it.
 		case RECURRING_NOT_DUE:
 			return { status: "later" };
-		// Protection turned on: nothing more goes this run, and the entry stays.
-		case PROTECTED_ACCOUNT:
-			return { status: "retry", reason, kind: "network" };
 		default:
 			return null;
 	}
@@ -326,7 +333,11 @@ export function classify(
 	serverErrors = 0,
 	entry?: Pick<OutboxEntry, "entity" | "origin">,
 ): SendResult {
-	const { status, code } = (error ?? {}) as { status?: number; code?: string };
+	const { status, code, data } = (error ?? {}) as {
+		status?: number;
+		code?: string;
+		data?: { retryAfter?: number };
+	};
 	const reason = code ?? (error instanceof Error ? error.message : "unknown");
 	// No status: the request never got an answer (offline, timeout).
 	if (status === undefined) return { status: "retry", reason, kind: "network" };
@@ -336,10 +347,20 @@ export function classify(
 		status === 401 ||
 		status === 408 ||
 		status === 429 ||
+		// Busy, and it says for how long (a shared cost behind another member's
+		// switch of protection): that passes, however often it is said.
+		(status === 503 && data?.retryAfter !== undefined) ||
 		code === "missing_scope" ||
-		code === "idempotency_in_progress"
+		code === "idempotency_in_progress" ||
+		isStoreClosed(error)
 	) {
-		return { status: "retry", reason, kind: "network" };
+		const after = data?.retryAfter;
+		return {
+			status: "retry",
+			reason,
+			kind: "network",
+			...(after !== undefined && { after }),
+		};
 	}
 	if (status >= 500) {
 		return serverErrors >= MAX_SERVER_ERRORS

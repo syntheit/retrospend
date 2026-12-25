@@ -15,6 +15,16 @@
  * `idempotency_replay_unavailable` (409).
  */
 export const IDEMPOTENCY_HEADER = "Idempotency-Key";
+/**
+ * Sent with a write and its key, this asks only whether the server took that
+ * write: the stored response comes back, or one of the answers above, and
+ * nothing ever runs. A key the server has no record of is
+ * `idempotency_key_unknown` (404): the request did not arrive, or its record is
+ * more than 24 hours old. For a client whose answer was lost. A client needs
+ * no check that the server knows it: no released server lacks it and allows
+ * protection, whose phones are the only ones that ask.
+ */
+export const REPLAY_ONLY_HEADER = "Idempotency-Replay-Only";
 export const IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 

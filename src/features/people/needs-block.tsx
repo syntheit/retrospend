@@ -131,7 +131,7 @@ export function NeedsBlock({ needs }: { needs: readonly NeedsItemDTO[] }) {
 				});
 			})
 			.catch((e: unknown) =>
-				toast.failed(e instanceof Error ? e.message : t("failed")),
+				toast.failed(e instanceof Error ? e.message : t("failed"), e),
 			);
 	};
 

@@ -36,6 +36,7 @@ const numbersFor = (db: FigureDb, scope: FigureScope) =>
 /** Group total: every expense in the project (or the period), per currency. */
 const projectTotal: FigureDefinition = {
 	id: "project.total",
+	shared: true,
 	scope: ["projectId", "periodId"],
 	compute: async (db, scope) => (await numbersFor(db, scope)).total,
 };
@@ -45,6 +46,7 @@ function memberFigure(
 ): FigureDefinition {
 	return {
 		id: `project.member.${field}`,
+		shared: true,
 		scope: ["projectId", "personId", "periodId"],
 		compute: async (db, scope) => {
 			if (!scope.personId) {

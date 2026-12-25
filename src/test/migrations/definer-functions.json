@@ -55,6 +55,8 @@
 		"payment_note_header",
 		"payment_rates_check",
 		"payment_tx_note_put",
+		"protection_book_owner",
+		"protection_guard_row",
 		"push_device_drop_for_disabled_key",
 		"rate_cross_band",
 		"rate_usd_range",

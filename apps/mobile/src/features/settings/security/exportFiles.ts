@@ -1,9 +1,9 @@
 import { Directory, File, Paths } from "expo-file-system";
 
-// Exported files are personal data, so the phone keeps none of them: each
-// one lives in its own cache folder only until the share sheet closes, and
-// the folder is swept at launch and at sign-out in case the app stopped in
-// between.
+// Exported files and pictures of a screen are personal data, so the phone
+// keeps none of them: each one lives in this cache folder only until the share
+// sheet closes or the report is sent, and the folder is swept at launch, at
+// sign-out and when protection comes on, in case the app stopped in between.
 
 const FOLDER = "exports";
 
@@ -16,6 +16,13 @@ export function exportFile(name: string): File {
 	const dir = exportsDir();
 	if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
 	return new File(dir, name);
+}
+
+/** Moves a temporary file a library made into the folder, and answers its new address. */
+export function keepInExports(uri: string): string {
+	const file = new File(uri);
+	file.move(exportFile(file.name));
+	return file.uri;
 }
 
 /** Deletes a file if it is there; a failure leaves it to the next sweep. */

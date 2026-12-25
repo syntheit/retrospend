@@ -5,9 +5,12 @@
  * keep a write exact. A holder's `held` is what its undo needs, ids and
  * stamps only (never names or text), kept in the sealed undo stash.
  */
-import type { CATEGORY_HOLDERS } from "@retrospend/domain/category-merge/holders";
 import { TRPCError } from "@trpc/server";
 import type { Prisma } from "~prisma";
+import {
+	categoryHolderCount,
+	type ForeignKeyHolderId,
+} from "./holder-count.sql";
 
 export type Tx = Prisma.TransactionClient;
 
@@ -87,26 +90,16 @@ export const staleUndo = () =>
 		message: "This changed since. Undo is no longer safe.",
 	});
 
-/** A holder with a foreign key to Category: the ids the database's count function knows. */
-export type ForeignKeyHolderId = (typeof CATEGORY_HOLDERS)[number]["id"];
+export type { ForeignKeyHolderId };
 
-/**
- * Every row of a foreign-key holder that names the source category, rows the
- * caller cannot read included. The delete's foreign keys act on all of them, so
- * a count through the caller's client (row level security hides a shared
- * expense of a project the caller left) would be short. The database function
- * (20261127400000_category_holder_count) answers only for a category the
- * caller owns and a holder it knows; anything else is null, and null is
- * refused here as stale, never read as zero.
- */
+/** Every row of a foreign-key holder that names the source category; a null count is refused as stale, never read as zero. */
 export async function countForeignKeyRows(
 	c: MergeCtx,
 	holder: ForeignKeyHolderId,
 ): Promise<number> {
-	const [row] = await c.tx.$queryRaw<{ n: bigint | null }[]>`
-		SELECT category_holder_count(${c.sourceId}, ${holder}) AS "n"`;
-	if (row?.n === null || row?.n === undefined) throw staleUndo();
-	return Number(row.n);
+	const n = await categoryHolderCount(c.tx, c.sourceId, holder);
+	if (n === null) throw staleUndo();
+	return n;
 }
 
 /** Keeps a parameter list well under the database's limit. */

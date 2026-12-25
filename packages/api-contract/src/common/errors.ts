@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { VAULT_MAX_WRITES } from "../vault/limits";
 
 /**
  * Stable error codes. Clients branch on `code`, never on `title` or
@@ -26,6 +27,16 @@ export const PROBLEM_STATUS = {
 	// Turning on Advanced protection only: the typed current password is wrong,
 	// or the two-factor code is missing or wrong. Other routes keep bad_request.
 	wrong_password: 400,
+	// The account signs in with a secret derived on the device and the request
+	// carried typed text. Not a wrong password, and no try is spent: the client
+	// derives (POST /auth/prelogin) and sends the secret.
+	typed_password_refused: 400,
+	// The web's move of an account to the derived sign-in: the credential was
+	// not derived from the password beside it. Nothing changed.
+	credential_mismatch: 400,
+	// Turning on Advanced protection for an account that still signs in with
+	// the typed password. The person signs in once on the web, which moves it.
+	account_not_moved: 409,
 	two_factor_required: 400,
 	wrong_two_factor_code: 400,
 	// Password recovery with the recovery key (public routes under
@@ -62,9 +73,13 @@ export const PROBLEM_STATUS = {
 	// A vault write from an account that has no protection key set: nothing a
 	// client sealed could ever be opened, so the server refuses to hold it.
 	protection_keys_missing: 409,
+	// Turning Advanced protection on or off: the vault or the rows are not what
+	// the client named. Nothing changed; it reads again and starts that step over.
+	protection_rows_changed: 409,
 	payload_too_large: 413,
 	idempotency_in_progress: 409,
 	idempotency_replay_unavailable: 409,
+	idempotency_key_unknown: 404,
 	idempotency_key_reused: 422,
 	missing_rate: 422,
 	overpay: 422,
@@ -93,6 +108,10 @@ export const PROBLEM_STATUS = {
 	// A money preview lost to a concurrent write twice in a row. It wrote
 	// nothing; asking again gives the answer.
 	preview_busy: 503,
+	// A write that waited too long for someone else's, or got no connection. It
+	// was rolled back: send the same request again, with the same key, after
+	// `retryAfter` seconds.
+	busy: 503,
 	// An admin action whose cause is known (admin-failure.ts): the email server
 	// refused or could not be reached, the sidecar's backup or rate sync did not
 	// go through. Never carries the server's own error text.
@@ -174,6 +193,32 @@ export const BUDGET_REASON_OF = {
 	UNDO_NEWER_FIRST: "budget_undo_newer_first",
 } as const satisfies Record<string, BudgetReason>;
 
+/**
+ * Why turning Advanced protection on or off was refused: the `reason` beside
+ * `code`, which alone cannot tell the two conflicts apart. Nothing changed in
+ * any of them.
+ */
+export const PROTECTION_SWITCH_REASONS = [
+	/** 409 recovery_unavailable: the key set has no recovery key, so a forgotten password would lose everything. */
+	"recovery_missing",
+	/** 409 conflict: the person is in a budget with someone else, which names their own categories and accounts. */
+	"shared_budget",
+	/** 409 conflict: the account is in the state asked for already. */
+	"wrong_state",
+	/** 409 protection_rows_changed: the vault or the rows are not what the device named. Read again. */
+	"stale",
+	/** 400: only the settings row came back while the vault holds records, and `nothingToRestore` was not set. */
+	"nothing_staged",
+	/** 400: a row does not fit the inventory, names a row that is not the person's, or cannot be stored as sent. */
+	"rows_invalid",
+	/** 400: the receipt names another vault head than the commit. */
+	"receipt_mismatch",
+	/** 409 conflict: the account holds as many receipts as are kept. Turning on is refused first, so nobody is left unable to turn off. */
+	"receipts_full",
+] as const;
+
+export type ProtectionSwitchReason = (typeof PROTECTION_SWITCH_REASONS)[number];
+
 export const PROBLEM_CODES = Object.keys(PROBLEM_STATUS) as ProblemCode[];
 
 /** Media type of every error response (RFC 9457). */
@@ -187,6 +232,9 @@ export function problemType(code: ProblemCode): string {
 	return `urn:retrospend:problem:${code}`;
 }
 
+/** Most rows a refusal names. */
+export const PROBLEM_MAX_ROWS = 20;
+
 export const problemIssueSchema = z.object({
 	path: z.string().meta({ description: "Dotted path of the bad field." }),
 	message: z.string(),
@@ -195,13 +243,15 @@ export const problemIssueSchema = z.object({
 /**
  * RFC 9457 problem details plus the extension members we use: the stable
  * `code`, field `errors` for validation failures, `requiredScope` for
- * missing_scope, `retryAfter` (seconds) for rate_limited, `conflictIds` for
- * a vault write conflict, and `reason` (with `availableMinor` on
- * budget_over_cap) for a refused budget write. Advanced
+ * missing_scope, `retryAfter` (seconds) for rate_limited and busy, `conflictIds` for
+ * a vault write conflict, and `reason` for a refused budget write (with
+ * `availableMinor` on budget_over_cap) or a refused switch of protection. Advanced
  * protection adds three 403 codes:
  * `protected_account` (the route is not cleared for the account),
  * `protected_password` (the password is changed with the keys, through the
- * protection routes) and `session_not_fresh` (sign in again). Recovery adds
+ * protection routes) and `session_not_fresh` (sign in again). Sign-in adds
+ * `typed_password_refused` (derive the sign-in secret, never send the typed
+ * password) and `account_not_moved` (sign in once on the web first). Recovery adds
  * `invalid_token` (the reset link is not usable), `wrong_recovery_key` and
  * `recovery_unavailable` (keys made before the recovery proof existed).
  */
@@ -216,15 +266,36 @@ export const problemSchema = z
 		errors: z.array(problemIssueSchema).optional(),
 		requiredScope: z.string().optional(),
 		retryAfter: z.int().optional(),
-		reason: z.enum(BUDGET_REASONS).optional().meta({
-			description:
-				"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status.",
-		}),
+		reason: z
+			.enum([...BUDGET_REASONS, ...PROTECTION_SWITCH_REASONS])
+			.optional()
+			.meta({
+				description:
+					"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch or receipts_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
+			}),
+		rows: z
+			.array(
+				z.object({
+					table: z.string().meta({
+						description: "The table, as the protection inventory names it.",
+					}),
+					id: z.string().meta({
+						description:
+							"The row's primary key; the parts of a key of two columns are separated by a space.",
+					}),
+				}),
+			)
+			.max(PROBLEM_MAX_ROWS)
+			.optional()
+			.meta({
+				description:
+					"On `reason` rows_invalid, when they are known: your own rows that name a row which is another person's, or which you did not send, 20 at most. File them again, or leave them out, and retry.",
+			}),
 		availableMinor: z.int().optional().meta({
 			description:
 				"On `budget_over_cap`: the most the source envelope holds, in integer minor units of the budget's currency.",
 		}),
-		conflictIds: z.array(z.string()).max(500).optional().meta({
+		conflictIds: z.array(z.string()).max(VAULT_MAX_WRITES).optional().meta({
 			description:
 				"On a vault write conflict: the ids of the records whose base version is stale. Ids only; nothing was stored.",
 		}),

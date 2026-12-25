@@ -188,7 +188,10 @@ describe("Add expense: rate per entry", () => {
 		expect(mid.homeAmount?.toString()).toBe("169440");
 		expect(delta(edited, "spent")).toEqual(USD(2_000));
 
-		await forUser(user.id).apply(updateExpenseEntry, edited.value.restore);
+		await forUser(user.id).apply(updateExpenseEntry, {
+			...edited.value.restore,
+			timeZone: "UTC",
+		});
 		const back = await fixtureDb.expense.findUniqueOrThrow({ where: { id } });
 		expect(back.amount.toString()).toBe("100");
 		expect(back.rateType).toBe("blue");

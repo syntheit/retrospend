@@ -36,8 +36,9 @@ export const WRITERS: Record<string, readonly [number, string]> = {
 		1,
 		"device (M6b), counted only",
 	],
+	"src/server/services/accounts/counted.sql.ts": [1, "counted only"],
 	"src/server/services/transfers/delete.mutation.ts": [
-		2,
+		1,
 		"device (M6b), counted only",
 	],
 };

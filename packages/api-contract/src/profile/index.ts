@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { currentPasswordSchema } from "../account/security";
 import { v1 } from "../common/meta";
 import { idSchema, okSchema, timestampSchema } from "../core";
 import { profileExtrasContract } from "./extras";
@@ -35,7 +36,7 @@ export const updateProfileSchema = z
 			.regex(/^[a-zA-Z0-9]+$/, "Letters and numbers only"),
 		email: z.email().max(254),
 		/** Required to change the email address. */
-		currentPassword: z.string().min(1).max(255),
+		currentPassword: currentPasswordSchema,
 	})
 	.partial()
 	.meta({ id: "UpdateProfile" });

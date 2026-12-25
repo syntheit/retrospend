@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { buildCsp, newNonce, TRUSTED_TYPES_REPORT_ONLY } from "~/lib/csp";
+import { SECURITY_HEADERS } from "~/lib/security-headers";
 
 const PUBLIC_PATHS = [
 	"/login",
@@ -87,18 +88,8 @@ function addSecurityHeaders(
 	response: NextResponse,
 	nonce: string,
 ): NextResponse {
-	response.headers.set("X-Content-Type-Options", "nosniff");
-	response.headers.set("X-Frame-Options", "DENY");
-	response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-	response.headers.set("X-XSS-Protection", "1; mode=block");
-	response.headers.set(
-		"Permissions-Policy",
-		"camera=(), microphone=(), geolocation=()",
-	);
-	response.headers.set(
-		"Strict-Transport-Security",
-		"max-age=31536000; includeSubDomains",
-	);
+	for (const [name, value] of Object.entries(SECURITY_HEADERS))
+		response.headers.set(name, value);
 	response.headers.set("Content-Security-Policy", cspFor(nonce));
 	response.headers.set(
 		"Content-Security-Policy-Report-Only",
@@ -107,6 +98,13 @@ function addSecurityHeaders(
 	return response;
 }
 
+// Next keeps a whole request body in memory before this file runs
+// (proxyClientMaxBodySize). POST /api/v1/vault/writes takes the one large body,
+// so it is left out: its handler counts the bytes as they come, checks the
+// session first and sets SECURITY_HEADERS itself (api/v1/vault/body-limit.ts).
+// Next reads this object as text, so the path cannot be a constant.
 export const config = {
-	matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+	matcher: [
+		"/((?!_next/static|_next/image|favicon.ico|api/v1/vault/writes$).*)",
+	],
 };

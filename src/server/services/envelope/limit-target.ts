@@ -5,6 +5,7 @@
  * moves this month's funding to a given amount (SPEC §5.6).
  */
 
+import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import { toMinor } from "@retrospend/domain/envelope/units";
 import type { TargetSnapshot } from "~/lib/schemas/envelope-book";
@@ -62,6 +63,32 @@ export function restoreData(s: TargetSnapshot) {
 		targetLiabilityId: s.targetLiabilityId,
 		targetStartMonth: s.targetStartMonth,
 	};
+}
+
+/**
+ * Refuses a stored target that follows a recurring expense or a debt the
+ * person does not have: the snapshot is JSON, and the foreign key alone would
+ * take anyone's. Row-level security shows only their own.
+ */
+export async function assertOwnTarget(
+	tx: Tx,
+	s: Pick<TargetSnapshot, "targetTemplateId" | "targetLiabilityId">,
+) {
+	const { targetTemplateId, targetLiabilityId } = s;
+	const select = { id: true };
+	const own =
+		(!targetTemplateId ||
+			(await tx.recurringTemplate.findUnique({
+				where: { id: targetTemplateId },
+				select,
+			}))) &&
+		(!targetLiabilityId ||
+			(await tx.assetAccount.findUnique({
+				where: { id: targetLiabilityId },
+				select,
+			})));
+	if (!own)
+		throw new EnvelopeError("INVALID", "what that target followed is gone");
 }
 
 /** What this month's plan funding gave the envelope, net of later deltas and undos. */

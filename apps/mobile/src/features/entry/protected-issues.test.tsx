@@ -1,0 +1,776 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Issue } from "@retrospend/device-server";
+import { useState } from "react";
+import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
+import {
+	type ProtectionLifecycle,
+	ProtectionLifecycleContext,
+} from "@/protection/lifecycle-context";
+import { act, flush, mount, world } from "../../../test/harness";
+import {
+	actionsOf,
+	ISSUE_ACTIONS,
+	type IssueKind,
+	REFUSALS,
+} from "./issueKinds";
+import { KeepAction } from "./KeepAction";
+import { SyncIssues } from "./SyncIssues";
+
+jest.mock("./parked", () => ({
+	useParkedEntries: () => ({ entries: [] }),
+}));
+jest.mock("./changeWords", () => ({
+	useChangeWords: () => ({
+		money: (m: { minor: number; currency: string }) =>
+			`${m.currency} ${m.minor}`,
+		marked: (text: string) => text,
+	}),
+}));
+jest.mock("@/features/write/useFigureLabel", () => ({
+	useFigureLabel: () => (id: string) => ({ name: id, inline: id }),
+}));
+jest.mock("@/lib/money", () => ({
+	useFormatMoney: () => ({
+		format: (m: { minor: number; currency: string }) =>
+			`${m.currency} ${m.minor}`,
+	}),
+}));
+let mockProtected = true;
+jest.mock("@/protection/useProtected", () => ({
+	useProtected: () => mockProtected,
+}));
+type Buttons = { style?: string; onPress?: () => void }[];
+const mockAlert = jest.fn(
+	(_title: string, _message: string | undefined, _buttons: Buttons) =>
+		undefined,
+);
+jest.mock("@/ui/alert", () => ({
+	showAlert: (...given: Parameters<typeof mockAlert>) => mockAlert(...given),
+}));
+
+jest.mock("expo-router", () => ({
+	useFocusEffect: (effect: () => void) =>
+		require("react").useEffect(effect, [effect]),
+}));
+const mockSheet = jest.fn((_props: Record<string, unknown>) => null);
+jest.mock("@/features/wealth/AccountSheets", () => ({
+	AccountSheets: (props: Record<string, unknown>) => mockSheet(props),
+}));
+
+const action = { route: ["expenses", "create"], input: { title: "Coffee" } };
+const issues = [
+	{ id: "a", kind: "refused", action, error: {} },
+	{ id: "b", kind: "overwritten", action, clashes: [] },
+	{ id: "c", kind: "unreadable", why: "newer_app", discarding: "refused" },
+	{ id: "d", kind: "altered", discarding: "gives_up" },
+	{ id: "e", kind: "older", discarding: "takes_servers" },
+	{ id: "f", kind: "forked", discarding: "takes_servers" },
+	{ id: "g", kind: "missing", discarding: "takes_servers" },
+	{ id: "h", kind: "withheld", discarding: "refused" },
+	{ id: "i", kind: "dropped" },
+	{ id: "j", kind: "held", action },
+	{
+		id: "m",
+		kind: "check_balance",
+		account: { id: "acc-1", name: "Wallet" },
+		budget: { id: "b1", name: "Personal" },
+		discarding: "confirms",
+	},
+	{
+		id: "k",
+		kind: "set_aside",
+		at: "2026-12-24T10:00:00.000Z",
+		rows: [
+			{
+				table: "AccountLeg",
+				change: "added",
+				mine: {
+					currency: "ARS",
+					amount: "-5000",
+					date: "2026-10-05T15:00:00.000Z",
+				},
+				was: null,
+			},
+			{
+				table: "Expense",
+				change: "added",
+				mine: {
+					title: "Taxi",
+					currency: "ARS",
+					amount: "5000.00000000",
+					date: "2026-10-05T15:00:00.000Z",
+				},
+				was: null,
+			},
+			{
+				table: "Category",
+				change: "added",
+				mine: { name: "Trips" },
+				was: null,
+			},
+		],
+	},
+] as unknown as Issue[];
+
+const retry = jest.fn(async () => ({ ok: false, reason: "offline" }) as const);
+const discard = jest.fn(
+	async (_id: string, _kind: string): Promise<"done" | "not_listed"> => "done",
+);
+const ars = (minor: number) => ({ minor, currency: "ARS" });
+const taxi = {
+	changes: [
+		{
+			...{ id: "spent", currency: "ARS", before: ars(0), after: ars(500000) },
+			...{ delta: ars(500000), figureAfter: [ars(500000)] },
+		},
+	],
+	unchanged: [{ id: "netWorth", lines: [ars(100)] }],
+	unavailable: [],
+};
+/** Cash to Bank, and 40.00 from Fun to Trips: no total says any of it. */
+const between = {
+	changes: [
+		{
+			...{ id: "accounts.balance", currency: "ARS" },
+			...{ before: ars(1), after: ars(2), delta: ars(1), figureAfter: [] },
+		},
+	],
+	unchanged: [{ id: "spent", lines: [ars(100)] }],
+	unavailable: [],
+	detail: {
+		kind: "sync.keep",
+		result: {
+			accounts: [
+				...[{ accountId: "a", name: "Cash", before: ars(100), after: ars(50) }],
+				...[{ accountId: "b", name: "Bank", before: ars(10), after: ars(60) }],
+			],
+			envelopes: [{ id: "f", name: "Fun", before: ars(90), after: ars(50) }],
+		},
+	},
+};
+const previewKeep = jest.fn(async () => ({ ok: true, diff: taxi }) as const);
+const lifecycle = {
+	issues: async () => issues,
+	retry,
+	discard,
+	previewKeep,
+	subscribe: () => () => undefined,
+} as unknown as ProtectionLifecycle;
+
+it("says each kind in words, with Retry only where it can help", async () => {
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={lifecycle}>
+			<SyncIssues />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	await flush();
+	const json = JSON.stringify(
+		(tree as never as { toJSON(): unknown }).toJSON(),
+	);
+	for (const words of [
+		"The newer data refused this change.",
+		"Two phones changed this, and the later change stayed.",
+		"A newer version of the app made this record. Update the app to read it.",
+		"Protection was turned off or on again on another phone. This change waits here.",
+		"The server was restored and no longer has this.",
+		"Discarding loses it for good. Another phone may still have it, so open the app there first.",
+		"This record was changed outside your devices.",
+		"The server sent an older version of this record.",
+		"The server has a different copy of this record.",
+		"The server no longer has this record.",
+		"The server is holding back a record, or sent an old copy of one.",
+		"The server lost an upload it said it saved, but this phone still has it.",
+		"Check the balance of Wallet",
+	])
+		expect(json).toContain(words);
+	const named = (label: string) =>
+		tree.root.findAll(
+			(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+		);
+	// The refused change can be tried again; the clash is only news.
+	expect(named("Try again, Coffee").length).toBeGreaterThan(0);
+	expect(named("Discard, Coffee").length).toBeGreaterThan(0);
+	await act(async () =>
+		(
+			named("Try again, Coffee")[0] as unknown as {
+				props: { onPress: () => void };
+			}
+		).props.onPress(),
+	);
+	expect(retry).toHaveBeenCalledWith("a", "refused");
+	expect(retry).toHaveBeenCalledTimes(1);
+	expect(world.toast.show).toHaveBeenCalled();
+});
+
+it("has words for every kind, in every language and none said twice", () => {
+	const kinds = Object.keys(ISSUE_ACTIONS) as IssueKind[];
+	expect(issues.map((i) => i.kind).sort()).toEqual([...kinds].sort());
+	const english = loadMessages("en").protection.issues;
+	for (const locale of SUPPORTED_LOCALES) {
+		// The file itself: loadMessages would fill a gap with English.
+		const { issues: words } = require(
+			`@retrospend/i18n/messages/${locale}/protection.json`,
+		) as {
+			issues: Record<string, string>;
+		};
+		const said = [
+			...kinds.filter((k) => k !== "held" && k !== "set_aside"),
+			"check_balance_budget",
+			"check_balance_first",
+			"balanceRight",
+			"held",
+			"other_period",
+			"set_aside_added",
+			"set_aside_edited",
+			"set_aside_removed",
+			"newer_app",
+			"missing_key",
+			"lastCopy",
+		];
+		expect(new Set(said.map((k) => words[k] || k)).size).toBe(said.length);
+		for (const kind of said) {
+			expect([locale, kind, typeof words[kind]]).toEqual([
+				locale,
+				kind,
+				"string",
+			]);
+			if (locale !== "en")
+				expect(words[kind]).not.toBe(english[kind as keyof typeof english]);
+		}
+	}
+});
+
+it("says a link nobody can vouch for was not confirmed, not that something refused it", async () => {
+	const lost = {
+		id: "l",
+		kind: "refused",
+		action: { ...action, input: { expense: { id: "e", categoryId: "c" } } },
+		error: { code: "answer_expired", status: 409 },
+	};
+	const only = { ...lifecycle, issues: async () => [lost] } as never;
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={only}>
+			<SyncIssues />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	await flush();
+	const json = JSON.stringify(
+		(tree as never as { toJSON(): unknown }).toJSON(),
+	);
+	expect(json).toContain(
+		"We couldn't confirm that your category or envelope was saved.",
+	);
+	expect(json).not.toContain("The newer data refused this change.");
+});
+
+it("says of a held change that it waits for an earlier one", async () => {
+	const held = { id: "w", kind: "refused", action, error: { code: "held" } };
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider
+			value={{ ...lifecycle, issues: async () => [held] } as never}
+		>
+			<SyncIssues />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	await flush();
+	const json = JSON.stringify(
+		(tree as never as { toJSON(): unknown }).toJSON(),
+	);
+	expect(json).toContain("This change waits for an earlier one.");
+	expect(json).not.toContain("The newer data refused this change.");
+});
+
+it.each([
+	["withheld", ["Try again, A record"], "retry"],
+	["dropped", ["Dismiss, An upload"], "discard"],
+	["overwritten", ["Discard, Coffee"], "discard"],
+	["missing", ["Discard, A record", "Try again, A record"], "retry"],
+] as const)("offers for %s only what helps", async (kind, want, calls) => {
+	const [issue] = issues.filter((i) => (i.kind as string) === kind);
+	const only = { ...lifecycle, issues: async () => [issue] } as never;
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={only}>
+			<SyncIssues />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	await flush();
+	const labels = tree.root
+		.findAll((n) => typeof n.type === "string" && !!n.props.onClick)
+		.map((n) => n.props.accessibilityLabel as string);
+	expect(labels.sort()).toEqual([...want]);
+	const label = want.find((l) => l.startsWith("Try") === (calls === "retry"));
+	const button = tree.root.findAll(
+		(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+	)[0];
+	retry.mockClear();
+	discard.mockClear();
+	await act(async () => (button?.props.onPress as unknown as () => void)?.());
+	expect((calls === "retry" ? retry : discard).mock.calls).toEqual([
+		[issue?.id, kind],
+	]);
+});
+
+/** The screen over these issues, and its text actions by their labels. */
+async function screenOf(listed: Issue[], over: object = {}) {
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider
+			value={{ ...lifecycle, issues: async () => listed, ...over } as never}
+		>
+			<SyncIssues />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	await flush();
+	return {
+		unmount: () => act(async () => tree.unmount()),
+		swipeAway: (title: string) =>
+			act(async () => {
+				const [sheet] = tree.root.findAll(
+					(n) => n.props.title === title && "onClose" in n.props,
+				);
+				(sheet?.props.onClose as (() => void) | undefined)?.();
+			}),
+		isOpen: (title: string) =>
+			tree.root.findAll(
+				(n) => n.props.title === title && n.props.visible === true,
+			).length > 0,
+		has: (label: string) =>
+			tree.root.findAll((n) => n.props.accessibilityLabel === label).length > 0,
+		text: () =>
+			JSON.stringify((tree as never as { toJSON(): unknown }).toJSON()),
+		press: (label: string) => {
+			const [button] = tree.root.findAll(
+				(n) =>
+					"onPress" in n.props &&
+					(n.props.accessibilityLabel ?? n.props.label) === label,
+			);
+			if (!button) return null;
+			const { onPress } = button.props as { onPress: () => void };
+			return act(async () => onPress());
+		},
+	};
+}
+type Screen = Awaited<ReturnType<typeof screenOf>>;
+const only = (id: string) => issues.filter((i) => i.id === id);
+
+it("names what was set aside with its amount and day, never a table, and Keep puts it back", async () => {
+	const keep = jest.fn(async () => ({ ok: true, undo: "token" }) as const);
+	const undoKeep = jest.fn(async () => ({ ok: true }) as const);
+	const screen = await screenOf(only("k"), { retry: keep, undoKeep });
+	expect(screen.text()).toContain("Taxi");
+	expect(screen.text()).toContain("ARS 500000 \u00b7 Oct 5 \u00b7 1 more");
+	for (const table of ["Expense", "AccountLeg", "Category"])
+		expect(screen.text()).not.toContain(table);
+	expect(screen.has("Try again, Taxi")).toBe(false);
+	world.toast.show.mockClear();
+	// First what it changes and what it does not, and nothing is written.
+	await screen.press("Keep, Taxi");
+	expect(previewKeep).toHaveBeenCalledWith("k");
+	expect(screen.isOpen("Keep Taxi?")).toBe(true);
+	expect(screen.text()).toContain("ARS 500000");
+	expect(screen.text()).toContain("netWorth");
+	expect(keep).not.toHaveBeenCalled();
+	await screen.press("Keep");
+	expect(keep).toHaveBeenCalledWith("k", "set_aside");
+	expect(screen.isOpen("Keep Taxi?")).toBe(false);
+	const [toast] = world.toast.show.mock.lastCall ?? [];
+	expect(toast).toMatchObject({ message: "Kept Taxi" });
+	// And the way back.
+	await act(async () => toast?.undo?.onUndo());
+	expect(undoKeep).toHaveBeenCalledWith("token");
+	expect(world.toast.show).toHaveBeenLastCalledWith({ message: "Undone" });
+});
+
+it("the Keep sheet names each account and envelope that moves, from what to what", async () => {
+	const screen = await screenOf(only("k"), {
+		previewKeep: async () => ({ ok: true, diff: between }),
+	});
+	await screen.press("Keep, Taxi");
+	for (const line of [
+		"Cash, ARS 100 to ARS 50",
+		"Bank, ARS 10 to ARS 60",
+		"Fun left, ARS 90 to ARS 50",
+	])
+		expect(screen.has(line)).toBe(true);
+	expect(screen.text()).not.toContain("accounts.balance");
+	expect(screen.text()).toContain(
+		"Nothing else changes: spent stays as it is.",
+	);
+});
+
+it("Keep asks once more, and shows what became of it instead of writing something else", async () => {
+	const keep = jest.fn(async () => ({ ok: true }) as const);
+	let diff: object = taxi;
+	const ask = jest.fn(async () => ({ ok: true, diff }));
+	const screen = await screenOf(only("k"), { retry: keep, previewKeep: ask });
+	await screen.press("Keep, Taxi");
+	expect(screen.text()).toContain("ARS 500000");
+	// Another phone changed it while the sheet was open.
+	diff = between;
+	await screen.press("Keep");
+	expect(keep).not.toHaveBeenCalled();
+	expect(screen.isOpen("Keep Taxi?")).toBe(true);
+	expect(screen.has("Cash, ARS 100 to ARS 50")).toBe(true);
+	await screen.press("Keep");
+	expect(keep).toHaveBeenCalledTimes(1);
+	expect(ask).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+	["cancelled", (s: Screen) => s.press("Cancel")],
+	["swiped away", (s: Screen) => s.swipeAway("Keep Taxi?")],
+	["gone with its choice", (s: Screen) => s.unmount()],
+])(
+	"Keep writes nothing once its sheet is %s while it looks again",
+	async (_how, leave) => {
+		const keep = jest.fn(async () => ({ ok: true }) as const);
+		const looks: ((answer: object) => void)[] = [];
+		let isSlow = false;
+		const previewKeep = () =>
+			isSlow
+				? new Promise<object>((done) => looks.push(done))
+				: Promise.resolve({ ok: true, diff: taxi });
+		const screen = await screenOf(only("k"), { retry: keep, previewKeep });
+		await screen.press("Keep, Taxi");
+		isSlow = true;
+		await screen.press("Keep");
+		isSlow = false;
+		expect(looks).toHaveLength(1);
+		world.toast.show.mockClear();
+		await leave(screen);
+		await act(async () => looks[0]?.({ ok: true, diff: taxi }));
+		expect(keep).not.toHaveBeenCalled();
+		expect(said()).toEqual([]);
+	},
+);
+
+let turnTo: (id: string) => void = () => undefined;
+function Turning() {
+	const [id, setId] = useState("one");
+	turnTo = setId;
+	return <KeepAction disabled={false} id={id} name={id} />;
+}
+it("Keep writes nothing when another choice took its place while it looks again", async () => {
+	const keep = jest.fn(async () => ({ ok: true }) as const);
+	const looks: ((answer: object) => void)[] = [];
+	const previewKeep = jest
+		.fn<Promise<object>, []>()
+		.mockResolvedValueOnce({ ok: true, diff: taxi })
+		.mockImplementationOnce(() => new Promise((done) => looks.push(done)));
+	const value = { ...lifecycle, retry: keep, previewKeep } as never;
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={value}>
+			<Turning />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	const press = (label: string) =>
+		act(async () => {
+			const [button] = tree.root.findAll(
+				(n) =>
+					"onPress" in n.props &&
+					(n.props.accessibilityLabel ?? n.props.label) === label,
+			);
+			(button?.props.onPress as (() => void) | undefined)?.();
+		});
+	await press("Keep, one");
+	await press("Keep");
+	expect(looks).toHaveLength(1);
+	await act(async () => turnTo("two"));
+	await act(async () => looks[0]?.({ ok: true, diff: taxi }));
+	expect(keep).not.toHaveBeenCalled();
+});
+
+it("Keep says why when it can no longer be kept, and closes", async () => {
+	const keep = jest.fn(async () => ({ ok: true }) as const);
+	let answer: object = { ok: true, diff: taxi };
+	const screen = await screenOf(only("k"), {
+		retry: keep,
+		previewKeep: async () => answer,
+	});
+	await screen.press("Keep, Taxi");
+	world.toast.show.mockClear();
+	answer = { ok: false, detail: "month_closed" };
+	await screen.press("Keep");
+	expect(keep).not.toHaveBeenCalled();
+	expect(screen.isOpen("Keep Taxi?")).toBe(false);
+	expect(said()).toEqual(["That month is closed, so this can't be kept."]);
+});
+
+it.each([
+	["changed_since", "This was changed since, so it stays as it is now."],
+	["undo_not_valid", "This can't be undone anymore."],
+	["internal", "Couldn't undo. It may have changed already."],
+])("an undo of a Keep refused with %s says why", async (detail, words) => {
+	const screen = await screenOf(only("k"), {
+		retry: async () => ({ ok: true, undo: "token" }),
+		undoKeep: async () => ({ ok: false, reason: "failed", detail }),
+	});
+	await screen.press("Keep, Taxi");
+	await screen.press("Keep");
+	const [toast] = world.toast.show.mock.lastCall ?? [];
+	await act(async () => toast?.undo?.onUndo());
+	expect(said().at(-1)).toBe(words);
+});
+
+it.each([
+	["k", "Discard, Taxi"],
+	["d", "Discard, A record"],
+])(
+	"asks before the last copy of %s is given up, by its title alone",
+	async (id, label) => {
+		discard.mockClear();
+		mockAlert.mockClear();
+		const screen = await screenOf(only(id));
+		await screen.press(label);
+		expect(mockAlert).toHaveBeenCalledWith(
+			"Discard it for good?",
+			undefined,
+			expect.any(Array),
+		);
+		expect(discard).not.toHaveBeenCalled();
+		const buttons = mockAlert.mock.calls[0]?.[2] ?? [];
+		await act(async () =>
+			buttons.find((b) => b.style === "destructive")?.onPress?.(),
+		);
+		expect(discard).toHaveBeenCalledWith(id, only(id)[0]?.kind);
+	},
+);
+
+it("letting go of a record does what the store says it does, and nothing when it does not say", () => {
+	const away = (kind: string, discarding?: string) =>
+		actionsOf({ id: "r", kind, discarding } as never).away;
+	const says = ["takes_servers", "puts_back", "gives_up", "refused", undefined];
+	for (const kind of ["unreadable", "altered", "withheld", "missing"])
+		expect(says.map((d) => away(kind, d))).toEqual([
+			"discard",
+			"discard",
+			"giveUp",
+			null,
+			null,
+		]);
+	// These name no record, so nothing about one changes them.
+	expect(away("set_aside", "refused")).toBe("giveUp");
+	expect(away("dropped", "refused")).toBe("dismiss");
+});
+
+it("says why a record cannot be read, and warns only where letting go loses it", async () => {
+	const record = (why: string, discarding: string) =>
+		({ id: "r", kind: "unreadable", why, discarding }) as unknown as Issue;
+	const lost = "Discarding loses it for good.";
+	const key = await screenOf([record("missing_key", "gives_up")]);
+	expect(key.text()).toContain(
+		"This phone doesn't have the key for this record.",
+	);
+	expect(key.text()).toContain(lost);
+	const copy = await screenOf([record("missing_key", "puts_back")]);
+	expect(copy.text()).not.toContain(lost);
+});
+
+it("a record a newer app may read, or that the server withholds, cannot be given up", async () => {
+	for (const id of ["c", "h"]) {
+		const screen = await screenOf(only(id));
+		expect(screen.has("Discard, A record")).toBe(false);
+		expect(screen.has("Try again, A record")).toBe(true);
+	}
+});
+
+it("a change of another protection period can be dropped, not tried", async () => {
+	const screen = await screenOf(only("j"));
+	expect(screen.has("Try again, Coffee")).toBe(false);
+	expect(screen.has("Discard, Coffee")).toBe(true);
+});
+
+it("once protection is off, what was set aside can be read and discarded, not put back", async () => {
+	mockProtected = false;
+	const screen = await screenOf(only("k"));
+	mockProtected = true;
+	expect(screen.text()).toContain("Taxi");
+	expect(screen.has("Keep, Taxi")).toBe(false);
+	expect(screen.has("Discard, Taxi")).toBe(true);
+});
+
+const GENERAL = "Still can't send it. Try again later.";
+const said = () => world.toast.show.mock.calls.map(([{ message }]) => message);
+
+it.each([
+	["month_closed", "That month is closed, so this can't be kept."],
+	["not_enough_left", "That envelope no longer has enough left for this."],
+	["changed_since", "This was changed since, so it stays as it is now."],
+	[
+		"make_again",
+		"This budget change can't be kept. If it's missing in Budget, make it there again.",
+	],
+	["a_code_of_tomorrow", GENERAL],
+	["toString", GENERAL],
+	[undefined, GENERAL],
+])("a Keep refused with %s says why", async (detail, words) => {
+	const refused = async () => ({ ok: false, reason: "failed", detail });
+	const early = await screenOf(only("k"), { previewKeep: refused });
+	world.toast.show.mockClear();
+	await early.press("Keep, Taxi");
+	expect(early.isOpen("Keep Taxi?")).toBe(false);
+	expect(said()).toEqual([words]);
+	// Or only once it is written: something changed while the sheet was open.
+	const late = await screenOf(only("k"), { retry: refused });
+	world.toast.show.mockClear();
+	await late.press("Keep, Taxi");
+	await late.press("Keep");
+	expect(said()).toEqual([words]);
+});
+
+it("a change the server refuses again was sent, so its code is not read as a Keep's", async () => {
+	const refused = async () => ({
+		ok: false,
+		reason: "failed",
+		detail: "not_found",
+	});
+	const screen = await screenOf(only("a"), { retry: refused });
+	world.toast.show.mockClear();
+	await screen.press("Try again, Coffee");
+	expect(said()).toEqual([GENERAL]);
+});
+
+it.each([
+	["DiscardRefused", "This can't be discarded right now."],
+	["Error", GENERAL],
+])("a discard that fails with %s says so", async (name, words) => {
+	const fails = async () => {
+		throw Object.assign(new Error("no"), { name });
+	};
+	const screen = await screenOf(only("e"), { discard: fails });
+	world.toast.show.mockClear();
+	await screen.press("Discard, A record");
+	expect(said()).toEqual([words]);
+});
+
+it("has words for every reason device-sync itself gives to keep nothing", () => {
+	const source = readFileSync(
+		join(__dirname, "../../../../../packages/device-sync/src/keep.ts"),
+		"utf8",
+	);
+	const codes = [...source.matchAll(/new CannotKeep\("(\w+)"\)/g)].map(
+		([, code]) => code,
+	);
+	expect(codes.length).toBeGreaterThan(3);
+	expect(codes.filter((code) => !Object.hasOwn(REFUSALS, code ?? ""))).toEqual(
+		[],
+	);
+});
+
+describe("an account whose balance has to be looked at", () => {
+	const wallet = issues.find(({ id }) => id === "m") as Issue;
+
+	it("is named, and its budget too when the account counts there", async () => {
+		const counted = await screenOf([wallet]);
+		expect(counted.text()).toContain("Check the balance of Wallet");
+		expect(counted.text()).toContain(
+			"The money in Personal may be out of date too.",
+		);
+		const alone = await screenOf([{ ...wallet, budget: null } as Issue]);
+		expect(alone.text()).toContain("Check the balance of Wallet");
+		expect(alone.text()).not.toContain("out of date");
+		expect(alone.has("Try again, Wallet")).toBe(false);
+	});
+
+	/** The screen once the account was read: open, closed, or not to be read. */
+	async function onceRead(closedAt: string | null | "never") {
+		const account = { id: "acc-1", name: "Wallet", legs: [], closedAt };
+		const get = jest.fn(async () => {
+			if (closedAt === "never") throw new Error("offline");
+			return account;
+		});
+		world.api = { accounts: { get } } as never;
+		mockSheet.mockClear();
+		discard.mockClear();
+		const screen = await screenOf([wallet]);
+		expect(get).toHaveBeenCalledWith({ id: "acc-1" });
+		return { screen, account, open: () => mockSheet.mock.lastCall?.[0] };
+	}
+
+	it("opens Update balance on that account", async () => {
+		const { screen, account, open } = await onceRead(null);
+		expect(screen.has("Reopen account, Wallet")).toBe(false);
+		await screen.press("Update balance, Wallet");
+		expect(open()?.target).toEqual({ kind: "update", account });
+		// The sheet says itself what it wrote; the question stays until the store drops it.
+		expect(discard).not.toHaveBeenCalled();
+	});
+
+	it("offers Reopen for a closed account, which takes no new balance", async () => {
+		const { screen, account, open } = await onceRead("2026-10-01");
+		expect(screen.has("Update balance, Wallet")).toBe(false);
+		await screen.press("Reopen account, Wallet");
+		expect(open()?.target).toEqual({ kind: "reopen", account });
+	});
+
+	it("offers neither while nobody knows whether it is closed", async () => {
+		const { screen } = await onceRead("never");
+		expect(screen.has("Update balance, Wallet")).toBe(false);
+		expect(screen.has("Reopen account, Wallet")).toBe(false);
+		expect(screen.has("It's right, Wallet")).toBe(true);
+	});
+
+	it("is settled by the person's word that it is right, without a question", async () => {
+		discard.mockClear();
+		mockAlert.mockClear();
+		const screen = await screenOf([wallet]);
+		await screen.press("It's right, Wallet");
+		expect(discard).toHaveBeenCalledWith("m", "check_balance");
+		expect(mockAlert).not.toHaveBeenCalled();
+	});
+
+	const older = { id: "m", kind: "older", discarding: "takes_servers" };
+	const FIRST = "Settle the other issue with this account first.";
+
+	it("waits for the account's own record, which is listed under the same id", async () => {
+		const errors = jest.spyOn(console, "error").mockImplementation();
+		const both = [{ ...wallet, discarding: "refused" }, older] as Issue[];
+		discard.mockClear();
+		const screen = await screenOf(both);
+		expect(errors).not.toHaveBeenCalled();
+		errors.mockRestore();
+		expect(screen.text()).toContain(FIRST);
+		expect(screen.has("It's right, Wallet")).toBe(false);
+		await screen.press("Discard, A record");
+		expect(discard.mock.calls).toEqual([["m", "older"]]);
+		expect((await screenOf([wallet])).text()).not.toContain(FIRST);
+	});
+
+	const LISTED = "This is no longer on the list.";
+	it.each([
+		["It's right, Wallet", wallet, "check_balance"],
+		["Discard, A record", older, "older"],
+	])(
+		"%s names what the person saw, and says when that is not listed any more",
+		async (label, shown, kind) => {
+			const screen = await screenOf([shown as Issue]);
+			discard.mockClear();
+			discard.mockResolvedValueOnce("not_listed");
+			world.toast.show.mockClear();
+			await screen.press(label);
+			expect(discard.mock.calls).toEqual([["m", kind]]);
+			expect(said()).toEqual([LISTED]);
+		},
+	);
+
+	it("lets go of nothing once that would do something else than the person was told", async () => {
+		let listed = [older];
+		const screen = await screenOf([], { issues: async () => listed });
+		discard.mockClear();
+		world.toast.show.mockClear();
+		listed = [{ ...older, discarding: "gives_up" }];
+		await screen.press("Discard, A record");
+		expect(discard).not.toHaveBeenCalled();
+		expect(said()).toEqual(["This can't be discarded right now."]);
+	});
+
+	it("says of a refused change that it is not listed any more, though its codes are the server's", async () => {
+		const gone = async () => ({
+			...{ ok: false, reason: "failed", detail: "not_listed" },
+		});
+		const screen = await screenOf(only("a"), { retry: gone });
+		world.toast.show.mockClear();
+		await screen.press("Try again, Coffee");
+		expect(said()).toEqual([LISTED]);
+	});
+});

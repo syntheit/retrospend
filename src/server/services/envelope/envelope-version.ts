@@ -6,6 +6,7 @@
  * increment at each name writer), so this file only reads it.
  */
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { lockRows } from "~/server/db.sql";
 import type { Prisma } from "~prisma";
 import { assertNewChange } from "./envelope-change";
 
@@ -26,8 +27,9 @@ export async function assertEnvelopeVersion(
 	expected: number | undefined,
 ) {
 	if (expected === undefined) return;
-	const rows = await tx.$queryRaw<{ version: number }[]>`
-		SELECT "version" FROM "envelope" WHERE "id" = ${envelopeId} FOR UPDATE`;
+	const rows = await lockRows(tx, "Envelope", { by: "id", in: [envelopeId] }, [
+		"version",
+	]);
 	if (!rows[0]) throw new EnvelopeError("NOT_FOUND", "no such envelope");
 	if (rows[0].version !== expected)
 		throw new EnvelopeError(

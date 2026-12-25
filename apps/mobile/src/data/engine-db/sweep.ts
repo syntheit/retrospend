@@ -1,5 +1,6 @@
 import { deleteExpoFile } from "./expo-driver";
 import type { keystore as Keystore } from "./keystore";
+import { engineScope } from "./names";
 import { type OpenDeps, wipeScope } from "./open";
 import { IndexUnreadable, readIndex } from "./secrets";
 
@@ -65,4 +66,21 @@ export async function sweepEngineDbs(
 		if (scope === keep) continue;
 		await wipeScope(deps, scope).catch(() => undefined);
 	}
+}
+
+/**
+ * The account leaves this phone: its engine ends, and its database and key go
+ * by name, whether or not the index can be read. Rejects while the keystore
+ * still holds the key.
+ */
+export async function wipeEngineOf(
+	baseUrl: string,
+	userId: string,
+	deps: SweepDeps = defaultDeps(),
+): Promise<void> {
+	const scope = engineScope(baseUrl, userId);
+	const dispose = live.get(scope);
+	live.delete(scope);
+	await dispose?.().catch(() => undefined);
+	await wipeScope(deps, scope);
 }

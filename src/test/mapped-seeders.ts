@@ -286,6 +286,13 @@ export const SEEDERS: Record<MappedModel, (c: Ctx) => Promise<Data>> = {
 		paymentSource: text("Visa"),
 		websiteUrl: text("https://gym.example"),
 	}),
+	ProtectionRestoreRow: async (c) => ({
+		id: randomUUID(),
+		userId: c.owner,
+		recordKey: randomUUID(),
+		rowText: text('{"table":"Category","row":{"name":"Food"}}'),
+		expiresAt: new Date("2030-01-01T00:00:00Z"),
+	}),
 	PushDevice: async (c) => ({
 		id: randomUUID(),
 		userId: c.owner,

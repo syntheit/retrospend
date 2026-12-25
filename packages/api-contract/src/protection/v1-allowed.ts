@@ -18,10 +18,11 @@
  * has its own subpath (`@retrospend/api-contract/protection-allowed`) so the
  * mobile bundle does not carry it.
  *
- * Left out on purpose, with their sealed settings record in mind: the general
- * settings (settings.getGeneral and updateGeneral, v1 /settings carry monthly
- * income, its currency and default accounts), page settings, analytics
- * category preferences and favorite rates.
+ * Left out on purpose, because they are in the sealed settings record: reading
+ * the general settings (GET /settings and the web's settings.getGeneral carry
+ * monthly income and default accounts; the phone answers it), page settings,
+ * analytics category preferences and favorite rates. PATCH /settings is here for
+ * the plain columns of the user row only: the handler refuses a sealed one.
  */
 
 /** `{ key: reason }` for several keys that share one reason. */
@@ -32,12 +33,39 @@ function entries(
 	return Object.fromEntries(keys.map((key) => [key, reason]));
 }
 
+const PEOPLE = "Shared: people and what is owed between them";
+const PROJECTS = "Shared: a project, its members and their costs";
+const EXPENSES =
+	"Shared: one split expense. An own category is refused, and a preview carries shared figures only";
+const PAYMENTS =
+	"Shared: a payment between two people. A preview carries shared figures only";
+const FORGIVE =
+	"Shared: a balance let go is a row both people see. An own envelope is refused, and the budget it reads is empty";
+
 const ADMIN = "Admin: acts on the server and other accounts, reads no ledger";
 
+const BY_LINK =
+	"Public: acts on the token of a reset link, ignores any session sent along";
+
 /**
- * API v1 routes (`METHOD /path`, as the contract names them). A public route
- * (GET /server-info) is never checked, so it is not listed.
+ * The public routes: they answer with no session, so a protected account
+ * reaches them too. A route with the public scope that is missing here is
+ * refused to a protected account like any other, and a test fails.
  */
+export const V1_PUBLIC: Readonly<Record<string, string>> = {
+	"GET /server-info": "Public: the server's name, version and features",
+	"POST /auth/prelogin":
+		"Public: the key parameters an address signs in with, ignores any session",
+	"POST /auth/recovery/check": BY_LINK,
+	"POST /auth/recovery/begin": BY_LINK,
+	"POST /auth/recovery": BY_LINK,
+	"POST /auth/password-reset":
+		"Public: mails a reset code to an address, ignores any session",
+	"POST /auth/password-reset/code":
+		"Public: trades a mailed code for a reset token, ignores any session",
+};
+
+/** API v1 routes (`METHOD /path`, as the contract names them) with a session. */
 export const V1_ALLOWED: Readonly<Record<string, string>> = {
 	// Identity and profile.
 	"GET /me": "Identity: the signed-in account's own row",
@@ -70,6 +98,15 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		"Security: changes the account's own password and rewraps its own key, touching no data",
 	"POST /me/protection/recovery-key":
 		"Security: replaces the account's own recovery wrap and proof, touching no data",
+	"GET /me/protection":
+		"Security: the account's own protection state and the receipts its devices left",
+	"POST /me/protection/on":
+		"Security: turns the account's own protection on. A retry after a lost answer arrives when it is on already; it then replays the answer or is refused, and touches no row",
+	"POST /me/protection/off/rows":
+		"Security: holds the rows the person's own phone sends back to turn protection off, for a day at most",
+	"DELETE /me/protection/off/rows": "Security: removes those rows again",
+	"POST /me/protection/off":
+		"Security: turns the account's own protection off with the rows its phone sent back",
 	"GET /vault/changes":
 		"Vault: the account's own sealed records, which only its keys open",
 	"POST /vault/writes":
@@ -87,6 +124,34 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 	"GET /notifications/preferences": "Settings: which notices go where",
 	"PUT /notifications/preferences": "Settings: which notices go where",
 
+	// Notices: every one is about a shared cost or project (createNotification
+	// callers), and one about a personal row from before is left out.
+	...entries(
+		[
+			"GET /notifications",
+			"GET /notifications/unread-count",
+			"POST /notifications/{id}/read",
+			"POST /notifications/read-all",
+		],
+		"Shared: in-app notices about shared costs and projects",
+	),
+
+	// Plain settings on the user row.
+	"PATCH /settings":
+		"Settings: the plain columns of the user row; a sealed one in the body is refused before a row is read",
+	"PUT /entry/default-rate-types/{homeCurrency}":
+		"Settings: the preferred rate type, a plain column of the user row",
+
+	// What the person sends to whoever runs the server.
+	"POST /feedback":
+		"Feedback: what the person typed into the form, the scrubbed name of the screen it was opened on, and, only when they switch it on, facts about the device and its recent scrubbed errors",
+	"PUT /feedback/{id}/screenshot":
+		"Feedback: the picture the person attached to it",
+	"POST /error-reports": "Feedback: scrubbed error reports of the app",
+	"GET /invite-codes": "Invites: the codes the account made for this server",
+	"POST /invite-codes": "Invites: makes a code for this server",
+	"DELETE /invite-codes/{id}": "Invites: deletes a code the account made",
+
 	// Public rates and currency lists.
 	"GET /currencies": "Public rates: the currency list",
 	"GET /rates": "Public rates: shared exchange rates",
@@ -95,6 +160,94 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 	"GET /rates/{currency}/history": "Public rates: one currency's history",
 	"GET /rates/{currency}/best": "Public rates: the best stored rate",
 	"GET /rates/sync-status": "Public rates: when the rates last synced",
+
+	// Shared costs the phone reads and writes on the server. The person's own
+	// categories and envelopes for them stay in their sealed links.
+	"GET /sync/shared-rows":
+		"Shared: the shared rows the phone computes from, without any category or envelope",
+	...entries(
+		[
+			"GET /people",
+			"POST /people",
+			"GET /people/{type}/{id}",
+			"GET /people/{type}/{id}/ledger",
+			"GET /people/{type}/{id}/settle",
+			"POST /people/{type}/{id}/remind",
+			"GET /people/{type}/{id}/payment-methods",
+			"GET /payment-methods",
+			"PUT /payment-methods",
+		],
+		PEOPLE,
+	),
+	...entries(
+		[
+			"GET /projects",
+			"POST /projects",
+			"GET /projects/{id}",
+			"PATCH /projects/{id}",
+			"DELETE /projects/{id}",
+			"POST /projects/{id}/preview",
+			"POST /projects/join",
+			"GET /projects/{id}/members",
+			"POST /projects/{id}/members",
+			"DELETE /projects/{id}/members/{type}/{personId}",
+			"PUT /projects/{id}/members/{type}/{personId}/dates",
+			"POST /projects/{id}/members/{type}/{personId}/dates/preview",
+			"GET /projects/{id}/magic-links",
+			"POST /projects/{id}/magic-links",
+			"DELETE /projects/{id}/magic-links/{linkId}",
+			"POST /projects/{id}/magic-links/reset",
+			"GET /projects/{id}/summary",
+			"GET /projects/{id}/settle-all/plan",
+			"POST /projects/{id}/settle-all",
+			"POST /projects/{id}/settle-all/preview",
+			"POST /projects/{id}/settle-all/undo",
+		],
+		PROJECTS,
+	),
+	...entries(
+		[
+			"POST /shared-expenses",
+			"POST /shared-expenses/preview",
+			"GET /shared-expenses/{id}",
+			"PUT /shared-expenses/{id}",
+			"POST /shared-expenses/{id}/preview",
+			"DELETE /shared-expenses/{id}",
+			"POST /shared-expenses/{id}/delete/preview",
+			"POST /shared-expenses/{id}/accept",
+			"POST /shared-expenses/{id}/accept/preview",
+			"POST /shared-expenses/{id}/reject",
+			"POST /shared-expenses/{id}/reject/preview",
+			"POST /shared-expenses/undo",
+			"POST /shared-expenses/{id}/fix-requests",
+			"POST /shared-expenses/{id}/fix-requests/preview",
+			"POST /corrections/undo",
+		],
+		EXPENSES,
+	),
+	...entries(
+		[
+			"POST /payments",
+			"POST /payments/preview",
+			"POST /payments/{id}/confirm",
+			"POST /payments/{id}/confirm/preview",
+			"POST /payments/undo",
+		],
+		PAYMENTS,
+	),
+	...entries(
+		[
+			"POST /budget/forgive",
+			"POST /budget/forgive/preview",
+			"POST /budget/unforgive",
+		],
+		FORGIVE,
+	),
+
+	...entries(
+		["POST /budget/undo", "POST /budget/undo/preview"],
+		"Shared: takes back a balance let go. Every other budget token is refused before a row is read",
+	),
 
 	// Admin routes.
 	...entries(

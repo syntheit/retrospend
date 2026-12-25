@@ -351,6 +351,12 @@
 			"forceRls": false,
 			"policies": []
 		},
+		"pending_file": {
+			"privileges": [],
+			"rls": true,
+			"forceRls": false,
+			"policies": []
+		},
 		"payoff_plan": {
 			"privileges": ["INSERT", "SELECT", "UPDATE"],
 			"rls": true,
@@ -385,6 +391,24 @@
 			"rls": true,
 			"forceRls": false,
 			"policies": ["protection_key_wrap_own:ALL"]
+		},
+		"protection_receipt": {
+			"privileges": ["SELECT"],
+			"rls": true,
+			"forceRls": false,
+			"policies": ["protection_receipt_own:SELECT"]
+		},
+		"protection_restore_row": {
+			"privileges": ["DELETE", "INSERT", "SELECT"],
+			"rls": true,
+			"forceRls": false,
+			"policies": ["protection_restore_row_own:ALL"]
+		},
+		"protection_shared_link": {
+			"privileges": [],
+			"rls": true,
+			"forceRls": false,
+			"policies": []
 		},
 		"push_delivery": {
 			"privileges": [],

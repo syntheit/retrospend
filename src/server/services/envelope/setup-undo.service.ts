@@ -14,13 +14,14 @@
  */
 import { createHash } from "node:crypto";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { lockRows } from "~/server/db.sql";
 import { isSerializationFailure, sqlstateOf } from "~/server/db-contention";
 import {
 	type RestoreToken,
 	readRestore,
 	signRestore,
 } from "~/server/services/entry/restore-token";
-import { Prisma } from "~prisma";
+import type { Prisma } from "~prisma";
 import { forgetMonthViews } from "./month-read";
 import { lockBook } from "./movement-state";
 
@@ -223,12 +224,12 @@ export const FOOTPRINT_TABLES: readonly string[] = FAMILY.map((f) => f.table);
  * its foreign key shares the book row). Each has UPDATE for the app role.
  */
 const EDITED_IN_PLACE = [
-	"envelope_group",
-	"envelope",
-	"income_rule",
-	"payoff_plan",
-	"budget_draft",
-	"book_period",
+	"EnvelopeGroup",
+	"Envelope",
+	"IncomeRule",
+	"PayoffPlan",
+	"BudgetDraft",
+	"BookPeriod",
 ] as const;
 
 /** What setup created, as digests: any difference later means the book was used. */
@@ -331,14 +332,10 @@ function isContention(error: unknown): boolean {
  */
 async function lockFamily(tx: Tx, bookId: string): Promise<boolean> {
 	await lockBook(tx, bookId);
-	const book = await tx.$queryRaw<
-		{ id: string }[]
-	>`SELECT "id" FROM "budget_book" WHERE "id" = ${bookId} FOR UPDATE`;
+	const book = await lockRows(tx, "BudgetBook", { by: "id", in: [bookId] });
 	if (book.length === 0) return false;
 	for (const table of EDITED_IN_PLACE)
-		await tx.$executeRaw(
-			Prisma.sql`SELECT "id" FROM ${Prisma.raw(`"${table}"`)} WHERE "bookId" = ${bookId} ORDER BY "id" FOR UPDATE`,
-		);
+		await lockRows(tx, table, { by: "bookId", in: [bookId] });
 	return true;
 }
 
@@ -348,16 +345,28 @@ async function referenceCount(
 	bookId: string,
 	expenseId: string | null,
 ): Promise<number> {
-	const [row] = await tx.$queryRaw<{ n: number }[]>`SELECT (
-		(SELECT count(*) FROM "settlement" WHERE "forgiveEnvelopeId" IN (SELECT "id" FROM "envelope" WHERE "bookId" = ${bookId})) +
-		(SELECT count(*) FROM "project_participant" WHERE "budgetEnvelopeId" IN (SELECT "id" FROM "envelope" WHERE "bookId" = ${bookId})) +
-		(SELECT count(*) FROM "expense" WHERE "budgetEnvelopeId" IN (SELECT "id" FROM "envelope" WHERE "bookId" = ${bookId})) +
-		(SELECT count(*) FROM "account_leg" WHERE "expenseId" = ${expenseId}) +
-		(SELECT count(*) FROM "expense" WHERE "parentId" = ${expenseId}) +
-		(SELECT count(*) FROM "transfer" WHERE "feeExpenseId" = ${expenseId}) +
-		(SELECT count(*) FROM "wealth_transfer" WHERE "sourceExpenseId" = ${expenseId})
-	)::int AS n`;
-	return row?.n ?? 0;
+	const envelopeIds = (
+		await tx.envelope.findMany({ where: { bookId }, select: { id: true } })
+	).map((e) => e.id);
+	const counts = [
+		await tx.settlement.count({
+			where: { forgiveEnvelopeId: { in: envelopeIds } },
+		}),
+		await tx.projectParticipant.count({
+			where: { budgetEnvelopeId: { in: envelopeIds } },
+		}),
+		await tx.expense.count({
+			where: { budgetEnvelopeId: { in: envelopeIds } },
+		}),
+	];
+	if (expenseId)
+		counts.push(
+			await tx.accountLeg.count({ where: { expenseId } }),
+			await tx.expense.count({ where: { parentId: expenseId } }),
+			await tx.transfer.count({ where: { feeExpenseId: expenseId } }),
+			await tx.wealthTransfer.count({ where: { sourceExpenseId: expenseId } }),
+		);
+	return counts.reduce((sum, n) => sum + n, 0);
 }
 
 /**

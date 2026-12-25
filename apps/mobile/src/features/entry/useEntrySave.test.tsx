@@ -1,4 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { createOutbox, type Outbox } from "@/data/outbox";
+import { createMemoryStore } from "@/data/store";
 import { act, lastToast, renderHook, world } from "../../../test/harness";
 import {
 	buildExpenseUpdate,
@@ -154,6 +156,7 @@ async function setup(
 		editing?: boolean;
 		blocked?: boolean;
 		api?: RetrospendClient;
+		replaceId?: string;
 	} = {},
 ) {
 	const { form, asForm } = stubForm(options.editing);
@@ -165,6 +168,7 @@ async function setup(
 				form: asForm,
 				write: props.write,
 				blocked: props.blocked,
+				replaceId: options.replaceId,
 				onDone,
 			}),
 		{ write, blocked: options.blocked ?? false },
@@ -364,6 +368,169 @@ describe("Add", () => {
 	});
 });
 
+describe("a save the phone could not keep", () => {
+	const write = () => WRITES["a yen expense"]?.() as PendingWrite;
+	const failing = (over: Partial<Outbox>) => {
+		world.local = {
+			...world.local,
+			outbox: { ...world.local.outbox, ...over },
+		};
+	};
+	const full = async () => {
+		throw new Error("disk is full");
+	};
+
+	it("says so and stays open with what was typed; a second try saves it once", async () => {
+		const { api, calls } = fakeApi();
+		const real = world.local;
+		failing({ enqueue: full });
+		const { add, onDone, form, result, rerender } = await setup(write(), {
+			api,
+		});
+		await add();
+		expect(lastToast().message).toBe("Couldn't save. Try again.");
+		expect(onDone).not.toHaveBeenCalled();
+		expect(form.setDrafts).not.toHaveBeenCalled();
+		expect(result.current.busy).toBe(false);
+		expect(calls).toHaveLength(0);
+
+		world.local = real;
+		await rerender({ write: write(), blocked: false });
+		await add();
+		expect(onDone).toHaveBeenCalledTimes(1);
+		expect(calls).toHaveLength(1);
+	});
+
+	it("is not what a written entry becomes when the list cannot be read after it", async () => {
+		const { api } = fakeApi({ "expenses.create": NO_ANSWER });
+		const { all } = world.local.outbox;
+		let written = false;
+		const { enqueue } = world.local.outbox;
+		failing({
+			enqueue: async (entry) => {
+				const done = await enqueue(entry);
+				written = true;
+				return done;
+			},
+			all: async () => (written ? full() : all()),
+		});
+		const { add, onDone } = await setup(write(), { api });
+		await add();
+		expect(lastToast().message).toContain("on this phone");
+		expect(onDone).toHaveBeenCalledTimes(1);
+	});
+
+	it("leaves the waiting entry it was to replace", async () => {
+		const { api } = fakeApi({ "expenses.create": NO_ANSWER });
+		await (await setup(write(), { api })).add();
+		const [before] = await world.local.outbox.all();
+		failing({ rewrite: full, replace: full });
+		const { add, onDone } = await setup(write(), { api, replaceId: ID });
+		await add();
+		expect(lastToast().message).toBe("Couldn't save. Try again.");
+		expect(onDone).not.toHaveBeenCalled();
+		expect(await world.local.outbox.all()).toEqual([before]);
+	});
+
+	it.each([
+		["the same kind keeps its id", "a yen expense", ID],
+		["another kind is a new entry", "yen income", "other-id"],
+	])(
+		"replacing a waiting entry never has two to send, nor none: %s",
+		async (_name, kind, id) => {
+			const { api } = fakeApi({
+				"expenses.create": NO_ANSWER,
+				"income.create": NO_ANSWER,
+			});
+			const store = createMemoryStore();
+			const seen: { kept: number; sendable: number }[] = [];
+			const look = async () => {
+				const keys = await store.keys("outbox:");
+				const entries = await Promise.all(
+					keys.map(async (k) => JSON.parse((await store.get(k)) ?? "{}")),
+				);
+				seen.push({
+					kept: entries.length,
+					sendable: entries.filter((e) => e.state !== "conflict").length,
+				});
+			};
+			const outbox = createOutbox(
+				{
+					...store,
+					commit: async (entries) => {
+						await store.commit(entries);
+						await look();
+					},
+				},
+				"s",
+			);
+			world.local = { ...world.local, outbox };
+			await (await setup(write(), { api })).add();
+			seen.length = 0;
+			const next = WRITES[kind]?.() as PendingWrite;
+			const body = { ...next.body, id, amount: "999" };
+			const { add } = await setup({ ...next, body } as PendingWrite, {
+				api,
+				replaceId: ID,
+			});
+			await add();
+			expect(seen).not.toEqual([]);
+			expect(seen.every((s) => s.kept === 1 && s.sendable === 1)).toBe(true);
+			const left = await outbox.all();
+			expect(left.map((e) => e.clientId)).toEqual([id]);
+			expect(left[0]?.payload).toMatchObject({ amount: "999" });
+		},
+	);
+
+	it.each(["rewrite", "replace"] as const)(
+		"is said when %s finds nothing to replace",
+		async (how) => {
+			const { api } = fakeApi({ "expenses.create": NO_ANSWER });
+			await (await setup(write(), { api })).add();
+			failing({ [how]: async () => null });
+			const next = write();
+			const id = how === "rewrite" ? ID : "other-id";
+			const { add, onDone } = await setup(
+				{ ...next, body: { ...next.body, id } } as PendingWrite,
+				{ api, replaceId: ID },
+			);
+			await add();
+			expect(lastToast().message).toBe("Couldn't save. Try again.");
+			expect(onDone).not.toHaveBeenCalled();
+		},
+	);
+
+	it("books a replacement as if the entry it replaces were not there", async () => {
+		const book = jest.fn(async (..._a: unknown[]) => null);
+		mockDeviceWrites.mockReturnValue({
+			book,
+			pullsBegun: () => 1,
+			chainOnCategory: async () => [],
+			refresh: async () => undefined,
+		});
+		const { api } = fakeApi({ "expenses.create": NO_ANSWER });
+		await world.local.outbox.enqueue({
+			clientId: ID,
+			entity: "expenses",
+			kind: "create",
+			targetId: ID,
+			baseVersion: null,
+			payload: write().body,
+		});
+		await (await setup(write(), { api, replaceId: ID })).add();
+		expect(book.mock.calls[0]?.[1]).toEqual([ID]);
+	});
+
+	it("leaves an entry that was sent meanwhile to Activity", async () => {
+		const { api, calls } = fakeApi();
+		const { add, onDone } = await setup(write(), { api, replaceId: "gone" });
+		await add();
+		expect(lastToast().message).toContain("already synced");
+		expect(onDone).toHaveBeenCalledTimes(1);
+		expect(calls).toHaveLength(0);
+	});
+});
+
 describe("Save an edit", () => {
 	const editOf = (currency: string, amountText: string): PendingWrite => {
 		const d = {
@@ -473,6 +640,19 @@ describe("Save an edit", () => {
 			"Couldn't save this change. It may be locked.",
 		);
 		expect(b.onDone).not.toHaveBeenCalled();
+
+		const slow = fakeApi({
+			"expenses.update": Object.assign(refused(503), { code: "busy" }),
+		});
+		const c = await setup(editOf("JPY", "1,500"), {
+			api: slow.api,
+			editing: true,
+		});
+		await c.add();
+		expect(lastToast().message).toBe(
+			"The server is busy. Try again in a moment.",
+		);
+		expect(c.onDone).not.toHaveBeenCalled();
 		expect(changes).not.toHaveBeenCalled();
 	});
 
@@ -531,6 +711,28 @@ describe("Save an edit", () => {
 			expect(await world.local.outbox.all()).toEqual([]);
 			expect(calls).toHaveLength(0);
 			expect(onDone).not.toHaveBeenCalled();
+		});
+
+		it("stays open and says so when the edit could not be queued", async () => {
+			mockDeviceWrites.mockReturnValue(deviceWith("v1"));
+			const { api, calls } = fakeApi();
+			world.local = {
+				...world.local,
+				outbox: {
+					...world.local.outbox,
+					enqueue: async () => {
+						throw new Error("disk is full");
+					},
+				},
+			};
+			const { add, onDone } = await setup(editOf("JPY", "1,500"), {
+				api,
+				editing: true,
+			});
+			await add();
+			expect(lastToast().message).toBe("Couldn't save. Try again.");
+			expect(onDone).not.toHaveBeenCalled();
+			expect(calls).toHaveLength(0);
 		});
 
 		it("a row left sending by a crash does not block an edit: it chains behind it", async () => {

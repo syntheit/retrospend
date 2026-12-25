@@ -9,7 +9,16 @@ import {
 	DELETED_USER_SENTINEL,
 } from "~/server/services/user-deletion.service";
 import { type DecimalInput, toFloat } from "@retrospend/domain/precise-decimal";
-import { resolveCategoryName } from "./audit-category-name";
+import {
+	HIDDEN_CATEGORY,
+	resolveCategoryName,
+} from "./audit-category-name";
+import {
+	formatAuditDate,
+	formatAuditDateTime,
+	formatRelativeTime,
+	formatSplitMode,
+} from "./audit-words";
 
 // ── Output Types ──────────────────────────────────────────────────────────────
 
@@ -56,55 +65,6 @@ export type TimelineEntry = {
 	summary: string;
 	detail: TimelineDetail | null;
 };
-
-// ── Date / Time Formatting ────────────────────────────────────────────────────
-
-export function formatAuditDate(date: Date | string): string {
-	const d = typeof date === "string" ? new Date(date) : date;
-	if (isNaN(d.getTime())) return String(date);
-	return d.toLocaleDateString("en-US", {
-		month: "short",
-		day: "numeric",
-		year: "numeric",
-	});
-}
-
-export function formatAuditDateTime(date: Date): string {
-	return date.toLocaleString("en-US", {
-		month: "short",
-		day: "numeric",
-		year: "numeric",
-		hour: "numeric",
-		minute: "2-digit",
-		hour12: true,
-	});
-}
-
-export function formatRelativeTime(date: Date): string {
-	const diffMs = Date.now() - date.getTime();
-	const diffMinutes = Math.floor(diffMs / 60_000);
-	const diffHours = Math.floor(diffMinutes / 60);
-	const diffDays = Math.floor(diffHours / 24);
-
-	if (diffDays >= 7) return formatAuditDateTime(date);
-	if (diffDays >= 2) return `${diffDays} days ago`;
-	if (diffDays === 1) return "yesterday";
-	if (diffHours >= 1)
-		return `${diffHours} hour${diffHours === 1 ? "" : "s"} ago`;
-	if (diffMinutes >= 1)
-		return `${diffMinutes} minute${diffMinutes === 1 ? "" : "s"} ago`;
-	return "just now";
-}
-
-export function formatSplitMode(mode: string): string {
-	const map: Record<string, string> = {
-		EQUAL: "Equal",
-		EXACT: "Exact",
-		PERCENTAGE: "Percentage",
-		SHARES: "Shares",
-	};
-	return map[mode.toUpperCase()] ?? mode;
-}
 
 // ── Amount Formatting ─────────────────────────────────────────────────────────
 
@@ -325,14 +285,14 @@ export async function formatFieldChanges(
 			| undefined;
 		if (catChange && typeof catChange === "object") {
 			const { old: oldId, new: newId } = catChange;
-			const oldName = oldId
-				? ((await resolveCategoryName(db, splitId, String(oldId), nameCache)) ??
-					String(oldId))
-				: "None";
-			const newName = newId
-				? ((await resolveCategoryName(db, splitId, String(newId), nameCache)) ??
-					String(newId))
-				: "None";
+			// Never the id: a category that is gone takes the hidden form too.
+			const nameOf = async (id: unknown) =>
+				id
+					? ((await resolveCategoryName(db, splitId, String(id), nameCache)) ??
+						HIDDEN_CATEGORY)
+					: "None";
+			const oldName = await nameOf(oldId);
+			const newName = await nameOf(newId);
 			result.push({
 				field: "category",
 				label: "Category",

@@ -11,7 +11,9 @@ export const LARGE_TITLE = Platform.OS === "ios";
  * the system font.
  */
 export const HEADER_TITLE_FACE = {
-	headerLargeTitleStyle: { fontFamily: fontFamilyFor(light.font.weight.semibold) },
+	headerLargeTitleStyle: {
+		fontFamily: fontFamilyFor(light.font.weight.semibold),
+	},
 	headerTitleStyle: { fontFamily: fontFamilyFor(light.font.weight.semibold) },
 } as const;
 
@@ -74,6 +76,7 @@ export const SETTINGS_SCREENS: readonly {
 	{ name: "settings/notifications", title: "root.notifications" },
 	{ name: "settings/security", title: "security.title" },
 	{ name: "settings/sessions", title: "security.sessions.title" },
+	{ name: "settings/protection", title: "security.protection" },
 	{ name: "settings/data", title: "data.title" },
 	{ name: "settings/danger", title: "root.danger" },
 	{ name: "settings/currencies" },
@@ -83,7 +86,11 @@ export const SETTINGS_SCREENS: readonly {
 	{ name: "settings/invite-codes", title: "invites.title", ns: "admin" },
 	{ name: "settings/admin-feedback", title: "feedback.title", ns: "admin" },
 	{ name: "settings/admin-settings", title: "settings.title", ns: "admin" },
-	{ name: "settings/admin-participants", title: "participants.title", ns: "admin" },
+	{
+		name: "settings/admin-participants",
+		title: "participants.title",
+		ns: "admin",
+	},
 	{ name: "settings/admin-ai-usage", title: "aiUsage.title", ns: "admin" },
 	{ name: "settings/admin-server", title: "server.title", ns: "admin" },
 	{ name: "settings/admin-audit", title: "audit.title", ns: "admin" },

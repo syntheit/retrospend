@@ -1,11 +1,6 @@
 import type { DeviceBooking, NewOutboxEntry } from "./outbox";
 import { createOutbox } from "./outbox";
-import {
-	PARKED_CATEGORY,
-	PARKED_CHAIN_LOST,
-	PARKED_DISCARDING,
-	parkedReplacedBy,
-} from "./outbox-chain";
+import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "./outbox-chain";
 import { createMemoryStore } from "./store";
 import { flushOutbox, type Sender, type SendResult } from "./sync";
 
@@ -386,7 +381,7 @@ describe("an entry parked for its category is never stranded", () => {
 	});
 });
 
-describe("a restart that cut a re-base or a discard short, with an entry waiting for the category", () => {
+describe("a re-base or a discard that an older build was stopped in, with an entry waiting for the category", () => {
 	const NEXT = "33333333-3333-4333-8333-333333333333";
 
 	/** The state a crash leaves in `replace`: the old entry parked as replaced, the new one written in its slot, the waiter not yet moved. */
@@ -403,7 +398,7 @@ describe("a restart that cut a re-base or a discard short, with an entry waiting
 			JSON.stringify({
 				...raw,
 				state: "conflict",
-				lastError: parkedReplacedBy(NEXT),
+				lastError: `replaced:${NEXT}`,
 			}),
 		);
 		await store.set(
@@ -450,7 +445,7 @@ describe("a restart that cut a re-base or a discard short, with an entry waiting
 			JSON.stringify({
 				...raw,
 				state: "conflict",
-				lastError: PARKED_DISCARDING,
+				lastError: "discarding",
 			}),
 		);
 		const restarted = createOutbox(store, "a");

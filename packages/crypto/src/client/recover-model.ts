@@ -179,7 +179,7 @@ export type RecoverView = {
 
 /**
  * `rulesMet` says whether the typed new password meets the password rules
- * (`passwordMeetsRules` from api-contract), which the core does not import.
+ * (`protectedPasswordMeetsRules` from api-contract), which the core does not import.
  */
 export function recoverView(
 	state: RecoverState,

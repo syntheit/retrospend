@@ -19,7 +19,16 @@
 		"./keys": "./src/keys/index.ts",
 		"./openapi": "./src/openapi.ts",
 		"./protection-allowed": "./src/protection/v1-allowed.ts",
+		"./protection-outgoing": "./src/protection/outgoing.ts",
+		"./protection-places": "./src/protection/v1-places.ts",
+		"./protection-inventory": "./src/protection/inventory.ts",
+		"./protection-server-fields": "./src/protection/server-fields.ts",
+		"./protection-inventory-plain": "./src/protection/inventory-plain.ts",
+		"./protection-rows": "./src/protection/row-wire.ts",
+		"./protection-shared-links": "./src/protection/shared-links.ts",
+		"./protection-shared-rows": "./src/protection/shared-rows.ts",
 		"./protection-state": "./src/protection/state.ts",
+		"./vault": "./src/vault/index.ts",
 		"./openapi.json": "./openapi.json"
 	},
 	"scripts": {

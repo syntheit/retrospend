@@ -54,6 +54,9 @@
 							"protected_password",
 							"session_not_fresh",
 							"wrong_password",
+							"typed_password_refused",
+							"credential_mismatch",
+							"account_not_moved",
 							"two_factor_required",
 							"wrong_two_factor_code",
 							"invalid_token",
@@ -68,9 +71,11 @@
 							"account_changed",
 							"category_changed",
 							"protection_keys_missing",
+							"protection_rows_changed",
 							"payload_too_large",
 							"idempotency_in_progress",
 							"idempotency_replay_unavailable",
+							"idempotency_key_unknown",
 							"idempotency_key_reused",
 							"missing_rate",
 							"overpay",
@@ -87,6 +92,7 @@
 							"encrypted_text_unavailable",
 							"key_rotated",
 							"preview_busy",
+							"busy",
 							"email_not_configured",
 							"email_auth_failed",
 							"email_unreachable",
@@ -105,7 +111,7 @@
 						"items": {
 							"type": "string"
 						},
-						"maxItems": 500,
+						"maxItems": 10000,
 						"type": "array"
 					},
 					"detail": {
@@ -134,7 +140,7 @@
 						"type": "string"
 					},
 					"reason": {
-						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status.",
+						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch or receipts_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
 						"enum": [
 							"budget_no_book",
 							"budget_book_exists",
@@ -148,7 +154,15 @@
 							"budget_book_in_use",
 							"budget_undo_stale",
 							"budget_envelope_changed",
-							"budget_undo_newer_first"
+							"budget_undo_newer_first",
+							"recovery_missing",
+							"shared_budget",
+							"wrong_state",
+							"stale",
+							"nothing_staged",
+							"rows_invalid",
+							"receipt_mismatch",
+							"receipts_full"
 						],
 						"type": "string"
 					},
@@ -159,6 +173,28 @@
 						"maximum": 9007199254740991,
 						"minimum": -9007199254740991,
 						"type": "integer"
+					},
+					"rows": {
+						"description": "On `reason` rows_invalid, when they are known: your own rows that name a row which is another person's, or which you did not send, 20 at most. File them again, or leave them out, and retry.",
+						"items": {
+							"properties": {
+								"id": {
+									"description": "The row's primary key; the parts of a key of two columns are separated by a space.",
+									"type": "string"
+								},
+								"table": {
+									"description": "The table, as the protection inventory names it.",
+									"type": "string"
+								}
+							},
+							"required": [
+								"table",
+								"id"
+							],
+							"type": "object"
+						},
+						"maxItems": 20,
+						"type": "array"
 					},
 					"status": {
 						"maximum": 9007199254740991,
@@ -200,9 +236,9 @@
 		}
 	},
 	"info": {
-		"description": "The public Retrospend API. Errors are RFC 9457 problem+json with a stable `code`. Every write needs an `Idempotency-Key`.\n\nAccounts with Advanced protection.\n\nAn account with Advanced protection on can call only the operations marked `x-protected-account: { allowed: true }`. Every other operation answers 403 with the code `protected_account`. A public operation is allowed.\n\nFor an account with Advanced protection on, GET /events returns only the event types that carry no personal ids or amounts, plus the bare copies of other people's shared writes. For every account, `vault.changed` events reach only callers that hold the `vault` scope.\n\nSealed records move through GET /vault/changes and POST /vault/writes. The server stores them and cannot open them.\n\nAn account with protection keys changes its password with POST /me/protection/password/begin and POST /me/protection/password. POST /me/password answers 403 `protected_password` for it. A change that needs a recent sign-in answers 403 `session_not_fresh`.\n\nPOST /auth/prelogin tells a client whether to derive the sign-in secret from the password before it signs in.\n\nA person who forgot the password of an account with protection keys sets a new one with the recovery key, from the link in the reset email: POST /auth/recovery/check, POST /auth/recovery/begin and POST /auth/recovery. They are public, take the token from the link, and ignore any session sent with them. An unusable link is 404 `invalid_token`, a wrong recovery key 400 `wrong_recovery_key`, and keys made before the recovery proof existed 409 `recovery_unavailable`. A successful recovery signs out every session and deletes the account's API keys.\n\nA phone has no link to open. POST /auth/password-reset mails an 8-character code (the same answer for every address), and POST /auth/password-reset/code swaps it for a recovery token that the three recovery routes accept in place of a link's token. The token opens recovery with the recovery key only, never the plain password reset. A code gets 5 tries an hour per account, and the sixth is 429.\n\nAn account with protection keys makes a new recovery key with POST /me/protection/recovery-key, which needs the current sign-in secret and replaces the recovery wrap and proof together; the old recovery key stops working when it commits.",
+		"description": "The public Retrospend API. Errors are RFC 9457 problem+json with a stable `code`. Every write needs an `Idempotency-Key`; with `Idempotency-Replay-Only: true` beside it nothing runs, and the answer says what became of the write that had that key.\n\nAccounts with Advanced protection.\n\nAn account with Advanced protection on can call only the operations marked `x-protected-account: { allowed: true }`. Every other operation answers 403 with the code `protected_account`. A public operation is allowed.\n\nFor an account with Advanced protection on, GET /events returns only the event types that carry no personal ids or amounts, plus the bare copies of other people's shared writes. For every account, `vault.changed` events reach only callers that hold the `vault` scope.\n\nSealed records move through GET /vault/changes and POST /vault/writes. The server stores them and cannot open them.\n\nAn account with protection keys changes its password with POST /me/protection/password/begin and POST /me/protection/password. POST /me/password answers 403 `protected_password` for it. A change that needs a recent sign-in answers 403 `session_not_fresh`.\n\nTurning protection on: read every row with GET /me/protection/rows, seal and upload them, then POST /me/protection/on with the vault's head and a digest of the rows. Turning it off: send the opened rows with POST /me/protection/off/rows, then POST /me/protection/off. Both commits happen whole or not at all; 409 `protection_rows_changed` means something moved since you looked.\n\nPOST /auth/prelogin tells a client whether to derive the sign-in secret from the password before it signs in.\n\nA person who forgot the password of an account with protection keys sets a new one with the recovery key, from the link in the reset email: POST /auth/recovery/check, POST /auth/recovery/begin and POST /auth/recovery. They are public, take the token from the link, and ignore any session sent with them. An unusable link is 404 `invalid_token`, a wrong recovery key 400 `wrong_recovery_key`, and keys made before the recovery proof existed 409 `recovery_unavailable`. A successful recovery signs out every session and deletes the account's API keys.\n\nA phone has no link to open. POST /auth/password-reset mails an 8-character code (the same answer for every address), and POST /auth/password-reset/code swaps it for a recovery token that the three recovery routes accept in place of a link's token. The token opens recovery with the recovery key only, never the plain password reset. A code gets 5 tries an hour per account, and the sixth is 429.\n\nAn account with protection keys makes a new recovery key with POST /me/protection/recovery-key, which needs the current sign-in secret and replaces the recovery wrap and proof together; the old recovery key stops working when it commits.",
 		"title": "Retrospend API",
-		"version": "1.21.0"
+		"version": "1.22.0"
 	},
 	"openapi": "3.1.1",
 	"paths": {
@@ -14829,7 +14865,7 @@
 		},
 		"/auth/prelogin": {
 			"post": {
-				"description": "Public, and answered the same way with or without credentials. Call it before signing in. It reveals that an address has Advanced protection keys; it does not say whether an address has an account. Writes nothing, so it needs no Idempotency-Key.",
+				"description": "Public, and answered the same way with or without credentials. Call it before signing in. It does not say whether an address has Advanced protection keys. An address with no account looks like one that has moved; old says that an account exists and has not moved. Writes nothing, so it needs no Idempotency-Key.",
 				"operationId": "prelogin",
 				"requestBody": {
 					"content": {
@@ -14888,10 +14924,19 @@
 													"type": "null"
 												}
 											],
-											"description": "Null for an account without Advanced protection keys and for an address with no account: the typed password is the sign-in secret. Otherwise the client derives the sign-in secret with Argon2id from the password and these values."
+											"description": "The Argon2id salt and strength to derive the sign-in secret with. Null exactly when signIn is old."
+										},
+										"signIn": {
+											"description": "argon2id: derive the sign-in secret from the password with kdf and send that. old: the account still signs in with the typed password, until its next sign-in on the web. An address with no account answers argon2id with made-up values, never old.",
+											"enum": [
+												"argon2id",
+												"old"
+											],
+											"type": "string"
 										}
 									},
 									"required": [
+										"signIn",
 										"kdf"
 									],
 									"type": "object"
@@ -32361,7 +32406,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -32407,7 +32452,7 @@
 				],
 				"x-event-type": "budget_owed.forgiven",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -32877,7 +32922,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -32922,7 +32967,7 @@
 					"Budget"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -56264,7 +56309,7 @@
 		},
 		"/budget/undo": {
 			"post": {
-				"description": "Each token works once, for 24 hours. A token whose row changed since the write answers 409. The token of a first set-up answers 409 once the budget holds anything beyond what the set-up made.",
+				"description": "Each token works once, for 24 hours. A token whose row changed since the write answers 409. The token of a first set-up answers 409 once the budget holds anything beyond what the set-up made. With Advanced protection on, only the token of a forgive is accepted; any other answers 403 protected_account.",
 				"operationId": "undoBudgetWrite",
 				"parameters": [
 					{
@@ -58264,7 +58309,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -58310,7 +58355,7 @@
 				],
 				"x-event-type": "budget.undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -58730,7 +58775,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -58775,7 +58820,7 @@
 					"Budget"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -58886,7 +58931,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -58932,7 +58977,7 @@
 				],
 				"x-event-type": "budget_owed.unforgiven",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -66204,7 +66249,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -66250,7 +66295,7 @@
 				],
 				"x-event-type": "correction.undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -67608,7 +67653,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -67654,7 +67699,7 @@
 				],
 				"x-event-type": "default_rate_type.set",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -68111,7 +68156,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -68157,7 +68202,7 @@
 				],
 				"x-event-type": "feedback.error_reports_sent",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -75463,7 +75508,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -75509,7 +75554,7 @@
 				],
 				"x-event-type": "feedback.submitted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -75621,7 +75666,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -75667,7 +75712,7 @@
 				],
 				"x-event-type": "feedback.screenshot_attached",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -86240,7 +86285,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86285,7 +86330,7 @@
 					"Invite codes"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -86449,7 +86494,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86495,7 +86540,7 @@
 				],
 				"x-event-type": "invite_code.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -86571,7 +86616,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -86617,7 +86662,7 @@
 				],
 				"x-event-type": "invite_code.deleted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -87228,7 +87273,7 @@
 							"schema": {
 								"properties": {
 									"password": {
-										"description": "Your account password. An account without one (social sign-in only) cannot be deleted here.",
+										"description": "What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 										"maxLength": 255,
 										"minLength": 1,
 										"type": "string"
@@ -87357,15 +87402,15 @@
 							"schema": {
 								"properties": {
 									"currentPassword": {
+										"description": "What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 										"maxLength": 255,
 										"minLength": 1,
 										"type": "string"
 									},
 									"newPassword": {
-										"description": "8 or more characters with a lowercase and an uppercase letter and a number.",
+										"description": "The new sign-in secret and how it was derived: rsc1:argon2id:<memoryKiB>:<passes>:<salt>:<secret>, with a fresh 16-byte salt and the 32-byte auth key as base64url. Only 65536 KiB with 3 passes is accepted. A typed password is 400 typed_password_refused.",
 										"maxLength": 255,
-										"minLength": 8,
-										"pattern": "(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)",
+										"minLength": 1,
 										"type": "string"
 									}
 								},
@@ -87474,9 +87519,157 @@
 				"x-required-scope": "account:security"
 			}
 		},
+		"/me/protection": {
+			"get": {
+				"description": "The state and every receipt a device left when it turned protection off, newest first, in either state. A device that saw the account protected checks the receipt of that period before it believes OFF: a restored backup or a dishonest server has none. Works when the server does not offer Advanced protection.",
+				"operationId": "getProtectionState",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"receipts": {
+											"description": "One for each time protection was turned off, newest first, all of them, also while it is on.",
+											"items": {
+												"properties": {
+													"createdAt": {
+														"format": "date-time",
+														"type": "string"
+													},
+													"head": {
+														"description": "The version of the vault's head record the rows came from. The same as `head.version` of the commit.",
+														"maximum": 9007199254740991,
+														"minimum": 1,
+														"type": "integer"
+													},
+													"knows": {
+														"description": "1,064 bytes your device sealed for your other devices, base64url without padding, exactly 1,419 characters. The server stores them, returns them unchanged and cannot read them.",
+														"pattern": "^[A-Za-z0-9_-]{1418}[AEIMQUYcgkosw048]$",
+														"type": "string"
+													},
+													"tag": {
+														"description": "32 bytes your device made with the secret of the protection period that ends, base64url, 43 characters. The server stores them and cannot check them.",
+														"pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+														"type": "string"
+													}
+												},
+												"required": [
+													"head",
+													"tag",
+													"knows",
+													"createdAt"
+												],
+												"type": "object"
+											},
+											"maxItems": 50,
+											"type": "array"
+										},
+										"state": {
+											"description": "What the server says. A device that saw this account protected believes OFF only with a receipt whose tag it can check for the period it knows.",
+											"enum": [
+												"ON",
+												"OFF"
+											],
+											"type": "string"
+										}
+									},
+									"required": [
+										"state",
+										"receipts"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"410": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "The cursor is no longer valid; drop these rows and pull again from the start"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Whether protection is on, and the receipts of every turn-off",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			}
+		},
 		"/me/protection/enable": {
 			"post": {
-				"description": "Needs a session made in the last 10 minutes (403 session_not_fresh), the current password (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 501 when the server does not offer Advanced protection.",
+				"description": "Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
 				"operationId": "enableAdvancedProtection",
 				"parameters": [
 					{
@@ -87500,7 +87693,7 @@
 										"type": "string"
 									},
 									"currentPassword": {
-										"description": "The password you sign in with now, typed. Counted as a try, like a password change.",
+										"description": "What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 										"maxLength": 255,
 										"minLength": 1,
 										"type": "string"
@@ -88044,6 +88237,628 @@
 				"x-required-scope": "account:security"
 			}
 		},
+		"/me/protection/off": {
+			"post": {
+				"description": "Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, stores your account pictures again (re-encoded, under new paths), links your shared costs to your categories and envelopes again (where they were linked when protection turned on, or where you could file them today, and they still exist), deletes the vault's records, stores the receipt for your other devices, signs out every other session and turns protection off. Your keys and sign-in stay as they are. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows, or another person's row inside a JSON column (`rows` says which of yours, 20 at most), or cannot be stored as sent, or when only the settings row was sent back while the vault holds records and `nothingToRestore` is not set, or when the receipt names another head, 409 conflict when protection is off already (`reason` wrong_state) or was turned off 50 times (`reason` receipts_full): nothing changed in any of them. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
+				"operationId": "turnProtectionOff",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "Idempotency-Key",
+						"required": true,
+						"schema": {
+							"maxLength": 255,
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"authKey": {
+										"description": "The sign-in secret you derived from your current password, base64url, 43 characters. Counted as a try, like a password change, and given back when it is right.",
+										"pattern": "^[A-Za-z0-9_-]{43}$",
+										"type": "string"
+									},
+									"digest": {
+										"description": "The digest over every row you uploaded, computed as for turning on.",
+										"pattern": "^[A-Za-z0-9_-]{43}$",
+										"type": "string"
+									},
+									"head": {
+										"description": "The vault's head record and the version you last pulled.",
+										"properties": {
+											"id": {
+												"pattern": "^[A-Za-z0-9_-]{1,64}$",
+												"type": "string"
+											},
+											"version": {
+												"maximum": 9007199254740991,
+												"minimum": 1,
+												"type": "integer"
+											}
+										},
+										"required": [
+											"id",
+											"version"
+										],
+										"type": "object"
+									},
+									"nothingToRestore": {
+										"const": true,
+										"description": "Send true when the account really has no rows but its settings row. Without it, a vault that holds records is not deleted for a phone that sent nothing back."
+									},
+									"receipt": {
+										"description": "The proof for your other devices, stored with the change of state and returned by GET /me/protection as long as the account exists. `head` must equal `head.version` above (400, `reason` receipt_mismatch).",
+										"properties": {
+											"head": {
+												"description": "The version of the vault's head record the rows came from. The same as `head.version` of the commit.",
+												"maximum": 9007199254740991,
+												"minimum": 1,
+												"type": "integer"
+											},
+											"knows": {
+												"description": "1,064 bytes your device sealed for your other devices, base64url without padding, exactly 1,419 characters. The server stores them, returns them unchanged and cannot read them.",
+												"pattern": "^[A-Za-z0-9_-]{1418}[AEIMQUYcgkosw048]$",
+												"type": "string"
+											},
+											"tag": {
+												"description": "32 bytes your device made with the secret of the protection period that ends, base64url, 43 characters. The server stores them and cannot check them.",
+												"pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+												"type": "string"
+											}
+										},
+										"required": [
+											"head",
+											"tag",
+											"knows"
+										],
+										"type": "object"
+									}
+								},
+								"required": [
+									"authKey",
+									"head",
+									"digest",
+									"receipt"
+								],
+								"type": "object"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"signedOut": {
+											"description": "How many other sessions the change signed out.",
+											"maximum": 9007199254740991,
+											"minimum": 0,
+											"type": "integer"
+										},
+										"state": {
+											"const": "OFF"
+										}
+									},
+									"required": [
+										"state",
+										"signedOut"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Turn Advanced protection off",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-event-type": "user.protection_off",
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			}
+		},
+		"/me/protection/off/rows": {
+			"delete": {
+				"description": "Removes every row you sent back. Protection stays on and the vault is untouched. 501 when the server does not offer Advanced protection.",
+				"operationId": "dropStagedProtectionRows",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "Idempotency-Key",
+						"required": true,
+						"schema": {
+							"maxLength": 255,
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"removed": {
+											"maximum": 9007199254740991,
+											"minimum": 0,
+											"type": "integer"
+										}
+									},
+									"required": [
+										"removed"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Stop turning protection off",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-event-type": "user.protection_rows_dropped",
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			},
+			"post": {
+				"description": "1 to 500 opened rows, in the form GET /me/protection/rows gave them, pictures included, each of at most 5 MB. An account row that names a picture's path is refused. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory, 409 conflict when protection is off, 501 when the server does not offer Advanced protection.",
+				"operationId": "stageProtectionRows",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "Idempotency-Key",
+						"required": true,
+						"schema": {
+							"maxLength": 255,
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"rows": {
+										"items": {
+											"properties": {
+												"row": {
+													"additionalProperties": {},
+													"description": "Every column of the row: decimals and big integers as text, times as ISO instants in UTC.",
+													"propertyNames": {
+														"type": "string"
+													},
+													"type": "object"
+												},
+												"table": {
+													"description": "The name of the table, as the protection inventory has it.",
+													"maxLength": 64,
+													"minLength": 1,
+													"type": "string"
+												}
+											},
+											"required": [
+												"table",
+												"row"
+											],
+											"type": "object"
+										},
+										"maxItems": 500,
+										"minItems": 1,
+										"type": "array"
+									}
+								},
+								"required": [
+									"rows"
+								],
+								"type": "object"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"expiresAt": {
+											"description": "When the rows of this upload are removed.",
+											"format": "date-time",
+											"type": "string"
+										},
+										"staged": {
+											"description": "How many rows wait for the commit now, over all uploads.",
+											"maximum": 9007199254740991,
+											"minimum": 0,
+											"type": "integer"
+										}
+									},
+									"required": [
+										"staged",
+										"expiresAt"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Send back rows before turning protection off",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-event-type": "user.protection_rows_staged",
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			}
+		},
+		"/me/protection/on": {
+			"post": {
+				"description": "Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs, and every expense in a project even when nobody else is in it, stay readable by the server, without your own categories and envelopes. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already (`reason` wrong_state) or you are in a budget with someone else (`reason` shared_budget) or protection was turned off 50 times already (`reason` receipts_full), 400 (`reason` rows_invalid) when a row of yours names another person's row, so it could not come back later: `rows` says which, 20 at most. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
+				"operationId": "turnProtectionOn",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "Idempotency-Key",
+						"required": true,
+						"schema": {
+							"maxLength": 255,
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"properties": {
+									"authKey": {
+										"description": "The sign-in secret you derived from your current password, base64url, 43 characters. Counted as a try, like a password change, and given back when it is right.",
+										"pattern": "^[A-Za-z0-9_-]{43}$",
+										"type": "string"
+									},
+									"digest": {
+										"description": "The digest over every row you sealed, 43 characters of base64url: BLAKE2b-256 over the sorted prints of the rows.",
+										"pattern": "^[A-Za-z0-9_-]{43}$",
+										"type": "string"
+									},
+									"head": {
+										"description": "The vault's head record and the version you last wrote.",
+										"properties": {
+											"id": {
+												"pattern": "^[A-Za-z0-9_-]{1,64}$",
+												"type": "string"
+											},
+											"version": {
+												"maximum": 9007199254740991,
+												"minimum": 1,
+												"type": "integer"
+											}
+										},
+										"required": [
+											"id",
+											"version"
+										],
+										"type": "object"
+									}
+								},
+								"required": [
+									"authKey",
+									"head",
+									"digest"
+								],
+								"type": "object"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"signedOut": {
+											"description": "How many other sessions the change signed out.",
+											"maximum": 9007199254740991,
+											"minimum": 0,
+											"type": "integer"
+										},
+										"state": {
+											"const": "ON"
+										}
+									},
+									"required": [
+										"state",
+										"signedOut"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Turn Advanced protection on",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-event-type": "user.protection_on",
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "vault"
+			}
+		},
 		"/me/protection/password": {
 			"post": {
 				"description": "Step two: the device derived a new sign-in secret and rewrapped the account key under the new password. Counts a try like step one. Replaces the stored sign-in secret and the password wrap together, signs out every other session, removes pending password reset links and emails you. 409 when the keys changed since step one: start again from step one. 501 when the server does not offer Advanced protection.",
@@ -88524,6 +89339,172 @@
 					"allowed": true
 				},
 				"x-required-scope": "account:security"
+			}
+		},
+		"/me/protection/rows": {
+			"get": {
+				"description": "Your own rows of every table the protection inventory seals, whole, your own links from shared costs to your categories and envelopes, and the bytes of the pictures you uploaded for your accounts (`AccountPicture`). The server deletes those files when protection turns on, so seal them like any row: the digest covers them. An account with a picture has no path in its row. Page until `nextCursor` is null. A row written while you page may be missing; turning on compares a digest and refuses. Answers protected_account once protection is on, and 501 when the server does not offer Advanced protection.",
+				"operationId": "exportProtectionRows",
+				"parameters": [
+					{
+						"allowEmptyValue": true,
+						"allowReserved": true,
+						"in": "query",
+						"name": "cursor",
+						"schema": {
+							"description": "The cursor of the last page. Omit it for the first page.",
+							"maxLength": 1024,
+							"minLength": 1,
+							"type": "string"
+						}
+					},
+					{
+						"allowEmptyValue": true,
+						"allowReserved": true,
+						"in": "query",
+						"name": "limit",
+						"schema": {
+							"default": 500,
+							"maximum": 1000,
+							"minimum": 1,
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"nextCursor": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"rows": {
+											"items": {
+												"properties": {
+													"row": {
+														"additionalProperties": {},
+														"description": "Every column of the row: decimals and big integers as text, times as ISO instants in UTC.",
+														"propertyNames": {
+															"type": "string"
+														},
+														"type": "object"
+													},
+													"table": {
+														"description": "The name of the table, as the protection inventory has it.",
+														"maxLength": 64,
+														"minLength": 1,
+														"type": "string"
+													}
+												},
+												"required": [
+													"table",
+													"row"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										}
+									},
+									"required": [
+										"rows",
+										"nextCursor"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+					},
+					"410": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "The cursor is no longer valid; drop these rows and pull again from the start"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"vault"
+						]
+					},
+					{
+						"cookieAuth": [
+							"vault"
+						]
+					}
+				],
+				"summary": "Every row that turning protection on would seal",
+				"tags": [
+					"Advanced protection"
+				],
+				"x-protected-account": {
+					"allowed": false
+				},
+				"x-required-scope": "vault"
 			}
 		},
 		"/me/sessions": {
@@ -89669,7 +90650,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -89714,7 +90695,7 @@
 					"Notifications"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -90132,7 +91113,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90178,7 +91159,7 @@
 				],
 				"x-event-type": "notification.all_marked_read",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -90235,7 +91216,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90280,7 +91261,7 @@
 					"Notifications"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -90356,7 +91337,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90402,7 +91383,7 @@
 				],
 				"x-event-type": "notification.marked_read",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -90550,7 +91531,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90595,7 +91576,7 @@
 					"Payment methods"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -90865,7 +91846,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -90911,7 +91892,7 @@
 				],
 				"x-event-type": "payment_methods.replaced",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -91387,7 +92368,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -91433,7 +92414,7 @@
 				],
 				"x-event-type": "payment.recorded",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -92054,7 +93035,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -92099,7 +93080,7 @@
 					"Payments"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -92871,7 +93852,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -92917,7 +93898,7 @@
 				],
 				"x-event-type": "payment.undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -93824,7 +94805,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -93870,7 +94851,7 @@
 				],
 				"x-event-type": "payment.confirmed",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -94334,7 +95315,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -94379,7 +95360,7 @@
 					"Payments"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -96095,7 +97076,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -96140,7 +97121,7 @@
 					"People"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -96265,7 +97246,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -96311,7 +97292,7 @@
 				],
 				"x-event-type": "person.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -97549,7 +98530,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -97594,7 +98575,7 @@
 					"People"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -97881,7 +98862,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -97926,7 +98907,7 @@
 					"People"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -98241,7 +99222,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -98286,7 +99267,7 @@
 					"Payment methods"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -98376,7 +99357,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -98422,7 +99403,7 @@
 				],
 				"x-event-type": "person.reminded",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -98723,7 +99704,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -98768,7 +99749,7 @@
 					"People"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -99141,6 +100122,7 @@
 							"schema": {
 								"properties": {
 									"currentPassword": {
+										"description": "What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 										"maxLength": 255,
 										"minLength": 1,
 										"type": "string"
@@ -100437,7 +101419,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -100482,7 +101464,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -100758,7 +101740,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -100804,7 +101786,7 @@
 				],
 				"x-event-type": "project.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -100898,7 +101880,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -100944,7 +101926,7 @@
 				],
 				"x-event-type": "project.member_joined",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -101313,7 +102295,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -101359,7 +102341,7 @@
 				],
 				"x-event-type": "project.deleted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			},
@@ -102036,7 +103018,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -102081,7 +103063,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -102399,7 +103381,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -102445,7 +103427,7 @@
 				],
 				"x-event-type": "project.updated",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -104701,7 +105683,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -104746,7 +105728,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			},
@@ -104910,7 +105892,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -104956,7 +105938,7 @@
 				],
 				"x-event-type": "project.magic_link_created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -105113,7 +106095,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105159,7 +106141,7 @@
 				],
 				"x-event-type": "project.magic_link_reset",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -105245,7 +106227,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105291,7 +106273,7 @@
 				],
 				"x-event-type": "project.magic_link_revoked",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -105445,7 +106427,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105490,7 +106472,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
@@ -105670,7 +106652,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105716,7 +106698,7 @@
 				],
 				"x-event-type": "project.member_added",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -105816,7 +106798,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -105862,7 +106844,7 @@
 				],
 				"x-event-type": "project.member_removed",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -106051,7 +107033,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -106097,7 +107079,7 @@
 				],
 				"x-event-type": "project.member_dates_set",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -106568,7 +107550,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -106613,7 +107595,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -107399,7 +108381,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -107444,7 +108426,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -108550,7 +109532,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -108596,7 +109578,7 @@
 				],
 				"x-event-type": "project.settled_all",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -108729,7 +109711,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -108774,7 +109756,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -109232,7 +110214,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -109277,7 +110259,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -109389,7 +110371,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -109435,7 +110417,7 @@
 				],
 				"x-event-type": "project.settle_all_undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:money"
 			}
@@ -110255,7 +111237,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -110300,7 +111282,7 @@
 					"Projects"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			}
@@ -120580,7 +121562,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -120626,7 +121608,7 @@
 				],
 				"x-event-type": "settings.updated",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:settings"
 			}
@@ -122607,7 +123589,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -122653,7 +123635,7 @@
 				],
 				"x-event-type": "shared_expense.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -123709,7 +124691,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -123754,7 +124736,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -124014,7 +124996,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -124060,7 +125042,7 @@
 				],
 				"x-event-type": "shared_expense.undone",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -124642,7 +125624,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -124688,7 +125670,7 @@
 				],
 				"x-event-type": "shared_expense.deleted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			},
@@ -125030,7 +126012,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -125075,12 +126057,12 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "read"
 			},
 			"put": {
-				"description": "Every field is sent, except `splitWith`, which can be left out to keep the people and split a new amount the saved way. The people on it verify again. Refused for a split that payments locked, and for anyone the project does not let edit it. The preview's detail is `{ kind: \"sharedExpense.update\", shares }`: each person on it before or after, with `before` and `after` as Money (null when they are not on that side) and `you` for the caller.",
+				"description": "Every field is sent, except `splitWith`, which can be left out to keep the people and split a new amount the saved way. The people on it verify again. Refused for a split that payments locked, and for anyone the project does not let edit it. The preview's detail is `{ kind: \"sharedExpense.update\", shares, updatedAt }`: when the expense was last changed before this edit, and each person on it before or after, with `before` and `after` as Money (null when they are not on that side) and `you` for the caller.",
 				"operationId": "updateSharedExpense",
 				"parameters": [
 					{
@@ -125322,7 +126304,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -125368,7 +126350,7 @@
 				],
 				"x-event-type": "shared_expense.updated",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -125498,7 +126480,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -125544,7 +126526,7 @@
 				],
 				"x-event-type": "shared_expense.accepted",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -125956,7 +126938,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -126001,7 +126983,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -127362,7 +128344,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -127407,7 +128389,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -127878,7 +128860,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -127924,7 +128906,7 @@
 				],
 				"x-event-type": "fix_request.created",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -128358,7 +129340,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -128403,7 +129385,7 @@
 					"Corrections"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -129214,7 +130196,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -129259,7 +130241,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -129406,7 +130388,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -129452,7 +130434,7 @@
 				],
 				"x-event-type": "shared_expense.rejected",
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -129881,7 +130863,7 @@
 								}
 							}
 						},
-						"description": "Missing scope, the API is turned off, or the account has Advanced protection on (protected_account)"
+						"description": "Missing scope, or the API is turned off"
 					},
 					"429": {
 						"content": {
@@ -129926,7 +130908,7 @@
 					"Shared expenses"
 				],
 				"x-protected-account": {
-					"allowed": false
+					"allowed": true
 				},
 				"x-required-scope": "write:expenses"
 			}
@@ -136082,6 +137064,135 @@
 				"x-required-scope": "sync"
 			}
 		},
+		"/sync/shared-rows": {
+			"get": {
+				"description": "Every shared expense the caller paid, added or has a share of, with its shares; their payments; the projects they made or are in, with members and billing periods; correction requests; the people those rows name; and the caller's own settings. A phone with Advanced protection on computes owed, its own shares and its budget from them. Contact details, guest links and every link to a category or an envelope are null, the caller's own included. Send the `ETag` of the last answer as `If-None-Match` to get 304 when nothing changed. A snapshot, not a delta: the whole table as of one read, with no cursor and no tombstones, so it never answers 410. Pull it again to replace the last copy. Needs the `sync` session scope: the web app's own cookie session and a session signed in by a client that identifies as the mobile app have it, an API key, personal token or device session never does. It reaches only the caller's own data.",
+				"operationId": "syncSharedRows",
+				"responses": {
+					"200": {
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"rows": {
+											"items": {
+												"properties": {
+													"row": {
+														"additionalProperties": {},
+														"description": "The row's columns: decimals as text, times as ISO instants in UTC. A column you may not see is null or left out.",
+														"propertyNames": {
+															"type": "string"
+														},
+														"type": "object"
+													},
+													"table": {
+														"enum": [
+															"User",
+															"ShadowProfile",
+															"GuestSession",
+															"Project",
+															"ProjectParticipant",
+															"BillingPeriod",
+															"SharedTransaction",
+															"SplitParticipant",
+															"Payment",
+															"Settlement",
+															"FixRequest"
+														],
+														"type": "string"
+													}
+												},
+												"required": [
+													"table",
+													"row"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										}
+									},
+									"required": [
+										"rows"
+									],
+									"type": "object"
+								}
+							}
+						},
+						"description": "OK"
+					},
+					"400": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Bad request or validation failed"
+					},
+					"401": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "No valid credentials"
+					},
+					"403": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Missing scope, or the API is turned off"
+					},
+					"429": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Rate limited; see Retry-After"
+					},
+					"500": {
+						"content": {
+							"application/problem+json": {
+								"schema": {
+									"$ref": "#/components/schemas/Problem"
+								}
+							}
+						},
+						"description": "Server error"
+					}
+				},
+				"security": [
+					{
+						"bearerAuth": [
+							"sync"
+						]
+					},
+					{
+						"cookieAuth": [
+							"sync"
+						]
+					}
+				],
+				"summary": "The shared rows the caller's figures read, whole",
+				"tags": [
+					"Sync"
+				],
+				"x-protected-account": {
+					"allowed": true
+				},
+				"x-required-scope": "sync"
+			}
+		},
 		"/sync/shares": {
 			"get": {
 				"description": "Every participation of the caller in a shared expense, whatever its status and project (a rejected share and one in a hidden project are rows too; the device applies the spending rules), plus Owed to you and You owe from the same read. The owed totals are priced at the rates of the moment of the read. With `budget=1` the response also carries a `budget` field: the server's answer for the splits of the caller's personal budget and the values it froze for the caller's own expenses, from the same database snapshot, so a device can read the budget figures as the server does. Asking for it makes the server read the budget the way a page would first, which freezes the values a first read keeps. The field is null without a budget the device can read, and `{ unavailable: true }` when it could not be made; the shares and owed totals are returned either way. A snapshot, not a delta: the whole table as of one read, with no cursor and no tombstones, so it never answers 410. Pull it again to replace the last copy. Needs the `sync` session scope: the web app's own cookie session and a session signed in by a client that identifies as the mobile app have it, an API key, personal token or device session never does. It reaches only the caller's own data.",
@@ -141213,7 +142324,7 @@
 		},
 		"/vault/writes": {
 			"post": {
-				"description": "1 to 500 writes, at most 8 MiB of ciphertext in all, all or nothing. A stale base version or a taken id is 409 conflict with `conflictIds` and nothing stored. A write that is already stored exactly (same version and bytes) answers as applied, so a retry is safe. An account without protection keys is 409 protection_keys_missing. A body over about 11.3 MB is 413. Limited to 30 batches a minute per account. The event vault.changed carries record ids only.",
+				"description": "1 to 10,000 writes, at most 24 MiB of ciphertext in all, all or nothing. A stale base version or a taken id is 409 conflict with `conflictIds` and nothing stored. A write that is already stored exactly (same version and bytes) answers as applied, so a retry is safe. An account without protection keys is 409 protection_keys_missing. A body over about 36.1 MB is 413. A caller who may not write, or is over a limit, is refused before the body is read. Limited to 30 batches a minute per account. The event vault.changed carries record ids only.",
 				"operationId": "writeVaultRecords",
 				"parameters": [
 					{
@@ -141279,7 +142390,7 @@
 											],
 											"type": "object"
 										},
-										"maxItems": 500,
+										"maxItems": 10000,
 										"minItems": 1,
 										"type": "array"
 									}

@@ -9,7 +9,6 @@ import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { authClient } from "~/lib/auth-client";
 import { handleError } from "~/lib/handle-error";
 import { CURRENT_POLICY_VERSION } from "~/lib/policy-version";
 import { api } from "~/trpc/react";
@@ -17,6 +16,7 @@ import { HomeCurrencyField, useHomeCurrency } from "./home-currency-field";
 import { InviteCodeField, useInviteCode } from "./invite-code-field";
 import { SignupFeatures } from "./signup-features";
 import { SIGNUP_ERROR_VALUES, signupError } from "./signup-validation";
+import { useCreateAccount } from "./use-create-account";
 
 function SignupFormInner({ enableLegalPages }: { enableLegalPages: boolean }) {
 	const t = useTranslations("auth");
@@ -52,6 +52,7 @@ function SignupFormInner({ enableLegalPages }: { enableLegalPages: boolean }) {
 	const recordConsent = api.auth.recordConsent.useMutation();
 	const saveSettings = api.settings.updateGeneral.useMutation();
 	const [homeCurrency, setHomeCurrency] = useHomeCurrency();
+	const createAccount = useCreateAccount();
 
 	// Pre-fill from query params (guest upgrade flow)
 	useEffect(() => {
@@ -83,48 +84,35 @@ function SignupFormInner({ enableLegalPages }: { enableLegalPages: boolean }) {
 		}
 
 		try {
-			const result = await authClient.signUp.email({
-				email: email.trim().toLowerCase(),
+			const failed = await createAccount({
+				email,
 				password,
-				name: fullName.trim(),
-				// @ts-expect-error - username is a custom field configured in better-auth
-				username: username.trim().toLowerCase(),
+				name: fullName,
+				username,
 			});
-
-			if (result.error) {
-				setError(result.error.message || t("signUpFailed"));
-			} else {
-				const signInResult = await authClient.signIn.email({
-					email: email.trim().toLowerCase(),
-					password,
-				});
-
-				if (signInResult.error) {
-					setError(
-						signInResult.error.message || t("accountCreatedSignInFailed"),
-					);
-				} else {
-					// Record consent after successful signup + signin
-					if (enableLegalPages && termsAccepted) {
-						try {
-							await recordConsent.mutateAsync({
-								consentVersion: CURRENT_POLICY_VERSION,
-							});
-						} catch {
-							// Non-fatal: consent recording failure should not block signup
-						}
-					}
-					// Every account starts in USD: only another choice is written.
-					if (homeCurrency !== "USD") {
-						try {
-							await saveSettings.mutateAsync({ homeCurrency });
-						} catch {
-							// Non-fatal: Settings and Home can set it later
-						}
-					}
-					window.location.href = signupRedirectTo;
+			if (failed) {
+				setError(failed);
+				return;
+			}
+			// Record consent after successful signup + signin
+			if (enableLegalPages && termsAccepted) {
+				try {
+					await recordConsent.mutateAsync({
+						consentVersion: CURRENT_POLICY_VERSION,
+					});
+				} catch {
+					// Non-fatal: consent recording failure should not block signup
 				}
 			}
+			// Every account starts in USD: only another choice is written.
+			if (homeCurrency !== "USD") {
+				try {
+					await saveSettings.mutateAsync({ homeCurrency });
+				} catch {
+					// Non-fatal: Settings and Home can set it later
+				}
+			}
+			window.location.href = signupRedirectTo;
 		} catch (error) {
 			handleError(error, "An unexpected error occurred");
 		} finally {

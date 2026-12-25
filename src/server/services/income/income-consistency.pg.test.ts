@@ -320,6 +320,7 @@ describe("a row with a leg keeps its money", () => {
 			amount: 100000,
 			currency: "ARS",
 			date: row.date,
+			timeZone: "UTC",
 		};
 		const service = new ExpenseService(adminDb);
 

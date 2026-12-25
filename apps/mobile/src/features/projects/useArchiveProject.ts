@@ -2,6 +2,7 @@ import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { announceEntryChange } from "@/features/entry/events";
+import { type Failed, failureOf, useFailureText } from "@/lib/failure";
 import { showAlert } from "@/ui/alert";
 import { useToast } from "@/ui/Toast";
 import type { ProjectActionId } from "./projectActions";
@@ -27,6 +28,7 @@ export function projectWords(
  */
 export function useArchiveProject(onChanged: () => void) {
 	const t = useTranslations("mobile.projects.actions");
+	const say = useFailureText();
 	const tc = useTranslations("mobile.common");
 	const { api } = useSession();
 	const toast = useToast();
@@ -34,8 +36,8 @@ export function useArchiveProject(onChanged: () => void) {
 	async function setStatus(
 		id: string,
 		status: "ACTIVE" | "ARCHIVED",
-	): Promise<boolean> {
-		if (!api) return false;
+	): Promise<Failed> {
+		if (!api) return "error";
 		try {
 			await api.projects.update(
 				{ id, status },
@@ -43,15 +45,24 @@ export function useArchiveProject(onChanged: () => void) {
 			);
 			announceEntryChange();
 			onChanged();
-			return true;
-		} catch {
 			return false;
+		} catch (error) {
+			return failureOf(error);
 		}
 	}
 
+	/** Takes it back, and what to say about that. */
+	async function restored(project: { id: string; name: string }) {
+		const failed = await setStatus(project.id, "ACTIVE");
+		return failed
+			? say(failed, t("restoreError"))
+			: t("restored", { name: project.name });
+	}
+
 	async function doArchive(project: { id: string; name: string }) {
-		if (!(await setStatus(project.id, "ARCHIVED"))) {
-			toast.show({ message: t("archiveError") });
+		const failed = await setStatus(project.id, "ARCHIVED");
+		if (failed) {
+			toast.show({ message: say(failed, t("archiveError")) });
 			return;
 		}
 		toast.show({
@@ -59,12 +70,7 @@ export function useArchiveProject(onChanged: () => void) {
 			undo: {
 				label: tc("undo"),
 				onUndo: async () => {
-					const ok = await setStatus(project.id, "ACTIVE");
-					toast.show({
-						message: ok
-							? t("restored", { name: project.name })
-							: t("restoreError"),
-					});
+					toast.show({ message: await restored(project) });
 				},
 			},
 		});
@@ -82,10 +88,7 @@ export function useArchiveProject(onChanged: () => void) {
 			]);
 		},
 		async restore(project: { id: string; name: string }) {
-			const ok = await setStatus(project.id, "ACTIVE");
-			toast.show({
-				message: ok ? t("restored", { name: project.name }) : t("restoreError"),
-			});
+			toast.show({ message: await restored(project) });
 		},
 	};
 }

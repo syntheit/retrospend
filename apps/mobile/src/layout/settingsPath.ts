@@ -16,6 +16,7 @@ export type SettingsRoute =
 	| "notifications"
 	| "security"
 	| "sessions"
+	| "protection"
 	| "data"
 	| "danger"
 	| "currencies"

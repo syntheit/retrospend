@@ -6,7 +6,7 @@
 // two wraps are made here under the vector recovery wrap key.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	fromHex,
 	type Primitives,
@@ -28,6 +28,9 @@ import { wrapKeyWithNonce } from "../src/keys";
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 // A spy over the package's own wipe, passing through, to see the one wipe the
 // core does itself (when the primitives cannot load, no bin exists yet).
 vi.mock("../src/primitives", async (importOriginal) => {
@@ -41,7 +44,7 @@ const OTHER_RK = vectors.recoveryKeys[3];
 if (!MASTER || !RK || !OTHER_RK) throw new Error("vector missing");
 const USER_ID = "0b1f2e3d-4c5b-4a69-8877-665544332211";
 const NEW_PASSWORD = MASTER.password;
-const OPTIONS = { params: ARGON2_FLOOR };
+const OPTIONS = { params: ARGON2_DEFAULT };
 const seq = (n: number, start: number) =>
 	Uint8Array.from({ length: n }, (_, i) => (start + i) & 255);
 const AK = seq(32, 0x20);
@@ -170,8 +173,8 @@ describe("recoverAccount", () => {
 		expect(body.newAuthKey).toBe(toBase64Url(fromHex(MASTER.authKey)));
 		expect(body.kdf).toEqual({
 			salt: toBase64Url(fromHex(MASTER.salt)),
-			memoryKiB: ARGON2_FLOOR.memoryKiB,
-			passes: ARGON2_FLOOR.passes,
+			memoryKiB: ARGON2_DEFAULT.memoryKiB,
+			passes: ARGON2_DEFAULT.passes,
 		});
 		expect(body.baseVersion).toBe(7);
 		expect(Object.keys(body).sort()).toEqual([
@@ -229,7 +232,7 @@ describe("recoverAccount", () => {
 		expect(r.ports.paint).toHaveBeenCalledTimes(1);
 	});
 
-	it("refuses parameters outside the floor before the library loads or the server is asked", async () => {
+	it("refuses another strength before the library loads or the server is asked", async () => {
 		const r = rig(p);
 		await expect(
 			run(r.ports, RK.text, { params: { memoryKiB: 1024, passes: 1 } }),

@@ -18,8 +18,13 @@ export async function accountViewIn(
 	const account = await tx.assetAccount.findFirst({
 		where: { id: accountId, userId },
 		include: {
-			legs: { orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 200 },
-			rateTypes: { orderBy: [{ from: "asc" }, { createdAt: "asc" }] },
+			legs: {
+				orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+				take: 200,
+			},
+			rateTypes: {
+				orderBy: [{ from: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+			},
 		},
 	});
 	if (!account) {

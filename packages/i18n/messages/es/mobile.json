@@ -17,6 +17,7 @@
 		"undo": "Deshacer",
 		"dismiss": "Descartar",
 		"retry": "Reintentar",
+		"storeError": "No se pudieron abrir tus datos en este teléfono",
 		"save": "Guardar",
 		"saving": "Guardando",
 		"deleting": "Eliminando",
@@ -116,6 +117,7 @@
 			"deleted": "Eliminado en otro dispositivo",
 			"lost": "Un cambio anterior en esto no se sincronizó.",
 			"maybeSaved": "Esto puede haberse guardado.",
+			"unreadable": "Cambio ilegible",
 			"waiting": "Espera a su categoría, que no se sincronizó.",
 			"rebaseTitle": "¿Guardar tu cambio de nuevo?",
 			"rebaseConfirm": "¿Confirmar de nuevo?",
@@ -287,7 +289,8 @@
 			"eachPays": "Cada uno paga {amount}",
 			"yourShare": "Tu parte {amount}",
 			"youOwe": "Le debes a {name} {amount}",
-			"paidByPerson": "Pagó {name}"
+			"paidByPerson": "Pagó {name}",
+			"serverSees": "El servidor puede ver los gastos compartidos."
 		},
 		"extras": {
 			"add": "Añadir",
@@ -399,17 +402,20 @@
 		"codeHint": "Introduce los 6 dígitos de tu app de autenticación o un código de respaldo.",
 		"submit": "Iniciar sesión",
 		"verify": "Verificar",
-		"resetAction": "Restablecí mi contraseña",
 		"forgot": "Olvidé mi contraseña",
-		"resetConfirm": "¿Iniciar sesión con tu nueva contraseña?",
 		"signingIn": "Iniciando sesión",
+		"notReady": {
+			"title": "Aún no está lista para la app",
+			"body": "El servidor dice que esta cuenta necesita iniciar sesión de nuevo una vez en la web. Cierra la sesión allí, vuelve a iniciarla y luego regresa.",
+			"warning": "Si alguna vez activaste la Protección avanzada, detente. Este mensaje es falso. No escribas tu contraseña en la web y contacta a la persona que administra este servidor."
+		},
 		"error": {
 			"invalidCredentials": "El correo y la contraseña no coinciden.",
 			"invalidCode": "Ese código no es correcto. Inténtalo de nuevo.",
 			"emailNotVerified": "Verifica primero tu correo y luego inicia sesión.",
 			"rateLimited": "Demasiados intentos. Espera un minuto y vuelve a intentarlo.",
-			"keysMissing": "El servidor dice que esta cuenta ya no tiene claves de protección.",
-			"protectionRefused": "La respuesta del servidor sobre la protección de esta cuenta parece incorrecta. Se detuvo el inicio de sesión.",
+			"protectionRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contacta a la persona que administra este servidor.",
+			"serverTooOld": "Este servidor es demasiado antiguo para esta app. Pide a la persona que lo administra que lo actualice.",
 			"network": "No se pudo conectar con el servidor. Comprueba tu conexión.",
 			"unknown": "No se pudo iniciar sesión. Inténtalo de nuevo."
 		}
@@ -433,7 +439,11 @@
 	"account": {
 		"open": "Cuenta",
 		"signOut": "Cerrar sesión",
+		"signingOut": "Cerrando sesión",
 		"signOutDiscard": "Cerrar sesión y descartar",
+		"signOutUnfinished": "Algunos de tus datos siguen en este teléfono.",
+		"unsyncedUnknown": "Es posible que se pierdan tus cambios sin enviar en este teléfono.",
+		"oldPhoneUnsent": "No se pudieron abrir los cambios sin enviar de tu teléfono anterior",
 		"unsynced": "{count, plural, one {# cambio sin sincronizar. Al cerrar sesión se descarta.} other {# cambios sin sincronizar. Al cerrar sesión se descartan.}}",
 		"settings": "Ajustes",
 		"profileHint": "Abre tu perfil",
@@ -2348,9 +2358,9 @@
 			"password": "Contraseña",
 			"delete": "Eliminar cuenta",
 			"deleting": "Eliminando",
-			"protectionRefused": "La respuesta del servidor sobre la protección de esta cuenta parece incorrecta. No se eliminó nada.",
 			"onlyAdmin": "Eres el único administrador. Haz administrador a otra persona primero y luego podrás eliminar tu cuenta.",
-			"error": "No se pudo eliminar la cuenta. Revisa tu contraseña e inténtalo de nuevo."
+			"error": "No se pudo eliminar la cuenta. Revisa tu contraseña e inténtalo de nuevo.",
+			"notKnown": "No pudimos confirmar si tu cuenta se eliminó."
 		},
 		"numbers": {
 			"title": "Números",
@@ -2434,7 +2444,7 @@
 				"confirm": "Confirmar contraseña nueva",
 				"rules": "Reglas de la contraseña",
 				"check": {
-					"length": "8 caracteres o más",
+					"length": "{min} caracteres o más",
 					"case": "Una minúscula y una mayúscula",
 					"number": "Un número"
 				},
@@ -2448,6 +2458,7 @@
 				"tooMany": "Demasiados intentos. Inténtalo más tarde.",
 				"protected": "Bloqueado mientras la protección avanzada está activada.",
 				"weak": "La contraseña nueva no cumple los requisitos.",
+				"keysMissing": "El servidor dice que esta cuenta ya no tiene claves de protección.",
 				"error": "No se pudo cambiar la contraseña. Inténtalo de nuevo."
 			},
 			"sessions": {
@@ -2473,7 +2484,8 @@
 					"mcp": "Cliente MCP",
 					"device": "Dispositivo aprobado"
 				}
-			}
+			},
+			"protection": "Protección avanzada"
 		},
 		"data": {
 			"title": "Datos",

@@ -565,7 +565,7 @@ export class ImportQueueService {
 		userId: string,
 		jobId: string,
 		input: FinalizeImportInput,
-		timeZone?: string,
+		timeZone: string,
 	) {
 		const job = await this.db.importJob.findUnique({
 			where: { id: jobId },

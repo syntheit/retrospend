@@ -1,10 +1,10 @@
 import { accountScope } from "@/data/scope";
 import type { KeyValueStore } from "@/data/store";
 
-// Whether this phone has Push switched on, and for whom. The background task
-// has no React tree and no session, so it reads who to poll for from here.
-// Present means on; turning Push off, signing out and an ended session
-// remove it.
+// Whether this phone has Push switched on for an account, in the account's own
+// durable store. The background task has no React tree and no session, so it
+// reads it from there. Present means on; turning Push off and an ended session
+// remove it, and it goes with the account.
 
 export interface PushEnabled {
 	baseUrl: string;
@@ -13,7 +13,7 @@ export interface PushEnabled {
 
 const KEY = "push.enabled";
 
-/** `key` names another background task's record of the same shape (the recurring poster's). */
+/** `key` names another background task's record of the same shape (the recurring poster's). `store`: the account's durable one. */
 export function createEnabledStore(store: KeyValueStore, key = KEY) {
 	return {
 		async get(): Promise<PushEnabled | null> {

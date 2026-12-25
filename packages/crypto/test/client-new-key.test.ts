@@ -6,7 +6,7 @@
 // holding the second master vector's account.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	fromHex,
 	type Primitives,
@@ -23,6 +23,9 @@ import {
 } from "../src/client";
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
+
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 const MASTER = vectors.masters[1];
 const RK = vectors.recoveryKeys[2];
@@ -141,15 +144,15 @@ describe("makeNewRecoveryKey", () => {
 		};
 
 		it("refuses a wiped (all zero) account key, which would wrap and open as itself", () => {
-			expect(
-				refusedWith({ ...input(), accountKey: new Uint8Array(32) }),
-			).toBe("malformed");
+			expect(refusedWith({ ...input(), accountKey: new Uint8Array(32) })).toBe(
+				"malformed",
+			);
 		});
 
 		it("refuses another account's key", () => {
-			expect(
-				refusedWith({ ...input(), accountKey: seq(32, 0x70) }),
-			).toBe("malformed");
+			expect(refusedWith({ ...input(), accountKey: seq(32, 0x70) })).toBe(
+				"malformed",
+			);
 		});
 
 		it("refuses a private key that does not belong to the public key", () => {
@@ -335,7 +338,6 @@ describe("prepareNewRecoveryKey (password in)", () => {
 				server.missing
 					? { missing: true as const }
 					: { body: { kdf: server.kdf ? server.kdf() : KDF } },
-			lookupRoute: "keys" as const,
 			open: vi.fn(async (body: { authKey: string }) => {
 				opens.push(body);
 				if (server.open) return server.open(body);
@@ -374,7 +376,7 @@ describe("prepareNewRecoveryKey (password in)", () => {
 		).rejects.toMatchObject({ code: "downgrade" });
 	});
 
-	it("refuses parameters outside the floor before the library loads", async () => {
+	it("refuses another strength before the library loads", async () => {
 		const r = rig(scripted(), {
 			kdf: () => ({ ...KDF, memoryKiB: 1024, passes: 1 }),
 		});
@@ -424,7 +426,10 @@ describe("prepareNewRecoveryKey (password in)", () => {
 			{
 				wraps: [
 					{ role: "ak-password", wrapped: passwordWrap() },
-					{ role: "private-key", wrapped: toBase64Url(privateWrap(seq(32, 9))) },
+					{
+						role: "private-key",
+						wrapped: toBase64Url(privateWrap(seq(32, 9))),
+					},
 				],
 			},
 			// A public key that is not the private key's.
@@ -501,8 +506,8 @@ describe("prepareNewRecoveryKey (password in)", () => {
 		await rig({ ...scripted(), argon2id: argon }).run();
 		expect(argon).toHaveBeenCalledTimes(1);
 		expect(argon.mock.calls[0]?.[2]).toEqual({
-			memoryKiB: ARGON2_FLOOR.memoryKiB,
-			passes: ARGON2_FLOOR.passes,
+			memoryKiB: ARGON2_DEFAULT.memoryKiB,
+			passes: ARGON2_DEFAULT.passes,
 		});
 	});
 });

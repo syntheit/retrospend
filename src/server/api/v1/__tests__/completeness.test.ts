@@ -3,9 +3,14 @@
  * v1 routes that do its job or a written reason it has none. Zero
  * unexplained rows. Reasons live in scripts/api-v1-completeness.map.ts.
  */
+import { contract, listContractRoutes } from "@retrospend/api-contract";
 import { describe, expect, it } from "vitest";
 import { appRouter } from "~/server/api/root";
-import { TRPC_ALLOWED, V1_ALLOWED } from "~/server/api/protection/allowed";
+import {
+	TRPC_ALLOWED,
+	V1_ALLOWED,
+	V1_PUBLIC,
+} from "~/server/api/protection/allowed";
 import {
 	buildReport,
 	formatReport,
@@ -72,15 +77,22 @@ describe("protection allowlist", () => {
 		expect(Object.keys(V1_ALLOWED).filter((k) => !routes.has(k))).toEqual([]);
 	});
 
-	it("gives every entry a reason in words, with no em dash", () => {
-		for (const list of [TRPC_ALLOWED, V1_ALLOWED])
+	it("P20: gives every entry a reason in words, with no em dash", () => {
+		for (const list of [TRPC_ALLOWED, V1_ALLOWED, V1_PUBLIC])
 			for (const [key, reason] of Object.entries(list)) {
 				expect(reason.trim().length, key).toBeGreaterThan(8);
 				expect(reason, key).not.toContain("\u2014");
 			}
 	});
 
-	it("pins the public procedures, so a new one is reviewed, and allows each", () => {
+	it("P20: lists exactly the v1 routes that answer without a session", () => {
+		const open = listContractRoutes(contract)
+			.filter((r) => r.meta.scope === "public")
+			.map((r) => `${r.method} ${r.path}`);
+		expect(Object.keys(V1_PUBLIC).sort()).toEqual(open.sort());
+	});
+
+	it("P20: pins the public procedures, so a new one is reviewed, and allows each", () => {
 		const registry = (
 			appRouter as unknown as {
 				_def: {
@@ -117,18 +129,31 @@ describe("protection allowlist", () => {
 	});
 
 	it("never allows the personal ledger or the settings that moved to the sealed record", () => {
+		// People, projects, shared expenses, payments and corrections are shared
+		// data (e2ee-plan-2026-12-24 part 5): what those routes read and answer is
+		// proved in protected-shared.pg.test.ts.
 		const ledgerPaths =
-			/^\/(sync|budget|expenses|figures|accounts|imports|exports|activity|income|transfers|recurring|categories|people|projects|shared-expenses|payments|insights|search|wealth)(\/|$)/;
+			/^\/(sync|budget|expenses|figures|accounts|imports|exports|activity|income|transfers|recurring|categories|insights|search|wealth)(\/|$)/;
+		// The shared rows themselves, and a balance let go (a payment both see).
+		const sharedOnLedgerPaths = [
+			"GET /sync/shared-rows",
+			"POST /budget/forgive",
+			"POST /budget/forgive/preview",
+			"POST /budget/unforgive",
+			"POST /budget/undo",
+			"POST /budget/undo/preview",
+		];
+		// PATCH /settings takes the plain columns of the user row and refuses the
+		// sealed ones (protected-shared.pg.test.ts).
 		const v1Blocked = [
 			"GET /settings",
-			"PATCH /settings",
 			"GET /settings/pages/{page}",
 			"PATCH /settings/pages/{page}",
 		];
 		const v1Wrong = Object.keys(V1_ALLOWED).filter((key) => {
 			const path = key.slice(key.indexOf(" ") + 1);
 			return (
-				ledgerPaths.test(path) ||
+				(ledgerPaths.test(path) && !sharedOnLedgerPaths.includes(key)) ||
 				v1Blocked.includes(key) ||
 				/^\/settings\/(category-preferences|favorite-rates)/.test(path) ||
 				path === "/profile/stats" ||

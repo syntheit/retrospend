@@ -2,6 +2,7 @@
  * A project's expense list, for members and for the public page. Both pages
  * show the same rows; only status and edit rights differ.
  */
+import { SHARE_ORDER } from "~/server/services/shared-expenses/types";
 import { computeTransactionStatus } from "~/server/services/shared-expenses/verification.service";
 import type { Prisma, PrismaClient } from "~prisma";
 import { batchResolveIdentities, type Identity } from "./identities";
@@ -20,10 +21,11 @@ const pageArgs = (
 ) =>
 	({
 		where,
-		orderBy: { date: "desc" },
+		// Many expenses share a day: the id keeps each on one page.
+		orderBy: [{ date: "desc" }, { id: "desc" }],
 		skip: (page - 1) * limit,
 		take: limit,
-	}) as const;
+	}) satisfies Prisma.SharedTransactionFindManyArgs;
 
 const categorySelect = {
 	select: { id: true, name: true, color: true, icon: true },
@@ -124,6 +126,7 @@ export async function listProjectExpenses(
 			include: {
 				category: categorySelect,
 				splitParticipants: {
+					orderBy: SHARE_ORDER,
 					select: {
 						id: true,
 						participantType: true,

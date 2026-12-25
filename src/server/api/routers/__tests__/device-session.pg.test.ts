@@ -10,6 +10,7 @@ import { env } from "~/env";
 import { appRouter } from "~/server/api/root";
 import { createCallerFactory, createTRPCContext } from "~/server/api/trpc";
 import { auth } from "~/server/better-auth";
+import { signUpOldAccount } from "~/test/credentials";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 
 vi.mock("next/headers", () => ({
@@ -54,7 +55,7 @@ describe("deviceSession router (signed-in devices)", () => {
 
 	beforeAll(async () => {
 		const email = `${randomUUID()}@pg-test.invalid`;
-		const { user } = await auth.api.signUpEmail({
+		const { user } = await signUpOldAccount({
 			body: {
 				email,
 				password: PASSWORD,

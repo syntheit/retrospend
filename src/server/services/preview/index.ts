@@ -42,10 +42,20 @@
  * from a fresh transaction, then throws `PreviewBusyError` (busy.ts).
  */
 import { db } from "~/server/db";
-import { type UserTransactionOptions, userTransaction } from "~/server/db-tx";
-import { type FigureDb, figures } from "~/server/figures/registry";
+import {
+	type UserTransactionOptions,
+	userTransaction,
+	WRITE_TIMEOUT_MS,
+} from "~/server/db-tx";
+import {
+	createFiguresRegistry,
+	type FigureDb,
+	type FiguresRegistry,
+	figures,
+} from "~/server/figures/registry";
 import { notifyEventsCommitted } from "~/server/services/events/notify";
 import { recordMutationEvent } from "~/server/services/events/scope";
+import { isProtectedNow } from "~/server/services/protection/now";
 import { Prisma } from "~prisma";
 import { runTransaction } from "./busy";
 import { createPreviewRunner, type PreviewRunner } from "./runner";
@@ -57,7 +67,7 @@ import type { TransactionPurpose, TransactionRunner } from "./types";
  * whose preview fit must not then fail on a slower apply (a 100-row bulk delete
  * of spread expenses on a sealed, loaded server passed 5s).
  */
-export const PREVIEW_TIMEOUT_MS = 15_000;
+export const PREVIEW_TIMEOUT_MS = WRITE_TIMEOUT_MS;
 
 const TRANSACTION_OPTIONS: Record<TransactionPurpose, UserTransactionOptions> =
 	{
@@ -81,15 +91,55 @@ export function userTransactionRunner(
 		);
 }
 
-export function forUser(userId: string): PreviewRunner<FigureDb> {
+/** A runner that measures the figures of `registry`. */
+function runnerFor(
+	userId: string,
+	registry: FiguresRegistry,
+): PreviewRunner<FigureDb> {
 	return createPreviewRunner({
-		figures,
+		figures: registry,
 		actor: { userId },
 		transaction: userTransactionRunner(userId),
 		// Every applied mutation appends its event in its own transaction (the outbox).
 		onApplied: recordMutationEvent,
 		afterCommit: notifyEventsCommitted,
 	});
+}
+
+const readsShared = (id: string) => figures.get(id).shared === true;
+
+/** The same runner with only the figures that read shared rows (`shared` in their definition). */
+function sharedRunnerFor(userId: string): PreviewRunner<FigureDb> {
+	const runner = runnerFor(
+		userId,
+		createFiguresRegistry(
+			figures.ids.filter(readsShared).map((id) => figures.get(id)),
+		),
+	);
+	const narrow = <M extends { readonly touches: readonly string[] }>(m: M) => ({
+		...m,
+		touches: m.touches.filter(readsShared),
+	});
+	return {
+		preview: (mutation, input) => runner.preview(narrow(mutation), input),
+		apply: (mutation, input) => runner.apply(narrow(mutation), input),
+	};
+}
+
+/**
+ * The runner of one person's writes. A protected account's personal rows are
+ * not on the server, so a figure that sums them would be wrong: its previews
+ * and results carry the shared figures only, and its phone computes the rest.
+ */
+export function forUser(userId: string): PreviewRunner<FigureDb> {
+	const pick = async () =>
+		(await isProtectedNow(userId))
+			? sharedRunnerFor(userId)
+			: runnerFor(userId, figures);
+	return {
+		preview: async (mutation, input) => (await pick()).preview(mutation, input),
+		apply: async (mutation, input) => (await pick()).apply(mutation, input),
+	};
 }
 
 export { PreviewBusyError } from "./busy";

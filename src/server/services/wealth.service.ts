@@ -174,7 +174,7 @@ export class WealthService {
 		// first snapshot.
 		const snapshots = await db.assetSnapshot.findMany({
 			where: { account: { userId: userId } },
-			orderBy: { date: "asc" },
+			orderBy: [{ date: "asc" }, { id: "asc" }],
 		});
 		const legs = await loadDashboardLegs(db, userId);
 

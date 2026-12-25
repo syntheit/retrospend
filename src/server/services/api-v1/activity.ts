@@ -9,6 +9,7 @@ import { TRPCError } from "@trpc/server";
 import type * as z from "zod";
 import { db as globalDb, instanceTextKeys } from "~/server/db";
 import { openAuditChanges } from "~/server/services/payments/confirm-restore";
+import { withoutOthersLinks } from "~/server/services/shared-expenses/audit-links";
 import type { LedgerCaller } from "./money-op";
 import { trpcAuditLog, V1_GUARDED } from "./trpc-bridge";
 
@@ -50,9 +51,13 @@ function filtersOf(q: Query) {
 
 /**
  * The stored change records of entries the caller was already let read, with
- * the sealed text a payment confirm keeps opened (openAuditChanges).
+ * the sealed text a payment confirm keeps opened (openAuditChanges) and
+ * without another person's category or envelope ids (audit-links.ts).
  */
-async function changesOf(ids: string[]): Promise<Map<string, Changes>> {
+async function changesOf(
+	caller: LedgerCaller,
+	ids: string[],
+): Promise<Map<string, Changes>> {
 	if (ids.length === 0) return new Map();
 	const rows = await globalDb.auditLogEntry.findMany({
 		where: { id: { in: ids } },
@@ -67,7 +72,7 @@ async function changesOf(ids: string[]): Promise<Map<string, Changes>> {
 				: null;
 		changes.set(r.id, await openAuditChanges(keys, stored));
 	}
-	return changes;
+	return withoutOthersLinks(caller.db, caller.principal.userId, changes);
 }
 
 /** Parameters the summary builder writes as "<decimal> <currency>" (see SUMMARY_FORMATS). */
@@ -123,7 +128,7 @@ export async function listActivity(caller: LedgerCaller, q: Query) {
 		limit: q.limit,
 		filters: filtersOf(q),
 	});
-	const changes = await changesOf(page.entries.map((e) => e.id));
+	const changes = await changesOf(caller, page.entries.map((e) => e.id));
 	return {
 		items: page.entries.map((e) => entryOf(e as Entry, changes)),
 		nextCursor: page.nextCursor,
@@ -144,7 +149,7 @@ export async function readLastActivity(caller: LedgerCaller, ids: string) {
 		projectIds: idList(ids, MAX_LAST_ACTIVITY_IDS),
 	});
 	const entries = Object.entries(last);
-	const changes = await changesOf(entries.map(([, e]) => e.id));
+	const changes = await changesOf(caller, entries.map(([, e]) => e.id));
 	return {
 		items: entries.map(([projectId, entry]) => ({
 			projectId,
@@ -167,7 +172,7 @@ export async function readExpenseHistory(caller: LedgerCaller, id: string) {
 				where: { id },
 				select: { amount: true },
 			});
-	const changes = await changesOf(history.entries.map((e) => e.id));
+	const changes = await changesOf(caller, history.entries.map((e) => e.id));
 	return {
 		expense: {
 			id: info.id,

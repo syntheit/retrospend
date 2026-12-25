@@ -2,6 +2,7 @@ import * as money from "~/server/services/api-v1/project-money";
 import * as w from "~/server/services/api-v1/project-writes";
 import { serve } from "../core/serve";
 import { signedIn, type V1Context, v1 } from "../middleware";
+import { ownProjectRouter } from "./own";
 
 const p = v1.projects;
 
@@ -16,15 +17,13 @@ const h = <I, R>(
 export const projectWritesRouter = {
 	create: p.create.handler(h(w.createProject)),
 	update: p.update.handler(h(w.updateProject)),
-	delete: p.delete.handler(h((c, input: { id: string }) => money.deleteProject(c, input.id))),
+	delete: p.delete.handler(
+		h((c, input: { id: string }) => money.deleteProject(c, input.id)),
+	),
 	previewDelete: p.previewDelete.handler(
 		h((c, input: { id: string }) => money.previewDeleteProject(c, input.id)),
 	),
-	setAnalyticsExclusion: p.setAnalyticsExclusion.handler(
-		h((c, input: { id: string; exclude: boolean }) =>
-			w.setAnalyticsExclusion(c, input.id, input.exclude),
-		),
-	),
+	...ownProjectRouter,
 	addMember: p.addMember.handler(h(w.addMember)),
 	joinWithInvite: p.joinWithInvite.handler(
 		serve(({ context, input }) =>
@@ -33,7 +32,9 @@ export const projectWritesRouter = {
 	),
 	setMemberRole: p.setMemberRole.handler(h(w.setMemberRole)),
 	setMemberDates: p.setMemberDates.handler(h(w.setMemberDates)),
-	previewSetMemberDates: p.previewSetMemberDates.handler(h(w.previewMemberDates)),
+	previewSetMemberDates: p.previewSetMemberDates.handler(
+		h(w.previewMemberDates),
+	),
 	removeMember: p.removeMember.handler(h(w.removeMember)),
 	transferOwnership: p.transferOwnership.handler(h(w.transferOwnership)),
 	rebalanceable: p.rebalanceable.handler(h(money.listRebalanceable)),

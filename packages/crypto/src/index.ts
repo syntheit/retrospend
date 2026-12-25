@@ -1,5 +1,11 @@
 export { fromBase64Url, toBase64Url } from "./base64url";
-export { isIdText } from "./derived-ids";
+export {
+	type Credential,
+	credentialText,
+	looksLikeCredentialText,
+	parseCredentialText,
+} from "./credential-text";
+export { derivedId, isIdText } from "./derived-ids";
 export { CryptoError, type CryptoErrorCode } from "./errors";
 export {
 	ALGORITHM_XCHACHA20_POLY1305,
@@ -21,6 +27,7 @@ export {
 	readHeader,
 	recordAad,
 	type SealedHeader,
+	sealedSize,
 	sealRecord,
 } from "./format";
 export {
@@ -33,9 +40,8 @@ export {
 } from "./frozen-values";
 export { fromHex, toHex } from "./hex";
 export {
-	ARGON2_CEILING,
+	ARGON2_ACCEPTED,
 	ARGON2_DEFAULT,
-	ARGON2_FLOOR,
 	CROCKFORD_ALPHABET,
 	checkArgon2Params,
 	deriveMasterKey,
@@ -61,9 +67,11 @@ export {
 	recoveryGroups,
 	recoverySubkeys,
 	recoveryWrapDigest,
+	rowIdKey,
 	SYMMETRIC_ROLES,
 	SYMMETRIC_WRAP_BYTES,
 	type SymmetricRole,
+	setSumKey,
 	unwrapKey,
 	WRAP_BINDING_BYTES,
 	WRAP_HEADER_BYTES,
@@ -96,6 +104,17 @@ export {
 	TAG_BYTES,
 	wipe,
 } from "./primitives";
+export {
+	type KnownUploads,
+	openKnownUploads,
+	PERIOD_BYTES,
+	RECEIPT_KNOWS_CHARS,
+	type ReceiptPurpose,
+	receiptTag,
+	sealKnownUploads,
+} from "./receipt";
+export { rowPrint, rowsDigest } from "./row-digest";
+export { addSums, EMPTY_SUM, recordTerm, subtractSums } from "./set-sum";
 export {
 	isSignInSecret,
 	SIGN_IN_SECRET_LENGTH,

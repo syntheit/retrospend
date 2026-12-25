@@ -4,7 +4,11 @@ import { listContractRoutes, publicWriteProblem } from "./meta";
 import { PREVIEW_SUFFIX, previewPathOf, previewResultSchema } from "./preview";
 import { SCOPES, SESSION_SCOPES } from "./scopes";
 
-const ROUTE_SCOPES: readonly string[] = [...SCOPES, ...SESSION_SCOPES, "public"];
+const ROUTE_SCOPES: readonly string[] = [
+	...SCOPES,
+	...SESSION_SCOPES,
+	"public",
+];
 
 /**
  * Checks the v1 rules a contract must follow and returns one message per

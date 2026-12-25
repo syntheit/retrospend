@@ -39,7 +39,8 @@ export const auditActionSchema = z
  * `amounts`, by the parameter they belong to. The client words and formats
  * it. `summary` is the server's English sentence, kept as a deprecated
  * fallback for a client that does not translate; do not parse it.
- * `changes` is the stored change record of the entry.
+ * `changes` is the stored change record of the entry. The id of another
+ * person's category or envelope is left out of it.
  */
 const actorSchema = z.object({
 	name: z.string(),

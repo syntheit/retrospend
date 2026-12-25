@@ -53,75 +53,87 @@ export const MAX_PAGE_ROWS = 1000;
 const plain = (bytes: Uint8Array): Uint8Array<ArrayBuffer> =>
 	Uint8Array.from(bytes);
 
-type Existing = {
-	collectionId: string;
-	entity: number;
-	version: number;
-	same: boolean;
-};
+/** How a write stands against the row that is stored now. */
+type Standing = "new" | "next" | "replay" | "moved" | "conflict";
 
-/** Writes one record; true when this call changed a row. */
-async function writeOne(
-	tx: Prisma.TransactionClient,
-	userId: string,
-	w: VaultWrite,
-): Promise<boolean> {
-	const bytes = w.ciphertext === null ? null : Buffer.from(w.ciphertext);
-	if (w.baseVersion === 0) {
-		// DO NOTHING (not a unique violation) so a taken id does not abort the
-		// transaction: the batch's conflicts are gathered, then reported once.
-		const rows = await tx.$queryRaw<{ id: string }[]>`
-			INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext")
-			VALUES (${userId}, ${w.id}, ${w.collectionId}, ${w.entity}, 1, ${bytes}::bytea)
-			ON CONFLICT ("userId", "id") DO NOTHING
-			RETURNING "id"`;
-		return rows.length === 1;
-	}
-	// A tombstone keeps no ciphertext; a live write over one revives it.
-	const deletedAt =
-		bytes === null ? Prisma.sql`CURRENT_TIMESTAMP` : Prisma.sql`NULL`;
-	const rows = await tx.$queryRaw<{ id: string }[]>`
-		UPDATE "vault_record"
-		SET "ciphertext" = ${bytes}::bytea, "version" = ${w.baseVersion + 1}, "deletedAt" = ${deletedAt}
-		WHERE "userId" = ${userId} AND "id" = ${w.id} AND "version" = ${w.baseVersion}
-		  AND "collectionId" = ${w.collectionId} AND "entity" = ${w.entity}
-		RETURNING "id"`;
-	return rows.length === 1;
-}
+/** The batch as the arrays a statement reads: one row per write. */
+const rowsOf = (writes: readonly VaultWrite[]) => Prisma.sql`
+	unnest(${writes.map((w) => w.id)}::text[],
+	       ${writes.map((w) => w.collectionId)}::text[],
+	       ${writes.map((w) => w.entity)}::int[],
+	       ${writes.map((w) => w.baseVersion)}::int[])
+	WITH ORDINALITY AS w("id", "collectionId", "entity", "base", "n")`;
 
 /**
- * Why a write changed nothing: `replay` when the stored row is exactly what
- * this write would have made (a batch whose answer was lost, sent again),
- * `moved` when the record lives under another collection or entity (a record
- * never moves: tombstone it and use a new id), else `conflict`. The bytes are
- * compared in the database, never read back.
+ * The ciphertexts of the batch as one value and where each lies in it (1-based,
+ * length null for a tombstone): 24 MiB as bytes, not as text in an array.
  */
-async function whyNot(
-	tx: Prisma.TransactionClient,
-	userId: string,
-	w: VaultWrite,
-): Promise<"replay" | "moved" | "conflict"> {
-	const bytes = w.ciphertext === null ? null : Buffer.from(w.ciphertext);
-	const rows = await tx.$queryRaw<Existing[]>`
-		SELECT "collectionId", "entity", "version",
-		       ("ciphertext" IS NOT DISTINCT FROM ${bytes}::bytea) AS "same"
-		FROM "vault_record" WHERE "userId" = ${userId} AND "id" = ${w.id}`;
-	const row = rows[0];
-	if (!row) return "conflict";
-	if (row.collectionId !== w.collectionId || row.entity !== w.entity)
-		return "moved";
-	return row.version === w.baseVersion + 1 && row.same ? "replay" : "conflict";
+function packed(writes: readonly VaultWrite[]) {
+	const at: number[] = [];
+	const length: (number | null)[] = [];
+	let end = 0;
+	for (const { ciphertext } of writes) {
+		at.push(end + 1);
+		length.push(ciphertext?.length ?? null);
+		end += ciphertext?.length ?? 0;
+	}
+	const all = Buffer.concat(writes.map((w) => w.ciphertext ?? Buffer.alloc(0)));
+	return Prisma.sql`
+		(SELECT "n", substring(${all}::bytea FROM "at" FOR "length") AS "ciphertext"
+		 FROM unnest(${at}::int[], ${length}::int[]) WITH ORDINALITY AS p("at", "length", "n"))`;
 }
 
 /**
- * Applies up to 500 writes, all or nothing. A write names the version it read
+ * How each write stands, with the rows that exist locked in id order, so two
+ * batches over the same records wait for each other instead of deadlocking.
+ * `replay` is a row that is exactly what the write would have made (a batch
+ * whose answer was lost, sent again); `moved` a record that lives under another
+ * collection or entity (a record never moves: tombstone it and use a new id).
+ * The bytes are compared in the database, never read back.
+ */
+async function standings(
+	tx: Prisma.TransactionClient,
+	userId: string,
+	writes: readonly VaultWrite[],
+): Promise<Standing[]> {
+	const rows = await tx.$queryRaw<
+		{ n: bigint; version: number; here: boolean }[]
+	>`
+		SELECT w."n", v."version",
+		       (v."collectionId" = w."collectionId" AND v."entity" = w."entity") AS "here"
+		FROM "vault_record" v JOIN ${rowsOf(writes)} ON v."id" = w."id"
+		WHERE v."userId" = ${userId}
+		ORDER BY v."id" FOR UPDATE OF v`;
+	const out: Standing[] = writes.map((w) =>
+		w.baseVersion === 0 ? "new" : "conflict",
+	);
+	const maybeReplay: number[] = [];
+	for (const { n, version, here } of rows) {
+		const i = Number(n) - 1;
+		const base = writes[i]?.baseVersion;
+		out[i] = !here ? "moved" : version === base ? "next" : "conflict";
+		if (here && base !== undefined && version === base + 1) maybeReplay.push(i);
+	}
+	if (maybeReplay.length === 0) return out;
+	const again = maybeReplay.map((i) => writes[i] as VaultWrite);
+	const same = await tx.$queryRaw<{ n: bigint }[]>`
+		SELECT w."n" FROM ${rowsOf(again)}
+		JOIN ${packed(again)} b ON b."n" = w."n"
+		JOIN "vault_record" v ON v."userId" = ${userId} AND v."id" = w."id"
+		WHERE v."ciphertext" IS NOT DISTINCT FROM b."ciphertext"`;
+	for (const { n } of same)
+		out[maybeReplay[Number(n) - 1] as number] = "replay";
+	return out;
+}
+
+/**
+ * Applies a batch, all or nothing. A write names the version it read
  * (`baseVersion`, 0 creates) and becomes `baseVersion + 1`, the version its
  * client sealed it for (the AAD binds it). A write whose base is stale, or
  * whose id is already taken, is a `conflict`; every conflicting id is listed
- * in one error after the whole batch was tried. A write already applied
- * (same version, same bytes) returns its result again instead of conflicting,
- * so a retried batch is safe. Writes run in id order so two batches over the
- * same records take their row locks in one order. Returns `{ id, version }`
+ * in one error. A write already applied (same version, same bytes) returns its
+ * result again instead of conflicting, so a retried batch is safe. A fixed
+ * number of statements, whatever the batch holds. Returns `{ id, version }`
  * per write, in the order given.
  */
 export async function applyVaultWrites(
@@ -130,25 +142,48 @@ export async function applyVaultWrites(
 	writes: readonly VaultWrite[],
 ): Promise<{ id: string; version: number }[]> {
 	validateVaultWrites(writes);
-	// All or nothing without relying on the caller: a caller that catches the
-	// error inside its own transaction and commits must not keep the writes
-	// that came before the conflict.
-	await tx.$executeRaw`SAVEPOINT vault_writes`;
-	try {
-		const conflicts: string[] = [];
-		const ordered = [...writes].sort((a, b) => (a.id < b.id ? -1 : 1));
-		for (const w of ordered) {
-			if (await writeOne(tx, userId, w)) continue;
-			const why = await whyNot(tx, userId, w);
-			if (why === "moved") throw new VaultError("invalid_input");
-			if (why === "conflict") conflicts.push(w.id);
+	const refuse = (at: Standing[], of: readonly VaultWrite[]) => {
+		if (at.includes("moved")) throw new VaultError("invalid_input");
+		const ids = of.filter((_, i) => at[i] === "conflict").map((w) => w.id);
+		if (ids.length > 0) throw new VaultError("conflict", ids);
+	};
+	const now = await standings(tx, userId, writes);
+	refuse(now, writes);
+	const due = writes.filter((_, i) => now[i] !== "replay");
+	if (due.length > 0) {
+		// All or nothing without relying on the caller: one that catches the
+		// error inside its own transaction and commits must not keep the writes
+		// beside a conflict.
+		await tx.$executeRaw`SAVEPOINT vault_writes`;
+		try {
+			// Only the version the batch read is replaced. An id another batch took
+			// since the rows were locked is left alone and missing from the answer,
+			// where a unique violation would abort the transaction.
+			const stored = await tx.$queryRaw<{ id: string }[]>`
+				INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext", "deletedAt")
+				SELECT ${userId}, w."id", w."collectionId", w."entity", w."base" + 1, b."ciphertext",
+				       CASE WHEN b."ciphertext" IS NULL THEN CURRENT_TIMESTAMP END
+				FROM ${rowsOf(due)} JOIN ${packed(due)} b ON b."n" = w."n"
+				ORDER BY w."id"
+				ON CONFLICT ("userId", "id") DO UPDATE
+				SET "ciphertext" = excluded."ciphertext", "version" = excluded."version", "deletedAt" = excluded."deletedAt"
+				WHERE "vault_record"."version" = excluded."version" - 1
+				RETURNING "id"`;
+			if (stored.length < due.length) {
+				const done = new Set(stored.map((r) => r.id));
+				const taken = due.filter((w) => !done.has(w.id));
+				const found = await standings(tx, userId, taken);
+				refuse(
+					found.map((s) => (s === "replay" || s === "moved" ? s : "conflict")),
+					taken,
+				);
+			}
+		} catch (error) {
+			await tx.$executeRaw`ROLLBACK TO SAVEPOINT vault_writes`;
+			throw error;
 		}
-		if (conflicts.length > 0) throw new VaultError("conflict", conflicts);
-	} catch (error) {
-		await tx.$executeRaw`ROLLBACK TO SAVEPOINT vault_writes`;
-		throw error;
+		await tx.$executeRaw`RELEASE SAVEPOINT vault_writes`;
 	}
-	await tx.$executeRaw`RELEASE SAVEPOINT vault_writes`;
 	return writes.map((w) => ({ id: w.id, version: w.baseVersion + 1 }));
 }
 

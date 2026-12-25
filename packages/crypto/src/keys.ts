@@ -60,13 +60,13 @@ import {
 } from "./primitives";
 
 export const ARGON2_DEFAULT: Argon2Params = { memoryKiB: 64 * 1024, passes: 3 };
-/** Never derive with less (OWASP: 46 MiB and one pass). Checked before any work. */
-export const ARGON2_FLOOR: Argon2Params = { memoryKiB: 46 * 1024, passes: 1 };
-/** A server cannot make a phone allocate or spin more than this. */
-export const ARGON2_CEILING: Argon2Params = {
-	memoryKiB: 256 * 1024,
-	passes: 10,
-};
+/**
+ * Every strength a client derives with and the server stores. A list and not a
+ * range: a server that could name a weaker one would get a cheaper guess at the
+ * password, and a stronger one could stall a phone. Raising the strength adds
+ * the new one here first, and drops the old one a release later.
+ */
+export const ARGON2_ACCEPTED: readonly Argon2Params[] = [ARGON2_DEFAULT];
 
 // KDF context rule: a new label is "rs." + a short purpose + ".v" + a number
 // (8 characters in all, like the ones below), and a label is never reused for
@@ -82,6 +82,10 @@ export const SUBKEY_RECOVERY_AUTH = 2;
 export const SUBKEY_FROZEN_VALUE_ID = 1;
 /** The key that names month closes, acks and plan funding records (month-close.ts); never reused for another key. */
 export const SUBKEY_MONTH_CLOSE_ID = 2;
+/** The key that names full rows and the head record (device-sync records.ts); never reused for another key. */
+export const SUBKEY_ROW_ID = 3;
+/** The key of the checksum of the whole vault (set-sum.ts); never reused for another key. */
+export const SUBKEY_SET_SUM = 4;
 
 export const SYMMETRIC_ROLES = [
 	"ak-password",
@@ -107,15 +111,13 @@ export const SYMMETRIC_WRAP_BYTES =
 export const PUBLIC_WRAP_BYTES =
 	WRAP_HEADER_BYTES + KEY_BYTES + WRAP_BINDING_BYTES + SEAL_OVERHEAD_BYTES;
 
-/** Throws `invalid_input` unless the parameters are within the floor and ceiling. */
+/** Throws `invalid_input` unless the parameters are one of `ARGON2_ACCEPTED`. */
 export function checkArgon2Params(params: Argon2Params): Argon2Params {
 	if (
-		!Number.isInteger(params.memoryKiB) ||
-		!Number.isInteger(params.passes) ||
-		params.memoryKiB < ARGON2_FLOOR.memoryKiB ||
-		params.memoryKiB > ARGON2_CEILING.memoryKiB ||
-		params.passes < ARGON2_FLOOR.passes ||
-		params.passes > ARGON2_CEILING.passes
+		!ARGON2_ACCEPTED.some(
+			(one) =>
+				one.memoryKiB === params.memoryKiB && one.passes === params.passes,
+		)
 	) {
 		bad();
 	}
@@ -209,6 +211,27 @@ export function monthCloseIdKey(
 ): Uint8Array {
 	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
 	return p.kdfDerive(accountKey, SUBKEY_MONTH_CLOSE_ID, CONTEXT_ACCOUNT);
+}
+
+/**
+ * The key that names full rows and the head record: the same on every device
+ * that holds the account key, and not the key of any other family. It derives
+ * from AK, so a future AK rotation must carry the old id key: otherwise every
+ * row would be uploaded again under a new id beside its old record.
+ */
+export function rowIdKey(p: Primitives, accountKey: Uint8Array): Uint8Array {
+	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
+	return p.kdfDerive(accountKey, SUBKEY_ROW_ID, CONTEXT_ACCOUNT);
+}
+
+/**
+ * The key of the vault's checksum (set-sum.ts), the same on every device that
+ * holds the account key. A future AK rotation must write the head record again
+ * with a sum under the new key.
+ */
+export function setSumKey(p: Primitives, accountKey: Uint8Array): Uint8Array {
+	if (!isBytes(accountKey) || accountKey.length !== KEY_BYTES) bad();
+	return p.kdfDerive(accountKey, SUBKEY_SET_SUM, CONTEXT_ACCOUNT);
 }
 
 export function masterSubkeys(p: Primitives, masterKey: Uint8Array) {

@@ -9,6 +9,10 @@ import {
 
 const TAG = ["Auth"];
 
+/** How an account signs in: with a secret derived on the device, or (not moved yet) with the typed password. */
+export const SIGN_IN_FORMS = ["argon2id", "old"] as const;
+export type SignInForm = (typeof SIGN_IN_FORMS)[number];
+
 export const preloginSchema = z
 	.object({
 		email: z.email().max(255),
@@ -17,9 +21,13 @@ export const preloginSchema = z
 
 export const preloginResultSchema = z
 	.object({
+		signIn: z.enum(SIGN_IN_FORMS).meta({
+			description:
+				"argon2id: derive the sign-in secret from the password with kdf and send that. old: the account still signs in with the typed password, until its next sign-in on the web. An address with no account answers argon2id with made-up values, never old.",
+		}),
 		kdf: preloginKdfSchema.nullable().meta({
 			description:
-				"Null for an account without Advanced protection keys and for an address with no account: the typed password is the sign-in secret. Otherwise the client derives the sign-in secret with Argon2id from the password and these values.",
+				"The Argon2id salt and strength to derive the sign-in secret with. Null exactly when signIn is old.",
 		}),
 	})
 	.meta({ id: "PreloginResult" });
@@ -159,7 +167,7 @@ export const authContract = {
 			tags: TAG,
 			summary: "How to turn a password into the sign-in secret",
 			description:
-				"Public, and answered the same way with or without credentials. Call it before signing in. It reveals that an address has Advanced protection keys; it does not say whether an address has an account. Writes nothing, so it needs no Idempotency-Key.",
+				"Public, and answered the same way with or without credentials. Call it before signing in. It does not say whether an address has Advanced protection keys. An address with no account looks like one that has moved; old says that an account exists and has not moved. Writes nothing, so it needs no Idempotency-Key.",
 		})
 		.meta({ scope: "public", readsOnly: true })
 		.input(preloginSchema)

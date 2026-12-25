@@ -5,13 +5,21 @@
 // not in production.
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ENABLE_WRAP_ROLES, enableWrapSchema } from "@retrospend/api-contract";
 import {
+	CREDENTIAL_TEXT,
+	ENABLE_WRAP_ROLES,
+	enableWrapSchema,
+} from "@retrospend/api-contract";
+import {
+	ARGON2_DEFAULT,
+	credentialText,
 	ID_PATTERN,
 	KEY_ID_HEX_PATTERN,
 	PUBLIC_WRAP_BYTES,
 	SYMMETRIC_ROLES,
 	SYMMETRIC_WRAP_BYTES,
+	signInSecret,
+	toBase64Url,
 } from "@retrospend/crypto";
 import { describe, expect, it } from "vitest";
 
@@ -78,6 +86,28 @@ describe("the key text patterns in the API contract", () => {
 		const text = read("packages/api-contract/src/keys/index.ts");
 		expect(count(text, "^[A-Za-z0-9_-]{43}$")).toBe(1);
 		expect(count(text, "^[A-Za-z0-9_-]{1,512}$")).toBe(1);
+	});
+});
+
+describe("the credential text in the API contract", () => {
+	const kdf = {
+		salt: toBase64Url(new Uint8Array(16).fill(0xfb)),
+		...ARGON2_DEFAULT,
+	};
+	const text = credentialText({
+		kdf,
+		secret: signInSecret(new Uint8Array(32).fill(0xfb)),
+	});
+
+	it("matches what the crypto package prints, and no typed text or bare secret", () => {
+		expect(CREDENTIAL_TEXT.test(text)).toBe(true);
+		for (const other of [
+			"Correct horse 1",
+			signInSecret(new Uint8Array(32)),
+			`${text}A`,
+			text.replace("rsc1", "rs2"),
+		])
+			expect(CREDENTIAL_TEXT.test(other), other).toBe(false);
 	});
 });
 

@@ -6,6 +6,7 @@ import {
 	rateTypeSchema,
 } from "../common/money";
 import { decimalStringSchema, idSchema, timestampSchema } from "../core";
+import { SHARED_ROW_MODELS } from "../protection/shared-rows";
 import { syncBudgetSchema } from "./budget-block";
 import { SYNC_TAG } from "./route";
 
@@ -118,6 +119,27 @@ export const syncSettingsSchema = z
 
 export type SyncSettingsDto = z.infer<typeof syncSettingsSchema>;
 
+/**
+ * One shared row, whole. The columns are the protection inventory's
+ * (protection/shared-rows.ts), not this schema's, so the document stays small
+ * and a new column needs no new version.
+ */
+export const syncSharedRowSchema = z
+	.object({
+		table: z.enum(SHARED_ROW_MODELS),
+		row: z.record(z.string(), z.unknown()).meta({
+			description:
+				"The row's columns: decimals as text, times as ISO instants in UTC. A column you may not see is null or left out.",
+		}),
+	})
+	.meta({ id: "SyncSharedRow" });
+
+export const syncSharedRowsSchema = z
+	.object({ rows: z.array(syncSharedRowSchema) })
+	.meta({ id: "SyncSharedRows" });
+
+export type SyncSharedRowsDto = z.infer<typeof syncSharedRowsSchema>;
+
 /** The note every snapshot shares: what makes it differ from the row routes. */
 const SNAPSHOT_DESCRIPTION =
 	"A snapshot, not a delta: the whole table as of one read, with no cursor and no tombstones, so it never answers 410. Pull it again to replace the last copy. Needs the `sync` session scope: the web app's own cookie session and a session signed in by a client that identifies as the mobile app have it, an API key, personal token or device session never does. It reaches only the caller's own data.";
@@ -135,6 +157,17 @@ export const syncSnapshotsContract = {
 		.meta({ scope: "sync", snapshot: true })
 		.input(syncSharesQuerySchema)
 		.output(syncSharesSchema),
+	sharedRows: v1
+		.route({
+			method: "GET",
+			path: "/sync/shared-rows",
+			operationId: "syncSharedRows",
+			tags: SYNC_TAG,
+			summary: "The shared rows the caller's figures read, whole",
+			description: `Every shared expense the caller paid, added or has a share of, with its shares; their payments; the projects they made or are in, with members and billing periods; correction requests; the people those rows name; and the caller's own settings. A phone with Advanced protection on computes owed, its own shares and its budget from them. Contact details, guest links and every link to a category or an envelope are null, the caller's own included. Send the \`ETag\` of the last answer as \`If-None-Match\` to get 304 when nothing changed. ${SNAPSHOT_DESCRIPTION}`,
+		})
+		.meta({ scope: "sync", snapshot: true })
+		.output(syncSharedRowsSchema),
 	settings: v1
 		.route({
 			method: "GET",

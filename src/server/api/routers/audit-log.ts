@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { formatCurrency } from "@retrospend/domain/currency-format";
+import { ACTIVITY_ORDER, activityAfter } from "~/server/services/shared-expenses/activity-page";
 import { buildActivitySummary } from "~/server/services/shared-expenses/activity-summary";
 
 export { buildActivitySummary };
@@ -23,12 +24,12 @@ import {
 	buildCreationSnapshot,
 	formatAuditEntry,
 	formatFieldChanges,
-	formatRelativeTime,
 	type RawAuditEntry,
 	type TimelineDetail,
 	resolveActorName,
 	settlementCounterparty,
 } from "~/server/services/shared-expenses/audit-log-formatter";
+import { formatRelativeTime } from "~/server/services/shared-expenses/audit-words";
 import { type DecimalInput, toFloat } from "@retrospend/domain/precise-decimal";
 
 // ── Activity Feed Types & Helpers ──────────────────────────────────────────────
@@ -703,16 +704,15 @@ export const auditLogRouter = createTRPCRouter({
 					: {}),
 			};
 
-			// Paginated where - adds cursor for id-based pagination
 			const paginatedWhere = {
 				...baseWhere,
-				...(cursor ? { id: { lt: cursor } } : {}),
+				...(await activityAfter(globalDb, projectId, cursor)),
 			};
 
 			const [rawEntries, totalCount] = await Promise.all([
 				globalDb.auditLogEntry.findMany({
 					where: paginatedWhere,
-					orderBy: { timestamp: "desc" },
+					orderBy: ACTIVITY_ORDER,
 					take: limit + 1,
 				}),
 				globalDb.auditLogEntry.count({ where: baseWhere }),

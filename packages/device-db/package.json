@@ -1,0 +1,16 @@
+{
+	"name": "@retrospend/device-db",
+	"version": "0.0.0",
+	"private": true,
+	"description": "The person's rows in memory behind the Prisma calls the server's services make, with the database's triggers and constraints, so a phone runs the server's own code.",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"dependencies": {
+		"@retrospend/api-contract": "workspace:*",
+		"@retrospend/device-sync": "workspace:*",
+		"@retrospend/domain": "workspace:*"
+	}
+}

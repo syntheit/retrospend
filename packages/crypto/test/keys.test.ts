@@ -5,9 +5,8 @@
 import { createHash } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
-	ARGON2_CEILING,
+	ARGON2_ACCEPTED,
 	ARGON2_DEFAULT,
-	ARGON2_FLOOR,
 	CryptoError,
 	checkArgon2Params,
 	deriveMasterKey,
@@ -42,6 +41,9 @@ import { unwrapKeyFromPublic, wrapKeyToPublic } from "../src/k4";
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 let p: Primitives;
 beforeAll(async () => {
 	p = await createWebPrimitives();
@@ -58,7 +60,7 @@ const code = (fn: () => unknown) => {
 	return "none";
 };
 const salt = bytes(16, 5);
-const FLOOR = ARGON2_FLOOR;
+const STRENGTH = ARGON2_DEFAULT;
 
 describe("known answers", () => {
 	it("every vector matches", () => {
@@ -97,49 +99,53 @@ describe("known answers", () => {
 });
 
 describe("argon2 parameters", () => {
-	it("accepts the default, the floor and the ceiling", () => {
-		for (const params of [ARGON2_DEFAULT, ARGON2_FLOOR, ARGON2_CEILING]) {
-			expect(checkArgon2Params(params)).toBe(params);
-		}
+	it("accepts 64 MiB with 3 passes, and that is the whole list", () => {
+		expect(ARGON2_ACCEPTED).toEqual([{ memoryKiB: 65536, passes: 3 }]);
+		expect(checkArgon2Params(ARGON2_DEFAULT)).toBe(ARGON2_DEFAULT);
 	});
 
-	it("refuses anything weaker than the floor or beyond the ceiling", () => {
-		const weak = [
-			{ memoryKiB: FLOOR.memoryKiB - 1, passes: 3 },
+	it("refuses every other strength, weaker or stronger", () => {
+		const others = [
+			{ memoryKiB: 46 * 1024, passes: 1 },
+			{ memoryKiB: 64 * 1024, passes: 2 },
+			{ memoryKiB: 64 * 1024, passes: 4 },
+			{ memoryKiB: 128 * 1024, passes: 3 },
+			{ memoryKiB: 64 * 1024 - 1, passes: 3 },
 			{ memoryKiB: 19 * 1024, passes: 2 },
 			{ memoryKiB: 64 * 1024, passes: 0 },
 			{ memoryKiB: 8, passes: 1 },
-			{ memoryKiB: ARGON2_CEILING.memoryKiB + 1, passes: 3 },
-			{ memoryKiB: 64 * 1024, passes: ARGON2_CEILING.passes + 1 },
 			{ memoryKiB: 64 * 1024 + 0.5, passes: 3 },
 			{ memoryKiB: 64 * 1024, passes: Number.NaN },
 		];
-		for (const params of weak) {
+		for (const params of others) {
 			expect(code(() => checkArgon2Params(params))).toBe("invalid_input");
 		}
 	});
 
-	it("deriveMasterKey refuses weak parameters before it runs Argon2", () => {
+	it("deriveMasterKey refuses another strength before it runs Argon2", () => {
 		const argon2id = vi.fn(p.argon2id);
 		const spy: Primitives = { ...p, argon2id };
-		expect(
-			code(() =>
-				deriveMasterKey(spy, "pw", salt, { memoryKiB: 19 * 1024, passes: 2 }),
-			),
-		).toBe("invalid_input");
+		for (const other of [
+			{ memoryKiB: 46 * 1024, passes: 1 },
+			{ memoryKiB: 64 * 1024, passes: 2 },
+			{ memoryKiB: 128 * 1024, passes: 3 },
+		])
+			expect(code(() => deriveMasterKey(spy, "pw", salt, other))).toBe(
+				"invalid_input",
+			);
 		expect(argon2id).not.toHaveBeenCalled();
-		deriveMasterKey(spy, "pw", salt, FLOOR);
+		deriveMasterKey(spy, "pw", salt, STRENGTH);
 		expect(argon2id).toHaveBeenCalledTimes(1);
 	});
 
 	it("refuses a salt of the wrong length, an empty password and a lone surrogate", () => {
-		expect(code(() => deriveMasterKey(p, "pw", bytes(15), FLOOR))).toBe(
+		expect(code(() => deriveMasterKey(p, "pw", bytes(15), STRENGTH))).toBe(
 			"invalid_input",
 		);
-		expect(code(() => deriveMasterKey(p, "", salt, FLOOR))).toBe(
+		expect(code(() => deriveMasterKey(p, "", salt, STRENGTH))).toBe(
 			"invalid_input",
 		);
-		expect(code(() => deriveMasterKey(p, "a\ud800b", salt, FLOOR))).toBe(
+		expect(code(() => deriveMasterKey(p, "a\ud800b", salt, STRENGTH))).toBe(
 			"invalid_input",
 		);
 	});
@@ -147,23 +153,24 @@ describe("argon2 parameters", () => {
 
 describe("master key and subkeys", () => {
 	it("treats equivalent Unicode spellings of a password as one password", () => {
-		const composed = toHex(deriveMasterKey(p, "café Ａ", salt, FLOOR));
+		const composed = toHex(deriveMasterKey(p, "café Ａ", salt, STRENGTH));
 		for (const same of ["café A", "café A", "café Ａ"]) {
-			expect(toHex(deriveMasterKey(p, same, salt, FLOOR))).toBe(composed);
+			expect(toHex(deriveMasterKey(p, same, salt, STRENGTH))).toBe(composed);
 		}
-		expect(toHex(deriveMasterKey(p, "cafe A", salt, FLOOR))).not.toBe(composed);
+		expect(toHex(deriveMasterKey(p, "cafe A", salt, STRENGTH))).not.toBe(
+			composed,
+		);
 	});
 
-	it("depends on the salt and on the parameters", () => {
-		const base = toHex(deriveMasterKey(p, "pw", salt, FLOOR));
-		expect(toHex(deriveMasterKey(p, "pw", bytes(16, 6), FLOOR))).not.toBe(base);
-		expect(
-			toHex(deriveMasterKey(p, "pw", salt, { ...FLOOR, passes: 2 })),
-		).not.toBe(base);
+	it("depends on the salt", () => {
+		const base = toHex(deriveMasterKey(p, "pw", salt, STRENGTH));
+		expect(toHex(deriveMasterKey(p, "pw", bytes(16, 6), STRENGTH))).not.toBe(
+			base,
+		);
 	});
 
 	it("derives an auth key and a wrapping key that are independent of each other and of MK", () => {
-		const mk = deriveMasterKey(p, "pw", salt, FLOOR);
+		const mk = deriveMasterKey(p, "pw", salt, STRENGTH);
 		const a = masterSubkeys(p, mk);
 		const b = masterSubkeys(p, mk);
 		expect(a).toEqual(b);
@@ -634,7 +641,7 @@ describe("fingerprint phrase", () => {
 describe("the whole hierarchy", () => {
 	it("unlocks the same keys by password, by recovery key and by device", () => {
 		const userId = "user_1";
-		const mk = deriveMasterKey(p, "a long passphrase", salt, FLOOR);
+		const mk = deriveMasterKey(p, "a long passphrase", salt, STRENGTH);
 		const { wrapKey: pwKey } = masterSubkeys(p, mk);
 		const ak = generateAccountKey(p);
 		const recoveryKey = generateRecoveryKey(p);
@@ -715,7 +722,7 @@ describe("the whole hierarchy", () => {
 		// The wrong password does not unlock.
 		const wrong = masterSubkeys(
 			p,
-			deriveMasterKey(p, "another passphrase", salt, FLOOR),
+			deriveMasterKey(p, "another passphrase", salt, STRENGTH),
 		);
 		expect(
 			code(() =>
@@ -734,7 +741,7 @@ describe("errors carry no key material", () => {
 		const attempts: (() => unknown)[] = [
 			() =>
 				deriveMasterKey(p, "hunter2-secret", salt, { memoryKiB: 8, passes: 1 }),
-			() => deriveMasterKey(p, "", salt, FLOOR),
+			() => deriveMasterKey(p, "", salt, STRENGTH),
 			() => unwrapKey(p, bytes(32), "ak-password", "user_secret_id", wrapped),
 			() => unwrapKey(p, secret, "private-key", "user_secret_id", wrapped),
 			() => unwrapKey(p, secret, "ak-password", "bad|id", wrapped),

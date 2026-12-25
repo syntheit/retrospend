@@ -16,15 +16,31 @@ const REGISTER_CLIENT: Record<string, string> = {
 	"src/server/db-tx.ts": "defines it",
 	"src/server/db-core.ts":
 		"registers the global and scoped clients it builds on the sealing extension",
+	"packages/device-server/src/stubs/db.ts":
+		"the phone's bundle: registers the in-memory database of the run in progress, whose rows are open text",
 	"src/server/db-tx.test.ts": "registers fake clients to unit-test the guard",
 	"src/server/services/__tests__/category-name-index.pg.test.ts":
 		"wraps a real test client to force an index race through userTransaction",
+	"src/test/device-db/device-side.ts":
+		"registers the phone's client in its own copy of the modules; it reaches no database",
 };
 
 const ALLOW_UNREGISTERED: Record<string, string> = {
 	"src/server/db-tx.ts": "defines it",
 	"src/test/unit-env.ts": "unit tests pass fake clients; the pg suite refuses",
 	"src/server/db-tx.test.ts": "tests both the allowed and the refused state",
+};
+
+const AS_OWNER: Record<string, string> = {
+	"src/server/db-tx.ts": "defines it",
+	"src/server/services/protection/commit.ts":
+		"locks the credential of the caller who proved it, which the app role may not read",
+	"src/server/services/protection/staging.ts":
+		"reads the state under a lock, which the app role may not read",
+	"src/server/services/protection/turn-off.ts":
+		"sets the state, deletes the vault and links shared rows by the caller's own membership",
+	"src/server/services/protection/turn-on.ts":
+		"locks and deletes the rows it digested, and sets the state, which the app role may not touch",
 };
 
 const files = scanSources({
@@ -52,6 +68,12 @@ describe("db-tx registration", () => {
 		expect(namers(/\ballowUnregisteredClientsForTests\b/)).toEqual(
 			Object.keys(ALLOW_UNREGISTERED).sort(),
 		);
+	});
+
+	it("leaves row-level security inside a user transaction only in the listed files", () => {
+		expect(
+			namers(/\bwithOwnerRole\b/).filter((file) => !file.endsWith(".test.ts")),
+		).toEqual(Object.keys(AS_OWNER).sort());
 	});
 
 	// A namespace import or a re-export names neither identifier, and would

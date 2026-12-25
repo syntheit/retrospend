@@ -16,7 +16,6 @@ import {
 	wrapKey,
 } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import {
 	afterAll,
 	beforeAll,
@@ -26,6 +25,11 @@ import {
 	it,
 	vi,
 } from "vitest";
+import {
+	keyedCredential,
+	oldCredential,
+	verify,
+} from "~/server/services/auth/credential";
 import {
 	adminDb,
 	asKey,
@@ -488,7 +492,7 @@ describe("POST /me/protection/recovery-key", () => {
 		await adminDb.$transaction(async (tx) => {
 			await tx.account.updateMany({
 				where: { userId: k.id, providerId: "credential" },
-				data: { password: await hashPassword(rotated) },
+				data: { password: keyedCredential(rotated) },
 			});
 			await applyKeyChanges(
 				tx,
@@ -680,7 +684,7 @@ describe("POST /me/protection/recovery-key", () => {
 		it("answers conflict, with the hash untouched, when the hash changed after it checked the key", async () => {
 			const k = await keyed();
 			const me = await mobile(k.id);
-			const taken = await hashPassword("a hash another writer stored");
+			const taken = await oldCredential("a hash another writer stored");
 			const before = await wrapsOf(k.id);
 			// Another writer holds the credential lock and changes only the hash;
 			// the key set and its version stay as they were.
@@ -699,7 +703,7 @@ describe("POST /me/protection/recovery-key", () => {
 			expect((await setRow(k.id)).version).toBe(1);
 			expect(await wrapsOf(k.id)).toEqual(before);
 			expect(
-				await verifyPassword({
+				await verify({
 					password: "a hash another writer stored",
 					hash: await storedHash(k.id),
 				}),
@@ -709,7 +713,7 @@ describe("POST /me/protection/recovery-key", () => {
 		it("answers conflict when an email reset removed the keys while it waited, and leaves no key set", async () => {
 			const k = await keyed();
 			const me = await mobile(k.id);
-			const reset = await hashPassword("A reset password 3");
+			const reset = await oldCredential("A reset password 3");
 			const result = await holdCredentialLock(
 				k.id,
 				async (tx) => {

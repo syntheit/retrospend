@@ -1,13 +1,9 @@
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
-import { createAccountApi } from "@/auth/account-api";
-import { ME_CACHE } from "@/auth/restore";
-import { createReadCache } from "@/data/cache";
-import { createSqliteStore } from "@/data/sqlite-store";
-import { protectionState } from "@/protection/state";
-import { createEnabledStore, pushScope } from "./enabled";
-import { createFeedState, pollFeed } from "./feed";
+import { signedInAccount } from "@/data/sqlite-store";
+import { createEnabledStore } from "./enabled";
 import { local } from "./local";
+import { pollAccount } from "./pollAccount";
 import { runPoll } from "./runPoll";
 import { channelDefs, makeTranslator, postFor } from "./texts";
 
@@ -18,39 +14,15 @@ import { channelDefs, makeTranslator, postFor } from "./texts";
 
 export const POLL_TASK = "retrospend.push.poll";
 
-const store = createSqliteStore();
-const enabledStore = createEnabledStore(store);
-
 TaskManager.defineTask(POLL_TASK, async () => {
 	try {
+		// Nobody signed in, or an account that left: nothing to do, and nothing is made.
+		const account = await signedInAccount();
+		if (!account) return BackgroundTask.BackgroundTaskResult.Success;
+		const { durable } = account.store;
 		const posted = await runPoll({
-			enabled: () => enabledStore.get(),
-			signedInAs: async (baseUrl) => {
-				// The session writes the profile on every sign-in and clears it on
-				// every sign-out or ended session.
-				const me = await createReadCache(store, baseUrl).read<{ id: string }>(
-					ME_CACHE.name,
-					ME_CACHE.schema,
-				);
-				return me?.data.id ?? null;
-			},
-			forget: async (enabled) => {
-				await Promise.all([
-					enabledStore.clear(),
-					createFeedState(store, pushScope(enabled)).clear(),
-					stopPolling().catch(() => undefined),
-				]);
-			},
-			poll: (enabled) =>
-				pollFeed({
-					api: createAccountApi({
-						baseUrl: enabled.baseUrl,
-						meId: () => enabled.meId,
-						protection: () => protectionState.load(pushScope(enabled)),
-					}),
-					state: createFeedState(store, pushScope(enabled)),
-					meId: enabled.meId,
-				}),
+			enabled: () => createEnabledStore(durable).get(),
+			poll: (enabled) => pollAccount(enabled, account.store),
 			local,
 			translate: makeTranslator,
 			channels: channelDefs,

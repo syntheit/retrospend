@@ -43,6 +43,7 @@ export const ID_DEFAULT: Record<MappedModel | JsonModel, "cuid" | "none"> = {
 	Payment: "none",
 	PaymentMethod: "cuid",
 	Project: "cuid",
+	ProtectionRestoreRow: "cuid",
 	PushDevice: "cuid",
 	RecurringTemplate: "cuid",
 	Settlement: "cuid",
@@ -57,7 +58,16 @@ export const ID_DEFAULT: Record<MappedModel | JsonModel, "cuid" | "none"> = {
 
 const BASE = 36;
 const COUNTER_SPAN = BASE ** 4;
-let counter = randomBytes(4).readUInt32BE() % COUNTER_SPAN;
+/** Drawn on first use: a phone loads this file for `cuidOf` and has no randomness outside a run. */
+let counter: number | undefined;
+
+/** The cuid shape of a time, a counter and 8 random bytes. A device makes its row ids with it (packages/device-db). */
+export function cuidOf(at: number, count: number, random: Uint8Array): string {
+	const bits = random.reduce((n, byte) => n * 256n + BigInt(byte), 0n);
+	return `c${at.toString(BASE).padStart(8, "0")}${(count % COUNTER_SPAN)
+		.toString(BASE)
+		.padStart(4, "0")}${bits.toString(BASE).padStart(13, "0")}`;
+}
 
 /**
  * A cuid-shaped id: `c`, the time in base 36, a process counter and 64 random
@@ -66,14 +76,9 @@ let counter = randomBytes(4).readUInt32BE() % COUNTER_SPAN;
  * same millisecond differ, so no host fingerprint is needed.
  */
 export function newCuid(): string {
+	counter ??= randomBytes(4).readUInt32BE();
 	counter = (counter + 1) % COUNTER_SPAN;
-	const time = Date.now().toString(BASE).padStart(8, "0");
-	const count = counter.toString(BASE).padStart(4, "0");
-	const random = randomBytes(8)
-		.readBigUInt64BE()
-		.toString(BASE)
-		.padStart(13, "0");
-	return `c${time}${count}${random}`;
+	return cuidOf(Date.now(), counter, randomBytes(8));
 }
 
 /** The id a create of `model` that names none is stored under. */

@@ -151,7 +151,8 @@ function deviceWith(
 	api: Record<string, unknown>,
 	features?: Record<string, boolean>,
 ) {
-	const outbox = createOutbox(createMemoryStore(), "scope");
+	const store = createMemoryStore();
+	const outbox = createOutbox(store, "scope");
 	const writes = {
 		bookMovement: jest.fn(),
 		discardMovement: jest.fn(async () => ({ kind: "ok" })),
@@ -171,7 +172,7 @@ function deviceWith(
 		writes: writes as unknown as DeviceWrites,
 		budgetMoves: true,
 	};
-	return { device, outbox, writes, client };
+	return { device, outbox, store, writes, client };
 }
 
 const flush = (d: ReturnType<typeof deviceWith>) =>
@@ -812,8 +813,6 @@ describe("queueing in place of parked entries", () => {
 		expect(await d.outbox.all()).toEqual([]);
 		const acked = await d.outbox.acked();
 		expect(acked.map((e) => e.clientId)).toEqual([M2]);
-		// The tag that says which entry it replaced stays on the phone.
-		expect(acked[0]?.payload).toMatchObject({ replaces: M1 });
 		expect(s.budget.move).toHaveBeenCalledTimes(2);
 		expect((s.budget.move.mock.calls[1] as unknown[])[0]).toEqual(
 			move(M2).body,
@@ -849,30 +848,37 @@ describe("queueing in place of parked entries", () => {
 		).toEqual([M3, M4]);
 	});
 
-	it("the new entry is in the outbox before the old one leaves: a stop in between leaves both, never neither", async () => {
+	it("the two change places in one step: a store that refuses it leaves the parked one alone", async () => {
 		const { d } = await parkedMove();
-		d.writes.bookMovement.mockResolvedValueOnce(booked(M2));
-		const discard = d.outbox.discard.bind(d.outbox);
-		const seen: string[][] = [];
-		jest.spyOn(d.outbox, "discard").mockImplementation(async (id) => {
-			seen.push((await d.outbox.all()).map((e) => e.clientId));
-			return discard(id);
-		});
-		await replaceMovementsOnDevice(d.device, [one(move(M2), M1)]);
-		expect(seen[0]).toEqual([M1, M2]);
+		d.writes.bookMovement.mockResolvedValue(booked(M2));
+		const commit = jest
+			.spyOn(d.store, "commit")
+			.mockRejectedValueOnce(new Error("disk is full"));
+		const ids = async () => (await d.outbox.all()).map((e) => e.clientId);
+		const swap = () => replaceMovementsOnDevice(d.device, [one(move(M2), M1)]);
+		await expect(swap()).rejects.toThrow("disk is full");
+		expect(await ids()).toEqual([M1]);
+		commit.mockClear();
+		await swap();
+		const [written] = commit.mock.calls[0] ?? [];
+		const changed = [...(written ?? [])].map(([key, value]) => [
+			key.split(":").at(-1),
+			value === null,
+		]);
+		expect(changed).toContainEqual([M1, true]);
+		expect(changed).toContainEqual([M2, false]);
 	});
 
-	it("a stop between the new entry and the old one's discard: the old one is discarded, not booked again", async () => {
+	it("an old entry that an older build left beside its replacement is discarded, not booked again", async () => {
 		const { d } = await parkedMove();
-		d.writes.bookMovement.mockResolvedValueOnce(booked(M2));
-		// The phone stops after the new entry is queued: the discard never runs.
-		jest.spyOn(d.outbox, "discard").mockRejectedValueOnce(new Error("stop"));
-		await expect(
-			replaceMovementsOnDevice(d.device, [one(move(M2), M1)]),
-		).rejects.toThrow("stop");
-		expect((await d.outbox.all()).map((e) => e.clientId).sort()).toEqual(
-			[M1, M2].sort(),
-		);
+		await d.outbox.enqueue({
+			clientId: M2,
+			entity: "budget",
+			kind: "move",
+			targetId: TARGET,
+			baseVersion: null,
+			payload: { ...move(M2).body, replaces: M1 },
+		});
 		expect(await finishReplacements(d.device)).toBe(1);
 		expect((await d.outbox.all()).map((e) => e.clientId)).toEqual([M2]);
 		// Nothing is left to finish.

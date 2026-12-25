@@ -409,6 +409,7 @@
     "deleteFailed": "Não foi possível excluir o código de convite"
   },
   "errors": {
+    "busy": "O servidor está ocupado. Tente novamente em instantes.",
     "somethingWentWrong": "Algo deu errado",
     "dashboardError": "O painel encontrou um erro inesperado de exibição. Seus dados não foram afetados. Tente atualizar a seção abaixo.",
     "tryAgain": "Tentar novamente",

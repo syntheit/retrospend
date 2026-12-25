@@ -28,7 +28,9 @@ interface Call {
 	key?: string;
 }
 
-function fakeApi(options: { failWrites?: number; changes?: boolean } = {}) {
+function fakeApi(
+	options: { failWrites?: number; failsWith?: object; changes?: boolean } = {},
+) {
 	const calls: Call[] = [];
 	let failures = options.failWrites ?? 0;
 	const api = {
@@ -60,7 +62,7 @@ function fakeApi(options: { failWrites?: number; changes?: boolean } = {}) {
 				});
 				if (failures > 0) {
 					failures -= 1;
-					throw new Error("down");
+					throw Object.assign(new Error("down"), options.failsWith);
 				}
 				return { undo: "token-1" };
 			},
@@ -154,6 +156,14 @@ describe("the generic write sheet", () => {
 		expect(writes).toHaveLength(2);
 		expect(writes[1]?.key).toBe(writes[0]?.key);
 		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("says that the server is busy when that is why", async () => {
+		fakeApi({ failWrites: 1, failsWith: { code: "busy" } });
+		const tree = await open({ onClose: jest.fn(), onDone: jest.fn() });
+		await pressAsync(tree, "Close account");
+		expect(words(tree)).toContain("The server is busy. Try again in a moment.");
+		expect(words(tree)).not.toContain("Couldn't save");
 	});
 
 	it("undoes with the family's token on a fresh key and refreshes the screen", async () => {

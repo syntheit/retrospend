@@ -43,6 +43,8 @@ env:
   # app.config.ts refuses some builds unless the build says it is a dev or
   # simulator build.
   RETROSPEND_BUILD_PROFILE: simulator
+  # Only satisfies prisma.config.ts for generate; nothing connects.
+  DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
   # Uncaught JavaScript errors as React Native logs them, on both platforms.
   JS_ERRORS: "Error:|Invariant Violation|Unhandled JS Exception"
 
@@ -81,10 +83,15 @@ jobs:
       # Node 24.16 fails Expo's bundle write with EBADF; log what we got.
       - run: node --version
 
-      # Only the app and the workspace packages it imports. The root's
-      # lifecycle scripts (Prisma for the web app) have no place here.
+      # Everything, not only the app: it embeds the server's own handlers for a
+      # protected account, built from src/server and the Prisma schema.
       - name: Install
-        run: pnpm install --frozen-lockfile --filter '@retrospend/mobile...'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the device server
+        run: |
+          pnpm exec prisma generate
+          pnpm --filter @retrospend/device-server build
 
       # ios/ is generated and never committed. Debug builds register with the
       # APNs sandbox.
@@ -230,8 +237,15 @@ jobs:
         with:
           cache-read-only: false
 
+      # Everything, not only the app: it embeds the server's own handlers for a
+      # protected account, built from src/server and the Prisma schema.
       - name: Install
-        run: pnpm install --frozen-lockfile --filter '@retrospend/mobile...'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the device server
+        run: |
+          pnpm exec prisma generate
+          pnpm --filter @retrospend/device-server build
 
       # The runner has no sdkmanager on PATH, so this installs the command
       # line tools and accepts the licenses. The packages are the versions

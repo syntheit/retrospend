@@ -1,6 +1,8 @@
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 import { config, proxy } from "../proxy";
+import { VAULT_WRITES_PATH } from "../server/api/v1/vault/body-limit";
 
 const req = (path: string, cookie?: string) =>
 	new NextRequest(`http://localhost:1997${path}`, {
@@ -76,5 +78,26 @@ describe("proxy coverage of the bundled images", () => {
 			expect(csp).toContain("object-src 'none'");
 			expect(nonceOf(csp)).toBeTruthy();
 		}
+	});
+});
+
+describe("the one route the proxy skips", () => {
+	// As Next itself decides it, from the same config.
+	const runsOn = (path: string) =>
+		unstable_doesMiddlewareMatch({ config, url: path, nextConfig: {} });
+
+	it("skips the vault's write route, whose body it would hold in memory, and nothing near it", () => {
+		expect(runsOn(VAULT_WRITES_PATH)).toBe(false);
+		expect(runsOn(`${VAULT_WRITES_PATH}?a=1`)).toBe(false);
+		for (const path of [
+			`${VAULT_WRITES_PATH}x`,
+			`${VAULT_WRITES_PATH}/more`,
+			"/api/v1/vault/changes",
+			"/api/v1/imports",
+			"/x/api/v1/vault/writes",
+			"/",
+			"/activity",
+		])
+			expect(runsOn(path), path).toBe(true);
 	});
 });

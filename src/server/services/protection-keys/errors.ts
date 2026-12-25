@@ -23,6 +23,8 @@ export type EnableProtectionRefusal =
 	| "session_not_fresh"
 	| "email_not_verified"
 	| "no_password"
+	/** The account still signs in with the typed password: it signs in once on the web first. */
+	| "account_not_moved"
 	| "wrong_password"
 	| "two_factor_required"
 	| "wrong_two_factor_code";

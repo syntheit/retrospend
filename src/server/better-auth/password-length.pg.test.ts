@@ -1,8 +1,8 @@
 /**
- * The longest password the change and reset routes accept (255) must also
- * sign in: better-auth's own default limit is 128, so without the contract's
- * limits in its config a 129 to 255 character password is saved and then can
- * never sign in.
+ * The longest password an account may have (255) must also sign in:
+ * better-auth's own default limit is 128, so without the contract's limits in
+ * its config an account that still signs in with a typed password of 129 to
+ * 255 characters never could.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { PASSWORD_MAX_LENGTH } from "@retrospend/api-contract";
@@ -13,6 +13,7 @@ import {
 	sessionFor,
 } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
+import { signUpOldAccount } from "~/test/credentials";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -23,12 +24,12 @@ const BASE = new URL(auth.options.baseURL ?? "http://localhost:1997").origin;
 const FIRST = "Correct horse 1";
 const long = (length: number) => `Aa1${"x".repeat(length - 3)}`;
 
-async function account() {
+async function account(password = FIRST) {
 	const email = `${randomUUID()}@pg-test.invalid`;
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email,
-			password: FIRST,
+			password,
 			name: "Lucía",
 			username: `l${randomBytes(6).toString("hex")}`,
 		},
@@ -47,25 +48,14 @@ const signIn = (email: string, password: string) =>
 
 describe("the password length limit at sign-in", () => {
 	for (const length of [129, 200, PASSWORD_MAX_LENGTH]) {
-		it(`signs in with a ${length} character password set through the change route`, async () => {
-			const a = await account();
-			const next = long(length);
-			const changed = await call("/me/password", {
-				method: "POST",
-				headers: {
-					authorization: `Bearer ${await sessionFor(a.id)}`,
-					"x-forwarded-for": "198.51.100.88",
-				},
-				body: { currentPassword: FIRST, newPassword: next },
-				idempotent: true,
-			});
-			expect(changed.status).toBe(200);
-			expect((await signIn(a.email, next)).status).toBe(200);
-			expect((await signIn(a.email, FIRST)).status).toBe(401);
+		it(`signs in with a typed password of ${length} characters`, async () => {
+			const a = await account(long(length));
+			expect((await signIn(a.email, long(length))).status).toBe(200);
+			expect((await signIn(a.email, long(length - 1))).status).toBe(401);
 		});
 	}
 
-	it("refuses a password over 255 characters at the change route", async () => {
+	it("refuses text over 255 characters at the change route", async () => {
 		const a = await account();
 		const res = await call("/me/password", {
 			method: "POST",

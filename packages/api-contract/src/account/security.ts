@@ -1,34 +1,41 @@
 import * as z from "zod";
 import { v1 } from "../common/meta";
 import { idParamsSchema, idSchema, okSchema, timestampSchema } from "../core";
-import {
-	PASSWORD_MAX_LENGTH,
-	PASSWORD_MIN_LENGTH,
-	PASSWORD_PATTERN,
-} from "./password-rules";
+import { PASSWORD_MAX_LENGTH } from "./password-rules";
 
 const TAG = ["Account"];
 
 /** The digits of an authenticator (two-factor) code: the one place every screen and schema takes it from. */
 export const TWO_FACTOR_CODE_LENGTH = 6;
 
-/** One schema for every new password the server accepts (the rules: password-rules.ts). */
+/**
+ * One schema for every new password the server takes: a credential text
+ * (keys/index.ts). It has no pattern on purpose: any other text goes on to the
+ * server's own check (services/auth/credential.ts), so a client that still
+ * sends typed text hears `typed_password_refused` and not a field error.
+ */
 export const newPasswordSchema = z
 	.string()
-	.min(PASSWORD_MIN_LENGTH)
+	.min(1)
 	.max(PASSWORD_MAX_LENGTH)
-	.regex(
-		PASSWORD_PATTERN,
-		"Use a lowercase and an uppercase letter and a number",
-	)
 	.meta({
 		description:
-			"8 or more characters with a lowercase and an uppercase letter and a number.",
+			"The new sign-in secret and how it was derived: rsc1:argon2id:<memoryKiB>:<passes>:<salt>:<secret>, with a fresh 16-byte salt and the 32-byte auth key as base64url. Only 65536 KiB with 3 passes is accepted. A typed password is 400 typed_password_refused.",
+	});
+
+/** The current password as a client sends it: the derived secret, or typed text for an account that has not moved. */
+export const currentPasswordSchema = z
+	.string()
+	.min(1)
+	.max(PASSWORD_MAX_LENGTH)
+	.meta({
+		description:
+			"What signs you in: the sign-in secret derived with the values of POST /auth/prelogin, or the typed password when prelogin answers old. Typed text on an account that has moved is 400 typed_password_refused and spends no try.",
 	});
 
 export const changePasswordSchema = z
 	.object({
-		currentPassword: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+		currentPassword: currentPasswordSchema,
 		newPassword: newPasswordSchema,
 	})
 	.meta({ id: "ChangePassword" });

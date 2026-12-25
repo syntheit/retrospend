@@ -13,11 +13,17 @@
  *
  * 1. Discovery, as an unprotected account: the routes whose call reaches a
  *    freezing function are found by running them, not listed by hand.
- * 2. As a protected account (seeded first, protection flipped after, as
- *    guard.pg.test.ts does), each of those routes, and every budget route and
- *    procedure whether or not discovery reached it, is refused with the stable
- *    code and freezes nothing.
- * 3. One protected account calls everything, with valid input, and nothing
+ * 2. As a protected account (seeded first, then turned on through the real
+ *    route: exported, sealed, uploaded and committed), each of those routes,
+ *    and every budget route and procedure whether or not discovery reached it,
+ *    is refused with the stable code and freezes nothing.
+ * 3. The routes about shared costs are the exception (SHARED_ANSWERED, each by
+ *    name): they answer a protected account, and an unprotected one freezes
+ *    through them. Turning protection on deleted the budget, so there is no
+ *    book to load. Each is called with an account of its own, and a story uses
+ *    them for real: no freezing function runs, no frozen value is read, and no
+ *    row of any budget table is written.
+ * 4. One protected account calls everything, with valid input, and nothing
  *    freezes.
  *
  * The sweeps call every route, not only the allowed ones, on purpose:
@@ -36,8 +42,13 @@
  * booked value, in an ARS book valued at blue 1,500 ARS per USD dated before
  * the row: 10 x 1,500 = ARS 15,000.00 = 1,500,000 minor, exact.
  */
+import { randomUUID } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { contract, listContractRoutes } from "@retrospend/api-contract";
+import {
+	SEALED_TABLES,
+	type SealedTable,
+} from "@retrospend/api-contract/protection-inventory";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "~/env";
@@ -49,8 +60,23 @@ import {
 	call,
 	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
+import {
+	digest,
+	exportAll,
+	newPhone,
+	turnOn,
+	upload,
+} from "~/server/api/v1/protection/__tests__/switch-phone";
 import { setupInput } from "~/server/services/envelope/__tests__/pg-fixture";
-import { freeze, freezeValues } from "~/server/services/envelope/load-state";
+import {
+	freeze,
+	freezeValues,
+	frozenValues,
+} from "~/server/services/envelope/load-state";
+import {
+	addKeys,
+	cleanUpKeys,
+} from "~/server/services/protection/switch-test-support";
 import { enabledTransports, pushConfig } from "~/server/services/push/config";
 import { runFreeze } from "~/server/services/sync/budget-block";
 import {
@@ -58,13 +84,23 @@ import {
 	stopClock,
 	vector,
 } from "~/server/services/sync/budget-block-test-support";
-import { adminDb } from "~/test/pg-harness";
+import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { sampleInput } from "./sample-input";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
 	cookies: async () => ({ get: () => undefined }),
 }));
+
+vi.mock("~/env", async (importOriginal) => {
+	const { env: real } = await importOriginal<typeof import("~/env")>();
+	return {
+		env: new Proxy(real, {
+			get: (target, key) =>
+				key === "ADVANCED_PROTECTION_ENABLED" || Reflect.get(target, key),
+		}),
+	};
+});
 
 // Nothing may leave the machine: with valid inputs on every route, a sample
 // could register a push device or a webhook, or reach a service URL. The push
@@ -121,6 +157,7 @@ vi.mock("~/server/services/envelope/load-state", async (importOriginal) => {
 		...real,
 		freezeValues: vi.fn(real.freezeValues),
 		freeze: vi.fn(real.freeze),
+		frozenValues: vi.fn(real.frozenValues),
 	};
 });
 vi.mock("~/server/services/sync/budget-block", async (importOriginal) => {
@@ -134,6 +171,7 @@ vi.mock("~/server/services/sync/budget-block", async (importOriginal) => {
 const spyFreezeValues = vi.mocked(freezeValues);
 const spyFreeze = vi.mocked(freeze);
 const spyRunFreeze = vi.mocked(runFreeze);
+const spyFrozenValues = vi.mocked(frozenValues);
 
 let owner: Client;
 beforeAll(async () => {
@@ -154,6 +192,7 @@ beforeAll(async () => {
 afterAll(async () => {
 	vi.unstubAllGlobals();
 	await owner.end();
+	await cleanUpKeys();
 	await stopClock();
 });
 
@@ -197,18 +236,46 @@ async function seeded() {
 }
 type Account = Awaited<ReturnType<typeof seeded>>;
 const freezesOf = (a: Account) => freezeCalls(a) - a.baseline;
+const frozenReads = (bookId: string) =>
+	spyFrozenValues.mock.calls.filter((c) => c[1] === bookId).length;
 /** Counts from here on: building a probe may write (an undo token needs a write). */
 const rebase = (a: Account) => {
 	a.baseline = freezeCalls(a);
 };
 
-/** Production order: the seed first, then the state flips (guard.pg.test.ts). */
+/** Turns protection on as a phone does, through the real routes, and signs in again. */
 async function protect(account: Account) {
-	await owner.query(
-		`UPDATE "user" SET "protectionState" = 'ON'::"ProtectionState" WHERE "id" = $1`,
-		[account.userId],
-	);
+	const { userId, bookId } = account;
+	await addKeys(userId);
+	const phone = await newPhone(userId);
+	const rows = await exportAll(phone);
+	await upload(phone, rows);
+	const answer = await turnOn(phone, await digest(rows));
+	expect(answer.status, await answer.clone().text()).toBe(200);
+	// The commit ended every other session.
+	account.cookie = (await webCookieFor(userId)).cookie;
+	bearer.delete(userId);
+	const user = await adminDb.user.findUniqueOrThrow({ where: { id: userId } });
+	expect(user.protectionState).toBe("ON");
+	expect(await adminDb.budgetBook.count({ where: { id: bookId } })).toBe(0);
 }
+
+/** Every table a budget is kept in, read from the inventory. */
+const BUDGET_TABLES = Object.values<SealedTable>(SEALED_TABLES).flatMap((t) =>
+	t.owner === "user" ? [] : [t.table],
+);
+/** The rows of the whole database in each of them: nothing else runs beside this file. */
+const budgetRows = async () =>
+	Object.fromEntries(
+		await Promise.all(
+			[...BUDGET_TABLES, "budget_dirty"].map(async (table) => {
+				const { rows } = await owner.query(
+					`SELECT count(*)::int AS n FROM "${table}"`,
+				);
+				return [table, rows[0].n] as const;
+			}),
+		),
+	);
 
 /** Runs `fn` over `items`, a few at a time. */
 async function pool<T, R>(
@@ -316,6 +383,8 @@ const NO_SAMPLE: Record<string, string> = {
 		"identity: a password with a strength rule, reads no ledger",
 	"profile.changePassword":
 		"identity: a password with a strength rule, reads no ledger",
+	"profile.moveSignIn":
+		"identity: a credential text the sample cannot make, reads no ledger",
 	"POST /me/password":
 		"identity: a password with a strength rule, reads no ledger",
 	"PUT /profile/avatar": "identity: a picture upload, reads no ledger",
@@ -595,6 +664,31 @@ const QUIET_BUDGET: Record<string, string> = {
 	),
 };
 
+/**
+ * The routes about shared costs that answer a protected account although an
+ * unprotected one freezes values through them: saving or previewing one
+ * measures the caller's budget. Turning protection on deletes the budget, and
+ * the database refuses a new one, so for these there is no book to measure. A
+ * route that is answered and is not here, or is here and is refused, fails.
+ */
+const SHARED_ANSWERED: readonly string[] = [
+	"DELETE /shared-expenses/{id}",
+	"POST /budget/forgive",
+	"POST /budget/forgive/preview",
+	"POST /budget/unforgive",
+	"POST /payments",
+	"POST /payments/preview",
+	"POST /shared-expenses",
+	"POST /shared-expenses/preview",
+	"POST /shared-expenses/{id}/accept",
+	"POST /shared-expenses/{id}/accept/preview",
+	"POST /shared-expenses/{id}/delete/preview",
+	"POST /shared-expenses/{id}/preview",
+	"POST /shared-expenses/{id}/reject",
+	"POST /shared-expenses/{id}/reject/preview",
+	"PUT /shared-expenses/{id}",
+];
+
 // Timeouts are 2.5 times what the slowest of `pnpm test:pg` and
 // `pnpm test:pg:sealed` took with the two running side by side on one
 // Postgres (each 425 s for the file): discovery 121 s, the per-route protected
@@ -661,36 +755,207 @@ describe("an unprotected twin freezes (so the checks below can fail)", () => {
 });
 
 describe("a protected account", () => {
-	it("is refused every route that reaches freezing, and every budget route, with the stable code", async () => {
+	/** The names of 2 above. */
+	async function budgetNames() {
 		const { reached } = await discover();
-		const names = allNames.filter(
+		return allNames.filter(
 			(n) => reached.has(n) || (isBudgetName(n) && !(n in NO_SAMPLE)),
+		);
+	}
+
+	it("is refused every route that reaches freezing, and every budget route, with the stable code", async () => {
+		const names = (await budgetNames()).filter(
+			(n) => !SHARED_ANSWERED.includes(n),
 		);
 		expect(names.length).toBeGreaterThan(100);
 		const wrong: string[] = [];
-		await pool(names, 6, async (name) => {
+		// Six accounts share the names: a refused call changes nothing, so the next
+		// one finds the account as the first did, and each call is still counted
+		// alone. Every call is built first, while the account may still write.
+		const size = 6;
+		await pool([...Array(size).keys()], size, async (worker) => {
+			const twin = await seeded();
+			const probes: Probe[] = [];
+			for (const name of names.filter((_, i) => i % size === worker)) {
+				const probe = await probeFor(twin, name);
+				if (probe) probes.push(probe);
+				else wrong.push(`${name}: no call could be built`);
+			}
+			await protect(twin);
+			for (const { name, run } of probes) {
+				rebase(twin);
+				const { refusal, detail } = await run();
+				if (refusal !== "protected_account")
+					wrong.push(`${name}: not refused (${detail})`);
+				if (freezesOf(twin) > 0) wrong.push(`${name}: a freezing function ran`);
+				if ((await valueRows(twin.bookId)).length > 0)
+					wrong.push(`${name}: rows were frozen`);
+			}
+		});
+		expect(wrong.sort()).toEqual([]);
+	}, 240_000);
+
+	it("is answered by the shared cost routes only, and each freezes and reads nothing", async () => {
+		const names = await budgetNames();
+		for (const name of SHARED_ANSWERED) expect(names, name).toContain(name);
+		const wrong: string[] = [];
+		await pool(SHARED_ANSWERED, 6, async (name) => {
 			const twin = await seeded();
 			const probe = await probeFor(twin, name);
 			if (!probe) return void wrong.push(`${name}: no call could be built`);
-			rebase(twin);
 			await protect(twin);
-			const rowsBefore = (await valueRows(twin.bookId)).length;
+			rebase(twin);
+			const readsBefore = frozenReads(twin.bookId);
 			const { refusal } = await probe.run();
-			if (refusal !== "protected_account")
-				wrong.push(`${name}: not refused (${refusal})`);
+			if (refusal) wrong.push(`${name}: refused, so it is not one of these`);
 			if (freezesOf(twin) > 0) wrong.push(`${name}: a freezing function ran`);
-			if ((await valueRows(twin.bookId)).length !== rowsBefore)
+			if (frozenReads(twin.bookId) !== readsBefore)
+				wrong.push(`${name}: frozen values were read`);
+			if ((await valueRows(twin.bookId)).length > 0)
 				wrong.push(`${name}: rows were frozen`);
 		});
 		expect(wrong.sort()).toEqual([]);
+	}, 240_000);
+
+	it("uses every shared cost route for real and writes no row of any budget, its own or one it is a member of", async () => {
+		const ann = await seeded();
+		const other = await seeded();
+		const usd = (amount: string) => ({
+			id: randomUUID(),
+			participant: { type: "shadow", id: ann.bobShadow },
+			amount,
+			currency: "USD",
+			envelopeId: null as string | null,
+		});
+		const used = new Set<string>();
+		const send = async (name: string, path: string, body: object = {}) => {
+			used.add(name);
+			const method = name.split(" ")[0] as string;
+			const res = await call(path, {
+				method,
+				headers: await bearerFor(ann),
+				body,
+				idempotent: true,
+			});
+			const text = await res.text();
+			expect(res.status, `${name}: ${text}`).toBeLessThan(300);
+			return JSON.parse(text);
+		};
+		// Let go before protection, charged to an envelope: its undo token outlives the book.
+		const old = await send("POST /budget/forgive", "/budget/forgive", {
+			...usd("1.00"),
+			envelopeId: ann.envelopes.Dining,
+		});
+		expect(old.result.charged).not.toBeNull();
+		expect((await valueRows(ann.bookId)).length).toBeGreaterThan(0);
+		used.clear();
+
+		await protect(ann);
+		// Turning on refuses a budget with another member (turn-on.pg.test.ts), and
+		// no screen makes one. A member of somebody else's budget has none of their own.
+		await adminDb.budgetMember.create({
+			data: { bookId: other.bookId, userId: ann.userId, role: "EDITOR" },
+		});
+
+		const before = await budgetRows();
+		rebase(ann);
+		rebase(other);
+		const reads = spyFrozenValues.mock.calls.length;
+		await send("POST /budget/undo", "/budget/undo", { token: old.undo });
+
+		const gone = usd("2.00");
+		const dry = await send(
+			"POST /budget/forgive/preview",
+			"/budget/forgive/preview",
+			gone,
+		);
+		expect(dry.changes.length).toBeGreaterThan(0);
+		const forgiven = await send(
+			"POST /budget/forgive",
+			"/budget/forgive",
+			gone,
+		);
+		expect(forgiven.result.charged).toBeNull();
+		await send("POST /budget/unforgive", "/budget/unforgive", {
+			paymentId: gone.id,
+		});
+
+		const paid = {
+			person: { type: "shadow", id: ann.bobShadow },
+			direction: "incoming",
+			amount: "5.00",
+			currency: "USD",
+		};
+		await send("POST /payments/preview", "/payments/preview", paid);
+		await send("POST /payments", "/payments", paid);
+
+		const me = { type: "user", id: ann.userId };
+		const them = { type: "user", id: other.userId };
+		const dinner = {
+			description: "Dinner",
+			amount: "30.00",
+			currency: "USD",
+			date: "2026-11-12",
+			paidBy: me,
+			splitMode: "EQUAL",
+			splitWith: [me, { type: "shadow", id: ann.bobShadow }],
+		};
+		const shared = "/shared-expenses";
+		await send(`POST ${shared}/preview`, `${shared}/preview`, dinner);
+		const { id } = await send(`POST ${shared}`, shared, dinner);
+		const edit = { ...dinner, amount: "40.00" };
+		const at = `${shared}/{id}`;
+		await send(`POST ${at}/preview`, `${shared}/${id}/preview`, edit);
+		await send(`PUT ${at}`, `${shared}/${id}`, edit);
+		const all = { confirmUnsettled: true };
+		await send(
+			`POST ${at}/delete/preview`,
+			`${shared}/${id}/delete/preview`,
+			all,
+		);
+		await send(`DELETE ${at}`, `${shared}/${id}`, all);
+		for (const answer of ["accept", "reject"]) {
+			const theirs = await fixtureDb.sharedTransaction.create({
+				data: {
+					description: "Their dinner",
+					amount: "30",
+					currency: "USD",
+					date: new Date("2026-11-11T15:00:00Z"),
+					paidByType: "user",
+					paidById: other.userId,
+					createdByType: "user",
+					createdById: other.userId,
+					splitParticipants: {
+						create: [me, them].map((p) => ({
+							participantType: "user" as const,
+							participantId: p.id,
+							shareAmount: "15",
+							verificationStatus: "PENDING" as const,
+						})),
+					},
+				},
+			});
+			const path = `${shared}/${theirs.id}/${answer}`;
+			await send(`POST ${at}/${answer}/preview`, `${path}/preview`);
+			await send(`POST ${at}/${answer}`, path);
+		}
+
+		expect(SHARED_ANSWERED.filter((name) => !used.has(name))).toEqual([]);
+		expect(freezesOf(ann)).toBe(0);
+		expect(freezesOf(other), "the budget Ann is a member of").toBe(0);
+		expect(spyFrozenValues.mock.calls.length, "frozen values read").toBe(reads);
+		expect(await budgetRows()).toEqual({
+			...before,
+			// The other person's own share of the two dinners marks their month.
+			budget_dirty: expect.any(Number),
+		});
 	}, 120_000);
 
 	it("freezes nothing when one account calls every procedure and every route with valid input", async () => {
 		const account = await seeded();
-		const expenses = await adminDb.expense.count({
-			where: { userId: account.userId },
-		});
 		await protect(account);
+		rebase(account);
+		const before = await budgetRows();
 
 		let refused = 0;
 		for (const name of allNames) {
@@ -704,15 +969,16 @@ describe("a protected account", () => {
 		// The sweep ran and was refused almost everywhere (walk.test.ts pins
 		// the exact sets); this only shows it was not an empty sweep.
 		expect(refused).toBeGreaterThan(600);
-		// A call that deleted the account or its rows would make the empty
-		// table above mean nothing.
-		expect(await adminDb.user.count({ where: { id: account.userId } })).toBe(1);
+		// Not one row in any budget table: this account's, or a new book's.
+		expect(await budgetRows()).toEqual(before);
+		// A call that deleted the account, or took its protection off, would make
+		// that mean nothing.
 		expect(
-			await adminDb.budgetBook.count({ where: { id: account.bookId } }),
-		).toBe(1);
-		expect(
-			await adminDb.expense.count({ where: { userId: account.userId } }),
-		).toBe(expenses);
+			await adminDb.user.findUnique({
+				where: { id: account.userId },
+				select: { protectionState: true },
+			}),
+		).toEqual({ protectionState: "ON" });
 	}, 640_000);
 });
 

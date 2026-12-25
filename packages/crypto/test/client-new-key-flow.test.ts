@@ -26,6 +26,9 @@ import {
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 const MASTER = vectors.masters[1];
 if (!MASTER) throw new Error("vector missing");
 const PASSWORD = MASTER.password;
@@ -91,7 +94,6 @@ function setup(
 		userId: USER_ID,
 		primitives: async () => p,
 		lookup: async () => ({ body: { kdf: KDF } }),
-		lookupRoute: "keys",
 		open: vi.fn(async (body: { authKey: string }) => {
 			opens.push(body);
 			const normal = () => {

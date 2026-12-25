@@ -1,6 +1,9 @@
-// The small SQL surface the device engine's disk copy needs. The app runs it
-// on expo-sqlite (expo-driver.ts); jest runs it on node:sqlite. Every call is
-// synchronous: one write is one transaction, so nothing can interleave.
+// The small SQL surface the phone's encrypted databases need: the device
+// engine's disk copy and the key-value store. The app runs it on expo-sqlite
+// (expo-driver.ts); jest runs it on node:sqlite. The engine's calls are
+// synchronous: one write is one transaction, so nothing can interleave. The
+// two async calls are for the key-value store, whose reads and writes must not
+// hold up the screens.
 
 export type SqlValue = string | number | null;
 
@@ -10,6 +13,11 @@ export interface SqlDriver {
 	/** One prepared statement, run once per parameter list. */
 	runMany(sql: string, paramLists: readonly (readonly SqlValue[])[]): void;
 	all<T extends object>(sql: string, params?: readonly SqlValue[]): T[];
+	runAsync(sql: string, params?: readonly SqlValue[]): Promise<void>;
+	allAsync<T extends object>(
+		sql: string,
+		params?: readonly SqlValue[],
+	): Promise<T[]>;
 	/** What `fn` writes commits together or not at all; a throw rolls back and rethrows. */
 	transaction<T>(fn: () => T): T;
 	close(): void;
@@ -56,3 +64,7 @@ export function failureKind(error: unknown): FailureKind {
 		return "notadb";
 	return "other";
 }
+
+/** Whether the error proves that the file is damaged, or was made under another key. A lock or a disk that does not answer proves nothing. */
+export const isDamage = (error: unknown): boolean =>
+	["corrupt", "notadb"].includes(failureKind(error));

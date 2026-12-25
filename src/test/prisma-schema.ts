@@ -12,6 +12,7 @@ export type SchemaField = {
 	name: string;
 	type: string;
 	list: boolean;
+	optional: boolean;
 	attributes: string;
 };
 export type SchemaModel = {
@@ -43,8 +44,14 @@ export function readSchema(): SchemaModel[] {
 				idFields = (composite[1] ?? "").split(",").map((part) => part.trim());
 			const field = line.match(/^(\w+)\s+(\w+)(\[\])?(\?)?\s*(.*)$/);
 			if (!field || line.startsWith("@@") || line.startsWith("//")) continue;
-			const [, fieldName = "", type = "", list, , attributes = ""] = field;
-			fields.push({ name: fieldName, type, list: Boolean(list), attributes });
+			const [, fieldName = "", type = "", list, opt, attributes = ""] = field;
+			fields.push({
+				name: fieldName,
+				type,
+				list: Boolean(list),
+				optional: Boolean(opt),
+				attributes,
+			});
 			if (/(^|\s)@id(\s|\(|$)/.test(attributes)) idFields = [fieldName];
 		}
 		models.push({ name, table, fields, idFields });

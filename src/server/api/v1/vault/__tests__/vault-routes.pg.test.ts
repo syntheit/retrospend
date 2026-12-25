@@ -6,7 +6,7 @@
  * protected account, isolation between users and the event a write leaves.
  */
 import { randomUUID } from "node:crypto";
-import { SCOPES } from "@retrospend/api-contract";
+import { SCOPES, VAULT_MAX_WRITES } from "@retrospend/api-contract";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { encodeCursor } from "~/server/services/api-v1/cursor";
 import { until } from "~/server/services/sync/sync-test-support";
@@ -273,7 +273,10 @@ describe("writing and pulling", () => {
 		await expectProblem(none, 400, "validation_failed");
 		const many = await post(
 			headers,
-			Array.from({ length: 501 }, (_, i) => ({ ...good, id: `many-${i}` })),
+			Array.from({ length: VAULT_MAX_WRITES + 1 }, (_, i) => ({
+				...good,
+				id: `many-${i}`,
+			})),
 		);
 		await expectProblem(many, 400, "validation_failed");
 		expect(await vaultRowsOf(id)).toEqual([]);

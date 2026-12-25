@@ -75,7 +75,7 @@ export type EnableInput = {
 };
 
 export type EnableOptions = {
-	/** Tests only: a cheaper parameter set than NEW_PASSWORD_PARAMS. It still has to pass the floor and ceiling. */
+	/** Tests only: other parameters than NEW_PASSWORD_PARAMS, to see them refused. They still have to be an accepted strength. */
 	params?: Argon2Params;
 };
 

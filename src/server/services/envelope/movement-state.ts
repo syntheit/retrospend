@@ -9,6 +9,7 @@ import { computeBook } from "@retrospend/domain/envelope/engine";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import type { MovementSnapshot } from "@retrospend/domain/envelope/movement";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
+import { lockName } from "~/server/db.sql";
 import type { Prisma } from "~prisma";
 import { findPersonalBook, type LoadedBook, loadBook } from "./inputs";
 
@@ -26,7 +27,7 @@ export interface Snapshot extends MovementSnapshot {
 
 /** One writer per book at a time (02 §2): movements and the month close. */
 export async function lockBook(tx: Tx, bookId: string) {
-	await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`budget_book:${bookId}`}))`;
+	await lockName(tx, `budget_book:${bookId}`);
 }
 
 export async function snapshot(

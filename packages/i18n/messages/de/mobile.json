@@ -17,6 +17,7 @@
 		"undo": "Rückgängig",
 		"dismiss": "Schließen",
 		"retry": "Erneut versuchen",
+		"storeError": "Deine Daten auf diesem Telefon konnten nicht geöffnet werden",
 		"save": "Speichern",
 		"saving": "Speichern",
 		"deleting": "Wird gelöscht",
@@ -116,6 +117,7 @@
 			"deleted": "Auf einem anderen Gerät gelöscht",
 			"lost": "Eine frühere Änderung daran wurde nicht synchronisiert.",
 			"maybeSaved": "Das wurde möglicherweise gespeichert.",
+			"unreadable": "Nicht lesbare Änderung",
 			"waiting": "Wartet auf die Kategorie, die nicht synchronisiert wurde.",
 			"rebaseTitle": "Deine Änderung erneut speichern?",
 			"rebaseConfirm": "Erneut bestätigen?",
@@ -287,7 +289,8 @@
 			"eachPays": "Jeder zahlt {amount}",
 			"yourShare": "Dein Anteil {amount}",
 			"youOwe": "Du schuldest {name} {amount}",
-			"paidByPerson": "Bezahlt von {name}"
+			"paidByPerson": "Bezahlt von {name}",
+			"serverSees": "Der Server kann geteilte Ausgaben sehen."
 		},
 		"extras": {
 			"add": "Hinzufügen",
@@ -399,17 +402,20 @@
 		"codeHint": "Gib die 6 Ziffern aus deiner Authenticator-App oder einen Backup-Code ein.",
 		"submit": "Anmelden",
 		"verify": "Bestätigen",
-		"resetAction": "Ich habe mein Passwort zurückgesetzt",
 		"forgot": "Passwort vergessen",
-		"resetConfirm": "Mit deinem neuen Passwort anmelden?",
 		"signingIn": "Anmeldung läuft",
+		"notReady": {
+			"title": "Noch nicht bereit für die App",
+			"body": "Der Server sagt, dass sich dieses Konto einmal neu im Web anmelden muss. Melde dich dort ab, melde dich wieder an und komm dann zurück.",
+			"warning": "Wenn du den Erweiterten Schutz jemals eingeschaltet hast, hör hier auf. Diese Meldung ist falsch. Gib dein Passwort nicht im Web ein und wende dich an die Person, die diesen Server betreibt."
+		},
 		"error": {
 			"invalidCredentials": "E-Mail und Passwort passen nicht zusammen.",
 			"invalidCode": "Dieser Code stimmt nicht. Versuch es noch einmal.",
 			"emailNotVerified": "Bestätige zuerst deine E-Mail und melde dich dann an.",
 			"rateLimited": "Zu viele Versuche. Warte eine Minute und versuch es erneut.",
-			"keysMissing": "Der Server sagt, dieses Konto hat jetzt keine Schutzschlüssel.",
-			"protectionRefused": "Die Antwort des Servers zum Schutz dieses Kontos wirkt falsch. Anmeldung gestoppt.",
+			"protectionRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
+			"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
 			"network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung.",
 			"unknown": "Anmeldung nicht möglich. Versuch es noch einmal."
 		}
@@ -433,7 +439,11 @@
 	"account": {
 		"open": "Konto",
 		"signOut": "Abmelden",
+		"signingOut": "Abmeldung läuft",
 		"signOutDiscard": "Abmelden und verwerfen",
+		"signOutUnfinished": "Einige deiner Daten sind noch auf diesem Telefon.",
+		"unsyncedUnknown": "Deine nicht gesendeten Änderungen auf diesem Telefon gehen möglicherweise verloren.",
+		"oldPhoneUnsent": "Nicht gesendete Änderungen von deinem alten Telefon konnten nicht geöffnet werden",
 		"unsynced": "{count, plural, one {# Änderung ist noch nicht synchronisiert. Beim Abmelden wird sie verworfen.} other {# Änderungen sind noch nicht synchronisiert. Beim Abmelden werden sie verworfen.}}",
 		"settings": "Einstellungen",
 		"profileHint": "Öffnet dein Profil",
@@ -2348,9 +2358,9 @@
 			"password": "Passwort",
 			"delete": "Konto löschen",
 			"deleting": "Löschen",
-			"protectionRefused": "Die Antwort des Servers zum Schutz dieses Kontos wirkt falsch. Nichts wurde gelöscht.",
 			"onlyAdmin": "Du bist der einzige Admin. Mach zuerst jemand anderen zum Admin, dann kannst du dein Konto löschen.",
-			"error": "Das Konto konnte nicht gelöscht werden. Prüfe dein Passwort und versuche es erneut."
+			"error": "Das Konto konnte nicht gelöscht werden. Prüfe dein Passwort und versuche es erneut.",
+			"notKnown": "Wir konnten nicht bestätigen, ob dein Konto gelöscht wurde."
 		},
 		"numbers": {
 			"title": "Zahlen",
@@ -2434,7 +2444,7 @@
 				"confirm": "Neues Passwort bestätigen",
 				"rules": "Passwortregeln",
 				"check": {
-					"length": "Mindestens 8 Zeichen",
+					"length": "Mindestens {min} Zeichen",
 					"case": "Ein Klein- und ein Großbuchstabe",
 					"number": "Eine Zahl"
 				},
@@ -2448,6 +2458,7 @@
 				"tooMany": "Zu viele Versuche. Versuch es später erneut.",
 				"protected": "Gesperrt, solange der erweiterte Schutz an ist.",
 				"weak": "Das neue Passwort erfüllt die Regeln nicht.",
+				"keysMissing": "Der Server sagt, dieses Konto hat jetzt keine Schutzschlüssel.",
 				"error": "Das Passwort konnte nicht geändert werden. Versuch es erneut."
 			},
 			"sessions": {
@@ -2473,7 +2484,8 @@
 					"mcp": "MCP-Client",
 					"device": "Freigegebenes Gerät"
 				}
-			}
+			},
+			"protection": "Erweiterter Schutz"
 		},
 		"data": {
 			"title": "Daten",

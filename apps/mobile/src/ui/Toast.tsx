@@ -57,6 +57,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	const [toastHeight, setToastHeight] = useState(size.touchMin.phone);
 	const progress = useRef(new Animated.Value(0)).current;
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	/** The toast whose Undo ran: it can still be pressed while it fades, and what it undoes is undone. */
+	const undone = useRef<ToastOptions | null>(null);
 	const [reduceMotion, setReduceMotion] = useState(false);
 	// A screen reader needs time to read the toast and reach Undo, so with one
 	// on, a toast that carries Undo stays until it is used, replaced or
@@ -84,7 +86,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 			duration: duration.state,
 			easing: Easing.bezier(0.4, 0, 1, 1),
 			useNativeDriver: true,
-		}).start(() => setCurrent(null));
+		}).start(({ finished }) => {
+			// Otherwise the next toast came in meanwhile: that one stays.
+			if (finished) setCurrent(null);
+		});
 	}, [duration.state, progress]);
 
 	const show = useCallback(
@@ -187,6 +192,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 								accessibilityRole="button"
 								testID={TEST_IDS.toast.undo}
 								onPress={() => {
+									if (undone.current === current) return;
+									undone.current = current;
 									current.undo?.onUndo();
 									dismiss();
 								}}

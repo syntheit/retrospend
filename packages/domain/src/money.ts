@@ -343,14 +343,15 @@ export function pickBestRate(
 		}
 	}
 
-	if (byType.size === 0) return null;
+	return (
+		(options.preferredType && byType.get(options.preferredType)) ||
+		bestType([...byType.values()])
+	);
+}
 
-	if (options.preferredType) {
-		const preferred = byType.get(options.preferredType);
-		if (preferred) return preferred;
-	}
-
-	const ranked = [...byType.values()].sort(
+/** The pick among one rate per type when no type is preferred. */
+function bestType(picks: PickedRate[]): PickedRate | null {
+	const ranked = picks.sort(
 		(a, b) =>
 			Number(b.onOrBefore) - Number(a.onOrBefore) ||
 			typeRank(a.type) - typeRank(b.type) ||
@@ -394,6 +395,53 @@ export function rateRowsByCurrency(
 }
 
 /**
+ * pickBestRate for many dates over the same rows: each type's rows are sorted
+ * once and a date is found by halving, so a history of a thousand days does
+ * not read every rate a thousand times.
+ */
+function ratePicker(
+	rows: readonly RateRow[],
+): (at: number, preferredType?: string | null) => PickedRate | null {
+	const byType = new Map<string, RateRow[]>();
+	for (const row of rows) {
+		if (!isValidRate(row.rate)) continue;
+		const own = byType.get(row.type);
+		if (own) own.push(row);
+		else byType.set(row.type, [row]);
+	}
+	for (const own of byType.values())
+		own.sort((a, b) => a.date.getTime() - b.date.getTime());
+	/** How many of `own` are dated before `at`, or on it too. */
+	const countTo = (own: readonly RateRow[], at: number, inclusive: boolean) => {
+		let low = 0;
+		let high = own.length;
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			const time = (own[middle] as RateRow).date.getTime();
+			if (time < at || (inclusive && time === at)) low = middle + 1;
+			else high = middle;
+		}
+		return low;
+	};
+	const pickOf = (own: readonly RateRow[], at: number): PickedRate => {
+		const until = countTo(own, at, true);
+		const onOrBefore = until > 0;
+		const newest = own[until - 1];
+		// Rows of one instant: the first given wins, as in pickBestRate.
+		const row = newest
+			? own[countTo(own, newest.date.getTime(), false)]
+			: own[0];
+		const { rate, type, date } = row as RateRow;
+		return { rate, type, date, onOrBefore };
+	};
+	return (at, preferredType) => {
+		const preferred = preferredType ? byType.get(preferredType) : undefined;
+		if (preferred) return pickOf(preferred, at);
+		return bestType([...byType.values()].map((own) => pickOf(own, at)));
+	};
+}
+
+/**
  * A resolver over the rows of rateRowsByCurrency: the best rate for a currency
  * on a date from all its rows (no window, as a batch lookup of the server
  * reads them). USD is 1; null only for a currency without any rate.
@@ -405,8 +453,15 @@ export function rateLookup(
 	date: Date,
 	preferredType?: string | null,
 ) => PickedRate | null {
-	return (currency, date, preferredType) =>
-		currency === USD
-			? { rate: 1, type: "official", date, onOrBefore: true }
-			: pickBestRate(rows[currency] ?? [], { date, preferredType });
+	const pickers = new Map<string, ReturnType<typeof ratePicker>>();
+	return (currency, date, preferredType) => {
+		if (currency === USD)
+			return { rate: 1, type: "official", date, onOrBefore: true };
+		let pick = pickers.get(currency);
+		if (!pick) {
+			pick = ratePicker(rows[currency] ?? []);
+			pickers.set(currency, pick);
+		}
+		return pick(date.getTime(), preferredType);
+	};
 }

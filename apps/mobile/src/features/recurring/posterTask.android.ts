@@ -2,12 +2,11 @@ import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import { AppState } from "react-native";
 import { createAccountApi } from "@/auth/account-api";
-import { ME_CACHE } from "@/auth/restore";
-import { createReadCache } from "@/data/cache";
 import { deviceFlagOn } from "@/data/deviceWrites";
 import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
-import { createSqliteStore } from "@/data/sqlite-store";
+import { accountStore, signedInAccount } from "@/data/sqlite-store";
+import { AccountGone, type KeyValueStore } from "@/data/store";
 import { protectionState } from "@/protection/state";
 import { createEnabledStore } from "@/push/enabled";
 import { type PosterOutcome, type PosterWho, runPosterTask } from "./poster";
@@ -22,12 +21,18 @@ import { postForAccount } from "./posterAccount";
 
 export const POSTER_TASK = "retrospend.recurring.post";
 
-const store = createSqliteStore();
-const whoStore = createEnabledStore(store, "poster.enabled");
+/** The account's durable store. Never made here: the account may have left. */
+async function durableOf(who: PosterWho) {
+	const store = await accountStore(accountScope(who.baseUrl, who.meId));
+	if (!store) throw new AccountGone();
+	return store.durable;
+}
+const armedIn = (durable: KeyValueStore) =>
+	createEnabledStore(durable, "poster.enabled");
 
 /** The account's outbox as the task opens it: the same scope as the app's. */
-export const outboxFor = (who: PosterWho) =>
-	createOutbox(store, accountScope(who.baseUrl, who.meId));
+export const outboxFor = async (who: PosterWho) =>
+	createOutbox(await durableOf(who), accountScope(who.baseUrl, who.meId));
 
 function postFor(who: PosterWho): Promise<PosterOutcome> {
 	return postForAccount(who, {
@@ -47,17 +52,9 @@ TaskManager.defineTask(POSTER_TASK, async () => {
 		// A build without the flag may still hold a registration from one with it.
 		if (!deviceFlagOn()) return BackgroundTask.BackgroundTaskResult.Success;
 		const outcome = await runPosterTask({
-			who: () => whoStore.get(),
-			signedInAs: async (baseUrl) => {
-				const me = await createReadCache(store, baseUrl).read<{ id: string }>(
-					ME_CACHE.name,
-					ME_CACHE.schema,
-				);
-				return me?.data.id ?? null;
-			},
-			forget: async () => {
-				await whoStore.clear();
-				await stopPosterTask().catch(() => undefined);
+			who: async () => {
+				const account = await signedInAccount();
+				return account && armedIn(account.store.durable).get();
 			},
 			appActive: () => AppState.currentState === "active",
 			run: postFor,
@@ -74,7 +71,7 @@ TaskManager.defineTask(POSTER_TASK, async () => {
 /** Arms the task for `who`. Only under the dev flag: a build without it registers nothing. */
 export async function startPosterTask(who: PosterWho): Promise<void> {
 	if (!deviceFlagOn()) return;
-	await whoStore.set(who);
+	await armedIn(await durableOf(who)).set(who);
 	if (await TaskManager.isTaskRegisteredAsync(POSTER_TASK)) return;
 	await BackgroundTask.registerTaskAsync(POSTER_TASK, { minimumInterval: 15 });
 }

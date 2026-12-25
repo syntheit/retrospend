@@ -42,12 +42,12 @@ export async function loadDashboardLegs(
 				source: { not: "BALANCE_UPDATE" },
 			},
 			select: { accountId: true, amount: true, date: true, createdAt: true },
-			orderBy: { date: "asc" },
+			orderBy: [{ date: "asc" }, { id: "asc" }],
 		}),
 		db.assetRateType.findMany({
 			where: { userId },
 			select: { accountId: true, from: true, type: true, previousType: true },
-			orderBy: [{ from: "asc" }, { createdAt: "asc" }],
+			orderBy: [{ from: "asc" }, { createdAt: "asc" }, { id: "asc" }],
 		}),
 	]);
 	// Each leg's day is worked out once, and legs are grouped by account

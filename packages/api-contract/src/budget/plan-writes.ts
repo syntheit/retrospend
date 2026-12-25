@@ -215,7 +215,7 @@ export const budgetUndo = {
 			tags: TAG,
 			summary: "Revert a budget write from its undo token",
 			description:
-				"Each token works once, for 24 hours. A token whose row changed since the write answers 409. The token of a first set-up answers 409 once the budget holds anything beyond what the set-up made.",
+				"Each token works once, for 24 hours. A token whose row changed since the write answers 409. The token of a first set-up answers 409 once the budget holds anything beyond what the set-up made. With Advanced protection on, only the token of a forgive is accepted; any other answers 403 protected_account.",
 		})
 		.meta({ scope: "write:money", event: "budget.undone" })
 		.input(undoInputSchema)

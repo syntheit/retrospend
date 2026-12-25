@@ -9,7 +9,8 @@ import {
 	world,
 } from "../../../test/harness";
 import { subscribeEntryChanges } from "./events";
-import { forgetUndoTokens } from "./send";
+import { flushEntries } from "./queue";
+import { apiTransport, forgetUndoTokens } from "./send";
 import { useOutboxFlush } from "./useOutboxFlush";
 
 // What waits in the outbox goes out by itself: on open, when the app comes
@@ -170,6 +171,78 @@ describe("when it can not send", () => {
 		await waiting("a", "expenses", YEN);
 		await renderHook(() => useOutboxFlush());
 		await settled();
+		expect(calls).toHaveLength(1);
+	});
+});
+
+describe("a write the server is too busy for", () => {
+	const BUSY = Object.assign(new Error("busy"), {
+		status: 503,
+		code: "busy",
+		data: { retryAfter: 5 },
+	});
+	beforeEach(() => jest.useFakeTimers());
+	afterEach(() => jest.useRealTimers());
+	const later = (ms: number) =>
+		act(async () => {
+			await jest.advanceTimersByTimeAsync(ms);
+		});
+
+	it("goes again by itself when the server said to, not sooner, and is never listed as refused", async () => {
+		const fail: Record<string, unknown> = { "shared-expenses": BUSY };
+		const { api, calls } = fakeApi(fail);
+		world.api = api;
+		await waiting("b", "shared-expenses", DINAR);
+		await renderHook(() => useOutboxFlush());
+		await later(0);
+		expect(calls).toHaveLength(1);
+		await later(4900);
+		// The app coming back does not hurry it either.
+		await act(async () => handlers[0]?.("active"));
+		await later(0);
+		expect(calls).toHaveLength(1);
+		await later(200);
+		expect(calls).toHaveLength(2);
+		for (let i = 0; i < 5; i++) await later(5000);
+		expect(calls).toHaveLength(7);
+		expect((await world.local.outbox.all())[0]?.state).not.toBe("conflict");
+		expect(world.toast.show).not.toHaveBeenCalled();
+
+		delete fail["shared-expenses"];
+		await later(5000);
+		expect(await world.local.outbox.all()).toEqual([]);
+		expect(new Set(calls.map((c) => c.key))).toEqual(new Set(["b"]));
+		await later(60_000);
+		expect(calls).toHaveLength(8);
+	});
+
+	it("also when it was the composer that sent it", async () => {
+		const fail: Record<string, unknown> = { "shared-expenses": BUSY };
+		const { api, calls } = fakeApi(fail);
+		world.api = api;
+		await renderHook(() => useOutboxFlush());
+		await later(0);
+		await waiting("b", "shared-expenses", DINAR);
+		await act(async () => {
+			await flushEntries(world.local.outbox, api, apiTransport(api));
+		});
+		expect(calls).toHaveLength(1);
+		delete fail["shared-expenses"];
+		await later(5000);
+		expect(calls).toHaveLength(2);
+		expect(await world.local.outbox.all()).toEqual([]);
+	});
+
+	it("not after the account changed", async () => {
+		const { api, calls } = fakeApi({ "shared-expenses": BUSY });
+		world.api = api;
+		await waiting("b", "shared-expenses", DINAR);
+		const hook = await renderHook(() => useOutboxFlush());
+		await later(0);
+		const waitingFor = jest.getTimerCount();
+		await hook.unmount();
+		expect(jest.getTimerCount()).toBe(waitingFor - 1);
+		await later(60_000);
 		expect(calls).toHaveLength(1);
 	});
 });

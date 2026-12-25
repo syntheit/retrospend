@@ -112,7 +112,10 @@ function updateInput(
 		amount: exactAmount(body.amount, body.currency),
 		currency: body.currency,
 		description: body.description,
-		categoryId: body.categoryId ?? null,
+		// Left out clears it. A protected caller may not name the category (it is
+		// another person's), so for them left out keeps it.
+		categoryId:
+			body.categoryId ?? (caller.principal.protected ? undefined : null),
 		date: parseDateOnlyIn(body.date, caller.timeZone),
 		paidBy: refOf(body.paidBy),
 		// Left out: the service keeps the people and splits a new amount again.
@@ -233,7 +236,9 @@ export async function replaceSharedExpense(
 /**
  * The dry run of an edit. Its detail names what each person owes before and
  * after, from the same run as the figures, so a client can say whose share
- * moves (an amount change on a custom split moves every share).
+ * moves (an amount change on a custom split moves every share). `updatedAt` is
+ * the expense's before the edit: a protected account's phone runs this too, and
+ * compares the two to see whether it starts from the same expense.
  */
 export async function previewReplaceSharedExpense(
 	caller: LedgerCaller,
@@ -248,6 +253,7 @@ export async function previewReplaceSharedExpense(
 		...toPreviewDto(preview),
 		detail: {
 			kind: "sharedExpense.update" as const,
+			updatedAt: preview.value.changedAt?.toISOString() ?? null,
 			shares: await sharesView(caller, preview.value.shares),
 		},
 	};

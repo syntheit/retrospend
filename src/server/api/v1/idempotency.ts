@@ -5,10 +5,12 @@ import {
 	IDEMPOTENT_REPLAYED_HEADER,
 	isValidIdempotencyKey,
 	isWriteMethod,
+	REPLAY_ONLY_HEADER,
 	SERVER_KEY_PREFIX,
 } from "@retrospend/api-contract/common";
 import {
 	completeIdempotentRequest,
+	findIdempotentRequest,
 	hashRequest,
 	releaseIdempotentRequest,
 	startIdempotentRequest,
@@ -23,7 +25,9 @@ import type { V1Context } from "./middleware";
  * are per user (RLS on idempotency_key): two users never collide, and one
  * user's key never replays another user's response. The request is
  * fingerprinted by method, route and raw input, so reusing a key for a
- * different request is refused instead of replaying the wrong response.
+ * different request is refused instead of replaying the wrong response. With
+ * `Idempotency-Replay-Only` the stored response is all there is: the handler
+ * never runs and the key is not claimed.
  */
 export const idempotency = os
 	.$context<V1Context>()
@@ -33,6 +37,7 @@ export const idempotency = os
 		const method = (route.method ?? "POST").toUpperCase();
 		const user = context.user;
 		const meta = procedure["~orpc"].meta;
+		const replayOnly = context.headers.has(REPLAY_ONLY_HEADER);
 		// A preview twin writes nothing (it rolls back), so it needs no key and
 		// one key can preview and then write. A readsOnly POST stores nothing and
 		// its answer must not be kept (the first step of a password change returns
@@ -45,8 +50,12 @@ export const idempotency = os
 			meta.previewOf ||
 			meta.readsOnly ||
 			meta.publicWrite !== undefined
-		)
+		) {
+			// Asked not to run, so it does not, even where there is nothing to replay.
+			if (replayOnly)
+				throw problem("bad_request", "This route keeps no response to replay");
 			return next();
+		}
 
 		const key = context.headers.get(IDEMPOTENCY_HEADER);
 		if (!key) throw problem("idempotency_key_required");
@@ -56,12 +65,17 @@ export const idempotency = os
 				`Idempotency-Key must be 1 to 255 printable characters and not start with ${Object.values(SERVER_KEY_PREFIX).join(" or ")}`,
 			);
 
-		const start = await startIdempotentRequest(user.db, {
+		const request = {
 			userId: user.principal.userId,
 			key,
 			requestHash: await hashRequest(method, route.path ?? "", input),
-		});
+		};
+		const start = replayOnly
+			? await findIdempotentRequest(user.db, request)
+			: await startIdempotentRequest(user.db, request);
 		switch (start.kind) {
+			case "unknown":
+				throw problem("idempotency_key_unknown");
 			case "reused":
 				throw problem("idempotency_key_reused");
 			case "in_progress":

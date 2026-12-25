@@ -76,6 +76,7 @@ describe("booking an expense rounds half to even", () => {
 			amount: "28.5",
 			currency: "ARS",
 			date: DAY,
+			timeZone: "UTC",
 		};
 		const preview = await forUser(userId).preview(createExpense, input);
 		expect(preview.value.amountInUSD.toString()).toBe("0.28");
@@ -97,6 +98,7 @@ describe("booking an expense rounds half to even", () => {
 			amount: "0.5",
 			currency: "ARS",
 			date: DAY,
+			timeZone: "UTC",
 		});
 		expect((await money(id)).amountInUSD).toBe("0");
 	});
@@ -134,6 +136,7 @@ describe("an edit that moves no money keeps the saved figures (D1)", () => {
 		amount: over.amount ?? "28.5",
 		currency: "ARS",
 		date: over.date ?? DAY,
+		timeZone: "UTC",
 		exchangeRate: 100,
 		pricingSource: "MANUAL",
 		rateType: "blue",
@@ -183,14 +186,14 @@ describe("an edit that moves no money keeps the saved figures (D1)", () => {
 		);
 		expect((await money(id)).amountInUSD).toBe("0.3");
 
-		const preview = await forUser(userId).preview(
-			updateExpenseEntry,
-			edited.value.restore,
-		);
-		const undone = await forUser(userId).apply(
-			updateExpenseEntry,
-			edited.value.restore,
-		);
+		const preview = await forUser(userId).preview(updateExpenseEntry, {
+			...edited.value.restore,
+			timeZone: "UTC",
+		});
+		const undone = await forUser(userId).apply(updateExpenseEntry, {
+			...edited.value.restore,
+			timeZone: "UTC",
+		});
 		expect(undone.changes).toEqual(preview.changes);
 		expect(preview.changes).toContainEqual(
 			expect.objectContaining({
@@ -215,7 +218,11 @@ describe("an edit that moves no money keeps the saved figures (D1)", () => {
 				updateExpenseEntry,
 				edit(id, { amount: "30" }),
 			);
-			return { userId, id, restore: edited.value.restore };
+			return {
+				userId,
+				id,
+				restore: { ...edited.value.restore, timeZone: "UTC" },
+			};
 		}
 
 		it("plain figures never pass the revert input, and a forged token is refused", async () => {
@@ -311,6 +318,7 @@ describe("the undo of an edit writes back the saved figures", () => {
 			amount: "4.5",
 			currency: "EUR",
 			date: DAY,
+			timeZone: "UTC",
 		};
 		// 4.5 x 1 x 1 / (3 x 1) = 1.5 JPY, a tie: 2. Home rate 1 / 3 to 12
 		// decimals, 0.333333333333; USD 4.5 / 3 = 1.50.
@@ -336,7 +344,10 @@ describe("the undo of an edit writes back the saved figures", () => {
 		});
 		// Booking the undo again at the kept rate would give 4.5 x
 		// 0.333333333333 = 1.4999999999985, so 1. It writes back 2.
-		await forUser(user.id).apply(updateExpenseEntry, edited.value.restore);
+		await forUser(user.id).apply(updateExpenseEntry, {
+			...edited.value.restore,
+			timeZone: "UTC",
+		});
 		expect(await money(id)).toEqual({
 			amount: "4.5",
 			amountInUSD: "1.5",

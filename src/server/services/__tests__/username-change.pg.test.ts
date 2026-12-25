@@ -6,8 +6,8 @@
  * users' reservation rows by design.
  */
 import { randomUUID } from "node:crypto";
-import { hashPassword } from "better-auth/crypto";
 import { describe, expect, it } from "vitest";
+import { oldCredential } from "~/server/services/auth/credential";
 import { userTransaction } from "~/server/db-tx";
 import { updateProfile } from "~/server/services/profile.service";
 import {
@@ -248,7 +248,7 @@ describe("updateProfile through a scoped client", () => {
 				accountId: user.id,
 				providerId: "credential",
 				userId: user.id,
-				password: await hashPassword("Correct1horse"),
+				password: await oldCredential("Correct1horse"),
 			},
 		});
 		const username = name("scoped");
@@ -280,7 +280,7 @@ describe("updateProfile through a scoped client", () => {
 				accountId: user.id,
 				providerId: "credential",
 				userId: user.id,
-				password: await hashPassword("Correct1horse"),
+				password: await oldCredential("Correct1horse"),
 			},
 		});
 

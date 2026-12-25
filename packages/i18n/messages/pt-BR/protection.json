@@ -7,17 +7,18 @@
 		"makeNewKey": "Criar nova chave",
 		"verifyEmailFirst": "Verifique seu e-mail primeiro",
 		"loadFailed": "Não foi possível carregar",
-		"retry": "Tentar de novo"
+		"retry": "Tentar de novo",
+		"on": "Ativada"
 	},
 	"enable": {
 		"back": "Voltar",
 		"making": "Criando suas chaves",
 		"what": {
 			"title": "Ativar a proteção avançada",
-			"body": "Suas despesas, orçamentos e patrimônio são selados com uma chave que só seus dispositivos têm.",
+			"body": "Seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto são selados com uma chave que só seus dispositivos têm.",
 			"continue": "Continuar",
-			"shared": "Despesas e projetos compartilhados continuam visíveis para o servidor e para as pessoas neles.",
-			"backups": "Valores em backups antigos ficam por 30 dias.",
+			"shared": "Projetos, mesmo aqueles em que só você está, e despesas compartilhadas continuam visíveis para o servidor e para as pessoas neles.",
+			"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
 			"features": "Alguns recursos são desativados.",
 			"seeWhich": "Ver quais",
 			"unchanged": "Seus dados, números e acesso à conta.",
@@ -38,11 +39,11 @@
 			"body": "Digite sua senha.",
 			"continue": "Salvar chaves"
 		},
-		"notice": "Suas chaves estão prontas. Seus dados são selados quando a proteção avançada for ativada."
+		"notice": "Suas chaves estão prontas. Ao ativar, seus dados fora de projetos e despesas compartilhadas são selados."
 	},
 	"recoveryKey": {
 		"saveTitle": "Salve sua chave de recuperação",
-		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados, nem nós.",
+		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados selados, nem nós.",
 		"copy": "Copiar",
 		"copied": "Copiado",
 		"download": "Baixar",
@@ -119,6 +120,9 @@
 	},
 	"errors": {
 		"wrongPassword": "Senha incorreta",
+		"notMoved": "Entre uma vez na web e tente de novo.",
+		"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
+		"answerRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",
 		"wrongCode": "Esse código não funcionou",
 		"tooMany": "Muitas tentativas, aguarde um minuto e tente de novo.",
 		"notOffered": "A proteção avançada não está disponível aqui.",
@@ -144,5 +148,155 @@
 		"body": "Abra o Retrospend no seu telefone para vê-los.",
 		"action": "Ajustes de segurança",
 		"locked": "Indisponível enquanto a proteção avançada está ativada."
+	},
+	"turnOn": {
+		"title": "Antes de ativar",
+		"deleted": "No final, a cópia legível do servidor é apagada, exceto a de projetos e despesas compartilhadas.",
+		"web": "O app web mostra apenas um aviso.",
+		"key": "Sem sua senha, a chave de recuperação é o único caminho de volta.",
+		"confirm": "Ativar",
+		"running": "Protegendo seus dados",
+		"done": "A proteção avançada está ativada"
+	},
+	"turnOff": {
+		"title": "Desativar a proteção avançada",
+		"readable": "O servidor volta a guardar de forma legível seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto.",
+		"keptData": "Seus dados, valores e projetos compartilhados.",
+		"keptSignIn": "Sua senha, sua chave de recuperação e a verificação em duas etapas.",
+		"confirm": "Desativar",
+		"running": "Desativando a proteção",
+		"done": "A proteção avançada está desativada"
+	},
+	"run": {
+		"reading": "Lendo seus dados",
+		"sealing": "Selando registros",
+		"unsealing": "Removendo o selo",
+		"verifying": "Conferindo seus valores",
+		"switchingOn": "Ativando",
+		"switchingOff": "Desativando",
+		"count": "{done} de {total}",
+		"keepOpen": "Mantenha o Retrospend aberto até terminar.",
+		"stop": "Parar",
+		"stopping": "Parando",
+		"now": "Em andamento",
+		"stopped": "Parado.",
+		"protected": "A proteção está ativada.",
+		"unprotected": "A proteção está desativada.",
+		"unknown": "Não foi possível confirmar se a proteção está ativada.",
+		"sending": "Enviando alterações"
+	},
+	"reason": {
+		"unsent_changes": "Algumas alterações ainda não chegaram ao servidor.",
+		"offline": "Você está sem conexão.",
+		"changed": "Seus dados mudaram durante o processo.",
+		"figures_differ": "Seus valores não bateram.",
+		"no_recovery_key": "Salve uma chave de recuperação primeiro.",
+		"app_update": "Atualize o Retrospend para continuar.",
+		"time_zone": "O fuso horário do seu celular não pode ser usado aqui: escolha uma cidade nas configurações dele.",
+		"failed": "Não foi possível concluir.",
+		"password": "Digite sua senha atual para continuar.",
+		"shared_budget": "Um orçamento que você compartilha com alguém ainda não pode ser protegido.",
+		"server_incomplete": "O servidor não tem todos os seus dados, então nada foi apagado aqui.",
+		"sync_issues": "Resolva primeiro os problemas de sincronização.",
+		"too_many_switches": "A proteção foi ativada e desativada vezes demais.",
+		"records_lost": "Alguns registros se perderam. A proteção não pode ser desativada do jeito normal.",
+		"rows_invalid": "O servidor não consegue guardar um dos seus registros como está."
+	},
+	"stopping": {
+		"pick": "Escolha uma categoria sua para cada gasto.",
+		"more": "Ainda restam alguns.",
+		"none": "Todos os gastos já têm uma categoria sua."
+	},
+	"resume": {
+		"on": "Concluir a ativação da proteção avançada?",
+		"off": "Concluir a desativação da proteção avançada?",
+		"continue": "Continuar",
+		"later": "Agora não"
+	},
+	"page": {
+		"recoveryKey": "Chave de recuperação",
+		"lastSync": "Última sincronização",
+		"never": "Ainda não",
+		"confirming": "Verificando se a proteção está desativada",
+		"syncing": "Sincronizando",
+		"offline": "Sem conexão",
+		"locked": "Bloqueado",
+		"issues": "Problemas de sincronização",
+		"export": "Exportar seus dados",
+		"exportFailed": "Não foi possível exportar.",
+		"exportTitle": "Exportar uma cópia legível?",
+		"exportBody": "Quem tiver o arquivo pode ler.",
+		"exportConfirm": "Exportar"
+	},
+	"locked": {
+		"reason": "Indisponível com proteção",
+		"title": "Indisponível enquanto protegido",
+		"import": "Importação CSV e com IA",
+		"exports": "Exportações de projetos e pessoas",
+		"webhooks": "Webhooks",
+		"categories": "Suas categorias nos totais de projetos",
+		"categoriesValue": "Contam como Sem categoria"
+	},
+	"issues": {
+		"change": "Uma alteração",
+		"record": "Um registro",
+		"refused": "Os dados mais novos recusaram esta alteração.",
+		"unconfirmed": "Não conseguimos confirmar se sua categoria ou envelope foi salvo.",
+		"overwritten": "Dois telefones mudaram isto e ficou a alteração mais recente.",
+		"unreadable": "Este telefone não consegue ler este registro. Atualize o app ou entre de novo.",
+		"altered": "Este registro foi alterado fora dos seus dispositivos.",
+		"older": "O servidor enviou uma versão antiga deste registro.",
+		"forked": "O servidor tem uma cópia diferente deste registro.",
+		"missing": "O servidor não tem mais este registro.",
+		"withheld": "O servidor está retendo um registro ou enviou uma cópia antiga.",
+		"dropped": "O servidor perdeu um envio que disse ter salvo, mas este telefone ainda o tem.",
+		"upload": "Um envio",
+		"held": "Esta alteração aguarda uma anterior.",
+		"set_aside_added": "O servidor foi restaurado e não tem mais isto.",
+		"set_aside_edited": "O servidor foi restaurado para antes desta alteração.",
+		"set_aside_removed": "Você excluiu isto, e o servidor restaurado tem de novo.",
+		"other_period": "A proteção foi desativada ou ativada de novo em outro telefone. Esta alteração espera aqui.",
+		"newer_app": "Uma versão mais nova do app criou este registro. Atualize o app para ler.",
+		"missing_key": "Este telefone não tem a chave deste registro. Entre de novo para obtê-la.",
+		"lastCopy": "Se você descartar, ele se perde para sempre. Outro telefone talvez ainda o tenha: abra o app lá primeiro.",
+		"giveUp": "Descartar para sempre?",
+		"keep": "Manter",
+		"keepTitle": "Manter {name}?",
+		"kept": "{name} mantido",
+		"more": "{count, plural, one {mais #} many {mais #} other {mais #}}",
+		"check_balance": "Confira o saldo de {account}",
+		"check_balance_budget": "O dinheiro em {budget} também pode estar desatualizado.",
+		"check_balance_first": "Resolva primeiro o outro problema desta conta.",
+		"balanceRight": "Está certo",
+		"refusal": {
+			"month_closed": "Esse mês está fechado, então isto não pode ser mantido.",
+			"not_enough_left": "Esse envelope não tem mais o suficiente para isto.",
+			"invalid": "Seu orçamento não permite mais isto.",
+			"no_book": "Não há um orçamento para devolver isto.",
+			"make_again": "Esta alteração do orçamento não pode ser mantida. Se ela faltar em Orçamento, faça de novo por lá.",
+			"not_found": "Algo de que isto precisa não existe mais.",
+			"changed_since": "Isto mudou desde então e fica como está agora.",
+			"cannot_keep": "Isto não pode ser mantido.",
+			"not_listed": "Isto não está mais na lista.",
+			"undo_not_valid": "Não dá mais para desfazer.",
+			"discard": "Isto não pode ser descartado agora."
+		}
+	},
+	"elsewhere": {
+		"says": "O servidor informa que a proteção está desativada para esta conta.",
+		"unsent": "{count, plural, =0 {Nenhuma alteração deste telefone aguarda envio.} one {# alteração deste telefone não foi enviada.} other {# alterações deste telefone não foram enviadas.}}",
+		"warning": "Se não foi você que desativou, não continue.",
+		"confirm": "Desativar aqui",
+		"keep": "Manter ativada aqui",
+		"signOut": "Sair e descartar",
+		"row": "O servidor informa que a proteção está desativada.",
+		"open": "Revisar"
+	},
+	"send": {
+		"title": "Desativar neste telefone",
+		"running": "Enviando suas alterações",
+		"done": "A proteção avançada está desativada neste telefone.",
+		"changed": "O servidor agora informa que a proteção está ativada, então nada mais foi enviado.",
+		"refused": "Algumas alterações foram recusadas."
 	}
 }

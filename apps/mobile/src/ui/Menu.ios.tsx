@@ -21,6 +21,7 @@ import {
 	strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { useTheme } from "@/theme";
+import { DisabledMenuItem } from "./DisabledMenuItem";
 import { MENU_SYMBOL } from "./menuIcons";
 import { NativeHost } from "./NativeHost";
 import { useChromeTextSize } from "./Text";
@@ -39,6 +40,9 @@ function MenuRow({ item }: { item: MenuItem }) {
 				onIsOnChange={() => item.onPress()}
 			/>
 		);
+	}
+	if (item.disabledReason) {
+		return <DisabledMenuItem label={item.label} reason={item.disabledReason} />;
 	}
 	return (
 		<Button

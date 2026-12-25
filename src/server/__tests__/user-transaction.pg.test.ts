@@ -11,7 +11,7 @@ import {
 	createTRPCRouter,
 	protectedProcedure,
 } from "~/server/api/trpc";
-import { userTransaction } from "~/server/db-tx";
+import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import {
 	arsUser,
 	balanceOf,
@@ -267,5 +267,45 @@ describe("previews", () => {
 		expect(await adminDb.apiEvent.count({ where: { userId: user.id } })).toBe(
 			eventsBefore,
 		);
+	});
+});
+
+describe("withOwnerRole", () => {
+	const roleOf = async (tx: Pick<typeof adminDb, "$queryRaw">) =>
+		(await tx.$queryRaw<{ role: string }[]>`SELECT current_user AS "role"`)[0]
+			?.role;
+
+	it("runs the work as the owner and the rest of the transaction as the app role again", async () => {
+		const { user } = await createTestUser();
+		const seen = await userTransaction(adminDb, user.id, async (tx) => [
+			await roleOf(tx as never),
+			await withOwnerRole(tx, () => roleOf(tx as never)),
+			await roleOf(tx as never),
+		]);
+		expect(seen).toEqual([
+			"retrospend_app",
+			"retrospend_owner",
+			"retrospend_app",
+		]);
+	});
+
+	it("drops back when the work throws and the caller goes on", async () => {
+		const { user } = await createTestUser();
+		const after = await userTransaction(adminDb, user.id, async (tx) => {
+			await withOwnerRole(tx, async () => {
+				throw new Error("refused");
+			}).catch(() => undefined);
+			return roleOf(tx as never);
+		});
+		expect(after).toBe("retrospend_app");
+	});
+
+	it("refuses a client that is not an open user transaction", async () => {
+		await expect(
+			withOwnerRole(adminDb as never, async () => "ran"),
+		).rejects.toThrow(/inside a userTransaction only/);
+		await expect(
+			adminDb.$transaction((tx) => withOwnerRole(tx, async () => "ran")),
+		).rejects.toThrow(/inside a userTransaction only/);
 	});
 });

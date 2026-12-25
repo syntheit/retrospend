@@ -14,7 +14,7 @@ import {
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import type { VaultWrite } from "./validate";
 
-const KEY: RecordKey = {
+export const KEY: RecordKey = {
 	keyId: new Uint8Array(16).fill(7),
 	key: new Uint8Array(32).fill(9),
 };
