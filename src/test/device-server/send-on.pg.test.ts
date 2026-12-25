@@ -8,7 +8,9 @@
  * The person and the clock are those of due-work.pg.test.ts: on December 2
  * Rent and Salary are due, and both B and, once it may, the server post them.
  */
+
 import { randomUUID } from "node:crypto";
+import type { RetrospendClient } from "@retrospend/api-client";
 import {
 	afterAll,
 	beforeAll,
@@ -118,6 +120,37 @@ async function ordinary(w: World, b: Phone) {
 	return { api, net, open };
 }
 const writes = (net: Net) => net.sent.filter((r) => !r.startsWith("GET "));
+
+it("an expense dated back into a month the phone closed counts in it once the server computes the budget again", async () => {
+	const w = await protectedPerson();
+	const phone = await w.phone();
+	vi.setSystemTime(DEC_2);
+	// Closes November, whose close goes back with the other rows.
+	for (let i = 0; i < 3; i++) await phone.drive.kick();
+	await phone.drive.close();
+	const mine = clientOf(w, phone);
+	const month = { month: 202611 };
+	const overspent = async (client: RetrospendClient) =>
+		(await client.budget.monthSummary(month)).summary.overspent;
+	// Lunch 14,000 and Rent 250,000, less the 700 that were assigned.
+	expect(await overspent(mine)).toBe(26_330_000);
+	await mine.expenses.create({
+		title: "Found the receipt",
+		amount: "123456",
+		...day("2026-11-20"),
+	});
+	await phone.store.sync();
+	await openTransactionsEnded();
+	await turnItOff(w, phone);
+	expect(
+		await adminDb.monthClose.count({
+			where: { book: { createdById: w.userId }, month: 202611 },
+		}),
+	).toBe(1);
+	const { api } = await ordinary(w, phone);
+	// And the 123,456 of the receipt.
+	expect(await overspent(api)).toBe(38_675_600);
+});
 
 describe("protection was turned off on another phone", () => {
 	it("sends the person's changes once and in order, lists what is refused, and leaves the phone's own work to the server", async () => {

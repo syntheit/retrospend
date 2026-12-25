@@ -738,41 +738,6 @@ describe("turning off, and the export", () => {
 		).toBeGreaterThan(60);
 	}, 400_000);
 
-	it("a shared cost of a closed month that changed while protection was on counts in that month's figures afterward", async () => {
-		const w = await on();
-		const book = await adminDb.budgetBook.findFirst({
-			where: { createdById: w.userId },
-		});
-		expect(book).toBeNull();
-		const months = personalReads(
-			w.before.rows as never,
-			Date.now(),
-			"UTC",
-		).filter(({ route }) => /^budget\.month(Summary)?$/.test(route));
-		const phoneSays = async () =>
-			Promise.all(
-				months.map(({ route, input }) =>
-					w.phone.store.read({ route: route.split("."), input }),
-				),
-			);
-		const before = await phoneSays();
-		await adminDb.$executeRaw`
-			UPDATE "split_participant" SET "shareAmount" = "shareAmount" * 2
-			WHERE "participantType" = 'user' AND "participantId" = ${w.userId}`;
-		await openTransactionsEnded();
-		expect(await w.off()).toEqual({ ok: true });
-		const told = await answersOf(w, months);
-		// What the server says when it computes everything from the start.
-		const { id: bookId } = await adminDb.budgetBook.findFirstOrThrow({
-			where: { createdById: w.userId },
-		});
-		await adminDb.budgetDirty.create({ data: { bookId, fromMonth: 0 } });
-		expect(told).toEqual(await answersOf(w, months));
-		expect([...told.values()]).not.toEqual(
-			before.map((o) => o.ok && { value: o.value }),
-		);
-	}, 300_000);
-
 	it("gives the server every row back as it was, and this phone's later write with them", async () => {
 		const w = await on();
 		// Settled first: the first look after turning on may freeze or close.
