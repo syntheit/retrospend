@@ -654,4 +654,48 @@ export function faultsSuite(newWorld: NewWorld) {
 			if (unused) break;
 		}
 	}, 60_000);
+
+	// ── An account this phone cannot read ───────────────────────────────────
+
+	it("a write that moves an account this phone has no copy of is refused, and goes through once the account is back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await make(b, "expenses.create", spend(w, "Taxi", "100"));
+		await b.sync();
+		await a.sync();
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		// Under another key, so A's copy waits for the person.
+		await w.backend.damage(cash, { key: true });
+		// One made before the phone lost its copy waits too: it is run again.
+		await make(b, "expenses.create", spend(w, "Tea", "7"));
+		await b.wipeCache();
+		for (let n = 0; n < 2; n++) await b.sync();
+		const gone = { params: { id: taxi.expense.id } };
+		expect(await b.do("expenses.delete", gone)).toEqual({
+			ok: false,
+			error: { code: "record_unreadable", status: 409 },
+		});
+		expect(await kinds(b)).toEqual(["refused", "unreadable"]);
+		// What moves no such account is not held up.
+		await make(b, "expenses.create", {
+			...spend(w, "Bus", "3"),
+			accountId: w.id.bank,
+		});
+		await b.sync();
+		expect(await titles(await w.fresh())).toEqual(["Bus", "Lunch", "Taxi"]);
+
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.discard(cash);
+		for (const phone of [a, b, a]) await phone.sync();
+		ok(await b.do("expenses.delete", gone));
+		const [refused] = (await b.issues()).filter((i) => i.kind === "refused");
+		ok(await b.retry(refused?.id as string));
+		for (const phone of [b, a]) await phone.sync();
+		for (const phone of [a, b, await w.fresh()]) {
+			expect(await kinds(phone)).toEqual([]);
+			// 1,000 less the tea of 7.
+			expect((await books(phone))[w.id.cash]).toEqual([993, 993]);
+		}
+		expect(await receipt(a)).not.toBeNull();
+	});
 }
