@@ -1,5 +1,5 @@
-import { getClientIp, ipBucket } from "~/server/lib/rate-limiter";
 import { keyedHash } from "~/server/lib/keyed-hash";
+import { clientBucket } from "~/server/lib/rate-limiter";
 import * as recovery from "~/server/services/api-v1/recovery";
 import {
 	normalizeEmail,
@@ -19,7 +19,7 @@ import { enforceRateLimit, RATE_LIMITS } from "../rate-limit";
  */
 const limitRecoverySender = (context: V1Context) =>
 	enforceRateLimit(
-		`recovery:ip:${ipBucket(getClientIp(context.headers))}`,
+		`recovery:ip:${clientBucket(context.headers)}`,
 		RATE_LIMITS.recoveryPerIp,
 		context.resHeaders,
 	);
@@ -28,7 +28,7 @@ export const authRouter = {
 	prelogin: v1.auth.prelogin.handler(async ({ context, input }) => {
 		const email = normalizeEmail(input.email);
 		await enforceRateLimit(
-			`prelogin:ip:${ipBucket(getClientIp(context.headers))}`,
+			`prelogin:ip:${clientBucket(context.headers)}`,
 			RATE_LIMITS.preloginPerIp,
 			context.resHeaders,
 		);
@@ -43,7 +43,7 @@ export const authRouter = {
 	requestResetCode: v1.auth.requestResetCode.handler(
 		serve(async ({ context, input }) => {
 			await enforceRateLimit(
-				`reset-request:ip:${ipBucket(getClientIp(context.headers))}`,
+				`reset-request:ip:${clientBucket(context.headers)}`,
 				RATE_LIMITS.resetRequestPerIp,
 				context.resHeaders,
 			);

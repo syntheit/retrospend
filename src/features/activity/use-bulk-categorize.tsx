@@ -7,7 +7,7 @@ import { useToast } from "~/components/ui/toast";
 import { usePreview } from "~/features/corrections/use-preview";
 import { ChangesBlock } from "~/features/entry/changes";
 import { api, type RouterInputs } from "~/trpc/react";
-import { movedMessage } from "./bulk-categorize-message";
+import { movedMessage, previewFailure } from "./bulk-categorize-message";
 
 type Input = RouterInputs["entry"]["expense"]["categorize"]["save"];
 
@@ -45,11 +45,7 @@ export function useBulkCategorize({
 			utils.entry.expense.categorize.preview
 				.fetch(input, { staleTime: 0 })
 				.catch((error: unknown) => {
-					// The server asked again later: nothing is wrong with this move.
-					const busy =
-						(error as { data?: { problem?: string } } | null)?.data?.problem ===
-						"preview_busy";
-					throw new Error(t(busy ? "moveBusy" : "moveFailed"));
+					throw new Error(t(previewFailure(error)));
 				}),
 		pending?.input ?? null,
 	);

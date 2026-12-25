@@ -287,6 +287,9 @@ it("offers as sendable only what sending then puts on the server", async () => {
 		entry(4, "sync.keep", { key: "keep:a1", input: {} }),
 		entry(5, "expenses.create", { job: {} }),
 		entry(6, "expenses.create", { input: { title: "Tea" } }),
+		// What only a phone knows, and one that builds on it.
+		entry(7, "phone.setLinks", { input: { id: "linked" } }),
+		entry(8, "expenses.update", { input: { id: "linked" } }),
 	]);
 	const offered = await countSendable(w.actions);
 	await (await w.open()).sendAll();

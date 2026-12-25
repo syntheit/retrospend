@@ -86,3 +86,7 @@ export function ipBucket(ip: string): string {
 		.map((g) => (g || "0").replace(/^0+(?=.)/, ""))
 		.join(":")}::/64`;
 }
+
+/** The sender's part of a rate limit key: every limiter by address takes it from here. */
+export const clientBucket = (headers: Headers): string =>
+	ipBucket(getClientIp(headers));
