@@ -219,6 +219,8 @@ it.each([
 	expect(listed(tree)).toEqual([
 		"Interest b, Oct 5, USD\u00a012.34, ARS\u00a018,510",
 	]);
+	expect(words(tree)).not.toContain("You're offline.");
+	expect(button(tree, "Close")).toBeDefined();
 });
 
 it("says that the phone is offline, and reads them again when asked", async () => {
