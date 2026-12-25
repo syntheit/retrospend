@@ -30,8 +30,12 @@ import {
 import { instanceKeyring, resetInstanceKey } from "~/test/sealed-fixture";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 import type { Prisma } from "~prisma";
+import { unprotectedAmong } from "../protection/unprotected";
 import { contactHashTag } from "./contact-hash";
-import { countMissingContactHashes, fillContactHashes } from "./contact-hash-fill";
+import {
+	countMissingContactHashes,
+	fillContactHashes,
+} from "./contact-hash-fill";
 import {
 	assertFieldEncryptionStart,
 	type FieldEncryptionStartOptions,
@@ -153,6 +157,33 @@ describe("with DATA_KEYS_WRITE on", () => {
 				"scripts/backfill-category-name-index.ts",
 			);
 			expect(await epochOf(tx)).toBeNull();
+		});
+	});
+
+	it("starts over a category without a name index whose owner is protected, which the backfill cannot reach", async () => {
+		const u = await createTestUser();
+		await inRolledBackPrismaTransaction(async (tx) => {
+			await indexAll(tx);
+			const id = randomUUID();
+			await tx.$executeRaw`
+				INSERT INTO "category" ("id", "name", "color", "userId")
+				VALUES (${id}, 'No index', 'blue', ${u.user.id})`;
+			await tx.$executeRaw`
+				UPDATE "user" SET "protectionState" = 'ON' WHERE "id" = ${u.user.id}`;
+			// The script leaves this person out, and the row takes no write.
+			expect(await unprotectedAmong(tx, [u.user.id])).toEqual(new Set());
+			await tx.$executeRaw`SAVEPOINT guard`;
+			await expect(indexAll(tx)).rejects.toThrow("Advanced protection is on");
+			await tx.$executeRaw`ROLLBACK TO SAVEPOINT guard`;
+			expect(await start(tx)).toBe("on");
+			// With protection off the gate asks for it again, and names the script.
+			resetEpochForTests();
+			await tx.$executeRaw`
+				UPDATE "user" SET "protectionState" = 'OFF' WHERE "id" = ${u.user.id}`;
+			expect((await refusal(tx))?.code).toBe("category_index_missing");
+			expect(await unprotectedAmong(tx, [u.user.id])).toEqual(
+				new Set([u.user.id]),
+			);
 		});
 	});
 
@@ -312,8 +343,16 @@ describe("the contact hash fill and gate", () => {
 	it("a stale tag counts as missing until the fill has made it current", async () => {
 		await inRolledBackPrismaTransaction(async (tx) => {
 			// Other files' rows may share the database: count the difference.
-			const shadowsBefore = await countMissingContactHashes(tx, ring, "shadow_profile");
-			const guestsBefore = await countMissingContactHashes(tx, ring, "guest_session");
+			const shadowsBefore = await countMissingContactHashes(
+				tx,
+				ring,
+				"shadow_profile",
+			);
+			const guestsBefore = await countMissingContactHashes(
+				tx,
+				ring,
+				"guest_session",
+			);
 			const id = await ghost(tx, "stale@example.com", STALE);
 			const g = await guest(tx, "gone@example.com", STALE);
 			expect(await countMissingContactHashes(tx, ring, "shadow_profile")).toBe(
@@ -324,8 +363,12 @@ describe("the contact hash fill and gate", () => {
 			);
 			await fillContactHashes(tx, ring, "shadow_profile");
 			await fillContactHashes(tx, ring, "guest_session");
-			expect(await countMissingContactHashes(tx, ring, "shadow_profile")).toBe(0);
-			expect(await countMissingContactHashes(tx, ring, "guest_session")).toBe(0);
+			expect(await countMissingContactHashes(tx, ring, "shadow_profile")).toBe(
+				0,
+			);
+			expect(await countMissingContactHashes(tx, ring, "guest_session")).toBe(
+				0,
+			);
 			expect((await row(tx, "shadow_profile", id))?.emailHash).toBe(
 				hash(SHADOW_LABEL, "stale@example.com"),
 			);
