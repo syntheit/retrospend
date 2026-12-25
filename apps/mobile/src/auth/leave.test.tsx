@@ -644,6 +644,14 @@ describe("signing in again while signed in (turning protection on)", () => {
 			await live.signIn("ana@example.com", "typed");
 		});
 	const ended = () => world.endSession.mock.calls.map(([token]) => token);
+	/** Notifications are on for this phone. */
+	const turnedOn = async () => {
+		world.push.supported = true;
+		await createEnabledStore(live.local?.store.durable as KeyValueStore).set({
+			baseUrl: BASE,
+			meId: ME.id,
+		});
+	};
 
 	it("ends the session it had, once the new one stands", async () => {
 		await signedIn();
@@ -693,22 +701,16 @@ describe("signing in again while signed in (turning protection on)", () => {
 		{ status: "error", reason: "invalidCredentials" },
 	])("$status: the session it has goes on", async (step) => {
 		await signedIn();
+		await turnedOn();
 		world.signIn.mockResolvedValue(step);
 		await again();
 		await wait(50);
 		expect(ended()).toEqual([]);
+		expect(world.push.register).not.toHaveBeenCalled();
 		expect(secrets().get(TOKEN)).toBe("t");
 	});
 
 	describe("with notifications", () => {
-		const turnedOn = async () => {
-			world.push.supported = true;
-			await createEnabledStore(live.local?.store.durable as KeyValueStore).set({
-				baseUrl: BASE,
-				meId: ME.id,
-			});
-		};
-
 		it("this phone is registered under the new session before the old one ends", async () => {
 			await signedIn();
 			await turnedOn();
@@ -844,13 +846,16 @@ describe("signing in again while signed in (turning protection on)", () => {
 						if (k === name) throw new Error("keystore");
 						return real(k);
 					};
+				secrets().set(TOKEN, "t3");
 				await launch();
 				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
 				expect(held(MINE)).toContain(UNSENT);
-				// Signing in again still works, and still ends the one before.
+				world.endSession.mockResolvedValue(undefined);
 				await again();
 				await wait(50);
 				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+				// Signing in again still ends the one before, if that can be kept aside.
+				if (how === "is not JSON") expect(ended()).toEqual(["t3"]);
 				expect(await signOut(1)).toBe("done");
 				expect(KEPT()).toEqual([]);
 			},
