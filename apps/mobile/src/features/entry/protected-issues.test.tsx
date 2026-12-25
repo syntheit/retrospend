@@ -169,7 +169,7 @@ it("says each kind in words, with Retry only where it can help", async () => {
 		(tree as never as { toJSON(): unknown }).toJSON(),
 	);
 	for (const words of [
-		"This change no longer fits your newer data.",
+		"This change can't be saved as it is.",
 		"Two phones changed this, and the later change stayed.",
 		"A newer version of the app made this record. Update the app to read it.",
 		"Protection was turned off or on again on another phone. This change waits here.",
@@ -262,7 +262,7 @@ it("says a link nobody can vouch for was not confirmed, not that something refus
 	expect(json).toContain(
 		"We couldn't confirm that your category or envelope was saved.",
 	);
-	expect(json).not.toContain("This change no longer fits your newer data.");
+	expect(json).not.toContain("This change can't be saved as it is.");
 });
 
 it("says of a held change that it waits for an earlier one", async () => {
@@ -279,7 +279,7 @@ it("says of a held change that it waits for an earlier one", async () => {
 		(tree as never as { toJSON(): unknown }).toJSON(),
 	);
 	expect(json).toContain("This change waits for an earlier one.");
-	expect(json).not.toContain("This change no longer fits your newer data.");
+	expect(json).not.toContain("This change can't be saved as it is.");
 });
 
 it.each([

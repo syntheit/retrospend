@@ -265,7 +265,7 @@
 	"issues": {
 		"change": "Uma alteração",
 		"record": "Um registro",
-		"refused": "Esta alteração não é mais compatível com seus dados mais recentes.",
+		"refused": "Esta alteração não pode ser salva assim.",
 		"unconfirmed": "Não conseguimos confirmar se sua categoria ou envelope foi salvo.",
 		"overwritten": "Dois celulares mudaram isto e ficou a alteração mais recente.",
 		"unreadable": "Este celular não consegue ler este registro. Atualize o app ou entre de novo.",

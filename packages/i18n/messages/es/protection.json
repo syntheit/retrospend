@@ -265,7 +265,7 @@
 	"issues": {
 		"change": "Un cambio",
 		"record": "Un registro",
-		"refused": "Este cambio ya no encaja con tus datos más recientes.",
+		"refused": "Este cambio no se puede guardar así.",
 		"unconfirmed": "No pudimos confirmar que se guardara tu categoría o sobre.",
 		"overwritten": "Dos teléfonos cambiaron esto y quedó el cambio posterior.",
 		"unreadable": "Este teléfono no puede leer este registro. Actualiza la app o vuelve a iniciar sesión.",

@@ -265,7 +265,7 @@
 	"issues": {
 		"change": "Eine Änderung",
 		"record": "Ein Eintrag",
-		"refused": "Diese Änderung passt nicht mehr zu deinen neueren Daten.",
+		"refused": "Diese Änderung kann so nicht gespeichert werden.",
 		"unconfirmed": "Wir konnten nicht bestätigen, dass deine Kategorie oder dein Umschlag gespeichert wurde.",
 		"overwritten": "Zwei Telefone haben dies geändert, die spätere Änderung blieb.",
 		"unreadable": "Dieses Telefon kann diesen Eintrag nicht lesen. Aktualisiere die App oder melde dich neu an.",

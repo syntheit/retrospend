@@ -265,7 +265,7 @@
 	"issues": {
 		"change": "Une modification",
 		"record": "Un enregistrement",
-		"refused": "Cette modification ne correspond plus à tes données plus récentes.",
+		"refused": "Cette modification ne peut pas être enregistrée telle quelle.",
 		"unconfirmed": "Nous n'avons pas pu confirmer que ta catégorie ou ton enveloppe a été enregistrée.",
 		"overwritten": "Deux téléphones ont modifié ceci et la dernière modification est restée.",
 		"unreadable": "Ce téléphone ne peut pas lire cet enregistrement. Mets l'app à jour ou reconnecte-toi.",

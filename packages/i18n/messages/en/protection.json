@@ -265,7 +265,7 @@
 	"issues": {
 		"change": "A change",
 		"record": "A record",
-		"refused": "This change no longer fits your newer data.",
+		"refused": "This change can't be saved as it is.",
 		"unconfirmed": "We couldn't confirm that your category or envelope was saved.",
 		"overwritten": "Two phones changed this, and the later change stayed.",
 		"unreadable": "This phone can't read this record. Update the app, or sign in again.",
