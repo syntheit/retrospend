@@ -7,6 +7,7 @@ import { apns } from "@/push/apns";
 import { stopPolling } from "@/push/background";
 import { type AuthApi, createAuthApi } from "./auth-api";
 import { clearAll } from "./clearAll";
+import { endReplaced, forgetReplaced } from "./replaced-session";
 import { createTokenStore, type TokenStore } from "./token-store";
 
 // An account leaves this phone: a sign-out, a confirmed discard, and an account
@@ -72,9 +73,15 @@ export async function leave(
 	// or has it on, registers again (push/control.ts).
 	void apns.unregister().catch(() => undefined);
 	if (failure) await clearAll([Promise.reject(failure)]);
-	await atMost(SERVER_MS, authApi.signOut());
+	await atMost(
+		SERVER_MS,
+		Promise.all([authApi.signOut(), endReplaced(baseUrl, authApi, null)]).then(
+			() => undefined,
+		),
+	);
 	const session = await clearAll([
 		tokens.clear(),
+		forgetReplaced(baseUrl),
 		authApi.clearLocal(),
 		// Every key goes, even one whose set the server lost: the person asked.
 		keySlot.wipe(null),

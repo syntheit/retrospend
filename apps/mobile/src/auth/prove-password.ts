@@ -20,7 +20,7 @@ export async function provePassword(
 	input: SignedIn & {
 		api: RetrospendClient;
 		password: string;
-		session: Pick<SignInAgain, "signIn">;
+		session: Pick<SignInAgain, "signIn"> & { dropCode(): Promise<void> };
 	},
 ): Promise<{ ok: true; secret: string } | { ok: false; reason: ProofFailure }> {
 	const { api, session } = input;
@@ -36,7 +36,10 @@ export async function provePassword(
 				withDerivedSecret(secret, () => session.signIn(email, secret)),
 			),
 		);
-		// A code is only asked for after the right password, and this session stays.
+		// A code is only asked for after the right password. Nobody will type it,
+		// and the session in use stays.
+		if (step.status === "twoFactor")
+			await session.dropCode().catch(() => undefined);
 		if (step.status !== "error") return { ok: true, secret };
 		if (step.kind === "rejected") return { ok: false, reason: "wrongPassword" };
 		if (step.kind === "rateLimited")

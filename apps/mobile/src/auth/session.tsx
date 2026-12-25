@@ -59,6 +59,7 @@ import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
 import { finishLeaving, leave, type SignedOut } from "./leave";
+import { endReplaced, noteReplaced } from "./replaced-session";
 import {
 	type FetchMe,
 	ME_CACHE,
@@ -90,6 +91,8 @@ interface SessionValue {
 	state: SessionState;
 	signIn(email: string, password: string): Promise<SignInStep>;
 	verifyCode(code: string): Promise<SignInStep>;
+	/** Nobody will type the code a sign-in asked for: what waits for it goes. */
+	dropCode(): Promise<void>;
 	/** Changes of this account the server does not have yet. Rejects when its store cannot say. */
 	unsyncedCount(): Promise<number>;
 	/**
@@ -451,6 +454,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[fetchMe, remember, retryStore, tokens, authApi, api, baseUrl],
 	);
 
+	/** Sessions a sign-in replaced end on the server; the sign-in does not wait for that. */
+	const endOthers = useCallback(() => {
+		if (!authApi || !baseUrl || !tokens) return;
+		void tokens
+			.get()
+			.then(async (inUse) => {
+				if (inUse) await endReplaced(baseUrl, authApi, inUse);
+			})
+			.catch(() => undefined);
+	}, [authApi, baseUrl, tokens]);
+
 	const unsyncedCount = useCallback(async (): Promise<number> => {
 		const { baseUrl } = latest.current;
 		const meId = await whose();
@@ -526,14 +540,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (!authApi) return { status: "error", reason: "unknown" };
 				// After a sign-out under way, whose last steps would take the new token.
 				await inTurn(() => clearAll([finishLeaving()]));
-				return finishSignIn(await authApi.signIn(email, password));
+				const had = latest.current.meId ? await tokens?.get() : null;
+				if (baseUrl && had)
+					await noteReplaced(baseUrl, had).catch(() => undefined);
+				const step = await finishSignIn(await authApi.signIn(email, password));
+				endOthers();
+				return step;
 			},
-			verifyCode: async (code) =>
-				finishSignIn(
+			verifyCode: async (code) => {
+				const step = await finishSignIn(
 					authApi
 						? await authApi.verifyCode(code)
 						: { status: "error", reason: "unknown" },
-				),
+				);
+				endOthers();
+				return step;
+			},
+			dropCode: async () => authApi?.clearLocal(),
 			async refreshMe() {
 				const at = epoch.current;
 				const fresh = await fetchMe();
@@ -562,7 +585,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			meId,
 			local,
 			authApi,
+			tokens,
 			finishSignIn,
+			endOthers,
 			fetchMe,
 			remember,
 			unsyncedCount,

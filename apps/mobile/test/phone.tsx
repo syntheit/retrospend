@@ -59,6 +59,10 @@ function fresh() {
 		/** What GET /me answers. */
 		me: (async () => ME) as () => Promise<unknown>,
 		serverSignOut: jest.fn(async () => undefined),
+		/** The server ends the session of this token. */
+		endSession: jest.fn(async (_token: string) => undefined),
+		/** What a sign-in that stopped at a code left behind goes. */
+		clearLocal: jest.fn(async () => undefined),
 		/** The server's answer to a sign-in; a yes brings the token "t2". */
 		signIn: jest.fn(
 			async (): Promise<{ status: string; reason?: string }> => ({
@@ -161,7 +165,8 @@ jest.mock("@retrospend/api-contract", () => ({}));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "key-1" }));
 jest.mock("@/auth/auth-api", () => ({
 	createAuthApi: (_baseUrl: string, tokens: TokenStore) => ({
-		clearLocal: async () => undefined,
+		clearLocal: () => mockWorld().clearLocal(),
+		endSession: (token: string) => mockWorld().endSession(token),
 		signOut: () => mockWorld().serverSignOut(),
 		signIn: async () => {
 			const step = await mockWorld().signIn();

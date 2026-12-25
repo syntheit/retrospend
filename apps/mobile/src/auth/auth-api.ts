@@ -32,6 +32,8 @@ export interface AuthApi {
 	 */
 	takeUnlock(): PasswordUnlock | null;
 	signOut(): Promise<void>;
+	/** Ends the session of a token this phone does not use any more. Rejects when the server did not say so. */
+	endSession(token: string): Promise<void>;
 	/** Forget the Expo client's cookie and session data on this phone. */
 	clearLocal(): Promise<void>;
 }
@@ -64,6 +66,9 @@ export function parseAnswer(text: string): unknown {
 /** How a typed password becomes the text the server checks (injected in tests). */
 export type SecretResolver = typeof resolveSignInSecret;
 
+/** The app's own, by which the server knows a request of the phone. */
+const SCHEME = "retrospend";
+
 export function createAuthApi(
 	baseUrl: string,
 	tokens: TokenStore,
@@ -75,7 +80,7 @@ export function createAuthApi(
 		baseURL: baseUrl,
 		plugins: [
 			expoClient({
-				scheme: "retrospend",
+				scheme: SCHEME,
 				storagePrefix,
 				storage: secureStore,
 			}),
@@ -193,6 +198,22 @@ export function createAuthApi(
 			return unlock;
 		},
 		signOut,
+		async endSession(token) {
+			// Not through the client, which would forget the cookie of the session in use.
+			const answer = await fetch(`${baseUrl}/api/auth/sign-out`, {
+				method: "POST",
+				credentials: "omit",
+				headers: {
+					authorization: `Bearer ${token}`,
+					"content-type": "application/json",
+					"expo-origin": `${SCHEME}://`,
+				},
+				body: "{}",
+			});
+			// 401: it is gone already.
+			if (!answer.ok && answer.status !== 401)
+				throw new Error(`The session was not ended: ${answer.status}`);
+		},
 		async clearLocal() {
 			dropPending();
 			// The same "empty" value the Expo client writes itself on sign out.

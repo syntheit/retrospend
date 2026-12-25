@@ -1219,7 +1219,8 @@ describe("protection turned off on another phone", () => {
 					signIn: async (email, secret) => {
 						server.bytes += email + secret;
 						return { status: "signedIn" };
-					},
+						dropCode: async () => undefined,
+				},
 				},
 			});
 			// As the password step of the sheet does (usePasswordCheck.ts).

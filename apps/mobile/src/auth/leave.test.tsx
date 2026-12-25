@@ -637,6 +637,67 @@ describe("signing in again while signed in (turning protection on)", () => {
 		},
 	);
 
+	const again = () =>
+		doing(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+	const ended = () => world.endSession.mock.calls.map(([token]) => token);
+
+	it("ends the session it had, once the new one stands", async () => {
+		await signedIn();
+		let had: string | undefined;
+		world.endSession.mockImplementation(async () => {
+			had = secrets().get(TOKEN);
+			return undefined;
+		});
+		await again();
+		await wait(50);
+		expect(ended()).toEqual(["t"]);
+		expect(had).toBe("t2");
+		expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+		// Nobody is told twice, now or at the sign-out.
+		expect(await signOut(1)).toBe("done");
+		expect(ended()).toEqual(["t"]);
+	});
+
+	it("a server that did not hear of it changes nothing here, and is told again at the sign-out", async () => {
+		await signedIn();
+		world.endSession.mockRejectedValue(new Error("offline"));
+		await again();
+		await wait(50);
+		expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+		expect(ended()).toEqual(["t"]);
+		// Also after the app was closed in between.
+		await launch();
+		world.endSession.mockClear();
+		world.endSession.mockResolvedValue(undefined);
+		expect(await signOut(1)).toBe("done");
+		expect(ended()).toEqual(["t"]);
+	});
+
+	it("a sign-out that reaches nobody leaves no token of either session on the phone", async () => {
+		await signedIn();
+		world.endSession.mockRejectedValue(new Error("offline"));
+		await again();
+		expect(await signOut(1)).toBe("done");
+		expect([...secrets().values()].join()).not.toMatch(/"t2?"|^t2?$/);
+		expect(
+			[...secrets().keys()].filter((k) => /bearer|replaced/.test(k)),
+		).toEqual([]);
+	});
+
+	it.each([
+		{ status: "twoFactor" },
+		{ status: "error", reason: "invalidCredentials" },
+	])("$status: the session it has goes on", async (step) => {
+		await signedIn();
+		world.signIn.mockResolvedValue(step);
+		await again();
+		await wait(50);
+		expect(ended()).toEqual([]);
+		expect(secrets().get(TOKEN)).toBe("t");
+	});
+
 	it("the profile that does not come after the server's yes costs no session", async () => {
 		await signedIn();
 		world.me = async () => Promise.reject(new Error("offline"));

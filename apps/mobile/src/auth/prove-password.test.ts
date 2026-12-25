@@ -51,9 +51,11 @@ beforeAll(async () => {
 
 let me: { id: string; email: string; protection: "ON" | "OFF" };
 let signIn: jest.Mock<Promise<SignInStep>, [string, string]>;
+let dropCode: jest.Mock<Promise<void>, []>;
 beforeEach(async () => {
 	mockItems.clear();
 	mockAnswers.signIn = "argon2id";
+	dropCode = jest.fn(async () => undefined);
 	me = { id: ME, email: EMAIL, protection: "OFF" };
 	// The server knows the derived value and nothing else.
 	signIn = jest.fn(
@@ -70,7 +72,7 @@ const proof = (password = PASSWORD) =>
 		userId: ME,
 		api: { platform: { me: async () => me } } as never,
 		password,
-		session: { signIn },
+		session: { signIn, dropCode },
 	});
 const sent = () => JSON.stringify(signIn.mock.calls);
 
@@ -92,6 +94,10 @@ it("a wrong password is one, and only its derived value left", async () => {
 
 it("a code the account is asked for comes after the right password", async () => {
 	signIn.mockResolvedValue({ status: "twoFactor" });
+	expect(await proof()).toEqual({ ok: true, secret: right });
+	// What waited for the code goes, since nobody will type it.
+	expect(dropCode).toHaveBeenCalledTimes(1);
+	dropCode.mockRejectedValue(new Error("the keystore"));
 	expect(await proof()).toEqual({ ok: true, secret: right });
 });
 

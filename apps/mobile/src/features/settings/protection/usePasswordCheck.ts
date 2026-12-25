@@ -32,7 +32,7 @@ const blank = (step: object | null) => ({
  */
 export function usePasswordCheck(step: { direction: Direction } | null) {
 	const t = useTranslations("protection");
-	const { api, baseUrl, state, signIn } = useSession();
+	const { api, baseUrl, state, signIn, dropCode } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
 	const [held, setHeld] = useState(() => blank(step));
 	// Dropped in the render that sees another step, not kept unseen.
@@ -56,7 +56,7 @@ export function usePasswordCheck(step: { direction: Direction } | null) {
 			const { code } = asKeyFlowError(failure);
 			if (code !== "notFound" || step?.direction !== "send")
 				return no(`errors.${enableFailureFor(code)}`);
-			const session = { signIn };
+			const session = { signIn, dropCode };
 			const proof = await provePassword({ ...account, api, password, session });
 			if (!proof.ok) return no(`errors.${WORDS[proof.reason]}`);
 			holder.proved(proof.secret);
