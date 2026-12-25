@@ -69,7 +69,7 @@ export interface CutContext {
 
 export interface Cut {
 	rows: WireRecord[];
-	/** Rows that go because one they name is lost, by table. */
+	/** Rows that go because one they name is lost or no longer shows them, by table. */
 	along: Partial<Record<RecordModel, number>>;
 	/** The tables of rows that were made again, since nothing works without them. */
 	madeAgain: RecordModel[];
@@ -184,6 +184,11 @@ export function cutLoose(held: readonly WireRecord[], ctx: CutContext): Cut {
 	const along: Cut["along"] = {};
 	let losesBudget = false;
 	const has = new Map<string, Set<unknown>>();
+	const showing = new Set(
+		byTable(held, "AssetAccount").flatMap((a) =>
+			a.iconKind === "IMAGE" ? [a.id] : [],
+		),
+	);
 	let rows = [...held, ...made];
 	for (const { table, row } of rows)
 		has.set(table, (has.get(table) ?? new Set()).add(row.id));
@@ -192,6 +197,10 @@ export function cutLoose(held: readonly WireRecord[], ctx: CutContext): Cut {
 	function cut(record: WireRecord): WireRecord | null {
 		const { table } = record;
 		let { row } = record;
+		// An older copy of its account may show none, and the server takes only a
+		// picture that is shown.
+		if (table === "AccountPicture" && !showing.has(row.accountId ?? null))
+			return null;
 		for (const [column, target] of Object.entries(recordSpec(table).refs)) {
 			const named = row[column];
 			if (named === null || NEVER_LOST.has(target)) continue;

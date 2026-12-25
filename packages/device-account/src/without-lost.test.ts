@@ -256,7 +256,10 @@ describe("cutting loose", () => {
 			account("bare", "IMAGE"),
 			account("glyph", "GLYPH"),
 			picture("lost"),
+			// Its account is from an older copy, which shows another icon.
+			picture("glyph"),
 		]);
+		expect(cut.along).toEqual({ AccountPicture: 2 });
 		expect(cut.rows).toEqual([
 			user,
 			account("shown", "IMAGE"),

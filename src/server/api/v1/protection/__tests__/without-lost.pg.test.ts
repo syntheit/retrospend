@@ -27,6 +27,7 @@ import {
 } from "../../../../../../packages/device-account/src/without-lost";
 import { adminDb, call } from "../../core/__tests__/harness";
 import { ipFor } from "../../vault/__tests__/vault-route-support";
+import { givePicture } from "./switch-copies";
 import {
 	newPhone,
 	openVault,
@@ -145,6 +146,7 @@ describe("an account that lost rows", () => {
 		"turns off whatever is missing, with every balance as it was (seed %i)",
 		async (seed) => {
 			const { ledger } = await fullAccount(seed);
+			await givePicture(ledger.userId, ledger.accountIds[2] as string);
 			await addKeys(ledger.userId);
 			const phone = await newPhone(ledger.userId);
 			// The limit on requests is per address, and the rounds make hundreds.
@@ -186,5 +188,18 @@ describe("an account that lost rows", () => {
 		const left = rows.filter((r) => r.table !== table);
 		expect(left.length).toBeLessThan(rows.length);
 		await turnOffWith(phone, left, table);
+	});
+
+	it("turns off when an account's older copy shows no picture, which goes then", async () => {
+		const { ledger } = await fullAccount(201);
+		const accountId = ledger.accountIds[2] as string;
+		await givePicture(ledger.userId, accountId);
+		await addKeys(ledger.userId);
+		const phone = await newPhone(ledger.userId);
+		const left = (await protect(phone)).map((r) =>
+			r.row.id === accountId ? { ...r, row: { ...r.row, iconKind: null } } : r,
+		);
+		const cut = await turnOffWith(phone, left, "an older copy");
+		expect(cut.along).toEqual({ AccountPicture: 1 });
 	});
 });
