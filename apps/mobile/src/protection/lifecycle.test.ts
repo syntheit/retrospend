@@ -974,6 +974,7 @@ describe("a turn-off that was sent and never answered", () => {
 			() => app.protectionState.peek(SCOPE) === "unprotected" && !isOpen(app),
 		);
 		expect(await count(app, "protected:")).toBe(0);
+		expect(await count(app, "protectedNotes:", "cache")).toBe(0);
 		await until(async () => (await app.outbox.all()).length === 0);
 		expect(server.requests.filter((r) => r === "POST /expenses")).toHaveLength(
 			1,
