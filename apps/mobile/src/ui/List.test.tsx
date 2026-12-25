@@ -15,6 +15,7 @@ const { act, create } = renderer;
 jest.mock("@/theme", () => ({
 	useTheme: () => require("@retrospend/tokens/theme").light,
 }));
+jest.mock("@/ui/fontScale", () => ({ useFontScale: () => 1 }));
 jest.mock("@/lib/money", () => ({ useFormatMoney: () => ({}) }));
 jest.mock("use-intl", () => ({
 	useTranslations: () => (key: string) => `word:${key}`,
@@ -235,5 +236,55 @@ describe("a row that opens nothing", () => {
 			hosts(node, (n) => n.props.testID === "turn-off").length;
 		expect(inside(words as TestNode)).toBe(0);
 		expect(inside(root)).toBe(1);
+	});
+});
+
+describe("a row's words", () => {
+	const lines = (root: TestNode, words: string) =>
+		root.findAllByType(Text).find((n) => n.props.children === words)?.props
+			.numberOfLines;
+	const layout = (root: TestNode, words: string, ...parts: string[]) => {
+		const node = root
+			.findAllByType(Text)
+			.find((n) => n.props.children === words);
+		if (!node) throw new Error(`no text ${words}`);
+		act(() => {
+			(node.props.onTextLayout as (event: unknown) => void)({
+				nativeEvent: { lines: parts.map((text) => ({ text })) },
+			});
+		});
+	};
+	const long = "Wiederherstellungsschlüssel";
+	const row = (
+		<ListRow end={<Text>Erstellen</Text>} sub="Auf Papier" title={long} />
+	);
+	/** Whether the end is under the words, in the box that puts it at the end. */
+	const under = (root: TestNode) =>
+		(root as TestNode & { findAll(of: (n: TestNode) => boolean): TestNode[] })
+			.findAll(
+				(n) =>
+					n.type === View &&
+					(n.props.style as { alignSelf?: string })?.alignSelf === "flex-end",
+			)
+			.some((box) => texts(box).includes("Erstellen"));
+
+	it("wrap in a row that opens nothing, and end in an ellipsis in a list", () => {
+		const root = render(row);
+		expect(lines(root, long)).toBeUndefined();
+		expect(lines(root, "Auf Papier")).toBeUndefined();
+		const opens = render(
+			<ListRow onPress={() => undefined} sub="Sub" title="Opens" />,
+		);
+		expect(lines(opens, "Opens")).toBe(1);
+		expect(lines(opens, "Sub")).toBe(1);
+	});
+
+	it("put the end under them when a word would break", () => {
+		const root = render(row);
+		layout(root, long, "Wiederherstellungs ", "schlüssel");
+		expect(under(root)).toBe(false);
+		layout(root, long, "Wiederherstellungss", "chlüssel");
+		expect(under(root)).toBe(true);
+		expect(texts(root)).toContain("Erstellen");
 	});
 });

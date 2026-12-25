@@ -7,8 +7,9 @@ import {
 	isValidElement,
 	type ReactNode,
 	useContext,
+	useState,
 } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, type TextLayoutEvent, View } from "react-native";
 import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
 import { useFormatter, useTranslations } from "use-intl";
 import { useTheme } from "@/theme";
@@ -380,6 +381,19 @@ function hasControl(node: ReactNode): boolean {
 	);
 }
 
+/** A letter of the Latin or Cyrillic alphabet, at a line's end or start. */
+const ENDS_IN_LETTER = /[A-Za-z\u00C0-\u024F\u0400-\u04FF]$/;
+const STARTS_WITH_LETTER = /^[A-Za-z\u00C0-\u024F\u0400-\u04FF]/;
+
+/** Whether any two lines of a laid out text part a word between them. */
+function breaksAWord(lines: { text: string }[]): boolean {
+	return lines.some(
+		(line, i) =>
+			ENDS_IN_LETTER.test(line.text) &&
+			STARTS_WITH_LETTER.test(lines[i + 1]?.text ?? ""),
+	);
+}
+
 /**
  * The middle of a row: the title (14/500) over a sub line (12, fg-3). Either
  * can be a string or a node (a StatusText, a stack of faces). `grouped` makes
@@ -390,16 +404,27 @@ export function RowText({
 	sub,
 	grouped,
 	spoken,
+	wrap,
+	onBrokenWord,
 }: {
 	title: ReactNode;
 	sub?: ReactNode;
 	grouped?: boolean;
 	spoken?: string;
+	/** Both lines wrap at any text size instead of ending in an ellipsis. */
+	wrap?: boolean;
+	/** The room is too narrow for a word of the title or the sub line. */
+	onBrokenWord?: () => void;
 }) {
 	const form = useContext(InForm);
-	// At the largest text sizes a title wraps whole words instead of ending in an ellipsis.
+	// At the largest text sizes the words wrap instead of ending in an ellipsis.
 	const fontScale = useFontScale();
-	const titleLines = fontScale > WRAP_FROM_SCALE ? undefined : 1;
+	const lines = wrap || fontScale > WRAP_FROM_SCALE ? undefined : 1;
+	const measure =
+		onBrokenWord &&
+		((event: TextLayoutEvent) => {
+			if (breaksAWord(event.nativeEvent.lines)) onBrokenWord();
+		});
 	return (
 		<View
 			accessibilityLabel={spoken}
@@ -407,14 +432,23 @@ export function RowText({
 			style={{ flex: 1, minWidth: 0 }}
 		>
 			{typeof title === "string" ? (
-				<Text numberOfLines={titleLines} weight={form ? "normal" : "medium"}>
+				<Text
+					numberOfLines={lines}
+					onTextLayout={measure}
+					weight={form ? "normal" : "medium"}
+				>
 					{title}
 				</Text>
 			) : (
 				title
 			)}
 			{sub === undefined || sub === null ? null : typeof sub === "string" ? (
-				<Text numberOfLines={1} tone="fg3" variant="meta">
+				<Text
+					numberOfLines={lines}
+					onTextLayout={measure}
+					tone="fg3"
+					variant="meta"
+				>
 					{sub}
 				</Text>
 			) : (
@@ -473,11 +507,7 @@ export function ListRow({
 		gap: space[3],
 		paddingHorizontal: space[4],
 		paddingVertical: space[2],
-		backgroundColor: selected
-			? color.brandSoft
-			: pressed
-				? color.raised
-				: rest,
+		backgroundColor: selected ? color.brandSoft : pressed ? color.raised : rest,
 		...(inGroup
 			? null
 			: { borderBottomWidth: 1, borderBottomColor: color.line }),
@@ -486,19 +516,38 @@ export function ListRow({
 	// one. Its words are one element; a control inside stays its own.
 	const inert = !onPress && !pickState;
 	const control = inert && hasControl([lead, title, sub, children, end]);
+	// Such a row with no spoken line of its own is words to read, not one line
+	// of a list: they wrap, and where the end leaves a word too little room, the
+	// end goes under them. Measured again for another text size or title.
+	const reads = inert && !accessibilityLabel;
+	const fontScale = useFontScale();
+	const measured = `${fontScale}:${typeof title === "string" ? title : ""}`;
+	const [narrow, setNarrow] = useState<string | null>(null);
+	const under = narrow === measured && Boolean(end);
+	const words =
+		title !== undefined ? (
+			<RowText
+				grouped={control || undefined}
+				onBrokenWord={reads && end ? () => setNarrow(measured) : undefined}
+				spoken={control ? accessibilityLabel : undefined}
+				sub={sub}
+				title={title}
+				wrap={reads}
+			/>
+		) : null;
 	const body = (
 		<>
 			{lead}
-			{title !== undefined ? (
-				<RowText
-					grouped={control || undefined}
-					spoken={control ? accessibilityLabel : undefined}
-					sub={sub}
-					title={title}
-				/>
-			) : null}
+			{under ? (
+				<View style={{ flex: 1, minWidth: 0, gap: space[1] }}>
+					<View style={{ flexDirection: "row" }}>{words}</View>
+					<View style={{ alignSelf: "flex-end", maxWidth: "100%" }}>{end}</View>
+				</View>
+			) : (
+				words
+			)}
 			{children}
-			{end}
+			{under ? null : end}
 			{chevron ? <Chevron /> : null}
 		</>
 	);
