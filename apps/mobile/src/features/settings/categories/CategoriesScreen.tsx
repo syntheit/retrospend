@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
+import { PartialNote } from "@/features/read/PartialNote";
 import { AddButton } from "@/ui/AddButton";
 import { menuOf } from "@/ui/actionRegistry";
 import { EmptyState } from "@/ui/EmptyState";
@@ -138,6 +139,7 @@ export function CategoriesScreen() {
 	if (state.status !== "ready" || !all) {
 		return (
 			<Screen>
+				<PartialNote />
 				{state.status === "error" ? (
 					<EmptyState
 						actionLabel={tc("retry")}
@@ -156,6 +158,7 @@ export function CategoriesScreen() {
 			{add}
 			<SettingsPage>
 				<StaleNote since={state.staleSince} />
+				<PartialNote />
 				<ListGroup>
 					{all.map((category) => {
 						const count = t("count", { count: category.expenseCount });

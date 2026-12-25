@@ -5,6 +5,7 @@ import { useMoneyText } from "@/features/read/useMoneyText";
 import { figureLines } from "@/features/write/figures";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import type { PreviewStatus } from "@/features/write/useMoneyWrite";
+import { useFailureText } from "@/lib/failure";
 import { ChangeList, type ChangeRow } from "@/ui/ChangeList";
 import { Text } from "@/ui/Text";
 import { type EditLine, editIn } from "./envelopePreview";
@@ -180,6 +181,7 @@ export function BudgetPreviewLine({
 }) {
 	const t = useTranslations("mobile.composer.changes");
 	const tc = useTranslations("mobile.changes");
+	const say = useFailureText();
 	const { rows } = useChangeRows(preview, data);
 	if (status === "idle" || status === "loading") return null;
 	let text: string;
@@ -187,9 +189,12 @@ export function BudgetPreviewLine({
 	if (notice !== null) {
 		tone = "attention";
 		text = notice;
-	} else if (status === "failed" || status === "refused") {
+	} else if (status === "failed" || status === "busy" || status === "refused") {
 		tone = "attention";
-		text = tc(status === "failed" ? "error" : "refused");
+		text = say(
+			status === "busy" && "busy",
+			tc(status === "refused" ? "refused" : "error"),
+		);
 	} else {
 		const first = rows[0];
 		if (!first) return null;

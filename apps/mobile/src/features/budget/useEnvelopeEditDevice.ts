@@ -75,7 +75,7 @@ export function useEnvelopeEditEnd() {
 						device: done.device,
 						clientId,
 					});
-					return result === "undone" ? "undone" : "failed";
+					return result === "newer_first" ? "failed" : result;
 				},
 			});
 		},

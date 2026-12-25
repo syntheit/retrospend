@@ -2,7 +2,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
-import { type Failure, failureOf } from "@/lib/failure";
+import { type Failed, type Failure, failureOf, outcomeOf } from "@/lib/failure";
 import { isConflict } from "./settleAll";
 
 export type SettleAllPlan = Awaited<
@@ -29,7 +29,7 @@ export function useSettleAll(projectId: string, active: boolean) {
 	const [plan, setPlan] = useState<SettleAllPlan | null>(null);
 	const [status, setStatus] = useState<SettleAllStatus>("loading");
 	const [preview, setPreview] = useState<SettleAllPreview | null>(null);
-	const [previewFailed, setPreviewFailed] = useState(false);
+	const [previewFailed, setPreviewFailed] = useState<Failed>(false);
 	const [recording, setRecording] = useState(false);
 	const [recordFailed, setRecordFailed] = useState<Failure | "moved" | null>(
 		null,
@@ -77,7 +77,7 @@ export function useSettleAll(projectId: string, active: boolean) {
 				if (isConflict(error)) {
 					setRecordFailed("moved");
 					read();
-				} else setPreviewFailed(true);
+				} else setPreviewFailed(failureOf(error));
 			});
 		return () => {
 			cancelled = true;
@@ -107,18 +107,15 @@ export function useSettleAll(projectId: string, active: boolean) {
 	}, [api, plan, projectId, read]);
 
 	const undo = useCallback(
-		async (token: string): Promise<boolean> => {
-			if (!api) return false;
-			try {
-				await api.projects.undoSettleAll(
-					{ id: projectId, token },
-					{ context: { idempotencyKey: newClientId() } },
-				);
-				return true;
-			} catch {
-				return false;
-			}
-		},
+		async (token: string): Promise<Failed> =>
+			api
+				? outcomeOf(
+						api.projects.undoSettleAll(
+							{ id: projectId, token },
+							{ context: { idempotencyKey: newClientId() } },
+						),
+					)
+				: "error",
 		[api, projectId],
 	);
 

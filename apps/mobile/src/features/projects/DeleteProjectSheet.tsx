@@ -6,7 +6,12 @@ import { newClientId } from "@/data/ids";
 import { announceEntryChange } from "@/features/entry/events";
 import { PreviewList } from "@/features/settle/PreviewList";
 import type { PaymentPreview } from "@/features/settle/plan";
-import { type Failure, failureOf, useFailureText } from "@/lib/failure";
+import {
+	type Failed,
+	type Failure,
+	failureOf,
+	useFailureText,
+} from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -42,7 +47,8 @@ export function DeleteProjectSheet({
 	const { space } = useTheme();
 	const body = useSheetBodySize({ footer: true });
 	const [preview, setPreview] = useState<PaymentPreview | null>(null);
-	const [failed, setFailed] = useState<"preview" | Failure | null>(null);
+	const [failed, setFailed] = useState<Failure | null>(null);
+	const [previewFailed, setPreviewFailed] = useState<Failed>(false);
 	const [busy, setBusy] = useState(false);
 	const key = useRef(newClientId());
 
@@ -52,10 +58,11 @@ export function DeleteProjectSheet({
 		key.current = newClientId();
 		setPreview(null);
 		setFailed(null);
+		setPreviewFailed(false);
 		api.projects
 			.previewDelete({ id: projectId })
 			.then((result) => live && setPreview(result))
-			.catch(() => live && setFailed("preview"));
+			.catch((error) => live && setPreviewFailed(failureOf(error)));
 		return () => {
 			live = false;
 		};
@@ -107,12 +114,14 @@ export function DeleteProjectSheet({
 				>
 					{preview ? (
 						<PreviewList name={projectName} preview={preview} />
-					) : failed === "preview" ? (
-						<Text tone="attention">{t("previewError")}</Text>
+					) : previewFailed ? (
+						<Text tone="attention">
+							{say(previewFailed, t("previewError"))}
+						</Text>
 					) : (
 						<Text tone="fg2">{t("checking")}</Text>
 					)}
-					{failed && failed !== "preview" ? (
+					{failed ? (
 						<Text accessibilityRole="alert" tone="attention">
 							{say(failed, t("error"))}
 						</Text>

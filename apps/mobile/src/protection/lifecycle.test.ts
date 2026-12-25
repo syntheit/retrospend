@@ -422,10 +422,15 @@ beforeEach(async () => {
 });
 afterEach(async () => {
 	for (const close of open.splice(0)) close();
+	// A store still closing would log, or load a module, after the test is over.
+	await Promise.all(started.splice(0).map((app) => app.letGo()));
 	await new Promise((r) => setTimeout(r, 50));
 	removeDir(dir);
 });
+/** Every start of the app in this test that was attached. */
+const started: App["protectedAccount"][] = [];
 async function attached(app: App) {
+	started.push(app.protectedAccount);
 	const detach = await app.signedIn();
 	open.push(detach);
 	return detach;
@@ -819,6 +824,7 @@ it("what a restored server lost is previewed, kept and taken out again, or let g
 	const [lost] = await lifecycle.issues();
 	const id = lost?.id as string;
 	expect(lost?.kind).toBe("set_aside");
+	expect(await lifecycle.isPartial()).toBe(false);
 	expect(await titles(app)).toEqual(["Secret lunch"]);
 
 	const look = await lifecycle.previewKeep(id);
@@ -917,6 +923,10 @@ describe("a turn-off that was sent and never answered", () => {
 			detail: "locked",
 		});
 		await expect(discard("i1", "refused")).rejects.toThrow("locked");
+		expect(await app.protectedAccount.lifecycle.undoKeep("any")).toMatchObject({
+			ok: false,
+			detail: "locked",
+		});
 
 		// It says ON, but the commit may still be at work, and no head gets through.
 		let refused = 0;
@@ -1223,7 +1233,7 @@ describe("protection turned off on another phone", () => {
 	}
 	const posts = () => server.requests.filter((r) => r === "POST /expenses");
 
-	it("until the person decides nothing changes: it reads, takes writes and counts them, also after a restart", async () => {
+	it("P47: until the person decides nothing changes: it reads, takes writes and counts them, also after a restart", async () => {
 		const app = await ended();
 		expect(waiting(app)).toEqual({ unsent: 0, way: "confirm" });
 		const rows = await rowsOf(app);
@@ -1463,6 +1473,8 @@ describe("protection turned off on another phone", () => {
 		const seen = await lifecycle.previewWithout();
 		if (!seen.ok) throw new Error(seen.reason);
 		expect(seen.preview).toMatchObject({ isUnsure: true, knowsPeriod: true });
+		// What the screens and the export say of the rows.
+		expect(await lifecycle.isPartial()).toBe(true);
 		jest.spyOn(app.keySlot, "takeProof").mockReturnValueOnce("typed");
 		const real = global.fetch;
 		global.fetch = server.fetch as typeof fetch;
@@ -2231,6 +2243,27 @@ describe("a server that ended the session and has no keys for the account any mo
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
 	});
 
+	it("a refused or set-aside change from an earlier turn-off is no reason to refuse, and stays", async () => {
+		const app = await signedInAgain(async () => []);
+		await holdNothing(app);
+		const { durable } = app.account.store;
+		const left = [
+			`protected:${SCOPE}:issue:left`,
+			`protected:${SCOPE}:aside:left`,
+		];
+		await durable.set(
+			left[0] as string,
+			JSON.stringify({ id: "left", kind: "refused" }),
+		);
+		await durable.set(
+			left[1] as string,
+			JSON.stringify({ id: "left", at: 0, rows: [] }),
+		);
+		// The change in the outbox, and nothing for what stays here.
+		expect(await tap(app)).toEqual({ offered: { waiting: 1 }, ended: true });
+		for (const key of left) expect(await durable.get(key)).not.toBeNull();
+	});
+
 	/** A change like the one signedInAgain leaves waiting, under `n`. */
 	const waiting = (n: number, targetId?: string) => {
 		const clientId = `4b0c1f0a-0000-4000-8000-0000000000e${n}`;
@@ -2268,6 +2301,21 @@ describe("a server that ended the session and has no keys for the account any mo
 			await app.outbox.enqueue(waiting(9, parked.clientId));
 			// Nothing sends a kind of write this build does not know.
 			await app.outbox.enqueue({ ...waiting(7), entity: "somethingElse" });
+			// A refused and a set-aside change stay here: neither is offered.
+			const { durable } = app.account.store;
+			await durable.set(
+				`protected:${SCOPE}:issue:left`,
+				JSON.stringify({
+					id: "left",
+					kind: "refused",
+					action: { route: ["expenses", "create"], input: {}, key: "left" },
+					error: { code: "invalid", status: 400 },
+				}),
+			);
+			await durable.set(
+				`protected:${SCOPE}:aside:left`,
+				JSON.stringify({ id: "left", at: 0, rows: [] }),
+			);
 
 			const { offered, ended } = await tap(app);
 			expect(ended).toBe(true);

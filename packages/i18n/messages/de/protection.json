@@ -251,6 +251,7 @@
 		"exportFailed": "Export fehlgeschlagen.",
 		"exportTitle": "Lesbare Kopie exportieren?",
 		"exportBody": "Wer die Datei hat, kann sie lesen.",
+		"exportPartialBody": "Es können Einträge fehlen, und wer die Datei hat, kann sie lesen.",
 		"exportConfirm": "Exportieren"
 	},
 	"locked": {
@@ -309,7 +310,8 @@
 			"not_listed": "Ein anderes Telefon hat das bereits erledigt.",
 			"undo_not_valid": "Das lässt sich nicht mehr rückgängig machen.",
 			"discard": "Das kann gerade nicht verworfen werden."
-		}
+		},
+		"partial": "Hier fehlen möglicherweise Einträge."
 	},
 	"elsewhere": {
 		"says": "Laut Server ist der Schutz für dieses Konto ausgeschaltet.",

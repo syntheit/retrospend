@@ -1,6 +1,4 @@
-import type { ProblemCode } from "@retrospend/api-contract/errors";
-
-const BUSY: ProblemCode = "busy";
+import { isBusyCode } from "@retrospend/api-contract/errors";
 
 /**
  * Whether the server took too long for this call, mostly behind someone else's
@@ -13,7 +11,7 @@ export function isBusy(error: unknown): boolean {
 		data?: { problem?: unknown } | null;
 		cause?: unknown;
 	};
-	return data?.problem === BUSY || isBusy(cause);
+	return isBusyCode(data?.problem) || isBusy(cause);
 }
 
 /** What a sheet says of a failed save: ours for a busy server, else its line with the server's message muted under it (GUIDELINE §12). */

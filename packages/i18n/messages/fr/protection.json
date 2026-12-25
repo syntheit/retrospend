@@ -251,6 +251,7 @@
 		"exportFailed": "Impossible d'exporter.",
 		"exportTitle": "Exporter une copie lisible ?",
 		"exportBody": "Toute personne qui a le fichier peut le lire.",
+		"exportPartialBody": "Des enregistrements peuvent manquer, et toute personne ayant le fichier peut le lire.",
 		"exportConfirm": "Exporter"
 	},
 	"locked": {
@@ -309,7 +310,8 @@
 			"not_listed": "Un autre téléphone l’a déjà réglé.",
 			"undo_not_valid": "Il n'est plus possible d'annuler.",
 			"discard": "Ceci ne peut pas être supprimé pour le moment."
-		}
+		},
+		"partial": "Il manque peut-être des enregistrements ici."
 	},
 	"elsewhere": {
 		"says": "Le serveur indique que la protection est désactivée pour ce compte.",

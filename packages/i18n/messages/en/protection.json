@@ -251,6 +251,7 @@
 		"exportFailed": "Couldn't export.",
 		"exportTitle": "Export a readable copy?",
 		"exportBody": "Anyone who has the file can read it.",
+		"exportPartialBody": "It may be missing records, and anyone who has the file can read it.",
 		"exportConfirm": "Export"
 	},
 	"locked": {
@@ -309,7 +310,8 @@
 			"not_listed": "Another phone already settled this.",
 			"undo_not_valid": "This can't be undone anymore.",
 			"discard": "This can't be discarded right now."
-		}
+		},
+		"partial": "Some records may be missing here."
 	},
 	"elsewhere": {
 		"says": "The server reports protection as turned off for this account.",

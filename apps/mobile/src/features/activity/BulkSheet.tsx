@@ -6,6 +6,7 @@ import { newClientId } from "@/data/ids";
 import { ChangesBlock } from "@/features/entry/ChangesBlock";
 import { announceEntryChange } from "@/features/entry/events";
 import type { PreviewState } from "@/features/entry/preview";
+import { useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet } from "@/ui/Sheet";
@@ -46,6 +47,7 @@ export function BulkSheet({
 	const tc = useTranslations("mobile.common");
 	const { api, local } = useSession();
 	const toast = useToast();
+	const say = useFailureText();
 	const { space } = useTheme();
 	const [preview, setPreview] = useState<PreviewState>({ status: "loading" });
 	const [busy, setBusy] = useState(false);
@@ -113,9 +115,11 @@ export function BulkSheet({
 				undo: {
 					label: tc("undo"),
 					onUndo: async () => {
-						const ok = await undoBulk(api, out.tokens, undoBatch, device);
+						const failed = await undoBulk(api, out.tokens, undoBatch, device);
 						announceEntryChange();
-						toast.show({ message: ok ? t("undone") : t("undoError") });
+						toast.show({
+							message: failed ? say(failed, t("undoError")) : t("undone"),
+						});
 					},
 				},
 			});

@@ -9,6 +9,7 @@ import { useFilterLeads } from "@/features/activity/filterLeads";
 import { useCategories } from "@/features/activity/useCategories";
 import { useAddEntry } from "@/features/entry/AddEntryProvider";
 import { usePeopleOverview } from "@/features/people/usePeople";
+import { PartialNote } from "@/features/read/PartialNote";
 import { useCachedRead } from "@/features/read/useCachedRead";
 import { useReloadOnEntryChange } from "@/features/read/useReloadOnEntryChange";
 import { useTheme } from "@/theme";
@@ -181,6 +182,7 @@ export function InsightsScreen() {
 						view={view}
 					/>
 				</View>
+				<PartialNote />
 				{body}
 			</Screen>
 		</>

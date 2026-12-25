@@ -7,9 +7,11 @@ import {
 	type VaultWritesDto,
 } from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
-import { countUnsent } from "../../src/action-log";
+import { countSendable, countUnsent } from "../../src/action-log";
+import { memoryStore } from "../../src/memory";
 import { pullPages } from "../../src/pull";
 import { headId, recordId } from "../../src/records";
+import type { DurableStore } from "../../src/types";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
 
 const spend = (w: World, title: string, amount: string) =>
@@ -488,6 +490,111 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.rows()).toEqual(before);
 		expect(await cash(w, a)).toBe("1000");
 		expect(a.warned.join()).not.toMatch(/Lunch|1000|EUR/);
+	});
+
+	it("counts a retried change once when the app dies before its refusal is dropped", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const taxi = spend(w, "Taxi", "100");
+		await a.store.report(taxi, { code: "answer_expired", status: 409 });
+		expect(await countUnsent(a.actions)).toBe(1);
+		const { delete: drop } = a.actions;
+		a.actions.delete = async (key) => {
+			if (key.startsWith("issue:")) throw new Crash("stopped");
+			return drop(key);
+		};
+		await a.retry(taxi.key).catch(() => undefined);
+		a.actions.delete = drop;
+		// Both are there: the action waits, and its refusal was never dropped.
+		expect(await a.kept()).toHaveLength(1);
+		expect(await a.actions.keys("issue:")).toHaveLength(1);
+		expect(await countUnsent(a.actions)).toBe(1);
+		await a.restart();
+		await a.sync();
+		expect(await countUnsent(a.actions)).toBe(0);
+	});
+
+	const entry = (key: string, more: object = {}) =>
+		JSON.stringify({ n: 1, action: { key }, ...more });
+	const refusal = (id: string) => JSON.stringify({ id, kind: "refused" });
+	/** `change` happens right after the named list was first read. */
+	const changing = (
+		store: DurableStore,
+		name: string,
+		change: () => unknown,
+	) => {
+		let isDone = false;
+		return {
+			get: (key: string) => store.get(key),
+			keys: async (under: string) => {
+				const keys = await store.keys(under);
+				if (under === name && !isDone) {
+					isDone = true;
+					await change();
+				}
+				return keys;
+			},
+		};
+	};
+
+	it.each(["action", "issue", "aside"])(
+		"never counts too few while a sync refuses a change or a retry takes it up again (after the %s list)",
+		async (name) => {
+			const waiting = memoryStore();
+			await waiting.set("action:000000000001", entry("k"));
+			const refuse = async () => {
+				await waiting.set("issue:k", refusal("k"));
+				await waiting.set("action:000000000001", entry("k", { sentAt: 1 }));
+			};
+			expect(await countUnsent(changing(waiting, name, refuse))).toBe(1);
+
+			const refused = memoryStore();
+			await refused.set("issue:k", refusal("k"));
+			const retry = async () => {
+				await refused.set("action:000000000001", entry("k"));
+				await refused.delete("issue:k");
+			};
+			expect(await countUnsent(changing(refused, name, retry))).toBe(1);
+		},
+	);
+
+	it("never says nothing is unsent of a store that will not hold still", async () => {
+		const store = memoryStore();
+		let n = 0;
+		const restless = {
+			get: async () => JSON.stringify({ gone: n++ }),
+			keys: async (under: string) =>
+				under === "action" ? ["action:000000000001"] : store.keys(under),
+		};
+		expect(await countUnsent(restless)).toBe(1);
+	});
+
+	it("counts a retried undo with its refusal still there once", async () => {
+		const store = memoryStore();
+		await store.set(
+			"action:000000000001",
+			entry("k", { undoes: { key: "x" } }),
+		);
+		await store.set("issue:k", refusal("k"));
+		expect(await countUnsent(store)).toBe(1);
+	});
+
+	it("counts as sendable only what sending puts on the server", async () => {
+		const store = memoryStore();
+		const held = [
+			entry("plain"),
+			entry("listed"),
+			entry("keep:a"),
+			entry("u", { undoes: { key: "keep:a" } }),
+			JSON.stringify({ n: 5, action: { key: "j", job: {} } }),
+			entry("sent", { sentAt: 1 }),
+		];
+		for (const [n, value] of held.entries())
+			await store.set(`action:00000000000${n + 1}`, value);
+		await store.set("issue:listed", refusal("listed"));
+		await store.set("issue:old", refusal("old"));
+		await store.set("aside:a", "{}");
+		expect(await countSendable(store)).toBe(1);
 	});
 
 	it("counts what only this phone has", async () => {

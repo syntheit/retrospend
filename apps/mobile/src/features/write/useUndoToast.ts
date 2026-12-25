@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { announceEntryChange } from "@/features/entry/events";
+import { type Failed, failureOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 
 /** Which family of v1 writes an undo token belongs to. */
@@ -27,12 +28,13 @@ export type UndoFamily =
 export function useUndoToast(family: UndoFamily) {
 	const { api } = useSession();
 	const toast = useToast();
+	const say = useFailureText();
 	const tc = useTranslations("mobile.common");
 	const tw = useTranslations("mobile.budget.write");
 
 	const undo = useCallback(
-		async (token: string): Promise<boolean> => {
-			if (!api) return false;
+		async (token: string): Promise<Failed> => {
+			if (!api) return "error";
 			try {
 				// A fresh key: undoing is its own write, not a replay of the first.
 				const options = { context: { idempotencyKey: newClientId() } };
@@ -48,9 +50,9 @@ export function useUndoToast(family: UndoFamily) {
 				} else if (family === "recurringDelete") {
 					await api.recurring.undoDelete({ token }, options);
 				} else await api.accounts.undo({ token }, options);
-				return true;
-			} catch {
 				return false;
+			} catch (error) {
+				return failureOf(error);
 			}
 		},
 		[api, family],
@@ -70,9 +72,11 @@ export function useUndoToast(family: UndoFamily) {
 					? {
 							label: tc("undo"),
 							onUndo: async () => {
-								const ok = await undo(done.token as string);
-								toast.show({ message: ok ? tw("undone") : tw("undoError") });
-								if (!ok) return;
+								const failed = await undo(done.token as string);
+								toast.show({
+									message: failed ? say(failed, tw("undoError")) : tw("undone"),
+								});
+								if (failed) return;
 								done.onChanged();
 								announceEntryChange();
 							},
@@ -80,6 +84,6 @@ export function useUndoToast(family: UndoFamily) {
 					: undefined,
 			});
 		},
-		[toast, tc, tw, undo],
+		[toast, tc, tw, say, undo],
 	);
 }

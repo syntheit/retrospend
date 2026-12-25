@@ -6,9 +6,10 @@ import { announceEntryChange } from "@/features/entry/events";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { type FigureDiff, figureLines } from "@/features/write/figures";
 import { Note } from "@/features/write/parts";
+import { useFigureLabel } from "@/features/write/useFigureLabel";
 import { WriteForm } from "@/features/write/WriteForm";
 import { useApi } from "@/features/write/WriteFrame";
-import { useFigureLabel } from "@/features/write/useFigureLabel";
+import { type Failed, outcomeOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { ChangeList, type ChangeStatus } from "@/ui/ChangeList";
 import { DateField } from "@/ui/DateField";
@@ -131,6 +132,7 @@ export function MemberDatesPane({
 	const tc = useTranslations("mobile.common");
 	const api = useApi();
 	const toast = useToast();
+	const say = useFailureText();
 	const range = useDayRange();
 	const { space } = useTheme();
 	const [dates, setDates] = useState<MemberDates>(datesOf(member));
@@ -144,16 +146,13 @@ export function MemberDatesPane({
 		setDates(datesOf(member));
 	}, [member.id]);
 
-	async function put(before: MemberDates) {
-		if (!api) return false;
-		try {
-			await api.projects.setMemberDates(bodyOf(projectId, member, before), {
+	async function put(before: MemberDates): Promise<Failed> {
+		if (!api) return "error";
+		return outcomeOf(
+			api.projects.setMemberDates(bodyOf(projectId, member, before), {
 				context: { idempotencyKey: newClientId() },
-			});
-			return true;
-		} catch {
-			return false;
-		}
+			}),
+		);
 	}
 
 	// Undone by writing the old dates back, which has its own words.
@@ -166,9 +165,11 @@ export function MemberDatesPane({
 			undo: {
 				label: tc("undo"),
 				onUndo: async () => {
-					const ok = await put(before);
-					toast.show({ message: ok ? t("undone") : t("undoError") });
-					if (ok) {
+					const failed = await put(before);
+					toast.show({
+						message: failed ? say(failed, t("undoError")) : t("undone"),
+					});
+					if (!failed) {
 						announceEntryChange();
 						onSaved();
 					}

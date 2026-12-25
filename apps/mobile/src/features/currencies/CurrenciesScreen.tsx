@@ -3,6 +3,7 @@ import * as WebBrowser from "expo-web-browser";
 import { memo, useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { PartialNote } from "@/features/read/PartialNote";
 import { HEADER_TITLE_FACE, LARGE_TITLE } from "@/layout/pushedHeader";
 import { useSearchShortcut } from "@/layout/searchShortcut";
 import { useFormatMoney, useMoneyLocale } from "@/lib/money";
@@ -238,6 +239,7 @@ export function CurrenciesScreen() {
 				{header}
 				{/* The scroll view is there from the first frame, so the large title can track it. */}
 				<Screen flush>
+					<PartialNote />
 					{state.status === "error" ? (
 						<EmptyState
 							actionLabel={tc("retry")}
@@ -287,6 +289,7 @@ export function CurrenciesScreen() {
 						<StaleNote
 							since={state.status === "ready" ? state.staleSince : null}
 						/>
+						<PartialNote />
 						<TableNote table={table} />
 						<View
 							style={{

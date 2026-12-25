@@ -13,6 +13,7 @@ import {
 } from "@/data/outbox-chain";
 import type { MovementAsk } from "@/features/budget/rebaseMovement";
 import { envelopeById } from "@/features/budget/source";
+import { usePartial } from "@/features/read/PartialNote";
 import { categoryNameValid } from "@/features/settings/categories/source";
 import { Note } from "@/features/write/parts";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
@@ -83,7 +84,8 @@ function lineOf(
  * Try again and Discard; a row another device deleted has Discard only.
  * Try again on a row another device changed saves your change over the newer
  * version, after a dry run of it. Nothing shows when nothing is parked, so
- * Home, Activity and the composer can all put it at their top.
+ * Home, Activity and the composer can all put it at their top. It also says
+ * there that records of a protected account may be missing.
  */
 export function SyncIssues({ padded }: { padded?: boolean }) {
 	const t = useTranslations("mobile.composer");
@@ -104,7 +106,10 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 	// The entry being sent again: Android shows the loading indicator beside it.
 	const [retrying, setRetrying] = useState<string | null>(null);
 	const issues = useProtectionIssues();
-	if (entries.length === 0 && issues.length === 0) return null;
+	const partial = usePartial();
+	const tp = useTranslations("protection.issues");
+	const hasRows = entries.length > 0 || issues.length > 0;
+	if (!hasRows && !partial) return null;
 	/** Nothing of it is known but that it is there: the name says all, with no second line. */
 	const unreadable = (entry: ParkedEntry) => entry.reason === PARKED_UNREADABLE;
 	/** A delete names the row by id only: it reads as the delete it is. */
@@ -258,9 +263,12 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 				...(padded ? { padding: space[4] } : null),
 			}}
 		>
-			<Text accessibilityRole="header" tone="attention" variant="section">
-				{t("sync.title")}
-			</Text>
+			{partial ? <Note tone="attention">{tp("partial")}</Note> : null}
+			{hasRows ? (
+				<Text accessibilityRole="header" tone="attention" variant="section">
+					{t("sync.title")}
+				</Text>
+			) : null}
 			{issues.map((issue) => (
 				// An account and its own record are two issues with one id.
 				<ProtectedIssue issue={issue} key={`${issue.kind}:${issue.id}`} />

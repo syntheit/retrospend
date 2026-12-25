@@ -53,7 +53,14 @@ export const scopeOf = (a: Pick<Account, "baseUrl" | "userId">): string =>
 	accountScope(a.baseUrl, a.userId);
 export const markerFor = (a: Account) =>
 	markerOf(durablePart(a.store.durable, scopeOf(a)));
-const after = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Waits for `work`, `ms` at most. No timer is left behind: one of these outlived a test's environment. */
+async function atMost(work: Promise<unknown>, ms: number): Promise<void> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise((done) => {
+		timer = setTimeout(done, ms);
+	});
+	await Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 /** Refused as while no store is open, so what waits in the outbox stays there. */
 const readOnly = (store: ProtectedStore): ProtectedStore => ({
@@ -161,7 +168,7 @@ export function createAccountSession(changed: (account: Account) => void) {
 		}
 		clean(account);
 		const limit = (await opened.ready()) ? FIRST_ROUND_MS : FIRST_PULL_MS;
-		await Promise.race([opened.drive.kick(), after(limit)]);
+		await atMost(opened.drive.kick(), limit);
 		// The keys may have gone, or the account, while this opened.
 		if (!session || !canOpen(account)) return closeNow();
 		handOver(session, opened.drive.forClient);
@@ -284,7 +291,7 @@ export function createAccountSession(changed: (account: Account) => void) {
 		async letGo(): Promise<() => void> {
 			leaving = true;
 			switching?.abort();
-			await Promise.race([settle(), after(LET_GO_MS)]);
+			await atMost(settle(), LET_GO_MS);
 			return () => {
 				leaving = false;
 				void settle();

@@ -1,10 +1,15 @@
-import { act, flush, renderHook, world } from "../../../../test/harness";
 import { accountScope } from "@/data/scope";
 import { protectionState } from "@/protection/state";
+import { act, flush, renderHook, world } from "../../../../test/harness";
 import { useProtectedExport } from "./useProtectedExport";
 
 // The phone's own readable copy: said to be readable first, and gone after.
-const mockLifecycle = { exportData: jest.fn() };
+const mockLifecycle = {
+	exportData: jest.fn(),
+	isPartial: async () => mockPartial,
+	subscribe: () => () => undefined,
+};
+let mockPartial = false;
 jest.mock("@/protection/lifecycle-context", () => ({
 	useLifecycle: () => mockLifecycle,
 }));
@@ -49,6 +54,7 @@ beforeEach(async () => {
 		expect(mockFiles.has(URI)).toBe(true);
 	});
 	mockSheet = true;
+	mockPartial = false;
 	mockFiles.clear();
 	mockLifecycle.exportData.mockReset().mockImplementation(async () => {
 		mockFiles.add(URI);
@@ -88,6 +94,13 @@ it("says the copy is readable before it makes one, and Cancel makes none", async
 	]);
 	expect(mockLifecycle.exportData).not.toHaveBeenCalled();
 	expect(mockShare).not.toHaveBeenCalled();
+});
+
+it("says first that the copy may be missing records", async () => {
+	mockPartial = true;
+	expect((await ask()).body).toBe(
+		"It may be missing records, and anyone who has the file can read it.",
+	);
 });
 
 it("deletes the file once the share sheet closes, sent or canceled", async () => {
