@@ -1600,4 +1600,70 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await row(a, w.id.lunch)).toMatchObject({ amount: "30" });
 		expect(await a.issues()).toEqual([]);
 	});
+
+	it("the undo of a kept movement is asked for as the ordinary one it comes to, and refused when the money has moved on", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const move = (from: string, to: string, id: string) =>
+			a.do("budget.move", {
+				id,
+				fromEnvelopeId: from,
+				toEnvelopeId: to,
+				amount: "80",
+			});
+		ok(await move(w.id.food, w.id.fun, "m1"));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const { undo } = await keepOnly(a);
+		await a.sync();
+		ok(await move(w.id.fun, w.id.food, "m2"));
+		expect(await undoKeep(w, a, undo)).toMatchObject({
+			error: { code: "not_enough_left" },
+		});
+		expect(await a.read("budget.held", { id: w.id.fun })).toBe(0);
+		ok(await move(w.id.food, w.id.fun, "m3"));
+		const seen = w.movesAsked.length;
+		ok(await undoKeep(w, a, undo));
+		expect(w.movesAsked.slice(seen)[0]).toMatchObject({
+			kind: "MOVE",
+			revertsId: null,
+			batchId: null,
+			month: 202612,
+			fromEnvelopeId: w.id.fun,
+			toEnvelopeId: w.id.food,
+			amount: "80",
+		});
+		expect(await a.read("budget.held", { id: w.id.fun })).toBe(0);
+	});
+
+	it("the undo of a kept movement to or from what is not planned yet is asked for as what it does there", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const { food, fun } = w.id;
+		await putRows(w, [
+			movement(w, "in", 1, { kind: "ASSIGN", toEnvelopeId: fun }),
+			movement(w, "out", 2, {
+				kind: "UNASSIGN",
+				fromEnvelopeId: food,
+				toEnvelopeId: null,
+			}),
+		]);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		expect(await choices(a)).toHaveLength(2);
+		for (const { id } of await choices(a)) {
+			const { undo } = ok<{ undo: string }>(await a.store.retry(id));
+			const seen = w.movesAsked.length;
+			ok(await undoKeep(w, a, undo));
+			const [{ id: asked, kind, fromEnvelopeId, toEnvelopeId }] =
+				w.movesAsked.slice(seen) as [(typeof w.movesAsked)[number]];
+			expect([kind, fromEnvelopeId, toEnvelopeId]).toEqual(
+				asked === "undo:in" ? ["UNASSIGN", fun, null] : ["ASSIGN", null, food],
+			);
+		}
+	});
 }

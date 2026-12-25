@@ -277,8 +277,11 @@ async function keepOnce(
 		};
 		if (rows.some((r) => r.change !== "edited" && isBlind(r)))
 			throw new CannotKeep("cannot_keep");
-		for (const row of having("removed").reverse())
+		for (const row of having("removed").reverse()) {
+			if (isUndo && row.table === "BudgetMovement")
+				await checkReversal(tables, row.was as Row, at, checkMove);
 			await takeOut(tables, row, at);
+		}
 		const clashes: Clash[] = [];
 		// A row made anew may be what an edited one names now, so it goes first.
 		const put = adder(tables, rows, parents, at, checkMove);
@@ -305,6 +308,36 @@ async function keepOnce(
 		// Also a row the database does not take beside the ones there are now.
 		return refused(error instanceof CannotKeep ? error.code : "cannot_keep");
 	}
+}
+
+/**
+ * A kept movement goes out only when its money could go back now. That is asked
+ * as the ordinary movement it comes to, by which way it runs: the app lets an
+ * UNDO take an envelope below zero in the month that runs. The kept row is still
+ * there then, and the one asked about is never written.
+ */
+async function checkReversal(
+	tables: Tables,
+	was: Row,
+	at: string,
+	checkMove: (row: Row) => Promise<Outcome>,
+): Promise<void> {
+	const now = await tables.find("BudgetMovement", was);
+	if (!now) return;
+	const { fromEnvelopeId: to = null, toEnvelopeId: from = null } = now;
+	const checked = await checkMove({
+		...now,
+		id: `undo:${now.id}`,
+		kind: !from ? "ASSIGN" : to ? "MOVE" : "UNASSIGN",
+		fromEnvelopeId: from,
+		toEnvelopeId: to,
+		revertsId: null,
+		batchId: null,
+		ruleId: null,
+		sourceExpenseId: null,
+		createdAt: at,
+	});
+	if (!checked.ok) throw new CannotKeep(checked.error.code);
 }
 
 const isTransfer = ({ table }: SetAsideRow) => table === "Transfer";

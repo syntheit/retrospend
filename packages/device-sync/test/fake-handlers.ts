@@ -541,8 +541,11 @@ export const fakeHandlers: Handlers = {
 		const where = { id: { in: ids as string[] }, archivedAt: { not: null } };
 		if ((await db.envelope.count({ where })) > 0) return refuse("invalid");
 		const from = row.fromEnvelopeId as string | null;
+		// The app's own undo may take an envelope below zero (checkHandedBack).
 		const isShort =
-			from && (await heldIn(client as PrismaClient, from)) < Number(row.amount);
+			from &&
+			row.kind !== "UNDO" &&
+			(await heldIn(client as PrismaClient, from)) < Number(row.amount);
 		return isShort ? refuse("not_enough_left") : { ok: true, value: {} };
 	},
 	async run(db, { route, input, at, seed, userId }): Promise<Outcome> {
