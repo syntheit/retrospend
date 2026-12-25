@@ -256,18 +256,21 @@ describe("before this run has heard the server", () => {
 		expect(await outbox.pending()).toHaveLength(1);
 	});
 
-	it("sends nothing while nobody answers, and asks again at the next call", async () => {
-		await kept("OFF");
-		me = offline;
-		const client = api();
-		expect(await codeOf(client.expenses.create(LUNCH))).toBe(
-			"Network request failed",
-		);
-		expect(await codeOf(client.expenses.list({ limit: 1 }))).toBe(
-			"Network request failed",
-		);
-		expect(sent).toEqual([ASK, ASK]);
-	});
+	it.each([null, "OFF"] as const)(
+		"P47: sends nothing while nobody answers, and asks again at the next call, with %s kept from before",
+		async (before) => {
+			await kept(before);
+			me = offline;
+			const client = api();
+			expect(await codeOf(client.expenses.create(LUNCH))).toBe(
+				"Network request failed",
+			);
+			expect(await codeOf(client.expenses.list({ limit: 1 }))).toBe(
+				"Network request failed",
+			);
+			expect(sent).toEqual([ASK, ASK]);
+		},
+	);
 
 	it("sends nothing personal when the answer cannot be kept", async () => {
 		await kept(null);
