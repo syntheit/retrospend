@@ -304,7 +304,8 @@ export type Issue =
 			account: { id: string; name: string };
 			/** The budget it counts for, whose figures may be off too. */
 			budget: { id: string; name: string } | null;
-			discarding: "confirms";
+			/** `refused` while the account's own record has an issue. */
+			discarding: "confirms" | "refused";
 	  }
 	| {
 			id: string;

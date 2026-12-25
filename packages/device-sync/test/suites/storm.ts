@@ -529,7 +529,7 @@ function brew(r: Round, phone: Phone) {
 			await within(async () => {
 				if (d.chance(0.5)) r.release ??= await w.backend.hold();
 				await act(r, other());
-				await survives(() => other().sync());
+				if (!(await survives(() => other().sync()))) await start(other());
 			});
 		return page;
 	};

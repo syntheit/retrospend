@@ -35,7 +35,8 @@ export function balancesToCheck({ held, rows }: Core): Issue[] {
 				book && isCounted
 					? { id: String(book.id), name: String(book.name) }
 					: null,
-			discarding: "confirms",
+			// The record shares its id, and is settled first.
+			discarding: held.problems.has(id) ? "refused" : "confirms",
 		};
 	});
 }

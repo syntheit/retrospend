@@ -1239,7 +1239,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		]);
 	});
 
-	it("a delete that was stored under a lost head runs again, and is listed as refused", async () => {
+	it("a delete that was stored under a lost head is not refused as if it had failed", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const head = headId(p, w.keys);
@@ -1254,14 +1254,70 @@ export function givenUpSuite(newWorld: NewWorld) {
 		for (let n = 0; n < 2; n++) await a.sync();
 		await a.store.discard(head);
 		await a.sync();
-		await b.sync();
-		expect(await b.issues()).toMatchObject([
-			{ kind: "refused", error: { code: "not_found" } },
-		]);
+		expect(await b.sync()).toMatchObject({ sent: 1, issues: 0 });
 		expect(await titles(b)).toEqual([]);
 	});
 
-	it("of two uploads in doubt under a lost head nothing is booked twice and nothing is lost", async () => {
+	it("a delete that was stored under a lost head and taken back since brings the expense back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		const tea = await buy(w, b, "Tea", "50");
+		await b.sync();
+		const { undo } = ok<{ undo: string }>(
+			await b.do("expenses.delete", { params: { id: tea } }),
+		);
+		b.faults.writes = async (batch) => {
+			b.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await b.sync();
+		ok(await b.do("expenses.undo", { token: undo }));
+		await w.backend.damage(head);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.store.discard(head);
+		await a.sync();
+		for (let n = 0; n < 2; n++) await b.sync();
+		const fresh = await w.fresh();
+		expect(await titles(fresh)).toEqual(["Lunch", "Tea"]);
+		expect(await balanceOf(fresh, w.id.cash)).toBe("950");
+	});
+
+	it("an account whose own copy is damaged is only told right once that is settled", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await w.backend.damage(cashIn(w));
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await asked(b)).toEqual([w.id.cash]);
+		// Under a head nobody can read either, nothing goes back by itself.
+		const head = headId(p, w.keys);
+		const c = await w.fresh();
+		await c.store.discard(cashIn(w));
+		await c.sync();
+		for (const id of [cashIn(w), head]) await w.backend.damage(id);
+		for (let n = 0; n < 2; n++) await b.sync();
+		const mark = async () =>
+			(await b.issues()).flatMap((i) =>
+				i.kind === "check_balance" ? [i.discarding] : [],
+			);
+		expect((await kinds(b)).sort()).toEqual([
+			"altered",
+			"altered",
+			"check_balance",
+		]);
+		expect(await mark()).toEqual(["refused"]);
+		await b.store.discard(head);
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await mark()).toEqual(["confirms"]);
+		await b.store.discard(cashIn(w));
+		await b.sync();
+		expect(await mark()).toEqual([]);
+	});
+
+	it("of two uploads in doubt under a lost head, the stored one is not sent twice and the other one still goes", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const head = headId(p, w.keys);
@@ -1299,7 +1355,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("850");
 	});
 
-	it("an undo of what was stored under a lost head goes, wherever the app dies", async () => {
+	it("of two uploads in doubt under a lost head the one that wrote more is the stored one, wherever the app dies: an undo that never got there still goes", async () => {
 		for (let crashIn = 0; crashIn < 18; crashIn++) {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);

@@ -13,7 +13,7 @@ import type { Times } from "./edits";
 import { type Held, isUnread, openHeld } from "./held";
 import { createLease } from "./lease";
 import { type Plan, withChanges } from "./plan";
-import { headId, isGivenUp, type Payload, recordId } from "./records";
+import { headId, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
 import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
@@ -62,10 +62,6 @@ export async function openCore(host: Host) {
 	const runner = createRunner(host, rows, log, () => keys().userId, {
 		idOf,
 		timesOf: knownTimes,
-		wasDeleted: (table, rowId) => {
-			const p = held.records.get(idOf(table, rowId))?.p;
-			return p?.deleted === true && !isGivenUp(p);
-		},
 	});
 	const checksum = createChecksum(p, keys);
 

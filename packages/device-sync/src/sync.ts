@@ -26,6 +26,7 @@ import { createPlain } from "./plain";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
+import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
 import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
 
@@ -62,6 +63,7 @@ export function createSync(core: Core) {
 
 	const { prepare } = createPrepare(core);
 	const { adopt, keepLostUnder } = createRestore(core);
+	const { settleKnown } = createSettling(core);
 	const naming = createNaming(core);
 	const pullPlain = createPlain(core, hold);
 	const period = createPeriod(core);
@@ -71,18 +73,6 @@ export function createSync(core: Core) {
 		judging;
 
 	// ── What the server has ─────────────────────────────────────────────────
-
-	/** Settles every upload a head speaks about: stored, or never to be. Under a head that was lost and written anew an upload that got in runs again: runner.ts knows its rows. */
-	async function settleKnown() {
-		for (;;) {
-			const stored = core.storedBatch();
-			if (!stored) break;
-			await core.settle(stored);
-		}
-		const given = held.feed().head;
-		for (const batch of [...log.batches.values()])
-			if (given && given.version > batch.base) await log.forget(batch.id);
-	}
 
 	/** Stores a merged pull; answers how many rows have content this phone did not write. */
 	async function takeIn(
