@@ -138,8 +138,8 @@ describe("cutting loose", () => {
 	it("changes nothing where nothing is missing", () => {
 		expect(cutOf(BUDGET)).toEqual({
 			rows: BUDGET,
-			along: {},
-			madeAgain: [],
+			along: 0,
+			losesSettings: false,
 			losesBudget: false,
 		});
 	});
@@ -168,7 +168,7 @@ describe("cutting loose", () => {
 		]) {
 			const cut = cutOf([...moves, ...BUDGET]);
 			expect(cut.rows).toEqual(BUDGET);
-			expect(cut.along).toEqual({ BudgetMovement: 2 });
+			expect(cut.along).toBe(2);
 		}
 	});
 
@@ -259,7 +259,7 @@ describe("cutting loose", () => {
 			// Its account is from an older copy, which shows another icon.
 			picture("glyph"),
 		]);
-		expect(cut.along).toEqual({ AccountPicture: 2 });
+		expect(cut.along).toBe(2);
 		expect(cut.rows).toEqual([
 			user,
 			account("shown", "IMAGE"),
@@ -273,8 +273,9 @@ describe("cutting loose", () => {
 		const cut = cutOf(without(BUDGET, book));
 		expect(cut).toEqual({
 			rows: [user],
-			along: { Envelope: 1, BudgetMember: 1, BookPeriod: 1 },
-			madeAgain: [],
+			// Its envelope, its member and its month.
+			along: 3,
+			losesSettings: false,
 			losesBudget: true,
 		});
 	});
@@ -291,7 +292,7 @@ describe("the rows that are made again", () => {
 					defaultAccounts: null,
 				}),
 			],
-			madeAgain: ["User"],
+			losesSettings: true,
 		});
 	});
 
@@ -327,7 +328,7 @@ describe("the rows that are made again", () => {
 		expect(cut.rows).toContainEqual(
 			row("BookPeriod", { ...first, rateType: "mep" }),
 		);
-		expect(cut.madeAgain).toEqual(["BookPeriod"]);
+		expect(cut.losesSettings).toBe(false);
 	});
 
 	it("the default envelope is whole, last, and keeps the links that lead to it", () => {
@@ -358,7 +359,7 @@ describe("the rows that are made again", () => {
 		// Every column in its wire form, or this throws.
 		expect(toWireRow("Envelope", made?.row ?? {})).toEqual(made?.row);
 		expect(cut.rows).toContainEqual(link);
-		expect(cut.along).toEqual({});
+		expect(cut.along).toBe(0);
 	});
 
 	it("are the same rows each time, as the person confirms the digest they saw", () => {

@@ -69,10 +69,10 @@ export interface CutContext {
 
 export interface Cut {
 	rows: WireRecord[];
-	/** Rows that go because one they name is lost or no longer shows them, by table. */
-	along: Partial<Record<RecordModel, number>>;
-	/** The tables of rows that were made again, since nothing works without them. */
-	madeAgain: RecordModel[];
+	/** How many rows go because one they name is lost or no longer shows them. */
+	along: number;
+	/** The settings are lost, and made again empty. */
+	losesSettings: boolean;
 	/** The budget itself is lost, and everything in it with it. */
 	losesBudget: boolean;
 }
@@ -181,7 +181,7 @@ function withoutLostPictures(rows: readonly WireRecord[]): WireRecord[] {
 
 export function cutLoose(held: readonly WireRecord[], ctx: CutContext): Cut {
 	const made = missing(held, ctx);
-	const along: Cut["along"] = {};
+	let along = 0;
 	let losesBudget = false;
 	const has = new Map<string, Set<unknown>>();
 	const showing = new Set(
@@ -220,7 +220,7 @@ export function cutLoose(held: readonly WireRecord[], ctx: CutContext): Cut {
 		rows = rows.flatMap((record) => {
 			const kept = cut(record);
 			if (kept) return [kept];
-			along[record.table] = (along[record.table] ?? 0) + 1;
+			along++;
 			has.get(record.table)?.delete(record.row.id);
 			return [];
 		});
@@ -228,7 +228,7 @@ export function cutLoose(held: readonly WireRecord[], ctx: CutContext): Cut {
 	return {
 		rows: withoutLostPictures(rows),
 		along,
-		madeAgain: made.map((r) => r.table),
+		losesSettings: made.some((r) => r.table === "User"),
 		losesBudget,
 	};
 }

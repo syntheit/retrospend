@@ -160,8 +160,8 @@ describe("an account that lost rows", () => {
 				// With nothing lost it is the ordinary turn-off.
 				expect(cutLoose(rows, contextOf(ledger.userId))).toEqual({
 					rows,
-					along: {},
-					madeAgain: [],
+					along: 0,
+					losesSettings: false,
 					losesBudget: false,
 				});
 				const { left, lost } = lose(rows, 1 + random(8), random);
@@ -200,6 +200,6 @@ describe("an account that lost rows", () => {
 			r.row.id === accountId ? { ...r, row: { ...r.row, iconKind: null } } : r,
 		);
 		const cut = await turnOffWith(phone, left, "an older copy");
-		expect(cut.along).toEqual({ AccountPicture: 1 });
+		expect(cut.along).toBe(1);
 	});
 });

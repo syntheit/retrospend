@@ -183,7 +183,7 @@ it("a lost exchange and a lost card payment leave every balance and the net wort
 
 	const cut = await loseAndTurnOff(phone, (r) => r.table === "Transfer");
 	// Both legs of both moves.
-	expect(cut.along).toEqual({ AccountLeg: 4 });
+	expect(cut.along).toBe(4);
 	expect(await figures()).toEqual({ worth, balances });
 });
 
@@ -310,11 +310,7 @@ it("a lost default envelope comes back empty under its id, and still takes what 
 			r.table === "BudgetMember" ||
 			r.table === "BookPeriod",
 	);
-	expect([...cut.madeAgain].sort()).toEqual([
-		"BookPeriod",
-		"BudgetMember",
-		"Envelope",
-	]);
+	expect(cut.losesSettings).toBe(false);
 	expect(
 		envelopesOf(await read<Month>(phone, "/budget/month"))["Everything else"],
 	).toMatchObject({ spent: 70_000 });

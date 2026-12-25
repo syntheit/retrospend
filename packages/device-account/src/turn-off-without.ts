@@ -126,10 +126,10 @@ export async function previewWithout(
 				digest: confirmed.digest,
 				lost: all.lost,
 				isUnsure: await store.isPartial(),
-				along: Object.values(cut.along).reduce((sum, n) => sum + n, 0),
+				along: cut.along,
 				older: all.older,
 				losesBudget: cut.losesBudget,
-				losesSettings: cut.madeAgain.includes("User"),
+				losesSettings: cut.losesSettings,
 				knowsPeriod: (await store.period.known()) !== null,
 				diff: {
 					changes: changes.filter(isSaid),
