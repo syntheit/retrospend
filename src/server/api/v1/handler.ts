@@ -119,7 +119,12 @@ async function capUpload(
 		}),
 	);
 	return {
-		request: new Request(request, {
+		// Built from its parts: Next hands over a Proxy of its request, and
+		// `new Request(request, ...)` throws on one.
+		request: new Request(request.url, {
+			method: request.method,
+			headers: request.headers,
+			signal: request.signal,
 			body: counted,
 			duplex: "half",
 		} as RequestInit),

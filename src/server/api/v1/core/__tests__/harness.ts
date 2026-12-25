@@ -12,10 +12,14 @@ import { makeSignature } from "better-auth/crypto";
 import { expect } from "vitest";
 import { env } from "~/env";
 import { auth } from "~/server/better-auth";
+import { throughNext } from "~/test/next-route";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { handleV1Request } from "../../handler";
 
 export const BASE = "http://localhost:3101/api/v1";
+
+/** The v1 handler as the Next route runs it, with the request object Next makes. */
+export const answerV1 = throughNext(handleV1Request);
 
 export type CallInit = {
 	method?: string;
@@ -36,7 +40,7 @@ export function call(path: string, init: CallInit = {}) {
 			"idempotency-key",
 			typeof init.idempotent === "string" ? init.idempotent : randomUUID(),
 		);
-	return handleV1Request(
+	return answerV1(
 		new Request(`${BASE}${path}`, {
 			method: init.method ?? "GET",
 			headers,
