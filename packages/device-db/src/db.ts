@@ -11,7 +11,14 @@ import type {
 } from "@retrospend/device-sync/types";
 import { clientOver } from "./client";
 import type { State } from "./filter";
-import { known, MODELS, modelOf, type Row, Unsupported } from "./model";
+import {
+	FILE_MODELS,
+	known,
+	MODELS,
+	modelOf,
+	type Row,
+	Unsupported,
+} from "./model";
 import { pkOf, Table } from "./table";
 import { storedOf, wireOf } from "./values";
 import { View } from "./view";
@@ -32,7 +39,10 @@ export const LEAST_TIMEOUT_MS = 30_000;
 
 export function createDeviceDb(): DeviceDb {
 	const tables: State = Object.fromEntries(
-		Object.values(MODELS).map((m) => [m.name, new Table(m)]),
+		[...Object.values(MODELS), ...Object.values(FILE_MODELS)].map((m) => [
+			m.name,
+			new Table(m),
+		]),
 	);
 	const snapshots: { tx: DeviceTx; tables: State }[] = [];
 	let open = 0;
@@ -193,7 +203,7 @@ export function createDeviceDb(): DeviceDb {
 	};
 }
 
-/** The tables a device holds, by model name. */
+/** The server's tables a device holds, by model name. */
 export const HELD_TABLES: readonly string[] = Object.keys(MODELS);
 
 /** A row as a Prisma client reads it, as `load` takes it. */

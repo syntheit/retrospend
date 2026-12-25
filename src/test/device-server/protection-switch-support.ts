@@ -8,6 +8,10 @@
 import JSZip from "jszip";
 import { afterAll, beforeAll, expect } from "vitest";
 import { asMobile } from "~/server/api/v1/core/__tests__/harness";
+import {
+	givePicture,
+	noisyPicture,
+} from "~/server/api/v1/protection/__tests__/switch-copies";
 import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { createUserScopedDb } from "~/server/db";
 import { seedUser } from "~/server/services/envelope/__tests__/pg-fixture";
@@ -117,6 +121,13 @@ export async function world({
 } = {}) {
 	const full = bare ? null : await fullAccount();
 	const userId = full?.ledger.userId ?? (await seedUser()).user.id;
+	// The one record type that is no row (SEALED_FILES), which fullAccount leaves out.
+	if (full)
+		await givePicture(
+			userId,
+			full.ledger.accountIds[2] as string,
+			await noisyPicture(),
+		);
 	await before(userId);
 	await addKeys(userId, options);
 	const session = { headers: await sessionOf(userId) };

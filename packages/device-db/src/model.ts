@@ -1,4 +1,8 @@
-/** The tables a device holds, as model-schema.json lists them (scripts/gen-schema.ts). */
+/** The tables a device holds, as model-schema.json lists them (scripts/gen-schema.ts), and one for each kind of sealed file. */
+import {
+	SEALED_FILE_MODELS,
+	SEALED_FILES,
+} from "@retrospend/api-contract/protection-inventory";
 import { Prisma } from "~prisma";
 import json from "./model-schema.json";
 import type { OnDelete } from "./on-delete";
@@ -56,8 +60,32 @@ export type Row = Record<string, unknown>;
 
 export const MODELS = json as unknown as Readonly<Record<string, Model>>;
 
+/**
+ * Files are no table of the server's, but each has a sealed record, and one the
+ * database did not take would count as unreadable. They name their row without
+ * a foreign key: an undone delete of an account finds its picture again.
+ */
+export const FILE_MODELS: Readonly<Record<string, Model>> = Object.fromEntries(
+	SEALED_FILE_MODELS.map((name) => {
+		const { key, columns } = SEALED_FILES[name];
+		const fields = Object.keys(columns).map((c) => [c, { type: "String" }]);
+		return [
+			name,
+			{
+				name,
+				table: name,
+				id: [...key],
+				fields: Object.fromEntries(fields),
+				relations: {},
+				uniques: [{ name: key.join("_"), fields: [...key] }],
+				keys: [],
+			},
+		];
+	}),
+);
+
 export function modelOf(name: string): Model {
-	const m = MODELS[name];
+	const m = MODELS[name] ?? FILE_MODELS[name];
 	if (!m) throw new Unsupported(`the table ${name}`);
 	return m;
 }

@@ -1,5 +1,5 @@
 /** Every copy of personal data an account can have outside its own tables (DROPPED_TABLES), and its files. */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -27,16 +27,26 @@ export const picture = (color = "#336699"): Promise<Buffer> =>
 		.png()
 		.toBuffer();
 
+/** One that no format makes small: the largest a stored picture gets. */
+export const noisyPicture = (): Promise<Buffer> => {
+	const [width, height, channels] = [600, 600, 3] as const;
+	const raw = { width, height, channels };
+	return sharp(randomBytes(width * height * channels), { raw })
+		.png()
+		.toBuffer();
+};
+
 /** Uploads a picture for the account through the app's own path; returns where it is stored. */
 export async function givePicture(
 	userId: string,
 	accountId: string,
+	upload?: Buffer,
 ): Promise<string> {
 	await replaceAccountImage(
 		createUserScopedDb(userId),
 		userId,
 		accountId,
-		await picture(),
+		upload ?? (await picture()),
 	);
 	const row = await adminDb.assetAccount.findUniqueOrThrow({
 		where: { id: accountId },
