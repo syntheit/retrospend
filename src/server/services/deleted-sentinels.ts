@@ -11,6 +11,23 @@ export const DELETED_USER_NAME = "Deleted User";
 export const DELETED_GUEST_SENTINEL = "DELETED_GUEST";
 export const DELETED_GUEST_NAME = "Deleted Guest";
 
+/**
+ * What to call the guest of an id, given their session as looked up. The one
+ * owner of that answer: no session is a deleted guest, whether the id is the
+ * sentinel or the guest's old one, which the audit log's `changes` keep. A
+ * session goes when the guest deletes their data, an admin removes them, or the
+ * sidecar cleans up after them. It also goes when a guest signs up: every record
+ * then names the user, but the old id in `changes` stays and reads as deleted.
+ * Pass null only for "looked and not there", never for a lookup that failed.
+ *
+ * Three readers leave a gone person's name empty on purpose, because the client
+ * or the reader's language says "Someone": notices (notifications.ts), the faces
+ * of Needs you, and the budget's Owed list.
+ */
+export const guestNameOf = (
+	session: { readonly name: string } | null | undefined,
+): string => session?.name ?? DELETED_GUEST_NAME;
+
 export const DELETED_SHADOW_SENTINEL = "DELETED_SHADOW";
 export const DELETED_SHADOW_NAME = "Deleted Participant";
 

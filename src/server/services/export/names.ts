@@ -1,4 +1,5 @@
 import { db as globalDb } from "~/server/db";
+import { guestNameOf } from "~/server/services/deleted-sentinels";
 import type { PrismaClient } from "~prisma";
 
 export interface NameRef {
@@ -10,7 +11,6 @@ export const refKeyOf = (r: NameRef) =>
 	`${r.participantType}:${r.participantId}`;
 
 const DELETED_USER = "DELETED_USER";
-const DELETED_GUEST = "DELETED_GUEST";
 
 /**
  * Resolves display names for a list of participant refs in a single batch.
@@ -31,7 +31,7 @@ export async function resolveParticipantNames(
 			.map((r) => r.participantId);
 	const userIds = idsOf("user", DELETED_USER);
 	const shadowIds = idsOf("shadow");
-	const guestIds = idsOf("guest", DELETED_GUEST);
+	const guestIds = idsOf("guest");
 
 	const [users, shadows, guests] = await Promise.all([
 		userIds.length > 0
@@ -56,10 +56,11 @@ export async function resolveParticipantNames(
 
 	const result = new Map<string, string>();
 	result.set(`user:${DELETED_USER}`, "Deleted User");
-	result.set(`guest:${DELETED_GUEST}`, "Deleted Guest");
 	for (const u of users) result.set(`user:${u.id}`, u.name ?? "Unknown");
 	for (const s of shadows) result.set(`shadow:${s.id}`, s.name ?? "Unknown");
-	for (const g of guests) result.set(`guest:${g.id}`, g.name ?? "Unknown");
+	const guestById = new Map(guests.map((g) => [g.id, g]));
+	for (const id of guestIds)
+		result.set(`guest:${id}`, guestNameOf(guestById.get(id)));
 	return result;
 }
 

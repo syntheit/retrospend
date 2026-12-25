@@ -20,9 +20,14 @@ import { envelopeRouter } from "../envelope";
 type Seeded = Awaited<ReturnType<typeof seedUser>>;
 
 const as = (s: Seeded, headers = new Headers(), timeZone?: string) => {
-	const session = makeSession({ id: s.user.id, name: s.user.name });
+	const session = makeSession({ id: s.user.id, name: s.user.name }) as {
+		user: object;
+	};
 	return createCallerFactory(envelopeRouter)({
-		session: { ...session, user: { ...session.user, timeZone } },
+		session: {
+			...session,
+			user: { ...session.user, timeZone },
+		} as unknown as ReturnType<typeof makeSession>,
 		db: s.db,
 		headers,
 	});

@@ -160,8 +160,11 @@ var guestHolders = []string{
 	`SELECT 1 FROM project_participant WHERE "participantType" = 'guest' AND "participantId" = g.id`,
 }
 
-// deletedGuest is what the audit log's actor becomes: the history reads "Deleted
-// Guest" for this id and needs no session.
+// deletedGuest is what the audit log's actor becomes, like when a guest deletes
+// their own data. The entries' changes keep the old id (who was removed from a
+// project, who was on a split), and so may other history: the app calls a guest
+// id with no session "Deleted Guest" (guestNameOf in
+// src/server/services/deleted-sentinels.ts).
 const deletedGuest = "DELETED_GUEST"
 
 // deleteUnnamedGuests deletes the sessions (name, email, token) of guests last

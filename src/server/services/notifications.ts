@@ -1,6 +1,7 @@
 import { env } from "~/env";
 import { signUnsubscribeToken } from "~/lib/unsubscribe-token";
 import { db } from "~/server/db";
+import { guestNameOf } from "~/server/services/deleted-sentinels";
 import { renderNoticeEmail } from "~/server/services/notice-email";
 import { sendEmail } from "~/server/mailer";
 import {
@@ -136,14 +137,11 @@ export async function createNotification(
 	}
 }
 
-/**
- * A participant's display name, or null when they are gone or cannot be
- * found (the notice then reads "Someone").
- */
-export async function resolveParticipantName(
+/** A participant's display name: null when they are gone, undefined when the lookup failed. */
+async function lookUpName(
 	participantType: string,
 	participantId: string,
-): Promise<string | null> {
+): Promise<string | null | undefined> {
 	if (participantId === "DELETED_USER" || participantId === "DELETED_GUEST")
 		return null;
 	try {
@@ -168,9 +166,19 @@ export async function resolveParticipantName(
 		});
 		return guest?.name ?? null;
 	} catch {
-		return null;
+		return undefined;
 	}
 }
+
+/**
+ * A participant's display name, or null when they are gone or cannot be
+ * found (the notice then reads "Someone").
+ */
+export const resolveParticipantName = async (
+	participantType: string,
+	participantId: string,
+): Promise<string | null> =>
+	(await lookUpName(participantType, participantId)) ?? null;
 
 /**
  * The same name for a sentence in an error, where English words stand in
@@ -181,10 +189,9 @@ export async function participantLabel(
 	participantId: string,
 ): Promise<string> {
 	if (participantId === "DELETED_USER") return "Deleted User";
-	if (participantId === "DELETED_GUEST") return "Deleted Guest";
-	return (
-		(await resolveParticipantName(participantType, participantId)) ?? "Someone"
-	);
+	const name = await lookUpName(participantType, participantId);
+	if (name === null && participantType === "guest") return guestNameOf(null);
+	return name ?? "Someone";
 }
 
 // ---- the caller's own notifications (tRPC notification router, /api/v1) ----

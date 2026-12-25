@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import type { ParticipantType, Prisma, PrismaClient } from "~prisma";
 import { getImageUrl } from "~/server/storage";
-import { DELETED_GUEST_SENTINEL, DELETED_USER_SENTINEL, isDeletedShadow } from "~/server/services/deleted-sentinels";
+import { DELETED_GUEST_SENTINEL, guestNameOf, DELETED_USER_SENTINEL, isDeletedShadow } from "~/server/services/deleted-sentinels";
 import { computeBalance, computeBalanceWithProjects } from "./balance";
 import { computeBalanceBatch } from "./balance-batch";
 import { type PersonSettled, settledOf } from "~/server/services/payments/ledger";
@@ -1435,21 +1435,9 @@ export class PeopleService {
 				};
 			}
 			// guest
-			if (c.participantId === "DELETED_GUEST") {
-				return {
-					name: "Deleted Guest",
-					username: null,
-					email: null,
-					phone: null,
-					avatarUrl: null,
-					participantType: c.participantType,
-					participantId: c.participantId,
-					isVerifiedUser: false,
-				};
-			}
 			const g = guestMap.get(c.participantId);
 			return {
-				name: g?.name ?? "Unknown Guest",
+				name: guestNameOf(g),
 				username: null,
 				email: g?.email ?? null,
 				phone: null,

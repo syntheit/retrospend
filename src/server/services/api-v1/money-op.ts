@@ -142,7 +142,7 @@ export function createUndoer<Op extends string, C extends LedgerCaller>(
 		const { args, guard, stamp } = input as TokenInput;
 		return {
 			kind: op as Op,
-			args: { ...args, ...fromRequest[op as Op]?.(caller) },
+			args: { ...(args as object), ...fromRequest[op as Op]?.(caller) },
 			mutation: guardedUndo(mutation, guard, stamp),
 		};
 	}
