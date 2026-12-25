@@ -263,7 +263,7 @@ export const switchOff = (
 	});
 
 /**
- * How a turn-off that was sent and never answered ended (switch.ts). What waits
+ * How a turn-off that was sent and never answered ended (turn-off.ts). What waits
  * in the outbox since is no reason to stay: it outlives this store, and goes
  * wherever the account is then.
  */

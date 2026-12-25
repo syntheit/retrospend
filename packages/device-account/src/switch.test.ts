@@ -3,8 +3,8 @@ import { refuseRowsBack } from "@retrospend/device-server/turn-off";
 import type { ProtectedStore } from "@retrospend/device-sync/types";
 import { describe, expect, it } from "vitest";
 import type { Marker } from "./durable-part";
-import { dropLeftStaged, type OffParts, settleOff, turnOff } from "./switch";
 import type { Progress } from "./turn";
+import { dropLeftStaged, type OffParts, settleOff, turnOff } from "./turn-off";
 
 // The whole flows are tested over the real routes
 // (src/test/device-server/protection-switch.pg.test.ts). Here: a server that

@@ -30,7 +30,7 @@ import {
 	countToSend,
 	openSendOn,
 } from "../../../packages/device-account/src/send-on";
-import { turnOff } from "../../../packages/device-account/src/switch";
+import { turnOff } from "../../../packages/device-account/src/turn-off";
 import { protectedClient } from "../../../packages/device-server/src";
 import { confirmedIn } from "../../../packages/device-sync/src";
 import { adminDb, openTransactionsEnded } from "../pg-harness";

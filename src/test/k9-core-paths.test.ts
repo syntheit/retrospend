@@ -374,8 +374,12 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		why: "Takes a protected_account refusal for no answer, so nothing is settled by it; it reads no state.",
 	},
 	"packages/device-account/src/switch.ts": {
-		tags: ["protection-state", "vault-feed"],
-		why: "Turning on and off: asks GET /me and the protection routes for the state on the server and its receipts, and waits when the feed is asked too much at once.",
+		tags: ["vault-feed"],
+		why: "Turning on, and what both switches share: waits when the feed is asked too much at once.",
+	},
+	"packages/device-account/src/turn-off.ts": {
+		tags: ["protection-state"],
+		why: "Turning off: asks the protection routes for the receipts on the server.",
 	},
 	"apps/mobile/src/protection/endProtection.ts": {
 		tags: ["protection-state"],
