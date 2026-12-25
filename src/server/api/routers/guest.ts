@@ -10,19 +10,15 @@ import {
 	publicProcedure,
 } from "~/server/api/trpc";
 import { db as globalDb } from "~/server/db";
-import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
+import { renderNoticeEmail } from "~/server/services/notice-email";
+import { buildNoticeText } from "~/server/services/notification-text";
 import { validateLinkOrThrow } from "~/server/lib/magic-link";
 import { clientBucket, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
 import { hashToken } from "~/server/lib/tokens";
 import { sendEmail } from "~/server/mailer";
-import {
-	contactHashFor,
-	contactLookup,
-	matchesContact,
-} from "~/server/services/keys/contact-hash";
-import { renderNoticeEmail } from "~/server/services/notice-email";
-import { buildNoticeText } from "~/server/services/notification-text";
+import { contactHashFor, contactLookup, matchesContact } from "~/server/services/keys/contact-hash";
 import { joinProject } from "~/server/services/project/joining";
+import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import {
 	anonymizeParticipantReferences,
 	DELETED_GUEST_SENTINEL,
@@ -161,22 +157,14 @@ export const guestRouter = createTRPCRouter({
 			// email works, mail a one-time resume link to the address on file;
 			// otherwise fall through and create a separate guest.
 			const emailAvailable = await isEmailDeliveryEnabled();
-			const [sameAddress, emailHash] = await Promise.all([
-				emailAvailable ? contactLookup("guest_session", email) : null,
-				contactHashFor("guest_session", email),
-			]); // outside any transaction
+			const [sameAddress, emailHash] = await Promise.all([emailAvailable ? contactLookup("guest_session", email) : null, contactHashFor("guest_session", email)]); // outside any transaction
 
 			// Wrap guest session creation in a transaction to prevent duplicates
 			// from concurrent registrations with the same email + project.
 			const result = await ctx.db.$transaction(async (tx) => {
 				// Re-check for existing session inside the transaction
 				const existingSession = sameAddress
-					? ((
-							await tx.guestSession.findMany({
-								where: { ...sameAddress, projectId },
-								select: { id: true, email: true },
-							})
-						).find((s) => matchesContact(sameAddress, email, s.email)) ?? null)
+					? (await tx.guestSession.findMany({ where: { ...sameAddress, projectId }, select: { id: true, email: true } })).find((s) => matchesContact(sameAddress, email, s.email)) ?? null
 					: null;
 
 				if (existingSession) {
@@ -209,11 +197,9 @@ export const guestRouter = createTRPCRouter({
 				const { raw: rawToken, hashed: hashedToken } = newGuestToken();
 
 				const guestSession = await tx.guestSession.create({
-					select: { id: true },
-					data: {
+					select: { id: true }, data: {
 						name: input.name,
-						email,
-						emailHash,
+						email, emailHash,
 						magicLinkId: link.id,
 						projectId,
 						sessionToken: hashedToken,
@@ -227,16 +213,12 @@ export const guestRouter = createTRPCRouter({
 				// The joiner is the actor, not an organizer, so folding themselves
 				// into everyone else's past expenses would be a self-service change
 				// to other people's balances. Don't "fix" this by triggering it.
-				await joinProject(
-					tx,
-					{
-						projectId,
-						participantType: "guest",
-						participantId: guestSession.id,
-						role: link.roleGranted,
-					},
-					null,
-				);
+				await joinProject(tx, {
+					projectId,
+					participantType: "guest",
+					participantId: guestSession.id,
+					role: link.roleGranted,
+				}, null);
 
 				// Increment useCount
 				await tx.magicLink.update({
@@ -257,7 +239,11 @@ export const guestRouter = createTRPCRouter({
 				const resumeUrl = `${baseUrl}/projects/${projectId}?guestResume=${result.resumeToken}`;
 				// A guest has no language on file: English.
 				const text = await buildNoticeText({ kind: "guestResume" });
-				const email = await renderNoticeEmail(text, {}, { ctaUrl: resumeUrl });
+				const email = await renderNoticeEmail(
+					text,
+					{},
+					{ ctaUrl: resumeUrl },
+				);
 				await sendEmail(result.sendTo, email.subject, email.html);
 
 				return {
@@ -318,17 +304,13 @@ export const guestRouter = createTRPCRouter({
 					.slice(GUEST_RESUME_PREFIX.length)
 					.split(":");
 				const session = guestSessionId
-					? await tx.guestSession.findUnique({
-							where: { id: guestSessionId },
-							select: { id: true, projectId: true },
-						})
+					? await tx.guestSession.findUnique({ where: { id: guestSessionId }, select: { id: true, projectId: true } })
 					: null;
 				if (!session) throw invalid();
 
 				const { raw, hashed } = newGuestToken();
 				await tx.guestSession.update({
-					where: { id: session.id },
-					select: { id: true },
+					where: { id: session.id }, select: { id: true },
 					data: { sessionToken: hashed, lastActiveAt: new Date() },
 				});
 
@@ -353,16 +335,12 @@ export const guestRouter = createTRPCRouter({
 						}
 					}
 					if (linkOk && link) {
-						await joinProject(
-							tx,
-							{
-								projectId: session.projectId,
-								participantType: "guest",
-								participantId: session.id,
-								role: link.roleGranted,
-							},
-							null,
-						);
+						await joinProject(tx, {
+							projectId: session.projectId,
+							participantType: "guest",
+							participantId: session.id,
+							role: link.roleGranted,
+						}, null);
 					}
 				}
 
@@ -421,16 +399,12 @@ export const guestRouter = createTRPCRouter({
 
 				validateLinkOrThrow(link);
 
-				await joinProject(
-					tx,
-					{
-						projectId: link.projectId,
-						participantType: "user",
-						participantId: userId,
-						role: link.roleGranted,
-					},
-					userId,
-				);
+				await joinProject(tx, {
+					projectId: link.projectId,
+					participantType: "user",
+					participantId: userId,
+					role: link.roleGranted,
+				}, userId);
 				await tx.magicLink.update({
 					where: { id: link.id },
 					data: { useCount: { increment: 1 } },
@@ -450,28 +424,21 @@ export const guestRouter = createTRPCRouter({
 	deleteMyData: guestOrProtectedProcedure
 		.input(z.object({ confirmation: z.literal(true) }))
 		.mutation(async ({ ctx }) => {
-			if (ctx.participant.participantType !== "guest") {
+			if (ctx.participant.participantType !== 'guest') {
 				throw new TRPCError({
-					code: "FORBIDDEN",
-					message: "Only guest sessions can use this endpoint",
+					code: 'FORBIDDEN',
+					message: 'Only guest sessions can use this endpoint',
 				});
 			}
 
 			const guestId = ctx.participant.participantId;
 
 			await ctx.db.$transaction(async (tx) => {
-				await anonymizeParticipantReferences(
-					tx,
-					"guest",
-					guestId,
-					DELETED_GUEST_SENTINEL,
-				);
-				await tx.guestSession.delete({
-					where: { id: guestId },
-					select: { id: true },
-				});
+				await anonymizeParticipantReferences(tx, "guest", guestId, DELETED_GUEST_SENTINEL);
+				await tx.guestSession.delete({ where: { id: guestId }, select: { id: true } });
 			});
 
 			return { success: true };
 		}),
+
 });
