@@ -344,7 +344,7 @@ describe("a budget movement that is kept", () => {
 			where: { id: userId },
 			data: { homeCurrency: "ARS", defaultCurrency: "ARS", timeZone: ZONE },
 		});
-		const category = await adminDb.category.create({
+		const category = await fixtureDb.category.create({
 			data: { userId, name: "Cinema", color: "blue" },
 		});
 		const api = await apiOf(userId);
