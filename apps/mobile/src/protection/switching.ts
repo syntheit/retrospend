@@ -13,7 +13,7 @@ import {
 	scopeOf,
 } from "./account-session";
 import type { Elsewhere } from "./elsewhere";
-import { endProtectionHere, offerToEnd } from "./endProtection";
+import { endProtectionHere } from "./endProtection";
 import { idOf, keySlot } from "./key-holder";
 import type { ProtectionLifecycle, TurnResult } from "./lifecycle-context";
 import type { OpenStore } from "./open-account";
@@ -160,11 +160,11 @@ export function createSwitching(
 				// Nothing may come in while it is looked at.
 				await session.closeNow();
 				// A phone that signed in anew holds nothing a receipt could be read with.
-				const isNew = (await offerToEnd(account)) !== null;
-				const result: TurnResult = isNew
-					? (await endProtectionHere(account, run.authKey))
-						? { ok: true }
-						: { ok: false, reason: "changed" }
+				const result: TurnResult = (await endProtectionHere(
+					account,
+					run.authKey,
+				))
+					? { ok: true }
 					: await overStore(account, (open) =>
 							heavy().sendList(
 								account,

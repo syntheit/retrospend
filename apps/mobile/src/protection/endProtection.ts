@@ -26,8 +26,11 @@ type Account = KeyAccount & { api: RetrospendClient };
  *   receipt (device-sync, period.ts), as for a turn-off made elsewhere. One
  *   that holds no period has nothing but the person's word.
  * - with keys, only a phone that signed in anew: it holds no period and no
- *   record, so nothing on it can be lost, and it has heard OFF in this run. In
- *   a period its way is `sendOn` (switching.ts), which asks for the receipt.
+ *   record, and it has heard OFF in this run. In a period its way is `sendOn`
+ *   (switching.ts), which asks for the receipt.
+ * - without a period, none with a change in its own store: it is sent on only
+ *   with a receipt, and would be gone. What is written on a phone that signed in
+ *   anew waits in the outbox, and goes. Signing out warns of the change.
  */
 async function endable(account: Account) {
 	const keys = await keyHolderFor(account).load();
@@ -41,6 +44,7 @@ async function endable(account: Account) {
 	const opened = { ...account, store };
 	const isInPeriod = await holdsPeriod(part);
 	const mine = { scope, part, opened, isInPeriod, hasKeys };
+	if (!isInPeriod && (await heavy().unsentOf(opened)) > 0) return null;
 	if (hasKeys) {
 		const isEmpty = !isInPeriod && !(await heavy().holdsRows(opened));
 		return isEmpty && protectionState.saidOff(scope) ? mine : null;
@@ -61,9 +65,7 @@ export async function offerToEnd(
 	const { durable } = mine.opened.store;
 	const outbox = entryOutbox(createOutbox(durable, mine.scope));
 	const queued = toBeSent(await outbox.all());
-	// Without a period, the changes in the phone's own store are not sent.
-	const own = mine.isInPeriod ? await heavy().unsentOf(mine.opened) : 0;
-	return { waiting: queued + own };
+	return { waiting: queued + (await heavy().unsentOf(mine.opened)) };
 }
 
 /**

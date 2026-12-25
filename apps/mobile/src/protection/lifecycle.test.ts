@@ -1564,6 +1564,48 @@ describe("protection turned off on another phone", () => {
 		expect(await rowsOf(app)).toBe(rows);
 	});
 
+	it("one that left its period by itself and has an unsent change keeps it, and says that only signing out is left", async () => {
+		// Asleep while it was turned off and on again elsewhere, with a change of its own.
+		const first = await ended();
+		await book(first);
+		for (const close of open.splice(0)) close();
+		await server.dropVault();
+		server.before = async () => {};
+		await sealLunch(server);
+		server.protection = "ON";
+		// The proof that the old period ended comes, and nothing of the new vault.
+		let isProven = false;
+		server.before = async (path) => {
+			if (isProven && path.startsWith("/vault")) throw new TypeError("offline");
+			isProven ||= path === "/me/protection";
+		};
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(async () => {
+			const text = await app.account.store.durable.get(VAULT);
+			return JSON.parse(text ?? "{}").period === undefined;
+		});
+		expect(await rowsOf(app)).toBe(0);
+
+		// And off again before it saw the new vault.
+		server.protection = "OFF";
+		await saysOff(app);
+		await until(() => waiting(app) !== null);
+		expect(waiting(app)).toEqual({ unsent: 1, way: "leave" });
+		expect(await offer(app)).toBeNull();
+		expect(await confirm(app)).toEqual({
+			ok: false,
+			reason: "server_incomplete",
+		});
+		expect(posts()).toEqual([]);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(
+			await app.account.store.durable.keys(`protected:${SCOPE}:action:`),
+		).not.toEqual([]);
+	});
+
 	/** What makes a phone that signed in anew one that may not end it. */
 	const REFUSED: [string, (app: App) => Promise<unknown>][] = [
 		[
@@ -2158,9 +2200,27 @@ describe("a server that ended the session and has no keys for the account any mo
 		await nothingLeaves(app);
 	});
 
+	/** As on a phone that never pulled: no period, and no change of its own. */
+	async function holdNothing({ account }: App) {
+		const { durable } = account.store;
+		await durable.delete(VAULT);
+		for (const key of await durable.keys(ACTIONS)) await durable.delete(key);
+	}
+
+	it("on a phone that holds no period and a change of its own nothing ends, and the change stays", async () => {
+		const app = await signedInAgain(async () => []);
+		const { durable } = app.account.store;
+		await durable.delete(VAULT);
+		const own = await durable.keys(ACTIONS);
+		expect(own.length).toBeGreaterThan(0);
+		expect(await tap(app)).toEqual({ offered: null, ended: false });
+		expect(await durable.keys(ACTIONS)).toEqual(own);
+		await nothingLeaves(app);
+	});
+
 	it("on a phone that holds no period the person's confirm ends it", async () => {
 		const app = await signedInAgain(async () => []);
-		await app.account.store.durable.delete(VAULT);
+		await holdNothing(app);
 		// The change in the outbox.
 		expect(await tap(app)).toEqual({ offered: { waiting: 1 }, ended: true });
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
@@ -2192,7 +2252,7 @@ describe("a server that ended the session and has no keys for the account any mo
 			const app = await signedInAgain(async (first) => [
 				await receiptOf(first),
 			]);
-			if (!period) await app.account.store.durable.delete(VAULT);
+			if (!period) await holdNothing(app);
 			const [taxi] = await app.outbox.pending();
 			if (queued === 0) await app.outbox.discard(taxi?.clientId ?? "");
 			for (let n = 1; n < queued; n++) await app.outbox.enqueue(waiting(n));

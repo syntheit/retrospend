@@ -22,7 +22,7 @@ export function createElsewhere(
 	const { holder, tell } = session;
 	let waiting: { scope: string; unsent: number; way: WayOut } | null = null;
 	/** What the receipts came to, for as long as the server says the same of the account. */
-	let read: { of: string; way: WayOut | null } | null = null;
+	let read: { of: string; end: "whole" | "incomplete" | null } | null = null;
 	/** Refused changes of an account that is ordinary again. */
 	let refused: { scope: string; issues: number } | null = null;
 
@@ -41,17 +41,15 @@ export function createElsewhere(
 		isOff: boolean,
 	): Promise<WayOut | null> {
 		const of = `${scope} ${isOff}`;
-		if (read?.of === of) return read.way;
-		const open = session.current()?.open;
-		if (!open) throw new Error("No store is open");
-		const end = await heavy().readEnd(account, open);
-		let way: WayOut | null = null;
-		if (!isOff) way = end === "incomplete" ? "again" : null;
-		else if (end === "incomplete") way = "accept";
-		else if (end === "whole" || (await offerToEnd(account))) way = "confirm";
-		else way = "leave";
-		read = { of, way };
-		return way;
+		if (read?.of !== of) {
+			const open = session.current()?.open;
+			if (!open) throw new Error("No store is open");
+			read = { of, end: await heavy().readEnd(account, open) };
+		}
+		const { end } = read;
+		if (!isOff) return end === "incomplete" ? "again" : null;
+		if (end === "incomplete") return "accept";
+		return end === "whole" || (await offerToEnd(account)) ? "confirm" : "leave";
 	}
 
 	/** Counts again; tells when it changed. */
