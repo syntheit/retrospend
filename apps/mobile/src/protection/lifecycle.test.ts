@@ -151,6 +151,8 @@ async function newServer() {
 		requests: [] as string[],
 		/** Runs before a request is answered. */
 		before: async (_path: string) => {},
+		/** Runs once it is done and not answered yet: a throw loses the answer. */
+		after: async (_path: string) => {},
 		bytes: "",
 		vault,
 		/** Nobody can open the record any more. */
@@ -210,7 +212,9 @@ async function newServer() {
 				}
 			};
 			try {
-				return Response.json(await answer(), {
+				const answered = await answer();
+				await self.after(path);
+				return Response.json(answered, {
 					headers: { date: new Date().toUTCString() },
 				});
 			} catch (error) {
@@ -373,6 +377,8 @@ async function receiptOf(
 	app: App,
 	incomplete = false,
 	purpose?: Crypto.ReceiptPurpose,
+	/** Uploads of this phone it knew of that this phone had no answer for. */
+	more = 0,
 ): Promise<Receipt> {
 	const { receiptTag, sealKnownUploads, fromBase64Url } =
 		require("@retrospend/crypto") as typeof Crypto;
@@ -382,11 +388,18 @@ async function receiptOf(
 		highest: head,
 		period,
 		knows: known,
+		writer,
 	} = JSON.parse(
 		(await app.account.store.durable.get(`protected:${SCOPE}:vault`)) as string,
 	);
 	const secret = fromBase64Url(period) as Uint8Array;
-	const knows = sealKnownUploads(p, secret, ME, incomplete ? {} : known);
+	const all = { ...known, [writer]: (known[writer] ?? 0) + more };
+	const knows = sealKnownUploads(
+		p,
+		secret,
+		ME,
+		incomplete ? {} : more > 0 ? all : known,
+	);
 	const tag = receiptTag(p, secret, ME, { head, knows }, purpose);
 	return { head, knows, tag };
 }
@@ -1254,6 +1267,29 @@ describe("protection turned off on another phone", () => {
 		expect(posts()).toHaveLength(1);
 		expect(atThePost).toBe(rows);
 		expect(await rowsOf(app)).toBe(0);
+	});
+
+	it("does not send again what the phone that ended it had from this one, though this one got no answer", async () => {
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+		let stored = 0;
+		server.after = async (path) => {
+			if (path === "/vault/writes") stored++;
+			if (stored > 0 && path.startsWith("/vault"))
+				throw new TypeError("no answer");
+		};
+		await book(app);
+		await until(() => stored > 0);
+		// The other phone pulled it, deleted it and turned protection off.
+		server.receipts = [await receiptOf(app, false, undefined, 1)];
+		server.protection = "OFF";
+		await saysOff(app);
+		await until(() => waiting(app)?.unsent === 1);
+		expect(await confirm(app)).toEqual({ ok: true });
+		expect(posts()).toEqual([]);
 	});
 
 	it("gives nothing up when the proof is gone by the time everything was sent", async () => {

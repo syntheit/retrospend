@@ -429,14 +429,18 @@ export async function sendList(
 		await api.platform.me(undefined, { signal: asked.signal });
 		if (!protectionState.saidOff(scope))
 			return { ok: false, reason: "changed" };
-		const isProven = async () =>
-			store.period.fits((await api.protection.state()).receipts, how);
+		const proof = async () => {
+			const { receipts } = await api.protection.state();
+			return (await store.period.fits(receipts, how)) ? receipts : null;
+		};
 		const lost = { ok: false, reason: "server_incomplete" } as const;
 		// Before anything is sent, since it may build on rows the server lost, and
 		// again before this phone's copy goes.
-		if (!(await isProven())) return lost;
+		const receipts = await proof();
+		if (!receipts) return lost;
+		await store.period.settleKnown(receipts);
 		await (await listOf(account, api, asked)).sendAll();
-		if (!(await isProven())) return lost;
+		if (!(await proof())) return lost;
 	} catch (error) {
 		if (protectionState.saidOff(scope)) return resultOf(error);
 	}

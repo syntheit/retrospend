@@ -252,6 +252,12 @@ export interface ProtectedStore {
 		/** Whether one of them reads as `whole`, or as `incomplete` where the person accepted that. */
 		fits(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
 		/**
+		 * Before the actions go to the server as ordinary calls: the ones in an upload
+		 * that got no answer, and that the phone which ended the period knew of, are
+		 * sent already. It needs no account key.
+		 */
+		settleKnown(receipts: readonly Receipt[]): Promise<void>;
+		/**
 		 * Goes on with the vault the server has now: drops the confirmed rows, and
 		 * the next sync pulls the new ones and runs the pending actions on them.
 		 * Only with a receipt that fits; answers whether it did.

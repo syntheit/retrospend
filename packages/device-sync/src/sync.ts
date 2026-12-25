@@ -541,6 +541,8 @@ export function createSync(core: Core) {
 					await core.upToDate();
 					return period.isEnded(receipts, how);
 				}),
+			settleKnown: (receipts: readonly Receipt[]) =>
+				between(() => period.settleKnown(receipts)),
 			async startOver(
 				receipts: readonly Receipt[],
 				how?: Accepted,

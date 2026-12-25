@@ -18,7 +18,7 @@ import {
 } from "@retrospend/crypto";
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
-import { isKnownTo, together } from "./counts";
+import { isKnownTo, together, uploadsIn } from "./counts";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import type { Payload } from "./records";
@@ -74,11 +74,12 @@ export function createPeriod(core: Core) {
 			: null;
 	}
 
-	/** What one receipt says of the period this phone is in, to a phone that knows these uploads. */
-	function readOne(
-		{ head, tag, knows }: Receipt,
-		mine: KnownUploads,
-	): "whole" | "incomplete" | null {
+	/** A receipt of the period this phone is in: what the phone that left it said, and the uploads it knew. */
+	function open({
+		head,
+		tag,
+		knows,
+	}: Receipt): { isWhole: boolean; theirs: KnownUploads } | null {
 		const { period, userId } = log.vault() ?? {};
 		const secret = period && fromBase64Url(period);
 		if (!secret || !userId) return null;
@@ -88,8 +89,7 @@ export function createPeriod(core: Core) {
 			const isWhole = tag === tagOf("turned-off");
 			if (!isWhole && tag !== tagOf("turned-off-incomplete")) return null;
 			const theirs = openKnownUploads(p, secret, userId, knows);
-			if (!theirs) return null;
-			return isWhole && isKnownTo(mine, theirs) ? "whole" : "incomplete";
+			return theirs && { isWhole, theirs };
 		} catch {
 			// Not a receipt: whoever wrote it.
 			return null;
@@ -98,7 +98,12 @@ export function createPeriod(core: Core) {
 	function read(receipts: readonly Receipt[]): "whole" | "incomplete" | null {
 		// The cache is written before the durable store: either may know more.
 		const mine = together(log.vault()?.knows, held.feed().knows);
-		const said = receipts.map((receipt) => readOne(receipt, mine));
+		const said = receipts.map((receipt) => {
+			const opened = open(receipt);
+			if (!opened) return null;
+			const { isWhole, theirs } = opened;
+			return isWhole && isKnownTo(mine, theirs) ? "whole" : "incomplete";
+		});
 		if (said.includes("whole"))
 			return held.feed().unsure ? "incomplete" : "whole";
 		return said.includes("incomplete") ? "incomplete" : null;
@@ -121,6 +126,37 @@ export function createPeriod(core: Core) {
 		return { head, knows, tag };
 	}
 
+	/**
+	 * Settles what an upload without an answer sent, when the phone that ended the
+	 * period knew of it: its rows were in the vault, and what became of them since
+	 * is what that phone gave back. Of several uploads tried under one number one
+	 * was stored, so only what they all sent counts.
+	 */
+	async function settleKnown(receipts: readonly Receipt[]): Promise<void> {
+		const { writer = "", head = "" } = log.vault() ?? {};
+		const theirs = together(...receipts.map((r) => open(r)?.theirs));
+		const stored = [...log.batches.values()].filter(({ wrote }) => {
+			const count = uploadsIn(wrote[head]?.payload)[writer];
+			return count !== undefined && count <= (theirs[writer] ?? 0);
+		});
+		const [first, ...rest] = stored.map(({ settles }) =>
+			settles.filter(({ outcome }) => outcome),
+		);
+		const settles = (first ?? []).filter(({ key }) =>
+			rest.every((other) => other.some((s) => s.key === key)),
+		);
+		if (settles.length === 0) return;
+		const id = core.newName();
+		await core.settle({
+			id,
+			base: 0,
+			local: true,
+			wrote: {},
+			settles,
+			undo: [],
+		});
+	}
+
 	const owed = () =>
 		[...held.records].flatMap(([id, { p }]) => (gapIn(p) ? [id] : []));
 
@@ -141,6 +177,7 @@ export function createPeriod(core: Core) {
 		known,
 		read,
 		isEnded,
+		settleKnown,
 		owed,
 		receiptFor(given?: number): Receipt | null {
 			const { period, userId } = log.vault() ?? {};
