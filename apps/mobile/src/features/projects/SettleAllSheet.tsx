@@ -57,9 +57,11 @@ export function SettleAllSheet({
 			undo: {
 				label: tc("undo"),
 				onUndo: async () => {
-					const undone = await flow.undo(done.undo);
-					toast.show({ message: undone ? t("undone") : t("undoError") });
-					if (undone) onDone();
+					const failed = await flow.undo(done.undo);
+					toast.show({
+						message: failed ? say(failed, t("undoError")) : t("undone"),
+					});
+					if (!failed) onDone();
 				},
 			},
 		});
@@ -182,7 +184,7 @@ export function SettleAllSheet({
 									))}
 								</View>
 							) : flow.previewFailed ? (
-								note(t("previewError"), "attention")
+								note(say(flow.previewFailed, t("previewError")), "attention")
 							) : (
 								note(t("checking"))
 							)}

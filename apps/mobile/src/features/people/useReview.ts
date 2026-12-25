@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import type { PaymentPreview } from "@/features/settle/plan";
-import { type Failed, failureOf } from "@/lib/failure";
+import { type Failed, failureOf, outcomeOf } from "@/lib/failure";
 import { type ReviewRefusal, refusalOf } from "./reviewRefusal";
 
 export type ReviewChoice = "accept" | "reject" | "fix";
@@ -29,7 +29,7 @@ export function useReview(
 	const [settled, setSettled] = useState<{
 		choice: ReviewChoice;
 		preview: PaymentPreview | null;
-		failed: boolean;
+		failed: Failed;
 		refusal: ReviewRefusal | null;
 	} | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -71,7 +71,7 @@ export function useReview(
 					setSettled({
 						choice,
 						preview: null,
-						failed: true,
+						failed: failureOf(error),
 						refusal: refusalOf(error),
 					});
 			});
@@ -116,23 +116,21 @@ export function useReview(
 	}, [api, busy, preview, choice, expenseId, message]);
 
 	const undo = useCallback(
-		async (token: string): Promise<boolean> => {
-			if (!api) return false;
+		async (token: string): Promise<Failed> => {
+			if (!api) return "error";
 			const options = { context: { idempotencyKey: newClientId() } };
-			try {
-				if (choice === "fix") await api.corrections.undo({ token }, options);
-				else await api["shared-expenses"].undo({ token }, options);
-				return true;
-			} catch {
-				return false;
-			}
+			return outcomeOf(
+				choice === "fix"
+					? api.corrections.undo({ token }, options)
+					: api["shared-expenses"].undo({ token }, options),
+			);
 		},
 		[api, choice],
 	);
 
 	return {
 		preview,
-		previewFailed: current?.failed === true,
+		previewFailed: current?.failed ?? (false as const),
 		refusal: current?.refusal ?? null,
 		busy,
 		failed,

@@ -6,7 +6,7 @@ import { announceEntryChange } from "@/features/entry/events";
 import { useFaces } from "@/features/read/faces";
 import { Note, SheetBody } from "@/features/write/parts";
 import { useApi, WriteFrame } from "@/features/write/WriteFrame";
-import { type Failed, failureOf } from "@/lib/failure";
+import { type Failed, failureOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
 import { ListGroup, ListRow } from "@/ui/List";
@@ -83,6 +83,7 @@ export function ProjectSettingsSheet({
 	const tc = useTranslations("mobile.common");
 	const api = useApi();
 	const toast = useToast();
+	const say = useFailureText();
 	const { space, size } = useTheme();
 	const original = settingsOf(page);
 	const [form, setForm] = useState<SettingsForm>(original);
@@ -149,12 +150,14 @@ export function ProjectSettingsSheet({
 			undo: {
 				label: tc("undo"),
 				onUndo: async () => {
-					const undone = !(await write(back, {
+					const failed = await write(back, {
 						update: newClientId(),
 						exclusion: newClientId(),
-					}));
-					toast.show({ message: undone ? t("undone") : t("undoError") });
-					if (undone) {
+					});
+					toast.show({
+						message: failed ? say(failed, t("undoError")) : t("undone"),
+					});
+					if (!failed) {
 						announceEntryChange();
 						onDone();
 					}

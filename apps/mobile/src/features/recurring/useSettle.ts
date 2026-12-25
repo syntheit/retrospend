@@ -6,6 +6,7 @@ import { transportFor } from "@/data/transport";
 import { announceEntryChange } from "@/features/entry/events";
 import { isOfflineError } from "@/features/entry/preview";
 import { type UndoResult, undoSaved } from "@/features/entry/queue";
+import { useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 import type { SettleAnswer, SettleDevice } from "./deviceSettle";
 import { EditStillSending, type TemplateAnswer } from "./deviceTemplate";
@@ -72,6 +73,7 @@ export function useSettleToast() {
 	const tc = useTranslations("mobile.common");
 	const tw = useTranslations("mobile.budget.write");
 	const toast = useToast();
+	const say = useFailureText();
 	return useCallback(
 		(
 			answer: SettleAnswer,
@@ -122,7 +124,9 @@ export function useSettleToast() {
 								announceEntryChange();
 								toast.show({
 									message:
-										result === "undone" ? tw("undone") : tq("undoFailed"),
+										result === "undone"
+											? tw("undone")
+											: say(result === "busy" && "busy", tq("undoFailed")),
 								});
 								if (result === "undone") done.onChanged();
 							},
@@ -130,7 +134,7 @@ export function useSettleToast() {
 					: undefined,
 			});
 		},
-		[t, tq, tc, tw, toast],
+		[t, tq, tc, tw, say, toast],
 	);
 }
 

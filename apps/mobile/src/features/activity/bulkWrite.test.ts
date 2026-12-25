@@ -119,7 +119,7 @@ describe("runBulk", () => {
 describe("undoBulk", () => {
 	it("sends every token with its own key", async () => {
 		const { api, raw } = fakeApi();
-		expect(await undoBulk(api, ["t1", "t2"], "k3")).toBe(true);
+		expect(await undoBulk(api, ["t1", "t2"], "k3")).toBe(false);
 		expect(raw.expenses.undo).toHaveBeenCalledTimes(2);
 		expect(raw.expenses.undo).toHaveBeenCalledWith(
 			{ token: "t2" },
@@ -133,7 +133,7 @@ describe("undoBulk", () => {
 			.mockRejectedValueOnce(new Error("expired"))
 			.mockResolvedValue({});
 		const { api } = fakeApi({ undo });
-		expect(await undoBulk(api, ["t1", "t2"], "k4")).toBe(false);
+		expect(await undoBulk(api, ["t1", "t2"], "k4")).toBe("error");
 		expect(undo).toHaveBeenCalledTimes(2);
 	});
 });
@@ -361,7 +361,7 @@ describe("bulk under the device flag", () => {
 	it("an undo takes the batch back from the engine, and a refused token leaves it", async () => {
 		const { api } = fakeApi();
 		const { device, writes } = fakeDevice();
-		expect(await undoBulk(api, ["t"], "k1", device)).toBe(true);
+		expect(await undoBulk(api, ["t"], "k1", device)).toBe(false);
 		expect(writes.undoneBulk).toHaveBeenCalledWith("k1");
 		writes.undoneBulk.mockClear();
 		const refused = fakeApi({
@@ -369,7 +369,7 @@ describe("bulk under the device flag", () => {
 				throw new Error("no");
 			}),
 		});
-		expect(await undoBulk(refused.api, ["t"], "k1", device)).toBe(false);
+		expect(await undoBulk(refused.api, ["t"], "k1", device)).toBe("error");
 		expect(writes.undoneBulk).not.toHaveBeenCalled();
 	});
 });
@@ -382,7 +382,7 @@ describe("bulk with the flag off", () => {
 		const out = await runBulk(api, { kind: "delete" }, PICKED, "k1");
 		expect(out).toEqual({ done: 3, failed: 1, tokens: ["tok-del"] });
 		expect(outbox.snapshot).not.toHaveBeenCalled();
-		expect(await undoBulk(api, ["t"], "k1")).toBe(true);
+		expect(await undoBulk(api, ["t"], "k1")).toBe(false);
 	});
 });
 

@@ -6,6 +6,7 @@ import { newClientId } from "@/data/ids";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, useAmountLocale } from "@/features/write/parts";
 import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { failureOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { AmountField } from "@/ui/AmountField";
 import { Button } from "@/ui/Button";
@@ -36,6 +37,7 @@ export function RuleAddForm({
 	const tw = useTranslations("mobile.budget.write");
 	const { api } = useSession();
 	const toast = useToast();
+	const say = useFailureText();
 	const locale = useAmountLocale();
 	const { space } = useTheme();
 	const currency = data.book.currency;
@@ -87,8 +89,8 @@ export function RuleAddForm({
 						);
 						toast.show({ message: tw("undone") });
 						onAdded();
-					} catch {
-						toast.show({ message: tw("undoError") });
+					} catch (error) {
+						toast.show({ message: say(failureOf(error), tw("undoError")) });
 					}
 				},
 			},

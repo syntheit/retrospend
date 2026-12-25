@@ -4,7 +4,7 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
-import { useFailureText } from "@/lib/failure";
+import { outcomeOf, useFailureText } from "@/lib/failure";
 import { showAlert } from "@/ui/alert";
 import { useToast } from "@/ui/Toast";
 import { previewDelete, runDelete } from "./deleteEntry";
@@ -90,7 +90,9 @@ export function useDeleteEntry(
 					announceEntryChange();
 					toast.show({
 						message:
-							result === "undone" ? t("restored", { title }) : t("undoFailed"),
+							result === "undone"
+								? t("restored", { title })
+								: say(result === "busy" && "busy", t("undoFailed")),
 					});
 				},
 			},
@@ -121,17 +123,14 @@ export function useDeleteEntry(
 				? {
 						label: tc("undo"),
 						onUndo: async () => {
-							const ok = await undoWith(
-								transportFor(api),
-								undo,
-								newClientId(),
-							).then(
-								() => true,
-								() => false,
+							const failed = await outcomeOf(
+								undoWith(transportFor(api), undo, newClientId()),
 							);
 							announceEntryChange();
 							toast.show({
-								message: ok ? t("restored", { title }) : t("undoFailed"),
+								message: failed
+									? say(failed, t("undoFailed"))
+									: t("restored", { title }),
 							});
 						},
 					}

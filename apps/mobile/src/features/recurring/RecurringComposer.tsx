@@ -430,7 +430,10 @@ function LinePreview({
 	let words: string;
 	let tone: "fg2" | "attention" = "fg2";
 	if (status === "failed") words = tcc("offline");
-	else if (status === "refused") {
+	else if (status === "busy") {
+		tone = "attention";
+		words = say("busy", tcc("refused"));
+	} else if (status === "refused") {
 		tone = "attention";
 		words = tcc("refused");
 	} else {

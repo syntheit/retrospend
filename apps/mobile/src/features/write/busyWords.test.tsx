@@ -1,9 +1,15 @@
 import "../../../test/harness";
+import { BudgetPreviewLine } from "@/features/budget/BudgetChanges";
+import { ChangesBlock } from "@/features/entry/ChangesBlock";
+import { PreviewLine } from "@/features/entry/PreviewLine";
+import { fetchPreview } from "@/features/entry/preview";
 import { useReview } from "@/features/people/useReview";
 import { DeleteProjectSheet } from "@/features/projects/DeleteProjectSheet";
 import { useArchiveProject } from "@/features/projects/useArchiveProject";
 import { useSettleAll } from "@/features/projects/useSettleAll";
 import { ConfirmSheet } from "@/features/settle/ConfirmSheet";
+import { useMoneyWrite } from "@/features/write/useMoneyWrite";
+import { ChangeList } from "@/ui/ChangeList";
 import {
 	act,
 	lastToast,
@@ -71,6 +77,105 @@ it("confirming a payment", async () => {
 	await pressAsync(again, "Confirm");
 	expect(words(again)).not.toContain(BUSY);
 	expect(words(again)).toContain("Couldn't");
+});
+
+it("undoing a confirmation", async () => {
+	const payments = (world.api as never as { payments: Record<string, unknown> })
+		.payments;
+	payments.confirm = async () => ({ undo: "t" });
+	payments.undo = refuses;
+	const tree = await mount(
+		<ConfirmSheet
+			onClose={none}
+			onDone={none}
+			payment={{ id: "p", amount: { minor: 100, currency: "ARS" } }}
+			person={{ name: "Bob Ray" } as never}
+			visible
+		/>,
+	);
+	await wait(0);
+	await pressAsync(tree, "Confirm");
+	await act(async () => void (await lastToast().undo?.onUndo()));
+	expect(lastToast().message).toBe(BUSY);
+	other();
+	await pressAsync(tree, "Confirm");
+	await act(async () => void (await lastToast().undo?.onUndo()));
+	expect(lastToast().message).toContain("Couldn't undo");
+});
+
+it.each(["busy", "preview_busy"])(
+	"a dry run the server answers %s",
+	async (code) => {
+		error = { status: 503, code };
+		const fails = (name: string, group = "payments") => {
+			const api = world.api as never as Record<string, object>;
+			Object.assign(api[group] as object, { [name]: refuses });
+		};
+		fails("previewConfirm");
+		fails("previewDelete", "projects");
+		fails("previewSettleAll", "projects");
+		fails("previewAccept", "shared-expenses");
+		const confirm = await mount(
+			<ConfirmSheet
+				onClose={none}
+				onDone={none}
+				payment={{ id: "p", amount: { minor: 100, currency: "ARS" } }}
+				person={{ name: "Bob Ray" } as never}
+				visible
+			/>,
+		);
+		const gone = await mount(
+			<DeleteProjectSheet
+				onClose={none}
+				onDeleted={none}
+				projectId="p"
+				projectName="Trip"
+				visible
+			/>,
+		);
+		const all = await renderHook(() => useSettleAll("p", true));
+		const review = await renderHook(() => useReview("e", "accept", "", true));
+		await wait(0);
+		expect(words(confirm)).toContain(BUSY);
+		expect(words(gone)).toContain(BUSY);
+		expect(all.result.current.previewFailed).toBe("busy");
+		expect(review.result.current.previewFailed).toBe("busy");
+	},
+);
+
+it("a form's dry run", async () => {
+	const { result } = await renderHook(() =>
+		useMoneyWrite({
+			input: {},
+			idempotencyKey: "k",
+			preview: refuses,
+			write: refuses,
+			debounceMs: 0,
+		}),
+	);
+	await wait(10);
+	expect(result.current.status).toBe("busy");
+	const block = await mount(<ChangeList status={result.current.status} />);
+	expect(words(block)).toContain(BUSY);
+	const line = await mount(
+		<BudgetPreviewLine data={null} preview={null} status="busy" />,
+	);
+	expect(words(line)).toContain(BUSY);
+});
+
+it("the composer's dry run", async () => {
+	const api = { expenses: { previewCreate: refuses } } as never;
+	const state = await fetchPreview(api, {
+		entity: "expenses",
+		label: "x",
+		body: { currency: "ARS" },
+	} as never);
+	expect(state).toMatchObject({ status: "refused", reason: "busy" });
+	for (const block of [
+		<ChangesBlock idle="" key="block" state={state} />,
+		<PreviewLine key="line" state={state} />,
+	])
+		expect(words(await mount(block))).toContain(BUSY);
 });
 
 it("deleting a project", async () => {

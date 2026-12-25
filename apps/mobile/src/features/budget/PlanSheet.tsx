@@ -7,6 +7,7 @@ import { newClientId } from "@/data/ids";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Line, Note, SheetBody, useAmountLocale } from "@/features/write/parts";
+import { failureOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { AmountField } from "@/ui/AmountField";
 import { Button } from "@/ui/Button";
@@ -56,6 +57,7 @@ export function PlanSheet({
 	const groupName = useGroupName();
 	const { api } = useSession();
 	const toast = useToast();
+	const say = useFailureText();
 	const locale = useAmountLocale();
 	const month = data.month.key;
 	const currency = data.book.currency;
@@ -144,8 +146,8 @@ export function PlanSheet({
 						);
 						toast.show({ message: tw("undone") });
 						read.reload();
-					} catch {
-						toast.show({ message: tw("undoError") });
+					} catch (error) {
+						toast.show({ message: say(failureOf(error), tw("undoError")) });
 					}
 				},
 			},

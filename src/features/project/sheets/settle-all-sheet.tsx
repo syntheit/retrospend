@@ -6,6 +6,7 @@ import { Row, RowList, RowSub } from "~/components/rows/row";
 import { Face } from "~/components/ui/avatar-face";
 import { Sheet } from "~/components/ui/sheet";
 import { useToast } from "~/components/ui/toast";
+import { isBusy } from "~/lib/busy";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { inOurWords } from "../errors";
 import type { PageView } from "../types";
@@ -72,6 +73,7 @@ export function SettleAllSheet({
 }) {
 	const t = useTranslations("projectV2.settleAll");
 	const te = useTranslations("projectV2.errors");
+	const tAny = useTranslations("errors");
 	const tp = useTranslations("projectV2.preview.figures");
 	const ti = useTranslations("projectV2.preview.figuresInline");
 	const toast = useToast();
@@ -121,7 +123,7 @@ export function SettleAllSheet({
 			<div className="flex flex-col gap-6">
 				{preview.isError ? (
 					<p className="text-danger text-small" role="alert">
-						{te("previewFailed")}
+						{isBusy(preview.error) ? tAny("busy") : te("previewFailed")}
 					</p>
 				) : !plan ? null : plan.planned.length === 0 ? (
 					<p className="text-fg-2 text-body">{t("even")}</p>

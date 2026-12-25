@@ -178,9 +178,11 @@ function SettleComposer({
 			undo: {
 				label: tc("undo"),
 				onUndo: async () => {
-					const undone = await flow.undo(result.undoToken);
-					toast.show({ message: undone ? t("undone") : t("undoError") });
-					if (undone) onDone();
+					const failed = await flow.undo(result.undoToken);
+					toast.show({
+						message: failed ? say(failed, t("undoError")) : t("undone"),
+					});
+					if (!failed) onDone();
 				},
 			},
 		});
@@ -396,7 +398,7 @@ function SettleComposer({
 							overpaid={flow.overpaidBy}
 						/>
 					) : !flow.preview && flow.previewFailed ? (
-						note(t("previewError"), "attention")
+						note(say(flow.previewFailed, t("previewError")), "attention")
 					) : !flow.preview && !(custom && amountMinor === 0) ? (
 						note(t("checking"))
 					) : null}
