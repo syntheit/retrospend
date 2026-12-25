@@ -31,7 +31,8 @@ const lunch = (w: World, title: string) => ({
 });
 
 export function doubtSuite(newWorld: NewWorld) {
-	it("P48: Unsent writes survive session end, a failed disk write and an unreadable row", async () => {
+	// Carries P48 again once entry 2 of docs/roadmap/e2ee-sync-restore-faults.md is fixed.
+	it("Unsent writes survive session end, a failed disk write and an unreadable row", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
