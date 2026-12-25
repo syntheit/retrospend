@@ -326,7 +326,11 @@ describe("entry catalog", () => {
 			usd100(crypto.randomUUID(), cat.id, "blue"),
 		);
 		await openAccount(user.id, "Wallet", "CASH", "ARS", 1_000);
-		const c = await entryCatalog(createUserScopedDb(user.id), user.id);
+		const c = await entryCatalog(
+			createUserScopedDb(user.id),
+			user.id,
+			"UTC",
+		);
 		expect(c.homeCurrency).toBe("ARS");
 		expect(c.recentCategoryIds).toEqual([cat.id]);
 		expect(c.categories.some((x) => x.kind === "INCOME")).toBe(true);
