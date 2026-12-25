@@ -89,7 +89,7 @@ export function KeepAction({
 		const said = (of: PreviewResult) => JSON.stringify(shownOf(of));
 		const shown = diff && said(diff);
 		const answer = await ask(async (on) => {
-			const now = await on.previewKeep(id);
+			const now = await on.previewKeep(id).catch(() => failed);
 			// Cancelled, swiped away or gone meanwhile: nothing is written or said.
 			if (shownFor.current !== id) return null;
 			if (!now.ok || said(now.diff) !== shown) return now;

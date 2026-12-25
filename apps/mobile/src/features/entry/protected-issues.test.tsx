@@ -478,6 +478,25 @@ it.each([
 	},
 );
 
+it("says nothing when the second look fails after Cancel", async () => {
+	let fail: () => void = () => undefined;
+	let isSlow = false;
+	const previewKeep = () =>
+		isSlow
+			? new Promise<object>((_, reject) => {
+					fail = () => reject(new Error("gone"));
+				})
+			: Promise.resolve({ ok: true, diff: taxi });
+	const screen = await screenOf(only("k"), { previewKeep });
+	await screen.press("Keep, Taxi");
+	isSlow = true;
+	await screen.press("Keep");
+	world.toast.show.mockClear();
+	await screen.press("Cancel");
+	await act(async () => fail());
+	expect(said()).toEqual([]);
+});
+
 let turnTo: (id: string) => void = () => undefined;
 function Turning() {
 	const [id, setId] = useState("one");
