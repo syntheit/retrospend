@@ -16,10 +16,10 @@ COPY prisma.config.ts ./
 COPY scripts/ ./scripts/
 COPY patches/ ./patches/
 
-# Install the web app and the workspace packages it uses; other workspace
-# projects (apps/mobile) stay out of the image.
+# Install the web app and all workspace packages: the build typechecks every
+# one of them, also those only the phone uses. apps/mobile stays out of the image.
 ENV DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy"
-RUN pnpm install --frozen-lockfile --filter retrospend...
+RUN pnpm install --frozen-lockfile --filter retrospend... --filter "./packages/*"
 
 # Rebuild the source code only when needed
 FROM node:24-alpine AS builder
