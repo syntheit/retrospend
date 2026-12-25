@@ -83,7 +83,9 @@ export function sharedCost(w: World) {
 }
 
 export function restoreSuite(newWorld: NewWorld) {
-	it("P19: after a server restore (410) every record the phone holds is present or listed", async () => {
+	// Not P19 yet: a loss found while the phone's clock is behind the times of the
+	// server's rows is taken for one somebody dealt with since (aside.ts isBack).
+	it("after a server restore (410) every record the phone holds is present or listed", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
