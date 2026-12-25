@@ -1,7 +1,10 @@
 import { env } from "~/env";
 import { signUnsubscribeToken } from "~/lib/unsubscribe-token";
 import { db } from "~/server/db";
-import { guestNameOf } from "~/server/services/deleted-sentinels";
+import {
+	DELETED_USER_NAME,
+	guestNameOf,
+} from "~/server/services/deleted-sentinels";
 import { renderNoticeEmail } from "~/server/services/notice-email";
 import { sendEmail } from "~/server/mailer";
 import {
@@ -188,7 +191,7 @@ export async function participantLabel(
 	participantType: string,
 	participantId: string,
 ): Promise<string> {
-	if (participantId === "DELETED_USER") return "Deleted User";
+	if (participantId === "DELETED_USER") return DELETED_USER_NAME;
 	const name = await lookUpName(participantType, participantId);
 	if (name === null && participantType === "guest") return guestNameOf(null);
 	return name ?? "Someone";

@@ -1,3 +1,11 @@
+import {
+	DELETED_GUEST_NAME,
+	DELETED_SHADOW_NAME,
+	DELETED_USER_NAME,
+} from "@retrospend/domain/person-name";
+
+export { DELETED_GUEST_NAME, DELETED_SHADOW_NAME, DELETED_USER_NAME };
+
 /**
  * The stand-ins a deleted person leaves on the shared records. A deleted
  * user and a deleted guest become one shared sentinel. A deleted ghost
@@ -6,10 +14,8 @@
  * balances of the people who remain.
  */
 export const DELETED_USER_SENTINEL = "DELETED_USER";
-export const DELETED_USER_NAME = "Deleted User";
 
 export const DELETED_GUEST_SENTINEL = "DELETED_GUEST";
-export const DELETED_GUEST_NAME = "Deleted Guest";
 
 /**
  * What to call the guest of an id, given their session as looked up. The one
@@ -29,7 +35,6 @@ export const guestNameOf = (
 ): string => session?.name ?? DELETED_GUEST_NAME;
 
 export const DELETED_SHADOW_SENTINEL = "DELETED_SHADOW";
-export const DELETED_SHADOW_NAME = "Deleted Participant";
 
 /** The sentinel of one deleted ghost: the prefix, an underscore, the ghost's id. */
 export const deletedShadowSentinel = (shadowId: string) =>

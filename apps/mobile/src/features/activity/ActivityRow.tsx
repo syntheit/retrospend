@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { memo, type ReactNode, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -107,9 +108,6 @@ function PickMark({
 /** Money that is not spending: a payment or a transfer reads muted. */
 const MUTED_KINDS = ["payment", "transfer"];
 
-/** The first word of a name: "Lucía paid" reads better than a full name. */
-const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
-
 /**
  * The entry row (the mockup's): category tile, the title (500) over a sub
  * line of status dot and word, kind, category and, on a split, the faces of
@@ -195,7 +193,7 @@ export const ActivityRow = memo(function ActivityRow({
 		shared && item.payerId
 			? people.find((p) => p.id === item.payerId && !p.isSelf)
 			: undefined;
-	const paid = payer ? t("row.paid", { name: firstName(payer.name) }) : null;
+	const paid = payer ? t("row.paid", { name: shortPersonName(payer.name) }) : null;
 	const income = item.kind === "income" || item.kind === "refund";
 	const muted = MUTED_KINDS.includes(item.kind);
 	const share = item.share ? format(item.share) : null;

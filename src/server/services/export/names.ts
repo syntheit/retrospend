@@ -1,5 +1,8 @@
 import { db as globalDb } from "~/server/db";
-import { guestNameOf } from "~/server/services/deleted-sentinels";
+import {
+	DELETED_USER_NAME,
+	guestNameOf,
+} from "~/server/services/deleted-sentinels";
 import type { PrismaClient } from "~prisma";
 
 export interface NameRef {
@@ -55,7 +58,7 @@ export async function resolveParticipantNames(
 	]);
 
 	const result = new Map<string, string>();
-	result.set(`user:${DELETED_USER}`, "Deleted User");
+	result.set(`user:${DELETED_USER}`, DELETED_USER_NAME);
 	for (const u of users) result.set(`user:${u.id}`, u.name ?? "Unknown");
 	for (const s of shadows) result.set(`shadow:${s.id}`, s.name ?? "Unknown");
 	const guestById = new Map(guests.map((g) => [g.id, g]));

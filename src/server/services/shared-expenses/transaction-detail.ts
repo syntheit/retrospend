@@ -1,7 +1,10 @@
 import { toFloat } from "@retrospend/domain/precise-decimal";
 import { TRPCError } from "@trpc/server";
 import { shownCategoryOf } from "~/server/services/category/category-shown";
-import { guestNameOf } from "~/server/services/deleted-sentinels";
+import {
+	DELETED_USER_NAME,
+	guestNameOf,
+} from "~/server/services/deleted-sentinels";
 import { getImageUrl } from "~/server/storage";
 import type { Prisma, PrismaClient } from "~prisma";
 import { SHARE_ORDER, sameParticipant } from "./types";
@@ -131,7 +134,7 @@ async function resolvePeople(
 
 	return {
 		name: (type: string, id: string): string => {
-			if (id === "DELETED_USER") return "Deleted User";
+			if (id === "DELETED_USER") return DELETED_USER_NAME;
 			if (type === "user") return userMap.get(id)?.name ?? "Unknown";
 			if (type === "shadow") return shadowMap.get(id)?.name ?? "Unknown";
 			return guestNameOf(guestMap.get(id));

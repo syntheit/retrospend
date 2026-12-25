@@ -4,7 +4,10 @@
  * (users, ghosts, guests) however many rows it shows.
  */
 
-import { guestNameOf } from "~/server/services/deleted-sentinels";
+import {
+	DELETED_USER_NAME,
+	guestNameOf,
+} from "~/server/services/deleted-sentinels";
 import {
 	buildContactVisibility,
 	redactContact,
@@ -107,7 +110,7 @@ export async function resolveParticipantNames<T extends ParticipantRow>(
 			if (p.participantId === "DELETED_USER") {
 				return {
 					...p,
-					name: "Deleted User",
+					name: DELETED_USER_NAME,
 					email: null,
 					username: null,
 					avatarUrl: null,
@@ -173,6 +176,6 @@ export async function batchResolveIdentities(
 			avatarUrl: null,
 		});
 	}
-	result.set("user:DELETED_USER", { name: "Deleted User", avatarUrl: null });
+	result.set("user:DELETED_USER", { name: DELETED_USER_NAME, avatarUrl: null });
 	return result;
 }

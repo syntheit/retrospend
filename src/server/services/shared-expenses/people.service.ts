@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import type { ParticipantType, Prisma, PrismaClient } from "~prisma";
 import { getImageUrl } from "~/server/storage";
-import { DELETED_GUEST_SENTINEL, guestNameOf, DELETED_USER_SENTINEL, isDeletedShadow } from "~/server/services/deleted-sentinels";
+import { DELETED_GUEST_SENTINEL, DELETED_USER_NAME, guestNameOf, DELETED_USER_SENTINEL, isDeletedShadow } from "~/server/services/deleted-sentinels";
 import { computeBalance, computeBalanceWithProjects } from "./balance";
 import { computeBalanceBatch } from "./balance-batch";
 import { type PersonSettled, settledOf } from "~/server/services/payments/ledger";
@@ -1399,7 +1399,7 @@ export class PeopleService {
 			if (c.participantType === "user") {
 				if (c.participantId === "DELETED_USER") {
 					return {
-						name: "Deleted User",
+						name: DELETED_USER_NAME,
 						username: null,
 						email: null,
 						phone: null,

@@ -10,7 +10,9 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { auditLogRouter } from "~/server/api/routers/audit-log";
 import { createCallerFactory } from "~/server/api/trpc";
 import { DELETED_GUEST_SENTINEL } from "~/server/services/deleted-sentinels";
+import { listActivity } from "~/server/services/expense-list";
 import { resolvePeople } from "~/server/services/expense-list/people";
+import { listV2Input } from "~/server/services/expense-list/types";
 import {
 	resolveParticipantNames as exportNames,
 	nameOf,
@@ -189,6 +191,14 @@ describe.each([
 		expect(JSON.stringify(mine)).not.toContain("Unknown");
 		const key = `guest:${guest.participantId}`;
 		expect((await resolvePeople(adminDb, [key])).get(key)?.name).toBe(GONE);
+		const { items } = await listActivity(
+			ana.db,
+			ana.user.id,
+			listV2Input.parse({}),
+			"UTC",
+			new Date("2026-12-10T12:00:00Z"),
+		);
+		expect(items.map((row) => row.payerName)).toEqual([GONE]);
 	});
 
 	it("a sentence says it; a notice leaves it to the reader's language", async () => {
@@ -196,6 +206,15 @@ describe.each([
 		expect(
 			await resolveParticipantName("guest", guest.participantId),
 		).toBeNull();
+	});
+});
+
+describe("a deleted user and a deleted ghost on Activity's rows", () => {
+	it("have their stand-in's name, not an empty one", async () => {
+		const ghost = "shadow:DELETED_SHADOW_g1";
+		const people = await resolvePeople(adminDb, ["user:DELETED_USER", ghost]);
+		expect(people.get("user:DELETED_USER")?.name).toBe("Deleted User");
+		expect(people.get(ghost)?.name).toBe("Deleted Participant");
 	});
 });
 
