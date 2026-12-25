@@ -4,11 +4,14 @@
  * account would fail for it. pg-env.ts holds every file to this.
  */
 import { afterAll } from "vitest";
+import type { PrismaClient } from "~prisma";
 
 /** Turns protection off for every account in this worker's database, and answers how many had it on. */
 export async function putProtectionOff(): Promise<number> {
-	const { db } = await import("~/server/db");
-	return db.$executeRaw`
+	// The worker's own client (pg-env.ts), not `~/server/db`: a file may put a
+	// phone's database in that module's place.
+	const { prisma } = globalThis as unknown as { prisma: PrismaClient };
+	return prisma.$executeRaw`
 		UPDATE "user" SET "protectionState" = 'OFF' WHERE "protectionState" <> 'OFF'`;
 }
 
