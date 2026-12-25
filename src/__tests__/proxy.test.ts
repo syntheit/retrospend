@@ -1,6 +1,6 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { config, proxy } from "../proxy";
 import { VAULT_WRITES_PATH } from "../server/api/v1/vault/body-limit";
 
@@ -42,17 +42,23 @@ describe("proxy security headers", () => {
 		expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 	});
 
-	it("covers a signed-in page and reports Trusted Types without enforcing it", () => {
-		const res = proxy(req("/activity", "better-auth.session_token=abc"));
-		expect(res.status).toBe(200);
-		expect(nonceOf(res.headers.get("content-security-policy"))).toBeTruthy();
-		expect(res.headers.get("content-security-policy")).not.toContain(
-			"trusted-types",
-		);
-		expect(res.headers.get("content-security-policy-report-only")).toContain(
-			"require-trusted-types-for 'script'",
-		);
-	});
+	it.each(["production", "development"])(
+		"reports Trusted Types without enforcing it, in %s",
+		(mode) => {
+			vi.stubEnv("NODE_ENV", mode);
+			const res = proxy(req("/activity", "better-auth.session_token=abc"));
+			vi.unstubAllEnvs();
+			expect(res.status).toBe(200);
+			const enforced = res.headers.get("content-security-policy") ?? "";
+			expect(nonceOf(enforced)).toBeTruthy();
+			expect(enforced).not.toContain("trusted-types");
+			// Only the dev server may eval.
+			expect(enforced.includes("'unsafe-eval'")).toBe(mode === "development");
+			expect(res.headers.get("content-security-policy-report-only")).toBe(
+				"require-trusted-types-for 'script'; trusted-types 'none'",
+			);
+		},
+	);
 });
 
 describe("proxy coverage of the bundled images", () => {
