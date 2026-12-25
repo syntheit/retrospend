@@ -262,7 +262,8 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 				{t("sync.title")}
 			</Text>
 			{issues.map((issue) => (
-				<ProtectedIssue issue={issue} key={issue.id} />
+				// An account and its own record are two issues with one id.
+				<ProtectedIssue issue={issue} key={`${issue.kind}:${issue.id}`} />
 			))}
 			{entries.map((entry) => (
 				<View key={entry.clientId} style={{ gap: space[1] }}>

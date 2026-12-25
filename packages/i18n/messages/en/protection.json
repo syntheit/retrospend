@@ -250,10 +250,12 @@
 		"lastCopy": "Discarding loses it for good. Another phone may still have it, so open the app there first.",
 		"giveUp": "Discard it for good?",
 		"keep": "Keep",
+		"keepTitle": "Keep {name}?",
 		"kept": "Kept {name}",
 		"more": "{count, plural, one {# more} other {# more}}",
 		"check_balance": "Check the balance of {account}",
 		"check_balance_budget": "The money in {budget} may be out of date too.",
+		"check_balance_first": "Settle the other issue with this account first.",
 		"balanceRight": "It's right",
 		"refusal": {
 			"month_closed": "That month is closed, so this can't be kept.",
@@ -264,6 +266,7 @@
 			"not_found": "Something this needs no longer exists.",
 			"changed_since": "This was changed since, so it stays as it is now.",
 			"cannot_keep": "This can't be kept.",
+			"undo_not_valid": "This can't be undone any more.",
 			"discard": "This can't be discarded right now."
 		}
 	},

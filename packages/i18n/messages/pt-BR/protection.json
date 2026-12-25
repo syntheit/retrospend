@@ -250,10 +250,12 @@
 		"lastCopy": "Se você descartar, ele se perde para sempre. Outro telefone talvez ainda o tenha: abra o app lá primeiro.",
 		"giveUp": "Descartar para sempre?",
 		"keep": "Manter",
+		"keepTitle": "Manter {name}?",
 		"kept": "{name} mantido",
 		"more": "{count, plural, one {mais #} many {mais #} other {mais #}}",
 		"check_balance": "Confira o saldo de {account}",
 		"check_balance_budget": "O dinheiro em {budget} também pode estar desatualizado.",
+		"check_balance_first": "Resolva primeiro o outro problema desta conta.",
 		"balanceRight": "Está certo",
 		"refusal": {
 			"month_closed": "Esse mês está fechado, então isto não pode ser mantido.",
@@ -264,6 +266,7 @@
 			"not_found": "Algo de que isto precisa não existe mais.",
 			"changed_since": "Isto mudou desde então e fica como está agora.",
 			"cannot_keep": "Isto não pode ser mantido.",
+			"undo_not_valid": "Não dá mais para desfazer.",
 			"discard": "Isto não pode ser descartado agora."
 		}
 	},

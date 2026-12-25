@@ -1,6 +1,7 @@
 // What the protection screens call (the frozen "Phone wiring interfaces"). The
 // wiring layer implements it and provides it here; with none provided, no
 // screen offers to turn protection on or off.
+import type { PreviewResult } from "@retrospend/api-contract";
 import type { Issue } from "@retrospend/device-server";
 import { createContext, useContext } from "react";
 
@@ -59,7 +60,16 @@ export interface ProtectionLifecycle {
 		lastSyncedAt: string | null;
 	};
 	issues(): Promise<Issue[]>;
-	retry(id: string): Promise<TurnResult>;
+	/** Of a kept choice, `undo` is the token that takes it out again. */
+	retry(id: string): Promise<TurnResult & { undo?: string }>;
+	/** What keeping a set-aside choice changes, or the code of why it cannot be kept. Writes nothing. */
+	previewKeep(
+		id: string,
+	): Promise<
+		{ ok: true; diff: PreviewResult } | { ok: false; detail?: string }
+	>;
+	/** Takes a kept choice out again and lists it once more. */
+	undoKeep(token: string): Promise<TurnResult>;
 	discard(id: string): Promise<void>;
 	subscribe(listener: () => void): () => void;
 	// Both optional until the wiring has them; nothing shows without both.

@@ -128,6 +128,7 @@ describe("loadMessages", () => {
 			"recoveryKey.confirmBody",
 			"recoveryKey.group",
 			"run.count",
+			"issues.keepTitle",
 			"issues.kept",
 			"issues.check_balance",
 			"issues.check_balance_budget",

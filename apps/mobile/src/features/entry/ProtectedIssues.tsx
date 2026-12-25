@@ -14,6 +14,7 @@ import { TextAction } from "@/ui/TextAction";
 import { useToast } from "@/ui/Toast";
 import { announceEntryChange } from "./events";
 import { actionsOf, refusalOf, UNREADABLE } from "./issueKinds";
+import { KeepAction } from "./KeepAction";
 import { wordsOf } from "./setAside";
 
 /** What the protected store could not take, read again whenever it changes. */
@@ -119,7 +120,6 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 					? "upload"
 					: "record",
 		);
-	const again = isSetAside ? t("keep") : tc("retry");
 	const put =
 		actions.away === "dismiss"
 			? tc("dismiss")
@@ -133,10 +133,13 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 		kind === "check_balance" && issue.budget
 			? t("check_balance_budget", { budget: issue.budget.name })
 			: null,
+		kind === "check_balance" && issue.discarding === "refused"
+			? t("check_balance_first")
+			: null,
 		actions.away === "giveUp" && !isSetAside ? t("lastCopy") : null,
 	].filter((line) => line !== null);
 
-	async function run(job: () => Promise<TurnResult>, done?: string) {
+	async function run(job: () => Promise<TurnResult>) {
 		if (busy) return;
 		setBusy(true);
 		const result = await job().catch(
@@ -150,14 +153,18 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 		announceEntryChange();
 		// A change that was refused is sent again, and the code is then the
 		// server's: only the others are answered by the store itself.
-		const refusal =
-			result.ok || kind === "refused" ? null : refusalOf(result.detail);
-		const failed = refusal ? t(refusal) : ts("sync.retryFailed");
-		const message = result.ok ? done : failed;
-		if (message) toast.show({ message });
+		if (result.ok) return;
+		const refusal = kind === "refused" ? null : refusalOf(result.detail);
+		toast.show({ message: refusal ? t(refusal) : ts("sync.retryFailed") });
 	}
 	const discard = () =>
 		void run(async () => {
+			// Another issue may have this id by now, or this one may mean something
+			// else: the store goes by the id, so what the person saw is looked up.
+			const now = await lifecycle?.issues();
+			const seen = now?.find((i) => i.kind === kind && i.id === issue.id);
+			if (!seen || actionsOf(seen).away !== actions.away)
+				return { ok: false, reason: "failed", detail: "DiscardRefused" };
 			await lifecycle?.discard(issue.id);
 			return { ok: true };
 		});
@@ -186,11 +193,14 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 				{kind === "check_balance" ? (
 					<UpdateBalanceAction account={issue.account} disabled={busy} />
 				) : null}
-				{actions.retry && !(isSetAside && !isProtected) ? (
+				{isSetAside && isProtected ? (
+					<KeepAction disabled={busy} id={issue.id} name={name} />
+				) : null}
+				{actions.retry && !isSetAside ? (
 					<TextAction
-						accessibilityLabel={`${again}, ${name}`}
+						accessibilityLabel={`${tc("retry")}, ${name}`}
 						disabled={busy}
-						label={again}
+						label={tc("retry")}
 						onPress={() =>
 							void run(
 								async () =>
@@ -198,7 +208,6 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 										ok: false,
 										reason: "failed",
 									},
-								isSetAside ? t("kept", { name }) : undefined,
 							)
 						}
 					/>

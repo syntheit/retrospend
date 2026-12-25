@@ -250,10 +250,12 @@
 		"lastCopy": "Beim Verwerfen geht er endgültig verloren. Ein anderes Telefon hat ihn vielleicht noch, öffne die App zuerst dort.",
 		"giveUp": "Endgültig verwerfen?",
 		"keep": "Behalten",
+		"keepTitle": "{name} behalten?",
 		"kept": "{name} behalten",
 		"more": "{count, plural, one {# weiterer} other {# weitere}}",
 		"check_balance": "Prüfe den Saldo von {account}",
 		"check_balance_budget": "Das Geld in {budget} ist vielleicht auch nicht aktuell.",
+		"check_balance_first": "Kläre zuerst das andere Problem mit diesem Konto.",
 		"balanceRight": "Er stimmt",
 		"refusal": {
 			"month_closed": "Dieser Monat ist abgeschlossen, daher kann das nicht behalten werden.",
@@ -264,6 +266,7 @@
 			"not_found": "Etwas, das dafür nötig ist, gibt es nicht mehr.",
 			"changed_since": "Das wurde seitdem geändert und bleibt, wie es jetzt ist.",
 			"cannot_keep": "Das kann nicht behalten werden.",
+			"undo_not_valid": "Das lässt sich nicht mehr rückgängig machen.",
 			"discard": "Das kann gerade nicht verworfen werden."
 		}
 	},

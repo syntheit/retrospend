@@ -250,10 +250,12 @@
 		"lastCopy": "L'abandonner le supprime pour de bon. Un autre téléphone l'a peut-être encore : ouvre d'abord l'app là-bas.",
 		"giveUp": "L'abandonner pour de bon ?",
 		"keep": "Conserver",
+		"keepTitle": "Conserver {name} ?",
 		"kept": "{name} conservé",
 		"more": "{count, plural, one {# autre} many {# autres} other {# autres}}",
 		"check_balance": "Vérifie le solde de {account}",
 		"check_balance_budget": "L'argent dans {budget} n'est peut-être plus à jour non plus.",
+		"check_balance_first": "Règle d’abord l’autre problème de ce compte.",
 		"balanceRight": "Il est correct",
 		"refusal": {
 			"month_closed": "Ce mois est clôturé, donc ceci ne peut pas être conservé.",
@@ -264,6 +266,7 @@
 			"not_found": "Un élément nécessaire n'existe plus.",
 			"changed_since": "Ceci a changé depuis et reste donc tel quel.",
 			"cannot_keep": "Ceci ne peut pas être conservé.",
+			"undo_not_valid": "Impossible d’annuler maintenant.",
 			"discard": "Ceci ne peut pas être abandonné pour le moment."
 		}
 	},
