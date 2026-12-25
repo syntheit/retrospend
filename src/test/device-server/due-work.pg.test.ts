@@ -520,6 +520,10 @@ describe("a phone whose clock runs ahead", () => {
 			await quiet(phone);
 			await phone.drive.close();
 		}
+		// A server that names no time: the phone's clock does not stand in.
+		const untold = await w.phone(20 * HOUR, { namesTime: false });
+		await quiet(untold);
+		await untold.drive.close();
 		// Heard on time, and set 20 hours ahead since: Rent looks due.
 		const moved = await w.phone();
 		await quiet(moved);
