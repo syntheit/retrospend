@@ -120,12 +120,16 @@ export function createMend(core: Core) {
 				record.v < (record.counted ?? record.s) || isGivenUp(record.theirs);
 			const accountId = p.accountId ?? (p.row as Row | undefined)?.accountId;
 			if (p.table === "AssetAccount" && isOld) ask(id);
-			else if (BALANCED.includes(p.table) && accountId && (isOld || p.deleted))
+			else if (BALANCED.includes(p.table) && accountId && (isOld || p.check))
 				ask(idOf("AssetAccount", String(accountId)));
 		}
 	}
 
-	/** A part of a row somebody deleted since is deleted too, as the database would have done; it still says whose balance it moved. */
+	/**
+	 * A part of a row somebody deleted since is deleted too, as the database would
+	 * have done. It still says whose balance it moved, and that nobody took it out
+	 * of that (`check`).
+	 */
 	function goesWithItsWhole(
 		p: Payload,
 		now: (id: string) => Held | undefined,
@@ -141,7 +145,8 @@ export function createMend(core: Core) {
 		});
 		if (!isGone) return p;
 		const { id, accountId = null } = mine;
-		return { table, id, deleted: true, times, accountId } as Payload;
+		const check = table === "AccountLeg" && { check: true };
+		return { table, id, deleted: true, times, accountId, ...check } as Payload;
 	}
 
 	/** Marks a damaged record at the person's word: the next upload writes over it. */

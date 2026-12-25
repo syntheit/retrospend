@@ -839,6 +839,21 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await settled(w, fresh, a);
 	});
 
+	it("a deleted leg whose damaged record is written again exactly asks nothing", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const id = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		const [leg] = await legOf(a, id);
+		ok(await a.do("expenses.delete", { params: { id } }));
+		await a.sync();
+		await w.backend.damage(leg);
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(await versionOf(w, leg)).toBe(3);
+		const fresh = await settled(w, a);
+		expect(await balanceOf(fresh, w.id.cash)).toBe("1000");
+	});
+
 	it("a balance is asked for only once the copy of its account has gone back: a word on it before that would hide that the copy is old", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

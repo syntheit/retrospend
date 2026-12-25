@@ -455,6 +455,33 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await titles(a)).toEqual(["Supper"]);
 	});
 
+	it("a lost deletion of a leg that goes back over a damaged record asks for the balance it leaves", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const { expense } = await make(
+			a,
+			"expenses.create",
+			spend(w, "Taxi", "100"),
+		);
+		await a.sync();
+		const backup = await w.pulled();
+		const [leg] = Object.entries(await a.rows()).find(
+			([, r]) => r.table === "AccountLeg",
+		) as [string, SealedRow];
+		ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+		await a.sync();
+		await w.restore(backup);
+		await w.backend.damage(leg);
+		for (let n = 0; n < 2; n++) await a.sync();
+		for (const phone of [a, await w.fresh()]) {
+			// The server's 900 has the leg in it, and the leg is gone.
+			expect(await books(phone)).toMatchObject({ [w.id.cash]: [900, 1000] });
+			expect(
+				(await phone.issues()).filter((i) => i.kind === "check_balance"),
+			).toMatchObject([{ account: { id: w.id.cash } }]);
+		}
+	});
+
 	it("a choice kept offline that the newer rows refuse is listed again", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
