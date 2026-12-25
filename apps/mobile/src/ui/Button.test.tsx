@@ -145,6 +145,22 @@ describe.each([
 		expect(find(off.shape, "opacity")).toBe(undefined);
 	});
 
+	it.each(["filled", "danger"] as const)(
+		"is neutral, not %s, when disabled",
+		(variant) => {
+			const off = render(theme, { label: "Save", variant, disabled: true });
+			expect(JSON.stringify(find(off.shape, "background"))).toContain(
+				theme.color.line,
+			);
+			expect(JSON.stringify(find(off.label, "foregroundStyle"))).toContain(
+				theme.color.fg,
+			);
+			expect(contrast(theme.color.fg, theme.color.line)).toBeGreaterThanOrEqual(
+				4.5,
+			);
+		},
+	);
+
 	it("keeps the brand foreground readable on the brand fill", () => {
 		expect(
 			contrast(theme.color.brandFg, theme.color.brand),

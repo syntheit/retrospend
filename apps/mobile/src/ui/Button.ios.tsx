@@ -66,7 +66,7 @@ const SYMBOL = {
  * control height is a minimum and the label grows with the user's text size
  * up to the chrome cap (useChromeTextSize), so a larger label never clips.
  * A disabled one is faded by the system, once: a fade of our own on top of it
- * left the label unreadable.
+ * left the label unreadable. A solid one is also neutral (line fill, fg label).
  */
 function KitLabel({
 	label,
@@ -75,6 +75,7 @@ function KitLabel({
 	icon,
 	stretch,
 	touchTarget,
+	disabled,
 }: {
 	label: string;
 	variant: KitVariant;
@@ -82,17 +83,24 @@ function KitLabel({
 	icon?: ButtonIcon;
 	stretch?: boolean;
 	touchTarget?: boolean;
+	disabled?: boolean;
 }) {
 	const { color, radius, size, space, type } = useTheme();
-	const ink = {
-		filled: color.brandFg,
-		danger: color.dangerFg,
-		outlined: color.fg,
-		dangerText: color.danger,
-		text: color.brand,
-	}[variant];
-	const fill =
-		variant === "filled"
+	// A disabled solid button goes neutral: faded in its own colors, a light
+	// label on a light fill (dark on dark in the dark theme) cannot be read.
+	const off = disabled && (variant === "filled" || variant === "danger");
+	const ink = off
+		? color.fg
+		: {
+				filled: color.brandFg,
+				danger: color.dangerFg,
+				outlined: color.fg,
+				dangerText: color.danger,
+				text: color.brand,
+			}[variant];
+	const fill = off
+		? color.line
+		: variant === "filled"
 			? color.brand
 			: variant === "danger"
 				? color.danger
@@ -185,6 +193,7 @@ export function Button({
 				onPress={onPress}
 			>
 				<KitLabel
+					disabled={disabled}
 					icon={icon}
 					label={label}
 					small={size === "small"}
