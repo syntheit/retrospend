@@ -458,6 +458,7 @@ describe("an account whose balance has to be looked at", () => {
 	it("opens Update balance on that account, as it is now", async () => {
 		const account = { id: "acc-1", name: "Wallet", balance: {}, legs: [] };
 		const get = jest.fn(async () => account);
+		discard.mockClear();
 		world.api = { accounts: { get } } as never;
 		const screen = await screenOf([wallet]);
 		await screen.press("Update balance, Wallet");
