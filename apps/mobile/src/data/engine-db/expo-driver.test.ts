@@ -67,13 +67,13 @@ jest.mock("expo-sqlite", () => {
 
 const mockDisk = new Set<string>();
 jest.mock("expo-file-system", () => ({
-	File: (uri: string) => ({
+	File: jest.fn((uri: string) => ({
 		exists: mockDisk.has(uri),
 		rename: (name: string) => {
 			mockDisk.delete(uri);
 			mockDisk.add(uri.replace(/[^/]+$/, name));
 		},
-	}),
+	})),
 }));
 
 const { __opened } = jest.requireMock("expo-sqlite") as {
