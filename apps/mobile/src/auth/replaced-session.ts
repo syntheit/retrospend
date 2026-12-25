@@ -42,6 +42,10 @@ const change = (
 export const noteReplaced = (baseUrl: string, token: string): Promise<void> =>
 	change(baseUrl, (tokens) => [...new Set([...tokens, token])]);
 
+/** The sign-in replaced nothing: this one stays in use. */
+export const takeOff = (baseUrl: string, token: string): Promise<void> =>
+	change(baseUrl, (tokens) => tokens.filter((t) => t !== token));
+
 /**
  * Ends the sessions kept aside, but for the one in use: a sign-in that came to
  * nothing replaced none. `first` runs before any ends, and may take

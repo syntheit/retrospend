@@ -85,6 +85,8 @@ function fresh() {
 		push: {
 			supported: false,
 			register: jest.fn(async (_device: unknown) => ({ id: "device" })),
+			/** iOS gives the address, which can take a while. */
+			token: async () => "ab".repeat(32),
 		},
 		/** iOS stops taking this phone's pushes. */
 		unregister: jest.fn(async () => undefined),
@@ -201,7 +203,7 @@ jest.mock("@/push/apns", () => ({
 		},
 		permission: async () => "granted",
 		setupCategories: async () => undefined,
-		deviceToken: async () => "ab".repeat(32),
+		deviceToken: () => mockWorld().push.token(),
 		schedule: async () => undefined,
 		unregister: () => mockWorld().unregister(),
 	},

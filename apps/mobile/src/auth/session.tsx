@@ -60,7 +60,12 @@ import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
 import { finishLeaving, leave, type SignedOut } from "./leave";
-import { dropReplaced, endReplaced, noteReplaced } from "./replaced-session";
+import {
+	dropReplaced,
+	endReplaced,
+	noteReplaced,
+	takeOff,
+} from "./replaced-session";
 import {
 	type FetchMe,
 	ME_CACHE,
@@ -255,6 +260,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 							api: null,
 							who: { baseUrl, meId },
 							sandbox: false,
+							isCurrent: async () => false,
 						}).disable(),
 					store && scope && profileOf(store, scope).clear(),
 					screenChoices.clear(),
@@ -473,6 +479,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[fetchMe, remember, retryStore, tokens, authApi, api, baseUrl],
 	);
 
+	/** A step of a sign-in, which may replace the session there is. */
+	const replacing = useCallback(
+		async (ask: () => Promise<SignInStep>): Promise<SignInStep> => {
+			const had = latest.current.meId ? await tokens?.get() : null;
+			if (baseUrl && had)
+				await noteReplaced(baseUrl, had).catch(() => undefined);
+			const step = await finishSignIn(await ask());
+			// Refused, or stopped at a code: it is in use, and nobody may end it.
+			if (baseUrl && had && (await tokens?.get()) === had)
+				await takeOff(baseUrl, had).catch(() => undefined);
+			void endOthers().catch(() => undefined);
+			return step;
+		},
+		[baseUrl, tokens, finishSignIn, endOthers],
+	);
+
 	const unsyncedCount = useCallback(async (): Promise<number> => {
 		const { baseUrl } = latest.current;
 		const meId = await whose();
@@ -548,22 +570,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (!authApi) return { status: "error", reason: "unknown" };
 				// After a sign-out under way, whose last steps would take the new token.
 				await inTurn(() => clearAll([finishLeaving()]));
-				const had = latest.current.meId ? await tokens?.get() : null;
-				if (baseUrl && had)
-					await noteReplaced(baseUrl, had).catch(() => undefined);
-				const step = await finishSignIn(await authApi.signIn(email, password));
-				void endOthers().catch(() => undefined);
-				return step;
+				return replacing(() => authApi.signIn(email, password));
 			},
-			verifyCode: async (code) => {
-				const step = await finishSignIn(
-					authApi
-						? await authApi.verifyCode(code)
-						: { status: "error", reason: "unknown" },
-				);
-				void endOthers().catch(() => undefined);
-				return step;
-			},
+			verifyCode: async (code) =>
+				authApi
+					? replacing(() => authApi.verifyCode(code))
+					: { status: "error", reason: "unknown" },
 			dropCode: async () => authApi?.clearLocal(),
 			async refreshMe() {
 				const at = epoch.current;
@@ -594,8 +606,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			local,
 			authApi,
 			tokens,
-			finishSignIn,
-			endOthers,
+			replacing,
 			fetchMe,
 			remember,
 			unsyncedCount,

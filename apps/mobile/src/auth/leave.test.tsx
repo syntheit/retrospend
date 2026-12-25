@@ -707,6 +707,17 @@ describe("signing in again while signed in (turning protection on)", () => {
 		await wait(50);
 		expect(ended()).toEqual([]);
 		expect(world.push.register).not.toHaveBeenCalled();
+		// It is not kept aside either: a start that cannot read the token would
+		// take it for one that nobody uses.
+		expect([...secrets().keys()].filter((k) => /replaced/.test(k))).toEqual([]);
+		const real = world.phone.secrets.get;
+		world.phone.secrets.get = async (k) => {
+			if (k === TOKEN) throw new Error("keystore");
+			return real(k);
+		};
+		await launch();
+		await wait(100);
+		expect(ended()).toEqual([]);
 		expect(secrets().get(TOKEN)).toBe("t");
 	});
 
@@ -746,6 +757,27 @@ describe("signing in again while signed in (turning protection on)", () => {
 				expect(live.state).toMatchObject({ status: "signedIn", me: ME });
 			},
 		);
+
+		it("an address that comes once somebody else is signed in registers nobody", async () => {
+			await signedIn();
+			await turnedOn();
+			let arrives = (_token: string) => {};
+			world.push.token = () =>
+				new Promise((done) => {
+					arrives = done;
+				});
+			await again();
+			await wait(50);
+			await doing(async () => live.endSession());
+			world.me = async () => ({ id: "u3", name: "Bo" });
+			await doing(async () => {
+				await live.signIn("bo@example.com", "typed");
+			});
+			expect(live.state).toMatchObject({ me: { id: "u3" } });
+			await doing(async () => arrives("ab".repeat(32)));
+			await wait(50);
+			expect(world.push.register).not.toHaveBeenCalled();
+		});
 
 		it("nothing is registered where they are off, or where no session was replaced", async () => {
 			await signedIn();
