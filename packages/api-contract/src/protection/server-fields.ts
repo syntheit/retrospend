@@ -164,7 +164,7 @@ export const SERVER_FIELDS: Readonly<Record<string, string>> = {
 
 	"protection.beginPasswordRotation": "currentAuthKey",
 	"protection.dropStagedRows": "",
-	"protection.enable": `authKey currentPassword ${KDF} publicKey recoveryAuthKey totpCode wraps[].id wraps[].role wraps[].targetId wraps[].wrapped`,
+	"protection.enable": `authKey currentPassword ${KDF} publicKey recoveryAuthKey replace totpCode wraps[].id wraps[].role wraps[].targetId wraps[].wrapped`,
 	"protection.keys": "",
 	"protection.newRecoveryKey":
 		"baseVersion currentAuthKey recoveryAuthKey wrappedRecoveryKey",
