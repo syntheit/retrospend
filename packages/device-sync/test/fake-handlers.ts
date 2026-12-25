@@ -368,9 +368,9 @@ async function undoBalance(call: Call) {
 	const { value } = JSON.parse(text(input.token)) as { value: Input };
 	const where = { id: text(value.accountId) };
 	const account = await db.assetAccount.findUniqueOrThrow({ where });
-	const leg =
-		value.legId &&
-		(await db.accountLeg.findUnique({ where: { id: text(value.legId) } }));
+	const leg = value.legId
+		? await db.accountLeg.findUnique({ where: { id: text(value.legId) } })
+		: null;
 	if (value.legId && !leg) throw new Refused("undo_not_valid", 400);
 	const by = leg ? Number(leg.amount) : 0;
 	const isOwed = account.type.startsWith("LIABILITY_");

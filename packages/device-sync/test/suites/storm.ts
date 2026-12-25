@@ -47,6 +47,7 @@ interface Edited {
 	title: string;
 	amount: string;
 	at: string;
+	by: Phone;
 	/** On no phone and not on the server any more: a restore or a cleared cache took the last copy. */
 	gone?: true;
 }
@@ -316,7 +317,7 @@ const DRAFTS: Record<string, (r: Round, phone: Phone) => Draft | null> = {
 			what: "edit",
 			action,
 			target: one,
-			told: () => void one?.edits.push({ key, title, amount, at }),
+			told: () => void one?.edits.push({ key, title, amount, at, by: phone }),
 		};
 	},
 	delete(r, phone) {
@@ -965,12 +966,19 @@ async function money(
 	return null;
 }
 
-const newestOf = (one: Saved, refused: ReadonlySet<string>) =>
-	one.edits
-		.filter(({ key, gone }) => !gone && !refused.has(key))
-		.sort((a, b) => (a.at < b.at ? 1 : -1))[0];
-const isFrom = (row: SealedRow["row"], { title, amount }: Edited) =>
-	row.title === title && Number(row.amount) === Number(amount);
+/** The edit that should stand, and the one its phone kept last: the app and its task may edit one row in the same moment. */
+function newestOf(one: Saved, refused: ReadonlySet<string>): Edited[] {
+	const all = one.edits.filter(({ key, gone }) => !gone && !refused.has(key));
+	const [newest] = [...all].sort((a, b) => (a.at < b.at ? 1 : -1));
+	if (!newest) return [];
+	const last = all.filter(({ by }) => by === newest.by).at(-1) as Edited;
+	return [newest, last];
+}
+const isFrom = (row: SealedRow["row"], newest: readonly Edited[]) =>
+	newest.some(
+		({ title, amount }) =>
+			row.title === title && Number(row.amount) === Number(amount),
+	);
 
 /** After damage or a restore: the newest edit any phone still had is there, listed or chosen against. */
 function lostEdit(
@@ -981,8 +989,9 @@ function lostEdit(
 	texts: string,
 ): string | null {
 	const row = Object.values(rows).find((x) => x.row.id === one.id)?.row;
-	const newest = newestOf(one, refused);
-	if (!row || !newest || isFrom(row, newest)) return null;
+	const all = newestOf(one, refused);
+	const [newest] = all;
+	if (!row || !newest || isFrom(row, all)) return null;
 	const isDecided = one.judged || one.letGo || one.unsure || one.loose;
 	if (isDecided || r.turnedBack || texts.includes(newest.title)) return null;
 	return `${row.title} ${row.amount}, and its edit to ${newest.title} ${newest.amount} is lost without a word`;
@@ -996,8 +1005,9 @@ function wrongEdits(
 	refused: ReadonlySet<string>,
 ): string | null {
 	const row = Object.values(rows).find((x) => x.row.id === one.id)?.row;
-	const newest = newestOf(one, refused);
-	if (row && newest && !r.turnedBack && !one.unsure && !isFrom(row, newest))
+	const all = newestOf(one, refused);
+	const [newest] = all;
+	if (row && newest && !r.turnedBack && !one.unsure && !isFrom(row, all))
 		return `${row.title} ${row.amount} instead of ${newest.title} ${newest.amount}`;
 	const undone = one.undoneBy.flatMap((u) => [
 		u.key,

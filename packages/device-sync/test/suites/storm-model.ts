@@ -139,6 +139,7 @@ const asidesOf = async (phone: Phone) =>
 		([, text]) => (JSON.parse(text) as Aside).rows,
 	);
 
+type Rows = readonly Aside["rows"][number][];
 interface Lost {
 	id: string;
 	had: Payload;
@@ -166,10 +167,7 @@ export function createWatch(
 		owing.set(phone, known);
 		return known;
 	};
-	const isListed = (
-		rows: readonly Aside["rows"][number][],
-		{ id, had }: Lost,
-	) =>
+	const isListed = (rows: Rows, { id, had }: Lost) =>
 		rows.some(
 			({ record, table, mine }) =>
 				record === id &&
@@ -221,7 +219,7 @@ export function createWatch(
 			return null;
 		},
 		/** The person kept or dropped these rows. */
-		decide(phone: Phone, rows: Aside["rows"]): void {
+		decide(phone: Phone, rows: Rows): void {
 			const owed = owedBy(phone);
 			for (const [name, { id }] of owed)
 				if (rows.some((r) => r.record === id)) owed.delete(name);
@@ -231,7 +229,7 @@ export function createWatch(
 				);
 		},
 		/** They were kept, and that was taken back: they are listed as before. */
-		owesAgain(phone: Phone, rows: Aside["rows"]): void {
+		owesAgain(phone: Phone, rows: Rows): void {
 			for (const { record: id, table, rowId, mine } of rows) {
 				const had = (
 					mine ? { table, row: mine } : { table, id: rowId, deleted: true }
@@ -322,7 +320,11 @@ export function createBalances(w: World) {
 		untyped(phone: Phone, account: string): void {
 			const waiting = typed.get(phone) ?? [];
 			const at = waiting.indexOf(account);
-			if (at >= 0) typed.set(phone, waiting.toSpliced(at, 1));
+			if (at >= 0)
+				typed.set(
+					phone,
+					waiting.filter((_, n) => n !== at),
+				);
 			else known.get(account)?.delete(byTyping.get(account)?.pop() ?? "");
 		},
 		/** After every sync and at every receipt, unless there is a record nobody here could read: it may be a leg. */
