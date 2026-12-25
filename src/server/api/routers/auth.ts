@@ -3,7 +3,6 @@ import { TRPCError } from "@trpc/server";
 import crypto from "crypto";
 import { z } from "zod";
 import { env } from "~/env";
-import { CURRENT_POLICY_VERSION } from "~/lib/policy-version";
 import {
 	createTRPCRouter,
 	protectedProcedure,
@@ -19,6 +18,7 @@ import {
 	clientBucket,
 	getClientIp,
 	InMemoryRateLimiter,
+	requestOrigin,
 } from "~/server/lib/rate-limiter";
 import { hashToken } from "~/server/lib/tokens";
 import { sendEmail } from "~/server/mailer";
@@ -93,10 +93,8 @@ export const authRouter = createTRPCRouter({
 
 			// Email ownership is now proven: absorb guest sessions and ghosts that
 			// were waiting on this address. Best-effort, never throws.
-			await migrateGuestDataForVerifiedUser(db, verifiedUser.id, {
-				ipAddress: getClientIp(ctx.headers),
-				userAgent: ctx.headers.get("user-agent") ?? undefined,
-			});
+			const origin = requestOrigin(ctx.headers);
+			await migrateGuestDataForVerifiedUser(db, verifiedUser.id, origin);
 
 			return { success: true };
 		}),
@@ -331,10 +329,8 @@ export const authRouter = createTRPCRouter({
 
 			// The new address is verified: pick up guest sessions and ghosts
 			// that were created for it. Best-effort, never throws.
-			await migrateGuestDataForVerifiedUser(db, user.id, {
-				ipAddress: getClientIp(ctx.headers),
-				userAgent: ctx.headers.get("user-agent") ?? undefined,
-			});
+			const origin = requestOrigin(ctx.headers);
+			await migrateGuestDataForVerifiedUser(db, user.id, origin);
 
 			return { success: true };
 		}),

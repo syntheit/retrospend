@@ -90,3 +90,9 @@ export function ipBucket(ip: string): string {
 /** The sender's part of a rate limit key: every limiter by address takes it from here. */
 export const clientBucket = (headers: Headers): string =>
 	ipBucket(getClientIp(headers));
+
+/** Where a request came from, as an audit entry stores it: the address itself, never the bucket. */
+export const requestOrigin = (headers: Headers) => ({
+	ipAddress: getClientIp(headers),
+	userAgent: headers.get("user-agent") ?? undefined,
+});
