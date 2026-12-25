@@ -17,7 +17,11 @@ beforeAll(async () => {
 	code = await bundle();
 }, 60_000);
 
-const scratch = mkdtempSync(path.join(import.meta.dirname, "tmp-"));
+// Beside the packages an entry may import, and where no test that reads the
+// source tree looks: one listed a file here that was gone when it opened it.
+const scratch = mkdtempSync(
+	path.join(import.meta.dirname, "../node_modules/tmp-"),
+);
 afterAll(() => rmSync(scratch, { recursive: true }));
 /** The refusal of a bundle whose entry is `source`. */
 async function refusal(
