@@ -30,8 +30,6 @@ import {
 	type NamesMarked,
 	namesMarked,
 	openStored,
-	type StoredName,
-	storedKey,
 } from "./stored-keys";
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
 
