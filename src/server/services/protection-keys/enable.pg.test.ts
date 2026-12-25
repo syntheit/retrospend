@@ -23,7 +23,6 @@ import {
 	it,
 	vi,
 } from "vitest";
-import { oldCredential, verify } from "~/server/services/auth/credential";
 import {
 	adminDb,
 	asKey,
@@ -31,16 +30,18 @@ import {
 	expectBody,
 	expectProblem,
 	sessionFor,
+	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
-import vectors from "../../../../packages/crypto/vectors/keys.vectors.json";
 import { auth } from "~/server/better-auth";
-import { enableProtection } from "./enable";
+import { oldCredential, verify } from "~/server/services/auth/credential";
 import { deriveCredential, madeCredential, signsIn } from "~/test/credentials";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
+import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
+import vectors from "../../../../packages/crypto/vectors/keys.vectors.json";
+import { enableProtection } from "./enable";
 import { lockCredential } from "./password-writes";
 import { verifyTwoFactorCode } from "./two-factor";
-import { stayInWindow } from "~/test/rate-window";
 
 endsWithProtectionOff();
 
@@ -559,6 +560,28 @@ describe("POST /me/protection/enable", () => {
 				"typed_password_refused",
 			);
 		expect((await enable(me.headers, bodyOf(m))).status).toBe(200);
+	});
+
+	it("is for the phone app's session only: a web page would see the keys being made", async () => {
+		const u = await passwordUser();
+		const before = await storedHash(u.id);
+		for (const headers of [
+			await webCookieFor(u.id),
+			await asKey(u.id, ["read", "write:settings"]),
+			{
+				authorization: `Bearer ${await sessionFor(u.id, { scopes: "read write:settings", clientId: "retrospend-cli" })}`,
+			},
+		])
+			await expectProblem(
+				await enable(
+					{ ...headers, "x-forwarded-for": "198.51.100.7" },
+					bodyOf(made(u.id)),
+				),
+				403,
+				"missing_scope",
+			);
+		expect(await storedHash(u.id)).toBe(before);
+		expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
 	});
 
 	it("is refused with 501 when the server does not offer it, and writes nothing", async () => {

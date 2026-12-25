@@ -122,7 +122,11 @@ async function phoneTurnsOn(current: string, next = PROTECTED) {
 	};
 	const { kdf } = (await prelogin()).body as { kdf: Kdf };
 	const secret = await deriveSignInSecret(ports, current, kdf);
-	const res = await authPost("/sign-in/email", { email, password: secret });
+	const res = await authPost(
+		"/sign-in/email",
+		{ email, password: secret },
+		{ "expo-origin": "retrospend://" },
+	);
 	cookie = (res.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "";
 	const { makeKeys, save } = createEnableCallbacks(ports);
 	const draft = await makeKeys(next);

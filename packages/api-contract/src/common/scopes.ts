@@ -43,13 +43,16 @@ export const DEVICE_CLIENT_IDS: readonly string[] = [
 ];
 
 /**
- * Scopes that only a signed-in web or mobile session holds. They are not in
+ * Scopes that only a signed-in session of the web or mobile app holds. They are not in
  * SCOPES on purpose: no personal access token, API key or device session can
  * be given one (parseScopeList does not know them), so the token sheet, the
  * device approval and `GET /me` never list them.
  * - `account:delete`: delete the signed-in user's own account.
  * - `account:security`: change the password, list the signed-in sessions
  *   and sign one of them out.
+ * - `account:keys`: make Advanced protection keys. A mobile app session only,
+ *   never a web one: a web page comes from the server, which must not see the
+ *   keys being made.
  * - `sync`: the raw row pulls under `/sync`. The web app's own cookie session
  *   and a session signed in by a client that identifies as the mobile app
  *   hold it; a device session, API key and personal token never do.
@@ -61,6 +64,7 @@ export const DEVICE_CLIENT_IDS: readonly string[] = [
 export const SESSION_SCOPES = [
 	"account:delete",
 	"account:security",
+	"account:keys",
 	"sync",
 	"vault",
 ] as const;
