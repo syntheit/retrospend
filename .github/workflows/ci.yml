@@ -211,6 +211,9 @@ jobs:
   mobile:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Only satisfies prisma.config.ts for generate; nothing connects.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -221,9 +224,15 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # The app and the workspace packages it uses, not the web app.
+      # Everything, not only the app: it embeds the server's own handlers for a
+      # protected account, built from src/server and the Prisma schema.
       - name: Install
-        run: pnpm install --frozen-lockfile --filter "@retrospend/mobile..."
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the device server
+        run: |
+          pnpm exec prisma generate
+          pnpm --filter @retrospend/device-server build
 
       - name: Typecheck
         run: pnpm --filter @retrospend/mobile typecheck
