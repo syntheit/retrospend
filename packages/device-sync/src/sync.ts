@@ -15,10 +15,11 @@ import { type Aside, isBack } from "./aside";
 import { balancesToCheck } from "./check";
 import type { Core } from "./core";
 import { Locked } from "./core";
-import { learned } from "./counts";
+import { learned, ownIn, together } from "./counts";
 import { type Held, isUnread, type Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
 import { createMend } from "./mend";
+import { gapIn } from "./mended";
 import { createNaming, type Raise } from "./naming";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
 import { createPeriod, isOtherPeriod } from "./period";
@@ -102,10 +103,17 @@ export function createSync(core: Core) {
 			? (isHeadless || isUnread(headNow)) && !(complete && headNow?.p)
 			: !!feed.partial && !complete;
 		const { bad: badHead, p: head } = changed.get(id) ?? core.head() ?? {};
+		// An upload with a record nobody here could read is not known, but for
+		// this phone's own ones: a restore may take it before it is ever read.
+		const isBlind = [...judging.after(merged)].some(
+			([, r]) => isUnread(r) || gapIn(r.p),
+		);
 		const knows =
-			complete && head && !badHead
-				? learned(feed.knows, before, head, { next: !wentBack })
-				: feed.knows;
+			!complete || !head || badHead
+				? feed.knows
+				: isBlind
+					? together(feed.knows, ownIn(head, log.vault()?.writer))
+					: learned(feed.knows, before, head, { next: !wentBack });
 		const isNews = changed.size + said.length > 0 || feed.cursor !== cursor;
 		const isOther = feed.complete !== complete || !!feed.partial !== partial;
 		if (isNews || isOther)

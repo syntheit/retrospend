@@ -609,4 +609,46 @@ export function periodSuite(newWorld: NewWorld) {
 		const receipt = (await d.store.period.receiptFor()) as Receipt;
 		expect(await b.store.period.read([receipt])).toBe("whole");
 	});
+
+	it("nobody vouches for an upload with a record in it that this phone never read, also once a restore took it", async () => {
+		for (const how of ["not read", "an older copy put back"]) {
+			const w = await newWorld();
+			const [a, c] = await w.phones(2);
+			const backup = await w.pulled();
+			const bought = await buy(w, c, "Taxi", "100");
+			const { id: taxi } = bought.expense as { id: string };
+			ok(await c.do("categories.update", { id: w.id.red, name: "Rojo" }));
+			await c.sync();
+			const [table, id] =
+				how === "not read" ? ["Expense", taxi] : ["Category", w.id.red];
+			await w.backend.damage(recordId(p, w.keys, table, id));
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect((await a.issues()).length, how).toBe(how === "not read" ? 1 : 0);
+			await w.restore(backup);
+			await a.sync();
+			for (const issue of await a.issues()) await a.store.discard(issue.id);
+			for (let n = 0; n < 2; n++) await a.sync();
+			const receipt = (await a.store.period.receiptFor()) as Receipt;
+			expect(receipt, how).not.toBeNull();
+			expect(await c.store.period.read([receipt]), how).toBe("incomplete");
+		}
+	});
+
+	it("a phone that cannot read one record still raises the head, and needs of others what it took in", async () => {
+		const w = await newWorld();
+		const [a, c] = await w.phones(2);
+		const backup = await w.pulled();
+		const bought = await buy(w, c, "Taxi", "100");
+		const { id: taxi } = bought.expense as { id: string };
+		await buy(w, c, "Tea", "5");
+		await c.sync();
+		await w.backend.damage(recordId(p, w.keys, "Expense", taxi));
+		await a.sync();
+		expect(await a.issues()).toMatchObject([{ kind: "altered" }]);
+		expect(await a.store.period.raiseHead()).toBe(true);
+		await w.restore(backup);
+		const d = await w.fresh();
+		const receipt = (await d.store.period.receiptFor()) as Receipt;
+		expect(await a.store.period.read([receipt])).toBe("incomplete");
+	});
 }
