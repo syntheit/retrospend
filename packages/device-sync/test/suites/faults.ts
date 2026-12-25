@@ -491,4 +491,68 @@ export function faultsSuite(newWorld: NewWorld) {
 			expect(await a.issues()).toEqual([]);
 		}
 	});
+
+	// ── An account that comes back ──────────────────────────────────────────
+
+	it("an account given up and written again by a Keep asks for its balance, and no receipt is given until the person answers", async () => {
+		for (const isLeg of [true, false]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			await make(a, "expenses.create", spend(w, "Taxi", "100"));
+			await a.sync();
+			await w.restore(backup);
+			const c = await w.fresh();
+			await make(c, "expenses.create", spend(w, "Tea", "5"));
+			await c.sync();
+			const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+			await w.backend.damage(cash);
+			await giveUp(w, cash);
+			await a.sync();
+			const isTaxi = (r: SetAsideRow) => r.table === "Expense";
+			// The account goes in as what the kept leg names, or as a row of its own choice.
+			const kept = (await choices(a)).find(
+				({ rows }) => rows.some(isTaxi) === isLeg,
+			);
+			ok(await a.retry(kept?.id as string));
+			// More on the account before the Keep is sent says nothing of its balance.
+			await make(a, "expenses.create", spend(w, "Bus", "2"));
+			for (let n = 0; n < 2; n++) await a.sync();
+			const fresh = await w.fresh();
+			for (const phone of [a, fresh]) {
+				expect(await kinds(phone), `leg ${isLeg}`).toContain("check_balance");
+				expect(await receipt(phone)).toBeNull();
+			}
+			// What it asks for is needed: the vault has the tea, and the balance not.
+			const [stored, byLegs] = (await books(fresh))[w.id.cash] ?? [];
+			expect(stored).not.toBe(byLegs);
+			ok(
+				await a.do("accounts.updateBalance", {
+					id: w.id.cash,
+					balance: String(byLegs),
+				}),
+			);
+			for (const phone of [a, a, fresh]) await phone.sync();
+			for (const phone of [a, fresh])
+				expect(await kinds(phone)).not.toContain("check_balance");
+		}
+	});
+
+	it("a balance typed before the account's Keep is sent settles the question", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await w.restore(await w.pulled());
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		await w.backend.damage(cash);
+		await giveUp(w, cash);
+		await a.sync();
+		const [choice] = await choices(a);
+		ok(await a.retry(choice?.id as string));
+		ok(await a.do("accounts.updateBalance", { id: w.id.cash, balance: "870" }));
+		for (let n = 0; n < 2; n++) await a.sync();
+		for (const phone of [a, await w.fresh()]) {
+			expect(await phone.issues()).toEqual([]);
+			expect(await balanceOf(phone, w.id.cash)).toBe("870");
+		}
+	});
 }
