@@ -854,7 +854,11 @@ describe("turning off, and the export", () => {
 		const fresh = await openPhone(w.input);
 		await fresh.store.sync();
 		await giveUpAll(fresh);
-		expect((await w.off({}, fresh)).ok).toBe(false);
+		// The reason too: a refusal for a passing one would look like the fix.
+		expect(await w.off({}, fresh)).toMatchObject({
+			ok: false,
+			reason: "records_lost",
+		});
 	}, 300_000);
 
 	// The same, for the phone that still has a good copy: today it takes that
