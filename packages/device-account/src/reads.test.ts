@@ -91,6 +91,8 @@ it("expects a refusal only where this person's own budget, or having none, expla
 	const none = refused(rows);
 	expect(none.has("budget.setupPreset")).toBe(false);
 	expect(none.get("budget.history")).toBe("budget_no_book");
+	// Someone who owes money and never made a budget.
+	expect(none.get("budget.interestEstimate")).toBe("budget_no_book");
 	expect(none.has("accounts.netWorth")).toBe(false);
 });
 
@@ -214,3 +216,26 @@ it.each([
 			expect(reads.find((r) => r.route === route)?.input).toEqual({ q });
 	},
 );
+
+it("asks for the interest of open debts only: a closed one has none", () => {
+	const reads = personalReads(
+		[
+			row("AssetAccount", {
+				id: "open",
+				type: "LIABILITY_LOAN",
+				closedAt: null,
+			}),
+			row("AssetAccount", {
+				id: "paid",
+				type: "LIABILITY_LOAN",
+				closedAt: "2026",
+			}),
+		],
+		NOW,
+		"UTC",
+	);
+	const of = (route: string) =>
+		reads.filter((r) => r.route === route).map((r) => r.input);
+	expect(of("budget.interestEstimate")).toEqual([{ liabilityId: "open" }]);
+	expect(of("accounts.get")).toEqual([{ id: "open" }, { id: "paid" }]);
+});

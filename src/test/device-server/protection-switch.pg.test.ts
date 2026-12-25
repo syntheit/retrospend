@@ -4,6 +4,7 @@
  * sealing and the server's own code in the built bundle, on an account with a
  * row in every sealed table.
  */
+
 import { randomUUID } from "node:crypto";
 import { callOn, clientOver } from "@retrospend/api-client";
 import JSZip from "jszip";
@@ -19,6 +20,7 @@ import {
 	fullAccount,
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
+import type { AssetType } from "~prisma";
 import {
 	type Marker,
 	stagedMarkOf,
@@ -108,18 +110,28 @@ const zoneOf = async (userId: string) =>
 		})
 	).timeZone;
 
+const DEBTS = [
+	"LIABILITY_LOAN",
+	"LIABILITY_CREDIT_CARD",
+	"LIABILITY_MORTGAGE",
+] satisfies AssetType[];
+
 let worlds = 100;
 /** An account and one phone of it, signed in. */
 async function world({
 	bare,
+	before = async () => undefined,
 	...options
 }: {
+	/** What the account did before it is turned on. */
+	before?: (userId: string) => Promise<unknown>;
 	recovery?: boolean;
 	/** Somebody who never made a budget and has nothing yet. */
 	bare?: boolean;
 } = {}) {
 	const full = bare ? null : await fullAccount();
 	const userId = full?.ledger.userId ?? (await seedUser()).user.id;
+	await before(userId);
 	await addKeys(userId, options);
 	const session = {
 		headers: { ...(await asMobile(userId)), ...ipFor(++worlds) } as Record<
@@ -291,6 +303,60 @@ describe("turning on", () => {
 			vi.useRealTimers();
 		}
 	}, 240_000);
+
+	it.each<[string, (userId: string) => Promise<unknown>]>([
+		[
+			"no budget and a row of every other kind",
+			async (userId) => {
+				await adminDb.budgetBook.deleteMany({ where: { createdById: userId } });
+				// From the budgets of before, the first look would make one again.
+				await adminDb.budget.deleteMany({ where: { userId } });
+			},
+		],
+		[
+			"every debt closed",
+			(userId) =>
+				adminDb.assetAccount.updateMany({
+					where: { userId, type: { in: DEBTS } },
+					data: { closedAt: new Date() },
+				}),
+		],
+		[
+			"every envelope archived, every draft applied and every recurring item stopped",
+			async (userId) => {
+				const book = { createdById: userId };
+				await adminDb.envelope.updateMany({
+					where: { book },
+					data: { archivedAt: new Date() },
+				});
+				await adminDb.budgetDraft.updateMany({
+					where: { book },
+					data: { status: "APPLIED", appliedAt: new Date() },
+				});
+				await adminDb.recurringTemplate.updateMany({
+					where: { userId },
+					data: { isActive: false },
+				});
+			},
+		],
+	])(
+		"an account with %s turns on too",
+		async (what, before) => {
+			const w = await world({ before });
+			const debts = { userId: w.userId, type: { in: DEBTS } };
+			expect(
+				await adminDb.assetAccount.count({ where: debts }),
+			).toBeGreaterThan(0);
+			// A look at the budget makes one of older rows, if there are any.
+			await w.input.api.budget.month({});
+			const books = await adminDb.budgetBook.count({
+				where: { createdById: w.userId },
+			});
+			expect(books).toBe(what.startsWith("no budget") ? 0 : 1);
+			expect(await w.on()).toEqual({ ok: true });
+		},
+		240_000,
+	);
 
 	it.each([
 		["budget.history", { code: "internal", status: 500 }],

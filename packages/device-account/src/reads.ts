@@ -27,6 +27,7 @@ const NEEDS_BUDGET: ReadonlySet<string> = new Set([
 	"budget.drafts",
 	"budget.fillFromTargets",
 	"budget.history",
+	"budget.interestEstimate",
 	"budget.payoffPlan",
 	"budget.payoffProjection",
 	"budget.planCost",
@@ -223,7 +224,8 @@ const accountReads = ({ some, accounts }: Sample): Read[] => [
 	...each(
 		"budget.interestEstimate",
 		accounts
-			.filter((a) => text(a.type).startsWith("LIABILITY"))
+			// A closed one is refused, and has no interest any more.
+			.filter((a) => text(a.type).startsWith("LIABILITY") && !a.closedAt)
 			.map((a) => ({ liabilityId: a.id })),
 	),
 	...each(
