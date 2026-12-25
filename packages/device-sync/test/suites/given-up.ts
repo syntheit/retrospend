@@ -807,6 +807,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			ok(await phone.do("transfers.create", input));
 			await phone.sync();
 		};
+		await a.sync();
 		await move(a, "30");
 		await b.sync();
 		await move(a, "50");
