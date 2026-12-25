@@ -144,6 +144,8 @@ export async function requireOwnRows(
  * or empty it, and nothing brings it back. Only the tables are logged and
  * nothing is sent: the rows are someone else's. The `link` columns of the
  * shared rows are not asked, since `recordLinks` keeps those for the turn-off.
+ * It keeps only those on rows the person can still see: one on a shared row
+ * they no longer see is emptied and does not come back.
  *
  * On the owner connection, after `lockRecords`: its locks keep a row from
  * coming to name one of these between this and the delete.
