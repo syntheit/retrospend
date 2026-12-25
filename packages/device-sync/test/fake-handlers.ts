@@ -318,22 +318,37 @@ async function updateBalance({ db, input, userId, at, id }: Call) {
 	const balance = text(input.balance);
 	const isOwed = account.type.startsWith("LIABILITY_");
 	const more = Number(balance) - Number(account.balance);
-	await db.accountLeg.create({
-		data: {
-			id: id(),
-			userId,
-			accountId,
-			currency: account.currency,
-			amount: String(isOwed ? -more : more),
-			date: day,
-			source: "BALANCE_UPDATE",
-			createdAt: at,
-		},
-	});
+	const legId = more === 0 ? null : id();
+	// The same figure typed again books nothing (checkpoint.ts).
+	if (legId)
+		await db.accountLeg.create({
+			data: {
+				id: legId,
+				userId,
+				accountId,
+				currency: account.currency,
+				amount: String(isOwed ? -more : more),
+				date: day,
+				source: "BALANCE_UPDATE",
+				createdAt: at,
+			},
+		});
 	await db.assetAccount.update({
 		where: { id: accountId },
 		data: { balance, updatedAt: at },
 	});
+	await record({ db, input, userId, at, id }, account, balance);
+	return { id: accountId, undo: token("balance", { accountId, legId }) };
+}
+
+/** Writes the day's balance anew, as every edit of an account does. */
+async function record(
+	{ db, userId, at, id }: Call,
+	account: { id: string; currency: string },
+	balance: string,
+) {
+	const day = new Date(`${at.toISOString().slice(0, 10)}T00:00:00.000Z`);
+	const accountId = account.id;
 	const row = {
 		balance,
 		balanceInUSD: String(Number(balance) / 10),
@@ -345,8 +360,40 @@ async function updateBalance({ db, input, userId, at, id }: Call) {
 		update: row,
 		create: { id: id(), accountId, userId, date: day, ...row },
 	});
-	return { id: accountId };
 }
+
+/** Takes a typed balance back (revertBalanceUpdateIn): its leg goes, and the account holds what it did. */
+async function undoBalance(call: Call) {
+	const { db, input, at } = call;
+	const { value } = JSON.parse(text(input.token)) as { value: Input };
+	const where = { id: text(value.accountId) };
+	const account = await db.assetAccount.findUniqueOrThrow({ where });
+	const leg =
+		value.legId &&
+		(await db.accountLeg.findUnique({ where: { id: text(value.legId) } }));
+	if (value.legId && !leg) throw new Refused("undo_not_valid", 400);
+	const by = leg ? Number(leg.amount) : 0;
+	const isOwed = account.type.startsWith("LIABILITY_");
+	const balance = String(Number(account.balance) - (isOwed ? -by : by));
+	if (leg) await db.accountLeg.delete({ where: { id: leg.id } });
+	const data = { balance, updatedAt: at };
+	await db.assetAccount.update({ where, data });
+	await record(call, account, balance);
+	return { id: account.id };
+}
+
+/** Changes what is no balance of an account, and records the day all the same (editAccountIn, closeAccountIn, reopenAccountIn). */
+const editAccount =
+	(change: (call: Call) => { name?: string; closedAt?: Date | null }) =>
+	async (call: Call) => {
+		const { db, input, at } = call;
+		const where = { id: text(input.id) };
+		const data = { ...change(call), updatedAt: at };
+		const account = await db.assetAccount.update({ where, data });
+		const isClosing = data.closedAt instanceof Date;
+		await record(call, account, isClosing ? "0" : account.balance.toFixed());
+		return { id: account.id };
+	};
 
 const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 	"expenses.create": createExpense,
@@ -388,6 +435,10 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 		).categoryId,
 	"accounts.create": createAccount,
 	"accounts.updateBalance": updateBalance,
+	"accounts.undoBalance": undoBalance,
+	"accounts.update": editAccount(({ input }) => ({ name: text(input.name) })),
+	"accounts.close": editAccount(({ at }) => ({ closedAt: at })),
+	"accounts.reopen": editAccount(() => ({ closedAt: null })),
 	"accounts.delete": async ({ db, input }) => {
 		await db.assetAccount.delete({ where: { id: text(input.id) } });
 		return {};
