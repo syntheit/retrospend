@@ -9,7 +9,15 @@
  * ARS home.
  */
 import { inspect } from "node:util";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { createUserScopedDb } from "~/server/db";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
