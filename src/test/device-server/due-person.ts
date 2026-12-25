@@ -210,7 +210,7 @@ export async function protectedPerson() {
 		const drive = await startDrive({
 			store,
 			host,
-			cache: memoryStore(),
+			notes: memoryStore(),
 			serverNow: () => heard,
 			stamps,
 			changed: () => {},

@@ -51,6 +51,8 @@ function world(refuse: (call: number) => number = () => 0) {
 		issues: [] as { id: string; kind: string }[],
 		rows: ROWS as number | "settings",
 		noReceipt: false,
+		/** Records the store says another phone may have a newer copy of. */
+		owed: [] as string[],
 		/** What `confirmed` answers at the nth look, when not the same as before. */
 		moved: undefined as
 			| undefined
@@ -133,6 +135,7 @@ function world(refuse: (call: number) => number = () => 0) {
 			issues: async () => phone.issues,
 			period: {
 				fits: async () => phone.fits,
+				owed: async () => phone.owed,
 				receiptFor: async (head: number) => {
 					calls.push("tag");
 					return phone.noReceipt ? null : { head, tag: "t" };
@@ -360,6 +363,7 @@ describe("the tag says that this phone gave back every row of that head", () => 
 		["forked", "sync_issues"],
 		["missing", "sync_issues"],
 		["set_aside", "sync_issues"],
+		["check_balance", "sync_issues"],
 		["held", "sync_issues"],
 		["refused", "sync_issues"],
 		["withheld", "server_incomplete"],
@@ -381,10 +385,17 @@ describe("the tag says that this phone gave back every row of that head", () => 
 		await refused(w, { reason: "app_update", detail: "unreadable" });
 	});
 
-	it("no commit when the store makes no receipt: a record was given up", async () => {
+	it("no row leaves the phone after a record was given up that nobody put back", async () => {
+		const w = world();
+		w.phone.owed = ["r1"];
+		await refused(w, { reason: "records_lost" });
+		expect(w.progress.some((p) => p.step === "reading")).toBe(false);
+	});
+
+	it("no commit when the store makes no receipt", async () => {
 		const w = world();
 		w.phone.noReceipt = true;
-		expect(await w.off()).toEqual({ ok: false, reason: "records_lost" });
+		expect(await w.off()).toEqual({ ok: false, reason: "changed" });
 		expect(w.calls).not.toContain("commit");
 		expect(w.server.staged).toEqual([]);
 	});

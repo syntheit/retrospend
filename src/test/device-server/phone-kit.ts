@@ -85,10 +85,14 @@ export interface PhoneInput {
 }
 
 /** The host of a phone; a wait is a moment, and one the server asked for ends its limit. */
-export async function hostFor(
-	{ userId, api, keys, bundle, now = Date.now, warned = [] }: PhoneInput,
-	cache = memoryStore(),
-): Promise<AccountHost> {
+export async function hostFor({
+	userId,
+	api,
+	keys,
+	bundle,
+	now = Date.now,
+	warned = [],
+}: PhoneInput): Promise<AccountHost> {
 	const host = await accountHost(
 		{
 			userId,
@@ -100,7 +104,7 @@ export async function hostFor(
 			now,
 			warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 		},
-		cache,
+		memoryStore(),
 	);
 	return {
 		...host,
@@ -120,28 +124,10 @@ export async function openPhone(input: PhoneInput) {
 	const actions = memoryStore();
 	const warned = input.warned ?? [];
 	const host: Host = {
-		...(await hostFor({ ...input, warned }, cache)),
+		...(await hostFor({ ...input, warned })),
 		cache,
 		actions,
 	};
 	const store = await openProtectedStore(host);
-	const { period } = store;
-	return {
-		host,
-		cache,
-		actions,
-		warned,
-		// STAND-IN until device-sync seals `knows` into a receipt itself: the
-		// server only checks its form. Remove with the merge of the new sync.
-		store: {
-			...store,
-			period: {
-				...period,
-				receiptFor: async (head: number) => {
-					const receipt = await period.receiptFor(head);
-					return receipt && { ...receipt, knows: "A".repeat(1419) };
-				},
-			},
-		},
-	};
+	return { host, cache, actions, warned, store };
 }

@@ -76,14 +76,21 @@ it("a Keep is never sent: the choice is the person's again, and outlives the pro
 		{ id: "a1", kind: "set_aside", at: ASIDE.at, rows: ASIDE.rows },
 	];
 	expect(list.issues()).toEqual(listed);
-	expect(await list.retry("a1")).toMatchObject({ ok: false });
+	expect(await list.retry("a1", "set_aside")).toMatchObject({
+		ok: false,
+		error: { code: "not_listed" },
+	});
 	expect(w.sent).toHaveLength(1);
 
 	await dropAllButRefused(w.actions);
 	const after = await w.open();
 	expect(after.issues()).toEqual(listed);
 	expect(await countToSend(w.actions)).toBe(1);
-	await after.discard("a1");
+	// The list said something else of it: nothing is lost.
+	expect(await after.discard("a1", "refused")).toBe("not_listed");
+	expect(await countToSend(w.actions)).toBe(1);
+	expect(await after.discard("a1", "set_aside")).toBe("done");
+	expect(await after.discard("a1", "set_aside")).toBe("not_listed");
 	expect((await w.open()).issues()).toEqual([]);
 	expect(await w.actions.keys("")).not.toContain("aside:a1");
 });

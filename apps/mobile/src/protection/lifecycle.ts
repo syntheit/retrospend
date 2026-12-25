@@ -6,6 +6,7 @@
 //
 // An account without protection loads nothing of what is behind it: that is in
 // open-account.ts, which is read when there is a store to open.
+import type { PreviewResult } from "@retrospend/api-contract";
 import type { Outcome, ProtectedStore } from "@retrospend/device-sync/types";
 import { exportFile } from "@/features/settings/security/exportFiles";
 import {
@@ -43,8 +44,12 @@ async function exportFrom(store: ProtectedStore | null) {
 	return { uri: file.uri };
 }
 
-const answered = (outcome: Outcome): TurnResult =>
-	outcome.ok ? { ok: true } : failed(outcome.error.code);
+/** `undo`: the token of a kept choice. */
+function answered(outcome: Outcome): TurnResult & { undo?: string } {
+	if (!outcome.ok) return failed(outcome.error.code);
+	const { undo } = (outcome.value ?? {}) as { undo?: string };
+	return { ok: true, ...(undo !== undefined && { undo }) };
+}
 
 /** Another phone's write shows in the feed as `vault.changed`; someone's shared cost as its own event. */
 function createFeedLook({ current, confirmOff }: AccountSession) {
@@ -68,8 +73,22 @@ function createFeedLook({ current, confirmOff }: AccountSession) {
 	};
 }
 
+type Decisions = Pick<
+	ProtectionLifecycle,
+	| "exportData"
+	| "status"
+	| "issues"
+	| "retry"
+	| "previewKeep"
+	| "undoKeep"
+	| "discard"
+>;
+
 /** What the screens read and decide: the open store's, or what is left of one that is gone. */
-function createIssues(session: AccountSession, elsewhere: Elsewhere) {
+function createIssues(
+	session: AccountSession,
+	elsewhere: Elsewhere,
+): Decisions {
 	const { current } = session;
 	const theStore = (): ProtectedStore | null => current()?.open.store ?? null;
 	const recount = async () => {
@@ -78,7 +97,7 @@ function createIssues(session: AccountSession, elsewhere: Elsewhere) {
 	};
 	return {
 		exportData: () => exportFrom(theStore()),
-		status(): ReturnType<ProtectionLifecycle["status"]> {
+		status() {
 			const open = current();
 			if (!open)
 				return {
@@ -91,21 +110,42 @@ function createIssues(session: AccountSession, elsewhere: Elsewhere) {
 		},
 		issues: async () =>
 			(await theStore()?.issues()) ?? (await elsewhere.list())?.issues() ?? [],
-		async retry(id: string): Promise<TurnResult> {
+		async retry(id, kind) {
 			const list = theStore() ?? (await elsewhere.list());
 			if (!list || current()?.confirming) return failed("locked");
 			try {
-				return answered(await list.retry(id));
+				return answered(await list.retry(id, kind));
 			} catch (error) {
 				return heavy().resultOf(error);
 			} finally {
 				await recount();
 			}
 		},
-		async discard(id: string): Promise<void> {
+		async previewKeep(id) {
+			const outcome = await theStore()?.preview(id);
+			if (!outcome?.ok) return { ok: false, detail: outcome?.error.code };
+			return { ok: true, diff: outcome.value as PreviewResult };
+		},
+		async undoKeep(token) {
+			const open = current();
+			if (!open || open.confirming) return failed("locked");
+			const action = await heavy().undoOf(token);
+			try {
+				return answered(await open.open.store.write(action));
+			} catch (error) {
+				return heavy().resultOf(error);
+			} finally {
+				await recount();
+			}
+		},
+		async discard(id, kind) {
 			if (current()?.confirming) throw new Error("locked");
-			await (theStore() ?? (await elsewhere.list()))?.discard(id);
-			await recount();
+			const list = theStore() ?? (await elsewhere.list());
+			try {
+				return (await list?.discard(id, kind)) ?? "not_listed";
+			} finally {
+				await recount();
+			}
 		},
 	};
 }

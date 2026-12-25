@@ -5,6 +5,7 @@ import {
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { VaultWritesDto } from "@retrospend/api-contract/vault";
 import type * as Crypto from "@retrospend/crypto";
+import type { Receipt } from "@retrospend/device-sync/types";
 import type * as AccountApi from "@/auth/account-api";
 import type * as ProvePassword from "@/auth/prove-password";
 import type * as Native from "@/crypto/native";
@@ -137,19 +138,24 @@ const KDF = { salt: "oKGio6SlpqeoqaqrrK2urw", memoryKiB: 65536, passes: 3 };
 
 /** The server: what it answers, and every byte it was sent. */
 async function newServer() {
-	const { vault } = await memoryBackend();
+	const { vault, restore } = await memoryBackend();
 	const self = {
 		protection: "ON" as "ON" | "OFF",
 		online: true,
 		/** Until a password reset deletes the key set. */
 		hasKeys: true,
-		receipts: [] as { head: number; tag: string }[],
+		receipts: [] as Receipt[],
 		events: [] as object[],
 		requests: [] as string[],
 		/** Runs before a request is answered. */
 		before: async (_path: string) => {},
 		bytes: "",
 		vault,
+		/** The vault as it is now; the answer puts it back, as a restored server has it. */
+		async backup() {
+			const { records } = await vault.changes({});
+			return () => restore(records);
+		},
 		async fetch(input: RequestInfo | URL, init?: RequestInit) {
 			if (!self.online) throw new TypeError("Network request failed");
 			const request = new Request(input, init);
@@ -352,6 +358,24 @@ async function sealLunch(server: Server, more: WireRecord[] = []) {
 		wholeRow("User", { ...user, monthlyIncomeCurrency: "USD" }),
 		...more,
 	]);
+}
+
+/** The receipt of a phone that turned protection off, and knew what this one knows or, `incomplete`, nothing of it. */
+async function receiptOf(app: App, incomplete = false): Promise<Receipt> {
+	const { receiptTag, sealKnownUploads, fromBase64Url } =
+		require("@retrospend/crypto") as typeof Crypto;
+	const { getPrimitives } = require("@/crypto/native") as typeof Native;
+	const p = await getPrimitives();
+	const {
+		highest: head,
+		period,
+		knows: known,
+	} = JSON.parse(
+		(await app.account.store.durable.get(`protected:${SCOPE}:vault`)) as string,
+	);
+	const secret = fromBase64Url(period) as Uint8Array;
+	const knows = sealKnownUploads(p, secret, ME, incomplete ? {} : known);
+	return { head, knows, tag: receiptTag(p, secret, ME, { head, knows }) };
 }
 
 let dir: string;
@@ -745,6 +769,65 @@ it("a store that cannot be read is an error, not an action that is gone", async 
 	).rejects.toThrow("locked");
 });
 
+it("what a restored server lost is previewed, kept and taken out again, or let go of, by its id and kind", async () => {
+	const app = await startApp(server);
+	await app.protectionState.learn(SCOPE, { protection: "ON" });
+	await attached(app);
+	await app.keySlot.adopt(app.account, accountKeys());
+	const { lifecycle } = app.protectedAccount;
+	const isOk = () => lifecycle.status().sync === "ok";
+	await until(() => isOpen(app) && isOk());
+	const putBack = await server.backup();
+	server.requests.length = 0;
+	await app.api.expenses.create({
+		title: "Secret tea",
+		amount: "1",
+		currency: "ARS",
+		date: "2026-10-06",
+	});
+	const isStored = () => server.requests.includes("POST /vault/writes");
+	await until(() => isStored() && isOk());
+	await putBack();
+	app.again();
+	await until(async () => (await lifecycle.issues()).length > 0);
+	const [lost] = await lifecycle.issues();
+	const id = lost?.id as string;
+	expect(lost?.kind).toBe("set_aside");
+	expect(await titles(app)).toEqual(["Secret lunch"]);
+
+	const look = await lifecycle.previewKeep(id);
+	expect(look).toMatchObject({
+		ok: true,
+		diff: { changes: expect.anything() },
+	});
+	expect(await titles(app)).toEqual(["Secret lunch"]);
+
+	const kept = await lifecycle.retry(id, "set_aside");
+	expect(kept).toEqual({ ok: true, undo: expect.any(String) });
+	expect(await titles(app)).toContain("Secret tea");
+	expect(await lifecycle.undoKeep("nothing")).toMatchObject({
+		ok: false,
+		detail: "undo_not_valid",
+	});
+	expect(
+		await lifecycle.undoKeep(kept.ok ? (kept.undo as string) : ""),
+	).toMatchObject({ ok: true });
+	expect(await titles(app)).toEqual(["Secret lunch"]);
+
+	const [again] = await lifecycle.issues();
+	const listed = again?.id as string;
+	expect(await lifecycle.discard(listed, "refused")).toBe("not_listed");
+	expect(await lifecycle.issues()).toHaveLength(1);
+	expect(await lifecycle.discard(listed, "set_aside")).toBe("done");
+	expect(await lifecycle.issues()).toEqual([]);
+	expect(await lifecycle.discard(listed, "set_aside")).toBe("not_listed");
+	expect(await lifecycle.retry(listed, "set_aside")).toMatchObject({
+		ok: false,
+		detail: "not_listed",
+	});
+	expect(await lifecycle.previewKeep(listed)).toMatchObject({ ok: false });
+});
+
 describe("a turn-off that was sent and never answered", () => {
 	const ROWS = `protectedRows:${SCOPE}:record:`;
 	/** The app starts again with the marker such a turn-off leaves, and no connection. */
@@ -800,8 +883,11 @@ describe("a turn-off that was sent and never answered", () => {
 		expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
 		// Nor through a decision about an issue.
 		const { retry, discard } = app.protectedAccount.lifecycle;
-		expect(await retry("i1")).toMatchObject({ ok: false, detail: "locked" });
-		await expect(discard("i1")).rejects.toThrow("locked");
+		expect(await retry("i1", "refused")).toMatchObject({
+			ok: false,
+			detail: "locked",
+		});
+		await expect(discard("i1", "refused")).rejects.toThrow("locked");
 
 		// It says ON, but the commit may still be at work, and no head gets through.
 		let refused = 0;
@@ -879,25 +965,7 @@ describe("a turn-off that was sent and never answered", () => {
 	it("gives the rows up once the server proves that it has them, and what waited goes to it once", async () => {
 		const { app } = await unanswered();
 		await compose(app);
-		const { highest, period } = JSON.parse(
-			(await app.account.store.durable.get(
-				`protected:${SCOPE}:vault`,
-			)) as string,
-		);
-		const { receiptTag, fromBase64Url } =
-			require("@retrospend/crypto") as typeof Crypto;
-		const { getPrimitives } = require("@/crypto/native") as typeof Native;
-		server.receipts = [
-			{
-				head: highest,
-				tag: receiptTag(
-					await getPrimitives(),
-					fromBase64Url(period) as Uint8Array,
-					ME,
-					highest,
-				),
-			},
-		];
+		server.receipts = [await receiptOf(app)];
 		server.protection = "OFF";
 		server.online = true;
 		app.again();
@@ -1098,17 +1166,7 @@ describe("protection turned off on another phone", () => {
 		await attached(app);
 		await app.keySlot.adopt(app.account, accountKeys());
 		await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
-		const { highest, period } = JSON.parse(
-			(await app.account.store.durable.get(
-				`protected:${SCOPE}:vault`,
-			)) as string,
-		);
-		const { receiptTag, fromBase64Url } =
-			require("@retrospend/crypto") as typeof Crypto;
-		const { getPrimitives } = require("@/crypto/native") as typeof Native;
-		const secret = fromBase64Url(period) as Uint8Array;
-		const tag = receiptTag(await getPrimitives(), secret, ME, highest);
-		server.receipts = [{ head: highest, tag }];
+		server.receipts = [await receiptOf(app)];
 		server.protection = "OFF";
 		server.before = async (path) => {
 			if (path === "/vault/writes") throw new TypeError("no vault");
@@ -1259,44 +1317,51 @@ describe("protection turned off on another phone", () => {
 		expect(app.protectionState.peek(SCOPE)).toBe("protected");
 	});
 
-	it("the person's confirm alone sends and drops nothing: the server has to prove that it has the rows", async () => {
-		const app = await startApp(server);
-		await app.protectionState.learn(SCOPE, { protection: "ON" });
-		await attached(app);
-		await app.keySlot.adopt(app.account, accountKeys());
-		await until(() => isOpen(app));
-		const rows = `protectedRows:${SCOPE}:record:`;
-		const before = await app.account.store.cache.keys(rows);
-		expect(before.length).toBeGreaterThan(0);
-		server.before = async (path) => {
-			if (path === "/vault/writes") throw new TypeError("offline");
-		};
-		await app.api.expenses.create({
-			title: "Secret tea",
-			amount: "1",
-			currency: "ARS",
-			date: "2026-10-06",
-		});
-		server.protection = "OFF";
-		await app.protectionState.learn(SCOPE, { protection: "OFF" });
-		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
-		const real = global.fetch;
-		global.fetch = server.fetch as typeof fetch;
-		try {
-			expect(
-				await app.protectedAccount.lifecycle.sendOn(
-					() => undefined,
-					new AbortController().signal,
-				),
-			).toEqual({ ok: false, reason: "server_incomplete" });
-			// Not even a change nobody else has: it may build on rows the server lost.
-			expect(server.requests).not.toContain("POST /expenses");
-		} finally {
-			global.fetch = real;
-		}
-		expect(app.protectionState.peek(SCOPE)).toBe("protected");
-		expect(await app.account.store.cache.keys(rows)).toEqual(before);
-	});
+	it.each([
+		["no proof", false],
+		["the receipt of a phone that did not know of all this one knows", true],
+	])(
+		"the person's confirm alone sends and drops nothing: %s",
+		async (_what, incomplete) => {
+			const app = await startApp(server);
+			await app.protectionState.learn(SCOPE, { protection: "ON" });
+			await attached(app);
+			await app.keySlot.adopt(app.account, accountKeys());
+			await until(() => isOpen(app));
+			const rows = `protectedRows:${SCOPE}:record:`;
+			const before = await app.account.store.cache.keys(rows);
+			expect(before.length).toBeGreaterThan(0);
+			server.before = async (path) => {
+				if (path === "/vault/writes") throw new TypeError("offline");
+			};
+			await app.api.expenses.create({
+				title: "Secret tea",
+				amount: "1",
+				currency: "ARS",
+				date: "2026-10-06",
+			});
+			if (incomplete) server.receipts = [await receiptOf(app, true)];
+			server.protection = "OFF";
+			await app.protectionState.learn(SCOPE, { protection: "OFF" });
+			jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
+			const real = global.fetch;
+			global.fetch = server.fetch as typeof fetch;
+			try {
+				expect(
+					await app.protectedAccount.lifecycle.sendOn(
+						() => undefined,
+						new AbortController().signal,
+					),
+				).toEqual({ ok: false, reason: "server_incomplete" });
+				// Not even a change nobody else has: it may build on rows the server lost.
+				expect(server.requests).not.toContain("POST /expenses");
+			} finally {
+				global.fetch = real;
+			}
+			expect(app.protectionState.peek(SCOPE)).toBe("protected");
+			expect(await app.account.store.cache.keys(rows)).toEqual(before);
+		},
+	);
 });
 
 describe("the password's proof", () => {

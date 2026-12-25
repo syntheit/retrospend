@@ -19,9 +19,9 @@ import { callOn, type RetrospendClient } from "@retrospend/api-client";
 import { contract } from "@retrospend/api-contract";
 import { canonicalJson } from "@retrospend/crypto";
 import {
+	type ActionLog,
 	countUnsent,
 	type Entry,
-	type KeptIssue,
 	keepKeyOf,
 	openActionLog,
 	type Settled,
@@ -45,6 +45,8 @@ export interface SendOnParts {
 	signal?: AbortSignal;
 }
 
+type KeptIssue =
+	ActionLog["issues"] extends ReadonlyMap<string, infer I> ? I : never;
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
 	typeof value === "object" && value !== null;
@@ -156,6 +158,7 @@ const keepsIn = async (actions: DurableStore): Promise<ReadonlySet<string>> =>
 	);
 /** What only a phone knows how to do: there is no route to send it to. */
 const NO_ROUTE: Refusal = { code: "no_route", status: 404 };
+const NOT_LISTED: Refusal = { code: "not_listed", status: 409 };
 
 /** Changes of the person's own that only this phone has: not sent, or refused or set aside and undecided. One that cannot be read counts. */
 export async function countToSend(actions: DurableStore): Promise<number> {
@@ -329,10 +332,9 @@ export async function openSendOn(parts: SendOnParts) {
 		sendAll,
 		issues: (): Issue[] => [...refused(), ...setAside()],
 		/** Sends a refused action once more. One that builds on another waits for that one. */
-		async retry(id: string): Promise<Outcome> {
-			const issue = refused().find((i) => i.id === id);
-			if (!issue)
-				return { ok: false, error: { code: "not_found", status: 404 } };
+		async retry(id: string, kind: Issue["kind"]): Promise<Outcome> {
+			const issue = refused().find((i) => i.id === id && i.kind === kind);
+			if (!issue) return { ok: false, error: NOT_LISTED };
 			if (holderOf(issue)) return { ok: false, error: HELD };
 			if (!routeOf(issue.action.route)) return { ok: false, error: NO_ROUTE };
 			const { action, entry } = issue as KeptIssue & {
@@ -362,9 +364,14 @@ export async function openSendOn(parts: SendOnParts) {
 			await log.dropIssue(id);
 			return { ok: true, value: null };
 		},
-		async discard(id: string): Promise<void> {
-			await log.dropIssue(id);
-			await log.dropAside(id);
+		async discard(
+			id: string,
+			kind: Issue["kind"],
+		): Promise<"done" | "not_listed"> {
+			const all: Issue[] = [...refused(), ...setAside()];
+			if (!all.some((i) => i.id === id && i.kind === kind)) return "not_listed";
+			await (kind === "set_aside" ? log.dropAside(id) : log.dropIssue(id));
+			return "done";
 		},
 	};
 }

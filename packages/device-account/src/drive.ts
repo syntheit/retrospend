@@ -7,7 +7,6 @@
 // time it is: the phone's clock may be wrong or moved.
 
 import type {
-	CacheStore,
 	Host,
 	ProtectedStore,
 	SyncResult,
@@ -20,6 +19,7 @@ import {
 	jobAction,
 	type Stamps,
 } from "./due-work";
+import type { HostNotes } from "./durable-part";
 
 /** After no answer. Doubles each time. */
 const FIRST_WAIT_MS = 15_000;
@@ -32,9 +32,9 @@ const LONGEST_RATES_WAIT_MS = 60_000;
 const PATIENCE = 3;
 /** How often an open store looks whether something fell due. */
 const WATCH_EVERY_MS = 60_000;
-const SYNCED = "host:synced";
+const SYNCED = "synced";
 /** The server's time at the last pull that went through. */
-const AS_OF = "host:asOf";
+const AS_OF = "asOf";
 
 export interface SyncStatus {
 	sync: "ok" | "syncing" | "offline" | "locked";
@@ -47,7 +47,7 @@ export interface SyncStatus {
 export interface DriveParts {
 	store: ProtectedStore;
 	host: Pick<Host, "timeZone" | "now" | "warn">;
-	cache: CacheStore;
+	notes: HostNotes;
 	/** The server's time as its latest answer told it (server-clock.ts). */
 	serverNow(): number | null;
 	stamps: Stamps;
@@ -67,22 +67,14 @@ export interface DriveParts {
 /** How a round ended. `rates`: everything is in but the newer rates. */
 type RoundEnd = SyncResult["status"] | "rates";
 
-/**
- * Whether newer rates are there and could not be used yet, because something
- * was written while they were fetched. What is due would be booked at the old
- * ones. The field is device-sync's; without it nothing is known to wait.
- */
-const ratesWait = (result: SyncResult & { ratesWait?: boolean }): boolean =>
-	result.ratesWait === true;
-
 export type Drive = Awaited<ReturnType<typeof startDrive>>;
 
 export async function startDrive(parts: DriveParts) {
-	const { store, host, cache, stamps } = parts;
+	const { store, host, notes, stamps } = parts;
 	let status: SyncStatus = {
 		sync: "syncing",
 		issues: (await store.issues()).length,
-		lastSyncedAt: (await cache.entries(SYNCED))[0]?.[1] ?? null,
+		lastSyncedAt: await notes.get(SYNCED),
 		clock: "ok",
 	};
 	const set = (next: Partial<SyncStatus>) => {
@@ -96,7 +88,7 @@ export async function startDrive(parts: DriveParts) {
 	let workedOn = "";
 	/** When the next item is due. */
 	let nextDue = Number.POSITIVE_INFINITY;
-	const kept = Number((await cache.entries(AS_OF))[0]?.[1]);
+	const kept = Number(await notes.get(AS_OF));
 	let asOf: number | null = kept || null;
 	/** Runs on while the app is open whatever is done to the phone's clock. */
 	let asOfTick = performance.now();
@@ -120,7 +112,7 @@ export async function startDrive(parts: DriveParts) {
 		const now = Math.min(server, host.now());
 		asOf = now;
 		asOfTick = performance.now();
-		await cache.commit([[AS_OF, String(now)]]);
+		await notes.set(AS_OF, String(now));
 		if (!isDue(now)) return;
 		nextDue = await doDueWork(store, now, stamps);
 		stale = false;
@@ -144,7 +136,7 @@ export async function startDrive(parts: DriveParts) {
 				? await store.sync()
 				: { ...result, status: "locked" };
 		}
-		if (result.status === "ok" && !ratesWait(result) && !closed) {
+		if (result.status === "ok" && !result.ratesWait && !closed) {
 			const before = changes;
 			await dueWork();
 			if (changes !== before) result = await store.sync();
@@ -159,12 +151,12 @@ export async function startDrive(parts: DriveParts) {
 			return result.status;
 		}
 		// Everything else is in; the next round, in a moment, does what is due.
-		if (ratesWait(result)) {
+		if (result.ratesWait) {
 			set({ sync: unfinished(), issues });
 			return "rates";
 		}
 		const at = new Date(host.now()).toISOString();
-		await cache.commit([[SYNCED, at]]);
+		await notes.set(SYNCED, at);
 		set({ sync: "ok", issues, lastSyncedAt: at });
 		return "ok";
 	}

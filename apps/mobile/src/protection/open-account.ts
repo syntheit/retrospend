@@ -6,13 +6,15 @@ import { toBase64Url } from "@retrospend/crypto/base64url";
 import {
 	type AccountHost,
 	accountHost,
-	cachePart,
 	countToSend,
 	type Drive,
 	dropAllButRefused,
 	dropLeftStaged as dropLeft,
 	durablePart,
+	type HostNotes,
 	markerOf,
+	notesPart,
+	notesPrefix,
 	type OffParts,
 	openSendOn,
 	resultOf,
@@ -28,6 +30,7 @@ import {
 } from "@retrospend/device-account";
 import type { TurnResult } from "@retrospend/device-account/turn";
 import {
+	type Action,
 	type CacheStore,
 	confirmedIn,
 	type DurableStore,
@@ -44,6 +47,7 @@ import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
 import { AccountGone, type AccountStore, ValueDamaged } from "@/data/store";
 import { apns } from "@/push/apns";
+import { cachePart, clearCachePart } from "./cache-part";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
 import { clearPlainCopies } from "./plain-copies";
@@ -104,7 +108,7 @@ const rowsOf = ({
 
 async function hostOf(
 	{ baseUrl, userId, api }: OpenedAccount,
-	cache: CacheStore | null,
+	notes: HostNotes | null,
 	now: () => number,
 ): Promise<AccountHost> {
 	const slot = idOf({ baseUrl, userId });
@@ -119,9 +123,14 @@ async function hostOf(
 			now,
 			warn,
 		},
-		cache,
+		notes,
 	);
 }
+
+const stamps = {
+	key: newClientId,
+	seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
+};
 
 export async function openAccount(
 	account: OpenedAccount,
@@ -131,17 +140,15 @@ export async function openAccount(
 	await clearPlainCopies(accountScope(baseUrl, userId));
 	const actions = actionsOf(account);
 	const cache = rowsOf(account);
-	const host = await hostOf(account, cache, Date.now);
+	const notes = notesPart(account.store.cache, accountScope(baseUrl, userId));
+	const host = await hostOf(account, notes, Date.now);
 	const store = await openProtectedStore({ ...host, cache, actions });
 	const drive = await startDrive({
 		store,
 		host,
-		cache,
+		notes,
 		serverNow: () => serverClock.last(baseUrl)?.server ?? null,
-		stamps: {
-			key: newClientId,
-			seed: async () => toBase64Url(await Crypto.getRandomBytesAsync(32)),
-		},
+		stamps,
 		changed,
 		startOver: async () =>
 			store.period.startOver((await api.protection.state()).receipts),
@@ -168,13 +175,23 @@ export async function openAccount(
 	};
 }
 
+/** The action that takes a kept choice out again. */
+export const undoOf = async (token: string): Promise<Action> => ({
+	key: stamps.key(),
+	route: ["sync", "undo"],
+	input: { token },
+	at: new Date().toISOString(),
+	seed: await stamps.seed(),
+});
+
 /** Protection was turned off: the actions, the marks and the rows go, and the server reminds again. A change the server refused stays until the person decides. */
 export async function forgetAccount(account: OpenedAccount): Promise<void> {
 	await dropAllButRefused(actionsOf(account));
-	const rows = rowsOf(account);
-	await rows.commit(
-		(await rows.entries("")).map(([key]): [string, null] => [key, null]),
-	);
+	const { cache } = account.store;
+	const scope = accountScope(account.baseUrl, account.userId);
+	await clearCachePart(cache, scope);
+	const notes = await cache.keys(notesPrefix(scope));
+	await cache.commit(notes.map((key): [string, null] => [key, null]));
 	await apns.schedule([]).catch(() => undefined);
 }
 

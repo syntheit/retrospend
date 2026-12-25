@@ -20,6 +20,7 @@ import { whileTurningOff } from "@retrospend/device-server";
 import {
 	type Confirmed,
 	type Issue,
+	newPeriod,
 	type ProtectedStore,
 	uploadAll,
 } from "@retrospend/device-sync";
@@ -126,6 +127,7 @@ const KEEPS_ON: Readonly<Record<Issue["kind"], Reason | null>> = {
 	older: "sync_issues",
 	forked: "sync_issues",
 	missing: "sync_issues",
+	check_balance: "sync_issues",
 	// A newer app may have made it, which an update can read.
 	unreadable: "app_update",
 	withheld: "server_incomplete",
@@ -282,10 +284,13 @@ async function run(
 	parts: SwitchParts,
 	flow: Marker["flow"],
 	{
+		started = async () => ({ flow }),
 		work,
 		already = async () => undefined,
 		undone = async () => undefined,
 	}: {
+		/** The marker of this run, kept before anything leaves the phone. */
+		started?: () => Promise<Marker>;
 		work: () => Promise<boolean>;
 		/** What still has to hold when this run did not see it happen. */
 		already?: () => Promise<void>;
@@ -304,7 +309,7 @@ async function run(
 	};
 	try {
 		if (await isThere()) return { ok: true };
-		await marker.set({ flow });
+		await marker.set(await started());
 		try {
 			if (await work()) return { ok: true };
 			// Sent and never answered.
@@ -462,6 +467,13 @@ export interface OnParts extends SwitchParts {
 export function turnOn(given: OnParts): Promise<TurnResult> {
 	const parts = patient(given);
 	const { api, host } = parts;
+	let period = "";
+
+	/** One period for the whole run, and for the one that goes on with it after the app stopped. */
+	async function started(): Promise<Marker> {
+		period = (await parts.marker.get())?.period ?? newPeriod(host.crypto);
+		return { flow: "on", period };
+	}
 
 	async function attempt(): Promise<boolean> {
 		report(parts, "checking", 0, 1);
@@ -496,6 +508,7 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 				},
 			},
 			rows,
+			{ period },
 		);
 
 		const reads = personalReads(rows, host.now(), host.timeZone());
@@ -518,7 +531,7 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 					throw error;
 			}
 	}
-	return run(parts, "on", { work });
+	return run(parts, "on", { started, work });
 }
 
 // ── Off ───────────────────────────────────────────────────────────────────
@@ -643,6 +656,9 @@ export async function turnOff(
 		const stop = await keptOnBy(store);
 		if (stop) throw stop;
 		await requireSent(parts);
+		// A record was given up and no phone put it back. The one place that says
+		// so: a way out has its action here.
+		if ((await store.period.owed()).length > 0) throw new Stop("records_lost");
 		return parts.confirmed();
 	}
 	/** The receipt for the rows that were staged. There is none for a head whose rows were not. */
@@ -651,9 +667,7 @@ export async function turnOff(
 		if (now.digest !== digest || now.head.version !== head.version)
 			throw new Stop("changed");
 		const receipt = await store.period.receiptFor(head.version);
-		// A record was given up and no phone put it back, so nobody can vouch for
-		// this head. The one place that says so: a way out has its action here.
-		if (!receipt) throw new Stop("records_lost");
+		if (!receipt) throw new Stop("changed");
 		return receipt;
 	}
 

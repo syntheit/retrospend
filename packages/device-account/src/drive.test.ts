@@ -62,9 +62,11 @@ function world() {
 			delete: async () => undefined,
 		},
 		retry: async () => ({ ok: true, value: null }),
+		preview: async () => ({ ok: true, value: null }),
+		isPartial: async () => false,
 		report: async () => undefined,
 		period: {} as ProtectedStore["period"],
-		discard: async () => undefined,
+		discard: async () => "done",
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
@@ -77,12 +79,12 @@ function world() {
 	let other = false;
 	let waiting = 0;
 	let items: object[] = [];
-	const cache = memoryStore();
+	const notes = memoryStore();
 	const start = () =>
 		startDrive({
 			store,
 			host: { timeZone: () => "UTC", now: () => phone, warn: () => {} },
-			cache,
+			notes,
 			serverNow: () => server,
 			stamps: { key: () => "k", seed: async () => "s" },
 			changed: () => {},
@@ -97,7 +99,6 @@ function world() {
 		log,
 		jobs,
 		change,
-		cache,
 		start,
 		issues,
 		is: (next: SyncResult["status"]) => {

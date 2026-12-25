@@ -277,7 +277,7 @@ describe("protection was turned off on another phone", () => {
 			error: { code: "held" },
 		});
 		const sentSoFar = writes(net).length;
-		expect(await list.retry(gone?.id as string)).toMatchObject({
+		expect(await list.retry(gone?.id as string, "refused")).toMatchObject({
 			ok: false,
 			error: { code: "held" },
 		});
@@ -286,8 +286,8 @@ describe("protection was turned off on another phone", () => {
 		await (await open()).sendAll();
 		expect(writes(net)).toHaveLength(sentSoFar);
 		expect(await countToSend(b.actions)).toBe(2);
-		await list.discard(edit?.id as string);
-		await list.discard(gone?.id as string);
+		await list.discard(edit?.id as string, "refused");
+		await list.discard(gone?.id as string, "refused");
 		expect(await countToSend(b.actions)).toBe(0);
 	});
 

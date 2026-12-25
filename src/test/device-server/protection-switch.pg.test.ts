@@ -262,6 +262,7 @@ describe("turning on", () => {
 			bundle: {
 				...device,
 				handlers: {
+					...handlers,
 					async run(db, call) {
 						const outcome = await handlers.run(db, call);
 						asked.add(call.route.join("."));
@@ -395,6 +396,7 @@ describe("turning on", () => {
 				bundle: {
 					...device,
 					handlers: {
+						...handlers,
 						run: async (db, call) =>
 							call.route.join(".") === broken
 								? { ok: false, error }
@@ -426,6 +428,7 @@ describe("turning on", () => {
 			bundle: {
 				...device,
 				handlers: {
+					...handlers,
 					run: async (db, call) =>
 						call.route[1] === "netWorth" && lies-- > 0
 							? { ok: true, value: "the old rate" }
@@ -970,7 +973,10 @@ describe("turning off, and the export", () => {
 		// A sync that looks at everything again may list it once more.
 		for (let round = 0; round < 5; round++) {
 			const issues = await phone.store.issues();
-			for (const { id } of issues) await phone.store.discard(id);
+			for (const issue of issues) {
+				if ("discarding" in issue && issue.discarding === "refused") continue;
+				await phone.store.discard(issue.id, issue.kind);
+			}
 			const { status } = await phone.store.sync();
 			if (status === "ok" && issues.length === 0) return;
 		}

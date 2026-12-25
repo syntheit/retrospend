@@ -4,12 +4,8 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { SHARED_ROW_MODELS } from "@retrospend/api-contract/protection-shared-rows";
 import { type Primitives, rowIdKey, setSumKey } from "@retrospend/crypto";
-import type {
-	CacheStore,
-	FullRow,
-	Host,
-	Keys,
-} from "@retrospend/device-sync/types";
+import type { FullRow, Host, Keys } from "@retrospend/device-sync/types";
+import type { HostNotes } from "./durable-part";
 import type { CurrentKeys } from "./keys";
 
 type CallOptions = { signal?: AbortSignal };
@@ -37,17 +33,17 @@ export type AccountHost = Omit<Host, "actions" | "cache"> & {
 	savedZone(): string | null;
 };
 
-const ZONE = "host:zone";
+const ZONE = "zone";
 
-/** `cache` remembers the account's zone; null for a store that is read and thrown away. */
+/** `notes` remember the account's zone; null for a store that is read and thrown away. */
 export async function accountHost(
 	parts: HostParts,
-	cache: CacheStore | null,
+	notes: HostNotes | null,
 ): Promise<AccountHost> {
 	const { userId, api, timed, primitives } = parts;
 	// The server reads a person's days in the zone they saved, as the app sends
 	// none of its own, so the phone does too.
-	let zone = cache ? (await cache.entries(ZONE))[0]?.[1] : undefined;
+	let zone = (await notes?.get(ZONE)) ?? undefined;
 	/** The keys derived from the account key `by`. */
 	let derived: {
 		by: Uint8Array;
@@ -96,7 +92,7 @@ export async function accountHost(
 		const told = own?.row.timeZone;
 		if (typeof told === "string" && told !== zone) {
 			zone = told;
-			await cache?.commit([[ZONE, told]]);
+			await notes?.set(ZONE, told);
 		}
 		return known as unknown as FullRow[];
 	}

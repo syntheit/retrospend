@@ -1,11 +1,12 @@
 export { type Drive, type SyncStatus, startDrive } from "./drive";
 export type { Stamps } from "./due-work";
 export {
-	cachePart,
 	durablePart,
+	type HostNotes,
 	type Marker,
 	markerOf,
-	rowsPrefix,
+	notesPart,
+	notesPrefix,
 	stagedMarkOf,
 } from "./durable-part";
 export {

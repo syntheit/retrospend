@@ -1,4 +1,4 @@
-import type { CacheStore, DurableStore } from "@retrospend/device-sync/types";
+import type { DurableStore } from "@retrospend/device-sync/types";
 
 /** One account's part of the app's durable store. */
 export function durablePart(
@@ -16,33 +16,31 @@ export function durablePart(
 	};
 }
 
-/** Where one account's confirmed rows are in the app's store: `protectedRows:` names its cache file (data/device-store.ts). */
-export const rowsPrefix = (accountScope: string): string =>
-	`protectedRows:${accountScope}:`;
+/** What the host keeps beside an account's rows: each can be told again, and is written by whoever hears it, without a turn. */
+export type HostNotes = Pick<DurableStore, "get" | "set">;
 
-/** One account's confirmed rows in the app's store: they can be pulled again. */
-export function cachePart(store: CacheStore, accountScope: string): CacheStore {
-	const prefix = rowsPrefix(accountScope);
+export const notesPrefix = (accountScope: string): string =>
+	`protectedNotes:${accountScope}:`;
+
+/** One account's notes in the app's cache store. */
+export function notesPart(store: HostNotes, accountScope: string): HostNotes {
+	const prefix = notesPrefix(accountScope);
 	return {
-		entries: async (under) =>
-			(await store.entries(prefix + under)).map(([key, value]) => [
-				key.slice(prefix.length),
-				value,
-			]),
-		commit: (entries) =>
-			store.commit(
-				[...entries].map(([key, value]): [string, string | null] => [
-					prefix + key,
-					value,
-				]),
-			),
+		get: (key) => store.get(prefix + key),
+		set: (key, value) => store.set(prefix + key, value),
 	};
 }
 
-/** What survives a restart of a switch: which flow was under way, and its commit's key once that may have been sent. */
+/**
+ * What survives a restart of a switch: which flow was under way, and its
+ * commit's key once that may have been sent. `period`: the secret of a turn-on
+ * that has not come that far, for the run that goes on with it. Once its commit
+ * may have happened the period may have ended too, and is not used again.
+ */
 export interface Marker {
 	flow: "on" | "off";
 	sent?: string;
+	period?: string;
 }
 export interface MarkerStore {
 	get(): Promise<Marker | null>;
