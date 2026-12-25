@@ -1,6 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { durablePart, markerOf } from "@retrospend/device-account/durable-part";
 import { holdsPeriod } from "@retrospend/device-sync/action-log";
+import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
 import { accountStore } from "@/data/sqlite-store";
 import { heavy } from "./account-session";
@@ -26,22 +27,30 @@ async function withoutKeys(account: Account) {
 }
 
 /**
- * Whether the person may be asked to end protection on this phone, which has no
- * keys while the server says that it has none either. A server can bring any
- * phone there: it ends the session, and answers 404. So a phone that is still
- * in a period needs the period's own receipt (device-sync, period.ts), as for a
- * turn-off made elsewhere. Only one that holds no period has nothing but the
- * person's word. Rejects when it cannot be told, which is a no.
+ * What the person may be asked to end protection on this phone with, or null
+ * when that can't be offered. The phone has no keys, and the server says that it
+ * has none either. A server can bring any phone there: it ends the session, and
+ * answers 404. So a phone that is still in a period needs the period's own
+ * receipt (device-sync, period.ts), as for a turn-off made elsewhere. Only one
+ * that holds no period has nothing but the person's word. `waiting`: the changes
+ * of this phone that go to the server then. Rejects when it cannot be told,
+ * which is a no.
  */
-export async function canEndWithoutKeys(account: Account): Promise<boolean> {
+export async function offerToEnd(
+	account: Account,
+): Promise<{ waiting: number } | null> {
 	const mine = await withoutKeys(account);
-	if (!mine) return false;
-	return !mine.isInPeriod || heavy().isProvenOff(mine.opened);
+	if (!mine) return null;
+	if (!mine.isInPeriod) return { waiting: 0 };
+	if (!(await heavy().isProvenOff(mine.opened))) return null;
+	const { durable } = mine.opened.store;
+	const queued = await createOutbox(durable, mine.scope).all();
+	return { waiting: queued.length + (await heavy().unsentOf(mine.opened)) };
 }
 
 /**
- * Ends protection on this phone, under the rule of `canEndWithoutKeys`, which it
- * checks itself. Only a person's confirm calls it, never a server's answer.
+ * Ends protection on this phone, under the rule of `offerToEnd`, which it checks
+ * itself. Only a person's confirm calls it, never a server's answer.
  * False, or a rejection: nothing changed. With the receipt, what only this phone
  * has goes to the server first, and its rows go when the app opens
  * (switching.ts, `resumable`).

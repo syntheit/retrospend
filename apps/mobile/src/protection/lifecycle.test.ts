@@ -1689,13 +1689,13 @@ describe("a server that ended the session and has no keys for the account any mo
 	const ending = () => require("./endProtection") as typeof EndProtection;
 	/** What the unlock screen offers, and what the tap and its confirm come to, whatever it offered. */
 	async function tap(app: App) {
-		const { canEndWithoutKeys, endProtectionWithoutKeys } = ending();
+		const { offerToEnd, endProtectionWithoutKeys } = ending();
 		const real = global.fetch;
 		global.fetch = server.fetch as typeof fetch;
 		try {
-			const settled = (ask: Promise<boolean>) => ask.catch(() => "threw");
+			const settled = <T>(ask: Promise<T>) => ask.catch(() => "threw");
 			return {
-				offered: await settled(canEndWithoutKeys(app.account)),
+				offered: await settled(offerToEnd(app.account)),
 				ended: await settled(endProtectionWithoutKeys(app.account)),
 			};
 		} finally {
@@ -1735,7 +1735,7 @@ describe("a server that ended the session and has no keys for the account any mo
 		"with %s the tap ends nothing, and nothing leaves",
 		async (_, receipts) => {
 			const app = await signedInAgain(receipts);
-			expect(await tap(app)).toEqual({ offered: false, ended: false });
+			expect(await tap(app)).toEqual({ offered: null, ended: false });
 			await nothingLeaves(app);
 		},
 	);
@@ -1764,14 +1764,18 @@ describe("a server that ended the session and has no keys for the account any mo
 		const app = await signedInAgain(async () => []);
 		const sqlite = require("@/data/sqlite-store") as typeof SqliteStore;
 		const gone = jest.spyOn(sqlite, "accountStore").mockResolvedValue(null);
-		expect(await tap(app)).toEqual({ offered: false, ended: false });
+		expect(await tap(app)).toEqual({ offered: null, ended: false });
 		gone.mockRestore();
 		await nothingLeaves(app);
 	});
 
 	it("with the receipt of this period the tap ends it: what only this phone has goes out once, and its rows go", async () => {
 		const app = await signedInAgain(async (first) => [await receiptOf(first)]);
-		expect(await tap(app)).toEqual({ offered: true, ended: true });
+		expect(await tap(app)).toEqual({
+			// The change in its own store, and the one in the outbox.
+			offered: { waiting: 2 },
+			ended: true,
+		});
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
 		expect(posts()).toHaveLength(1);
 		await app.flush();
@@ -1787,14 +1791,14 @@ describe("a server that ended the session and has no keys for the account any mo
 		const app = await signedInAgain(async (first) => [await receiptOf(first)]);
 		server.protection = "ON";
 		await app.api.platform.me();
-		expect(await tap(app)).toEqual({ offered: false, ended: false });
+		expect(await tap(app)).toEqual({ offered: null, ended: false });
 		await nothingLeaves(app);
 	});
 
 	it("on a phone that holds no period the person's confirm ends it", async () => {
 		const app = await signedInAgain(async () => []);
 		await app.account.store.durable.delete(VAULT);
-		expect(await tap(app)).toEqual({ offered: true, ended: true });
+		expect(await tap(app)).toEqual({ offered: { waiting: 0 }, ended: true });
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
 	});
 
@@ -1804,7 +1808,7 @@ describe("a server that ended the session and has no keys for the account any mo
 			const app = await signedInAgain(async () => []);
 			await app.account.store.durable.delete(VAULT);
 			jest.spyOn(app.keySlot, "load").mockResolvedValue(status);
-			expect(await tap(app)).toEqual({ offered: false, ended: false });
+			expect(await tap(app)).toEqual({ offered: null, ended: false });
 			await nothingLeaves(app);
 		},
 	);

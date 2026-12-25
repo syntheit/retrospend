@@ -144,7 +144,8 @@
 		"noKeys": "Dieser Server hat keine Schlüssel für dein Konto.",
 		"turnOff": "Schutz auf diesem Telefon ausschalten",
 		"turnOffConfirm": "Schutz auf diesem Telefon ausschalten?",
-		"turnOffWarning": "Wenn du ihn nicht ausgeschaltet hast, fahre nicht fort. Der Server kann dann neue Einträge lesen."
+		"turnOffWarning": "Wenn du ihn nicht ausgeschaltet hast, fahre nicht fort. Der Server kann dann neue Einträge lesen.",
+		"waitingSent": "{count, plural, one {# wartende Änderung auf diesem Telefon wird gesendet.} other {# wartende Änderungen auf diesem Telefon werden gesendet.}}"
 	},
 	"web": {
 		"title": "Deine Daten sind geschützt",

@@ -144,7 +144,8 @@
 		"noKeys": "Este servidor no tiene claves para tu cuenta.",
 		"turnOff": "Desactivar la protección en este teléfono",
 		"turnOffConfirm": "¿Desactivar la protección en este teléfono?",
-		"turnOffWarning": "Si no la desactivaste vos, no continúes. El servidor va a poder leer las entradas nuevas."
+		"turnOffWarning": "Si no la desactivaste vos, no continúes. El servidor va a poder leer las entradas nuevas.",
+		"waitingSent": "{count, plural, one {Se va a enviar # cambio pendiente en este teléfono.} other {Se van a enviar # cambios pendientes en este teléfono.}}"
 	},
 	"web": {
 		"title": "Tus datos están protegidos",

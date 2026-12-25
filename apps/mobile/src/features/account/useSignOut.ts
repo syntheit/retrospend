@@ -6,9 +6,13 @@ import { showAlert } from "@/ui/alert";
  * Sign out, asking first when changes made on this phone have not synced
  * yet: signing out drops them. Shared by the account sheet and Settings.
  * `afterSignOut` runs once the session has ended (Settings uses it to forget
- * the server, so Change server never leaves a session behind).
+ * the server, so Change server never leaves a session behind). `lastCopy`: this
+ * phone may hold what the server does not have at all, so it always asks.
  */
-export function useSignOut(afterSignOut?: () => Promise<void> | void) {
+export function useSignOut(
+	afterSignOut?: () => Promise<void> | void,
+	lastCopy = false,
+) {
 	const t = useTranslations("mobile.account");
 	const tc = useTranslations("mobile.common");
 	const { signOut, unsyncedCount } = useSession();
@@ -22,10 +26,11 @@ export function useSignOut(afterSignOut?: () => Promise<void> | void) {
 	const ask = async (): Promise<void> => {
 		// Null: the outbox cannot be read, so nobody can say what is in it.
 		const count = await unsyncedCount().catch(() => null);
-		if (count === 0) return finish(0);
-		const told =
-			count === null ? t("unsyncedUnknown") : t("unsynced", { count });
-		showAlert(t("signOut"), told, [
+		if (count === 0 && !lastCopy) return finish(0);
+		const told = lastCopy ? [t("onlyCopy")] : [];
+		if (count === null) told.push(t("unsyncedUnknown"));
+		else if (count > 0) told.push(t("unsynced", { count }));
+		showAlert(t("signOut"), told.join(" "), [
 			{ text: tc("cancel"), style: "cancel" },
 			{
 				text: t("signOutDiscard"),

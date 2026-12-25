@@ -8,8 +8,8 @@ import { useSession } from "@/auth/session";
 import { useSignOut } from "@/features/account/useSignOut";
 import { StepError } from "@/features/settings/protection/EnableSteps";
 import {
-	canEndWithoutKeys,
 	endProtectionWithoutKeys,
+	offerToEnd,
 } from "@/protection/endProtection";
 import { keyHolderFor } from "@/protection/key-holder";
 import { showAlert } from "@/ui/alert";
@@ -25,7 +25,7 @@ import { TextField } from "@/ui/TextField";
  * ways on. The routes show it (app/_layout.tsx) and take it away by themselves.
  * When the server says it has no keys for the account, no password can work: the
  * person may then end protection on this phone, where that can be offered
- * (endProtection.ts).
+ * (endProtection.ts), or sign out, which says that this may be the only copy.
  */
 export function UnlockScreen() {
 	const t = useTranslations("protection");
@@ -33,20 +33,22 @@ export function UnlockScreen() {
 	const ta = useTranslations("mobile.account");
 	const tc = useTranslations("mobile.common");
 	const router = useRouter();
-	const signOut = useSignOut();
 	const { api, baseUrl, state } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
 	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [canEnd, setCanEnd] = useState(false);
+	/** The server said that it has no key set, and nothing else since. */
+	const [noKeys, setNoKeys] = useState(false);
+	const [offer, setOffer] = useState<{ waiting: number } | null>(null);
+	const signOut = useSignOut(undefined, noKeys);
 	const account = baseUrl && me && api ? { baseUrl, userId: me.id, api } : null;
 
 	async function unlock() {
 		if (busy || password === "" || !account) return;
 		setBusy(true);
 		setError(null);
-		setCanEnd(false);
+		setOffer(null);
 		const holder = keyHolderFor(account);
 		try {
 			await holder.unlock(password, account.api.protection);
@@ -55,8 +57,10 @@ export function UnlockScreen() {
 			const { code } = asKeyFlowError(failure);
 			if (code === "notFound") {
 				setError(t("unlock.noKeys"));
-				setCanEnd(await canEndWithoutKeys(account).catch(() => false));
+				setNoKeys(true);
+				setOffer(await offerToEnd(account).catch(() => null));
 			} else {
+				if (code === "wrongPassword") setNoKeys(false);
 				// A protected account has moved: a server that says otherwise lies, and
 				// must not send the person to its web page.
 				const words = enableFailureFor(code);
@@ -67,9 +71,11 @@ export function UnlockScreen() {
 		}
 	}
 
-	function askTurnOff() {
+	function askTurnOff({ waiting }: { waiting: number }) {
 		if (!account) return;
-		showAlert(t("unlock.turnOffConfirm"), t("unlock.turnOffWarning"), [
+		const told = [t("unlock.turnOffWarning")];
+		if (waiting > 0) told.push(t("unlock.waitingSent", { count: waiting }));
+		showAlert(t("unlock.turnOffConfirm"), told.join(" "), [
 			{ text: tc("cancel"), style: "cancel" },
 			{
 				text: t("unlock.turnOff"),
@@ -107,11 +113,11 @@ export function UnlockScreen() {
 				value={password}
 			/>
 			<StepError text={error} />
-			{canEnd ? (
+			{offer ? (
 				<TextAction
 					disabled={busy}
 					label={t("unlock.turnOff")}
-					onPress={askTurnOff}
+					onPress={() => askTurnOff(offer)}
 					tone="danger"
 				/>
 			) : null}

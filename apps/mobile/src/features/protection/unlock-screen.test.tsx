@@ -21,10 +21,10 @@ jest.mock("@/ui/Screen", () => ({
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 const mockUnlock = jest.fn();
-const mockCanEnd = jest.fn();
+const mockOffer = jest.fn();
 const mockEnd = jest.fn();
 jest.mock("@/protection/endProtection", () => ({
-	canEndWithoutKeys: (...a: unknown[]) => mockCanEnd(...a),
+	offerToEnd: (...a: unknown[]) => mockOffer(...a),
 	endProtectionWithoutKeys: (...a: unknown[]) => mockEnd(...a),
 }));
 const mockFor = jest.fn();
@@ -53,7 +53,7 @@ const PROTECTION = { keys: jest.fn(), openKeys: jest.fn() };
 beforeEach(() => {
 	for (const m of [mockPush, mockUnlock, mockFor, mockAlert, mockEnd])
 		m.mockReset();
-	mockCanEnd.mockReset().mockResolvedValue(true);
+	mockOffer.mockReset().mockResolvedValue({ waiting: 0 });
 	mockForget.mockClear();
 	world.api = { protection: PROTECTION } as never;
 	Object.assign(world.me, { email: "ana@example.com" });
@@ -170,16 +170,16 @@ describe("UnlockScreen", () => {
 
 		it("offers it for no other failure", async () => {
 			expect(words(await refused("unavailable"))).not.toContain(TURN_OFF);
-			expect(mockCanEnd).not.toHaveBeenCalled();
+			expect(mockOffer).not.toHaveBeenCalled();
 		});
 
 		it.each([
-			["it can't be ended here", async () => false],
+			["it can't be ended here", async () => null],
 			["nobody can tell", () => Promise.reject(new Error("locked"))],
 		])(
 			"does not offer it when %s: the recovery key and signing out are left",
 			async (_, answer) => {
-				mockCanEnd.mockImplementation(answer);
+				mockOffer.mockImplementation(answer);
 				const tree = await refused("notFound");
 				expect(words(tree)).toContain(
 					"This server has no keys for your account.",
@@ -189,6 +189,44 @@ describe("UnlockScreen", () => {
 				expect(disabled(tree, "Sign out")).toBe(false);
 			},
 		);
+
+		it("says that what waits is sent, when the server proved it", async () => {
+			mockOffer.mockResolvedValue({ waiting: 2 });
+			await tapTurnOff(await refused("notFound"));
+			expect(mockAlert.mock.calls[0]?.[1]).toBe(
+				"If you didn't turn it off, don't continue. The server will be able to read new entries. 2 changes waiting on this phone will be sent.",
+			);
+		});
+
+		describe("signing out", () => {
+			const ONLY = "This phone may hold the only copy of your entries.";
+			it.each([{ waiting: 0 }, null])(
+				"asks first, with nothing waiting either (offer: %j)",
+				async (offer) => {
+					mockOffer.mockResolvedValue(offer);
+					const tree = await refused("notFound");
+					await pressAsync(tree, "Sign out");
+					expect(world.signOut).not.toHaveBeenCalled();
+					expect(mockAlert.mock.lastCall?.[1]).toContain(ONLY);
+				},
+			);
+
+			it("still asks after a later try that got no answer", async () => {
+				const tree = await refused("notFound");
+				mockUnlock.mockRejectedValue(new KeyFlowError("unavailable"));
+				await pressAsync(tree, "Unlock");
+				await pressAsync(tree, "Sign out");
+				expect(mockAlert.mock.lastCall?.[1]).toContain(ONLY);
+			});
+
+			it("does not once the server has keys after all", async () => {
+				const tree = await refused("notFound");
+				mockUnlock.mockRejectedValue(new KeyFlowError("wrongPassword"));
+				await pressAsync(tree, "Unlock");
+				await pressAsync(tree, "Sign out");
+				expect(world.signOut).toHaveBeenCalledTimes(1);
+			});
+		});
 
 		it("says when it could not be ended", async () => {
 			mockEnd.mockRejectedValue(new Error("full"));
