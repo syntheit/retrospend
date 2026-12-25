@@ -63,10 +63,12 @@ export interface Handlers {
 	 * Whether a budget movement that is kept after a restore may go in now, over
 	 * the rows as they are before it. Asked for each one, whatever its kind, in
 	 * the order they were made. A refusal (`not_enough_left`, `month_closed`)
-	 * leaves the choice listed. One with `data: {madeAgain: true}`, of a row an
-	 * income rule made, leaves out what the rules moved for that income and the
-	 * record of their run, so they run again where they still apply. Without this
-	 * method no movement is kept.
+	 * leaves the choice listed. One with `data: {madeAgain: true}` is of a row the
+	 * app makes by itself, and leaves out no more than that. Of an income rule:
+	 * what the rules moved for that income and the record of their run, so they
+	 * run again where they still apply. Of a month's funding: the row alone, and
+	 * the whole choice is refused when it holds an undo of it. Without this method
+	 * no movement is kept.
 	 */
 	checkMove?(
 		db: DeviceDb,

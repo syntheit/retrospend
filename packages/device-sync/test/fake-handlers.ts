@@ -476,14 +476,18 @@ export const fakeHandlers: Handlers = {
 		return { ok: true, value: { balances: Object.fromEntries(moved) } };
 	},
 	async checkMove({ client }, { row }) {
+		const isFunding = row.kind === "PLAN_FUND" && row.batchId !== null;
 		const refuse = (code: string) => ({
 			ok: false as const,
 			error: {
 				code,
 				status: 409,
-				...(row.kind === "RULE" && { data: { madeAgain: true } }),
+				...((row.kind === "RULE" || isFunding) && {
+					data: { madeAgain: true },
+				}),
 			},
 		});
+		if (isFunding) return refuse("make_again");
 		if (Number(row.month) < 202612) return refuse("month_closed");
 		const db = client as PrismaClient;
 		const ids = [row.fromEnvelopeId, row.toEnvelopeId].filter(Boolean);

@@ -96,7 +96,7 @@ export function keepInputOf(
 	return { rows: [], parents: [] };
 }
 
-/** A row that may not go in, of a kind the app makes by itself. */
+/** A row that may not go in, of a kind the app makes by itself: an income rule's, or a month's own funding. */
 class MadeAgain extends Error {
 	constructor(readonly row: Row) {
 		super("The app makes it again");
@@ -104,13 +104,14 @@ class MadeAgain extends Error {
 }
 
 /**
- * The choice without what an income rule moved for the income of this row. The
- * rules run on an income once, and its run record says so: kept beside missing
- * movements it would claim what never happened, and movements kept beside a new
- * run would count twice. So they go together, and the rules run again where they
- * still apply. A run the person took back stays: it says that none may.
+ * The choice without this row, and when an income rule made it, without all
+ * that the rules moved for its income. The rules run on an income once, and its
+ * run record says so: kept beside missing movements it would claim what never
+ * happened, and movements kept beside a new run would count twice. So they go
+ * together, and the rules run again where they still apply. A run the person
+ * took back stays: it says that none may.
  */
-function withoutRuleOf(
+function withoutRowOf(
 	rows: readonly SetAsideRow[],
 	{ id, ruleId, sourceExpenseId, batchId }: Row,
 ): SetAsideRow[] {
@@ -231,7 +232,11 @@ export async function keepRows(
 		} catch (error) {
 			tx.rollback();
 			if (!(error instanceof MadeAgain)) throw error;
-			const fewer = withoutRuleOf(left, error.row);
+			// A month's funding goes by itself, but an undo of it is the person's own.
+			const { id, kind } = error.row;
+			if (kind !== "RULE" && left.some((r) => r.mine?.revertsId === id))
+				return refused("make_again");
+			const fewer = withoutRowOf(left, error.row);
 			// Only named by the choice: without it the rest cannot stand.
 			if (fewer.length === left.length) return refused("cannot_keep");
 			if (fewer.length === 0)

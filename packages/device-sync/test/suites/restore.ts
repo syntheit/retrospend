@@ -1433,4 +1433,46 @@ export function restoreSuite(newWorld: NewWorld) {
 			expect(await a.issues(), name).toEqual([]);
 		}
 	});
+
+	it("a month's funding is left out of a choice, but never with what the person did to it", async () => {
+		const funding = { kind: "PLAN_FUND", batchId: "fund" };
+		const undoOf = (id: string) => ({ kind: "UNDO", revertsId: id });
+		for (const isBack of [false, true]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			const times = { row: minute(1) };
+			const rows = [
+				movement(w, "by hand", 1, { kind: "ASSIGN" }),
+				movement(w, "f1", 2, funding),
+				movement(w, "f2", 3, { ...funding, toEnvelopeId: w.id.fun }),
+				...(isBack ? [movement(w, "back", 4, undoOf("f2"))] : []),
+			];
+			await putRows(
+				w,
+				rows.map((r) => ({ ...r, times })),
+			);
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			const [choice] = await choices(a);
+			expect(choice?.rows).toHaveLength(rows.length);
+			const moved = async () =>
+				Object.values(await a.rows())
+					.filter((r) => r.table === "BudgetMovement")
+					.map((r) => r.row.id);
+			const before = await moved();
+			const outcome = await a.store.retry(choice?.id as string);
+			await a.sync();
+			if (isBack) {
+				expect(outcome).toMatchObject({ error: { code: "make_again" } });
+				expect(await choices(a)).toEqual([choice]);
+				expect(await moved()).toEqual(before);
+			} else {
+				ok(outcome);
+				expect(await choices(a)).toEqual([]);
+				expect(await moved()).toEqual([...before, "by hand"]);
+			}
+		}
+	});
 }
