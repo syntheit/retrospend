@@ -105,14 +105,35 @@ describe("UnlockScreen", () => {
 		});
 	});
 
-	it("signs out, asking first when changes have not synced", async () => {
+	const ONLY = "This phone may hold the only copy of your entries.";
+	const asked = () => mockAlert.mock.lastCall?.[1] as string | undefined;
+
+	it("asks before signing out, though no unlock was tried", async () => {
 		const tree = await mount(<UnlockScreen />);
 		await pressAsync(tree, "Sign out");
-		expect(world.signOut).toHaveBeenCalledTimes(1);
+		expect(world.signOut).not.toHaveBeenCalled();
+		expect(asked()).toContain(ONLY);
+	});
+
+	it.each(["wrongPassword", "unavailable"] as const)(
+		"asks before signing out after %s, where the server may have keys",
+		async (code) => {
+			const tree = await mount(<UnlockScreen />);
+			typeInto(tree, "Password", "x");
+			mockUnlock.mockRejectedValue(new KeyFlowError(code));
+			await pressAsync(tree, "Unlock");
+			await pressAsync(tree, "Sign out");
+			expect(world.signOut).not.toHaveBeenCalled();
+			expect(asked()).toContain(ONLY);
+		},
+	);
+
+	it("also says how many changes have not synced", async () => {
 		world.unsynced = 2;
+		const tree = await mount(<UnlockScreen />);
 		await pressAsync(tree, "Sign out");
-		expect(mockAlert).toHaveBeenCalledTimes(1);
-		expect(world.signOut).toHaveBeenCalledTimes(1);
+		expect(asked()).toContain(ONLY);
+		expect(asked()).toContain("2");
 	});
 
 	describe("when the server has no keys for the account", () => {
@@ -198,35 +219,16 @@ describe("UnlockScreen", () => {
 			);
 		});
 
-		describe("signing out", () => {
-			const ONLY = "This phone may hold the only copy of your entries.";
-			it.each([{ waiting: 0 }, null])(
-				"asks first, with nothing waiting either (offer: %j)",
-				async (offer) => {
-					mockOffer.mockResolvedValue(offer);
-					const tree = await refused("notFound");
-					await pressAsync(tree, "Sign out");
-					expect(world.signOut).not.toHaveBeenCalled();
-					expect(mockAlert.mock.lastCall?.[1]).toContain(ONLY);
-				},
-			);
-
-			it("still asks after a later try that got no answer", async () => {
+		it.each([{ waiting: 0 }, null])(
+			"asks before signing out, with nothing waiting either (offer: %j)",
+			async (offer) => {
+				mockOffer.mockResolvedValue(offer);
 				const tree = await refused("notFound");
-				mockUnlock.mockRejectedValue(new KeyFlowError("unavailable"));
-				await pressAsync(tree, "Unlock");
 				await pressAsync(tree, "Sign out");
-				expect(mockAlert.mock.lastCall?.[1]).toContain(ONLY);
-			});
-
-			it("does not once the server has keys after all", async () => {
-				const tree = await refused("notFound");
-				mockUnlock.mockRejectedValue(new KeyFlowError("wrongPassword"));
-				await pressAsync(tree, "Unlock");
-				await pressAsync(tree, "Sign out");
-				expect(world.signOut).toHaveBeenCalledTimes(1);
-			});
-		});
+				expect(world.signOut).not.toHaveBeenCalled();
+				expect(asked()).toContain(ONLY);
+			},
+		);
 
 		it("says when it could not be ended", async () => {
 			mockEnd.mockRejectedValue(new Error("full"));
