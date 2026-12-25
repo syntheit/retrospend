@@ -4,7 +4,7 @@
  * by rows, balances, the list and the receipt.
  */
 import { expect, it } from "vitest";
-import type { Batch } from "../../src/action-log";
+import { type Batch, KEEP_SENT_MS } from "../../src/action-log";
 import { headId, recordId } from "../../src/records";
 import type { Issue, SetAsideRow } from "../../src/types";
 import { balanceOf, books, spend, titles } from "../ledger";
@@ -458,6 +458,37 @@ export function faultsSuite(newWorld: NewWorld) {
 			);
 			expect(await titles(await w.fresh())).toEqual(["Lunch"]);
 			if (unused) break;
+		}
+	});
+
+	it("the refusal of a write that was tried again stays gone, a month after it was sent and when the person lets go of the write", async () => {
+		for (const isSent of [true, false]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			await make(a, "expenses.create", spend(w, "Taxi", "27"));
+			a.faults.refuse = true;
+			await a.sync();
+			a.faults.refuse = false;
+			const [issue] = await a.issues();
+			// The app dies between keeping the action and dropping its refusal.
+			a.faults.crashIn = 1;
+			await a.retry(issue?.id as string).catch(() => undefined);
+			await a.restart();
+			if (isSent) {
+				expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
+				w.wait(KEEP_SENT_MS + 1);
+				// The newest one is always kept, so this one no longer is.
+				await make(a, "expenses.create", spend(w, "Tea", "5"));
+			} else {
+				await w.restore([]);
+				await w.upload();
+				expect(await a.sync()).toMatchObject({ otherPeriod: true });
+				expect(await kinds(a)).toEqual(["held"]);
+				expect(await a.discard(issue?.id as string)).toBe("done");
+			}
+			expect(await a.issues()).toEqual([]);
+			await a.restart();
+			expect(await a.issues()).toEqual([]);
 		}
 	});
 }
