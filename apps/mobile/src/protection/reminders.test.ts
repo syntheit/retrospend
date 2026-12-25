@@ -27,12 +27,16 @@ const item = (over: object) => ({
 	...over,
 });
 const BASE = "https://money.example.test";
+let isCurrent = true;
+/** Between the read and the answer. */
+let meanwhile = () => {};
 const raise = (items: object[], push = true) =>
 	raiseReminders(
 		{
 			baseUrl: BASE,
 			userId: "u1",
 			store: { durable: { get: async () => mockEnabled } } as never,
+			isCurrent: async () => isCurrent,
 			api: {
 				notifications: {
 					getPreferences: async () => ({
@@ -41,12 +45,19 @@ const raise = (items: object[], push = true) =>
 				},
 			} as never,
 		},
-		{ read: async () => ({ ok: true, value: { items, nextCursor: null } }) },
+		{
+			read: async () => {
+				meanwhile();
+				return { ok: true, value: { items, nextCursor: null } };
+			},
+		},
 		NOW,
 	);
 
 beforeEach(() => {
 	mockSupported = true;
+	isCurrent = true;
+	meanwhile = () => {};
 	mockScheduled.length = 0;
 	mockEnabled = JSON.stringify({ baseUrl: BASE, meId: "u1" });
 });
@@ -103,4 +114,17 @@ it("clears them when Push or this kind is off, or Push is on for someone else", 
 	mockSupported = false;
 	await raise([item({})]);
 	expect(mockScheduled).toHaveLength(3);
+});
+
+it("sets nothing once the account left, or somebody else is signed in, while it was reading", async () => {
+	meanwhile = () => {
+		mockEnabled = null;
+	};
+	await raise([item({})]);
+	mockEnabled = JSON.stringify({ baseUrl: BASE, meId: "u1" });
+	meanwhile = () => {
+		isCurrent = false;
+	};
+	await raise([item({})]);
+	expect(mockScheduled).toEqual([]);
 });

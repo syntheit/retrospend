@@ -319,6 +319,100 @@ describe("a sign-out", () => {
 	});
 });
 
+describe("what the system keeps outside the app", () => {
+	/** Ana's reminder will fire, and something she shared was not opened. */
+	const kept = () => {
+		world.outside.reminders = ["recurring:rent:2026-12-26"];
+		world.outside.share = '{"kind":"share","text":"Ana"}';
+	};
+	const nothing = { reminders: [], share: null };
+
+	it.each([
+		["a sign-out", () => signOut(true)],
+		[
+			"a deleted account",
+			() => doing(async () => void (await live.deleteAccount(async () => {}))),
+		],
+	])("%s takes the reminders and the share away at once", async (_way, go) => {
+		for (const ios of [true, false]) {
+			await signedIn();
+			world.outside.ios = ios;
+			kept();
+			await go();
+			expect(world.outside).toMatchObject(nothing);
+		}
+	});
+
+	it("before the server is heard, and not for a sign-out that did not happen", async () => {
+		await signedIn();
+		kept();
+		expect(await signOut()).toBe("unsent");
+		expect(world.outside.reminders).toHaveLength(1);
+		expect(world.outside.share).not.toBeNull();
+		world.serverSignOut.mockImplementation(() => new Promise(() => {}));
+		await doing(async () => void live.signOut({ discardUnsynced: 1 }));
+		expect(world.outside).toMatchObject(nothing);
+	});
+
+	it("a leaving that is finished at the next start does it too, also beside somebody who is signed in", async () => {
+		await signedIn();
+		world.outside.schedule.mockRejectedValueOnce(new Error("system"));
+		kept();
+		expect(await signOut(true)).toBe("left");
+		expect(world.outside.reminders).toHaveLength(1);
+		await launch();
+		expect(world.outside.reminders).toEqual([]);
+
+		await signedIn();
+		await world.store.noteLeft(OTHER);
+		kept();
+		await launch();
+		expect(live.state.status).toBe("signedIn");
+		expect(world.outside.reminders).toEqual([]);
+	});
+
+	it("somebody else who signs in in their place finds neither", async () => {
+		await signedIn();
+		kept();
+		world.me = async () => ({ id: "u3", name: "Bo" });
+		await doing(async () => {
+			await live.signIn("bo@example.com", "typed");
+		});
+		expect(live.state).toMatchObject({ me: { id: "u3" } });
+		expect(world.outside).toMatchObject(nothing);
+	});
+
+	it("the same person who signs in again keeps both", async () => {
+		await signedIn();
+		kept();
+		await doing(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+		expect(world.outside.reminders).toHaveLength(1);
+		expect(world.outside.share).not.toBeNull();
+	});
+
+	it("a session the server ended stops the reminders", async () => {
+		await signedIn();
+		kept();
+		await doing(async () => live.endSession());
+		expect(live.state.status).toBe("signedOut");
+		expect(world.outside.reminders).toEqual([]);
+	});
+
+	it("what is shared while nobody is signed in is there after signing in", async () => {
+		await signedIn();
+		expect(await signOut(true)).toBe("done");
+		world.outside.share = '{"kind":"share","text":"Kiosk"}';
+		await launch();
+		await doing(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+		expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+		expect(world.outside.share).toContain("Kiosk");
+	});
+});
+
 describe("whatever is damaged, full or refusing", () => {
 	it.each<[string, () => void]>([
 		[
