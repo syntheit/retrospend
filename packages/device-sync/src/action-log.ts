@@ -144,9 +144,10 @@ const SETTLE_READS = 5;
  * `leftOut`: the keys of entries a caller does not count, told from the same
  * read the count is made of, so the two can't disagree.
  *
- * Never too few: a sync or a retry moves a change from an action to a refusal
- * or back while this reads, so it reads until two reads agree. A store that
- * will not hold still is counted with nothing left out, and never as empty.
+ * A sync or a retry moves a change from an action to a refusal or back while
+ * this reads, so it reads until two reads agree. When five never do, the last
+ * one is counted with nothing left out, a refusal also beside its action, and
+ * never as none. That count can still miss a change that was moving.
  */
 export async function countUnsent(
 	store: Pick<DurableStore, "get" | "keys">,
