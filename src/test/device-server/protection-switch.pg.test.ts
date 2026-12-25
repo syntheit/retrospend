@@ -810,6 +810,36 @@ describe("turning on", () => {
 		expect(await w.on()).toEqual({ ok: true });
 	}, 240_000);
 
+	it("ends once, and not as offline or as something to try again, when a row of someone else names one of the person's", async () => {
+		const w = await world();
+		const { categoryId } = await adminDb.expense.findFirstOrThrow({
+			where: { userId: w.userId, categoryId: { not: null } },
+			select: { categoryId: true },
+		});
+		const theirs = await fixtureDb.expense.create({
+			data: {
+				userId: w.bobId as string,
+				title: "Theirs",
+				amount: 1,
+				currency: "USD",
+				exchangeRate: 1,
+				amountInUSD: 1,
+				date: new Date(),
+				pricingSource: "MANUAL",
+				categoryId,
+			},
+			select: { id: true },
+		});
+		expect(await w.on()).toEqual({ ok: false, reason: "rows_invalid" });
+		expect(
+			w.net.sent.filter((r) => r.endsWith("/me/protection/on")),
+		).toHaveLength(1);
+		expect(w.marker()).toBeNull();
+		expect(await stateOf(w.userId)).toBe("OFF");
+		await adminDb.expense.delete({ where: { id: theirs.id } });
+		expect(await w.on()).toEqual({ ok: true });
+	}, 240_000);
+
 	it("says when a budget shared with someone else stands in the way", async () => {
 		const w = await world();
 		const bobId = w.bobId as string;

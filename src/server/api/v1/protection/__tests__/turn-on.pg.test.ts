@@ -899,6 +899,77 @@ describe("P38: a write in flight", () => {
 		expect(await stateOf(s.userId)).toBe("ON");
 	});
 
+	/** An expense of somebody else, and the statement that files it under a category of the account's. */
+	async function theirExpense(categoryId: string) {
+		const { user } = await createTestUser();
+		const { id } = await fixtureDb.expense.create({
+			data: {
+				userId: user.id,
+				title: "Theirs",
+				amount: 1,
+				currency: "USD",
+				exchangeRate: 1,
+				amountInUSD: 1,
+				date: new Date(),
+				pricingSource: "MANUAL",
+			},
+			select: { id: true },
+		});
+		return {
+			file: () =>
+				writer.query(`UPDATE "expense" SET "categoryId" = $1 WHERE "id" = $2`, [
+					categoryId,
+					id,
+				]),
+			categoryId: async () =>
+				(await adminDb.expense.findUniqueOrThrow({ where: { id } })).categoryId,
+		};
+	}
+
+	it("waits for somebody else's row that is just coming to name one of the account's, then sees it and refuses", async () => {
+		const s = await small();
+		const theirs = await theirExpense(s.category.id);
+		await writer.query("BEGIN");
+		await theirs.file();
+		const answer = turnOn(s.phone, s.sealed);
+		await waiting(1);
+		await writer.query("COMMIT");
+		await expectProblem(await answer, 400, "bad_request");
+		await untouched(s.userId);
+		expect(await theirs.categoryId()).toBe(s.category.id);
+	});
+
+	it("lets nobody's row come to name one of the account's between the question and the delete", async () => {
+		const s = await small();
+		const theirs = await theirExpense(s.category.id);
+		// Holds the commit after the question, before it deletes.
+		await adminDb.protectionSharedLink.create({
+			data: { userId: s.userId, entity: "SharedTransaction", rowId: "x" },
+		});
+		const gate = new Client({ connectionString: process.env.DATABASE_URL });
+		await gate.connect();
+		try {
+			await gate.query("BEGIN");
+			await gate.query(
+				`SELECT 1 FROM "protection_shared_link" WHERE "userId" = $1 FOR UPDATE`,
+				[s.userId],
+			);
+			const answer = turnOn(s.phone, s.sealed);
+			await waiting(1);
+			const late = theirs.file().then(
+				() => "stored",
+				(error: Error) => error.message,
+			);
+			await waiting(2);
+			await gate.query("COMMIT");
+			expect((await answer).status).toBe(200);
+			expect(await late).toMatch(/violates foreign key constraint/);
+			expect(await theirs.categoryId()).toBeNull();
+		} finally {
+			await gate.end();
+		}
+	});
+
 	it("P25: a write that arrives during the commit waits for it and is then refused, whatever its snapshot", async () => {
 		const s = await small();
 		const job = await fixtureDb.exportJob.create({
