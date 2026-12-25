@@ -39,6 +39,8 @@ export function KeepAction({
 	const lifecycle = useLifecycle();
 	const toast = useToast();
 	const [busy, setBusy] = useState(false);
+	// A second tap can land before the first one's `busy` is drawn.
+	const asking = useRef(false);
 	const [visible, setVisible] = useState(false);
 	// Stays while the sheet slides away.
 	const [diff, setDiff] = useState<PreviewResult | null>(null);
@@ -60,9 +62,11 @@ export function KeepAction({
 
 	/** One call of the store; it answers, whatever goes wrong. */
 	async function ask<T>(job: (on: ProtectionLifecycle) => Promise<T>) {
-		if (!lifecycle || busy) return null;
+		if (!lifecycle || asking.current) return null;
+		asking.current = true;
 		setBusy(true);
 		const answer = await job(lifecycle).catch(() => failed);
+		asking.current = false;
 		setBusy(false);
 		return answer;
 	}

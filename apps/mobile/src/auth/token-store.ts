@@ -51,8 +51,9 @@ export function createTokenStore(baseUrl: string): TokenStore {
 		settle: () => destroyItem(fresh),
 		async clear() {
 			held = null;
-			await destroyItem(fresh);
+			// The mark last: never a token without it.
 			await destroyItem(key);
+			await destroyItem(fresh);
 		},
 	};
 }

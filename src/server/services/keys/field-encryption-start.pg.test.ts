@@ -187,6 +187,21 @@ describe("with DATA_KEYS_WRITE on", () => {
 		});
 	});
 
+	it("still refuses for an unprotected person's category beside a protected one", async () => {
+		const protectedOne = await createTestUser();
+		const other = await createTestUser();
+		await inRolledBackPrismaTransaction(async (tx) => {
+			await indexAll(tx);
+			await tx.$executeRaw`
+				UPDATE "user" SET "protectionState" = 'ON'
+				WHERE "id" = ${protectedOne.user.id}`;
+			await tx.$executeRaw`
+				INSERT INTO "category" ("id", "name", "color", "userId")
+				VALUES (${randomUUID()}, 'No index', 'blue', ${other.user.id})`;
+			expect((await refusal(tx))?.code).toBe("category_index_missing");
+		});
+	});
+
 	it("writes the epoch once: a later start keeps the first time", async () => {
 		await inRolledBackPrismaTransaction(async (tx) => {
 			await indexAll(tx);

@@ -479,6 +479,27 @@ it.each([
 	},
 );
 
+it("says one thing to two quick taps on Keep", async () => {
+	let isKept = false;
+	const keep = jest.fn(async () => {
+		const was = isKept;
+		isKept = true;
+		return was
+			? { ok: false, reason: "failed", detail: "not_listed" }
+			: { ok: true };
+	});
+	const screen = await screenOf(only("k"), { retry: keep });
+	await screen.press("Keep, Taxi");
+	world.toast.show.mockClear();
+	// The second lands before the first one's answer has drawn anything.
+	await act(async () => {
+		void screen.press("Keep");
+		void screen.press("Keep");
+	});
+	await flush();
+	expect(said()).toEqual(["Kept Taxi"]);
+});
+
 it("says nothing when the second look fails after Cancel", async () => {
 	let fail: () => void = () => undefined;
 	let isSlow = false;

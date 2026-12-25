@@ -379,6 +379,31 @@ describe("a phone restored from a backup", () => {
 		expect(accountFiles()).toHaveLength(4);
 	});
 
+	/** Both accounts signed in again after the restore, each with its files set aside. */
+	async function bothAside() {
+		const { phone } = await restored();
+		const store = start(phone);
+		await store.createAccount(SCOPE, true);
+		const mine = aside();
+		await store.createAccount(OTHER, true);
+		const theirs = aside().filter((name) => !mine.includes(name));
+		expect([mine.length, theirs.length]).toEqual([2, 2]);
+		return { phone, store, mine };
+	}
+
+	it("an account that leaves takes its own set-aside files and no other's", async () => {
+		const { store, mine } = await bothAside();
+		await store.destroyAccount(OTHER);
+		expect(aside()).toEqual(mine);
+	});
+
+	it("the next start deletes set-aside files of an account that left, and keeps the rest", async () => {
+		const { phone, mine } = await bothAside();
+		phone.secrets.values.set(accountKeyName(OTHER), LEFT);
+		await start(phone).sweepLeft();
+		expect(aside()).toEqual(mine);
+	});
+
 	it("an account whose key is there is opened as ever", async () => {
 		const phone = await twoAccounts();
 		const store = start(phone);

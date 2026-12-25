@@ -474,6 +474,14 @@ describe("an iPhone restored from a backup: every file, no keystore item", () =>
 		expect(world.alert).not.toHaveBeenCalled();
 	});
 
+	it("the sign-in is settled once the account is on the phone", async () => {
+		await restored("u36");
+		world.me = async () => ({ ...ME, id: "u36" });
+		await signIn();
+		expect(secrets().has(TOKEN)).toBe(true);
+		expect([...secrets().keys()].filter((k) => /signedin/.test(k))).toEqual([]);
+	});
+
 	it("a sign-out after that deletes what was set aside, and says nothing more of it", async () => {
 		const { scope, aside } = await restored("u35");
 		world.me = async () => ({ ...ME, id: "u35" });
