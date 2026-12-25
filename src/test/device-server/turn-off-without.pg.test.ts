@@ -257,12 +257,12 @@ describe("a record nobody can open", () => {
 		expect(
 			await adminDb.assetAccount.findMany({
 				where: { userId: w.userId },
-				orderBy: { name: "asc" },
-				select: { balance: true },
+				orderBy: { currency: "asc" },
+				select: { currency: true, balance: true },
 			}),
-		).toEqual([
-			{ balance: expect.objectContaining({ d: [650_000] }) },
-			{ balance: expect.objectContaining({ d: [900] }) },
+		).toMatchObject([
+			{ currency: "ARS", balance: { d: [650_000] } },
+			{ currency: "USD", balance: { d: [900] } },
 		]);
 		// The other phone knows that this was on purpose, and that it is not all.
 		const receipts = await receiptsOf(w);
