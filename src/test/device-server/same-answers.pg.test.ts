@@ -535,7 +535,7 @@ describe("a budget movement that is kept", () => {
 	);
 
 	it("an undo takes back what is spent this month, and of a later month only what was given there", async () => {
-		const { api, assign, move, onPhone } = await newBudget();
+		const { api, ids, assign, archive, move, onPhone } = await newBudget();
 		const given = await api.budget.assign(assign(NOW_MONTH, "food", "100"));
 		const later = await api.budget.assign(assign(NEXT, "food", "50"));
 		const undo = (token: string | null) =>
@@ -546,6 +546,17 @@ describe("a budget movement that is kept", () => {
 		expect(
 			await onPhone(row("UNDO", NOW_MONTH, "food", null, "100")),
 		).toBeNull();
+
+		// An archived envelope does not keep an undo from its month's money.
+		await archive("food");
+		expect(await undo(given.undo)).toBe(true);
+		expect(
+			await onPhone(row("UNDO", NOW_MONTH, "food", null, "100")),
+		).toBeNull();
+		await adminDb.envelope.update({
+			where: { id: ids.food },
+			data: { archivedAt: null },
+		});
 
 		expect(await undo(later.undo)).toBe(true);
 		expect(await onPhone(row("UNDO", NEXT, "food", null, "50"))).toBeNull();
@@ -625,7 +636,7 @@ describe("a budget movement that is kept", () => {
 		},
 	);
 	it.each(KINDS)(
-		"%s is refused in a closed month, and for an envelope that is archived or gone",
+		"%s is refused in a closed month, for an envelope that is gone and, but for an undo, an archived one",
 		async (kind) => {
 			// These two always go to an envelope.
 			const to = kind === "MOVE" || kind === "COVER" ? "rest" : null;
@@ -638,18 +649,17 @@ describe("a budget movement that is kept", () => {
 			const mark = BY_THE_APP.includes(kind)
 				? { data: { madeAgain: true } }
 				: {};
+			const archived = kind === "UNDO" ? null : "invalid";
 			expect(refusals).toEqual(
-				["month_closed", "invalid", "not_found"].map((code) => ({
-					code,
-					status: 409,
-					...mark,
-				})),
+				["month_closed", archived, "not_found"].map(
+					(code) => code && { code, status: 409, ...mark },
+				),
 			);
 			// Where the money goes is looked at too; a take back goes to no envelope.
 			if (kind !== "UNASSIGN")
 				expect(
 					await budget.onPhone(row(kind, NOW_MONTH, "food", "old", "1"), rows),
-				).toBe("invalid");
+				).toBe(archived);
 		},
 	);
 });

@@ -278,7 +278,8 @@ export type KeptMovement = Leaving & { kind: StoredKind };
  * the check of the write that makes it:
  * - `move`: everything `move` checks, for MOVE, COVER and UNASSIGN.
  * - `held`: no more than the envelope holds. `fixNegative` never takes more.
- * - `handedBack`: what `undo` and a SET check: only a later month has a cap.
+ * - `handedBack`: what a SET checks: only a later month has a cap.
+ * - `undo`: the same cap, and an archived envelope is no reason to refuse.
  * - `overspent`: what `carryOverspend` checks.
  * - `asItIs`: no cap. It only adds, or it is one step of something bigger that
  *   was made whole.
@@ -288,7 +289,7 @@ export type KeptMovement = Leaving & { kind: StoredKind };
 const KEPT: Record<
 	StoredKind,
 	{
-		cap: "move" | "held" | "handedBack" | "overspent" | "asItIs";
+		cap: "move" | "held" | "handedBack" | "undo" | "overspent" | "asItIs";
 		madeAgain: boolean;
 	}
 > = {
@@ -297,7 +298,7 @@ const KEPT: Record<
 	UNASSIGN: { cap: "move", madeAgain: false },
 	FIX_NEGATIVE: { cap: "held", madeAgain: false },
 	SET: { cap: "handedBack", madeAgain: false },
-	UNDO: { cap: "handedBack", madeAgain: false },
+	UNDO: { cap: "undo", madeAgain: false },
 	CARRY_OVERSPEND: { cap: "overspent", madeAgain: false },
 	ASSIGN: { cap: "asItIs", madeAgain: false },
 	PLAN_FUND: { cap: "asItIs", madeAgain: false },
@@ -318,8 +319,8 @@ export const isMadeAgain = (kind: StoredKind) => KEPT[kind].madeAgain;
  * its kind; it throws the refusal and writes nothing. For a protected account's
  * phone, which keeps movements a restored server lost
  * (packages/device-server/src/check-move.ts). Every kind is refused in a closed
- * month and for an envelope that is archived or gone, an UNDO too, though
- * `undo` itself does not look at the envelopes.
+ * month and for an envelope that is gone, and every kind but UNDO for one that
+ * is archived: `undo` does not ask that either.
  */
 export async function checkMove(
 	tx: Tx,
@@ -336,10 +337,14 @@ export async function checkMove(
 		return;
 	}
 	checkMonth(month, s);
-	for (const id of [from, to]) if (id) checkEnvelope(id, s);
+	const envelopes = s.envelopes.map((e) => ({
+		...e,
+		archived: e.archived && cap !== "undo",
+	}));
+	for (const id of [from, to]) if (id) checkEnvelope(id, { ...s, envelopes });
 	const t = new Tracker(s);
 	if (cap === "held") t.check(row);
-	if (cap === "handedBack") checkHandedBack(t, row, s);
+	if (cap === "handedBack" || cap === "undo") checkHandedBack(t, row, s);
 	if (cap === "overspent" && from)
 		await checkCarry(tx, s, { envelopeId: from, amountMinor: minor });
 }
