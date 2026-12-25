@@ -8,6 +8,7 @@ import {
 import { TRPCError } from "@trpc/server";
 import * as z from "zod";
 import { after } from "next/server";
+import { errorCode } from "~/server/error-code";
 import {
 	exportExists,
 	openExport,
@@ -154,7 +155,10 @@ export async function requestExport(
 	// The request is answered now; the document is built after it.
 	afterResponse(() =>
 		runExportJob(row.id, userId).catch((error) => {
-			console.error(`Export ${row.id} could not be recorded`, error);
+			console.error(
+				`Export ${row.id} could not be recorded:`,
+				errorCode(error),
+			);
 		}),
 	);
 	return toDto(row);

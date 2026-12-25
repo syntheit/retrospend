@@ -1,5 +1,6 @@
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { errorCode } from "~/server/error-code";
 import { removeExport } from "~/server/export-storage";
 
 /**
@@ -39,7 +40,7 @@ export function startExportSweep(everyMs = EVERY_MS) {
 	if (g[started]) return;
 	const timer = setInterval(() => {
 		sweepExpiredExports().catch((error) => {
-			console.error("Export sweep failed", error);
+			console.error("Export sweep failed:", errorCode(error));
 		});
 	}, everyMs);
 	// A pending sweep must not keep the process alive.

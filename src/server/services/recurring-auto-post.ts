@@ -33,6 +33,7 @@ import { RecurringRefusal } from "@retrospend/domain/recurring-post/refusals";
 import { env } from "~/env";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { db } from "~/server/db";
+import { errorCode } from "~/server/error-code";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
 import { forUser } from "~/server/services/preview";
 import { isProtectedNow } from "~/server/services/protection/now";
@@ -76,13 +77,6 @@ function dueTemplates(source: RawSource, now: Date) {
 			AND u."protectionState" = 'OFF'
 		ORDER BY t."nextDueDate", t."id"`;
 }
-
-/** What is safe to log about an error: its code or name, never its message (it can carry row values). */
-const errorCode = (error: unknown) => {
-	const code = (error as { code?: unknown } | null)?.code;
-	if (typeof code === "string") return code;
-	return error instanceof Error ? error.name : "unknown";
-};
 
 const logFailure = (code: string) =>
 	console.error("Recurring auto-post failed for one template:", code);
