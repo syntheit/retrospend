@@ -56,6 +56,9 @@ export function WithoutOffer({ update }: { update: boolean }) {
 	);
 }
 
+/** A change that is a sentence and has no figure. */
+export const line = (label: string) => ({ key: label, label, value: "" });
+
 /** What is lost, what goes with it, and the figures before and after. */
 export function WithoutChanges({
 	preview,
@@ -82,15 +85,14 @@ export function WithoutChanges({
 		t("without.past"),
 		t("turnOff.readable"),
 	];
-	const row = (label: string) => ({ key: label, label, value: "" });
 	return (
 		<View style={{ gap: space[4] }}>
 			{preview.knowsPeriod ? null : (
 				<Text weight="semibold">{t("without.noPeriod")}</Text>
 			)}
 			<ChangesBlock
-				first={lines.filter((l) => typeof l === "string").map(row)}
-				holds={[row(t("without.balances")), row(t("turnOff.keptSignIn"))]}
+				first={lines.filter((l) => typeof l === "string").map(line)}
+				holds={[line(t("without.balances")), line(t("turnOff.keptSignIn"))]}
 				idle=""
 				state={{ status: "ready", diff: preview.diff }}
 			/>

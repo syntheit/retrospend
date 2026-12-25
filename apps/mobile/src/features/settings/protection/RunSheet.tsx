@@ -21,12 +21,11 @@ import { useProtectionRun } from "./useProtectionRun";
 import { useStoppingRows } from "./useStoppingRows";
 import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 import {
+	line,
 	useWithoutPreview,
 	WithoutChanges,
 	WithoutOffer,
 } from "./WithoutSteps";
-
-const line = (label: string) => ({ key: label, label, value: "" });
 
 /**
  * The one action of each refusal once it is known what protection is: back to
