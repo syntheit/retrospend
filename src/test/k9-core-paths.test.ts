@@ -297,10 +297,6 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "PROTECTED_ACCOUNT classifies a recurring refusal as retry (plan: send.ts:159 and :311); it reads no state.",
 	},
-	"apps/mobile/src/push/feed.ts": {
-		tags: ["protection-state"],
-		why: "The Android poll reads a protected_account refusal of needs-you.list as no items, so shared events still post; it reads no state.",
-	},
 	"src/features/settings/developer/webhooks.ts": {
 		tags: ["protection-state"],
 		why: "The delivery log's error codes that have words, one of which is protected_account; it reads no state.",
@@ -341,6 +337,46 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "The phone's one owner of the state: learns it from GET /me, keeps ON until turnedOff.",
 	},
+	"apps/mobile/src/push/pollAccount.ts": {
+		tags: ["protection-state"],
+		why: "The Android poll passes the state owner's answer to the account's API client, and takes a protected_account refusal of a closed store as no items, so shared events still post.",
+	},
+	"apps/mobile/src/protection/lifecycle.ts": {
+		tags: ["protection-state"],
+		why: "Follows the state owner: opens the account's store while it is protected, and for a background task.",
+	},
+	"apps/mobile/src/protection/account-session.ts": {
+		tags: ["protection-state", "transport-for"],
+		why: "The one place that opens a protected account's store, only while the state owner says protected; after a switch it sends what waits in the outbox through transportFor.",
+	},
+	"apps/mobile/src/protection/switching.ts": {
+		tags: ["protection-state"],
+		why: "Tells the state owner how a switch ended: ON after turning on, turnedOff after turning off or the person's confirm.",
+	},
+	"apps/mobile/src/protection/elsewhere.ts": {
+		tags: ["protection-state"],
+		why: "Counts what only this phone has while the server says OFF of an account the state owner holds as protected.",
+	},
+	"apps/mobile/src/protection/open-account.ts": {
+		tags: ["protection-state"],
+		why: "Asks the server and the state owner once more before a phone's own changes are sent to an account another phone turned off.",
+	},
+	"packages/device-account/src/due-work.ts": {
+		tags: ["protection-state"],
+		why: "The poster plan's isProtected callback, which says no here: being protected is why the phone does the work. It reads no state.",
+	},
+	"packages/device-account/src/host.ts": {
+		tags: ["vault-feed"],
+		why: "Hands GET /vault/changes to device-sync for a protected account's phone, with its keys.",
+	},
+	"packages/device-account/src/send-on.ts": {
+		tags: ["protection-state"],
+		why: "Takes a protected_account refusal for no answer, so nothing is settled by it; it reads no state.",
+	},
+	"packages/device-account/src/switch.ts": {
+		tags: ["protection-state", "vault-feed"],
+		why: "Turning on and off: asks GET /me and the protection routes for the state on the server and its receipts, and waits when the feed is asked too much at once.",
+	},
 	"apps/mobile/src/protection/endProtection.ts": {
 		tags: ["protection-state"],
 		why: "Clears a kept ON after the person confirms, for a phone with no keys whose server has no key set; it reads no state.",
@@ -371,15 +407,11 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	},
 	"apps/mobile/src/auth/session.tsx": {
 		tags: ["protection-state"],
-		why: "Gives every fresh GET /me to the state owner, and passes the owner's answer to the account's API client.",
+		why: "Passes the state owner's answer to the account's API client and to its read cache; the client gives the owner every fresh GET /me.",
 	},
 	"apps/mobile/src/features/recurring/posterTask.android.ts": {
 		tags: ["protection-state"],
 		why: "Passes the state owner's answer to the account's API client; the run itself asks through runPoster.",
-	},
-	"apps/mobile/src/push/background.android.ts": {
-		tags: ["protection-state"],
-		why: "Passes the state owner's answer to the account's API client; the poll itself reads no state.",
 	},
 	"packages/domain/src/recurring-post/plan.ts": {
 		tags: ["protection-state"],
@@ -632,7 +664,7 @@ describe("the plan's Paths lists against the search", () => {
 		expect(poster).toMatch(/await askProtection\(/);
 	});
 
-	it("transportFor has 26 call sites in 13 files plus its definition, every one taking an api", () => {
+	it("transportFor has 27 call sites in 14 files plus its definition, every one taking an api", () => {
 		const files = sourceFiles(process.cwd());
 		const calls: string[] = [];
 		for (const [file, text] of files) {
@@ -645,8 +677,8 @@ describe("the plan's Paths lists against the search", () => {
 		const sites = calls.filter(
 			(c) => !c.startsWith("apps/mobile/src/data/transport.ts"),
 		);
-		expect(sites).toHaveLength(26);
-		expect(new Set(sites.map((c) => c.split(" ")[0])).size).toBe(13);
+		expect(sites).toHaveLength(27);
+		expect(new Set(sites.map((c) => c.split(" ")[0])).size).toBe(14);
 		for (const call of sites)
 			expect(call.split(" ")[1], call).toMatch(/^(api|app\.api|device\.api)$/);
 	});
