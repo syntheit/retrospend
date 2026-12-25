@@ -227,6 +227,7 @@ it("has words for every kind, in every language and none said twice", () => {
 			"newer_app",
 			"missing_key",
 			"lastCopy",
+			"giveUpBalance",
 		];
 		expect(new Set(said.map((k) => words[k] || k)).size).toBe(said.length);
 		for (const kind of said) {
@@ -566,18 +567,19 @@ it.each([
 });
 
 it.each([
-	["k", "Discard, Taxi"],
-	["d", "Discard, A record"],
+	["k", "Discard, Taxi", undefined],
+	// Nobody can read it, so it may be the leg of a deleted expense.
+	["d", "Discard, A record", "A balance may be off afterward."],
 ])(
-	"asks before the last copy of %s is given up, by its title alone",
-	async (id, label) => {
+	"asks before the last copy of %s is given up",
+	async (id, label, warning) => {
 		discard.mockClear();
 		mockAlert.mockClear();
 		const screen = await screenOf(only(id));
 		await screen.press(label);
 		expect(mockAlert).toHaveBeenCalledWith(
 			"Discard it for good?",
-			undefined,
+			warning,
 			expect.any(Array),
 		);
 		expect(discard).not.toHaveBeenCalled();

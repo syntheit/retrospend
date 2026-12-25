@@ -265,6 +265,7 @@
 		"missing_key": "Este teléfono no tiene la clave de este registro. Volvé a iniciar sesión para obtenerla.",
 		"lastCopy": "Si lo descartás, se pierde para siempre. Quizás otro teléfono todavía lo tenga: abrí la app ahí primero.",
 		"giveUp": "¿Descartarlo para siempre?",
+		"giveUpBalance": "Después, algún saldo puede quedar mal.",
 		"keep": "Conservar",
 		"keepTitle": "¿Conservar {name}?",
 		"kept": "Se conservó {name}",

@@ -170,9 +170,13 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 				? { ok: false, reason: "failed", detail: done }
 				: { ok: true };
 		});
-	/** Title only, as the system asks: what it means is on the screen. */
+	/**
+	 * Title only, as the system asks: what it means is on the screen. A record
+	 * that cannot be read may be the leg of a deleted expense, and then a
+	 * balance keeps the old figure, so that is said of every record.
+	 */
 	const askToGiveUp = () =>
-		showAlert(t("giveUp"), undefined, [
+		showAlert(t("giveUp"), isSetAside ? undefined : t("giveUpBalance"), [
 			{ text: tc("cancel"), style: "cancel" },
 			{ text: put, style: "destructive", onPress: discard },
 		]);

@@ -265,6 +265,7 @@
 		"missing_key": "This phone doesn't have the key for this record. Sign in again to get it.",
 		"lastCopy": "Discarding loses it for good. Another phone may still have it, so open the app there first.",
 		"giveUp": "Discard it for good?",
+		"giveUpBalance": "A balance may be off afterward.",
 		"keep": "Keep",
 		"keepTitle": "Keep {name}?",
 		"kept": "Kept {name}",

@@ -265,6 +265,7 @@
 		"missing_key": "Diesem Telefon fehlt der Schlüssel für diesen Eintrag. Melde dich neu an, um ihn zu erhalten.",
 		"lastCopy": "Beim Verwerfen geht er endgültig verloren. Ein anderes Telefon hat ihn vielleicht noch, öffne die App zuerst dort.",
 		"giveUp": "Endgültig verwerfen?",
+		"giveUpBalance": "Ein Kontostand kann danach falsch sein.",
 		"keep": "Behalten",
 		"keepTitle": "{name} behalten?",
 		"kept": "{name} behalten",

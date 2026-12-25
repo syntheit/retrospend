@@ -265,6 +265,7 @@
 		"missing_key": "Ce téléphone n'a pas la clé de cet enregistrement. Reconnecte-toi pour l'obtenir.",
 		"lastCopy": "L'abandonner le supprime pour de bon. Un autre téléphone l'a peut-être encore : ouvre d'abord l'app là-bas.",
 		"giveUp": "L'abandonner pour de bon ?",
+		"giveUpBalance": "Un solde peut ensuite être faux.",
 		"keep": "Conserver",
 		"keepTitle": "Conserver {name} ?",
 		"kept": "{name} conservé",
