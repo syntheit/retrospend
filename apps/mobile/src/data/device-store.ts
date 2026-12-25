@@ -521,7 +521,6 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		await device.ready();
 		if (!host.missingIsGone || queuesOf(scope).length === 0) return;
 		if ((await keyItem(idOf(scope))) !== null || (await noted(scope))) return;
-		await forget(scope);
 		await device.set(asideNote(scope), "1");
 		for (const name of filesOf(scope).reverse())
 			deps.renameFile(name, `aside-${name}`);

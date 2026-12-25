@@ -413,6 +413,22 @@ describe("a phone restored from a backup", () => {
 		}
 	});
 
+	it("files of an account the person took off are not set aside, nor is anything said of them", async () => {
+		const phone = await twoAccounts();
+		const { deleteFile } = phone.deps;
+		// The keystore only deletes, and the files stay: a note says why the key is gone.
+		phone.secrets.failing.set = true;
+		phone.deps.deleteFile = () => false;
+		await start(phone).destroyAccount(SCOPE);
+		phone.secrets.failing.set = false;
+		phone.deps.deleteFile = deleteFile;
+		const store = start(phone);
+		const mine = await store.createAccount(SCOPE, true);
+		expect(await mine.durable.keys("")).toEqual([]);
+		expect(aside()).toEqual([]);
+		expect(await store.device.get(asideNote(SCOPE))).toBeNull();
+	});
+
 	it("an old key that reads again after its files were set aside mixes nothing", async () => {
 		const { phone, key, old } = await restored();
 		// The app dies before the new key is made.
