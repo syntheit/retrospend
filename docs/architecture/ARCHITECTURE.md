@@ -148,8 +148,8 @@ A single Go binary (`sidecar/main.go`) on port 8080, sharing the Postgres databa
 | Database backup (`pg_dump`) with retention | `BACKUP_CRON`, default 03:00 |
 | Data retention cleanup (old events, tokens, stale guests) | daily 03:00 |
 
-- **Bank statement importer:** `POST /process` takes a PDF or CSV and streams progress as NDJSON.
-  - PDFs are parsed with poppler, CSVs with a cached schema detector.
+- **Bank statement importer:** `POST /process` takes a PDF or CSV and streams progress as NDJSON. It keeps nothing of a file once it answered.
+  - PDFs are parsed with poppler. The columns of a CSV come from the known bank layouts, or from the LLM for any other file.
   - Rows are enriched by an LLM (Ollama or OpenRouter). It returns 503 when neither is configured.
 - **How the app and the sidecar talk:**
   - The app calls the sidecar at `SIDECAR_URL` with `Authorization: Bearer $WORKER_API_KEY` (`src/server/services/integration.service.ts`).
