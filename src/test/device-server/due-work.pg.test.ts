@@ -120,7 +120,16 @@ function shape({ summary, ...rest }: Answers): unknown {
 			names.set(v.id, v.name);
 		return v;
 	});
-	let text = JSON.stringify({ rest, summary });
+	let text = JSON.stringify({
+		rest,
+		// Which envelope each category is in, without the category's id: a random
+		// one may end like the names of the fields that go below.
+		summary: JSON.parse(
+			JSON.stringify(summary, (key, v) =>
+				key === "links" && v ? Object.values(v) : v,
+			),
+		),
+	});
 	for (const [id, name] of names) text = text.replaceAll(id, name);
 	const inOrder = (v: unknown): unknown => {
 		if (Array.isArray(v))
@@ -130,13 +139,8 @@ function shape({ summary, ...rest }: Answers): unknown {
 		if (v === null || typeof v !== "object") return v;
 		return Object.fromEntries(
 			Object.entries(v)
-				// Which envelope each category is in, by the category's id.
-				.map(([k, x]) =>
-					k === "links"
-						? [k, Object.values(x as object).sort()]
-						: [k, inOrder(x)],
-				)
-				.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+				.map(([k, x]) => [k, inOrder(x)] as const)
+				.sort((a, b) => (a[0] < b[0] ? -1 : 1)),
 		);
 	};
 	const all = JSON.parse(text, (key, v) =>
