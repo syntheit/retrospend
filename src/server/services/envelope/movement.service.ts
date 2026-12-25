@@ -256,6 +256,27 @@ export async function assignPlan(
 	);
 }
 
+/** The row a move writes, or the refusal. */
+function allowedMove(input: MoveInput, s: Snapshot): NewMovement {
+	checkMonth(input.month, s);
+	return moveRow(input, s);
+}
+
+/**
+ * Whether a move could be made now, by the check `move` itself runs; it throws
+ * the refusal and writes nothing. For a protected account's phone, which keeps
+ * the movement of an earlier `move` after a server was restored
+ * (packages/device-server/src/check-move.ts).
+ */
+export async function checkMove(
+	tx: Tx,
+	userId: string,
+	input: MoveInput,
+	now: Date,
+): Promise<void> {
+	allowedMove(input, await lockedSnapshot(tx, userId, now));
+}
+
 export async function move(
 	tx: Tx,
 	userId: string,
@@ -277,8 +298,7 @@ export async function move(
 		rows.every((x) => sameRow(x, row, currency)),
 	);
 	if (again) return again;
-	checkMonth(input.month, s);
-	const built = moveRow(input, s);
+	const built = allowedMove(input, s);
 	await insert(tx, s, userId, [built]);
 	return result(tx, userId, now, s, [built.id]);
 }

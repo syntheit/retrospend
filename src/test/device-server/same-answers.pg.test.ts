@@ -25,7 +25,7 @@ import {
 import { memoryStore } from "../../../packages/device-server/test/memory-store";
 import { loadOnPhone } from "../../../packages/device-server/test/phone";
 import { P13_PROFILES, seedLedger, seedRates } from "../device-ledger";
-import { adminDb, fixtureDb } from "../pg-harness";
+import { adminDb, createTestUser, fixtureDb } from "../pg-harness";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -39,6 +39,7 @@ const PROFILE = P13_PROFILES["ARS home, alias zone, official default"];
 let server: RetrospendClient;
 let phone: RetrospendClient;
 let person: string;
+let device: ReturnType<typeof loadOnPhone>["bundle"];
 /** Runs one route on the phone's rows, in this zone, and reads its database after. */
 let onPhone: (zone: string, input: unknown) => Promise<Part[]>;
 interface Part {
@@ -79,11 +80,8 @@ async function rowsOf(userId: string): Promise<FullRow[]> {
 	return rows;
 }
 
-beforeAll(async () => {
-	vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
-	await seedRates();
-	if (!PROFILE) throw new Error("No such profile");
-	const { userId } = await seedLedger(PROFILE, new Date(NOW));
+/** The API as this person's phone calls it. */
+async function apiOf(userId: string): Promise<RetrospendClient> {
 	const token = randomBytes(24).toString("hex");
 	await adminDb.session.create({
 		data: {
@@ -95,7 +93,7 @@ beforeAll(async () => {
 			clientId: "retrospend-mobile",
 		},
 	});
-	server = createRetrospendClient({
+	return createRetrospendClient({
 		baseUrl: "http://localhost:1997",
 		authHeaders: () => ({
 			authorization: `Bearer ${token}`,
@@ -103,7 +101,15 @@ beforeAll(async () => {
 		}),
 		fetch: (input, init) => handleV1Request(new Request(input, init)),
 	});
-	const { bundle: device } = loadOnPhone(await bundle());
+}
+
+beforeAll(async () => {
+	vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
+	await seedRates();
+	if (!PROFILE) throw new Error("No such profile");
+	const { userId } = await seedLedger(PROFILE, new Date(NOW));
+	server = await apiOf(userId);
+	device = loadOnPhone(await bundle()).bundle;
 	person = userId;
 	const rows = await rowsOf(userId);
 	onPhone = async (timeZone, input) => {
@@ -302,4 +308,127 @@ describe("a spread expense", () => {
 			).toEqual(byHand);
 		},
 	);
+});
+
+/**
+ * A budget move kept after a restore is written without its route, so the phone
+ * asks `checkMove` first. ARS 300.00 is in Food this month, and 50.00 more was
+ * put there for November, which starts with 350.00 of which only the 50.00 can
+ * go back.
+ */
+describe("a budget move that is kept", () => {
+	type Move = {
+		month: number;
+		from: string | null;
+		to: string | null;
+		amount: string;
+		kind: "MOVE" | "COVER" | "UNASSIGN";
+	};
+	const [LAST, NOW_MONTH, NEXT, LATER] = [202609, 202610, 202611, 202612];
+	const ids: Record<string, string> = { nobodys: randomUUID() };
+	let api: RetrospendClient;
+	let userId: string;
+	let rows: FullRow[];
+
+	beforeAll(async () => {
+		userId = (await createTestUser()).user.id;
+		await adminDb.user.update({
+			where: { id: userId },
+			data: { homeCurrency: "ARS", defaultCurrency: "ARS", timeZone: ZONE },
+		});
+		api = await apiOf(userId);
+		const envelope = (key: string, isDefault = false) => ({
+			key,
+			name: key,
+			groupKey: "g",
+			kind: "MONTHLY" as const,
+			isDefault,
+		});
+		await api.budget.setup({
+			style: "EVERY_DOLLAR",
+			currency: "ARS",
+			startingMoney: "1000",
+			groups: [{ key: "g", name: "All", role: null }],
+			envelopes: [envelope("food"), envelope("old"), envelope("rest", true)],
+		} as never);
+		for (const { id, name } of await adminDb.envelope.findMany({
+			where: { book: { createdById: userId } },
+		}))
+			ids[name] = id;
+		await adminDb.envelope.update({
+			where: { id: ids.old },
+			data: { archivedAt: new Date() },
+		});
+		for (const [month, amount] of [
+			[NOW_MONTH, "300"],
+			[NEXT, "50"],
+		])
+			await api.budget.assign({
+				batchId: randomUUID(),
+				month,
+				mode: "add",
+				items: [{ id: randomUUID(), envelopeId: ids.food, amount }],
+			} as never);
+		rows = await rowsOf(userId);
+	});
+
+	const OVER = "not_enough_left";
+	it.each<[string, Move, string | null]>([
+		["all an envelope holds", move(NOW_MONTH, "food", "rest", "300"), null],
+		["a cent more", move(NOW_MONTH, "food", "rest", "300.01"), OVER],
+		["all of it taken back", move(NOW_MONTH, "food", null, "300"), null],
+		["a cent more back", move(NOW_MONTH, "food", null, "300.01"), OVER],
+		["a cover from an empty one", cover("rest", "food", "1"), OVER],
+		["a cover from the pool", cover(null, "food", "5000"), null],
+		["what next month was given", move(NEXT, "food", null, "50"), null],
+		["what it carries over", move(NEXT, "food", null, "50.01"), OVER],
+		["a closed month", move(LAST, "food", "rest", "1"), "month_closed"],
+		["a month too far", move(LATER, "food", "rest", "1"), "invalid"],
+		["an archived envelope", move(NOW_MONTH, "food", "old", "1"), "invalid"],
+		["no such envelope", move(NOW_MONTH, "food", "nobodys", "1"), "not_found"],
+		["one place twice", move(NOW_MONTH, "food", "food", "1"), "invalid"],
+	])(
+		"is refused on the phone when the server refuses it: %s",
+		async (_name, { from, to, ...rest }, code) => {
+			const input = {
+				id: randomUUID(),
+				...rest,
+				from: from && (ids[from] as string),
+				to: to && (ids[to] as string),
+			};
+			const taken = await api.budget.previewMove(input).then(
+				() => true,
+				() => false,
+			);
+			const db = device.createDeviceDb();
+			db.load(rows);
+			const outcome = await device.handlers.checkMove(db, {
+				row: {
+					id: input.id,
+					month: input.month,
+					fromEnvelopeId: input.from,
+					toEnvelopeId: input.to,
+					amount: input.amount,
+					kind: input.kind,
+				},
+				at: NOW,
+				userId,
+				timeZone: ZONE,
+			});
+			expect([taken, outcome.ok]).toEqual([code === null, code === null]);
+			if (code) expect(outcome).toMatchObject({ error: { code } });
+		},
+	);
+
+	function move(
+		month: number,
+		from: string,
+		to: string | null,
+		amount: string,
+	): Move {
+		return { month, from, to, amount, kind: to ? "MOVE" : "UNASSIGN" };
+	}
+	function cover(from: string | null, to: string, amount: string): Move {
+		return { month: NOW_MONTH, from, to, amount, kind: "COVER" };
+	}
 });

@@ -11,6 +11,7 @@ import { placeOf } from "@retrospend/api-contract/protection-places";
 import { restartIds } from "@retrospend/device-db";
 import { encodeProblem, problem } from "~/server/api/v1/errors";
 import type { V1Context, V1User } from "~/server/api/v1/middleware";
+import { checkKeptMove } from "./check-move";
 import { JOINED_PREVIEWS, onPhone as joinedOnPhone } from "./links";
 import { phoneRoutes } from "./phone-routes";
 import { routers } from "./routers";
@@ -103,16 +104,25 @@ const inTurn = createTurns();
 /** Far longer than any handler takes on a slow phone; one that is still going has lost its way. */
 const RUN_LIMIT_MS = 30_000;
 
-export const handlers: Handlers = {
-	/** Rejects only when the run was stuck. Its database may then hold an open transaction: take a new one. */
-	run: (device: DeviceDb, given: HandlerCall): Promise<Outcome> =>
-		// The clock, the seed, the database and the scopes are one variable each.
-		inTurn(() =>
-			inWorld(given.at, given.seed, () =>
-				withDb(device.client as object, () => {
-					leaveScopes();
-					return within(RUN_LIMIT_MS, () => outcomeOf(given));
-				}),
-			),
+/** The clock, the seed, the database and the scopes are one variable each, so one runs at a time. */
+const runOver = (
+	device: DeviceDb,
+	{ at, seed }: Pick<HandlerCall, "at" | "seed">,
+	work: () => Promise<Outcome>,
+): Promise<Outcome> =>
+	inTurn(() =>
+		inWorld(at, seed, () =>
+			withDb(device.client as object, () => {
+				leaveScopes();
+				return within(RUN_LIMIT_MS, work);
+			}),
 		),
+	);
+
+export const handlers: Required<Handlers> = {
+	/** Rejects only when the run was stuck. Its database may then hold an open transaction: take a new one. */
+	run: (device, given) => runOver(device, given, () => outcomeOf(given)),
+	checkMove: (device, { row, at, userId }) =>
+		// It makes no id, so any seed will do.
+		runOver(device, { at, seed: "check" }, () => checkKeptMove(userId, row)),
 };
