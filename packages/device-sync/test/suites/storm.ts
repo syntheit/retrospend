@@ -598,7 +598,6 @@ const opened = async (w: World) => (await w.fresh()).rows();
 
 /** Whatever a phone held is there, listed or decided on, and no balance is off without a word. */
 async function look(r: Round, phone: Phone, isDeciding = false) {
-	await r.journal.read(phone);
 	const said =
 		(await r.watch.look(phone, isDeciding)) ?? (await r.balances.look(phone));
 	if (!said) return;
@@ -681,7 +680,6 @@ function brew(r: Round, phone: Phone) {
 		return page;
 	};
 	phone.faults.writes = async (batch) => {
-		await r.journal.read(phone);
 		if (!isFair() && d.chance(0.1)) throw new Error("offline");
 		const answer = await w.vault.writes(batch);
 		if (!isFair() && d.chance(0.25)) {
@@ -751,7 +749,7 @@ async function happen(r: Round, keepsUpTo: { backup: Backup }) {
 
 /** Notes what an upload wrote, as the server stores it. */
 function remember(
-	r: Pick<Round, "w" | "past" | "log" | "lineage" | "journal">,
+	r: Pick<Round, "w" | "past" | "log" | "lineage">,
 	writes: Writes,
 ) {
 	const { from, rows } = r.past;
@@ -763,7 +761,6 @@ function remember(
 		if (!("payload" in opened)) throw new Error("A phone wrote nonsense");
 		const { mended, row } = opened.payload;
 		r.lineage.wrote(id, opened.payload, version);
-		if (id === headId(p, r.w.keys)) r.journal.stored(opened.payload);
 		const { from: copy, at } = (mended ?? {}) as { from: number; at: number };
 		const base = at === version ? copy : baseVersion;
 		const made = from.get(id) ?? new Map<number, ReadonlySet<number>>();
@@ -890,16 +887,9 @@ async function faultOf(
 	one: Saved,
 	said: string,
 ): Promise<string | null> {
-	const keys = [
-		one.key,
-		...one.edits.map(({ key }) => key),
-		...one.undoneBy.flatMap(({ key, back }) => [key, back ?? key]),
-	];
-	// Both need the server to have lost something.
-	if (!r.rots && !r.restored) return null;
-	if (said === REFUSED)
-		return (await r.journal.isKept(r.phones, one.key)) ? FAULTS.refused : null;
-	return (await r.journal.isDropped(r.phones, keys)) ? FAULTS.dropped : null;
+	// It needs the server to have lost something.
+	if ((!r.rots && !r.restored) || said !== REFUSED) return null;
+	return (await r.journal.isKept(r.phones, one.key)) ? FAULTS.refused : null;
 }
 
 /** What is wrong at the end, or null. */
@@ -1155,7 +1145,7 @@ export async function stormRound(
 	const store = backend.vault.writes;
 	backend.vault.writes = async (batch) => {
 		const answer = await store(batch);
-		remember({ w, past, log, lineage, journal }, batch.writes);
+		remember({ w, past, log, lineage }, batch.writes);
 		return answer;
 	};
 	const types = d.chance(0.5);

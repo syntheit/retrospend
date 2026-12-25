@@ -45,6 +45,10 @@ export const writable = (held: Held | undefined) => !held?.bad || !!held.fix;
 export const isUnread = (held: Held | undefined) =>
 	(held?.bad === "altered" || held?.bad === "unreadable") && !held.theirs;
 
+/** What the server has under version `s`, whatever this phone holds or is about to write; undefined when that could not be read. */
+export const onServer = (held: Held | undefined) =>
+	isUnread(held) ? undefined : (held?.theirs ?? held?.p ?? undefined);
+
 /** The server's copy is not the one this phone holds: older, another one, or none. */
 export const isApart = ({ bad, p }: Held) =>
 	p !== null && (bad === "older" || bad === "forked" || bad === "missing");

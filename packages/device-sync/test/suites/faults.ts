@@ -173,4 +173,115 @@ export function faultsSuite(newWorld: NewWorld) {
 		expect(await a.issues()).toEqual([]);
 		expect(await titles(await w.fresh())).toEqual([]);
 	});
+
+	// ── Two uploads in doubt ────────────────────────────────────────────────
+
+	const LATER = {
+		undo: (_w: World, taxi: Made) => ["expenses.undo", { token: taxi.undo }],
+		edit: (w: World, taxi: Made) => [
+			"expenses.update",
+			{ ...spend(w, "Taxi", "50"), id: taxi.expense.id },
+		],
+		delete: (_w: World, taxi: Made) => [
+			"expenses.delete",
+			{ params: { id: taxi.expense.id } },
+		],
+	} as const satisfies Record<
+		string,
+		(w: World, taxi: Made) => readonly [string, object]
+	>;
+
+	it.each(Object.keys(LATER) as (keyof typeof LATER)[])(
+		"the %s made after an upload whose answer was lost still goes when the head was damaged and put back, wherever the app dies",
+		async (what) => {
+			for (const isNamed of [true, false])
+				for (let crashIn = 0; ; crashIn++) {
+					const w = await newWorld();
+					const [a, b] = await w.phones(2);
+					const taxi = await make(b, "expenses.create", spend(w, "Taxi", "27"));
+					await make(b, "transfers.create", {
+						from: w.id.cash,
+						to: w.id.bank,
+						amount: "18",
+					});
+					await twoInDoubt(w, b, async () =>
+						ok(await b.do(...LATER[what](w, taxi))),
+					);
+					// Whose copy the head is written again from: one that names the first
+					// upload, or one from before it.
+					if (isNamed) await a.sync();
+					await headPutBack(w, a);
+					if (!isNamed) await startsWithTheLater(b);
+					const at = `named ${isNamed}, step ${crashIn}`;
+					b.faults.crashIn = crashIn;
+					await b.sync().catch(() => undefined);
+					const unused = b.faults.crashIn !== undefined;
+					b.faults.crashIn = undefined;
+					await b.restart();
+					for (let n = 0; n < 2; n++) await b.sync();
+					expect(await b.issues(), at).toEqual([]);
+					const fresh = await w.fresh();
+					const there = await row(fresh, taxi.expense.id);
+					expect(there?.amount, at).toBe(what === "edit" ? "50" : undefined);
+					expect(await balanceOf(fresh, w.id.cash), at).toBe(
+						what === "edit" ? "955" : "982",
+					);
+					expect(await balanceOf(fresh, w.id.bank), at).toBe("1018");
+					if (unused) break;
+				}
+		},
+		120_000,
+	);
+
+	it("a delete that never got there is not taken for stored because somebody changed the row since", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await make(b, "expenses.create", spend(w, "Taxi", "27"));
+		await twoInDoubt(w, b, async () =>
+			ok(await b.do("expenses.delete", { params: { id: w.id.lunch } })),
+		);
+		await headPutBack(w, a);
+		// Newer than the delete, so the delete must not destroy it, and must say so.
+		ok(await a.do("expenses.update", lunch(w, "Dinner")));
+		await a.sync();
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await b.issues()).toMatchObject([
+			{ kind: "refused", action: { route: ["expenses", "delete"] } },
+		]);
+		expect(await titles(await w.fresh())).toEqual(["Dinner", "Taxi"]);
+	});
+
+	it("of two uploads nothing tells apart any more the one that did less counts as stored, so nothing is dropped", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { expense } = await make(
+			b,
+			"expenses.create",
+			spend(w, "Taxi", "27"),
+		);
+		await twoInDoubt(w, b, async () =>
+			ok(
+				await b.do("expenses.update", {
+					...spend(w, "Taxi", "50"),
+					id: expense.id,
+				}),
+			),
+		);
+		await headPutBack(w, a);
+		// The one row they differ in has another version by now.
+		ok(
+			await a.do("expenses.update", {
+				...spend(w, "Cab", "27"),
+				id: expense.id,
+			}),
+		);
+		await a.sync();
+		await startsWithTheLater(b);
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await b.issues()).toEqual([]);
+		expect(await row(await w.fresh(), expense.id)).toMatchObject({
+			title: "Cab",
+			amount: "50",
+		});
+	});
 }
