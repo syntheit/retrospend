@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import type { TooltipValueType } from "recharts";
 import * as RechartsPrimitive from "recharts";
+import type { TooltipValueType } from "recharts";
 
 import { cn } from "~/lib/utils";
 
@@ -56,7 +56,7 @@ function ChartContainer({
 		<ChartContext.Provider value={{ config }}>
 			<div
 				className={cn(
-					"[&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_[stroke='#ccc']]:stroke-border flex aspect-video justify-center text-xs [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-sector]:outline-hidden [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-surface]:outline-hidden",
+					"flex aspect-video justify-center text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_[stroke='#ccc']]:stroke-border [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-sector]:outline-hidden [&_.recharts-surface]:outline-hidden",
 					className,
 				)}
 				data-chart={chartId}
@@ -186,7 +186,7 @@ function ChartTooltipContent({
 	return (
 		<div
 			className={cn(
-				"bg-popover text-popover-foreground grid min-w-[8rem] [transform:translateZ(0)] items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs antialiased shadow-md backdrop-blur-md will-change-transform [backface-visibility:hidden]",
+				"grid min-w-[8rem] items-start gap-1.5 rounded-lg border bg-popover px-2.5 py-1.5 text-popover-foreground text-xs antialiased shadow-md backdrop-blur-md will-change-transform [backface-visibility:hidden] [transform:translateZ(0)]",
 				className,
 			)}
 		>
@@ -202,7 +202,7 @@ function ChartTooltipContent({
 						return (
 							<div
 								className={cn(
-									"[&>svg]:text-muted-foreground flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5",
+									"flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
 									indicator === "dot" && "items-center",
 								)}
 								key={index}
@@ -248,7 +248,7 @@ function ChartTooltipContent({
 												</span>
 											</div>
 											{item.value && (
-												<span className="text-foreground font-semibold tabular-nums">
+												<span className="font-semibold text-foreground tabular-nums">
 													{item.value.toLocaleString()}
 												</span>
 											)}
@@ -298,7 +298,7 @@ function ChartLegendContent({
 					return (
 						<div
 							className={cn(
-								"[&>svg]:text-muted-foreground flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3",
+								"flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground",
 							)}
 							key={index}
 						>
@@ -361,9 +361,9 @@ function getPayloadConfigFromPayload(
 
 export {
 	ChartContainer,
+	ChartTooltip,
+	ChartTooltipContent,
 	ChartLegend,
 	ChartLegendContent,
 	ChartStyle,
-	ChartTooltip,
-	ChartTooltipContent,
 };
