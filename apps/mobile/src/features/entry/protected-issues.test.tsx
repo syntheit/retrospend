@@ -298,8 +298,9 @@ async function screenOf(listed: Issue[], over: object = {}) {
 	await flush();
 	return {
 		isOpen: (title: string) =>
-			tree.root.findAll((n) => n.props.title === title && n.props.visible)
-				.length > 0,
+			tree.root.findAll(
+				(n) => n.props.title === title && n.props.visible === true,
+			).length > 0,
 		has: (label: string) =>
 			tree.root.findAll((n) => n.props.accessibilityLabel === label).length > 0,
 		text: () =>

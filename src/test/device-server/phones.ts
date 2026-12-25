@@ -145,14 +145,15 @@ export function phonesOf({ userId, headers, zone, bundle }: Person) {
 			now: () => new Date(),
 		});
 		/** "syncing" is an honest answer while the feed is held back; asked again until it is whole. */
-		const sync = () =>
+		/** `issues`: how many it has to list; null does not ask. */
+		const sync = (issues: number | null = 0) =>
 			vi.waitFor(
 				async () => {
 					await feedCaughtUp();
 					expect({ ...(await store.sync()), warned }).toMatchObject({
 						status: "ok",
-						issues: 0,
-						warned: [],
+						...(issues !== null && { issues }),
+						...(issues === 0 && { warned: [] }),
 					});
 				},
 				{ timeout: 30_000, interval: 50 },
@@ -186,5 +187,22 @@ export function phonesOf({ userId, headers, zone, bundle }: Person) {
 		expect(user.protectionState).toBe("ON");
 	}
 
-	return { net, server, phone, turnOn };
+	/** The vault as it is now; the answer puts it back, as a server restored from a backup has it. */
+	async function backup(): Promise<() => Promise<void>> {
+		const records = await adminDb.vaultRecord.findMany({ where: { userId } });
+		return async () => {
+			await adminDb.vaultRecord.deleteMany({ where: { userId } });
+			// Through the insert's own defaults: each gets its place in the feed anew.
+			for (const { id, collectionId, entity, version, ciphertext } of records)
+				await adminDb.$executeRaw`
+					INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext")
+					VALUES (${userId}, ${id}, ${collectionId}, ${entity}, ${version}, ${Buffer.from(ciphertext ?? [])}::bytea)`;
+			// The feed answers 410 to a cursor cut under another key set.
+			await adminDb.$executeRaw`
+				UPDATE "protection_key_set" SET "createdAt" = "createdAt" + interval '1 second'
+				WHERE "userId" = ${userId}`;
+		};
+	}
+
+	return { net, server, phone, turnOn, backup };
 }
