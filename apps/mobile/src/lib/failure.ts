@@ -1,4 +1,4 @@
-import type { ProblemCode } from "@retrospend/api-contract/errors";
+import { isBusyCode } from "@retrospend/api-contract/errors";
 import { useTranslations } from "use-intl";
 
 /**
@@ -11,11 +11,8 @@ export type Failure = "busy" | "error";
 /** `false` while nothing failed, so it reads as the yes or no it mostly is. */
 export type Failed = Failure | false;
 
-const BUSY: readonly ProblemCode[] = ["busy", "preview_busy"];
 export const failureOf = (error: unknown): Failure =>
-	BUSY.includes((error as { code?: unknown } | null)?.code as ProblemCode)
-		? "busy"
-		: "error";
+	isBusyCode((error as { code?: unknown } | null)?.code) ? "busy" : "error";
 
 /** For a write whose caller only says how it went, such as an undo. */
 export const outcomeOf = (write: Promise<unknown>): Promise<Failed> =>

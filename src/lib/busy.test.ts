@@ -27,6 +27,14 @@ describe("a server that was too busy", () => {
 		expect(isBusy(ours)).toBe(true);
 	});
 
+	it("is also a preview that lost to another write twice", () => {
+		const preview = Object.assign(new Error("Something changed."), {
+			data: { code: "SERVICE_UNAVAILABLE", problem: "preview_busy" },
+		});
+		expect(isBusy(preview)).toBe(true);
+		expect(failureWords(preview, words)).toEqual({ text: "Try in a moment" });
+	});
+
 	it("is what a sheet says, and nothing of the server's under it", () => {
 		expect(failureWords(busy, words)).toEqual({ text: "Try in a moment" });
 		expect(failureWords(other, words)).toEqual({

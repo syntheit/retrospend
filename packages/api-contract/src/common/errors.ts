@@ -129,6 +129,11 @@ export const PROBLEM_STATUS = {
 
 export type ProblemCode = keyof typeof PROBLEM_STATUS;
 
+const BUSY_CODES: readonly ProblemCode[] = ["busy", "preview_busy"];
+/** Whether the server was too busy: nothing was stored, and asking again answers. */
+export const isBusyCode = (code: unknown): boolean =>
+	BUSY_CODES.includes(code as ProblemCode);
+
 /** The admin action failures with a known cause, each with its own sentence on the web. */
 export const ADMIN_FAILURE_CODES = [
 	"email_not_configured",

@@ -3,6 +3,7 @@ import { BudgetPreviewLine } from "@/features/budget/BudgetChanges";
 import { ChangesBlock } from "@/features/entry/ChangesBlock";
 import { PreviewLine } from "@/features/entry/PreviewLine";
 import { fetchPreview } from "@/features/entry/preview";
+import { useDeleteEntry } from "@/features/entry/useDeleteEntry";
 import { useReview } from "@/features/people/useReview";
 import { DeleteProjectSheet } from "@/features/projects/DeleteProjectSheet";
 import { useArchiveProject } from "@/features/projects/useArchiveProject";
@@ -176,6 +177,18 @@ it("the composer's dry run", async () => {
 		<PreviewLine key="line" state={state} />,
 	])
 		expect(words(await mount(block))).toContain(BUSY);
+});
+
+it("asking to delete an expense", async () => {
+	Object.assign(world.api as object, { expenses: { previewDelete: refuses } });
+	const { result } = await renderHook(() => useDeleteEntry());
+	const ask = () =>
+		act(async () => result.current({ id: "e", shared: false, title: "Tea" }));
+	await ask();
+	expect(lastToast().message).toBe(BUSY);
+	other();
+	await ask();
+	expect(lastToast().message).not.toBe(BUSY);
 });
 
 it("deleting a project", async () => {

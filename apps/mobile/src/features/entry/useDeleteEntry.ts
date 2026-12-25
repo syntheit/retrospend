@@ -158,7 +158,9 @@ export function useDeleteEntry(
 			const queuesOffline =
 				out.state.status === "offline" && !shared && deviceWrites(api) !== null;
 			if (out.state.status !== "ready" && !queuesOffline) {
-				toast.show({ message: t("failed") });
+				const busy =
+					out.state.status === "refused" && out.state.reason === "busy";
+				toast.show({ message: say(busy && "busy", t("failed")) });
 				return;
 			}
 			const key = newClientId();
