@@ -443,7 +443,7 @@
 		"signOutDiscard": "Sair e descartar",
 		"signOutUnfinished": "Alguns dos seus dados ainda estão neste celular.",
 		"unsyncedUnknown": "Suas alterações não enviadas neste celular podem ser perdidas.",
-		"onlyCopy": "Este celular pode ter a única cópia dos seus lançamentos. Sair a apaga.",
+		"onlyCopy": "Este celular pode ter a única cópia dos seus lançamentos. Ao sair, ela será apagada.",
 		"oldPhoneUnsent": "Se havia alterações não enviadas no seu celular antigo, não foi possível abri-las",
 		"unsynced": "{count, plural, one {# alteração não sincronizada. Ao sair, ela será descartada.} other {# alterações não sincronizadas. Ao sair, elas serão descartadas.}}",
 		"settings": "Ajustes",

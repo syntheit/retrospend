@@ -169,7 +169,7 @@ it("says each kind in words, with Retry only where it can help", async () => {
 		(tree as never as { toJSON(): unknown }).toJSON(),
 	);
 	for (const words of [
-		"The newer data refused this change.",
+		"This change can't be saved as it is.",
 		"Two phones changed this, and the later change stayed.",
 		"A newer version of the app made this record. Update the app to read it.",
 		"Protection was turned off or on again on another phone. This change waits here.",
@@ -262,7 +262,7 @@ it("says a link nobody can vouch for was not confirmed, not that something refus
 	expect(json).toContain(
 		"We couldn't confirm that your category or envelope was saved.",
 	);
-	expect(json).not.toContain("The newer data refused this change.");
+	expect(json).not.toContain("This change can't be saved as it is.");
 });
 
 it("says of a held change that it waits for an earlier one", async () => {
@@ -279,7 +279,7 @@ it("says of a held change that it waits for an earlier one", async () => {
 		(tree as never as { toJSON(): unknown }).toJSON(),
 	);
 	expect(json).toContain("This change waits for an earlier one.");
-	expect(json).not.toContain("The newer data refused this change.");
+	expect(json).not.toContain("This change can't be saved as it is.");
 });
 
 it.each([
@@ -380,6 +380,20 @@ it("names what was set aside with its amount and day, never a table, and Keep pu
 	await act(async () => toast?.undo?.onUndo());
 	expect(undoKeep).toHaveBeenCalledWith("token");
 	expect(world.toast.show).toHaveBeenLastCalledWith({ message: "Undone" });
+});
+
+it("asks about a change that has no name of its own in words of their own", async () => {
+	const nameless = {
+		...only("k")[0],
+		rows: [{ table: "AccountLeg", change: "edited", mine: {}, was: null }],
+	} as unknown as Issue;
+	const keep = jest.fn(async () => ({ ok: true, undo: "token" }) as const);
+	const screen = await screenOf([nameless], { retry: keep });
+	await screen.press("Keep, A change");
+	expect(screen.isOpen("Keep this change?")).toBe(true);
+	await screen.press("Keep");
+	const [toast] = world.toast.show.mock.lastCall ?? [];
+	expect(toast).toMatchObject({ message: "Change kept" });
 });
 
 it("the Keep sheet names each account and envelope that moves, from what to what", async () => {

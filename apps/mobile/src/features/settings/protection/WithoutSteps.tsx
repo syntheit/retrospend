@@ -71,9 +71,9 @@ export function WithoutChanges({
 		);
 	const { lost, along, older, isUnsure } = preview;
 	const lines = [
-		isUnsure
-			? t("without.unsure")
-			: lost > 0 && t("without.lost", { count: lost }),
+		lost > 0 && t("without.lost", { count: lost }),
+		// "More" only where some are known.
+		isUnsure && t(lost > 0 ? "without.unsure" : "without.unsureAny"),
 		preview.losesBudget && t("without.budget"),
 		preview.losesSettings && t("without.settings"),
 		along > 0 && t("without.along", { count: along }),

@@ -23,7 +23,7 @@
 			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
 			"features": "Some features turn off.",
 			"seeWhich": "See which",
-			"unchanged": "Your data, figures and sign-in."
+			"unchanged": "Your data and figures."
 		},
 		"newPassword": {
 			"title": "Set a new password",
@@ -144,7 +144,7 @@
 		"noKeys": "This server has no keys for your account.",
 		"turnOff": "Turn off protection on this phone",
 		"turnOffConfirm": "Turn off protection on this phone?",
-		"turnOffWarning": "If you didn't turn it off, don't continue. The server will be able to read new entries.",
+		"turnOffWarning": "Only continue if you turned it off. After that, the server can read new entries.",
 		"waitingSent": "{count, plural, one {# change waiting on this phone will be sent.} other {# changes waiting on this phone will be sent.}}"
 	},
 	"web": {
@@ -164,7 +164,7 @@
 	},
 	"turnOff": {
 		"title": "Turn off Advanced protection",
-		"readable": "Your budgets, Wealth and expenses that are not shared or in a project are stored readable by the server again.",
+		"readable": "The server can read your budgets, Wealth, and your expenses outside projects and shared costs again.",
 		"keptData": "Your data, figures and shared projects.",
 		"keptSignIn": "Your password, recovery key and two-factor.",
 		"confirm": "Turn off",
@@ -172,21 +172,22 @@
 		"done": "Advanced protection is off"
 	},
 	"without": {
-		"title": "Turn off without lost records",
+		"title": "Turn off without the lost records",
 		"cantOpen": "Some records can't be opened.",
 		"others": "Open Retrospend on your other phones first. They may still have these records.",
 		"update": "Update Retrospend on this phone first.",
 		"continue": "Continue without them",
 		"nothingLost": "Nothing is lost now.",
 		"lost": "{count, plural, one {# record is lost.} other {# records are lost.}}",
-		"unsure": "Some records are lost. We can't tell how many.",
-		"along": "{count, plural, one {# record that belongs to them goes too.} other {# records that belong to them go too.}}",
+		"unsure": "More records may be lost. We can't tell how many.",
+		"unsureAny": "Some records may be lost. We can't tell how many.",
+		"along": "{count, plural, one {# record that belongs to them is lost too.} other {# records that belong to them are lost too.}}",
 		"older": "{count, plural, one {# record comes from an older copy.} other {# records come from an older copy.}}",
 		"budget": "Your budget is lost.",
 		"settings": "Your income and default accounts are lost.",
 		"past": "Past days in Wealth may change.",
 		"balances": "Account balances",
-		"noPeriod": "Your other phones can't follow this, so do it on one of them if you have one.",
+		"noPeriod": "If you turn it off here, your other phones have to sign out. Use one of them instead if you can.",
 		"confirm": "Turn off without them"
 	},
 	"run": {
@@ -264,7 +265,7 @@
 	"issues": {
 		"change": "A change",
 		"record": "A record",
-		"refused": "The newer data refused this change.",
+		"refused": "This change can't be saved as it is.",
 		"unconfirmed": "We couldn't confirm that your category or envelope was saved.",
 		"overwritten": "Two phones changed this, and the later change stayed.",
 		"unreadable": "This phone can't read this record. Update the app, or sign in again.",
@@ -287,7 +288,9 @@
 		"giveUpBalance": "A balance may be off afterward.",
 		"keep": "Keep",
 		"keepTitle": "Keep {name}?",
+		"keepThis": "Keep this change?",
 		"kept": "Kept {name}",
+		"keptThis": "Change kept",
 		"more": "{count, plural, one {# more} other {# more}}",
 		"check_balance": "Check the balance of {account}",
 		"check_balance_budget": "The money in {budget} may be out of date too.",

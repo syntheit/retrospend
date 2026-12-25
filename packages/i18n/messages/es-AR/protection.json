@@ -9,7 +9,7 @@
 		"makeNewKey": "Crear clave nueva",
 		"verifyEmailFirst": "Verificá primero tu correo",
 		"loadFailed": "No se pudo cargar",
-		"retry": "Reintentá",
+		"retry": "Reintentar",
 		"on": "Activada"
 	},
 	"enable": {
@@ -20,10 +20,10 @@
 			"body": "Tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto se sellan con una clave que solo tienen tus dispositivos.",
 			"continue": "Continuar",
 			"shared": "Los proyectos, incluso aquellos en los que solo estás vos, y los gastos compartidos siguen visibles para el servidor y para las personas que participan.",
-			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
+			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que vencen, 30 días por defecto.",
 			"features": "Algunas funciones se desactivan.",
 			"seeWhich": "Ver cuáles",
-			"unchanged": "Tus datos, cifras e inicio de sesión."
+			"unchanged": "Tus datos y cifras."
 		},
 		"newPassword": {
 			"title": "Elegí una contraseña nueva",
@@ -78,8 +78,8 @@
 			"bodyOff": "Usá tu clave de recuperación para conservar tus claves.",
 			"useKey": "Usar clave",
 			"nothingWorks": "Nada funciona",
-			"resetMeta": "Elimina tus claves y la clave de recuperación.",
-			"reset": "Restablecer contraseña",
+			"resetMeta": "Elimina todas tus claves.",
+			"reset": "Restablecer",
 			"resetAccount": "Restablecer cuenta"
 		},
 		"errors": {
@@ -129,8 +129,8 @@
 		"tooMany": "Demasiados intentos, esperá un minuto y probá de nuevo.",
 		"notOffered": "La protección avanzada no está disponible acá.",
 		"failed": "No se pudo completar. Intentá de nuevo.",
-		"checkFailed": "Tu nueva contraseña está establecida, pero no se pudieron comprobar tus claves.",
-		"deviceRecordNotSaved": "Tu nueva contraseña está establecida, así que volvé a iniciar sesión en este dispositivo."
+		"checkFailed": "Tu contraseña nueva ya está guardada, pero no se pudieron comprobar tus claves.",
+		"deviceRecordNotSaved": "Tu contraseña nueva ya está guardada, así que volvé a iniciar sesión en este dispositivo."
 	},
 	"toast": {
 		"keysSaved": "Claves guardadas",
@@ -144,13 +144,13 @@
 		"noKeys": "Este servidor no tiene claves para tu cuenta.",
 		"turnOff": "Desactivar la protección en este teléfono",
 		"turnOffConfirm": "¿Desactivar la protección en este teléfono?",
-		"turnOffWarning": "Si no la desactivaste vos, no continúes. El servidor va a poder leer las entradas nuevas.",
+		"turnOffWarning": "Continuá solo si la desactivaste vos. Después, el servidor va a poder leer los registros nuevos.",
 		"waitingSent": "{count, plural, one {Se va a enviar # cambio pendiente en este teléfono.} other {Se van a enviar # cambios pendientes en este teléfono.}}"
 	},
 	"web": {
 		"title": "Tus datos están protegidos",
 		"body": "Abrí Retrospend en tu teléfono para verlos.",
-		"action": "Ajustes de seguridad",
+		"action": "Configuración de seguridad",
 		"locked": "No disponible mientras la protección avanzada está activada."
 	},
 	"turnOn": {
@@ -164,9 +164,9 @@
 	},
 	"turnOff": {
 		"title": "Desactivar la protección avanzada",
-		"readable": "El servidor vuelve a guardar de forma legible tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto.",
+		"readable": "El servidor vuelve a poder leer tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto.",
 		"keptData": "Tus datos, cifras y proyectos compartidos.",
-		"keptSignIn": "Tu contraseña, tu clave de recuperación y la verificación en dos pasos.",
+		"keptSignIn": "Tu contraseña, tu clave de recuperación y la autenticación en dos pasos.",
 		"confirm": "Desactivar",
 		"running": "Desactivando la protección",
 		"done": "La protección avanzada está desactivada"
@@ -179,14 +179,15 @@
 		"continue": "Continuar sin ellos",
 		"nothingLost": "Ya no falta nada.",
 		"lost": "{count, plural, one {Se perdió # registro.} other {Se perdieron # registros.}}",
-		"unsure": "Se perdieron algunos registros. No podemos saber cuántos.",
-		"along": "{count, plural, one {También se va # registro que depende de ellos.} other {También se van # registros que dependen de ellos.}}",
+		"unsure": "Puede que se hayan perdido más registros. No podemos saber cuántos.",
+		"unsureAny": "Puede que se hayan perdido algunos registros. No podemos saber cuántos.",
+		"along": "{count, plural, one {También se pierde # registro que depende de ellos.} other {También se pierden # registros que dependen de ellos.}}",
 		"older": "{count, plural, one {# registro viene de una copia anterior.} other {# registros vienen de una copia anterior.}}",
 		"budget": "Se perdió tu presupuesto.",
 		"settings": "Se perdieron tus ingresos y tus cuentas predeterminadas.",
 		"past": "Los días pasados de Patrimonio pueden cambiar.",
 		"balances": "Saldos de las cuentas",
-		"noPeriod": "Tus otros teléfonos no pueden seguir este cambio, así que hacelo en uno de ellos si tenés otro.",
+		"noPeriod": "Si desactivás la protección acá, tus otros teléfonos van a tener que cerrar sesión. Si podés, usá uno de ellos en lugar de este.",
 		"confirm": "Desactivar sin ellos"
 	},
 	"run": {
@@ -264,7 +265,7 @@
 	"issues": {
 		"change": "Un cambio",
 		"record": "Un registro",
-		"refused": "Los datos más nuevos rechazaron este cambio.",
+		"refused": "Este cambio no se puede guardar así.",
 		"unconfirmed": "No pudimos confirmar que se guardara tu categoría o sobre.",
 		"overwritten": "Dos teléfonos cambiaron esto y quedó el cambio posterior.",
 		"unreadable": "Este teléfono no puede leer este registro. Actualizá la app o volvé a iniciar sesión.",
@@ -287,7 +288,9 @@
 		"giveUpBalance": "Después, algún saldo puede quedar mal.",
 		"keep": "Conservar",
 		"keepTitle": "¿Conservar {name}?",
+		"keepThis": "¿Conservar este cambio?",
 		"kept": "Se conservó {name}",
+		"keptThis": "Cambio conservado",
 		"more": "{count, plural, one {# más} many {# más} other {# más}}",
 		"check_balance": "Revisá el saldo de {account}",
 		"check_balance_budget": "Puede que la plata de {budget} tampoco esté al día.",
@@ -313,15 +316,15 @@
 		"unsent": "{count, plural, =0 {No hay cambios pendientes de envío en este teléfono.} one {# cambio de este teléfono no se envió.} other {# cambios de este teléfono no se enviaron.}}",
 		"warning": "Si no la desactivaste vos, no continúes.",
 		"confirm": "Desactivar acá",
-		"keep": "Dejarla activada acá",
+		"keep": "Dejarla activada",
 		"signOut": "Cerrar sesión y descartar",
-		"row": "El servidor indica que la protección está desactivada.",
+		"row": "Según el servidor, está desactivada.",
 		"open": "Revisar",
 		"incomplete": "La protección se desactivó sin algunos registros.",
 		"again": "La protección se desactivó sin algunos registros y luego se volvió a activar.",
 		"mayHave": "Este teléfono puede tener registros que el servidor no tiene.",
 		"noProof": "El servidor no puede demostrar que tiene tus datos. Exportalos antes de cerrar sesión.",
-		"goOn": "Usar los datos nuevos",
+		"goOn": "Usar datos nuevos",
 		"rowAgain": "La protección se desactivó y se volvió a activar."
 	},
 	"send": {
