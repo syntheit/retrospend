@@ -95,6 +95,28 @@ it("a Keep is never sent: the choice is the person's again, and outlives the pro
 	expect(await w.actions.keys("")).not.toContain("aside:a1");
 });
 
+it("a Keep that was taken out again before either was sent leaves the one choice, and nothing else", async () => {
+	const again = { ...ASIDE, id: "u1", undone: true };
+	const undo = entry(2, "sync.undo", { key: "u1", input: { token: "t" } });
+	Object.assign(undo[1] as object, {
+		undoes: { key: "keep:a1", token: "undo" },
+	});
+	const w = await world([
+		["aside:a1", ASIDE],
+		["aside:u1", again],
+		entry(1, "sync.keep", { key: "keep:a1", input: { rows: ASIDE.rows } }),
+		undo,
+	]);
+	expect(await countToSend(w.actions)).toBe(1);
+	const list = await w.open();
+	await list.sendAll();
+	expect(w.sent).toEqual([]);
+	expect(list.issues()).toMatchObject([{ id: "a1", kind: "set_aside" }]);
+	await dropAllButRefused(w.actions);
+	expect(await w.actions.keys("")).toEqual(["aside:a1"]);
+	expect(await countToSend(w.actions)).toBe(1);
+});
+
 it("what the phone did by itself is not sent, and what only a phone knows is listed", async () => {
 	const w = await world([
 		entry(1, "recurring.confirm", { job: "post" }),
