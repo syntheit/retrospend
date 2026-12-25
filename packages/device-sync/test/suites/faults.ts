@@ -251,37 +251,88 @@ export function faultsSuite(newWorld: NewWorld) {
 		expect(await titles(await w.fresh())).toEqual(["Dinner", "Taxi"]);
 	});
 
-	it("of two uploads nothing tells apart any more the one that did less counts as stored, so nothing is dropped", async () => {
+	it("of two uploads nothing tells apart any more the one the head names, or else the one that did less, counts as stored, so nothing is dropped", async () => {
+		for (const isNamed of [true, false])
+			for (let crashIn = 0; ; crashIn++) {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const taxi = await make(b, "expenses.create", spend(w, "Taxi", "27"));
+				const { id } = taxi.expense;
+				await twoInDoubt(w, b, async () =>
+					ok(await b.do(...LATER.edit(w, taxi))),
+				);
+				if (isNamed) await a.sync();
+				await headPutBack(w, a);
+				// The one row they differ in has another version by now.
+				ok(await a.do("expenses.update", { ...spend(w, "Cab", "27"), id }));
+				await a.sync();
+				if (!isNamed) await startsWithTheLater(b);
+				const at = `named ${isNamed}, step ${crashIn}`;
+				b.faults.crashIn = crashIn;
+				await b.sync().catch(() => undefined);
+				const unused = b.faults.crashIn !== undefined;
+				b.faults.crashIn = undefined;
+				await b.restart();
+				for (let n = 0; n < 2; n++) await b.sync();
+				expect(await b.issues(), at).toEqual([]);
+				expect(await row(await w.fresh(), id), at).toMatchObject({
+					title: "Cab",
+					amount: "50",
+				});
+				if (unused) break;
+			}
+	}, 60_000);
+
+	it("when the later of two uploads is the stored one, nothing it did is run again and refused", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
-		const { expense } = await make(
-			b,
-			"expenses.create",
-			spend(w, "Taxi", "27"),
-		);
-		await twoInDoubt(w, b, async () =>
-			ok(
-				await b.do("expenses.update", {
-					...spend(w, "Taxi", "50"),
-					id: expense.id,
-				}),
-			),
-		);
+		await make(b, "expenses.create", spend(w, "Taxi", "27"));
+		b.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await b.sync();
+		ok(await b.do("expenses.delete", { params: { id: w.id.lunch } }));
+		b.faults.writes = async (batch) => {
+			b.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await b.sync();
+		expect(await b.actions.keys("batch:")).toHaveLength(2);
 		await headPutBack(w, a);
-		// The one row they differ in has another version by now.
+		expect(await b.sync()).toMatchObject({ sent: 2, issues: 0 });
+		expect(await titles(await w.fresh())).toEqual(["Taxi"]);
+	});
+
+	it("an upload that never got there is not taken for stored because another phone posted the same due item and changed it since", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const rent = { templateId: w.id.rent, due: "2026-12-24" };
+		for (const phone of [a, b])
+			ok(await phone.do("recurring.post", rent, { job: "post" }));
+		ok(await b.do("expenses.update", lunch(w, "Dinner")));
+		b.faults.writes = async () => {
+			b.faults.writes = undefined;
+			throw new Error("offline");
+		};
+		await b.sync();
+		ok(await a.do("expenses.update", lunch(w, "Lunch", "99")));
+		await a.sync();
+		const posted = Object.values(await a.rows()).find(
+			(r) => r.row.title === "Rent",
+		)?.row;
 		ok(
 			await a.do("expenses.update", {
-				...spend(w, "Cab", "27"),
-				id: expense.id,
+				...lunch(w, "Rent and heating", "250000"),
+				id: posted?.id,
 			}),
 		);
-		await a.sync();
-		await startsWithTheLater(b);
+		await headPutBack(w, a);
 		for (let n = 0; n < 2; n++) await b.sync();
 		expect(await b.issues()).toEqual([]);
-		expect(await row(await w.fresh(), expense.id)).toMatchObject({
-			title: "Cab",
-			amount: "50",
+		expect(await row(await w.fresh(), w.id.lunch)).toMatchObject({
+			title: "Dinner",
+			amount: "99",
 		});
 	});
 }
