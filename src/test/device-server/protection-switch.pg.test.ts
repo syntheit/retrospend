@@ -164,6 +164,7 @@ async function world({
 			},
 			newKey: () => crypto.randomUUID(),
 			phoneZone: () => "Asia/Tokyo",
+			holdsForeignKeys: () => false,
 			onProgress: (p) => void steps.push(p),
 			signal: new AbortController().signal,
 			...over,

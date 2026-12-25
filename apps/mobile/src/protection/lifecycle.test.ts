@@ -22,6 +22,7 @@ import type * as EndProtection from "./endProtection";
 import type * as KeyHolder from "./key-holder";
 import type * as Lifecycle from "./lifecycle";
 import type * as LocalStore from "./local-store";
+import type * as MadeKeys from "./made-keys";
 import type * as OpenAccount from "./open-account";
 import type * as State from "./state";
 
@@ -182,6 +183,8 @@ async function newServer() {
 					case "/me/protection/keys":
 						if (!self.hasKeys) throw { status: 404, code: "not_found" };
 						return {};
+					case "/me/protection/rows":
+						return { rows: [], nextCursor: null };
 					case "/auth/prelogin":
 						return { signIn: "argon2id", kdf: KDF };
 					case "/vault/changes":
@@ -1541,6 +1544,88 @@ it("a switch the app stopped right after is finished at the next look, and one t
 	await marker.set({ flow: "on", sent: "k" });
 	expect(await resumable()).toBeNull();
 	expect(await marker.get()).toBeNull();
+});
+
+describe("turning on with keys that somebody else may have made", () => {
+	/** An account that is not protected, with this phone's record of the set it made. */
+	async function ready(made: (keys: ReturnType<typeof accountKeys>) => object) {
+		server = await newServer();
+		server.protection = "OFF";
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "OFF" });
+		await attached(app);
+		const { rememberMadeSet } = require("./made-keys") as typeof MadeKeys;
+		const { toBase64Url } = require("@retrospend/crypto") as typeof Crypto;
+		const keys = accountKeys();
+		const own = {
+			publicKey: toBase64Url(keys.publicKey),
+			createdAt: keys.createdAt,
+		};
+		const record = { ...own, ...made(keys) };
+		if (record.publicKey) await rememberMadeSet(app.account, record);
+		await app.keySlot.adopt(app.account, keys);
+		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
+		server.requests.length = 0;
+		return app;
+	}
+	const turnOn = (app: App) =>
+		app.protectedAccount.lifecycle.turnOn(
+			() => undefined,
+			new AbortController().signal,
+		);
+	const uploads = () =>
+		server.requests.filter((r) => r === "POST /vault/writes").length;
+
+	it("seals with the set this phone made", async () => {
+		const app = await ready(() => ({}));
+		await turnOn(app);
+		expect(uploads()).toBeGreaterThan(0);
+	});
+
+	it.each([
+		["no record", { publicKey: "" }],
+		["the record of another set", { publicKey: "A".repeat(43) }],
+		[
+			"the record of a set of another date",
+			{ createdAt: "2026-12-23T10:00:00.000Z" },
+		],
+	])("reads and seals nothing with %s", async (_, over) => {
+		const app = await ready(() => over);
+		expect(await turnOn(app)).toEqual({ ok: false, reason: "foreign_keys" });
+		expect(uploads()).toBe(0);
+		expect(server.requests).not.toContain("GET /me/protection/rows");
+		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+	});
+
+	it("seals nothing when the keys become another set's during the run", async () => {
+		const app = await ready(() => ({}));
+		const others = {
+			...accountKeys(),
+			createdAt: "2026-12-25T10:00:00.000Z",
+			publicKey: new Uint8Array(32).fill(5),
+			accountKey: new Uint8Array(32).fill(6),
+		};
+		server.before = async (path) => {
+			if (path === "/me/protection/rows")
+				await app.keySlot.adopt(app.account, others);
+		};
+		expect(await turnOn(app)).toEqual({ ok: false, reason: "foreign_keys" });
+		expect(uploads()).toBe(0);
+	});
+
+	it("seals nothing with keys that come in between two uploads", async () => {
+		const app = await ready(() => ({}));
+		server.before = async (path) => {
+			if (path === "/vault/changes")
+				await app.keySlot.adopt(app.account, {
+					...accountKeys(),
+					createdAt: "2026-12-25T10:00:00.000Z",
+					publicKey: new Uint8Array(32).fill(5),
+				});
+		};
+		expect((await turnOn(app)).ok).toBe(false);
+		expect(uploads()).toBe(0);
+	});
 });
 
 describe("a server that ended the session and has no keys for the account any more", () => {

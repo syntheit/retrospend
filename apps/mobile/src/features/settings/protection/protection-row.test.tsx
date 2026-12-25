@@ -1,4 +1,10 @@
 import type { ReactElement } from "react";
+import { accountScope } from "@/data/scope";
+import {
+	type ProtectionLifecycle,
+	ProtectionLifecycleContext,
+} from "@/protection/lifecycle-context";
+import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import {
 	act,
 	flush,
@@ -10,12 +16,6 @@ import {
 	words,
 	world,
 } from "../../../../test/harness";
-import { accountScope } from "@/data/scope";
-import {
-	type ProtectionLifecycle,
-	ProtectionLifecycleContext,
-} from "@/protection/lifecycle-context";
-import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import { protectionRun } from "./run";
 import { useProtectionRow } from "./useProtectionRow";
 
@@ -66,6 +66,14 @@ jest.mock("./NewKeySheet", () => ({
 	},
 }));
 
+const DATE = "2026-12-24T10:00:00.000Z";
+const mockMade = jest.fn();
+const mockRemember = jest.fn();
+jest.mock("@/protection/made-keys", () => ({
+	madeSetOf: (...a: unknown[]) => mockMade(...a),
+	rememberMadeSet: (...a: unknown[]) => mockRemember(...a),
+}));
+
 type Answer<T> = () => Promise<T>;
 function setApi(over: {
 	info?: Answer<{ features: { advancedProtection: boolean } }>;
@@ -76,7 +84,9 @@ function setApi(over: {
 			serverInfo:
 				over.info ?? (async () => ({ features: { advancedProtection: true } })),
 		},
-		protection: { keys: over.keys ?? (async () => ({ version: 1 })) },
+		protection: {
+			keys: over.keys ?? (async () => ({ version: 1, createdAt: DATE })),
+		},
 	} as never;
 }
 const missing = () => Object.assign(new Error("x"), { status: 404 });
@@ -125,6 +135,8 @@ beforeEach(() => {
 	mockSheet.mockClear();
 	mockNewKeySheet.mockClear();
 	mockNewKeyFactory.mockClear();
+	mockEnableFactory.mockClear();
+	mockMade.mockReset().mockResolvedValue({ publicKey: "A", createdAt: DATE });
 	setMe();
 });
 
@@ -262,6 +274,58 @@ describe("the Advanced protection row", () => {
 	});
 });
 
+describe("keys that this phone did not make", () => {
+	const made = () =>
+		(
+			mockEnableFactory.mock.lastCall as unknown as [Record<string, unknown>]
+		)[0];
+
+	it.each([
+		["has no record of making any", async () => null],
+		[
+			"made another set",
+			async () => ({ publicKey: "A", createdAt: "2026-12-20T10:00:00.000Z" }),
+		],
+	])(
+		"are never called ready when it %s: it offers to make new ones",
+		async (_, answer) => {
+			mockMade.mockImplementation(answer);
+			setApi({});
+			const tree = await show();
+			const text = words(tree);
+			expect(text).not.toContain("Keys ready");
+			expect(text).toContain("Make new keys on this phone");
+			expect(text).toContain("Turn on");
+			expect((made().replaces as () => boolean)()).toBe(true);
+			act(() => tap(button(tree, "Advanced protection")));
+			expect(mockSheet.mock.lastCall?.[0]?.visible).toBe(true);
+			expect(mockMade).toHaveBeenCalledWith({
+				baseUrl: "https://example.test",
+				userId: "me1",
+			});
+		},
+	);
+
+	it("says it could not load when the record can't be read", async () => {
+		mockMade.mockRejectedValue(new Error("locked"));
+		setApi({});
+		const text = words(await show());
+		expect(text).toContain("Couldn't load");
+		expect(text).not.toContain("Keys ready");
+	});
+
+	it("are not what a first set or this phone's own replaces, and the record is the account's", async () => {
+		setApi({});
+		await show();
+		expect((made().replaces as () => boolean)()).toBe(false);
+		(made().remember as (made: object) => void)({ publicKey: "B" });
+		expect(mockRemember).toHaveBeenCalledWith(
+			expect.objectContaining({ userId: "me1" }),
+			{ publicKey: "B" },
+		);
+	});
+});
+
 describe("the row with the wiring in place", () => {
 	const scope = accountScope("https://example.test", "me1");
 	const lifecycle = {} as ProtectionLifecycle;
@@ -295,7 +359,7 @@ describe("the row with the wiring in place", () => {
 		setApi({
 			keys: async () => {
 				if (!saved) throw missing();
-				return { version: 1 };
+				return { version: 1, createdAt: DATE };
 			},
 		});
 		const tree = await shown();

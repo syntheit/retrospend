@@ -34,6 +34,7 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	changed: "retry",
 	figures_differ: "retry",
 	no_recovery_key: "key",
+	foreign_keys: "close",
 	app_update: "close",
 	time_zone: "retry",
 	password: "retry",

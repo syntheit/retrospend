@@ -8,6 +8,7 @@ import { type OnParts, turnOn } from "./switch";
 const uploads: { period?: string; kept: Marker | null }[] = [];
 let marker: Marker | null = null;
 let onUpload: () => Promise<unknown>;
+let isForeign: () => boolean = () => false;
 vi.mock("@retrospend/device-sync", () => ({
 	newPeriod: (p: { randomBytes(n: number): Uint8Array }) =>
 		`period${p.randomBytes(1)[0]}`,
@@ -51,6 +52,7 @@ const run = () => {
 		authKey: "k",
 		unsent: async () => 0,
 		phoneZone: () => "UTC",
+		holdsForeignKeys: () => isForeign(),
 		marker: {
 			get: async () => marker,
 			set: async (next: Marker | null) => {
@@ -65,6 +67,7 @@ const run = () => {
 beforeEach(() => {
 	uploads.length = 0;
 	marker = null;
+	isForeign = () => false;
 });
 
 it("is kept before anything is sealed, and a run the app stopped in goes on in it", async () => {
@@ -97,4 +100,14 @@ it("is not used again once a commit was sent: it may have ended since", async ()
 	expect(marker).toEqual({ flow: "on", sent: "key" });
 	await run();
 	expect(uploads[1]?.period).not.toBe(uploads[0]?.period);
+});
+
+it("nothing is uploaded with keys this phone did not make, also when they came in after the start", async () => {
+	onUpload = async () => COPY;
+	isForeign = () => true;
+	expect(await run()).toEqual({ ok: false, reason: "foreign_keys" });
+	let asked = 0;
+	isForeign = () => asked++ > 0;
+	expect(await run()).toEqual({ ok: false, reason: "foreign_keys" });
+	expect(uploads).toEqual([]);
 });

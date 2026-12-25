@@ -24,6 +24,8 @@ export type TurnResult =
 				| "changed"
 				| "figures_differ"
 				| "no_recovery_key"
+				/** This phone did not make the account's keys, so it does not turn protection on with them. */
+				| "foreign_keys"
 				/** The account has no time zone yet, and the server does not take this phone's. */
 				| "time_zone"
 				| "app_update"

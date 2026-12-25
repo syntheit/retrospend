@@ -87669,7 +87669,7 @@
 		},
 		"/me/protection/enable": {
 			"post": {
-				"description": "For the phone app's own session only: a web session, token or API key is 403 missing_scope. Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
+				"description": "For the phone app's own session only: a web session, token or API key is 403 missing_scope. Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist and `replace` is not set, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
 				"operationId": "enableAdvancedProtection",
 				"parameters": [
 					{
@@ -87732,6 +87732,10 @@
 										"description": "The recovery proof: the 32-byte auth key derived from the recovery key, base64url. The server stores only its SHA-256, so a later recovery proves the recovery key without the server being able to use it.",
 										"pattern": "^[A-Za-z0-9_-]{43}$",
 										"type": "string"
+									},
+									"replace": {
+										"const": true,
+										"description": "Puts these keys in the place of the ones the account has, while Advanced protection is off. `currentPassword` is then the sign-in secret of the current keys. Records sealed under them are deleted. 409 when there are none, or protection is on."
 									},
 									"totpCode": {
 										"description": "The current two-factor code, when it is on.",

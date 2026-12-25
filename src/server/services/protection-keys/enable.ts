@@ -16,6 +16,12 @@
  * every other session ends, pending reset links are removed (they would write
  * a hash around the keys), an audit entry (ids only) and an email.
  *
+ * `replace` puts the new set in the place of one there is, for a phone that did
+ * not make that one: it turns protection on only with keys of its own, as a
+ * server or a web page could have made the others. The same checks hold, the
+ * proof is the current set's sign-in secret, and protection must be off (the
+ * `replace` writer, password-writes.ts); what was sealed under the old set goes.
+ *
  * The slow work (the password check and the hash) runs before the transaction,
  * so the credential row lock is held briefly; the transaction then swaps the
  * hash only if it is still the one that was checked.
@@ -37,7 +43,7 @@ import {
 	verify,
 } from "../auth/credential";
 import { EnableProtectionError, ProtectionKeysError } from "./errors";
-import { hasKeySet, swapCredentialHash } from "./password-writes";
+import { hasKeySet, removeKeySet, swapCredentialHash } from "./password-writes";
 import {
 	applyKeyChanges,
 	getKeySet,
@@ -81,9 +87,11 @@ export type EnableResult = {
 	signedOut: number;
 };
 
-async function refuseWhenKeyed(userId: string): Promise<void> {
-	if (await hasKeySet(db, userId)) throw new ProtectionKeysError("conflict");
-}
+/** The two ways in: a first set, or another one in the place of what is there. */
+const WAYS = {
+	enable: { form: "argon2id", isKeyed: false, reason: "created" },
+	replace: { form: "keys", isKeyed: true, reason: "replaced" },
+} as const;
 
 export async function enableProtection(
 	input: { userId: string; sessionId: string; body: EnableProtection },
@@ -91,6 +99,12 @@ export async function enableProtection(
 ): Promise<EnableResult> {
 	const { userId, sessionId, body } = input;
 	const changes = toKeyChanges(body);
+	const writer = body.replace ? "replace" : "enable";
+	const way = WAYS[writer];
+	const refuseOther = async () => {
+		if ((await hasKeySet(db, userId)) !== way.isKeyed)
+			throw new ProtectionKeysError("conflict");
+	};
 	validateKeyChanges(userId, changes, "enable");
 
 	const [user, session] = await Promise.all([
@@ -109,13 +123,13 @@ export async function enableProtection(
 	if (!user.emailVerified)
 		throw new EnableProtectionError("email_not_verified");
 	// A cheap early answer; the transaction decides under the lock.
-	await refuseWhenKeyed(userId);
+	await refuseOther();
 
 	const checked = await readCredentialHash(userId);
 	if (!checked) throw new EnableProtectionError("no_password");
-	if (formOf(checked) !== "argon2id") {
+	if (formOf(checked) !== way.form) {
 		// A turn-on that committed since the first look left a keyed row.
-		await refuseWhenKeyed(userId);
+		await refuseOther();
 		throw new EnableProtectionError("account_not_moved");
 	}
 	refuseTypedText(checked, body.currentPassword);
@@ -123,7 +137,7 @@ export async function enableProtection(
 	if (!(await verify({ password: body.currentPassword, hash: checked }))) {
 		// A turn-on that committed since the first look replaced the hash, so the
 		// old secret no longer matches it: that is a conflict, not a typo.
-		await refuseWhenKeyed(userId);
+		await refuseOther();
 		throw new EnableProtectionError("wrong_password");
 	}
 	if (user.twoFactorEnabled) {
@@ -135,7 +149,7 @@ export async function enableProtection(
 
 	const done = await db.$transaction(async (tx) => {
 		const swapped = await swapCredentialHash(tx, {
-			writer: "enable",
+			writer,
 			userId,
 			checked,
 			hashed,
@@ -143,12 +157,13 @@ export async function enableProtection(
 			dropResetLinks: true,
 		});
 		if (!swapped.ok) throw new ProtectionKeysError("conflict");
+		if (writer === "replace") await removeKeySet(tx, userId);
 		const { version } = await applyKeyChanges(tx, userId, changes, "enable");
 		await tx.eventLog.create({
 			data: {
 				eventType: "PASSWORD_CHANGED",
 				userId,
-				metadata: { reason: "protection_keys_created" },
+				metadata: { reason: `protection_keys_${way.reason}` },
 			},
 		});
 		const keys = await getKeySet(tx, userId);

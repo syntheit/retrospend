@@ -1,17 +1,22 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { isDateOf } from "@retrospend/crypto/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { statusOf } from "@/auth/sign-in-secret";
+import { madeSetOf } from "@/protection/made-keys";
 
 /**
  * What the Security row shows. `hidden` is the state until the server has said
  * it offers Advanced protection (and stays when it does not, or cannot be
- * asked): the row fails closed. Then `loading` the keys status, and the answer.
+ * asked): the row fails closed. Then `loading` the keys status, and the answer:
+ * `none`, `keyed` for keys this phone made, or `foreign` for others, which it
+ * does not turn protection on with.
  */
 export type ProtectionStatus =
 	| "hidden"
 	| "loading"
 	| "error"
 	| "none"
+	| "foreign"
 	| "keyed";
 
 /** The two reads the row needs: the server's flag, then whether this account has keys (404 when it has none). */
@@ -23,6 +28,7 @@ export type StatusApi = {
 /** Reads the status, reporting `loading` once the flag says protection is offered. */
 export async function readProtectionStatus(
 	api: StatusApi,
+	account: { baseUrl: string; userId: string },
 	onOffered: () => void,
 ): Promise<ProtectionStatus> {
 	try {
@@ -33,25 +39,33 @@ export async function readProtectionStatus(
 	}
 	onOffered();
 	try {
-		await api.protection.keys();
-		return "keyed";
+		const { createdAt } = await api.protection.keys();
+		return isDateOf(await madeSetOf(account), createdAt) ? "keyed" : "foreign";
 	} catch (error) {
 		return statusOf(error) === 404 ? "none" : "error";
 	}
 }
 
 /** The row's status for the signed-in account, and a way to read it again (after the sheet closes, or Try again). */
-export function useProtectionStatus(api: StatusApi | null) {
+export function useProtectionStatus(
+	api: StatusApi | null,
+	baseUrl: string | null,
+	userId: string | undefined,
+) {
 	const [status, setStatus] = useState<ProtectionStatus>("hidden");
 	const run = useRef(0);
 	const reload = useCallback(async () => {
-		if (!api) return setStatus("hidden");
+		if (!api || !baseUrl || !userId) return setStatus("hidden");
 		const mine = ++run.current;
 		const settle = (next: ProtectionStatus) => {
 			if (run.current === mine) setStatus(next);
 		};
-		settle(await readProtectionStatus(api, () => settle("loading")));
-	}, [api]);
+		settle(
+			await readProtectionStatus(api, { baseUrl, userId }, () =>
+				settle("loading"),
+			),
+		);
+	}, [api, baseUrl, userId]);
 	useEffect(() => {
 		void reload();
 		return () => {

@@ -50,6 +50,7 @@ import { apns } from "@/push/apns";
 import { cachePart, clearCachePart } from "./cache-part";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
+import { madeSetOf } from "./made-keys";
 import { clearPlainCopies } from "./plain-copies";
 import { raiseReminders } from "./reminders";
 import { protectionState } from "./state";
@@ -110,6 +111,8 @@ async function hostOf(
 	{ baseUrl, userId, api }: OpenedAccount,
 	notes: HostNotes | null,
 	now: () => number,
+	/** Whether the keys held now may be used. */
+	mayUse: () => boolean = () => true,
 ): Promise<AccountHost> {
 	const slot = idOf({ baseUrl, userId });
 	return accountHost(
@@ -118,7 +121,7 @@ async function hostOf(
 			api,
 			timed,
 			primitives: await getPrimitives(),
-			keys: () => keySlot.current(slot),
+			keys: () => (mayUse() ? keySlot.current(slot) : null),
 			bundle: deviceServer(),
 			now,
 			warn,
@@ -215,15 +218,19 @@ const partsOf = (
 
 export async function switchOn(account: OpenedAccount, asked: Asked) {
 	const { baseUrl } = account;
+	const made = await madeSetOf(account, account.store);
+	const holdsForeignKeys = () => keySlot.holdsOthers(idOf(account), made);
 	// Both sides answer for the server's day, whatever this phone's clock says.
-	const host = await hostOf(account, null, () => {
+	const now = () => {
 		const last = serverClock.last(baseUrl);
 		return Date.now() + (last ? last.server - last.phone : 0);
-	});
+	};
+	const host = await hostOf(account, null, now, () => !holdsForeignKeys());
 	try {
 		return await turnOn({
 			...partsOf(account, host, actionsOf(account), asked),
 			phoneZone: () => getCalendars()[0]?.timeZone ?? "UTC",
+			holdsForeignKeys,
 		});
 	} finally {
 		host.forgetKeys();

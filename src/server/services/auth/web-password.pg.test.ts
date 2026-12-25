@@ -119,6 +119,8 @@ async function phoneTurnsOn(current: string, next = PROTECTED) {
 		signIn: async () => ({ status: "error", kind: "other" }),
 		verifyCode: async () => ({ status: "error", kind: "other" }),
 		newKey: randomUUID,
+		replaces: () => false,
+		remember: none,
 	};
 	const { kdf } = (await prelogin()).body as { kdf: Kdf };
 	const secret = await deriveSignInSecret(ports, current, kdf);

@@ -303,6 +303,11 @@ it.each([
 	["changed", "Your data changed while this ran.", "Try again"],
 	["figures_differ", "Your figures did not match.", "Try again"],
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
+	[
+		"foreign_keys",
+		"This phone didn't make these keys. Make new ones in Security first.",
+		"Close",
+	],
 	["app_update", "Update Retrospend to continue.", "Close"],
 	[
 		"time_zone",

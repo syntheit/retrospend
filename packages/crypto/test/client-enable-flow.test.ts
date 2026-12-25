@@ -13,6 +13,7 @@ import {
 	wrapKey,
 } from "../src";
 import {
+	type AccountKeys,
 	createEnableCallbacks,
 	createEnableLifecycle,
 	deriveSignInSecret,
@@ -27,6 +28,7 @@ import {
 	type KeyFlowCode,
 	KeyFlowError,
 	type LookupAnswer,
+	type MadeSet,
 } from "../src/client";
 import { createWebPrimitives } from "../src/web";
 import { fakeRecords } from "./fake-records";
@@ -67,6 +69,7 @@ function setup(
 		open?: EnablePorts["open"];
 		signIn?: EnablePorts["signIn"];
 		verifyCode?: EnablePorts["verifyCode"];
+		replaces?: true;
 	} = {},
 ) {
 	const wiped: Uint8Array[] = [];
@@ -137,6 +140,9 @@ function setup(
 			}),
 		),
 		records: fakeRecords(),
+		replaces: vi.fn(() => over.replaces === true),
+		remember: vi.fn(async (_made: MadeSet) => {}),
+		adopt: vi.fn(async (_keys: AccountKeys) => {}),
 		newKey: (() => {
 			let n = 0;
 			return () => `key-${++n}`;
@@ -307,6 +313,99 @@ describe("save", () => {
 		draft.wipe();
 		await failsWith(s.callbacks.save(draft, INPUT), "failed");
 		expect(s.ports.enable).not.toHaveBeenCalled();
+	});
+});
+
+describe("the record of a set this phone made", () => {
+	it("is written once the keys read back: the public key it made, and the set's date", async () => {
+		let kept = -1;
+		const s = setup();
+		s.ports.adopt.mockImplementation(async () => {
+			kept = s.ports.remember.mock.calls.length;
+		});
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		expect(s.ports.remember).not.toHaveBeenCalled();
+		await s.callbacks.save(draft, INPUT);
+		expect(s.ports.remember.mock.calls).toEqual([
+			[
+				{
+					publicKey: s.sent[0]?.body.publicKey,
+					createdAt: "2026-11-19T10:00:00.000Z",
+				},
+			],
+		]);
+		// Before the phone holds the keys.
+		expect(kept).toBe(1);
+	});
+
+	it("is not written for keys that do not read back", async () => {
+		const s = setup({ spoil: (a) => (a.recoveryWrapDigest = null) });
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		await failsWith(s.callbacks.save(draft, INPUT), "checkFailed");
+		expect(s.ports.remember).not.toHaveBeenCalled();
+	});
+
+	it("that cannot be written ends the flow, with the keys not handed over", async () => {
+		const s = setup();
+		s.ports.remember.mockRejectedValue(new Error("full"));
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		await failsWith(s.callbacks.save(draft, INPUT), "deviceRecordNotSaved");
+		expect(s.ports.adopt).not.toHaveBeenCalled();
+	});
+});
+
+describe("new keys in the place of a set this phone did not make", () => {
+	it("are sent as a replacement, though the device knows the account by its keys", async () => {
+		const s = setup({ replaces: true });
+		s.ports.records.state.keys = NOW.salt;
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		await s.callbacks.save(draft, INPUT);
+		expect(s.sent[0]?.body.replace).toBe(true);
+		expect(s.sent[0]?.body.currentPassword).toBe(secret);
+		expect(s.ports.records.state.keys).toBe(s.sent[0]?.body.kdf.salt);
+		expect(s.ports.remember).toHaveBeenCalledTimes(1);
+	});
+
+	it("are never sent as one otherwise, and a device that knows the keys still refuses", async () => {
+		const s = setup();
+		await s.callbacks.save(
+			await s.callbacks.makeKeys("new password 1A"),
+			INPUT,
+		);
+		expect("replace" in (s.sent[0]?.body ?? {})).toBe(false);
+		const known = setup();
+		known.ports.records.state.keys = NOW.salt;
+		const draft = await known.callbacks.makeKeys("new password 1A");
+		await failsWith(known.callbacks.save(draft, INPUT), "answerRefused");
+		expect(known.ports.enable).not.toHaveBeenCalled();
+	});
+
+	it("may not have the current password either", async () => {
+		const s = setup({ replaces: true });
+		const draft = await s.callbacks.makeKeys(INPUT.password);
+		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
+		expect(s.ports.enable).not.toHaveBeenCalled();
+	});
+
+	it("are sent again after a send that got lost on the way: the old set refuses the new secret", async () => {
+		let lost = true;
+		const s = setup({
+			replaces: true,
+			enable: async (body, key) => {
+				if (lost) throw new KeyFlowError("unavailable");
+				s.commit(body, key);
+			},
+		});
+		const open = s.ports.open.getMockImplementation() as EnablePorts["open"];
+		s.ports.open.mockImplementation(async (body) => {
+			if (s.sent.length === 0) throw new KeyFlowError("wrongPassword");
+			return open(body);
+		});
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		lost = false;
+		await s.callbacks.save(draft, INPUT);
+		expect(s.sent.map((x) => x.key)).toEqual(["key-2"]);
 	});
 });
 

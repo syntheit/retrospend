@@ -14,6 +14,7 @@ import {
 	type EnablePorts,
 	type EnableSignInStep,
 	KeyFlowError,
+	type MadeSet,
 } from "@retrospend/crypto/client";
 import { newClientId } from "@/data/ids";
 import type { SignInStep } from "./auth-api";
@@ -49,6 +50,10 @@ export type PhoneEnableInput = {
 	session: () => SignInAgain;
 	/** A fresh Idempotency-Key for each draft. */
 	newKey?: () => string;
+	/** The account has keys this phone did not make (useProtectionStatus): new ones take their place. */
+	replaces: () => boolean;
+	/** Keeps the record that this phone made the set (protection/made-keys.ts). */
+	remember: (made: MadeSet) => Promise<void>;
 	/** The phone's key holder: it gets the keys once the server read them back. */
 	adopt?: AdoptKeys;
 };
@@ -107,6 +112,8 @@ function ports(input: PhoneEnableInput, deps: PhoneEnableDeps): EnablePorts {
 			);
 		},
 		...openPort(input.api),
+		replaces: input.replaces,
+		remember: input.remember,
 		adopt: input.adopt,
 		signIn: (secret) =>
 			timedStep(() =>
