@@ -83,9 +83,39 @@ export function sharedCost(w: World) {
 }
 
 export function restoreSuite(newWorld: NewWorld) {
-	// Not P19 yet: a loss found while the phone's clock is behind the times of the
-	// server's rows is taken for one somebody dealt with since (aside.ts isBack).
-	it("after a server restore (410) every record the phone holds is present or listed", async () => {
+	it("P19: a loss is listed also when the phones' clocks went back before the restore was noticed", async () => {
+		for (const hours of [0, 24]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { expense } = await make(
+				a,
+				"expenses.create",
+				spend(w, "Taxi", "100"),
+			);
+			await a.sync();
+			await b.sync();
+			const backup = await w.pulled();
+			await make(a, "expenses.update", {
+				...spend(w, "Taxi", "50"),
+				id: expense.id,
+			});
+			await a.sync();
+			await w.restore(backup);
+			w.wait(-hours * 3_600_000);
+			// The other phone never saw the edit it deletes.
+			ok(await b.do("expenses.delete", { params: { id: expense.id } }));
+			await b.sync();
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await titles(a)).toEqual(["Lunch"]);
+			const { rows } = await withTitle(a, "Taxi");
+			expect(rows.find((r) => r.table === "Expense")).toMatchObject({
+				change: "added",
+				mine: { amount: "50" },
+			});
+		}
+	});
+
+	it("P19: after a server restore (410) every record the phone holds is present or listed", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
