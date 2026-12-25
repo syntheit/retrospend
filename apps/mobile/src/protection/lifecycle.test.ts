@@ -1328,18 +1328,17 @@ describe("protection turned off on another phone", () => {
 			await attached(app);
 			await app.keySlot.adopt(app.account, accountKeys());
 			await until(() => isOpen(app));
+			// An upload of this phone's own, for a receipt to know of or not.
+			await book(app);
+			await until(() => server.requests.includes("POST /vault/writes"));
+			await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
 			const rows = `protectedRows:${SCOPE}:record:`;
 			const before = await app.account.store.cache.keys(rows);
 			expect(before.length).toBeGreaterThan(0);
 			server.before = async (path) => {
 				if (path === "/vault/writes") throw new TypeError("offline");
 			};
-			await app.api.expenses.create({
-				title: "Secret tea",
-				amount: "1",
-				currency: "ARS",
-				date: "2026-10-06",
-			});
+			await book(app);
 			if (incomplete) server.receipts = [await receiptOf(app, true)];
 			server.protection = "OFF";
 			await app.protectionState.learn(SCOPE, { protection: "OFF" });

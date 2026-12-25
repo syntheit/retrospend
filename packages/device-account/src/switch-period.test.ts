@@ -40,7 +40,10 @@ const run = () => {
 	};
 	return turnOn({
 		api: new Proxy({}, { get: (_, name) => known[String(name)] ?? group }),
-		timed: { short: (call) => call({}), long: (call) => call({}) },
+		timed: {
+			short: (call: (o: object) => unknown) => call({}),
+			long: (call: (o: object) => unknown) => call({}),
+		},
 		host: {
 			crypto: { randomBytes: () => new Uint8Array([++made]) },
 			keys: () => ({}),
