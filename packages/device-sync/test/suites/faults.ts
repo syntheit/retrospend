@@ -160,6 +160,60 @@ export function faultsSuite(newWorld: NewWorld) {
 		expect(await (await w.fresh()).read("test.linked", { id })).toBe(w.id.red);
 	});
 
+	it("a row given up after a restore is listed too by a phone that could not read the head when it was told of the restore", async () => {
+		for (const [table, name, withheld] of [
+			["Envelope", "fun"],
+			["Expense", "lunch"],
+			// And the vault does not add up to its head for this phone.
+			["Envelope", "fun", "withheld"],
+		] as const) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			ok(await a.do("expenses.update", lunch(w, "Dinner")));
+			await a.sync();
+			const backup = await w.pulled();
+			ok(await a.do("categories.update", { id: w.id.red, name: "Rojo" }));
+			await a.sync();
+			await w.restore(backup);
+			const [head, id] = [
+				headId(p, w.keys),
+				recordId(p, w.keys, table, w.id[name]),
+			];
+			for (const one of [head, id]) await w.backend.damage(one);
+			for (let n = 0; n < 2; n++) await a.sync();
+			// The same byte turned again: the head can be read once more.
+			await w.backend.damage(head);
+			const guest = await giveUp(w, id);
+			if (withheld) {
+				const { expense } = await make(
+					guest,
+					"expenses.create",
+					spend(w, "Tea", "5"),
+				);
+				await guest.sync();
+				const hidden = recordId(p, w.keys, "Expense", expense.id);
+				a.faults.changes = async (q) => {
+					const page = await w.vault.changes(q);
+					const records = page.records.filter((r) => r.id !== hidden);
+					return { ...page, records };
+				};
+			}
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await lostRows(a), table).toMatchObject(
+				expect.arrayContaining([
+					expect.objectContaining({ record: id, change: "added" }),
+				]),
+			);
+			if (withheld) {
+				expect(await kinds(a)).toContain("withheld");
+				continue;
+			}
+			for (const { id: choice } of await choices(a)) ok(await a.retry(choice));
+			await a.sync();
+			expect(await row(await w.fresh(), w.id[name]), table).toBeDefined();
+		}
+	});
+
 	it("a deletion under a record that was given up after a restore needs no entry", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
