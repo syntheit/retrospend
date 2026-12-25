@@ -117,7 +117,11 @@ async function expectSealed(
 	}
 }
 
+/** The models whose rows the app role adds, reads and removes, but never changes (prisma/grants/app-role.sql). */
+const NEVER_CHANGED: readonly MappedModel[] = ["ProtectionRestoreRow"];
+
 describe.each(Object.keys(FIELD_MAP) as MappedModel[])("%s", (model) => {
+	const isFixed = NEVER_CHANGED.includes(model);
 	let owner: string;
 	let client: unknown;
 	const d = () => delegateOf(client, model);
@@ -156,24 +160,40 @@ describe.each(Object.keys(FIELD_MAP) as MappedModel[])("%s", (model) => {
 		await expectSealed(model, owner, row?.id as string, data);
 	});
 
-	it("seals an update and both halves of an upsert under the row's id", async () => {
-		const row = (await d().create({ data: await seed(model, owner) })) as Data;
-		const id = row.id as string;
-		const changed = newTexts(model);
-		expect(
-			mappedOf(model, await d().update({ where: { id }, data: changed })),
-		).toEqual(mappedOf(model, changed));
-		await expectSealed(model, owner, id, changed);
-
-		// The create half takes the where's id when its data names none.
-		const fresh = newCuid();
-		const { id: _ignored, ...create } = await seed(model, owner);
-		await d().upsert({ where: { id: fresh }, create, update: {} });
-		await expectSealed(model, owner, fresh, create);
-		const updated = newTexts(model);
-		await d().upsert({ where: { id: fresh }, create, update: updated });
-		await expectSealed(model, owner, fresh, updated);
+	it.runIf(isFixed)("is removed by its owner, and never changed", async () => {
+		const data = await seed(model, owner);
+		const { id } = (await d().create({ data })) as { id: string };
+		await expect(
+			d().update({ where: { id }, data: newTexts(model) }),
+		).rejects.toThrow(/permission denied for table/);
+		await expectSealed(model, owner, id, data);
+		await d().delete({ where: { id } });
+		expect(await d().findUnique({ where: { id } })).toBeNull();
 	});
+
+	it.skipIf(isFixed)(
+		"seals an update and both halves of an upsert under the row's id",
+		async () => {
+			const row = (await d().create({
+				data: await seed(model, owner),
+			})) as Data;
+			const id = row.id as string;
+			const changed = newTexts(model);
+			expect(
+				mappedOf(model, await d().update({ where: { id }, data: changed })),
+			).toEqual(mappedOf(model, changed));
+			await expectSealed(model, owner, id, changed);
+
+			// The create half takes the where's id when its data names none.
+			const fresh = newCuid();
+			const { id: _ignored, ...create } = await seed(model, owner);
+			await d().upsert({ where: { id: fresh }, create, update: {} });
+			await expectSealed(model, owner, fresh, create);
+			const updated = newTexts(model);
+			await d().upsert({ where: { id: fresh }, create, update: updated });
+			await expectSealed(model, owner, fresh, updated);
+		},
+	);
 });
 
 describe("sealed cells are bound to their rows", () => {

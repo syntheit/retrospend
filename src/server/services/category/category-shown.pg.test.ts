@@ -530,9 +530,14 @@ describe("the audit log of a hard-deleted split", () => {
 		expect(theirs).not.toContain("Beach");
 	});
 
-	it("keeps showing the stored id for a category that is gone", async () => {
-		const { trip, beach, text } = await deleted();
+	it("words a category that is gone as one that is hidden, never as its id, for its owner too", async () => {
+		const { trip, dining, beach, text } = await deleted();
 		await adminDb.category.delete({ where: { id: beach.id } });
-		expect(await text(trip.ben.user)).toContain(beach.id);
+		for (const reader of [trip.ana.user, trip.ben.user]) {
+			const log = await text(reader);
+			expect(log).toMatch(/"field":"category"[^}]*"newValue":""/);
+			expect(log).not.toContain(beach.id);
+			expect(log).not.toContain(dining.id);
+		}
 	});
 });

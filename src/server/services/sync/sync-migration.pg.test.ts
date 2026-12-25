@@ -65,6 +65,12 @@ const NOT_SYNCED: Record<string, string> = {
 		"key material the client holds the other half of, never a ledger row",
 	vault_record:
 		"sealed records with a commit-order feed of their own (services/vault)",
+	protection_restore_row:
+		"what a phone sends back while protection goes off, held until the commit writes the rows into their own tables, whose stamps the feed carries",
+	protection_shared_link:
+		"which shared rows had the person's own category or envelope, for the server to check a turn-off against; the owner connection alone reads it",
+	protection_receipt:
+		"proof of a turn-off that another phone asks for by name (GET /me/protection) before it trusts an OFF; it is never changed",
 };
 
 const SYNC_TRIGGERS = `
