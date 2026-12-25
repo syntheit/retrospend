@@ -7,7 +7,7 @@ import {
 	type VaultWritesDto,
 } from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
-import { countSendable, countUnsent } from "../../src/action-log";
+import { countUnsent } from "../../src/action-log";
 import { memoryStore } from "../../src/memory";
 import { pullPages } from "../../src/pull";
 import { headId, recordId } from "../../src/records";
@@ -577,24 +577,6 @@ export function pushSuite(newWorld: NewWorld) {
 		);
 		await store.set("issue:k", refusal("k"));
 		expect(await countUnsent(store)).toBe(1);
-	});
-
-	it("counts as sendable only what sending puts on the server", async () => {
-		const store = memoryStore();
-		const held = [
-			entry("plain"),
-			entry("listed"),
-			entry("keep:a"),
-			entry("u", { undoes: { key: "keep:a" } }),
-			JSON.stringify({ n: 5, action: { key: "j", job: {} } }),
-			entry("sent", { sentAt: 1 }),
-		];
-		for (const [n, value] of held.entries())
-			await store.set(`action:00000000000${n + 1}`, value);
-		await store.set("issue:listed", refusal("listed"));
-		await store.set("issue:old", refusal("old"));
-		await store.set("aside:a", "{}");
-		expect(await countSendable(store)).toBe(1);
 	});
 
 	it("counts what only this phone has", async () => {

@@ -18,6 +18,7 @@ export {
 export type { CurrentKeys } from "./keys";
 export { NOT_COMPARED, personalReads, type Read } from "./reads";
 export {
+	countSendable,
 	countToSend,
 	dropAllButRefused,
 	openSendOn,
