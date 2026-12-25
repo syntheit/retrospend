@@ -223,6 +223,11 @@ export async function openActionLog(
 			if (!entry) return;
 			learn(entry);
 			if ("gone" in entry) await useRates(entry.rates);
+			// An undo of a kept choice listed it again, before it took its number.
+			else if (entry.undoes) {
+				const aside = await store.read<Aside>("aside", entry.action.key);
+				if (aside) asides.set(aside.id, aside);
+			}
 		}
 	}
 

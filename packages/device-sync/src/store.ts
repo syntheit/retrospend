@@ -102,7 +102,11 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				...(put ? { made: put } : {}),
 				outcome,
 			});
-			if (!kept) return null;
+			if (!kept) {
+				// It runs again, and may be refused then.
+				if (again) await log.dropAside(again.id);
+				return null;
+			}
 			core.keep(core.onView(), action.key, ran, tx);
 			return outcome;
 		} finally {

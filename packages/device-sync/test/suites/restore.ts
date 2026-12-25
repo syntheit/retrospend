@@ -1663,4 +1663,47 @@ export function restoreSuite(newWorld: NewWorld) {
 			);
 		}
 	});
+
+	it("a kept choice is undone once: a second undo with its token is refused, also from two openers at the same moment", async () => {
+		for (const how of ["in a row", "after a sync", "at once"]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			await make(a, "expenses.create", spend(w, "Taxi", "100"));
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			const { undo } = await keepOnly(a);
+			await a.sync();
+			const task = await a.second();
+			const by = (store: Phone["store"]) =>
+				store.write({
+					...w.action("x", { token: undo }),
+					route: ["sync", "undo"],
+				});
+			const first = how === "at once" ? null : await by(a.store);
+			if (how === "after a sync") await a.sync();
+			const answers = first
+				? [first, await by(a.store)]
+				: await Promise.all([by(a.store), by(task)]);
+			const refused = answers.filter((x) => !x.ok);
+			expect(refused, how).toMatchObject([
+				{ error: { code: "undo_not_valid" } },
+			]);
+			for (let n = 0; n < 2; n++) {
+				expect(await choices(a), how).toHaveLength(1);
+				expect(await balanceOf(a, w.id.cash), how).toBe("1000");
+				await a.sync();
+			}
+			await a.restart();
+			expect(await a.issues(), how).toHaveLength(1);
+			// Kept once more, that is another one, with an undo of its own.
+			const next = await keepOnly(a);
+			await a.sync();
+			ok(await undoKeep(w, a, next.undo));
+			await a.sync();
+			expect(await choices(a), how).toHaveLength(1);
+			expect(await balanceOf(a, w.id.cash), how).toBe("1000");
+		}
+	});
 }
