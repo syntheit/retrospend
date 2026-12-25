@@ -351,7 +351,7 @@ describe("Edit account under the dev flag", () => {
 		expect(disabled(tree, "Save")).toBe(true);
 	});
 
-	it("the dev flag off: the plain update, no version", async () => {
+	it("the dev flag off: the server's update, for the account as it was read", async () => {
 		const { accounts, writes } = setup();
 		mockWrites.mockReturnValue(null);
 		const { tree } = await open(listed);
@@ -370,6 +370,8 @@ describe("Edit account under the dev flag", () => {
 			minimumPayment: null,
 			dueDay: null,
 			inBudget: true,
+			expectedVersion: 6,
+			expectedBalance: "250.00",
 		});
 		expect(writes.book).not.toHaveBeenCalled();
 	});

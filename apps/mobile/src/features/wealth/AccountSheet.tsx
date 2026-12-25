@@ -12,6 +12,7 @@ import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, SheetBody, useAmountLocale } from "@/features/write/parts";
 import { useMoneyWrite, useWriteIds } from "@/features/write/useMoneyWrite";
 import { noSession, useApi, WriteFrame } from "@/features/write/WriteFrame";
+import { isStale } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { AmountField, FixedCurrency } from "@/ui/AmountField";
 import { CurrencyPicker } from "@/ui/CurrencyPicker";
@@ -31,6 +32,12 @@ import {
 } from "./accountBody";
 import { previewAccountForm, writeAccountForm } from "./accountDeviceWrites";
 import { isLiability } from "./accounts";
+import {
+	type AccountField,
+	accountDiffers,
+	MovedAccountNote,
+	rebaseAccount,
+} from "./movedAccount";
 import { RateTypeChips } from "./RateTypeChips";
 import { rateTypesOf } from "./rateType";
 import type { Account, CurrencyInfo } from "./source";
@@ -100,6 +107,12 @@ export function AccountSheet({
 	const [typing, setTyping] = useState<"balance" | "minimum">("balance");
 	const active = editing ? "minimum" : typing;
 	const accountId = useRef(newClientId());
+	/** The account the form is made on, as a form; null while the sheet is closed. */
+	const [made, setMade] = useState<{ base: string; form: AccountForm } | null>(
+		null,
+	);
+	/** Changed here and elsewhere since the sheet opened; null while it did not change. */
+	const [moved, setMoved] = useState<AccountField[] | null>(null);
 	// The account on the list can be older than the book: an edit also writes a
 	// balance checkpoint from its form, so the form starts from a fresh read and
 	// Save stays off until that read is in.
@@ -118,27 +131,44 @@ export function AccountSheet({
 				: null;
 	const { shown, opened } = useOpenedAccount(device, source, visible);
 	const loaded = !editing || shown !== null;
+	/** The account as it was when the server said that it had changed. */
+	const [refused, setRefused] = useState("");
 	const base = shown
 		? `${shown.id}:${shown.version}:${shown.balance.minor}`
 		: "";
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: each opening starts from the account (or empty) with a fresh id; `base` says the account moved
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each opening starts from the account (or empty) with a fresh id; `base` says the account moved, and then only what the person changed stays
 	useEffect(() => {
-		if (!visible || !loaded) return;
+		if (!visible) {
+			setMade(null);
+			setMoved(null);
+			return;
+		}
+		// Read again and still the same: what was typed stands.
+		if (!loaded || made?.base === base) return;
+		const now = shown ? formOf(shown) : emptyForm(home);
+		const next = made ? rebaseAccount(made.form, current, now) : null;
 		accountId.current = shown ? shown.id : newClientId();
-		setForm(shown ? formOf(shown) : emptyForm(home));
+		setMade({ base, form: now });
+		setForm(next?.form ?? now);
+		if (next) setMoved((m) => [...new Set([...(m ?? []), ...next.both])]);
 		setDraft("");
-		setMinimumDraft(
-			shown?.minimumPayment
-				? draftFromMinor(
-						shown.minimumPayment.minor,
-						locale,
-						shown.minimumPayment.currency,
-					)
-				: "",
-		);
+		if (!next?.kept.includes("minimumMinor"))
+			setMinimumDraft(
+				shown?.minimumPayment
+					? draftFromMinor(
+							shown.minimumPayment.minor,
+							locale,
+							shown.minimumPayment.currency,
+						)
+					: "",
+			);
 		reset();
 	}, [visible, base]);
+
+	// Read again and still the same: the stored balance has more digits than the
+	// one shown, so it can't be named, and the version stands guard alone.
+	const isInexact = refused !== "" && refused === base;
 
 	const entered = readAmount(draft, locale, form.currency);
 	const typedMinor = minorOf(entered, true);
@@ -161,15 +191,35 @@ export function AccountSheet({
 				? updateBody(current, accountId.current)
 				: createBody(current, accountId.current)
 			: null;
-	const bodyKey = body ? JSON.stringify(body) : null;
-	const { idFor, reset } = useWriteIds(bodyKey);
+	// The body sends the balance back too, so it names the one it was read with: a
+	// transfer made elsewhere since is never undone by a new name. The device's
+	// own writes are checked when they are sent.
+	const guard =
+		editing && !device && opened
+			? {
+					expectedVersion: opened.version,
+					...(isInexact ? {} : { expectedBalance: opened.balance }),
+				}
+			: null;
+	const sent = body && guard ? { ...body, ...guard } : body;
+	const { idFor, reset } = useWriteIds(sent ? JSON.stringify(sent) : null);
+	/** The account changed since: it is read again, and goes under the form. */
+	const orReread = (error: unknown): never => {
+		if (isStale(error)) {
+			setRefused(base);
+			read.reload();
+		}
+		throw error;
+	};
 
 	const flow = useMoneyWrite({
-		input: visible ? body : null,
-		idempotencyKey: body ? idFor("write") : null,
+		input: visible ? sent : null,
+		idempotencyKey: sent ? idFor("write") : null,
 		preview: (b) =>
 			api
-				? previewAccountForm({ api, device, editing, body: b, track })
+				? previewAccountForm({ api, device, editing, body: b, track }).catch(
+						orReread,
+					)
 				: noSession(),
 		write: (b, key) =>
 			api
@@ -181,7 +231,7 @@ export function AccountSheet({
 						key,
 						opened,
 						name: form.name.trim(),
-					})
+					}).catch(orReread)
 				: noSession(),
 	});
 
@@ -246,6 +296,12 @@ export function AccountSheet({
 					ready={flow.status === "ready" || offlineNote !== undefined}
 					submitLabel={editing ? t("save") : t("add")}
 				>
+					{moved && made ? (
+						<MovedAccountNote
+							both={moved.filter((f) => accountDiffers(f, current, made.form))}
+							saved={made.form}
+						/>
+					) : null}
 					<TextField
 						autoCapitalize="sentences"
 						invalid={form.name !== "" && form.name.trim() === ""}

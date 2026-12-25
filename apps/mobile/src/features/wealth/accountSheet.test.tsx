@@ -156,3 +156,120 @@ describe("Edit account", () => {
 		act(() => tree.unmount());
 	});
 });
+
+/** A server that refuses a stale version or balance, as the real one does. */
+function guarded(start: Record<string, unknown>) {
+	const state = { now: { ...start, version: 4 } as Record<string, unknown> };
+	const written: Record<string, unknown>[] = [];
+	const text = () =>
+		((state.now.balance as { minor: number }).minor / 100).toFixed(2);
+	/** More digits than the phone is shown. */
+	const stored = { balance: null as string | null };
+	const check = (body: Record<string, unknown>) => {
+		const isStale =
+			(body.expectedVersion !== undefined &&
+				body.expectedVersion !== state.now.version) ||
+			(body.expectedBalance !== undefined &&
+				body.expectedBalance !== (stored.balance ?? text()));
+		if (isStale)
+			throw Object.assign(new Error("stale"), {
+				status: 409,
+				code: "account_changed",
+			});
+	};
+	const get = jest.fn(async () => state.now);
+	session.api = {
+		accounts: {
+			get,
+			previewUpdate: async (body: Record<string, unknown>) => {
+				check(body);
+				return {
+					changes: [],
+					unchanged: [],
+					unavailable: [],
+					detail: { kind: "account.update", result: {} },
+				};
+			},
+			update: async (body: Record<string, unknown>) => {
+				check(body);
+				written.push(body);
+				return { result: {}, undo: "undo-1" };
+			},
+		},
+	};
+	return { state, stored, written, get };
+}
+const said = (tree: Tree) =>
+	tree.root
+		.findAll((n) => n.type === "Text")
+		.flatMap((n) => n.props.children)
+		.join(" ");
+
+describe("an account that changes elsewhere while it is edited", () => {
+	it("a new name leaves the balance another device moved", async () => {
+		const other = guarded(current);
+		const tree = await open();
+		await wait(400);
+		typeInto(tree, "Name", "Galicia main");
+		await wait(400);
+		// ARS 250 when it was opened, and a transfer took 70 since. Money that
+		// moves leaves the version as it is.
+		other.state.now = { ...other.state.now, balance: ars(18_000) };
+		press(tree, "Save");
+		await wait(400);
+		expect(other.written).toEqual([]);
+		expect(said(tree)).toContain(
+			"This account changed elsewhere, so its details were updated.",
+		);
+		await wait(400);
+		press(tree, "Save");
+		await wait(100);
+		expect(other.written).toMatchObject([
+			{ name: "Galicia main", balance: "180.00", isLiquid: true },
+		]);
+	});
+
+	it("says what Save would replace when both changed one thing", async () => {
+		const other = guarded(current);
+		const tree = await open();
+		await wait(400);
+		typeInto(tree, "Name", "Galicia main");
+		await wait(400);
+		other.state.now = {
+			...other.state.now,
+			name: "Galicia pesos",
+			isLiquid: false,
+			version: 5,
+		};
+		press(tree, "Save");
+		await wait(400);
+		expect(other.written).toEqual([]);
+		expect(said(tree)).toContain(
+			"Saving replaces what changed elsewhere: Galicia pesos.",
+		);
+		await wait(400);
+		press(tree, "Save");
+		await wait(100);
+		expect(other.written).toMatchObject([
+			{ name: "Galicia main", isLiquid: false },
+		]);
+	});
+
+	it("a stored balance with more digits than the phone is shown can still be edited, and is not asked for in a circle", async () => {
+		const other = guarded(current);
+		other.stored.balance = "250.00400000";
+		const tree = await open();
+		await wait(400);
+		typeInto(tree, "Name", "Galicia main");
+		await wait(1200);
+		expect(disabled(tree, "Save")).toBe(false);
+		press(tree, "Save");
+		await wait(100);
+		expect(other.written).toMatchObject([
+			{ name: "Galicia main", expectedVersion: 4 },
+		]);
+		expect(other.get.mock.calls.length).toBeLessThan(4);
+		// Nothing changed elsewhere, so nothing says it did.
+		expect(said(tree)).not.toContain("changed elsewhere");
+	});
+});
