@@ -371,7 +371,7 @@ export interface StoredRateRow {
 }
 
 /**
- * The rows of `currencies` (USD never has any), grouped per currency and with
+ * The rows of `currencies` (never USD's: it is 1), grouped per currency and with
  * the rate as a number: what the server reads with one query and a device
  * filters from its store, the input of rateLookup.
  */

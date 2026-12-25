@@ -40,11 +40,21 @@ async function seedPersonalRest(ledger: ParityLedger): Promise<void> {
 			{ userId, page: "PROFILE", settings: { kind: "color" } },
 		],
 	});
-	const rate = await adminDb.exchangeRate.findFirstOrThrow({
-		select: { id: true },
-	});
-	await adminDb.exchangeRateFavorite.create({
-		data: { userId, exchangeRateId: rate.id, order: 3 },
+	const rateOf = (where: object) =>
+		adminDb.exchangeRate.findFirstOrThrow({ where, select: { id: true } });
+	await adminDb.exchangeRateFavorite.createMany({
+		data: [
+			{
+				userId,
+				exchangeRateId: (await rateOf({ currency: { not: "USD" } })).id,
+				order: 3,
+			},
+			{
+				userId,
+				exchangeRateId: (await rateOf({ currency: "USD" })).id,
+				order: 4,
+			},
+		],
 	});
 	await adminDb.needsYouSnooze.create({
 		data: {

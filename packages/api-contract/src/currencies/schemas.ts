@@ -28,7 +28,7 @@ export type ExchangeRateDto = z.infer<typeof exchangeRateSchema>;
  * A row of the daily rate table exactly as stored: `date` is the stored
  * instant, not just its day, so a device picks the same rate for an expense
  * as the server does. Rows carry what the server prices with and nothing
- * derived (USD has no row; it is 1 by definition).
+ * derived. USD may have a row, which no price reads: it is 1 by definition.
  */
 export const dailyRateSchema = z
 	.object({
@@ -121,7 +121,7 @@ export const rateTableRowSchema = z
 		/** The type new amounts use; null with no rate. */
 		defaultType: rateTypeSchema.nullable(),
 		favorite: z.boolean(),
-		/** The exchange rate to pin when starring it; null when there is none (USD). */
+		/** The exchange rate to pin when starring it; null when none is stored. */
 		rateId: idSchema.nullable(),
 		/** The pinned exchange rates to unpin when unstarring it. */
 		favoriteIds: z.array(idSchema),
