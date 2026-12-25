@@ -22,6 +22,7 @@ import { verify } from "~/server/services/auth/credential";
 import { getClientIp, ipBucket } from "~/server/lib/rate-limiter";
 import { RECOVERY_TRIES } from "~/server/services/account-security.service";
 import { hashToken } from "~/server/lib/tokens";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
 import {
@@ -45,6 +46,8 @@ import {
 	sessionFor,
 	webCookieFor,
 } from "../../core/__tests__/harness";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

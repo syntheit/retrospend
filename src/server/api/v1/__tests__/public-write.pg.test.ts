@@ -24,6 +24,9 @@ import {
 	type V1InitialContext,
 	v1Middleware,
 } from "../middleware";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

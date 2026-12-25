@@ -30,6 +30,7 @@ import {
 	vi,
 } from "vitest";
 import { adminDb, fixtureDb, fixtureNameIndex } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	AUTO_POST_STATUS_KEY,
 	type RecurringAutoPostResult,
@@ -47,6 +48,8 @@ import {
 	templateState,
 	usdTemplate,
 } from "./recurring-write-kit";
+
+endsWithProtectionOff();
 
 // The real state read, with a hook that runs just before it: a test flips the
 // state at a chosen step.

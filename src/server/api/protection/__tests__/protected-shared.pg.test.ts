@@ -27,7 +27,10 @@ import {
 } from "~/server/api/v1/core/__tests__/harness";
 import { mintUndo } from "~/server/services/api-v1/undo";
 import { finalizeStaleProposedPayments } from "~/server/services/payments/auto-finalize";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { V1_ALLOWED } from "../allowed";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

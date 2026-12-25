@@ -424,6 +424,10 @@ beforeAll(async () => {
 afterAll(async () => {
 	await dropParityRates(rates);
 	await cleanUpKeys();
+	// One is made in the year 9999: plain text later than any epoch (verify-sealing).
+	await adminDb.expense.deleteMany({
+		where: { id: { startsWith: "awkward-" } },
+	});
 });
 
 describe("an awkward account", () => {

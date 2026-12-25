@@ -42,9 +42,12 @@ import {
 	signsIn,
 	signUpOldAccount,
 } from "~/test/credentials";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
 import { lockCredential } from "./password-writes";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

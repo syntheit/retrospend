@@ -30,6 +30,9 @@ import {
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
 import { adminDb } from "~/test/pg-harness";
 import { problemCode } from "~/server/api/error-formatter";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

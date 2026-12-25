@@ -34,6 +34,7 @@ import { turnOff } from "../../../packages/device-account/src/switch";
 import { protectedClient } from "../../../packages/device-server/src";
 import { confirmedIn } from "../../../packages/device-sync/src";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
+import { endsWithProtectionOff } from "../protected-accounts";
 import {
 	DEC_2,
 	NOV_10,
@@ -43,6 +44,8 @@ import {
 	signedIn,
 } from "./due-person";
 import { type Net, remote, stamps, timed } from "./phone-kit";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

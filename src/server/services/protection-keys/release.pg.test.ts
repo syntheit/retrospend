@@ -42,11 +42,14 @@ import {
 	oldCredential,
 } from "~/server/services/auth/credential";
 import { signUpOldAccount } from "~/test/credentials";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 import { lockCredential } from "./password-writes";
 import { RELEASE_READERS, type ReleaseReader, releaseWraps } from "./release";
 import { hashRecoveryProof, type WrapRole } from "./validate";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

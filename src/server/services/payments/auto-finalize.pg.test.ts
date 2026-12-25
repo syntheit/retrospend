@@ -35,6 +35,7 @@ import {
 	fixtureNameIndex,
 	openTransactionsEnded,
 } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	finalizeStaleProposedPayments,
 	sweepStalePayments,
@@ -42,6 +43,8 @@ import {
 import { confirmPayment, unconfirmPayment } from "./confirm.mutation";
 import { applyPayment } from "./procedures";
 import { removeRecordedPayment } from "./reverse.mutation";
+
+endsWithProtectionOff();
 
 const NOW = new Date("2020-01-15T12:00:00.000Z");
 const DAY = 86_400_000;

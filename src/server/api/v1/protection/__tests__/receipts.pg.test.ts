@@ -15,6 +15,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { createUserScopedDb } from "~/server/db";
 import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
 import { anonymizeAndDeleteUser } from "~/server/services/user-deletion.service";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	adminDb,
 	apiKeyFor,
@@ -38,6 +39,8 @@ import {
 	upload,
 } from "./switch-phone";
 import { protectedSmall } from "./switch-small";
+
+endsWithProtectionOff();
 
 vi.setConfig({ testTimeout: 60_000 });
 

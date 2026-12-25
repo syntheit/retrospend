@@ -18,6 +18,7 @@ import {
 } from "~/server/services/vault/vault-test-support";
 import { encryptSecret } from "~/server/services/webhooks/secret";
 import { fanOutEvents } from "~/server/services/webhooks/worker";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { asKey, expectProblem, sessionFor } from "../../core/__tests__/harness";
 import {
 	accountWithKeys,
@@ -34,6 +35,8 @@ import {
 	toWire,
 	webHeaders,
 } from "./vault-route-support";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

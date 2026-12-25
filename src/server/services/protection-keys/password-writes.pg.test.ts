@@ -44,6 +44,7 @@ import {
 } from "~/test/device-codes";
 import { holdCredentialLock as holdWhileWaiting } from "~/test/locks";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
 import { makeSession } from "~/test/trpc-test-utils";
@@ -55,6 +56,8 @@ import {
 	type SwapWriter,
 	swapCredentialHash,
 } from "./password-writes";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

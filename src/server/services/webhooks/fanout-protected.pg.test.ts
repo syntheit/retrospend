@@ -12,8 +12,11 @@ import {
 	openTransactionsEnded,
 } from "~/test/pg-harness";
 import { unprotectedAmong } from "~/server/services/protection/unprotected";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { encryptSecret } from "./secret";
 import { fanOutEvents } from "./worker";
+
+endsWithProtectionOff();
 
 async function account(state: "OFF" | "ON") {
 	const { user } = await createTestUser();

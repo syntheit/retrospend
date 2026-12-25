@@ -23,6 +23,9 @@ import {
 	fixtureDb,
 	webCookieFor,
 } from "../../core/__tests__/harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

@@ -85,7 +85,10 @@ import {
 	vector,
 } from "~/server/services/sync/budget-block-test-support";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { sampleInput } from "./sample-input";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

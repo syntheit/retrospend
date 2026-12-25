@@ -13,6 +13,7 @@ import {
 	seedShare,
 	type TestUser,
 } from "~/server/api/v1/__tests__/g3-fixtures";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { enqueuePushes, type PushDraft } from "./enqueue";
 import { fanOutPushEvents } from "./fanout";
 import { newPushData } from "./message";
@@ -28,6 +29,8 @@ import {
 } from "./pg-fixtures";
 import { raiseRecurringDue } from "./recurring";
 import { processDuePushes } from "./worker";
+
+endsWithProtectionOff();
 
 vi.mock("./enqueue", async (importOriginal) => {
 	const real = await importOriginal<typeof import("./enqueue")>();

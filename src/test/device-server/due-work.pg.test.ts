@@ -31,6 +31,7 @@ import {
 import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
 import { sweepRecurringAutoPost } from "~/server/services/recurring-auto-post";
 import { adminDb } from "../pg-harness";
+import { endsWithProtectionOff } from "../protected-accounts";
 import {
 	DEC_2,
 	HOUR,
@@ -42,6 +43,8 @@ import {
 	signedIn,
 } from "./due-person";
 import { remote, stamps } from "./phone-kit";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

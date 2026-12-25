@@ -4,12 +4,14 @@
  * worker's database has to be in place before any test imports them.
  */
 import { createHash } from "node:crypto";
+import { relative } from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { afterAll, beforeAll, inject } from "vitest";
+import { afterAll, beforeAll, expect, inject } from "vitest";
 import type { Keyring } from "~/server/crypto/field-crypto";
 import { appPoolConfig } from "~/server/db-pool-config";
 import { PrismaClient } from "~prisma";
 import { guardMoneyWrites } from "./money/write-guard";
+import { putProtectionOff } from "./protected-accounts";
 
 // Vitest numbers its workers 1..maxWorkers; the global setup cloned one
 // database for each, so no two workers (and no two files at once) share one.
@@ -82,3 +84,14 @@ beforeAll(async () => {
 
 let endSweep: (() => Promise<void>) | undefined;
 afterAll(() => endSweep?.());
+
+// Runs after the file's own hooks. It turns them off as well, so only the file
+// that left them fails, and not the next one too.
+afterAll(async () => {
+	const left = await putProtectionOff();
+	if (left === 0) return;
+	const file = relative(process.cwd(), expect.getState().testPath ?? "");
+	throw new Error(
+		`${file} leaves ${left} protected account(s) behind. If it makes them on purpose, call endsWithProtectionOff() (src/test/protected-accounts.ts) in it.`,
+	);
+});

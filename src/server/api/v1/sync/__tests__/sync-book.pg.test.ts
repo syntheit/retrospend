@@ -16,6 +16,7 @@ import {
 } from "~/server/services/sync/sync-book-test-support";
 import { until } from "~/server/services/sync/sync-test-support";
 import { sealedSuite } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	adminDb,
 	asKey,
@@ -28,6 +29,8 @@ import {
 	sessionFor,
 	webCookieFor,
 } from "../../core/__tests__/harness";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),

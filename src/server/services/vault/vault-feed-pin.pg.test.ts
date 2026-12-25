@@ -42,6 +42,7 @@ import {
 import { SyncResetRequiredError } from "~/server/services/sync/changes";
 import { until } from "~/server/services/sync/sync-test-support";
 import { adminDb, createTestUser } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { readVaultChanges } from "./vault.service";
 import { pullVaultChanges, writeVaultRecords } from "./vault-api.service";
 import { vaultRowsOf, wrapFixtureKey } from "./vault-db-support";
@@ -52,6 +53,8 @@ import {
 	sealer,
 	writeOf,
 } from "./vault-test-support";
+
+endsWithProtectionOff();
 
 let seal: Sealer;
 const users: string[] = [];

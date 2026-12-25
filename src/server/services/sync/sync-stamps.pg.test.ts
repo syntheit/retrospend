@@ -470,6 +470,8 @@ describe("a change no service made", () => {
 			"D",
 		);
 		expect((await stampOf(user.id, "recurring_template", next))?.op).toBe("U");
+		// Sealed text is bound to the row's id: nobody can open it under another one.
+		await adminDb.$executeRaw`DELETE FROM "recurring_template" WHERE "id" = ${next}`;
 	});
 });
 

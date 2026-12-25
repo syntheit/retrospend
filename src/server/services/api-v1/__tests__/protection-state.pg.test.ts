@@ -11,7 +11,10 @@ import { env } from "~/env";
 import { auth } from "~/server/better-auth";
 import { madeCredential, signUpOldAccount } from "~/test/credentials";
 import { adminDb } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { resolvePrincipal } from "../principal.service";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
