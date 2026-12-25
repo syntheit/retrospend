@@ -23,13 +23,21 @@ it("whatever happens, each write is stored once, pending or listed, no undone on
 		if (process.env.STORM_LOG)
 			appendFileSync(
 				process.env.STORM_LOG,
-				[`round ${seed}`, ...round.log, JSON.stringify(round.refused), ""].join(
-					"\n",
-				),
+				[
+					`round ${seed}`,
+					...round.log,
+					JSON.stringify(round.refused),
+					...(round.wrong ? [`WRONG ${seed}: ${round.wrong}`] : []),
+					...round.limits.map((what) => `LIMIT ${seed}: ${what}`),
+					...round.faults.map((what) => `FAULT ${seed}: ${what}`),
+					"",
+				].join("\n"),
 			);
 		for (const what of new Set([
 			...round.accused.map((kind) => `accused: ${kind}`),
 			...round.refused.map((why) => `refused: ${why}`),
+			...round.limits.map((what) => `a known limit: ${what}`),
+			...round.faults.map((what) => `a fault to be fixed: ${what}`),
 			...(round.lost > 0 ? ["with a record lost for good"] : []),
 			...(round.headless ? ["without a head at the end"] : []),
 		]))

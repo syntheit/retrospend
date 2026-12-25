@@ -83,7 +83,8 @@ function sharedCost(w: World) {
 }
 
 export function restoreSuite(newWorld: NewWorld) {
-	it("P19: After a server restore (410) every record the phone holds is present or listed", async () => {
+	// Carries P19 again once entry 1 of docs/roadmap/e2ee-sync-restore-faults.md is fixed.
+	it("After a server restore (410) every record the phone holds is present or listed", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
@@ -1748,5 +1749,135 @@ export function restoreSuite(newWorld: NewWorld) {
 			expect(await choices(a), how).toHaveLength(1);
 			expect(await balanceOf(a, w.id.cash), how).toBe("1000");
 		}
+	});
+
+	it("what came due and was booked again by another phone after a restore is back, though it was made at another moment", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const post = { templateId: w.id.rent, due: "2026-12-24" };
+		const book = async (phone: Phone) => {
+			ok(await phone.do("recurring.post", post));
+			await phone.sync();
+		};
+		await book(a);
+		const booked = await titles(a);
+		await w.restore(backup);
+		await a.sync();
+		expect((await choices(a)).length).toBeGreaterThan(0);
+		w.wait(60_000);
+		await book(await w.fresh());
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await titles(a)).toEqual(booked);
+	});
+
+	it("a choice does not take along what the server still has: a lost undo of a movement is a choice by itself", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await putRows(w, [movement(w, "m1", 1, { kind: "ASSIGN" })]);
+		await a.sync();
+		const backup = await w.pulled();
+		const undone = { kind: "UNDO", revertsId: "m1", toEnvelopeId: null };
+		await putRows(w, [
+			movement(w, "m2", 2, { ...undone, fromEnvelopeId: w.id.food }),
+		]);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const [choice, ...more] = await choices(a);
+		expect(more).toEqual([]);
+		expect(choice?.rows.map((r) => r.rowId)).toEqual(["m2"]);
+	});
+
+	it("a transfer from before one of its accounts was deleted is kept with the leg it has", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "100",
+		});
+		ok(await a.do("accounts.delete", { id: w.id.bank }));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const moved = (await choices(a)).find((c) =>
+			c.rows.some((r) => r.table === "Transfer"),
+		) as Choice;
+		ok(await a.store.retry(moved.id, "set_aside"));
+		await a.sync();
+		expect(await balanceOf(a, w.id.cash)).toBe("900");
+	});
+
+	it("a movement that was deleted is deleted again without asking: only the undo of a Keep is asked for", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await putRows(w, [movement(w, "m1", 1, { kind: "ASSIGN" })]);
+		await a.sync();
+		const backup = await w.pulled();
+		const times = { row: minute(5) };
+		await w.put({
+			[recordId(p, w.keys, "BudgetMovement", "m1")]: {
+				table: "BudgetMovement",
+				id: "m1",
+				deleted: true,
+				times,
+			},
+		});
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const seen = w.movesAsked.length;
+		await keepOnly(a);
+		expect(w.movesAsked).toHaveLength(seen);
+		await a.sync();
+		expect(await row(a, "m1")).toBeUndefined();
+	});
+
+	it("a token of a Keep this phone knows nothing of takes no rows out: nobody could list the choice again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const { undo } = await keepOnly(a);
+		await a.sync();
+		await b.sync();
+		expect(await undoKeep(w, b, undo)).toMatchObject({
+			error: { code: "undo_not_valid" },
+		});
+		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
+	});
+
+	it("a choice found while the vault holds something back takes along the leg that is missing there", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const { expense } = await make(
+			a,
+			"expenses.create",
+			spend(w, "Taxi", "100"),
+		);
+		await a.sync();
+		await w.restore(backup);
+		// Somebody deleted it over there, more than once, long before.
+		const record = recordId(p, w.keys, "Expense", expense.id);
+		for (const at of ["2026-12-01", "2026-12-02"]) {
+			const times = { row: `${at}T00:00:00.000Z` };
+			const gone = { table: "Expense", id: expense.id, deleted: true, times };
+			await w.put({ [record]: gone });
+		}
+		const red = recordId(p, w.keys, "Category", w.id.red);
+		a.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== red) };
+		};
+		for (let n = 0; n < 2; n++) await a.sync();
+		const taxi = await withTitle(a, "Taxi");
+		expect(tablesOf(taxi)).toEqual(["AccountLeg", "Expense"]);
 	});
 }

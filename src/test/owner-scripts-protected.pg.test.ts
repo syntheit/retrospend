@@ -55,6 +55,8 @@ const EXEMPT: Record<string, string> = {
 		"read only; prints counts per column, and an error's code; it looks for plaintext left behind, so it has to see every account",
 	"scripts/one-time-password.ts":
 		"sets one account's password and refuses a protected account itself (sign-in-scripts.pg.test.ts runs it); prints the new password, never an address",
+	"scripts/sign-in-secret.ts":
+		"opens no database; asks a server's prelogin over HTTP and prints the sign-in secret derived from the address and password it was given, for api-smoke.sh, and an error's message",
 	"scripts/end-browser-sessions.ts":
 		"ends sessions and changes nothing else; prints a count",
 	"scripts/backup-db.sh":
