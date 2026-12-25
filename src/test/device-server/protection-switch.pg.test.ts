@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { asMobile } from "~/server/api/v1/core/__tests__/harness";
 import { handleV1Request } from "~/server/api/v1/handler";
 import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
+import { createUserScopedDb } from "~/server/db";
 import { seedUser } from "~/server/services/envelope/__tests__/pg-fixture";
 import { exportAccountZip } from "~/server/services/export/account-zip";
 import {
@@ -52,7 +53,7 @@ import {
 	type RateSeed,
 	seedParityRates,
 } from "../parity/rates";
-import { adminDb, openTransactionsEnded } from "../pg-harness";
+import { adminDb, fixtureDb, openTransactionsEnded } from "../pg-harness";
 import { endsWithProtectionOff } from "../protected-accounts";
 import {
 	accountKeys,
@@ -569,7 +570,7 @@ describe("turning on", () => {
 		const w = await world();
 		const { bobId, userId } = w;
 		const { api } = w.input;
-		const his = await adminDb.category.create({
+		const his = await fixtureDb.category.create({
 			data: { name: "Bob's fees", color: "red", userId: bobId as string },
 		});
 		const account = await adminDb.assetAccount.findFirstOrThrow({
@@ -738,8 +739,9 @@ describe("turning off, and the export", () => {
 		const rows = await rowsOnServer(w);
 		const before = {
 			rows,
+			// With the person's own client, as the routes read it: only that opens sealed text.
 			export: await exportAccountZip(
-				adminDb as never,
+				createUserScopedDb(w.userId),
 				w.userId,
 				PROFILE.timeZone ?? undefined,
 			),
