@@ -127,14 +127,34 @@ const mockClient = () => ({
 		openKeys: (input: unknown) => mockWorld().openKeys(input),
 	},
 });
+type MockRoute = (path: string[], input: unknown, o: object) => unknown;
 jest.mock("@retrospend/api-client", () => ({
-	// Where each call goes is account-api.test.ts; here they all go out.
-	clientOver: () => mockClient(),
+	// Who is signed in is asked the way the app asks it. Where the other calls
+	// go is account-api.test.ts; here they all go out.
+	clientOver: (route: MockRoute) => ({
+		...mockClient(),
+		platform: { me: () => route(["platform", "me"], undefined, {}) },
+	}),
 	callOn: () => undefined,
-	createRetrospendClient: (options: object) => {
-		mockWorld().clientOptions = options;
+	isPublicRoute: () => false,
+	isWriteRoute: () => false,
+	createRetrospendClient: (
+		options: NonNullable<typeof world.clientOptions>,
+	) => {
+		// The account's own client, not the one that asks whose a token is.
+		if ("newIdempotencyKey" in options) mockWorld().clientOptions = options;
 		return mockClient();
 	},
+}));
+// What opens a protected account's rows has its own test (protection/lifecycle.test.ts).
+jest.mock("@/protection/open-account", () => ({
+	openAccount: async () => {
+		throw new Error("not in this test");
+	},
+	unsentOf: async () => 0,
+}));
+jest.mock("expo-network", () => ({
+	addNetworkStateListener: () => ({ remove: () => undefined }),
 }));
 jest.mock("@/crypto/native", () => ({ getPrimitives: async () => ({}) }));
 jest.mock("@retrospend/api-contract", () => ({}));
@@ -161,7 +181,11 @@ jest.mock("@/features/settings/security/exportFiles", () => ({
 	sweepExports: () => undefined,
 }));
 jest.mock("@/push/apns", () => ({
-	apns: { supported: false, unregister: () => mockWorld().unregister() },
+	apns: {
+		supported: false,
+		schedule: async () => undefined,
+		unregister: () => mockWorld().unregister(),
+	},
 }));
 jest.mock("@/push/local", () => ({ local: { supported: false } }));
 jest.mock("@/push/background", () => ({
