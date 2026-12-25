@@ -476,10 +476,23 @@ export const fakeHandlers: Handlers = {
 		return { ok: true, value: { balances: Object.fromEntries(moved) } };
 	},
 	async checkMove({ client }, { row }) {
-		const held = await heldIn(client as PrismaClient, text(row.fromEnvelopeId));
-		return held < Number(row.amount)
-			? { ok: false, error: { code: "not_enough_left", status: 409 } }
-			: { ok: true, value: {} };
+		const refuse = (code: string) => ({
+			ok: false as const,
+			error: {
+				code,
+				status: 409,
+				...(row.kind === "RULE" && { data: { madeAgain: true } }),
+			},
+		});
+		if (Number(row.month) < 202612) return refuse("month_closed");
+		const db = client as PrismaClient;
+		const ids = [row.fromEnvelopeId, row.toEnvelopeId].filter(Boolean);
+		const where = { id: { in: ids as string[] }, archivedAt: { not: null } };
+		if ((await db.envelope.count({ where })) > 0) return refuse("invalid");
+		const from = row.fromEnvelopeId as string | null;
+		const isShort =
+			from && (await heldIn(client as PrismaClient, from)) < Number(row.amount);
+		return isShort ? refuse("not_enough_left") : { ok: true, value: {} };
 	},
 	async run(db, { route, input, at, seed, userId }): Promise<Outcome> {
 		const handler = ROUTES[route.join(".")];

@@ -6,12 +6,19 @@
 // top of it. So in whatever order the phones wake, the newest good copy ends up
 // in the vault, somebody's own deletion among them, and a change somebody made
 // since is never written over.
+//
+// Balances are not worked out again. An exact copy is right as it is. When an
+// older one goes back that a balance hangs on, its account asks to be checked
+// (`check` in the sealed record), and is listed on every phone until the person
+// types the balance or says that it is right.
+import { wholesOf } from "./aside";
 import type { Core } from "./core";
 import type { Held, Merged } from "./held";
-import { mendMoney } from "./mend-money";
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
 import { isGivenUp, type Payload } from "./records";
-import type { Discarding, Issue } from "./types";
+import type { Discarding, FullRow, Issue } from "./types";
+
+type Row = FullRow["row"];
 
 /** `discard` of something the person cannot let go of. */
 export class DiscardRefused extends Error {
@@ -20,6 +27,9 @@ export class DiscardRefused extends Error {
 		super("This cannot be discarded");
 	}
 }
+
+/** Rows whose loss leaves a balance unexplained, beside the account itself. */
+const BALANCED: readonly unknown[] = ["AccountLeg", "AssetSnapshot"];
 
 /** What an upload writes over the version the server has. */
 export function mendedPayload(held: Held): Payload {
@@ -38,6 +48,12 @@ export function mendedPayload(held: Held): Payload {
 		{ deleted: true, givenUp: true, mended: { from: 0, at } },
 		gap,
 	);
+}
+
+/** The row of an account whose balance nobody can vouch for, or null. */
+export function toCheck(held: Held | undefined): Row | null {
+	const { check, row } = held?.p ?? {};
+	return check === true && row ? (row as Row) : null;
 }
 
 export function createMend(core: Core) {
@@ -64,6 +80,61 @@ export function createMend(core: Core) {
 		return isHead ? "refused" : "gives_up";
 	}
 
+	/**
+	 * Of each copy that goes back, what it does to a balance: an account from an
+	 * older copy, or one that was given up while its legs went on; a leg or a
+	 * recorded balance from an older copy; a leg that goes after all, with an
+	 * expense or a transfer somebody deleted without knowing it had one.
+	 */
+	function askBalances(changed: Merged["changed"]): void {
+		const now = (id: string) =>
+			(changed.has(id) ? changed.get(id) : held.records.get(id)) ?? undefined;
+		const ask = (id: string) => {
+			const account = now(id);
+			if (!account?.p?.row || toCheck(account)) return;
+			const p = { ...account.p, check: true };
+			if (account.fix === "put_back") changed.set(id, { ...account, p });
+			else if (!account.bad)
+				changed.set(id, {
+					...account,
+					p,
+					theirs: account.theirs ?? account.p,
+					fix: "rewrite",
+				});
+		};
+		for (const id of new Set([...held.records.keys(), ...changed.keys()])) {
+			const record = now(id);
+			if (record?.fix !== "put_back" || !record.p) continue;
+			const p = goesWithItsWhole(record.p, now);
+			if (p !== record.p) changed.set(id, { ...record, p });
+			const isOld = record.v < (record.counted ?? record.s);
+			const accountId = p.accountId ?? (p.row as Row | undefined)?.accountId;
+			if (p.table === "AssetAccount" && (isOld || isGivenUp(record.theirs)))
+				ask(id);
+			else if (BALANCED.includes(p.table) && accountId && (isOld || p.deleted))
+				ask(idOf("AssetAccount", String(accountId)));
+		}
+	}
+
+	/** A part of a row somebody deleted since is deleted too, as the database would have done; it still says whose balance it moved. */
+	function goesWithItsWhole(
+		p: Payload,
+		now: (id: string) => Held | undefined,
+	): Payload {
+		const { table, times } = p;
+		const mine = p.row as Row | undefined;
+		if (!mine) return p;
+		const wholes = wholesOf({ table: table as "AccountLeg", mine, was: null });
+		const isGone = wholes.some((name) => {
+			const at = name.indexOf(":");
+			const whole = now(idOf(name.slice(0, at), name.slice(at + 1)))?.p;
+			return whole?.deleted === true && !isGivenUp(whole);
+		});
+		if (!isGone) return p;
+		const { id, accountId = null } = mine;
+		return { table, id, deleted: true, times, accountId } as Payload;
+	}
+
 	/** Marks a damaged record at the person's word: the next upload writes over it. */
 	async function letGo(id: string, record: Held): Promise<void> {
 		const fix = record.p ? "put_back" : "give_up";
@@ -75,7 +146,7 @@ export function createMend(core: Core) {
 			!checksum.counted(record.p, held.records);
 		const now: Held = { ...record, fix, ...(isOther && { v: 0 }) };
 		const changed: Merged["changed"] = new Map([[id, now]]);
-		mendMoney(held.records, changed, idOf);
+		askBalances(changed);
 		await held.commit(changed, new Map([[id, null]]));
 	}
 
@@ -159,6 +230,14 @@ export function createMend(core: Core) {
 		putBack,
 		forgetAges,
 		closeGaps,
-		mendMoney: ({ changed }: Merged) => mendMoney(held.records, changed, idOf),
+		askBalances: ({ changed }: Merged) => askBalances(changed),
+		/** The person says that the balance is right. */
+		async confirm(id: string, record: Held): Promise<void> {
+			const { check: _check, ...p } = record.p as Payload;
+			const theirs = record.theirs ?? (record.p as Payload);
+			await held.commit(
+				new Map([[id, { ...record, p, theirs, fix: "rewrite" }]]),
+			);
+		},
 	};
 }

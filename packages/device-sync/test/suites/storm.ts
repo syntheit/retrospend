@@ -99,6 +99,8 @@ interface Round {
 	/** A clock went back, so the newest edit is not the last one. */
 	turnedBack: boolean;
 	moves: number;
+	/** The accounts that asked for their balance at some time: their legs need not explain it any more. */
+	asked: Set<string>;
 	/** Every record that was damaged. */
 	hurt: Set<string>;
 	/** A budget movement was damaged. */
@@ -614,7 +616,8 @@ function remember(r: Pick<Round, "w" | "past" | "log">, writes: Writes) {
 		if (row) rows.set(id, row as SealedRow["row"]);
 		const { table = "head", id: gone } = opened.payload;
 		const kept = row as SealedRow["row"] | undefined;
-		const name = `${table} ${short(String(kept?.id ?? gone ?? ""))}`;
+		const money = kept?.balance ?? kept?.amount ?? "";
+		const name = `${table} ${short(String(kept?.id ?? gone ?? ""))} ${money}`;
 		wrote.push(
 			`${short(id)} v${version}${at === version ? ` from ${copy}` : ""} ${row || table === "head" ? "" : "gone "}${name}`,
 		);
@@ -665,11 +668,13 @@ async function visit(r: Round, isLast = false) {
 	if (!r.release && !isHeadGood && !isPartial)
 		throw new Error("A new phone does not say that rows may be missing");
 	if (isLast || d.chance(0.7)) {
-		for (const issue of await guest.issues())
+		for (const issue of await guest.issues()) {
+			if (issue.kind === "check_balance") r.asked.add(issue.account.id);
 			if ("discarding" in issue && issue.discarding !== "refused") {
 				note(r, null, `the visitor ${issue.discarding} ${short(issue.id)}`);
 				await guest.store.discard(issue.id);
 			}
+		}
 		await guest.sync();
 	}
 	await vouch(r, guest);
@@ -745,7 +750,9 @@ async function missesNothing(r: Round, phone: Phone, other: Phone) {
 /** Notes what is said of the server, and by whom. */
 async function listen(r: Round) {
 	for (const phone of r.phones)
-		for (const { kind } of await phone.issues()) {
+		for (const issue of await phone.issues()) {
+			const { kind } = issue;
+			if (issue.kind === "check_balance") r.asked.add(issue.account.id);
 			// Without its rows a phone only knows that the server is older than its mark.
 			if (kind === "older" && r.cleared.has(phone)) continue;
 			// Said of a damaged record, and of several whose versions moved.
@@ -783,14 +790,13 @@ async function verdict(r: Round): Promise<string | null> {
 	// choice, so what is kept of the rest lacks it.
 	if (r.restored)
 		for (const id of r.hurt) for (const x of rowsAbout(r, id)) about.add(x);
-	// Without a leg that is lost the books of its account cannot be right.
-	const isHurtLeg =
-		r.restored &&
-		[...r.hurt].some((id) => r.past.rows.get(id)?.source !== undefined);
-	for (const [stored, byLegs] of Object.values(await books(fresh)))
-		if (stored !== byLegs && lost.size === 0 && !isHurtLeg)
+	// Without a leg that is lost the books of its account cannot be right. Else a
+	// balance is never off without a word: its account asked for it.
+	for (const [id, [stored, byLegs]] of Object.entries(await books(fresh)))
+		if (stored !== byLegs && lost.size === 0 && !r.asked.has(id))
 			return `a balance is ${stored}, its legs say ${byLegs}`;
-	const said = lost.size === 0 && !isHurtLeg && (await money(r, fresh, rows));
+	const said =
+		lost.size === 0 && r.asked.size === 0 && (await money(r, fresh, rows));
 	if (said) return said;
 	for (const id of r.never)
 		if (wrote(rows, id)) return `${id} was refused, and is stored`;
@@ -984,6 +990,7 @@ export async function stormRound(
 		moves: 0,
 		blind: false,
 		hurt: new Set(),
+		asked: new Set(),
 		never: new Set(),
 		raised: false,
 		past,

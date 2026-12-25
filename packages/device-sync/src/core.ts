@@ -28,11 +28,11 @@ export type Core = Awaited<ReturnType<typeof openCore>>;
 export async function openCore(host: Host) {
 	const p = host.crypto;
 	const newName = () => toBase64Url(p.randomBytes(16));
-	const lease = createLease(host.actions, newName(), host.now);
+	const lease = createLease(host.actions, newName(), host.now, host.cache);
 	await lease.othersWrote();
 	const log = await openActionLog(host.actions, host.now, newName);
-	const held = await openHeld(host.cache);
-	const rows = await openRows(host, held, log);
+	const held = await openHeld(lease.cache);
+	const rows = await openRows({ ...host, cache: lease.cache }, held, log);
 	const listeners = new Set<() => void>();
 	/** Uploads known to be stored that this opener did not settle yet. */
 	const assumed = new Set<string>();

@@ -11,6 +11,7 @@ import {
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { createChecksum } from "./checksum";
 import { type Held, openHeld, sameContent } from "./held";
+import { onlyRead } from "./lease";
 import { memoryStore } from "./memory";
 import {
 	fromVault,
@@ -67,7 +68,7 @@ export async function confirmedIn(
 	if (!keys) throw locked();
 	const p = host.crypto;
 	const id = headId(p, keys);
-	const { records } = await openHeld(cache);
+	const { records } = await openHeld(onlyRead(cache));
 	const payloads = [...records.values()].flatMap((h) => (h.p ? [h.p] : []));
 	const rows = payloads.filter((x) => x.row) as unknown as WireRecord[];
 	return {
@@ -206,7 +207,7 @@ async function vaultNow(
 	host: Omit<Host, "actions" | "cache">,
 	keys: () => Keys,
 ): Promise<Map<string, Held>> {
-	const held = await openHeld(memoryStore());
+	const held = await openHeld(onlyRead(memoryStore()));
 	const { wires, ids } = await pullPages(host, undefined);
 	const { changed } = held.merge(
 		wires,

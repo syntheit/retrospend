@@ -83,6 +83,16 @@ export function withChanges(
 ): Plan | Refusal {
 	const writes = new Map(plan.writes);
 	const undo = new Map(plan.undo);
+	// Whose balance was typed: only that records one anew. It needs no check then.
+	const typed = new Set(
+		changes.flatMap(({ table, before, after }) =>
+			table === "AssetSnapshot" &&
+			after &&
+			after.recordedAt !== before?.recordedAt
+				? [after.accountId]
+				: [],
+		),
+	);
 	for (const change of changes) {
 		const { table, before, after } = change;
 		if (table === UNDO_TABLE) {
@@ -96,7 +106,14 @@ export function withChanges(
 		const id = idOf(table, rowId);
 		const now = held.get(id);
 		if (!writable(now)) return { code: "record_unreadable", status: 409 };
-		const known = now?.p && !now.p.deleted ? now.p : undefined;
+		const { check, ...rest } = (
+			now?.p && !now.p.deleted ? now.p : {}
+		) as Payload;
+		// An earlier action of the same upload may have settled it.
+		const earlier = writes.get(id)?.payload;
+		const isSettled = typed.has(rowId) || (!!earlier && !earlier.check);
+		const known: Payload =
+			check !== undefined && !isSettled ? { ...rest, check } : rest;
 		const mended = now?.p?.mended;
 		const mark: Payload = mended === undefined ? {} : { mended };
 		// The person's own columns of a shared row: a record only while they say something.
@@ -109,7 +126,7 @@ export function withChanges(
 					...mark,
 					table,
 					times: timesOf(id),
-					row: { ...(known?.row as WireRow), ...toWireRow(table, after) },
+					row: { ...(known.row as WireRow), ...toWireRow(table, after) },
 				}
 			: { table, id: rowId, deleted: true, times: timesOf(id), ...mark };
 		// A row that is as it was is not sent for its times.

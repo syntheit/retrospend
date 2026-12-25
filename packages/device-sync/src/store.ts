@@ -9,7 +9,7 @@ import { Locked, openCore } from "./core";
 import { editOf, fieldsNow } from "./edits";
 import { type Held, isApart } from "./held";
 import { isKeep, isUndoKeep, KEEP_ROUTE, type KeepInput } from "./keep";
-import { DiscardRefused } from "./mend";
+import { DiscardRefused, toCheck } from "./mend";
 import { EMPTY_PLAN, fits, planned } from "./plan";
 import { TOO_LARGE } from "./prepare";
 import { BrokenRun, refuse } from "./runner";
@@ -281,6 +281,11 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const discard: ProtectedStore["discard"] = async (id) => {
 		if (isHeld(id)) return between(() => core.dropPending(id));
 		if (held.problems.has(id)) return discardRecord(id);
+		if (toCheck(held.records.get(id)))
+			return between(async () => {
+				const record = held.records.get(id);
+				if (record && toCheck(record)) await mend.confirm(id, record);
+			});
 		const isAside = log.asides().some((a) => a.id === id);
 		await core.step(() => (isAside ? log.dropAside(id) : log.dropIssue(id)));
 		core.changed();

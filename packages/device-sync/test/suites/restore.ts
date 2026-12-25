@@ -1294,4 +1294,144 @@ export function restoreSuite(newWorld: NewWorld) {
 		await agree(w, {}, a, b);
 		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
 	});
+
+	const minute = (n: number) =>
+		`2026-12-24T12:${String(n).padStart(2, "0")}:00.000Z`;
+	const movement = (w: World, id: string, n: number, more: object) => ({
+		table: "BudgetMovement",
+		times: { row: minute(n) },
+		row: wholeRow("BudgetMovement", {
+			id,
+			bookId: w.id.book,
+			month: 202612,
+			toEnvelopeId: w.id.food,
+			amount: "5",
+			actorUserId: w.userId,
+			createdAt: minute(n),
+			...more,
+		}).row,
+	});
+	const putRows = (
+		w: World,
+		rows: { table: string; row: Record<string, unknown> }[],
+	) =>
+		w.put(
+			Object.fromEntries(
+				rows.map((r) => [
+					recordId(p, w.keys, r.table, String(r.row.id ?? r.row.expenseId)),
+					r as never,
+				]),
+			),
+		);
+
+	it("every kept budget movement is asked for, whatever its kind, and a refusal keeps the choice", async () => {
+		const kinds = ["ASSIGN", "SET", "MOVE", "COVER", "UNASSIGN", "RESET"];
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await putRows(
+			w,
+			kinds.map((kind, n) => movement(w, kind, n, { kind, month: 202611 })),
+		);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const all = await choices(a);
+		expect(all).toHaveLength(kinds.length);
+		for (const choice of all)
+			expect(
+				await a.store.retry(choice.id),
+				choice.rows[0]?.rowId,
+			).toMatchObject({ error: { code: "month_closed" } });
+		expect(await choices(a)).toHaveLength(kinds.length);
+	});
+
+	it("what an income rule moved is kept whole with the record of its run, or left out whole, so no run claims what did not happen", async () => {
+		const cases = {
+			"still fits": { rows: ["r1", "r2"], run: true },
+			"one envelope is archived": { rows: [], run: false },
+			"the month has closed": { rows: [], run: false },
+			// The person undid it: the rules may not run again.
+			"taken back, and closed": { rows: [], run: true },
+		};
+		for (const [name, expected] of Object.entries(cases)) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const isClosed = name.endsWith("closed");
+			const isBack = name.startsWith("taken back");
+			if (name === "one envelope is archived") {
+				const fun = recordId(p, w.keys, "Envelope", w.id.fun);
+				const old = (await a.rows())[fun];
+				const row = { ...old?.row, archivedAt: minute(1) };
+				await w.put({ [fun]: { ...old, row } as never });
+				await a.sync();
+			}
+			const backup = await w.pulled();
+			const { expense } = await make(
+				a,
+				"expenses.create",
+				spend(w, "Pay", "1"),
+			);
+			await a.sync();
+			const { times } = (await a.rows())[
+				recordId(p, w.keys, "Expense", expense.id)
+			] as unknown as { times: { row: string } };
+			const more = {
+				kind: "RULE",
+				ruleId: "rule",
+				batchId: "batch",
+				sourceExpenseId: expense.id,
+				month: isClosed ? 202611 : 202612,
+			};
+			const rows = [
+				movement(w, "r1", 2, more),
+				movement(w, "r2", 3, { ...more, toEnvelopeId: w.id.fun }),
+				...(isBack
+					? ["r1", "r2"].map((id, n) =>
+							movement(w, `undo-${id}`, 4 + n, {
+								month: 202611,
+								kind: "UNDO",
+								revertsId: id,
+								batchId: "undo",
+							}),
+						)
+					: []),
+				{
+					table: "IncomeRuleRun",
+					row: {
+						expenseId: expense.id,
+						bookId: w.id.book,
+						batchId: isBack ? null : "batch",
+						skipped: isBack,
+						record: {},
+						fingerprint: "x",
+						createdAt: minute(2),
+						updatedAt: minute(2),
+					},
+				},
+			];
+			await putRows(
+				w,
+				rows.map((r) => ({ ...r, times })),
+			);
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			ok(await a.store.retry((await withTitle(a, "Pay")).id));
+			await agree(w, {}, a, b);
+			const kept = Object.values(await b.rows());
+			const ids = (table: string) =>
+				kept.filter((r) => r.table === table).map((r) => r.row);
+			expect(
+				ids("BudgetMovement")
+					.filter((r) => r.kind === "RULE" || r.kind === "UNDO")
+					.map((r) => r.id)
+					.sort(),
+				name,
+			).toEqual(expected.rows);
+			expect(ids("IncomeRuleRun").length, name).toBe(expected.run ? 1 : 0);
+			expect(await titles(b), name).toContain("Pay");
+			expect(await a.issues(), name).toEqual([]);
+		}
+	});
 }

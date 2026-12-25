@@ -20,7 +20,6 @@ import {
 	type Leg,
 	type LegAccount,
 	type LegChange,
-	type LegSnapshot,
 } from "@retrospend/domain/accounts/apply-legs";
 import { rowIdOfFrozenKey } from "@retrospend/domain/envelope/valuer";
 import { dec } from "@retrospend/domain/precise-decimal";
@@ -260,21 +259,6 @@ export function beforeLegs(account: Row, legs: readonly Row[]): Row {
 export const moneyOf = ({ balance, countedUnits }: LegAccount) => ({
 	balance: dec(balance).toFixed(),
 	countedUnits: dec(countedUnits).toFixed(),
-});
-
-/** A recorded balance as the domain moves it. */
-export const legSnapshot = (row: Row): LegSnapshot => ({
-	id: String(row.id),
-	accountId: String(row.accountId),
-	date: new Date(row.date as string),
-	balance: String(row.balance),
-	balanceInUSD: String(row.balanceInUSD),
-	currency: row.currency as string | null,
-	recordedAt: new Date(row.recordedAt as string),
-});
-export const usdText = (row: LegSnapshot) => ({
-	balance: dec(row.balance).toFixed(),
-	balanceInUSD: dec(row.balanceInUSD).toFixed(),
 });
 
 /** Whether the server's rows have all of the choice by now: another phone kept it, or did the same. */

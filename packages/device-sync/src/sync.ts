@@ -12,6 +12,7 @@
 // person is told.
 
 import { type Aside, isBack } from "./aside";
+import { balancesToCheck } from "./check";
 import type { Core } from "./core";
 import { Locked } from "./core";
 import { learned } from "./counts";
@@ -214,7 +215,7 @@ export function createSync(core: Core) {
 			const after = new Map(judging.after(merged));
 			mend.putBack(merged, after, merged.given.payload);
 		}
-		mend.mendMoney(merged);
+		mend.askBalances(merged);
 		return isBack;
 	}
 
@@ -345,12 +346,14 @@ export function createSync(core: Core) {
 	}
 
 	/** Everything listed, with what a discard of it does. */
-	const issues = (): Issue[] =>
-		core.issues((issue) => {
+	const issues = (): Issue[] => [
+		...core.issues((issue) => {
 			const { why } = held.records.get(issue.id) ?? {};
 			const discarding = mend.discardingOf(issue.id, issue.kind);
 			return { ...issue, ...(why && { why }), discarding } as Issue;
-		});
+		}),
+		...balancesToCheck(core),
+	];
 
 	/** What a sync that stopped came to. */
 	async function stopped(error: unknown): Promise<SyncResult["status"]> {
