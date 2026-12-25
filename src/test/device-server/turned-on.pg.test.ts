@@ -417,7 +417,33 @@ interface Seen {
 	after: Record<string, unknown>;
 	/** What a phone answers that was given no shared row. */
 	without: Record<string, unknown>;
+	/** How the shared screens show a cost of mine and a project of mine. */
+	filed: Record<"before" | "after", Filed>;
+	/** The category I filed the cost under. */
+	name: string;
 }
+
+/** What the screens of shared costs say the person filed, and left out of spending. */
+async function filedOn(
+	api: RetrospendClient,
+	costId: string,
+	{ bobId, projectId }: { bobId: string; projectId: string },
+) {
+	const bob = { type: "user" as const, id: bobId };
+	const under = (rows: { id: string; category?: { name: string } | null }[]) =>
+		rows.find((row) => row.id === costId)?.category?.name;
+	const one = await api["shared-expenses"].get({ id: costId });
+	const person = await api.people.get(bob);
+	const ledger = await api.people.ledger({ ...bob, limit: 100 });
+	const project = await api.projects.get({ id: projectId });
+	return {
+		cost: one.category?.name,
+		person: under(person.rows),
+		ledger: under(ledger.items),
+		leftOut: project.excludeFromAnalytics,
+	};
+}
+type Filed = Awaited<ReturnType<typeof filedOn>>;
 
 describe("own shares after protection is turned on", () => {
 	/** A Flex budget, and one on Limits with a limit by the week. */
@@ -440,7 +466,7 @@ describe("own shares after protection is turned on", () => {
 			splitMode: "EQUAL" as const,
 		};
 		const costs = phones.server["shared-expenses"];
-		await costs.create({
+		const first = await costs.create({
 			...dinner,
 			amount: "30",
 			description: "Dinner",
@@ -489,16 +515,31 @@ describe("own shares after protection is turned on", () => {
 				target: { kind: "MONTHLY", amount: "50000", cadence: "WEEK" },
 			});
 		}
+		const trip = await phones.server.projects.create({ name: "Trip" });
+		await phones.server.projects.setAnalyticsExclusion({
+			id: trip.id,
+			exclude: true,
+		});
+		const of = { bobId, projectId: trip.id };
+		const { name } = await adminDb.category.findUniqueOrThrow({
+			where: { id: categoryIds[0] },
+		});
 		const calls = await readsOf(full);
 		// A first look closes months and freezes values, as the phone's own does
 		// before it exports.
 		await answers(phones.server, calls);
 		const before = await answers(phones.server, calls);
+		const filedBefore = await filedOn(phones.server, first.id, of);
 		await phones.turnOn();
 		expect(
 			await adminDb.budgetBook.count({ where: { createdById: userId } }),
 		).toBe(0);
-		const after = await answers((await phones.phone()).api, calls);
+		const { api } = await phones.phone();
+		const after = await answers(api, calls);
+		const filed = {
+			before: filedBefore,
+			after: await filedOn(api, first.id, of),
+		};
 		const shared = async () =>
 			(await phones.server.sync.sharedRows()).rows.filter(
 				({ table }) => table === "User",
@@ -507,7 +548,7 @@ describe("own shares after protection is turned on", () => {
 			(await phones.phone(newDisk(), { shared })).api,
 			calls,
 		);
-		return { calls, before, after, without };
+		return { calls, before, after, without, filed, name };
 	}
 
 	beforeAll(async () => {
@@ -564,6 +605,16 @@ describe("own shares after protection is turned on", () => {
 			expect(
 				Object.fromEntries(changed.map((c) => [c, [before[c], after[c]]])),
 			).toEqual({});
+		}
+		// What they are filed under, which only the phone knows now.
+		for (const { filed, name } of seen()) {
+			expect(filed.before).toEqual({
+				cost: name,
+				person: name,
+				ledger: name,
+				leftOut: true,
+			});
+			expect(filed.after).toEqual(filed.before);
 		}
 	});
 
