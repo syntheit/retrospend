@@ -41,12 +41,13 @@ jest.mock("@/ui/alert", () => ({
 	showAlert: (...given: Parameters<typeof mockAlert>) => mockAlert(...given),
 }));
 
-const mockSheet = jest.fn((_props: Record<string, unknown>) => null);
-jest.mock("@/features/wealth/UpdateBalanceSheet", () => ({
-	UpdateBalanceSheet: (props: Record<string, unknown>) => mockSheet(props),
+jest.mock("expo-router", () => ({
+	useFocusEffect: (effect: () => void) =>
+		require("react").useEffect(effect, [effect]),
 }));
-jest.mock("@/features/wealth/useCurrencyInfo", () => ({
-	useCurrencyInfo: () => [],
+const mockSheet = jest.fn((_props: Record<string, unknown>) => null);
+jest.mock("@/features/wealth/AccountSheets", () => ({
+	AccountSheets: (props: Record<string, unknown>) => mockSheet(props),
 }));
 
 const action = { route: ["expenses", "create"], input: { title: "Coffee" } };
@@ -455,31 +456,42 @@ describe("an account whose balance has to be looked at", () => {
 		expect(alone.has("Try again, Wallet")).toBe(false);
 	});
 
-	it("opens Update balance on that account, as it is now", async () => {
-		const account = { id: "acc-1", name: "Wallet", balance: {}, legs: [] };
-		const get = jest.fn(async () => account);
-		discard.mockClear();
-		world.api = { accounts: { get } } as never;
-		const screen = await screenOf([wallet]);
-		await screen.press("Update balance, Wallet");
-		expect(get).toHaveBeenCalledWith({ id: "acc-1" });
-		expect(mockSheet.mock.lastCall?.[0]).toMatchObject({
-			account,
-			visible: true,
+	/** The screen once the account was read: open, closed, or not to be read. */
+	async function onceRead(closedAt: string | null | "never") {
+		const account = { id: "acc-1", name: "Wallet", legs: [], closedAt };
+		const get = jest.fn(async () => {
+			if (closedAt === "never") throw new Error("offline");
+			return account;
 		});
+		world.api = { accounts: { get } } as never;
+		mockSheet.mockClear();
+		discard.mockClear();
+		const screen = await screenOf([wallet]);
+		expect(get).toHaveBeenCalledWith({ id: "acc-1" });
+		return { screen, account, open: () => mockSheet.mock.lastCall?.[0] };
+	}
+
+	it("opens Update balance on that account", async () => {
+		const { screen, account, open } = await onceRead(null);
+		expect(screen.has("Reopen account, Wallet")).toBe(false);
+		await screen.press("Update balance, Wallet");
+		expect(open()?.target).toEqual({ kind: "update", account });
 		// The sheet says itself what it wrote; the question stays until the store drops it.
 		expect(discard).not.toHaveBeenCalled();
 	});
 
-	it("says so when the account cannot be read", async () => {
-		const get = async () => Promise.reject(new Error("offline"));
-		world.api = { accounts: { get } } as never;
-		const screen = await screenOf([wallet]);
-		world.toast.show.mockClear();
-		mockSheet.mockClear();
-		await screen.press("Update balance, Wallet");
-		expect(world.toast.show).toHaveBeenCalledTimes(1);
-		expect(mockSheet).not.toHaveBeenCalled();
+	it("offers Reopen for a closed account, which takes no new balance", async () => {
+		const { screen, account, open } = await onceRead("2026-10-01");
+		expect(screen.has("Update balance, Wallet")).toBe(false);
+		await screen.press("Reopen account, Wallet");
+		expect(open()?.target).toEqual({ kind: "reopen", account });
+	});
+
+	it("offers neither while nobody knows whether it is closed", async () => {
+		const { screen } = await onceRead("never");
+		expect(screen.has("Update balance, Wallet")).toBe(false);
+		expect(screen.has("Reopen account, Wallet")).toBe(false);
+		expect(screen.has("It's right, Wallet")).toBe(true);
 	});
 
 	it("is settled by the person's word that it is right, without a question", async () => {
