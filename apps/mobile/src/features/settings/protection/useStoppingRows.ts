@@ -5,7 +5,10 @@ import { fetchEntryCategories } from "@/features/entry/catalog";
 import { subscribeEntryChanges } from "@/features/entry/events";
 import type { Run } from "./run";
 
-type Expense = Awaited<ReturnType<RetrospendClient["expenses"]["get"]>>;
+type Expense = Awaited<ReturnType<RetrospendClient["expenses"]["get"]>> & {
+	/** The expense to open: the parent, for a part of a spread one. */
+	open: string;
+};
 export interface StoppingRows {
 	loading: boolean;
 	/** The ones still filed under a category that is not the person's. */
@@ -29,7 +32,12 @@ const isOffline = (error: unknown) =>
 async function read(api: RetrospendClient, ids: string[]): Promise<Read> {
 	const [categories, ...found] = await Promise.allSettled([
 		fetchEntryCategories(api),
-		...ids.map((id) => api.expenses.get({ id })),
+		// A part of a spread expense comes as "part parent" (own-rows.ts): it is
+		// the part that stops the run, and the parent that can be edited.
+		...ids.map(async (named) => {
+			const [id = named, parent] = named.split(" ");
+			return { ...(await api.expenses.get({ id })), open: parent ?? id };
+		}),
 	]);
 	const offline = [categories, ...found].some(
 		(r) => r.status === "rejected" && isOffline(r.reason),

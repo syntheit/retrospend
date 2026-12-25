@@ -281,7 +281,7 @@ export const problemSchema = z
 					}),
 					id: z.string().meta({
 						description:
-							"The row's primary key; the parts of a key of two columns are separated by a space.",
+							"The row's primary key; the parts of a key of two columns are separated by a space. A part of a spread expense adds its parent's id after its own, the same way.",
 					}),
 				}),
 			)

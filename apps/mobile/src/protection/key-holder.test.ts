@@ -340,6 +340,17 @@ describe("P07: opening the keys with the password", () => {
 	});
 });
 
+describe("the proof of a typed password", () => {
+	it("is nothing for another account, and is spent by that asking", () => {
+		const slot = phone().start();
+		slot.proved(ANA, "anas secret");
+		expect(slot.takeProof(h.idOf(BO))).toBeNull();
+		expect(slot.takeProof(h.idOf(ANA))).toBeNull();
+		slot.proved(ANA, "anas secret");
+		expect(slot.takeProof(h.idOf(ANA))).toBe("anas secret");
+	});
+});
+
 describe("the keys go with the session", () => {
 	it("P08: nobody signed in (a sign-out, a session the server ended, a reinstall) leaves none in memory or in the keystore", async () => {
 		const { ana, slot, items, start } = await unlocked();

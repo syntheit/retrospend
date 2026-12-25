@@ -194,8 +194,8 @@ export async function protectedPerson() {
 		}),
 	).toEqual({ ok: true });
 
-	/** A phone that pulled the account; `ahead` is how far its clock runs before the server's, and `setClock` moves it. */
-	async function phone(ahead = 0) {
+	/** A phone that pulled the account; `ahead` is how far its clock runs before the server's, and `setClock` moves it. `namesTime`: whether the server's answers give it the time. */
+	async function phone(ahead = 0, { namesTime = true } = {}) {
 		const clock = { ahead };
 		const opened = await openPhone({
 			...input,
@@ -213,7 +213,7 @@ export async function protectedPerson() {
 			store,
 			host,
 			notes: memoryStore(),
-			serverNow: () => heard,
+			serverNow: () => (namesTime ? heard : null),
 			stamps,
 			changed: () => {},
 			startOver: async () =>
