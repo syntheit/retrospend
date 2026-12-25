@@ -142,7 +142,8 @@
 		"useRecoveryKey": "Wiederherstellungsschlüssel verwenden",
 		"noKeys": "Dieser Server hat keine Schlüssel für dein Konto.",
 		"turnOff": "Schutz auf diesem Telefon ausschalten",
-		"turnOffConfirm": "Schutz auf diesem Telefon ausschalten?"
+		"turnOffConfirm": "Schutz auf diesem Telefon ausschalten?",
+		"turnOffWarning": "Wenn du ihn nicht ausgeschaltet hast, fahre nicht fort. Der Server kann dann neue Einträge lesen."
 	},
 	"web": {
 		"title": "Deine Daten sind geschützt",

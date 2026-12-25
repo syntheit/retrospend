@@ -283,6 +283,38 @@ export function dropLeftStaged(account: OpenedAccount): Promise<void> {
 
 export { resultOf };
 
+// ── Protection ended while this phone holds no keys ─────────────────────────
+
+/** Opens the store for its period, which needs no keys. It pulls and sends nothing. */
+async function withPeriod<T>(
+	account: OpenedAccount,
+	work: (open: Pick<OpenStore, "store">) => Promise<T>,
+): Promise<T> {
+	const host = await hostOf(account, null, Date.now);
+	const parts = { cache: rowsOf(account), actions: actionsOf(account) };
+	const store = await openProtectedStore({ ...host, ...parts });
+	return work({ store });
+}
+
+/** Whether the server says OFF and proves that this phone's period ended on purpose. */
+export const isProvenOff = async (account: OpenedAccount): Promise<boolean> =>
+	protectionState.saidOff(accountScope(account.baseUrl, account.userId)) &&
+	withPeriod(account, async ({ store }) => {
+		const { receipts } = await timed((o) =>
+			account.api.protection.state(undefined, o),
+		);
+		return store.period.fits(receipts);
+	});
+
+/** What only this phone has goes out, as in `sendList`, which asks for the proof itself. */
+export const sendWithoutKeys = (account: OpenedAccount): Promise<TurnResult> =>
+	withPeriod(account, (open) =>
+		sendList(account, open, {
+			onProgress: () => undefined,
+			signal: new AbortController().signal,
+		}),
+	);
+
 // ── Protection was turned off on another phone ──────────────────────────────
 
 /** The person's own changes that only this phone has. */

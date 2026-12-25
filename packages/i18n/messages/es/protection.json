@@ -142,7 +142,8 @@
 		"useRecoveryKey": "Usar la clave de recuperación",
 		"noKeys": "Este servidor no tiene claves para tu cuenta.",
 		"turnOff": "Desactivar la protección en este teléfono",
-		"turnOffConfirm": "¿Desactivar la protección en este teléfono?"
+		"turnOffConfirm": "¿Desactivar la protección en este teléfono?",
+		"turnOffWarning": "Si no la desactivaste tú, no continúes. El servidor podrá leer las entradas nuevas."
 	},
 	"web": {
 		"title": "Tus datos están protegidos",

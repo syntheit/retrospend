@@ -142,7 +142,8 @@
 		"useRecoveryKey": "Utiliser la clé de récupération",
 		"noKeys": "Ce serveur n'a pas de clés pour ton compte.",
 		"turnOff": "Désactiver la protection sur ce téléphone",
-		"turnOffConfirm": "Désactiver la protection sur ce téléphone ?"
+		"turnOffConfirm": "Désactiver la protection sur ce téléphone ?",
+		"turnOffWarning": "Si tu ne l'as pas désactivée, ne continue pas. Le serveur pourra lire les nouvelles entrées."
 	},
 	"web": {
 		"title": "Tes données sont protégées",
