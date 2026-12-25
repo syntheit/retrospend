@@ -19,6 +19,8 @@
  * and hides the answered review expenses again. It keeps a book the
  * person changed since; --force removes it too and prints what that loses.
  * The next budget read moves a person with old limits for this month in again.
+ * So roll back and run again within the same month: once it turns, the limits
+ * are last month's, and nobody moves.
  *
  * Dry run is the default and writes nothing: each person's move runs in its
  * own transaction and rolls back, so the report is exactly what --apply

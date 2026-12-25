@@ -166,6 +166,7 @@ describe("the budget holds work of its own", () => {
 		const w = await started();
 		const preview = await forUser(w.s.user.id).preview(undoSetupEnvelopeBook, {
 			token: w.token,
+			timeZone: null,
 		});
 		expect(preview.value.bookId).toBe(w.bookId);
 		await forUser(w.s.user.id).apply(assignEnvelopes, {
@@ -492,7 +493,7 @@ describe("a read that meets the undo", () => {
 		});
 		// The undo's transaction holds the deleted book open.
 		const undo = userTransaction(adminDb, w.s.user.id, async (tx) => {
-			await undoSetup(tx, w.s.user.id, { token: w.token });
+			await undoSetup(tx, w.s.user.id, { token: w.token, timeZone: null });
 			deleted();
 			await gate;
 		});

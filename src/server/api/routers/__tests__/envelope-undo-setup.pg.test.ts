@@ -7,7 +7,7 @@
  * 70,000 planned, 30,000 left to plan.
  */
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCallerFactory } from "~/server/api/trpc";
 import {
 	seedUser,
@@ -19,12 +19,14 @@ import { envelopeRouter } from "../envelope";
 
 type Seeded = Awaited<ReturnType<typeof seedUser>>;
 
-const as = (s: Seeded) =>
-	createCallerFactory(envelopeRouter)({
-		session: makeSession({ id: s.user.id, name: s.user.name }),
+const as = (s: Seeded, headers = new Headers(), timeZone?: string) => {
+	const session = makeSession({ id: s.user.id, name: s.user.name });
+	return createCallerFactory(envelopeRouter)({
+		session: { ...session, user: { ...session.user, timeZone } },
 		db: s.db,
-		headers: new Headers(),
+		headers,
 	});
+};
 
 const flex = (s: Seeded) => ({ ...setupInput(s), style: "FLEX" as const });
 
@@ -93,5 +95,53 @@ describe("envelope.undoSetup over tRPC", () => {
 			as(mine).undoSetup({ token: value.restore }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(await books(theirs)).toBe(1);
+	});
+});
+
+describe("old limits that wait in the device's month", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("the undo asks in the zone the budget page reads in, not the stored one", async () => {
+		// 00:30 on 1 January in Madrid is 20:30 on 31 December in Buenos Aires.
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-12-31T23:30:00Z"));
+		const home = "America/Argentina/Buenos_Aires";
+		const s = await seedUser();
+		await adminDb.user.update({
+			where: { id: s.user.id },
+			data: { timeZone: home },
+		});
+		const madrid = as(s, new Headers({ "x-timezone": "Europe/Madrid" }), home);
+		const { value } = await madrid.setup(flex(s));
+		await adminDb.budget.create({
+			data: {
+				userId: s.user.id,
+				categoryId: s.dining,
+				amount: "10",
+				currency: "USD",
+				type: "FIXED",
+				period: new Date(2027, 0, 1),
+			},
+		});
+		const waiting = {
+			code: "CONFLICT",
+			message: expect.stringContaining("old limits"),
+		};
+		await expect(
+			madrid.undoSetupPreview({ token: value.restore }),
+		).rejects.toMatchObject(waiting);
+		await expect(
+			madrid.undoSetup({ token: value.restore }),
+		).rejects.toMatchObject(waiting);
+		expect(await books(s)).toBe(1);
+
+		// Still December where the account lives: there no limits wait.
+		const { value: undone } = await as(s, new Headers(), home).undoSetup({
+			token: value.restore,
+		});
+		expect(undone.bookId).toBe(value.bookId);
+		expect(await books(s)).toBe(0);
 	});
 });
