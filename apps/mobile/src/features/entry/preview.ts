@@ -365,3 +365,14 @@ export function changeLines(diff: PreviewDto): ChangeLines {
 		.map((u) => u.id);
 	return { moved, stays: [...new Set(stays)], unknown };
 }
+
+/** All the block says of a dry run: two that agree here read the same. */
+export function shownOf(diff: PreviewDto) {
+	const lines = changeLines(diff);
+	const places = placesOf(diff);
+	// Their sum says nothing once each account is named.
+	const moved = lines.moved.filter(
+		(l) => !places.accounts.length || l.figure !== "accounts.balance",
+	);
+	return { ...lines, moved, places, shares: sharesOf(diff) };
+}

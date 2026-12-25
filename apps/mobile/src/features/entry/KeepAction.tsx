@@ -12,6 +12,7 @@ import { useToast } from "@/ui/Toast";
 import { ChangesBlock } from "./ChangesBlock";
 import { announceEntryChange } from "./events";
 import { refusalOf } from "./issueKinds";
+import { shownOf } from "./preview";
 
 const failed = { ok: false, reason: "failed", detail: undefined } as const;
 
@@ -84,12 +85,14 @@ export function KeepAction({
 		setVisible(true);
 	}
 	async function keep() {
-		const shown = JSON.stringify(diff);
+		// Only what the sheet says, or a press would redraw the same sheet.
+		const said = (of: PreviewResult) => JSON.stringify(shownOf(of));
+		const shown = diff && said(diff);
 		const answer = await ask(async (on) => {
 			const now = await on.previewKeep(id);
 			// Cancelled, swiped away or gone meanwhile: nothing is written or said.
 			if (shownFor.current !== id) return null;
-			if (!now.ok || JSON.stringify(now.diff) !== shown) return now;
+			if (!now.ok || said(now.diff) !== shown) return now;
 			return on.retry(id, "set_aside");
 		});
 		if (!answer) return;

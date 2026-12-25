@@ -437,6 +437,19 @@ it("Keep asks once more, and shows what became of it instead of writing somethin
 	expect(ask).toHaveBeenCalledTimes(3);
 });
 
+it("Keep writes at once when only what the sheet does not show has changed", async () => {
+	const keep = jest.fn(async () => ({ ok: true }) as const);
+	let diff: object = taxi;
+	const screen = await screenOf(only("k"), {
+		retry: keep,
+		previewKeep: async () => ({ ok: true, diff }),
+	});
+	await screen.press("Keep, Taxi");
+	diff = { ...taxi, unchanged: [{ id: "netWorth", lines: [ars(200)] }] };
+	await screen.press("Keep");
+	expect(keep).toHaveBeenCalledTimes(1);
+});
+
 it.each([
 	["cancelled", (s: Screen) => s.press("Cancel")],
 	["swiped away", (s: Screen) => s.swipeAway("Keep Taxi?")],
