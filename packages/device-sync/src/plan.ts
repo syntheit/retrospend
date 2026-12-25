@@ -199,7 +199,18 @@ export function withChanges(
 					times: timesOf(id),
 					row: { ...(known.row as WireRow), ...toWireRow(table, after) },
 				}
-			: { table, id: rowId, deleted: true, times: timesOf(id), ...mark };
+			: {
+					table,
+					id: rowId,
+					deleted: true,
+					times: timesOf(id),
+					...mark,
+					// Whose balance it moved: that account is asked about when this goes
+					// back over one nobody could read (mend.ts).
+					...(table === "AccountLeg" && {
+						accountId: (before?.accountId ?? null) as Payload[string],
+					}),
+				};
 		// A row that is as it was is not sent for its times.
 		const same = now?.p
 			? sameContent({ ...now.p, times: null }, { ...payload, times: null })

@@ -288,6 +288,43 @@ describe("an edit on newer rows", () => {
 		]);
 	});
 
+	it("a rate somebody chose over one the app had filled in is their edit, though it was made before that save", () => {
+		const { rateType: _r, customRate: _c, ...unpriced } = taxi;
+		const saw = { ...taxi, rateType: null };
+		const seen = { rateType: null, homeRate: null };
+		const save = (
+			input: object,
+			[before, after]: [object, object],
+			madeAt: string,
+			known: Record<string, string>,
+		) =>
+			timesAfter(
+				{ table: "Expense", id: "x", before, after } as RowChange,
+				known,
+				madeAt,
+				leftAloneBy(["expenses", "update"], input, saw),
+			);
+		const mep = { rateType: "mep", homeRate: "1500" };
+		const official = { rateType: "official", homeRate: "1000" };
+		// The title was saved later, and reached the server first.
+		const filled = save({ ...unpriced, title: "Cab" }, [seen, mep], LATE, {});
+		const chosen = save(
+			{ ...unpriced, rateType: "official" },
+			[mep, official],
+			EARLY,
+			filled,
+		);
+		const third = { ...unpriced, rateType: "blue" };
+		const now = { fields: { ...saw, ...official }, times: chosen };
+		expect(merge("expenses.update", third, saw, now).clashes).toMatchObject([
+			{
+				kept: "mine",
+				mine: { rateType: "blue" },
+				theirs: { rateType: "official" },
+			},
+		]);
+	});
+
 	it("a partial edit says its money in full only when it wins, and never names what it left out", () => {
 		const rent = {
 			name: "Rent",

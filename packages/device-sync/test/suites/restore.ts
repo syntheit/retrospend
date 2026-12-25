@@ -83,9 +83,39 @@ export function sharedCost(w: World) {
 }
 
 export function restoreSuite(newWorld: NewWorld) {
-	// Not P19 yet: a loss found while the phone's clock is behind the times of the
-	// server's rows is taken for one somebody dealt with since (aside.ts isBack).
-	it("after a server restore (410) every record the phone holds is present or listed", async () => {
+	it("P19: a loss is listed also when the phones' clocks went back before the restore was noticed", async () => {
+		for (const hours of [0, 24]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { expense } = await make(
+				a,
+				"expenses.create",
+				spend(w, "Taxi", "100"),
+			);
+			await a.sync();
+			await b.sync();
+			const backup = await w.pulled();
+			await make(a, "expenses.update", {
+				...spend(w, "Taxi", "50"),
+				id: expense.id,
+			});
+			await a.sync();
+			await w.restore(backup);
+			w.wait(-hours * 3_600_000);
+			// The other phone never saw the edit it deletes.
+			ok(await b.do("expenses.delete", { params: { id: expense.id } }));
+			await b.sync();
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await titles(a)).toEqual(["Lunch"]);
+			const { rows } = await withTitle(a, "Taxi");
+			expect(rows.find((r) => r.table === "Expense")).toMatchObject({
+				change: "added",
+				mine: { amount: "50" },
+			});
+		}
+	});
+
+	it("P19: after a server restore (410) every record the phone holds is present or listed", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
@@ -453,6 +483,65 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.discard(kept?.id as string);
 		await agree(w, {}, a, b);
 		expect(await titles(a)).toEqual(["Supper"]);
+	});
+
+	it("a lost deletion of a leg that goes back over a damaged record asks for the balance it leaves", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const { expense } = await make(
+			a,
+			"expenses.create",
+			spend(w, "Taxi", "100"),
+		);
+		await a.sync();
+		const backup = await w.pulled();
+		const [leg] = Object.entries(await a.rows()).find(
+			([, r]) => r.table === "AccountLeg",
+		) as [string, SealedRow];
+		ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+		await a.sync();
+		await w.restore(backup);
+		await w.backend.damage(leg);
+		for (let n = 0; n < 2; n++) await a.sync();
+		for (const phone of [a, await w.fresh()]) {
+			// The server's 900 has the leg in it, and the leg is gone.
+			expect(await books(phone)).toMatchObject({ [w.id.cash]: [900, 1000] });
+			expect(
+				(await phone.issues()).filter((i) => i.kind === "check_balance"),
+			).toMatchObject([{ account: { id: w.id.cash } }]);
+		}
+	});
+
+	it("a lost deletion stays listed while nobody here can read the row it is about, or somebody gave that up", async () => {
+		for (const isGivenUp of [false, true]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			await b.sync();
+			const removed = async () =>
+				(await choices(a)).flatMap(({ rows }) => rows.map((r) => r.change));
+			expect(await removed()).toEqual(["removed"]);
+			const record = recordId(p, w.keys, "Expense", w.id.lunch);
+			await w.backend.damage(record);
+			await a.wipeCache();
+			if (isGivenUp) {
+				const c = await w.fresh();
+				await c.discard(record);
+				await c.sync();
+			}
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await removed()).toEqual(["removed"]);
+			for (const phone of [b, a, b, a]) await phone.sync();
+			expect(await titles(a)).toEqual(["Lunch"]);
+			const [choice] = await choices(a);
+			ok(await a.retry(choice?.id as string));
+			const fresh = await agree(w, {}, a, b);
+			expect(await titles(fresh)).toEqual([]);
+		}
 	});
 
 	it("a choice kept offline that the newer rows refuse is listed again", async () => {
