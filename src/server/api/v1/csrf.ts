@@ -1,3 +1,6 @@
+import type { Principal } from "~/server/services/api-v1/principal.service";
+import { problem } from "./errors";
+
 /**
  * Cross-site request forgery guard for cookie sessions. A browser attaches
  * the web session cookie to any request to this origin, so a write that came
@@ -41,4 +44,19 @@ export function appOriginFrom(url: string | undefined): string | null {
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * Refuses a write a browser sent for another site with the person's cookie
+ * session. Tokens are never attached by a browser, so they are not checked.
+ */
+export function refuseCrossSite(
+	principal: Pick<Principal, "kind"> | null,
+	headers: Headers,
+): void {
+	const origin = appOriginFrom(
+		process.env.PUBLIC_URL ?? process.env.NEXT_PUBLIC_APP_URL,
+	);
+	if (principal?.kind === "web" && isCrossSiteWrite(headers, origin))
+		throw problem("forbidden", "This request came from another site");
 }

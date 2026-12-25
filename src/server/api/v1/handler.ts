@@ -1,20 +1,38 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import type { Router } from "@orpc/server";
+import { ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersPlugin } from "@orpc/server/plugins";
 import {
 	API_PREFIX,
 	PROBLEM_CONTENT_TYPE,
 } from "@retrospend/api-contract/common";
-import { IMPORT_MAX_BYTES } from "@retrospend/api-contract";
+import { contract, IMPORT_MAX_BYTES } from "@retrospend/api-contract";
+import { SECURITY_HEADERS } from "~/lib/security-headers";
 import { assertNoSealedText } from "~/server/crypto/response-guard";
+import { resolvePrincipal } from "~/server/services/api-v1/principal.service";
 import { notModifiedFor } from "./core/etag";
+import { refuseCrossSite } from "./csrf";
 import { encodeProblem, problem } from "./errors";
 import type { V1InitialContext } from "./middleware";
+import {
+	enforceRateLimit,
+	ipKey,
+	RATE_LIMITS,
+	refuseOverLimit,
+	tokenKey,
+} from "./rate-limit";
 import { v1Router } from "./router";
+import { mayCall } from "./scopes";
+import { VAULT_WRITE_LIMIT, vaultWriteKey } from "./vault";
 import { VAULT_WRITES_BODY_LIMIT, VAULT_WRITES_PATH } from "./vault/body-limit";
 
 /** The biggest file field is the 10 MB import; the rest is form overhead. */
 export const MULTIPART_LIMIT = IMPORT_MAX_BYTES + 1024 * 1024;
+
+/** The one route src/proxy.ts does not run for: its body may be larger than what the proxy holds. */
+const isOnVaultWrites = (request: Request) =>
+	new URL(request.url).pathname.replace(/\/+$/, "") === VAULT_WRITES_PATH;
+const isVaultWrite = (request: Request) =>
+	request.method === "POST" && isOnVaultWrites(request);
 
 /**
  * The byte limit of a request body, or null for a route with none of its own:
@@ -25,12 +43,45 @@ function uploadLimitOf(request: Request): number | null {
 	const type = request.headers.get("content-type") ?? "";
 	if (type.toLowerCase().startsWith("multipart/form-data"))
 		return MULTIPART_LIMIT;
-	if (
-		request.method === "POST" &&
-		new URL(request.url).pathname.replace(/\/+$/, "") === VAULT_WRITES_PATH
-	)
-		return VAULT_WRITES_BODY_LIMIT;
-	return null;
+	return isVaultWrite(request) ? VAULT_WRITES_BODY_LIMIT : null;
+}
+
+/**
+ * Refuses a vault write from someone who may not make one before a byte of its
+ * body is read: the route's own checks (middleware.ts) run after the JSON is
+ * parsed. They still run for a caller this lets through.
+ */
+async function refusedUnread(request: Request): Promise<Response | null> {
+	const resHeaders = new Headers();
+	try {
+		const byAddress = ipKey(request.headers);
+		await refuseOverLimit(byAddress, RATE_LIMITS.perIp, resHeaders);
+		const caller = await resolvePrincipal(request.headers);
+		if (!caller.ok) {
+			// A caller who is let through is counted by the middleware.
+			await enforceRateLimit(byAddress, RATE_LIMITS.perIp, resHeaders);
+			throw problem("unauthenticated");
+		}
+		const { principal } = caller;
+		refuseCrossSite(principal, request.headers);
+		const { scope } = contract.vault.writes["~orpc"].meta;
+		if (!scope || !mayCall(principal, scope))
+			throw problem("missing_scope", undefined, { requiredScope: scope });
+		const own = vaultWriteKey(principal.userId);
+		await refuseOverLimit(
+			tokenKey(principal),
+			RATE_LIMITS.perToken,
+			resHeaders,
+		);
+		await refuseOverLimit(own, VAULT_WRITE_LIMIT, resHeaders);
+		return null;
+	} catch (error) {
+		const known = error instanceof ORPCError ? error : problem("internal");
+		return Response.json(encodeProblem(known), {
+			status: known.status,
+			headers: resHeaders,
+		});
+	}
 }
 
 /**
@@ -38,9 +89,9 @@ function uploadLimitOf(request: Request): number | null {
  * Content-Length over the limit is refused at once (413); a body that does
  * not declare one is counted as it streams and cut off at the limit.
  */
-function capUpload(
+async function capUpload(
 	request: Request,
-): { request: Request; exceeded: () => boolean } | Response {
+): Promise<{ request: Request; exceeded: () => boolean } | Response> {
 	const limit = uploadLimitOf(request);
 	if (limit === null || !request.body)
 		return { request, exceeded: () => false };
@@ -49,6 +100,9 @@ function capUpload(
 		return Response.json(encodeProblem(problem("payload_too_large")), {
 			status: 413,
 		});
+	// Before the count starts: counting reads the first chunk at once.
+	const refused = isVaultWrite(request) && (await refusedUnread(request));
+	if (refused) return refused;
 	let seen = 0;
 	let over = false;
 	const counted = request.body.pipeThrough(
@@ -101,8 +155,8 @@ export function createV1Handler(
 		customErrorResponseBodyEncoder: encodeProblem,
 	});
 
-	return async function handle(incoming: Request): Promise<Response> {
-		const capped = capUpload(incoming);
+	async function answer(incoming: Request): Promise<Response> {
+		const capped = await capUpload(incoming);
 		if (capped instanceof Response) return withProblemHeaders(capped);
 		const { request, exceeded } = capped;
 		const { matched, response } = await handler.handle(request, {
@@ -120,6 +174,14 @@ export function createV1Handler(
 			: Response.json(encodeProblem(problem("not_found")), { status: 404 });
 		await guardSealedText(res);
 		return withProblemHeaders(notModifiedFor(request, res) ?? res);
+	}
+
+	return async function handle(request: Request): Promise<Response> {
+		const res = await answer(request);
+		if (isOnVaultWrites(request))
+			for (const [name, value] of Object.entries(SECURITY_HEADERS))
+				res.headers.set(name, value);
+		return res;
 	};
 }
 

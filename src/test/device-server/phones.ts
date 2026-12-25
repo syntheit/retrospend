@@ -26,7 +26,6 @@ import {
 	openProtectedStore,
 	uploadAll,
 } from "../../../packages/device-sync/src";
-import { headId } from "../../../packages/device-sync/src/records";
 import { adminDb } from "../pg-harness";
 
 const p = await createWebPrimitives();
@@ -114,12 +113,10 @@ export function phonesOf({ userId, headers, zone, bundle }: Person) {
 		rows: {
 			shared: async () =>
 				(await server.sync.sharedRows()).rows as unknown as FullRow[],
-			rates: async (since) =>
-				(
-					await adminDb.exchangeRate.findMany({
-						where: since ? { updatedAt: { gt: new Date(since) } } : {},
-					})
-				).map((rate) => fullRow("ExchangeRate", rate)),
+			rates: async () =>
+				(await adminDb.exchangeRate.findMany()).map((rate) =>
+					fullRow("ExchangeRate", rate),
+				),
 		},
 		handlers: bundle.handlers,
 		newDb: bundle.createDeviceDb,
@@ -177,13 +174,10 @@ export function phonesOf({ userId, headers, zone, bundle }: Person) {
 			rows.push(...(page.rows as WireRecord[]));
 			cursor = page.nextCursor ?? undefined;
 		} while (cursor);
-		const { digest, headVersion } = await uploadAll(
-			hostOn(newDisk(), []),
-			rows,
-		);
+		const { digest, head } = await uploadAll(hostOn(newDisk(), []), rows);
 		await server.protection.turnOn({
 			authKey: secretOf(userId),
-			head: { id: headId(p, keys), version: headVersion },
+			head,
 			digest,
 		});
 		const user = await adminDb.user.findUniqueOrThrow({

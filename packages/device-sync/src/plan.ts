@@ -97,6 +97,8 @@ export function withChanges(
 		const now = held.get(id);
 		if (!writable(now)) return { code: "record_unreadable", status: 409 };
 		const known = now?.p && !now.p.deleted ? now.p : undefined;
+		const mended = now?.p?.mended;
+		const mark: Payload = mended === undefined ? {} : { mended };
 		// The person's own columns of a shared row: a record only while they say something.
 		const kept =
 			after &&
@@ -104,11 +106,12 @@ export function withChanges(
 		const payload: Payload = kept
 			? {
 					...known,
+					...mark,
 					table,
 					times: timesOf(id),
 					row: { ...(known?.row as WireRow), ...toWireRow(table, after) },
 				}
-			: { table, id: rowId, deleted: true, times: timesOf(id) };
+			: { table, id: rowId, deleted: true, times: timesOf(id), ...mark };
 		// A row that is as it was is not sent for its times.
 		const same = now?.p
 			? sameContent({ ...now.p, times: null }, { ...payload, times: null })

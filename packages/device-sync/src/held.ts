@@ -1,63 +1,111 @@
 // The confirmed records: what this phone last accepted from the vault, by
 // record id, with the marks that refuse a step back. Kept in the cache store,
 // one entry per record, so a restart does not pull again.
-import { canonicalJson } from "@retrospend/crypto";
+import { canonicalJson, type KnownUploads } from "@retrospend/crypto";
+import { gapIn, standing, withGap } from "./mended";
 import {
 	type Opened,
 	type Payload,
 	placeOf,
 	type WireRecordDto,
 } from "./records";
-import type { CacheStore, Issue, RecordProblem } from "./types";
+import type { CacheStore, Issue, RecordProblem, UnreadableWhy } from "./types";
 
 export interface Held {
-	/** The version of `p`: the high-water mark. Nothing below it is accepted. */
+	/** The version of `p`: the high-water mark. Nothing below it is accepted. 0 for a copy from before a restore, whose number says nothing. */
 	v: number;
 	/** The version the server has, which a write names as its base; 0 when it has none. */
 	s: number;
 	/** The newest content this phone accepted. */
 	p: Payload | null;
-	/** The server's version `s` is not one this phone could take in, so nothing is written over it. */
+	/** Version `s` is not one this phone took in, so nothing is written over it or built on `p`. */
 	bad?: RecordProblem;
-	/** A bad version the person has set aside: not listed again, and may be written over. */
-	aside?: number;
-	/** The person asked to send this copy again. */
-	send?: true;
+	/** Of an unreadable one. */
+	why?: UnreadableWhy;
+	/** The server's content of version `s` when `p` is not that: refused, or to be written over. */
+	theirs?: Payload;
+	/** The newest version of a bad one that the head counted, when that is not `s`. */
+	counted?: number;
+	/**
+	 * What the next upload writes over version `s` (mend.ts): `p` as the newest
+	 * good copy, a deletion that says nobody here had one, or `p` as a change of
+	 * what the server has.
+	 */
+	fix?: "put_back" | "give_up" | "rewrite";
 }
 
 export const sameContent = (a: Payload, b: Payload) =>
 	canonicalJson(a) === canonicalJson(b);
 
 /** Whether a write may replace what the server has. */
-export const writable = (held: Held | undefined) =>
-	!held?.bad || held.aside === held.s;
+export const writable = (held: Held | undefined) => !held?.bad || !!held.fix;
 
-/**
- * What a record from the feed does to what is held. `problem` null clears an
- * earlier one. A refused record never touches the content that is held.
- */
+/** The server's copy is not the one this phone holds: older, another one, or none. */
+export const isApart = ({ bad, p }: Held) =>
+	p !== null && (bad === "older" || bad === "forked" || bad === "missing");
+
+/** `held` without what was said of the version the server had. */
+function bare(held: Held): Held {
+	const { v, s, p, theirs, fix } = held;
+	return { v, s, p: fix === "rewrite" ? (theirs ?? p) : p };
+}
+
+/** What a record from the feed does to what is held. A refused one never touches the content that is held. */
 export function take(
 	held: Held | undefined,
 	version: number,
-	open: () => Opened,
-): { held: Held; problem: RecordProblem | null } {
-	const kept: Held = { v: 0, p: null, ...held, s: version };
-	delete kept.bad;
-	if (version < kept.v) return { held: kept, problem: "older" };
-	const refuse = (bad: RecordProblem) => ({
-		held: { ...kept, bad },
-		problem: kept.aside === version ? null : bad,
-	});
-	const opened = open();
-	if ("bad" in opened) return refuse(opened.bad);
-	if (version > kept.v || !kept.p)
+	opened: Opened,
+	isHead: boolean,
+): Held {
+	const kept: Held = { v: 0, p: null, ...(held && bare(held)), s: version };
+	if ("bad" in opened) {
+		const isSame = held?.s === version && held.bad === opened.bad;
+		const { fix, counted } = isSame ? held : {};
 		return {
-			held: { v: version, s: version, p: opened.payload },
-			problem: null,
+			...kept,
+			...opened,
+			...(fix && { fix }),
+			...(counted !== undefined && { counted }),
 		};
-	return sameContent(kept.p, opened.payload)
-		? { held: { v: version, s: version, p: kept.p }, problem: null }
-		: refuse("forked");
+	}
+	const { payload } = opened;
+	if (held?.fix === "rewrite" && held.theirs && version >= held.v) {
+		const closed = closedAgain(held, version, payload);
+		if (closed) return closed;
+	}
+	if (version < kept.v) return { ...kept, bad: "older", theirs: payload };
+	if (version > kept.v || !kept.p) {
+		const isNewer = !isHead && standing(kept, version, payload) === "newer";
+		return isNewer
+			? {
+					...kept,
+					theirs: payload,
+					counted: gapIn(payload)?.[1],
+					fix: "put_back",
+				}
+			: { v: version, s: version, p: payload };
+	}
+	return sameContent(kept.p, payload)
+		? { v: version, s: version, p: kept.p }
+		: { ...kept, bad: "forked", theirs: payload };
+}
+
+/** This phone was about to close a gap, and somebody's change of the record still carries it. */
+function closedAgain(
+	{ p, theirs }: Held,
+	version: number,
+	payload: Payload,
+): Held | null {
+	const [before, now] = [gapIn(theirs), gapIn(payload)];
+	if (!p || !before || String(before) !== String(now)) return null;
+	if (String(gapIn(p)) === String(before)) return null;
+	return {
+		v: version,
+		s: version,
+		p: withGap(payload, gapIn(p)),
+		theirs: payload,
+		fix: "rewrite",
+	};
 }
 
 const RECORD = "record:";
@@ -67,10 +115,18 @@ const FEED = "feed";
 export interface Feed {
 	/** The head record's id of the vault the records are from: another key set has another one. */
 	vault?: string;
-	/** Where the next pull starts; none starts over. */
+	/** Where the last pull ended, and the next one starts; none before the first. */
 	cursor?: string;
+	/** The next pull goes over the whole vault. The cursor still tells whether the server was restored since. */
+	fromStart?: true;
 	/** Every record was pulled at least once: the rows can be shown. */
 	complete: boolean;
+	/** The whole vault was given, with a head this phone cannot read and has no copy of. */
+	partial?: true;
+	/** The uploads whose rows these are, or were before the person decided (counts.ts): what this phone can vouch for. */
+	knows?: KnownUploads;
+	/** Rows were taken in that no head this phone could read accounts for, so `knows` may lack an upload. */
+	unsure?: true;
 	/**
 	 * The newest head the server gave that this phone opened, also one older than
 	 * its mark: the only word on what the server has stored.
@@ -78,16 +134,21 @@ export interface Feed {
 	head?: { version: number; payload: Payload };
 }
 
+/** Pulled pages over the held records, before anything is stored. */
+export interface Merged {
+	/** The records it touches; null is gone. */
+	changed: Map<string, Held | null>;
+	/** The newest head opened so far. */
+	given: Feed["head"];
+	/** Records a newer version replaced, with what this phone had. */
+	replaced: Map<string, Payload>;
+}
+
 /** What taking in a page needs to know about the head record. */
 export interface HeadFacts {
 	id: string;
 	/** The highest version seen, which outlives the cache. */
 	mark: number;
-	/** The upload of this phone that a head names, with what it wrote. */
-	uploadIn(
-		head: Payload,
-	): { wrote: Record<string, { version: number; print: string }> } | undefined;
-	print(payload: Payload): string;
 }
 
 export type HeldRecords = Awaited<ReturnType<typeof openHeld>>;
@@ -142,7 +203,7 @@ export async function openHeld(cache: CacheStore) {
 	const startOver = (
 		changed: ReadonlyMap<string, Held | null> = new Map(),
 		found?: ReadonlyMap<string, RecordProblem | null>,
-	) => commit(changed, found, { ...feed, cursor: undefined });
+	) => commit(changed, found, { ...feed, fromStart: true });
 
 	/** The records are of another key set's vault: nothing of them, or of its marks, counts here. */
 	async function bind(vault: string): Promise<void> {
@@ -154,67 +215,38 @@ export async function openHeld(cache: CacheStore) {
 		await load();
 	}
 
-	/**
-	 * Takes in pages of the feed as one step. `seen`: every id the vault has, so
-	 * what is held and not among them is missing. Answers the ids whose content
-	 * is new.
-	 */
-	async function takeIn(
+	/** Pages of the feed over what is held; stores nothing. `seen`: every id the vault has, so what is held and not among them is not there. */
+	function merge(
 		wires: readonly WireRecordDto[],
 		open: (wire: WireRecordDto) => Opened,
-		next: Pick<Feed, "cursor" | "complete">,
 		seen: ReadonlySet<string> | null,
 		head: HeadFacts,
-	): Promise<string[]> {
-		const after = new Map<string, Held | null>();
-		const found = new Map<string, RecordProblem | null>();
+	): Merged {
+		const changed = new Map<string, Held | null>();
+		const replaced = new Map<string, Payload>();
+		const opened = wires.map((wire): [WireRecordDto, Opened] => [
+			wire,
+			open(wire),
+		]);
 		let given = feed.head;
-		for (const wire of wires) {
-			const opened = wire.id === head.id ? open(wire) : null;
-			if (opened && "payload" in opened)
-				given = { version: wire.version, payload: opened.payload };
-		}
-		const wrote = (given && head.uploadIn(given.payload)?.wrote) ?? {};
-		for (const wire of wires) {
-			let before = after.get(wire.id) ?? records.get(wire.id);
-			if (!before && wire.id === head.id && head.mark > 0)
+		for (const [{ id, version }, content] of opened)
+			if (id === head.id && "payload" in content)
+				given = { version, payload: content.payload };
+		for (const [{ id, version }, content] of opened) {
+			let before = changed.get(id) ?? records.get(id);
+			if (!before && id === head.id && head.mark > 0)
 				before = { v: head.mark, s: 0, p: null };
-			const mine = wrote[wire.id];
-			const opened = open.bind(null, wire);
-			if (mine && before && before.v > mine.version) {
-				// After a restore an upload of this phone's writes lower versions than
-				// it holds. The head says that one is in: its own rows are the mark.
-				before = { ...before, v: mine.version - 1 };
-				const content = opened();
-				if (
-					wire.version === mine.version &&
-					"payload" in content &&
-					head.print(content.payload) !== mine.print
-				) {
-					after.set(wire.id, { ...before, s: wire.version, bad: "forked" });
-					found.set(wire.id, "forked");
-					continue;
-				}
-			}
-			const { held, problem } = take(before, wire.version, opened);
-			after.set(wire.id, held);
-			found.set(wire.id, problem);
+			const after = take(before, version, content, id === head.id);
+			if (before?.p && after.p !== before.p) replaced.set(id, before.p);
+			changed.set(id, after);
 		}
-		for (const [id, { bad: _bad, ...held }] of seen ? records : []) {
+		for (const [id, held] of seen ? records : []) {
 			if (seen?.has(id)) continue;
-			// A bad record this phone never had a copy of is simply gone.
-			after.set(id, held.v ? { ...held, s: 0 } : null);
-			found.set(id, held.v ? "missing" : null);
+			// One it never had a copy of, or never showed, is simply gone.
+			const had = feed.complete && held.p;
+			changed.set(id, had ? { ...bare(held), s: 0, bad: "missing" } : null);
 		}
-		const changed = [...after]
-			.filter(([id, held]) => held?.p !== records.get(id)?.p)
-			.map(([id]) => id);
-		await commit(after, found, {
-			vault: head.id,
-			...next,
-			...(given ? { head: given } : {}),
-		});
-		return changed;
+		return { changed, given, replaced };
 	}
 
 	await load();
@@ -226,6 +258,6 @@ export async function openHeld(cache: CacheStore) {
 		commit,
 		startOver,
 		bind,
-		takeIn,
+		merge,
 	};
 }

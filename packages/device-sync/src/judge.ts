@@ -1,0 +1,198 @@
+// What a pull is worth before anything of it is stored: whether the feed is
+// behind, whether the records are the ones the server's head speaks of, whether
+// the server went back, and what there is to say of it.
+import type { Core } from "./core";
+import { type Held, isApart, type Merged } from "./held";
+import { fromVault, VaultFailure } from "./network";
+import type { Pulled } from "./pull";
+import { openWire, type Payload } from "./records";
+import type { RecordProblem } from "./types";
+
+/**
+ * `whole`: the records add up to the server's head; `wrong`: they do not.
+ * `unknown`: its head could not be opened. Records nobody could open do not make
+ * it wrong when they alone explain the difference (checksum.ts).
+ */
+export type Verdict = "whole" | "wrong" | "unknown";
+
+export function createJudge(core: Core) {
+	const { p, log, held, checksum, keys, idOfHead } = core;
+
+	/**
+	 * Every upload writes the head, so a pull that gives records without it is
+	 * not up to date: the feed holds back what was written since the oldest open
+	 * transaction. Nothing is missing or withheld yet.
+	 */
+	function isBehind({ ids, whole }: Pulled): boolean {
+		const isStored =
+			!whole && !held.feed().complete && held.records.has(idOfHead());
+		return (whole || ids.size > 0) && !ids.has(idOfHead()) && !isStored;
+	}
+
+	const merge = ({ wires, ids, whole }: Pulled, isLast: boolean): Merged =>
+		held.merge(
+			wires,
+			(wire) => openWire(p, keys(), wire),
+			isLast && whole ? ids : null,
+			{ id: idOfHead(), mark: log.vault()?.mark ?? 0 },
+		);
+
+	/**
+	 * The head names an upload of this phone that is not settled yet: a record
+	 * under a version that upload wrote holds what it wrote. Any other content is
+	 * not from this vault. Only once the pull is whole, as a head seen in an
+	 * earlier one may be from before a restore.
+	 */
+	function refuseForeign({ changed, given, replaced }: Merged): void {
+		const phones = given?.payload.phones as Payload | undefined;
+		const batch = log.batches.get(String(phones?.[log.phone()]));
+		for (const [id, mine] of Object.entries(batch?.wrote ?? {})) {
+			// Of a first pull it may have come with an earlier page.
+			const now = changed.get(id) ?? held.records.get(id);
+			if (!now?.p || now.bad || now.s !== mine.version) continue;
+			if (core.print(now.p) === mine.print) continue;
+			const before = held.feed().complete ? held.records.get(id) : undefined;
+			const { v, p: had } = before ?? { v: 0, p: null };
+			changed.set(id, { v, p: had, s: now.s, bad: "altered", theirs: now.p });
+			replaced.delete(id);
+		}
+	}
+	/** The held records as they will be. */
+	function* after({ changed }: Merged): Generator<[string, Held]> {
+		for (const [id, record] of held.records)
+			if (!changed.has(id)) yield [id, record];
+		for (const [id, record] of changed) if (record) yield [id, record];
+	}
+
+	/** Whether the records are the ones the server's head speaks of. */
+	function judge(merged: Merged): Verdict {
+		const id = idOfHead();
+		const head = merged.changed.get(id) ?? held.records.get(id);
+		const { given } = merged;
+		if (!head || given?.version !== head.s) return "unknown";
+		const { payload } = given;
+		return checksum.counted(payload, new Map(after(merged)))
+			? "whole"
+			: "wrong";
+	}
+
+	/**
+	 * Whether the vault that adds up is another one than this phone has: older,
+	 * or gone on from an older one. Another content of a record under the very
+	 * head this phone holds is not that: no phone wrote both.
+	 */
+	function wentBack(merged: Merged): boolean {
+		const before = held.records.get(idOfHead());
+		const head = merged.changed.get(idOfHead()) ?? before;
+		const isMoved = head?.p !== before?.p;
+		for (const [id, record] of after(merged))
+			if (
+				isApart(record) &&
+				(isMoved || id === idOfHead() || record.bad !== "forked")
+			)
+				return true;
+		return false;
+	}
+
+	/** Said already. An older head on a cleared phone accuses nobody: it only remembers a newer one. */
+	const accused = () => {
+		const kind = held.problems.get(idOfHead())?.kind;
+		const hasHead = !!held.records.get(idOfHead())?.p;
+		return kind === "withheld" || (kind === "older" && hasHead);
+	};
+	/** The last whole pull that did not add up: the head it had, and where it ended. */
+	let wrong: { head: string; cursor: string } | null = null;
+	/**
+	 * Whether two looks at the whole vault, however far apart, found the same
+	 * head and records that do not add up to it. An upload between two pages
+	 * does that once; the next look then has its head, or none while the feed is
+	 * behind.
+	 */
+	function isProven({ whole, cursor }: Pulled, { given }: Merged): boolean {
+		if (!whole || !given) return false;
+		const head = `${given.version}:${core.print(given.payload)}`;
+		const isSame = wrong?.head === head;
+		wrong = { head, cursor };
+		return isSame;
+	}
+	/** Whether the server still knows this cursor: it was not restored since it gave it. */
+	async function isKnown(cursor: string): Promise<boolean> {
+		try {
+			await fromVault(() => core.host.vault.changes({ cursor, limit: 1 }));
+			return true;
+		} catch (error) {
+			if (!(error instanceof VaultFailure && error.startOver)) throw error;
+			return false;
+		}
+	}
+	/**
+	 * After a look at the whole vault, which asks with no cursor and so is not
+	 * told of a restore. `before`: where the last pull that was taken in ended.
+	 * And a server restored since a first look can have the same head again,
+	 * which proves nothing.
+	 */
+	async function noticeRestore(
+		pages: Pulled,
+		before: string | undefined,
+	): Promise<void> {
+		if (!pages.whole) return;
+		if (before && !pages.restored) {
+			if (await isKnown(before)) return;
+			pages.restored = true;
+		}
+		if (wrong && !(await isKnown(wrong.cursor))) wrong = null;
+	}
+
+	/** Bad versions met before, by record. */
+	const met = new Map<string, number>();
+	/**
+	 * Whether the pull has a version nobody can open that was not met before.
+	 * What was damaged on the way is whole at the next look, and nothing may be
+	 * written over it.
+	 */
+	function isFirstSight(merged: Merged): boolean {
+		let isNew = false;
+		// Of a first pull the earlier pages are stored already.
+		const { complete } = held.feed();
+		for (const [id, record] of complete ? merged.changed : after(merged)) {
+			if (!record?.bad || record.theirs || isApart(record)) continue;
+			const was = complete ? held.records.get(id) : undefined;
+			if (met.get(id) === record.s || (was?.bad && was.s === record.s))
+				continue;
+			met.set(id, record.s);
+			isNew = true;
+		}
+		return isNew;
+	}
+
+	/** What to say of each record this pull is about, null taking back what was said. */
+	function findings(merged: Merged, verdict: Verdict) {
+		const found = new Map<string, RecordProblem | null>();
+		const head = idOfHead();
+		for (const id of merged.changed.keys()) found.set(id, null);
+		for (const [id, record] of after(merged)) {
+			const { bad, fix } = record;
+			if (!bad) continue;
+			// Not said of a head nobody could open: it may explain them.
+			if (isApart(record) && verdict === "unknown") found.delete(id);
+			else found.set(id, fix ? null : bad);
+		}
+		if (verdict === "wrong") found.set(head, found.get(head) ?? "withheld");
+		else if (!found.has(head)) found.set(head, null);
+		return found;
+	}
+
+	return {
+		isBehind,
+		merge,
+		refuseForeign,
+		judge,
+		wentBack,
+		accused,
+		isProven,
+		noticeRestore,
+		isFirstSight,
+		after,
+		findings,
+	};
+}

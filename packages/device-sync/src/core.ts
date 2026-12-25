@@ -16,7 +16,7 @@ import { type Plan, withChanges } from "./plan";
 import { headId, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
-import type { DeviceTx, Host, Keys, RowChange } from "./types";
+import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
 
 /** The keys are gone: also in the middle of a step, which then changes nothing. */
 export class Locked extends Error {
@@ -38,8 +38,9 @@ export async function openCore(host: Host) {
 	const assumed = new Set<string>();
 	/** What is in memory is not what the stores hold. */
 	let stale = false;
-	/** The last action the view has run. */
+	/** The last action the view has run, and what the pending ones came to on it. */
 	let viewed = 0;
+	let onView = newPass();
 
 	/**
 	 * Asked for at each use, never held across an await: when a session ends
@@ -62,7 +63,7 @@ export async function openCore(host: Host) {
 		idOf,
 		timesOf: knownTimes,
 	});
-	const checksum = createChecksum(p, held.records, keys);
+	const checksum = createChecksum(p, keys);
 
 	// One step at a time: a handler is asynchronous and the database is one.
 	let queue: Promise<unknown> = Promise.resolve();
@@ -80,15 +81,53 @@ export async function openCore(host: Host) {
 		stale = false;
 	}
 
-	/** The upload in the journal that a head says is stored. */
+	/** Actions the server was found to hold since the app started. */
+	let sent = 0;
+	/** The upload is stored, or was never needed. */
+	async function settle(batch: Batch): Promise<void> {
+		sent += await log.settle(batch, host.now());
+		// Its undo copies are not in the database.
+		if (batch.undo.length > 0) rows.forget();
+		else if (rows.isView()) rows.confirmed();
+		changed();
+	}
+	/** The person let go of a pending action. */
+	const dropPending = (key: string) =>
+		settle({
+			id: newName(),
+			base: 0,
+			local: true,
+			wrote: {},
+			settles: [{ key }],
+			undo: [],
+		});
+	function changed() {
+		for (const listener of listeners) listener();
+	}
+
+	/**
+	 * The upload in the journal that is known to be settled: it had nothing for
+	 * the server, or the newest head the server gave names it. A head this phone
+	 * only remembers says nothing: a restore may have taken what it speaks of.
+	 */
 	function storedBatch(): Batch | undefined {
 		const { phone, batches } = log;
-		for (const payload of [head()?.p, held.feed().head?.payload]) {
-			const named = (payload?.phones as Payload | undefined)?.[phone()];
-			const batch = batches.get(String(named));
-			if (batch) return batch;
-		}
-		return undefined;
+		for (const batch of batches.values()) if (batch.local) return batch;
+		const phones = held.feed().head?.payload.phones as Payload | undefined;
+		return batches.get(String(phones?.[phone()]));
+	}
+
+	/** Whether the held records add up to the newest head, but for ones nobody could open. */
+	function isSound(): boolean {
+		const now = head();
+		if (!now?.p || now.bad || held.feed().head?.version !== now.s) return false;
+		return checksum.counted(now.p, held.records) !== null;
+	}
+
+	/** Reads what another opener added: actions, and other rates. */
+	async function catchUp() {
+		await log.catchUp();
+		if (rows.isPricedOld()) rows.forget();
 	}
 
 	/** Runs the pending actions on top of the confirmed rows: all, or the ones the view lacks. */
@@ -96,15 +135,15 @@ export async function openCore(host: Host) {
 		if (!rows.isView()) {
 			rows.confirmed();
 			viewed = 0;
+			onView = newPass();
 		}
-		const pass = newPass();
 		for (const entry of log.pending()) {
 			if (entry.n <= viewed) continue;
 			const tx = rows.begin();
-			const ran = await runner.run(entry, pass);
-			if (keep(pass, entry.action.key, ran, tx)) viewed = entry.n;
+			const ran = await runner.run(entry, onView);
+			keep(onView, entry.action.key, ran, tx);
+			viewed = entry.n;
 		}
-		viewed = Math.max(viewed, ...log.pending().map((e) => e.n));
 		rows.viewBuilt();
 	}
 	/** Takes a run into a pass, or undoes it when it was refused. */
@@ -135,6 +174,7 @@ export async function openCore(host: Host) {
 		runner,
 		checksum,
 		keys,
+		idOf,
 		idOfHead,
 		head,
 		step,
@@ -145,18 +185,50 @@ export async function openCore(host: Host) {
 			stale = true;
 		},
 		storedBatch,
+		catchUp,
+		/** Reads what another opener stored since. */
+		async upToDate() {
+			if (stale || (await lease.othersWrote())) await reload();
+			await catchUp();
+		},
+		isSound,
 		ensureView,
 		keep,
+		/** What the pending actions came to on the view. */
+		onView: () => onView,
+		/** An action just kept was run on the view. */
 		viewRan(n: number) {
 			viewed = Math.max(viewed, n);
 		},
+		issues: (told: (issue: Issue) => Issue): Issue[] => [
+			...(log.vault()?.isOther ? log.pending() : [])
+				.filter(({ action }) => !action.job)
+				.map(({ action }): Issue => ({ id: action.key, kind: "held", action })),
+			...[...held.problems.values()].map(told),
+			...log.issues.values(),
+			...log.asides().map(
+				({ id, at, rows: lost }): Issue => ({
+					id,
+					kind: "set_aside",
+					at,
+					rows: lost,
+				}),
+			),
+		],
 		print: (payload: Payload) => rowPrint(p, [], payload),
 		/**
 		 * Whether the rows can be shown: all were pulled once, and a head was opened.
 		 * A vault without one is not an empty account: the feed is behind, or the
 		 * server hides it.
 		 */
-		ready: () => held.feed().complete && !!head()?.p && rows.hasShared(),
+		ready: () =>
+			held.feed().complete &&
+			!!head()?.p &&
+			rows.hasShared() &&
+			log.rates() !== null,
+		/** The rows can be shown, as possibly incomplete. */
+		isPartial: () =>
+			!!held.feed().partial && rows.hasShared() && log.rates() !== null,
 		added: (
 			plan: Plan,
 			changes: readonly RowChange[],
@@ -169,9 +241,10 @@ export async function openCore(host: Host) {
 				held.records,
 				(id) => times.get(id) ?? {},
 			),
-		changed() {
-			for (const listener of listeners) listener();
-		},
+		changed,
+		settle,
+		dropPending,
+		sent: () => sent,
 		onChange(listener: () => void) {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);

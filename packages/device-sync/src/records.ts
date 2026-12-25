@@ -3,6 +3,8 @@
 //
 //   row       {table, row: {every column}, times: {row, <group>: <last change>}}
 //   deletion  {table, id, deleted: true, times}
+//   given up  {deleted: true, givenUp: true, mended}: a record nobody could read
+//             and no phone here had, so it cannot say which row it was
 //   head      {phones: {<phone id>: <id of the last batch it stored>},
 //              sum: <checksum of every other record and its version>}
 //
@@ -37,13 +39,20 @@ import {
 	sealRecord,
 	VAULT_ENTITIES,
 } from "@retrospend/crypto";
-import type { Keys } from "./types";
+import type { Keys, UnreadableWhy } from "./types";
 
 const SCHEMA_VERSION = 1;
 
 export type Payload = { [key: string]: Json };
 export type WireRecordDto = VaultChangesDto["records"][number];
-export type Opened = { payload: Payload } | { bad: "unreadable" | "altered" };
+export type Opened =
+	| { payload: Payload }
+	| { bad: "unreadable"; why: UnreadableWhy }
+	| { bad: "altered" };
+const NEWER: Opened = { bad: "unreadable", why: "newer_app" };
+
+export const isGivenUp = (payload: Payload | null | undefined) =>
+	payload?.deleted === true && payload.givenUp === true;
 
 export const headId = (p: Primitives, keys: Keys) =>
 	derivedId(p, keys.idKey, ["head"]);
@@ -98,24 +107,27 @@ export function openWire(
 	try {
 		const sealed = decodeSealed(wire.ciphertext);
 		const header = readHeader(sealed);
+		// Nothing vouches for these two bytes yet, but a newer form of a record
+		// looks the same as a damaged one here, and must never be given up.
 		if (
 			header.version !== FORMAT_VERSION ||
-			header.algorithm !== ALGORITHM_XCHACHA20_POLY1305 ||
-			!keys.find(header.keyId)
+			header.algorithm !== ALGORITHM_XCHACHA20_POLY1305
 		)
-			return { bad: "unreadable" };
+			return NEWER;
+		if (!keys.find(header.keyId))
+			return { bad: "unreadable", why: "missing_key" };
 		const { schemaVersion, record } = openRecord(
 			p,
 			keys.find,
 			placeInVault(keys, wire.id, wire.version, head),
 			sealed,
 		);
-		if (schemaVersion > SCHEMA_VERSION) return { bad: "unreadable" };
-		if (head) return { payload: record };
-		if (typeof record.table === "string" && !isRecordModel(record.table))
-			return { bad: "unreadable" };
+		if (schemaVersion > SCHEMA_VERSION) return NEWER;
+		if (head || isGivenUp(record)) return { payload: record };
+		// It is a phone's own work, in a form this one does not know.
 		const place = placeOf(record);
-		return place && recordId(p, keys, place.table, place.rowId) === wire.id
+		if (!place) return NEWER;
+		return recordId(p, keys, place.table, place.rowId) === wire.id
 			? { payload: record }
 			: { bad: "altered" };
 	} catch {

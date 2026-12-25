@@ -73,6 +73,26 @@ export async function giveBackRateLimit(
 	});
 }
 
+/** Whether one more request against `key` would fit now. Counts nothing: whoever goes on is counted where the work is done. */
+export async function peekRateLimit(
+	key: string,
+	limit: number,
+	windowMs: number,
+	now: Date = new Date(),
+): Promise<Pick<RateLimitDecision, "allowed" | "retryAfterSeconds">> {
+	const row = await db.apiRateLimit.findUnique({ where: { key } });
+	const start = Math.floor(now.getTime() / windowMs) * windowMs;
+	const isOver =
+		!!row && row.windowStart.getTime() >= start && row.count >= limit;
+	return {
+		allowed: !isOver,
+		retryAfterSeconds: retryAfterSeconds(
+			(row?.windowStart.getTime() ?? start) + windowMs,
+			now.getTime(),
+		),
+	};
+}
+
 /** Drops counters whose window ended long ago (IP keys never come back). */
 export async function pruneRateLimits(before: Date): Promise<number> {
 	const { count } = await db.apiRateLimit.deleteMany({

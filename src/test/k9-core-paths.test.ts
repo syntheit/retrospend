@@ -309,6 +309,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state", "transport-for"],
 		why: "Asks the state owner (askProtection) before every run and posts only for an account known to be unprotected; runPoster flushes through transportFor.",
 	},
+	"packages/device-sync/src/judge.ts": {
+		tags: ["vault-feed"],
+		why: "Asks the feed whether it still knows the cursor of a pull, so a restore between two looks at the vault is noticed; it takes nothing from the answer.",
+	},
 	"packages/device-sync/src/pull.ts": {
 		tags: ["vault-feed"],
 		why: "A protected account's phone pulls its sealed records, page by page.",

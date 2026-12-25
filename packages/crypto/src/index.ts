@@ -104,6 +104,15 @@ export {
 	TAG_BYTES,
 	wipe,
 } from "./primitives";
+export {
+	type KnownUploads,
+	openKnownUploads,
+	PERIOD_BYTES,
+	RECEIPT_KNOWS_CHARS,
+	type ReceiptPurpose,
+	receiptTag,
+	sealKnownUploads,
+} from "./receipt";
 export { rowPrint, rowsDigest } from "./row-digest";
 export { addSums, EMPTY_SUM, recordTerm, subtractSums } from "./set-sum";
 export {

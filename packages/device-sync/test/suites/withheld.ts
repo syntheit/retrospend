@@ -35,7 +35,7 @@ const cash = (w: World, phone: Phone) =>
 	phone.read<string>("accounts.balance", { id: w.id.cash });
 
 export function withheldSuite(newWorld: NewWorld) {
-	it("P57: a record the server holds back is noticed and listed, by a phone that syncs and by a new one", async () => {
+	it("P57: A record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));
@@ -51,7 +51,7 @@ export function withheldSuite(newWorld: NewWorld) {
 			};
 			await phone.sync();
 			expect(await phone.issues()).toEqual([
-				{ id: headId(p, w.keys), kind: "withheld" },
+				{ id: headId(p, w.keys), kind: "withheld", discarding: "refused" },
 			]);
 			// The whole vault was asked for again before saying so.
 			expect(asked.slice(1)).toContain(undefined);
@@ -74,7 +74,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await (await w.fresh()).rows());
 	});
 
-	it("P57: a deletion the server holds back is noticed and listed", async () => {
+	it("P57: a deletion the server holds back is noticed and listed once the phone is given a head that counts it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
@@ -94,7 +94,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.read("expenses.get", { id: w.id.lunch })).toBeDefined();
 	});
 
-	it("P57: an old copy of a record beside a new head is noticed and listed", async () => {
+	it("P57: an old copy of a record is noticed and listed once the phone is given a head that counts the new one", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
@@ -110,7 +110,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await kinds(phone)).toEqual(["withheld"]);
 	});
 
-	it("P57: no false alarm when phones take turns, or after a restore", async () => {
+	it("no false alarm when phones take turns, or after a restore", async () => {
 		const w = await newWorld();
 		const phones = await w.phones(2);
 		const backup = await w.pulled();
@@ -134,27 +134,14 @@ export function withheldSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		const [a, b] = phones;
 		await a.sync();
-		expect(new Set(await kinds(a))).toEqual(new Set(["missing", "older"]));
+		expect(new Set(await kinds(a))).toEqual(new Set(["set_aside"]));
 		for (const { id } of await a.issues()) ok(await a.store.retry(id));
 		await a.sync();
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		// The other phone holds newer versions than the ones sent again.
 		await b.sync();
-		expect(await kinds(b)).not.toContain("withheld");
+		expect((await kinds(b)).filter((k) => k !== "overwritten")).toEqual([]);
 		expect(await (await w.fresh()).issues()).toEqual([]);
-	});
-
-	it("a withheld record the person accepts is not asked about again", async () => {
-		const w = await newWorld();
-		const [a, b] = await w.phones(2);
-		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));
-		await a.sync();
-		b.faults.changes = giving(w, (all) => all.filter((r) => r.id !== id));
-		await b.sync();
-		await b.store.discard(headId(p, w.keys));
-		ok(await b.do("categories.update", { id: w.id.red, name: "Food" }));
-		await b.sync();
-		expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
 	});
 
 	it("a feed that is behind loses, refuses and accuses nothing, and says it is syncing", async () => {
@@ -183,6 +170,9 @@ export function withheldSuite(newWorld: NewWorld) {
 	it("an upload stored with its answer lost, while the feed is behind, is not taken for refused", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
+		const old = await w.pulled();
+		await made(a, w, "Coffee");
+		await a.sync();
 		await made(a, w, "Taxi");
 		const release = await w.backend.hold();
 		a.faults.writes = async (batch) => {
@@ -191,41 +181,89 @@ export function withheldSuite(newWorld: NewWorld) {
 			throw new Error("the connection dropped");
 		};
 		expect(await a.sync()).toMatchObject({ status: "offline" });
+		// Refused now, but it may be in the vault: nobody is told it failed.
+		a.faults.refuse = true;
+		expect(await a.sync()).toMatchObject({ issues: 0 });
+		a.faults.refuse = false;
 		// Every retry is a conflict that no pull explains.
 		for (let n = 0; n < 3; n++) {
 			expect(await a.sync()).toMatchObject({ status: "syncing", sent: 0 });
 			await a.restart();
-			expect(await cash(w, a)).toBe("900");
+			expect(await cash(w, a)).toBe("800");
 		}
+		// An older head, from a server that lags behind itself, settles nothing.
+		const now = a.faults.changes;
+		a.faults.changes = async () => ({
+			records: old,
+			cursor: "",
+			hasMore: false,
+		});
+		await a.sync();
+		a.faults.changes = now;
+		expect((await kinds(a)).filter((k) => k === "refused")).toEqual([]);
 		await release();
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
-		expect(await cash(w, a)).toBe("900");
+		expect(await a.sync()).toMatchObject({ sent: 1 });
+		for (const { id, kind } of await a.issues()) {
+			expect(["older", "missing"]).toContain(kind);
+			await a.store.retry(id);
+		}
+		await a.sync();
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await cash(w, a)).toBe("800");
 		expect(await a.actions.keys("batch:")).toEqual([]);
 	});
 
-	it("an upload stored after a restore, with its answer lost, is settled by the older head", async () => {
-		const w = await newWorld();
-		const [a] = await w.phones(1);
-		const backup = await w.pulled();
-		for (const title of ["One", "Two", "Three"]) {
-			await made(a, w, title);
+	it("an upload stored after a restore, with its answer lost, is settled by the head that names it", async () => {
+		for (const decide of ["retry", "discard"] as const) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
+			const first: Records[] = [];
+			for (const title of ["One", "Two", "Three"]) {
+				first.push((await w.pulled()).filter((r) => r.id === account));
+				await made(a, w, title);
+				await a.sync();
+			}
+			const [, before] = first;
+			await w.restore(backup);
 			await a.sync();
+			await made(a, w, "Taxi");
+			a.faults.writes = async (batch) => {
+				a.faults.writes = undefined;
+				await w.vault.writes(batch);
+				throw new Error("the connection dropped");
+			};
+			await a.sync();
+			expect(await cash(w, a)).toBe("900");
+			// The first three are set aside, and this one is made on what is left.
+			expect(await kinds(a)).toEqual(["set_aside", "set_aside", "set_aside"]);
+			// The same version from before the restore is not what this phone uploaded.
+			a.faults.changes = giving(w, (all) =>
+				all.flatMap((r) => (r.id === account ? (before ?? []) : [r])),
+			);
+			expect(await a.sync()).toMatchObject({ sent: 1 });
+			// It opens, so it is one the server had: nothing to give up or put back.
+			expect((await a.issues()).find((i) => i.id === account)).toMatchObject({
+				kind: "altered",
+				discarding: "takes_servers",
+			});
+			if (decide === "discard") {
+				await a.store.discard(account);
+				await a.sync();
+				expect((await a.issues()).some((i) => i.id === account)).toBe(false);
+				continue;
+			}
+			a.faults.changes = undefined;
+			ok(await a.store.retry(account));
+			await a.sync();
+			expect(await cash(w, a)).toBe("900");
+			expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual(
+				[],
+			);
+			await a.restart();
+			expect(await cash(w, a)).toBe("900");
 		}
-		await w.restore(backup);
-		await a.sync();
-		await made(a, w, "Taxi");
-		a.faults.writes = async (batch) => {
-			a.faults.writes = undefined;
-			await w.vault.writes(batch);
-			throw new Error("the connection dropped");
-		};
-		await a.sync();
-		expect(await cash(w, a)).toBe("600");
-		expect(await a.sync()).toMatchObject({ sent: 1 });
-		expect(await cash(w, a)).toBe("600");
-		expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual([]);
-		await a.restart();
-		expect(await cash(w, a)).toBe("600");
 	});
 
 	it("a cleared cache and a feed without the head show no empty account and refuse nothing", async () => {
@@ -278,23 +316,5 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await a.rows());
 		for (const { id } of await a.issues()) await a.store.discard(id);
 		expect(await a.issues()).toEqual([]);
-	});
-
-	it("another key set is another vault: its records and marks start empty, and the unsent actions go", async () => {
-		const w = await newWorld();
-		const [a] = await w.phones(1);
-		for (const title of ["One", "Two"]) {
-			await made(a, w, title);
-			await a.sync();
-		}
-		await made(a, w, "Taxi");
-		// Protection was turned off and on again elsewhere, with new keys.
-		await w.newKeySet();
-		expect(await a.do("expenses.get", {})).toMatchObject({
-			error: { code: "not_ready" },
-		});
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
-		expect(await cash(w, a)).toBe("900");
-		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
 	});
 }

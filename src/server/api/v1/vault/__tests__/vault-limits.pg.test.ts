@@ -11,6 +11,8 @@ import {
 	VAULT_MAX_WRITES,
 } from "@retrospend/api-contract";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SECURITY_HEADERS } from "~/lib/security-headers";
+import { resolvePrincipal } from "~/server/services/api-v1/principal.service";
 import { until } from "~/server/services/sync/sync-test-support";
 import { VAULT_WRITE_TIMEOUT_MS } from "~/server/services/vault/vault-api.service";
 import { vaultRowsOf } from "~/server/services/vault/vault-db-support";
@@ -20,15 +22,17 @@ import {
 	sealer,
 	writeOf,
 } from "~/server/services/vault/vault-test-support";
-import { BASE, expectProblem } from "../../core/__tests__/harness";
+import { asKey, BASE, expectProblem } from "../../core/__tests__/harness";
 import { handleV1Request } from "../../handler";
+import { RATE_LIMITS, tokenKey } from "../../rate-limit";
 import { VAULT_WRITES_BODY_LIMIT } from "../body-limit";
-import { VAULT_WRITE_LIMIT } from "../index";
+import { VAULT_WRITE_LIMIT, vaultWriteKey } from "../index";
 import {
 	accountWithKeys,
 	adminDb,
 	cleanUpVaultTests,
 	expectBody,
+	ipFor,
 	type Page,
 	post,
 	pull,
@@ -94,6 +98,124 @@ async function rawPost(
 		} as RequestInit),
 	);
 }
+
+/** A body with no declared length, and how much of it was asked for. */
+function streamed(bytes: number) {
+	const chunk = new TextEncoder().encode(" ".repeat(1024 * 1024));
+	let given = 0;
+	const body = new ReadableStream<Uint8Array>(
+		{
+			pull(controller) {
+				if (given >= bytes) return controller.close();
+				given += chunk.byteLength;
+				controller.enqueue(chunk);
+			},
+		},
+		{ highWaterMark: 0 },
+	);
+	return { body, given: () => given };
+}
+
+describe("who may send a body", () => {
+	it("refuses a caller with no session or the wrong scope without reading a byte", async () => {
+		const id = await accountWithKeys();
+		const stranger = streamed(VAULT_WRITES_BODY_LIMIT);
+		const res = await rawPost(ipFor(70), stranger.body);
+		await expectProblem(res, 401, "unauthenticated");
+		expect(stranger.given()).toBe(0);
+		const key = await asKey(id, ["read"]);
+		const limited = streamed(VAULT_WRITES_BODY_LIMIT);
+		await expectProblem(
+			await rawPost({ ...ipFor(70), ...key }, limited.body),
+			403,
+			"missing_scope",
+		);
+		expect(limited.given()).toBe(0);
+	});
+
+	it("refuses a write from another site, and an account or an address over its limit, without reading a byte", async () => {
+		const id = await accountWithKeys();
+		const web = await webHeaders(id, 73);
+		const foreign = streamed(VAULT_WRITES_BODY_LIMIT);
+		await expectProblem(
+			await rawPost({ ...web, "sec-fetch-site": "cross-site" }, foreign.body),
+			403,
+			"forbidden",
+		);
+		expect(foreign.given()).toBe(0);
+		const full = async (key: string, count: number) => {
+			await adminDb.apiRateLimit.deleteMany({ where: { key } });
+			// A minute ahead, so the window cannot end during the test.
+			const windowStart = new Date(Date.now() + 60_000);
+			await adminDb.apiRateLimit.create({ data: { key, windowStart, count } });
+		};
+		const caller = await resolvePrincipal(new Headers(web));
+		if (!caller.ok) throw new Error("not signed in");
+		for (const [key, { limit }] of [
+			[vaultWriteKey(id), VAULT_WRITE_LIMIT],
+			[tokenKey(caller.principal), RATE_LIMITS.perToken],
+			["ip:198.51.100.73", RATE_LIMITS.perIp],
+		] as const) {
+			await full(key, limit);
+			const body = streamed(VAULT_WRITES_BODY_LIMIT);
+			const res = await rawPost(web, body.body);
+			await expectProblem(res.clone(), 429, "rate_limited");
+			expect(Number(res.headers.get("retry-after")), key).toBeGreaterThan(0);
+			expect(body.given(), key).toBe(0);
+			// One below it still goes through.
+			await full(key, limit - 1);
+			const last = await rawPost(web, JSON.stringify({ writes: [] }));
+			expect(last.status, key).not.toBe(429);
+			await adminDb.apiRateLimit.deleteMany({ where: { key } });
+		}
+	});
+
+	it("carries the headers the proxy would have set for every method on the path", async () => {
+		for (const method of ["GET", "PUT", "DELETE", "PATCH", "HEAD"]) {
+			const res = await handleV1Request(
+				new Request(`${BASE}/vault/writes`, { method, headers: ipFor(74) }),
+			);
+			expect(Object.fromEntries(res.headers), method).toMatchObject(
+				Object.fromEntries(
+					Object.entries(SECURITY_HEADERS).map(([k, v]) => [
+						k.toLowerCase(),
+						v,
+					]),
+				),
+			);
+		}
+	});
+
+	it("counts the refused by address, so nobody can keep guessing", async () => {
+		await adminDb.apiRateLimit.create({
+			data: {
+				key: "ip:198.51.100.71",
+				// A minute ahead, so the window cannot end during the test.
+				windowStart: new Date(Date.now() + 60_000),
+				count: RATE_LIMITS.perIp.limit,
+			},
+		});
+		const body = streamed(1);
+		await expectProblem(
+			await rawPost(ipFor(71), body.body),
+			429,
+			"rate_limited",
+		);
+	});
+
+	it("stops reading at the cap, and carries the headers the proxy would have set", async () => {
+		const id = await accountWithKeys();
+		const big = streamed(4 * VAULT_WRITES_BODY_LIMIT);
+		const res = await rawPost(await webHeaders(id, 72), big.body);
+		await expectProblem(res.clone(), 413, "payload_too_large");
+		expect(big.given()).toBeLessThan(VAULT_WRITES_BODY_LIMIT + 4 * 1024 * 1024);
+		expect(Object.fromEntries(res.headers)).toMatchObject(
+			Object.fromEntries(
+				Object.entries(SECURITY_HEADERS).map(([k, v]) => [k.toLowerCase(), v]),
+			),
+		);
+	});
+});
 
 describe("the body cap", () => {
 	it("refuses a declared length over the cap with 413 before anything runs", async () => {

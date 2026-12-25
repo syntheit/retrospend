@@ -3,10 +3,12 @@
 import {
 	isRecordModel,
 	type RecordModel,
+	recordSpec,
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
 import type { ActionLog, Entry } from "./action-log";
+import { LEG_MOVES } from "./derived";
 import {
 	editOf,
 	fieldsNow,
@@ -15,6 +17,7 @@ import {
 	type Times,
 	timesAfter,
 } from "./edits";
+import { areThere, isAnyThere, isKeep, type KeepInput, keepRows } from "./keep";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -26,8 +29,7 @@ export const refuse = (code: string, status: number): Outcome => ({
 
 /** Rows many actions move at once. A handler's own checks guard them in an undo. */
 const MOVED_TOGETHER = new Set([
-	"AssetAccount",
-	"AssetSnapshot",
+	...Object.keys(LEG_MOVES),
 	"BudgetBook",
 	"MonthClose",
 ]);
@@ -122,6 +124,18 @@ export function createRunner(
 			: undefined;
 	}
 
+	/** The rows an action put in, by key. */
+	function madeBy(changes: readonly RowChange[]): Entry["made"] {
+		const made = sealed(changes).flatMap(({ table, before, after }) => {
+			if (before || !after) return [];
+			const { key } = recordSpec(table as RecordModel);
+			return [
+				{ table, key: Object.fromEntries(key.map((c) => [c, after[c]])) },
+			];
+		});
+		return made.length > 0 ? made : undefined;
+	}
+
 	const timesOf = (id: string, pass: Pass) =>
 		pass.times.get(id) ?? records.timesOf(id);
 
@@ -143,45 +157,27 @@ export function createRunner(
 		return token ? { ...(input as object), token } : input;
 	}
 
-	/** Runs an action on the rows as they are; `pass` holds what the actions before it came to in this run. */
-	async function run(
-		entry: Omit<Entry, "n" | "outcome">,
+	/** The input of an edit over what the rows are now, for one made on older rows. */
+	async function fitted(
+		{ action, zone, base }: Pick<Entry, "action" | "zone" | "base">,
 		pass: Pass,
-	): Promise<Ran> {
-		const { action, zone, base: seen, undoes, saw } = entry;
-		const stopped = (outcome: Outcome): Ran => ({
-			outcome,
-			changes: [],
-			clashes: [],
-			times: new Map(),
-		});
-		if (broken.has(action.key)) return stopped(refuse("internal", 500));
-		let input = action.input;
-		let clashes: Clash[] = [];
+	): Promise<{ input: unknown; clashes: Clash[] }> {
+		const { input } = action;
 		const edit = editOf(action.route);
-		if (edit && seen) {
-			const now = await fieldsNow(edit, rows.db(), input, zone);
-			const id = (input as Payload)[edit.id];
-			const at = timesOf(records.idOf(edit.table, String(id)), pass);
-			if (now)
-				({ input, clashes } = rebase(
-					edit,
-					input,
-					seen,
-					now,
-					at ?? {},
-					action.at,
-				));
-		}
-		const target = undoes && targetOf(undoes, pass);
-		if (target && !target.ok) return stopped(target);
-		input = withNewestToken(input, undoes, pass);
-		const db = rows.db();
-		const tx = rows.begin();
-		let outcome = await handle({ ...action, input }, zone, action.key);
-		const changes = outcome.ok ? db.changesSince(tx) : [];
-		tx.commit();
+		const now = edit && base && (await fieldsNow(edit, rows.db(), input, zone));
+		if (!now) return { input, clashes: [] };
+		const id = records.idOf(edit.table, String((input as Payload)[edit.id]));
+		return rebase(edit, input, base, now, timesOf(id, pass) ?? {}, action.at);
+	}
+
+	/** The new times of what an action changed, and what of it is not as the person saw it. */
+	function compared(
+		{ action, undoes, saw }: Pick<Entry, "action" | "undoes" | "saw">,
+		changes: readonly RowChange[],
+		pass: Pass,
+	): Pick<Ran, "times" | "clashes"> & { changedSince: boolean } {
 		const times = new Map<string, Times>();
+		const clashes: Clash[] = [];
 		let changedSince =
 			undoes !== undefined &&
 			saw !== undefined &&
@@ -210,8 +206,66 @@ export function createRunner(
 					theirs: change.before ?? {},
 				});
 		}
-		if (outcome.ok && changedSince) outcome = refuse("changed_since", 409);
-		return { outcome, changes, clashes, times };
+		return { times, clashes, changedSince };
+	}
+
+	/**
+	 * Whether what a kept action was to do is so already. Its rows are there: its
+	 * upload was taken for lost, and another phone put them back. Or what it was
+	 * to take back is gone: a restore or another phone took it.
+	 */
+	const isDone = async ({ made }: Pick<Entry, "made">) =>
+		made !== undefined && (await areThere(rows.db(), made));
+	const isTakenBack = async ({ undoes }: Pick<Entry, "undoes">) => {
+		const made = undoes && log.entries.get(undoes.key)?.made;
+		return made !== undefined && !(await isAnyThere(rows.db(), made));
+	};
+
+	/** Runs an action on the rows as they are; `pass` holds what the actions before it came to in this run. */
+	async function run(
+		entry: Omit<Entry, "n" | "outcome"> & Pick<Partial<Entry>, "outcome">,
+		pass: Pass,
+	): Promise<Ran> {
+		const { action, zone, undoes, outcome: told } = entry;
+		const stopped = (outcome: Outcome): Ran => ({
+			outcome,
+			changes: [],
+			clashes: [],
+			times: new Map(),
+		});
+		if (broken.has(action.key)) return stopped(refuse("internal", 500));
+		const target = undoes && targetOf(undoes, pass);
+		if (target && !target.ok) return stopped(target);
+		if (await isDone(entry)) return stopped(told ?? { ok: true, value: null });
+		const fit = await fitted(entry, pass);
+		const input = withNewestToken(fit.input, undoes, pass);
+		const db = rows.db();
+		const tx = rows.begin();
+		const { outcome, clashes } = isKeep(action.route)
+			? await keepRows(db, input as KeepInput, action.at, async (row) => {
+					const { checkMove } = host.handlers;
+					const call = { row, at: action.at, userId: userId(), timeZone: zone };
+					return checkMove?.(db, call) ?? refuse("cannot_keep", 409);
+				})
+			: {
+					outcome: await handle({ ...action, input }, zone, action.key),
+					clashes: fit.clashes,
+				};
+		const changes = outcome.ok ? db.changesSince(tx) : [];
+		tx.commit();
+		if (!outcome.ok && told && (await isTakenBack(entry))) return stopped(told);
+		const {
+			times,
+			clashes: more,
+			changedSince,
+		} = compared(entry, changes, pass);
+		return {
+			outcome:
+				outcome.ok && changedSince ? refuse("changed_since", 409) : outcome,
+			changes,
+			clashes: [...clashes, ...more],
+			times,
+		};
 	}
 
 	/** Runs a step again, on a new database, when a stored action broke off: it is refused the next time. */
@@ -245,6 +299,7 @@ export function createRunner(
 		allowAgain: (key: string) => broken.delete(key),
 		startingOver,
 		prints,
+		madeBy,
 		targetOf,
 		withNewestToken,
 		undoneBy,

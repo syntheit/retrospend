@@ -11,8 +11,7 @@ import { UNDO_TABLE } from "./plan";
 import { placeOf } from "./records";
 import type { DeviceTx, FullRow, Host } from "./types";
 
-const PLAIN = "plain:";
-type PlainRows = "shared" | "rates";
+const SHARED = "plain:shared";
 
 const rowOf = (record: Held | undefined): FullRow | null => {
 	const place = record?.p && placeOf(record.p);
@@ -32,8 +31,10 @@ export async function openRows(
 	held: HeldRecords,
 	log: ActionLog,
 ) {
-	/** Rows the server still owns, as JSON lists. */
-	const plain = new Map<string, string>();
+	/** The shared rows, as a JSON list; the rates are the action log's (log.rates). */
+	let shared: string | null = null;
+	/** The rates the database holds. */
+	let ratesIn: string | undefined;
 	/** Records the database did not take. */
 	const refused = new Set<string>();
 	let db = host.newDb();
@@ -50,13 +51,8 @@ export async function openRows(
 	}
 	let base = begin();
 
-	const plainRows = (name: PlainRows) =>
-		JSON.parse(plain.get(PLAIN + name) ?? "[]") as FullRow[];
-
 	async function load(): Promise<void> {
-		plain.clear();
-		for (const [key, value] of await host.cache.entries(PLAIN))
-			plain.set(key, value);
+		shared = (await host.cache.entries(SHARED))[0]?.[1] ?? null;
 		state = "none";
 	}
 
@@ -78,8 +74,8 @@ export async function openRows(
 	/** A new database with every confirmed row. */
 	function reload() {
 		refused.clear();
-		const shared = plainRows("shared") as unknown as SharedRow[];
-		const at = new Map(shared.map((r) => [`${r.table}:${r.row.id}`, r]));
+		const rows = JSON.parse(shared ?? "[]") as SharedRow[];
+		const at = new Map(rows.map((r) => [`${r.table}:${r.row.id}`, r]));
 		const own = new Map<string, FullRow>();
 		for (const [id, record] of held.records) {
 			const row = rowOf(record);
@@ -95,9 +91,10 @@ export async function openRows(
 			}
 		}
 		db = host.newDb();
-		db.load(plainRows("rates"));
+		db.load(log.rates()?.rows ?? []);
+		ratesIn = log.rates()?.id;
 		db.load(
-			withSharedLinks(shared, []).map((r) => ({ ...r, id: String(r.row.id) })),
+			withSharedLinks(rows, []).map((r) => ({ ...r, id: String(r.row.id) })),
 		);
 		fill(own);
 		db.load([...log.undo].map(([id, row]) => ({ table: UNDO_TABLE, id, row })));
@@ -150,6 +147,8 @@ export async function openRows(
 			base = begin();
 			state = "none";
 		},
+		/** Other rates hold since the database was filled. */
+		isPricedOld: () => state !== "none" && ratesIn !== log.rates()?.id,
 		isView: () => state === "view",
 		confirmed,
 		refresh: (ids: readonly string[]) =>
@@ -158,34 +157,17 @@ export async function openRows(
 		viewBuilt() {
 			state = "view";
 		},
-		/** What was run up to `tip` is confirmed now; what came after it runs again when the view is next used. */
-		confirm(tip: DeviceTx) {
-			if (!isCurrent(tip)) return;
-			tip.rollback();
-			base.commit();
-			base = begin();
-			state = "rows";
-		},
 		/** The next use loads everything again. */
 		forget() {
 			state = "none";
 		},
-		plainRows,
-		hasShared: () => plain.has(`${PLAIN}shared`),
-		/** Keeps what the server gave; answers whether the shared rows or a rate changed. */
-		async keepPlain(shared: FullRow[], newer: FullRow[]): Promise<boolean> {
-			const next = JSON.stringify(shared);
-			if (next === plain.get(`${PLAIN}shared`) && newer.length === 0)
-				return false;
-			const rates = new Map(
-				[...plainRows("rates"), ...newer].map((r) => [r.id, r]),
-			);
-			const entries: [string, string][] = [
-				[`${PLAIN}shared`, next],
-				[`${PLAIN}rates`, JSON.stringify([...rates.values()])],
-			];
-			await host.cache.commit(entries);
-			for (const [key, value] of entries) plain.set(key, value);
+		hasShared: () => shared !== null,
+		/** Keeps the shared rows the server gave; answers whether they changed. */
+		async keepShared(given: FullRow[]): Promise<boolean> {
+			const next = JSON.stringify(given);
+			if (next === shared) return false;
+			await host.cache.commit([[SHARED, next]]);
+			shared = next;
 			state = "none";
 			return true;
 		},
