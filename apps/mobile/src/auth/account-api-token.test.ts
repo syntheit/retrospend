@@ -157,7 +157,6 @@ it("without an answer nothing leaves, and the profile can always be asked for", 
 	await send();
 	expect(sent).toEqual([]);
 	online = true;
-	hung = false;
 	// The same client asks again once there is a network.
 	await send();
 	expect(sent.map(({ path }) => path)).toEqual(["/me", "/expenses/e1"]);

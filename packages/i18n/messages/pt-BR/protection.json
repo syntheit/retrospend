@@ -120,15 +120,15 @@
 	},
 	"errors": {
 		"wrongPassword": "Senha incorreta",
+		"notMoved": "Entre uma vez na web e tente de novo.",
+		"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
+		"answerRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",
 		"wrongCode": "Esse código não funcionou",
 		"tooMany": "Muitas tentativas, aguarde um minuto e tente de novo.",
 		"notOffered": "A proteção avançada não está disponível aqui.",
 		"failed": "Não foi possível concluir. Tente de novo.",
 		"checkFailed": "Sua nova senha foi definida, mas não foi possível verificar suas chaves.",
-		"deviceRecordNotSaved": "Sua nova senha foi definida, então entre de novo neste dispositivo.",
-		"notMoved": "Entre uma vez na web e tente de novo.",
-		"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
-		"answerRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor."
+		"deviceRecordNotSaved": "Sua nova senha foi definida, então entre de novo neste dispositivo."
 	},
 	"toast": {
 		"keysSaved": "Chaves salvas",
