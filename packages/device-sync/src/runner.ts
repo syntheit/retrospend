@@ -16,6 +16,7 @@ import {
 	rebase,
 	type Times,
 	timesAfter,
+	unnamedBy,
 } from "./edits";
 import {
 	areThere,
@@ -194,7 +195,8 @@ export function createRunner(
 		for (const change of sealed(changes)) {
 			const id = idOf(change);
 			const known = timesOf(id, pass);
-			times.set(id, timesAfter(change, known, action.at));
+			const unnamed = unnamedBy(action.route, action.input);
+			times.set(id, timesAfter(change, known, action.at, unnamed));
 			if (
 				change.after ||
 				!saw ||

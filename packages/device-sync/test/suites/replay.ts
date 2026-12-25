@@ -1,5 +1,7 @@
 /** Two phones on one account: what each did is kept, in one order both agree on. */
 import { expect, it } from "vitest";
+import type { PrismaClient } from "~prisma";
+import { fakeHandlers } from "../fake-handlers";
 import { type NewWorld, ok, type Phone, type World } from "../world";
 
 const lunch = (w: World, over: object) => ({
@@ -100,6 +102,45 @@ export function replaySuite(newWorld: NewWorld) {
 			});
 			await second.discard(issue?.id as string);
 			expect(await second.issues()).toEqual([]);
+		}
+	});
+
+	it("a title and an amount changed on two phones clash in nothing, though the first save filled in the rate type", async () => {
+		for (const isTitleFirst of [true, false]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			for (const phone of [a, b])
+				phone.faults.run = async (db, call) => {
+					// As the real one: a rate nobody named is kept, or chosen where there is none.
+					const { id, rateType } = call.input as Record<string, string>;
+					const { expense } = db.client as PrismaClient;
+					const before = await expense.findUnique({ where: { id: id ?? "" } });
+					const done = await fakeHandlers.run(db, call);
+					if (done.ok && call.route.join(".") === "expenses.update")
+						await expense.update({
+							where: { id },
+							data: { rateType: rateType ?? before?.rateType ?? "blue" },
+						});
+					return done;
+				};
+			ok(await a.do("expenses.update", lunch(w, { title: "Dinner" })));
+			ok(await b.do("expenses.update", lunch(w, { amount: "99" })));
+			for (const phone of isTitleFirst ? [a, b] : [b, a]) await phone.sync();
+			await agree(w, a, b);
+			expect(await row(a, w.id.lunch)).toMatchObject({
+				title: "Dinner",
+				amount: "99",
+				rateType: "blue",
+			});
+			expect([...(await a.issues()), ...(await b.issues())]).toEqual([]);
+			// Two amounts are a clash all the same.
+			ok(await a.do("expenses.update", lunch(w, { amount: "5" })));
+			ok(await b.do("expenses.update", lunch(w, { amount: "6" })));
+			await a.sync();
+			await b.sync();
+			expect(await b.issues()).toMatchObject([
+				{ kind: "overwritten", clashes: [{ mine: { amount: "6" } }] },
+			]);
 		}
 	});
 

@@ -207,12 +207,15 @@ export function aloneColumns(table: string): string[] {
 /**
  * When a row was last changed: at all (`row`), by group of edited fields, under
  * the first field's name, and by any other column, under its own. `deleted`:
- * when the row was deleted, if it came back since. Sealed beside the row: the
- * row's own stamp says only that something changed.
+ * when the row was deleted, if it came back since. `filled`: when the app chose
+ * a rate because the person named none, which is nobody's edit. Sealed beside
+ * the row: the row's own stamp says only that something changed.
  */
 export type Times = Record<string, string>;
 export const ROW = "row";
 const DELETED = "deleted";
+/** When a rate the edit did not name was filled in. */
+const FILLED = "filled";
 
 /** The name a column's time goes by. */
 function timeNameOf(table: string, column: string): string {
@@ -227,11 +230,23 @@ export const timeOf = (table: string, column: string, times: Times = {}) =>
 /** When a row that is there again was deleted; "" when it was not. */
 export const deletedAt = (times: Times = {}) => times[DELETED] ?? "";
 
+/** The columns of a rate this edit does not name: whatever they become, the person did not choose it. */
+export function unnamedBy(route: readonly string[], input: unknown): string[] {
+	const edit = editOf(route);
+	const rate = Object.keys(edit?.fields ?? {}).filter(
+		(name) => edit?.fields[name]?.fits,
+	);
+	return edit && !rate.some((name) => name in (input as Fields))
+		? columnsOf(edit, rate)
+		: [];
+}
+
 /** What an action that ran at `at` makes of a row's times. A time never goes back. */
 export function timesAfter(
 	{ table, before, after }: RowChange,
 	known: Times | undefined,
 	at: string,
+	unnamed: readonly string[] = [],
 ): Times {
 	const later = (name: string) => {
 		const last = known?.[name];
@@ -247,7 +262,8 @@ export function timesAfter(
 		if (follows(table, column)) continue;
 		if (JSON.stringify(before[column]) === JSON.stringify(after?.[column]))
 			continue;
-		const name = timeNameOf(table, column);
+		const isFilled = unnamed.includes(column);
+		const name = isFilled ? FILLED : timeNameOf(table, column);
 		times[name] = later(name);
 	}
 	return times;
@@ -314,6 +330,11 @@ export function rebase(
 			group.filter((f) => !same(edit.fields[f], a[f], b[f]));
 		if (differs(base, now).length === 0) continue;
 		if (differs(sent, base).some(says)) {
+			// A rate that was only filled in since is in nobody's way.
+			const isFilled =
+				(times[FILLED] ?? "") > (times[group[0] as string] ?? "");
+			if (isFilled && differs(base, now).every((f) => edit.fields[f]?.fits))
+				continue;
 			// Said in full: a part left out of the input is what the person saw.
 			const whole = { ...sent };
 			for (const f of group) {
