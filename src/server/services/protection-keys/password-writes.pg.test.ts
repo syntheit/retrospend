@@ -1128,6 +1128,26 @@ describe("better-auth session routes", () => {
 	});
 });
 
+describe("the sign-in limit", () => {
+	it("is one allowance for every address of an IPv6 /64", async () => {
+		const signIn = (host: number) =>
+			auth.handler(
+				new Request("http://localhost:3101/api/auth/sign-in/email", {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						origin: "http://localhost:3101",
+						"x-forwarded-for": `2001:db8:77:1::${host.toString(16)}`,
+					},
+					body: JSON.stringify({}),
+				}),
+			);
+		for (let host = 1; host <= 10; host++)
+			expect((await signIn(host)).status).not.toBe(429);
+		expect((await signIn(11)).status).toBe(429);
+	});
+});
+
 describe("better-auth two-factor routes that check the password", () => {
 	/** A web session: its id, a cookie and a bearer for it. */
 	async function webSession(userId: string) {

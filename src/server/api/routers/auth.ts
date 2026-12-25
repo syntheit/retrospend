@@ -15,7 +15,11 @@ import {
 	getVerificationEmailTemplate,
 } from "~/server/email-templates";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
-import { getClientIp, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
+import {
+	clientBucket,
+	getClientIp,
+	InMemoryRateLimiter,
+} from "~/server/lib/rate-limiter";
 import { hashToken } from "~/server/lib/tokens";
 import { sendEmail } from "~/server/mailer";
 import {
@@ -53,7 +57,7 @@ export const authRouter = createTRPCRouter({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`verifyEmail_${clientIp}`, 10, 60000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
@@ -107,7 +111,7 @@ export const authRouter = createTRPCRouter({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`requestReset_${clientIp}`, 5, 60000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
@@ -155,7 +159,7 @@ export const authRouter = createTRPCRouter({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`resetPassword_${clientIp}`, 5, 60000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
@@ -231,7 +235,7 @@ export const authRouter = createTRPCRouter({
 	resendVerificationEmail: protectedProcedure.mutation(async ({ ctx }) => {
 		const { db, session } = ctx;
 
-		const clientIp = getClientIp(ctx.headers);
+		const clientIp = clientBucket(ctx.headers);
 		if (!rateLimiter.check(`resendVerify_${clientIp}`, 3, 60_000)) {
 			throw new TRPCError({
 				code: "TOO_MANY_REQUESTS",
@@ -268,7 +272,7 @@ export const authRouter = createTRPCRouter({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`confirmEmailChange_${clientIp}`, 10, 60000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
@@ -342,7 +346,7 @@ export const authRouter = createTRPCRouter({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			const clientIp = getClientIp(ctx.headers);
+			const clientIp = clientBucket(ctx.headers);
 			if (!rateLimiter.check(`revertEmailChange_${clientIp}`, 10, 60000)) {
 				throw new TRPCError({
 					code: "TOO_MANY_REQUESTS",
