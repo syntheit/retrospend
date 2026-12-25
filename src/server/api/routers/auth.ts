@@ -94,7 +94,7 @@ export const authRouter = createTRPCRouter({
 			// Email ownership is now proven: absorb guest sessions and ghosts that
 			// were waiting on this address. Best-effort, never throws.
 			await migrateGuestDataForVerifiedUser(db, verifiedUser.id, {
-				ipAddress: clientIp,
+				ipAddress: getClientIp(ctx.headers),
 				userAgent: ctx.headers.get("user-agent") ?? undefined,
 			});
 
@@ -332,7 +332,7 @@ export const authRouter = createTRPCRouter({
 			// The new address is verified: pick up guest sessions and ghosts
 			// that were created for it. Best-effort, never throws.
 			await migrateGuestDataForVerifiedUser(db, user.id, {
-				ipAddress: clientIp,
+				ipAddress: getClientIp(ctx.headers),
 				userAgent: ctx.headers.get("user-agent") ?? undefined,
 			});
 

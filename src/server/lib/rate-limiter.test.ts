@@ -58,7 +58,7 @@ describe("clientBucket", () => {
 	});
 
 	// A limiter keyed by the bare address gives each of one /64 its own allowance.
-	it("is what every caller takes: only the consent record stores the bare address", () => {
+	it("is what every caller takes: only what is stored takes the bare address", () => {
 		const root = join(import.meta.dirname, "../..");
 		const bare = readdirSync(root, { recursive: true, encoding: "utf8" })
 			.filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
@@ -70,8 +70,8 @@ describe("clientBucket", () => {
 		expect(Object.fromEntries(bare)).toEqual({
 			// Its declaration and clientBucket.
 			"server/lib/rate-limiter.ts": 2,
-			// auth.recordConsent writes consentIp.
-			"server/api/routers/auth.ts": 1,
+			// consentIp, and the audit entries of the two guest migrations.
+			"server/api/routers/auth.ts": 3,
 		});
 	});
 });
