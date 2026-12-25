@@ -1,5 +1,6 @@
 "use client";
 
+import { DELETED_GUEST_NAME } from "@retrospend/domain/person-name";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -11,10 +12,6 @@ import { Button } from "~/components/ui/button";
 import { api } from "~/trpc/react";
 
 type Phase = "confirm" | "deleting" | "done" | "no-session";
-
-// The name the server writes in place of a deleted guest. Stored data, so it
-// stays as is in every language.
-const DELETED_GUEST_NAME = "Deleted Guest";
 
 export default function GuestDeletePage() {
 	const t = useTranslations("guestData");

@@ -1,4 +1,5 @@
 import { getImageUrl } from "~/server/storage";
+import { guestNameOf } from "~/server/services/deleted-sentinels";
 import type { ParticipantType, Prisma, PrismaClient } from "~prisma";
 import { COUNTED_SHARE, majorByCurrency } from "./balance";
 import { computeBalanceBatch } from "./balance-batch";
@@ -360,10 +361,7 @@ export async function getBalancesFromPerspective(
 			);
 			return {
 				...it,
-				paidBy: {
-					...it.paidBy,
-					name: payerIdentity?.name ?? "Unknown",
-				},
+				paidBy: { ...it.paidBy, name: payerIdentity?.name ?? "Unknown" },
 			};
 		});
 
@@ -499,7 +497,7 @@ async function resolveIdentities(
 		} else {
 			const g = guestMap.get(r.participantId);
 			out.set(key(r), {
-				name: g?.name ?? "Unknown Guest",
+				name: guestNameOf(g),
 				username: null,
 				email: g?.email ?? null,
 				avatarUrl: null,

@@ -132,6 +132,8 @@ const invalid = () =>
 export function createUndoer<Op extends string, C extends LedgerCaller>(
 	family: UndoFamily,
 	inverses: Record<Op, AnyMutation>,
+	/** What an inverse needs from the request that undoes, beside the token's own arguments. */
+	fromRequest: Partial<Record<Op, (caller: C) => object>> = {},
 ) {
 	function open(caller: C, token: string) {
 		const { op, input } = readUndo(caller.principal.userId, family, token);
@@ -140,7 +142,7 @@ export function createUndoer<Op extends string, C extends LedgerCaller>(
 		const { args, guard, stamp } = input as TokenInput;
 		return {
 			kind: op as Op,
-			args,
+			args: { ...(args as object), ...fromRequest[op as Op]?.(caller) },
 			mutation: guardedUndo(mutation, guard, stamp),
 		};
 	}

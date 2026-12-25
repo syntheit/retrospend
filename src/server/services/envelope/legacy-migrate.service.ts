@@ -9,13 +9,13 @@
  * Safe to repeat: a person with a personal book is left alone, so a second
  * run, a lazy read after the script and two lazy reads at once change
  * nothing (an advisory lock lines the last two up). The old `budget` rows are
- * never touched. Old history is dropped on purpose (owner, 02 §9.1 Q4).
+ * never touched. Old history is dropped on purpose (owner, 02 §9.1 Q4), and
+ * limits set only for other months do not move: they were on no screen.
  */
 import { randomUUID } from "node:crypto";
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { computeBook } from "@retrospend/domain/envelope/engine";
 import { invariantSides } from "@retrospend/domain/envelope/invariant";
-import { budgetMonthOf, isoDateIn } from "@retrospend/domain/envelope/months";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import { fromMinor, toMinor } from "@retrospend/domain/envelope/units";
 import {
@@ -25,10 +25,10 @@ import {
 import { lockName } from "~/server/db.sql";
 import type { Prisma } from "~prisma";
 import { sortByText } from "../text-order";
-import { userTimeZone } from "../user-time-zone";
 import { rateTypeFor, setupBook } from "./book.service";
 import { hiddenRowsIn } from "./hidden-rows";
 import { loadBook, monthStartInstant } from "./inputs";
+import { legacyClock, limitsOfMonth } from "./legacy-month";
 import {
 	type LegacyBudgetRow,
 	type LegacyPlan,
@@ -44,7 +44,8 @@ type Tx = Prisma.TransactionClient;
 export type MigrationStatus =
 	| "MIGRATED"
 	| "HAS_BOOK"
-	| "NO_BUDGETS"
+	/** No old limits for this month, so none were on screen (legacy-month.ts). */
+	| "NOT_THIS_MONTH"
 	| "NOTHING_TO_MIGRATE"
 	| "MISSING_RATE"
 	/** The batch runner only: this person's transaction failed and rolled back. */
@@ -54,9 +55,6 @@ export interface MigrationReport {
 	userId: string;
 	status: MigrationStatus;
 	currency: string | null;
-	/** The legacy month the structure came from (YYYYMM), and whether it is an earlier one. */
-	sourceMonth: MonthKey | null;
-	sourceIsEarlier: boolean;
 	envelopes: number;
 	fixed: number;
 	pegToActual: number;
@@ -90,8 +88,6 @@ export const emptyReport = (
 	userId,
 	status,
 	currency: null,
-	sourceMonth: null,
-	sourceIsEarlier: false,
 	envelopes: 0,
 	fixed: 0,
 	pegToActual: 0,
@@ -107,32 +103,12 @@ export const emptyReport = (
 	warnings: [],
 });
 
-/**
- * The month a legacy `period` stands for. It was written as midnight on the
- * 1st in the server's own zone, so as an instant it can fall on the last day
- * of the month before (east of UTC); 15 days later is mid-month in any zone
- * and the process zone never matters.
- */
-export function monthOfPeriod(period: Date): MonthKey {
-	const mid = new Date(period.getTime() + 15 * 86_400_000);
-	return mid.getUTCFullYear() * 100 + mid.getUTCMonth() + 1;
-}
-
-/** The source month: this one if it has rows, else the latest before it, else the latest there is. */
-function sourceMonthOf(months: readonly MonthKey[], current: MonthKey) {
-	const sorted = [...new Set(months)].sort((a, b) => a - b);
-	if (sorted.includes(current)) return current;
-	const before = sorted.filter((m) => m < current);
-	return before.at(-1) ?? sorted.at(-1) ?? current;
-}
-
 interface Loaded {
 	currency: string;
 	startDay: number;
 	zone: string;
 	today: string;
 	current: MonthKey;
-	sourceMonth: MonthKey;
 	budgets: LegacyBudgetRow[];
 	rateType: string;
 }
@@ -142,43 +118,25 @@ async function load(
 	userId: string,
 	ctx: MigrateContext,
 ): Promise<Loaded | null> {
-	const rows = await tx.budget.findMany({
-		where: { userId },
-		orderBy: [{ period: "desc" }, { createdAt: "asc" }, { id: "asc" }],
-	});
+	const clock = await legacyClock(tx, userId, ctx.now, ctx.timeZone);
+	const rows = await limitsOfMonth(tx, userId, clock.current);
 	if (rows.length === 0) return null;
-	const user = await tx.user.findUniqueOrThrow({
-		where: { id: userId },
-		select: { homeCurrency: true, fiscalMonthStartDay: true },
-	});
-	const startDay = Math.min(28, Math.max(1, user.fiscalMonthStartDay));
-	const zone = await userTimeZone(tx, userId, ctx.timeZone ?? undefined);
-	const today = isoDateIn(ctx.now, zone);
-	const current = budgetMonthOf(today, [{ fromMonth: 0, startDay }]);
-	const withMonth = rows.map((r) => ({ r, month: monthOfPeriod(r.period) }));
-	const sourceMonth = sourceMonthOf(
-		withMonth.map((x) => x.month),
-		current,
-	);
 	return {
-		currency: user.homeCurrency,
-		startDay,
-		zone,
-		today,
-		current,
-		sourceMonth,
-		rateType: await rateTypeFor(tx, userId, user.homeCurrency),
-		budgets: withMonth
-			.filter((x) => x.month === sourceMonth)
-			.map(({ r }) => ({
-				categoryId: r.categoryId,
-				amount: r.amount.toString(),
-				currency: r.currency,
-				type: r.type,
-				pegToActual: r.pegToActual,
-				isRollover: r.isRollover,
-				rolloverAmount: r.rolloverAmount.toString(),
-			})),
+		currency: clock.homeCurrency,
+		startDay: clock.startDay,
+		zone: clock.zone,
+		today: clock.today,
+		current: clock.current,
+		rateType: await rateTypeFor(tx, userId, clock.homeCurrency),
+		budgets: rows.map((r) => ({
+			categoryId: r.categoryId,
+			amount: r.amount.toString(),
+			currency: r.currency,
+			type: r.type,
+			pegToActual: r.pegToActual,
+			isRollover: r.isRollover,
+			rolloverAmount: r.rolloverAmount.toString(),
+		})),
 	};
 }
 
@@ -363,8 +321,8 @@ function refused(
 /**
  * Moves one person's legacy budgets into a Limits book, on the caller's
  * per-user transaction (RLS set). Writes nothing for a person who already
- * has a book, has no budgets, has nothing worth moving, or needs a rate
- * there is none of.
+ * has a book, has no old limits for this month (legacy-month.ts), has nothing
+ * worth moving, or needs a rate there is none of.
  */
 export async function migrateLegacyBudget(
 	tx: Tx,
@@ -379,12 +337,10 @@ export async function migrateLegacyBudget(
 	});
 	if (book) return emptyReport(userId, "HAS_BOOK");
 	const l = await load(tx, userId, ctx);
-	if (!l) return emptyReport(userId, "NO_BUDGETS");
+	if (!l) return emptyReport(userId, "NOT_THIS_MONTH");
 	const base = {
 		...emptyReport(userId, "MIGRATED"),
 		currency: l.currency,
-		sourceMonth: l.sourceMonth,
-		sourceIsEarlier: l.sourceMonth !== l.current,
 	};
 	const result = await plan(tx, userId, l);
 	if (!result.ok) return refused(base, result.refusal);

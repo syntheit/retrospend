@@ -189,7 +189,6 @@ describe("Ana: five category budgets, a global one and a foreign one", () => {
 		expect(report).toMatchObject({
 			status: "MIGRATED",
 			currency: "USD",
-			sourceIsEarlier: false,
 			envelopes: 6,
 			fixed: 3,
 			pegToActual: 1,
