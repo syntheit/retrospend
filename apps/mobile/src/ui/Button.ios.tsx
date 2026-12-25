@@ -5,6 +5,7 @@ import {
 	accessibilityLabel as a11yLabel,
 	background,
 	buttonStyle,
+	contentShape,
 	disabled as disabledModifier,
 	dynamicTypeSize,
 	font,
@@ -73,12 +74,14 @@ function KitLabel({
 	small,
 	icon,
 	stretch,
+	touchTarget,
 }: {
 	label: string;
 	variant: KitVariant;
 	small: boolean;
 	icon?: ButtonIcon;
 	stretch?: boolean;
+	touchTarget?: boolean;
 }) {
 	const { color, radius, size, space, type } = useTheme();
 	const ink = {
@@ -115,6 +118,13 @@ function KitLabel({
 								cornerRadius: radius.ctl,
 								style: { lineWidth: 1 },
 							}),
+						]
+					: []),
+				// Outside the drawn control, so only the area that takes a touch grows.
+				...(touchTarget
+					? [
+							frame({ minHeight: size.touchMin.phone }),
+							contentShape(shapes.rectangle()),
 						]
 					: []),
 			]}
@@ -155,6 +165,7 @@ export function Button({
 	icon,
 	disabled,
 	fill,
+	touchTarget,
 }: ButtonProps) {
 	const { color } = useTheme();
 	const scheme = useColorScheme();
@@ -178,6 +189,7 @@ export function Button({
 					label={label}
 					small={size === "small"}
 					stretch={fill}
+					touchTarget={touchTarget}
 					variant={variant}
 				/>
 			</SwiftButton>

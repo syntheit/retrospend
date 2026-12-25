@@ -119,6 +119,26 @@ describe.each([
 		);
 	});
 
+	it("takes a touch at the 44 point minimum without looking taller", () => {
+		const { shape } = render(theme, {
+			label: "Copy",
+			size: "small",
+			touchTarget: true,
+		});
+		const kinds = shape.map((m) => m.$type);
+		const frames = shape.filter((m) => m.$type === "frame");
+		expect(frames.map((m) => m.minHeight)).toEqual([
+			theme.size.ctlSm.phone,
+			theme.size.touchMin.phone,
+		]);
+		expect(kinds.lastIndexOf("frame")).toBeGreaterThan(
+			kinds.indexOf("background") === -1
+				? kinds.indexOf("frame")
+				: kinds.indexOf("background"),
+		);
+		expect(find(shape, "contentShape")).toBeDefined();
+	});
+
 	it("is faded once when disabled, by the system", () => {
 		const off = render(theme, { label: "Save", disabled: true });
 		expect(find(off.button, "disabled")).toBeDefined();

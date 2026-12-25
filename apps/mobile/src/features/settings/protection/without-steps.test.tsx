@@ -211,7 +211,7 @@ it("shows what goes and what stays, then the export, and only then takes the pas
 		"Your budget is lost.",
 		"Your income and default accounts are lost.",
 		"Past days in Wealth may change.",
-		"Account balances",
+		"Your account balances.",
 	])
 		expect(words(tree)).toContain(line);
 	// The figure that moves, and the one that does not.
