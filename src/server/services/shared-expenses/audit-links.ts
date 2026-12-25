@@ -33,13 +33,18 @@ function linkIds(node: unknown): string[] {
 	);
 }
 
+/** Says where the id beside it came from, so it goes when the id does. */
+const PAIRED: Record<string, string> = { categorySource: "categoryId" };
+
 function without(node: unknown, mine: ReadonlySet<string>): unknown {
 	if (Array.isArray(node)) return node.map((n) => without(n, mine));
 	if (!isObject(node)) return node;
+	const hidden = (key: string) =>
+		LINK_KEYS.has(key) && !idsOf(node[key]).every((id) => mine.has(id));
 	return Object.fromEntries(
 		Object.entries(node).flatMap(([key, value]) => {
-			if (!LINK_KEYS.has(key)) return [[key, without(value, mine)]];
-			return idsOf(value).every((id) => mine.has(id)) ? [[key, value]] : [];
+			if (hidden(key) || hidden(PAIRED[key] ?? "")) return [];
+			return [[key, LINK_KEYS.has(key) ? value : without(value, mine)]];
 		}),
 	);
 }

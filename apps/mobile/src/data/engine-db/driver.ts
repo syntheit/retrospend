@@ -64,3 +64,7 @@ export function failureKind(error: unknown): FailureKind {
 		return "notadb";
 	return "other";
 }
+
+/** Whether the error proves that the file is damaged, or was made under another key. A lock or a disk that does not answer proves nothing. */
+export const isDamage = (error: unknown): boolean =>
+	["corrupt", "notadb"].includes(failureKind(error));

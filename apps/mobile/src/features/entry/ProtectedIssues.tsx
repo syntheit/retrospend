@@ -1,0 +1,233 @@
+import type { Issue } from "@retrospend/device-server";
+import { useEffect, useState } from "react";
+import { View } from "react-native";
+import { useTranslations } from "use-intl";
+import { useDayText } from "@/features/currencies/parts";
+import { useMoneyText } from "@/features/read/useMoneyText";
+import { UpdateBalanceAction } from "@/features/wealth/UpdateBalanceAction";
+import { type TurnResult, useLifecycle } from "@/protection/lifecycle-context";
+import { useProtected } from "@/protection/useProtected";
+import { useTheme } from "@/theme";
+import { showAlert } from "@/ui/alert";
+import { Text } from "@/ui/Text";
+import { TextAction } from "@/ui/TextAction";
+import { useToast } from "@/ui/Toast";
+import { announceEntryChange } from "./events";
+import { actionsOf, refusalOf, UNREADABLE } from "./issueKinds";
+import { KeepAction } from "./KeepAction";
+import { wordsOf } from "./setAside";
+
+/** What the protected store could not take, read again whenever it changes. */
+export function useProtectionIssues(): Issue[] {
+	const lifecycle = useLifecycle();
+	const [issues, setIssues] = useState<Issue[]>([]);
+	useEffect(() => {
+		if (!lifecycle) return setIssues([]);
+		let gone = false;
+		const read = () => {
+			lifecycle
+				.issues()
+				.then((found) => {
+					if (!gone) setIssues(found);
+				})
+				// The last list stays: an unread one is not an empty one.
+				.catch(() => undefined);
+		};
+		read();
+		const stop = lifecycle.subscribe(read);
+		return () => {
+			gone = true;
+			stop();
+		};
+	}, [lifecycle]);
+	return issues;
+}
+
+/** What the person typed, when the change has a name of its own. */
+function nameOf(issue: Issue): string | null {
+	if (issue.kind === "set_aside") return wordsOf(issue).name;
+	if (issue.kind === "check_balance") return issue.account.name;
+	if (!("action" in issue)) return null;
+	const input = issue.action.input as {
+		title?: unknown;
+		name?: unknown;
+	} | null;
+	const name = input?.title ?? input?.name;
+	return typeof name === "string" && name !== "" ? name : null;
+}
+
+const SET_ASIDE = {
+	added: "set_aside_added",
+	edited: "set_aside_edited",
+	removed: "set_aside_removed",
+} as const;
+
+/**
+ * Why it is listed. Nothing refused a change that waits for an earlier one, or
+ * a link whose shared write nobody can vouch for any more.
+ */
+function reasonOf(issue: Issue) {
+	if (issue.kind === "held") return "other_period";
+	if (issue.kind === "set_aside") return SET_ASIDE[wordsOf(issue).lost];
+	if (issue.kind === "unreadable")
+		return issue.why ? UNREADABLE[issue.why] : "unreadable";
+	if (issue.kind === "check_balance") return null;
+	if (issue.kind === "refused") {
+		if (issue.error.code === "held") return "held";
+		if (issue.error.code === "answer_expired") return "unconfirmed";
+	}
+	return issue.kind;
+}
+
+/** What was set aside: its amount and day, and how much else goes with it. */
+function useSetAsideLine() {
+	const t = useTranslations("protection.issues");
+	const money = useMoneyText();
+	const day = useDayText();
+	return (issue: Issue): string | null => {
+		if (issue.kind !== "set_aside") return null;
+		const words = wordsOf(issue);
+		const parts = [
+			words.money && money(words.money, { cents: true }),
+			words.day && day(words.day),
+			words.more > 0 && t("more", { count: words.more }),
+		].filter(Boolean);
+		return parts.length > 0 ? parts.join(" \u00b7 ") : null;
+	};
+}
+
+/** One refused change or suspect record, with the actions its kind has (issueKinds.ts). */
+export function ProtectedIssue({ issue }: { issue: Issue }) {
+	const t = useTranslations("protection.issues");
+	const tc = useTranslations("mobile.common");
+	const ts = useTranslations("mobile.composer");
+	const lifecycle = useLifecycle();
+	const toast = useToast();
+	const { space } = useTheme();
+	const [busy, setBusy] = useState(false);
+	const setAsideLine = useSetAsideLine();
+	// Only a protected account has the rows to put one back into.
+	const isProtected = useProtected();
+	const { kind } = issue;
+	const actions = actionsOf(issue);
+	const isSetAside = kind === "set_aside";
+	const name =
+		nameOf(issue) ??
+		t(
+			"action" in issue || isSetAside
+				? "change"
+				: kind === "dropped"
+					? "upload"
+					: "record",
+		);
+	const put =
+		actions.away === "dismiss"
+			? tc("dismiss")
+			: actions.away === "confirm"
+				? t("balanceRight")
+				: ts("sync.discard");
+	const reason = reasonOf(issue);
+	const lines = [
+		setAsideLine(issue),
+		reason && t(reason),
+		kind === "check_balance" && issue.budget
+			? t("check_balance_budget", { budget: issue.budget.name })
+			: null,
+		kind === "check_balance" && issue.discarding === "refused"
+			? t("check_balance_first")
+			: null,
+		actions.away === "giveUp" && !isSetAside ? t("lastCopy") : null,
+	].filter((line) => line !== null);
+
+	async function run(job: () => Promise<TurnResult>) {
+		if (busy) return;
+		setBusy(true);
+		const result = await job().catch(
+			(error: Error | null): TurnResult => ({
+				ok: false,
+				reason: "failed",
+				detail: error?.name,
+			}),
+		);
+		setBusy(false);
+		announceEntryChange();
+		// A change that was refused is sent again, and the code is then the
+		// server's: only the others are answered by the store itself.
+		if (result.ok) return;
+		const isStores = kind !== "refused" || result.detail === "not_listed";
+		const refusal = isStores ? refusalOf(result.detail) : null;
+		toast.show({ message: refusal ? t(refusal) : ts("sync.retryFailed") });
+	}
+	const discard = () =>
+		void run(async () => {
+			// Letting go of it may do something else by now than the person was told.
+			const now = await lifecycle?.issues();
+			const seen = now?.find((i) => i.kind === kind && i.id === issue.id);
+			if (seen && actionsOf(seen).away !== actions.away)
+				return { ok: false, reason: "failed", detail: "DiscardRefused" };
+			const done = await lifecycle?.discard(issue.id, kind);
+			return done === "not_listed"
+				? { ok: false, reason: "failed", detail: done }
+				: { ok: true };
+		});
+	/** Title only, as the system asks: what it means is on the screen. */
+	const askToGiveUp = () =>
+		showAlert(t("giveUp"), undefined, [
+			{ text: tc("cancel"), style: "cancel" },
+			{ text: put, style: "destructive", onPress: discard },
+		]);
+
+	return (
+		<View style={{ gap: space[1] }}>
+			<View accessible style={{ gap: space[1] }}>
+				<Text numberOfLines={1}>
+					{kind === "check_balance"
+						? t("check_balance", { account: name })
+						: name}
+				</Text>
+				{lines.map((line) => (
+					<Text key={line} tone="fg2" variant="small">
+						{line}
+					</Text>
+				))}
+			</View>
+			<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+				{kind === "check_balance" ? (
+					<UpdateBalanceAction account={issue.account} disabled={busy} />
+				) : null}
+				{isSetAside && isProtected ? (
+					<KeepAction disabled={busy} id={issue.id} name={name} />
+				) : null}
+				{actions.retry && !isSetAside ? (
+					<TextAction
+						accessibilityLabel={`${tc("retry")}, ${name}`}
+						disabled={busy}
+						label={tc("retry")}
+						onPress={() =>
+							void run(
+								async () =>
+									(await lifecycle?.retry(issue.id, kind)) ?? {
+										ok: false,
+										reason: "failed",
+									},
+							)
+						}
+					/>
+				) : null}
+				{actions.away ? (
+					<TextAction
+						accessibilityLabel={`${put}, ${name}`}
+						disabled={busy}
+						label={put}
+						onPress={actions.away === "giveUp" ? askToGiveUp : discard}
+						tone={
+							actions.away === "dismiss" || actions.away === "confirm"
+								? "brand"
+								: "danger"
+						}
+					/>
+				) : null}
+			</View>
+		</View>
+	);
+}

@@ -5,7 +5,7 @@
 // never by sending the commit again blind.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	deriveMasterKey,
 	fromBase64Url,
 	fromHex,
@@ -29,13 +29,16 @@ import { signInSecret } from "../src/sign-in-secret";
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 const MASTER = vectors.masters[1];
 const RK = vectors.recoveryKeys[2];
 const OTHER_RK = vectors.recoveryKeys[3];
 if (!MASTER || !RK || !OTHER_RK) throw new Error("vector missing");
 const USER_ID = "0b1f2e3d-4c5b-4a69-8877-665544332211";
 const NEW_PASSWORD = MASTER.password;
-const OPTIONS = { params: ARGON2_FLOOR };
+const OPTIONS = { params: ARGON2_DEFAULT };
 const AK = Uint8Array.from({ length: 32 }, (_, i) => 0x20 + i);
 
 let p: Primitives;
@@ -193,7 +196,7 @@ describe("createRecoveryCallbacks", () => {
 		const salt = fromBase64Url(body?.kdf.salt as string) as Uint8Array;
 		expect(body?.newAuthKey).toBe(
 			signInSecret(
-				masterSubkeys(p, deriveMasterKey(p, NEW_PASSWORD, salt, ARGON2_FLOOR))
+				masterSubkeys(p, deriveMasterKey(p, NEW_PASSWORD, salt, ARGON2_DEFAULT))
 					.authKey,
 			),
 		);
@@ -338,7 +341,7 @@ describe("createRecoveryCallbacks", () => {
 						p,
 						password,
 						fromBase64Url(body?.kdf.salt as string) as Uint8Array,
-						ARGON2_FLOOR,
+						ARGON2_DEFAULT,
 					),
 				).authKey,
 			);

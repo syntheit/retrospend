@@ -333,7 +333,7 @@ describe("ImportQueueService", () => {
 			db.importJob.findUnique.mockResolvedValue(null);
 
 			await expect(
-				service.finalizeImport("user-1", "job-1", { selectedTransactions: TRANSACTIONS }),
+				service.finalizeImport("user-1", "job-1", { selectedTransactions: TRANSACTIONS }, "UTC"),
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
 		});
 
@@ -341,7 +341,7 @@ describe("ImportQueueService", () => {
 			db.importJob.findUnique.mockResolvedValue(makeJob({ userId: "other-user" }));
 
 			await expect(
-				service.finalizeImport("user-1", "job-1", { selectedTransactions: TRANSACTIONS }),
+				service.finalizeImport("user-1", "job-1", { selectedTransactions: TRANSACTIONS }, "UTC"),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		});
 
@@ -349,7 +349,7 @@ describe("ImportQueueService", () => {
 			db.importJob.findUnique.mockResolvedValue(makeJob({ status: "QUEUED" }));
 
 			await expect(
-				service.finalizeImport("user-1", "job-1", { selectedTransactions: TRANSACTIONS }),
+				service.finalizeImport("user-1", "job-1", { selectedTransactions: TRANSACTIONS }, "UTC"),
 			).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		});
 
@@ -359,7 +359,7 @@ describe("ImportQueueService", () => {
 
 			const result = await service.finalizeImport("user-1", "job-1", {
 				selectedTransactions: TRANSACTIONS,
-			});
+			}, "UTC");
 
 			expect(mockImportExpensesFromRows).toHaveBeenCalled();
 			expect(db.importJob.update).toHaveBeenCalledWith(
@@ -390,7 +390,7 @@ describe("ImportQueueService", () => {
 
 			await service.finalizeImport("user-1", "job-1", {
 				selectedTransactions: TRANSACTIONS,
-			});
+			}, "UTC");
 
 			expect(db.importJob.update.mock.calls[0]?.[0].data.warnings).toEqual([
 				"Row 4: Missing date, skipping",

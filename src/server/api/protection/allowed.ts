@@ -66,6 +66,7 @@ export const TRPC_ALLOWED: Readonly<Record<string, string>> = {
 	"user.deleteAccount": "Identity: leaving must stay possible",
 	"profile.update": "Identity: name, username and email",
 	"profile.changePassword": "Identity: password",
+	"profile.moveSignIn": "Identity: password; refused for an account with keys",
 	"profile.getPendingEmail": "Identity: a pending email change",
 	"profile.cancelPendingEmailChange": "Identity: a pending email change",
 	"profile.getMyAvatar": "Identity: the profile picture",
@@ -141,7 +142,10 @@ export const TRPC_ALLOWED: Readonly<Record<string, string>> = {
 
 /**
  * API v1 routes (`METHOD /path`, as the contract names them) live with the
- * contract, which documents them in openapi.json. A public route
- * (GET /server-info) is never checked, so it is not listed.
+ * contract, which documents them in openapi.json: the ones with a session, and
+ * the public ones.
  */
-export { V1_ALLOWED } from "@retrospend/api-contract/protection-allowed";
+export {
+	V1_ALLOWED,
+	V1_PUBLIC,
+} from "@retrospend/api-contract/protection-allowed";

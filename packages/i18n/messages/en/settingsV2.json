@@ -284,7 +284,7 @@
 		"confirm": "Confirm new password",
 		"rules": "Password rules",
 		"check": {
-			"length": "8 or more characters",
+			"length": "{min} or more characters",
 			"case": "A lowercase and an uppercase letter",
 			"number": "A number"
 		},
@@ -330,14 +330,12 @@
 	},
 	"signInSecret": {
 		"unavailable": "Couldn't check how to sign you in. Try again.",
-		"downgrade": "The server left out this account's protection, so sign-in stopped.",
+		"downgrade": "The server asked for this account's old sign-in, so sign-in stopped.",
 		"params": "The server's protection settings are not allowed, so sign-in stopped.",
-		"resetAction": "I reset my password",
-		"resetTitle": "Sign in with your new password?",
-		"resetBody": "This browser will stop expecting protection for this account.",
 		"rateLimited": "Too many attempts. Try again in a minute."
 	},
 	"passwordCheck": {
+		"reload": "Reload the page and try again.",
 		"unavailable": "Couldn't check your password. Try again.",
 		"downgrade": "The server left out this account's protection.",
 		"params": "The server's protection settings are not allowed.",

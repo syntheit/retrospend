@@ -68,7 +68,7 @@ describe("where a protected account's routes are answered", () => {
 			{
 			  "locked": 95,
 			  "phone": 228,
-			  "server": 145,
+			  "server": 146,
 			}
 		`);
 	});
@@ -91,7 +91,11 @@ describe("where a protected account's routes are answered", () => {
 			"recurring.confirm",
 			"budget.assign",
 			"budget.createRule",
+			"budget.updateRule",
+			"budget.reorderRules",
+			"budget.archiveRule",
 			"budget.applyRule",
+			"budget.previewApplyRule",
 			"categories.create",
 			"settings.update",
 			"search.search",

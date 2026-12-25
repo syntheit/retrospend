@@ -33,7 +33,7 @@ import type {
 } from "~/lib/schemas/envelope";
 import type { Prisma } from "~prisma";
 import { lockSettledSplits, relockPair } from "../corrections/locks";
-import { lockPair } from "../payments/access";
+import { lockPair } from "../payments/locks.sql";
 import { allocatePayment } from "../payments/allocate";
 import { ledgerLines, payerLines } from "../payments/ledger";
 import { logAudit } from "../shared-expenses/audit-log";

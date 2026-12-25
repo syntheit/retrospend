@@ -27,7 +27,7 @@ import { Prisma } from "~prisma";
 import { begin } from "./crud-shared";
 import { assertNewChange, recordChange } from "./envelope-change";
 import { guardVersion } from "./envelope-version";
-import { restoreData, snapshotOf } from "./limit-target";
+import { assertOwnTarget, restoreData, snapshotOf } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
 import { snapshot } from "./movement-state";
 import { checkTarget, replaceTarget } from "./target-write";
@@ -130,6 +130,7 @@ export async function restoreTarget(
 	/** More to write in the same statement (the undo of a combine puts the stayer's name back with it). */
 	also: Prisma.EnvelopeUncheckedUpdateInput = {},
 ) {
+	await assertOwnTarget(tx, before.target);
 	await tx.envelope.update({
 		where: { id: envelopeId },
 		data: {

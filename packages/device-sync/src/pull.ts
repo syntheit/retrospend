@@ -11,6 +11,8 @@ export interface Pulled {
 	ids: ReadonlySet<string>;
 	/** The pull went over the whole vault. */
 	whole: boolean;
+	/** The server no longer knew the cursor: it was restored. */
+	restored: boolean;
 }
 
 /**
@@ -27,6 +29,7 @@ export async function pullPages(
 	let cursor = from;
 	let ids = new Set<string>();
 	let whole = from === undefined;
+	let restored = false;
 	let wires: WireRecordDto[] = [];
 	for (;;) {
 		try {
@@ -34,9 +37,9 @@ export async function pullPages(
 			wires.push(...page.records);
 			for (const { id } of page.records) ids.add(id);
 			cursor = page.cursor;
-			if (!page.hasMore) return { wires, cursor, ids, whole };
+			if (!page.hasMore) return { wires, cursor, ids, whole, restored };
 			if (onPage) {
-				await onPage({ wires, cursor, ids, whole: false });
+				await onPage({ wires, cursor, ids, whole: false, restored });
 				wires = [];
 			}
 		} catch (error) {
@@ -44,6 +47,7 @@ export async function pullPages(
 			if (!(error instanceof VaultFailure && error.startOver) || !cursor)
 				throw error;
 			cursor = undefined;
+			restored = true;
 			ids = new Set();
 			whole = true;
 			wires = [];

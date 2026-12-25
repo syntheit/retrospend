@@ -29,6 +29,7 @@ import {
 	deleteExpenseEntry,
 	replaceExpenseEntry,
 	restoreExpenseEntry,
+	type UpdatedExpense,
 	type UpdateExpenseInput,
 	updateExpenseEntry,
 } from "~/server/services/entry/expense.mutation";
@@ -157,7 +158,7 @@ function toServiceInput(
 	f: Omit<Fields, "id">,
 	timeZone: string,
 ): CreateExpenseInput {
-	return toBookingInput({ ...f, id }, timeZone);
+	return { ...toBookingInput({ ...f, id }, timeZone), timeZone };
 }
 
 export function createInput(caller: LedgerCaller, input: Fields) {
@@ -384,7 +385,11 @@ const step = <I, V>(s: Step<I, V>) => s as unknown as Step<unknown, unknown>;
 
 type Stamped = { expectedUpdatedAt?: string };
 
-function stepOf(op: string, input: unknown): Step<unknown, unknown> {
+function stepOf(
+	op: string,
+	input: unknown,
+	timeZone: string,
+): Step<unknown, unknown> {
 	switch (op) {
 		case "expense.delete": {
 			const { id, expectedUpdatedAt } = input as { id: string } & Stamped;
@@ -397,12 +402,12 @@ function stepOf(op: string, input: unknown): Step<unknown, unknown> {
 		}
 		case "expense.update": {
 			const { restore, expectedUpdatedAt } = input as {
-				restore: UpdateExpenseInput;
+				restore: UpdatedExpense["restore"];
 			} & Stamped;
 			// JSON turned the date into text.
 			return step({
 				mutation: guardedExpense(updateExpenseEntry, expectedUpdatedAt),
-				input: { ...restore, date: new Date(restore.date) },
+				input: { ...restore, date: new Date(restore.date), timeZone },
 				redo: (v) => ({
 					op: "expense.update",
 					input: { restore: v.restore, expectedUpdatedAt: v.updatedAt },
@@ -458,9 +463,9 @@ function stepOf(op: string, input: unknown): Step<unknown, unknown> {
 	}
 }
 
-export async function undoExpenseWrite(caller: Caller, token: string) {
+export async function undoExpenseWrite(caller: LedgerCaller, token: string) {
 	const { op, input } = readUndo(caller.principal.userId, "expense", token);
-	const inverse = stepOf(op, input);
+	const inverse = stepOf(op, input, caller.timeZone);
 	return spendUndo(caller, token, async () => {
 		const value = await applyWrite(caller, inverse.mutation, inverse.input);
 		const redo = inverse.redo(value);
@@ -471,8 +476,8 @@ export async function undoExpenseWrite(caller: Caller, token: string) {
 	});
 }
 
-export function previewUndoExpenseWrite(caller: Caller, token: string) {
+export function previewUndoExpenseWrite(caller: LedgerCaller, token: string) {
 	const { op, input } = readUndo(caller.principal.userId, "expense", token);
-	const inverse = stepOf(op, input);
+	const inverse = stepOf(op, input, caller.timeZone);
 	return previewWrite(caller, inverse.mutation, inverse.input);
 }

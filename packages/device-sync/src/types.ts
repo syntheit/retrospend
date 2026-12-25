@@ -2,6 +2,8 @@
 // (docs/roadmap/e2ee-plan-2026-12-24.md, "Frozen interfaces"). This file owns
 // them; device-db, device-server and the app import them from here. A name may
 // gain a field and never lose or change one.
+
+import type { RecordModel } from "@retrospend/api-contract/protection-inventory";
 import type {
 	VaultChangesDto,
 	VaultWritesDto,
@@ -38,6 +40,42 @@ export interface Handlers {
 			input: unknown;
 			at: string;
 			seed: string;
+			userId: string;
+			timeZone: string;
+		},
+	): Promise<Outcome>;
+	/**
+	 * The preview of a write this package runs itself (a kept choice): the figures
+	 * before and after `write`, as the preview twin of a money route answers them.
+	 * It calls `write` once and answers its refusal as it is. Whatever it leaves
+	 * in the database is rolled back.
+	 */
+	preview?(
+		db: DeviceDb,
+		call: {
+			write: () => Promise<Outcome>;
+			at: string;
+			userId: string;
+			timeZone: string;
+		},
+	): Promise<Outcome>;
+	/**
+	 * Whether a budget movement that is kept after a restore may go in now, over
+	 * the rows as they are before it. Asked for each one, whatever its kind, in
+	 * the order they were made. A refusal (`not_enough_left`, `month_closed`)
+	 * leaves the choice listed. One with `data: {madeAgain: true}` is of a row the
+	 * app makes by itself, and leaves out no more than that. Of an income rule:
+	 * what the rules moved for that income and the record of their run, so they
+	 * run again where they still apply. Of a month's funding: the row alone, and
+	 * the whole choice is refused when it holds an undo of it. Without this method
+	 * no movement is kept.
+	 */
+	checkMove?(
+		db: DeviceDb,
+		call: {
+			/** The BudgetMovement as it was stored. */
+			row: FullRow["row"];
+			at: string;
 			userId: string;
 			timeZone: string;
 		},
@@ -88,10 +126,42 @@ export type SyncResult = {
 	 * `offline`: the server did not take everything; call again later.
 	 * `syncing`: what the phone holds is not known to be up to date: the server's
 	 * feed is behind, no head record was opened yet, or another opener of the
-	 * same stores is syncing. Nothing is dropped; call again.
+	 * same stores is syncing. Nothing is dropped, and what was sent is only
+	 * counted once the feed shows it; call again.
 	 */
 	status: "ok" | "offline" | "locked" | "syncing";
+	/**
+	 * With `syncing`: the server has the vault of another protection period.
+	 * Nothing is taken in, dropped or sent, and calling again changes nothing
+	 * until the host starts over (`period.startOver`) or the server gives this
+	 * phone's own vault again.
+	 */
+	otherPeriod?: true;
+	/**
+	 * The rates this phone uses are not known to be the ones the server has, so
+	 * nothing that comes due should be booked. Also with `ok`. What causes it, and
+	 * what ends it:
+	 * - A write came in while they were fetched, and was priced with the old
+	 *   ones: the next quiet sync. (This one tries again a few times itself.)
+	 * - The call for them failed: the next one that works. The sync goes on
+	 *   without them.
+	 * - Writes priced with the old ones cannot be uploaded because of an open
+	 *   issue: settling that issue.
+	 * - The sync stopped before it could ask (`offline`, `locked`, `syncing`):
+	 *   the next one that gets there.
+	 * Absent only when they are in step.
+	 */
+	ratesWait?: true;
 };
+
+/** What the phone that turned protection off left with the server: the period ended on purpose, at this head. */
+export interface Receipt {
+	head: number;
+	/** `receiptTag` of the crypto package, over the other two. */
+	tag: string;
+	/** The uploads it knew of, sealed (`sealKnownUploads`): always RECEIPT_KNOWS_CHARS characters, which the server only keeps. */
+	knows: string;
+}
 
 /** Provided by packages/device-sync. */
 export interface ProtectedStore {
@@ -102,15 +172,76 @@ export interface ProtectedStore {
 	/** Always one that starts after the call: a sync already on its way may have read before a write it should show. */
 	sync(): Promise<SyncResult>;
 	issues(): Promise<Issue[]>;
-	/** An action: run it again. A record: send this phone's copy, or read the server's again when there is none to send. */
-	retry(id: string): Promise<Outcome>;
-	/** An action: drop it. A record: take the server's copy at the next sync. */
-	discard(id: string): Promise<void>;
+	/**
+	 * Whether the rows are possibly incomplete, to be said wherever they are shown
+	 * or exported. The vault holds a record back, or its head cannot be read. A
+	 * phone that had its rows before goes on as ever. One that never read a head,
+	 * also because there is none, answers `read` over every record that opened,
+	 * and writes and sends nothing. False for a vault that is empty or still on
+	 * its way, where `read` answers `not_ready`.
+	 */
+	isPartial(): Promise<boolean>;
+	/** Lists an action that was never run as refused, for the person: `retry` runs it, `discard` lets it go. Durable before it answers. */
+	report(action: Action, error: Refusal): Promise<void>;
+	/**
+	 * Run a refused action again, keep what was set aside, or read a record
+	 * again. Of a kept choice the value is `{undo}`, a token: written with the
+	 * route ["sync", "undo"] as `{token}`, it takes the rows out again and lists
+	 * the choice as before. A record the server went back on is kept: this phone's change of it
+	 * is made again on the server's copy. A refusal leaves the issue.
+	 *
+	 * `kind`: what the list said of this id when the person looked, as one id can
+	 * be two issues (an account's `check_balance` and its own damaged record), and
+	 * an issue can become another one meanwhile. When it is not listed any more
+	 * nothing is done, and the refusal is `not_listed`. `cannot_retry`: there is
+	 * nothing to run again, as of a `check_balance`.
+	 */
+	retry(id: string, kind: Issue["kind"]): Promise<Outcome>;
+	/** What `retry` of a set-aside choice would do, or why it cannot: a dry run of the same write (Handlers.preview). */
+	preview(id: string): Promise<Outcome>;
+	/**
+	 * Drop a refused action or what was set aside. A record: what its `discarding`
+	 * says, at the next sync; one that is `refused` rejects. `kind` as for `retry`.
+	 */
+	discard(id: string, kind: Issue["kind"]): Promise<"done" | "not_listed">;
 	/** What the router must still know after a restart. Durable before `set` and `delete` answer. */
 	notes: {
 		all(): Promise<[key: string, value: unknown][]>;
 		set(key: string, value: unknown): Promise<void>;
 		delete(key: string): Promise<void>;
+	};
+	/** The protection period this phone is in: from one turning on to the next turning off. */
+	period: {
+		/** Its secret, 32 bytes as base64url, and the highest head this phone confirmed in it, whatever a restore did since. Null before the first pull. */
+		known(): Promise<{ secret: string; head: number } | null>;
+		/**
+		 * The receipt for turning protection off with the rows of this head, the one
+		 * this phone is in step with unless it is named. It says that these rows are all that any
+		 * phone had confirmed, so it is null unless this phone is in step with that
+		 * head: the records add up to it, nothing waits to be sent or decided, and
+		 * nothing is owed.
+		 */
+		receiptFor(head?: number): Promise<Receipt | null>;
+		/** The ids of the records another phone may have a newer copy of than the vault: given up, or put back from an older one. */
+		owed(): Promise<string[]>;
+		/**
+		 * What they say of this phone's period. `whole`: it ended on purpose, and the
+		 * phone that turned it off handed back all that this one knew of.
+		 * `incomplete`: it ended on purpose, but that phone did not know of an upload
+		 * this one knows, or said itself that records were lost; the rows stay until
+		 * the person decides. Null: nothing. It needs no account key.
+		 */
+		read(receipts: readonly Receipt[]): Promise<"whole" | "incomplete" | null>;
+		/** Whether one of them reads as `whole`. */
+		fits(receipts: readonly Receipt[]): Promise<boolean>;
+		/**
+		 * Goes on with the vault the server has now: drops the confirmed rows, and
+		 * the next sync pulls the new ones and runs the pending actions on them.
+		 * Only with a receipt that fits; answers whether it did.
+		 */
+		startOver(receipts: readonly Receipt[]): Promise<boolean>;
+		/** Uploads a new head, with nothing else when nothing is pending, so a receipt already shown is out of date. False: not confirmed. */
+		raiseHead(): Promise<boolean>;
 	};
 	/** Confirmed or pending rows changed: refresh the screens. */
 	onChange(listener: () => void): () => void;
@@ -120,17 +251,53 @@ export interface ProtectedStore {
  * What the person has to know or decide.
  * - `refused`: the newer rows refuse the action; its input is kept.
  * - `overwritten`: for information: two phones changed the same field.
- * - `unreadable`: made by a newer app or under a key this phone lacks.
- * - `altered`: not what a phone of this account sealed for that place.
+ * - `held`: an unsent action of a protection period that is not the server's.
+ *   It stays pending, and cannot be tried again before the host starts over.
+ * - `set_aside`: the server was restored and no longer has these rows, which
+ *   this phone does: one choice, to keep or to discard whole.
+ * - `unreadable`: made by a newer app or under a key this phone lacks; `why`
+ *   says which.
+ * - `altered`: not what a phone of this account sealed for that place. A phone
+ *   with a good copy writes that again by itself, and lists nothing.
  * - `older`: the server went back to an older version than this phone holds.
  * - `forked`: another content under the version this phone holds.
  * - `missing`: this phone holds it and the server no longer does.
  * - `withheld`: the vault's checksum does not fit the records the server gave:
  *   it holds one back, or gave an old copy of one.
+ * - `check_balance`: an account whose balance nobody can vouch for: it, or
+ *   something its balance hangs on, went back from an older copy. An ordinary
+ *   Update balance settles it, and so does discarding it: it is right.
  * - `dropped`: the server said it stored this phone's last upload and does not
  *   have it. For information: it is sent again.
- * For the last seven the phone keeps the copy it holds, if any.
+ * For the last seven the phone keeps the copy it holds, if any. `older`,
+ * `forked` and `missing` are only said of a vault that does not add up, or of
+ * a cleared phone: a restored one that does is `set_aside`.
  */
+/** `newer_app`: a phone's own work, or what may be that, in a form this app does not know. `missing_key`: no key for the key id it names. */
+export type UnreadableWhy = "newer_app" | "missing_key";
+
+/**
+ * What `discard` does with a record's issue.
+ * - `takes_servers`: the server's copy counts, and what this phone's has more
+ *   is set aside.
+ * - `puts_back`: this phone's good copy goes over what the server has.
+ * - `gives_up`: neither has a good copy, so the row is lost here. Another phone
+ *   may still have it: the person should open the app there first, and it puts
+ *   the row back whenever it wakes. Until then the account cannot be turned
+ *   off the ordinary way (`period.owed`). The confirm has to say that balances
+ *   may be off: nobody here can read what the row moved, so no account asks for
+ *   its balance. When the leg of an expense of 100 is given up and the expense is
+ *   deleted later, the 100 stays gone from the account and nothing lists it.
+ * - `confirms`: the balance is right as it is.
+ * - `refused`: it cannot be discarded; `discard` rejects with DiscardRefused.
+ */
+export type Discarding =
+	| "takes_servers"
+	| "puts_back"
+	| "gives_up"
+	| "confirms"
+	| "refused";
+
 export type RecordProblem =
 	| "unreadable"
 	| "altered"
@@ -142,7 +309,45 @@ export type RecordProblem =
 export type Issue =
 	| { id: string; kind: "refused"; action: Action; error: Refusal }
 	| { id: string; kind: "overwritten"; action: Action; clashes: Clash[] }
-	| { id: string; kind: RecordProblem; table?: string; rowId?: string };
+	| { id: string; kind: "held"; action: Action }
+	| { id: string; kind: "set_aside"; at: string; rows: SetAsideRow[] }
+	| {
+			/** The account's record. */
+			id: string;
+			kind: "check_balance";
+			account: { id: string; name: string };
+			/** The budget it counts for, whose figures may be off too. */
+			budget: { id: string; name: string } | null;
+			/** `refused` while the account's own record has an issue. */
+			discarding: "confirms" | "refused";
+	  }
+	| {
+			id: string;
+			kind: RecordProblem;
+			table?: string;
+			rowId?: string;
+			/** Of an `unreadable` one. */
+			why?: UnreadableWhy;
+			/** Of every kind but `dropped`. */
+			discarding?: Discarding;
+	  };
+
+/** One row the server lost, or lost a change of. */
+export interface SetAsideRow {
+	/** The record's id in the vault. */
+	record: string;
+	table: RecordModel;
+	rowId: string;
+	/** What the server lost: the row, a change of `columns`, or that it was deleted. */
+	change: "added" | "edited" | "removed";
+	/** The row as this phone had it; null when it was deleted. */
+	mine: FullRow["row"] | null;
+	/** The row as the server had it when the loss was found; null when it had none. */
+	was: FullRow["row"] | null;
+	columns?: string[];
+	/** When the actions ran whose work is lost here, in order. */
+	madeAt: string[];
+}
 
 /** Fields two phones both changed, as the contract names them. The later change stays. A deleted row is `{deleted: true}`. */
 export interface Clash {
@@ -178,8 +383,19 @@ export interface DurableStore {
 export interface CacheStore {
 	/** Every entry whose key starts with the prefix. */
 	entries(prefix: string): Promise<[key: string, value: string][]>;
-	/** All of the entries or none; null deletes. */
-	commit(entries: Iterable<[key: string, value: string | null]>): Promise<void>;
+	/**
+	 * All of the entries or none; null deletes. `turn`: the number of the lease
+	 * the writer holds. The store keeps the highest one it has seen, reads,
+	 * compares and writes in one transaction: with a lower one nothing is written
+	 * and it rejects with LeaseLost, as the writer slept and another opener went
+	 * on since. The kept turn is the store's own: `entries` never hands it out. A
+	 * cleared cache takes the first one it is given.
+	 * packages/device-sync/test/cache-contract.ts holds every store to this.
+	 */
+	commit(
+		entries: Iterable<[key: string, value: string | null]>,
+		turn: number,
+	): Promise<void>;
 }
 
 /** The account's keys, as the key holder gives them. */

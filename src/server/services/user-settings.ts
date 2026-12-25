@@ -229,9 +229,12 @@ export async function lockPageSettings(
 		where: { userId_page: { userId, page } },
 		select: { id: true },
 	});
-	const [row] = await lockRows(tx, "UserPageSetting", { by: "id", in: [id] }, [
-		"settings",
-	]);
+	const [row] = await lockRows(
+		tx,
+		"UserPageSetting",
+		{ by: "id", in: [id], userId },
+		["settings"],
+	);
 	return row?.settings;
 }
 

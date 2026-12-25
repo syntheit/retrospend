@@ -11,6 +11,7 @@ import {
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { createChecksum } from "./checksum";
 import { type Held, openHeld, sameContent } from "./held";
+import { onlyRead } from "./lease";
 import { memoryStore } from "./memory";
 import {
 	fromVault,
@@ -19,6 +20,7 @@ import {
 	VaultFailure,
 	waitAfter,
 } from "./network";
+import { newPeriod, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { pullPages } from "./pull";
 import {
@@ -66,7 +68,7 @@ export async function confirmedIn(
 	if (!keys) throw locked();
 	const p = host.crypto;
 	const id = headId(p, keys);
-	const { records } = await openHeld(cache);
+	const { records } = await openHeld(onlyRead(cache));
 	const payloads = [...records.values()].flatMap((h) => (h.p ? [h.p] : []));
 	const rows = payloads.filter((x) => x.row) as unknown as WireRecord[];
 	return {
@@ -79,10 +81,17 @@ export async function confirmedIn(
 	};
 }
 
-/** `rows`: every sealed-class row of the account, from the export route. */
+/**
+ * `rows`: every sealed-class row of the account, from the export route.
+ * `period`: the secret of the host's own run, made with `newPeriod` and kept
+ * before the first call, so that a run that was cut off goes on in it. A period
+ * found in the vault proves nothing: it may be one that ended, whose receipt is
+ * still around.
+ */
 export async function uploadAll(
 	host: Omit<Host, "actions" | "cache">,
 	rows: readonly WireRecord[],
+	{ period: own }: { period?: string } = {},
 ): Promise<Uploaded> {
 	const p = host.crypto;
 	// Asked for at each use, as in the store: a session end zeroes them.
@@ -104,6 +113,7 @@ export async function uploadAll(
 	}
 	const expected = rowsDigest(p, given);
 
+	const period = own ?? newPeriod(p);
 	let have: Map<string, Held> | null = null;
 	await persist(host, async () => {
 		have ??= await vaultNow(host, keys);
@@ -111,13 +121,16 @@ export async function uploadAll(
 		// After a failed upload, what the vault has is read again.
 		have = null;
 		const last = records.get(head);
-		// Every record but the head, which speaks of older rows until the end.
-		const rowsHeld = new Map(records);
-		rowsHeld.delete(head);
+		const checksum = createChecksum(p, keys);
+		const isOwn = !!last && !last.bad && periodIn(last.p) === period;
 		const headPayload = (writes: Plan["writes"]): Payload => ({
-			...last?.p,
+			...(isOwn ? last.p : {}),
+			period,
 			phones: {},
-			sum: createChecksum(p, rowsHeld, keys).after(
+			// The head speaks of older rows until the end, so what is there counts.
+			sum: checksum.after(
+				null,
+				records,
 				[...writes.keys()].map((id) => ({
 					id,
 					baseVersion: records.get(id)?.s ?? 0,
@@ -144,7 +157,7 @@ export async function uploadAll(
 		if (plan.writes.size === 0) {
 			if (full)
 				throw new UploadError("row_too_large", "A row is too large to seal");
-			if (last?.p && createChecksum(p, records, keys).fits()) return false;
+			if (isOwn && last.p && checksum.fits(last.p, records)) return false;
 		}
 		const writes = new Map(plan.writes);
 		if (!full) writes.set(head, planned(headPayload(plan.writes)));
@@ -194,19 +207,15 @@ async function vaultNow(
 	host: Omit<Host, "actions" | "cache">,
 	keys: () => Keys,
 ): Promise<Map<string, Held>> {
-	const held = await openHeld(memoryStore());
-	const { wires, cursor, ids } = await pullPages(host, undefined);
-	await held.takeIn(
+	const held = await openHeld(onlyRead(memoryStore()));
+	const { wires, ids } = await pullPages(host, undefined);
+	const { changed } = held.merge(
 		wires,
 		(wire) => openWire(host.crypto, keys(), wire),
-		{ cursor, complete: true },
 		ids,
-		{
-			id: headId(host.crypto, keys()),
-			mark: 0,
-			uploadIn: () => undefined,
-			print: () => "",
-		},
+		{ id: headId(host.crypto, keys()), mark: 0 },
 	);
-	return new Map(held.records);
+	const found = new Map<string, Held>();
+	for (const [id, record] of changed) if (record) found.set(id, record);
+	return found;
 }

@@ -51,8 +51,19 @@ jest.mock("@/lib/secure-store", () => {
 jest.mock("@/protection/plain-copies", () => ({
 	clearPlainCopies: jest.fn(async () => undefined),
 }));
+const mockSignedIn = { meId: "user-1", token: "token" };
 jest.mock("./token-store", () => ({
-	createTokenStore: () => ({ get: async () => "token" }),
+	createTokenStore: () => ({ get: async () => mockSignedIn.token }),
+	tokenTag: (token: string) => token,
+}));
+// Whose the token is: account-api-token.test.ts.
+jest.mock("@/data/sqlite-store", () => ({
+	phoneStore: {
+		signedInAs: async () => ({
+			baseUrl: "https://example.test",
+			...mockSignedIn,
+		}),
+	},
 }));
 
 const BASE = "https://example.test";
@@ -119,6 +130,8 @@ function openStore(owner = scope) {
 			set: async () => undefined,
 			delete: async () => undefined,
 		},
+		isPartial: async () => false,
+		report: async () => undefined,
 		onChange: () => () => undefined,
 	};
 	localStore.open(owner, store);
@@ -152,7 +165,7 @@ it("sends every route of an account without protection, and never loads the rout
 	expect([mockRouterLoads, mockBundleLoads]).toEqual([0, 0]);
 });
 
-it("P21: no personal route call leaves a protected phone, for every route of the contract", async () => {
+it("P21: no personal route call leaves a protected phone, nor a locked one, for every route of the contract", async () => {
 	await kept("ON");
 	const { reads, writes } = openStore();
 	const call = callOn(api());
@@ -256,6 +269,15 @@ describe("before this run has heard the server", () => {
 		expect(sent).toEqual([ASK, ASK]);
 	});
 
+	it("sends nothing personal when the answer cannot be kept", async () => {
+		await kept(null);
+		const { reads } = openStore();
+		jest.spyOn(protectionState, "learn").mockResolvedValueOnce("unknown");
+		expect(await codeOf(api().expenses.list({ limit: 1 }))).toBe("answered");
+		expect(reads).toEqual(["expenses.list"]);
+		expect(sent).toEqual([ASK]);
+	});
+
 	it("sends only the groups that say who it is without asking, and none of them has a route the phone answers", async () => {
 		await kept(null);
 		await codeOf(api().platform.serverInfo());
@@ -283,20 +305,26 @@ describe("before this run has heard the server", () => {
 	});
 
 	it("adds one GET /me to the first screen's wait, however many reads it makes", async () => {
-		const RTT = 40;
-		const after = (response: Response) =>
-			new Promise<Response>((done) => setTimeout(done, RTT, response));
 		await kept("OFF");
-		me = () => after(serverSays("OFF")());
+		let letGo = () => {};
+		const waits = new Promise<void>((done) => {
+			letGo = done;
+		});
+		me = async () => {
+			await waits;
+			return serverSays("OFF")();
+		};
 		const client = api();
-		const from = Date.now();
-		await Promise.all(
-			Array.from({ length: 8 }, () => codeOf(client.accounts.list({}))),
+		const reads = Array.from({ length: 8 }, () =>
+			codeOf(client.accounts.list({})),
 		);
-		const waited = Date.now() - from;
+		await new Promise((done) => setTimeout(done, 10));
+		// All of them wait for that one question, and none leaves before it.
+		expect(sent).toEqual([ASK]);
+		letGo();
+		await Promise.all(reads);
 		expect(sent.filter((x) => x === ASK)).toHaveLength(1);
-		expect(waited).toBeGreaterThanOrEqual(RTT - 2);
-		expect(waited).toBeLessThan(RTT * 2);
+		expect(sent).toHaveLength(9);
 	});
 });
 
@@ -364,4 +392,60 @@ describe("what makes the phone ask again", () => {
 		await codeOf(client.accounts.list({}));
 		expect(sent).toEqual(["GET /api/v1/accounts"]);
 	});
+});
+
+it("what the server says of one account never lets a call of the next one out", async () => {
+	const BO = "user-2";
+	const anas = { ...mockSignedIn };
+	await kept("OFF");
+	let letGo = () => {};
+	const waits = new Promise<void>((done) => {
+		letGo = done;
+	});
+	const client = createAccountApi({
+		baseUrl: BASE,
+		meId: () => mockSignedIn.meId,
+		protection: () =>
+			protectionState.load(accountScope(BASE, mockSignedIn.meId)),
+		fetch: (async (request: Request) => {
+			const path = new URL(request.url).pathname;
+			const isAna = request.headers.get("authorization") === "Bearer token";
+			sent.push(`${isAna ? "Ana" : "Bo"} ${request.method} ${path}`);
+			if (!path.endsWith("/me")) return Response.json({});
+			if (isAna) await waits;
+			return Response.json(
+				isAna ? { id: ME, protection: "OFF" } : { id: BO, protection: "ON" },
+			);
+		}) as typeof fetch,
+	});
+	try {
+		// Ana's call asks what her account is; she leaves before the answer.
+		const hers = codeOf(client.expenses.create(LUNCH));
+		await new Promise((done) => setTimeout(done, 10));
+		Object.assign(mockSignedIn, { meId: BO, token: "token-2" });
+		const his = codeOf(client.expenses.create(LUNCH));
+		await new Promise((done) => setTimeout(done, 10));
+		letGo();
+		expect(await his).toBe("protected_account");
+		expect(await hers).not.toBe("answered");
+		expect(sent.filter((r) => !r.endsWith("/me"))).toEqual([]);
+	} finally {
+		Object.assign(mockSignedIn, anas);
+	}
+});
+
+it("a call of the account that was signed in fails for what it is, not for what the next account is", async () => {
+	await kept("OFF");
+	const anas = { ...mockSignedIn };
+	// Bo's token is there already, and the app still shows Ana.
+	Object.assign(mockSignedIn, { token: "token-2" });
+	me = () => Response.json({ id: "user-2", protection: "ON" });
+	try {
+		expect(await codeOf(api().expenses.create(LUNCH))).toBe(
+			"The call is another account's",
+		);
+		expect(sent).toEqual([ASK]);
+	} finally {
+		Object.assign(mockSignedIn, anas);
+	}
 });

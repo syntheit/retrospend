@@ -113,8 +113,9 @@ export const feedbackRouter = createTRPCRouter({
 				ctx.db.feedback.findMany({
 					where,
 					take: input.limit + 1,
-					...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
-					orderBy: { createdAt: "desc" },
+					// The cursor names the row the next page starts with.
+					...(input.cursor ? { cursor: { id: input.cursor } } : {}),
+					orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 					include: {
 						user: {
 							select: {

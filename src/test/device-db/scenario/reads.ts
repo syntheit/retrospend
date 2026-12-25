@@ -90,6 +90,7 @@ async function lists({ call, ...w }: World): Promise<void> {
 		`person=user:${w.bobId}`,
 		"paidby=me",
 		`paidby=user:${w.bobId}`,
+		`person=shadow:${w.guestId}`,
 		`project=${w.hiddenProjectId}`,
 		"q=shared",
 		"q=dinner",
@@ -112,6 +113,7 @@ async function lists({ call, ...w }: World): Promise<void> {
 	});
 	await call("expenses.titleSuggestions", { q: "ex" });
 	await call("search.search", { q: "bob" });
+	await call("search.search", { q: "ana" });
 	await call("search.search", { q: "food" });
 	const hits = await call("search.search", {
 		q: "e",

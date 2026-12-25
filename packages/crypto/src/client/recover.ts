@@ -124,7 +124,7 @@ export type RecoverInput = {
 };
 
 export type RecoverOptions = {
-	/** Tests only: a cheaper parameter set than NEW_PASSWORD_PARAMS. It still has to pass the floor and ceiling. */
+	/** Tests only: other parameters than NEW_PASSWORD_PARAMS, to see them refused. They still have to be an accepted strength. */
 	params?: Argon2Params;
 };
 
@@ -248,7 +248,7 @@ export async function beginRecovery(
  * Step two: the new password, wrapped around the account key the draft holds,
  * checked to open as it will be sent. Returns the commit body; the draft is
  * the caller's to wipe (a retry with another password may still need it).
- * Throws KeyFlowError: `params` for parameters outside the floor and ceiling,
+ * Throws KeyFlowError: `params` for parameters that are not an accepted strength,
  * `malformed` for a wiped or foreign draft or a wrap that would not open.
  */
 export async function finishRecovery(

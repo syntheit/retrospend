@@ -4,6 +4,8 @@ import {
 	AddEntryProvider,
 	useAddEntry,
 } from "@/features/entry/AddEntryProvider";
+import { ElsewhereOffer } from "@/features/settings/protection/ElsewhereOffer";
+import { ResumeProtection } from "@/features/settings/protection/ResumeProtection";
 import { focusSearch } from "@/layout/searchShortcut";
 import { useHardwareKeys } from "@/layout/useHardwareKeys";
 import { Tabs } from "@/ui/Tabs";
@@ -31,6 +33,8 @@ export default function TabsLayout() {
 	return (
 		<AddEntryProvider>
 			<TabsWithAdd />
+			<ResumeProtection />
+			<ElsewhereOffer />
 		</AddEntryProvider>
 	);
 }

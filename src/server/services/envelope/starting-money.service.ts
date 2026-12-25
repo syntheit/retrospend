@@ -22,6 +22,7 @@ import { holdsForAdjustment } from "./bank";
 import { assertNewChange, recordChange } from "./envelope-change";
 import { forgetMonthViews, monthViewIn } from "./month-read";
 import { lockedSnapshot } from "./movement-state";
+import { currentRateType } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
 
@@ -57,7 +58,7 @@ export async function confirmStartingMoney(
 			: await writeEntryRow(tx, userId, {
 					minor: booked,
 					currency: H,
-					rateType: s.loaded.valuation.defaultRateType,
+					rateType: currentRateType(s.loaded),
 					date: new Date(
 						`${firstMonthOpen ? since : s.loaded.today}T12:00:00Z`,
 					),
@@ -72,7 +73,7 @@ export async function confirmStartingMoney(
 					id: randomUUID(),
 					signedMinor: booked,
 					currency: H,
-					rateType: s.loaded.valuation.defaultRateType,
+					rateType: currentRateType(s.loaded),
 					date: now,
 					today: s.loaded.today,
 				})

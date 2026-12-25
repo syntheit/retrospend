@@ -40,10 +40,11 @@ const config = {
 	experimental: {
 		externalDir: true,
 		// Next buffers a request body for proxy.ts and cuts it at 10 MB by default,
-		// so a 10 MB import would arrive truncated. Just above the largest v1 cap
-		// (VAULT_WRITES_BODY_LIMIT, 36.1 MB; uploads stop at MULTIPART_LIMIT),
-		// which then answers 413 itself.
-		proxyClientMaxBodySize: "36mb",
+		// so a 10 MB import would arrive truncated. Just above the v1 upload cap
+		// (MULTIPART_LIMIT, 11 MB), which then answers 413 itself. Every caller can
+		// make the server hold this much, so it stays low: the vault's larger body
+		// skips the proxy (src/proxy.ts).
+		proxyClientMaxBodySize: "12mb",
 		optimizePackageImports: ["recharts", "@tabler/icons-react", "lucide-react", "date-fns"],
 	},
 	// Routes of the old UI. Bookmarks, emails and old links land on the new

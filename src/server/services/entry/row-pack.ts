@@ -38,3 +38,26 @@ export function unpackRow(row: Row): Record<string, unknown> {
 	}
 	return out;
 }
+
+/** Rows that are nearly the same: one in full, and of each only the cells that differ from it. */
+export interface AlikeRows {
+	readonly base: Row;
+	readonly each: readonly Row[];
+}
+
+/** A spread's parts share all but a few cells, and the token they ride in has to stay small. */
+export function packAlike(rows: readonly Row[]): AlikeRows {
+	const base = rows[0] ?? {};
+	const text = (cell: Cell | undefined) => JSON.stringify(cell);
+	return {
+		base,
+		each: rows.map((row) =>
+			Object.fromEntries(
+				Object.entries(row).filter(([k, v]) => text(v) !== text(base[k])),
+			),
+		),
+	};
+}
+
+export const unpackAlike = ({ base, each }: AlikeRows): Row[] =>
+	each.map((differs) => ({ ...base, ...differs }));

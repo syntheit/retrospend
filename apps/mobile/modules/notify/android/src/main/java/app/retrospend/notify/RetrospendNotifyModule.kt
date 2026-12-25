@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Process
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import expo.modules.kotlin.exception.Exceptions
@@ -41,12 +40,6 @@ class RetrospendNotifyModule : Module() {
     // granted POST_NOTIFICATIONS on Android 13+.
     Function("enabled") {
       NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-
-    // Names this run of the process. The background task's JS context can end
-    // and the app's start in the same one (data/device-store.ts asks).
-    Function("processId") {
-      (Process.getStartElapsedRealtime().toInt() * 31 + Process.myPid()) and Int.MAX_VALUE
     }
 
     // `key` makes the notification id, so posting the same event again

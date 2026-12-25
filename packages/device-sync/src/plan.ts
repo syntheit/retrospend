@@ -22,7 +22,8 @@ import {
 import { sealedSize } from "@retrospend/crypto";
 import type { Times } from "./edits";
 import { type Held, sameContent, writable } from "./held";
-import { type Payload, rowIdOf } from "./records";
+import { isKeep, isUndoKeep } from "./keep";
+import { isGivenUp, type Payload, rowIdOf } from "./records";
 import type { FullRow, Refusal, RowChange } from "./types";
 
 /** Where undo-stash.ts keeps the rows a delete took. They stay on this phone. */
@@ -69,6 +70,71 @@ function staysPlain({ table, before, after }: RowChange): boolean {
 	);
 }
 
+/** What an action is to the balances: the person typed one, or took that back; or it puts back rows from before, a typed one's leg among them. */
+type Word = "typed" | "untyped" | "kept";
+const TYPES_BALANCE = "accounts.updateBalance";
+
+/** `undone`: the route of the action it takes back. */
+export function wordOf(
+	route: readonly string[],
+	undone: readonly string[] | undefined,
+): Word | undefined {
+	if (isKeep(route) || isUndoKeep(route)) return "kept";
+	if (route.join(".") === TYPES_BALANCE) return "typed";
+	return undone?.join(".") === TYPES_BALANCE ? "untyped" : undefined;
+}
+
+/**
+ * What an action says of the balances somebody has to check: only a figure the
+ * person typed settles one. Every edit of an account records the day's balance
+ * anew, so that says nothing.
+ */
+function wordOnBalances(
+	changes: readonly RowChange[],
+	word: Word | undefined,
+	isOverGivenUp: (legId: string) => boolean,
+) {
+	/** The accounts whose balance was typed, with the leg that booked it, if any. */
+	const typed = new Map<unknown, unknown>();
+	/** Typed balances that were taken back, by their legs. */
+	const gone = new Set<unknown>();
+	/** Accounts a leg moves that moved them before it was given up. */
+	const twice = new Set<unknown>();
+	for (const { table, before, after } of changes) {
+		const row = after ?? before;
+		if (table === "AccountLeg" && after && isOverGivenUp(String(after.id)))
+			twice.add(after.accountId);
+		if (table === "AssetSnapshot" && word === "typed")
+			typed.set(row?.accountId, typed.get(row?.accountId) ?? true);
+		if (table !== "AccountLeg" || row?.source !== "BALANCE_UPDATE") continue;
+		if (!after) gone.add(row.id);
+		else if (!before && word !== "kept") typed.set(row.accountId, row.id);
+	}
+	return { typed, gone, twice, isUntyped: word === "untyped" };
+}
+
+const withoutQuestion = (p: Payload | null | undefined): Payload => {
+	if (!p || p.deleted) return {};
+	const { check: _check, checked: _checked, ...rest } = p;
+	return rest;
+};
+
+/** An account's open question (`check`), or what settled the last one (`checked`), after an action. */
+function questionAfter(
+	state: Payload | null | undefined,
+	account: string,
+	{ typed, gone, twice, isUntyped }: ReturnType<typeof wordOnBalances>,
+): Payload {
+	const { check, checked } = state ?? {};
+	const isTakenBack = checked !== undefined && (isUntyped || gone.has(checked));
+	if (isTakenBack || twice.has(account)) return { check: true };
+	if (check === true)
+		return typed.has(account)
+			? { checked: typed.get(account) as Payload[string] }
+			: { check };
+	return checked === undefined ? {} : { checked };
+}
+
 /**
  * The plan with an action's changes added, or why they cannot be sent: a row
  * that is not the vault's to hold, or a record whose newest version this phone
@@ -80,9 +146,13 @@ export function withChanges(
 	idOf: (table: string, rowId: string) => string,
 	held: ReadonlyMap<string, Held>,
 	timesOf: (recordId: string) => Times,
+	word?: Word,
 ): Plan | Refusal {
 	const writes = new Map(plan.writes);
 	const undo = new Map(plan.undo);
+	const isOverGivenUp = (rowId: string) =>
+		isGivenUp(held.get(idOf("AccountLeg", rowId))?.p);
+	const said = wordOnBalances(changes, word, isOverGivenUp);
 	for (const change of changes) {
 		const { table, before, after } = change;
 		if (table === UNDO_TABLE) {
@@ -96,7 +166,14 @@ export function withChanges(
 		const id = idOf(table, rowId);
 		const now = held.get(id);
 		if (!writable(now)) return { code: "record_unreadable", status: 409 };
-		const known = now?.p && !now.p.deleted ? now.p : undefined;
+		// An earlier action of the same upload may have said something already.
+		const state = writes.get(id)?.payload ?? now?.p;
+		const known: Payload = {
+			...withoutQuestion(now?.p),
+			...(table === "AssetAccount" && questionAfter(state, rowId, said)),
+		};
+		const mended = now?.p?.mended;
+		const mark: Payload = mended === undefined ? {} : { mended };
 		// The person's own columns of a shared row: a record only while they say something.
 		const kept =
 			after &&
@@ -104,11 +181,12 @@ export function withChanges(
 		const payload: Payload = kept
 			? {
 					...known,
+					...mark,
 					table,
 					times: timesOf(id),
-					row: { ...(known?.row as WireRow), ...toWireRow(table, after) },
+					row: { ...(known.row as WireRow), ...toWireRow(table, after) },
 				}
-			: { table, id: rowId, deleted: true, times: timesOf(id) };
+			: { table, id: rowId, deleted: true, times: timesOf(id), ...mark };
 		// A row that is as it was is not sent for its times.
 		const same = now?.p
 			? sameContent({ ...now.p, times: null }, { ...payload, times: null })

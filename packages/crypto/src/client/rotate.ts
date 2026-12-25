@@ -22,6 +22,7 @@ import {
 	secretBin,
 } from "./flow";
 import { type AdoptKeys, handOver, type OpenPorts } from "./open-keys";
+import type { DeviceRecords } from "./records";
 
 /** What the begin route answers: the version, the kdf the proof was made for and the wrapped account key. */
 export type BeginAnswer = {
@@ -59,7 +60,9 @@ export type CommitBody = {
 	baseVersion: number;
 };
 
-export interface RotatePorts extends FlowPorts {
+export interface RotatePorts
+	extends Pick<FlowPorts, "primitives" | "paint" | "lookup"> {
+	records: Pick<DeviceRecords, "keys">;
 	/**
 	 * Proves the current sign-in secret and returns the answer unread (the core
 	 * reads it with readBeginAnswer). A refusal throws KeyFlowError with the
@@ -85,16 +88,16 @@ export type RotateInput = {
 };
 
 export type RotateOptions = {
-	/** Tests only: a cheaper parameter set than NEW_PASSWORD_PARAMS. It still has to pass the floor and ceiling. */
+	/** Tests only: other parameters than NEW_PASSWORD_PARAMS, to see them refused. They still have to be an accepted strength. */
 	newParams?: Argon2Params;
 };
 
-/** One run of the whole flow. Every key it makes is wiped before it returns or throws. */
+/** One run of the whole flow; answers the new salt. Every key it makes is wiped before it returns or throws. */
 async function rotateOnce(
 	ports: RotatePorts,
 	input: RotateInput,
 	newParams: Argon2Params,
-): Promise<void> {
+): Promise<string> {
 	const keys = await lookupKdf(ports);
 	if (!keys) throw new KeyFlowError("downgrade");
 	// Everything the server sent is checked before the library loads.
@@ -165,6 +168,7 @@ async function rotateOnce(
 			accountKey,
 			answer: () => ports.fill?.open({ authKey: newAuthKey }),
 		});
+		return newKdf.salt;
 	} finally {
 		bin.wipeAll();
 	}
@@ -174,8 +178,8 @@ async function rotateOnce(
  * Changes the password of an account with keys. A `conflict` (the keys
  * changed under the run) starts the whole run again once, with a new
  * Idempotency-Key; a second one is the answer. Any other failure is final.
- * Throws KeyFlowError. After a finished change the account is recorded as
- * keyed (best effort: the change is done whatever the record says).
+ * Throws KeyFlowError. After a finished change the device knows the account by
+ * its new salt (best effort: the change is done whatever the record says).
  */
 export async function rotatePassword(
 	ports: RotatePorts,
@@ -183,10 +187,11 @@ export async function rotatePassword(
 	options: RotateOptions = {},
 ): Promise<void> {
 	const newParams = options.newParams ?? NEW_PASSWORD_PARAMS;
+	let salt: string;
 	try {
 		for (let attempt = 0; ; attempt++) {
 			try {
-				await rotateOnce(ports, input, newParams);
+				salt = await rotateOnce(ports, input, newParams);
 				break;
 			} catch (error) {
 				const again =
@@ -200,7 +205,7 @@ export async function rotatePassword(
 		throw asKeyFlowError(error);
 	}
 	try {
-		await ports.record.set();
+		await ports.records.keys.set(salt);
 	} catch {
 		// The change is done; a failed write of the record must not say otherwise.
 	}

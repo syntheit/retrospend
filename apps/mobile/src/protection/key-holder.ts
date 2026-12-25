@@ -36,15 +36,13 @@ import {
 	wipeAccountKeys,
 } from "@retrospend/crypto/client";
 import type { CurrentKeys } from "@retrospend/device-account/keys";
+import type { KeyedStore } from "@/auth/device-records";
 import { paintFrames } from "@/auth/paint";
-import {
-	callWithTimeout,
-	type KeyedStore,
-	openPort,
-} from "@/auth/sign-in-secret";
+import { callWithTimeout, openPort } from "@/auth/sign-in-secret";
 import { getPrimitives } from "@/crypto/native";
 import { engineScope } from "@/data/engine-db/names";
 import { accountScope } from "@/data/scope";
+import { destroyItem } from "@/lib/secure-items";
 import { secureStore } from "@/lib/secure-store";
 import { serial } from "./serial";
 import { type Protection, protectionState } from "./state";
@@ -208,7 +206,7 @@ export class KeySlot {
 
 	/** A delete that fails is made again by the next sweep. */
 	private erase(): Promise<void> {
-		return this.deps.store.deleteItemAsync(ITEM).catch(() => undefined);
+		return destroyItem(ITEM, this.deps.store).catch(() => undefined);
 	}
 
 	/** What the keystore holds; one that cannot be read now throws. */
@@ -334,7 +332,6 @@ export class KeySlot {
 				lookup: async () => ({
 					body: await callWithTimeout((o) => api.keys(undefined, o)),
 				}),
-				lookupRoute: "keys",
 			},
 			{ userId: account.userId, password },
 		);
@@ -380,7 +377,8 @@ export class KeySlot {
 
 	/**
 	 * Forgets the keys now, whatever they are, and the stored copy as soon as the
-	 * steps before it are done. With no account: nobody is signed in any more.
+	 * steps before it are done; rejects when that copy is still there. With no
+	 * account: nobody is signed in any more.
 	 */
 	wipe(id: string | null): Promise<void> {
 		this.proof = null;
@@ -394,7 +392,7 @@ export class KeySlot {
 		return this.inTurn(async () => {
 			// Keys a step before this one put back go too.
 			gone();
-			await this.erase();
+			await destroyItem(ITEM, this.deps.store);
 		});
 	}
 
@@ -422,7 +420,7 @@ export class KeySlot {
 		const keep = same || (await this.mayBeProtected(account));
 		// Keys adopted while the server was asked are newer than its answer.
 		if (this.held !== mine) return;
-		if (!keep) return this.wipe(mine.id);
+		if (!keep) return this.wipe(mine.id).catch(() => undefined);
 		const change = same ? null : "set";
 		if (mine.change === "keys" || mine.change === change) return;
 		mine.change = change;

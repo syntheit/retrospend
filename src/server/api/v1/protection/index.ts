@@ -46,6 +46,9 @@ export const protectionRouter = {
 			),
 		),
 	),
+	state: p.state.handler(
+		serve(({ context }) => protection.readState(signedIn(context))),
+	),
 	exportRows: p.exportRows.handler(
 		serve(({ context, input }) =>
 			protection.exportRows(signedIn(context), input),

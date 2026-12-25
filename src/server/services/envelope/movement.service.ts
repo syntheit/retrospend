@@ -256,6 +256,13 @@ export async function assignPlan(
 	);
 }
 
+export type Leaving = Pick<NewMovement, "from" | "to" | "month" | "minor">;
+
+/** A later month never hands carried money back to To assign; this month a row that mirrors or sets may go below zero (B5). */
+export function checkHandedBack(t: Tracker, r: Leaving, s: Snapshot) {
+	if (r.to === null && r.month > s.current) t.check(r);
+}
+
 export async function move(
 	tx: Tx,
 	userId: string,
@@ -387,7 +394,7 @@ export async function undo(
 	// An exact mirror, but next month it may not hand carried money back to To assign.
 	const t = new Tracker(s);
 	for (const r of rows) {
-		if (r.to === null && r.month > s.current) t.check(r);
+		checkHandedBack(t, r, s);
 		t.apply(r);
 	}
 	await insert(tx, s, userId, rows);

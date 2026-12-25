@@ -6,7 +6,11 @@ import { isEnvelopeEntry } from "@retrospend/api-client/envelope-wire";
 import { PROBLEM_STATUS } from "@retrospend/api-contract/errors";
 import { toMinor } from "@retrospend/domain/money-minor";
 import type { OutboxEntry, OutboxKind } from "@/data/outbox";
-import { PARKED_CATEGORY, PARKED_CHAIN_LOST } from "@/data/outbox-chain";
+import {
+	isUnwritable,
+	PARKED_CATEGORY,
+	PARKED_CHAIN_LOST,
+} from "@/data/outbox-chain";
 import {
 	KEY_REUSED,
 	PARKED_ACCOUNT_CHANGED,
@@ -129,6 +133,8 @@ function retryableOf(entry: OutboxEntry): boolean {
 	const reason = entry.lastError ?? "";
 	// Waiting for its category, which is parked: it goes back in line when that one does.
 	if (reason === PARKED_CATEGORY) return false;
+	// Its row cannot be written, so no try can be counted. The next start of the app tries by itself.
+	if (isUnwritable(reason)) return false;
 	// The server did not take this kind of write when it was sent: any kind can go once it does again.
 	if (reason === PARKED_SERVER_OFF) return true;
 	// A movement whose ids the server holds under other figures, or whose payload is no body, can only be refused again.

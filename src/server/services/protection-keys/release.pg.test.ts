@@ -20,7 +20,6 @@ import {
 import { wrapKeyToPublic } from "@retrospend/crypto/k4";
 import vectors from "@retrospend/crypto/vectors/keys.vectors.json";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { hashPassword } from "better-auth/crypto";
 import {
 	afterAll,
 	beforeAll,
@@ -38,16 +37,16 @@ import {
 	expectProblem,
 	sessionFor,
 } from "~/server/api/v1/core/__tests__/harness";
-import { auth } from "~/server/better-auth";
+import {
+	keyedCredential,
+	oldCredential,
+} from "~/server/services/auth/credential";
+import { signUpOldAccount } from "~/test/credentials";
+import { stayInWindow } from "~/test/rate-window";
 import { REPO_ROOT } from "~/test/uiRules/paths";
 import { lockCredential } from "./password-writes";
-import {
-	RELEASE_READERS,
-	type ReleaseReader,
-	releaseWraps,
-} from "./release";
+import { RELEASE_READERS, type ReleaseReader, releaseWraps } from "./release";
 import { hashRecoveryProof, type WrapRole } from "./validate";
-import { stayInWindow } from "~/test/rate-window";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -87,7 +86,7 @@ afterAll(async () => {
 });
 
 async function passwordUser() {
-	const { user } = await auth.api.signUpEmail({
+	const { user } = await signUpOldAccount({
 		body: {
 			email: `${randomUUID()}@pg-test.invalid`,
 			password: PASSWORD,
@@ -173,7 +172,7 @@ async function keyed(
 	});
 	await adminDb.account.updateMany({
 		where: { userId, providerId: "credential" },
-		data: { password: await hashPassword(authKeyText) },
+		data: { password: keyedCredential(authKeyText) },
 	});
 	return { authKeyText, wraps, publicKey };
 }
@@ -458,7 +457,7 @@ describe("POST /me/protection/keys/open", () => {
 		const u = await passwordUser();
 		const k = await keyed(u.id);
 		const me = await mobile(u.id);
-		const taken = await hashPassword("a hash another writer stored");
+		const taken = await oldCredential("a hash another writer stored");
 		let release!: () => void;
 		const gate = new Promise<void>((r) => {
 			release = r;
@@ -529,7 +528,10 @@ describe("releaseWraps", () => {
 		const u = await passwordUser();
 		const k = await keyed(u.id);
 		const proof = { authKey: k.authKeyText, sessionId: "s1" } as const;
-		const rotate = await releaseWraps(u.id, { reader: "rotateBegin", ...proof });
+		const rotate = await releaseWraps(u.id, {
+			reader: "rotateBegin",
+			...proof,
+		});
 		expect(rotate.recoveryWrapDigest).toBeNull();
 		const shown = await releaseWraps(u.id, { reader: "keysOpen", ...proof });
 		expect(shown.recoveryWrapDigest?.length).toBe(32);
@@ -541,9 +543,13 @@ describe("releaseWraps", () => {
  * the union (a `Record`, so a reader added without a case fails typecheck).
  */
 const READER_DRIVEN_BY: Record<ReleaseReader, { file: string }> = {
-	rotateBegin: { file: "src/server/services/protection-keys/rotate.pg.test.ts" },
+	rotateBegin: {
+		file: "src/server/services/protection-keys/rotate.pg.test.ts",
+	},
 	keysOpen: { file: "src/server/services/protection-keys/release.pg.test.ts" },
-	recoveryBegin: { file: "src/server/services/protection-keys/recover.pg.test.ts" },
+	recoveryBegin: {
+		file: "src/server/services/protection-keys/recover.pg.test.ts",
+	},
 };
 
 /** The roles each reader gets, written out by hand from the plan (not read from release.ts). */
@@ -571,7 +577,9 @@ describe("the reader union", () => {
 			const recoveryAuthKey = signInSecret(p.randomBytes(32));
 			await adminDb.protectionKeySet.update({
 				where: { userId: u.id },
-				data: { recoveryHash: Uint8Array.from(hashRecoveryProof(recoveryAuthKey)) },
+				data: {
+					recoveryHash: Uint8Array.from(hashRecoveryProof(recoveryAuthKey)),
+				},
 			});
 			const released =
 				reader === "recoveryBegin"
@@ -588,8 +596,12 @@ describe("the reader union", () => {
 			expect(released.wraps.map((w) => w.role).sort()).toEqual(
 				ROLES_BY_READER[reader],
 			);
-			const text = JSON.stringify(released.wraps.map((w) => toBase64Url(w.wrapped)));
-			for (const w of k.wraps.filter((x) => !ROLES_BY_READER[reader].includes(x.role)))
+			const text = JSON.stringify(
+				released.wraps.map((w) => toBase64Url(w.wrapped)),
+			);
+			for (const w of k.wraps.filter(
+				(x) => !ROLES_BY_READER[reader].includes(x.role),
+			))
 				expect(text, w.role).not.toContain(toBase64Url(w.wrapped));
 			// Only keys/open shows the digest of the recovery wrap.
 			expect(released.recoveryWrapDigest !== null).toBe(reader === "keysOpen");

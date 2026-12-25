@@ -35,11 +35,12 @@ import { findPersonalBook } from "./inputs";
 import { ensureMonthsClosed } from "./month-close.service";
 import { forgetMonthViews, monthViewIn } from "./month-read";
 import { lockBook } from "./movement-state";
+import { currentRateType } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
 
 /** budget_book.styleUndo: the last switch's previous settings and its Adjustment. */
-const styleUndoSchema = z.object({
+export const styleUndoSchema = z.object({
 	previous: stylePreviousSchema.extend({
 		startingMoneyConfirmedAt: z.coerce.date().nullable(),
 	}),
@@ -104,7 +105,7 @@ export async function setStyle(
 				id: input.id,
 				signedMinor: (input.haveNowMinor ?? 0) - holdsForAdjustment(view),
 				currency: H,
-				rateType: view.loaded.valuation.defaultRateType,
+				rateType: currentRateType(view.loaded),
 				date: now,
 				today: view.loaded.today,
 			})

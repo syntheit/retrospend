@@ -6,9 +6,8 @@
  * neutral form a sealed name takes when the log cannot open it, so there is one
  * neutral form and no extra copy to translate. With sealing on the owner's own
  * name is empty too, since the log reads without the person's key. A category
- * that no longer exists is null, and the formatter then keeps showing the stored
- * id as it always did. Split out of audit-log-formatter.ts to keep that file
- * small.
+ * that no longer exists is null, and the formatter words it the same neutral
+ * way. Split out of audit-log-formatter.ts to keep that file small.
  */
 import { shownCategoryPairs } from "~/server/services/category/category-shown";
 import type { PrismaClient } from "~prisma";

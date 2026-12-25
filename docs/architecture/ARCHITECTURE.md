@@ -72,7 +72,7 @@ Mobile uses v1, never tRPC, because an App Store or F-Droid build lives for mont
 - REST and OpenAPI 3.1. The spec is served at `/docs/api/openapi.json` and regenerated with `pnpm exec tsx packages/api-contract/scripts/write-openapi.ts`. A test fails when the committed copy is stale.
 - **Auth:** one principal from a cookie session, a bearer token (mobile), a device token (RFC 8628, approved at `/device`) or an API key (`rsk_` prefix, hashed, always expires).
 - **Scopes:** `read`, `write:expenses`, `write:money`, `write:settings`, `admin`, plus session-only scopes for account security and deletion and for `sync`, which the web app's own cookie session and a session signed in by a client that identifies as the mobile app (`expo-origin`) hold. Every route declares its scope.
-- **Idempotency:** every write needs an `Idempotency-Key`. Responses are stored per user; a reused key with different input is refused.
+- **Idempotency:** every write needs an `Idempotency-Key`. Responses are stored per user; a reused key with different input is refused. A client that lost an answer repeats the request with `Idempotency-Replay-Only`: it gets the stored response or `idempotency_key_unknown`, and nothing runs.
 - **Errors:** RFC 9457 problem+json with a stable `code`.
 - **Rate limits:** per IP and per token, stored in Postgres.
 - **Previews:** every money write has a `.../preview` twin returning what changes and what does not.
@@ -176,7 +176,8 @@ Minimums are iOS 16.4 and Android 8 (API 26).
   - A signed-in account's client is made in one place (`src/auth/account-api.ts`), for the app and both background tasks.
   - `src/protection/` owns the account's encryption keys on the phone (`key-holder.ts`) and whether Advanced protection is on (`state.ts`).
 - **Offline first:**
-  - Reads go through a SQLite cache (`src/data/cache.ts`) versioned by schema and build. It is cleared on sign-out.
+  - Each account has two encrypted files and one key of its own (`src/data/device-store.ts`): `durable` for what only the phone has, `cache` for what the server can answer again. Whoever writes a row picks the file. Leaving (`src/auth/leave.ts`) destroys the key; a session the server ended keeps it.
+  - Reads go through a cache (`src/data/cache.ts`) versioned by schema and build.
   - Writes go through an ordered outbox (`src/data/outbox.ts`, `sync.ts`). Each entry has a client-generated id that doubles as the idempotency key and the new row's id, plus the base version it edits.
   - A conflict is parked, never dropped or retried blindly.
 - **Android works fully without Google services.**

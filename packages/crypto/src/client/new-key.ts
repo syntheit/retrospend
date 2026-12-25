@@ -85,7 +85,7 @@ export function makeNewRecoveryKey(
 }
 
 export interface NewKeyPorts
-	extends Pick<FlowPorts, "primitives" | "paint" | "lookup" | "lookupRoute"> {
+	extends Pick<FlowPorts, "primitives" | "paint" | "lookup"> {
 	/**
 	 * Proves the current sign-in secret to the keys route and returns the
 	 * answer unread (the core reads it with readOpenAnswer). A refusal throws

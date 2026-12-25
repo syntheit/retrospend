@@ -18,10 +18,11 @@
  * has its own subpath (`@retrospend/api-contract/protection-allowed`) so the
  * mobile bundle does not carry it.
  *
- * Left out on purpose, with their sealed settings record in mind: the general
- * settings (settings.getGeneral and updateGeneral, v1 /settings carry monthly
- * income, its currency and default accounts), page settings, analytics
- * category preferences and favorite rates.
+ * Left out on purpose, because they are in the sealed settings record: reading
+ * the general settings (GET /settings and the web's settings.getGeneral carry
+ * monthly income and default accounts; the phone answers it), page settings,
+ * analytics category preferences and favorite rates. PATCH /settings is here for
+ * the plain columns of the user row only: the handler refuses a sealed one.
  */
 
 /** `{ key: reason }` for several keys that share one reason. */
@@ -43,10 +44,28 @@ const FORGIVE =
 
 const ADMIN = "Admin: acts on the server and other accounts, reads no ledger";
 
+const BY_LINK =
+	"Public: acts on the token of a reset link, ignores any session sent along";
+
 /**
- * API v1 routes (`METHOD /path`, as the contract names them). A public route
- * (GET /server-info) is never checked, so it is not listed.
+ * The public routes: they answer with no session, so a protected account
+ * reaches them too. A route with the public scope that is missing here is
+ * refused to a protected account like any other, and a test fails.
  */
+export const V1_PUBLIC: Readonly<Record<string, string>> = {
+	"GET /server-info": "Public: the server's name, version and features",
+	"POST /auth/prelogin":
+		"Public: the key parameters an address signs in with, ignores any session",
+	"POST /auth/recovery/check": BY_LINK,
+	"POST /auth/recovery/begin": BY_LINK,
+	"POST /auth/recovery": BY_LINK,
+	"POST /auth/password-reset":
+		"Public: mails a reset code to an address, ignores any session",
+	"POST /auth/password-reset/code":
+		"Public: trades a mailed code for a reset token, ignores any session",
+};
+
+/** API v1 routes (`METHOD /path`, as the contract names them) with a session. */
 export const V1_ALLOWED: Readonly<Record<string, string>> = {
 	// Identity and profile.
 	"GET /me": "Identity: the signed-in account's own row",
@@ -79,6 +98,8 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		"Security: changes the account's own password and rewraps its own key, touching no data",
 	"POST /me/protection/recovery-key":
 		"Security: replaces the account's own recovery wrap and proof, touching no data",
+	"GET /me/protection":
+		"Security: the account's own protection state and the receipts its devices left",
 	"POST /me/protection/on":
 		"Security: turns the account's own protection on. A retry after a lost answer arrives when it is on already; it then replays the answer or is refused, and touches no row",
 	"POST /me/protection/off/rows":
@@ -122,7 +143,8 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		"Settings: the preferred rate type, a plain column of the user row",
 
 	// What the person sends to whoever runs the server.
-	"POST /feedback": "Feedback: what the person typed into the form",
+	"POST /feedback":
+		"Feedback: what the person typed into the form, the scrubbed name of the screen it was opened on, and, only when they switch it on, facts about the device and its recent scrubbed errors",
 	"PUT /feedback/{id}/screenshot":
 		"Feedback: the picture the person attached to it",
 	"POST /error-reports": "Feedback: scrubbed error reports of the app",

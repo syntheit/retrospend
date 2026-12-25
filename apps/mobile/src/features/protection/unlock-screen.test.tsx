@@ -39,6 +39,10 @@ jest.mock("@/features/settings/protection/EnableSteps", () => ({
 		return text ? require("react").createElement(Text, null, text) : null;
 	},
 }));
+const mockForget = jest.fn(async (_address: unknown) => undefined);
+jest.mock("@/auth/device-records", () => ({
+	forgetKeySet: (address: unknown) => mockForget(address),
+}));
 const mockAlert = jest.fn();
 jest.mock("@/ui/alert", () => ({
 	showAlert: (...a: unknown[]) => mockAlert(...a),
@@ -48,6 +52,7 @@ const PROTECTION = { keys: jest.fn(), openKeys: jest.fn() };
 beforeEach(() => {
 	for (const m of [mockPush, mockUnlock, mockFor, mockAlert, mockEnd])
 		m.mockReset();
+	mockForget.mockClear();
 	mockHolderStatus = "none";
 	world.api = { protection: PROTECTION } as never;
 	Object.assign(world.me, { email: "ana@example.com" });
@@ -72,6 +77,8 @@ describe("UnlockScreen", () => {
 		["rateLimited", "Too many tries, wait a minute and try again."],
 		["unavailable", "Couldn't finish. Try again."],
 		["malformed", "Couldn't finish. Try again."],
+		// Never "sign in once on the web": a protected account has moved.
+		["notMoved", "Couldn't finish. Try again."],
 	] as const)(
 		"P07: says what %s means and lets the person try again",
 		async (code, text) => {
@@ -149,6 +156,10 @@ describe("UnlockScreen", () => {
 			expect(mockEnd.mock.calls).toEqual([
 				[{ baseUrl: "https://example.test", userId: "me1" }],
 			]);
+			// The key set this phone knew the account by ends with it.
+			expect(mockForget.mock.calls).toEqual([
+				[{ baseUrl: "https://example.test", userId: "me1" }],
+			]);
 		});
 
 		it("offers it for no other failure, nor while keys are here but cannot be read", async () => {
@@ -168,6 +179,7 @@ describe("UnlockScreen", () => {
 			const buttons = mockAlert.mock.calls[0]?.[2] as AlertButton[];
 			await act(async () => buttons[1]?.onPress?.());
 			expect(words(tree)).toContain("Couldn't finish. Try again.");
+			expect(mockForget).not.toHaveBeenCalled();
 		});
 	});
 });

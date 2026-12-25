@@ -13,11 +13,7 @@ import {
 	wrapKey,
 } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import {
-	hashPassword,
-	symmetricEncrypt,
-	verifyPassword,
-} from "better-auth/crypto";
+import { symmetricEncrypt } from "better-auth/crypto";
 import {
 	afterAll,
 	beforeAll,
@@ -27,6 +23,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { oldCredential, verify } from "~/server/services/auth/credential";
 import {
 	adminDb,
 	asKey,
@@ -38,6 +35,7 @@ import {
 import vectors from "../../../../packages/crypto/vectors/keys.vectors.json";
 import { auth } from "~/server/better-auth";
 import { enableProtection } from "./enable";
+import { deriveCredential, madeCredential, signsIn } from "~/test/credentials";
 import { issueLinkFor } from "~/test/reset-links";
 import { lockCredential } from "./password-writes";
 import { verifyTwoFactorCode } from "./two-factor";
@@ -68,7 +66,8 @@ vi.mock("~/env", async (original) => {
 });
 
 const route = contract.protection;
-const PASSWORD = "Correct horse 1";
+/** What the accounts sign in with before the turn-on: a secret derived on the device. */
+const CURRENT = madeCredential();
 const MIN = 60_000;
 
 let p: Primitives;
@@ -91,7 +90,7 @@ async function passwordUser(opts: { verified?: boolean } = {}) {
 	const { user } = await auth.api.signUpEmail({
 		body: {
 			email,
-			password: PASSWORD,
+			password: CURRENT.text,
 			name: "Lucía",
 			username: `l${randomBytes(6).toString("hex")}`,
 		},
@@ -162,7 +161,7 @@ function bodyOf(
 	extra: { currentPassword?: string; totpCode?: string } = {},
 ) {
 	return {
-		currentPassword: extra.currentPassword ?? PASSWORD,
+		currentPassword: extra.currentPassword ?? CURRENT.secret,
 		authKey: m.authKeyText,
 		recoveryAuthKey: m.recoveryAuthKeyText,
 		...(extra.totpCode && { totpCode: extra.totpCode }),
@@ -227,8 +226,8 @@ describe("POST /me/protection/enable", () => {
 		// The sign-up session, the other mobile one and the web one.
 		expect(done).toMatchObject({ version: 1, signedOut: 3 });
 
-		// The password is now the auth key: the old typed one no longer signs in.
-		expect(await signsInWith(u.email, PASSWORD)).toBe(false);
+		// The password is now the new auth key: the old secret no longer signs in.
+		expect(await signsInWith(u.email, CURRENT.secret)).toBe(false);
 		expect(await signsInWith(u.email, m.authKeyText)).toBe(true);
 		const set = await adminDb.protectionKeySet.findUniqueOrThrow({
 			where: { userId: u.id },
@@ -285,7 +284,7 @@ describe("POST /me/protection/enable", () => {
 		];
 		expect(to).toBe(u.email);
 		expect(subject).toBe("Advanced protection keys were created");
-		for (const secret of [m.authKeyText, PASSWORD, "Lucía", u.id])
+		for (const secret of [m.authKeyText, CURRENT.secret, "Lucía", u.id])
 			expect(html).not.toContain(secret);
 	});
 
@@ -328,7 +327,7 @@ describe("POST /me/protection/enable", () => {
 		await expectProblem(res, 409, "conflict");
 
 		expect(await storedHash(u.id)).toBe(before);
-		expect(await signsInWith(u.email, PASSWORD)).toBe(true);
+		expect(await signsInWith(u.email, CURRENT.secret)).toBe(true);
 		expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
 		expect(await sessionExists(otherSession)).toBe(true);
 		expect(
@@ -361,13 +360,13 @@ describe("POST /me/protection/enable", () => {
 		await expectProblem(ra.status === 200 ? rb : ra, 409, "conflict");
 
 		expect(
-			await verifyPassword({
+			await verify({
 				password: winner.authKeyText,
 				hash: await storedHash(u.id),
 			}),
 		).toBe(true);
 		expect(
-			await verifyPassword({
+			await verify({
 				password: loser.authKeyText,
 				hash: await storedHash(u.id),
 			}),
@@ -432,7 +431,7 @@ describe("POST /me/protection/enable", () => {
 		const u = await passwordUser();
 		const me = await mobile(u.id);
 		const other = await sessionFor(u.id);
-		const reset = await hashPassword("A reset password 3");
+		const reset = await oldCredential("A reset password 3");
 		let release!: () => void;
 		const gate = new Promise<void>((resolve) => {
 			release = resolve;
@@ -487,7 +486,10 @@ describe("POST /me/protection/enable", () => {
 		const m = made(u.id);
 		for (let i = 0; i < 5; i++)
 			await expectProblem(
-				await enable(me.headers, bodyOf(m, { currentPassword: "Not mine 1" })),
+				await enable(
+					me.headers,
+					bodyOf(m, { currentPassword: madeCredential().secret }),
+				),
 				400,
 				"wrong_password",
 			);
@@ -500,6 +502,61 @@ describe("POST /me/protection/enable", () => {
 		expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
 		expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
 	}, 120_000);
+
+	it("leaves an account the person signs in to by typing the new password", async () => {
+		const u = await passwordUser();
+		const me = await mobile(u.id);
+		const next = await deriveCredential("Battery staple 2");
+		const body = bodyOf(made(u.id));
+		const res = await enable(me.headers, {
+			...body,
+			authKey: next.secret,
+			kdf: next.kdf,
+		});
+		expect(res.status).toBe(200);
+		expect(await storedHash(u.id)).toMatch(/^rs2:keys:/);
+		expect(await signsIn(u.email, "Battery staple 2")).toBe(true);
+	});
+
+	it("refuses an account that still signs in with typed text, even with the right password, and spends no try", async () => {
+		stayInWindow(TRIES_WINDOW_MS);
+		const u = await passwordUser();
+		const typed = "Correct horse 1";
+		const before = await oldCredential(typed);
+		await adminDb.account.updateMany({
+			where: { userId: u.id },
+			data: { password: before },
+		});
+		const me = await mobile(u.id);
+		for (let i = 0; i < 6; i++)
+			await expectProblem(
+				await enable(
+					me.headers,
+					bodyOf(made(u.id), { currentPassword: typed }),
+				),
+				409,
+				"account_not_moved",
+			);
+		expect(await storedHash(u.id)).toBe(before);
+		expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
+	});
+
+	it("names typed text on a moved account, and spends no try", async () => {
+		stayInWindow(TRIES_WINDOW_MS);
+		const u = await passwordUser();
+		const me = await mobile(u.id);
+		const m = made(u.id);
+		for (let i = 0; i < 6; i++)
+			await expectProblem(
+				await enable(
+					me.headers,
+					bodyOf(m, { currentPassword: "Correct horse 1" }),
+				),
+				400,
+				"typed_password_refused",
+			);
+		expect((await enable(me.headers, bodyOf(m))).status).toBe(200);
+	});
 
 	it("is refused with 501 when the server does not offer it, and writes nothing", async () => {
 		flag.on = false;
@@ -746,7 +803,7 @@ describe("POST /me/protection/enable", () => {
 				expect(res.status).toBe(400);
 				expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
 			}
-			expect(await signsInWith(u.email, PASSWORD)).toBe(true);
+			expect(await signsInWith(u.email, CURRENT.secret)).toBe(true);
 		});
 	});
 });

@@ -2,7 +2,7 @@
  * What the server's code sees of the outside while it runs on a phone: the
  * clock stands at the action's time, and every random byte comes from the
  * action's seed, so running the action again gives the same rows. The build
- * puts these in place of `Date`, `crypto` and `Math.random` in every module of
+ * puts these in place of `Date`, `performance`, `crypto` and `Math.random` in every module of
  * the bundle (aliases.ts, GLOBALS). The app around it keeps its own.
  */
 import { sha256Bytes } from "@retrospend/domain/sha256";
@@ -50,6 +50,12 @@ PinnedDate.parse = RealDate.parse;
 PinnedDate.UTC = RealDate.UTC;
 
 export { PinnedDate as Date };
+
+/**
+ * The clock db-tx.ts measures a transaction by. It stands too: a run has a
+ * limit of its own (run.ts), and none of its transactions runs out of time.
+ */
+export const performance = { now };
 
 function randomUUID(): string {
 	const b = drawBytes(16);

@@ -15,6 +15,7 @@ const v = v1.vault;
  * account can queue on the database without slowing a normal sync.
  */
 export const VAULT_WRITE_LIMIT = { limit: 30, windowMs: 60_000 } as const;
+export const vaultWriteKey = (userId: string) => `vault-writes:${userId}`;
 
 export const vaultRouter = {
 	changes: v.changes.handler(
@@ -27,7 +28,7 @@ export const vaultRouter = {
 		serve(async ({ context, input }) => {
 			const { db, principal } = signedIn(context);
 			await enforceRateLimit(
-				`vault-writes:${principal.userId}`,
+				vaultWriteKey(principal.userId),
 				VAULT_WRITE_LIMIT,
 				context.resHeaders,
 			);

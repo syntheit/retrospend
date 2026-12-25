@@ -5,7 +5,6 @@ import {
 	userText,
 } from "@retrospend/api-contract/common";
 import { TRPCError } from "@trpc/server";
-import { verifyPassword } from "better-auth/crypto";
 import { env } from "~/env";
 import {
 	type BackgroundSettings,
@@ -20,6 +19,7 @@ import {
 } from "~/server/email-templates";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import { hashToken } from "~/server/lib/tokens";
+import { refuseTypedText, verify } from "~/server/services/auth/credential";
 import {
 	deleteUserResetTokens,
 	lockUserRow,
@@ -102,7 +102,8 @@ type IdentityWrite = { name?: string };
 // The password hash is auth data: the app role cannot read the account table,
 // so it is read on the owner connection, for the caller's own id.
 // A wrong password is what a stolen session would guess with, so the check
-// spends one of the session's tries like a password change does.
+// spends one of the session's tries like a password change does. Typed text
+// for an account that signs in with a derived secret spends none.
 async function assertPassword(
 	userId: string,
 	sessionId: string,
@@ -114,7 +115,6 @@ async function assertPassword(
 			message: "Current password is required to change email",
 		});
 	}
-	await spendPasswordTry(userId, sessionId);
 	const credential = await globalDb.account.findFirst({
 		where: { userId, providerId: "credential" },
 	});
@@ -124,7 +124,9 @@ async function assertPassword(
 			message: "Password verification is not available for this account",
 		});
 	}
-	const valid = await verifyPassword({ password, hash: credential.password });
+	refuseTypedText(credential.password, password);
+	await spendPasswordTry(userId, sessionId);
+	const valid = await verify({ password, hash: credential.password });
 	if (!valid) {
 		throw new TRPCError({
 			code: "BAD_REQUEST",

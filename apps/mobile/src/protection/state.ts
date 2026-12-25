@@ -190,3 +190,25 @@ export async function askProtection(
 	}
 	return scopeIsOf(scope, me.id) ? state.learn(scope, me) : "unknown";
 }
+
+/**
+ * What the server answers now, for a screen that is about to say whether
+ * protection is on. Unlike `askProtection` it never falls back to the answer
+ * the phone kept: `unknown` when none came, when it is not a plain ON or OFF,
+ * or when it differs from what the phone knows (an OFF after ON). Never throws.
+ */
+export async function readBackProtection(
+	scope: string,
+	readMe: () => Promise<Profile>,
+	state: ProtectionState = protectionState,
+): Promise<Protection> {
+	try {
+		const me = await readMe();
+		if (!scopeIsOf(scope, me.id)) return "unknown";
+		const known = await state.learn(scope, me);
+		if (me.protection !== "ON" && me.protection !== "OFF") return "unknown";
+		return known === readingOf(me.protection) ? known : "unknown";
+	} catch {
+		return "unknown";
+	}
+}

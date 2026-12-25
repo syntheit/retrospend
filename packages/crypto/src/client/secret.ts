@@ -1,17 +1,15 @@
 // The one place a typed password becomes what the server checks as "the
-// password", on the web and on the phone.
+// password", on the web and on the phone: Argon2id over the password with the
+// account's salt and strength, then the auth key as base64url.
 //
-// An account without keys signs in with what was typed. An account with keys
-// signs in with its sign-in secret: Argon2id over the password with the
-// account's salt and parameters, then the auth key as base64url.
+// An account that has not moved yet signs in with typed text. The core says so
+// (`old`) and stops: it never returns, stores or sends the typed text, whatever
+// a server answers. What to do with `old` is the platform's: the web moves the
+// account, the phone app shows a text.
 //
-// Downgrade: a server that answers "no keys" to an account that has them
-// would get the typed password. Once the account has been seen keyed (the
-// record), a null answer, an error or a missing route is refused and the
-// typed password is never sent. Only an unrecorded account against a server
-// with no route (a null answer) falls back. The record is written after the
-// server's keyed answer was derived from; a refusal sends nothing anyway, so
-// a refused first attempt needs no record.
+// Downgrade: once a sign-in with a derived secret succeeded on this device (the
+// `seen` record, records.ts; in a browser, an account known by its keys), `old`
+// is refused instead of returned.
 import { deriveMasterKey, masterSubkeys } from "../keys";
 import { signInSecret } from "../sign-in-secret";
 import {
@@ -21,9 +19,11 @@ import {
 	type Kdf,
 	KeyFlowError,
 	lookupKdf,
+	lookupSignIn,
 	readSalt,
 	secretBin,
 } from "./flow";
+import { recordCall, recordedKeySet, recordSignedIn } from "./records";
 
 /**
  * What one Argon2id run over a typed password gives: the sign-in secret, and
@@ -83,68 +83,64 @@ export async function deriveSignInSecret(
 	return unlock.secret;
 }
 
-async function recorded(ports: FlowPorts): Promise<boolean> {
-	try {
-		return await ports.record.has();
-	} catch {
-		throw new KeyFlowError("unreadable");
-	}
-}
-
-async function mark(ports: FlowPorts): Promise<void> {
-	try {
-		await ports.record.set();
-	} catch {
-		throw new KeyFlowError("unreadable");
-	}
-}
+/** How the account signs in: with a derived secret, or (not moved yet) with typed text, which the core never handles further. */
+export type SignInAnswer =
+	| {
+			form: "secret";
+			secret: string;
+			/**
+			 * Call it once a sign-in with this secret succeeded (after the two-factor
+			 * code, when there is one), and never before: it writes the device's
+			 * records. Throws KeyFlowError("unreadable") when they cannot be written.
+			 */
+			accepted(): Promise<void>;
+	  }
+	| { form: "old" };
 
 /**
- * The text to send as the password. Throws KeyFlowError, and the typed
- * password is never sent after a failure: `downgrade` for a recorded account
- * the server now says has no keys, `unreadable` when the record cannot be
- * read or written, `rateLimited` and `unavailable` for the server, `params`
- * and `malformed` for an answer that is not safe to derive from. A caller that
- * goes on to open the keys passes `keep` and gets the whole derivation, to
- * wipe; without it only the text survives.
+ * What to sign in or prove the password with. Throws KeyFlowError, and nothing
+ * was sent but the prelogin call: `downgrade` for an address seen on Argon2id
+ * that the server now calls old, `unreadable` when the record cannot be read,
+ * `rateLimited` and `unavailable` for the server, `serverTooOld` for an answer
+ * that is neither, `params` and `malformed` for values that are not safe to
+ * derive from. A caller that goes on to open the keys passes `keep` and gets
+ * the whole derivation, to wipe; without it only the text survives.
  */
 export async function signInSecretFor(
-	ports: FlowPorts,
+	ports: Pick<FlowPorts, "primitives" | "paint" | "prelogin" | "records">,
 	password: string,
 	keep?: (unlock: PasswordUnlock) => void,
-): Promise<string> {
-	// Nothing to derive; the server refuses an empty password either way.
-	if (password === "") return password;
+): Promise<SignInAnswer> {
+	const { records } = ports;
 	// Read first: without the record the defense cannot work.
-	const wasKeyed = await recorded(ports);
-	const kdf = await lookupKdf(ports);
-	if (kdf === null) {
-		if (wasKeyed) throw new KeyFlowError("downgrade");
-		return password;
+	const seen = await recordCall(() => records.seen.has());
+	const kdf = await lookupSignIn(ports);
+	if (kdf === "old") {
+		if (seen) throw new KeyFlowError("downgrade");
+		return { form: "old" };
 	}
 	const unlock = await derivePasswordUnlock(ports, password, kdf);
-	try {
-		await mark(ports);
-	} catch (error) {
-		unlock.wipe();
-		throw error;
-	}
 	if (keep) keep(unlock);
 	else unlock.wipe();
-	return unlock.secret;
+	return {
+		form: "secret",
+		secret: unlock.secret,
+		accepted: () => recordSignedIn(records, kdf.salt),
+	};
 }
 
 /**
- * Whether the account has keys, for a prompt that must not send a typed
- * password at all for such an account. True from the record without asking
- * the server (also when the server now says otherwise: sending nothing is the
- * safe answer), true and recorded when the server says keyed, false when it
- * says none. Throws KeyFlowError when it cannot be told.
+ * Whether the signed-in account has protection keys: a password change then
+ * rotates them. True from the record without asking the server (also when the
+ * server now says otherwise), true and recorded when the keys route says so,
+ * false when it says none. Throws KeyFlowError when it cannot be told.
  */
-export async function accountIsKeyed(ports: FlowPorts): Promise<boolean> {
-	if (await recorded(ports)) return true;
+export async function accountIsKeyed(
+	ports: Pick<FlowPorts, "lookup" | "records">,
+): Promise<boolean> {
+	if ((await recordedKeySet(ports.records)) !== null) return true;
 	const kdf = await lookupKdf(ports);
 	if (kdf === null) return false;
-	await mark(ports);
+	await recordCall(() => ports.records.keys.set(kdf.salt));
 	return true;
 }

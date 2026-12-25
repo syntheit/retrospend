@@ -5,8 +5,11 @@ import {
 	type WireRecord,
 	type WireRow,
 } from "@retrospend/api-contract/protection-rows";
+import { VAULT_MAX_BATCH_BYTES } from "@retrospend/api-contract/vault";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { expect, it } from "vitest";
+import { newPeriod, UploadError } from "../../src";
+import { VaultFailure } from "../../src/network";
 import { recordId } from "../../src/records";
 import { type NewWorld, ok, p, type World } from "../world";
 
@@ -51,9 +54,11 @@ export function uploadSuite(newWorld: NewWorld) {
 				return {};
 			},
 		};
-		await expect(w.upload(rows)).rejects.toThrow();
-		await expect(w.upload(rows)).rejects.toThrow();
-		const up = await w.upload(rows);
+		// The host keeps the period of its run, so the head too is written once.
+		const period = newPeriod(p);
+		await expect(w.upload(rows, period)).rejects.toThrow();
+		await expect(w.upload(rows, period)).rejects.toThrow();
+		const up = await w.upload(rows, period);
 		// Each row once, and the head at the end.
 		expect(sent).toHaveLength(2);
 		expect(sent.reduce((n, size) => n + size)).toBe(rows.length + 1);
@@ -72,7 +77,7 @@ export function uploadSuite(newWorld: NewWorld) {
 			value: "1000",
 		});
 		// Nothing is left to send.
-		await w.upload(rows);
+		await w.upload(rows, period);
 		expect(sent).toHaveLength(2);
 	}, 60_000);
 
@@ -102,7 +107,14 @@ export function uploadSuite(newWorld: NewWorld) {
 		);
 	});
 
-	it("an upload that does not read back as it was sent fails", async () => {
+	/** The app shows "offline" for a connection that failed and "failed" for these, so the kind of error is the answer. */
+	const failure = (w: World, rows?: readonly WireRecord[]) =>
+		w.upload(rows).then(
+			() => null,
+			(error: unknown) => error,
+		);
+
+	it("an upload that does not read back as it was sent fails with not_read_back", async () => {
 		const w = await newWorld();
 		const { changes } = w.vault;
 		const hidden = recordId(p, w.keys, "Expense", w.id.lunch);
@@ -116,6 +128,77 @@ export function uploadSuite(newWorld: NewWorld) {
 				};
 			},
 		};
-		await expect(w.upload()).rejects.toThrow("did not give back");
+		const error = await failure(w);
+		expect(error).toBeInstanceOf(UploadError);
+		expect(error).toMatchObject({ code: "not_read_back" });
+	});
+
+	it("an upload that gets no answer when it reads back is a connection that failed, not a failed upload", async () => {
+		const w = await newWorld();
+		const { changes, writes } = w.vault;
+		let isUp = false;
+		w.baseHost.vault = {
+			writes: async (batch) => {
+				const answer = await writes(batch);
+				isUp = true;
+				return answer;
+			},
+			changes: async (q) => {
+				if (isUp) throw new Error("offline");
+				return changes(q);
+			},
+		};
+		const error = await failure(w);
+		expect(error).toBeInstanceOf(VaultFailure);
+		expect(error).not.toBeInstanceOf(UploadError);
+	});
+
+	it("an upload whose keys went away fails with locked, before it starts and in the middle", async () => {
+		for (const calls of [0, 3]) {
+			const w = await newWorld();
+			const { keys } = w.baseHost;
+			let left = calls;
+			w.baseHost.keys = () => (left-- > 0 ? keys() : null) as never;
+			const error = await failure(w);
+			expect(error, String(calls)).toBeInstanceOf(UploadError);
+			expect(error, String(calls)).toMatchObject({ code: "locked" });
+		}
+	});
+
+	it("a row no upload can hold fails with row_too_large", async () => {
+		const w = await newWorld();
+		const rows = w.rows.map((r) =>
+			r.table === "Expense"
+				? {
+						...r,
+						row: { ...r.row, description: "x".repeat(VAULT_MAX_BATCH_BYTES) },
+					}
+				: r,
+		);
+		const error = await failure(w, rows);
+		expect(error).toBeInstanceOf(UploadError);
+		expect(error).toMatchObject({ code: "row_too_large" });
+	});
+
+	it("a vault has one period from its first fill on, and the next vault another one", async () => {
+		const w = await newWorld();
+		const period = newPeriod(p);
+		expect(Buffer.from(period, "base64url")).toHaveLength(32);
+		await w.upload(w.rows, period);
+		const a = await w.fresh();
+		const first = await a.store.period.known();
+		expect(first?.secret).toBe(period);
+		await w.upload(w.rows.slice(1), period);
+		ok(await a.do("categories.update", { id: w.id.red, name: "Rojo" }));
+		await a.sync();
+		expect(await (await w.fresh()).store.period.known()).toEqual({
+			secret: first?.secret,
+			head: 3,
+		});
+		await w.restore([]);
+		await w.upload();
+		const next = await (await w.fresh()).store.period.known();
+		expect(next?.head).toBe(1);
+		expect(next?.secret).not.toBe(first?.secret);
 	});
 }

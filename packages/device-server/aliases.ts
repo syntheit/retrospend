@@ -62,6 +62,10 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 		never: true,
 		why: "Wakes the push and webhook workers",
 	},
+	"src/server/services/shared-expenses/audit-log.ts": {
+		use: "audit-log.ts",
+		why: "The history of shared rows, which the server writes",
+	},
 	"src/server/storage.ts": { use: "storage.ts", why: "The server's disk" },
 
 	"src/server/crypto/blind-index.ts": {
@@ -93,6 +97,10 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 		never: true,
 		why: "Every tRPC router, for routes the server answers",
 	},
+	"src/server/services/auth/credential.ts": {
+		never: true,
+		why: "Sign-in checks; serve.ts asks whether an error is one of theirs",
+	},
 	"src/server/services/auth/reset-tokens.ts": {
 		never: true,
 		why: "Password resets; serve.ts asks whether an error is one of theirs",
@@ -113,6 +121,7 @@ export const GLOBALS: Readonly<Record<string, readonly [string, string]>> = {
 	Date: ["world.ts", "Date"],
 	"Math.random": ["world.ts", "random"],
 	crypto: ["world.ts", "crypto"],
+	performance: ["world.ts", "performance"],
 	"globalThis.crypto": ["world.ts", "crypto"],
 	process: ["stubs/process.ts", "process"],
 };

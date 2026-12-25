@@ -14,6 +14,10 @@ interface TestNode {
 
 const mockEntries: Record<string, unknown>[] = [];
 const mockRebase = jest.fn();
+jest.mock("@/protection/useProtected", () => ({ useProtected: () => false }));
+jest.mock("@/features/wealth/UpdateBalanceAction", () => ({
+	UpdateBalanceAction: () => null,
+}));
 jest.mock("./parked", () => ({
 	useParkedEntries: () => ({
 		entries: mockEntries,

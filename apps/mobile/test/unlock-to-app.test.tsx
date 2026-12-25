@@ -2,7 +2,7 @@
 import "./harness";
 
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	openRecord,
 	type Primitives,
 	sealRecord,
@@ -97,7 +97,7 @@ async function server(p: Primitives) {
 	const made = await prepareEnable(
 		{ primitives: async () => p },
 		{ userId: "me1", password: PASSWORD },
-		{ params: ARGON2_FLOOR },
+		{ params: ARGON2_DEFAULT },
 	);
 	const { body } = made;
 	made.wipe();

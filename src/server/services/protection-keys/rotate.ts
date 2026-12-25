@@ -24,11 +24,11 @@
 
 import type { RotatePassword } from "@retrospend/api-contract";
 import { isSignInSecret, toBase64Url } from "@retrospend/crypto";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getPasswordChangedAlertTemplate } from "~/server/email-templates";
 import { spendPasswordTry } from "../account-security.service";
+import { keyedCredential, verify } from "../auth/credential";
 import {
 	ProtectionKeysError,
 	ReleaseError,
@@ -146,9 +146,7 @@ export async function rotatePassword(input: {
 
 	await spendPasswordTry(userId, sessionId);
 	const checked = await credentialHash(userId);
-	if (
-		!(await verifyPassword({ password: body.currentAuthKey, hash: checked }))
-	) {
+	if (!(await verify({ password: body.currentAuthKey, hash: checked }))) {
 		// Keys removed or rotated since the caller's begin replaced the hash, so
 		// the typed password no longer matches it: that is a conflict, not a typo.
 		const version = await storedVersion(userId);
@@ -156,7 +154,7 @@ export async function rotatePassword(input: {
 			throw new ProtectionKeysError("conflict");
 		throw new RotatePasswordError("wrong_password");
 	}
-	const hashed = await hashPassword(body.newAuthKey);
+	const hashed = keyedCredential(body.newAuthKey);
 
 	const done = await db.$transaction(async (tx) => {
 		const swapped = await swapCredentialHash(tx, {

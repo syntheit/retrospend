@@ -7,17 +7,18 @@
 		"makeNewKey": "Neuen Schlüssel erstellen",
 		"verifyEmailFirst": "Bestätige zuerst deine E-Mail-Adresse",
 		"loadFailed": "Konnte nicht geladen werden",
-		"retry": "Erneut versuchen"
+		"retry": "Erneut versuchen",
+		"on": "Ein"
 	},
 	"enable": {
 		"back": "Zurück",
 		"making": "Deine Schlüssel werden erstellt",
 		"what": {
 			"title": "Erweiterten Schutz einschalten",
-			"body": "Deine Ausgaben, Budgets und dein Vermögen werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
+			"body": "Deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
 			"continue": "Weiter",
-			"shared": "Gemeinsame Ausgaben und Projekte bleiben für den Server und die Beteiligten sichtbar.",
-			"backups": "Beträge in älteren Backups bleiben 30 Tage erhalten.",
+			"shared": "Projekte, auch solche nur mit dir, und geteilte Ausgaben bleiben für den Server und die Beteiligten sichtbar.",
+			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
 			"features": "Einige Funktionen werden ausgeschaltet.",
 			"seeWhich": "Welche das sind",
 			"unchanged": "Deine Daten, Zahlen und die Anmeldung.",
@@ -38,11 +39,11 @@
 			"body": "Gib dein Passwort ein.",
 			"continue": "Schlüssel speichern"
 		},
-		"notice": "Deine Schlüssel sind bereit. Deine Daten werden versiegelt, sobald der erweiterte Schutz eingeschaltet ist."
+		"notice": "Deine Schlüssel sind bereit. Beim Einschalten werden deine Daten außerhalb von Projekten und geteilten Ausgaben versiegelt."
 	},
 	"recoveryKey": {
 		"saveTitle": "Wiederherstellungsschlüssel speichern",
-		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine Daten öffnen, auch wir nicht.",
+		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine versiegelten Daten öffnen, auch wir nicht.",
 		"copy": "Kopieren",
 		"copied": "Kopiert",
 		"download": "Herunterladen",
@@ -119,6 +120,9 @@
 	},
 	"errors": {
 		"wrongPassword": "Falsches Passwort",
+		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
+		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
+		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
 		"wrongCode": "Dieser Code hat nicht funktioniert",
 		"tooMany": "Zu viele Versuche, warte eine Minute und versuche es erneut.",
 		"notOffered": "Erweiterter Schutz ist hier nicht verfügbar.",
@@ -144,5 +148,144 @@
 		"body": "Öffne Retrospend auf deinem Telefon, um sie zu sehen.",
 		"action": "Sicherheitseinstellungen",
 		"locked": "Nicht verfügbar, solange der erweiterte Schutz an ist."
+	},
+	"turnOn": {
+		"title": "Bevor du ihn einschaltest",
+		"deleted": "Am Ende wird die lesbare Kopie auf dem Server gelöscht, außer bei Projekten und geteilten Ausgaben.",
+		"web": "Die Web-App zeigt nur einen Hinweis.",
+		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
+		"confirm": "Einschalten",
+		"running": "Deine Daten werden geschützt",
+		"done": "Der erweiterte Schutz ist eingeschaltet"
+	},
+	"turnOff": {
+		"title": "Erweiterten Schutz ausschalten",
+		"readable": "Der Server speichert deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, wieder lesbar.",
+		"keptData": "Deine Daten, Zahlen und geteilten Projekte.",
+		"keptSignIn": "Dein Passwort, dein Wiederherstellungsschlüssel und die Zwei-Faktor-Anmeldung.",
+		"confirm": "Ausschalten",
+		"running": "Der Schutz wird ausgeschaltet",
+		"done": "Der erweiterte Schutz ist ausgeschaltet"
+	},
+	"run": {
+		"reading": "Deine Daten werden gelesen",
+		"sealing": "Einträge werden versiegelt",
+		"unsealing": "Einträge werden entsiegelt",
+		"verifying": "Deine Zahlen werden geprüft",
+		"switchingOn": "Wird eingeschaltet",
+		"switchingOff": "Wird ausgeschaltet",
+		"count": "{done} von {total}",
+		"keepOpen": "Lass Retrospend geöffnet, bis alles fertig ist.",
+		"stop": "Anhalten",
+		"stopping": "Wird angehalten",
+		"now": "Läuft",
+		"stopped": "Angehalten.",
+		"protected": "Der Schutz ist an.",
+		"unprotected": "Der Schutz ist aus.",
+		"unknown": "Wir konnten nicht bestätigen, ob der Schutz an ist.",
+		"sending": "Änderungen werden gesendet"
+	},
+	"reason": {
+		"unsent_changes": "Einige Änderungen sind noch nicht beim Server angekommen.",
+		"offline": "Du bist offline.",
+		"changed": "Deine Daten haben sich währenddessen geändert.",
+		"figures_differ": "Deine Zahlen stimmten nicht überein.",
+		"no_recovery_key": "Speichere zuerst einen Wiederherstellungsschlüssel.",
+		"app_update": "Aktualisiere Retrospend, um fortzufahren.",
+		"failed": "Konnte nicht abgeschlossen werden.",
+		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
+		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden.",
+		"server_incomplete": "Der Server hat nicht alle deine Daten, daher wurde hier nichts gelöscht."
+	},
+	"resume": {
+		"on": "Einschalten des erweiterten Schutzes abschließen?",
+		"off": "Ausschalten des erweiterten Schutzes abschließen?",
+		"continue": "Fortfahren",
+		"later": "Nicht jetzt"
+	},
+	"page": {
+		"recoveryKey": "Wiederherstellungsschlüssel",
+		"lastSync": "Letzte Synchronisierung",
+		"never": "Noch nicht",
+		"syncing": "Wird synchronisiert",
+		"offline": "Offline",
+		"locked": "Gesperrt",
+		"issues": "Synchronisierungsprobleme",
+		"export": "Daten exportieren",
+		"exportFailed": "Export fehlgeschlagen.",
+		"exportTitle": "Lesbare Kopie exportieren?",
+		"exportBody": "Wer die Datei hat, kann sie lesen.",
+		"exportConfirm": "Exportieren"
+	},
+	"locked": {
+		"reason": "Aus, solange der Schutz an ist",
+		"title": "Mit Schutz nicht verfügbar",
+		"import": "CSV- und KI-Import",
+		"exports": "Projekt- und Personenexporte",
+		"webhooks": "Webhooks",
+		"categories": "Deine Kategorien in Projektsummen",
+		"categoriesValue": "Als Keine Kategorie gezählt"
+	},
+	"issues": {
+		"change": "Eine Änderung",
+		"record": "Ein Eintrag",
+		"refused": "Die neueren Daten haben diese Änderung abgelehnt.",
+		"unconfirmed": "Wir konnten nicht bestätigen, dass deine Kategorie oder dein Umschlag gespeichert wurde.",
+		"overwritten": "Zwei Telefone haben dies geändert, die spätere Änderung blieb.",
+		"unreadable": "Dieses Telefon kann diesen Eintrag nicht lesen. Aktualisiere die App oder melde dich neu an.",
+		"altered": "Dieser Eintrag wurde außerhalb deiner Geräte geändert.",
+		"older": "Der Server hat eine ältere Version dieses Eintrags gesendet.",
+		"forked": "Der Server hat eine andere Kopie dieses Eintrags.",
+		"missing": "Der Server hat diesen Eintrag nicht mehr.",
+		"withheld": "Der Server hält einen Eintrag zurück oder hat eine alte Kopie gesendet.",
+		"dropped": "Der Server hat einen Upload verloren, den er als gespeichert gemeldet hatte, aber dieses Telefon hat ihn noch.",
+		"upload": "Ein Upload",
+		"held": "Diese Änderung wartet auf eine frühere.",
+		"set_aside_added": "Der Server wurde wiederhergestellt und hat das nicht mehr.",
+		"set_aside_edited": "Der Server wurde auf einen Stand vor dieser Änderung zurückgesetzt.",
+		"set_aside_removed": "Du hast das gelöscht, und der wiederhergestellte Server hat es wieder.",
+		"other_period": "Der Schutz wurde auf einem anderen Telefon aus- oder wieder eingeschaltet. Diese Änderung wartet hier.",
+		"newer_app": "Eine neuere Version der App hat diesen Eintrag erstellt. Aktualisiere die App, um ihn zu lesen.",
+		"missing_key": "Diesem Telefon fehlt der Schlüssel für diesen Eintrag. Melde dich neu an, um ihn zu erhalten.",
+		"lastCopy": "Beim Verwerfen geht er endgültig verloren. Ein anderes Telefon hat ihn vielleicht noch, öffne die App zuerst dort.",
+		"giveUp": "Endgültig verwerfen?",
+		"keep": "Behalten",
+		"keepTitle": "{name} behalten?",
+		"kept": "{name} behalten",
+		"more": "{count, plural, one {# weiterer} other {# weitere}}",
+		"check_balance": "Prüfe den Saldo von {account}",
+		"check_balance_budget": "Das Geld in {budget} ist vielleicht auch nicht aktuell.",
+		"check_balance_first": "Kläre zuerst das andere Problem mit diesem Konto.",
+		"balanceRight": "Er stimmt",
+		"refusal": {
+			"month_closed": "Dieser Monat ist abgeschlossen, daher kann das nicht behalten werden.",
+			"not_enough_left": "In diesem Umschlag ist dafür nicht mehr genug übrig.",
+			"invalid": "Dein Budget lässt das nicht mehr zu.",
+			"no_book": "Es gibt kein Budget, in das das zurück kann.",
+			"make_again": "Diese Änderung am Budget kann nicht behalten werden. Wenn sie im Budget fehlt, mache sie dort noch einmal.",
+			"not_found": "Etwas, das dafür nötig ist, gibt es nicht mehr.",
+			"changed_since": "Das wurde seitdem geändert und bleibt, wie es jetzt ist.",
+			"cannot_keep": "Das kann nicht behalten werden.",
+			"not_listed": "Das steht nicht mehr auf der Liste.",
+			"undo_not_valid": "Das lässt sich nicht mehr rückgängig machen.",
+			"discard": "Das kann gerade nicht verworfen werden."
+		}
+	},
+	"elsewhere": {
+		"says": "Laut Server ist der Schutz für dieses Konto ausgeschaltet.",
+		"unsent": "{count, plural, =0 {Auf diesem Handy wartet keine Änderung auf das Senden.} one {# Änderung auf diesem Handy wurde nicht gesendet.} other {# Änderungen auf diesem Handy wurden nicht gesendet.}}",
+		"warning": "Wenn du ihn nicht ausgeschaltet hast, fahre nicht fort.",
+		"confirm": "Hier ausschalten",
+		"keep": "Hier eingeschaltet lassen",
+		"signOut": "Abmelden und verwerfen",
+		"row": "Laut Server ist der Schutz aus.",
+		"open": "Prüfen"
+	},
+	"send": {
+		"title": "Auf diesem Handy ausschalten",
+		"running": "Deine Änderungen werden gesendet",
+		"done": "Der erweiterte Schutz ist auf diesem Handy aus.",
+		"changed": "Laut Server ist der Schutz jetzt an, daher wurde nichts mehr gesendet.",
+		"refused": "Einige Änderungen wurden abgelehnt."
 	}
 }

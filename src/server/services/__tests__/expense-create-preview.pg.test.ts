@@ -32,6 +32,7 @@ const input = (date: Date) => ({
 	amount: 12.34,
 	currency: "USD",
 	date,
+	timeZone: "UTC",
 });
 
 describe("expense.create preview", () => {

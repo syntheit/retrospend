@@ -1,10 +1,13 @@
-import { createMemoryStore } from "@/data/store";
+import { accountKeyName, type PhoneStore } from "@/data/device-store";
+import { type CipherFake, cipherFake } from "../../../test/cipherFake";
+import { removeDir, tempDir } from "../../../test/nodeSqlite";
+import { startStore } from "../../../test/storeDisk";
 
 // The background task: armed only on Android and only under the dev flag, on
 // the Google-free path the push poll already uses (expo-background-task, which
 // is AndroidX WorkManager, and expo-task-manager).
 
-const mockStore = createMemoryStore();
+const mockPhone = {} as { store: PhoneStore };
 const mockRegister = jest.fn(async () => undefined);
 const mockUnregister = jest.fn(async () => undefined);
 const mockRegistered = jest.fn(async () => false);
@@ -19,17 +22,16 @@ jest.mock("expo-task-manager", () => ({
 	defineTask: (...args: unknown[]) => mockDefine(...args),
 	isTaskRegisteredAsync: () => mockRegistered(),
 }));
+jest.mock("@retrospend/api-contract", () => ({}));
 jest.mock("@retrospend/api-client", () => ({
 	createRetrospendClient: jest.fn(),
-}));
-jest.mock("@/auth/restore", () => ({
-	ME_CACHE: { name: "me", schema: { parse: (v: unknown) => v } },
 }));
 jest.mock("@/auth/token-store", () => ({
 	createTokenStore: () => ({ get: async () => null }),
 }));
 jest.mock("@/data/sqlite-store", () => ({
-	createSqliteStore: () => mockStore,
+	accountStore: (scope: string) => mockPhone.store.accountStore(scope),
+	signedInAccount: () => mockPhone.store.signedInAccount(),
 }));
 
 import { createEnabledStore, pushScope } from "@/push/enabled";
@@ -39,14 +41,27 @@ const android = require("./posterTask.android");
 const defined = [...mockDefine.mock.calls];
 
 const who = { baseUrl: "https://s", meId: "me" };
-const recorded = () => createEnabledStore(mockStore, "poster.enabled").get();
+const scope = pushScope(who);
+const armed = async () => {
+	const account = await startStore(phone).createAccount(scope);
+	return createEnabledStore(account.durable, "poster.enabled");
+};
+const recorded = async () => (await armed()).get();
+let dir: string;
+let phone: CipherFake;
 
-beforeEach(() => {
+beforeEach(async () => {
 	jest.clearAllMocks();
+	dir = tempDir();
+	phone = cipherFake(dir);
+	mockPhone.store = startStore(phone);
+	await mockPhone.store.createAccount(scope);
+	await mockPhone.store.setSignedIn(who);
 	mockRegistered.mockResolvedValue(false);
 });
 afterEach(() => {
 	delete process.env.EXPO_PUBLIC_DEV_DEVICE_ENGINE;
+	removeDir(dir);
 });
 
 describe("on Android", () => {
@@ -56,8 +71,8 @@ describe("on Android", () => {
 		expect(defined).toEqual([[android.POSTER_TASK, expect.any(Function)]]);
 	});
 
-	it("opens the account's outbox under the scope push and the session use", () => {
-		expect(android.outboxFor(who).scope).toBe(pushScope(who));
+	it("opens the account's outbox under the scope push and the session use", async () => {
+		expect((await android.outboxFor(who)).scope).toBe(pushScope(who));
 	});
 
 	it("registers every 15 minutes under the flag, and records who it posts for", async () => {
@@ -80,14 +95,14 @@ describe("on Android", () => {
 
 	it("registers nothing and records no one without the flag", async () => {
 		const { startPosterTask } = load();
-		await startPosterTask({ baseUrl: "https://other", meId: "x" });
+		await startPosterTask(who);
 		expect(mockRegister).not.toHaveBeenCalled();
-		expect((await recorded())?.meId).not.toBe("x");
+		expect(await recorded()).toBeNull();
 	});
 
 	it("a task that wakes without the flag does nothing", async () => {
 		const task = defined[0]?.[1];
-		await createEnabledStore(mockStore, "poster.enabled").set(who);
+		await (await armed()).set(who);
 		expect(await task()).toBe(1);
 		// Still recorded, and nothing was forgotten or armed.
 		expect(await recorded()).toEqual(who);
@@ -97,11 +112,26 @@ describe("on Android", () => {
 	it("a task that wakes while the store is not ready fails and forgets no one", async () => {
 		process.env.EXPO_PUBLIC_DEV_DEVICE_ENGINE = "1";
 		jest.spyOn(console, "warn").mockImplementationOnce(() => {});
-		await createEnabledStore(mockStore, "poster.enabled").set(who);
-		jest.spyOn(mockStore, "get").mockRejectedValueOnce(new Error("not ready"));
+		await (await armed()).set(who);
+		phone.secrets.failing.get = true;
+		mockPhone.store = startStore(phone);
 		expect(await defined[0]?.[1]()).toBe(2);
+		phone.secrets.failing.get = false;
 		expect(await recorded()).toEqual(who);
 		expect(mockUnregister).not.toHaveBeenCalled();
+	});
+
+	it("a task that wakes after the person left does nothing, and makes no key and no file", async () => {
+		process.env.EXPO_PUBLIC_DEV_DEVICE_ENGINE = "1";
+		await (await armed()).set(who);
+		// The app signs out in its own JS context; the task still has the store open.
+		await startStore(phone).destroyAccount(scope);
+		const before = phone.files.size;
+		expect(await defined[0]?.[1]()).toBe(1);
+		await expect(android.outboxFor(who)).rejects.toThrow("no longer");
+		await expect(android.startPosterTask(who)).rejects.toThrow("no longer");
+		expect(phone.secrets.values.get(accountKeyName(scope))).toBe("left");
+		expect(phone.files.size).toBe(before);
 	});
 });
 

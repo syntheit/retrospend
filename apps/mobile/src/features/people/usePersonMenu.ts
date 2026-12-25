@@ -117,6 +117,7 @@ export function usePersonMenu(
 				"export-history": send("person_history"),
 				"share-statement": send("person_pdf"),
 			},
+			{ "export-history": exporter.locked, "share-statement": exporter.locked },
 		);
 	};
 }

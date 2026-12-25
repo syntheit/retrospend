@@ -6,6 +6,7 @@ import {
 	problemType,
 } from "@retrospend/api-contract/common";
 import { ID_TAKEN_MESSAGE } from "@retrospend/domain/id-taken";
+import { BUSY_MESSAGE } from "~/server/db-tx";
 import { PREVIEW_BUSY_MESSAGE } from "~/server/services/preview/busy";
 
 const TITLES: Record<ProblemCode, string> = {
@@ -20,6 +21,9 @@ const TITLES: Record<ProblemCode, string> = {
 	protected_password: "The password is protected",
 	session_not_fresh: "Sign in again to do this",
 	wrong_password: "Current password is incorrect",
+	typed_password_refused: "Send the derived sign-in secret",
+	credential_mismatch: "The credential does not match the password",
+	account_not_moved: "Sign in once on the web first",
 	two_factor_required: "Two-factor code required",
 	wrong_two_factor_code: "Two-factor code is incorrect",
 	invalid_token: "Invalid or expired link",
@@ -38,6 +42,7 @@ const TITLES: Record<ProblemCode, string> = {
 	payload_too_large: "Upload too large",
 	idempotency_in_progress: "Request in progress",
 	idempotency_replay_unavailable: "Response not stored",
+	idempotency_key_unknown: "No such request",
 	idempotency_key_reused: "Idempotency-Key reused",
 	missing_rate: "No rate for that currency",
 	overpay: "More than is owed",
@@ -54,6 +59,7 @@ const TITLES: Record<ProblemCode, string> = {
 	encrypted_text_unavailable: "Encrypted text unavailable",
 	key_rotated: "Encryption key changed, try again",
 	preview_busy: PREVIEW_BUSY_MESSAGE,
+	busy: BUSY_MESSAGE,
 	email_not_configured: "Email is not set up",
 	email_auth_failed: "The email server refused the sign-in",
 	email_unreachable: "The email server is unreachable",
@@ -84,6 +90,7 @@ type ProblemExtras = Pick<
 	| "errors"
 	| "conflictIds"
 	| "reason"
+	| "rows"
 	| "availableMinor"
 >;
 

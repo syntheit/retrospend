@@ -8,7 +8,8 @@ import { z } from "zod";
 import { userTransaction } from "~/server/db-tx";
 import type { PrismaClient } from "~prisma";
 
-const stored = z.record(z.string(), z.string());
+/** user.defaultAccounts: an account id by currency. */
+export const storedDefaultsSchema = z.record(z.string(), z.string());
 
 export async function defaultAccounts(
 	db: PrismaClient,
@@ -18,7 +19,7 @@ export async function defaultAccounts(
 		where: { id: userId },
 		select: { defaultAccounts: true },
 	});
-	const parsed = stored.safeParse(user?.defaultAccounts ?? {});
+	const parsed = storedDefaultsSchema.safeParse(user?.defaultAccounts ?? {});
 	return parsed.success ? parsed.data : {};
 }
 
@@ -46,7 +47,7 @@ export async function setDefaultAccount(
 			where: { id: userId },
 			select: { defaultAccounts: true },
 		});
-		const parsed = stored.safeParse(user.defaultAccounts ?? {});
+		const parsed = storedDefaultsSchema.safeParse(user.defaultAccounts ?? {});
 		const next = { ...(parsed.success ? parsed.data : {}) };
 		if (accountId) next[currency] = accountId;
 		else delete next[currency];

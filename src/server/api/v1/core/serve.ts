@@ -17,8 +17,10 @@ import {
 import { TRPCError } from "@trpc/server";
 import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
+import { TransactionTimeoutError } from "~/server/db-tx";
 import { AdminFailureError } from "~/server/services/admin-failure";
 import { InvalidCursorError } from "~/server/services/api-v1/cursor";
+import { TypedPasswordError } from "~/server/services/auth/credential";
 import { InvalidResetTokenError } from "~/server/services/auth/reset-tokens";
 import {
 	ENVELOPE_REFUSAL,
@@ -28,15 +30,15 @@ import { OverpayError } from "~/server/services/payments/procedures";
 import { RateOutOfRangeError } from "~/server/services/payments/rate-band";
 import { PreviewBusyError } from "~/server/services/preview/busy";
 import {
+	ProtectionSwitchError,
+	type ProtectionSwitchRefusal,
+} from "~/server/services/protection/errors";
+import {
 	EnableProtectionError,
 	ProtectionKeysError,
 	ReleaseError,
 	RotatePasswordError,
 } from "~/server/services/protection-keys/errors";
-import {
-	ProtectionSwitchError,
-	type ProtectionSwitchRefusal,
-} from "~/server/services/protection/errors";
 import { ProtectedPasswordError } from "~/server/services/protection-keys/password-writes";
 import { ShareAnswerRefusedError } from "~/server/services/shared-expenses/answer-guard";
 import { SyncResetRequiredError } from "~/server/services/sync/changes";
@@ -67,6 +69,7 @@ const ENABLE_DETAIL: Record<EnableProtectionError["code"], string> = {
 	session_not_fresh: "Sign in again to turn on Advanced protection",
 	email_not_verified: "Verify your email first",
 	no_password: "Advanced protection needs an account with a password",
+	account_not_moved: "Sign in once on the web first",
 	wrong_password: "Current password is incorrect",
 	two_factor_required: "Enter your two-factor code",
 	wrong_two_factor_code: "That two-factor code is not right",
@@ -121,6 +124,8 @@ const SWITCH_PROBLEM = {
 	wrong_state: "conflict",
 	stale: "protection_rows_changed",
 	rows_invalid: "bad_request",
+	receipt_mismatch: "bad_request",
+	receipts_full: "conflict",
 } as const satisfies Record<ProtectionSwitchRefusal, ProblemCode>;
 
 const RECURRING_PROBLEM = {
@@ -132,6 +137,14 @@ const RECURRING_PROBLEM = {
 
 export function toProblem(error: unknown, route?: string): unknown {
 	if (error instanceof ORPCError) return error;
+	// First: what the work of an expired transaction threw says nothing (db-tx.ts).
+	// It was rolled back, so the same request can be sent again.
+	if (
+		[error, (error as { cause?: unknown } | null)?.cause].some(
+			(e) => e instanceof TransactionTimeoutError,
+		)
+	)
+		return problem("busy", undefined, { retryAfter: BUSY_RETRY_SECONDS });
 	if (error instanceof InvalidCursorError)
 		return problem("bad_request", error.message);
 	// A budget refusal keeps the `code` it always had (from the tRPC code it
@@ -215,9 +228,7 @@ export function toProblem(error: unknown, route?: string): unknown {
 	const categoryWrite = [
 		error,
 		(error as { cause?: unknown } | null)?.cause,
-	].find(
-		(e) => e instanceof CategoryChangedError || e instanceof IdTakenError,
-	);
+	].find((e) => e instanceof CategoryChangedError || e instanceof IdTakenError);
 	if (categoryWrite instanceof CategoryChangedError)
 		return problem("category_changed", categoryWrite.message);
 	if (categoryWrite instanceof IdTakenError)
@@ -234,6 +245,9 @@ export function toProblem(error: unknown, route?: string): unknown {
 	// The password is the account's key wrap: only a client can change it.
 	if (error instanceof ProtectedPasswordError)
 		return problem("protected_password", error.message);
+	// Typed text for an account that signs in with a derived secret.
+	if (error instanceof TypedPasswordError)
+		return problem("typed_password_refused", error.message);
 	// Turning on Advanced protection: a stale session has a code of its own so
 	// the client asks for a new sign-in; the rest are the person's input.
 	if (error instanceof EnableProtectionError) return enableProblem(error);
@@ -249,7 +263,10 @@ export function toProblem(error: unknown, route?: string): unknown {
 	// stored; a batch with no key set to open it is refused.
 	if (error instanceof VaultError) return vaultProblem(error);
 	if (error instanceof ProtectionSwitchError)
-		return problem(SWITCH_PROBLEM[error.code], error.message);
+		return problem(SWITCH_PROBLEM[error.code], error.message, {
+			reason: error.code,
+			...(error.rows && { rows: error.rows }),
+		});
 	if (error instanceof TRPCError) {
 		// The tRPC middleware answers a unique violation as CONFLICT; v1 keeps
 		// the finer code (a taken id) from the database error it carries.
@@ -289,6 +306,14 @@ export function toProblem(error: unknown, route?: string): unknown {
 	return error;
 }
 
+/** What a `busy` answer asks a client to wait: what it waited for is usually done by then. */
+const BUSY_RETRY_SECONDS = 5;
+
+/** The response headers a handler may set, from oRPC's handler options. */
+const headersOf = (args: unknown[]) =>
+	(args[0] as { context?: { resHeaders?: Headers } } | undefined)?.context
+		?.resHeaders;
+
 /** The route a handler runs for (`payments.record`), from oRPC's handler options. */
 function routeOf(args: unknown[]): string | undefined {
 	const path = (args[0] as { path?: readonly string[] } | undefined)?.path;
@@ -306,7 +331,10 @@ export function serve<A extends unknown[], R>(
 		try {
 			return await fn(...args);
 		} catch (error) {
-			throw toProblem(error, routeOf(args));
+			const answer = toProblem(error, routeOf(args));
+			if (answer instanceof ORPCError && answer.code === "busy")
+				headersOf(args)?.set("Retry-After", String(BUSY_RETRY_SECONDS));
+			throw answer;
 		}
 	};
 }

@@ -88,7 +88,7 @@ describe("runExportJob", () => {
 		expect(storage.removed).toEqual([`${userId}/${jobId}/file`]);
 	});
 
-	it("refuses a job queued while unprotected once protection is on: not claimed, no file", async () => {
+	it("P22: refuses a job queued while unprotected once protection is on: not claimed, no file", async () => {
 		const { userId, jobId } = await queuedJob();
 		await adminDb.user.update({
 			where: { id: userId },
@@ -107,7 +107,7 @@ describe("runExportJob", () => {
 		expect(storage.puts).toEqual([]);
 	});
 
-	it("stores no file when protection turns on while the export is built", async () => {
+	it("P22: stores no file when protection turns on while the export is built", async () => {
 		const { userId, jobId } = await queuedJob();
 		// Reads: before the claim, then after the build, before the file is stored.
 		let reads = 0;

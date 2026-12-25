@@ -9,6 +9,8 @@ import { contentShape, shapes } from "@expo/ui/swift-ui/modifiers";
 import { useEffect, useState } from "react";
 import { Pressable, useColorScheme, View } from "react-native";
 import { useTheme } from "@/theme";
+import { menuActionLabel } from "./actionRegistry";
+import { DisabledMenuItem } from "./DisabledMenuItem";
 import { whenIdle } from "./hostQueue";
 import type { RowMenuProps } from "./types";
 
@@ -64,7 +66,7 @@ export function RowMenu({
 		<Pressable
 			accessibilityActions={items.map((item) => ({
 				name: item.id,
-				label: item.label,
+				label: menuActionLabel(item),
 			}))}
 			accessibilityLabel={accessibilityLabel}
 			accessibilityRole={accessibilityLabel && onPress ? "button" : undefined}
@@ -98,14 +100,22 @@ export function RowMenu({
 				>
 					<ContextMenu>
 						<ContextMenu.Items>
-							{items.map((item) => (
-								<Button
-									key={item.id}
-									label={item.label}
-									onPress={item.onPress}
-									role={item.destructive ? "destructive" : undefined}
-								/>
-							))}
+							{items.map((item) =>
+								item.disabledReason ? (
+									<DisabledMenuItem
+										key={item.id}
+										label={item.label}
+										reason={item.disabledReason}
+									/>
+								) : (
+									<Button
+										key={item.id}
+										label={item.label}
+										onPress={item.onPress}
+										role={item.destructive ? "destructive" : undefined}
+									/>
+								),
+							)}
 						</ContextMenu.Items>
 						<ContextMenu.Trigger>
 							<Group

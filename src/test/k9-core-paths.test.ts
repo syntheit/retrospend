@@ -309,6 +309,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state", "transport-for"],
 		why: "Asks the state owner (askProtection) before every run and posts only for an account known to be unprotected; runPoster flushes through transportFor.",
 	},
+	"packages/device-sync/src/judge.ts": {
+		tags: ["vault-feed"],
+		why: "Asks the feed whether it still knows the cursor of a pull, so a restore between two looks at the vault is noticed; it takes nothing from the answer.",
+	},
 	"packages/device-sync/src/pull.ts": {
 		tags: ["vault-feed"],
 		why: "A protected account's phone pulls its sealed records, page by page.",
@@ -353,6 +357,18 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "Reads the state owner to decide whether the unlock screen shows.",
 	},
+	"apps/mobile/src/protection/useProtected.ts": {
+		tags: ["protection-state"],
+		why: "Tells a screen whether the account is protected, to lock what needs the server.",
+	},
+	"apps/mobile/src/auth/device-records.ts": {
+		tags: ["protection-state"],
+		why: "Asks the state owner before it forgets a recorded key set: the record of an account that is protected, or may be, stays.",
+	},
+	"apps/mobile/src/auth/session-secret.ts": {
+		tags: ["protection-state"],
+		why: "Every prompt of a signed-in phone asks GET /me for the address first, and gives that fresh answer to the state owner.",
+	},
 	"apps/mobile/src/auth/session.tsx": {
 		tags: ["protection-state"],
 		why: "Gives every fresh GET /me to the state owner, and passes the owner's answer to the account's API client.",
@@ -392,6 +408,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	"apps/mobile/src/auth/sign-in-secret.ts": {
 		tags: ["protection-state"],
 		why: "Phone sign-in asks /me/protection/keys to learn whether the account has keys (404 means none). A reader the plan's Today list does not name.",
+	},
+	"apps/mobile/src/features/entry/ProtectedIssues.tsx": {
+		tags: ["protection-state"],
+		why: "Offers to keep what a restored server lost only for a protected account: once protection is off there are no rows here to put it back into.",
 	},
 	"apps/mobile/src/features/settings/protection/useProtectionStatus.ts": {
 		tags: ["protection-state"],

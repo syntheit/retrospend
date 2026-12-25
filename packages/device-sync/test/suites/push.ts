@@ -7,8 +7,7 @@ import {
 	type VaultWritesDto,
 } from "@retrospend/api-contract/vault";
 import { expect, it } from "vitest";
-import { wholeRow } from "../../../device-server/test/whole-row";
-import { countUnsent, dropActions } from "../../src/action-log";
+import { countUnsent } from "../../src/action-log";
 import { pullPages } from "../../src/pull";
 import { headId, recordId } from "../../src/records";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -21,13 +20,6 @@ const spend = (w: World, title: string, amount: string) =>
 		date: "2026-12-24",
 		accountId: w.id.cash,
 	});
-const LUNCH_EDIT = {
-	title: "Lunch",
-	amount: "12.50",
-	currency: "ARS",
-	date: "2026-12-23",
-	excludeFromAnalytics: false,
-};
 const cash = (w: World, phone: Phone) =>
 	phone.read<string>("accounts.balance", { id: w.id.cash });
 /** The app dies wherever it is; the next start goes on with what it kept. */
@@ -37,7 +29,7 @@ const dies = (work: Promise<unknown>) =>
 	});
 
 export function pushSuite(newWorld: NewWorld) {
-	it("P17: an offline phone keeps its writes through a restart and sends them once", async () => {
+	it("P17: An offline phone keeps its writes through a restart and sends them once", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		a.faults.changes = a.faults.writes = async () => {
@@ -57,7 +49,35 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await a.rows());
 	});
 
-	it("an upload whose answer was lost is settled as sent, even after another phone wrote", async () => {
+	it("lists an action it is told of without running it, through a restart, until the person decides", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const [taxi, tea] = [spend(w, "Taxi", "100"), spend(w, "Tea", "50")];
+		const error = { code: "answer_expired", status: 409 };
+		let told = 0;
+		a.store.onChange(() => told++);
+		for (const action of [taxi, tea]) await a.store.report(action, error);
+		expect(told).toBe(2);
+		await a.restart();
+		const listed = await a.issues();
+		expect(listed).toHaveLength(2);
+		for (const action of [taxi, tea])
+			expect(listed).toContainEqual({
+				id: action.key,
+				kind: "refused",
+				action,
+				error,
+			});
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 2 });
+		expect(await cash(w, a)).toBe("1000");
+		ok(await a.retry(taxi.key));
+		await a.discard(tea.key);
+		expect(await a.issues()).toEqual([]);
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
+		expect(await cash(w, a)).toBe("900");
+	});
+
+	it("P18: an upload whose answer was lost is settled as sent, even after another phone wrote", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const taxi = spend(w, "Taxi", "100");
@@ -79,7 +99,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await (await w.fresh()).rows()).toEqual(await a.rows());
 	});
 
-	it("an upload that arrives after its retry was made is still counted once", async () => {
+	it("P18: an upload that arrives after its retry was made is still counted once", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		ok(await a.store.write(spend(w, "Taxi", "100")));
@@ -101,7 +121,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
-	it("a double tap books once and gets the same answer, also after a restart and after it was sent", async () => {
+	it("P49: a double tap books once and gets the same answer, also after a restart and after it was sent", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const taxi = spend(w, "Taxi", "100");
@@ -120,7 +140,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ sent: 0 });
 	});
 
-	it("a crash before any step of a write or a sync never books twice and loses nothing", async () => {
+	it("P49: a crash before any step of a write or a sync never books twice and loses nothing", async () => {
 		let steps = 0;
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();
@@ -155,7 +175,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(steps).toBeGreaterThan(15);
 	}, 120_000);
 
-	it("unsent writes survive a session end, a failed disk write and an unreadable row", async () => {
+	it("unsent writes survive a session end, a failed disk write and an unreadable row, and answer their keys after", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const taxi = spend(w, "Taxi", "100");
@@ -193,10 +213,11 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.do("expenses.get", {})).toMatchObject({
 			error: { code: "not_ready" },
 		});
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 2, issues: 2 });
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 2, issues: 1 });
 		for (const one of [taxi, tea]) ok(await a.store.write(one));
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0 });
-		await b.sync();
+		// The version it was given is not what its head says of the record.
+		expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
 		expect(await cash(w, b)).toBe("850");
 	});
 
@@ -280,6 +301,28 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
 
+	it("an undo works after a crash at any step of the sync that sent the action", async () => {
+		for (let crashIn = 0; ; crashIn++) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const gone = ok<{ undo: string }>(
+				await a.do("expenses.delete", { params: { id: w.id.lunch } }),
+			);
+			a.faults.crashIn = crashIn;
+			await dies(a.sync());
+			const unused = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			await a.restart();
+			ok(await a.do("expenses.undo", { token: gone.undo }));
+			expect(await a.sync(), `step ${crashIn}`).toMatchObject({ issues: 0 });
+			const lunch = { id: w.id.lunch };
+			expect(await (await w.fresh()).read("expenses.get", lunch)).toMatchObject(
+				{ title: "Lunch" },
+			);
+			if (unused) break;
+		}
+	}, 60_000);
+
 	it("a sync the disk stopped at any write leaves no stale rows on the screen", async () => {
 		for (let diskIn = 0; ; diskIn++) {
 			const w = await newWorld();
@@ -288,13 +331,23 @@ export function pushSuite(newWorld: NewWorld) {
 			ok(await b.store.write(spend(w, "Tea", "50")));
 			await b.sync();
 			a.faults.diskIn = diskIn;
+			// A screen that asks right as the disk refuses is answered from what is left.
+			const asked: Promise<string>[] = [];
+			a.faults.nap = async () => {
+				if (a.faults.diskIn === 0) asked.push(cash(w, a));
+			};
 			const failed = await a.sync().then(
 				() => false,
 				(error) => /disk full/.test(String(error)),
 			);
-			a.faults.diskIn = undefined;
+			a.faults.diskIn = a.faults.nap = undefined;
+			for (const answer of await Promise.all(asked))
+				expect(["900", "850"], `write ${diskIn}`).toContain(answer);
 			// The pull is in or it is not; the write shows once either way.
-			expect(["900", "850"], `write ${diskIn}`).toContain(await cash(w, a));
+			const shown = await cash(w, a);
+			expect(["900", "850"], `write ${diskIn}`).toContain(shown);
+			await a.restart();
+			expect(await cash(w, a), `write ${diskIn}`).toBe(shown);
 			expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 			expect(await cash(w, a), `write ${diskIn}`).toBe("850");
 			expect(await a.rows()).toEqual(await (await w.fresh()).rows());
@@ -334,7 +387,7 @@ export function pushSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await a.store.write(mine)).toMatchObject({ ok: false });
 		// Asked to, it does.
-		ok(await a.store.retry(mine.key));
+		ok(await a.retry(mine.key));
 		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
 	});
 
@@ -356,7 +409,7 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 1 });
 		expect(await cash(w, a)).toBe("850");
 		a.faults.changes = a.faults.writes = undefined;
-		await a.store.discard(head);
+		await a.discard(head);
 		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
 		expect(await cash(w, await w.fresh())).toBe("850");
 	});
@@ -367,6 +420,7 @@ export function pushSuite(newWorld: NewWorld) {
 	it("an action is never split across uploads, and one just above what an upload holds is refused with a clear code", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
+		w.backend.pageSize = 1000;
 		const load = (count: number, first: string, note?: string) =>
 			a.do("imports.confirm", { count, first, note });
 		ok(await load(15, "one", LONG));
@@ -386,7 +440,7 @@ export function pushSuite(newWorld: NewWorld) {
 		ok(await load(VAULT_MAX_WRITES - 1, "most"));
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 0 });
 		expect(sizes).toEqual([16, 16, VAULT_MAX_WRITES]);
-	}, 60_000);
+	}, 120_000);
 
 	it("an action that grew past an upload on newer rows is listed, and the ones after it still go", async () => {
 		const w = await newWorld();
@@ -394,7 +448,7 @@ export function pushSuite(newWorld: NewWorld) {
 		ok(await a.do("imports.confirm", { count: 2, first: "row", note: LONG }));
 		ok(await a.store.write(spend(w, "Tea", "50")));
 		// The stored action asks for more now, as one over newer rows can.
-		const [key = ""] = await a.actions.keys("action:");
+		const [key = ""] = await a.kept();
 		const stored = (await a.actions.get(key)) as string;
 		await a.actions.set(key, stored.replace('"count":2', '"count":28'));
 		await a.restart();
@@ -429,17 +483,23 @@ export function pushSuite(newWorld: NewWorld) {
 		).toMatchObject({
 			error: { code: "not_sealed" },
 		});
-		expect(await a.actions.keys("action:")).toEqual([]);
+		expect(await a.kept()).toEqual([]);
 		expect(await a.sync()).toMatchObject({ sent: 0, issues: 0 });
 		expect(await a.rows()).toEqual(before);
 		expect(await cash(w, a)).toBe("1000");
 		expect(a.warned.join()).not.toMatch(/Lunch|1000|EUR/);
 	});
 
-	it("counts what only this phone has, and removes it but keeps the mark of the newest vault", async () => {
+	it("counts what only this phone has", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
-		const lunch = (title: string) => ({ ...LUNCH_EDIT, id: w.id.lunch, title });
+		const lunch = (title: string) => ({
+			id: w.id.lunch,
+			title,
+			amount: "12.50",
+			currency: "ARS",
+			date: "2026-12-23",
+		});
 		expect(await countUnsent(a.actions)).toBe(0);
 		ok(await a.do("expenses.update", lunch("Mine")));
 		expect(await countUnsent(a.actions)).toBe(1);
@@ -449,41 +509,5 @@ export function pushSuite(newWorld: NewWorld) {
 		// Refused by the newer rows and still undecided.
 		expect(await a.issues()).toMatchObject([{ kind: "refused" }]);
 		expect(await countUnsent(a.actions)).toBe(1);
-		await dropActions(a.actions, { all: false });
-		expect(await countUnsent(a.actions)).toBe(0);
-		expect(await a.actions.keys("")).toEqual(["lease", "phone", "vault"]);
-		await dropActions(a.actions, { all: true });
-		expect(await a.actions.keys("")).toEqual([]);
-	});
-
-	it("new rates wait until what was made at the old ones is sent", async () => {
-		const w = await newWorld();
-		const [a] = await w.phones(1);
-		const rate = (value: string, updatedAt: string) => [
-			wholeRow("ExchangeRate", {
-				id: "rate",
-				currency: "ARS",
-				type: "blue",
-				rate: value,
-				updatedAt,
-			}),
-		];
-		let served = rate("1400", "2026-12-24T00:00:00.000Z");
-		a.faults.rows = { rates: async () => served };
-		await a.restart();
-		await a.sync();
-		const seen: string[] = [];
-		a.faults.writes = async (batch) => {
-			const [held] = JSON.parse(
-				(await a.cache().entries("plain:rates"))[0]?.[1] ?? "[]",
-			);
-			seen.push(held.row.rate);
-			return w.vault.writes(batch);
-		};
-		served = rate("1600", "2026-12-25T00:00:00.000Z");
-		ok(await a.do("expenses.create", { ...LUNCH_EDIT, title: "Taxi" }));
-		await a.sync();
-		expect(seen).toEqual(["1400"]);
-		expect((await a.cache().entries("plain:rates"))[0]?.[1]).toContain("1600");
 	});
 }

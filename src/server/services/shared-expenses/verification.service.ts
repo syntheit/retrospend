@@ -1,13 +1,13 @@
 import { TRPCError } from "@trpc/server";
 import type { Prisma, PrismaClient, VerificationStatus } from "~prisma";
-import { userTransaction } from "~/server/db-tx";
+import { userTransaction, WRITE_TRANSACTION } from "~/server/db-tx";
 import { getImageUrl } from "~/server/storage";
 import { answerShareIn } from "./answer-share";
 import { logAudit } from "./audit-log";
 import { buildCallerRoleMap, deriveCanModify } from "./project-permissions";
 import { removeSelfIn } from "./remove-self";
 import { autoAcceptSplits } from "./split-sweep";
-import type { ParticipantRef } from "./types";
+import { type ParticipantRef, SHARE_ORDER } from "./types";
 import { serializeDecimal } from "./serialize";
 import { withShownCategoryOn } from "~/server/services/category/category-shown";
 
@@ -362,7 +362,7 @@ export class VerificationService {
 					},
 				},
 			},
-			orderBy: { transaction: { date: "desc" } },
+			orderBy: [{ transaction: { date: "desc" } }, ...SHARE_ORDER],
 		});
 
 		if (pendingParticipants.length === 0) return [];
@@ -500,7 +500,7 @@ export class VerificationService {
 	private async runInTransaction<T>(
 		callback: (tx: Prisma.TransactionClient) => Promise<T>,
 	): Promise<T> {
-		return await userTransaction(this.db, this.actor.participantId, callback);
+		return await userTransaction(this.db, this.actor.participantId, callback, WRITE_TRANSACTION);
 	}
 }
 

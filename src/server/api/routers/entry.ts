@@ -38,7 +38,7 @@ import {
 import { createTransfer } from "~/server/services/transfers/create.mutation";
 import { toFloat } from "@retrospend/domain/precise-decimal";
 
-type Ctx = { session: { user: { id: string } }; timeZone?: string };
+type Ctx = { session: { user: { id: string } }; timeZone: string };
 type Notify = (() => Promise<void>)[];
 
 /**
@@ -166,8 +166,9 @@ export const entryRouter = createTRPCRouter({
 		/** Undo of a delete: the same expense back, same id. */
 		restore: money(schema.restoreTokenSchema, restoreExpenseEntry, asIs),
 		/** Undo of an edit: the values it had, refused once a newer edit landed. */
-		revert: money(schema.expenseRevertSchema, revertExpenseEntry, (v) => ({
+		revert: money(schema.expenseRevertSchema, revertExpenseEntry, (v, c) => ({
 			...v,
+			timeZone: c.timeZone,
 			amount: toFloat(v.amount),
 		})),
 	}),

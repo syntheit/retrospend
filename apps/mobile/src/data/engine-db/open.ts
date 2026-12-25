@@ -9,11 +9,12 @@ import {
 	type SecretStore,
 } from "./secrets";
 
-// Opening an encrypted database with a key from the keystore (openKeyed), and
-// the engine's database on top of it (openEncrypted). The engine's file is
+// Opening an encrypted database with a key (openWithKey), and the engine's
+// database on top of it (openEncrypted). The engine's file is
 // SQLCipher ciphertext, or there is no file: every way this can go wrong ends
 // in no file and a memory-only engine, never in a file written without a key.
-// The key-value store (data/device-store.ts) opens through openKeyed too.
+// The key-value store (data/device-store.ts) keys its files here too, and
+// decides for itself what a file it cannot open means.
 
 export interface OpenDeps {
 	secrets: SecretStore;
@@ -73,57 +74,49 @@ function unlock(driver: SqlDriver, key: string): "ready" | "no-cipher" {
 	return "ready";
 }
 
-/** Whether the file can be read right now and holds something no plain connection opens. */
-function holdsCiphertext(deps: OpenDeps, file: string): boolean {
+/** Opens the file with this key, made when absent; "no-cipher" for a build without SQLCipher. Throws what the file throws. */
+export function openWithKey(
+	deps: Pick<OpenDeps, "openFile">,
+	file: string,
+	key: string,
+): SqlDriver | "no-cipher" {
 	const driver = deps.openFile(file);
 	try {
-		driver.all("SELECT count(*) FROM sqlite_master");
-		return false;
+		if (unlock(driver, key) === "ready") return driver;
 	} catch (error) {
-		if (failureKind(error) !== "notadb") throw error;
-		return true;
-	} finally {
 		closeQuietly(driver);
+		throw error;
 	}
+	closeQuietly(driver);
+	return "no-cipher";
 }
 
 /**
- * The one way to open an encrypted database: the file named `file`, with the
+ * Opens a database that can be filled again: the file named `file`, with the
  * key the keystore holds under `keyName`. A file with no key, or one the key
  * does not open, can be read by nobody: it is deleted and made again under a
  * new key.
- *
- * `onKeyGone` is for a file that is the only copy of what it holds. It is
- * deleted only when the keystore answers that there is no key, and
- * `onKeyGone` hears of it first. A key that is there and does not open the
- * file throws instead, and the file stays.
  *
  * Answers "no-cipher" for a build without SQLCipher and null when even a new
  * file under a new key does not open; the caller decides what is left behind
  * then. Anything else throws, above all a keystore that cannot be
  * read right now: that does not say the key is gone, so nothing is deleted.
  */
-export async function openKeyed(
+async function openKeyed(
 	deps: OpenDeps,
 	file: string,
 	keyName: string,
-	onKeyGone?: () => void,
 ): Promise<SqlDriver | "no-cipher" | null> {
 	let key = await readKey(deps.secrets, keyName);
 	if (key === null) {
-		if (onKeyGone && holdsCiphertext(deps, file)) onKeyGone();
 		deps.deleteFile(file);
 		key = await createKey(deps.secrets, deps.random, keyName);
 	}
 	for (let attempt = 0; attempt < 2; attempt++) {
-		const driver = deps.openFile(file);
 		try {
-			if (unlock(driver, key) === "ready") return driver;
-			closeQuietly(driver);
-			return "no-cipher";
+			return openWithKey(deps, file, key);
 		} catch (error) {
-			closeQuietly(driver);
-			if (onKeyGone || failureKind(error) !== "notadb") throw error;
+			if (failureKind(error) !== "notadb") throw error;
 			deps.log("database did not open with its key, starting empty");
 			deps.deleteFile(file);
 			key = await createKey(deps.secrets, deps.random, keyName);

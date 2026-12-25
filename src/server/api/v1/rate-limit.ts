@@ -2,7 +2,11 @@ import { os } from "@orpc/server";
 import type { ResponseHeadersPluginContext } from "@orpc/server/plugins";
 import type { ApiMeta } from "@retrospend/api-contract/common";
 import { getClientIp } from "~/server/lib/rate-limiter";
-import { consumeRateLimit } from "~/server/services/api-v1/rate-limit.service";
+import type { Principal } from "~/server/services/api-v1/principal.service";
+import {
+	consumeRateLimit,
+	peekRateLimit,
+} from "~/server/services/api-v1/rate-limit.service";
 import { problem } from "./errors";
 import type { V1Context, V1InitialContext } from "./middleware";
 
@@ -27,25 +31,42 @@ export const RATE_LIMITS = {
 	resetRequestPerIp: { limit: 5, windowMs: 60_000 },
 } as const;
 
+type Limit = { limit: number; windowMs: number };
+
+function refuse(retryAfter: number, resHeaders: Headers | undefined): never {
+	resHeaders?.set("Retry-After", String(retryAfter));
+	throw problem("rate_limited", undefined, { retryAfter });
+}
+
 export async function enforceRateLimit(
 	key: string,
-	{ limit, windowMs }: { limit: number; windowMs: number },
+	{ limit, windowMs }: Limit,
 	resHeaders: Headers | undefined,
 ) {
 	const decision = await consumeRateLimit(key, limit, windowMs);
-	if (decision.allowed) return;
-	resHeaders?.set("Retry-After", String(decision.retryAfterSeconds));
-	throw problem("rate_limited", undefined, {
-		retryAfter: decision.retryAfterSeconds,
-	});
+	if (!decision.allowed) refuse(decision.retryAfterSeconds, resHeaders);
 }
+
+/** Refuses a caller already over a limit, without counting the request: enforceRateLimit does when it runs. */
+export async function refuseOverLimit(
+	key: string,
+	{ limit, windowMs }: Limit,
+	resHeaders: Headers | undefined,
+) {
+	const decision = await peekRateLimit(key, limit, windowMs);
+	if (!decision.allowed) refuse(decision.retryAfterSeconds, resHeaders);
+}
+
+export const ipKey = (headers: Headers) => `ip:${getClientIp(headers)}`;
+export const tokenKey = ({ kind, tokenId }: Principal) =>
+	`tok:${kind}:${tokenId}`;
 
 export const ipRateLimit = os
 	.$context<V1InitialContext & ResponseHeadersPluginContext>()
 	.$meta<ApiMeta>({})
 	.middleware(async ({ context, next }) => {
 		await enforceRateLimit(
-			`ip:${getClientIp(context.headers)}`,
+			ipKey(context.headers),
 			RATE_LIMITS.perIp,
 			context.resHeaders,
 		);
@@ -59,7 +80,7 @@ export const tokenRateLimit = os
 		const principal = context.user?.principal;
 		if (principal) {
 			await enforceRateLimit(
-				`tok:${principal.kind}:${principal.tokenId}`,
+				tokenKey(principal),
 				RATE_LIMITS.perToken,
 				context.resHeaders,
 			);

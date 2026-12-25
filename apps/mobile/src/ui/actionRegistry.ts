@@ -19,6 +19,8 @@ export function menuOf<Id extends string>(
 	defs: Record<Id, ActionDef<Id>>,
 	words: Record<Id, string>,
 	run: Record<Id, () => void>,
+	/** Why an action cannot be used now (MenuItem.disabledReason). */
+	reasons: Partial<Record<Id, string | null>> = {},
 ): MenuItem[] {
 	const items = ids.map((id): MenuItem => {
 		const def = defs[id];
@@ -28,6 +30,7 @@ export function menuOf<Id extends string>(
 			onPress: run[id],
 			...(def.icon ? { icon: def.icon } : {}),
 			...(def.destructive ? { destructive: true } : {}),
+			...(reasons[id] ? { disabledReason: reasons[id] } : {}),
 		};
 	});
 	return [
@@ -35,3 +38,7 @@ export function menuOf<Id extends string>(
 		...items.filter((item) => item.destructive),
 	];
 }
+
+/** What a screen reader says for a menu item offered as an accessibility action. */
+export const menuActionLabel = (item: MenuItem): string =>
+	item.disabledReason ? `${item.label}, ${item.disabledReason}` : item.label;

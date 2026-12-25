@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createTestUser } from "~/test/pg-harness";
-import { consumeRateLimit, pruneRateLimits } from "../rate-limit.service";
+import {
+	consumeRateLimit,
+	giveBackRateLimit,
+	pruneRateLimits,
+} from "../rate-limit.service";
 
 const WINDOW = 60_000;
 // 12:00:10 in a minute-aligned window that ends at 12:01:00.
@@ -51,6 +55,20 @@ describe("consumeRateLimit on Postgres", () => {
 		expect((await consumeRateLimit(key, 2, WINDOW, at(WINDOW))).allowed).toBe(
 			false,
 		);
+	});
+
+	it("gives back one request, never below none and never from a later window", async () => {
+		const key = `test:${randomUUID()}`;
+		const first = await consumeRateLimit(key, 3, WINDOW, T0);
+		await consumeRateLimit(key, 3, WINDOW, T0);
+		await giveBackRateLimit(key, first.windowStart);
+		expect((await consumeRateLimit(key, 3, WINDOW, T0)).count).toBe(2);
+		for (let i = 0; i < 5; i++) await giveBackRateLimit(key, first.windowStart);
+		expect((await consumeRateLimit(key, 3, WINDOW, T0)).count).toBe(1);
+		// The window moved on: an old request says nothing about the new one.
+		await consumeRateLimit(key, 3, WINDOW, at(WINDOW));
+		await giveBackRateLimit(key, first.windowStart);
+		expect((await consumeRateLimit(key, 3, WINDOW, at(WINDOW))).count).toBe(2);
 	});
 
 	it("counts concurrent requests exactly", async () => {

@@ -1,4 +1,10 @@
 export { fromBase64Url, toBase64Url } from "./base64url";
+export {
+	type Credential,
+	credentialText,
+	looksLikeCredentialText,
+	parseCredentialText,
+} from "./credential-text";
 export { derivedId, isIdText } from "./derived-ids";
 export { CryptoError, type CryptoErrorCode } from "./errors";
 export {
@@ -34,9 +40,8 @@ export {
 } from "./frozen-values";
 export { fromHex, toHex } from "./hex";
 export {
-	ARGON2_CEILING,
+	ARGON2_ACCEPTED,
 	ARGON2_DEFAULT,
-	ARGON2_FLOOR,
 	CROCKFORD_ALPHABET,
 	checkArgon2Params,
 	deriveMasterKey,
@@ -99,6 +104,15 @@ export {
 	TAG_BYTES,
 	wipe,
 } from "./primitives";
+export {
+	type KnownUploads,
+	openKnownUploads,
+	PERIOD_BYTES,
+	RECEIPT_KNOWS_CHARS,
+	type ReceiptPurpose,
+	receiptTag,
+	sealKnownUploads,
+} from "./receipt";
 export { rowPrint, rowsDigest } from "./row-digest";
 export { addSums, EMPTY_SUM, recordTerm, subtractSums } from "./set-sum";
 export {

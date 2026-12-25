@@ -8,7 +8,7 @@
 import { TRPCError } from "@trpc/server";
 import type { MoneyMutation } from "~/server/services/preview/types";
 import type { ParticipantRef } from "~/server/services/shared-expenses/types";
-import { lockPair } from "./access";
+import { lockPair } from "./locks.sql";
 import {
 	CONFIRM_FIGURES,
 	type ConfirmPaymentValue,

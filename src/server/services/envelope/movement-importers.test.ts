@@ -138,6 +138,8 @@ describe("who uses the movement rules", () => {
 
 	it("movement-state.ts (snapshots, lock, and the NewMovement and Snapshot types) is imported by", () => {
 		expect(importersOf("movement-state")).toEqual({
+			// What is left in each envelope around a kept choice; it only reads.
+			"packages/device-server/src/preview-write.ts": ["snapshot"],
 			[`${E}/change-undo.service.ts`]: ["NewMovement", "Snapshot"],
 			[`${E}/combine.service.ts`]: ["NewMovement", "Snapshot", "snapshot"],
 			[`${E}/crud-shared.ts`]: [
@@ -149,6 +151,7 @@ describe("who uses the movement rules", () => {
 			[`${E}/crud.service.ts`]: ["Snapshot", "snapshot"],
 			[`${E}/draft.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
 			[`${E}/fix.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
+			[`${E}/kept-movement.ts`]: ["lockedSnapshot"],
 			[`${E}/limit-target.ts`]: ["NewMovement"],
 			[`${E}/movement.service.ts`]: [
 				"NewMovement",
@@ -171,12 +174,14 @@ describe("who uses the movement rules", () => {
 		});
 	});
 
-	it("movement.service.ts (insert, replay, result, assignPlan, undo, assign, move) is imported by", () => {
+	it("movement.service.ts (insert, replay, result, assignPlan, undo, assign, move, checkHandedBack) is imported by", () => {
 		expect(Object.keys(importersOf("movement.service"))).toEqual([
 			"src/server/services/api-v1/budget/undo.ts",
 			`${E}/crud-shared.ts`,
 			`${E}/draft.service.ts`,
 			`${E}/fix.service.ts`,
+			// The checks of a movement a phone keeps after a restore.
+			`${E}/kept-movement.ts`,
 			`${E}/limits.service.ts`,
 			`${E}/movement.mutation.ts`,
 			`${E}/rule-crud.service.ts`,
@@ -217,12 +222,14 @@ describe("who uses the movement rules", () => {
 			DT,
 			D,
 			DEVICE_WRITE,
+			`${E}/kept-movement.ts`,
 			`${E}/movement.service.ts`,
 		]);
 		expect(mentions("Tracker")).toEqual([
 			DT,
 			D,
 			`${E}/draft.service.ts`,
+			`${E}/kept-movement.ts`,
 			`${E}/movement.service.ts`,
 		]);
 		expect(mentions("checkEnvelope")).toEqual([
@@ -233,13 +240,14 @@ describe("who uses the movement rules", () => {
 			`${E}/combine.service.ts`,
 			`${E}/crud.service.ts`,
 			`${E}/draft.service.ts`,
+			`${E}/kept-movement.ts`,
 			`${E}/limits.service.ts`,
 			`${E}/movement.service.ts`,
 			`${E}/target.service.ts`,
 		]);
 	});
 
-	it("assignRows, moveRow and matchesAssign: defined and exported by the domain, called by movement.service.ts", () => {
+	it("assignRows, moveRow and matchesAssign: defined and exported by the domain, called by movement.service.ts, and moveRow by kept-movement.ts", () => {
 		for (const name of ["assignRows", "moveRow", "matchesAssign"]) {
 			expect(definitions(name), name).toEqual([D]);
 			expect(mentions(name), name).toEqual([
@@ -247,6 +255,7 @@ describe("who uses the movement rules", () => {
 				D,
 				...(name === "matchesAssign" ? [] : [DEVICE_REPLAY]),
 				DEVICE_WRITE,
+				...(name === "moveRow" ? [`${E}/kept-movement.ts`] : []),
 				`${E}/movement.service.ts`,
 			]);
 			expect(exported(name, D), name).toBe(true);

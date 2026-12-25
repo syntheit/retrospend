@@ -1,14 +1,16 @@
 /**
- * Turns on Advanced protection keys for an account that signs in with a typed
- * password (E2EE K1): the person's device made the keys and a new sign-in
- * secret (the auth key), and this writes them together with the new password
- * hash in one owner transaction. Nothing is sealed here; `protectionState`
+ * Turns on Advanced protection keys for an account that signs in with a
+ * derived secret and has no keys yet (E2EE K1): the person's device made the
+ * keys and a new sign-in secret (the auth key), and this writes them together
+ * with the new password hash in one owner transaction. Nothing is sealed here; `protectionState`
  * stays OFF.
  *
  * What it needs first, because a stolen session must not be able to move the
  * account to a password only the thief knows: a session made in the last 10
- * minutes, the current password (counted as a try, like a password change),
- * the two-factor code when it is on, and a verified email. The recovery auth key
+ * minutes, the current sign-in secret (counted as a try, like a password
+ * change; an account that still signs in with typed text is refused as
+ * `account_not_moved`, so typed text never meets a keyed account), the
+ * two-factor code when it is on, and a verified email. The recovery auth key
  * rides along: only its SHA-256 is stored, so a later recovery can prove the
  * recovery key without the server being able to use it. What it does after:
  * every other session ends, pending reset links are removed (they would write
@@ -24,11 +26,16 @@ import {
 	type EnableProtection,
 } from "@retrospend/api-contract";
 import { isSignInSecret } from "@retrospend/crypto";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getProtectionEnabledAlertTemplate } from "~/server/email-templates";
 import { spendPasswordTry } from "../account-security.service";
+import {
+	formOf,
+	keyedCredential,
+	refuseTypedText,
+	verify,
+} from "../auth/credential";
 import { EnableProtectionError, ProtectionKeysError } from "./errors";
 import { hasKeySet, swapCredentialHash } from "./password-writes";
 import {
@@ -104,14 +111,18 @@ export async function enableProtection(
 	// A cheap early answer; the transaction decides under the lock.
 	await refuseWhenKeyed(userId);
 
-	await spendPasswordTry(userId, sessionId);
 	const checked = await readCredentialHash(userId);
 	if (!checked) throw new EnableProtectionError("no_password");
-	if (
-		!(await verifyPassword({ password: body.currentPassword, hash: checked }))
-	) {
+	if (formOf(checked) !== "argon2id") {
+		// A turn-on that committed since the first look left a keyed row.
+		await refuseWhenKeyed(userId);
+		throw new EnableProtectionError("account_not_moved");
+	}
+	refuseTypedText(checked, body.currentPassword);
+	await spendPasswordTry(userId, sessionId);
+	if (!(await verify({ password: body.currentPassword, hash: checked }))) {
 		// A turn-on that committed since the first look replaced the hash, so the
-		// typed password no longer matches it: that is a conflict, not a typo.
+		// old secret no longer matches it: that is a conflict, not a typo.
 		await refuseWhenKeyed(userId);
 		throw new EnableProtectionError("wrong_password");
 	}
@@ -120,7 +131,7 @@ export async function enableProtection(
 		if (!(await verifyTwoFactorCode(userId, body.totpCode)))
 			throw new EnableProtectionError("wrong_two_factor_code");
 	}
-	const hashed = await hashPassword(body.authKey);
+	const hashed = keyedCredential(body.authKey);
 
 	const done = await db.$transaction(async (tx) => {
 		const swapped = await swapCredentialHash(tx, {

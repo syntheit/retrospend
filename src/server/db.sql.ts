@@ -65,6 +65,13 @@ const LOCKABLE = {
 } as const;
 type Lockable = keyof typeof LOCKABLE;
 
+/** The ones whose rows name their owner in `userId`, read from the schema. */
+type Owned = {
+	[T in Lockable]: "userId" extends keyof Prisma.TypeMap["model"][T]["payload"]["scalars"]
+		? T
+		: never;
+}[Lockable];
+
 /** Columns a lock may read back. None holds sealed text. */
 interface LockColumns {
 	id: string;
@@ -78,16 +85,21 @@ interface LockColumns {
  * Locks rows FOR UPDATE until the transaction ends and answers their columns
  * as the lock found them, so a compare on them is a compare-and-swap: a second
  * writer waits here, then reads what the first one left. In id order, so two
- * writers over the same rows queue instead of deadlocking.
+ * writers over the same rows queue instead of deadlocking. A table whose rows
+ * have an owner is only locked for that owner: leaving `userId` out does not
+ * compile.
  */
-export async function lockRows<C extends keyof LockColumns = "id">(
+export async function lockRows<
+	T extends Lockable,
+	C extends keyof LockColumns = "id",
+>(
 	tx: Tx,
-	table: Lockable,
+	table: T,
 	where: {
 		readonly by: "id" | "bookId";
 		readonly in: readonly string[];
 		readonly userId?: string;
-	},
+	} & (T extends Owned ? { readonly userId: string } : unknown),
 	columns: readonly C[] = ["id" as C],
 ): Promise<Pick<LockColumns, C>[]> {
 	if (where.in.length === 0) return [];

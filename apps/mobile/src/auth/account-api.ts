@@ -20,13 +20,15 @@ import type { ProblemCode } from "@retrospend/api-contract/errors";
 import { toBase64Url } from "@retrospend/crypto/base64url";
 import { serverClock } from "@retrospend/device-account/server-clock";
 import type * as DeviceServer from "@retrospend/device-server";
+import { refuseRowsBack } from "@retrospend/device-server/turn-off";
 import * as Crypto from "expo-crypto";
 import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
+import { phoneStore } from "@/data/sqlite-store";
 import { localStore } from "@/protection/local-store";
 import { type Protection, protectionState } from "@/protection/state";
 import { withTimeout } from "./sign-in-secret";
-import { createTokenStore } from "./token-store";
+import { createTokenStore, type TokenStore, tokenTag } from "./token-store";
 
 export interface AccountApiInput {
 	baseUrl: string;
@@ -39,6 +41,8 @@ export interface AccountApiInput {
 	 * this phone has goes out, though the account is still protected here.
 	 */
 	confirmedOff?: true;
+	/** The app's own, so the token is read from the keystore once. */
+	tokens?: TokenStore;
 	/** The app adds what a 401 and a finished write mean to it. */
 	fetch?: typeof globalThis.fetch;
 }
@@ -58,8 +62,72 @@ const stamps: DeviceServer.Stamps = {
 	now: () => new Date(),
 };
 
+/** How long the server may take to say who a token is for, and what that account is. */
+const ANSWER_MS = 10_000;
+
 export function createAccountApi(input: AccountApiInput): RetrospendClient {
-	const tokens = createTokenStore(input.baseUrl);
+	const tokens = input.tokens ?? createTokenStore(input.baseUrl);
+	const { baseUrl } = input;
+	const base: typeof fetch = async (request, init) => {
+		const response = await (input.fetch ?? fetch)(request, init);
+		serverClock.note(baseUrl, response.headers.get("date"));
+		return response;
+	};
+
+	const scopeNow = () => {
+		const id = input.meId();
+		return id ? accountScope(baseUrl, id) : null;
+	};
+
+	/** The last token that was proved, with whose it is. */
+	let proved: { token: string; meId: string } | null = null;
+	/** The question to the server that is under way, and the token it was asked with. */
+	let asking: { token: string; me: Promise<Me> } | null = null;
+
+	/** GET /me for this very token, one at a time however many calls wait for it. */
+	function whoIs(token: string): Promise<Me> {
+		if (asking?.token === token) return asking.me;
+		const client = createRetrospendClient({
+			baseUrl,
+			authHeaders: (): Record<string, string> =>
+				token ? { authorization: `Bearer ${token}` } : {},
+			fetch: base,
+		});
+		const me = withTimeout(
+			(options) => client.platform.me(undefined, options),
+			ANSWER_MS,
+		).then((answer) => {
+			proved = { token, meId: answer.id };
+			return answer;
+		});
+		const mine = { token, me };
+		asking = mine;
+		const over = () => {
+			if (asking === mine) asking = null;
+		};
+		me.then(over, over);
+		return me;
+	}
+	/** Whose the token is: what the session wrote down, or the server's own answer. */
+	async function ownerOf(token: string): Promise<string> {
+		if (proved?.token === token) return proved.meId;
+		// Looked at by every request: the session may have learned it while a question hangs.
+		const who = await phoneStore.signedInAs();
+		if (who?.baseUrl !== baseUrl || who.token !== tokenTag(token))
+			return (await whoIs(token)).id;
+		proved = { token, meId: who.meId };
+		return who.meId;
+	}
+	/**
+	 * The token is kept per server and the queue per account, so a request for an
+	 * account leaves only with a token that is that account's. No status on the
+	 * error: whoever sent it keeps what it has and tries again.
+	 */
+	async function mustBeOf(meId: string, token: string): Promise<void> {
+		if ((await ownerOf(token)) !== meId)
+			throw new Error("The token is another account's");
+	}
+
 	const remote = createRetrospendClient({
 		baseUrl: input.baseUrl,
 		// Hermes has no crypto.randomUUID, and the server refuses a
@@ -69,17 +137,20 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			const token = await tokens.get();
 			return token ? { authorization: `Bearer ${token}` } : {};
 		},
-		fetch: async (request, init) => {
-			const response = await (input.fetch ?? fetch)(request, init);
-			serverClock.note(input.baseUrl, response.headers.get("date"));
-			return response;
+		// Every request made here passes, the router's and the ones around it.
+		fetch: async (request, init, { path, context }) => {
+			// The client always makes a Request. Copying it would use up its body on React Native.
+			const { headers, signal } = request as Request;
+			const token = headers.get("authorization")?.replace("Bearer ", "");
+			const meId = input.meId();
+			if (meId && token)
+				await orAborted(signal ?? undefined, mustBeOf(meId, token));
+			// Last, with nothing left to wait for: the proof may have taken a while.
+			const same = input.meId() === meId;
+			refuseRowsBack(path, same ? scopeNow() : null, context.turnOff);
+			return base(request, init);
 		},
 	});
-	const scopeNow = () => {
-		const id = input.meId();
-		return id ? accountScope(input.baseUrl, id) : null;
-	};
-
 	/** Sends a call, and tells the state's owner what its answer says about the account. */
 	const send: RouteCall = async (path, value, options) => {
 		const scope = scopeNow();
@@ -97,22 +168,19 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		}
 	};
 
-	/** GET /me, one at a time however many calls wait for it. */
-	let asking: Promise<{ me: Me; protection: Protection }> | null = null;
-	const ask = () => {
-		asking ??= withTimeout((options) => remote.platform.me(undefined, options))
-			.then(async (me) => ({
-				me,
-				protection: await protectionState.learn(
-					accountScope(input.baseUrl, me.id),
-					me,
-				),
-			}))
-			.finally(() => {
-				asking = null;
-			});
-		return asking;
-	};
+	/**
+	 * Who is signed in, and what that account is. An answer counts only for the
+	 * token it was asked with: when that was replaced meanwhile it is none, and
+	 * has no status, so nobody takes it for the end of a session.
+	 */
+	async function askMe(): Promise<{ me: Me; protection: Protection }> {
+		const token = (await tokens.get()) ?? "";
+		const me = await whoIs(token);
+		if (((await tokens.get()) ?? "") !== token)
+			throw new Error("Someone else signed in meanwhile");
+		const scope = accountScope(baseUrl, me.id);
+		return { me, protection: await protectionState.learn(scope, me) };
+	}
 
 	/**
 	 * Whether the account is protected, as far as this call needs to know. An
@@ -134,12 +202,16 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			protectionState.heardWithin(scope, fresh)
 		)
 			return kept;
-		return (await ask()).protection;
+		const { me, protection } = await askMe();
+		const meId = input.meId();
+		if (meId !== null && meId !== me.id)
+			throw new Error("The call is another account's");
+		return protection;
 	}
 
 	return clientOver(async (path, value, options) => {
 		if (path.join(".") === "platform.me")
-			return (await orAborted(options.signal, ask())).me;
+			return (await orAborted(options.signal, askMe())).me;
 		if (input.confirmedOff) return send(path, value, options);
 		const protection = await orAborted(options.signal, protectionFor(path));
 		if (protection === "unprotected") return send(path, value, options);

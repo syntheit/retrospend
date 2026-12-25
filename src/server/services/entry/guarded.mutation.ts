@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { lockRows } from "~/server/db.sql";
 import { inPreview } from "~/server/db-tx";
 import type { Prisma } from "~prisma";
+import { categoryStillThere } from "../category/existing";
 import type { MoneyMutation } from "../preview/types";
 import {
 	type UpdateExpenseInput,
@@ -240,7 +241,8 @@ export const updateSharedUnanswered: MoneyMutation<
  * The web's undo of a shared edit: the edit's old values, written (and the
  * people on it told) only while the row still has the `updatedAt` that edit
  * left and it takes back no answer (`updateSharedUnanswered`). Required in
- * the input, so the preview twin refuses a stale undo too.
+ * the input, so the preview twin refuses a stale undo too. A category deleted
+ * since is left off (category/existing.ts) instead of refusing the undo.
  */
 export const revertSharedExpense: MoneyMutation<
 	UpdateSharedInput & Deferred & { expectedUpdatedAt: string },
@@ -248,10 +250,13 @@ export const revertSharedExpense: MoneyMutation<
 > = {
 	id: updateSharedExpense.id,
 	touches: updateSharedExpense.touches,
-	run: (tx, { expectedUpdatedAt, ...input }, actor) =>
+	run: async (tx, { expectedUpdatedAt, ...input }, actor) =>
 		guardedShared(updateSharedUnanswered, expectedUpdatedAt).run(
 			tx,
-			input,
+			{
+				...input,
+				categoryId: await categoryStillThere(tx, input.categoryId),
+			},
 			actor,
 		),
 };

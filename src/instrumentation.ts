@@ -18,7 +18,8 @@
  * on it then checks that sealing can work and sets the field encryption epoch
  * (field-encryption-start.ts), so no worker runs on a server that would
  * refuse to seal. Last it checks whether the sync log survived a restore
- * (services/sync/restore.ts) and rebuilds it when it did not.
+ * (services/sync/restore.ts) and rebuilds it when it did not, and logs how many
+ * accounts still sign in with the typed password (services/auth/old-rows.ts).
  */
 export async function register() {
 	if (process.env.NEXT_RUNTIME !== "nodejs") return;
@@ -36,6 +37,8 @@ export async function register() {
 	await assertFieldEncryptionStart();
 	const { checkSyncRestore } = await import("~/server/services/sync/restore");
 	await checkSyncRestore();
+	const { logOldSignIns } = await import("~/server/services/auth/old-rows");
+	await logOldSignIns();
 	const [
 		{ startWebhookWorker },
 		{ startPushWorker },

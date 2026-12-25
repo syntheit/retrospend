@@ -8,15 +8,8 @@ import type { Translate } from "./texts";
 // the same code.
 
 export interface PollDeps {
+	/** The signed-in account when Push is on for it; null for nobody, or a phone that does not know. */
 	enabled(): Promise<PushEnabled | null>;
-	/**
-	 * Who this phone is signed in as on that server (the cached profile), or
-	 * null when that is not known: the cache may have been emptied. The token is
-	 * kept per server, not per account.
-	 */
-	signedInAs(baseUrl: string): Promise<string | null>;
-	/** Drops the push state of an account whose session is gone. */
-	forget(enabled: PushEnabled): Promise<void>;
 	/** What the poll found since the last run; throws when the server cannot be reached. */
 	poll(enabled: PushEnabled): Promise<Poll>;
 	local: Pick<Local, "enabled" | "post" | "ensureChannels">;
@@ -38,16 +31,6 @@ export interface PollDeps {
 export async function runPoll(deps: PollDeps): Promise<number> {
 	const enabled = await deps.enabled();
 	if (!enabled || !deps.local.enabled()) return 0;
-	const signedIn = await deps.signedInAs(enabled.baseUrl);
-	// Not known until the app reads the profile again: this run is left out. A
-	// sign-out turns Push off itself.
-	if (signedIn === null) return 0;
-	// Another account holds this server's token now: never poll its feed with
-	// this account's id and cursor.
-	if (signedIn !== enabled.meId) {
-		await deps.forget(enabled);
-		return 0;
-	}
 	const t = deps.translate();
 	deps.local.ensureChannels(deps.channels(t));
 	const found = await deps.poll(enabled);

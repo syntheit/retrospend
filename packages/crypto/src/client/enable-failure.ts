@@ -9,6 +9,12 @@ import type { KeyFlowCode } from "./flow";
 export const FAILURE_CODES = [
 	"wrongPassword",
 	"wrongCode",
+	/** The account still signs in with typed text: it signs in once on the web first. Nothing was sent. */
+	"notMoved",
+	/** The server does not say how the account signs in. Nothing was sent. */
+	"serverTooOld",
+	/** The server's answer contradicts what this device knows, or is not safe to derive from. Nothing was sent. */
+	"answerRefused",
 	"tooMany",
 	"notOffered",
 	"failed",
@@ -59,9 +65,11 @@ const FAILURE_FOR_FLOW: Record<KeyFlowCode, FailureCode> = {
 	notOffered: "notOffered",
 	readBackFailed: "checkFailed",
 	unreadable: "deviceRecordNotSaved",
-	params: "failed",
+	params: "answerRefused",
 	malformed: "failed",
-	downgrade: "failed",
+	notMoved: "notMoved",
+	downgrade: "answerRefused",
+	serverTooOld: "serverTooOld",
 	unavailable: "failed",
 	notFound: "failed",
 	serverError: "failed",

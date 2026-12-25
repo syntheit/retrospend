@@ -146,7 +146,10 @@ describe("a typed rate keeps every digit", () => {
 		});
 		expect((await leg(id)).homeRate?.toFixed()).toBe("1500");
 
-		await forUser(userId).apply(updateExpenseEntry, edited.value.restore);
+		await forUser(userId).apply(updateExpenseEntry, {
+			...edited.value.restore,
+			timeZone: "UTC",
+		});
 		expect(await leg(id)).toEqual(before);
 	});
 
@@ -195,7 +198,10 @@ describe("a typed rate keeps every digit", () => {
 		});
 		expect((await row()).amount.toFixed()).toBe("100");
 
-		await forUser(userId).apply(updateExpenseEntry, edited.value.restore);
+		await forUser(userId).apply(updateExpenseEntry, {
+			...edited.value.restore,
+			timeZone: "UTC",
+		});
 		const back = await row();
 		expect(back.amount.toFixed()).toBe("12345678901.12345678");
 		expect(back.homeAmount?.toFixed(2)).toBe("6172839450.56");
@@ -219,7 +225,10 @@ describe("a typed rate keeps every digit", () => {
 		const after = await leg(id);
 
 		await expect(
-			forUser(userId).apply(updateExpenseEntry, edited.value.restore),
+			forUser(userId).apply(updateExpenseEntry, {
+				...edited.value.restore,
+				timeZone: "UTC",
+			}),
 		).rejects.toThrow("This rate was into ARS");
 		expect(await leg(id)).toEqual(after);
 	});

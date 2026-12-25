@@ -2,7 +2,7 @@
 // current sign-in secret to open the keys, the Idempotency-Key on the commit,
 // the read-back) and what a server that does not hold the key gets called.
 // The flow is packages/crypto/test/client-new-key-flow.test.ts; this file runs
-// it through the phone's ports. The vector's account uses the floor's Argon2id
+// it through the phone's ports. The vector's account uses the default Argon2id
 // parameters. Jest cannot load the native module, so react-native-libsodium is
 // libsodium.js (same API).
 import {

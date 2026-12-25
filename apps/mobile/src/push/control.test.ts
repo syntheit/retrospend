@@ -7,9 +7,9 @@ jest.mock("./apns", () => ({
 		requestPermission: jest.fn(),
 		setupCategories: jest.fn(async () => undefined),
 		deviceToken: jest.fn(),
+		unregister: jest.fn(),
 		onTokenChange: jest.fn(),
 		onTap: jest.fn(),
-		schedule: jest.fn(async () => undefined),
 	},
 }));
 jest.mock("./local", () => ({ local: { supported: false } }));
@@ -23,7 +23,7 @@ jest.mock("./texts", () => ({
 }));
 
 import { apns } from "./apns";
-import { createPushControl, forgetServerPush } from "./control";
+import { createPushControl } from "./control";
 import { createEnabledStore } from "./enabled";
 import { createFeedState } from "./feed";
 
@@ -31,7 +31,7 @@ const mockApns = apns as unknown as {
 	permission: jest.Mock;
 	requestPermission: jest.Mock;
 	deviceToken: jest.Mock;
-	schedule: jest.Mock;
+	unregister: jest.Mock;
 };
 const TOKEN = "ab".repeat(32);
 
@@ -111,41 +111,43 @@ describe("push control on iOS", () => {
 		await control.enable();
 		await control.disable();
 		expect(remove).toHaveBeenCalledWith({ id: "d1" });
-		// The reminders this phone set for itself go too.
-		expect(mockApns.schedule).toHaveBeenCalledWith([]);
 		expect(await enabled.get()).toBeNull();
 	});
 });
 
-describe("push state is the account's", () => {
-	it("an ended session drops the switch and the cursor of whoever had Push on here", async () => {
+it("after a sign-out unregistered the phone, the next account with Push on asks the system for the token again and registers it", async () => {
+	let registered = false;
+	mockApns.deviceToken.mockImplementation(async () => {
+		registered = true;
+		return TOKEN;
+	});
+	mockApns.unregister.mockImplementation(async () => {
+		registered = false;
+	});
+	await setup().control.refresh();
+	await apns.unregister();
+	const next = setup();
+	await next.enabled.set({ baseUrl: "https://s", meId: "me" });
+	await next.control.refresh();
+	expect(registered).toBe(true);
+	expect(next.register).toHaveBeenCalledWith(
+		expect.objectContaining({ token: TOKEN }),
+	);
+});
+
+describe("a session that ended", () => {
+	it("leaves the switch, the cursor and the registration off, and asks no server", async () => {
 		const { store, enabled } = setup();
-		await enabled.set({ baseUrl: "https://s", meId: "a" });
-		const feed = createFeedState(store, "https://s|a");
+		await enabled.set({ baseUrl: "https://s", meId: "me" });
+		const feed = createFeedState(store, "https://s|me");
 		await feed.setCursor("c1");
-		await forgetServerPush(store, "https://s", null);
-		expect(await enabled.get()).toBeNull();
-		expect(await feed.getCursor()).toBeNull();
-		expect(mockApns.schedule).toHaveBeenCalledWith([]);
-	});
-
-	it("leaves another server's switch alone", async () => {
-		const { store, enabled } = setup();
-		await enabled.set({ baseUrl: "https://other", meId: "a" });
-		await forgetServerPush(store, "https://s", "me");
-		expect(mockApns.schedule).not.toHaveBeenCalled();
-		expect(await enabled.get()).toEqual({
-			baseUrl: "https://other",
-			meId: "a",
-		});
-	});
-
-	it("a new account on the server never inherits the last one's Push", async () => {
-		mockApns.deviceToken.mockResolvedValue(TOKEN);
-		const { control, register, enabled } = setup();
-		await enabled.set({ baseUrl: "https://s", meId: "a" });
-		await control.refresh();
-		expect(register).not.toHaveBeenCalled();
-		expect(await enabled.get()).toBeNull();
+		await store.set("push.registration.https://s|me", "{}");
+		await createPushControl({
+			store,
+			api: null,
+			who: { baseUrl: "https://s", meId: "me" },
+			sandbox: false,
+		}).disable();
+		expect(await store.keys("")).toEqual([]);
 	});
 });

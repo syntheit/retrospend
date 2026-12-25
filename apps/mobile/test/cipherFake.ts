@@ -1,8 +1,8 @@
 /// <reference types="node" />
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { StoreDeps } from "../src/data/device-store";
 import type { SqlDriver, SqlValue } from "../src/data/engine-db/driver";
-import type { OpenDeps } from "../src/data/engine-db/open";
 import type { SecretStore } from "../src/data/engine-db/secrets";
 import { nodeDriver } from "./nodeSqlite";
 
@@ -45,7 +45,7 @@ export function secretsFake(): SecretsFake {
 export type Damage = "error" | "cut" | "stuck";
 
 export interface CipherFake {
-	deps: OpenDeps;
+	deps: StoreDeps;
 	secrets: SecretsFake;
 	logs: { what: string; code?: string }[];
 	/** Each connection's statements, in order. */
@@ -86,6 +86,9 @@ export function cipherFake(
 	const remove = (name: string) => {
 		const had = existsSync(join(dir, name));
 		files.delete(name);
+		// Its damaged pages go with it.
+		for (const row of [...damaged.keys()])
+			if (row.startsWith(`${name}\0`)) damaged.delete(row);
 		for (const suffix of ["", "-journal", "-wal", "-shm"])
 			rmSync(join(dir, name + suffix), { force: true });
 		return had;
@@ -105,11 +108,21 @@ export function cipherFake(
 				const [at, storedKey] = row.split("\0");
 				if (
 					at !== name ||
-					!/value FROM storage|(INTO|DELETE FROM) storage/.test(sql)
+					!/value FROM storage|(INTO|DELETE FROM|UPDATE) storage/.test(sql)
 				)
 					return false;
-				// A statement for one key touches its row only; one with no key reads them all.
-				if (params?.length && params[0] !== storedKey) return false;
+				// A statement for one key touches its row only, one for a range of keys
+				// the rows in it; one with no key reads them all.
+				const [from, to] = (params ?? []) as string[];
+				if (/key >= \? AND key < \?/.test(sql)) {
+					if (
+						!(
+							String(storedKey) >= String(from) &&
+							String(storedKey) < String(to)
+						)
+					)
+						return false;
+				} else if (params?.length && from !== storedKey) return false;
 				return (
 					inner.all(
 						"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'storage'",
@@ -120,7 +133,7 @@ export function cipherFake(
 			});
 			if (!hit || (hit[1] === "stuck" && /^SELECT/.test(sql))) return false;
 			dead = true;
-			if (hit[1] === "cut" && /^SELECT/.test(sql)) return true;
+			if (hit[1] === "cut" && /^(SELECT|UPDATE)/.test(sql)) return true;
 			throw /^SELECT/.test(sql)
 				? Object.assign(new Error("database disk image is malformed"), {
 						errcode: 11,
@@ -155,6 +168,11 @@ export function cipherFake(
 				if (sql === "PRAGMA cipher_version")
 					return (cipher ? [{ cipher_version: "4.5.7" }] : []) as T[];
 				guard();
+				// It reads every page, so it finds the ones that no longer decrypt.
+				if (sql === "PRAGMA quick_check" && !dead)
+					for (const [row] of damaged)
+						if (row.startsWith(`${name}\0`))
+							return [{ quick_check: "a page is damaged" }] as T[];
 				return cutIf(touch(sql, params), inner.all<T>(sql, params));
 			},
 			run: (sql, params) => {
@@ -175,7 +193,10 @@ export function cipherFake(
 			) => {
 				record(sql);
 				guard();
-				return cutIf(touch(sql, params), inner.all<T>(sql, params));
+				const cut = touch(sql, params);
+				// Compared without its end, the value is not the one asked for.
+				if (cut && sql.startsWith("UPDATE")) return [];
+				return cutIf(cut, inner.all<T>(sql, params));
 			},
 			runMany: (sql, lists) => {
 				record(sql);
@@ -215,6 +236,7 @@ export function cipherFake(
 				);
 			},
 			openFile,
+			listFiles: () => readdirSync(dir),
 			deleteFile: remove,
 			log: (what, code) => logs.push({ what, ...(code ? { code } : {}) }),
 		},

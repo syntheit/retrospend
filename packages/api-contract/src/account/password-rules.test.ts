@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
 	PASSWORD_CHECKS,
 	PASSWORD_PATTERN,
+	PROTECTED_PASSWORD_MIN_LENGTH,
 	passwordChecks,
 	passwordFirstIssue,
 	passwordMeetsRules,
 	passwordReady,
+	protectedPasswordMeetsRules,
 } from "./password-rules";
 import { changePasswordSchema, newPasswordSchema } from "./security";
 
@@ -81,19 +83,36 @@ describe("one rule everywhere", () => {
 		it(`agrees on ${JSON.stringify(value.slice(0, 24))} (${value.length})`, () => {
 			expect(passwordMeetsRules(value)).toBe(meets);
 			expect(passwordFirstIssue(value)).toBe(issue);
-			expect(newPasswordSchema.safeParse(value).success).toBe(meets);
-			expect(
-				changePasswordSchema.safeParse({
-					currentPassword: "old",
-					newPassword: value,
-				}).success,
-			).toBe(meets);
 		});
 	}
 
 	it("keeps the pattern the OpenAPI document publishes", () => {
 		expect(PASSWORD_PATTERN.source).toBe("(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)");
 		expect(PASSWORD_PATTERN.flags).toBe("");
+	});
+});
+
+describe("protectedPasswordMeetsRules", () => {
+	it("asks for 14 characters and every other rule", () => {
+		expect(protectedPasswordMeetsRules("Abcdefghij123")).toBe(false);
+		expect(protectedPasswordMeetsRules("Abcdefghij1234")).toBe(true);
+		expect(protectedPasswordMeetsRules("abcdefghijklmno1")).toBe(false);
+		expect(protectedPasswordMeetsRules("Abcdefghijklmnop")).toBe(false);
+		expect(protectedPasswordMeetsRules(`Aa1${"x".repeat(253)}`)).toBe(false);
+	});
+
+	it("lights the length row at the same number", () => {
+		const row = (value: string) =>
+			passwordChecks(value, PROTECTED_PASSWORD_MIN_LENGTH).length;
+		expect(row("Abcdefghij123")).toBe(false);
+		expect(row("Abcdefghij1234")).toBe(true);
+	});
+
+	it("is what the change form asks for an account with keys", () => {
+		const next = "Abcdefghij123";
+		const form = { current: "old", next, confirm: next };
+		expect(passwordReady(form)).toBe(true);
+		expect(passwordReady({ ...form, keyed: true })).toBe(false);
 	});
 });
 

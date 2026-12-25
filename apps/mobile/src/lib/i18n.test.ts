@@ -124,7 +124,15 @@ describe("loadMessages", () => {
 		const english = read("en") as Record<string, string>;
 		expect(
 			Object.keys(english).filter((key) => placeholders(english[key] ?? "")),
-		).toEqual(["recoveryKey.confirmBody", "recoveryKey.group"]);
+		).toEqual([
+			"recoveryKey.confirmBody",
+			"recoveryKey.group",
+			"run.count",
+			"issues.keepTitle",
+			"issues.kept",
+			"issues.check_balance",
+			"issues.check_balance_budget",
+		]);
 		for (const locale of SUPPORTED_LOCALES) {
 			const messages = read(locale);
 			expect(Object.keys(messages)).toEqual(Object.keys(english));

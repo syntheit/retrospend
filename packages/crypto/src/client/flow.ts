@@ -1,8 +1,8 @@
 // What the web and the phone share when a typed password becomes keys: the
 // error, the ports a platform fills in, and the reading of what a server says.
-// Each platform keeps only its adapter (how to ask the server, where the
-// "this account is keyed" record lives, which primitives to use, how its own
-// errors are worded). Nothing here touches the network, storage or a screen.
+// Each platform keeps only its adapter (how to ask the server, where the two
+// records of a device live, which primitives to use, how its own errors are
+// worded). Nothing here touches the network, storage or a screen.
 import { fromBase64Url } from "../base64url";
 import { CryptoError } from "../errors";
 import {
@@ -14,6 +14,7 @@ import {
 	unwrapKey,
 } from "../keys";
 import { type Argon2Params, type Primitives, SALT_BYTES } from "../primitives";
+import type { DeviceRecords } from "./records";
 
 /** The account's key derivation values: the salt as base64url and the Argon2id parameters. */
 export type Kdf = { salt: string; memoryKiB: number; passes: number };
@@ -22,16 +23,20 @@ export type Kdf = { salt: string; memoryKiB: number; passes: number };
 export const NEW_PASSWORD_PARAMS: Argon2Params = ARGON2_DEFAULT;
 
 export type KeyFlowCode =
-	/** The server's parameters are outside the allowed range (nothing was derived). */
+	/** The server's parameters are not an accepted strength (nothing was derived). */
 	| "params"
 	/** A salt, wrap or answer that is not what it must be, or a check before sending failed. */
 	| "malformed"
-	/** The record says the account is keyed and the server now says it is not. */
+	/** A record of this device says more than the server now does (records.ts). */
 	| "downgrade"
+	/** The account still signs in with typed text, so what needs a derived secret cannot run yet. */
+	| "notMoved"
+	/** The server has no prelogin, or answers it in a form this client does not know. */
+	| "serverTooOld"
 	| "rateLimited"
 	/** The server cannot be reached or gave no usable answer. */
 	| "unavailable"
-	/** The keyed record cannot be read or written, so the defense cannot work. */
+	/** A record of this device cannot be read or written, so the defense cannot work. */
 	| "unreadable"
 	| "wrongPassword"
 	/** The two-factor code was refused, or one is required and was not sent. */
@@ -75,26 +80,12 @@ export class KeyFlowError extends Error {
 	}
 }
 
-/** "This account is keyed on this server", kept by the platform (secure storage on the phone, localStorage on the web). */
-export interface KeyedRecord {
-	/**
-	 * Whether the account is recorded as keyed. A throw means the record cannot
-	 * be read: the flow then refuses (fail closed). A platform whose store is
-	 * only best effort (the web, where storage can be blocked) catches that
-	 * itself and answers false.
-	 */
-	has(): Promise<boolean>;
-	/** Records it. A throw makes a sign-in refuse; after a finished password change it is ignored. */
-	set(): Promise<void>;
-}
-
-/** Which route a lookup asks: prelogin (signed out, may say "no keys" with a null kdf) or the keys route (signed in, always a kdf). */
-export type LookupRoute = "prelogin" | "keys";
-
 /**
  * What a lookup port hands the core: the raw JSON the server answered, or
  * `missing` for a missing route or account (a 404). The core reads it
- * (lookupKdf), so the web and the phone treat the same answer the same way.
+ * (lookupSignIn, lookupKdf), so the web and the phone treat the same answer the
+ * same way. A refusal or a failure to reach the server throws
+ * KeyFlowError("rateLimited" or "unavailable") instead.
  */
 export type LookupAnswer =
 	| { missing: true }
@@ -105,14 +96,11 @@ export interface FlowPorts {
 	primitives(): Promise<Primitives>;
 	/** Lets a busy state paint before Argon2id blocks the thread. */
 	paint?(): Promise<void>;
-	/**
-	 * Asks the server for the account's kdf: prelogin when signed out, the keys
-	 * route when signed in. Returns the answer unread. A refusal or a failure
-	 * to reach the server throws KeyFlowError("rateLimited" or "unavailable").
-	 */
+	/** POST /auth/prelogin for the account's address, signed in or not: how it signs in. */
+	prelogin(): Promise<LookupAnswer>;
+	/** GET /me/protection/keys, signed in: whether the account has keys, and their kdf. */
 	lookup(): Promise<LookupAnswer>;
-	lookupRoute: LookupRoute;
-	record: KeyedRecord;
+	records: DeviceRecords;
 }
 
 /** The shape of Kdf, checked by hand so a page does not load the contract's schemas. */
@@ -126,27 +114,44 @@ export function readKdf(value: unknown): Kdf | null {
 		: null;
 }
 
+const kdfField = (answer: { body: unknown }): unknown =>
+	(answer.body as { kdf?: unknown } | null)?.kdf;
+
 /**
- * The account's kdf from the lookup port: null is "no keys" (a missing route
- * or account, or a null kdf from prelogin). An answer of any other shape,
- * including a null kdf from the keys route, is "unavailable", never "no keys".
+ * The key set's kdf from the keys route: null is "no keys" (a 404), and an
+ * answer of any other shape is "unavailable", never "no keys".
  */
 export async function lookupKdf(
-	ports: Pick<FlowPorts, "lookup" | "lookupRoute">,
+	ports: Pick<FlowPorts, "lookup">,
 ): Promise<Kdf | null> {
 	const answer = await ports.lookup();
 	if (answer.missing) return null;
-	const raw = (answer.body as { kdf?: unknown } | null)?.kdf;
-	if (raw === null && ports.lookupRoute === "prelogin") return null;
-	const kdf = readKdf(raw);
+	const kdf = readKdf(kdfField(answer));
 	if (!kdf) throw new KeyFlowError("unavailable");
 	return kdf;
+}
+
+/**
+ * How the account signs in, from prelogin: the kdf to derive with, or `old`.
+ * Only the server's plain word `old` means that. A missing route, no `signIn`,
+ * a null kdf beside another word and anything else is `serverTooOld`.
+ */
+export async function lookupSignIn(
+	ports: Pick<FlowPorts, "prelogin">,
+): Promise<Kdf | "old"> {
+	const answer = await ports.prelogin();
+	if (answer.missing) throw new KeyFlowError("serverTooOld");
+	const kdf = readKdf(kdfField(answer));
+	if (kdf) return kdf;
+	if ((answer.body as { signIn?: unknown } | null)?.signIn === "old")
+		return "old";
+	throw new KeyFlowError("serverTooOld");
 }
 
 export const sameKdf = (a: Kdf, b: Kdf): boolean =>
 	a.salt === b.salt && a.memoryKiB === b.memoryKiB && a.passes === b.passes;
 
-/** The parameters, if they are inside the floor and ceiling (checked before any work). */
+/** The parameters, if they are an accepted strength (checked before any work). */
 export function allowedParams(params: Argon2Params): Argon2Params {
 	try {
 		return checkArgon2Params({
@@ -189,6 +194,7 @@ export function classifyRefusal(
 	if (status === 404 && code === "not_found") return "notFound";
 	if (status === 409 && code === "recovery_unavailable")
 		return "recoveryUnavailable";
+	if (status === 409 && code === "account_not_moved") return "notMoved";
 	if (status === 409) return "conflict";
 	if (status === 501) return "notOffered";
 	if (status === 422 && code === "idempotency_key_reused") return "keyReused";

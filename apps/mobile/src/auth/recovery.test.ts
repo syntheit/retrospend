@@ -7,7 +7,7 @@
 // Jest cannot load the native module, so react-native-libsodium is
 // libsodium.js (same API); the native Argon2id needs a run on a phone.
 import {
-	ARGON2_FLOOR,
+	ARGON2_DEFAULT,
 	fromBase64Url,
 	fromHex,
 	type Primitives,
@@ -137,7 +137,7 @@ function server(
 		} as never,
 		TOKEN,
 		{ primitives: async () => real, paint: async () => {} },
-		ARGON2_FLOOR,
+		ARGON2_DEFAULT,
 	);
 	return { made, commits, ...api };
 }
@@ -219,6 +219,18 @@ describe("phone recovery", () => {
 		expect(await s.made.finish(handle, { password: ANOTHER })).toBe("set");
 		expect(s.commits).toHaveLength(2);
 		expect(s.commits[1]?.newAuthKey).not.toBe(s.commits[0]?.newAuthKey);
+	});
+
+	it("commits no password under 14 characters", async () => {
+		const s = server();
+		const handle = await s.made.begin(RK.text);
+		expect(
+			await codeOf(s.made.finish(handle, { password: "Abcdefghij123" })),
+		).toBe("failed");
+		expect(s.recover).not.toHaveBeenCalled();
+		expect(await s.made.finish(handle, { password: "Abcdefghij1234" })).toBe(
+			"set",
+		);
 	});
 
 	it("sends nothing once the handle is wiped", async () => {

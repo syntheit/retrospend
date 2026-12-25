@@ -16,15 +16,6 @@ interface TestNode {
 	findAll(match: (node: TestNode) => boolean): TestNode[];
 }
 
-// The contract's runtime is ESM, so the sheet gets the real password rules
-// file (it imports nothing) in its place.
-jest.mock("@retrospend/api-contract", () => ({
-	...jest.requireActual(
-		"../../../../../../packages/api-contract/src/account/password-rules",
-	),
-	TWO_FACTOR_CODE_LENGTH: require("../../../../test/twoFactorCodeLength")
-		.contractCodeLength,
-}));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 const mockToast = { show: jest.fn(), dismiss: jest.fn() };
 jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
@@ -174,6 +165,12 @@ function render(extra: Partial<EnableSheetProps> = {}) {
 		if (!node) throw new Error(`nothing with id ${id}`);
 		return node;
 	};
+	const seeWhich = async () => {
+		const link = tree.findAll(
+			(n) => n.props.label === "See which" && "onPress" in n.props,
+		)[0];
+		await act(async () => (link?.props.onPress as () => void)?.());
+	};
 	const press = async (label: string) => {
 		const node = find(`button:${label}`);
 		if (!node) throw new Error(`no button ${label}`);
@@ -203,7 +200,17 @@ function render(extra: Partial<EnableSheetProps> = {}) {
 	const title = () => find("sheet-close")?.props.children as string | undefined;
 	const setVisible = (visible: boolean) =>
 		act(() => root?.update(element(visible)));
-	return { find, must, press, type, disabled, texts, title, setVisible };
+	return {
+		find,
+		must,
+		press,
+		seeWhich,
+		type,
+		disabled,
+		texts,
+		title,
+		setVisible,
+	};
 }
 
 type Screen = ReturnType<typeof render>;
@@ -246,24 +253,23 @@ describe("EnableSheet, what changes", () => {
 		expect(s.texts()).toEqual(
 			expect.arrayContaining([
 				"What this changes",
-				"Your expenses, budgets and Wealth are sealed with a key only your devices hold.",
-				"Shared expenses and projects stay visible to the server and the people in them.",
-				"Amounts in older backups stay for 30 days.",
+				"Your budgets, Wealth and expenses that are not shared or in a project are sealed with a key only your devices hold.",
+				"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
+				"Older server backups keep a copy until they expire, 30 days by default.",
 				"Some features turn off.",
 				"What stays the same",
 				"Your data, figures and sign-in.",
 			]),
 		);
-		// No page to send "See which" to unless the caller gives one.
-		expect(s.texts()).not.toContain("See which");
 		await s.press("Cancel");
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
-	it("draws See which when the caller has a place for it", () => {
-		const onSeeWhich = jest.fn();
-		const s = render({ onSeeWhich });
-		expect(s.texts()).toContain("See which");
+	it("lists what turns off in place", async () => {
+		const s = render();
+		await s.seeWhich();
+		expect(s.texts()).toContain("Webhooks");
+		expect(s.texts()).not.toContain("See which");
 	});
 });
 
@@ -273,7 +279,7 @@ describe("EnableSheet, new password", () => {
 		await s.press("Continue");
 		expect(s.title()).toBe("Set a new password");
 		expect(s.disabled("Continue")).toBe(true);
-		s.type("New password", "short");
+		s.type("New password", "Abcdefghij123");
 		s.type("Confirm new password", "short");
 		expect(s.disabled("Continue")).toBe(true);
 		s.type("New password", PASSWORD);
@@ -378,7 +384,7 @@ describe("EnableSheet, save the key", () => {
 			made: "Made",
 			key: "Recovery key",
 			keepSafe:
-				"Without this key or your password, nobody can open your data, including us.",
+				"Without this key or your password, nobody can open your sealed data, including us.",
 		});
 	});
 
@@ -537,6 +543,25 @@ describe("EnableSheet, confirm it is you", () => {
 		},
 	);
 
+	it("shows the notice, and no way to the web, for an account that has not moved; trying again clears it", async () => {
+		saveKeys.mockRejectedValueOnce(new EnableFailure("notMoved"));
+		const s = render();
+		await toConfirmYou(s);
+		s.type("Password", "old password");
+		await s.press("Save keys");
+		expect(s.texts()).toContain("Not ready for the app");
+		expect(s.texts().join(" ")).toContain(
+			"Don't enter your password on the web",
+		);
+		expect(s.texts()).not.toContain("Sign in once on the web, then try again.");
+		saveKeys.mockRejectedValueOnce(new EnableFailure("serverTooOld"));
+		await s.press("Save keys");
+		expect(s.texts()).not.toContain("Not ready for the app");
+		expect(s.texts()).toContain(
+			"This server is too old for this app. Ask the person who runs it to update.",
+		);
+	});
+
 	it("reads anything that is not an EnableFailure as a plain failure", async () => {
 		saveKeys.mockRejectedValue(new Error("boom"));
 		const s = render();
@@ -587,7 +612,7 @@ describe("EnableSheet, the end", () => {
 		const s = await toDone();
 		expect(s.title()).toBe("Keys saved");
 		expect(s.texts()).toContain(
-			"Your keys are ready. Your data is sealed when Advanced protection turns on.",
+			"Your keys are ready. Turning on seals your data outside projects and shared expenses.",
 		);
 		// Keys are set and protection stays off: nothing here says it is on.
 		expect(s.texts().join(" ")).not.toMatch(/is on\b(?!\.)|turned on/i);

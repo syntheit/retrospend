@@ -1,6 +1,6 @@
 import { createOutbox } from "@/data/outbox";
 import { PARKED_CATEGORY } from "@/data/outbox-chain";
-import { createMemoryStore } from "@/data/store";
+import { createMemoryStore, ValueDamaged } from "@/data/store";
 import { categoryKit, GIFTS } from "../../../test/categoryKit";
 import {
 	flush,
@@ -92,6 +92,50 @@ describe("an entry whose saved value cannot be read", () => {
 		await flush();
 		expect(await store.keys("outbox:")).toEqual([]);
 		expect(words(tree)).not.toContain("Unreadable change");
+	});
+});
+
+describe("an entry whose row cannot be written", () => {
+	it.each([
+		["a send that cannot be counted never leaves", false],
+		["an answer that cannot be noted is not called unsent", true],
+	])("is listed with Discard only: %s", async (_name, sent) => {
+		const store = createMemoryStore();
+		let stuck = false;
+		const outbox = createOutbox(
+			{
+				...store,
+				commit: async (entries) => {
+					// The ack takes the entry out; counting the send writes it.
+					const [key, value] = [...entries].at(-1) ?? [""];
+					const out = value === null || key.startsWith("discarded:");
+					if (stuck && out === sent) throw new ValueDamaged(key);
+					await store.commit(entries);
+				},
+			},
+			"s",
+		);
+		const kit = categoryKit(mockWrites);
+		world().local = { ...world().local, outbox };
+		await outbox.enqueue({
+			clientId: GIFTS,
+			entity: "categories",
+			kind: "create",
+			targetId: GIFTS,
+			baseVersion: null,
+			payload: { id: GIFTS, name: "Gifts", color: "pink" },
+		});
+		stuck = true;
+		await send({ ...kit, outbox });
+		expect(kit.categories.create).toHaveBeenCalledTimes(sent ? 1 : 0);
+		const tree = await mount(<SyncIssues />);
+		expect(words(tree)).toContain("Gifts");
+		const unsent = "Still can't send it. Try again later.";
+		if (sent) {
+			expect(words(tree)).toContain("This may have been saved.");
+			expect(words(tree)).not.toContain(unsent);
+		} else expect(words(tree)).toContain(unsent);
+		expect(buttons(tree)).toEqual(["Discard, Gifts"]);
 	});
 });
 

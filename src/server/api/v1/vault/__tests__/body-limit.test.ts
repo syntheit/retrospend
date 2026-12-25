@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+	IMPORT_MAX_BYTES,
 	VAULT_MAX_BATCH_BYTES,
 	VAULT_MAX_RECORD_BYTES,
 	VAULT_MAX_WRITES,
@@ -36,11 +37,12 @@ describe("the vault write body cap", () => {
 		expect(VAULT_WRITES_BODY_LIMIT).toBeGreaterThanOrEqual(longestBody);
 	});
 
-	it("stays under the proxy's body limit, so the cap is the one that answers", () => {
+	it("the proxy holds no more than an import needs, and the vault's larger body never meets it", () => {
 		const config = readFileSync(join(REPO_ROOT, "next.config.js"), "utf8");
 		const mb = Number(/proxyClientMaxBodySize:\s*"(\d+)mb"/.exec(config)?.[1]);
-		expect(mb).toBeGreaterThan(0);
-		expect(VAULT_WRITES_BODY_LIMIT).toBeLessThan(mb * 1024 * 1024);
+		// Every caller can make the server hold this much, 20 of them 20 times it.
+		expect(mb).toBe(12);
+		expect(IMPORT_MAX_BYTES).toBeLessThan((mb - 1) * 1024 * 1024);
 		// About 36.1 MB, as the route says.
 		expect(VAULT_WRITES_BODY_LIMIT).toBeGreaterThan(36_100_000);
 		expect(VAULT_WRITES_BODY_LIMIT).toBeLessThan(36_200_000);

@@ -1,6 +1,5 @@
 import {
 	ARGON2_DEFAULT,
-	ARGON2_FLOOR,
 	deriveMasterKey,
 	fromBase64Url,
 	fromHex,
@@ -24,15 +23,18 @@ import {
 	type SignInSecretDeps,
 } from "./sign-in-secret";
 
+// Every derivation is a full Argon2id run (64 MiB, 3 passes), slow on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 // The web's side of the password change for a keyed account: what goes over
 // the wire (the routes, the bodies, the Idempotency-Key), how each answer is
 // worded, and the record. The flow itself (the checks before sending, the
 // retry on a conflict, the wiping) is @retrospend/crypto/client's and is
 // tested in packages/crypto/test/client-rotate.test.ts; this file runs it
-// through the web ports with cheaper parameters than the public function may.
+// through the web ports.
 //
-// The old password, salt and parameters are the second master vector (floor
-// parameters, known answers from a generator that shares no code with the
+// The old password, salt and parameters are the second master vector (known
+// answers from a generator that shares no code with the
 // app). The account key and the wrap's id and nonce are the ak-password wrap
 // vector's. The stored wrap is that key sealed under the vector's own wrap key,
 // the way enable would have stored it.
@@ -127,7 +129,7 @@ function setup(server: Server = {}) {
 		paint: async () => {},
 		...over,
 	});
-	/** The shared flow through the web ports, with the floor parameters for the new password. */
+	/** The shared flow through the web ports. */
 	const run = async (
 		current: string,
 		next: string,
@@ -137,7 +139,7 @@ function setup(server: Server = {}) {
 			await core.rotatePassword(
 				rotationPorts(core, deps(over), EMAIL),
 				{ userId: USER_ID, current, next },
-				{ newParams: ARGON2_FLOOR },
+				{ newParams: ARGON2_DEFAULT },
 			);
 		} catch (e) {
 			throw rotationError(core, e);
@@ -252,9 +254,9 @@ describe("rotatePassword", () => {
 	}, 60_000);
 
 	it.each([
-		["too short", "Abcdef1"],
-		["without a number", "Abcdefghij"],
-		["without an uppercase letter", "abcdefg1h"],
+		["of 13 characters", "Abcdefghij123"],
+		["without a number", "Abcdefghijklmno"],
+		["without an uppercase letter", "abcdefghijklmno1"],
 		["over 255 characters", `Aa1${"x".repeat(253)}`],
 	])(
 		"refuses a new password %s before any request is made",

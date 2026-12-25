@@ -47,18 +47,17 @@ export const PARKED_CHAIN_LOST = "chain_lost";
 export const PARKED_CATEGORY = "category_parked";
 /** The server holds a newer version of the row than the entry was based on. */
 export const PARKED_STAMP = "expense_changed";
-/** An entry being taken out of line: parked first, so a crash never sends it. */
-export const PARKED_DISCARDING = "discarding";
 /** An entry whose saved value cannot be read: it is listed, never sent, and holds what waits for it. */
 export const PARKED_UNREADABLE = "unreadable";
-const REPLACED = "replaced:";
-/** An entry being swapped for `clientId`: parked until the swap is done. */
-export const parkedReplacedBy = (clientId: string) => `${REPLACED}${clientId}`;
-/** The client id an entry was being replaced by, or null when it was not. */
-export const replacementOf = (entry: OutboxEntry): string | null =>
-	entry.state === "conflict" && entry.lastError?.startsWith(REPLACED)
-		? entry.lastError.slice(REPLACED.length)
-		: null;
+/**
+ * An entry that reads, but whose row cannot be written: no send of it can be
+ * counted, so it is held, not parked (its state stays as it was).
+ */
+export const UNWRITABLE = "unwritable";
+/** The same for one whose send began: the server may have it, so it is never called unsent. */
+export const UNWRITABLE_SENT = "unwritable_sent";
+export const isUnwritable = (reason: string | null): boolean =>
+	reason === UNWRITABLE || reason === UNWRITABLE_SENT;
 
 /**
  * The text columns of `table`. A table that has no list throws: a row of a

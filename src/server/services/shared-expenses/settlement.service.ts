@@ -12,6 +12,7 @@ import {
 import { assertRelationship } from "~/server/services/payments/access";
 import { claimMatchError } from "~/server/services/payments/claim-match";
 import { confirmClaim } from "~/server/services/payments/confirm.mutation";
+import { WRITE_TRANSACTION } from "~/server/db-tx";
 import {
 	ledgerLines,
 	overallByCurrency,
@@ -52,9 +53,6 @@ function formatAmount(amount: number, currency: string): string {
 }
 
 type AppDb = PrismaClient;
-
-/** Owed amounts at or below this are treated as nothing owed. */
-const _OWED_TOLERANCE = 0.005;
 
 function toDirection(
 	balance: number,
@@ -166,7 +164,7 @@ export class SettlementService {
 	/** payment.record inside this service's transaction (the same code the preview runs). */
 	private async record(input: RecordPaymentInput): Promise<RecordPaymentValue> {
 		const { value } = await this.db.$transaction((tx) =>
-			recordPayment.run(tx, input, { userId: this.userId }),
+			recordPayment.run(tx, input, { userId: this.userId }), WRITE_TRANSACTION,
 		);
 		return value;
 	}
@@ -265,7 +263,7 @@ export class SettlementService {
 	 */
 	async confirmSettlement(settlementId: string) {
 		const { paymentId } = await this.db.$transaction((tx) =>
-			confirmClaim(tx, this.currentUserRef, { paymentId: settlementId }),
+			confirmClaim(tx, this.currentUserRef, { paymentId: settlementId }), WRITE_TRANSACTION,
 		);
 		const rows = await this.db.settlement.findMany({
 			where: { paymentGroupId: paymentId },
@@ -394,7 +392,7 @@ export class SettlementService {
 				{ userId: this.userId },
 			);
 			return value;
-		});
+		}, WRITE_TRANSACTION);
 	}
 
 	/**

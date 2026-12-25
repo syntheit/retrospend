@@ -9,7 +9,7 @@ import {
 import { moneySchema } from "./common/money";
 import { isSessionScope } from "./common/scopes";
 import { contract } from "./index";
-import { V1_ALLOWED } from "./protection/v1-allowed";
+import { V1_ALLOWED, V1_PUBLIC } from "./protection/v1-allowed";
 
 type JsonObject = Record<string, unknown>;
 
@@ -37,8 +37,9 @@ type JsonObject = Record<string, unknown>;
  * 1.19.0: a refused budget write adds `reason` to the problem body, the stable reason to match on (budget_no_book, budget_book_exists, budget_month_closed, budget_over_cap, budget_invalid, budget_not_found, budget_id_reused, budget_already_undone, budget_draft_open, budget_book_in_use, and budget_undo_stale for an undo whose state moved on); budget_over_cap also carries `availableMinor`. `code` and the HTTP status are what they were. GET /server-info features.budgetMoves says the server sends them.
  * 1.20.0: envelopes carry `version` (the sync envelope row, and the answers of PATCH /budget/envelopes/{envelopeId}, POST /budget/envelopes/{envelopeId}/target and POST /budget/changes/{id}/undo); it moves when the kind, target, group, order, icon, color, leftover rule, Wealth link or archive state changes, and on a rename. The target and update writes and their previews, and the undo and its preview, take `expectedVersion` (409 reason budget_envelope_changed; on the undo only for a target or an update edit); a name present in PATCH is a rename even when it equals the stored one; the undo refused because a newer edit sits on top answers reason budget_undo_newer_first (it answered budget_invalid, or budget_undo_stale from an undo token); GET /server-info features.envelopeEdits says the server takes these.
  * 1.21.0: GET /me carries `protection` ("ON" or "OFF") for the web and mobile apps' own sessions; an API key or an authorized device does not get it. Turning Advanced protection on and off: GET /me/protection/rows, POST /me/protection/on, POST and DELETE /me/protection/off/rows, POST /me/protection/off; 409 protection_rows_changed. The four writes are allowed for a protected account.
+ * 1.22.0: a write sent with `Idempotency-Replay-Only: true` beside its Idempotency-Key runs nothing: it answers what the server stored for that key, or 404 idempotency_key_unknown. The detail of PUT /shared-expenses/{id}'s preview carries `updatedAt`, when the expense was last changed before the edit. GET /me/protection returns the state and every receipt (`head`, `tag`, `knows`), one for each time protection was turned off; POST /me/protection/off takes the new one. A refused turn-on, turn-off or upload of rows carries a `reason` (recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch, receipts_full), and with rows_invalid the `rows` it is about when they are known. A write that ran out of time answers 503 `busy` with nothing stored, so it may be sent again. POST /vault/writes refuses a caller it would refuse anyway (401 unauthenticated, 403 forbidden or missing_scope, 429 rate_limited) before it reads the body, so a refused upload may end while it is still being sent; only a Content-Length over the limit (413 payload_too_large) is answered first.
  */
-export const CONTRACT_VERSION = "1.21.0";
+export const CONTRACT_VERSION = "1.22.0";
 
 const PROTECTION_OVERVIEW = [
 	"Accounts with Advanced protection.",
@@ -79,14 +80,11 @@ function problemResponse(description: string) {
 
 /**
  * Whether an account with Advanced protection on may call the operation: the
- * same rule the server applies (v1 middleware). A public route is never
- * checked; any other route must be on the list.
+ * same rule the server applies (v1 middleware): it is on one of the two lists.
  */
 export function isProtectedAllowed(entry: ContractEntry): boolean {
-	return (
-		entry.meta.scope === "public" ||
-		Object.hasOwn(V1_ALLOWED, `${entry.method} ${entry.path}`)
-	);
+	const key = `${entry.method} ${entry.path}`;
+	return Object.hasOwn(V1_ALLOWED, key) || Object.hasOwn(V1_PUBLIC, key);
 }
 
 /**
@@ -172,7 +170,7 @@ export async function generateOpenApiDocument() {
 		info: {
 			title: "Retrospend API",
 			version: CONTRACT_VERSION,
-			description: `The public Retrospend API. Errors are RFC 9457 problem+json with a stable \`code\`. Every write needs an \`Idempotency-Key\`.\n\n${PROTECTION_OVERVIEW}`,
+			description: `The public Retrospend API. Errors are RFC 9457 problem+json with a stable \`code\`. Every write needs an \`Idempotency-Key\`; with \`Idempotency-Replay-Only: true\` beside it nothing runs, and the answer says what became of the write that had that key.\n\n${PROTECTION_OVERVIEW}`,
 		},
 		servers: [{ url: API_PREFIX }],
 		commonSchemas: {

@@ -28,6 +28,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { UNUSABLE } from "~/server/services/auth/credential";
 import { userTransaction } from "~/server/db-tx";
 import { resetPasswordHash } from "~/server/services/account-security.service";
 import {
@@ -362,7 +363,7 @@ describe("a reset while protected", () => {
 		await expect(
 			resetPasswordHash({
 				userId: a.id,
-				hashed: "new-hash",
+				hashed: UNUSABLE,
 				by: { kind: "email" },
 				whenNoCredential: "continue",
 			}),

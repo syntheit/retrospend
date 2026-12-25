@@ -14,8 +14,6 @@ function deps(over: Partial<PollDeps> = {}) {
 	const ensureChannels = jest.fn();
 	const base: PollDeps = {
 		enabled: async () => ({ baseUrl: "https://s", meId: "me" }),
-		signedInAs: async () => "me",
-		forget: jest.fn(async () => undefined),
 		poll,
 		local: { enabled: () => true, post, ensureChannels },
 		translate: () => (key: string) => key,
@@ -56,25 +54,6 @@ describe("background run", () => {
 		base.local = { ...base.local, enabled: () => false };
 		expect(await runPoll(base)).toBe(0);
 		expect(poll).not.toHaveBeenCalled();
-	});
-
-	it("leaves a run out, and forgets nothing, when who is signed in is not known", async () => {
-		const { base, poll, post } = deps({ signedInAs: async () => null });
-		expect(await runPoll(base)).toBe(0);
-		expect(poll).not.toHaveBeenCalled();
-		expect(post).not.toHaveBeenCalled();
-		expect(base.forget).not.toHaveBeenCalled();
-	});
-
-	it("stops for good when another account holds the server's token", async () => {
-		const { base, poll, post } = deps({ signedInAs: async () => "other" });
-		expect(await runPoll(base)).toBe(0);
-		expect(poll).not.toHaveBeenCalled();
-		expect(post).not.toHaveBeenCalled();
-		expect(base.forget).toHaveBeenCalledWith({
-			baseUrl: "https://s",
-			meId: "me",
-		});
 	});
 
 	it("moves the cursor only after posting", async () => {

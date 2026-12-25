@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Smoke test for /api/v1 auth against a running server (staging or local,
-# never prod). Signs in twice with email and password, as the mobile app
+# never prod). Signs in twice, with the secret derived from the password
+# (sign-in-secret.ts, what the apps send), as the mobile app
 # (bearer token, mobile scopes) and as the web app (cookie, which alone may
 # manage API keys and approve devices), then calls GET /api/v1/me with each
 # credential type: the mobile token, a fresh API key and a device token.
@@ -9,7 +10,8 @@
 #
 #   SMOKE_EMAIL=... SMOKE_PASSWORD=... scripts/api-smoke.sh https://staging.example
 #
-# Needs curl and jq, and an account on that server without 2FA.
+# Needs curl, jq and the repo's node_modules, and an account on that server
+# without 2FA that has signed in on the web (prelogin does not answer `old`).
 set -euo pipefail
 
 url=${1:?usage: api-smoke.sh <server url>}
@@ -66,7 +68,8 @@ ok "no credentials: 401 problem+json ($(jq -r '.code' "$tmp/body"))"
 
 # 2. Sign in like the mobile app: only it gets set-auth-token, and its
 #    session carries the mobile scopes (no admin).
-login=$(jq -nc --arg e "$SMOKE_EMAIL" --arg p "$SMOKE_PASSWORD" '{email: $e, password: $p}')
+secret=$(cd "$(dirname "$0")/.." && pnpm exec tsx scripts/sign-in-secret.ts "$url") || fail "no sign-in secret"
+login=$(jq -nc --arg e "$SMOKE_EMAIL" --arg p "$secret" '{email: $e, password: $p}')
 status=$(request POST /api/auth/sign-in/email "$login" "expo-origin: retrospend://")
 [ "$status" = 200 ] || fail "mobile sign-in answered $status: $(cat "$tmp/body")"
 token=$(grep -i '^set-auth-token:' "$tmp/headers" | head -1 | cut -d' ' -f2- | tr -d '\r')

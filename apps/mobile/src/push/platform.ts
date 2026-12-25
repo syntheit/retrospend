@@ -34,6 +34,8 @@ export interface Apns {
 	deviceToken(): Promise<string | null>;
 	/** Makes these the only reminders that are scheduled; none clears them. */
 	schedule(reminders: readonly ScheduledReminder[]): Promise<void>;
+	/** The system stops taking pushes for this phone, until `deviceToken` is asked for again. */
+	unregister(): Promise<void>;
 	/** Called when the system hands the app a new token. */
 	onTokenChange(listener: (token: string) => void): () => void;
 	/**

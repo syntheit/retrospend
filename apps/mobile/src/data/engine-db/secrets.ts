@@ -1,7 +1,7 @@
 import { ENGINE_INDEX_NAME, isEngineScope } from "./names";
 
 // A database key lives in the platform keystore (keystore.ts) under a name its
-// owner picks (per account and server for the engine, one for the key-value
+// owner picks (per account and server, for the engine and for the key-value
 // store), with the bearer token's accessibility class: this device only, never
 // in a backup. The index lists every engine scope that may hold a file or a key:
 // a scope is added before either exists, so a sweep can always find them.
@@ -18,13 +18,16 @@ export type RandomBytes = (count: number) => Promise<Uint8Array>;
 const KEY_BYTES = 32;
 const KEY_PATTERN = /^[0-9a-f]{64}$/;
 
+export const isKey = (value: string | null): value is string =>
+	value !== null && KEY_PATTERN.test(value);
+
 /** The key saved under a name, or null when there is none or it is not a key. Throws when the keystore cannot be read now. */
 export async function readKey(
 	secrets: SecretStore,
 	keyName: string,
 ): Promise<string | null> {
 	const saved = await secrets.get(keyName);
-	return saved !== null && KEY_PATTERN.test(saved) ? saved : null;
+	return isKey(saved) ? saved : null;
 }
 
 /**

@@ -9,6 +9,7 @@ import {
 	isWriteMethod,
 	PROBLEM_CONTENT_TYPE,
 	type Problem,
+	REPLAY_ONLY_HEADER,
 } from "@retrospend/api-contract";
 
 /**
@@ -20,6 +21,10 @@ import {
  */
 export type CallContext = {
 	idempotencyKey?: string;
+	/** Only asks what the server answered to this key: the write never runs. */
+	replayOnly?: true;
+	/** The pass of a turn-off that is running (packages/device-server, turn-off.ts). Never sent. */
+	turnOff?: object;
 	/**
 	 * Called with the server's own `Date` header of the answer (an HTTP date),
 	 * so a caller can read the server's clock instead of the phone's.
@@ -29,12 +34,20 @@ export type CallContext = {
 
 export type RetrospendClient = ContractRouterClient<Contract, CallContext>;
 
+/** `fetch`, or something in its place that also looks at the call. */
+export type Send = (
+	request: RequestInfo | URL,
+	init: RequestInit | undefined,
+	call: { path: readonly string[]; context: CallContext },
+) => Promise<Response>;
+
 export type ClientOptions = {
 	/** Server origin, for example https://retrospend.app. */
 	baseUrl: string;
 	/** Credentials per request: `{ authorization: "Bearer ..." }` or `{ "x-api-key": ... }`. */
 	authHeaders?: () => Record<string, string> | Promise<Record<string, string>>;
-	fetch?: typeof globalThis.fetch;
+	/** Sends every request, and is told which call it is for. A throw keeps the request here. */
+	fetch?: Send;
 	/**
 	 * A fresh Idempotency-Key for a write called without one. Defaults to
 	 * `crypto.randomUUID()` where it exists (browsers, Node); React Native
@@ -125,11 +138,13 @@ export function createRetrospendClient(
 			return {
 				...(await options.authHeaders?.()),
 				...(key ? { [IDEMPOTENCY_HEADER]: key } : {}),
+				...(context.replayOnly ? { [REPLAY_ONLY_HEADER]: "true" } : {}),
 			};
 		},
-		fetch: async (request, init, callOptions) => {
-			const response = await problemAwareFetch(
-				options.fetch ?? globalThis.fetch,
+		fetch: async (request, init, callOptions, path) => {
+			const send: Send = options.fetch ?? globalThis.fetch;
+			const response = await problemAwareFetch((input, sent) =>
+				send(input, sent, { path, context: callOptions.context }),
 			)(request, init);
 			const date = response.headers.get("date");
 			if (date) callOptions.context.onServerTime?.(date);

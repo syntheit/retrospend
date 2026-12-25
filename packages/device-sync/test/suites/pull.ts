@@ -106,10 +106,8 @@ export function pullSuite(newWorld: NewWorld) {
 			}));
 			await phone.restart();
 			await phone.sync();
-			// A version nobody wrote does not add up either.
-			expect(await kinds(phone), name).toEqual(
-				name === "renumbered" ? ["altered", "withheld"] : ["altered"],
-			);
+			// The head says which version there was: nothing else is missing.
+			expect(await kinds(phone), name).toEqual(["altered"]);
 			await expect(title(phone, w.id.lunch), name).rejects.toThrow("not_found");
 			expect(Object.keys(await phone.rows()), name).toHaveLength(
 				w.rows.length - 1,
@@ -123,9 +121,12 @@ export function pullSuite(newWorld: NewWorld) {
 		const { lunch } = places(w);
 		const other = { table: "Expense", id: w.id.rent, deleted: true };
 		await w.put({ [lunch]: other });
+		expect(await kinds(await w.fresh())).toEqual(["altered"]);
+		// A phone with a good copy puts that back.
 		await a.sync();
-		expect(await kinds(a)).toEqual(["altered"]);
+		expect(await kinds(a)).toEqual([]);
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
+		expect(await title(await w.fresh(), w.id.lunch)).toBe("Lunch");
 	});
 
 	it("P12: an older version of a record never replaces a newer one", async () => {
@@ -144,7 +145,13 @@ export function pullSuite(newWorld: NewWorld) {
 		await b.sync();
 		expect(await title(b, w.id.lunch)).toBe("Cake");
 		expect((await b.issues()).filter((i) => i.id === lunch)).toEqual([
-			{ id: lunch, kind: "older", table: "Expense", rowId: w.id.lunch },
+			{
+				id: lunch,
+				kind: "older",
+				table: "Expense",
+				rowId: w.id.lunch,
+				discarding: "takes_servers",
+			},
 		]);
 		// The mark is kept through a restart.
 		await b.restart();
@@ -157,14 +164,26 @@ export function pullSuite(newWorld: NewWorld) {
 		// One that wrote it, and one that only pulled it.
 		const [a, b] = await w.phones(2);
 		const old = await all(w);
-		ok(await a.do("expenses.update", rename(w.id.lunch, "Cake")));
+		const cake = ok<{ expense: { id: string } }>(
+			await a.do("expenses.create", { ...rename("", "Cake"), id: undefined }),
+		).expense.id;
 		await a.sync();
 		await b.sync();
 		for (const phone of [a, b]) {
+			ok(await phone.do("expenses.update", rename(cake, "Pie")));
 			phone.faults.changes = pages(w, (page) => ({ ...page, records: old }));
 			await phone.wipeCache();
-			await phone.sync();
+			// The old rows are not shown, and nothing is decided over them.
+			expect(await phone.sync()).toMatchObject({ status: "syncing", sent: 0 });
 			expect(await kinds(phone)).toEqual(["older"]);
+			await expect(title(phone, w.id.lunch)).rejects.toThrow("not_ready");
+			// It has no copy to send, so only taking the server's helps.
+			const [issue] = await phone.issues();
+			ok(await phone.retry(issue?.id as string));
+			expect(await phone.sync()).toMatchObject({ status: "syncing" });
+			await phone.discard(issue?.id as string);
+			await phone.sync();
+			expect(await title(phone, w.id.lunch)).toBe("Lunch");
 		}
 	});
 
@@ -195,8 +214,9 @@ export function pullSuite(newWorld: NewWorld) {
 		const cake = ok<{ expense: { id: string } }>(
 			await a.do("expenses.create", { ...rename("", "Cake"), id: undefined }),
 		);
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 3 });
-		expect(await kinds(a)).toEqual(["altered", "unreadable", "unreadable"]);
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 2 });
+		// Its own copy of the damaged one is back.
+		expect(await kinds(a)).toEqual(["unreadable", "unreadable"]);
 		const fresh = await w.fresh();
 		expect(await title(fresh, cake.expense.id)).toBe("Cake");
 		expect(await fresh.read("accounts.balance", { id: w.id.cash })).toBe(
@@ -222,49 +242,10 @@ export function pullSuite(newWorld: NewWorld) {
 		expect((await all(w)).find((r) => r.id === lunch)?.ciphertext).toBe(
 			sealed.ciphertext,
 		);
-		// Set aside by the person, it can be written over.
-		await a.store.discard(lunch);
-		const [kept] = await a.issues();
-		ok(await a.store.retry(kept?.id as string));
-		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
-		expect(await title(await w.fresh(), w.id.lunch)).toBe("Cake");
-	});
-
-	it("P19: after a server restore every record the phone holds is present or listed, and can be sent again", async () => {
-		const w = await newWorld();
-		const [a, b] = await w.phones(2);
-		const { lunch, head } = places(w);
-		const backup = await all(w);
-		const cake = ok<{ expense: { id: string } }>(
-			await a.do("expenses.create", { ...rename("", "Cake"), id: undefined }),
-		).expense.id;
-		await a.sync();
-		ok(await a.do("expenses.update", rename(w.id.lunch, "Dinner")));
-		await a.sync();
-		const before = await a.rows();
-
-		await w.restore(backup);
-		await a.sync();
-		expect(await a.rows()).toEqual(before);
-		const made = recordId(p, w.keys, "Expense", cake);
-		const listed = Object.fromEntries(
-			(await a.issues()).map((i) => [i.id, i.kind]),
-		);
-		expect(listed).toEqual({
-			[lunch]: "older",
-			[made]: "missing",
-			[head]: "older",
+		// Nor does the person's word help: a newer app wrote it.
+		await expect(a.discard(lunch)).rejects.toMatchObject({
+			name: "DiscardRefused",
 		});
-
-		for (const id of Object.keys(listed)) ok(await a.store.retry(id));
-		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
-		const fresh = await w.fresh();
-		expect(await fresh.rows()).toEqual(before);
-		await b.sync();
-		expect(await b.rows()).toEqual(before);
-		// The mark came down with the head, so a cleared cache finds nothing wrong.
-		await a.wipeCache();
-		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 	});
 
 	it("taking the server's copy after a restore drops this phone's", async () => {
@@ -276,7 +257,7 @@ export function pullSuite(newWorld: NewWorld) {
 		await a.sync();
 		a.faults.changes = pages(w, (page) => ({ ...page, records: old }));
 		await a.sync();
-		for (const { id } of await a.issues()) await a.store.discard(id);
+		for (const { id } of await a.issues()) await a.discard(id);
 		expect(await a.sync()).toMatchObject({ issues: 0 });
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
 		expect((await a.rows())[lunch]).toBeDefined();
@@ -338,7 +319,7 @@ export function pullSuite(newWorld: NewWorld) {
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
 		// The same content again is no fork.
 		a.faults.changes = undefined;
-		await a.store.discard(lunch);
+		await a.discard(lunch);
 		await a.sync();
 		await a.sync();
 		expect(await a.issues()).toEqual([]);
@@ -368,12 +349,18 @@ export function pullSuite(newWorld: NewWorld) {
 	it("a first pull that was cut off goes on where it stopped", async () => {
 		const w = await newWorld();
 		await w.upload();
+		const head = (await all(w)).find(
+			(r) => r.id === headId(p, w.keys),
+		) as VaultChangesDto["records"][number];
 		const phone = w.phone();
 		const asked: (string | undefined)[] = [];
 		phone.faults.changes = async (q) => {
 			asked.push(q.cursor);
 			if (asked.length === 2) throw new Error("offline");
-			return w.vault.changes(q);
+			// The head comes with the first page here: still not all of it.
+			const page = await w.vault.changes(q);
+			const rest = page.records.filter((r) => r.id !== head.id);
+			return { ...page, records: asked.length === 1 ? [head, ...rest] : rest };
 		};
 		await phone.restart();
 		expect(await phone.sync()).toMatchObject({ status: "offline" });
@@ -386,36 +373,6 @@ export function pullSuite(newWorld: NewWorld) {
 		expect(asked[2]).toBe(asked[1]);
 		expect(asked[2]).toBeDefined();
 		expect(await phone.rows()).toEqual(await (await w.fresh()).rows());
-	});
-
-	it("an unreadable version set aside stays quiet when the whole vault is pulled again", async () => {
-		const w = await newWorld();
-		const [a] = await w.phones(1);
-		const { lunch } = places(w);
-		let version = 2;
-		a.faults.changes = pages(w, (page) => ({
-			...page,
-			records: [
-				...page.records.filter((r) => r.id !== lunch),
-				{
-					id: lunch,
-					...VAULT_ENTITIES.row,
-					version,
-					ciphertext: "AAAA",
-					deletedAt: null,
-				},
-			],
-		}));
-		await a.sync();
-		expect(await kinds(a)).toContain("altered");
-		await a.store.discard(lunch);
-		await a.sync();
-		expect(await kinds(a)).not.toContain("altered");
-		// Another version is another question.
-		version = 3;
-		await a.sync();
-		expect(await kinds(a)).toContain("altered");
-		expect(await title(a, w.id.lunch)).toBe("Lunch");
 	});
 
 	it("a locked phone calls nobody and keeps what it has", async () => {

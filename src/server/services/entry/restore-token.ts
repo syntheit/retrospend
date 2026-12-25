@@ -118,17 +118,17 @@ const sameBound = (a: RowCheck["bound"], b: RowCheck["bound"]) => {
 };
 
 /**
- * The figures of a signed row restore, after checking it is this row's: a
- * token for another row, amount, currency, date, home currency or bound
- * field is refused like a forged one.
+ * A signed row restore, after checking it is this row's: a token for another
+ * row, amount, currency, date, home currency or bound field is refused like a
+ * forged one. `T` may carry more beside the figures.
  */
-export function readRowRestore<F>(
+export function readRowToken<T extends RowRestore<unknown>>(
 	token: RestoreToken,
 	kind: string,
 	userId: string,
 	want: RowCheck,
-): F {
-	const got = readRestore<RowRestore<F>>(token, kind, userId);
+): T {
+	const got = readRestore<T>(token, kind, userId);
 	const same =
 		got.id === want.id &&
 		got.currency === want.currency &&
@@ -138,5 +138,10 @@ export function readRowRestore<F>(
 		dec(got.amount).eq(dec(want.amount)) &&
 		sameBound(got.bound ?? {}, want.bound);
 	if (!same) throw invalid();
-	return got.figures;
+	return got;
 }
+
+/** The figures of a signed row restore that proves to be this row's. */
+export const readRowRestore = <F>(
+	...args: Parameters<typeof readRowToken>
+): F => readRowToken<RowRestore<F>>(...args).figures;

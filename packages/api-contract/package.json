@@ -22,6 +22,7 @@
 		"./protection-outgoing": "./src/protection/outgoing.ts",
 		"./protection-places": "./src/protection/v1-places.ts",
 		"./protection-inventory": "./src/protection/inventory.ts",
+		"./protection-server-fields": "./src/protection/server-fields.ts",
 		"./protection-inventory-plain": "./src/protection/inventory-plain.ts",
 		"./protection-rows": "./src/protection/row-wire.ts",
 		"./protection-shared-links": "./src/protection/shared-links.ts",

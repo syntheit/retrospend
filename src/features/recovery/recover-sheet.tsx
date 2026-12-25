@@ -1,6 +1,6 @@
 "use client";
 
-import { passwordMeetsRules } from "@retrospend/api-contract";
+import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import {
 	asKeyFlowError,
 	endsRecoveryHandle,
@@ -52,7 +52,7 @@ export function RecoverSheet(props: RecoverSheetProps) {
 		recoverInitialState,
 	);
 	const view = recoverView(state, {
-		rulesMet: passwordMeetsRules(state.password),
+		rulesMet: protectedPasswordMeetsRules(state.password),
 	});
 	const body = useRef<HTMLDivElement>(null);
 	const life = useEnableLifecycle<RecoveryHandle>({
@@ -82,7 +82,8 @@ export function RecoverSheet(props: RecoverSheetProps) {
 			return;
 		}
 		const handle = life.draft;
-		if (!(passwordMeetsRules(state.password) && passwordsAlike(state))) return;
+		if (!(protectedPasswordMeetsRules(state.password) && passwordsAlike(state)))
+			return;
 		if (!handle) return dispatch({ type: "failed", code: "failed" });
 		dispatch({ type: "busy" });
 		const outcome = await life.run(() =>

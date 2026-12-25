@@ -65,7 +65,7 @@ vi.mock("~/server/services/api-v1/principal.service", () => ({
 import { appRouter, createCaller } from "~/server/api/root";
 import { errorFormatter } from "~/server/api/error-formatter";
 import { handleV1Request } from "~/server/api/v1/handler";
-import { TRPC_ALLOWED, V1_ALLOWED } from "../allowed";
+import { TRPC_ALLOWED, V1_ALLOWED, V1_PUBLIC } from "../allowed";
 import { ProtectedAccountError } from "../guard";
 
 function sessionFor(state: "ON" | "OFF") {
@@ -149,7 +149,7 @@ describe("tRPC", () => {
 	});
 
 	describe("tRPC: a protected account", () => {
-		it("is refused every procedure the allowlist does not name, before any work", async () => {
+		it("P20: is refused every procedure the allowlist does not name, before any work", async () => {
 			const denied = procedures.filter((p) => !(p in TRPC_ALLOWED));
 			expect(denied.length).toBeGreaterThan(300);
 			const wrong: string[] = [];
@@ -202,6 +202,10 @@ describe("tRPC", () => {
 
 describe("API v1", () => {
 	const routes = listContractRoutes(contract);
+	const isListed = (r: (typeof routes)[number]) => {
+		const key = `${r.method} ${r.path}`;
+		return key in V1_ALLOWED || key in V1_PUBLIC;
+	};
 	const pathOf = (path: string) => path.replace(/\{[^}]+\}/g, "x0");
 
 	async function callRoute(
@@ -220,10 +224,8 @@ describe("API v1", () => {
 		};
 	}
 
-	it("refuses a protected account every route the allowlist does not name, with an empty body", async () => {
-		const isDenied = (r: (typeof routes)[number]) =>
-			r.meta.scope !== "public" && !(`${r.method} ${r.path}` in V1_ALLOWED);
-		const denied = routes.filter(isDenied);
+	it("P20: refuses a protected account every route neither list names, with an empty body", async () => {
+		const denied = routes.filter((r) => !isListed(r));
 		expect(denied.length).toBeGreaterThan(300);
 		const wrong: string[] = [];
 		dbCalls.count = 0;
@@ -242,10 +244,8 @@ describe("API v1", () => {
 		expect(dbCalls.count).toBe(0);
 	}, 120_000);
 
-	it("does not refuse the routes it names, or the public ones", async () => {
-		const open = routes.filter(
-			(r) => r.meta.scope === "public" || `${r.method} ${r.path}` in V1_ALLOWED,
-		);
+	it("does not refuse the routes the lists name", async () => {
+		const open = routes.filter(isListed);
 		expect(open.length).toBeGreaterThan(40);
 		const refused: string[] = [];
 		for (const route of open) {

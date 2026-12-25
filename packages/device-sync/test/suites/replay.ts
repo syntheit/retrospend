@@ -98,7 +98,7 @@ export function replaySuite(newWorld: NewWorld) {
 					},
 				],
 			});
-			await second.store.discard(issue?.id as string);
+			await second.discard(issue?.id as string);
 			expect(await second.issues()).toEqual([]);
 		}
 	});
@@ -191,17 +191,17 @@ export function replaySuite(newWorld: NewWorld) {
 		});
 		await b.restart();
 		expect(await b.issues()).toEqual([issue]);
-		expect(await b.store.retry(issue?.id as string)).toMatchObject({
+		expect(await b.retry(issue?.id as string)).toMatchObject({
 			ok: false,
 		});
 		expect(await b.issues()).toHaveLength(1);
-		await b.store.discard(issue?.id as string);
+		await b.discard(issue?.id as string);
 		expect(await b.issues()).toEqual([]);
 		await agree(w, a, b);
 		expect(await row(b, w.id.lunch)).toBeUndefined();
 	});
 
-	it("two phones moving money on one account end with the right balance", async () => {
+	it("P16: Two phones moving money on one account end with the right balance", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const balances = (phone: Phone) =>
@@ -223,7 +223,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await balances(b)).toEqual(["590", "1301"]);
 	});
 
-	it("two phones moving budget money cannot break an envelope's cap", async () => {
+	it("P51: Two phones moving budget money cannot break an envelope's cap", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		ok(await a.do("budget.move", move(w, "a1", "70")));
@@ -259,16 +259,16 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(rent).toHaveLength(1);
 		expect(await b.actions.keys("issue:")).toEqual([]);
 		// A job with nothing to do is not even kept.
-		const before = await b.actions.keys("action:");
+		const before = await b.kept();
 		ok(await b.do("recurring.post", job, { job: "post" }));
-		expect(await b.actions.keys("action:")).toEqual(before);
+		expect(await b.kept()).toEqual(before);
 	});
 
 	const undoOf = (value: { undo?: string; redo?: string }) => ({
 		token: value.undo ?? value.redo,
 	});
 
-	it("undo and redo work before a sync, after one, and after a restart", async () => {
+	it("P50: Undo works after a sync and after a restart, and redo and one before a sync too", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const cash = () => a.read("accounts.balance", { id: w.id.cash });
@@ -404,5 +404,72 @@ export function replaySuite(newWorld: NewWorld) {
 		await b.sync();
 		await agree(w, a, b);
 		expect(await a.issues()).toEqual([]);
+	});
+
+	it("an undo made offline still works when it is sent more than a day later", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = ok<{ expense: { id: string } }>(
+			await a.do("expenses.create", spend(w, "100")),
+		).expense.id;
+		await a.sync();
+		const gone = ok<{ undo: string }>(
+			await a.do("expenses.delete", { params: { id: taxi } }),
+		);
+		await a.sync();
+		ok(await a.do("expenses.undo", { token: gone.undo }));
+		const cash = () => a.read("accounts.balance", { id: w.id.cash });
+		expect(await cash()).toBe("900");
+		w.wait(26 * 3_600_000);
+		await a.restart();
+		expect(await cash()).toBe("900");
+		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
+		await agree(w, a, b);
+		expect(await row(b, taxi)).toBeDefined();
+		// Sent, its copy goes.
+		await a.restart();
+		expect(await a.actions.keys("undo:")).toEqual([]);
+	});
+
+	it("a refused action the person let go of answers its key and does not run again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const action = w.action("budget.move", move(w, "m1", "80"));
+		ok(await a.store.write(action));
+		ok(await b.do("budget.move", move(w, "m2", "80")));
+		await b.sync();
+		await a.sync();
+		const [issue] = await a.issues();
+		expect(issue).toMatchObject({ kind: "refused" });
+		await a.discard(action.key);
+		ok(
+			await b.do("budget.move", {
+				id: "m3",
+				fromEnvelopeId: w.id.fun,
+				toEnvelopeId: w.id.food,
+				amount: "80",
+			}),
+		);
+		await b.sync();
+		await a.sync();
+		expect(await a.store.write(action)).toMatchObject({
+			error: { code: "not_enough_left" },
+		});
+		expect(await a.kept()).toEqual([]);
+	});
+
+	it("a delete that was undone does not let an older edit of another phone win", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		ok(await b.do("expenses.update", lunch(w, { title: "Brunch" })));
+		ok(await a.do("expenses.update", lunch(w, { title: "Dinner" })));
+		const gone = ok<{ undo: string }>(
+			await a.do("expenses.delete", { params: { id: w.id.lunch } }),
+		);
+		ok(await a.do("expenses.undo", { token: gone.undo }));
+		await a.sync();
+		await b.sync();
+		await agree(w, a, b);
+		expect((await row(b, w.id.lunch))?.title).toBe("Dinner");
 	});
 }

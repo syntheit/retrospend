@@ -11,6 +11,7 @@ import {
 	problemError,
 	type RetrospendClient,
 } from "@retrospend/api-client";
+import type { PreviewResult } from "@retrospend/api-contract";
 import { contract } from "@retrospend/api-contract";
 import {
 	isWriteMethod,
@@ -19,25 +20,37 @@ import {
 	type Problem,
 	problemType,
 } from "@retrospend/api-contract/common";
+import type { ProblemCode } from "@retrospend/api-contract/errors";
 import {
-	sealedFieldsIn,
+	sealedValuesIn,
 	splitUserFields,
 } from "@retrospend/api-contract/protection-outgoing";
 import {
 	placeOf,
 	SERVER_PART,
 } from "@retrospend/api-contract/protection-places";
+import { type CatchUp, createCatchUp } from "./catch-up";
+import type { Said } from "./link-notes";
 import {
-	createLinks,
-	type LinksInput,
+	type Fields,
+	JOINED_PREVIEWS,
+	joinPreviews,
 	type OwnLinks,
+	onPhone,
 	overlayLinks,
 	READ_LINKS,
 	SET_LINKS,
+	withoutLink,
 } from "./links";
 import { isServerToken } from "./phone-signature";
+import { givesRowsBack, SealedFieldError } from "./turn-off";
 import type { Outcome, PersonalStore } from "./types";
 
+export {
+	SealedFieldError,
+	type SendBack,
+	whileTurningOff,
+} from "./turn-off";
 export type * from "./types";
 
 /**
@@ -77,13 +90,9 @@ const routes = new Map(
 	]),
 );
 
-/** A request was about to carry something only the phone may hold. A mistake in the app: nothing was sent. */
-export class SealedFieldError extends Error {
-	override readonly name = "SealedFieldError";
-	constructor(route: string, fields: readonly string[]) {
-		super(`${route} would send ${fields.join(", ")}`);
-	}
-}
+/** Whether a protected account's phone refuses a call to this route, as it refuses one the contract does not have. */
+export const isLocked = (path: readonly string[]): boolean =>
+	(routes.get(path.join("."))?.place ?? "locked") === "locked";
 
 /** The server's own answer to a route a protected account may not call (a test holds the two equal). */
 export function protectedAccountError() {
@@ -114,170 +123,237 @@ export interface Stamps {
 	now(): Date;
 }
 
-type Fields = Readonly<Record<string, unknown>>;
-type Options = Parameters<Parameters<typeof clientOver>[0]>[2];
+type Remotely = ReturnType<typeof callOn>;
+type Options = Parameters<Remotely>[2];
 
-/** What one store has to be told again; a client is made for every call, its store is not. */
-interface Behind {
-	/** The server took a write this phone has not read back. */
-	since: number;
-	running: Promise<void> | null;
+/** What carries the calls of a phone whose store is open. */
+interface Phone {
+	remotely: Remotely;
+	stamps: Stamps;
+	catchUp: CatchUp;
+	read(route: readonly string[], input: unknown): Promise<unknown>;
+	write(
+		route: readonly string[],
+		input: unknown,
+		key: string,
+	): Promise<unknown>;
 }
-const behindOf = new WeakMap<PersonalStore, Behind>();
 
-/** The calls of a phone whose store is open. */
 function openPhone(
-	remotely: ReturnType<typeof callOn>,
+	remotely: Remotely,
 	store: PersonalStore,
 	stamps: Stamps,
-) {
-	const read = async (route: readonly string[], input: unknown) =>
+): Phone {
+	const actionOf = async (
+		route: readonly string[],
+		input: unknown,
+		key: string,
+	) => ({
+		key,
+		route,
+		input,
+		at: stamps.now().toISOString(),
+		seed: await stamps.seed(),
+	});
+	const read: Phone["read"] = async (route, input) =>
 		answerOf(await store.read({ route, input }));
-	const act = async (route: readonly string[], input: unknown, key: string) =>
-		store.write({
-			key,
-			route,
-			input,
-			at: stamps.now().toISOString(),
-			seed: await stamps.seed(),
-		});
-	const readLinks = (input: LinksInput) =>
-		read(READ_LINKS, input) as Promise<OwnLinks>;
-	const links = createLinks(
-		store.notes,
-		async (key, link) => {
-			const outcome = await act(SET_LINKS, link, key);
+	const catchUp = createCatchUp(store, {
+		replay: (route, sent, key) => storedAnswer(remotely, route, sent, key),
+		async act(key, link) {
+			const outcome = await store.write(await actionOf(SET_LINKS, link, key));
 			return outcome.ok ? null : outcome.error;
 		},
-		readLinks,
-		() => stamps.now().getTime(),
-	);
-
-	const known = behindOf.get(store);
-	const behind: Behind = known ?? { since: 0, running: null };
-	/** Reads back what the server took, then stores the links that waited for it. Tried again at the next call until it works. */
-	const catchUp = (): Promise<void> => {
-		behind.running ??= (async () => {
-			const since = behind.since;
-			const synced = await store.sync().catch(() => null);
-			if (!synced) return;
-			// The rows a link is about come with every sync that got anywhere; only a
-			// whole one can say that a row is not coming.
-			const isWhole = synced.status === "ok";
-			await links.settle(isWhole);
-			if (isWhole && behind.since === since) behind.since = 0;
-		})().finally(() => {
-			behind.running = null;
-		});
-		return behind.running;
-	};
-	if (!known) {
-		behindOf.set(store, behind);
-		// The app may have died between a server's answer and its link.
-		void links
-			.waiting()
-			.then((waiting) => {
-				if (waiting) behind.since++;
-				return waiting ? catchUp() : undefined;
-			})
-			.catch(() => undefined);
-	}
-	const afterServerWrite = async () => {
-		behind.since++;
-		// One already running may have read before the write.
-		await behind.running?.catch(() => undefined);
-		await catchUp().catch(() => undefined);
-	};
-
-	async function send(path: readonly string[], input: unknown, o: Options) {
-		const name = path.join(".");
-		const route = routes.get(name);
-		if (!route?.writes) {
-			const sent = links.preview(name, (input ?? {}) as Fields);
-			const answer = await sendOpen(
-				remotely,
-				path,
-				input === undefined ? input : sent,
-				o,
-			);
-			return overlayLinks(name, answer, readLinks);
-		}
-		const key = o.context.idempotencyKey ?? stamps.key();
-		const options = { ...o, context: { ...o.context, idempotencyKey: key } };
-		const linked = await links.writing(
-			name,
-			(input ?? {}) as Fields,
-			key,
-			stamps.key,
-		);
-		const sent = linked ? linked.sent : input;
-		refuseSealed(name, sent);
-		await linked?.prepare();
-		let told: unknown;
-		try {
-			told = await remotely(path, sent, options);
-		} catch (error) {
-			const { status } = error as { status?: number };
-			if (status !== undefined && NOT_STORED_STATUSES.includes(status))
-				await linked?.refused();
-			else {
-				linked?.unknown();
-				if (route.changesRows) behind.since++;
-			}
-			throw error;
-		}
-		await linked?.taken((told ?? {}) as Fields);
-		if (route.changesRows) await afterServerWrite();
-		return told;
-	}
-
+		report: async (key, link, error) =>
+			store.report(await actionOf(SET_LINKS, link, key), error),
+		readLinks: (input) => read(READ_LINKS, input) as Promise<OwnLinks>,
+		now: () => stamps.now().getTime(),
+	});
 	return {
-		send,
-		async answer(path: readonly string[], input: unknown, options: Options) {
-			const route = routes.get(path.join("."));
-			const { token } = (input ?? {}) as Fields;
-			if (route?.serverPart === "token" && isServerToken(token))
-				return send(path, input, options);
-			if (behind.since > 0) void catchUp().catch(() => undefined);
-
-			const key = options.context.idempotencyKey ?? stamps.key();
-			const write = async (given: unknown) =>
-				answerOf(await act(path, given, key));
-			if (!route?.writes) return read(path, input);
-			if (route.serverPart !== "columns") return write(input);
-
-			const { plain, own } = splitUserFields((input ?? {}) as Fields);
-			if (Object.keys(plain).length === 0) return write(own);
-			// The server first: when it refuses, nothing changes here either.
-			const told = await send(path, plain, {
-				...options,
-				context: { ...options.context, idempotencyKey: key },
-			});
-			const here =
-				Object.keys(own).length > 0
-					? await write(own)
-					: await read(["settings", "get"], undefined);
-			return { ...(told as Fields), ...splitUserFields(here as Fields).own };
-		},
+		remotely,
+		stamps,
+		catchUp,
+		read,
+		write: async (route, input, key) =>
+			answerOf(await store.write(await actionOf(route, input, key))),
 	};
 }
 
-function refuseSealed(route: string, input: unknown): void {
-	const sealed = sealedFieldsIn(input).filter(
-		// A forgive must name an envelope, and "none" says nothing.
-		(name) => (input as Fields)[name] !== null,
-	);
-	if (sealed.length > 0) throw new SealedFieldError(route, sealed);
+/** Codes of an answer about the key itself; any other says nothing of the write. */
+const ABOUT_THE_KEY: readonly string[] = [
+	"idempotency_key_unknown",
+	"idempotency_in_progress",
+	"idempotency_key_reused",
+] satisfies ProblemCode[];
+
+/**
+ * What the server answered to a write, without running it. Every server that
+ * has protected accounts knows `replayOnly`; one that did not would run it.
+ */
+async function storedAnswer(
+	remotely: Remotely,
+	route: string,
+	sent: Fields,
+	key: string,
+): Promise<Said> {
+	try {
+		const context = { idempotencyKey: key, replayOnly: true as const };
+		const told = await remotely(route.split("."), sent, { context });
+		return { told: (told ?? {}) as Fields };
+	} catch (error) {
+		const { code } = error as { code?: string };
+		// It ran, and its answer was too big to keep.
+		if (code === "idempotency_replay_unavailable") return { told: null };
+		if (code !== undefined && ABOUT_THE_KEY.includes(code))
+			return { code: code as ProblemCode };
+		throw error;
+	}
 }
 
-/** Sends a call that stores nothing, after the check every request passes. */
-async function sendOpen(
-	remotely: ReturnType<typeof callOn>,
+/**
+ * The phone's part of a preview the server answered. The server took the dry
+ * run, so a phone that refuses it (a row, a role or a lock it has not heard
+ * of), or that starts from another version of the expense, is behind: it syncs
+ * and runs it once more.
+ */
+async function previewHere(
+	{ catchUp, read }: Phone,
+	name: string,
+	input: unknown,
+	server: PreviewResult,
+): Promise<PreviewResult> {
+	const run = () => read(onPhone(name), input) as Promise<PreviewResult>;
+	await catchUp.settled();
+	const first = await run().catch(() => null);
+	if (first && first.detail?.updatedAt === server.detail?.updatedAt)
+		return first;
+	catchUp.follow();
+	await catchUp.settled();
+	return run();
+}
+
+/** Sends a call that stores nothing, and lays the phone's part over the answer. */
+async function readFromServer(
+	phone: Phone,
 	path: readonly string[],
 	input: unknown,
 	options: Options,
 ) {
-	refuseSealed(path.join("."), input);
+	const { remotely, catchUp } = phone;
+	const name = path.join(".");
+	const given = (input ?? {}) as Fields;
+	const answer = await sendOpen(
+		remotely,
+		path,
+		input === undefined ? input : withoutLink(name, given),
+		options,
+	);
+	const joined = JOINED_PREVIEWS[name];
+	if (joined)
+		return joinPreviews(
+			answer as PreviewResult,
+			await previewHere(phone, name, input, answer as PreviewResult),
+			joined.detail,
+		);
+	return overlayLinks(name, answer, catchUp.links.ownLinks);
+}
+
+/** Sends a write under one key, with its link noted before it leaves. */
+async function writeToServer(
+	{ remotely, stamps, catchUp }: Phone,
+	path: readonly string[],
+	input: unknown,
+	options: Options,
+) {
+	const name = path.join(".");
+	const changesRows = routes.get(name)?.changesRows === true;
+	const key = options.context.idempotencyKey ?? stamps.key();
+	const linked = await catchUp.links.writing(
+		name,
+		(input ?? {}) as Fields,
+		key,
+		stamps.key,
+	);
+	const sent = linked ? linked.sent : input;
+	refuseSealed(name, sent, options);
+	await linked?.prepare();
+	let told: unknown;
+	try {
+		told = await remotely(path, sent, {
+			...options,
+			context: { ...options.context, idempotencyKey: key },
+		});
+	} catch (error) {
+		const { status } = error as { status?: number };
+		if (status !== undefined && NOT_STORED_STATUSES.includes(status))
+			await linked?.refused(status);
+		else {
+			linked?.unknown();
+			if (changesRows) catchUp.note();
+		}
+		throw error;
+	}
+	await linked?.taken((told ?? {}) as Fields);
+	if (changesRows) catchUp.follow();
+	return told;
+}
+
+const send = (
+	phone: Phone,
+	path: readonly string[],
+	input: unknown,
+	o: Options,
+) =>
+	routes.get(path.join("."))?.writes
+		? writeToServer(phone, path, input, o)
+		: readFromServer(phone, path, input, o);
+
+/** A personal call: the phone's own rows answer it, or for a few routes the server's part comes first. */
+async function answerHere(
+	phone: Phone,
+	path: readonly string[],
+	input: unknown,
+	options: Options,
+) {
+	const route = routes.get(path.join("."));
+	const { token } = (input ?? {}) as Fields;
+	if (route?.serverPart === "token" && isServerToken(token))
+		return send(phone, path, input, options);
+	await phone.catchUp.settled();
+	if (!route?.writes) return phone.read(path, input);
+
+	const key = options.context.idempotencyKey ?? phone.stamps.key();
+	if (route.serverPart !== "columns") return phone.write(path, input, key);
+	const { plain, own } = splitUserFields((input ?? {}) as Fields);
+	if (Object.keys(plain).length === 0) return phone.write(path, own, key);
+	// The server first: when it refuses, nothing changes here either.
+	const told = await send(phone, path, plain, {
+		...options,
+		context: { ...options.context, idempotencyKey: key },
+	});
+	const here =
+		Object.keys(own).length > 0
+			? await phone.write(path, own, key)
+			: await phone.read(["settings", "get"], undefined);
+	return { ...(told as Fields), ...splitUserFields(here as Fields).own };
+}
+
+/** Every request passes here. A null says nothing: a forgive must name an envelope, and has none. */
+function refuseSealed(route: string, input: unknown, options: Options): void {
+	// Rows go back to the server only with a pass; the client's last step holds
+	// it to the account (turn-off.ts, refuseRowsBack).
+	if (givesRowsBack(route, options.context.turnOff)) return;
+	const sealed = sealedValuesIn(input);
+	if (sealed.length > 0) throw new SealedFieldError(route, sealed);
+}
+
+/** Sends a call after the check, with nothing around it. */
+async function sendOpen(
+	remotely: Remotely,
+	path: readonly string[],
+	input: unknown,
+	options: Options,
+) {
+	refuseSealed(path.join("."), input, options);
 	return remotely(path, input, options);
 }
 
@@ -296,9 +372,9 @@ export function protectedClient(
 		const place = routes.get(path.join("."))?.place;
 		if (place === "server")
 			return phone
-				? phone.send(path, input, options)
+				? send(phone, path, input, options)
 				: sendOpen(remotely, path, input, options);
 		if (place !== "phone" || !phone) throw protectedAccountError();
-		return phone.answer(path, input, options);
+		return answerHere(phone, path, input, options);
 	});
 }

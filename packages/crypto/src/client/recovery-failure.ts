@@ -50,6 +50,8 @@ const FAILURE_FOR_FLOW: Record<KeyFlowCode, RecoveryFailureCode> = {
 	params: "failed",
 	malformed: "failed",
 	downgrade: "failed",
+	notMoved: "failed",
+	serverTooOld: "failed",
 	unavailable: "failed",
 	unreadable: "failed",
 	wrongCode: "failed",

@@ -1,0 +1,93 @@
+import type {
+	Discarding,
+	DiscardRefusal,
+	Issue,
+	KeepRefusal,
+	UndoKeepRefusal,
+	UnreadableWhy,
+} from "@retrospend/device-server";
+
+/** Every kind of issue the protected store lists (device-sync's types.ts). */
+export type IssueKind = Issue["kind"];
+
+/**
+ * How something listed goes away. `discard` lets go of a change, or of the
+ * copy that lost. `giveUp` does so for the last copy there may be, so it asks
+ * first. `dismiss` only takes a notice off the list. `confirm`: the person says
+ * that it is right as it is. Null: it stays.
+ */
+type Away = "discard" | "giveUp" | "dismiss" | "confirm" | null;
+
+/**
+ * What a person can do about each kind, by what the store does with it.
+ * `retry` runs a change again, puts back what was set aside, or reads a record
+ * again. `record`: what letting go does depends on the copies there are, and
+ * the store says it with each issue (DISCARDS).
+ */
+export const ISSUE_ACTIONS: Record<
+	IssueKind,
+	{ retry: boolean; away: Away | "record" }
+> = {
+	refused: { retry: true, away: "discard" },
+	// Only news: the later change stayed.
+	overwritten: { retry: false, away: "discard" },
+	// It waits for the protection period it was made in, and goes on by itself.
+	held: { retry: false, away: "discard" },
+	set_aside: { retry: true, away: "giveUp" },
+	unreadable: { retry: true, away: "record" },
+	altered: { retry: true, away: "record" },
+	older: { retry: true, away: "record" },
+	forked: { retry: true, away: "record" },
+	missing: { retry: true, away: "record" },
+	withheld: { retry: true, away: "record" },
+	// Update balance is its other action (ProtectedIssues.tsx).
+	check_balance: { retry: false, away: "record" },
+	// Only news: what this phone can send again it sends by itself.
+	dropped: { retry: false, away: "dismiss" },
+};
+
+const DISCARDS: Record<Discarding, Away> = {
+	takes_servers: "discard",
+	puts_back: "discard",
+	gives_up: "giveUp",
+	refused: null,
+	confirms: "confirm",
+};
+
+/** What this one offers. A record that does not say what letting go does cannot be let go. */
+export function actionsOf(issue: Issue): { retry: boolean; away: Away } {
+	const { retry, away } = ISSUE_ACTIONS[issue.kind];
+	if (away !== "record") return { retry, away };
+	const { discarding = "refused" } = issue as { discarding?: Discarding };
+	return { retry, away: DISCARDS[discarding] };
+}
+
+/** The words for why a record cannot be read. */
+export const UNREADABLE: Record<UnreadableWhy, "newer_app" | "missing_key"> = {
+	newer_app: "newer_app",
+	missing_key: "missing_key",
+};
+
+/** The words for why the store kept nothing, took nothing out again, or let nothing go, by the code it gives. A code without words does not compile. */
+export const REFUSALS = {
+	month_closed: "refusal.month_closed",
+	not_enough_left: "refusal.not_enough_left",
+	invalid: "refusal.invalid",
+	no_book: "refusal.no_book",
+	make_again: "refusal.make_again",
+	not_found: "refusal.not_found",
+	changed_since: "refusal.changed_since",
+	cannot_keep: "refusal.cannot_keep",
+	not_listed: "refusal.not_listed",
+	undo_not_valid: "refusal.undo_not_valid",
+	DiscardRefused: "refusal.discard",
+} as const satisfies Record<
+	KeepRefusal | UndoKeepRefusal | DiscardRefusal,
+	string
+>;
+
+/** Null for a code nobody has words for. */
+export const refusalOf = (code: string | undefined) =>
+	code !== undefined && Object.hasOwn(REFUSALS, code)
+		? REFUSALS[code as keyof typeof REFUSALS]
+		: null;

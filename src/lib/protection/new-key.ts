@@ -25,7 +25,7 @@ function ports(
 	deps: WebNewKeyDeps,
 	account: { id: string; email: string },
 ): NewKeyFlowPorts {
-	const base = flowPorts(core, deps, account.email, true);
+	const base = flowPorts(core, deps, account.email);
 	const answer = async (path: string, body: unknown, key?: string) => {
 		const wire = await post(core, deps, path, body, key);
 		if (wire.status !== 200) throw refusal(core, wire);
@@ -35,7 +35,6 @@ function ports(
 		primitives: base.primitives,
 		paint: base.paint,
 		lookup: base.lookup,
-		lookupRoute: base.lookupRoute,
 		userId: account.id,
 		open: (body) => answer("/api/v1/me/protection/keys/open", body),
 		commit: async (body, key) => {

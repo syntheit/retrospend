@@ -1,4 +1,8 @@
-import { callOn, createRetrospendClient } from "@retrospend/api-client";
+import {
+	callOn,
+	clientOver,
+	createRetrospendClient,
+} from "@retrospend/api-client";
 import { contract, generalSettingsPatchSchema } from "@retrospend/api-contract";
 import {
 	API_PREFIX,
@@ -6,14 +10,15 @@ import {
 	PROBLEM_CONTENT_TYPE,
 } from "@retrospend/api-contract/common";
 import { V1_ALLOWED } from "@retrospend/api-contract/protection-allowed";
-import {
-	SEALED_FIELDS,
-	sealedFieldsIn,
-} from "@retrospend/api-contract/protection-outgoing";
+import { SEALED_FIELDS } from "@retrospend/api-contract/protection-outgoing";
 import {
 	placeOf,
 	SERVER_PART,
 } from "@retrospend/api-contract/protection-places";
+import {
+	ownFieldsOf,
+	SERVER_FIELDS,
+} from "@retrospend/api-contract/protection-server-fields";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { sampleInput } from "~/server/api/protection/__tests__/sample-input";
 import { isAllowed } from "~/server/api/protection/guard";
@@ -24,7 +29,9 @@ import {
 	type PersonalStore,
 	protectedAccountError,
 	protectedClient,
+	type SendBack,
 	type Stamps,
+	whileTurningOff,
 } from "../src";
 import { ledger, NOW, USER, ZONE } from "./ledger";
 import { memoryStore } from "./memory-store";
@@ -97,6 +104,8 @@ const stamps: Stamps = {
 	now: () => new Date(NOW),
 };
 
+const NOTHING_MOVES = { changes: [], unchanged: [], unavailable: [] };
+
 /** A store that only writes down what it was asked. */
 function listening() {
 	const asked: { how: string; route: string; key?: string }[] = [];
@@ -107,6 +116,8 @@ function listening() {
 					ok: true,
 					value: { categories: {}, excludeFromAnalytics: false },
 				};
+			if (route.length === 2 && String(route[1]).includes(".preview"))
+				return { ok: true, value: NOTHING_MOVES };
 			asked.push({ how: "read", route: route.join(".") });
 			return { ok: true, value: "read here" };
 		},
@@ -116,21 +127,35 @@ function listening() {
 		},
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		notes: memoryNotes(),
+		isPartial: async () => false,
+		report: async () => undefined,
 		onChange: () => () => undefined,
 	};
 	return { store, asked };
 }
 
-/** Fills every field that names something of the person's own. */
+/**
+ * Marks every field of the reviewed list that is the person's own. The marks
+ * do not come from the guard, so one it forgets is found in a request.
+ */
 const MARK = "SEALED";
 const hints = Object.fromEntries(
-	[...SEALED_FIELDS].map((name) => [name, `${MARK}-${name}`]),
+	Object.keys(SERVER_FIELDS)
+		.flatMap(ownFieldsOf)
+		.map((path) => path.split(".").at(-1) as string)
+		.map((name) => [name, `${MARK}-${name}`]),
 );
+const ROWS = [
+	{ table: "Category", row: { id: "c", name: `${MARK}-name`, icon: null } },
+	{ table: "Expense", row: { id: "e", categoryId: null } },
+];
 /** An input with every optional field of the contract filled in. */
 function fullInput(route: (typeof routes)[number]): unknown {
 	const name = route.key.join(".");
 	const picture = new File(["x"], "x.png", { type: "image/png" });
 	if (name === "profile.setAvatar") return { file: picture };
+	// The contract leaves a row's columns open, and a sample of it has none.
+	if (name === "protection.stageRows") return { rows: ROWS };
 	const { inputSchema } = route.procedure["~orpc"];
 	const made = sampleInput(inputSchema, hints, true);
 	if (made.ok) return made.input;
@@ -138,17 +163,22 @@ function fullInput(route: (typeof routes)[number]): unknown {
 	const shape = (inputSchema as { shape?: object } | undefined)?.shape ?? {};
 	return Object.fromEntries(Object.keys(shape).map((field) => [field, "x"]));
 }
-/** The sealed fields of a request that say something. */
-const filled = (fields: { body: unknown; query: object }) =>
-	sealedFieldsIn(fields).filter(
-		(path) =>
-			path
-				.split(".")
-				.reduce<unknown>(
-					(at, key) => (at as Record<string, unknown>)?.[key],
-					fields,
-				) !== null,
+/** What is at a path of the reviewed list ("a.b", "list[].c") that says something. */
+function saidAt(value: unknown, path: string): unknown[] {
+	const [name = "", ...rest] = path.split(".");
+	const list = name.endsWith("[]");
+	const at = (value as Record<string, unknown> | undefined)?.[
+		list ? name.slice(0, -2) : name
+	];
+	const found = (list ? ((at as unknown[]) ?? []) : [at]).filter(
+		(one) => one !== null && one !== undefined,
 	);
+	return rest.length === 0
+		? found
+		: found.flatMap((one) => saidAt(one, rest.join(".")));
+}
+const ownIn = (route: string, value: unknown) =>
+	ownFieldsOf(route).filter((path) => saidAt(value, path).length > 0);
 
 const failure = (call: Promise<unknown>) =>
 	call.then(
@@ -182,35 +212,100 @@ describe("the client of a protected account", () => {
 		expect(asked).toHaveLength(alone.length);
 	});
 
-	it("P21: no personal call leaves and no request carries a sealed field, for every route of the contract with every field filled in", async () => {
+	it("P21: no personal call leaves and no request carries a field or a row of the person's own, for every route of the contract with every field filled in", async () => {
 		const { client, requests, sent, answers } = remote();
 		const { store } = listening();
-		answers(() => Response.json({ id: "x", rows: [], items: [] }));
+		answers((route) =>
+			Response.json({
+				...{ id: "x", rows: [], items: [] },
+				...(/\.preview/.test(route) && NOTHING_MOVES),
+			}),
+		);
 		const call = callOn(protectedClient(client, store, stamps));
 		const going = [
 			...inPlace("server"),
 			...routes.filter((r) => SERVER_PART[r.key.join(".")] === "columns"),
 		];
-		let withSealed = 0;
+		const withOwn: string[] = [];
 		for (const route of routes) {
 			const input = fullInput(route);
-			if (!going.includes(route)) {
-				await call(route.key, input, { context: {} }).catch(() => undefined);
-				continue;
+			const name = route.key.join(".");
+			const asked = call(route.key, input, { context: {} });
+			if (!going.includes(route)) await asked.catch(() => undefined);
+			else if (name === "protection.stageRows")
+				expect((await failure(asked))?.name).toBe("SealedFieldError");
+			else {
+				if (ownIn(name, input).length > 0) withOwn.push(name);
+				await asked;
 			}
-			withSealed += sealedFieldsIn(input).length > 0 ? 1 : 0;
-			await call(route.key, input, { context: {} });
 		}
 		expect([...new Set(sent)].sort()).toEqual(
-			going.map((r) => r.key.join(".")).sort(),
+			going
+				.map((r) => r.key.join("."))
+				.filter((name) => name !== "protection.stageRows")
+				.sort(),
 		);
-		// The four shared writes and previews, the two forgives and the settings.
-		expect(withSealed).toBe(7);
+		// Every route the list says has one was given one.
+		expect([...withOwn, "protection.stageRows"].sort()).toEqual(
+			Object.keys(SERVER_FIELDS)
+				.filter((name) => ownFieldsOf(name).length > 0)
+				.sort(),
+		);
 		for (const { route, url, body } of requests) {
-			const fields = { body, query: Object.fromEntries(url.searchParams) };
-			expect([route, filled(fields)]).toEqual([route, []]);
+			const query = Object.fromEntries(url.searchParams);
+			expect([route, ownIn(route, body), ownIn(route, query)]).toEqual([
+				route,
+				[],
+				[],
+			]);
 			expect(`${url} ${JSON.stringify(body)}`).not.toContain(MARK);
 		}
+	});
+
+	it("gives rows back to the server for as long as a turn-off runs, and opens nothing else", async () => {
+		const { client, requests, sent, answers } = remote();
+		answers(() => Response.json({ staged: ROWS.length }));
+		const { store } = listening();
+		const router = protectedClient(client, store, stamps);
+		let shown: object | undefined;
+		const api = clientOver((path, input, options) => {
+			shown = options.context.turnOff ?? shown;
+			return callOn(router)(path, input, options);
+		});
+		const passOf = async (sendBack: SendBack) => {
+			await sendBack([]);
+			return shown;
+		};
+		let kept: SendBack | undefined;
+		const context = { idempotencyKey: "page-1" };
+		await whileTurningOff(api, "me", async (sendBack) => {
+			kept = sendBack;
+			await sendBack(ROWS as never, { context });
+			// Not without the pass, even now, and nothing else with it.
+			const others = [
+				api.protection.stageRows({ rows: ROWS } as never),
+				api.projects.create({ name: "Trip", accountId: "a" } as never, {
+					context: { turnOff: await passOf(sendBack) },
+				}),
+			];
+			for (const other of others)
+				expect((await failure(other))?.name).toBe("SealedFieldError");
+		});
+		expect(requests).toMatchObject([
+			{ route: "protection.stageRows", body: { rows: ROWS } },
+			{ route: "protection.stageRows", body: { rows: [] } },
+		]);
+		// The flow is over, and so is its pass, also when it failed.
+		const late = [kept];
+		await whileTurningOff(api, "me", async (sendBack) => {
+			late.push(sendBack);
+			throw new Error("stopped");
+		}).catch(() => undefined);
+		for (const sendBack of late)
+			expect((await failure(sendBack?.(ROWS as never) as never))?.name).toBe(
+				"SealedFieldError",
+			);
+		expect(sent).toHaveLength(2);
 	});
 
 	it("throws on a sealed field it does not know what to do with, at any depth, and sends nothing", async () => {

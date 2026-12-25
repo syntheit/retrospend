@@ -1,199 +1,90 @@
+import "../../test/phone";
 import type { PasswordUnlock } from "@retrospend/crypto/client";
-import { createElement } from "react";
-import { createReadCache } from "@/data/cache";
 import { engineScope } from "@/data/engine-db/names";
-import { createMemoryStore, StoreNotReady } from "@/data/store";
+import { create } from "@/data/outboxFixtures";
+import { StoreNotReady } from "@/data/store";
+import { protectionRun } from "@/features/settings/protection/run";
 import { pushScope } from "@/push/enabled";
-import { SessionProvider, type SessionState, useSession } from "./session";
-import { tokenKey } from "./token-store";
+import {
+	BASE,
+	doing,
+	files,
+	held,
+	KEYS_ITEM,
+	launch,
+	live,
+	ME,
+	MINE,
+	newPhone,
+	OTHER,
+	SERVER_ITEM,
+	secrets,
+	seen,
+	server,
+	storedKeys,
+	TOKEN,
+	wait,
+	world,
+} from "../../test/phone";
+import { startStore } from "../../test/storeDisk";
 
 // The cold start: what the session says on each render while the saved
 // server and the keystore are read and /me is checked. Sign-in must never be
 // shown on the way to Home.
 
-const renderer = require("react-test-renderer");
-const { act, create } = renderer;
-
-const BASE = "https://srv.example";
-const me = { id: "u1", name: "Ana" };
-
-const mockStore = createMemoryStore();
-const mockClearChoices = jest.fn(async () => {});
-const mockForgetPlain = jest.fn(async () => {});
-const mockResetBroken = jest.fn(async () => {});
-const mockRecord = jest.fn(async (_kind: string, _error: unknown) => {});
-const mockKeystore = new Map<string, string>();
-let mockConnection: { status: string; baseUrl?: string } = {
-	status: "loading",
-};
-let mockMe: () => Promise<unknown> = async () => me;
-const mockKeys = jest.fn();
-const mockOpenKeys = jest.fn();
-let mockUnlock: PasswordUnlock | null = null;
-let mockClientOptions: { newIdempotencyKey?: () => string } | null = null;
-
-jest.mock("@/data/sqlite-store", () => ({
-	// Called when session.tsx loads, before the store below exists.
-	createSqliteStore: () => ({
-		get: (k: string) => mockStore.get(k),
-		set: (k: string, v: string) => mockStore.set(k, v),
-		delete: (k: string) => mockStore.delete(k),
-		keys: (p: string) => mockStore.keys(p),
-	}),
-	screenChoices: { clear: () => mockClearChoices() },
-	forgetPlainStore: () => mockForgetPlain(),
-	resetBrokenStore: () => mockResetBroken(),
-}));
-jest.mock("@/lib/secure-store", () => ({
-	secureStore: {
-		getItemAsync: async (k: string) => mockKeystore.get(k) ?? null,
-		setItemAsync: async (k: string, v: string) => {
-			mockKeystore.set(k, v);
-		},
-		deleteItemAsync: async (k: string) => {
-			mockKeystore.delete(k);
-		},
-	},
-}));
-const mockSweep = jest.fn(async (_keep: string | null) => {});
-jest.mock("@/data/engine-db/sweep", () => ({
-	sweepEngineDbs: (keep: string | null) => mockSweep(keep),
-}));
-jest.mock("@/auth/server-connection", () => ({
-	useServerConnection: () => ({ connection: mockConnection }),
-}));
-const mockClient = () => ({
-	platform: { me: () => mockMe() },
-	protection: { keys: mockKeys, openKeys: mockOpenKeys },
-});
-jest.mock("expo-network", () => ({
-	addNetworkStateListener: () => ({ remove: () => undefined }),
-}));
-jest.mock("@retrospend/api-client", () => ({
-	// Where each call goes is account-api.test.ts; here they all go out.
-	clientOver: () => mockClient(),
-	callOn: () => undefined,
-	createRetrospendClient: (options: { newIdempotencyKey?: () => string }) => {
-		mockClientOptions = options;
-		return mockClient();
-	},
-}));
-jest.mock("@/crypto/native", () => ({
-	getPrimitives: async () => {
-		throw new Error("no native module here");
-	},
-}));
-jest.mock("@retrospend/api-contract", () => ({}));
-jest.mock("expo-crypto", () => ({ randomUUID: () => "key-1" }));
-jest.mock("./auth-api", () => ({
-	createAuthApi: () => ({
-		clearLocal: async () => undefined,
-		signOut: async () => undefined,
-		signIn: async () => {
-			mockKeystore.set("retrospend.bearer.test", "t");
-			return { status: "signedIn" };
-		},
-		takeUnlock: () => mockUnlock,
-	}),
-}));
-jest.mock("@/features/feedback/runtime", () => ({
-	getErrorLog: () => ({
-		clear: async () => undefined,
-		record: (kind: string, error: unknown) => mockRecord(kind, error),
-	}),
-}));
-jest.mock("@/features/settings/security/exportFiles", () => ({
-	sweepExports: () => undefined,
-}));
-jest.mock("@/push/control", () => ({
-	createPushControl: () => null,
-	forgetServerPush: async () => undefined,
-}));
-
-const seen: SessionState[] = [];
-const seenBaseUrls: (string | null)[] = [];
-const seenOutboxScopes: (string | undefined)[] = [];
-let live: ReturnType<typeof useSession>;
-function Probe() {
-	const session = useSession();
-	live = session;
-	seenOutboxScopes.push(session.local?.outbox.scope);
-	seen.push(session.state);
-	seenBaseUrls.push(session.baseUrl);
-	return null;
-}
-
-async function boot(opts: { token: boolean; cached: boolean }) {
-	seen.length = 0;
-	mockKeystore.clear();
-	await mockStore.set("app:first-run", "x");
-	if (opts.token) mockKeystore.set(tokenKey(BASE), "t");
-	if (opts.cached) await createReadCache(mockStore, BASE).write("me", 1, me);
-	mockConnection = { status: "loading" };
-	let tree: { update(el: unknown): void };
-	await act(async () => {
-		tree = create(createElement(SessionProvider, null, createElement(Probe)));
-	});
-	const again = () =>
-		tree.update(createElement(SessionProvider, null, createElement(Probe)));
-	return Object.assign(
-		() => {
-			// The saved server is read: the connection turns connected.
-			mockConnection = { status: "connected", baseUrl: BASE };
-			again();
-		},
-		{ again },
+/** A phone with a token, and the profile of `me` from an earlier run. */
+async function phoneWith(opts: {
+	token: boolean;
+	cached: boolean;
+	id?: string;
+}) {
+	await newPhone();
+	if (opts.token) secrets().set(TOKEN, "t");
+	if (!opts.cached) return;
+	const store = startStore(world.phone);
+	const meId = opts.id ?? ME.id;
+	const scope = pushScope({ baseUrl: BASE, meId });
+	await store.setSignedIn({ baseUrl: BASE, meId });
+	const { cache } = await store.createAccount(scope);
+	await cache.set(
+		`cache:${scope}:me`,
+		JSON.stringify({
+			schema: 1,
+			fetchedAt: "2026-10-01T00:00:00.000Z",
+			data: { ...ME, id: meId },
+		}),
 	);
 }
-
-async function coldStart(opts: { token: boolean; cached: boolean }) {
-	const connect = await boot(opts);
-	await act(async () => {
-		connect();
-	});
+async function coldStart(
+	opts: { token: boolean; cached: boolean },
+	settle?: number,
+) {
+	await phoneWith(opts);
+	await launch(settle);
 }
 
 const statuses = () => seen.map((s) => s.status);
 
-beforeEach(() => {
-	mockSweep.mockClear();
-	mockClearChoices.mockClear();
-	mockForgetPlain.mockClear();
-	mockResetBroken.mockClear();
-	mockRecord.mockClear();
-});
-afterEach(() => {
-	jest.useRealTimers();
-	mockMe = async () => me;
-});
-
 describe("the client", () => {
 	it("makes its own idempotency keys, since Hermes has no crypto.randomUUID", async () => {
-		mockClientOptions = null;
 		await coldStart({ token: true, cached: true });
-		const options = mockClientOptions as {
-			newIdempotencyKey?: () => string;
-		} | null;
-		expect(typeof options?.newIdempotencyKey).toBe("function");
-		expect(options?.newIdempotencyKey?.()).toBe("key-1");
+		expect(world.clientOptions?.newIdempotencyKey?.()).toBe("key-1");
 	});
 });
 
 describe("the account's outbox", () => {
 	it("is filed under the scope push uses for the same account", async () => {
 		await coldStart({ token: true, cached: true });
-		expect(seenOutboxScopes.at(-1)).toBe(
-			pushScope({ baseUrl: BASE, meId: me.id }),
+		expect(live.local?.outbox.scope).toBe(
+			pushScope({ baseUrl: BASE, meId: ME.id }),
 		);
 	});
 });
 
 describe("the server address", () => {
 	it("is shared, so the device engine can name its database for this server", async () => {
-		seenBaseUrls.length = 0;
 		await coldStart({ token: true, cached: true });
-		expect(seenBaseUrls[0]).toBeNull();
-		expect(seenBaseUrls.at(-1)).toBe(BASE);
+		expect(live.baseUrl).toBe(BASE);
 	});
 });
 
@@ -206,36 +97,32 @@ describe("cold start", () => {
 	});
 
 	it("is signed in before /me answers", async () => {
-		mockMe = () => new Promise(() => {});
-		await coldStart({ token: true, cached: true });
-		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me });
+		await phoneWith({ token: true, cached: true });
+		world.me = () => new Promise(() => {});
+		await launch();
+		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me: ME });
 		expect(statuses()).not.toContain("signedOut");
 	});
 
 	it("ends the session when /me says 401 after the optimistic open", async () => {
 		let reject: (e: unknown) => void = () => {};
-		mockMe = () => new Promise((_, r) => (reject = r));
-		await coldStart({ token: true, cached: true });
-		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me });
-		await act(async () => {
+		await phoneWith({ token: true, cached: true });
+		world.me = () => new Promise((_, r) => (reject = r));
+		await launch();
+		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me: ME });
+		await doing(async () => {
 			reject({ status: 401 });
 		});
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
-		expect(mockKeystore.has(tokenKey(BASE))).toBe(false);
+		expect(secrets().has(TOKEN)).toBe(false);
 	});
 
 	it("falls back to offline after the timeout when /me hangs and nothing is cached", async () => {
-		jest.useFakeTimers();
-		mockMe = () => new Promise(() => {});
-		const connect = await boot({ token: true, cached: false });
-		await act(async () => {
-			connect();
-			await jest.advanceTimersByTimeAsync(3900);
-		});
-		expect(statuses()).toEqual(["loading", "loading"]);
-		await act(async () => {
-			await jest.advanceTimersByTimeAsync(4100);
-		});
+		await phoneWith({ token: true, cached: false });
+		world.me = () => new Promise(() => {});
+		await launch(3900);
+		expect(new Set(statuses())).toEqual(new Set(["loading"]));
+		await wait(4100);
 		expect(seen.at(-1)).toMatchObject({
 			status: "signedIn",
 			me: null,
@@ -251,178 +138,150 @@ describe("cold start", () => {
 	});
 
 	it("goes to sign-in when no server is saved", async () => {
-		seen.length = 0;
-		mockConnection = { status: "loading" };
-		let tree: { update(el: unknown): void };
-		await act(async () => {
-			tree = create(createElement(SessionProvider, null, createElement(Probe)));
-		});
-		expect(seen.at(-1)).toEqual({ status: "loading" });
-		mockConnection = { status: "none" };
-		await act(async () => {
-			tree.update(createElement(SessionProvider, null, createElement(Probe)));
-		});
+		await newPhone();
+		secrets().delete("retrospend.serverUrl");
+		await launch();
+		expect(seen[0]).toEqual({ status: "loading" });
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
 	});
 });
 
-// The Keychain item the key holder writes (src/protection/key-holder.ts), for
-// this server's account u1.
-const KEYS_ITEM = "retrospend.protection.keys";
-const MADE = "2026-12-24T10:00:00.000Z";
-const storedKeys = (userId = "u1", change: string | null = null) =>
-	JSON.stringify({
-		v: 1,
-		change,
-		publicKey: "A".repeat(43),
-		account: engineScope(BASE, userId),
-		createdAt: MADE,
-		accountKey: "A".repeat(43),
-		collectionKeys: [["00112233445566778899aabbccddeeff", "A".repeat(43)]],
-	});
+it("a start with an account and a neighbor reads each keystore item of the store, and the token, once", async () => {
+	await phoneWith({ token: true, cached: true });
+	await startStore(world.phone).createAccount("https://srv.example|u2");
+	const { get } = world.phone.secrets;
+	const reads: string[] = [];
+	world.phone.secrets.get = async (name) => {
+		reads.push(name);
+		return get(name);
+	};
+	await launch();
+	expect(live.state).toMatchObject({ status: "signedIn", me: ME });
+	const ofStore = reads.filter((name) => !/protection/.test(name)).sort();
+	expect(ofStore).toEqual([...new Set(ofStore)]);
+	// The server, the token, the device file and the two accounts.
+	expect(ofStore).toHaveLength(5);
+});
 
 describe("the account's keys", () => {
-	const settle = () => act(async () => {});
-	/** A start with keys left on the phone, and what the server says of them. */
+	const lostSet = Object.assign(new Error("x"), {
+		status: 404,
+		code: "not_found",
+	});
+	/** A start with keys left on the phone. */
 	async function start(opts: {
 		token: boolean;
+		id?: string;
 		keysOf?: string;
 		change?: string;
-		reinstalled?: boolean;
 	}) {
-		const connect = await boot({ token: opts.token, cached: opts.token });
-		if (opts.reinstalled) await mockStore.delete("app:first-run");
-		mockKeystore.set(KEYS_ITEM, storedKeys(opts.keysOf, opts.change));
-		await act(async () => {
-			connect();
-		});
-		await settle();
+		await phoneWith({ ...opts, cached: opts.token });
+		secrets().set(KEYS_ITEM, storedKeys(opts.keysOf ?? opts.id, opts.change));
+		await launch();
 	}
-	const held = () => mockKeystore.has(KEYS_ITEM);
-
-	beforeEach(() => {
-		mockUnlock = null;
-		mockOpenKeys.mockReset();
-		mockKeys.mockReset().mockResolvedValue({ createdAt: MADE });
-	});
+	const kept = () => Boolean(secrets().get(KEYS_ITEM));
+	/** The answer to GET /me, given later. */
+	function later() {
+		let reject: (e: unknown) => void = () => {};
+		world.me = () => new Promise((_, r) => (reject = r));
+		return (error: unknown) => doing(async () => reject(error));
+	}
 
 	it("stay on the phone for the signed-in account", async () => {
 		await start({ token: true });
-		expect(mockKeys).toHaveBeenCalledTimes(1);
-		expect(held()).toBe(true);
+		expect(world.keys).toHaveBeenCalledTimes(1);
+		expect(kept()).toBe(true);
 	});
 
 	it("P08: go on a sign-out", async () => {
 		await start({ token: true });
-		await act(async () => {
-			await live.signOut();
-		});
-		expect(held()).toBe(false);
+		await doing(async () => live.signOut());
+		expect(kept()).toBe(false);
 	});
 
 	it("P08: go when the server ended the session", async () => {
-		let reject: (e: unknown) => void = () => {};
-		mockMe = () => new Promise((_, r) => (reject = r));
 		await start({ token: true });
-		expect(held()).toBe(true);
-		await act(async () => {
-			reject({ status: 401 });
-		});
-		await settle();
-		expect(held()).toBe(false);
+		const answer = later();
+		await launch();
+		expect(kept()).toBe(true);
+		await answer({ status: 401 });
+		await wait(0);
+		expect(kept()).toBe(false);
 	});
 
 	it("P08: go when they are another account's, or an earlier install's with nobody signed in", async () => {
 		await start({ token: true, keysOf: "u2" });
-		expect(held()).toBe(false);
+		expect(kept()).toBe(false);
 		await start({ token: false });
-		expect(held()).toBe(false);
+		expect(kept()).toBe(false);
 	});
 
 	it("P08: stay when the session ends after the server lost the key set of a protected account", async () => {
-		let reject: (e: unknown) => void = () => {};
-		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
-		await coldStart({ token: true, cached: false });
-		mockKeys.mockRejectedValue(
-			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
-		);
-		mockMe = () => new Promise((_, r) => (reject = r));
-		const connect = await boot({ token: true, cached: false });
-		await createReadCache(mockStore, BASE).write("me", 1, { ...me, id: "u19" });
-		mockKeystore.set(KEYS_ITEM, storedKeys("u19"));
-		await act(async () => {
-			connect();
-		});
-		await settle();
-		expect(JSON.parse(mockKeystore.get(KEYS_ITEM) ?? "{}").change).toBe("set");
-		await act(async () => {
-			reject({ status: 401 });
-		});
-		await settle();
+		const id = "u19";
+		await phoneWith({ token: true, cached: true, id });
+		world.me = async () => ({ ...ME, id, protection: "ON" });
+		await launch();
+		secrets().set(KEYS_ITEM, storedKeys(id));
+		world.keys.mockRejectedValue(lostSet);
+		const answer = later();
+		await launch();
+		expect(JSON.parse(secrets().get(KEYS_ITEM) ?? "{}").change).toBe("set");
+		await answer({ status: 401 });
+		await wait(0);
 		expect(live.state).toEqual({ status: "signedOut", expired: true });
-		expect(held()).toBe(true);
-		await start({ token: false, keysOf: "u19", change: "set" });
-		expect(held()).toBe(true);
+		expect(kept()).toBe(true);
+		await launch();
+		expect(kept()).toBe(true);
 	});
 
 	it("go on a sign-out and on a reinstall even when the server lost their key set", async () => {
-		mockMe = async () => ({ ...me, id: "u19", protection: "ON" });
-		mockKeys.mockRejectedValue(
-			Object.assign(new Error("x"), { status: 404, code: "not_found" }),
-		);
-		const connect = await boot({ token: true, cached: false });
-		mockKeystore.set(KEYS_ITEM, storedKeys("u19", "set"));
-		await act(async () => {
-			connect();
-		});
-		await settle();
-		expect(held()).toBe(true);
-		await act(async () => {
-			await live.signOut();
-		});
-		expect(held()).toBe(false);
-		await start({ token: false, change: "set", reinstalled: true });
-		expect(held()).toBe(false);
+		const id = "u19";
+		await phoneWith({ token: true, cached: true, id });
+		secrets().set(KEYS_ITEM, storedKeys(id, "set"));
+		world.me = async () => ({ ...ME, id, protection: "ON" });
+		world.keys.mockRejectedValue(lostSet);
+		await launch();
+		expect(kept()).toBe(true);
+		await doing(async () => live.signOut());
+		expect(kept()).toBe(false);
+		// The Keychain outlives an uninstall; the files do not.
+		secrets().set(KEYS_ITEM, storedKeys(id, "set"));
+		secrets().set(TOKEN, "t");
+		for (const file of files()) world.phone.deps.deleteFile(file);
+		await launch();
+		expect(live.baseUrl).toBeNull();
+		await doing(async () => server.connect(BASE));
+		await wait(100);
+		expect(kept()).toBe(false);
+		expect(secrets().get(TOKEN) || null).toBeNull();
 	});
 
 	it("go when the server says the key set changed", async () => {
-		mockKeys.mockResolvedValue({ createdAt: "2026-12-25T10:00:00.000Z" });
-		await start({ token: true });
-		expect(held()).toBe(false);
+		await phoneWith({ token: true, cached: true });
+		secrets().set(KEYS_ITEM, storedKeys());
+		world.keys.mockResolvedValue({ createdAt: "2026-12-25T10:00:00.000Z" });
+		await launch();
+		expect(kept()).toBe(false);
 	});
 
-	it("a sign-out keeps the answer that protection is on, and the server cannot take it back", async () => {
-		mockMe = async () => ({ ...me, id: "u9", protection: "ON" });
-		await coldStart({ token: true, cached: false });
-		await act(async () => {
-			await live.signOut();
-		});
-		// A new state object over the same keystore: the next app start.
-		const { createProtectionState } = jest.requireActual("@/protection/state");
-		const { secureStore } = require("@/lib/secure-store");
-		const next = createProtectionState(secureStore);
-		const scope = pushScope({ baseUrl: BASE, meId: "u9" });
-		expect(await next.learn(scope, { protection: "OFF" })).toBe("protected");
-	});
+	const signIn = () => live.signIn("ana@example.com", "typed");
 
 	it("a sign-in opens them with its own derivation before the app shows, and a failure there does not stop it", async () => {
 		await start({ token: false });
 		const wipe = jest.fn();
-		mockUnlock = {
+		world.unlock = {
 			secret: "SECRET",
 			wrapKey: new Uint8Array(32),
 			kdf: { salt: "", memoryKiB: 1, passes: 1 },
 			wipe,
-		};
+		} as PasswordUnlock;
 		const statusAtOpen: string[] = [];
-		mockOpenKeys.mockImplementation(async () => {
+		world.openKeys.mockImplementation(async () => {
 			statusAtOpen.push(live.state.status);
 			throw new Error("Network request failed");
 		});
-		await act(async () => {
-			await live.signIn("ana@example.com", "typed");
-		});
-		expect(mockOpenKeys.mock.calls[0]?.[0]).toEqual({ authKey: "SECRET" });
+		await doing(signIn);
+		expect(world.openKeys.mock.calls[0]?.[0]).toEqual({ authKey: "SECRET" });
 		expect(statusAtOpen).toEqual(["signedOut"]);
 		expect(live.state.status).toBe("signedIn");
 		expect(wipe).toHaveBeenCalled();
@@ -431,44 +290,34 @@ describe("the account's keys", () => {
 	it("wipes the derivation of a sign-in that could not read the profile", async () => {
 		await start({ token: false });
 		const wipe = jest.fn();
-		mockUnlock = { wipe } as unknown as PasswordUnlock;
-		mockMe = async () => {
+		world.unlock = { wipe };
+		world.me = async () => {
 			throw new Error("Network request failed");
 		};
-		await act(async () => {
-			await live.signIn("ana@example.com", "typed");
-		});
+		await doing(signIn);
 		expect(wipe).toHaveBeenCalledTimes(1);
-		expect(mockOpenKeys).not.toHaveBeenCalled();
+		expect(world.openKeys).not.toHaveBeenCalled();
 	});
 
-	it("wipes the derivation when the profile cannot be stored", async () => {
+	it("wipes the derivation when the account cannot be stored", async () => {
 		await start({ token: false });
 		const wipe = jest.fn();
-		mockUnlock = { wipe } as unknown as PasswordUnlock;
-		const full = jest
-			.spyOn(mockStore, "set")
-			.mockRejectedValue(new Error("full"));
-		await act(async () => {
-			await expect(live.signIn("ana@example.com", "typed")).rejects.toThrow(
-				"full",
-			);
+		world.unlock = { wipe };
+		world.refuse.full = true;
+		let step: unknown;
+		await doing(async () => {
+			step = await signIn();
 		});
-		full.mockRestore();
+		expect(step).toEqual({ status: "error", reason: "unknown" });
+		expect(live.state.status).toBe("signedOut");
 		expect(wipe).toHaveBeenCalledTimes(1);
 	});
 
 	it("wipes the derivation when the server is changed on the two-factor step", async () => {
-		const connect = await boot({ token: false, cached: false });
-		await act(async () => {
-			connect();
-		});
+		await start({ token: false });
 		const wipe = jest.fn();
-		mockUnlock = { wipe } as unknown as PasswordUnlock;
-		await act(async () => {
-			mockConnection = { status: "none" };
-			connect.again();
-		});
+		world.unlock = { wipe };
+		await doing(async () => server.disconnect());
 		expect(wipe).toHaveBeenCalledTimes(1);
 	});
 });
@@ -479,149 +328,183 @@ describe("the device engine's files", () => {
 	const mine = engineScope(BASE, "u1");
 
 	it("keeps the signed-in account's at the app start", async () => {
-		mockMe = () => new Promise(() => {});
-		await coldStart({ token: true, cached: true });
-		expect(mockSweep.mock.calls).toEqual([[mine]]);
+		await phoneWith({ token: true, cached: true });
+		world.me = () => new Promise(() => {});
+		await launch();
+		expect(world.sweep.mock.calls).toEqual([[mine]]);
 	});
 
 	it("keeps none once the session ended on the server, which skips sign-out", async () => {
+		await phoneWith({ token: true, cached: true });
 		let reject: (e: unknown) => void = () => {};
-		mockMe = () => new Promise((_, r) => (reject = r));
-		await coldStart({ token: true, cached: true });
-		await act(async () => {
-			reject({ status: 401 });
-		});
-		expect(mockSweep.mock.calls).toEqual([[mine], [null]]);
+		world.me = () => new Promise((_, r) => (reject = r));
+		await launch();
+		await doing(async () => reject({ status: 401 }));
+		expect(world.sweep.mock.calls).toEqual([[mine], [null]]);
 	});
 
 	it("keeps none when nobody is signed in at the app start", async () => {
 		await coldStart({ token: false, cached: false });
-		expect(mockSweep.mock.calls).toEqual([[null]]);
+		expect(world.sweep.mock.calls).toEqual([[null]]);
 	});
 
 	it("waits while an account is signed in but its profile is not loaded", async () => {
-		jest.useFakeTimers();
-		mockMe = () => new Promise(() => {});
-		const connect = await boot({ token: true, cached: false });
-		await act(async () => {
-			connect();
-			await jest.advanceTimersByTimeAsync(3900);
-		});
-		await act(async () => {
-			await jest.advanceTimersByTimeAsync(4100);
-		});
+		await phoneWith({ token: true, cached: false });
+		world.me = () => new Promise(() => {});
+		await launch(8000);
 		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me: null });
-		expect(mockSweep).not.toHaveBeenCalled();
+		expect(world.sweep).not.toHaveBeenCalled();
 	});
 });
 
 describe("what screens remember for the person (searches, settle method, People tab)", () => {
+	const choices = () => held(MINE, "cache").filter((k) => k.startsWith("ui."));
+
 	it("goes at sign-out, not before", async () => {
 		await coldStart({ token: true, cached: true });
-		expect(mockClearChoices).not.toHaveBeenCalled();
-		await act(async () => live.signOut());
-		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
-		expect(mockClearChoices).toHaveBeenCalledTimes(1);
-		// With it the file an earlier build kept.
-		expect(mockForgetPlain).toHaveBeenCalledTimes(1);
+		world.choices.set("search.recent", "rent");
+		await launch();
+		expect(world.choices.get("search.recent")).toBe("rent");
+		await doing(async () => live.signOut());
+		expect(() => world.choices.get("search.recent")).toThrow(StoreNotReady);
+		expect(choices()).toEqual([]);
 	});
 
 	it("goes when the session ended on the server", async () => {
-		mockMe = async () => Promise.reject({ status: 401 });
 		await coldStart({ token: true, cached: true });
+		world.choices.set("search.recent", "rent");
+		await wait(0);
+		expect(choices()).toEqual(["ui.search.recent"]);
+		world.me = async () => Promise.reject({ status: 401 });
+		await launch();
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
-		expect(mockClearChoices).toHaveBeenCalled();
-		// Not the plain file: unsent changes in it may still be the only copy.
-		expect(mockForgetPlain).not.toHaveBeenCalled();
-	});
-});
-
-describe("unsent changes", () => {
-	const entry = `outbox:${pushScope({ baseUrl: BASE, meId: me.id })}:0000000001:c1`;
-	const waiting = async () => (await mockStore.keys("outbox:")).length;
-	beforeEach(() => mockStore.set(entry, "{}"));
-	afterEach(() => mockStore.delete(entry));
-
-	it("outlive a session the server ended and a plain sign-out", async () => {
-		mockMe = async () => Promise.reject({ status: 401 });
-		await coldStart({ token: true, cached: true });
-		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
-		expect(await waiting()).toBe(1);
-		mockMe = async () => me;
-		await coldStart({ token: true, cached: true });
-		await act(async () => live.signOut());
-		expect(await waiting()).toBe(1);
-	});
-
-	it("go only when the person signs out and says to drop them", async () => {
-		await coldStart({ token: true, cached: true });
-		await act(async () => live.signOut({ discardUnsynced: true }));
-		expect(await waiting()).toBe(0);
+		expect(choices()).toEqual([]);
 	});
 });
 
 describe("a store that cannot be opened yet", () => {
 	it("is not a sign-out: it is tried again, and nothing is swept or cleared meanwhile", async () => {
-		jest.useFakeTimers();
-		const get = jest
-			.spyOn(mockStore, "get")
-			.mockRejectedValue(new StoreNotReady("locked"));
-		const connect = await boot({ token: true, cached: true });
-		await act(async () => {
-			connect();
-			await jest.advanceTimersByTimeAsync(2500);
-		});
+		await phoneWith({ token: true, cached: true });
+		world.phone.secrets.failing.get = true;
+		// The saved server is read before the store: that one read passes.
+		const { get } = world.phone.secrets;
+		world.phone.secrets.get = async (name) =>
+			name === SERVER_ITEM || name === TOKEN
+				? (secrets().get(name) ?? null)
+				: get(name);
+		await launch(2500);
 		expect(seen.at(-1)).toEqual({ status: "notReady" });
+		// Not "nothing waits": nobody can say, so a sign-out asks first.
+		await expect(live.unsyncedCount()).rejects.toThrow(StoreNotReady);
 		expect(statuses()).not.toContain("signedOut");
-		expect(mockSweep).not.toHaveBeenCalled();
-		expect(mockKeystore.has(tokenKey(BASE))).toBe(true);
-		// Try again asks at once, without waiting for the next try.
-		const asked = get.mock.calls.length;
-		await act(async () => live.retryStore());
-		expect(get.mock.calls.length).toBe(asked + 1);
-		get.mockRestore();
-		await act(async () => {
-			await jest.advanceTimersByTimeAsync(1000);
+		expect(world.sweep).not.toHaveBeenCalled();
+		expect(secrets().has(TOKEN)).toBe(true);
+		// Nor does a sign-out that nobody agreed to begin.
+		let out: string | undefined;
+		await doing(async () => {
+			out = await live.signOut();
 		});
-		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me });
+		expect([out, secrets().has(TOKEN)]).toEqual(["unsent", true]);
+		// Try again asks at once, without waiting for the next try.
+		world.phone.secrets.failing.get = false;
+		await doing(async () => live.retryStore());
+		await wait(0);
+		expect(seen.at(-1)).toMatchObject({ status: "signedIn", me: ME });
 		expect(statuses()).not.toContain("signedOut");
 	});
 });
 
-describe("a sign-out in which something cannot be cleared", () => {
-	it("finishes, clears the rest and reports what failed", async () => {
+describe("a session's end in which something cannot be cleared", () => {
+	it("a sign-out finishes, does the rest and reports what failed", async () => {
 		await coldStart({ token: true, cached: true });
-		const failure = new Error("damaged");
-		mockClearChoices.mockRejectedValueOnce(failure);
-		const entry = `outbox:${pushScope({ baseUrl: BASE, meId: me.id })}:0000000001:c1`;
-		await mockStore.set(entry, "{}");
-		const { keys } = mockStore;
-		const outbox = jest
-			.spyOn(mockStore, "keys")
-			.mockImplementation(async (prefix) => {
-				if (prefix.startsWith("outbox:")) throw new Error("outbox");
-				return keys(prefix);
-			});
-		await act(async () => live.signOut({ discardUnsynced: true }));
-		outbox.mockRestore();
-		await mockStore.delete(entry);
+		const failure = new Error("engine");
+		world.wipeEngine.mockRejectedValueOnce(failure);
+		await doing(async () => live.signOut({ discardUnsynced: 1 }));
 		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: false });
-		expect(mockKeystore.has(tokenKey(BASE))).toBe(false);
-		expect(mockForgetPlain).toHaveBeenCalled();
-		expect(mockRecord.mock.calls).toEqual([
-			["crash", new Error("outbox")],
-			["crash", failure],
-		]);
+		expect(secrets().has(TOKEN)).toBe(false);
+		expect(world.record.mock.calls).toEqual([["crash", failure]]);
 	});
 
-	it("makes a broken store again only when the person was told", async () => {
+	it("a session the server ended still loses its token, and the failure is reported", async () => {
 		await coldStart({ token: true, cached: true });
-		await act(async () => live.signOut({ discardUnsynced: true }));
-		expect(mockResetBroken).not.toHaveBeenCalled();
+		world.refuse.full = true;
+		world.me = async () => Promise.reject({ status: 401 });
+		await launch();
+		expect(seen.at(-1)).toEqual({ status: "signedOut", expired: true });
+		expect(secrets().has(TOKEN)).toBe(false);
+		expect(world.record.mock.calls.length).toBeGreaterThan(0);
+	});
+});
+
+describe("a turn-on or turn-off under way", () => {
+	/** Turning on for the signed-in account; it ends only when it is aborted. */
+	async function running(): Promise<AbortSignal> {
+		let signal: AbortSignal | undefined;
+		const turnOn = (_: unknown, s: AbortSignal) => {
+			signal = s;
+			return new Promise(() => undefined);
+		};
+		await doing(async () => {
+			expect(protectionRun.show(MINE, "on")).toBe(true);
+			void protectionRun.confirm(
+				protectionRun.get(MINE) as never,
+				{ lifecycle: { turnOn } as never, readBack: async () => "unknown" },
+				async () => true,
+			);
+		});
+		expect(protectionRun.get(MINE)?.phase).toBe("running");
+		return signal as AbortSignal;
+	}
+
+	it("is aborted and forgotten on a sign-out, before anything is waited for", async () => {
 		await coldStart({ token: true, cached: true });
-		await act(async () =>
-			live.signOut({ discardUnsynced: true, resetBroken: true }),
-		);
-		expect(mockResetBroken).toHaveBeenCalledTimes(1);
+		const signal = await running();
+		await doing(async () => {
+			const out = live.signOut();
+			expect(signal.aborted).toBe(true);
+			await out;
+		});
+		expect(protectionRun.get(MINE)).toBeNull();
+		expect(protectionRun.show(MINE, "off")).toBe(false);
+	});
+
+	it("is aborted and forgotten when the server ends the session", async () => {
+		let reject: (e: unknown) => void = () => {};
+		await phoneWith({ token: true, cached: true });
+		world.me = () => new Promise((_, r) => (reject = r));
+		await launch();
+		const signal = await running();
+		await doing(async () => reject({ status: 401 }));
+		await wait(10);
+		expect(signal.aborted).toBe(true);
+		expect(protectionRun.get(MINE)).toBeNull();
+	});
+
+	it("is not the next account's", async () => {
+		await coldStart({ token: true, cached: true });
+		await running();
+		await doing(async () => live.signOut());
+		world.me = async () => ({ ...ME, id: "u2" });
+		await doing(async () => {
+			await live.signIn("b@example.test", "pw");
+		});
+		expect(live.state).toMatchObject({ status: "signedIn", me: { id: "u2" } });
+		expect(protectionRun.get(OTHER)).toBeNull();
+		expect(protectionRun.get(MINE)).toBeNull();
+		expect(protectionRun.show(OTHER, "on")).toBe(true);
+	});
+
+	it("is stopped by a sign-out that then finds unsent changes, and can be started again", async () => {
+		await coldStart({ token: true, cached: true });
+		const signal = await running();
+		await live.local?.outbox.enqueue(create("e1"));
+		let answer: string | undefined;
+		await doing(async () => {
+			answer = await live.signOut();
+		});
+		expect(answer).toBe("unsent");
+		expect(signal.aborted).toBe(true);
+		expect(live.state.status).toBe("signedIn");
+		expect(protectionRun.show(MINE, "on")).toBe(true);
 	});
 });

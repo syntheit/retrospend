@@ -1,7 +1,7 @@
 /** Accounts for the tests that turn protection on and off: a full ledger with a row in every sealed table. */
+import { keyedCredential } from "~/server/services/auth/credential";
 import { signInSecret, wrapKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { hashPassword } from "better-auth/crypto";
 import { P13_PROFILES } from "~/test/device-ledger";
 import {
 	type ParityLedger,
@@ -31,7 +31,8 @@ export async function fullAccount(seed = 3): Promise<FullAccount> {
 		profile: P13_PROFILES["ARS home, alias zone, official default"] as never,
 		clocks: [CLOCK],
 	});
-	return { ledger, links: await seedRest(ledger) };
+	const links = await seedRest(ledger);
+	return { ledger, links };
 }
 
 /** Sets the state alone, as a test's shortcut: no row is sealed or deleted. */
@@ -108,7 +109,7 @@ export async function addKeys(
 			userId,
 			accountId: userId,
 			providerId: "credential",
-			password: await hashPassword(secret),
+			password: keyedCredential(secret),
 		},
 	});
 	if (!recovery)

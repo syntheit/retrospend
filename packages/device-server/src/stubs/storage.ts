@@ -6,3 +6,4 @@ const no = (what: string) => async (): Promise<never> => {
 };
 export const uploadFile = no("uploadFile");
 export const deleteFile = no("deleteFile");
+export const readUpload = no("readUpload");

@@ -1,8 +1,10 @@
 // The two stores in memory: for reading a fresh copy back at turn-on, and tests.
+import { LeaseLost } from "./stored-keys";
 import type { CacheStore, DurableStore } from "./types";
 
 export function memoryStore(): DurableStore & CacheStore {
 	const map = new Map<string, string>();
+	let kept = 0;
 	const under = (prefix: string) =>
 		[...map].filter(([key]) => key.startsWith(prefix)).sort();
 	return {
@@ -20,7 +22,9 @@ export function memoryStore(): DurableStore & CacheStore {
 		},
 		keys: async (prefix) => under(prefix).map(([key]) => key),
 		entries: async (prefix) => under(prefix),
-		commit: async (entries) => {
+		commit: async (entries, turn) => {
+			if (turn < kept) throw new LeaseLost();
+			kept = turn;
 			for (const [key, value] of entries)
 				value === null ? map.delete(key) : map.set(key, value);
 		},

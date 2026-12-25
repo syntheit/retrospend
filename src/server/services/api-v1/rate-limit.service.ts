@@ -8,6 +8,8 @@ export type RateLimitDecision = {
 	limit: number;
 	/** Whole seconds until the window resets (at least 1). */
 	retryAfterSeconds: number;
+	/** The window the request was counted in. */
+	windowStart: Date;
 };
 
 const PRUNE_PROBABILITY = 0.01;
@@ -45,12 +47,49 @@ export async function consumeRateLimit(
 		);
 	}
 	const count = Number(row?.count ?? 1);
-	const resetAt = (row?.windowStart ?? windowStart).getTime() + windowMs;
+	const countedIn = row?.windowStart ?? windowStart;
+	const resetAt = countedIn.getTime() + windowMs;
 	return {
 		allowed: count <= limit,
 		count,
 		limit,
 		retryAfterSeconds: retryAfterSeconds(resetAt, now.getTime()),
+		windowStart: countedIn,
+	};
+}
+
+/**
+ * Takes back one counted request, only while its window is still the current
+ * one: a later window starts from its own count. Never a reset: every other
+ * request in the window stays counted.
+ */
+export async function giveBackRateLimit(
+	key: string,
+	windowStart: Date,
+): Promise<void> {
+	await db.apiRateLimit.updateMany({
+		where: { key, windowStart, count: { gt: 0 } },
+		data: { count: { decrement: 1 } },
+	});
+}
+
+/** Whether one more request against `key` would fit now. Counts nothing: whoever goes on is counted where the work is done. */
+export async function peekRateLimit(
+	key: string,
+	limit: number,
+	windowMs: number,
+	now: Date = new Date(),
+): Promise<Pick<RateLimitDecision, "allowed" | "retryAfterSeconds">> {
+	const row = await db.apiRateLimit.findUnique({ where: { key } });
+	const start = Math.floor(now.getTime() / windowMs) * windowMs;
+	const isOver =
+		!!row && row.windowStart.getTime() >= start && row.count >= limit;
+	return {
+		allowed: !isOver,
+		retryAfterSeconds: retryAfterSeconds(
+			(row?.windowStart.getTime() ?? start) + windowMs,
+			now.getTime(),
+		),
 	};
 }
 

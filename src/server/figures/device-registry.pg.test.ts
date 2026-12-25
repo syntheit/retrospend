@@ -252,7 +252,10 @@ describe("the device registry against the server", () => {
 					figures: deviceFigures(),
 					actor: { userId },
 				}).preview(EXPENSE_CREATE_MUTATION, input);
-				const server = await forUser(userId).preview(createExpense, input);
+				const server = await forUser(userId).preview(createExpense, {
+					...input,
+					timeZone: "UTC",
+				});
 				expect(device.changes).toEqual(server.changes);
 				expect(device.unchanged).toEqual(server.unchanged);
 				expect(device.unavailable).toEqual(server.unavailable);
@@ -803,7 +806,10 @@ describe("the budget figures against the server, on a book with closes", () => {
 			figures: deviceFigures(),
 			actor: { userId },
 		}).preview(EXPENSE_CREATE_MUTATION, input);
-		const server = await forUser(userId).preview(createExpense, input);
+		const server = await forUser(userId).preview(createExpense, {
+			...input,
+			timeZone: "UTC",
+		});
 		// The preview names what the write touches; the budget figures are not among them, on either side.
 		expect(device.changes.map((c) => c.id).sort()).toEqual(
 			server.changes.map((c) => c.id).sort(),

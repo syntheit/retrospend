@@ -14,6 +14,8 @@ import {
 	type RecordModel,
 	recordSpec,
 	SEALED_COLUMNS,
+	SEALED_COLUMNS_MODELS,
+	SEALED_MODELS,
 	SEALED_TABLES,
 	type SealedColumns,
 	type SealedColumnsModel,
@@ -27,6 +29,7 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import type { db as globalDb } from "~/server/db";
 import { Prisma } from "~prisma";
+import { readPictures, withoutPicturePath } from "./pictures";
 
 type Tx = Prisma.TransactionClient;
 type Row = Record<string, unknown>;
@@ -45,7 +48,10 @@ interface Delegate {
 }
 
 /** The Prisma delegate of a model named at run time. */
-export const delegateOf = (tx: Tx, model: RecordModel): Delegate =>
+export const delegateOf = (
+	tx: Tx,
+	model: SealedModel | SealedColumnsModel,
+): Delegate =>
 	(tx as unknown as Record<string, Delegate>)[
 		model.charAt(0).toLowerCase() + model.slice(1)
 	] as Delegate;
@@ -105,7 +111,11 @@ function linkOf(model: SealedColumnsModel): [string, SealedModel] {
 }
 
 /** Where a model's records are, for a model call. */
-async function whereOf(tx: Tx, model: RecordModel, owner: Owner): Promise<Row> {
+async function whereOf(
+	tx: Tx,
+	model: SealedModel | SealedColumnsModel,
+	owner: Owner,
+): Promise<Row> {
 	if (isSealedModel(model)) return sealedWhere(sealedSpec(model), owner);
 	const { rows, cleared } = columnsSpec(model);
 	if (rows === "self") return { id: owner.userId };
@@ -125,18 +135,16 @@ async function whereOf(tx: Tx, model: RecordModel, owner: Owner): Promise<Row> {
 	return { [column]: { in: ids.map((r) => r.id) } };
 }
 
-/** The same rows, for SQL. */
-function columnsSql(model: SealedColumnsModel, owner: Owner): Prisma.Sql {
-	const { rows, cleared } = columnsSpec(model);
+/**
+ * What the commit locks of a table that stays: the rows above, and for a
+ * membership every one of the person's, since a choice being made right now is
+ * on a row that has none yet.
+ */
+function columnsLockSql(model: SealedColumnsModel, owner: Owner): Prisma.Sql {
+	const { rows } = columnsSpec(model);
 	if (rows === "self") return Prisma.sql`"id" = ${owner.userId}`;
-	if (rows === "member") {
-		const set = Object.entries(cleared).map(
-			([column, value]) =>
-				Prisma.sql`${Prisma.raw(`"${column}"`)}::text IS DISTINCT FROM ${value === null ? null : String(value)}::text`,
-		);
-		return Prisma.sql`"participantType" = 'user' AND "participantId" = ${owner.userId}
-			AND (${Prisma.join(set, " OR ")})`;
-	}
+	if (rows === "member")
+		return Prisma.sql`"participantType" = 'user' AND "participantId" = ${owner.userId}`;
 	const [column, target] = linkOf(model);
 	const spec = sealedSpec(target);
 	return Prisma.sql`${Prisma.raw(`"${column}"`)} IN (
@@ -160,6 +168,12 @@ export async function readRecords(
 	owner: Owner,
 	page: { after?: readonly string[]; take?: number } = {},
 ): Promise<WireRecord[]> {
+	if (model === "AccountPicture") {
+		const rows = await readPictures(tx, owner.userId, page.after?.[0]);
+		return rows
+			.slice(0, page.take)
+			.map((row) => ({ table: model, row: toWireRow(model, row) }));
+	}
 	const spec = recordSpec(model);
 	const where = await whereOf(tx, model, owner);
 	const rows = await delegateOf(tx, model).findMany({
@@ -172,7 +186,11 @@ export async function readRecords(
 		),
 		...(page.take && { take: page.take }),
 	});
-	return rows.map((row) => ({ table: model, row: toWireRow(model, row) }));
+	const sealed =
+		model === "AssetAccount"
+			? await Promise.all(rows.map(withoutPicturePath))
+			: rows;
+	return sealed.map((row) => ({ table: model, row: toWireRow(model, row) }));
 }
 
 /** A record's own primary key values. */
@@ -203,16 +221,16 @@ export async function lockRecords(
 	owner: Owner,
 ): Promise<Map<SealedModel, number>> {
 	const counts = new Map<SealedModel, number>();
-	for (const model of RECORD_MODELS) {
+	for (const model of [...SEALED_MODELS, ...SEALED_COLUMNS_MODELS]) {
 		// A row that stays is only kept from changing: other people's rows still
 		// point at it while the commit runs. A row about to go is locked whole.
 		const strength = isSealedModel(model) ? "UPDATE" : "NO KEY UPDATE";
 		const own = isSealedModel(model)
 			? sealedSql(sealedSpec(model), owner)
-			: columnsSql(model, owner);
+			: columnsLockSql(model, owner);
 		const [row] = await tx.$queryRaw<{ n: number }[]>`
 			SELECT count(*)::int AS n FROM (
-				SELECT 1 FROM ${tableSql(recordSpec(model).table)} WHERE ${own} FOR ${Prisma.raw(strength)}
+				SELECT 1 FROM ${tableSql(isSealedModel(model) ? sealedSpec(model).table : columnsSpec(model).table)} WHERE ${own} FOR ${Prisma.raw(strength)}
 			) locked`;
 		if (isSealedModel(model)) counts.set(model, row?.n ?? 0);
 	}

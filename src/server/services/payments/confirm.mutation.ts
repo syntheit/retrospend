@@ -19,7 +19,7 @@ import {
 import type { ParticipantRef } from "~/server/services/shared-expenses/types";
 import type { Prisma } from "~prisma";
 import { lockSettledSplits, relockPair } from "../corrections/locks";
-import { lockPair } from "./access";
+import { lockPair } from "./locks.sql";
 import { type Allocation, allocatePayment } from "./allocate";
 import {
 	ledgerFingerprint,

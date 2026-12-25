@@ -11,6 +11,7 @@ import { rateInputOf } from "@retrospend/domain/expense-write/put-body";
 import { dec } from "@retrospend/domain/precise-decimal";
 import { dueInstant } from "@retrospend/domain/recurring-post/template";
 import { dayKey } from "@retrospend/domain/time-zone";
+import { follows } from "./derived";
 import type { Clash, DeviceDb, RowChange } from "./types";
 
 type Row = Record<string, unknown>;
@@ -182,37 +183,72 @@ function groupsOf(edit: Edit): (readonly string[])[] {
 	return [...(edit.together ?? []), ...alone.map((name) => [name])];
 }
 
+const editing = (table: string) =>
+	Object.values(EDITS).find((e) => e.table === table);
+
+/** The columns a person changes through these fields. */
+const columnsOf = (edit: Edit, group: readonly string[]): string[] =>
+	group.flatMap((name) => {
+		const { from, columns: read, moves } = edit.fields[name] as Field;
+		if (moves) return [];
+		return typeof from === "string" ? [from] : [...(read ?? [])];
+	});
+
+/** The columns of a table that mean something each by itself; the others of a row only fit together. */
+export function aloneColumns(table: string): string[] {
+	const edit = editing(table);
+	if (!edit) return [];
+	const together = new Set(edit.together?.flat());
+	return Object.entries(edit.fields)
+		.filter(([name, f]) => !together.has(name) && typeof f.from === "string")
+		.flatMap(([name]) => columnsOf(edit, [name]));
+}
+
 /**
- * When a row was last changed: at all (`row`), and by group of edited fields,
- * under the first field's name. Sealed beside the row: the row's own stamp says
- * only that something changed.
+ * When a row was last changed: at all (`row`), by group of edited fields, under
+ * the first field's name, and by any other column, under its own. `deleted`:
+ * when the row was deleted, if it came back since. Sealed beside the row: the
+ * row's own stamp says only that something changed.
  */
 export type Times = Record<string, string>;
 export const ROW = "row";
+const DELETED = "deleted";
 
-/** What an action that ran at `at` makes of a row's times. */
+/** The name a column's time goes by. */
+function timeNameOf(table: string, column: string): string {
+	const edit = editing(table);
+	const group =
+		edit && groupsOf(edit).find((g) => columnsOf(edit, g).includes(column));
+	return group?.[0] ?? column;
+}
+/** When a column was last changed; "" when nobody noted it. */
+export const timeOf = (table: string, column: string, times: Times = {}) =>
+	times[timeNameOf(table, column)] ?? "";
+/** When a row that is there again was deleted; "" when it was not. */
+export const deletedAt = (times: Times = {}) => times[DELETED] ?? "";
+
+/** What an action that ran at `at` makes of a row's times. A time never goes back. */
 export function timesAfter(
 	{ table, before, after }: RowChange,
 	known: Times | undefined,
 	at: string,
 ): Times {
-	const last = before ? known?.[ROW] : undefined;
-	const times: Times = {
-		...(before ? known : undefined),
-		[ROW]: last && last > at ? last : at,
+	const later = (name: string) => {
+		const last = known?.[name];
+		return last && last > at ? last : at;
 	};
-	const edit = Object.values(EDITS).find((e) => e.table === table);
-	if (!edit || !before || !after) return times;
-	for (const group of groupsOf(edit)) {
-		const columns = group.flatMap((name) => {
-			const { from, columns: read, moves } = edit.fields[name] as Field;
-			if (moves) return [];
-			return typeof from === "string" ? [from] : (read ?? []);
-		});
-		const moved = columns.some(
-			(c) => JSON.stringify(before[c]) !== JSON.stringify(after[c]),
-		);
-		if (moved) times[group[0] as string] = at;
+	if (!before) {
+		const gone = known?.[ROW];
+		// Back again: an edit made before its last one is still the older one.
+		return { ...known, [ROW]: at, ...(gone ? { [DELETED]: gone } : {}) };
+	}
+	const times: Times = { ...known, [ROW]: later(ROW) };
+	for (const column of Object.keys(after ? before : {})) {
+		if (follows(table, column)) continue;
+		if (JSON.stringify(before[column]) === JSON.stringify(after?.[column]))
+			continue;
+		const name = timeNameOf(table, column);
+		times[name] = later(name);
 	}
 	return times;
 }

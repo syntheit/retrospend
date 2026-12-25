@@ -16,6 +16,7 @@ export function EnableBody({
 	final,
 	busy,
 	error,
+	notReady,
 	go,
 	twoFactor,
 	next,
@@ -30,12 +31,12 @@ export function EnableBody({
 	typed,
 	wrong,
 	onType,
-	onSeeWhich,
 }: {
 	step: EnableStep;
 	final: boolean;
 	busy: boolean;
 	error: string | null;
+	notReady: boolean;
 	go: (to: EnableStep) => void;
 	twoFactor: boolean;
 	next: {
@@ -55,12 +56,11 @@ export function EnableBody({
 	typed: readonly [string, string];
 	wrong: readonly [boolean, boolean];
 	onType: (index: 0 | 1, value: string) => void;
-	onSeeWhich?: () => void;
 }) {
 	if (final) return <StepError text={error} />;
 	switch (step) {
 		case "what":
-			return <WhatStep onSeeWhich={onSeeWhich} />;
+			return <WhatStep />;
 		case "password":
 			return (
 				<PasswordStep
@@ -100,6 +100,7 @@ export function EnableBody({
 					code={code}
 					disabled={busy}
 					error={error}
+					notReady={notReady}
 					onCode={setCode}
 					onPassword={setPassword}
 					password={password}

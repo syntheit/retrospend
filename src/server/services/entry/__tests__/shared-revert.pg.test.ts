@@ -2,21 +2,27 @@
  * The web's undo of a shared edit carries the stamp that edit left. A newer
  * edit (a split-only one too), or an answer from a person on it, makes the
  * undo refused on apply and on preview: the row keeps what it has and nothing
- * is queued to tell anyone. ARS home, a split with Bob.
+ * is queued to tell anyone. An allowed one puts a removed person's share back
+ * as it was, from what the server recorded. ARS home, a split with Bob.
  */
 import { randomUUID } from "node:crypto";
+import { contract } from "@retrospend/api-contract";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { call, expectBody } from "~/server/api/v1/core/__tests__/harness";
 import { seedArsRates } from "~/server/services/accounts/test-fixtures";
 import { revertSharedExpense } from "~/server/services/entry/guarded.mutation";
+import { updateSharedExpense } from "~/server/services/entry/shared.mutation";
 import { forUser } from "~/server/services/preview";
 import { answerShareMutation } from "~/server/services/shared-expenses/answer-share.mutation";
-import { adminDb } from "~/test/pg-harness";
+import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { DAY, makeWorld, type World } from "./expense-write-kit";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
 	cookies: async () => ({ get: () => undefined }),
 }));
+
+const c = contract["shared-expenses"];
 
 beforeAll(seedArsRates);
 
@@ -271,5 +277,173 @@ describe("the web's revert of a shared edit", () => {
 		expect(saved.value.updatedAt).toBe(
 			(await stored(id)).updatedAt.toISOString(),
 		);
+	});
+});
+
+/** The form for an edit that leaves only me on the split. */
+const alone = (id: string) => ({
+	...form(id, "Cena"),
+	splitWith: [who(w.userId)],
+});
+
+/** Bob's share row as it is kept: what is Bob's own, and the amount. */
+const bobsShare = async (id: string) => {
+	const row = await adminDb.splitParticipant.findFirst({
+		where: { transactionId: id, participantId: w.otherId },
+	});
+	return (
+		row && {
+			id: row.id,
+			share: Number(row.shareAmount),
+			categoryId: row.categoryId,
+			categorySource: row.categorySource,
+		}
+	);
+};
+
+/** A split with Bob, who filed their share under their own category. */
+async function addFiled() {
+	const id = await addShared("Cena");
+	await adminDb.splitParticipant.updateMany({
+		where: { transactionId: id, participantId: w.otherId },
+		data: { categoryId: w.other, categorySource: "USER" },
+	});
+	const before = await bobsShare(id);
+	expect(before).toMatchObject({ share: 4500, categoryId: w.other });
+	return { id, before };
+}
+
+describe("the undo of an edit that removed a person", () => {
+	it("puts their share back with the same id, category and source, and shows the editor neither", async () => {
+		const { entry } = w.callers;
+		const { id, before } = await addFiled();
+		const saved = await entry.shared.update.save(alone(id));
+		expect(await bobsShare(id)).toBeNull();
+		expect(JSON.stringify(saved)).not.toContain(w.other);
+		expect(JSON.stringify(saved)).not.toContain(before?.id);
+
+		await entry.shared.revert.preview(undoOf(saved));
+		expect(await bobsShare(id)).toBeNull();
+		await entry.shared.revert.save(undoOf(saved));
+		expect(await bobsShare(id)).toEqual(before);
+	});
+
+	it("does the same through the API's undo token", async () => {
+		const { id, before } = await addFiled();
+		const headers = w.http;
+		const edited = await call(`/shared-expenses/${id}`, {
+			method: "PUT",
+			headers,
+			idempotent: true,
+			body: {
+				amount: "9000",
+				currency: "ARS",
+				description: "Cena",
+				date: DAY,
+				paidBy: { type: "user", id: w.userId },
+				splitWith: [{ type: "user", id: w.userId }],
+				splitMode: "EQUAL",
+			},
+		});
+		const { undo } = await expectBody<{ undo: string }>(edited, c.update);
+		expect(await bobsShare(id)).toBeNull();
+		await expectBody(
+			await call("/shared-expenses/undo", {
+				method: "POST",
+				headers,
+				idempotent: true,
+				body: { token: undo },
+			}),
+			c.undo,
+		);
+		expect(await bobsShare(id)).toEqual(before);
+	});
+
+	it("leaves a category deleted since off the share it puts back", async () => {
+		const { entry } = w.callers;
+		const id = await addShared("Cena");
+		const gone = await fixtureDb.category.create({
+			data: { userId: w.otherId, name: "Gone", color: "sky" },
+		});
+		await adminDb.splitParticipant.updateMany({
+			where: { transactionId: id, participantId: w.otherId },
+			data: { categoryId: gone.id, categorySource: "USER" },
+		});
+		const before = await bobsShare(id);
+		const saved = await entry.shared.update.save(alone(id));
+		await adminDb.category.delete({ where: { id: gone.id } });
+		await entry.shared.revert.save(undoOf(saved));
+		expect(await bobsShare(id)).toEqual({
+			...before,
+			categoryId: null,
+			categorySource: null,
+		});
+	});
+
+	it("takes the old rows only from the server's record of that expense", async () => {
+		const first = await addFiled();
+		const second = await addFiled();
+		const { entry } = w.callers;
+		const savedFirst = await entry.shared.update.save(alone(first.id));
+		const savedSecond = await entry.shared.update.save(alone(second.id));
+		// Another expense's record, and one that does not exist.
+		for (const removedShares of [
+			savedFirst.value.restore.removedShares,
+			randomUUID(),
+		])
+			await expect(
+				entry.shared.revert.save({
+					...(undoOf(savedSecond) as object),
+					removedShares,
+				} as never),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(await bobsShare(second.id)).toBeNull();
+
+		// Rows named by the caller of an edit are dropped, never written.
+		await forUser(w.userId).apply(updateSharedExpense, {
+			...alone(second.id),
+			amount: 9000,
+			date: new Date(`${DAY}T12:00:00.000Z`),
+			splitWith: [who(w.userId), who(w.otherId)],
+			keptShares: [
+				{
+					...who(w.otherId),
+					id: randomUUID(),
+					categoryId: w.other,
+					categorySource: "USER",
+				},
+			],
+			notify: [],
+		} as never);
+		expect(await bobsShare(second.id)).toMatchObject({
+			categoryId: null,
+			categorySource: null,
+		});
+	});
+});
+
+describe("the web's revert after the expense's category was deleted", () => {
+	it("goes through without the category, preview and save", async () => {
+		const { entry } = w.callers;
+		const id = await addShared("Cena");
+		const gone = await fixtureDb.category.create({
+			data: { userId: w.userId, name: "Trips", color: "sky" },
+		});
+		await adminDb.sharedTransaction.update({
+			where: { id },
+			data: { categoryId: gone.id },
+		});
+		const saved = await entry.shared.update.save({
+			...form(id, "Cena B"),
+			categoryId: gone.id,
+		});
+		await adminDb.category.delete({ where: { id: gone.id } });
+
+		await entry.shared.revert.preview(undoOf(saved));
+		await entry.shared.revert.save(undoOf(saved));
+		expect(await stored(id)).toMatchObject({
+			description: "Cena",
+			categoryId: null,
+		});
 	});
 });

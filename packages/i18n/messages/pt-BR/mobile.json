@@ -402,17 +402,20 @@
 		"codeHint": "Digite os 6 dígitos do seu app autenticador ou um código de backup.",
 		"submit": "Entrar",
 		"verify": "Verificar",
-		"resetAction": "Redefini minha senha",
 		"forgot": "Esqueci a senha",
-		"resetConfirm": "Entrar com sua nova senha?",
 		"signingIn": "Entrando",
+		"notReady": {
+			"title": "Ainda não está pronta para o app",
+			"body": "O servidor diz que esta conta precisa entrar de novo uma vez na web. Saia por lá, entre de novo e depois volte aqui.",
+			"warning": "Se você já ativou a Proteção avançada, pare. Esta mensagem está errada. Não digite sua senha na web e fale com a pessoa que administra este servidor."
+		},
 		"error": {
 			"invalidCredentials": "O e-mail e a senha não conferem.",
 			"invalidCode": "Esse código não está certo. Tente de novo.",
 			"emailNotVerified": "Verifique seu e-mail primeiro e depois entre.",
 			"rateLimited": "Muitas tentativas. Aguarde um minuto e tente de novo.",
-			"keysMissing": "O servidor diz que esta conta não tem mais chaves de proteção.",
-			"protectionRefused": "A resposta do servidor sobre a proteção desta conta parece errada. Entrada interrompida.",
+			"protectionRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",
+			"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
 			"network": "Não foi possível acessar o servidor. Verifique sua conexão.",
 			"unknown": "Não foi possível entrar. Tente de novo."
 		}
@@ -436,8 +439,10 @@
 	"account": {
 		"open": "Conta",
 		"signOut": "Sair",
+		"signingOut": "Saindo",
 		"signOutDiscard": "Sair e descartar",
-		"unsyncedUnknown": "Não é possível ler as alterações deste celular. Ao sair, alterações não sincronizadas podem se perder.",
+		"signOutUnfinished": "Alguns dos seus dados ainda estão neste celular.",
+		"unsyncedUnknown": "Suas alterações não enviadas neste celular podem ser perdidas.",
 		"unsynced": "{count, plural, one {# alteração não sincronizada. Ao sair, ela será descartada.} other {# alterações não sincronizadas. Ao sair, elas serão descartadas.}}",
 		"settings": "Ajustes",
 		"profileHint": "Abre seu perfil",
@@ -2352,9 +2357,9 @@
 			"password": "Senha",
 			"delete": "Excluir conta",
 			"deleting": "Excluindo",
-			"protectionRefused": "A resposta do servidor sobre a proteção desta conta parece errada. Nada foi excluído.",
 			"onlyAdmin": "Você é o único administrador. Torne outra pessoa administradora primeiro e depois você poderá excluir sua conta.",
-			"error": "Não foi possível excluir a conta. Confira sua senha e tente de novo."
+			"error": "Não foi possível excluir a conta. Confira sua senha e tente de novo.",
+			"notKnown": "Não conseguimos confirmar se sua conta foi excluída."
 		},
 		"numbers": {
 			"title": "Números",
@@ -2438,7 +2443,7 @@
 				"confirm": "Confirmar nova senha",
 				"rules": "Regras da senha",
 				"check": {
-					"length": "8 caracteres ou mais",
+					"length": "{min} caracteres ou mais",
 					"case": "Uma letra minúscula e uma maiúscula",
 					"number": "Um número"
 				},
@@ -2452,6 +2457,7 @@
 				"tooMany": "Tentativas demais. Tente mais tarde.",
 				"protected": "Bloqueado enquanto a proteção avançada está ativada.",
 				"weak": "A nova senha não atende aos requisitos.",
+				"keysMissing": "O servidor diz que esta conta não tem mais chaves de proteção.",
 				"error": "Não foi possível trocar a senha. Tente de novo."
 			},
 			"sessions": {
@@ -2477,7 +2483,8 @@
 					"mcp": "Cliente MCP",
 					"device": "Dispositivo aprovado"
 				}
-			}
+			},
+			"protection": "Proteção avançada"
 		},
 		"data": {
 			"title": "Dados",

@@ -6,7 +6,7 @@ import {
 	isWriteMethod,
 	publicWriteProblem,
 } from "@retrospend/api-contract/common";
-import { V1_ALLOWED } from "~/server/api/protection/allowed";
+import { V1_ALLOWED, V1_PUBLIC } from "~/server/api/protection/allowed";
 import { isAllowed } from "~/server/api/protection/guard";
 import type { db as globalDb } from "~/server/db";
 import {
@@ -17,7 +17,7 @@ import { scopedDbFor } from "~/server/services/api-v1/scoped-db";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import { requestTimeZone } from "~/server/time-zone";
-import { appOriginFrom, isCrossSiteWrite } from "./csrf";
+import { refuseCrossSite } from "./csrf";
 import { problem } from "./errors";
 import { recordsEvent } from "./events/middleware";
 import { idempotency } from "./idempotency";
@@ -71,17 +71,7 @@ const authenticate = os
 
 		// A cookie session is attached by the browser to any site's request, so
 		// a write from another site is refused (csrf.ts). Tokens are not.
-		if (
-			principal?.kind === "web" &&
-			isWriteMethod(method) &&
-			isCrossSiteWrite(
-				context.headers,
-				appOriginFrom(
-					process.env.PUBLIC_URL ?? process.env.NEXT_PUBLIC_APP_URL,
-				),
-			)
-		)
-			throw problem("forbidden", "This request came from another site");
+		if (isWriteMethod(method)) refuseCrossSite(principal, context.headers);
 
 		if (scope !== "public") {
 			if (!principal) throw problem("unauthenticated");
@@ -93,12 +83,12 @@ const authenticate = os
 
 		// Advanced protection, deny by default. After the scope check so a
 		// missing scope still says so, before the keyring, the zone and the
-		// idempotency record: a refusal writes nothing. Public routes have no
-		// personal data to protect.
+		// idempotency record: a refusal writes nothing. The public scope alone does
+		// not open a route: it has to be on the public list, with its reason.
 		if (
 			principal?.protected &&
-			scope !== "public" &&
-			!isAllowed(V1_ALLOWED, routeKey(route))
+			!isAllowed(V1_ALLOWED, routeKey(route)) &&
+			!isAllowed(V1_PUBLIC, routeKey(route))
 		)
 			throw problem("protected_account");
 

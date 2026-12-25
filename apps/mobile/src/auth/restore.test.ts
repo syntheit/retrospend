@@ -1,123 +1,78 @@
 import type { Me } from "@retrospend/api-contract";
-import { createReadCache } from "@/data/cache";
-import { createMemoryStore } from "@/data/store";
 import { authFailureOf, isSessionEnded } from "./errors";
-import { endSession, type FetchMe, openSession, restoreSession } from "./restore";
+import {
+	type FetchMe,
+	openSession,
+	type ProfilePort,
+	restoreSession,
+} from "./restore";
 import type { TokenStore } from "./token-store";
 
 const me = { id: "u1", name: "Ana" } as Me;
 
-function setup(
-	token: string | null,
-	fetchMe: FetchMe,
-	ended?: (meId: string | null) => Promise<void>,
-) {
+const NOW = "2026-10-15T15:00:00.000Z";
+
+/** The token and the profile a phone keeps, and the end of a session that takes both. */
+function phone(token: string | null, cached = false) {
 	let current = token;
-	const tokens: TokenStore = {
-		get: async () => current,
-		set: async (t) => {
-			current = t;
-		},
-		clear: async () => {
-			current = null;
+	let kept = cached ? me : null;
+	const tokens: Pick<TokenStore, "get"> = { get: async () => current };
+	const profile: ProfilePort = {
+		read: async () => kept && { me: kept, fetchedAt: NOW },
+		write: async (next) => {
+			kept = next.me;
 		},
 	};
-	const profileCache = createReadCache(createMemoryStore(), "srv");
+	const ended = jest.fn(async () => {
+		current = null;
+		kept = null;
+	});
 	return {
 		tokens,
-		profileCache,
-		run: () =>
-			restoreSession({
-				tokens,
-				profileCache,
-				fetchMe: async () => fetchMe,
-				ended,
-			}),
+		profile,
+		ended,
 		token: () => current,
+		kept: () => kept,
+	};
+}
+function setup(token: string | null, fetchMe: FetchMe, cached = false) {
+	const p = phone(token, cached);
+	return {
+		...p,
+		run: () => restoreSession({ ...p, fetchMe: async () => fetchMe }),
 	};
 }
 
 describe("restoreSession", () => {
 	it("is signed out with no token", async () => {
-		const s = setup(null, { ok: true, me });
+		const s = setup(null, { ok: true, me, token: "t" });
 		expect(await s.run()).toEqual({ status: "signedOut", expired: false });
 	});
 
 	it("signs in and caches the profile when the server accepts the token", async () => {
-		const s = setup("t", { ok: true, me });
+		const s = setup("t", { ok: true, me, token: "t" });
 		expect(await s.run()).toEqual({
 			status: "signedIn",
 			me,
 			offline: false,
 			offlineSince: null,
 		});
-		expect((await s.profileCache.read("me", 1))?.data).toEqual(me);
+		expect(s.kept()).toEqual(me);
 	});
 
-	it("forgets an expired token and says so", async () => {
-		const s = setup("t", { ok: false, reason: "unauthorized" });
-		await s.profileCache.write("me", 1, me);
+	it("ends a session the server refuses, and says so", async () => {
+		const s = setup("t", { ok: false, reason: "unauthorized" }, true);
 		expect(await s.run()).toEqual({ status: "signedOut", expired: true });
-		expect(s.token()).toBeNull();
-		expect(await s.profileCache.read("me", 1)).toBeNull();
-	});
-
-	it("drops what a sign-out drops for the account whose session ended", async () => {
-		const ended = jest.fn(async (_meId: string | null) => undefined);
-		const s = setup("t", { ok: false, reason: "unauthorized" }, ended);
-		await s.profileCache.write("me", 1, me);
-		await s.run();
-		expect(ended).toHaveBeenCalledWith("u1");
-	});
-
-	it("drops this server's state even with no cached profile", async () => {
-		const ended = jest.fn(async (_meId: string | null) => undefined);
-		const s = setup("t", { ok: false, reason: "unauthorized" }, ended);
-		await s.run();
-		expect(ended).toHaveBeenCalledWith(null);
-	});
-
-	it("hands the account over when the 401 handler ends the session during the restore", async () => {
-		const ended = jest.fn(async (_meId: string | null) => undefined);
-		const s = setup("t", { ok: false, reason: "unauthorized" }, ended);
-		await s.profileCache.write("me", 1, me);
-		// The fetch wrapper's 401 handler runs alongside, knowing nobody yet.
-		await Promise.all([
-			endSession({
-				tokens: s.tokens,
-				profileCache: s.profileCache,
-				ended,
-				meId: null,
-			}),
-			s.run(),
-		]);
-		expect(ended).toHaveBeenCalledWith("u1");
-		expect(s.token()).toBeNull();
-		expect(await s.profileCache.read("me", 1)).toBeNull();
-	});
-
-	it("ends the session for the account the caller names", async () => {
-		const ended = jest.fn(async (_meId: string | null) => undefined);
-		const s = setup("t", { ok: true, me });
-		await endSession({
-			tokens: s.tokens,
-			profileCache: s.profileCache,
-			ended,
-			meId: "u2",
-		});
-		expect(ended).toHaveBeenCalledWith("u2");
+		expect(s.ended).toHaveBeenCalledTimes(1);
 		expect(s.token()).toBeNull();
 	});
 
 	it("stays signed in offline with the cached profile", async () => {
-		const s = setup("t", { ok: false, reason: "offline" });
-		await s.profileCache.write("me", 1, me);
+		const s = setup("t", { ok: false, reason: "offline" }, true);
 		const result = await s.run();
 		expect(result).toMatchObject({ status: "signedIn", me, offline: true });
 		// "Offline since" shows when the cached profile was last fetched.
-		expect(result.status === "signedIn" && result.offlineSince).toMatch(
-			/^\d{4}-\d{2}-\d{2}T/,
-		);
+		expect(result).toMatchObject({ offlineSince: NOW });
 		expect(s.token()).toBe("t");
 	});
 });
@@ -128,37 +83,19 @@ describe("openSession", () => {
 		fetchMe: () => Promise<FetchMe>,
 		cached: boolean,
 	) {
-		let current = token;
-		const tokens: TokenStore = {
-			get: async () => current,
-			set: async (t) => {
-				current = t;
-			},
-			clear: async () => {
-				current = null;
-			},
-		};
-		const profileCache = createReadCache(createMemoryStore(), "srv");
+		const p = phone(token, cached);
 		return {
-			tokens,
-			profileCache,
-			token: () => current,
-			run: async () => {
-				if (cached) await profileCache.write("me", 1, me);
-				return openSession({
-					tokens,
-					profileCache,
-					fetchMe,
-					timeoutMs: 4000,
-				});
-			},
+			...p,
+			run: () => openSession({ ...p, fetchMe, timeoutMs: 4000 }),
 		};
 	}
 
 	afterEach(() => jest.useRealTimers());
 
 	it("goes to sign-in at once with no token", async () => {
-		const fetchMe = jest.fn(async (): Promise<FetchMe> => ({ ok: true, me }));
+		const fetchMe = jest.fn(
+			async (): Promise<FetchMe> => ({ ok: true, me, token: "t" }),
+		);
 		const o = open(null, fetchMe, true);
 		const opening = await o.run();
 		expect(opening.first).toEqual({ status: "signedOut", expired: false });
@@ -179,7 +116,11 @@ describe("openSession", () => {
 
 	it("verifies in the background and keeps the session when the server agrees", async () => {
 		const fresh = { id: "u1", name: "Ana B" } as Me;
-		const o = open("t", async () => ({ ok: true, me: fresh }), true);
+		const o = open(
+			"t",
+			async () => ({ ok: true, me: fresh, token: "t" }),
+			true,
+		);
 		const opening = await o.run();
 		expect(await opening.settled).toMatchObject({
 			status: "signedIn",
@@ -189,12 +130,18 @@ describe("openSession", () => {
 	});
 
 	it("ends the session when the server says 401 after the optimistic open", async () => {
-		const o = open("t", async () => ({ ok: false, reason: "unauthorized" }), true);
+		const o = open(
+			"t",
+			async () => ({ ok: false, reason: "unauthorized" }),
+			true,
+		);
 		const opening = await o.run();
 		expect(opening.first.status).toBe("signedIn");
-		expect(await opening.settled).toEqual({ status: "signedOut", expired: true });
+		expect(await opening.settled).toEqual({
+			status: "signedOut",
+			expired: true,
+		});
 		expect(o.token()).toBeNull();
-		expect(await o.profileCache.read("me", 1)).toBeNull();
 	});
 
 	it("marks the cached session offline when the server cannot be reached", async () => {
@@ -209,7 +156,7 @@ describe("openSession", () => {
 	});
 
 	it("waits for the server when there is no cached profile", async () => {
-		const o = open("t", async () => ({ ok: true, me }), false);
+		const o = open("t", async () => ({ ok: true, me, token: "t" }), false);
 		const opening = await o.run();
 		expect(opening.first).toMatchObject({ status: "signedIn", me });
 		expect(await opening.settled).toBeNull();
@@ -237,7 +184,7 @@ describe("openSession", () => {
 			offlineSince: null,
 		});
 		// The late answer still arrives.
-		answer({ ok: true, me });
+		answer({ ok: true, me, token: "t" });
 		expect(await result?.settled).toMatchObject({ status: "signedIn", me });
 	});
 
@@ -255,7 +202,10 @@ describe("openSession", () => {
 		});
 		await jest.advanceTimersByTimeAsync(4100);
 		answer({ ok: false, reason: "unauthorized" });
-		expect(await result?.settled).toEqual({ status: "signedOut", expired: true });
+		expect(await result?.settled).toEqual({
+			status: "signedOut",
+			expired: true,
+		});
 		expect(o.token()).toBeNull();
 	});
 });
