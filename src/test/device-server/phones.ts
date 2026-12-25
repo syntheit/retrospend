@@ -14,7 +14,7 @@ import { rowIdKey, setSumKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { fullRow } from "@retrospend/device-db";
 import { expect, vi } from "vitest";
-import { handleV1Request } from "~/server/api/v1/handler";
+import { answerV1 } from "~/server/api/v1/core/__tests__/harness";
 import { secretOf } from "~/server/services/protection/switch-test-support";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
@@ -79,7 +79,7 @@ export function phonesOf({ userId, headers, zone, bundle }: Person) {
 			net.sent.push(route);
 			if (request.method !== "GET" && !route.includes("/vault/"))
 				net.bodies.push(await request.clone().text());
-			const answer = await handleV1Request(request);
+			const answer = await answerV1(request);
 			if (route !== net.lose) return answer;
 			net.lose = null;
 			throw new TypeError("Network request failed");
