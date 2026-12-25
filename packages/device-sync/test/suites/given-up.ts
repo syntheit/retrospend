@@ -1213,6 +1213,32 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("1000");
 	});
 
+	it("an expense that was stored under a lost head and given up as unreadable is listed by the phone that made it, never dropped without a word", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		const tea = await buy(w, b, "Tea", "50");
+		const id = recordId(p, w.keys, "Expense", tea);
+		b.faults.writes = async (batch) => {
+			b.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await b.sync();
+		await w.backend.damage(head);
+		await w.backend.damage(id);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.store.discard(head);
+		await a.sync();
+		await a.store.discard(id);
+		await a.sync();
+		// Its leg is still there, so it cannot simply be booked again.
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await b.issues()).toMatchObject([
+			{ kind: "refused", action: { input: { title: "Tea" } } },
+		]);
+	});
+
 	it("a delete that was stored under a lost head runs again, and is listed as refused", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
@@ -1338,22 +1364,29 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await settled(w, b, a);
 	});
 
-	it("a write of this phone whose stored copy is damaged is put back from what it sent", async () => {
-		const w = await newWorld();
-		const [a, b] = await w.phones(2);
-		const taxi = await buy(w, a, "Taxi", "100");
-		const id = recordId(p, w.keys, "Expense", taxi);
-		a.faults.writes = async (batch) => {
-			const answer = await w.vault.writes(batch);
-			a.faults.writes = undefined;
-			await w.backend.damage(id);
-			return answer;
-		};
-		for (let n = 0; n < 3; n++) await a.sync();
-		expect(await a.issues()).toEqual([]);
-		await agree(w, a, b);
-		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
-		expect(await balanceOf(b, w.id.cash)).toBe("900");
+	it("a write of this phone whose stored copy is damaged is put back from what it sent, also when the vault comes page by page", async () => {
+		for (const isCleared of [false, true]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const taxi = await buy(w, a, "Taxi", "100");
+			const id = recordId(p, w.keys, "Expense", taxi);
+			a.faults.writes = async (batch) => {
+				a.faults.writes = undefined;
+				await w.vault.writes(batch);
+				await w.backend.damage(id);
+				throw new Error("the connection dropped");
+			};
+			await a.sync();
+			if (isCleared) {
+				w.backend.pageSize = 1;
+				await a.wipeCache();
+			}
+			for (let n = 0; n < 3; n++) await a.sync();
+			expect(await a.issues()).toEqual([]);
+			await agree(w, a, b);
+			expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
+			expect(await balanceOf(b, w.id.cash)).toBe("900");
+		}
 	});
 
 	it("a leg that comes back after it was given up moves no balance and asks for it, also when the balance was typed meanwhile", async () => {

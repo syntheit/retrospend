@@ -213,6 +213,62 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await a.actions.keys("batch:")).toEqual([]);
 	});
 
+	it("a first pull compares this phone's own upload also with the pages stored before the head came", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		await made(a, w, "One");
+		await a.sync();
+		const before = (await w.pulled()).filter((r) => r.id === account);
+		await w.restore(backup);
+		await a.sync();
+		for (const { id } of await a.issues()) await a.store.discard(id);
+		await a.sync();
+		ok(
+			await a.do("expenses.create", {
+				title: "Taxi",
+				amount: "50",
+				currency: "ARS",
+				date: "2026-12-24",
+				accountId: w.id.cash,
+			}),
+		);
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		// The account is the one from before the restore, and the head comes last.
+		const head = headId(p, w.keys);
+		const all = (await w.pulled()).flatMap((r) =>
+			r.id === account ? before : [r],
+		);
+		expect(before[0]?.version).toBe(
+			(await w.pulled()).find((r) => r.id === account)?.version,
+		);
+		a.faults.changes = async ({ cursor }) => {
+			const { cursor: end } = await w.vault.changes({ cursor });
+			return cursor
+				? {
+						records: all.filter((r) => r.id === head),
+						cursor: end,
+						hasMore: false,
+					}
+				: {
+						records: all.filter((r) => r.id !== head),
+						cursor: end,
+						hasMore: true,
+					};
+		};
+		await a.wipeCache();
+		await a.sync();
+		expect((await a.issues()).find((i) => i.id === account)).toMatchObject({
+			kind: "altered",
+		});
+	});
+
 	it("an upload stored after a restore, with its answer lost, is settled by the head that names it", async () => {
 		for (const decide of ["retry", "discard"] as const) {
 			const w = await newWorld();

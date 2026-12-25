@@ -187,7 +187,7 @@ export function createPrepare(core: Core) {
 		// All a restore lost is decided by now, and only this phone knows: one head
 		// tells the others.
 		const now = core.head()?.p;
-		const isTelling = !!now && core.isSound() && isNews(passedOn(), now);
+		const isTelling = !!now && isNews(passedOn(), now);
 		const raise = isWanted || isTelling;
 		if (log.pending().length === 0 && !raise && !isMending) return null;
 		if (!writable(core.head())) return null;

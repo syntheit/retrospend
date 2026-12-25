@@ -173,18 +173,24 @@ export function openersSuite(newWorld: NewWorld) {
 
 	it("an opener that sleeps in a cache write does not bring back a choice the task has discarded", async () => {
 		const w = await newWorld();
-		const [a] = await w.phones(1);
+		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
-		ok(await a.store.write(spend(w, "Taxi", "100")));
-		await a.sync();
-		await w.restore(backup);
+		ok(await b.store.write(spend(w, "Taxi", "100")));
+		await b.sync();
+		// It is storing the taxi when it falls asleep.
 		sleepsInCache(w, a, async () => {
 			const task = await a.second();
 			await task.sync();
-			for (const { id } of await task.issues()) await task.discard(id);
+			await w.restore(backup);
+			await task.sync();
+			const choices = await task.issues();
+			expect(choices).toMatchObject([{ kind: "set_aside" }]);
+			for (const { id } of choices) await task.discard(id);
 			await task.sync();
 		});
 		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await cash(w, a)).toBe("1000");
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
 	});
@@ -215,21 +221,22 @@ export function openersSuite(newWorld: NewWorld) {
 		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
 	});
 
-	it("an opener that woke after the stores were emptied writes nothing into the cache", async () => {
+	it("an opener that sleeps in a cache write does not fill the cache again once a sign-out has emptied it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		ok(await b.store.write(spend(w, "Taxi", "100")));
 		await b.sync();
-		const old = a.cache();
-		a.faults.changes = async (q) => {
-			const page = await w.vault.changes(q);
-			// The person signed out while the pull was on its way.
+		const cache = a.cache();
+		sleepsInCache(w, a, async () => {
 			for (const key of await a.actions.keys("")) await a.actions.delete(key);
-			for (const [key] of await old.entries(""))
-				await old.commit([[key, null]], 1_000_000);
-			return page;
-		};
+			const gone = (await cache.entries("")).map(([key]): [string, null] => [
+				key,
+				null,
+			]);
+			expect(gone.length).toBeGreaterThan(0);
+			await cache.commit(gone, 1_000_000);
+		});
 		await a.sync();
-		expect(await old.entries("")).toEqual([]);
+		expect(await cache.entries("")).toEqual([]);
 	});
 }
