@@ -26,6 +26,7 @@ const movementSchema = z.object({
 	fromEnvelopeId: z.string().nullable(),
 	toEnvelopeId: z.string().nullable(),
 	amount: z.string(),
+	batchId: z.string().nullable(),
 	// A kind nobody sorted is not kept.
 	kind: z.string().refine(isStoredKind),
 });
@@ -51,7 +52,7 @@ export async function checkKeptMove(
 	userId: string,
 	row: unknown,
 ): Promise<Outcome> {
-	const { amount, fromEnvelopeId, toEnvelopeId, month, kind } =
+	const { amount, fromEnvelopeId, toEnvelopeId, month, kind, batchId } =
 		movementSchema.parse(row);
 	try {
 		await userTransaction(db, userId, async (tx) =>
@@ -61,6 +62,7 @@ export async function checkKeptMove(
 				{
 					kind,
 					month,
+					batchId,
 					from: fromEnvelopeId,
 					to: toEnvelopeId,
 					minor: toMinor(amount, await budgetCurrencyIn(tx, userId)),
@@ -78,7 +80,7 @@ export async function checkKeptMove(
 					: null;
 		if (!code) throw error;
 		// device-sync leaves out a row the app makes by itself, and keeps the rest.
-		const mark = isMadeAgain(kind) && { data: { madeAgain: true } };
+		const mark = isMadeAgain(kind, error) && { data: { madeAgain: true } };
 		return { ok: false, error: { code, status: 409, ...mark } };
 	}
 }

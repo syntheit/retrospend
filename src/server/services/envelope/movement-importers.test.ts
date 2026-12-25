@@ -188,6 +188,31 @@ describe("who uses the movement rules", () => {
 		]);
 	});
 
+	it("a MOVE row with a batch is written by an envelope edit alone, so checkMove may leave it uncapped", () => {
+		const writers = [...TEXT]
+			.map(([file, text]) => [relative(ROOT, file), text] as const)
+			.filter(
+				([file, text]) =>
+					file.startsWith(E) &&
+					!/test|__tests__/.test(file) &&
+					/kind: "MOVE"/.test(text),
+			)
+			.map(([file]) => file);
+		expect(writers).toEqual([`${E}/crud.service.ts`]);
+		// `move` writes the kind it is asked for, with no batch.
+		expect(TEXT.get(join(ENVELOPE, "movement.service.ts"))).toMatch(
+			/kind: input\.kind,\s*batchId: null,/,
+		);
+		expect(TEXT.get(join(ROOT, D))).toMatch(
+			/kind: input\.kind,\s*batchId: null,/,
+		);
+		expect(mentions("neutralRows")).toEqual([
+			`${E}/combine.service.ts`,
+			`${E}/crud-shared.ts`,
+			`${E}/crud.service.ts`,
+		]);
+	});
+
 	it("planning.ts is imported by", () => {
 		expect(importersOf("planning")).toEqual({
 			[`${E}/draft-preview.ts`]: ["coverSources"],
