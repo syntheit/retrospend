@@ -205,7 +205,7 @@ export async function openCore(host: Host) {
 				.filter(({ action }) => !action.job)
 				.map(({ action }): Issue => ({ id: action.key, kind: "held", action })),
 			...[...held.problems.values()].map(told),
-			...log.issues.values(),
+			...log.issues(),
 			...log.asides().map(
 				({ id, at, rows: lost }): Issue => ({
 					id,

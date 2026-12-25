@@ -144,16 +144,6 @@ interface Lost {
 	id: string;
 	had: Payload;
 }
-/**
- * Faults that are written down and open: docs/roadmap/e2ee-sync-restore-faults.md,
- * by number. A round that meets one says so and goes on, so nothing hides
- * behind it. Each is told by its exact shape; whoever fixes one takes it out.
- */
-export const FAULTS = {
-	/** Its refusal is listed, and the action is in the journal all the same. */
-	refused: "3, a write that is stored is listed as refused",
-};
-
 /** What each phone once held, and what of it is still owed to the person. */
 export function createWatch(w: World, lineage: Lineage) {
 	const seen = new Map<Phone, Map<string, Payload>>();
@@ -255,22 +245,6 @@ export function createWatch(w: World, lineage: Lineage) {
 			}
 			return null;
 		},
-	};
-}
-
-// ── What became of the writes ─────────────────────────────────────────────
-
-/** What the phones' journals say of each action. */
-export function createJournal() {
-	const keysOf = async (phone: Phone) =>
-		(await phone.actions.entries("action:")).flatMap(([, text]) => {
-			const { action } = JSON.parse(text);
-			return action ? [String(action.key)] : [];
-		});
-	return {
-		/** Whether an action that was refused is one of the journal still, or again. */
-		isKept: async (phones: readonly Phone[], key: string) =>
-			(await Promise.all(phones.map(keysOf))).flat().includes(key),
 	};
 }
 

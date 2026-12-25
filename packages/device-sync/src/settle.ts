@@ -1,13 +1,15 @@
 // What the uploads in the journal came to, by the newest head the server gave.
 import {
+	type RecordModel,
 	recordSpec,
 	SEALED_COLUMNS,
 } from "@retrospend/api-contract/protection-inventory";
-import type { Batch } from "./action-log";
+import type { WireRow } from "@retrospend/api-contract/protection-rows";
+import type { Batch, Entry } from "./action-log";
 import type { Core } from "./core";
 import { onServer, sameContent } from "./held";
 import { mendedIn } from "./mended";
-import { isGivenUp, type Payload, placeOf } from "./records";
+import { isGivenUp, type Payload, placeOf, rowIdOf } from "./records";
 
 /** Whether a row's id was drawn by the action that made it, so nobody else can have made it. */
 function isOnlyOurs(payload: Payload): boolean {
@@ -20,7 +22,7 @@ function isOnlyOurs(payload: Payload): boolean {
 }
 
 export function createSettling(core: Core) {
-	const { log, held, idOfHead } = core;
+	const { log, held, idOf, idOfHead } = core;
 
 	/**
 	 * A head written again from an older copy cannot name the uploads of the one
@@ -72,6 +74,22 @@ export function createSettling(core: Core) {
 			.sort((a, b) => a.base - b.base);
 	}
 
+	/**
+	 * A write that was refused, though its rows are there: its first upload was
+	 * lost in a restore, and another phone that had seen it has put it back.
+	 */
+	async function dropDone(): Promise<void> {
+		const isThere = ({ table, key }: NonNullable<Entry["made"]>[number]) =>
+			!!onServer(
+				held.records.get(
+					idOf(table, rowIdOf(table as RecordModel, key as WireRow)),
+				),
+			)?.row;
+		for (const { id, kind, entry } of log.issues())
+			if (kind === "refused" && entry?.made?.every(isThere))
+				await log.dropIssue(id);
+	}
+
 	return {
 		/** Settles every upload a head speaks about: stored, or never to be. */
 		async settleKnown(): Promise<void> {
@@ -94,6 +112,7 @@ export function createSettling(core: Core) {
 			for (const batch of over)
 				if (!stored.includes(batch)) await log.forget(batch.id);
 			for (const batch of stored) await core.settle(batch);
+			await dropDone();
 		},
 	};
 }

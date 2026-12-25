@@ -335,4 +335,129 @@ export function faultsSuite(newWorld: NewWorld) {
 			amount: "99",
 		});
 	});
+
+	// ── A write that is stored, or listed as refused ────────────────────────
+
+	it("a refused write that is stored after a restore is not listed any more, wherever the app died before", async () => {
+		let stored = 0;
+		for (let crashIn = 0; ; crashIn++) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			ok(await b.do("budget.move", move(w, "theirs", "80")));
+			ok(await a.do("budget.move", move(w, "mine", "80")));
+			await make(a, "expenses.create", spend(w, "Taxi", "27"));
+			await b.sync();
+			// The upload is stored; the app dies while it settles it.
+			a.faults.writes = async (batch) => {
+				a.faults.writes = undefined;
+				await w.vault.writes(batch);
+				a.faults.crashIn = crashIn;
+			};
+			await a.sync().catch(() => undefined);
+			const unused = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			await w.restore(backup);
+			await a.restart();
+			for (let n = 0; n < 2; n++) await a.sync();
+			const isStored = !!(await row(await w.fresh(), "mine"));
+			const refusals = (await a.issues()).filter((i) => i.kind === "refused");
+			expect(refusals, `step ${crashIn}`).toHaveLength(isStored ? 0 : 1);
+			if (isStored) stored++;
+			if (unused) break;
+		}
+		expect(stored).toBeGreaterThan(0);
+	}, 60_000);
+
+	it("a write this phone was honestly refused leaves the list once another phone has put it back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const { id } = await make(a, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "100",
+		});
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		await w.backend.damage(cash, { key: true });
+		for (let n = 0; n < 2; n++) await a.sync();
+		const refused = (await a.issues()).filter((i) => i.kind === "refused");
+		expect(refused).toMatchObject([{ error: { code: "record_unreadable" } }]);
+		await b.sync();
+		expect(await b.discard(cash)).toBe("done");
+		await b.sync();
+		const [choice] = await choices(b);
+		ok(await b.retry(choice?.id as string));
+		for (const phone of [b, a, a]) await phone.sync();
+		expect(await row(await w.fresh(), id)).toBeDefined();
+		expect((await kinds(a)).filter((kind) => kind === "refused")).toEqual([]);
+	});
+
+	it("a refused write that is tried again is sent or listed, wherever the app dies, so what is let go of is never sent", async () => {
+		let sent = 0;
+		for (let crashIn = 0; ; crashIn++) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const { expense } = await make(
+				a,
+				"expenses.create",
+				spend(w, "Taxi", "27"),
+			);
+			a.faults.refuse = true;
+			await a.sync();
+			a.faults.refuse = false;
+			const [issue] = await a.issues();
+			a.faults.crashIn = crashIn;
+			await a.retry(issue?.id as string).catch(() => undefined);
+			const unused = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			await a.restart();
+			const listed = (await a.issues()).filter((i) => i.kind === "refused");
+			for (const { id } of listed) expect(await a.discard(id)).toBe("done");
+			for (let n = 0; n < 2; n++) await a.sync();
+			const isStored = !!(await row(await w.fresh(), expense.id));
+			expect(isStored, `step ${crashIn}`).toBe(listed.length === 0);
+			expect(await a.issues(), `step ${crashIn}`).toEqual([]);
+			if (isStored) sent++;
+			if (unused) break;
+		}
+		expect(sent).toBeGreaterThan(1);
+	});
+
+	it("a write tried again and undone before it was sent is not listed as refused after all, wherever the app died", async () => {
+		for (let crashIn = 0; ; crashIn++) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const { undo } = await make(a, "expenses.create", spend(w, "Taxi", "27"));
+			a.faults.refuse = true;
+			await a.sync();
+			a.faults.refuse = false;
+			const [issue] = await a.issues();
+			a.faults.crashIn = crashIn;
+			await a.retry(issue?.id as string).catch(() => undefined);
+			const unused = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			await a.restart();
+			const isListed = (await a.issues()).length > 0;
+			if (!isListed) ok(await a.do("expenses.undo", { token: undo }));
+			await a.sync();
+			expect(await a.issues(), `step ${crashIn}`).toHaveLength(
+				isListed ? 1 : 0,
+			);
+			await a.restart();
+			expect(await a.issues(), `step ${crashIn}`).toHaveLength(
+				isListed ? 1 : 0,
+			);
+			expect(await titles(await w.fresh())).toEqual(["Lunch"]);
+			if (unused) break;
+		}
+	});
 }
