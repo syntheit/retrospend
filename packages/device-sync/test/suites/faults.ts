@@ -176,20 +176,18 @@ export function faultsSuite(newWorld: NewWorld) {
 
 	// ── Two uploads in doubt ────────────────────────────────────────────────
 
-	const LATER = {
-		undo: (_w: World, taxi: Made) => ["expenses.undo", { token: taxi.undo }],
-		edit: (w: World, taxi: Made) => [
+	type Later = (w: World, taxi: Made) => readonly [string, object];
+	const LATER: Record<"undo" | "edit" | "delete", Later> = {
+		undo: (_w, taxi) => ["expenses.undo", { token: taxi.undo }],
+		edit: (w, taxi) => [
 			"expenses.update",
 			{ ...spend(w, "Taxi", "50"), id: taxi.expense.id },
 		],
-		delete: (_w: World, taxi: Made) => [
+		delete: (_w, taxi) => [
 			"expenses.delete",
 			{ params: { id: taxi.expense.id } },
 		],
-	} as const satisfies Record<
-		string,
-		(w: World, taxi: Made) => readonly [string, object]
-	>;
+	};
 
 	it.each(Object.keys(LATER) as (keyof typeof LATER)[])(
 		"the %s made after an upload whose answer was lost still goes when the head was damaged and put back, wherever the app dies",

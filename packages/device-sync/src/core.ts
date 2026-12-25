@@ -85,6 +85,9 @@ export async function openCore(host: Host) {
 	let sent = 0;
 	/** The upload is stored, or was never needed. */
 	async function settle(batch: Batch): Promise<void> {
+		// What was said of an action before is of an earlier run of it.
+		for (const { key, issue } of batch.settles)
+			if (!issue && log.issues.has(key)) await log.dropIssue(key);
 		sent += await log.settle(batch, host.now());
 		// Its undo copies are not in the database.
 		if (batch.undo.length > 0) rows.forget();
@@ -205,7 +208,7 @@ export async function openCore(host: Host) {
 				.filter(({ action }) => !action.job)
 				.map(({ action }): Issue => ({ id: action.key, kind: "held", action })),
 			...[...held.problems.values()].map(told),
-			...log.issues(),
+			...log.listed(),
 			...log.asides().map(
 				({ id, at, rows: lost }): Issue => ({
 					id,

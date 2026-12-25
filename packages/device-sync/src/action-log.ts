@@ -237,9 +237,7 @@ export async function openActionLog(
 		for (const { key, outcome, issue } of batch.settles) {
 			const entry = entries.get(key);
 			if (!entry) continue;
-			// What was said of it before is of an earlier run.
 			if (issue) issues.set(key, issue);
-			else issues.delete(key);
 			if (outcome) {
 				if (!entry.sentAt) sent++;
 				entries.set(key, { ...entry, sentOutcome: outcome, sentAt: at });
@@ -272,8 +270,13 @@ export async function openActionLog(
 		entries: entries as ReadonlyMap<string, Entry>,
 		answers: answers as ReadonlyMap<string, Outcome>,
 		batches: batches as ReadonlyMap<string, Batch>,
-		/** Not a refusal of an action that is in the journal again: it is sent, or refused anew. */
-		issues: (): KeptIssue[] =>
+		issues: issues as ReadonlyMap<string, KeptIssue>,
+		/**
+		 * The issues of a protected account. Not a refusal of an action that is in
+		 * the journal again: that one is sent, or refused anew. (device-account's
+		 * send-on.ts goes by the refusal instead: it has nothing to run it on.)
+		 */
+		listed: (): KeptIssue[] =>
 			[...issues.values()].filter(
 				({ id, kind }) => kind !== "refused" || !entries.has(id),
 			),
@@ -349,7 +352,6 @@ export async function openActionLog(
 		async settle(batch: Batch, at: number): Promise<number> {
 			const before = new Map(entries);
 			const listed = new Set(asides.keys());
-			const told = new Set(issues.keys());
 			const sent = apply(batch, at);
 			for (const { key, issue, outcome: isSent } of batch.settles) {
 				const entry = before.get(key);
@@ -358,7 +360,6 @@ export async function openActionLog(
 				if (!isSent && listed.has(key)) await store.delete("aside", key);
 				if (!entry) continue;
 				if (issue) await store.put("issue", key, issue);
-				else if (told.has(key)) await store.delete("issue", key);
 				const { n } = entry;
 				const outcome = answerOf(entry, issue);
 				const after = entries.get(key) ?? { n, gone: at, key, outcome };

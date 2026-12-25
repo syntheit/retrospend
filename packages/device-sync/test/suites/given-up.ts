@@ -1761,7 +1761,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			const fresh = await w.fresh();
 			expect(await about(fresh, lunch)).toMatchObject({ kind: "altered" });
 			await w.backend.damage(lunch, { key: true });
-			const answer = await whileTaskSyncs(w, fresh, () =>
+			const answer = await whileTaskSyncs<unknown>(w, fresh, () =>
 				fresh.store[how](lunch, "altered"),
 			);
 			expect(answer).toEqual(

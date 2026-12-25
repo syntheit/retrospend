@@ -85,7 +85,7 @@ export function createSettling(core: Core) {
 					idOf(table, rowIdOf(table as RecordModel, key as WireRow)),
 				),
 			)?.row;
-		for (const { id, kind, entry } of log.issues())
+		for (const { id, kind, entry } of log.listed())
 			if (kind === "refused" && entry?.made?.every(isThere))
 				await log.dropIssue(id);
 	}

@@ -119,7 +119,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	/** What the person was told of this key, whatever became of it since. */
 	const told = (key: string): Outcome | undefined => {
-		const issue = log.issues().find(({ id }) => id === key);
+		const issue = log.listed().find(({ id }) => id === key);
 		if (issue?.kind === "refused") return { ok: false, error: issue.error };
 		return log.entries.get(key)?.outcome ?? log.answers.get(key);
 	};
@@ -262,7 +262,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			await core.upToDate();
 			if (!isListed(id, kind)) return NOT_LISTED;
 			if (kind === "held") return refuse("other_period", 409);
-			const issue = log.issues().find((i) => i.id === id);
+			const issue = log.listed().find((i) => i.id === id);
 			if (issue?.kind !== kind) return refuse("cannot_retry", 409);
 			if (issue.kind !== "refused") {
 				await log.dropIssue(id);
