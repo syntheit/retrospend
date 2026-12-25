@@ -29,6 +29,7 @@ import {
 } from "./draft";
 import { type SavedEntry, useRateOptions } from "./hooks";
 import type { RestoredDraft } from "./pendingDraft";
+import { type DraftField, differs, rebaseDraft } from "./rebaseDraft";
 import type { EntryMode } from "./types";
 import { type EntryCatalog, type EntryPerson, personKey } from "./types";
 
@@ -89,6 +90,16 @@ function filled<T extends { expense: ExpenseDraft; income: IncomeDraft }>(
 	};
 }
 
+/** The expense changed elsewhere while it was being edited. */
+export interface MovedEntry {
+	/** Changed here too: Save puts the person's over what `saved` has. */
+	both: DraftField[];
+	/** The person's change of the split could not be kept. */
+	splitDropped: boolean;
+	/** The expense as it is saved now. */
+	saved: ExpenseDraft;
+}
+
 /**
  * The composer's state: the three drafts, the mode and the step, what is
  * being typed, and the pure reads of them (errors, rate options, the amount
@@ -131,6 +142,10 @@ export function useEntryForm({
 		[me?.defaultCurrency, me?.homeCurrency, catalog.hasBudget, catalog.places],
 	);
 	const editing = edit !== undefined;
+	const draftOf = (saved: SavedEntry) =>
+		saved.kind === "shared"
+			? sharedFromDetail(saved.entry, locale, me?.id)
+			: expenseFromEntry(saved.entry, locale);
 	const modes: EntryMode[] = editing
 		? ["expense"]
 		: catalog.places.length >= 2
@@ -157,14 +172,11 @@ export function useEntryForm({
 			};
 		}
 		if (!edit) return start;
-		return {
-			...start,
-			expense:
-				edit.kind === "shared"
-					? sharedFromDetail(edit.entry, locale, me?.id)
-					: expenseFromEntry(edit.entry, locale),
-		};
+		return { ...start, expense: draftOf(edit) };
 	});
+	/** The saved expense the edit is made on: the one it opened with, or a newer one since. */
+	const [saved, setSaved] = useState(edit);
+	const [moved, setMoved] = useState<Omit<MovedEntry, "saved"> | null>(null);
 	const [tried, setTried] = useState(false);
 	const [typing, setTyping] = useState(false);
 	// Scrolling the fields folds the keypad away so the split and what changes
@@ -182,8 +194,29 @@ export function useEntryForm({
 	/** Puts every field back as it was when the composer opened. */
 	const undoChanges = () => {
 		setDrafts(opened.current);
+		setMoved((m) => m && { both: [], splitDropped: false });
 		setTarget("amount");
 		setTried(false);
+	};
+	const latest = useRef(drafts);
+	latest.current = drafts;
+	/** Puts a newer saved expense under the edit: what the person changed stays, the rest is the new one's. */
+	const rebaseOn = (next: SavedEntry) => {
+		const now = draftOf(next);
+		const { draft, both, splitDropped } = rebaseDraft({
+			opened: opened.current.expense,
+			mine: latest.current.expense,
+			now,
+			locale,
+		});
+		const base = { ...latest.current, expense: now };
+		opened.current = base;
+		setSaved(next);
+		setDrafts(draft === now ? base : { ...base, expense: draft });
+		setMoved((m) => ({
+			both: [...new Set([...(m?.both ?? []), ...both])],
+			splitDropped: splitDropped || m?.splitDropped === true,
+		}));
 	};
 	useEffect(() => {
 		onDirtyChange?.(dirty);
@@ -404,6 +437,16 @@ export function useEntryForm({
 		requestKeypad,
 		dirty,
 		undoChanges,
+		saved,
+		rebaseOn,
+		/** Null until the expense changed elsewhere. A field put back to the saved value is no longer one of `both`. */
+		moved: moved && {
+			...moved,
+			both: moved.both.filter((f) =>
+				differs(f, drafts.expense, opened.current.expense, locale),
+			),
+			saved: opened.current.expense,
+		},
 		expenseProblems,
 		incomeProblems,
 		transferProblems,

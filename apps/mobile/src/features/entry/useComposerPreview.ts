@@ -9,7 +9,7 @@ import {
 	type PendingWrite,
 	splitRows,
 } from "./draft";
-import { useEntryPreview } from "./hooks";
+import { type Reread, useEntryPreview } from "./hooks";
 import { planOf, splitSharesOf } from "./preview";
 import type { EntryForm } from "./useEntryForm";
 
@@ -19,7 +19,10 @@ import type { EntryForm } from "./useEntryForm";
  * split rows with the server's shares, and what Use my plan would assign.
  * Nothing here computes a figure.
  */
-export function useComposerPreview(form: EntryForm) {
+export function useComposerPreview(
+	form: EntryForm,
+	reread?: () => Promise<Reread>,
+) {
 	const t = useTranslations("mobile.composer");
 	const { catalog, editing, expense, income, transfer, locale, meId, mode } =
 		form;
@@ -49,7 +52,7 @@ export function useComposerPreview(form: EntryForm) {
 			: mode === "income"
 				? incomeWrite
 				: transferWrite;
-	const { state: preview, retry } = useEntryPreview(write);
+	const { state: preview, retry } = useEntryPreview(write, reread);
 	// Use my plan: the lines it would write come with the same dry run.
 	const plan =
 		mode === "income" && income.usePlan && preview.status === "ready"

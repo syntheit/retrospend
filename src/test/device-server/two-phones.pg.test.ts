@@ -216,6 +216,120 @@ describe("two phones over the real handlers", () => {
 		}
 	});
 
+	it("an edit that was open while the other phone's change came in is refused, and saved over the newer row", async () => {
+		const { w, a, b } = await twoPhones();
+		const id = randomUUID();
+		const form = {
+			id,
+			title: "Kiosk",
+			amount: "10",
+			currency: "ARS",
+			date: "2026-11-10",
+			excludeFromAnalytics: false,
+		};
+		await a.api.expenses.create(form);
+		await a.sync();
+		await b.sync();
+		const read = (phone: Phone) => phone.api.expenses.get({ id });
+		// Both open Edit on the 10. The first one makes it 20.
+		const opened = (await read(b)).updatedAt;
+		tick();
+		await a.api.expenses.update({
+			...form,
+			amount: "20",
+			expectedUpdatedAt: (await read(a)).updatedAt,
+		});
+		await a.sync();
+		tick();
+		// It arrives while the second one's form still says 10.
+		await b.sync();
+		const stale = { ...form, title: "Newsstand", expectedUpdatedAt: opened };
+		const refused = { code: "expense_changed", status: 409 };
+		await expect(b.api.expenses.previewUpdate(stale)).rejects.toMatchObject(
+			refused,
+		);
+		await expect(b.api.expenses.update(stale)).rejects.toMatchObject(refused);
+		expect(await read(b)).toMatchObject({
+			title: "Kiosk",
+			amount: { minor: 2000, currency: "ARS" },
+		});
+		expect(await b.store.issues()).toEqual([]);
+
+		await b.api.expenses.update({
+			...stale,
+			amount: "20",
+			expectedUpdatedAt: (await read(b)).updatedAt,
+		});
+		await agree(w, a, b);
+		for (const phone of [a, b]) {
+			expect(await read(phone)).toMatchObject({
+				title: "Newsstand",
+				amount: { minor: 2000, currency: "ARS" },
+			});
+			expect(await phone.store.issues()).toEqual([]);
+		}
+	});
+
+	it("a change the phone has not heard of yet still follows the other phone, for an expense and for an account", async () => {
+		const { w, a, b } = await twoPhones();
+		const cash = await account(a, "Cash", "1000");
+		const bank = await account(a, "Bank", "0");
+		const id = randomUUID();
+		const form = {
+			id,
+			title: "Kiosk",
+			amount: "10",
+			currency: "ARS",
+			date: "2026-11-10",
+			excludeFromAnalytics: false,
+		};
+		await a.api.expenses.create(form);
+		await a.sync();
+		await b.sync();
+		const { updatedAt } = await b.api.expenses.get({ id });
+		const { version } = await b.api.accounts.get({ id: cash });
+		tick();
+		await a.api.expenses.update({ ...form, amount: "20" });
+		await a.api.transfers.create({
+			id: randomUUID(),
+			fromAccountId: cash,
+			toAccountId: bank,
+			fromAmount: "300.25",
+		});
+		await a.sync();
+		tick();
+		const rename = {
+			id: cash,
+			name: "Wallet",
+			type: "CASH",
+			currency: "ARS",
+			balance: "1000",
+			isLiquid: false,
+			expectedVersion: version,
+			expectedBalance: "1000",
+		} as const;
+		await b.api.expenses.update({
+			...form,
+			title: "Newsstand",
+			expectedUpdatedAt: updatedAt,
+		});
+		await b.api.accounts.update(rename);
+		await agree(w, a, b);
+		expect(await b.api.expenses.get({ id })).toMatchObject({
+			title: "Newsstand",
+			amount: { minor: 2000, currency: "ARS" },
+		});
+		// 1000 - 300.25.
+		expect(await balances(b)).toMatchObject({ Wallet: 69_975, Bank: 30_025 });
+		expect(await b.store.issues()).toEqual([]);
+
+		// Now it knows of the transfer, and the same form is an old one.
+		await expect(
+			b.api.accounts.update({ ...rename, name: "Purse" }),
+		).rejects.toMatchObject({ code: "account_changed", status: 409 });
+		expect(await balances(b)).toMatchObject({ Wallet: 69_975 });
+	});
+
 	it("P16: two phones moving money on one account end with the right balance", async () => {
 		const { w, a, b } = await twoPhones();
 		const cash = await account(a, "Cash", "1000");

@@ -39,6 +39,12 @@
 		"plusHold": "Times",
 		"minusHold": "Divide"
 	},
+	"moved": {
+		"expense": "This expense changed elsewhere, so its details were updated.",
+		"account": "This account changed elsewhere, so its details were updated.",
+		"replaces": "Saving replaces what changed elsewhere: {what}.",
+		"split": "The people on it changed elsewhere, so your split wasn't kept."
+	},
 	"composer": {
 		"mode": "Entry type",
 		"expense": "Expense",

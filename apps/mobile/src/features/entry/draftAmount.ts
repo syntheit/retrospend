@@ -57,7 +57,16 @@ export interface PendingWrite {
 	body: Record<string, unknown>;
 	/** What the toast calls it: the title, or the source. */
 	label: string;
+	/** Of an edit: the `updatedAt` of the row it was made on. A guard, not a field: `sentBody` adds it. */
+	expectedUpdatedAt?: string;
 }
+
+/** The request of a write's dry run and of the write itself, so both are refused once the row is a newer one. */
+export const sentBody = ({
+	body,
+	expectedUpdatedAt,
+}: PendingWrite): Record<string, unknown> =>
+	expectedUpdatedAt ? { ...body, expectedUpdatedAt } : body;
 
 /** The amount in minor units, or null until the keypad text reads as an amount. */
 export function amountMinor(

@@ -1,6 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
-import { failureOf } from "@/lib/failure";
-import type { PendingWrite } from "./draft";
+import { failureOf, isStale } from "@/lib/failure";
+import { type PendingWrite, sentBody } from "./draft";
 import { SEND_TIMEOUT_MS, type UndoRef } from "./send";
 
 // Saving an edit of a saved expense. An edit is sent at once and never
@@ -14,6 +14,8 @@ export type EditOutcome =
 	| { status: "offline" }
 	/** The server read it and said no (a split, or money that moved in an account). */
 	| { status: "refused" }
+	/** The expense is a newer one than the edit was made on. Nothing was written. */
+	| { status: "changed" }
 	/** Another change took too long; nothing was stored, and it can be sent again. */
 	| { status: "busy" };
 
@@ -28,6 +30,7 @@ export async function saveExpenseEdit(
 ): Promise<EditOutcome> {
 	const timeout = new AbortController();
 	const timer = setTimeout(() => timeout.abort(), SEND_TIMEOUT_MS);
+	const body = sentBody(write);
 	try {
 		const options = {
 			context: { idempotencyKey },
@@ -35,7 +38,7 @@ export async function saveExpenseEdit(
 		};
 		if (write.entity === "shared-expenses") {
 			const result = await api["shared-expenses"].update(
-				write.body as Parameters<(typeof api)["shared-expenses"]["update"]>[0],
+				body as Parameters<(typeof api)["shared-expenses"]["update"]>[0],
 				options,
 			);
 			return {
@@ -44,7 +47,7 @@ export async function saveExpenseEdit(
 			};
 		}
 		const result = await api.expenses.update(
-			write.body as Parameters<typeof api.expenses.update>[0],
+			body as Parameters<typeof api.expenses.update>[0],
 			options,
 		);
 		return {
@@ -57,6 +60,7 @@ export async function saveExpenseEdit(
 		if (status === undefined || status === 401 || status === 408) {
 			return { status: "offline" };
 		}
+		if (isStale(error)) return { status: "changed" };
 		return { status: failureOf(error) === "busy" ? "busy" : "refused" };
 	} finally {
 		clearTimeout(timer);

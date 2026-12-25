@@ -2,6 +2,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
+import { onReadsInvalidated } from "@/features/read/readLedger";
 import { useDeviceView } from "@/features/settings/categories/deviceView";
 import { useCategoryDevice } from "@/features/settings/categories/useCategoryDevice";
 import {
@@ -10,9 +11,10 @@ import {
 	fetchEntryCategories,
 	loadEntryCatalog,
 } from "./catalog";
-import type { PendingWrite } from "./draft";
+import { type PendingWrite, sentBody } from "./draft";
 import { subscribeEntryChanges } from "./events";
-import { fetchPreview, type PreviewState } from "./preview";
+import { fetchPreview, isOfflineError, type PreviewState } from "./preview";
+import type { EntryForm } from "./useEntryForm";
 
 /**
  * Categories, people and currencies: cached first, then fresh. With both
@@ -107,15 +109,23 @@ export function useEntryCatalog(): CatalogState {
 
 const PREVIEW_DELAY_MS = 350;
 
+/** What reading the open expense again came to: `moved` when it was a newer one, now under the edit. */
+export type Reread = "moved" | "same" | "offline";
+
 /**
  * The server's dry run of `write`, asked 350 ms after the last change so
  * typing an amount does not send a request per key. The answer is kept with
  * the body it was for: a preview of an older body never shows as current, so
  * Save can wait for the preview of what it is about to send. A dry run that
  * could not reach the server is asked again when the network returns, and
- * `retry` asks again on request (after a refusal too).
+ * `retry` asks again on request (after a refusal too). An answer is also asked
+ * again once a write or a pull may have moved what it was about. `reread`: for
+ * a dry run that was refused because the expense changed since it was read.
  */
-export function useEntryPreview(write: PendingWrite | null): {
+export function useEntryPreview(
+	write: PendingWrite | null,
+	reread: () => Promise<Reread> = async () => "same",
+): {
 	state: PreviewState;
 	retry: () => void;
 } {
@@ -129,7 +139,7 @@ export function useEntryPreview(write: PendingWrite | null): {
 	}>({ signature: "", attempt: 0, state: { status: "idle" } });
 	// A new object every render, but the same text while nothing changed.
 	const signature = write
-		? `${write.entity}:${write.kind ?? "create"}:${JSON.stringify(write.body)}`
+		? `${write.entity}:${write.kind ?? "create"}:${JSON.stringify(sentBody(write))}`
 		: "";
 	const state: PreviewState = !write
 		? { status: "idle" }
@@ -145,14 +155,36 @@ export function useEntryPreview(write: PendingWrite | null): {
 		if (online && wasOffline.current) retry();
 	}, [online, retry]);
 
+	// Only an answer that stands: one still on its way comes after whatever
+	// changed, and its own request counts as a write too.
+	const stands = useRef(false);
+	stands.current = state.status === "ready";
+	useEffect(
+		() =>
+			onReadsInvalidated(() => {
+				if (stands.current) retry();
+			}),
+		[retry],
+	);
+
+	const latest = useRef(reread);
+	latest.current = reread;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `write` is read through `signature`; `attempt` asks again
 	useEffect(() => {
 		if (!api || !write) return;
 		let cancelled = false;
 		const timer = setTimeout(() => {
-			fetchPreview(api, write).then((next) => {
+			void (async () => {
+				let next = await fetchPreview(api, write);
+				if (cancelled) return;
+				if (next.status === "refused" && next.reason === "changed") {
+					const end = await latest.current();
+					// The body is another one now, and asks for itself.
+					if (end === "moved") return;
+					if (end === "offline") next = { status: "offline" };
+				}
 				if (!cancelled) setKept({ signature, attempt, state: next });
-			});
+			})();
 		}, PREVIEW_DELAY_MS);
 		return () => {
 			cancelled = true;
@@ -179,6 +211,41 @@ export type EditState =
 	| { status: "error" }
 	| { status: "ready"; saved: SavedEntry };
 
+export const readSaved = (
+	api: RetrospendClient,
+	id: string,
+	shared: boolean,
+): Promise<SavedEntry> =>
+	shared
+		? api["shared-expenses"]
+				.get({ id })
+				.then((entry) => ({ kind: "shared", entry }))
+		: api.expenses.get({ id }).then((entry) => ({ kind: "expense", entry }));
+
+/** Reads the open expense again, and puts it under the edit when it is a newer one. */
+export function useReread(
+	form: Pick<EntryForm, "expense" | "rebaseOn">,
+): () => Promise<Reread> {
+	const { api } = useSession();
+	const latest = useRef(form);
+	latest.current = form;
+	return useCallback(async () => {
+		const { id, editing } = latest.current.expense;
+		if (!api || !editing) return "same";
+		try {
+			const saved = await readSaved(api, id, editing.source === "shared");
+			// Someone else's answer to the same question may have come first.
+			const now = latest.current.expense.editing?.updatedAt;
+			if (saved.entry.updatedAt === now)
+				return now === editing.updatedAt ? "same" : "moved";
+			latest.current.rebaseOn(saved);
+			return "moved";
+		} catch (error) {
+			return isOfflineError(error) ? "offline" : "same";
+		}
+	}, [api]);
+}
+
 /**
  * The saved expense an edit starts from, read fresh: an edit replaces the
  * server's row, so it must begin from the server's current values.
@@ -199,12 +266,7 @@ export function useEditEntry(
 		}
 		let cancelled = false;
 		setState({ status: "loading" });
-		const read: Promise<SavedEntry> = shared
-			? api["shared-expenses"]
-					.get({ id })
-					.then((entry) => ({ kind: "shared", entry }))
-			: api.expenses.get({ id }).then((entry) => ({ kind: "expense", entry }));
-		read.then(
+		readSaved(api, id, shared).then(
 			(saved) => !cancelled && setState({ status: "ready", saved }),
 			() => !cancelled && setState({ status: "error" }),
 		);

@@ -10,8 +10,14 @@ import type { MenuItem } from "@/ui/types";
 import { useMoneyLines } from "./AmountCard";
 import { ComposerFrame } from "./ComposerFrame";
 import { useExpenseFrame } from "./ExpenseComposer";
-import { type SavedEntry, useEditEntry, useEntryCatalog } from "./hooks";
+import {
+	type SavedEntry,
+	useEditEntry,
+	useEntryCatalog,
+	useReread,
+} from "./hooks";
 import { useIncomeFrame } from "./IncomeComposer";
+import { MovedNote } from "./MovedNote";
 import type { RestoredDraft } from "./pendingDraft";
 import { RateField } from "./RateField";
 import { SyncIssues } from "./SyncIssues";
@@ -184,16 +190,18 @@ function Form({
 		restored,
 		onDirtyChange,
 	});
-	const pv = useComposerPreview(form);
+	const reread = useReread(form);
+	const pv = useComposerPreview(form, reread);
 	const { add, busy } = useEntrySave({
 		form,
 		write: pv.write,
 		blocked: pv.blocked,
 		replaceId: pendingId,
+		reread,
 		onDone,
 	});
 	const lines = useMoneyLines(form);
-	const split = useSplitView(form, pv, edit);
+	const split = useSplitView(form, pv, form.saved);
 	// Every saved expense deletes from here; a split asks first and Undo brings
 	// back every share.
 	const canDelete = form.editing && edit !== undefined;
@@ -228,6 +236,7 @@ function Form({
 	const notices = (
 		<>
 			<SyncIssues />
+			{form.moved ? <MovedNote catalog={catalog} moved={form.moved} /> : null}
 			{prefill?.file ? <Text tone="fg2">{t("sharedFileNotice")}</Text> : null}
 		</>
 	);

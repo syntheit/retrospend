@@ -6,9 +6,10 @@ import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
 import { outcomeOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
-import type { PendingWrite } from "./draft";
+import { type PendingWrite, sentBody } from "./draft";
 import { saveExpenseEdit } from "./edit";
 import { announceEntryChange } from "./events";
+import type { Reread } from "./hooks";
 import {
 	queueExpenseChange,
 	replaceEntry,
@@ -23,13 +24,16 @@ import type { EntryForm } from "./useEntryForm";
  * Add and Save: an add goes through the outbox (it waits on the phone when
  * the server can not be reached), an edit is sent at once and never queued.
  * Both end in a toast with Undo (R15). A retry of the same edit body keeps
- * its idempotency key, so a lost answer replays instead of writing twice.
+ * its idempotency key, so a lost answer replays instead of writing twice. An
+ * edit of an expense that changed meanwhile writes nothing: the composer takes
+ * the newer one in, and the person saves again.
  */
 export function useEntrySave({
 	form,
 	write,
 	blocked,
 	replaceId,
+	reread = async () => "same",
 	onDone,
 }: {
 	form: EntryForm;
@@ -37,6 +41,8 @@ export function useEntrySave({
 	blocked: boolean;
 	/** A waiting entry this add replaces (its client id). */
 	replaceId?: string;
+	/** Reads the open expense again, for an edit that was refused because it changed. */
+	reread?: () => Promise<Reread>;
 	onDone: () => void;
 }) {
 	const t = useTranslations("mobile.composer");
@@ -119,8 +125,17 @@ export function useEntrySave({
 		const outcome = await saveExpenseEdit(
 			api,
 			write,
-			keyFor(JSON.stringify(write.body)),
-		).finally(() => setBusy(false));
+			keyFor(JSON.stringify(sentBody(write))),
+		)
+			.then(async (outcome) => {
+				if (outcome.status !== "changed") return outcome;
+				const end = await reread();
+				// The composer says so, and shows what Save would change now.
+				if (end === "moved") return null;
+				return { status: end === "offline" ? end : "refused" } as const;
+			})
+			.finally(() => setBusy(false));
+		if (!outcome) return;
 		if (outcome.status !== "saved") {
 			toast.show({
 				message:
