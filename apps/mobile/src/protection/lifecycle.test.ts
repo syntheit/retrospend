@@ -2255,8 +2255,12 @@ describe("a server that ended the session and has no keys for the account any mo
 			left[0] as string,
 			JSON.stringify({ id: "left", kind: "refused" }),
 		);
-		await durable.set(left[1] as string, JSON.stringify({ id: "left" }));
-		expect(await tap(app)).toEqual({ offered: expect.anything(), ended: true });
+		await durable.set(
+			left[1] as string,
+			JSON.stringify({ id: "left", at: 0, rows: [] }),
+		);
+		// The change in the outbox, and nothing for what stays here.
+		expect(await tap(app)).toEqual({ offered: { waiting: 1 }, ended: true });
 		for (const key of left) expect(await durable.get(key)).not.toBeNull();
 	});
 
@@ -2297,6 +2301,21 @@ describe("a server that ended the session and has no keys for the account any mo
 			await app.outbox.enqueue(waiting(9, parked.clientId));
 			// Nothing sends a kind of write this build does not know.
 			await app.outbox.enqueue({ ...waiting(7), entity: "somethingElse" });
+			// A refused and a set-aside change stay here: neither is offered.
+			const { durable } = app.account.store;
+			await durable.set(
+				`protected:${SCOPE}:issue:left`,
+				JSON.stringify({
+					id: "left",
+					kind: "refused",
+					action: { route: ["expenses", "create"], input: {}, key: "left" },
+					error: { code: "invalid", status: 400 },
+				}),
+			);
+			await durable.set(
+				`protected:${SCOPE}:aside:left`,
+				JSON.stringify({ id: "left", at: 0, rows: [] }),
+			);
 
 			const { offered, ended } = await tap(app);
 			expect(ended).toBe(true);

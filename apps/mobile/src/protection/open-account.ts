@@ -43,7 +43,11 @@ import {
 	type ProtectedStore,
 	remainingIn,
 } from "@retrospend/device-sync";
-import { countUnsent, countWaiting } from "@retrospend/device-sync/action-log";
+import {
+	countSendable,
+	countUnsent,
+	countWaiting,
+} from "@retrospend/device-sync/action-log";
 import * as Crypto from "expo-crypto";
 import { getCalendars } from "expo-localization";
 import { createAccountApi } from "@/auth/account-api";
@@ -392,6 +396,10 @@ export const unsentOf = (account: OpenedAccount): Promise<number> =>
 /** Of those, the writes that wait to be sent: what ending protection would drop. */
 export const waitingOf = (account: OpenedAccount): Promise<number> =>
 	countWaiting(actionsOf(account));
+
+/** Of those, what sending them puts on the server. */
+export const sendableOf = (account: OpenedAccount): Promise<number> =>
+	countSendable(actionsOf(account));
 
 /** The list of changes as the server is told of them, through `api`. */
 export const listOf = (

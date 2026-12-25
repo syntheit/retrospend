@@ -67,7 +67,7 @@ export async function offerToEnd(
 	const { durable } = mine.opened.store;
 	const outbox = entryOutbox(createOutbox(durable, mine.scope));
 	const queued = toBeSent(await outbox.all());
-	return { waiting: queued + (await heavy().unsentOf(mine.opened)) };
+	return { waiting: queued + (await heavy().sendableOf(mine.opened)) };
 }
 
 /**
