@@ -31,17 +31,19 @@ import {
 	type Read,
 } from "../../../packages/device-account/src/reads";
 import {
-	dropLeftStaged,
-	type OffParts,
 	type OnParts,
-	settleOff,
-	turnOff,
 	turnOn,
 } from "../../../packages/device-account/src/switch";
 import type {
 	Progress,
 	TurnResult,
 } from "../../../packages/device-account/src/turn";
+import {
+	dropLeftStaged,
+	type OffParts,
+	settleOff,
+	turnOff,
+} from "../../../packages/device-account/src/turn-off";
 import { bundle } from "../../../packages/device-server/build";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
@@ -795,6 +797,7 @@ describe("turning off, and the export", () => {
 			store: from.store,
 			scope: w.userId,
 			staged: stagedMarkOf(from.actions),
+			isAppCurrent: async () => true,
 			...over,
 		});
 		const off = async (over: Partial<OffParts> = {}, from = phone) =>

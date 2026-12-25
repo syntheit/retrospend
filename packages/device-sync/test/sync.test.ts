@@ -13,6 +13,7 @@ import { replaySuite } from "./suites/replay";
 import { restoreSuite } from "./suites/restore";
 import { uploadSuite } from "./suites/upload";
 import { withheldSuite } from "./suites/withheld";
+import { withoutLostSuite } from "./suites/without-lost";
 import { newWorld } from "./world";
 
 const world = async () => newWorld(await memoryBackend());
@@ -27,5 +28,6 @@ ratesSuite(world);
 restoreSuite(world);
 uploadSuite(world);
 withheldSuite(world);
+withoutLostSuite(world);
 openersSuite(world);
 randomSuite(world, 60);

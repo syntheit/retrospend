@@ -5,6 +5,7 @@ import {
 	type ProtectionLifecycle,
 	ProtectionLifecycleContext,
 	type TurnResult,
+	type WayOut,
 } from "@/protection/lifecycle-context";
 import { protectionState } from "@/protection/state";
 import { holdSheet } from "@/ui/openSheets";
@@ -134,9 +135,12 @@ jest.mock("@/features/settings/webPages", () => ({ openWebPage: jest.fn() }));
 
 type Send = NonNullable<ProtectionLifecycle["sendOn"]>;
 const sendOn = jest.fn<ReturnType<Send>, Parameters<Send>>();
+const exportData = jest.fn(async (..._: unknown[]) => {
+	throw new Error("no file in a test");
+});
 const turnOn = jest.fn();
 const turnOff = jest.fn();
-let pending: { unsent: number } | null;
+let pending: { unsent: number; way?: WayOut } | null;
 let issues: unknown[];
 const listeners = new Set<() => void>();
 const lifecycle = {
@@ -147,6 +151,7 @@ const lifecycle = {
 	resumable: async () => "off",
 	status: () => ({ sync: "ok", issues: 0, lastSyncedAt: null }),
 	issues: async () => issues,
+	exportData: (...a: unknown[]) => exportData(...a),
 	subscribe(tell: () => void) {
 		listeners.add(tell);
 		return () => listeners.delete(tell);
@@ -201,6 +206,7 @@ const app = (over?: ProtectionLifecycle) =>
 const settle = () => wait(SHEET_LEAVES_MS + 20);
 const SAYS = "The server reports protection as turned off for this account.";
 const WARNING = "If you didn't turn it off, don't continue.";
+const READABLE = "The server will be able to read new entries.";
 const opened = async () => {
 	const tree = await app();
 	await settle();
@@ -224,7 +230,7 @@ it("opens by itself with what the server says, the count and three choices", asy
 	const text = words(tree);
 	expect(text).toContain(SAYS);
 	expect(text).toContain("3 changes on this phone have not been sent.");
-	expect(text).toContain(WARNING);
+	expect(text).toContain(`${WARNING} ${READABLE}`);
 	for (const label of [
 		"Keep it on here",
 		"Turn off here",
@@ -252,6 +258,123 @@ it("updates the count while the sheet and the password step are open", async () 
 	await settle();
 	await change({ unsent: 1 });
 	expect(words(tree)).toContain("1 change on this phone has not been sent.");
+});
+
+/** What the export asks for once the person said yes to the last alert. */
+const exported = async () => {
+	const buttons = mockAlert.mock.calls.at(-1)?.[2] as {
+		text: string;
+		onPress?: () => void;
+	}[];
+	await act(async () => buttons.find((b) => b.text === "Export")?.onPress?.());
+	return exportData.mock.calls;
+};
+
+describe("a turn-off that left records out", () => {
+	const MAY_HAVE = "This phone may have records the server doesn't.";
+	const has = (tree: Tree, label: string) =>
+		tree.root.findAll((n) => n.props.accessibilityLabel === label).length > 0;
+
+	it("says so, offers the export first, and goes on only with that said and the password", async () => {
+		pending = { unsent: 1, way: "accept" };
+		const tree = await opened();
+		expect(words(tree)).toContain(
+			"Protection was turned off without some records.",
+		);
+		expect(words(tree)).toContain(MAY_HAVE);
+		press(tree, "Export your data");
+		// With the rows as they are, should the files not come out.
+		expect(await exported()).toEqual([[{ records: true }]]);
+		press(tree, "Turn off here");
+		await settle();
+		expect(words(tree)).toContain(MAY_HAVE);
+		expect(words(tree)).toContain(`${WARNING} ${READABLE}`);
+		await confirm(tree);
+		expect(sendOn.mock.calls[0]?.[2]).toEqual({ without: true });
+	});
+
+	it("an ordinary one is never confirmed as if that had been said", async () => {
+		pending = { unsent: 1, way: "confirm" };
+		const tree = await toPassword();
+		expect(words(tree)).not.toContain(MAY_HAVE);
+		await confirm(tree);
+		expect(sendOn.mock.calls[0]?.[2]).toBeUndefined();
+	});
+
+	it("turned on again since: it goes on with the new data, and does not say that protection is off", async () => {
+		pending = { unsent: 0, way: "again" };
+		const tree = await opened();
+		expect(words(tree)).toContain(
+			"Protection was turned off without some records, then on again.",
+		);
+		expect(has(tree, "Turn off here")).toBe(false);
+		expect(words(tree)).toContain(WARNING);
+		expect(words(tree)).not.toContain(READABLE);
+		press(tree, "Use the new data");
+		await settle();
+		type(tree, "Password", "right horse");
+		await act(async () => press(tree, "Use the new data"));
+		await flush();
+		expect(sendOn.mock.calls[0]?.[2]).toEqual({ without: true });
+		expect(world.toast.show).toHaveBeenCalledWith({
+			message: "This phone uses the new data now.",
+		});
+	});
+
+	it("and says nothing of sending or of protection being off, while it runs and when it fails", async () => {
+		pending = { unsent: 2, way: "again" };
+		let finish = (_: TurnResult) => {};
+		sendOn.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finish = resolve;
+				}),
+		);
+		const tree = await opened();
+		press(tree, "Use the new data");
+		await settle();
+		type(tree, "Password", "right horse");
+		await act(async () => press(tree, "Use the new data"));
+		await flush();
+		const quiet = () =>
+			expect(words(tree)).not.toMatch(/sending|sent|turn(ing)? off|is on/i);
+		expect(words(tree)).toContain("Reading your data");
+		quiet();
+		await act(async () => finish({ ok: false, reason: "changed" }));
+		await flush();
+		expect(words(tree)).toContain("Use the new data");
+		expect(words(tree)).toContain("Couldn't finish.");
+		quiet();
+		press(tree, "Try again");
+		expect(protectionRun.get(scope)).toEqual({
+			phase: "confirm",
+			direction: "send",
+		});
+	});
+
+	it("the settings row and the page say that it was turned off and on again", async () => {
+		pending = { unsent: 0, way: "again" };
+		for (const screen of [<ProtectionScreen key="p" />, <Row key="r" />]) {
+			const tree = await mount(wrap(screen));
+			expect(words(tree)).toContain("Protection was turned off and on again.");
+			expect(words(tree)).not.toContain(
+				"The server reports protection as off.",
+			);
+		}
+	});
+
+	it("with nothing to prove it there is the export and signing out, which warns also with nothing unsent", async () => {
+		pending = { unsent: 0, way: "leave" };
+		const tree = await opened();
+		expect(words(tree)).toContain(
+			"The server can't show that it has your data. Export it before you sign out.",
+		);
+		expect(has(tree, "Export your data")).toBe(true);
+		expect(has(tree, "Turn off here")).toBe(false);
+		await act(async () => press(tree, "Sign out and discard"));
+		await flush();
+		expect(mockAlert).toHaveBeenCalledTimes(1);
+	});
 });
 
 it("calls sendOn only after a password typed for that run", async () => {
@@ -627,6 +750,7 @@ describe("the run", () => {
 			expect.any(String),
 			expect.anything(),
 		);
+		expect(await exported()).toEqual([[{ records: true }]]);
 		expect(sendOn).toHaveBeenCalledTimes(1);
 	});
 });

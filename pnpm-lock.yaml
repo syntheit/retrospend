@@ -609,6 +609,9 @@ importers:
       '@retrospend/crypto':
         specifier: workspace:*
         version: link:../crypto
+      '@retrospend/device-db':
+        specifier: workspace:*
+        version: link:../device-db
       '@retrospend/device-server':
         specifier: workspace:*
         version: link:../device-server

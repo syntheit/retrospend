@@ -19,9 +19,13 @@ import { usePasswordCheck } from "./usePasswordCheck";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
 import { useStoppingRows } from "./useStoppingRows";
-import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
-
-const line = (label: string) => ({ key: label, label, value: "" });
+import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
+import {
+	line,
+	useWithoutPreview,
+	WithoutChanges,
+	WithoutOffer,
+} from "./WithoutSteps";
 
 /**
  * The one action of each refusal once it is known what protection is: back to
@@ -44,6 +48,7 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	sync_issues: "close",
 	too_many_switches: "close",
 	records_lost: "close",
+	nothing_left: "close",
 	rows_invalid: "close",
 	failed: "retry",
 };
@@ -58,6 +63,7 @@ type Ended = Extract<Run, { phase: "done" }>;
 function actionOf(end: Ended): "retry" | "key" | "close" {
 	if (end.ok) return "close";
 	const { protection, direction, stopped, reason } = end;
+	if (end.again) return "retry";
 	// Sending goes on after a stop; `changed` means there is nothing left to send.
 	if (direction === "send")
 		return reason === "changed" ||
@@ -90,7 +96,20 @@ export function RunSheet({
 	const { scope, run, deps } = useProtectionRun();
 	const pw = usePasswordCheck(run?.phase === "confirm" ? run : null);
 	const unsent = useTurnedOffElsewhere();
-	const exporter = useProtectedExport();
+	const way = useWayOut() ?? "confirm";
+	const without = useWithoutPreview(run);
+	const preview = without && "preview" in without ? without.preview : null;
+	/** The step an export was tried in: a `without` goes on only then. */
+	const [triedIn, setTriedIn] = useState<Run | null>(null);
+	const isWithout = run?.direction === "without";
+	// Only a step that got that far can have been refused for its password.
+	const needsExport =
+		run?.phase === "confirm" && isWithout && triedIn !== run && !run.refused;
+	// Offered only where records are lost, or the server may lack some.
+	const exporter = useProtectedExport({
+		records: true,
+		onTried: () => setTriedIn(run),
+	});
 	const stopping = useStoppingRows(run);
 	/** The expense that is open in this sheet, of the run that named it. */
 	const [open, setOpen] = useState<{ of: Run; id: string } | null>(null);
@@ -98,7 +117,11 @@ export function RunSheet({
 	// These end in a toast; turning on ends on its own screen.
 	const toasted =
 		run?.phase === "done" && run.ok && run.direction !== "on"
-			? run.direction
+			? run.direction === "send"
+				? run.again
+					? "send.doneAgain"
+					: "send.done"
+				: "turnOff.done"
 			: null;
 	// The server says protected again before anything started.
 	const moot =
@@ -109,9 +132,7 @@ export function RunSheet({
 	}, [moot]);
 	useEffect(() => {
 		if (!toasted) return;
-		toast.show({
-			message: toasted === "off" ? t("turnOff.done") : t("send.done"),
-		});
+		toast.show({ message: t(toasted) });
 		protectionRun.close();
 	}, [toasted, t, toast]);
 	if (!run || toasted || moot) return null;
@@ -121,7 +142,8 @@ export function RunSheet({
 	function endText(end: Ended): string {
 		if (end.ok) return t("turnOn.done");
 		if (end.direction === "send") {
-			if (end.reason === "changed") return t("send.changed");
+			if (end.reason === "changed")
+				return t(end.again ? "reason.failed" : "send.changed");
 			// A refusal that holds says more than the stop does.
 			return end.stopped && end.reason !== "server_incomplete"
 				? t("run.stopped")
@@ -132,14 +154,15 @@ export function RunSheet({
 	}
 
 	function title(current: Run) {
-		if (current.direction === "send")
-			return current.phase !== "running"
-				? t("send.title")
-				: current.empty
-					? t("turnOff.running")
-					: t("send.running");
+		if (current.direction === "send") {
+			if (current.phase === "confirm" ? way === "again" : current.again)
+				return t("elsewhere.goOn");
+			if (current.phase !== "running") return t("send.title");
+			return t(current.empty ? "turnOff.running" : "send.running");
+		}
 		if (current.phase === "running")
 			return on ? t("turnOn.running") : t("turnOff.running");
+		if (current.direction === "without") return t("without.title");
 		return on ? t("turnOn.title") : t("turnOff.title");
 	}
 
@@ -147,6 +170,7 @@ export function RunSheet({
 		if (current.phase === "running")
 			return (
 				<RunSteps
+					again={current.again}
 					direction={current.direction}
 					empty={current.empty}
 					progress={current.progress}
@@ -159,15 +183,30 @@ export function RunSheet({
 					rows={stopping}
 				/>
 			);
+		if (current.phase === "done" && !current.ok && current.without)
+			return <WithoutOffer update={current.reason === "app_update"} />;
 		if (current.phase === "done")
 			return <Text accessibilityRole="alert">{endText(current)}</Text>;
+		if (without && "reason" in without)
+			return (
+				<Text accessibilityRole="alert">
+					{t(
+						without.reason === "changed"
+							? "without.nothingLost"
+							: `reason.${without.reason}`,
+					)}
+				</Text>
+			);
+		if (needsExport) return <WithoutChanges preview={preview} />;
 		// Said until the person types the next one.
 		const refused =
 			current.refused && pw.password === "" ? t("reason.password") : null;
 		return (
 			<View style={{ gap: space[4] }}>
 				{current.direction === "send" ? (
-					<ElsewhereWords unsent={unsent ?? 0} />
+					<ElsewhereWords unsent={unsent ?? 0} way={way} />
+				) : isWithout ? (
+					<WithoutChanges preview={preview} />
 				) : on ? (
 					<ChangeList
 						changes={[
@@ -200,26 +239,66 @@ export function RunSheet({
 	}
 
 	function footer(current: Run) {
+		if (without && "reason" in without) {
+			const { reason } = without;
+			const isLeft = reason !== "nothing_left";
+			return (
+				<Button
+					label={
+						// Nothing is lost any more: the ordinary turn-off does it.
+						reason === "changed"
+							? t("turnOff.confirm")
+							: isLeft
+								? tc("retry")
+								: tc("close")
+					}
+					onPress={() =>
+						isLeft ? protectionRun.show(scope, "off") : protectionRun.close()
+					}
+					variant="filled"
+				/>
+			);
+		}
+		const cancel = (
+			<Button
+				label={tc("cancel")}
+				onPress={protectionRun.close}
+				variant="text"
+			/>
+		);
+		if (needsExport)
+			return (
+				<>
+					{cancel}
+					<Button
+						busy={exporter?.busy}
+						disabled={!preview || !exporter || exporter.busy}
+						label={t("page.export")}
+						onPress={() => exporter?.run()}
+						variant="filled"
+					/>
+				</>
+			);
 		if (current.phase === "confirm")
 			return (
 				<>
-					<Button
-						label={tc("cancel")}
-						onPress={protectionRun.close}
-						variant="text"
-					/>
+					{cancel}
 					<Button
 						busy={pw.busy}
-						disabled={pw.busy || pw.password === ""}
+						disabled={pw.busy || pw.password === "" || (isWithout && !preview)}
 						label={
 							current.direction === "send"
-								? t("elsewhere.confirm")
-								: on
-									? t("turnOn.confirm")
-									: t("turnOff.confirm")
+								? t(way === "again" ? "elsewhere.goOn" : "elsewhere.confirm")
+								: isWithout
+									? t("without.confirm")
+									: on
+										? t("turnOn.confirm")
+										: t("turnOff.confirm")
 						}
 						onPress={() => {
-							if (deps) void protectionRun.confirm(current, deps, pw.check);
+							const told = { digest: preview?.digest, way };
+							if (deps)
+								void protectionRun.confirm(current, deps, pw.check, told);
 						}}
 						variant={on ? "filled" : "danger"}
 					/>
@@ -233,6 +312,21 @@ export function RunSheet({
 					onPress={protectionRun.stop}
 					variant="outlined"
 				/>
+			);
+		if (!current.ok && current.without)
+			return (
+				<>
+					<Button
+						label={tc("retry")}
+						onPress={() => protectionRun.show(scope, "off")}
+						variant="outlined"
+					/>
+					<Button
+						label={t("without.continue")}
+						onPress={() => protectionRun.show(scope, "without")}
+						variant="filled"
+					/>
+				</>
 			);
 		const action = stopping?.next ?? actionOf(current);
 		if (action === "retry" || action === "reload")

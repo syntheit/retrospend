@@ -366,20 +366,24 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		why: "The poster plan's isProtected callback, which says no here: being protected is why the phone does the work. It reads no state.",
 	},
 	"packages/device-account/src/host.ts": {
-		tags: ["vault-feed"],
-		why: "Hands GET /vault/changes to device-sync for a protected account's phone, with its keys.",
+		tags: ["protection-state", "vault-feed"],
+		why: "Hands GET /vault/changes to device-sync for a protected account's phone, with its keys, and the server's word on protection, which can only stop a new head from being written.",
 	},
 	"packages/device-account/src/send-on.ts": {
 		tags: ["protection-state"],
 		why: "Takes a protected_account refusal for no answer, so nothing is settled by it; it reads no state.",
 	},
 	"packages/device-account/src/switch.ts": {
-		tags: ["protection-state", "vault-feed"],
-		why: "Turning on and off: asks GET /me and the protection routes for the state on the server and its receipts, and waits when the feed is asked too much at once.",
+		tags: ["vault-feed"],
+		why: "Turning on, and what both switches share: waits when the feed is asked too much at once.",
+	},
+	"packages/device-account/src/turn-off.ts": {
+		tags: ["protection-state"],
+		why: "Turning off: asks the protection routes for the receipts on the server.",
 	},
 	"apps/mobile/src/protection/endProtection.ts": {
 		tags: ["protection-state"],
-		why: "Clears a kept ON after the person confirms, for a phone with no keys whose server has no key set; it reads no state.",
+		why: "Clears a kept ON after the person confirms, for a phone with no keys whose server has none either, or one that signed in anew; asks whether the server said OFF.",
 	},
 	"apps/mobile/src/protection/key-holder.ts": {
 		tags: ["protection-state"],

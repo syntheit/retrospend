@@ -140,7 +140,7 @@ const KDF = { salt: "oKGio6SlpqeoqaqrrK2urw", memoryKiB: 65536, passes: 3 };
 
 /** The server: what it answers, and every byte it was sent. */
 async function newServer() {
-	const { vault, restore } = await memoryBackend();
+	const { vault, restore, damage } = await memoryBackend();
 	const self = {
 		protection: "ON" as "ON" | "OFF",
 		online: true,
@@ -151,8 +151,14 @@ async function newServer() {
 		requests: [] as string[],
 		/** Runs before a request is answered. */
 		before: async (_path: string) => {},
+		/** Runs once it is done and not answered yet: a throw loses the answer. */
+		after: async (_path: string) => {},
 		bytes: "",
 		vault,
+		/** Nobody can open the record any more. */
+		damage,
+		/** The commit of a turn-off deletes it. */
+		dropVault: () => restore([]),
 		/** The vault as it is now; the answer puts it back, as a restored server has it. */
 		async backup() {
 			const { records } = await vault.changes({});
@@ -206,7 +212,9 @@ async function newServer() {
 				}
 			};
 			try {
-				return Response.json(await answer(), {
+				const answered = await answer();
+				await self.after(path);
+				return Response.json(answered, {
 					headers: { date: new Date().toUTCString() },
 				});
 			} catch (error) {
@@ -364,8 +372,14 @@ async function sealLunch(server: Server, more: WireRecord[] = []) {
 	]);
 }
 
-/** The receipt of a phone that turned protection off, and knew what this one knows or, `incomplete`, nothing of it. */
-async function receiptOf(app: App, incomplete = false): Promise<Receipt> {
+/** The receipt of a phone that turned protection off, and knew what this one knows or, `incomplete`, nothing of it. `purpose`: what that phone said of it. */
+async function receiptOf(
+	app: App,
+	incomplete = false,
+	purpose?: Crypto.ReceiptPurpose,
+	/** Uploads of this phone it knew of that this phone had no answer for. */
+	more = 0,
+): Promise<Receipt> {
 	const { receiptTag, sealKnownUploads, fromBase64Url } =
 		require("@retrospend/crypto") as typeof Crypto;
 	const { getPrimitives } = require("@/crypto/native") as typeof Native;
@@ -374,12 +388,20 @@ async function receiptOf(app: App, incomplete = false): Promise<Receipt> {
 		highest: head,
 		period,
 		knows: known,
+		writer,
 	} = JSON.parse(
 		(await app.account.store.durable.get(`protected:${SCOPE}:vault`)) as string,
 	);
 	const secret = fromBase64Url(period) as Uint8Array;
-	const knows = sealKnownUploads(p, secret, ME, incomplete ? {} : known);
-	return { head, knows, tag: receiptTag(p, secret, ME, { head, knows }) };
+	const all = { ...known, [writer]: (known[writer] ?? 0) + more };
+	const knows = sealKnownUploads(
+		p,
+		secret,
+		ME,
+		incomplete ? {} : more > 0 ? all : known,
+	);
+	const tag = receiptTag(p, secret, ME, { head, knows }, purpose);
+	return { head, knows, tag };
 }
 
 let dir: string;
@@ -1184,7 +1206,7 @@ describe("protection turned off on another phone", () => {
 		return app;
 	}
 	/** The person confirms, with or without the password. */
-	async function confirm(app: App, password = true) {
+	async function confirm(app: App, password = true, how?: { without: true }) {
 		if (password)
 			jest.spyOn(app.keySlot, "takeProof").mockReturnValueOnce("typed");
 		const real = global.fetch;
@@ -1193,6 +1215,7 @@ describe("protection turned off on another phone", () => {
 			return await app.protectedAccount.lifecycle.sendOn(
 				() => undefined,
 				new AbortController().signal,
+				how,
 			);
 		} finally {
 			global.fetch = real;
@@ -1202,7 +1225,7 @@ describe("protection turned off on another phone", () => {
 
 	it("until the person decides nothing changes: it reads, takes writes and counts them, also after a restart", async () => {
 		const app = await ended();
-		expect(waiting(app)).toEqual({ unsent: 0 });
+		expect(waiting(app)).toEqual({ unsent: 0, way: "confirm" });
 		const rows = await rowsOf(app);
 		await book(app);
 		await until(() => waiting(app)?.unsent === 1);
@@ -1249,6 +1272,29 @@ describe("protection turned off on another phone", () => {
 		expect(await rowsOf(app)).toBe(0);
 	});
 
+	it("does not send again what the phone that ended it had from this one, though this one got no answer", async () => {
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+		let stored = 0;
+		server.after = async (path) => {
+			if (path === "/vault/writes") stored++;
+			if (stored > 0 && path.startsWith("/vault"))
+				throw new TypeError("no answer");
+		};
+		await book(app);
+		await until(() => stored > 0);
+		// The other phone pulled it, deleted it and turned protection off.
+		server.receipts = [await receiptOf(app, false, undefined, 1)];
+		server.protection = "OFF";
+		await saysOff(app);
+		await until(() => waiting(app)?.unsent === 1);
+		expect(await confirm(app)).toEqual({ ok: true });
+		expect(posts()).toEqual([]);
+	});
+
 	it("gives nothing up when the proof is gone by the time everything was sent", async () => {
 		const app = await ended();
 		await book(app);
@@ -1264,6 +1310,367 @@ describe("protection turned off on another phone", () => {
 		});
 		expect(app.protectionState.peek(SCOPE)).toBe("protected");
 		expect(await rowsOf(app)).toBe(rows);
+	});
+
+	// ── Without the records that were lost ────────────────────────────────────
+
+	const VAULT = `protected:${SCOPE}:vault`;
+	const UNREADABLE = "A".repeat(43);
+	const WITHOUT = { without: true } as const;
+	/** The phone that turned it off said itself that records were lost. */
+	async function endedWithout() {
+		const app = await ended();
+		server.receipts = [await receiptOf(app, false, "turned-off-incomplete")];
+		for (const close of open.splice(0)) close();
+		const again = await startApp(server);
+		await attached(again);
+		await until(() => isOpen(again));
+		await saysOff(again);
+		await until(() => waiting(again)?.way === "accept");
+		return again;
+	}
+
+	it("a turn-off that left records out sends and drops nothing here until the person said yes to that, also after a restart", async () => {
+		const first = await endedWithout();
+		await book(first);
+		await until(() => waiting(first)?.unsent === 1);
+		const rows = await rowsOf(first);
+		const refused = { ok: false, reason: "server_incomplete" };
+		expect(await confirm(first)).toEqual(refused);
+		for (const close of open.splice(0)) close();
+		const app = await startApp(server);
+		await attached(app);
+		await until(() => isOpen(app));
+		await saysOff(app);
+		await until(() => waiting(app)?.unsent === 1);
+		expect(await confirm(app)).toEqual(refused);
+		expect(await rowsOf(app)).toBe(rows);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(posts()).toEqual([]);
+
+		expect(await confirm(app, false, WITHOUT)).toEqual({
+			ok: false,
+			reason: "password",
+		});
+		expect(await confirm(app, true, WITHOUT)).toEqual({ ok: true });
+		expect(posts()).toHaveLength(1);
+		expect(await rowsOf(app)).toBe(0);
+		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+	});
+
+	it("asks for that proof again before this phone's copy goes, and the word alone is none", async () => {
+		const app = await endedWithout();
+		await book(app);
+		const rows = await rowsOf(app);
+		const earlier = server.before;
+		server.before = async (path) => {
+			await earlier(path);
+			if (path === "/expenses") server.receipts = [];
+		};
+		const refused = { ok: false, reason: "server_incomplete" };
+		expect(await confirm(app, true, WITHOUT)).toEqual(refused);
+		expect(posts()).toHaveLength(1);
+		expect(await rowsOf(app)).toBe(rows);
+		expect(await confirm(app, true, WITHOUT)).toEqual(refused);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+	});
+
+	it("with a receipt nobody can read there is only the way out, and the export still opens the rows", async () => {
+		await ended();
+		server.receipts = server.receipts.map((r) => ({
+			...r,
+			tag: UNREADABLE,
+		}));
+		for (const close of open.splice(0)) close();
+		const again = await startApp(server);
+		await attached(again);
+		await until(() => isOpen(again));
+		await saysOff(again);
+		await until(() => waiting(again)?.way === "leave");
+		const out = await again.localStore
+			.of(SCOPE)
+			?.read({ route: ["phone", "export"], input: undefined });
+		expect(out?.ok).toBe(true);
+	});
+
+	it("turned on again since: the phone goes on in the new vault with its unsent changes, once the person said yes", async () => {
+		const app = await ended();
+		await book(app);
+		const incomplete = await receiptOf(app, false, "turned-off-incomplete");
+		for (const close of open.splice(0)) close();
+		// Another phone turned it on again, with what the server had.
+		await server.dropVault();
+		server.before = async () => {};
+		await sealLunch(server);
+		server.receipts = [incomplete];
+		server.protection = "ON";
+		const again = await startApp(server);
+		await again.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(again);
+		await again.keySlot.adopt(again.account, accountKeys());
+		await until(() => waiting(again)?.way === "again");
+		expect(waiting(again)).toEqual({ unsent: 1, way: "again" });
+		expect(await confirm(again)).toEqual({ ok: false, reason: "changed" });
+		expect(await confirm(again, true, WITHOUT)).toEqual({ ok: true });
+		expect(again.protectionState.peek(SCOPE)).toBe("protected");
+		await until(() => again.protectedAccount.lifecycle.status().sync === "ok");
+		await until(() => waiting(again) === null);
+		expect((await titles(again)).sort()).toEqual([
+			"Secret lunch",
+			"Secret tea",
+		]);
+		expect(posts()).toEqual([]);
+	});
+
+	it("this phone turns it off itself: a change it could not upload any more goes to the server before its copy goes", async () => {
+		const first = await startApp(server);
+		await first.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(first);
+		await first.keySlot.adopt(first.account, accountKeys());
+		await until(() => first.protectedAccount.lifecycle.status().sync === "ok");
+		server.before = async (path) => {
+			if (path === "/vault/writes") throw new TypeError("no vault");
+			// The commit.
+			if (path === "/me/protection/off") {
+				server.protection = "OFF";
+				server.receipts = [
+					await receiptOf(first, false, "turned-off-incomplete"),
+				];
+			}
+		};
+		await book(first);
+		const { head } = JSON.parse(
+			(await first.account.store.durable.get(VAULT)) as string,
+		);
+		for (const close of open.splice(0)) close();
+		await new Promise((r) => setTimeout(r, 200));
+		// The head is damaged, and the phone's cache was cleared.
+		await server.damage(head);
+		const { cache } = first.account.store;
+		await cache.commit(
+			(await cache.keys("protectedRows:")).map((k): [string, null] => [
+				k,
+				null,
+			]),
+		);
+
+		const app = await startApp(server);
+		await attached(app);
+		const { lifecycle } = app.protectedAccount;
+		await until(
+			() => app.protectedAccount.lifecycle.status().sync !== "locked",
+		);
+		const seen = await lifecycle.previewWithout();
+		if (!seen.ok) throw new Error(seen.reason);
+		expect(seen.preview).toMatchObject({ isUnsure: true, knowsPeriod: true });
+		jest.spyOn(app.keySlot, "takeProof").mockReturnValueOnce("typed");
+		const real = global.fetch;
+		global.fetch = server.fetch as typeof fetch;
+		try {
+			expect(
+				await lifecycle.turnOffWithout(
+					seen.preview.digest,
+					() => undefined,
+					new AbortController().signal,
+				),
+			).toEqual({ ok: true });
+		} finally {
+			global.fetch = real;
+		}
+		expect(posts()).toHaveLength(1);
+		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		expect(await rowsOf(app)).toBe(0);
+	});
+
+	// ── Signed out and in again since ─────────────────────────────────────────
+
+	const ending = () => require("./endProtection") as typeof EndProtection;
+	const offer = (app: App) => ending().offerToEnd(app.account);
+	const taxi = "4b0c1f0a-0000-4000-8000-0000000000dd";
+	/**
+	 * The person signed out, which destroyed the keys and the account's files, and
+	 * in again. Turning off left the key set on the server, so the password opened
+	 * it. One entry waits in the outbox.
+	 */
+	async function signedInAnew(app: App) {
+		await server.dropVault();
+		await app.protectedAccount.letGo();
+		const { phoneStore } = require("@/data/sqlite-store") as typeof SqliteStore;
+		await phoneStore.destroyAccount(SCOPE);
+		await app.keySlot.keepOnly(null);
+		for (const close of open.splice(0)) close();
+
+		const again = await startApp(server);
+		await attached(again);
+		await again.keySlot.adopt(again.account, accountKeys());
+		await again.api.platform.me();
+		await again.outbox.enqueue({
+			clientId: taxi,
+			entity: "expenses",
+			kind: "create",
+			targetId: taxi,
+			baseVersion: null,
+			payload: {
+				id: taxi,
+				title: "Secret taxi",
+				amount: "1",
+				currency: "ARS",
+				date: "2026-10-06",
+			},
+		});
+		// The ON of before outlived the sign-out.
+		expect(again.protectionState.peek(SCOPE)).toBe("protected");
+		return again;
+	}
+
+	it.each([
+		["everything this phone knew", (r: Receipt) => r],
+		["what no phone can read", (r: Receipt) => ({ ...r, tag: UNREADABLE })],
+	])(
+		"with a receipt of %s, the person who signed out and in again ends it with the password",
+		async (_, change) => {
+			const before = await ended();
+			server.receipts = server.receipts.map(change);
+			const app = await signedInAnew(before);
+			await until(() => waiting(app)?.unsent === 1);
+			// The store opens to no write before it knows a vault: what the person
+			// writes now stays in the outbox, and never keeps them from the exit.
+			await expect(book(app)).rejects.toMatchObject({
+				code: "protected_account",
+			});
+			expect(await offer(app)).toEqual({ waiting: 1 });
+			expect(await confirm(app, false)).toEqual({
+				ok: false,
+				reason: "password",
+			});
+			expect(app.protectionState.peek(SCOPE)).toBe("protected");
+			expect(posts()).toEqual([]);
+
+			expect(await confirm(app)).toEqual({ ok: true });
+			expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+			expect(waiting(app)).toBeNull();
+			await until(() => posts().length === 1);
+			for (let n = 0; n < 2; n++) await app.flush();
+			expect(posts()).toHaveLength(1);
+		},
+	);
+
+	it("a phone that holds its period and its keys gives up nothing without a receipt it can read", async () => {
+		const app = await ended();
+		server.receipts = server.receipts.map((r) => ({ ...r, tag: UNREADABLE }));
+		const rows = await rowsOf(app);
+		expect(await offer(app)).toBeNull();
+		expect(await ending().endProtectionHere(app.account, "typed")).toBe(false);
+		expect(await confirm(app)).toEqual({
+			ok: false,
+			reason: "server_incomplete",
+		});
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await rowsOf(app)).toBe(rows);
+	});
+
+	it("one that left its period by itself and has an unsent change keeps it, and says that only signing out is left", async () => {
+		// Asleep while it was turned off and on again elsewhere, with a change of its own.
+		const first = await ended();
+		await book(first);
+		for (const close of open.splice(0)) close();
+		await server.dropVault();
+		server.before = async () => {};
+		await sealLunch(server);
+		server.protection = "ON";
+		// The proof that the old period ended comes, and nothing of the new vault.
+		let isProven = false;
+		server.before = async (path) => {
+			if (isProven && path.startsWith("/vault")) throw new TypeError("offline");
+			isProven ||= path === "/me/protection";
+		};
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(async () => {
+			const text = await app.account.store.durable.get(VAULT);
+			return JSON.parse(text ?? "{}").period === undefined;
+		});
+		expect(await rowsOf(app)).toBe(0);
+
+		// And off again before it saw the new vault.
+		server.protection = "OFF";
+		await saysOff(app);
+		await until(() => waiting(app) !== null);
+		expect(waiting(app)).toEqual({ unsent: 1, way: "leave" });
+		expect(await offer(app)).toBeNull();
+		expect(await confirm(app)).toEqual({
+			ok: false,
+			reason: "server_incomplete",
+		});
+		expect(posts()).toEqual([]);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(
+			await app.account.store.durable.keys(`protected:${SCOPE}:action:`),
+		).not.toEqual([]);
+	});
+
+	/** What makes a phone that signed in anew one that may not end it. */
+	const REFUSED: [string, (app: App) => Promise<unknown>][] = [
+		[
+			"holds a period",
+			async (app) =>
+				app.account.store.durable.set(VAULT, JSON.stringify({ period: "p" })),
+		],
+		[
+			"holds a record it cannot open",
+			async (app) =>
+				app.account.store.cache.commit([[`${ROWS}r1`, '{"p":null}']]),
+		],
+		[
+			"heard ON",
+			async () => {
+				server.protection = "ON";
+			},
+		],
+	];
+	it.each(REFUSED)(
+		"one that signed in anew and %s is offered nothing and ends nothing",
+		async (_, change) => {
+			const app = await signedInAnew(await ended());
+			await app.protectedAccount.letGo();
+			await change(app);
+			await app.api.platform.me();
+			expect(await offer(app)).toBeNull();
+			expect(await ending().endProtectionHere(app.account, "typed")).toBe(
+				false,
+			);
+			expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		},
+	);
+
+	it.each(REFUSED)("nor when it %s only after the tap", async (_, change) => {
+		const app = await signedInAnew(await ended());
+		await app.protectedAccount.letGo();
+		expect(await offer(app)).toEqual({ waiting: 1 });
+		server.before = async (path) => {
+			if (path === "/me") await change(app);
+		};
+		expect(await ending().endProtectionHere(app.account, "typed")).toBe(false);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+	});
+
+	it("nor without the password, or when its store cannot be read", async () => {
+		const app = await signedInAnew(await ended());
+		await app.protectedAccount.letGo();
+		expect(await ending().endProtectionHere(app.account, null)).toBe(false);
+		const { durable } = app.account.store;
+		const { get } = durable;
+		jest.spyOn(durable, "get").mockImplementation(async (key) => {
+			if (key === VAULT) throw new Error("database is locked");
+			return get(key);
+		});
+		await expect(offer(app)).rejects.toThrow();
+		await expect(
+			ending().endProtectionHere(app.account, "typed"),
+		).rejects.toThrow();
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
 	});
 
 	/** The reset deleted the key set; the new password is proved by signing in with what it derives. */
@@ -1692,14 +2099,14 @@ describe("a server that ended the session and has no keys for the account any mo
 	const ending = () => require("./endProtection") as typeof EndProtection;
 	/** What the unlock screen offers, and what the tap and its confirm come to, whatever it offered. */
 	async function tap(app: App) {
-		const { offerToEnd, endProtectionWithoutKeys } = ending();
+		const { offerToEnd, endProtectionHere } = ending();
 		const real = global.fetch;
 		global.fetch = server.fetch as typeof fetch;
 		try {
 			const settled = <T>(ask: Promise<T>) => ask.catch(() => "threw");
 			return {
 				offered: await settled(offerToEnd(app.account)),
-				ended: await settled(endProtectionWithoutKeys(app.account)),
+				ended: await settled(endProtectionHere(app.account, null)),
 			};
 		} finally {
 			global.fetch = real;
@@ -1798,9 +2205,27 @@ describe("a server that ended the session and has no keys for the account any mo
 		await nothingLeaves(app);
 	});
 
+	/** As on a phone that never pulled: no period, and no change of its own. */
+	async function holdNothing({ account }: App) {
+		const { durable } = account.store;
+		await durable.delete(VAULT);
+		for (const key of await durable.keys(ACTIONS)) await durable.delete(key);
+	}
+
+	it("on a phone that holds no period and a change of its own nothing ends, and the change stays", async () => {
+		const app = await signedInAgain(async () => []);
+		const { durable } = app.account.store;
+		await durable.delete(VAULT);
+		const own = await durable.keys(ACTIONS);
+		expect(own.length).toBeGreaterThan(0);
+		expect(await tap(app)).toEqual({ offered: null, ended: false });
+		expect(await durable.keys(ACTIONS)).toEqual(own);
+		await nothingLeaves(app);
+	});
+
 	it("on a phone that holds no period the person's confirm ends it", async () => {
 		const app = await signedInAgain(async () => []);
-		await app.account.store.durable.delete(VAULT);
+		await holdNothing(app);
 		// The change in the outbox.
 		expect(await tap(app)).toEqual({ offered: { waiting: 1 }, ended: true });
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
@@ -1832,7 +2257,7 @@ describe("a server that ended the session and has no keys for the account any mo
 			const app = await signedInAgain(async (first) => [
 				await receiptOf(first),
 			]);
-			if (!period) await app.account.store.durable.delete(VAULT);
+			if (!period) await holdNothing(app);
 			const [taxi] = await app.outbox.pending();
 			if (queued === 0) await app.outbox.discard(taxi?.clientId ?? "");
 			for (let n = 1; n < queued; n++) await app.outbox.enqueue(waiting(n));

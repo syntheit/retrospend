@@ -29,12 +29,18 @@ export function ChangesBlock({
 	state,
 	idle,
 	onRetry,
+	first = [],
+	holds,
 }: {
 	state: PreviewState;
 	/** What to say before there is anything to preview. */
 	idle: string;
 	/** Asks the server again after an offline or refused dry run. */
 	onRetry?: () => void;
+	/** What else changes, before the figures. */
+	first?: ChangeRow[];
+	/** What else was checked and stays. */
+	holds?: ChangeRow[];
 }) {
 	const t = useTranslations("mobile.composer.changes");
 	const tp = useTranslations("mobile.budget.preview");
@@ -56,6 +62,7 @@ export function ChangesBlock({
 		value: tp("beforeAfter", { before: money(before), after: money(after) }),
 	});
 	const changes: ChangeRow[] = [
+		...first,
 		...(shown?.places.accounts ?? []).map((a) => place(a.name, a)),
 		...(shown?.places.envelopes ?? []).map((e) =>
 			place(
@@ -129,6 +136,7 @@ export function ChangesBlock({
 		<ChangeList
 			changes={changes}
 			groups={groups}
+			holds={holds}
 			message={message}
 			onRetry={retry}
 			status={status}

@@ -24,6 +24,7 @@ import { replaySuite } from "../../../packages/device-sync/test/suites/replay";
 import { restoreSuite } from "../../../packages/device-sync/test/suites/restore";
 import { uploadSuite } from "../../../packages/device-sync/test/suites/upload";
 import { withheldSuite } from "../../../packages/device-sync/test/suites/withheld";
+import { withoutLostSuite } from "../../../packages/device-sync/test/suites/without-lost";
 import {
 	type Backend,
 	newWorld,
@@ -158,5 +159,6 @@ ratesSuite(world);
 restoreSuite(world);
 uploadSuite(world);
 withheldSuite(world);
+withoutLostSuite(world);
 openersSuite(world);
 randomSuite(world, 12);

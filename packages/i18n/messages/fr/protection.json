@@ -171,6 +171,24 @@
 		"running": "Désactivation de la protection",
 		"done": "La protection avancée est désactivée"
 	},
+	"without": {
+		"title": "Désactiver sans les enregistrements perdus",
+		"cantOpen": "Certains enregistrements ne peuvent pas être ouverts.",
+		"others": "Ouvre d'abord Retrospend sur tes autres téléphones. Ils ont peut-être encore ces enregistrements.",
+		"update": "Mets d'abord Retrospend à jour sur ce téléphone.",
+		"continue": "Continuer sans eux",
+		"nothingLost": "Il ne manque plus rien.",
+		"lost": "{count, plural, one {# enregistrement est perdu.} other {# enregistrements sont perdus.}}",
+		"unsure": "Des enregistrements sont perdus. Impossible de dire combien.",
+		"along": "{count, plural, one {# enregistrement qui en dépend part aussi.} other {# enregistrements qui en dépendent partent aussi.}}",
+		"older": "{count, plural, one {# enregistrement vient d'une copie plus ancienne.} other {# enregistrements viennent d'une copie plus ancienne.}}",
+		"budget": "Ton budget est perdu.",
+		"settings": "Tes revenus et tes comptes par défaut sont perdus.",
+		"past": "Les jours passés dans Patrimoine peuvent changer.",
+		"balances": "Soldes des comptes",
+		"noPeriod": "Tes autres téléphones ne peuvent pas suivre ce changement, alors fais-le sur l'un d'eux si tu en as un.",
+		"confirm": "Désactiver sans eux"
+	},
 	"run": {
 		"reading": "Lecture de tes données",
 		"sealing": "Scellement des données",
@@ -205,6 +223,7 @@
 		"sync_issues": "Règle d'abord les problèmes de synchronisation.",
 		"too_many_switches": "La protection a été activée et désactivée trop de fois.",
 		"records_lost": "Des enregistrements sont perdus. La protection ne peut pas être désactivée normalement.",
+		"nothing_left": "Aucun enregistrement n'est lisible ici. Il ne reste qu'à supprimer le compte.",
 		"rows_invalid": "Le serveur ne peut pas enregistrer l'une de tes entrées telle quelle."
 	},
 	"stopping": {
@@ -297,13 +316,20 @@
 		"keep": "La garder activée ici",
 		"signOut": "Se déconnecter et abandonner",
 		"row": "Le serveur indique que la protection est désactivée.",
-		"open": "Vérifier"
+		"open": "Vérifier",
+		"incomplete": "La protection a été désactivée sans certains enregistrements.",
+		"again": "La protection a été désactivée sans certains enregistrements, puis réactivée.",
+		"mayHave": "Ce téléphone a peut-être des enregistrements que le serveur n'a pas.",
+		"noProof": "Le serveur ne peut pas montrer qu'il a tes données. Exporte-les avant de te déconnecter.",
+		"goOn": "Utiliser les nouvelles données",
+		"rowAgain": "La protection a été désactivée puis réactivée."
 	},
 	"send": {
 		"title": "Désactiver sur ce téléphone",
 		"running": "Envoi de tes modifications",
 		"done": "La protection avancée est désactivée sur ce téléphone.",
 		"changed": "Le serveur indique maintenant que la protection est activée, rien d'autre n'a été envoyé.",
-		"refused": "Certaines modifications ont été refusées."
+		"refused": "Certaines modifications ont été refusées.",
+		"doneAgain": "Ce téléphone utilise maintenant les nouvelles données."
 	}
 }

@@ -7,10 +7,7 @@ import { useSession } from "@/auth/session";
 
 import { useSignOut } from "@/features/account/useSignOut";
 import { StepError } from "@/features/settings/protection/EnableSteps";
-import {
-	endProtectionWithoutKeys,
-	offerToEnd,
-} from "@/protection/endProtection";
+import { endProtectionHere, offerToEnd } from "@/protection/endProtection";
 import { keyHolderFor } from "@/protection/key-holder";
 import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
@@ -79,7 +76,7 @@ export function UnlockScreen() {
 				style: "destructive",
 				onPress: async () => {
 					setBusy(true);
-					const ended = await endProtectionWithoutKeys(account).catch(
+					const ended = await endProtectionHere(account, null).catch(
 						() => false,
 					);
 					setBusy(false);

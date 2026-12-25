@@ -1,3 +1,4 @@
+export { holdsRecords } from "./held";
 export { memoryStore } from "./memory";
 export { DiscardRefused } from "./mend";
 export { beginPeriod, newPeriod } from "./period";
@@ -7,6 +8,9 @@ export * from "./types";
 export {
 	type Confirmed,
 	confirmedIn,
+	digestOf,
+	type Remaining,
+	remainingIn,
 	UploadError,
 	type Uploaded,
 	uploadAll,

@@ -7,13 +7,8 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type {
-	Field,
-	ForeignKey,
-	Model,
-	OnDelete,
-	Relation,
-} from "../src/model";
+import type { Field, ForeignKey, Model, Relation } from "../src/model";
+import type { OnDelete } from "../src/on-delete";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 export const SCHEMA_FILE = join(ROOT, "prisma/schema.prisma");

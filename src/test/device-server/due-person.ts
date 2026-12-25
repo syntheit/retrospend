@@ -235,7 +235,7 @@ export async function protectedPerson() {
 		};
 		return { ...opened, warned, drive, read, setClock };
 	}
-	return { ...who, net, api, phone };
+	return { ...who, net, api, input, phone };
 }
 export type Phone = Awaited<
 	ReturnType<Awaited<ReturnType<typeof protectedPerson>>["phone"]>

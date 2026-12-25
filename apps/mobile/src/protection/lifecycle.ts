@@ -16,7 +16,7 @@ import {
 	heavy,
 	scopeOf,
 } from "./account-session";
-import { createElsewhere, type Elsewhere } from "./elsewhere";
+import { createElsewhere, type Elsewhere, isShutOut } from "./elsewhere";
 import { idOf, keySlot } from "./key-holder";
 import type { ProtectionLifecycle, TurnResult } from "./lifecycle-context";
 import { protectionState } from "./state";
@@ -27,20 +27,25 @@ export type { Account } from "./account-session";
 /** How often an app on screen looks whether another phone wrote. */
 const LOOK_EVERY_MS = 60_000;
 
-/** A readable copy, made on the phone by the server's own code. */
-async function exportFrom(store: ProtectedStore | null) {
+/**
+ * A readable copy, made on the phone by the server's own code. `records`: the
+ * rows as they are, which are shared alone when that code can't take them.
+ */
+async function exportFrom(store: ProtectedStore | null, records?: string) {
 	const outcome = await store?.read({
 		route: ["phone", "export"],
-		input: undefined,
+		input: records === undefined ? undefined : { records },
 	});
-	if (!outcome?.ok) throw new Error("The export was not made");
-	const { filename, base64 } = outcome.value as {
-		filename: string;
-		base64: string;
+	if (!outcome?.ok && records === undefined)
+		throw new Error("The export was not made");
+	const { filename, base64 } = (outcome?.ok ? outcome.value : {}) as {
+		filename?: string;
+		base64?: string;
 	};
-	const file = exportFile(filename);
+	const file = exportFile(filename ?? "records.json");
 	file.create({ overwrite: true });
-	file.write(base64, { encoding: "base64" });
+	if (base64) file.write(base64, { encoding: "base64" });
+	else file.write(records ?? "");
 	return { uri: file.uri };
 }
 
@@ -96,7 +101,10 @@ function createIssues(
 		await elsewhere.count();
 	};
 	return {
-		exportData: () => exportFrom(theStore()),
+		async exportData(how) {
+			const open = how?.records ? current()?.open : undefined;
+			return exportFrom(theStore(), open && (await heavy().readableRows(open)));
+		},
 		status() {
 			const open = current();
 			if (!open)
@@ -163,7 +171,8 @@ function createIssues(
 
 export function createLifecycle() {
 	const session: AccountSession = createAccountSession((account) => {
-		if (protectionState.saidOff(scopeOf(account))) elsewhere.recount();
+		if (protectionState.saidOff(scopeOf(account)) || isShutOut(session))
+			elsewhere.recount();
 	});
 	const elsewhere: Elsewhere = createElsewhere(session);
 	const look = createFeedLook(session);
