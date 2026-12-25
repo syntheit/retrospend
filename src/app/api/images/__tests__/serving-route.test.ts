@@ -12,7 +12,9 @@ import { GET } from "../[...path]/route";
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
-function makeParams(segments: string[]): { params: Promise<{ path: string[] }> } {
+function makeParams(segments: string[]): {
+	params: Promise<{ path: string[] }>;
+} {
 	return { params: Promise.resolve({ path: segments }) };
 }
 
@@ -52,15 +54,6 @@ describe("valid paths", () => {
 		expect(res.headers.get("Content-Type")).toBe("image/webp");
 	});
 
-	it("serves account icons", async () => {
-		const res = await GET(
-			makeRequest(),
-			makeParams(["accounts", "a1-1730000000000.webp"]),
-		);
-		expect(res.status).toBe(200);
-		expect(res.headers.get("Content-Type")).toBe("image/webp");
-	});
-
 	it("returns correct content-type for .jpeg", async () => {
 		const res = await GET(makeRequest(), makeParams(["projects", "r-1.jpeg"]));
 		expect(res.status).toBe(200);
@@ -80,7 +73,10 @@ describe("valid paths", () => {
 	});
 
 	it("passes the joined file path to getFileStream", async () => {
-		await GET(makeRequest(), makeParams(["projects", "proj-abc-1234567890.webp"]));
+		await GET(
+			makeRequest(),
+			makeParams(["projects", "proj-abc-1234567890.webp"]),
+		);
 		expect(vi.mocked(getFileStream)).toHaveBeenCalledWith(
 			"projects/proj-abc-1234567890.webp",
 		);
@@ -88,8 +84,64 @@ describe("valid paths", () => {
 
 	it("returns 404 when the file does not exist in storage", async () => {
 		vi.mocked(getFileStream).mockRejectedValue(new Error("NoSuchKey"));
-		const res = await GET(makeRequest(), makeParams(["avatars", "missing.webp"]));
+		const res = await GET(
+			makeRequest(),
+			makeParams(["avatars", "missing.webp"]),
+		);
 		expect(res.status).toBe(404);
+	});
+});
+
+// ─── Pictures of a person's own accounts ───────────────────────────────────
+
+describe("account pictures", () => {
+	const PICTURE = ["accounts", "a1-1730000000000-0a1b2c3d.webp"];
+	const get = (ifNoneMatch?: string, segments = PICTURE) =>
+		GET(
+			new Request("http://localhost/api/images/placeholder", {
+				headers: ifNoneMatch ? { "If-None-Match": ifNoneMatch } : {},
+			}),
+			makeParams(segments),
+		);
+
+	it("stay out of shared caches, and out of the browser's after five minutes", async () => {
+		const res = await get();
+		expect(res.headers.get("Cache-Control")).toBe("private, max-age=300");
+	});
+
+	it("are not sent again to a browser that has them", async () => {
+		const etag = (await get()).headers.get("ETag") ?? "";
+		expect(etag).toMatch(/^"[^"]+"$/);
+		for (const sent of [etag, `W/${etag}`, `"other", ${etag}`]) {
+			const stream = Readable.from(["webp-bytes"]);
+			vi.mocked(getFileStream).mockResolvedValue(stream);
+			const res = await get(sent);
+			expect(res.status, sent).toBe(304);
+			expect(await res.text()).toBe("");
+			expect(res.headers.get("ETag")).toBe(etag);
+			expect(res.headers.get("Cache-Control")).toBe("private, max-age=300");
+			// The file it opened is closed again.
+			expect(stream.destroyed).toBe(true);
+		}
+		const other = ["accounts", "a1-1730000000001-0a1b2c3d.webp"];
+		vi.mocked(getFileStream).mockResolvedValue(Readable.from(["webp-bytes"]));
+		expect((await get(etag, other)).status).toBe(200);
+	});
+
+	it("are gone for a browser that has them once the file is deleted", async () => {
+		const etag = (await get()).headers.get("ETag") ?? "";
+		vi.mocked(getFileStream).mockRejectedValue(new Error("ENOENT"));
+		expect((await get(etag)).status).toBe(404);
+	});
+
+	it("are the only ones asked about again: the others stay for a year", async () => {
+		for (const folder of ["avatars", "projects"]) {
+			const res = await get(undefined, [folder, "x-1.webp"]);
+			expect(res.headers.get("Cache-Control")).toBe(
+				"public, max-age=31536000, immutable",
+			);
+			expect(res.headers.get("ETag")).toBeNull();
+		}
 	});
 });
 
@@ -161,12 +213,18 @@ describe("invalid characters in path → 404", () => {
 	});
 
 	it("rejects path with space", async () => {
-		const res = await GET(makeRequest(), makeParams(["avatars", "my file.webp"]));
+		const res = await GET(
+			makeRequest(),
+			makeParams(["avatars", "my file.webp"]),
+		);
 		expect(res.status).toBe(404);
 	});
 
 	it("rejects path with backslash", async () => {
-		const res = await GET(makeRequest(), makeParams(["avatars\\etc", "x.webp"]));
+		const res = await GET(
+			makeRequest(),
+			makeParams(["avatars\\etc", "x.webp"]),
+		);
 		expect(res.status).toBe(404);
 	});
 
@@ -190,7 +248,10 @@ describe("invalid characters in path → 404", () => {
 	it("rejects URL-encoded traversal (..%2F..%2Fetc)", async () => {
 		// Next.js URL-decodes path segments before passing to the handler,
 		// so %2F becomes "/" which makes the joined path contain ".."
-		const res = await GET(makeRequest(), makeParams(["..%2F..%2Fetc", "passwd"]));
+		const res = await GET(
+			makeRequest(),
+			makeParams(["..%2F..%2Fetc", "passwd"]),
+		);
 		expect(res.status).toBe(404);
 	});
 });
