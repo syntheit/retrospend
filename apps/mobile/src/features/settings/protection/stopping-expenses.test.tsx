@@ -150,7 +150,7 @@ async function confirm(tree: Tree, direction: "on" | "off" = "on") {
 /** The composer saved the expense under this category, or was closed. */
 async function save(tree: Tree, id: string, categoryId: string | null) {
 	expenses.set(id, interest(id, { categoryId }));
-	const { onDone } = mockComposer.mock.calls.at(-1)?.[0] as {
+	const { onDone } = (mockComposer.mock.lastCall as unknown[])[0] as {
 		onDone: () => void;
 	};
 	await act(async () => {

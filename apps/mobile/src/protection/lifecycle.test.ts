@@ -1245,9 +1245,9 @@ describe("protection turned off on another phone", () => {
 		const app = await ended();
 		await book(app);
 		const rows = await rowsOf(app);
-		const { before } = server;
+		const earlier = server.before;
 		server.before = async (path) => {
-			await before(path);
+			await earlier(path);
 			if (path === "/expenses") server.receipts = [];
 		};
 		expect(await confirm(app)).toEqual({
