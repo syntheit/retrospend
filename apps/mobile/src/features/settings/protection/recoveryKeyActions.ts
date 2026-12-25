@@ -5,7 +5,7 @@ import {
 } from "@retrospend/crypto/client";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import {
 	exportFile,
 	removeFile,
@@ -21,13 +21,15 @@ let wipe: {
 	timer: ReturnType<typeof setTimeout>;
 } | null = null;
 
-/** Clears the clipboard if it still holds the key, and when that cannot be told. */
+/** Clears the clipboard if it still holds the key, or that cannot be told: a failed read, or an empty one on Android. */
 async function clearIfHeld(text: string): Promise<void> {
 	let held = true;
 	try {
 		const read = await Clipboard.getStringAsync();
 		// Android answers "" for a clipboard it cannot read, and does not throw.
-		held = read === text || read === "";
+		// On iOS "" can be a picture the person copied, and the key expires by
+		// itself there.
+		held = read === text || (read === "" && Platform.OS === "android");
 	} catch {
 		// Cannot tell what is there: the key must not stay, so clear.
 	}

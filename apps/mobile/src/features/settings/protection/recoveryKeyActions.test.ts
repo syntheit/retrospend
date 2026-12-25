@@ -1,6 +1,6 @@
 import { RECOVERY_KEY_FILE_NAME } from "@retrospend/crypto/client";
 import * as Clipboard from "expo-clipboard";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import {
 	CLIPBOARD_MS,
 	copyRecoveryKey,
@@ -155,10 +155,21 @@ describe("copyRecoveryKey, what the system is told", () => {
 	});
 
 	it("clears when the read says nothing, as Android does for a clip it cannot read", async () => {
+		const os = jest.replaceProperty(Platform, "OS", "android");
 		await copyRecoveryKey(KEY);
 		jest.mocked(Clipboard.getStringAsync).mockResolvedValueOnce("");
 		await jest.advanceTimersByTimeAsync(CLIPBOARD_MS);
 		expect(mockClipboard.text).toBe("");
+		os.restore();
+	});
+
+	it("leaves an empty read alone on iOS: it can be a copied picture", async () => {
+		const os = jest.replaceProperty(Platform, "OS", "ios");
+		await copyRecoveryKey(KEY);
+		jest.mocked(Clipboard.getStringAsync).mockResolvedValueOnce("");
+		await jest.advanceTimersByTimeAsync(CLIPBOARD_MS);
+		expect(mockClipboard.text).toBe(KEY);
+		os.restore();
 	});
 });
 
