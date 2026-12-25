@@ -10,7 +10,6 @@ import {
 	font,
 	foregroundStyle,
 	frame,
-	opacity,
 	padding,
 	shapes,
 	strokeBorder,
@@ -37,9 +36,6 @@ export const BUTTON_STYLE = {
 	danger: "plain",
 	dangerText: "plain",
 } as const;
-
-/** A disabled kit button fades to this (kit.css .btn:disabled). */
-const DISABLED_OPACITY = 0.45;
 
 /**
  * The largest Dynamic Type size a text button's own label grows to: the
@@ -68,20 +64,20 @@ const SYMBOL = {
  * 36 point one at 14/500, so buttons in one row share one height. The
  * control height is a minimum and the label grows with the user's text size
  * up to the chrome cap (useChromeTextSize), so a larger label never clips.
+ * A disabled one is faded by the system, once: a fade of our own on top of it
+ * left the label unreadable.
  */
 function KitLabel({
 	label,
 	variant,
 	small,
 	icon,
-	disabled,
 	stretch,
 }: {
 	label: string;
 	variant: KitVariant;
 	small: boolean;
 	icon?: ButtonIcon;
-	disabled?: boolean;
 	stretch?: boolean;
 }) {
 	const { color, radius, size, space, type } = useTheme();
@@ -121,7 +117,6 @@ function KitLabel({
 							}),
 						]
 					: []),
-				...(disabled ? [opacity(DISABLED_OPACITY)] : []),
 			]}
 			spacing={space[2]}
 		>
@@ -179,7 +174,6 @@ export function Button({
 				onPress={onPress}
 			>
 				<KitLabel
-					disabled={disabled}
 					icon={icon}
 					label={label}
 					small={size === "small"}

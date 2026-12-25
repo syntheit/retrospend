@@ -119,12 +119,10 @@ describe.each([
 		);
 	});
 
-	it("fades when disabled", () => {
-		const { shape } = render(theme, { label: "Save", disabled: true });
-		expect(find(shape, "opacity")).toBeDefined();
-		expect(find(render(theme, { label: "Save" }).shape, "opacity")).toBe(
-			undefined,
-		);
+	it("is faded once when disabled, by the system", () => {
+		const off = render(theme, { label: "Save", disabled: true });
+		expect(find(off.button, "disabled")).toBeDefined();
+		expect(find(off.shape, "opacity")).toBe(undefined);
 	});
 
 	it("keeps the brand foreground readable on the brand fill", () => {
@@ -286,7 +284,10 @@ describe("other variants", () => {
 
 describe("Button test id", () => {
 	it("is the SwiftUI accessibility identifier Maestro finds the button by", () => {
-		const { button } = render(light, { label: "Save", testID: "sheet.primary" });
+		const { button } = render(light, {
+			label: "Save",
+			testID: "sheet.primary",
+		});
 		expect(find(button, "accessibilityIdentifier")?.identifier).toBe(
 			"sheet.primary",
 		);
