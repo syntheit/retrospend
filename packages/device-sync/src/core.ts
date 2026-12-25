@@ -10,10 +10,10 @@ import { rowPrint, toBase64Url } from "@retrospend/crypto";
 import { type Batch, openActionLog } from "./action-log";
 import { createChecksum } from "./checksum";
 import type { Times } from "./edits";
-import { type Held, openHeld } from "./held";
+import { type Held, isUnread, openHeld } from "./held";
 import { createLease } from "./lease";
 import { type Plan, withChanges } from "./plan";
-import { headId, type Payload, recordId } from "./records";
+import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
 import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
@@ -62,6 +62,10 @@ export async function openCore(host: Host) {
 	const runner = createRunner(host, rows, log, () => keys().userId, {
 		idOf,
 		timesOf: knownTimes,
+		wasDeleted: (table, rowId) => {
+			const p = held.records.get(idOf(table, rowId))?.p;
+			return p?.deleted === true && !isGivenUp(p);
+		},
 	});
 	const checksum = createChecksum(p, keys);
 
@@ -226,9 +230,16 @@ export async function openCore(host: Host) {
 			!!head()?.p &&
 			rows.hasShared() &&
 			log.rates() !== null,
-		/** The rows can be shown, as possibly incomplete. */
-		isPartial: () =>
-			!!held.feed().partial && rows.hasShared() && log.rates() !== null,
+		/** The rows can be shown, and something may be missing among them. */
+		isPartial: () => {
+			const withheld = held.problems.get(idOfHead())?.kind === "withheld";
+			const isHurt = held.feed().complete && (withheld || isUnread(head()));
+			return (
+				(held.feed().partial || isHurt) &&
+				rows.hasShared() &&
+				log.rates() !== null
+			);
+		},
 		added: (
 			plan: Plan,
 			changes: readonly RowChange[],

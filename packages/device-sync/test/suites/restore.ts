@@ -83,8 +83,7 @@ function sharedCost(w: World) {
 }
 
 export function restoreSuite(newWorld: NewWorld) {
-	// Carries P19, whose label waits for the re-check of the review.
-	it("After a server restore (410) every record the phone holds is present or listed", async () => {
+	it("P19: After a server restore (410) every record the phone holds is present or listed", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();

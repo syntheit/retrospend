@@ -16,7 +16,7 @@ import { balancesToCheck } from "./check";
 import type { Core } from "./core";
 import { Locked } from "./core";
 import { learned } from "./counts";
-import type { Held, Merged } from "./held";
+import { type Held, isUnread, type Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
 import { createMend } from "./mend";
 import { createNaming, type Raise } from "./naming";
@@ -26,7 +26,6 @@ import { createPlain } from "./plain";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
-import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
 import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
 
@@ -63,7 +62,6 @@ export function createSync(core: Core) {
 
 	const { prepare } = createPrepare(core);
 	const { adopt, keepLostUnder } = createRestore(core);
-	const { settleKnown } = createSettling(core);
 	const naming = createNaming(core);
 	const pullPlain = createPlain(core, hold);
 	const period = createPeriod(core);
@@ -73,6 +71,18 @@ export function createSync(core: Core) {
 		judging;
 
 	// ── What the server has ─────────────────────────────────────────────────
+
+	/** Settles every upload a head speaks about: stored, or never to be. Under a head that was lost and written anew an upload that got in runs again: runner.ts knows its rows. */
+	async function settleKnown() {
+		for (;;) {
+			const stored = core.storedBatch();
+			if (!stored) break;
+			await core.settle(stored);
+		}
+		const given = held.feed().head;
+		for (const batch of [...log.batches.values()])
+			if (given && given.version > batch.base) await log.forget(batch.id);
+	}
 
 	/** Stores a merged pull; answers how many rows have content this phone did not write. */
 	async function takeIn(
@@ -96,10 +106,10 @@ export function createSync(core: Core) {
 		const feed = held.feed();
 		// Without its rows of before, or before they are all here, a phone cannot
 		// tell what is missing under a head it cannot read.
-		const { bad, p, theirs } = changed.get(id) ?? held.records.get(id) ?? {};
-		const isUnread = (bad === "altered" || bad === "unreadable") && !theirs;
+		const headNow = changed.get(id) ?? held.records.get(id);
+		const isHeadless = !headNow && held.records.size + changed.size > 0;
 		const partial = isEnd
-			? isUnread && !(complete && p)
+			? (isHeadless || isUnread(headNow)) && !(complete && headNow?.p)
 			: !!feed.partial && !complete;
 		const { bad: badHead, p: head } = changed.get(id) ?? core.head() ?? {};
 		const knows =
@@ -115,6 +125,8 @@ export function createSync(core: Core) {
 				complete,
 				...(given ? { head: given } : {}),
 				...(partial && { partial }),
+				// Whoever kept the head back may have moved the cursor past it.
+				...(partial && isHeadless && { fromStart: true as const }),
 				...(knows && { knows }),
 				...(verdict !== "whole" &&
 					(feed.unsure || fresh.length > 0) && { unsure: true as const }),
@@ -201,8 +213,9 @@ export function createSync(core: Core) {
 		restored: boolean,
 	): Promise<boolean> {
 		const isBack = restored || wentBack(merged);
-		if (isBack) {
+		if (isBack || naming.isForgotten(merged.given?.payload))
 			await naming.takeNewName();
+		if (isBack) {
 			const after = new Map(judging.after(merged));
 			const replaced = mend.forgetAges(merged, after);
 			await keepLostUnder({ ...merged, replaced });
@@ -234,9 +247,18 @@ export function createSync(core: Core) {
 			return "again" as const;
 		};
 		doubts.restored ||= pages.restored;
-		if (isBehind(pages)) return again(false);
+		const isLate = isBehind(pages);
+		if (isLate && again(false)) return "again";
 		const merged = merge(pages, true);
-		judging.refuseForeign(merged);
+		if (isLate) {
+			// Every look was in vain. A phone that has shown nothing yet shows what
+			// there is; the next sync takes the head when it was only behind.
+			const how = { isEnd: true, wentBack: false };
+			if (pages.whole && !held.feed().complete)
+				count(await takeIn(merged, pages, false, "unknown", how));
+			return null;
+		}
+		judging.compareOwn(merged);
 		// Without a head yet there is nothing to tell a period by.
 		const { given } = merged;
 		const isOther = !!given && isOtherPeriod(log.vault(), given.payload);

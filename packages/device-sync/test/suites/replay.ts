@@ -268,8 +268,7 @@ export function replaySuite(newWorld: NewWorld) {
 		token: value.undo ?? value.redo,
 	});
 
-	// Carries P50, whose label waits for the re-check of the review.
-	it("Undo works after a sync and after a restart, and redo and one before a sync too", async () => {
+	it("P50: Undo works after a sync and after a restart, and redo and one before a sync too", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const cash = () => a.read("accounts.balance", { id: w.id.cash });

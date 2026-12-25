@@ -215,7 +215,7 @@ export const ROW = "row";
 const DELETED = "deleted";
 
 /** The name a column's time goes by. */
-export function timeNameOf(table: string, column: string): string {
+function timeNameOf(table: string, column: string): string {
 	const edit = editing(table);
 	const group =
 		edit && groupsOf(edit).find((g) => columnsOf(edit, g).includes(column));

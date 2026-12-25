@@ -35,7 +35,7 @@ const cash = (w: World, phone: Phone) =>
 	phone.read<string>("accounts.balance", { id: w.id.cash });
 
 export function withheldSuite(newWorld: NewWorld) {
-	it("P57: A record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one", async () => {
+	it("A record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));
@@ -74,7 +74,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.rows()).toEqual(await (await w.fresh()).rows());
 	});
 
-	it("P57: a deletion the server holds back is noticed and listed once the phone is given a head that counts it", async () => {
+	it("a deletion the server holds back is noticed and listed once the phone is given a head that counts it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
@@ -94,7 +94,7 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await b.read("expenses.get", { id: w.id.lunch })).toBeDefined();
 	});
 
-	it("P57: an old copy of a record is noticed and listed once the phone is given a head that counts the new one", async () => {
+	it("an old copy of a record is noticed and listed once the phone is given a head that counts the new one", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const account = recordId(p, w.keys, "AssetAccount", w.id.cash);

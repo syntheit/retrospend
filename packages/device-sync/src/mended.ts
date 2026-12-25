@@ -10,7 +10,7 @@
 // older copy cannot forget one.
 import type { Payload } from "./records";
 
-export interface Mended {
+interface Mended {
 	/** The version of the copy it was made from; 0 for none. */
 	from: number;
 	/** The version it was written as: a higher one is somebody's change on top. */

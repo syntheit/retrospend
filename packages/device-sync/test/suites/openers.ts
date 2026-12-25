@@ -151,4 +151,85 @@ export function openersSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await a.read("test.rates")).toEqual(["1100"]);
 	});
+
+	/** The next write of rows into the cache falls asleep, and `meanwhile` happens. */
+	const sleepsInCache = (
+		w: World,
+		phone: Phone,
+		meanwhile: () => Promise<unknown>,
+	) => {
+		const cache = phone.cache();
+		const { commit } = cache;
+		cache.commit = async (entries, turn) => {
+			const all = [...entries];
+			if (all.some(([key]) => key.startsWith("record:"))) {
+				cache.commit = commit;
+				w.wait(LEASE_MS * 2);
+				await meanwhile();
+			}
+			return commit(all, turn);
+		};
+	};
+
+	it("an opener that sleeps in a cache write does not bring back a choice the task has discarded", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		ok(await a.store.write(spend(w, "Taxi", "100")));
+		await a.sync();
+		await w.restore(backup);
+		sleepsInCache(w, a, async () => {
+			const task = await a.second();
+			await task.sync();
+			for (const { id } of await task.issues()) await task.discard(id);
+			await task.sync();
+		});
+		await a.sync();
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
+	});
+
+	it("an opener that sleeps in a cache write does not show the rows of a period the task has left", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		ok(await b.store.write(spend(w, "Taxi", "100")));
+		await b.sync();
+		await a.sync();
+		const receipt = await b.store.period.receiptFor();
+		ok(await b.do("categories.update", { id: w.id.red, name: "Rojo" }));
+		await b.sync();
+		const late = await b.store.period.receiptFor();
+		expect(receipt).not.toBeNull();
+		sleepsInCache(w, a, async () => {
+			await w.restore([]);
+			await w.upload();
+			const task = await a.second();
+			await task.sync();
+			expect(await task.period.startOver(late ? [late] : [])).toBe(true);
+			await task.sync();
+		});
+		await a.sync();
+		await a.restart();
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await a.rows()).toEqual(await (await w.fresh()).rows());
+	});
+
+	it("an opener that woke after the stores were emptied writes nothing into the cache", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		ok(await b.store.write(spend(w, "Taxi", "100")));
+		await b.sync();
+		const old = a.cache();
+		a.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			// The person signed out while the pull was on its way.
+			for (const key of await a.actions.keys("")) await a.actions.delete(key);
+			for (const [key] of await old.entries(""))
+				await old.commit([[key, null]], 1_000_000);
+			return page;
+		};
+		await a.sync();
+		expect(await old.entries("")).toEqual([]);
+	});
 }

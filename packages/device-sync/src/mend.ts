@@ -13,7 +13,7 @@
 // types the balance or says that it is right.
 import { wholesOf } from "./aside";
 import type { Core } from "./core";
-import type { Held, Merged } from "./held";
+import { type Held, isUnread, type Merged } from "./held";
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
 import { isGivenUp, type Payload } from "./records";
 import type { Discarding, FullRow, Issue } from "./types";
@@ -107,10 +107,11 @@ export function createMend(core: Core) {
 			if (record?.fix !== "put_back" || !record.p) continue;
 			const p = goesWithItsWhole(record.p, now);
 			if (p !== record.p) changed.set(id, { ...record, p });
-			const isOld = record.v < (record.counted ?? record.s);
+			// Something went on without it, also when the copy is the newest there was.
+			const isOld =
+				record.v < (record.counted ?? record.s) || isGivenUp(record.theirs);
 			const accountId = p.accountId ?? (p.row as Row | undefined)?.accountId;
-			if (p.table === "AssetAccount" && (isOld || isGivenUp(record.theirs)))
-				ask(id);
+			if (p.table === "AssetAccount" && isOld) ask(id);
 			else if (BALANCED.includes(p.table) && accountId && (isOld || p.deleted))
 				ask(idOf("AssetAccount", String(accountId)));
 		}
@@ -158,8 +159,7 @@ export function createMend(core: Core) {
 	): void {
 		const counted = checksum.counted(head, after);
 		for (const [id, record] of after) {
-			if (id === idOfHead() || record.theirs) continue;
-			if (record.bad !== "altered" && record.bad !== "unreadable") continue;
+			if (id === idOfHead() || !isUnread(record)) continue;
 			const { counted: _was, ...rest } = record;
 			const now: Held = { ...rest };
 			const version = counted?.get(id) ?? record.counted;
@@ -190,8 +190,7 @@ export function createMend(core: Core) {
 			if (!bad && fix === "put_back" && theirs) {
 				changed.set(id, { v: s, s, p: theirs });
 				taken.set(id, p);
-			} else if ((bad === "altered" || bad === "unreadable") && !theirs)
-				changed.set(id, { ...record, v: 0 });
+			} else if (isUnread(record)) changed.set(id, { ...record, v: 0 });
 		}
 		return taken;
 	}
@@ -218,7 +217,10 @@ export function createMend(core: Core) {
 			if (isHead && !checksum.fits(mine, held.records)) continue;
 			if (!isHead) covered.set(id, mine);
 			const upTo = gapIn(now.p)?.[1] ?? 0;
-			const p = withGap(now.p, gapAfter(before, upTo));
+			const closed = withGap(now.p, gapAfter(before, upTo));
+			// The balance this phone had is lost under one made without it.
+			const isAccount = now.p.table === "AssetAccount" && !!now.p.row;
+			const p = isAccount ? { ...closed, check: true } : closed;
 			changed.set(id, { ...now, p, theirs: now.p, fix: "rewrite" });
 		}
 		return covered;

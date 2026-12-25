@@ -1,7 +1,7 @@
 // The name this phone counts its uploads under (counts.ts), and what it
 // remembers of the heads it accepted, beyond the cache.
 import type { Core } from "./core";
-import { learned, newWriter } from "./counts";
+import { learned, newWriter, uploadsIn } from "./counts";
 import { periodIn } from "./period";
 import type { Payload } from "./records";
 
@@ -46,6 +46,15 @@ export function createNaming(core: Core) {
 
 	return {
 		noteHead,
+		/**
+		 * Whether a head counts fewer uploads of this phone than it knows it made:
+		 * the server went back, though without its cache the phone was not told.
+		 */
+		isForgotten(head: Payload | undefined): boolean {
+			const { writer = "", knows } = log.vault() ?? {};
+			const count = head ? (uploadsIn(head)[writer] ?? 0) : Infinity;
+			return count < (knows?.[writer] ?? 0);
+		},
 		takeNewName,
 		ownCount,
 		/** Whether a head was confirmed that counts an upload of this phone made since. */

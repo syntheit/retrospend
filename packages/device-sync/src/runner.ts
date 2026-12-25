@@ -73,6 +73,8 @@ export function createRunner(
 	records: {
 		idOf(table: string, rowId: string): string;
 		timesOf(recordId: string): Times | undefined;
+		/** Whether the vault knows of a row that somebody deleted. */
+		wasDeleted(table: string, rowId: string): boolean;
 	},
 ) {
 	const p = host.crypto;
@@ -222,8 +224,25 @@ export function createRunner(
 	 * upload was taken for lost, and another phone put them back. Or what it was
 	 * to take back is gone: a restore or another phone took it.
 	 */
-	const isDone = async ({ made }: Pick<Entry, "made">) =>
-		made !== undefined && (await areThere(rows.db(), made));
+	const isDone = async ({
+		made,
+		undoes,
+		action,
+	}: Pick<Entry, "made" | "undoes" | "action">) => {
+		if (!made) return false;
+		if (await areThere(rows.db(), made)) return true;
+		// Their ids were drawn for this action. One that is deleted was stored
+		// once, under a head that was lost since, and somebody deleted it after.
+		// An undo and a kept choice bring back rows that had their ids before.
+		const isAgain = undoes !== undefined || isKeep(action.route);
+		return (
+			!isAgain &&
+			made.some(
+				({ table, key }) =>
+					typeof key.id === "string" && records.wasDeleted(table, key.id),
+			)
+		);
+	};
 	const isTakenBack = async ({ undoes }: Pick<Entry, "undoes">) => {
 		const made = undoes && log.entries.get(undoes.key)?.made;
 		return made !== undefined && !(await isAnyThere(rows.db(), made));

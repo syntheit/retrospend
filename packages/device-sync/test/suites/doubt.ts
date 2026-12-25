@@ -31,8 +31,7 @@ const lunch = (w: World, title: string) => ({
 });
 
 export function doubtSuite(newWorld: NewWorld) {
-	// Carries P48, whose label waits for the re-check of the review.
-	it("Unsent writes survive session end, a failed disk write and an unreadable row", async () => {
+	it("P48: Unsent writes survive session end, a failed disk write and an unreadable row", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();

@@ -41,6 +41,10 @@ export const sameContent = (a: Payload, b: Payload) =>
 /** Whether a write may replace what the server has. */
 export const writable = (held: Held | undefined) => !held?.bad || !!held.fix;
 
+/** The server has a version of it that this phone could not read. */
+export const isUnread = (held: Held | undefined) =>
+	(held?.bad === "altered" || held?.bad === "unreadable") && !held.theirs;
+
 /** The server's copy is not the one this phone holds: older, another one, or none. */
 export const isApart = ({ bad, p }: Held) =>
 	p !== null && (bad === "older" || bad === "forked" || bad === "missing");
@@ -146,7 +150,7 @@ export interface Merged {
 }
 
 /** What taking in a page needs to know about the head record. */
-export interface HeadFacts {
+interface HeadFacts {
 	id: string;
 	/** The highest version seen, which outlives the cache. */
 	mark: number;

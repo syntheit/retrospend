@@ -660,10 +660,11 @@ async function visit(r: Round, isLast = false) {
 		(wire) => "payload" in openWire(p, w.keys, wire),
 	);
 	const isHeadGood = all.some((wire) => wire.id === headId(p, w.keys));
-	if (
-		isPartial &&
-		(isHeadGood || !(await balanceOf(guest, w.id.cash).catch(() => "gone")))
-	)
+	const isWithheld = (await guest.issues()).some((i) => i.kind === "withheld");
+	const isKnown = r.release !== null || isWithheld || !isHeadGood;
+	const shows = async () =>
+		!!(await balanceOf(guest, w.id.cash).catch(() => "gone"));
+	if (isPartial && !(isKnown && (await shows())))
 		throw new Error("A new phone does not show what it opened");
 	if (!r.release && !isHeadGood && !isPartial)
 		throw new Error("A new phone does not say that rows may be missing");

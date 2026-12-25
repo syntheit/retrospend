@@ -2,7 +2,7 @@
 // behind, whether the records are the ones the server's head speaks of, whether
 // the server went back, and what there is to say of it.
 import type { Core } from "./core";
-import { type Held, isApart, type Merged } from "./held";
+import { type Held, isApart, isUnread, type Merged, sameContent } from "./held";
 import { fromVault, VaultFailure } from "./network";
 import type { Pulled } from "./pull";
 import { openWire, type Payload } from "./records";
@@ -40,17 +40,21 @@ export function createJudge(core: Core) {
 	/**
 	 * The head names an upload of this phone that is not settled yet: a record
 	 * under a version that upload wrote holds what it wrote. Any other content is
-	 * not from this vault. Only once the pull is whole, as a head seen in an
-	 * earlier one may be from before a restore.
+	 * not from this vault, and one that cannot be read is known all the same. Only
+	 * once the pull is whole, as a head seen in an earlier one may be from before
+	 * a restore.
 	 */
-	function refuseForeign({ changed, given, replaced }: Merged): void {
+	function compareOwn({ changed, given, replaced }: Merged): void {
 		const phones = given?.payload.phones as Payload | undefined;
 		const batch = log.batches.get(String(phones?.[log.phone()]));
-		for (const [id, mine] of Object.entries(batch?.wrote ?? {})) {
+		for (const [id, { version, payload }] of Object.entries(
+			batch?.wrote ?? {},
+		)) {
 			// Of a first pull it may have come with an earlier page.
 			const now = changed.get(id) ?? held.records.get(id);
-			if (!now?.p || now.bad || now.s !== mine.version) continue;
-			if (core.print(now.p) === mine.print) continue;
+			if (now?.s !== version) continue;
+			if (isUnread(now)) changed.set(id, { ...now, v: version, p: payload });
+			if (!now.p || now.bad || sameContent(now.p, payload)) continue;
 			const before = held.feed().complete ? held.records.get(id) : undefined;
 			const { v, p: had } = before ?? { v: 0, p: null };
 			changed.set(id, { v, p: had, s: now.s, bad: "altered", theirs: now.p });
@@ -185,7 +189,7 @@ export function createJudge(core: Core) {
 	return {
 		isBehind,
 		merge,
-		refuseForeign,
+		compareOwn,
 		judge,
 		wentBack,
 		accused,

@@ -171,11 +171,12 @@ export interface ProtectedStore {
 	sync(): Promise<SyncResult>;
 	issues(): Promise<Issue[]>;
 	/**
-	 * Whether the rows are possibly incomplete: this phone never read a head it
-	 * could check them by, because the vault's is damaged or of a form it does not
-	 * know. `read` then answers over every record that opened, so they can be
-	 * shown and exported, and nothing is written or sent. False for a vault that
-	 * is empty or still on its way, where `read` answers `not_ready`.
+	 * Whether the rows are possibly incomplete, to be said wherever they are shown
+	 * or exported. The vault holds a record back, or its head cannot be read. A
+	 * phone that had its rows before goes on as ever. One that never read a head,
+	 * also because there is none, answers `read` over every record that opened,
+	 * and writes and sends nothing. False for a vault that is empty or still on
+	 * its way, where `read` answers `not_ready`.
 	 */
 	isPartial(): Promise<boolean>;
 	/** Lists an action that was never run as refused, for the person: `retry` runs it, `discard` lets it go. Durable before it answers. */

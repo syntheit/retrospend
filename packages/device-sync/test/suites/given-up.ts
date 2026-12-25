@@ -781,8 +781,10 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await type(w, b, "900");
 		await buy(w, b, "Tea", "5");
 		await b.sync();
-		await settled(w, b, a);
-		expect(await balanceOf(a, w.id.cash)).toBe("895");
+		for (const phone of [b, await w.fresh()]) {
+			expect(await phone.issues()).toEqual([]);
+			expect(await balanceOf(phone, w.id.cash)).toBe("895");
+		}
 	});
 
 	it("a leg or a recorded balance that goes back from an older copy leaves the balance alone and asks for it", async () => {
@@ -1158,10 +1160,13 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await phone.store.isPartial()).toBe(true);
 	});
 
-	it("a vault with nothing in it, or whose head is not there yet, is not one with something missing", async () => {
+	it("a vault with records and no head at all is shown as possibly incomplete once every look was in vain; an empty one is not", async () => {
 		const w = await newWorld();
 		const empty = await w.fresh();
 		expect(await empty.store.isPartial()).toBe(false);
+		expect(
+			await empty.store.read({ route: ["expenses", "get"], input: {} }),
+		).toMatchObject({ error: { code: "not_ready" } });
 		await w.upload();
 		const phone = w.phone();
 		phone.faults.changes = async (q) => {
@@ -1169,14 +1174,22 @@ export function givenUpSuite(newWorld: NewWorld) {
 			const head = headId(p, w.keys);
 			return { ...page, records: page.records.filter((r) => r.id !== head) };
 		};
+		phone.faults.writes = async () => expect.unreachable();
 		await phone.restart();
-		await phone.sync();
-		for (const one of [empty, phone]) {
-			expect(await one.store.isPartial()).toBe(false);
-			expect(
-				await one.store.read({ route: ["expenses", "get"], input: {} }),
-			).toMatchObject({ error: { code: "not_ready" } });
+		for (let n = 0; n < 2; n++) {
+			expect(await phone.sync()).toMatchObject({ status: "syncing", sent: 0 });
+			expect(await phone.store.isPartial()).toBe(true);
+			expect(await titleOf(phone, w.id.lunch)).toBe("Lunch");
+			expect(await phone.do("categories.update", {})).toMatchObject({
+				error: { code: "not_ready" },
+			});
+			expect(await receipt(phone)).toBeNull();
 		}
+		// It was only behind.
+		phone.faults.changes = phone.faults.writes = undefined;
+		expect(await phone.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await phone.store.isPartial()).toBe(false);
+		await agree(w, phone);
 	});
 
 	it("an expense that was stored under a lost head and deleted by another phone does not come back", async () => {
@@ -1200,7 +1213,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("1000");
 	});
 
-	it("a delete that was stored under a lost head is not refused as if it had failed", async () => {
+	it("a delete that was stored under a lost head runs again, and is listed as refused", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const head = headId(p, w.keys);
@@ -1215,11 +1228,14 @@ export function givenUpSuite(newWorld: NewWorld) {
 		for (let n = 0; n < 2; n++) await a.sync();
 		await a.store.discard(head);
 		await a.sync();
-		expect(await b.sync()).toMatchObject({ sent: 1, issues: 0 });
+		await b.sync();
+		expect(await b.issues()).toMatchObject([
+			{ kind: "refused", error: { code: "not_found" } },
+		]);
 		expect(await titles(b)).toEqual([]);
 	});
 
-	it("of two uploads in doubt under a lost head, the stored one is not sent twice and the other one still goes", async () => {
+	it("of two uploads in doubt under a lost head nothing is booked twice and nothing is lost", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const head = headId(p, w.keys);
@@ -1257,7 +1273,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("850");
 	});
 
-	it("of two uploads in doubt under a lost head the one that wrote more is the stored one, wherever the app dies: an undo that never got there still goes", async () => {
+	it("an undo of what was stored under a lost head goes, wherever the app dies", async () => {
 		for (let crashIn = 0; crashIn < 18; crashIn++) {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);
@@ -1320,5 +1336,123 @@ export function givenUpSuite(newWorld: NewWorld) {
 		for (const phone of [a, b]) expect(await asked(phone)).toEqual([w.id.cash]);
 		await type(w, b, "895");
 		await settled(w, b, a);
+	});
+
+	it("a write of this phone whose stored copy is damaged is put back from what it sent", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await buy(w, a, "Taxi", "100");
+		const id = recordId(p, w.keys, "Expense", taxi);
+		a.faults.writes = async (batch) => {
+			const answer = await w.vault.writes(batch);
+			a.faults.writes = undefined;
+			await w.backend.damage(id);
+			return answer;
+		};
+		for (let n = 0; n < 3; n++) await a.sync();
+		expect(await a.issues()).toEqual([]);
+		await agree(w, a, b);
+		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
+		expect(await balanceOf(b, w.id.cash)).toBe("900");
+	});
+
+	it("a leg that comes back after it was given up moves no balance and asks for it, also when the balance was typed meanwhile", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const taxi = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		const [leg] = await legOf(a, taxi);
+		await w.backend.damage(leg);
+		const fresh = await w.fresh();
+		await fresh.store.discard(leg);
+		await fresh.sync();
+		await type(w, fresh, "750");
+		await fresh.sync();
+		await a.sync();
+		await fresh.sync();
+		expect((await legOf(fresh, taxi))[1]?.row.amount).toBe("-100");
+		for (const phone of [a, fresh]) {
+			expect(await balanceOf(phone, w.id.cash)).toBe("750");
+			expect(await asked(phone)).toEqual([w.id.cash]);
+		}
+		await fresh.store.discard(cashIn(w));
+		await settled(w, fresh, a);
+		expect(await balanceOf(a, w.id.cash)).toBe("750");
+	});
+
+	it("an account and a leg damaged together: an older account that went on is marked again when the phone with the leg wakes", async () => {
+		for (const isTyped of [false, true]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const taxi = await buy(w, a, "Taxi", "67");
+			await a.sync();
+			await w.backend.damage((await legOf(a, taxi))[0]);
+			await w.backend.damage(cashIn(w));
+			await b.sync();
+			if (isTyped) await type(w, b, "1000");
+			await buy(w, b, "Tea", "5");
+			await b.sync();
+			expect(await asked(b)).toEqual(isTyped ? [] : [w.id.cash]);
+			await a.sync();
+			await b.sync();
+			for (const phone of [a, b]) {
+				expect(await balanceOf(phone, w.id.cash)).toBe("995");
+				expect(await asked(phone)).toEqual([w.id.cash]);
+				expect(await receipt(phone)).toBeNull();
+			}
+			await type(w, a, "928");
+			await settled(w, a, b);
+		}
+	});
+
+	it("a damaged leg does not stay behind when its expense was deleted meanwhile", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		const [leg] = await legOf(a, taxi);
+		await w.backend.damage(leg);
+		// Deleted by a newer app that did not wait for the leg.
+		const expense = recordId(p, w.keys, "Expense", taxi);
+		await w.put({
+			[expense]: { table: "Expense", id: taxi, deleted: true },
+		});
+		for (let n = 0; n < 2; n++) await a.sync();
+		await b.sync();
+		for (const phone of [a, b]) {
+			expect((await phone.rows())[leg]).toBeUndefined();
+			expect(await asked(phone)).toEqual([w.id.cash]);
+		}
+		await type(w, b, "1000");
+		await settled(w, b, a);
+	});
+
+	it("a vault that is known to lack something is marked as possibly incomplete on an old phone too, which still writes", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		const tea = recordId(p, w.keys, "Expense", await buy(w, b, "Tea", "1"));
+		await b.sync();
+		a.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== tea) };
+		};
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(await kinds(a)).toEqual(["withheld"]);
+		expect(await a.store.isPartial()).toBe(true);
+		await buy(w, a, "Taxi", "1");
+		expect(await a.sync()).toMatchObject({ sent: 1 });
+		a.faults.changes = undefined;
+		await a.store.retry(head);
+		await a.sync();
+		expect(await a.store.isPartial()).toBe(false);
+		await w.backend.damage(head);
+		await a.sync();
+		expect(await about(a, head)).toMatchObject({ kind: "altered" });
+		expect(await a.store.isPartial()).toBe(true);
+		await a.store.discard(head);
+		await a.sync();
+		expect(await a.store.isPartial()).toBe(false);
 	});
 }

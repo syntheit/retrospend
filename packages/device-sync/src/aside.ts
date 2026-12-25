@@ -243,7 +243,7 @@ export const legAccount = (row: Row): LegAccount => ({
 });
 
 /** The account without what these legs brought or took. */
-export function beforeLegs(account: Row, legs: readonly Row[]): Row {
+function beforeLegs(account: Row, legs: readonly Row[]): Row {
 	const id = String(account.id);
 	const changes = legs.map(
 		(leg): LegChange => ({ op: "delete", leg: movingLeg(leg) }),
