@@ -22,7 +22,9 @@ import { isKnownTo, together } from "./counts";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import type { Payload } from "./records";
-import type { Receipt } from "./types";
+import { openStored } from "./stored-keys";
+import type { DurableStore, Host, Receipt } from "./types";
+import type { Confirmed } from "./upload";
 
 export const newPeriod = (p: Pick<Primitives, "randomBytes">): string =>
 	toBase64Url(p.randomBytes(PERIOD_BYTES));
@@ -39,6 +41,28 @@ export const isOtherPeriod = (
 	if (vault?.period !== undefined) return theirs !== vault.period;
 	return theirs !== undefined && (vault?.left ?? []).includes(theirs);
 };
+
+/**
+ * The commit of a turn-on was answered: from here on this phone is in the
+ * period, and not only from the first head on, which the server may hold back.
+ * For a host that has no store of the account open.
+ */
+export async function beginPeriod(
+	host: Pick<Host, "keys">,
+	actions: DurableStore,
+	{ head, period }: { head: Confirmed["head"]; period: string },
+): Promise<void> {
+	const userId = host.keys()?.userId;
+	const { id, version } = head;
+	const store = openStored(actions);
+	const { left } = (await store.read<Vault>("vault")) ?? {};
+	const vault: Vault = { head: id, mark: version, highest: version, period };
+	await store.put("vault", undefined, {
+		...vault,
+		...(userId && { userId }),
+		...(left && { left }),
+	});
+}
 
 export function createPeriod(core: Core) {
 	const { p, log, held, rows, checksum, idOfHead } = core;

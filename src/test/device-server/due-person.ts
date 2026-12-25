@@ -186,6 +186,7 @@ export async function protectedPerson() {
 			unsent: async () => 0,
 			phoneZone: () => ZONE,
 			holdsForeignKeys: () => false,
+			actions: memoryStore(),
 			marker: { get: async () => null, set: async () => {} },
 			newKey: () => randomUUID(),
 			onProgress: () => {},

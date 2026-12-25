@@ -18,7 +18,9 @@ import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
 import { whileTurningOff } from "@retrospend/device-server";
 import {
+	beginPeriod,
 	type Confirmed,
+	type DurableStore,
 	type Issue,
 	newPeriod,
 	type ProtectedStore,
@@ -469,6 +471,8 @@ export interface OnParts extends SwitchParts {
 	 * has to hold back such keys as well.
 	 */
 	holdsForeignKeys(): boolean;
+	/** The account's actions on this phone, where its period begins. No store of the account is open. */
+	actions: DurableStore;
 }
 
 export function turnOn(given: OnParts): Promise<TurnResult> {
@@ -529,9 +533,17 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 		if (wrong.length > 0) throw new Stop("figures_differ", wrong.join(" "));
 
 		const { head, digest } = copy;
-		return commit(parts, "on", (options) =>
+		const isDone = await commit(parts, "on", (options) =>
 			api.protection.turnOn({ authKey, head, digest }, options),
 		);
+		// It is on either way: a phone that could not write this down is in the
+		// period from the first head on.
+		if (isDone)
+			await beginPeriod(host, parts.actions, { head, period }).catch(
+				(error: Error | null) =>
+					host.warn("The period was not kept", error?.name),
+			);
+		return isDone;
 	}
 
 	async function work(): Promise<boolean> {

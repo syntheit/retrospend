@@ -231,6 +231,7 @@ export async function switchOn(account: OpenedAccount, asked: Asked) {
 			...partsOf(account, host, actionsOf(account), asked),
 			phoneZone: () => getCalendars()[0]?.timeZone ?? "UTC",
 			holdsForeignKeys,
+			actions: actionsOf(account),
 		});
 	} finally {
 		host.forgetKeys();
