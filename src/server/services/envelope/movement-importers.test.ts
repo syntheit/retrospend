@@ -138,6 +138,8 @@ describe("who uses the movement rules", () => {
 
 	it("movement-state.ts (snapshots, lock, and the NewMovement and Snapshot types) is imported by", () => {
 		expect(importersOf("movement-state")).toEqual({
+			// What is left in each envelope around a kept choice; it only reads.
+			"packages/device-server/src/preview-write.ts": ["snapshot"],
 			[`${E}/change-undo.service.ts`]: ["NewMovement", "Snapshot"],
 			[`${E}/combine.service.ts`]: ["NewMovement", "Snapshot", "snapshot"],
 			[`${E}/crud-shared.ts`]: [

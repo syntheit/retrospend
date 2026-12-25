@@ -18,7 +18,9 @@ const failed = { ok: false, reason: "failed", detail: undefined } as const;
 /**
  * Keep, for a choice a restored server lost: what it changes is shown before it
  * is written, by a dry run of the same write, and the toast after it takes it
- * out again. A choice that cannot be kept says why, and opens nothing.
+ * out again. The rows may change while the sheet is open, so Keep asks once
+ * more, and what is not on the sheet is shown there first. A choice that cannot
+ * be kept says why, and leaves no sheet.
  */
 export function KeepAction({
 	id,
@@ -53,19 +55,33 @@ export function KeepAction({
 		toast.show({ message: refusal ? t(refusal) : otherwise });
 	};
 
+	const refused = (detail: string | undefined) => {
+		setVisible(false);
+		sayWhy(detail, ts("sync.retryFailed"));
+	};
+
 	async function open() {
 		const answer = await ask((on) => on.previewKeep(id));
-		if (answer?.ok) {
-			setDiff(answer.diff);
-			setVisible(true);
-		} else if (answer) sayWhy(answer.detail, ts("sync.retryFailed"));
+		if (!answer) return;
+		if (!answer.ok) return refused(answer.detail);
+		setDiff(answer.diff);
+		setVisible(true);
 	}
 	async function keep() {
-		const answer = await ask((on) => on.retry(id));
+		const shown = JSON.stringify(diff);
+		const answer = await ask(async (on) => {
+			const now = await on.previewKeep(id);
+			if (!now.ok || JSON.stringify(now.diff) !== shown) return now;
+			return on.retry(id);
+		});
 		if (!answer) return;
+		if (!answer.ok) {
+			announceEntryChange();
+			return refused(answer.detail);
+		}
+		if ("diff" in answer) return setDiff(answer.diff);
 		setVisible(false);
 		announceEntryChange();
-		if (!answer.ok) return sayWhy(answer.detail, ts("sync.retryFailed"));
 		const { undo } = answer;
 		toast.show({
 			message: t("kept", { name }),

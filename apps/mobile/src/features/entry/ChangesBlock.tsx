@@ -1,19 +1,23 @@
 import { useTranslations } from "use-intl";
+import { useFigureLabel } from "@/features/write/useFigureLabel";
 import {
 	type ChangeGroup,
 	ChangeList,
 	type ChangeRow,
 	type ChangeStatus,
 } from "@/ui/ChangeList";
-import { useFigureLabel } from "@/features/write/useFigureLabel";
 import { useChangeWords } from "./changeWords";
 import {
 	type ChangeLines,
 	changeLines,
+	type PlaceLine,
 	type PreviewState,
+	placesOf,
 	type ShareLine,
 	sharesOf,
 } from "./preview";
+
+const ACCOUNTS = "accounts.balance";
 
 /**
  * What this changes (R30), fed from the composer's dry run: each place that
@@ -37,6 +41,7 @@ export function ChangesBlock({
 	onRetry?: () => void;
 }) {
 	const t = useTranslations("mobile.composer.changes");
+	const tp = useTranslations("mobile.budget.preview");
 	const { money, marked } = useChangeWords();
 	const label = useFigureLabel();
 	const lines: ChangeLines | null =
@@ -50,14 +55,29 @@ export function ChangesBlock({
 				? t("shares.joins", { after: money(s.after) })
 				: t("shares.leaves", { before: s.before ? money(s.before) : "" });
 
-	const changes: ChangeRow[] = (lines?.moved ?? []).map((line) => ({
-		key: line.key,
-		label: label(line.figure).name,
-		value: marked(money(line.delta, "exceptZero"), line.approx),
-		detail: line.after
-			? t("to", { amount: marked(money(line.after), line.approx) })
-			: undefined,
-	}));
+	const places = state.status === "ready" ? placesOf(state.diff) : null;
+	const place = (name: string, { key, before, after }: PlaceLine) => ({
+		key,
+		label: name,
+		value: tp("beforeAfter", { before: money(before), after: money(after) }),
+	});
+	const changes: ChangeRow[] = [
+		...(places?.accounts ?? []).map((a) => place(a.name, a)),
+		...(places?.envelopes ?? []).map((e) =>
+			place(tp("leftOf", { name: e.name }), e),
+		),
+		...(lines?.moved ?? [])
+			// Their sum, once each account is named.
+			.filter((l) => !places?.accounts.length || l.figure !== ACCOUNTS)
+			.map((line) => ({
+				key: line.key,
+				label: label(line.figure).name,
+				value: marked(money(line.delta, "exceptZero"), line.approx),
+				detail: line.after
+					? t("to", { amount: marked(money(line.after), line.approx) })
+					: undefined,
+			})),
+	];
 	const groups: ChangeGroup[] = [];
 	if (shares && shares.length > 0) {
 		groups.push({

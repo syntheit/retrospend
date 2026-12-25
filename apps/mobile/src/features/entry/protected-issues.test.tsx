@@ -124,6 +124,27 @@ const taxi = {
 	unchanged: [{ id: "netWorth", lines: [ars(100)] }],
 	unavailable: [],
 };
+/** Cash to Bank, and 40.00 from Fun to Trips: no total says any of it. */
+const between = {
+	changes: [
+		{
+			...{ id: "accounts.balance", currency: "ARS" },
+			...{ before: ars(1), after: ars(2), delta: ars(1), figureAfter: [] },
+		},
+	],
+	unchanged: [{ id: "spent", lines: [ars(100)] }],
+	unavailable: [],
+	detail: {
+		kind: "sync.keep",
+		result: {
+			accounts: [
+				...[{ accountId: "a", name: "Cash", before: ars(100), after: ars(50) }],
+				...[{ accountId: "b", name: "Bank", before: ars(10), after: ars(60) }],
+			],
+			envelopes: [{ id: "f", name: "Fun", before: ars(90), after: ars(50) }],
+		},
+	},
+};
 const previewKeep = jest.fn(async () => ({ ok: true, diff: taxi }) as const);
 const lifecycle = {
 	issues: async () => issues,
@@ -347,9 +368,60 @@ it("names what was set aside with its amount and day, never a table, and Keep pu
 	expect(world.toast.show).toHaveBeenLastCalledWith({ message: "Undone" });
 });
 
+it("the Keep sheet names each account and envelope that moves, from what to what", async () => {
+	const screen = await screenOf(only("k"), {
+		previewKeep: async () => ({ ok: true, diff: between }),
+	});
+	await screen.press("Keep, Taxi");
+	for (const line of [
+		"Cash, ARS 100 to ARS 50",
+		"Bank, ARS 10 to ARS 60",
+		"Fun left, ARS 90 to ARS 50",
+	])
+		expect(screen.has(line)).toBe(true);
+	expect(screen.text()).not.toContain("accounts.balance");
+	expect(screen.text()).toContain(
+		"Nothing else changes: spent stays as it is.",
+	);
+});
+
+it("Keep asks once more, and shows what became of it instead of writing something else", async () => {
+	const keep = jest.fn(async () => ({ ok: true }) as const);
+	let diff: object = taxi;
+	const ask = jest.fn(async () => ({ ok: true, diff }));
+	const screen = await screenOf(only("k"), { retry: keep, previewKeep: ask });
+	await screen.press("Keep, Taxi");
+	expect(screen.text()).toContain("ARS 500000");
+	// Another phone changed it while the sheet was open.
+	diff = between;
+	await screen.press("Keep");
+	expect(keep).not.toHaveBeenCalled();
+	expect(screen.isOpen("Keep Taxi?")).toBe(true);
+	expect(screen.has("Cash, ARS 100 to ARS 50")).toBe(true);
+	await screen.press("Keep");
+	expect(keep).toHaveBeenCalledTimes(1);
+	expect(ask).toHaveBeenCalledTimes(3);
+});
+
+it("Keep says why when it can no longer be kept, and closes", async () => {
+	const keep = jest.fn(async () => ({ ok: true }) as const);
+	let answer: object = { ok: true, diff: taxi };
+	const screen = await screenOf(only("k"), {
+		retry: keep,
+		previewKeep: async () => answer,
+	});
+	await screen.press("Keep, Taxi");
+	world.toast.show.mockClear();
+	answer = { ok: false, detail: "month_closed" };
+	await screen.press("Keep");
+	expect(keep).not.toHaveBeenCalled();
+	expect(screen.isOpen("Keep Taxi?")).toBe(false);
+	expect(said()).toEqual(["That month is closed, so this can't be kept."]);
+});
+
 it.each([
 	["changed_since", "This was changed since, so it stays as it is now."],
-	["undo_not_valid", "This can't be undone any more."],
+	["undo_not_valid", "This can't be undone anymore."],
 	["internal", "Couldn't undo. It may have changed already."],
 ])("an undo of a Keep refused with %s says why", async (detail, words) => {
 	const screen = await screenOf(only("k"), {

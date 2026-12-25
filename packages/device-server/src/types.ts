@@ -1,6 +1,7 @@
 /** The interfaces between the phone's packages are device-sync's; these are the ones this package provides or takes. */
 import type { DiscardRefused } from "@retrospend/device-sync";
 import type { Handlers, ProtectedStore } from "@retrospend/device-sync/types";
+import type { Money } from "@retrospend/domain/money-minor";
 
 export type {
 	Action,
@@ -20,6 +21,20 @@ export type PersonalStore = Pick<
 	ProtectedStore,
 	"read" | "write" | "sync" | "isPartial" | "notes" | "report" | "onChange"
 >;
+
+/** What the preview of a kept choice says beside its figures: each account and envelope that holds something else after it. */
+export interface KeptChoiceDetail {
+	kind: "sync.keep";
+	result: {
+		accounts: {
+			accountId: string;
+			name: string;
+			before: Money;
+			after: Money;
+		}[];
+		envelopes: { id: string; name: string; before: Money; after: Money }[];
+	};
+}
 
 /** Why a budget move may not be kept now (check-move.ts). */
 export type MoveRefusal =

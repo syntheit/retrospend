@@ -269,3 +269,97 @@ it("Keep does what its preview says, and its undo takes that back and lists the 
 	expect(await titles()).toEqual([]);
 	expect(await choices()).toHaveLength(1);
 }, 60_000);
+
+/** What Keep would say of what this write did, once a restored server lost it. */
+async function sheetOf(
+	{ phones, one, store, choices }: Awaited<ReturnType<typeof person>>,
+	write: () => Promise<unknown>,
+) {
+	const restore = await phones.backup();
+	await write();
+	await one.sync();
+	await restore();
+	await one.sync(1);
+	const [choice] = await choices();
+	const preview = done<PreviewResult>(
+		await store.preview(choice?.id as string),
+	);
+	const { result } = preview.detail as unknown as {
+		result: {
+			accounts: { name: string; before: unknown; after: unknown }[];
+			envelopes: { name: string; before: unknown; after: unknown }[];
+		};
+	};
+	const lines = (of: (typeof result)["accounts"]) =>
+		Object.fromEntries(of.map((r) => [r.name, [r.before, r.after]]));
+	return {
+		accounts: lines(result.accounts),
+		envelopes: lines(result.envelopes),
+		stays: preview.unchanged.map((u) => u.id),
+		moves: preview.changes.map((c) => c.id),
+	};
+}
+const ars = (minor: number) => ({ minor, currency: "ARS" });
+
+it("the preview of a kept transfer names both accounts, and calls no total of them unchanged", async () => {
+	const p = await person();
+	const make = async (name: string, balance: string) =>
+		(
+			await p.api.accounts.create({
+				...{ name, type: "CASH", currency: "ARS", balance },
+			} as never)
+		).result.id;
+	const cash = await make("Cash", "100");
+	const bank = await make("Bank", "1000");
+	await make("Safe", "7");
+	await p.one.sync();
+	vi.setSystemTime(Date.now() + 60_000);
+	const sheet = await sheetOf(p, () =>
+		p.api.transfers.create({
+			...{ fromAccountId: cash, toAccountId: bank },
+			...{ fromAmount: "50", toAmount: "50", date: "2026-10-14" },
+		} as never),
+	);
+	expect(sheet.accounts).toEqual({
+		Cash: [ars(10_000), ars(5_000)],
+		Bank: [ars(100_000), ars(105_000)],
+	});
+	expect(sheet.stays).not.toContain("accounts.balance");
+	expect(sheet.stays).not.toContain("netWorth");
+	expect(sheet.stays).toContain("spent");
+}, 60_000);
+
+it("the preview of a kept movement names each envelope that moves, next month's too", async () => {
+	const p = await person();
+	const { api, idOf } = p;
+	const assign = (month: number, amount: string) =>
+		api.budget.assign({
+			...{ batchId: randomUUID(), month, mode: "add" },
+			items: [{ id: randomUUID(), envelopeId: idOf("Fun"), amount }],
+		} as never);
+	await assign(202610, "300");
+	await p.one.sync();
+	vi.setSystemTime(Date.now() + 60_000);
+	const moved = await sheetOf(p, () =>
+		api.budget.move({
+			...{ id: randomUUID(), month: 202610, kind: "MOVE", amount: "40" },
+			...{ from: idOf("Fun"), to: idOf("Trips") },
+		}),
+	);
+	expect(moved.envelopes).toEqual({
+		Fun: [ars(30_000), ars(26_000)],
+		Trips: [ars(0), ars(4_000)],
+	});
+	expect(moved.accounts).toEqual({});
+	expect(moved.stays).toContain("netWorth");
+	for (const total of ["budget.leftToSpend", "budget.holds"])
+		expect(moved.stays).not.toContain(total);
+	const [first] = await p.choices();
+	await p.store.discard(first?.id as string);
+	await p.one.sync();
+
+	vi.setSystemTime(Date.now() + 60_000);
+	const later = await sheetOf(p, () => assign(202611, "100"));
+	expect(later.envelopes).toEqual({ Fun: [ars(30_000), ars(40_000)] });
+	expect(later.moves).toContain("budget.notPlannedYet");
+}, 60_000);
