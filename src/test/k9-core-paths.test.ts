@@ -366,24 +366,32 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		why: "The poster plan's isProtected callback, which says no here: being protected is why the phone does the work. It reads no state.",
 	},
 	"packages/device-account/src/host.ts": {
-		tags: ["vault-feed"],
-		why: "Hands GET /vault/changes to device-sync for a protected account's phone, with its keys.",
+		tags: ["protection-state", "vault-feed"],
+		why: "Hands GET /vault/changes to device-sync for a protected account's phone, with its keys, and the server's word on protection, which can only stop a new head from being written.",
 	},
 	"packages/device-account/src/send-on.ts": {
 		tags: ["protection-state"],
 		why: "Takes a protected_account refusal for no answer, so nothing is settled by it; it reads no state.",
 	},
 	"packages/device-account/src/switch.ts": {
-		tags: ["protection-state", "vault-feed"],
-		why: "Turning on and off: asks GET /me and the protection routes for the state on the server and its receipts, and waits when the feed is asked too much at once.",
+		tags: ["vault-feed"],
+		why: "Turning on, and what both switches share: waits when the feed is asked too much at once.",
+	},
+	"packages/device-account/src/turn-off.ts": {
+		tags: ["protection-state"],
+		why: "Turning off: asks the protection routes for the receipts on the server.",
 	},
 	"apps/mobile/src/protection/endProtection.ts": {
 		tags: ["protection-state"],
-		why: "Clears a kept ON after the person confirms, for a phone with no keys whose server has no key set; it reads no state.",
+		why: "Clears a kept ON after the person confirms, for a phone with no keys whose server has none either, or one that signed in anew; asks whether the server said OFF.",
 	},
 	"apps/mobile/src/protection/key-holder.ts": {
 		tags: ["protection-state"],
 		why: "The phone's key holder asks /me/protection/keys and keys/open for the account's own key set; it reads no state.",
+	},
+	"apps/mobile/src/protection/useAppCover.ts": {
+		tags: ["protection-state"],
+		why: "Keeps the screens of a protected account out of the app switcher's picture. It reads the state and sends nothing.",
 	},
 	"apps/mobile/src/protection/useKeyUpkeep.ts": {
 		tags: ["protection-state"],
@@ -456,10 +464,6 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	"src/lib/protection/sign-in-secret.ts": {
 		tags: ["protection-state"],
 		why: "Web sign-in secret flow asks /me/protection/keys and posts the password routes. A reader the plan's Today list does not name.",
-	},
-	"src/lib/protection/enable.ts": {
-		tags: ["protection-state"],
-		why: "The web turn-on flow posts /me/protection/enable and /keys/open. It drives the change; it is not a reader of the state.",
 	},
 	"src/lib/protection/new-key.ts": {
 		tags: ["protection-state"],

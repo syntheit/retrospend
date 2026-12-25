@@ -43,6 +43,10 @@ export const enableProtectionSchema = z
 			description:
 				"Exactly one each of ak-password, ak-recovery and private-key, and one collection-key.",
 		}),
+		replace: z.literal(true).optional().meta({
+			description:
+				"Puts these keys in the place of the ones the account has, while Advanced protection is off. `currentPassword` is then the sign-in secret of the current keys. Records sealed under them are deleted. 409 when there are none, or protection is on.",
+		}),
 	})
 	.meta({ id: "EnableProtection" });
 
@@ -191,9 +195,9 @@ export const protectionContract = {
 			tags: TAG,
 			summary: "Create your protection keys and a new sign-in secret",
 			description:
-				"Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
+				"For the phone app's own session only: a web session, token or API key is 403 missing_scope. Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist and `replace` is not set, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
 		})
-		.meta({ scope: "account:security", event: "user.protection_keys_created" })
+		.meta({ scope: "account:keys", event: "user.protection_keys_created" })
 		.input(enableProtectionSchema)
 		.output(enableProtectionResultSchema),
 	keys: v1

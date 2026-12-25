@@ -48,6 +48,7 @@ it("shows the new home currency when it was changed from ARS to EUR while a sync
 	};
 	const host: Host = {
 		vault,
+		protection: async () => ({ state: "ON", receipts: [] }),
 		keys: () => keys,
 		crypto: p,
 		actions: memoryDisk(),

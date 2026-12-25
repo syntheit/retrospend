@@ -8,7 +8,7 @@
 
 import { isoDateIn, monthRange } from "@retrospend/domain/envelope/months";
 import { owedPeople } from "@retrospend/domain/envelope/owed";
-import { dayKey } from "@retrospend/domain/time-zone";
+import { calendarDaysBetween, dayKey } from "@retrospend/domain/time-zone";
 import { userTransaction } from "~/server/db-tx";
 import { hiddenRowCount } from "~/server/services/envelope/hidden-rows";
 import type { LoadedBook } from "~/server/services/envelope/inputs";
@@ -109,15 +109,19 @@ async function agingFacts(
 	};
 }
 
-/** A summary waits this long after its close unless acknowledged (SPEC §5.14). */
+/** A summary waits this many days of the book's zone after its close unless acknowledged (SPEC §5.14). */
 const SUMMARY_DAYS = 7;
 
 /** Closes waiting to be read and the newest change after a late window, from the closes the view loaded. */
 export function closeFacts(loaded: LoadedBook, now: Date): CloseFacts {
-	const since = now.getTime() - SUMMARY_DAYS * 86_400_000;
+	const { timeZone } = loaded.row;
 	const from = (m: number) => monthRange(m, loaded.periods).from;
 	const waiting = loaded.closes
-		.filter((c) => c.acknowledgedAt === null && c.closedAt.getTime() >= since)
+		.filter(
+			(c) =>
+				c.acknowledgedAt === null &&
+				calendarDaysBetween(c.closedAt, now, timeZone) <= SUMMARY_DAYS,
+		)
 		.map((c) => ({ month: c.month, from: from(c.month) }));
 	const unread = loaded.closes.filter(
 		(c) => c.revision > 1 && c.recalc && (c.ackRevision ?? 0) < c.revision,

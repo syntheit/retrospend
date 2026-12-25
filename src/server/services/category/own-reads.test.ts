@@ -86,8 +86,8 @@ const ALLOWED: readonly Allowed[] = [
 	{
 		file: "src/server/services/keys/field-encryption-start.ts",
 		call: "raw",
-		arg: 'FROM "category" WHERE "nameIndex" IS NULL',
-		reason: "start check across all users, reads no id",
+		arg: 'FROM "category" c WHERE c."nameIndex" IS NULL AND NOT EXISTS (',
+		reason: "start check across all users: whether any row lacks an index, no id or name leaves",
 	},
 	{
 		file: "src/server/services/protection/audit-ids.ts",

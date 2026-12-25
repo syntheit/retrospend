@@ -30,6 +30,7 @@ import {
 	type NamesMarked,
 	namesMarked,
 	openStored,
+	storedKey,
 } from "./stored-keys";
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
 
@@ -131,6 +132,14 @@ export async function countUnsent(
 				unsent++;
 		}
 	return unsent;
+}
+
+/** Whether a phone's store holds a protection period that has not ended (period.ts). Rejects when that cannot be read: whoever asks must not take it for a no. */
+export async function holdsPeriod(
+	store: Pick<DurableStore, "get">,
+): Promise<boolean> {
+	const text = await store.get(storedKey("vault"));
+	return text !== null && (JSON.parse(text) as Vault).period !== undefined;
 }
 
 const numbered = (n: number) => String(n).padStart(12, "0");
@@ -271,6 +280,15 @@ export async function openActionLog(
 		answers: answers as ReadonlyMap<string, Outcome>,
 		batches: batches as ReadonlyMap<string, Batch>,
 		issues: issues as ReadonlyMap<string, KeptIssue>,
+		/**
+		 * The issues of a protected account. Not a refusal of an action that is in
+		 * the journal again: that one is sent, or refused anew. (device-account's
+		 * send-on.ts goes by the refusal instead: it has nothing to run it on.)
+		 */
+		listed: (): KeptIssue[] =>
+			[...issues.values()].filter(
+				({ id, kind }) => kind !== "refused" || !entries.has(id),
+			),
 		undo: undo as ReadonlyMap<string, FullRow["row"]>,
 		pending,
 		load,

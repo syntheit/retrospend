@@ -3,7 +3,9 @@
 		"title": "Proteção avançada",
 		"off": "Desativada",
 		"keysReady": "Chaves prontas",
+		"foreignKeys": "Crie novas chaves neste celular",
 		"turnOn": "Ativar",
+		"inApp": "Ative no app do celular",
 		"makeNewKey": "Criar nova chave",
 		"verifyEmailFirst": "Verifique seu e-mail primeiro",
 		"loadFailed": "Não foi possível carregar",
@@ -21,22 +23,20 @@
 			"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
 			"features": "Alguns recursos são desativados.",
 			"seeWhich": "Ver quais",
-			"unchanged": "Seus dados, números e acesso à conta.",
-			"unchangedTitle": "O que não muda"
+			"unchanged": "Seus dados e valores."
 		},
 		"newPassword": {
 			"title": "Defina uma nova senha",
-			"body": "Esta senha abre seus dados. Não conseguimos redefini-la.",
+			"body": "Esta senha abre seus dados e não conseguimos redefini-la. Use uma que você nunca usou aqui.",
 			"continue": "Continuar"
 		},
 		"methods": {
 			"title": "Adicione uma forma de recuperar o acesso",
-			"body": "Comece com uma chave de recuperação.",
 			"continue": "Continuar"
 		},
 		"confirmYou": {
 			"title": "Confirme que é você",
-			"body": "Digite sua senha.",
+			"body": "Digite sua senha atual, não a nova.",
 			"continue": "Salvar chaves"
 		},
 		"notice": "Suas chaves estão prontas. Ao ativar, seus dados fora de projetos e despesas compartilhadas são selados."
@@ -78,7 +78,7 @@
 			"bodyOff": "Use sua chave de recuperação para manter suas chaves.",
 			"useKey": "Usar chave",
 			"nothingWorks": "Nada funciona",
-			"resetMeta": "Remove suas chaves e a chave de recuperação.",
+			"resetMeta": "Remove todas as suas chaves.",
 			"reset": "Redefinir senha",
 			"resetAccount": "Redefinir conta"
 		},
@@ -120,6 +120,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Senha incorreta",
+		"samePassword": "A nova senha precisa ser diferente da atual.",
+		"recoveryKeyVoid": "A chave de recuperação que você salvou não vale mais.",
 		"notMoved": "Entre uma vez na web e tente de novo.",
 		"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
 		"answerRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",
@@ -141,12 +143,14 @@
 		"useRecoveryKey": "Usar a chave de recuperação",
 		"noKeys": "Este servidor não tem chaves para a sua conta.",
 		"turnOff": "Desativar a proteção neste celular",
-		"turnOffConfirm": "Desativar a proteção neste celular?"
+		"turnOffConfirm": "Desativar a proteção neste celular?",
+		"turnOffWarning": "Continue só se foi você que desativou. Depois disso, o servidor poderá ler os novos lançamentos.",
+		"waitingSent": "{count, plural, one {# alteração pendente neste celular será enviada.} other {# alterações pendentes neste celular serão enviadas.}}"
 	},
 	"web": {
 		"title": "Seus dados estão protegidos",
-		"body": "Abra o Retrospend no seu telefone para vê-los.",
-		"action": "Ajustes de segurança",
+		"body": "Abra o Retrospend no seu celular para vê-los.",
+		"action": "Configurações de segurança",
 		"locked": "Indisponível enquanto a proteção avançada está ativada."
 	},
 	"turnOn": {
@@ -160,12 +164,31 @@
 	},
 	"turnOff": {
 		"title": "Desativar a proteção avançada",
-		"readable": "O servidor volta a guardar de forma legível seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto.",
+		"readable": "O servidor volta a poder ler seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto.",
 		"keptData": "Seus dados, valores e projetos compartilhados.",
-		"keptSignIn": "Sua senha, sua chave de recuperação e a verificação em duas etapas.",
+		"keptSignIn": "Sua senha, sua chave de recuperação e a autenticação em dois fatores.",
 		"confirm": "Desativar",
 		"running": "Desativando a proteção",
 		"done": "A proteção avançada está desativada"
+	},
+	"without": {
+		"title": "Desativar sem os registros perdidos",
+		"cantOpen": "Alguns registros não podem ser abertos.",
+		"others": "Abra o Retrospend primeiro nos seus outros celulares. Eles ainda podem ter esses registros.",
+		"update": "Atualize primeiro o Retrospend neste celular.",
+		"continue": "Continuar sem eles",
+		"nothingLost": "Não falta mais nada.",
+		"lost": "{count, plural, one {# registro se perdeu.} other {# registros se perderam.}}",
+		"unsure": "Mais registros podem ter se perdido. Não dá para saber quantos.",
+		"unsureAny": "Alguns registros podem ter se perdido. Não dá para saber quantos.",
+		"along": "{count, plural, one {# registro que depende deles também se perde.} other {# registros que dependem deles também se perdem.}}",
+		"older": "{count, plural, one {# registro vem de uma cópia mais antiga.} other {# registros vêm de uma cópia mais antiga.}}",
+		"budget": "Seu orçamento se perdeu.",
+		"settings": "Sua renda e suas contas padrão se perderam.",
+		"past": "Os dias passados em Patrimônio podem mudar.",
+		"balances": "Os saldos das suas contas.",
+		"noPeriod": "Se você desativar a proteção aqui, será preciso sair da conta nos seus outros celulares. Se puder, use um deles no lugar deste.",
+		"confirm": "Desativar sem eles"
 	},
 	"run": {
 		"reading": "Lendo seus dados",
@@ -191,6 +214,7 @@
 		"changed": "Seus dados mudaram durante o processo.",
 		"figures_differ": "Seus valores não bateram.",
 		"no_recovery_key": "Salve uma chave de recuperação primeiro.",
+		"foreign_keys": "Este celular não criou estas chaves. Crie novas primeiro em Segurança.",
 		"app_update": "Atualize o Retrospend para continuar.",
 		"time_zone": "O fuso horário do seu celular não pode ser usado aqui: escolha uma cidade nas configurações dele.",
 		"failed": "Não foi possível concluir.",
@@ -200,12 +224,13 @@
 		"sync_issues": "Resolva primeiro os problemas de sincronização.",
 		"too_many_switches": "A proteção foi ativada e desativada vezes demais.",
 		"records_lost": "Alguns registros se perderam. A proteção não pode ser desativada do jeito normal.",
+		"nothing_left": "Nenhum registro pode ser lido aqui. Só resta excluir a conta.",
 		"rows_invalid": "O servidor não consegue guardar um dos seus registros como está."
 	},
 	"stopping": {
-		"pick": "Escolha uma categoria sua para cada gasto.",
-		"more": "Ainda restam alguns.",
-		"none": "Todos os gastos já têm uma categoria sua."
+		"pick": "Escolha uma categoria sua para cada despesa.",
+		"more": "Ainda restam algumas.",
+		"none": "Todas as despesas já têm uma categoria sua."
 	},
 	"resume": {
 		"on": "Concluir a ativação da proteção avançada?",
@@ -240,29 +265,32 @@
 	"issues": {
 		"change": "Uma alteração",
 		"record": "Um registro",
-		"refused": "Os dados mais novos recusaram esta alteração.",
+		"refused": "Esta alteração não pode ser salva assim.",
 		"unconfirmed": "Não conseguimos confirmar se sua categoria ou envelope foi salvo.",
-		"overwritten": "Dois telefones mudaram isto e ficou a alteração mais recente.",
-		"unreadable": "Este telefone não consegue ler este registro. Atualize o app ou entre de novo.",
+		"overwritten": "Dois celulares mudaram isto e ficou a alteração mais recente.",
+		"unreadable": "Este celular não consegue ler este registro. Atualize o app ou entre de novo.",
 		"altered": "Este registro foi alterado fora dos seus dispositivos.",
 		"older": "O servidor enviou uma versão antiga deste registro.",
 		"forked": "O servidor tem uma cópia diferente deste registro.",
 		"missing": "O servidor não tem mais este registro.",
 		"withheld": "O servidor está retendo um registro ou enviou uma cópia antiga.",
-		"dropped": "O servidor perdeu um envio que disse ter salvo, mas este telefone ainda o tem.",
+		"dropped": "O servidor perdeu um envio que disse ter salvo, mas este celular ainda o tem.",
 		"upload": "Um envio",
 		"held": "Esta alteração aguarda uma anterior.",
 		"set_aside_added": "O servidor foi restaurado e não tem mais isto.",
 		"set_aside_edited": "O servidor foi restaurado para antes desta alteração.",
-		"set_aside_removed": "Você excluiu isto, e o servidor restaurado tem de novo.",
-		"other_period": "A proteção foi desativada ou ativada de novo em outro telefone. Esta alteração espera aqui.",
+		"set_aside_removed": "Você excluiu isto, mas voltou a existir no servidor restaurado.",
+		"other_period": "A proteção foi desativada ou ativada de novo em outro celular. Esta alteração espera aqui.",
 		"newer_app": "Uma versão mais nova do app criou este registro. Atualize o app para ler.",
-		"missing_key": "Este telefone não tem a chave deste registro. Entre de novo para obtê-la.",
-		"lastCopy": "Se você descartar, ele se perde para sempre. Outro telefone talvez ainda o tenha: abra o app lá primeiro.",
+		"missing_key": "Este celular não tem a chave deste registro. Entre de novo para obtê-la.",
+		"lastCopy": "Se você descartar, ele se perde para sempre. Outro celular talvez ainda o tenha: abra o app nele primeiro.",
 		"giveUp": "Descartar para sempre?",
+		"giveUpBalance": "Depois disso, algum saldo pode ficar errado.",
 		"keep": "Manter",
 		"keepTitle": "Manter {name}?",
-		"kept": "{name} mantido",
+		"keepThis": "Manter esta alteração?",
+		"kept": "Mantido: {name}",
+		"keptThis": "Alteração mantida",
 		"more": "{count, plural, one {mais #} many {mais #} other {mais #}}",
 		"check_balance": "Confira o saldo de {account}",
 		"check_balance_budget": "O dinheiro em {budget} também pode estar desatualizado.",
@@ -277,26 +305,34 @@
 			"not_found": "Algo de que isto precisa não existe mais.",
 			"changed_since": "Isto mudou desde então e fica como está agora.",
 			"cannot_keep": "Isto não pode ser mantido.",
-			"not_listed": "Isto não está mais na lista.",
+			"cannot_retry": "Não há nada para tentar de novo aqui.",
+			"not_listed": "Outro celular já resolveu isso.",
 			"undo_not_valid": "Não dá mais para desfazer.",
 			"discard": "Isto não pode ser descartado agora."
 		}
 	},
 	"elsewhere": {
 		"says": "O servidor informa que a proteção está desativada para esta conta.",
-		"unsent": "{count, plural, =0 {Nenhuma alteração deste telefone aguarda envio.} one {# alteração deste telefone não foi enviada.} other {# alterações deste telefone não foram enviadas.}}",
+		"unsent": "{count, plural, =0 {Nenhuma alteração deste celular aguarda envio.} one {# alteração deste celular não foi enviada.} other {# alterações deste celular não foram enviadas.}}",
 		"warning": "Se não foi você que desativou, não continue.",
 		"confirm": "Desativar aqui",
-		"keep": "Manter ativada aqui",
+		"keep": "Manter ativada",
 		"signOut": "Sair e descartar",
-		"row": "O servidor informa que a proteção está desativada.",
-		"open": "Revisar"
+		"row": "Segundo o servidor, está desativada.",
+		"open": "Revisar",
+		"incomplete": "A proteção foi desativada sem alguns registros.",
+		"again": "A proteção foi desativada sem alguns registros e depois ativada de novo.",
+		"mayHave": "Este celular pode ter registros que o servidor não tem.",
+		"noProof": "O servidor não consegue mostrar que tem seus dados. Exporte-os antes de sair.",
+		"goOn": "Usar dados novos",
+		"rowAgain": "A proteção foi desativada e ativada de novo."
 	},
 	"send": {
-		"title": "Desativar neste telefone",
+		"title": "Desativar neste celular",
 		"running": "Enviando suas alterações",
-		"done": "A proteção avançada está desativada neste telefone.",
+		"done": "A proteção avançada está desativada neste celular.",
 		"changed": "O servidor agora informa que a proteção está ativada, então nada mais foi enviado.",
-		"refused": "Algumas alterações foram recusadas."
+		"refused": "Algumas alterações foram recusadas.",
+		"doneAgain": "Este celular agora usa os dados novos."
 	}
 }

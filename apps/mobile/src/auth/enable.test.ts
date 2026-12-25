@@ -93,9 +93,11 @@ function rig(
 		open?: () => unknown;
 		session?: SignInAgain;
 		adopt?: PhoneEnableInput["adopt"];
+		replaces?: true;
 	} = {},
 	items = new Map<string, string>(),
 ) {
+	const remembered: { publicKey: string; createdAt: string }[] = [];
 	let stored: Sent | null = null;
 	let enables = 0;
 	const enable = jest.fn(async (body: Sent, _opts: unknown) => {
@@ -153,6 +155,8 @@ function rig(
 			let n = 0;
 			return () => `idem-${++n}`;
 		})(),
+		replaces: () => script.replaces === true,
+		remember: async (record) => void remembered.push(record),
 		adopt: script.adopt,
 	};
 	const made = h.phoneEnableCallbacks(
@@ -172,7 +176,7 @@ function rig(
 		},
 		ARGON2_DEFAULT,
 	);
-	return { made, enable, openKeys, items, session };
+	return { made, enable, openKeys, items, session, remembered };
 }
 
 const code = async (run: Promise<unknown>) =>
@@ -211,6 +215,25 @@ describe("phone enable", () => {
 			expect.stringMatching(/^[\w-]{22}$/),
 		]);
 		expect([...r.items.keys()][0]).not.toContain("ana");
+	});
+
+	it("remembers the set it made, and replaces one it did not make only when told so", async () => {
+		const own = rig();
+		await own.made.save(await own.made.makeKeys(NEW), {
+			password: OLD,
+			code: null,
+		});
+		const sent = own.enable.mock.calls[0]?.[0] as Sent;
+		expect(sent).not.toHaveProperty("replace");
+		expect(own.remembered).toEqual([
+			{ publicKey: sent.publicKey, createdAt: "2026-11-19T10:00:00Z" },
+		]);
+		const other = rig({ replaces: true });
+		await other.made.save(await other.made.makeKeys(NEW), {
+			password: OLD,
+			code: null,
+		});
+		expect(other.enable.mock.calls[0]?.[0]).toHaveProperty("replace", true);
 	});
 
 	it("makes no keys for a password under 14 characters", async () => {

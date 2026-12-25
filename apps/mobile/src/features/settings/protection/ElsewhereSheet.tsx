@@ -3,6 +3,7 @@ import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSignOut } from "@/features/account/useSignOut";
 import { SheetBody } from "@/features/write/parts";
+import type { WayOut } from "@/protection/lifecycle-context";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet } from "@/ui/Sheet";
@@ -10,8 +11,9 @@ import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { type ChoiceHost, protectionRun } from "./run";
+import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
-import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
+import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 
 /**
  * How long the password step waits when the sheet tells of no dismissal: long
@@ -20,22 +22,42 @@ import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
 const HANDOVER_MS =
 	Platform.OS === "ios" ? 3 * SHEET_LEAVES_MS : SHEET_LEAVES_MS;
 
-/** What the server reports and what has not left the phone, said before both the choice and the password. */
-export function ElsewhereWords({ unsent }: { unsent: number }) {
+/** What each way out says first. */
+const SAYS = {
+	confirm: ["says"],
+	accept: ["incomplete", "mayHave"],
+	again: ["again", "mayHave"],
+	leave: ["says", "noProof"],
+} as const satisfies Record<WayOut, readonly string[]>;
+
+/** What the server reports, what this phone may have that it does not, and what has not left the phone, said before both the choice and the password. */
+export function ElsewhereWords({
+	unsent,
+	way,
+}: {
+	unsent: number;
+	way: WayOut;
+}) {
 	const t = useTranslations("protection.elsewhere");
+	const unlock = useTranslations("protection.unlock");
 	const { space } = useTheme();
+	// With `again` protection stays on: the server reads nothing new.
+	const warning = way === "again" ? t("warning") : unlock("turnOffWarning");
 	return (
 		<View style={{ gap: space[2] }}>
-			<Text>{t("says")}</Text>
+			{SAYS[way].map((key) => (
+				<Text key={key}>{t(key)}</Text>
+			))}
 			<Text>{t("unsent", { count: unsent })}</Text>
-			<Text weight="semibold">{t("warning")}</Text>
+			{way === "leave" ? null : <Text weight="semibold">{warning}</Text>}
 		</View>
 	);
 }
 
 /**
  * Turned off elsewhere: the person decides. Go on (to the password step, which
- * starts the run), keep protection on (nothing changes) or sign out.
+ * starts the run), keep protection on (nothing changes) or sign out. Where this
+ * phone may have rows the server lost, the export comes first.
  */
 export function ElsewhereSheet({
 	host,
@@ -48,7 +70,11 @@ export function ElsewhereSheet({
 	const t = useTranslations("protection");
 	const { choice } = useProtectionRun();
 	const unsent = useTurnedOffElsewhere();
-	const signOut = useSignOut();
+	const way = useWayOut() ?? "confirm";
+	const mayBeLast = way !== "confirm";
+	const signOut = useSignOut(undefined, mayBeLast);
+	// Offered only where this phone may hold the last copy.
+	const exporter = useProtectedExport({ records: true });
 	const open = choice === host;
 	/**
 	 * The one go-on waiting: a later tap replaces it, and only it opens the next
@@ -92,11 +118,15 @@ export function ElsewhereSheet({
 						onPress={protectionRun.closeChoice}
 						variant="outlined"
 					/>
-					<Button
-						label={t("elsewhere.confirm")}
-						onPress={goOn}
-						variant="danger"
-					/>
+					{way === "leave" ? null : (
+						<Button
+							label={t(
+								way === "again" ? "elsewhere.goOn" : "elsewhere.confirm",
+							)}
+							onPress={goOn}
+							variant="danger"
+						/>
+					)}
 				</>
 			}
 			onClose={protectionRun.closeChoice}
@@ -105,7 +135,14 @@ export function ElsewhereSheet({
 			visible={open && unsent !== null}
 		>
 			<SheetBody>
-				<ElsewhereWords unsent={unsent ?? 0} />
+				<ElsewhereWords unsent={unsent ?? 0} way={way} />
+				{mayBeLast && exporter ? (
+					<TextAction
+						disabled={exporter.busy}
+						label={t("page.export")}
+						onPress={exporter.run}
+					/>
+				) : null}
 				<TextAction
 					label={t("elsewhere.signOut")}
 					onPress={() => void signOut()}

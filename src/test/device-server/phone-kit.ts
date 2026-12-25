@@ -10,7 +10,7 @@ import {
 	type RetrospendClient,
 } from "@retrospend/api-client";
 import { createWebPrimitives } from "@retrospend/crypto/web";
-import { handleV1Request } from "~/server/api/v1/handler";
+import { answerV1 } from "~/server/api/v1/core/__tests__/harness";
 import type { Stamps } from "../../../packages/device-account/src/due-work";
 import {
 	type AccountHost,
@@ -68,7 +68,7 @@ export const remote = (
 			const request = new Request(input, init);
 			net.sent.push(`${request.method} ${new URL(request.url).pathname}`);
 			await net.before?.(request);
-			const response = await handleV1Request(request);
+			const response = await answerV1(request);
 			await net.after?.(request, response);
 			for (const hear of net.hear ?? []) hear(Date.now());
 			return response;

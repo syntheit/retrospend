@@ -156,6 +156,11 @@ const keepsIn = async (actions: DurableStore): Promise<ReadonlySet<string>> =>
 			keepKeyOf(key.slice(ASIDE.length)),
 		),
 	);
+/** Whether an action takes a choice out again that was never sent: the choice is the person's to make once more, and this is none any more. */
+const takesOutKept = (
+	{ undoes }: Pick<Partial<Entry>, "undoes">,
+	keeps: ReadonlySet<string>,
+): boolean => undoes !== undefined && keeps.has(undoes.key);
 /** What only a phone knows how to do: there is no route to send it to. */
 const NO_ROUTE: Refusal = { code: "no_route", status: 404 };
 const NOT_LISTED: Refusal = { code: "not_listed", status: 409 };
@@ -166,11 +171,14 @@ export async function countToSend(actions: DurableStore): Promise<number> {
 	let others = 0;
 	for (const name of await actions.keys("action:")) {
 		const value = await actions.get(name);
-		const { action, sentAt } = (
-			value ? JSON.parse(value) : {}
-		) as Partial<Entry>;
+		const entry = (value ? JSON.parse(value) : {}) as Partial<Entry>;
+		const { action, sentAt } = entry;
+		if (!action || sentAt) continue;
 		// The phone's own work, and a Keep, whose choice is counted already.
-		if (action && !sentAt && (action.job || keeps.has(action.key))) others++;
+		if (action.job || keeps.has(action.key)) others++;
+		// Its undo, and the choice that listed again.
+		else if (takesOutKept(entry, keeps))
+			others += (await actions.get(ASIDE + action.key)) === null ? 1 : 2;
 	}
 	return (await countUnsent(actions)) - others;
 }
@@ -273,9 +281,11 @@ export async function openSendOn(parts: SendOnParts) {
 			const { action } = entry;
 			const { key } = action;
 			// Without an outcome a Keep leaves its choice undecided, so it is listed
-			// again. Or it was listed by a run that stopped before it could mark it.
+			// again, and its undo goes with it. Or it was listed by a run that stopped
+			// before it could mark it.
 			const isListed = log.issues.get(key)?.kind === "refused";
-			if (action.job || isListed || keeps.has(key)) {
+			const isDropped = keeps.has(key) || takesOutKept(entry, keeps);
+			if (action.job || isListed || isDropped) {
 				await settle({ key });
 				continue;
 			}

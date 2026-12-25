@@ -18,14 +18,16 @@ const num = (value: DecimalLike | null | undefined) =>
 /**
  * Everything the account holds as one ZIP of CSV files (the full backup).
  * `timeZone` dates the file name, and an expense's day, in the user's zone
- * (undefined = server zone).
+ * (undefined = server zone). `more`: files of the caller's own, by name.
  */
 export async function exportAccountZip(
 	db: PrismaClient,
 	userId: string,
 	timeZone?: string,
+	more: Readonly<Record<string, string>> = {},
 ): Promise<{ bytes: Buffer; filename: string }> {
 	const zip = new JSZip();
+	for (const [name, content] of Object.entries(more)) zip.file(name, content);
 
 	// 1. User Profile Data
 	const user = await db.user.findUnique({

@@ -228,6 +228,8 @@ export async function turnOn(
 			me: () => session.api.platform.me(),
 			prelogin: (email = EMAIL) => preloginLookup(BASE, email)(),
 			session: () => session,
+			replaces: () => false,
+			remember: async () => undefined,
 		},
 		{ primitives, store: secureStore, paint: async () => undefined },
 	);

@@ -31,22 +31,29 @@ import {
 	type Read,
 } from "../../../packages/device-account/src/reads";
 import {
-	dropLeftStaged,
-	type OffParts,
 	type OnParts,
-	settleOff,
-	turnOff,
 	turnOn,
 } from "../../../packages/device-account/src/switch";
 import type {
 	Progress,
 	TurnResult,
 } from "../../../packages/device-account/src/turn";
+import {
+	dropLeftStaged,
+	type OffParts,
+	settleOff,
+	turnOff,
+} from "../../../packages/device-account/src/turn-off";
 import { bundle } from "../../../packages/device-server/build";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
 import { loadHere } from "../../../packages/device-server/test/phone";
-import { confirmedIn } from "../../../packages/device-sync/src";
+import {
+	confirmedIn,
+	memoryStore,
+	openProtectedStore,
+} from "../../../packages/device-sync/src";
+import { holdsPeriod } from "../../../packages/device-sync/src/action-log";
 import { type LedgerProfile, P13_PROFILES } from "../device-ledger";
 import {
 	dropParityRates,
@@ -148,6 +155,7 @@ async function world({
 	const keys = accountKeys();
 	const input = { userId, api, keys, bundle: device };
 	let marker: Marker | null = null;
+	const actions = memoryStore();
 	const steps: Progress[] = [];
 	const parts = async (over: Partial<OnParts> = {}) =>
 		({
@@ -164,6 +172,8 @@ async function world({
 			},
 			newKey: () => crypto.randomUUID(),
 			phoneZone: () => "Asia/Tokyo",
+			holdsForeignKeys: () => false,
+			actions,
 			onProgress: (p) => void steps.push(p),
 			signal: new AbortController().signal,
 			...over,
@@ -179,6 +189,7 @@ async function world({
 		input,
 		steps,
 		parts,
+		actions,
 		marker: () => marker,
 		on: async (over?: Partial<OnParts>): Promise<TurnResult> =>
 			turnOn(await parts(over)),
@@ -313,6 +324,106 @@ describe("turning on", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	}, 240_000);
+
+	it("an account of a few weeks turns on, though the phone asks for each figure seconds after the server answered", async () => {
+		const zone = "America/Argentina/Buenos_Aires";
+		vi.useFakeTimers({
+			toFake: ["Date"],
+			now: new Date().setUTCHours(15, 0, 0, 0),
+		});
+		try {
+			// 45 days ago, as the app stores a day: at midnight there (UTC-3).
+			const first = new Date();
+			first.setUTCDate(first.getUTCDate() - 45);
+			first.setUTCHours(3, 0, 0, 0);
+			const w = await world({
+				bare: true,
+				before: async (userId) => {
+					await adminDb.user.update({
+						where: { id: userId },
+						data: {
+							homeCurrency: "ARS",
+							timeZone: zone,
+							defaultRateTypes: { ARS: "blue" },
+						},
+					});
+					const row = {
+						userId,
+						date: first,
+						status: "FINALIZED" as const,
+						pricingSource: "MANUAL" as const,
+					};
+					await fixtureDb.expense.createMany({
+						data: [
+							{
+								...row,
+								title: "Rent",
+								amount: 60_000,
+								currency: "ARS",
+								exchangeRate: 1500,
+								amountInUSD: 40,
+							},
+							// Booked at blue: 20 * 1,500 = 30,000.
+							{
+								...row,
+								title: "Books",
+								amount: 20,
+								currency: "USD",
+								exchangeRate: 1,
+								amountInUSD: 20,
+								rateType: "blue",
+								homeCurrency: "ARS",
+								homeRate: 1500,
+								homeAmount: 30_000,
+							},
+						],
+					});
+					await fixtureDb.assetAccount.create({
+						data: {
+							userId,
+							name: "Savings",
+							type: "CASH",
+							currency: "ARS",
+							balance: 182_621.25,
+							isLiquid: true,
+						},
+					});
+				},
+			});
+			w.net.after = () => vi.setSystemTime(Date.now() + 5000);
+			const { accounts } = w.input.api;
+			const runway = await accounts.runway({});
+			const summary = await accounts.summary();
+			expect(await w.on()).toEqual({ ok: true });
+			// 90,000 in 45 days, and a month has 30.436875: 60,873.75 a month, of
+			// which 182,621.25 is three.
+			const monthly = { minor: 6_087_375, currency: "ARS" };
+			expect(runway.averageMonthlySpend).toEqual(monthly);
+			expect(summary.runway).toEqual({ months: 3, monthly });
+			expect(await stateOf(w.userId)).toBe("ON");
+		} finally {
+			vi.useRealTimers();
+		}
+	}, 240_000);
+
+	it("the phone is in its period from the commit on, though the server gives it no head, and goes on in it", async () => {
+		const w = await world({ bare: true });
+		expect(await holdsPeriod(w.actions)).toBe(false);
+		expect(await w.on()).toEqual({ ok: true });
+		expect(await holdsPeriod(w.actions)).toBe(true);
+		await openTransactionsEnded();
+		const store = await openProtectedStore({
+			...(await hostFor(w.input)),
+			cache: memoryStore(),
+			actions: w.actions,
+		});
+		const begun = await store.period.known();
+		expect(begun?.head).toBeGreaterThan(0);
+		// The first pull finds that very period, and takes the head as the next one.
+		expect((await store.sync()).status).toBe("ok");
+		expect(await store.issues()).toEqual([]);
+		expect(await store.period.known()).toEqual(begun);
 	}, 240_000);
 
 	it("a phone that is set to an offset turns on too, and saves a place that has it", async () => {
@@ -573,8 +684,10 @@ describe("turning on", () => {
 		const his = await fixtureDb.category.create({
 			data: { name: "Bob's fees", color: "red", userId: bobId as string },
 		});
+		// The pesos in cash: the amounts below have centavos, which the ledger's
+		// yen account does not take.
 		const account = await adminDb.assetAccount.findFirstOrThrow({
-			where: { userId, closedAt: null },
+			where: { userId, type: "CASH", currency: "ARS" },
 		});
 		// What a debt payment made of its interest while it still took a "Fees"
 		// that a shared expense showed: from the budget, and from outside it.
@@ -765,6 +878,7 @@ describe("turning off, and the export", () => {
 			store: from.store,
 			scope: w.userId,
 			staged: stagedMarkOf(from.actions),
+			isAppCurrent: async () => true,
 			...over,
 		});
 		const off = async (over: Partial<OffParts> = {}, from = phone) =>

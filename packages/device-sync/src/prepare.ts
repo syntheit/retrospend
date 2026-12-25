@@ -22,7 +22,8 @@ const SOME = { writer: "x".repeat(11), count: Number.MAX_SAFE_INTEGER };
 export const TOO_LARGE: Refusal = { code: "too_large", status: 413 };
 
 export interface Upload {
-	id: string;
+	/** Its name in the journal; none for a head made again (mend.ts), which is in none. */
+	id?: string;
 	writes: ReturnType<typeof sealWrite>[];
 }
 /** What a run of the pending actions came to. */

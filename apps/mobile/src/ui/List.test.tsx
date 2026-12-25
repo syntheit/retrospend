@@ -15,6 +15,7 @@ const { act, create } = renderer;
 jest.mock("@/theme", () => ({
 	useTheme: () => require("@retrospend/tokens/theme").light,
 }));
+jest.mock("@/ui/fontScale", () => ({ useFontScale: () => 1 }));
 jest.mock("@/lib/money", () => ({ useFormatMoney: () => ({}) }));
 jest.mock("use-intl", () => ({
 	useTranslations: () => (key: string) => `word:${key}`,
@@ -193,5 +194,131 @@ describe("heroCents", () => {
 	it("drops cents only for currencies shown in whole units", () => {
 		expect(heroCents("CLP")).toBe(false);
 		expect(heroCents("USD")).toBe("auto");
+	});
+});
+
+describe("a row that opens nothing", () => {
+	type Node = TestNode & { findAll(of: (n: TestNode) => boolean): TestNode[] };
+	const hosts = (root: TestNode, of: (n: TestNode) => boolean) =>
+		(root as Node).findAll((n) => typeof n.type === "string" && of(n));
+	const elements = (root: TestNode) =>
+		hosts(root, (n) => n.props.accessible === true);
+	const disabled = (root: TestNode) =>
+		hosts(
+			root,
+			(n) =>
+				(n.props.accessibilityState as { disabled?: boolean })?.disabled ===
+				true,
+		);
+
+	it("is no disabled button and reads as one element", () => {
+		const root = render(
+			<ListRow accessibilityLabel="Uptime, 2 days" title="Uptime" />,
+		);
+		expect(disabled(root)).toEqual([]);
+		expect(elements(root).map((n) => n.props.accessibilityLabel)).toEqual([
+			"Uptime, 2 days",
+		]);
+	});
+
+	it("leaves a control inside it reachable, beside its words", () => {
+		const root = render(
+			<ListRow
+				end={<View testID="turn-off" {...{ onPress: () => undefined }} />}
+				sub="On"
+				title="Advanced protection"
+			/>,
+		);
+		const [words, ...others] = elements(root);
+		expect(others).toEqual([]);
+		expect(texts(words as TestNode)).toEqual(["Advanced protection", "On"]);
+		const inside = (node: TestNode) =>
+			hosts(node, (n) => n.props.testID === "turn-off").length;
+		expect(inside(words as TestNode)).toBe(0);
+		expect(inside(root)).toBe(1);
+	});
+});
+
+describe("a row's words", () => {
+	const lines = (root: TestNode, words: string) =>
+		root.findAllByType(Text).find((n) => n.props.children === words)?.props
+			.numberOfLines;
+	const layout = (root: TestNode, words: string, ...parts: string[]) => {
+		const node = root
+			.findAllByType(Text)
+			.find((n) => n.props.children === words);
+		if (!node) throw new Error(`no text ${words}`);
+		act(() => {
+			(node.props.onTextLayout as (event: unknown) => void)({
+				nativeEvent: { lines: parts.map((text) => ({ text })) },
+			});
+		});
+	};
+	const long = "Wiederherstellungsschlüssel";
+	const row = (
+		<ListRow end={<Text>Erstellen</Text>} sub="Auf Papier" title={long} />
+	);
+	/** Whether the end is under the words, in the box that puts it at the end. */
+	const under = (root: TestNode) =>
+		(root as TestNode & { findAll(of: (n: TestNode) => boolean): TestNode[] })
+			.findAll(
+				(n) =>
+					n.type === View &&
+					(n.props.style as { alignSelf?: string })?.alignSelf === "flex-end",
+			)
+			.some((box) => texts(box).includes("Erstellen"));
+
+	it("wrap in a row that opens nothing, and end in an ellipsis in a list", () => {
+		const root = render(row);
+		expect(lines(root, long)).toBeUndefined();
+		expect(lines(root, "Auf Papier")).toBeUndefined();
+		const opens = render(
+			<ListRow onPress={() => undefined} sub="Sub" title="Opens" />,
+		);
+		expect(lines(opens, "Opens")).toBe(1);
+		expect(lines(opens, "Sub")).toBe(1);
+	});
+
+	it("put the end under them when a word would break", () => {
+		const root = render(row);
+		layout(root, long, "Wiederherstellungs ", "schlüssel");
+		expect(under(root)).toBe(false);
+		layout(root, long, "Wiederherstellungss", "chlüssel");
+		expect(under(root)).toBe(true);
+		expect(texts(root)).toContain("Erstellen");
+	});
+});
+
+describe("a row whose write is running", () => {
+	it("stays the same button, dimmed, and takes no press", () => {
+		const onPress = jest.fn();
+		const row = (disabled: boolean) => (
+			<ListRow disabled={disabled} onPress={onPress} title="Delete" />
+		);
+		let tree!: { root: TestNode; update(next: React.ReactElement): void };
+		act(() => {
+			tree = create(row(false));
+		});
+		const button = () =>
+			(
+				tree.root as TestNode & {
+					findAll(of: (n: TestNode) => boolean): TestNode[];
+				}
+			).findAll(
+				(n) => typeof n.type === "string" && n.props.accessible === true,
+			)[0];
+		const before = button();
+		act(() => tree.update(row(true)));
+		const busy = button();
+		expect(busy).toBe(before);
+		expect(busy?.props.accessibilityRole).toBe("button");
+		expect(busy?.props.accessibilityState).toMatchObject({ disabled: true });
+		const press = busy?.props.onClick as ((event: object) => void) | undefined;
+		act(() => press?.({ nativeEvent: {}, persist: () => undefined }));
+		expect(onPress).not.toHaveBeenCalled();
+		act(() => tree.update(row(false)));
+		const again = button()?.props.onClick as (event: object) => void;
+		act(() => again({ nativeEvent: {}, persist: () => undefined }));
+		expect(onPress).toHaveBeenCalledTimes(1);
 	});
 });

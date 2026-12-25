@@ -21,6 +21,7 @@ import {
 	type Outcome,
 	openProtectedStore,
 	type ProtectedStore,
+	type Receipt,
 	uploadAll,
 } from "../src";
 import { createChecksum } from "../src/checksum";
@@ -109,8 +110,14 @@ export async function newWorld(
 	};
 	rate("1000");
 
+	/** What the server says of protection; a test may change it. */
+	const protection: { state: "ON" | "OFF"; receipts: Receipt[] } = {
+		state: "ON",
+		receipts: [],
+	};
 	const baseHost = {
 		vault,
+		protection: async () => ({ ...protection }),
 		keys: () => keys,
 		crypto: { ...p, randomBytes: draw },
 		rows: {
@@ -400,6 +407,7 @@ export async function newWorld(
 
 	return {
 		backend,
+		protection,
 		put,
 		rate,
 		rates,

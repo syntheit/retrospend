@@ -119,13 +119,47 @@ describe.each([
 		);
 	});
 
-	it("fades when disabled", () => {
-		const { shape } = render(theme, { label: "Save", disabled: true });
-		expect(find(shape, "opacity")).toBeDefined();
-		expect(find(render(theme, { label: "Save" }).shape, "opacity")).toBe(
-			undefined,
+	it("takes a touch at the 44 point minimum without looking taller", () => {
+		const { shape } = render(theme, {
+			label: "Copy",
+			size: "small",
+			touchTarget: true,
+		});
+		const kinds = shape.map((m) => m.$type);
+		const frames = shape.filter((m) => m.$type === "frame");
+		expect(frames.map((m) => m.minHeight)).toEqual([
+			theme.size.ctlSm.phone,
+			theme.size.touchMin.phone,
+		]);
+		expect(kinds.lastIndexOf("frame")).toBeGreaterThan(
+			kinds.indexOf("background") === -1
+				? kinds.indexOf("frame")
+				: kinds.indexOf("background"),
 		);
+		expect(find(shape, "contentShape")).toBeDefined();
 	});
+
+	it("is faded once when disabled, by the system", () => {
+		const off = render(theme, { label: "Save", disabled: true });
+		expect(find(off.button, "disabled")).toBeDefined();
+		expect(find(off.shape, "opacity")).toBe(undefined);
+	});
+
+	it.each(["filled", "danger"] as const)(
+		"is neutral, not %s, when disabled",
+		(variant) => {
+			const off = render(theme, { label: "Save", variant, disabled: true });
+			expect(JSON.stringify(find(off.shape, "background"))).toContain(
+				theme.color.line,
+			);
+			expect(JSON.stringify(find(off.label, "foregroundStyle"))).toContain(
+				theme.color.fg,
+			);
+			expect(contrast(theme.color.fg, theme.color.line)).toBeGreaterThanOrEqual(
+				4.5,
+			);
+		},
+	);
 
 	it("keeps the brand foreground readable on the brand fill", () => {
 		expect(
@@ -286,7 +320,10 @@ describe("other variants", () => {
 
 describe("Button test id", () => {
 	it("is the SwiftUI accessibility identifier Maestro finds the button by", () => {
-		const { button } = render(light, { label: "Save", testID: "sheet.primary" });
+		const { button } = render(light, {
+			label: "Save",
+			testID: "sheet.primary",
+		});
 		expect(find(button, "accessibilityIdentifier")?.identifier).toBe(
 			"sheet.primary",
 		);

@@ -29,7 +29,13 @@ import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
 import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
-import type { Issue, Receipt, RecordProblem, SyncResult } from "./types";
+import type {
+	Accepted,
+	Issue,
+	Receipt,
+	RecordProblem,
+	SyncResult,
+} from "./types";
 
 /** Pulls made again, with a wait, before the feed is taken as it is. */
 const MAX_DOUBTS = 4;
@@ -51,6 +57,8 @@ interface Doubts {
 	restored: boolean;
 	/** What the phone holds is not known to be up to date. */
 	behind: boolean;
+	/** A head was made for a vault that seemed to have none. */
+	madeHead: boolean;
 }
 
 export function createSync(core: Core) {
@@ -217,11 +225,9 @@ export function createSync(core: Core) {
 			const after = new Map(judging.after(merged));
 			const replaced = mend.forgetAges(merged, after);
 			await keepLostUnder({ ...merged, replaced });
-		}
-		if (verdict !== "whole") await (restored && keepLostUnder(merged));
-		else if (isBack) await adopt(merged, { restored });
-		if (!isBack)
-			await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
+			// Told of the restore just now or, under a head nobody could read, before.
+			await (verdict === "whole" ? adopt(merged) : keepLostUnder(merged));
+		} else await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
 		if (verdict === "whole" && merged.given) {
 			const after = new Map(judging.after(merged));
 			mend.putBack(merged, after, merged.given.payload);
@@ -249,6 +255,9 @@ export function createSync(core: Core) {
 		if (isLate && again(false)) return "again";
 		const merged = merge(pages, true);
 		if (isLate) {
+			const head =
+				!doubts.madeHead && mend.headAgain(new Map(judging.after(merged)));
+			if (head) return { writes: [head] };
 			// Every look was in vain. A phone that has shown nothing yet shows what
 			// there is; the next sync takes the head when it was only behind.
 			const how = { isEnd: true, wentBack: false };
@@ -288,7 +297,17 @@ export function createSync(core: Core) {
 		} else if (doubts.answered) doubts.tries = 0;
 		doubts.answered = null;
 		const isLow = doubts.raise !== null && !naming.isRaised(doubts.raise);
+		core.runner.allowAll();
 		return core.runner.startingOver(() => prepare(isLow));
+	}
+
+	/**
+	 * Whether the vault can be this period's at all. After it ended, records without
+	 * a head are the first uploads of the next turn-on, whose head goes last.
+	 */
+	async function isPeriodOn(): Promise<boolean> {
+		const { state, receipts } = await fromVault(() => host.protection());
+		return state === "ON" && period.read(receipts) === null;
 	}
 
 	/** Pulls and sends until there is nothing left to send. */
@@ -321,8 +340,11 @@ export function createSync(core: Core) {
 			// The step before may have outlived the lease: whoever went on from
 			// there may be sending the same actions.
 			await hold(async () => {});
-			await fromVault(() => host.vault.writes({ writes: next.writes }));
-			doubts.answered = next.id;
+			const { id, writes } = next;
+			doubts.madeHead ||= id === undefined;
+			if (id === undefined && !(await isPeriodOn())) return true;
+			await fromVault(() => host.vault.writes({ writes }));
+			if (id !== undefined) doubts.answered = id;
 			return true;
 		});
 	}
@@ -346,6 +368,7 @@ export function createSync(core: Core) {
 			raise,
 			restored: false,
 			behind: false,
+			madeHead: false,
 		};
 		let rates = await askRates();
 		await exchange(doubts, count);
@@ -432,12 +455,6 @@ export function createSync(core: Core) {
 		}
 	}
 
-	const readReceipts = (receipts: readonly Receipt[]) =>
-		core.step(async () => {
-			await core.upToDate();
-			return period.read(receipts);
-		});
-
 	let syncing: Promise<SyncResult> | null = null;
 	let next: Promise<SyncResult> | null = null;
 	const start = (raise?: Raise) => {
@@ -451,6 +468,12 @@ export function createSync(core: Core) {
 		while (syncing) await syncing.catch(() => undefined);
 		return begin();
 	}
+	/** Answers over what every opener stored by now. */
+	const upToDate = <T>(ask: () => T): Promise<T> =>
+		core.step(async () => {
+			await core.upToDate();
+			return ask();
+		});
 	/** Runs a change of what is held between two syncs, this opener's and any other's. */
 	async function between(work: () => Promise<void>): Promise<void> {
 		await persist(host, async () => {
@@ -493,7 +516,7 @@ export function createSync(core: Core) {
 			const changed: Merged["changed"] = new Map();
 			const given = held.feed().head;
 			const merged: Merged = { changed, given, replaced: new Map() };
-			await adopt(merged, { restored: false, anyway: true });
+			await adopt(merged, { anyway: true });
 			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
 			await held.startOver(changed, new Map(found));
 			const head = core.head();
@@ -502,29 +525,24 @@ export function createSync(core: Core) {
 			rows.forget();
 		},
 		period: {
-			known: () =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.known();
-				}),
-			receiptFor: (head?: number) =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.receiptFor(head);
-				}),
-			owed: () =>
-				core.step(async () => {
-					await core.upToDate();
-					return period.owed();
-				}),
-			read: readReceipts,
-			fits: async (receipts: readonly Receipt[]) =>
-				(await readReceipts(receipts)) === "whole",
-			async startOver(receipts: readonly Receipt[]): Promise<boolean> {
+			known: () => upToDate(period.known),
+			receiptFor: (head?: number) => upToDate(() => period.receiptFor(head)),
+			owed: () => upToDate(period.owed),
+			receiptWithout: () => upToDate(period.receiptWithout),
+			read: (receipts: readonly Receipt[]) =>
+				upToDate(() => period.read(receipts)),
+			fits: (receipts: readonly Receipt[], how?: Accepted) =>
+				upToDate(() => period.isEnded(receipts, how)),
+			settleKnown: (receipts: readonly Receipt[]) =>
+				between(() => period.settleKnown(receipts)),
+			async startOver(
+				receipts: readonly Receipt[],
+				how?: Accepted,
+			): Promise<boolean> {
 				let isDone = false;
 				await between(async () => {
 					// Checked where the rows are dropped, whatever the host asked before.
-					isDone = period.read(receipts) === "whole";
+					isDone = period.isEnded(receipts, how);
 					if (isDone) await period.leave();
 				});
 				return isDone;

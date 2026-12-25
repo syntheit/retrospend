@@ -353,6 +353,8 @@ describe("a flow that holds the account key hands the keys over", () => {
 				signIn: async () => ({ status: "signedIn" }),
 				verifyCode: async () => ({ status: "signedIn" }),
 				newKey: () => "k",
+				replaces: () => false,
+				remember: async () => {},
 				adopt: async (k) => void adopted.push(k),
 			},
 			{ params: ARGON2_DEFAULT },

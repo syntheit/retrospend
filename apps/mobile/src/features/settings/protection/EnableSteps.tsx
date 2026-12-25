@@ -34,32 +34,36 @@ export function StepError({ text }: { text: string | null }) {
 export function WhatStep() {
 	const t = useTranslations("protection.enable.what");
 	const [listed, setListed] = useState(false);
-	const { space } = useTheme();
+	const { size, space } = useTheme();
 	const line = (key: string, text: string) => ({
 		key,
 		label: text,
 		value: "",
 	});
 	return (
-		<View style={{ gap: space[3] }}>
-			<ChangeList
-				changes={[
-					line("sealed", t("body")),
-					line("shared", t("shared")),
-					line("backups", t("backups")),
-					line("features", t("features")),
-				]}
-				holds={[line("unchanged", t("unchanged"))]}
-				status="ready"
-			/>
-			{listed ? (
-				<LockedList />
-			) : (
-				<View style={{ alignItems: "flex-start" }}>
-					<TextAction label={t("seeWhich")} onPress={() => setListed(true)} />
-				</View>
-			)}
-		</View>
+		<ChangeList
+			afterChanges={
+				listed ? (
+					// The group brings its own page gutter; the sheet has one already.
+					<View style={{ marginHorizontal: -size.gutter.phone }}>
+						<LockedList />
+					</View>
+				) : (
+					// The words line up with the sentence above them.
+					<View style={{ alignItems: "flex-start", marginStart: -space[2] }}>
+						<TextAction label={t("seeWhich")} onPress={() => setListed(true)} />
+					</View>
+				)
+			}
+			changes={[
+				line("sealed", t("body")),
+				line("shared", t("shared")),
+				line("backups", t("backups")),
+				line("features", t("features")),
+			]}
+			holds={[line("unchanged", t("unchanged"))]}
+			status="ready"
+		/>
 	);
 }
 

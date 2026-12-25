@@ -31,12 +31,14 @@ export function SaveKeyStep({
 					label={t("copy")}
 					onPress={onCopy}
 					size="small"
+					touchTarget
 					variant="outlined"
 				/>
 				<Button
 					label={t(Platform.OS === "ios" ? "saveFiles" : "saveDevice")}
 					onPress={onSave}
 					size="small"
+					touchTarget
 					variant="outlined"
 				/>
 			</View>

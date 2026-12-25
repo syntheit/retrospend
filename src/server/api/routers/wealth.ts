@@ -150,6 +150,7 @@ export const wealthRouter = createTRPCRouter({
 				ctx.db,
 				ctx.session.user.id,
 				input?.currency ?? BASE_CURRENCY,
+				ctx.timeZone,
 			),
 		),
 

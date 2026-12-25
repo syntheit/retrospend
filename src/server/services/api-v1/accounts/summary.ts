@@ -8,7 +8,7 @@ import { loadAccountsLedger } from "~/server/services/accounts/load";
 import { runwayStats } from "~/server/services/accounts/runway";
 import { owedOnce } from "~/server/services/payments/figures";
 import { WealthService } from "~/server/services/wealth.service";
-import type { Caller } from "../caller";
+import type { LedgerCaller } from "../money-op";
 import { notTrackedOn } from "./net-worth";
 
 /**
@@ -18,7 +18,7 @@ import { notTrackedOn } from "./net-worth";
  * services, so both clients show the same numbers. Owed and Not tracked are
  * the figures registry's own. Everything is Money; the client only formats.
  */
-export async function wealthSummary(caller: Caller) {
+export async function wealthSummary(caller: LedgerCaller) {
 	const userId = caller.principal.userId;
 	const { homeCurrency: home } = await caller.db.user.findUniqueOrThrow({
 		where: { id: userId },
@@ -26,7 +26,7 @@ export async function wealthSummary(caller: Caller) {
 	});
 	const [dashboard, runway] = await Promise.all([
 		new WealthService(caller.db).getDashboardSummary(userId, home),
-		runwayStats(caller.db, userId, home),
+		runwayStats(caller.db, userId, home, caller.timeZone),
 	]);
 	const view = buildWealthView({
 		home,

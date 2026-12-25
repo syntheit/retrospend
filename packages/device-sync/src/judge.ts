@@ -2,7 +2,14 @@
 // behind, whether the records are the ones the server's head speaks of, whether
 // the server went back, and what there is to say of it.
 import type { Core } from "./core";
-import { type Held, isApart, isUnread, type Merged, sameContent } from "./held";
+import {
+	type Held,
+	isApart,
+	isUnread,
+	type Merged,
+	onServer,
+	sameContent,
+} from "./held";
 import { fromVault, VaultFailure } from "./network";
 import type { Pulled } from "./pull";
 import { openWire, type Payload } from "./records";
@@ -54,10 +61,13 @@ export function createJudge(core: Core) {
 			const now = changed.get(id) ?? held.records.get(id);
 			if (now?.s !== version) continue;
 			if (isUnread(now)) changed.set(id, { ...now, v: version, p: payload });
-			if (!now.p || now.bad || sameContent(now.p, payload)) continue;
+			// Not `p`: that may be what this phone writes next, its question on the
+			// account in it.
+			const given = onServer(now);
+			if (!given || now.bad || sameContent(given, payload)) continue;
 			const before = held.feed().complete ? held.records.get(id) : undefined;
 			const { v, p: had } = before ?? { v: 0, p: null };
-			changed.set(id, { v, p: had, s: now.s, bad: "altered", theirs: now.p });
+			changed.set(id, { v, p: had, s: now.s, bad: "altered", theirs: given });
 			replaced.delete(id);
 		}
 	}

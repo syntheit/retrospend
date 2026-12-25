@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { contract } from "@retrospend/api-contract";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
+	answerV1,
 	asMobile,
 	BASE,
 	call,
@@ -15,7 +16,6 @@ import {
 	expectProblem,
 	fixtureDb,
 } from "../../core/__tests__/harness";
-import { handleV1Request } from "../../handler";
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -146,7 +146,7 @@ describe("/api/v1/imports", () => {
 				sent++;
 			},
 		});
-		const res = await handleV1Request(
+		const res = await answerV1(
 			new Request(`${BASE}/imports/jobs`, {
 				method: "POST",
 				headers: {

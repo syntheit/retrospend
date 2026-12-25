@@ -2,15 +2,33 @@
 // wiring layer implements it and provides it here; with none provided, no
 // screen offers to turn protection on or off.
 import type { PreviewResult } from "@retrospend/api-contract";
-import type { Progress, TurnResult } from "@retrospend/device-account/turn";
+import type {
+	Progress,
+	Refused,
+	TurnResult,
+	WithoutPreview,
+} from "@retrospend/device-account/turn";
 import type { Issue } from "@retrospend/device-server";
+import type { Accepted } from "@retrospend/device-sync/types";
 import { createContext, useContext } from "react";
 
 export type {
 	Progress,
 	TurnOnStep,
 	TurnResult,
+	WithoutPreview,
 } from "@retrospend/device-account/turn";
+
+/**
+ * What the person can do here about a turn-off made elsewhere.
+ * - `confirm`: end protection here, as the server says it ended.
+ * - `accept`: the same, though records were lost and this phone may have some.
+ * - `again`: that, and protection was turned on again since: go on with the new
+ *   data.
+ * - `leave`: nothing proves it and this phone holds rows, so all that is left is
+ *   the export and signing out.
+ */
+export type WayOut = "confirm" | "accept" | "again" | "leave";
 
 export interface ProtectionLifecycle {
 	/** Resumes by itself after a restart. */
@@ -23,25 +41,36 @@ export interface ProtectionLifecycle {
 		signal: AbortSignal,
 	): Promise<TurnResult>;
 	resumable(): Promise<null | "on" | "off">;
+	/** What turning off without the lost records changes, or why that can't be said. Writes nothing. */
+	previewWithout?(): Promise<{ ok: true; preview: WithoutPreview } | Refused>;
+	/** After the person saw that (`seen`: its digest) and typed the password. */
+	turnOffWithout?(
+		seen: string,
+		onProgress: (p: Progress) => void,
+		signal: AbortSignal,
+	): Promise<TurnResult>;
 	// Both or neither: nothing of it shows without both.
 	/**
 	 * The server says protection was turned off on another phone. Nothing
 	 * follows from that until the person confirms it here (`sendOn`): until then
 	 * the account stays protected on this phone and keeps everything. `unsent`:
-	 * the person's own changes only this phone has.
+	 * the person's own changes only this phone has. Also when it was turned on
+	 * again and this phone can't follow by itself (`again`).
 	 */
-	turnedOffElsewhere?(): { unsent: number } | null;
+	turnedOffElsewhere?(): { unsent: number; way: WayOut } | null;
 	/**
 	 * The person confirmed it with the password: sends the changes only this
 	 * phone has, and the account is an ordinary one here. What the server
 	 * refuses is among `issues`. Called again, it goes on where it stopped.
+	 * `how`: what the person was told and said yes to (`accept`, `again`).
 	 */
 	sendOn?(
 		onProgress: (p: Progress) => void,
 		signal: AbortSignal,
+		how?: Accepted,
 	): Promise<TurnResult>;
-	/** A readable copy, made on the phone. */
-	exportData(): Promise<{ uri: string }>;
+	/** A readable copy, made on the phone. `records`: with every row as it is too, for an account that lost some. */
+	exportData(how?: { records: true }): Promise<{ uri: string }>;
 	status(): {
 		/**
 		 * `confirming`: a turn-off was sent and its answer never came. The

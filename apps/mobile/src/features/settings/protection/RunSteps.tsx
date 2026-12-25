@@ -24,11 +24,14 @@ const ROW: Record<TurnOnStep, number> = {
 export function RunSteps({
 	direction,
 	empty,
+	again,
 	progress,
 }: {
 	direction: Direction;
 	/** A `send` with nothing to send. */
 	empty?: boolean;
+	/** A `send` that goes on in a new vault. */
+	again?: boolean;
 	progress: Progress | null;
 }) {
 	const t = useTranslations("protection.run");
@@ -39,7 +42,7 @@ export function RunSteps({
 	const on = direction === "on";
 	const names =
 		direction === "send"
-			? [empty ? t("switchingOff") : t("sending")]
+			? [t(again ? "reading" : empty ? "switchingOff" : "sending")]
 			: [
 					t("reading"),
 					on ? t("sealing") : t("unsealing"),

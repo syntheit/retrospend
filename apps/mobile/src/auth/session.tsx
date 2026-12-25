@@ -50,6 +50,7 @@ import { protectedAccount } from "@/protection/lifecycle";
 import { ProtectionLifecycleContext } from "@/protection/lifecycle-context";
 import { serial } from "@/protection/serial";
 import { protectionState } from "@/protection/state";
+import { useAppCover } from "@/protection/useAppCover";
 import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
 import { useProtectedStore } from "@/protection/useProtectedStore";
 import { createPushControl } from "@/push/control";
@@ -100,7 +101,7 @@ interface SessionValue {
 	/** Nobody will type the code a sign-in asked for: what waits for it goes. */
 	dropCode(): Promise<void>;
 	/** Changes of this account the server does not have yet. Rejects when its store cannot say. */
-	unsyncedCount(): Promise<number>;
+	unsyncedCount(): Promise<number | null>;
 	/**
 	 * Reads the profile again (home currency, language) and rewrites its
 	 * cache. Settings calls it after a change that the rest of the app reads
@@ -212,13 +213,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const remember = useCallback(
 		({ me, token }: { me: Me; token: string }, at: number, accepted = false) =>
 			inTurn(async () => {
-				const { baseUrl } = latest.current;
+				const { baseUrl, tokens } = latest.current;
 				if (!baseUrl || epoch.current !== at) return false;
 				const scope = accountScope(baseUrl, me.id);
 				const who = { baseUrl, meId: me.id, token: tokenTag(token) };
 				let store: AccountStore;
 				try {
-					store = await phoneStore.createAccount(scope, accepted);
+					let taken = accepted;
+					store = await phoneStore
+						.createAccount(scope, taken)
+						.catch(async (error) => {
+							// The app died between the sign-in and the files being set aside.
+							taken =
+								error instanceof StoreNotReady &&
+								!accepted &&
+								(await tokens?.isNew(token)) === true;
+							if (!taken) throw error;
+							return phoneStore.createAccount(scope, true);
+						});
+					// One that stays only says again what the server said.
+					if (taken) await tokens?.settle().catch(() => undefined);
 				} catch (error) {
 					// It is here and does not open: it is still this person's to leave.
 					if (error instanceof StoreNotReady) await phoneStore.setSignedIn(who);
@@ -327,6 +341,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	useKeyUpkeep(baseUrl, state.status, meId, api);
 	useRunOwner(baseUrl, state.status, meId);
 	useProtectedStore(baseUrl, meId, api, local);
+	useAppCover(baseUrl, meId);
 
 	/** Sessions that a sign-in replaced end on the server, all of them when nobody is signed in. Nothing waits for it. */
 	const endOthers = useCallback(async () => {
@@ -494,13 +509,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[baseUrl, tokens, finishSignIn, endOthers],
 	);
 
-	const unsyncedCount = useCallback(async (): Promise<number> => {
+	const unsyncedCount = useCallback(async (): Promise<number | null> => {
 		const { baseUrl } = latest.current;
 		const meId = await whose();
 		// Whose it is is not known either: then nothing is destroyed, or lost.
 		if (!baseUrl || !meId) return 0;
 		const scope = accountScope(baseUrl, meId);
 		const store = await accountStore(scope);
+		// What was set aside is deleted with the account, and nobody can count it.
+		if (phoneStore.hasAside(scope)) return null;
 		return store ? countUnsent(store.durable, scope) : 0;
 	}, [whose]);
 

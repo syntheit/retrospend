@@ -77,6 +77,8 @@ export type SwapRefusal =
 	| "keys_present"
 	/** The caller needs a keyed account and no key set exists. */
 	| "keys_missing"
+	/** The caller may only write while protection is off, and it is on. */
+	| "protected"
 	/** The row signs in another way than the writer needs (typed or derived). */
 	| "wrong_form"
 	/** The stored hash is no longer the one the caller checked. */
@@ -102,6 +104,7 @@ export const endAllSessions = (
 export const SWAP_WRITERS = [
 	"change",
 	"enable",
+	"replace",
 	"rotate",
 	"recovery",
 	"move",
@@ -116,6 +119,10 @@ export type SwapWriter = (typeof SWAP_WRITERS)[number];
  * stores the same password in the new form, so nobody was signed in with
  * anything else). `from`: the form the row must be in. Turning on needs a
  * derived secret, so typed text never meets a keyed row; a move needs an old one.
+ * `whileOff`: the write puts another key set in the place of the one there is,
+ * which is the only way into sealed data, so protection must be off. A turn-on
+ * in flight holds the credential row (protection/commit.ts), so the state read
+ * under that lock is the one it leaves.
  */
 const SWAP_RULES: Record<
 	SwapWriter,
@@ -123,10 +130,12 @@ const SWAP_RULES: Record<
 		keys: "absent" | "present";
 		sessions: "keep" | "endAll" | "endNone";
 		from?: StoredForm;
+		whileOff?: true;
 	}
 > = {
 	change: { keys: "absent", sessions: "keep" },
 	enable: { keys: "absent", sessions: "keep", from: "argon2id" },
+	replace: { keys: "present", sessions: "keep", from: "keys", whileOff: true },
 	rotate: { keys: "present", sessions: "keep" },
 	recovery: { keys: "present", sessions: "endAll" },
 	move: { keys: "absent", sessions: "endNone", from: "old" },
@@ -211,6 +220,8 @@ export async function swapCredentialHash(
 		return { ok: false, refusal: "keys_present" };
 	if (rule.keys === "present" && !locked.hasKeySet)
 		return { ok: false, refusal: "keys_missing" };
+	if (rule.whileOff && isProtected(locked.protectionState))
+		return { ok: false, refusal: "protected" };
 	// The write below holds the row to `checked`, so its form is the row's.
 	if (rule.from && formOf(input.checked) !== rule.from)
 		return { ok: false, refusal: "wrong_form" };
@@ -223,6 +234,25 @@ export async function swapCredentialHash(
 		"endNone" in sessions ? 0 : await endSessions(tx, userId, sessions);
 	if (input.dropResetLinks) await deleteUserResetTokens(tx, userId);
 	return { ok: true, signedOut };
+}
+
+/**
+ * Removes a key set and what was sealed under it. Only for a caller that saw,
+ * under the credential lock, that protection is off: records sealed under the
+ * removed keys can never be opened, and while the state is OFF the plaintext
+ * still exists, so nothing is lost. The key set delete waits for a vault writer
+ * that holds the row FOR SHARE (vault-api.service.ts), so the last statement
+ * sees the rows that writer committed; a writer that comes later finds another
+ * key set or none. Runs on the owner connection: the app role cannot delete
+ * vault rows.
+ */
+export async function removeKeySet(
+	tx: Prisma.TransactionClient,
+	userId: string,
+): Promise<void> {
+	await tx.protectionKeyWrap.deleteMany({ where: { userId } });
+	await tx.protectionKeySet.deleteMany({ where: { userId } });
+	await tx.$executeRaw`DELETE FROM "vault_record" WHERE "userId" = ${userId}`;
 }
 
 /**
@@ -249,15 +279,7 @@ export async function settleKeysForReset(
 		throw new ProtectedPasswordError();
 	if (!state.hasKeySet) return { keysRemoved: false };
 	if (protection) throw new ProtectedPasswordError();
-	await tx.protectionKeyWrap.deleteMany({ where: { userId } });
-	await tx.protectionKeySet.deleteMany({ where: { userId } });
-	// Records sealed under the removed keys can never be opened, and while the
-	// state is OFF the plaintext still exists, so nothing is lost. The key set
-	// delete above waits for a vault writer that holds the row FOR SHARE
-	// (vault-api.service.ts), so this sees the rows that writer committed; a
-	// writer that comes later finds no key set and stores nothing. This runs
-	// on the owner connection: the app role cannot delete vault rows.
-	await tx.$executeRaw`DELETE FROM "vault_record" WHERE "userId" = ${userId}`;
+	await removeKeySet(tx, userId);
 	await tx.eventLog.create({
 		data: {
 			eventType: "PASSWORD_RESET",

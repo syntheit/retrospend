@@ -108,11 +108,11 @@ export function createRestore(core: Core) {
 	 */
 	async function adopt(
 		merged: Merged,
-		{ restored, anyway }: { restored: boolean; anyway?: true },
+		{ anyway }: { anyway?: true } = {},
 	): Promise<void> {
 		const { changed } = merged;
 		const head = idOfHead();
-		const lost = restored ? lostUnder(merged) : [];
+		const lost = lostUnder(merged);
 		const taken = new Map<string, Held | null>();
 		for (const id of new Set([...held.records.keys(), ...changed.keys()])) {
 			const record = changed.has(id) ? changed.get(id) : held.records.get(id);

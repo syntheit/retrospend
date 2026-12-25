@@ -11,6 +11,7 @@ import {
 	setDefaultRateType,
 } from "~/server/services/rate-types";
 import type { Caller } from "./caller";
+import type { LedgerCaller } from "./money-op";
 import { thaw } from "./thaw";
 
 /** v1 adapters for /entry: the reads the Add sheets make, as the web makes them. */
@@ -18,8 +19,10 @@ import { thaw } from "./thaw";
 type RateQuery = z.infer<typeof rateOptionsQuerySchema>;
 type DefaultBody = z.infer<typeof setDefaultRateTypeSchema>;
 
-export async function readEntryCatalog(caller: Caller) {
-	return thaw(await entryCatalog(caller.db, caller.principal.userId));
+export async function readEntryCatalog(caller: LedgerCaller) {
+	return thaw(
+		await entryCatalog(caller.db, caller.principal.userId, caller.timeZone),
+	);
 }
 
 export async function readRateOptions(caller: Caller, q: RateQuery) {

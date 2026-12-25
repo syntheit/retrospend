@@ -12,6 +12,7 @@ import { useToast } from "@/ui/Toast";
 import { ChangesBlock } from "./ChangesBlock";
 import { announceEntryChange } from "./events";
 import { refusalOf } from "./issueKinds";
+import { shownOf } from "./preview";
 
 const failed = { ok: false, reason: "failed", detail: undefined } as const;
 
@@ -28,7 +29,8 @@ export function KeepAction({
 	disabled,
 }: {
 	id: string;
-	name: string;
+	/** What the person called it; null when it has no name of its own. */
+	name: string | null;
 	disabled: boolean;
 }) {
 	const t = useTranslations("protection.issues");
@@ -38,6 +40,8 @@ export function KeepAction({
 	const lifecycle = useLifecycle();
 	const toast = useToast();
 	const [busy, setBusy] = useState(false);
+	// A second tap can land before the first one's `busy` is drawn.
+	const asking = useRef(false);
 	const [visible, setVisible] = useState(false);
 	// Stays while the sheet slides away.
 	const [diff, setDiff] = useState<PreviewResult | null>(null);
@@ -59,9 +63,11 @@ export function KeepAction({
 
 	/** One call of the store; it answers, whatever goes wrong. */
 	async function ask<T>(job: (on: ProtectionLifecycle) => Promise<T>) {
-		if (!lifecycle || busy) return null;
+		if (!lifecycle || asking.current) return null;
+		asking.current = true;
 		setBusy(true);
 		const answer = await job(lifecycle).catch(() => failed);
+		asking.current = false;
 		setBusy(false);
 		return answer;
 	}
@@ -84,12 +90,14 @@ export function KeepAction({
 		setVisible(true);
 	}
 	async function keep() {
-		const shown = JSON.stringify(diff);
+		// Only what the sheet says, or a press would redraw the same sheet.
+		const said = (of: PreviewResult) => JSON.stringify(shownOf(of));
+		const shown = diff && said(diff);
 		const answer = await ask(async (on) => {
-			const now = await on.previewKeep(id);
+			const now = await on.previewKeep(id).catch(() => failed);
 			// Cancelled, swiped away or gone meanwhile: nothing is written or said.
 			if (shownFor.current !== id) return null;
-			if (!now.ok || JSON.stringify(now.diff) !== shown) return now;
+			if (!now.ok || said(now.diff) !== shown) return now;
 			return on.retry(id, "set_aside");
 		});
 		if (!answer) return;
@@ -102,7 +110,7 @@ export function KeepAction({
 		announceEntryChange();
 		const { undo } = answer;
 		toast.show({
-			message: t("kept", { name }),
+			message: name === null ? t("keptThis") : t("kept", { name }),
 			undo: undo
 				? { label: tc("undo"), onUndo: () => void takeOut(undo) }
 				: undefined,
@@ -118,7 +126,7 @@ export function KeepAction({
 	return (
 		<>
 			<TextAction
-				accessibilityLabel={`${t("keep")}, ${name}`}
+				accessibilityLabel={`${t("keep")}, ${name ?? t("change")}`}
 				disabled={busy || disabled}
 				label={t("keep")}
 				onPress={() => void open()}
@@ -137,7 +145,7 @@ export function KeepAction({
 					</>
 				}
 				onClose={close}
-				title={t("keepTitle", { name })}
+				title={name === null ? t("keepThis") : t("keepTitle", { name })}
 				visible={visible}
 			>
 				{diff ? (

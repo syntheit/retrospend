@@ -138,6 +138,27 @@ it("P42: the deletion and backup wording is shown, and nothing starts before the
 	expect(words(tree)).toContain("Advanced protection is on");
 });
 
+it.each([
+	["is on", { ok: true }],
+	["failed", { ok: false, reason: "failed" }],
+] as const)(
+	"no longer says before you turn it on once it %s",
+	async (_, result) => {
+		const sheet = jest.spyOn(
+			require("../../../../test/native").sheetMock,
+			"Sheet",
+		);
+		turnOn.mockResolvedValue(result);
+		const tree = await open("on");
+		const title = () =>
+			(sheet.mock.lastCall?.[0] as { title?: string } | undefined)?.title;
+		expect(title()).toBe("Before you turn it on");
+		await turnOnWith(tree);
+		expect(title()).toBe("Advanced protection");
+		sheet.mockRestore();
+	},
+);
+
 it("turning on or off without a key set never signs in again instead", async () => {
 	mockUnlock.mockRejectedValue(new KeyFlowError("notFound"));
 	await turnOnWith(await open("on"));
@@ -303,6 +324,11 @@ it.each([
 	["changed", "Your data changed while this ran.", "Try again"],
 	["figures_differ", "Your figures did not match.", "Try again"],
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
+	[
+		"foreign_keys",
+		"This phone didn't make these keys. Make new ones in Security first.",
+		"Close",
+	],
 	["app_update", "Update Retrospend to continue.", "Close"],
 	[
 		"time_zone",

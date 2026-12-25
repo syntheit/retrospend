@@ -132,6 +132,10 @@ const ACCOUNT_SESSION_SCOPES: readonly SessionScope[] = [
  * with narrowed stored scopes keeps them only with `write:settings`, since
  * deleting the account is at least as sensitive as changing settings.
  *
+ * `account:keys` (making Advanced protection keys) goes to a mobile session
+ * that holds the account ones, and never to a web session: a page the server
+ * serves must not make the keys that keep the server out.
+ *
  * `sync` (every column of the caller's own rows, for an app's local copy)
  * goes to every web cookie session (the web app's own engine reads its own
  * rows with it) and to mobile sessions (any client that identifies as the
@@ -154,7 +158,7 @@ export function sessionScopesOf(input: {
 	if (input.kind !== "mobile") return [];
 	const held: SessionScope[] = [];
 	if (input.granted?.includes("write:settings"))
-		held.push(...ACCOUNT_SESSION_SCOPES);
+		held.push(...ACCOUNT_SESSION_SCOPES, "account:keys");
 	if (input.granted?.includes("read")) held.push("sync");
 	if (VAULT_MOBILE_NEEDS.every((scope) => input.granted?.includes(scope)))
 		held.push("vault");

@@ -22,8 +22,12 @@ import {
 	sealer,
 	writeOf,
 } from "~/server/services/vault/vault-test-support";
-import { asKey, BASE, expectProblem } from "../../core/__tests__/harness";
-import { handleV1Request } from "../../handler";
+import {
+	answerV1,
+	asKey,
+	BASE,
+	expectProblem,
+} from "../../core/__tests__/harness";
 import { RATE_LIMITS, tokenKey } from "../../rate-limit";
 import { VAULT_WRITES_BODY_LIMIT } from "../body-limit";
 import { VAULT_WRITE_LIMIT, vaultWriteKey } from "../index";
@@ -84,7 +88,7 @@ async function rawPost(
 	extra: Record<string, string> = {},
 	key = crypto.randomUUID(),
 ) {
-	return handleV1Request(
+	return answerV1(
 		new Request(`${BASE}/vault/writes`, {
 			method: "POST",
 			headers: {
@@ -172,7 +176,7 @@ describe("who may send a body", () => {
 
 	it("carries the headers the proxy would have set for every method on the path", async () => {
 		for (const method of ["GET", "PUT", "DELETE", "PATCH", "HEAD"]) {
-			const res = await handleV1Request(
+			const res = await answerV1(
 				new Request(`${BASE}/vault/writes`, { method, headers: ipFor(74) }),
 			);
 			expect(Object.fromEntries(res.headers), method).toMatchObject(
@@ -297,7 +301,7 @@ describe("the body cap", () => {
 	it("leaves the cap to this route only: another JSON route takes a body of the same size", async () => {
 		const id = await accountWithKeys();
 		const headers = await webHeaders(id, 62);
-		const res = await handleV1Request(
+		const res = await answerV1(
 			new Request(`${BASE}/me/consent`, {
 				method: "POST",
 				headers: {

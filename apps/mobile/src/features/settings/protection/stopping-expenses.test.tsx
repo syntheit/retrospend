@@ -174,6 +174,16 @@ it("names each expense with its day and amount, the original first", async () =>
 	expect(button(tree, "Close")).toBeDefined();
 });
 
+it("shows an amount already in the home currency alone, not as missing a rate", async () => {
+	expenses.set(
+		"a",
+		interest("a", { amount: { minor: 870_000, currency: "ARS" }, home: null }),
+	);
+	const tree = await run(stoppedBy(row("a")));
+	expect(listed(tree)).toEqual(["Interest a, Oct 5, ARS\u00a08,700"]);
+	expect(words(tree)).not.toContain("No rate yet");
+});
+
 it("a tap opens that expense, a fixed one leaves the list, and with none left it can be tried again, with the password", async () => {
 	const tree = await run(stoppedBy(row("a"), row("b")));
 	await press(tree, "Interest a, Oct 5, USD\u00a012.34, ARS\u00a018,510");
@@ -196,6 +206,13 @@ it("a tap opens that expense, a fixed one leaves the list, and with none left it
 	turnOn.mockResolvedValueOnce({ ok: true });
 	await confirm(tree);
 	expect(turnOn).toHaveBeenCalledTimes(2);
+});
+
+it("a part of a spread expense named alone opens its parent", async () => {
+	const tree = await run(stoppedBy(row("a p")));
+	await press(tree, "Interest a, Oct 5, USD\u00a012.34, ARS\u00a018,510");
+	expect(get).toHaveBeenCalledWith({ id: "a" });
+	expect(mockComposer.mock.calls.at(-1)?.[0]).toMatchObject({ editId: "p" });
 });
 
 it("Undo brings the expense back to the list", async () => {

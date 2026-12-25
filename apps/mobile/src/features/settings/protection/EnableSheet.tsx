@@ -173,7 +173,16 @@ export function EnableSheet({
 	/** A refusal: its words, and a final one leaves only Close. */
 	function fail(code: FailureCode) {
 		if (code === "notMoved") return setNotReady(true);
-		setError(t(`errors.${code}`));
+		let words = t(`errors.${code}`);
+		if (code === "samePassword") {
+			// The keys were made for that password, so it is set again from there,
+			// and the recovery key goes with them.
+			if (keySaved) words += ` ${t("errors.recoveryKeyVoid")}`;
+			backToPassword();
+			setPassword("");
+			setCode("");
+		}
+		setError(words);
 		setFinal(isFinalFailure(code));
 	}
 

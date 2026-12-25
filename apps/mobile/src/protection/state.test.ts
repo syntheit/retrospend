@@ -1,13 +1,8 @@
-import { endProtectionWithoutKeys } from "./endProtection";
-import type { KeyStatus } from "./key-holder";
 import {
 	askProtection,
 	createProtectionState,
 	readBackProtection,
 } from "./state";
-
-jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
-jest.mock("@retrospend/api-contract", () => ({}));
 
 // What the phone believes about an account's protection. The keystore is a
 // map that outlives each state object, so a new object over the same map is an
@@ -159,26 +154,6 @@ describe("asking the server", () => {
 			expect(state.peek(SCOPE)).toBeNull();
 			expect(p.items.size).toBe(0);
 		}
-	});
-});
-
-describe("ending protection when the server lost the keys", () => {
-	const ACCOUNT = { baseUrl: "https://money.example.test", userId: "u1" };
-	const holding = (status: KeyStatus) => ({ load: async () => status });
-
-	it("only this clears ON, and only with no keys on the phone", async () => {
-		const state = phone().start();
-		await state.learn(SCOPE, { protection: "ON" });
-		for (const status of ["ready", "keySetChanged", "unreadable"] as const) {
-			expect(
-				await endProtectionWithoutKeys(ACCOUNT, holding(status), state),
-			).toBe(false);
-			expect(state.peek(SCOPE)).toBe("protected");
-		}
-		expect(
-			await endProtectionWithoutKeys(ACCOUNT, holding("none"), state),
-		).toBe(true);
-		expect(state.peek(SCOPE)).toBe("unprotected");
 	});
 });
 

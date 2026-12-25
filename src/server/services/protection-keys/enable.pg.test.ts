@@ -23,7 +23,6 @@ import {
 	it,
 	vi,
 } from "vitest";
-import { oldCredential, verify } from "~/server/services/auth/credential";
 import {
 	adminDb,
 	asKey,
@@ -31,16 +30,25 @@ import {
 	expectBody,
 	expectProblem,
 	sessionFor,
+	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
-import vectors from "../../../../packages/crypto/vectors/keys.vectors.json";
 import { auth } from "~/server/better-auth";
-import { enableProtection } from "./enable";
+import { oldCredential, verify } from "~/server/services/auth/credential";
+import { lockUser } from "~/server/services/protection/commit";
+import {
+	contextOf,
+	type Sealer,
+	sealer,
+} from "~/server/services/vault/vault-test-support";
 import { deriveCredential, madeCredential, signsIn } from "~/test/credentials";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
-import { issueLinkFor } from "~/test/reset-links";
-import { lockCredential } from "./password-writes";
-import { verifyTwoFactorCode } from "./two-factor";
 import { stayInWindow } from "~/test/rate-window";
+import { issueLinkFor } from "~/test/reset-links";
+import vectors from "../../../../packages/crypto/vectors/keys.vectors.json";
+import { enableProtection } from "./enable";
+import { lockCredential } from "./password-writes";
+import { requireSameSecret } from "./release";
+import { verifyTwoFactorCode } from "./two-factor";
 
 endsWithProtectionOff();
 
@@ -161,13 +169,14 @@ function made(
 }
 function bodyOf(
 	m: Made,
-	extra: { currentPassword?: string; totpCode?: string } = {},
+	extra: { currentPassword?: string; totpCode?: string; replace?: true } = {},
 ) {
 	return {
 		currentPassword: extra.currentPassword ?? CURRENT.secret,
 		authKey: m.authKeyText,
 		recoveryAuthKey: m.recoveryAuthKeyText,
 		...(extra.totpCode && { totpCode: extra.totpCode }),
+		...(extra.replace && { replace: true }),
 		kdf: { salt: toBase64Url(m.salt), memoryKiB: 65536, passes: 3 },
 		publicKey: toBase64Url(m.publicKey),
 		wraps: m.wraps.map((w) => ({
@@ -561,6 +570,28 @@ describe("POST /me/protection/enable", () => {
 		expect((await enable(me.headers, bodyOf(m))).status).toBe(200);
 	});
 
+	it("is for the phone app's session only: a web page would see the keys being made", async () => {
+		const u = await passwordUser();
+		const before = await storedHash(u.id);
+		for (const headers of [
+			await webCookieFor(u.id),
+			await asKey(u.id, ["read", "write:settings"]),
+			{
+				authorization: `Bearer ${await sessionFor(u.id, { scopes: "read write:settings", clientId: "retrospend-cli" })}`,
+			},
+		])
+			await expectProblem(
+				await enable(
+					{ ...headers, "x-forwarded-for": "198.51.100.7" },
+					bodyOf(made(u.id)),
+				),
+				403,
+				"missing_scope",
+			);
+		expect(await storedHash(u.id)).toBe(before);
+		expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
+	});
+
 	it("is refused with 501 when the server does not offer it, and writes nothing", async () => {
 		flag.on = false;
 		const u = await passwordUser();
@@ -808,6 +839,169 @@ describe("POST /me/protection/enable", () => {
 			}
 			expect(await signsInWith(u.email, CURRENT.secret)).toBe(true);
 		});
+	});
+});
+
+describe("replacing a key set while protection is off", () => {
+	let seal: Sealer;
+	beforeAll(async () => {
+		seal = await sealer();
+	});
+	/** An account with a key set, one record sealed under it, and what proves its password. */
+	async function keyed() {
+		const u = await passwordUser();
+		const me = await mobile(u.id);
+		const old = made(u.id);
+		await expectBody(await enable(me.headers, bodyOf(old)), route.enable);
+		await adminDb.$executeRaw`
+			INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext")
+			VALUES (${u.id}, 'sealed-before', 'col1', 40, 1, ${Buffer.from(seal(contextOf(u.id, "sealed-before", 0)))})`;
+		mail.sendEmail.mockClear();
+		return { u, me, old, proof: { currentPassword: old.authKeyText } };
+	}
+	const records = async (userId: string) =>
+		(
+			await adminDb.$queryRaw<{ n: number }[]>`
+				SELECT count(*)::int AS n FROM "vault_record" WHERE "userId" = ${userId}`
+		)[0]?.n;
+	const setOf = (userId: string) =>
+		adminDb.protectionKeySet.findUniqueOrThrow({ where: { userId } });
+
+	it("puts the new set in its place, with nothing left that the old one opened", async () => {
+		const { u, me, old, proof } = await keyed();
+		const other = await sessionFor(u.id);
+		const m = made(u.id);
+		const done = await expectBody<{ version: number }>(
+			await enable(me.headers, bodyOf(m, { ...proof, replace: true })),
+			route.enable,
+		);
+		expect(done.version).toBe(1);
+		const set = await setOf(u.id);
+		expect(Buffer.from(set.publicKey)).toEqual(Buffer.from(m.publicKey));
+		const wraps = await adminDb.protectionKeyWrap.findMany({
+			where: { userId: u.id },
+		});
+		const hex = (all: { wrapped: Uint8Array }[]) =>
+			all.map((w) => Buffer.from(w.wrapped).toString("hex")).sort();
+		expect(hex(wraps)).toEqual(hex(m.wraps));
+		expect(await records(u.id)).toBe(0);
+		expect(await signsInWith(u.email, old.authKeyText)).toBe(false);
+		expect(await signsInWith(u.email, m.authKeyText)).toBe(true);
+		expect(await sessionExists(me.token)).toBe(true);
+		expect(await sessionExists(other)).toBe(false);
+		expect(mail.sendEmail).toHaveBeenCalledTimes(1);
+		const audit = await adminDb.eventLog.findMany({
+			where: { userId: u.id, eventType: "PASSWORD_CHANGED" },
+			orderBy: { timestamp: "asc" },
+		});
+		expect(audit.map((a) => a.metadata)).toEqual([
+			{ reason: "protection_keys_created" },
+			{ reason: "protection_keys_replaced" },
+		]);
+	});
+
+	const unchanged = async (userId: string, before: { hash: string }) => {
+		expect(await storedHash(userId)).toBe(before.hash);
+		expect(await keyRows(userId)).toEqual({ sets: 1, wraps: 4 });
+		expect(await records(userId)).toBe(1);
+		expect(mail.sendEmail).not.toHaveBeenCalled();
+	};
+
+	it("needs the current password, as a counted try", async () => {
+		const { u, me } = await keyed();
+		const before = { hash: await storedHash(u.id) };
+		await expectProblem(
+			await enable(me.headers, bodyOf(made(u.id), { replace: true })),
+			400,
+			"wrong_password",
+		);
+		await unchanged(u.id, before);
+	});
+
+	it("needs a session made in the last 10 minutes", async () => {
+		const { u, me, proof } = await keyed();
+		const before = { hash: await storedHash(u.id) };
+		await adminDb.session.update({
+			where: { id: me.id },
+			data: { createdAt: new Date(Date.now() - 11 * MIN) },
+		});
+		await expectProblem(
+			await enable(me.headers, bodyOf(made(u.id), { ...proof, replace: true })),
+			403,
+			"session_not_fresh",
+		);
+		await unchanged(u.id, before);
+	});
+
+	it("is refused while protection is on: the set is the only way into the data", async () => {
+		const { u, me, proof } = await keyed();
+		const before = { hash: await storedHash(u.id) };
+		await adminDb.user.update({
+			where: { id: u.id },
+			data: { protectionState: "ON" },
+		});
+		await expectProblem(
+			await enable(me.headers, bodyOf(made(u.id), { ...proof, replace: true })),
+			409,
+			"conflict",
+		);
+		await unchanged(u.id, before);
+	});
+
+	it("waits for a turn-on in flight and is refused once that went through", async () => {
+		const { u, me, proof } = await keyed();
+		const before = { hash: await storedHash(u.id) };
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let locked!: () => void;
+		const hasLock = new Promise<void>((resolve) => {
+			locked = resolve;
+		});
+		// The locks of protection/commit.ts, in its order.
+		const turningOn = adminDb.$transaction(
+			async (tx) => {
+				await requireSameSecret(tx, u.id, before.hash);
+				await lockUser(tx, u.id, "OFF");
+				locked();
+				await gate;
+				await tx.user.update({
+					where: { id: u.id },
+					data: { protectionState: "ON" },
+				});
+			},
+			{ timeout: 30_000 },
+		);
+		await hasLock;
+		const pending = enable(
+			me.headers,
+			bodyOf(made(u.id), { ...proof, replace: true }),
+		);
+		await vi.waitFor(
+			async () => {
+				const [row] = await adminDb.$queryRaw<{ waiting: number }[]>`
+					SELECT count(*)::int AS waiting FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+				expect(row?.waiting).toBeGreaterThan(0);
+			},
+			{ timeout: 15_000, interval: 25 },
+		);
+		release();
+		await turningOn;
+		await expectProblem(await pending, 409, "conflict");
+		await unchanged(u.id, before);
+	});
+
+	it("is a conflict for an account without keys", async () => {
+		const u = await passwordUser();
+		const me = await mobile(u.id);
+		await expectProblem(
+			await enable(me.headers, bodyOf(made(u.id), { replace: true })),
+			409,
+			"conflict",
+		);
+		expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
 	});
 });
 

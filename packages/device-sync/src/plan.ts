@@ -127,7 +127,9 @@ function questionAfter(
 ): Payload {
 	const { check, checked } = state ?? {};
 	const isTakenBack = checked !== undefined && (isUntyped || gone.has(checked));
-	if (isTakenBack || twice.has(account)) return { check: true };
+	// One that was given up comes back from an older copy: its legs went on.
+	if (isTakenBack || twice.has(account) || isGivenUp(state))
+		return { check: true };
 	if (check === true)
 		return typed.has(account)
 			? { checked: typed.get(account) as Payload[string] }
@@ -135,10 +137,17 @@ function questionAfter(
 	return checked === undefined ? {} : { checked };
 }
 
+/** The accounts a change moves by their legs. */
+const movedBy = ({ table, before, after }: RowChange): unknown[] =>
+	table === "AccountLeg"
+		? [before?.accountId, after?.accountId].filter(Boolean)
+		: [];
+
 /**
  * The plan with an action's changes added, or why they cannot be sent: a row
- * that is not the vault's to hold, or a record whose newest version this phone
- * could not read, which a write would destroy.
+ * that is not the vault's to hold, a record whose newest version this phone
+ * could not read, which a write would destroy, or a leg of an account this
+ * phone has no copy of, whose balance would not move with it.
  */
 export function withChanges(
 	plan: Plan,
@@ -165,7 +174,11 @@ export function withChanges(
 		const rowId = rowIdOf(table, (after ?? before) as WireRow);
 		const id = idOf(table, rowId);
 		const now = held.get(id);
-		if (!writable(now)) return { code: "record_unreadable", status: 409 };
+		const isLost = movedBy(change).some(
+			(account) => held.get(idOf("AssetAccount", String(account)))?.p === null,
+		);
+		if (isLost || !writable(now))
+			return { code: "record_unreadable", status: 409 };
 		// An earlier action of the same upload may have said something already.
 		const state = writes.get(id)?.payload ?? now?.p;
 		const known: Payload = {

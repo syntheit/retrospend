@@ -603,3 +603,102 @@ describe("grouped sheet", () => {
 		expect(backgroundOf(false)).toContain(color.surface);
 	});
 });
+
+describe("an iOS sheet under the keyboard", () => {
+	const os = Platform.OS;
+	const KEYBOARD = 336;
+	const listeners = new Map<string, (event: unknown) => void>();
+	let spy: jest.SpyInstance;
+	beforeEach(() => {
+		setFontScale(1);
+		Platform.OS = "ios";
+		const { Keyboard } = require("react-native");
+		spy = jest
+			.spyOn(Keyboard, "addListener")
+			.mockImplementation((...args: unknown[]) => {
+				const [name, listen] = args as [string, (event: unknown) => void];
+				listeners.set(name, listen);
+				return { remove: () => listeners.delete(name) };
+			});
+	});
+	afterEach(() => {
+		spy.mockRestore();
+		Platform.OS = os;
+	});
+
+	const contentHeight = (tree: Tree) => {
+		const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
+		return styleOf(host.findAll((n) => n.props.style !== undefined)[0] as Node)
+			.height as number;
+	};
+	const at = (detent: "medium" | "large") =>
+		sheetContentHeight(detent, {
+			window: window(),
+			top: METRICS.insets.top,
+			bottom: METRICS.insets.bottom,
+		}) - SHEET_PAD_TOP;
+	const up = () =>
+		act(() => {
+			listeners.get("keyboardWillChangeFrame")?.({
+				endCoordinates: { screenY: window() - KEYBOARD },
+			});
+		});
+
+	it.each([
+		["large", at("large") - (KEYBOARD - METRICS.insets.bottom)],
+		["medium", at("medium") + METRICS.insets.bottom],
+	] as const)(
+		"gives a %s sheet a height that stays above it",
+		(detent, height) => {
+			const tree = mount(
+				{
+					render: () => (
+						<Sheet onClose={noop} title="Form" visible>
+							<Text>Field</Text>
+						</Sheet>
+					),
+				} as unknown as Case,
+				[detent],
+			);
+			up();
+			// A medium sheet is moved up whole, never past what a large one has.
+			expect(contentHeight(tree)).toBe(
+				Math.min(height, at("large") - (KEYBOARD - METRICS.insets.bottom)),
+			);
+			const group = tree.root.findAll((n) => n.type === "SwiftGroup")[0];
+			expect(JSON.stringify(group?.props.modifiers)).toContain("keyboard");
+			act(() => {
+				listeners.get("keyboardWillHide")?.({});
+			});
+			expect(contentHeight(tree)).toBe(at(detent));
+			act(() => tree.unmount());
+		},
+	);
+});
+
+describe("a sheet's footer", () => {
+	it("stacks buttons that do not fit one row instead of running off", () => {
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet
+						footer={<Text>Hier eingeschaltet lassen</Text>}
+						onClose={noop}
+						title="Form"
+						visible
+					>
+						<Text>Field</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["large"],
+		);
+		const footer = tree.root.findAll(
+			(n) =>
+				styleOf(n).borderTopWidth !== undefined &&
+				styleOf(n).flexDirection === "row",
+		)[0] as Node;
+		expect(styleOf(footer).flexWrap).toBe("wrap");
+		act(() => tree.unmount());
+	});
+});

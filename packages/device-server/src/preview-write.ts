@@ -57,6 +57,8 @@ const TOTALS = {
 interface Place {
 	name: string;
 	holds: Money[];
+	/** The month of each that is not the current one. */
+	months?: (number | undefined)[];
 }
 type Places = ReadonlyMap<string, Place>;
 
@@ -97,6 +99,7 @@ async function envelopesOf(tx: Tx, userId: string): Promise<Places> {
 					minor: left(id, month),
 					currency,
 				})),
+				months: [undefined, addMonths(current, 1)],
 			},
 		]),
 	);
@@ -119,12 +122,12 @@ export const readMoved = (userId: string): Promise<Readings> =>
 function movedPlaces(before: Places, after: Places) {
 	return [...new Set([...before.keys(), ...after.keys()])].flatMap((id) => {
 		const [was, is] = [before.get(id), after.get(id)];
-		const { name, holds } = (is ?? was) as Place;
+		const { name, holds, months } = (is ?? was) as Place;
 		for (const [n, { currency }] of holds.entries()) {
 			const none = { minor: 0, currency };
 			const [a, b] = [was?.holds[n] ?? none, is?.holds[n] ?? none];
 			if (a.minor !== b.minor || a.currency !== b.currency)
-				return [{ id, name, before: a, after: b }];
+				return [{ id, name, month: months?.[n], before: a, after: b }];
 		}
 		return [];
 	});

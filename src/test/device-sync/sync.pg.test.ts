@@ -12,6 +12,7 @@ import {
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { KEY_AT } from "../../../packages/device-sync/test/memory-vault";
 import { doubtSuite } from "../../../packages/device-sync/test/suites/doubt";
+import { faultsSuite } from "../../../packages/device-sync/test/suites/faults";
 import { givenUpSuite } from "../../../packages/device-sync/test/suites/given-up";
 import { openersSuite } from "../../../packages/device-sync/test/suites/openers";
 import { periodSuite } from "../../../packages/device-sync/test/suites/period";
@@ -23,6 +24,7 @@ import { replaySuite } from "../../../packages/device-sync/test/suites/replay";
 import { restoreSuite } from "../../../packages/device-sync/test/suites/restore";
 import { uploadSuite } from "../../../packages/device-sync/test/suites/upload";
 import { withheldSuite } from "../../../packages/device-sync/test/suites/withheld";
+import { withoutLostSuite } from "../../../packages/device-sync/test/suites/without-lost";
 import {
 	type Backend,
 	newWorld,
@@ -152,9 +154,11 @@ replaySuite(world);
 periodSuite(world);
 givenUpSuite(world);
 doubtSuite(world);
+faultsSuite(world);
 ratesSuite(world);
 restoreSuite(world);
 uploadSuite(world);
 withheldSuite(world);
+withoutLostSuite(world);
 openersSuite(world);
 randomSuite(world, 12);

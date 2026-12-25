@@ -30,6 +30,8 @@ import {
 import {
 	type AccountKeys,
 	asKeyFlowError,
+	isMadeHere,
+	type MadeSet,
 	openKeysWith,
 	openKeysWithPassword,
 	type PasswordUnlock,
@@ -356,6 +358,11 @@ export class KeySlot {
 		const { proof } = this;
 		this.proof = null;
 		return proof?.id === id ? proof.authKey : null;
+	}
+
+	/** Whether it holds keys of a set that is not `made`, the one this phone made itself. */
+	holdsOthers(id: string, made: MadeSet | null): boolean {
+		return this.held?.id === id && !isMadeHere(made, this.held.keys);
 	}
 
 	current(id: string): CurrentKeys | null {

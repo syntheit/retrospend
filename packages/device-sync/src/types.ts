@@ -163,6 +163,15 @@ export interface Receipt {
 	knows: string;
 }
 
+/**
+ * What a person goes on with. `without`: they were told that records are lost
+ * and said yes with their password. Only that confirm sets it, never an answer
+ * of the server.
+ */
+export interface Accepted {
+	without?: true;
+}
+
 /** Provided by packages/device-sync. */
 export interface ProtectedStore {
 	/** Over confirmed rows plus pending actions. */
@@ -222,6 +231,14 @@ export interface ProtectedStore {
 		 * nothing is owed.
 		 */
 		receiptFor(head?: number): Promise<Receipt | null>;
+		/**
+		 * The receipt for turning protection off without the records that are lost,
+		 * at the head the server has. It says so itself, so it reads `incomplete` on
+		 * every phone. On a phone that does not know the period no other can read
+		 * it: each keeps its rows. Null without a head on the server, or with one of
+		 * another period.
+		 */
+		receiptWithout(): Promise<Receipt | null>;
 		/** The ids of the records another phone may have a newer copy of than the vault: given up, or put back from an older one. */
 		owed(): Promise<string[]>;
 		/**
@@ -232,14 +249,20 @@ export interface ProtectedStore {
 		 * the person decides. Null: nothing. It needs no account key.
 		 */
 		read(receipts: readonly Receipt[]): Promise<"whole" | "incomplete" | null>;
-		/** Whether one of them reads as `whole`. */
-		fits(receipts: readonly Receipt[]): Promise<boolean>;
+		/** Whether one of them reads as `whole`, or as `incomplete` where the person accepted that. */
+		fits(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
+		/**
+		 * Before the actions go to the server as ordinary calls: the ones in an upload
+		 * that got no answer, and that the phone which ended the period knew of, are
+		 * sent already. It needs no account key.
+		 */
+		settleKnown(receipts: readonly Receipt[]): Promise<void>;
 		/**
 		 * Goes on with the vault the server has now: drops the confirmed rows, and
 		 * the next sync pulls the new ones and runs the pending actions on them.
 		 * Only with a receipt that fits; answers whether it did.
 		 */
-		startOver(receipts: readonly Receipt[]): Promise<boolean>;
+		startOver(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
 		/** Uploads a new head, with nothing else when nothing is pending, so a receipt already shown is out of date. False: not confirmed. */
 		raiseHead(): Promise<boolean>;
 	};
@@ -416,6 +439,8 @@ export interface Host {
 		changes(q: { cursor?: string; limit?: number }): Promise<VaultChangesDto>;
 		writes(w: VaultWritesDto): Promise<unknown>;
 	};
+	/** What the server says of protection now, and every receipt it has. */
+	protection(): Promise<{ state: "ON" | "OFF"; receipts: readonly Receipt[] }>;
 	/** Null while locked: no keys, or the server's key set is not the one this phone holds. Nothing is pulled, sent or dropped then. */
 	keys(): Keys | null;
 	crypto: Primitives;

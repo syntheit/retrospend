@@ -12,7 +12,8 @@
  *   3. the app role cannot reach the key store (a restore without the grants):
  *      every user's first sealing write would fail;
  *   4. a category without a name index: once names are sealed, the name index
- *      is what keeps them unique (D9), so its backfill must be complete.
+ *      is what keeps them unique (D9), so its backfill must be complete for
+ *      every account with Advanced protection off.
  * A build below a floor the database already holds refuses
  * (`code_below_floor`) before any key work. Then the instance key is made, so
  * shared text seals from the first write, and the sealing floor is raised to
@@ -109,9 +110,20 @@ async function keystoreReachable(client: Client): Promise<boolean> {
 	return row?.ok === true;
 }
 
+/**
+ * A protected account's row is left out: the guard trigger refuses every write
+ * of it, so the backfill cannot index it, and the server writes no category
+ * beside it. Once protection is off the next start asks for it again.
+ */
 async function categoriesIndexed(client: Client): Promise<boolean> {
 	const [row] = await client.$queryRaw<{ missing: boolean }[]>`
-		SELECT EXISTS (SELECT 1 FROM "category" WHERE "nameIndex" IS NULL) AS "missing"`;
+		SELECT EXISTS (
+			SELECT 1 FROM "category" c
+			WHERE c."nameIndex" IS NULL AND NOT EXISTS (
+				SELECT 1 FROM "user" u
+				WHERE u."id" = c."userId" AND u."protectionState" <> 'OFF'
+			)
+		) AS "missing"`;
 	return row?.missing === false;
 }
 

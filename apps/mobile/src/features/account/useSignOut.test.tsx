@@ -10,9 +10,9 @@ jest.mock("@/ui/alert", () => ({
 
 beforeEach(() => mockAlert.mockClear());
 
-async function ask(unsynced: number | null) {
+async function ask(unsynced: number | null, lastCopy = false) {
 	world.unsynced = unsynced;
-	const { result } = await renderHook(() => useSignOut());
+	const { result } = await renderHook(() => useSignOut(undefined, lastCopy));
 	await act(async () => result.current());
 	const [, text, buttons] = mockAlert.mock.calls[0] ?? [];
 	const confirm = buttons?.find((b) => b.style === "destructive");
@@ -67,4 +67,23 @@ it("a change that came after the count is asked about, and Change server waits f
 	);
 	expect(world.signOut).toHaveBeenLastCalledWith({ discardUnsynced: 1 });
 	expect(after).toHaveBeenCalledTimes(1);
+});
+
+describe("a phone that may hold the only copy", () => {
+	const ONLY =
+		"This phone may hold the only copy of your entries. Signing out deletes it.";
+
+	it("always asks, also with nothing waiting, and only the confirm signs out", async () => {
+		const { text, confirm } = await ask(0, true);
+		expect(text).toBe(ONLY);
+		expect(world.signOut).not.toHaveBeenCalled();
+		await confirm();
+		expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: 0 });
+	});
+
+	it("says what is waiting as well", async () => {
+		expect((await ask(2, true)).text).toBe(
+			`${ONLY} 2 changes aren't synced yet. Signing out discards them.`,
+		);
+	});
 });

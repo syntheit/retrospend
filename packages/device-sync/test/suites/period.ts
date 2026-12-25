@@ -7,6 +7,7 @@ import {
 } from "@retrospend/crypto";
 import { expect, it } from "vitest";
 import { uploadAll } from "../../src";
+import { type Batch, countUnsent } from "../../src/action-log";
 import { newPeriod } from "../../src/period";
 import { headId, recordId } from "../../src/records";
 import type { Receipt } from "../../src/types";
@@ -424,6 +425,70 @@ export function periodSuite(newWorld: NewWorld) {
 		await b.sync();
 		expect(await b.store.period.read([theirs])).toBe("whole");
 	}, 60_000);
+
+	it("an upload without an answer that the phone which ended the period knew of is not sent again, and only that", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const early = (await a.store.period.receiptFor()) as Receipt;
+		await buy(w, b, "Taxi", "100");
+		b.faults.writes = async (batch) => {
+			b.faults.writes = undefined;
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await b.sync();
+		b.faults.changes = async () => {
+			throw new Error("offline");
+		};
+		await buy(w, b, "Tea", "1");
+		await a.sync();
+		const late = (await a.store.period.receiptFor()) as Receipt;
+		const waiting = () => countUnsent(b.actions);
+		expect(await waiting()).toBe(2);
+		// One that did not know of it, one of somebody else, and none.
+		const strange = { ...late, tag: newPeriod(p) };
+		for (const receipts of [[early], [strange], []]) {
+			await b.store.period.settleKnown(receipts);
+			expect(await waiting()).toBe(2);
+		}
+		b.lock();
+		await b.store.period.settleKnown([early, late]);
+		expect(await waiting()).toBe(1);
+		await b.restart();
+		expect(await waiting()).toBe(1);
+	});
+
+	it("of two uploads tried under one number only what both held counts as sent, whichever is looked at first", async () => {
+		const seen = new Set<number>();
+		while (seen.size < 2) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const offline = async () => {
+				throw new Error("offline");
+			};
+			// The first never came. The second held the tea too, and did.
+			await buy(w, b, "Taxi", "100");
+			b.faults.writes = offline;
+			await b.sync();
+			await buy(w, b, "Tea", "1");
+			b.faults.writes = async (batch) => {
+				await w.vault.writes(batch);
+				b.faults.changes = offline;
+				throw new Error("the connection dropped");
+			};
+			await b.sync();
+			await a.sync();
+			expect(await titles(a)).toEqual(["Lunch", "Taxi", "Tea"]);
+			// Their names are random, and a phone that starts reads them in that order.
+			await b.restart();
+			const [first] = await b.actions.entries("batch:");
+			seen.add((JSON.parse(first?.[1] ?? "{}") as Batch).settles.length);
+			const receipt = (await a.store.period.receiptFor()) as Receipt;
+			await b.store.period.settleKnown([receipt]);
+			// Nobody can tell which of the two it was: the tea is asked about again.
+			expect(await countUnsent(b.actions)).toBe(1);
+		}
+	});
 
 	it("a phone without any account key reads whole and incomplete", async () => {
 		const w = await newWorld();

@@ -99,6 +99,7 @@ async function pendingFor(
 ): Promise<Pending> {
 	const open = await tx.incomeRuleRun.findMany({
 		where: { bookId: b.id, skipped: false, batchId: { not: null } },
+		orderBy: [{ createdAt: "asc" }, { expenseId: "asc" }],
 		select: { expenseId: true, fingerprint: true },
 	});
 	const openRows = open.length
@@ -129,6 +130,8 @@ async function pendingFor(
 			createdAt: { gt: since },
 			date: { gte: b.startDate },
 		},
+		// Oldest first. No amount depends on it: each row is shared out by itself.
+		orderBy: [{ date: "asc" }, { createdAt: "asc" }, { id: "asc" }],
 		select: ROW_SELECT,
 	});
 	const ran = candidates.length

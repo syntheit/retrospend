@@ -215,6 +215,11 @@ export interface ButtonProps {
 	 * row or notice), only next to other small controls (R31).
 	 */
 	size?: "regular" | "small";
+	/**
+	 * A small button that stands on its own: it looks the same and takes
+	 * touches at the 44 point minimum (iOS; Material buttons already do).
+	 */
+	touchTarget?: boolean;
 	/** A glyph before the label on outlined and dangerText (SwiftUI buttons only). */
 	icon?: ButtonIcon;
 	/**

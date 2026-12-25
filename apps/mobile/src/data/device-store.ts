@@ -43,7 +43,7 @@ import {
 // restored from a backup is the one way out of that: it has the files and will
 // never have the key. Where the keystore's "nothing" means just that (iOS), a
 // sign-in the server accepted sets them aside, never deletes them, and starts
-// the account anew.
+// the account anew. They stay until the person takes the account off.
 
 export const DEVICE_FILE = "retrospend-device.db";
 export const DEVICE_KEY = "retrospend.device.key";
@@ -69,6 +69,8 @@ export const accountFile = (
 	kind: "queue" | "cache",
 ) => `retrospend-${idOf(scope)}-${tagOf(key)}-${kind}.db`;
 const FILE = /^retrospend-([0-9a-f]{32})-([0-9a-f]{16})-(queue|cache)\.db$/;
+/** Before the name of a file that was set aside. */
+const ASIDE = "aside-";
 
 /** What the old file held when it was taken in and could not be emptied, and the accounts whose rows still wait in it: of the same text only those are taken in. */
 const TAKEN = "old:taken";
@@ -160,6 +162,8 @@ export interface PhoneStore {
 	leaveUnmoved(baseUrl: string): Promise<void>;
 	/** The accounts whose leaving did not end. */
 	leftAccounts(): Promise<string[]>;
+	/** Whether files of the account were set aside: what was unsent in them nobody can count. */
+	hasAside(scope: string): boolean;
 	/** Notes that the account left, for a part that the keystore would not let go: the next start tries again. */
 	noteLeft(scope: string): Promise<void>;
 	/** Deletes the files of accounts that left. */
@@ -401,11 +405,18 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			// The queue first: it is what must not be read again.
 			.sort()
 			.reverse();
-	/** Deletes them as far as that works; true when none is left. */
+	const asideFiles = () =>
+		deps.listFiles().filter((name) => name.startsWith(ASIDE));
+	/** The account an aside file was of. */
+	const asideId = (name: string) => FILE.exec(name.slice(ASIDE.length))?.[1];
+	const asideOf = (scope: string) =>
+		asideFiles().filter((name) => asideId(name) === idOf(scope));
+	/** Deletes them, and those set aside, as far as that works; true when none is left. */
 	function deleteFilesOf(scope: string): boolean {
+		const all = () => [...filesOf(scope), ...asideOf(scope)];
 		try {
-			filesOf(scope).forEach(deleteFile);
-			return filesOf(scope).length === 0;
+			all().forEach(deleteFile);
+			return all().length === 0;
 		} catch {
 			return false;
 		}
@@ -523,7 +534,7 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 		if ((await keyItem(idOf(scope))) !== null || (await noted(scope))) return;
 		await device.set(asideNote(scope), "1");
 		for (const name of filesOf(scope).reverse())
-			deps.renameFile(name, `aside-${name}`);
+			deps.renameFile(name, `${ASIDE}${name}`);
 	}
 
 	async function open(scope: string, make: boolean): Promise<Files | null> {
@@ -641,6 +652,7 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 			const none = deleteFilesOf(scope);
 			if (marked || none)
 				await device.delete(NOTE + scope).catch(() => undefined);
+			await device.delete(asideNote(scope)).catch(() => undefined);
 			const taken = await waitsNoMore(scope);
 			dropOldOf(
 				({ accounts }) => accounts.find((a) => a.scope === scope),
@@ -705,6 +717,7 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 				return (await open(scope, true)) as AccountStore;
 			}),
 		destroyAccount: destroy,
+		hasAside: (scope) => asideOf(scope).length > 0,
 		async leaveUnmoved(baseUrl) {
 			const moved = await device.ready().then(
 				() => true,
@@ -759,6 +772,8 @@ export function createPhoneStore(deps: StoreDeps, host: StoreHost): PhoneStore {
 					if (hasLeft(key) || (isKey(key) && tagOf(key) !== tag))
 						deleteFile(name);
 				}
+				for (const name of asideFiles())
+					if (hasLeft(await keyItem(asideId(name) ?? ""))) deleteFile(name);
 			}),
 	};
 }

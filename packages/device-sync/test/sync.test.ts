@@ -1,6 +1,7 @@
 /** The suites over the vault in memory; src/test/device-sync runs them on the real routes. */
 import { memoryBackend } from "./memory-vault";
 import { doubtSuite } from "./suites/doubt";
+import { faultsSuite } from "./suites/faults";
 import { givenUpSuite } from "./suites/given-up";
 import { openersSuite } from "./suites/openers";
 import { periodSuite } from "./suites/period";
@@ -12,6 +13,7 @@ import { replaySuite } from "./suites/replay";
 import { restoreSuite } from "./suites/restore";
 import { uploadSuite } from "./suites/upload";
 import { withheldSuite } from "./suites/withheld";
+import { withoutLostSuite } from "./suites/without-lost";
 import { newWorld } from "./world";
 
 const world = async () => newWorld(await memoryBackend());
@@ -21,9 +23,11 @@ replaySuite(world);
 periodSuite(world);
 givenUpSuite(world);
 doubtSuite(world);
+faultsSuite(world);
 ratesSuite(world);
 restoreSuite(world);
 uploadSuite(world);
 withheldSuite(world);
+withoutLostSuite(world);
 openersSuite(world);
 randomSuite(world, 60);

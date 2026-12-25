@@ -15,7 +15,7 @@ import { wholesOf } from "./aside";
 import type { Core } from "./core";
 import { type Held, isUnread, type Merged } from "./held";
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
-import { isGivenUp, type Payload } from "./records";
+import { isGivenUp, type Payload, sealWrite } from "./records";
 import type { Discarding, FullRow, Issue } from "./types";
 
 type Row = FullRow["row"];
@@ -57,7 +57,7 @@ export function toCheck(held: Held | undefined): Row | null {
 }
 
 export function createMend(core: Core) {
-	const { held, checksum, idOf, idOfHead } = core;
+	const { held, log, checksum, idOf, idOfHead } = core;
 
 	/** The newest version of a record that nobody could use is one this phone's copy can go on top of. */
 	const isAhead = ({ v, s }: Held) => s >= v;
@@ -226,8 +226,41 @@ export function createMend(core: Core) {
 		return covered;
 	}
 
+	/**
+	 * The vault has records and no head, look after look: it is gone, or the feed
+	 * only lags. A phone that knows the period makes it again in that period, from
+	 * its own copy if it has one, and the server takes that only when there really
+	 * is none. Until then nothing of these looks is taken in. When what is there
+	 * does not add up to the copy, or there is none to hold it against, records
+	 * may have gone with the head, and the new one says so (its gap): no receipt
+	 * says then that nothing was lost. This phone still remembers the versions it
+	 * saw, so without its cache it lists the new head as older, for the person: an
+	 * old vault served again looks the same. Null: it is not this phone's to make.
+	 */
+	function headAgain(
+		after: ReadonlyMap<string, Held>,
+	): ReturnType<typeof sealWrite> | null {
+		const id = idOfHead();
+		const { period, highest = 0 } = log.vault() ?? {};
+		const isEmpty = ![...after].some(([other, { s }]) => other !== id && s > 0);
+		// A vault without a record is one that ended.
+		if (!period || isEmpty) return null;
+		const copy = after.get(id)?.p;
+		const isExact = !!copy && checksum.fits(copy, after);
+		const counted = isExact ? undefined : Math.max(1, highest);
+		const made = mendedPayload({
+			v: 0,
+			s: 0,
+			p: { phones: {}, ...copy, period },
+			counted,
+		});
+		const sum = checksum.after(null, after, []);
+		return sealWrite(core.p, core.keys(), id, 0, { ...made, sum });
+	}
+
 	return {
 		discardingOf,
+		headAgain,
 		letGo,
 		putBack,
 		forgetAges,

@@ -9,7 +9,6 @@
  *   question is open nobody vouches for it.
  */
 import { canonicalJson, type Json } from "@retrospend/crypto";
-import type { Batch } from "../../src/action-log";
 import type { Aside } from "../../src/aside";
 import { timeOf } from "../../src/edits";
 import { headId, type Payload, recordId } from "../../src/records";
@@ -145,26 +144,8 @@ interface Lost {
 	id: string;
 	had: Payload;
 }
-/**
- * Faults that are written down and open: docs/roadmap/e2ee-sync-restore-faults.md,
- * by number. A round that meets one says so and goes on, so nothing hides
- * behind it. Each is told by its exact shape; whoever fixes one takes it out.
- */
-export const FAULTS = {
-	/** Nobody edited the row since protection was turned on, and somebody gave it up after a restore. */
-	untimed: "1, a row without times is given up after a restore and not listed",
-	/** The action is marked as sent, and is in no upload the server ever stored. */
-	dropped: "2, a write is dropped as if it was sent",
-	/** Its refusal is listed, and the action is in the journal all the same. */
-	refused: "3, a write that is stored is listed as refused",
-};
-
-/** What each phone once held, and what of it is still owed to the person. `meets`: a fault that is known. */
-export function createWatch(
-	w: World,
-	lineage: Lineage,
-	meets: (what: string) => void,
-) {
+/** What each phone once held, and what of it is still owed to the person. */
+export function createWatch(w: World, lineage: Lineage) {
 	const seen = new Map<Phone, Map<string, Payload>>();
 	const owing = new Map<Phone, Map<string, Lost>>();
 	/** Contents the person let go of, or wants back, whoever asked them. */
@@ -215,13 +196,6 @@ export function createWatch(
 				else if (isDeciding) {
 					decided.add(name);
 					owed.delete(name);
-				} else if (
-					held.get(lost.id)?.p?.givenUp === true &&
-					rowOf(lost.had) &&
-					!timesOf(lost.had).row
-				) {
-					meets(FAULTS.untimed);
-					owed.delete(name);
 				} else return `lost without a word: ${say(lost, now.get(lost.id))}`;
 			}
 			return null;
@@ -271,57 +245,6 @@ export function createWatch(
 			}
 			return null;
 		},
-	};
-}
-
-// ── What became of the writes ─────────────────────────────────────────────
-
-/** What the phones' journals say of each action, beside what the server ever stored. */
-export function createJournal() {
-	/** The actions of each upload that was tried. */
-	const tried = new Map<string, readonly string[]>();
-	const stored = new Set<string>();
-	const entriesOf = async (phone: Phone) =>
-		(await phone.actions.entries("action:")).flatMap(([, text]) => {
-			const { action, sentAt } = JSON.parse(text);
-			return action ? [{ key: String(action.key), isSent: !!sentAt }] : [];
-		});
-	return {
-		/** Before an upload leaves, and after every sync. */
-		async read(phone: Phone): Promise<void> {
-			for (const [, text] of await phone.actions.entries("batch:")) {
-				const { id, settles } = JSON.parse(text) as Batch;
-				tried.set(
-					id,
-					settles.map(({ key }) => key),
-				);
-			}
-		},
-		/** The server stored this upload, by the names its head gives. */
-		stored(head: Payload): void {
-			for (const id of Object.values((head.phones ?? {}) as Payload))
-				stored.add(String(id));
-		},
-		/** Whether one of these is marked as sent though no upload that was stored had it. */
-		async isDropped(
-			phones: readonly Phone[],
-			keys: readonly string[],
-		): Promise<boolean> {
-			const all = (await Promise.all(phones.map(entriesOf))).flat();
-			const isIn = (key: string, isStored: boolean) =>
-				[...tried].some(
-					([id, of]) => stored.has(id) === isStored && of.includes(key),
-				);
-			return all.some(
-				({ key, isSent }) =>
-					isSent && keys.includes(key) && isIn(key, false) && !isIn(key, true),
-			);
-		},
-		/** Whether an action that was refused is one of the journal still, or again. */
-		isKept: async (phones: readonly Phone[], key: string) =>
-			(await Promise.all(phones.map(entriesOf)))
-				.flat()
-				.some((entry) => entry.key === key),
 	};
 }
 

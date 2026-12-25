@@ -18,11 +18,13 @@ import {
 } from "@retrospend/crypto";
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
-import { isKnownTo, together } from "./counts";
+import { isKnownTo, together, uploadsIn } from "./counts";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import type { Payload } from "./records";
-import type { Receipt } from "./types";
+import { openStored } from "./stored-keys";
+import type { Accepted, DurableStore, Host, Receipt } from "./types";
+import type { Confirmed } from "./upload";
 
 export const newPeriod = (p: Pick<Primitives, "randomBytes">): string =>
 	toBase64Url(p.randomBytes(PERIOD_BYTES));
@@ -40,6 +42,28 @@ export const isOtherPeriod = (
 	return theirs !== undefined && (vault?.left ?? []).includes(theirs);
 };
 
+/**
+ * The commit of a turn-on was answered: from here on this phone is in the
+ * period, and not only from the first head on, which the server may hold back.
+ * For a host that has no store of the account open.
+ */
+export async function beginPeriod(
+	host: Pick<Host, "keys">,
+	actions: DurableStore,
+	{ head, period }: { head: Confirmed["head"]; period: string },
+): Promise<void> {
+	const userId = host.keys()?.userId;
+	const { id, version } = head;
+	const store = openStored(actions);
+	const { left } = (await store.read<Vault>("vault")) ?? {};
+	const vault: Vault = { head: id, mark: version, highest: version, period };
+	await store.put("vault", undefined, {
+		...vault,
+		...(userId && { userId }),
+		...(left && { left }),
+	});
+}
+
 export function createPeriod(core: Core) {
 	const { p, log, held, rows, checksum, idOfHead } = core;
 
@@ -50,11 +74,12 @@ export function createPeriod(core: Core) {
 			: null;
 	}
 
-	/** What one receipt says of the period this phone is in, to a phone that knows these uploads. */
-	function readOne(
-		{ head, tag, knows }: Receipt,
-		mine: KnownUploads,
-	): "whole" | "incomplete" | null {
+	/** A receipt of the period this phone is in: what the phone that left it said, and the uploads it knew. */
+	function open({
+		head,
+		tag,
+		knows,
+	}: Receipt): { isWhole: boolean; theirs: KnownUploads } | null {
 		const { period, userId } = log.vault() ?? {};
 		const secret = period && fromBase64Url(period);
 		if (!secret || !userId) return null;
@@ -64,8 +89,7 @@ export function createPeriod(core: Core) {
 			const isWhole = tag === tagOf("turned-off");
 			if (!isWhole && tag !== tagOf("turned-off-incomplete")) return null;
 			const theirs = openKnownUploads(p, secret, userId, knows);
-			if (!theirs) return null;
-			return isWhole && isKnownTo(mine, theirs) ? "whole" : "incomplete";
+			return theirs && { isWhole, theirs };
 		} catch {
 			// Not a receipt: whoever wrote it.
 			return null;
@@ -74,10 +98,63 @@ export function createPeriod(core: Core) {
 	function read(receipts: readonly Receipt[]): "whole" | "incomplete" | null {
 		// The cache is written before the durable store: either may know more.
 		const mine = together(log.vault()?.knows, held.feed().knows);
-		const said = receipts.map((receipt) => readOne(receipt, mine));
+		const said = receipts.map((receipt) => {
+			const opened = open(receipt);
+			if (!opened) return null;
+			const { isWhole, theirs } = opened;
+			return isWhole && isKnownTo(mine, theirs) ? "whole" : "incomplete";
+		});
 		if (said.includes("whole"))
 			return held.feed().unsure ? "incomplete" : "whole";
 		return said.includes("incomplete") ? "incomplete" : null;
+	}
+	/** Whether they are proof enough that the period ended: the one place that says which are. */
+	function isEnded(receipts: readonly Receipt[], how?: Accepted): boolean {
+		const said = read(receipts);
+		return said === "whole" || (said === "incomplete" && !!how?.without);
+	}
+	/** Made under the period's secret, over the uploads this phone knows. */
+	function receiptOf(
+		secret: Uint8Array,
+		userId: string,
+		head: number,
+		purpose?: ReceiptPurpose,
+	): Receipt {
+		const { knows: known = {} } = held.feed();
+		const knows = sealKnownUploads(p, secret, userId, known);
+		const tag = receiptTag(p, secret, userId, { head, knows }, purpose);
+		return { head, knows, tag };
+	}
+
+	/**
+	 * Settles what an upload without an answer sent, when the phone that ended the
+	 * period knew of it: its rows were in the vault, and what became of them since
+	 * is what that phone gave back. Of several uploads tried under one number one
+	 * was stored, so only what they all sent counts.
+	 */
+	async function settleKnown(receipts: readonly Receipt[]): Promise<void> {
+		const { writer = "", head = "" } = log.vault() ?? {};
+		const theirs = together(...receipts.map((r) => open(r)?.theirs));
+		const stored = [...log.batches.values()].filter(({ wrote }) => {
+			const count = uploadsIn(wrote[head]?.payload)[writer];
+			return count !== undefined && count <= (theirs[writer] ?? 0);
+		});
+		const [first, ...rest] = stored.map(({ settles }) =>
+			settles.filter(({ outcome }) => outcome),
+		);
+		const settles = (first ?? []).filter(({ key }) =>
+			rest.every((other) => other.some((s) => s.key === key)),
+		);
+		if (settles.length === 0) return;
+		const id = core.newName();
+		await core.settle({
+			id,
+			base: 0,
+			local: true,
+			wrote: {},
+			settles,
+			undo: [],
+		});
 	}
 
 	const owed = () =>
@@ -99,19 +176,26 @@ export function createPeriod(core: Core) {
 	return {
 		known,
 		read,
+		isEnded,
+		settleKnown,
 		owed,
 		receiptFor(given?: number): Receipt | null {
 			const { period, userId } = log.vault() ?? {};
 			const secret = period && fromBase64Url(period);
 			const head = given ?? core.head()?.s;
 			if (!secret || !userId || !head || !isInStep(head)) return null;
-			const { knows: known = {} } = held.feed();
-			const knows = sealKnownUploads(p, secret, userId, known);
-			return {
-				head,
-				knows,
-				tag: receiptTag(p, secret, userId, { head, knows }),
-			};
+			return receiptOf(secret, userId, head);
+		},
+		receiptWithout(): Receipt | null {
+			const {
+				period,
+				userId = core.keys().userId,
+				isOther,
+			} = log.vault() ?? {};
+			const head = core.head()?.s;
+			const secret = fromBase64Url(period ?? newPeriod(p));
+			if (!head || !secret || isOther) return null;
+			return receiptOf(secret, userId, head, "turned-off-incomplete");
 		},
 		/** Leaves the period for whatever vault the server has. The actions stay pending. */
 		async leave(): Promise<void> {

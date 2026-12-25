@@ -10,7 +10,7 @@ import {
 	placeOf,
 	type WireRecordDto,
 } from "./records";
-import type { Issue, RecordProblem, UnreadableWhy } from "./types";
+import type { CacheStore, Issue, RecordProblem, UnreadableWhy } from "./types";
 
 export interface Held {
 	/** The version of `p`: the high-water mark. Nothing below it is accepted. 0 for a copy from before a restore, whose number says nothing. */
@@ -44,6 +44,10 @@ export const writable = (held: Held | undefined) => !held?.bad || !!held.fix;
 /** The server has a version of it that this phone could not read. */
 export const isUnread = (held: Held | undefined) =>
 	(held?.bad === "altered" || held?.bad === "unreadable") && !held.theirs;
+
+/** What the server has under version `s`, whatever this phone holds or is about to write; undefined when that could not be read. */
+export const onServer = (held: Held | undefined) =>
+	isUnread(held) ? undefined : (held?.theirs ?? held?.p ?? undefined);
 
 /** The server's copy is not the one this phone holds: older, another one, or none. */
 export const isApart = ({ bad, p }: Held) =>
@@ -116,6 +120,10 @@ function closedAgain(
 }
 
 const RECORD = "record:";
+/** Whether a cache holds anything of a vault, also what nobody can open. */
+export const holdsRecords = async (
+	cache: Pick<CacheStore, "entries">,
+): Promise<boolean> => (await cache.entries(RECORD)).length > 0;
 const PROBLEM = "problem:";
 const FEED = "feed";
 

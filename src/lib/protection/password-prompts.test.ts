@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // that has not moved yet.
 //
 // What is a behavior test and what is not. What each helper sends is tested in
-// password.test.ts, sign-in-secret.test.ts, enable.test.ts and
+// password.test.ts, sign-in-secret.test.ts and
 // rotate-password.test.ts against a recording server. Rendering the prompts is
 // not practical here (the repo has no DOM environment or component test setup
 // and no new dependency may be added), so this file checks the other half, that
@@ -57,14 +57,6 @@ const SETTING_FORMS = [
 
 /** Password fields that send nothing themselves. */
 const NOT_SENDING = [
-	// The enable sheet's new password becomes keys in the browser (makeKeys) and
-	// is dropped. Its Confirm it's you step only hands the typed text to the
-	// sheet's `save` callback and sends nothing itself. What `save` sends is
-	// built in one place, the shared enable callbacks, which the "enable
-	// callbacks" test below inventories (it is not a .tsx prompt, so it cannot
-	// join CHECKING_PROMPTS); the web adapter sends only what they hand it.
-	"features/settings/protection/enable-steps.tsx",
-	"features/settings/protection/finish-steps.tsx",
 	// The recovery sheet's new password becomes wraps in the browser
 	// (finishRecovery) and goes nowhere else; Make new key's password step only
 	// hands the typed text to the sheet's `makeKey`, which derives the sign-in
@@ -209,7 +201,6 @@ describe("typed text", () => {
 		}
 		expect(others).toEqual({
 			// The secrets better-auth's client gets.
-			"lib/protection/enable.ts": [{ key: "password", value: "secret" }],
 			"lib/protection/password.ts": [{ key: "password", value: "secret" }],
 		});
 		const importers = [
@@ -222,10 +213,7 @@ describe("typed text", () => {
 			)
 			.map((path) => relative(ROOT, path))
 			.sort();
-		expect(importers).toEqual([
-			"lib/protection/enable.ts",
-			"lib/protection/password.ts",
-		]);
+		expect(importers).toEqual(["lib/protection/password.ts"]);
 	});
 
 	it("never goes from the shared enable callbacks: the proof is the derived secret", () => {

@@ -3,7 +3,13 @@ import { contract } from "@retrospend/api-contract";
 import { dueInstant } from "@retrospend/domain/recurring-post/template";
 import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "~prisma";
-import { EDITS, fieldsNow, rebase, timesAfter } from "../src/edits";
+import {
+	EDITS,
+	fieldsNow,
+	leftAloneBy,
+	rebase,
+	timesAfter,
+} from "../src/edits";
 import type { RowChange } from "../src/types";
 import { newDeviceDb, wholeRow } from "./fake-db";
 
@@ -222,6 +228,64 @@ describe("an edit on newer rows", () => {
 		);
 		expect(later.input).toMatchObject({ title: "Cab" });
 		expect(later.clashes).toMatchObject([{ kept: "theirs" }]);
+	});
+
+	it("a rate the app filled in is nobody's edit, and a rate somebody chose is", () => {
+		const { rateType: _r, customRate: _c, ...unpriced } = taxi;
+		const saw = { ...taxi, rateType: null };
+		const cab = { ...unpriced, title: "Cab" };
+		const row = (over: object) => ({
+			...saw,
+			homeRate: null,
+			// The save also writes the time of the day it was sent, on the same day.
+			date: "2026-12-23T15:00:00.000Z",
+			...over,
+		});
+		/** The row once the other phone saved `input` over it, and when that says it changed. */
+		const saved = (input: object, over: object) => {
+			const change = {
+				table: "Expense",
+				id: "x",
+				before: row({}),
+				after: row({ date: "2026-12-23T12:00:00.000Z", ...over }),
+			} as RowChange;
+			const leftAlone = leftAloneBy(["expenses", "update"], input, saw);
+			const times = timesAfter(change, { row: EARLY }, EARLY, leftAlone);
+			return { fields: { ...saw, ...over }, times };
+		};
+		const filled = saved(cab, { rateType: "mep", homeRate: "1500" });
+		const chosen = saved(
+			{ ...unpriced, rateType: "mep" },
+			{ rateType: "mep", homeRate: "1500" },
+		);
+		const other = saved(
+			{ ...unpriced, amount: "99" },
+			{ amount: "99", rateType: "mep", homeRate: "1500" },
+		);
+		const mine = {
+			amount: { ...unpriced, amount: "20" },
+			currency: { ...unpriced, currency: "EUR" },
+			rate: { ...unpriced, rateType: "blue" },
+		};
+		const clashesOn = (input: object, now: ReturnType<typeof saved>) =>
+			merge("expenses.update", input, saw, now).clashes;
+		for (const input of Object.values(mine)) {
+			expect(merge("expenses.update", input, saw, filled)).toEqual({
+				input,
+				clashes: [],
+			});
+			// Two amounts, currencies or rates that somebody chose.
+			for (const now of [chosen, other])
+				expect(clashesOn(input, now)).toMatchObject([{ kept: "mine" }]);
+		}
+		// Filled in after somebody else had changed the amount: that is still one.
+		const both = {
+			fields: other.fields,
+			times: { ...other.times, filled: LATE },
+		};
+		expect(clashesOn(mine.amount, both)).toMatchObject([
+			{ mine: { amount: "20" }, theirs: { amount: "99" } },
+		]);
 	});
 
 	it("a partial edit says its money in full only when it wins, and never names what it left out", () => {

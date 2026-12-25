@@ -22,7 +22,7 @@ import { useDoubt } from "./useDoubt";
 import { useNewKey } from "./useNewKey";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
-import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
+import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 
 /** The phone's sync status, read again whenever the lifecycle says it changed. */
 function useSyncStatus(lifecycle: ProtectionLifecycle) {
@@ -65,7 +65,8 @@ function OnRows({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 			{exporter ? (
 				<ListRow
 					end={exporter.busy ? <LoadingIndicator size={space[6]} /> : undefined}
-					onPress={exporter.busy ? undefined : exporter.run}
+					disabled={exporter.busy}
+					onPress={exporter.run}
 					title={t("export")}
 				/>
 			) : null}
@@ -82,6 +83,7 @@ function StateRow({ known }: { known: boolean }) {
 	const { scope } = useProtectionRun();
 	const { doubt, asking } = useDoubt();
 	const elsewhere = useTurnedOffElsewhere() !== null;
+	const isAgain = useWayOut() === "again";
 	if (elsewhere)
 		return (
 			<ListRow
@@ -93,7 +95,7 @@ function StateRow({ known }: { known: boolean }) {
 				}
 				sub={
 					<Text tone="fg3" variant="meta">
-						{t("elsewhere.row")}
+						{t(isAgain ? "elsewhere.rowAgain" : "elsewhere.row")}
 					</Text>
 				}
 				title={t("row.title")}

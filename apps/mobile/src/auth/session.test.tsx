@@ -1,5 +1,7 @@
 import "../../test/phone";
 import type { PasswordUnlock } from "@retrospend/crypto/client";
+import { light } from "@retrospend/tokens/theme";
+import { asideNote } from "@/data/device-store";
 import { engineScope } from "@/data/engine-db/names";
 import { create } from "@/data/outboxFixtures";
 import { accountScope } from "@/data/scope";
@@ -30,6 +32,12 @@ import {
 	world,
 } from "../../test/phone";
 import { fileOf, rowsIn, startStore } from "../../test/storeDisk";
+
+const mockCover = jest.fn();
+jest.mock("../../modules/app-cover", () => ({
+	AppCover: { set: (color: string | null) => mockCover(color) },
+}));
+beforeEach(() => mockCover.mockReset());
 
 // The cold start: what the session says on each render while the saved
 // server and the keystore are read and /me is checked. Sign-in must never be
@@ -442,14 +450,16 @@ describe("an iPhone restored from a backup: every file, no keystore item", () =>
 		await wait(0);
 		return step;
 	}
-	const TOLD = "Unsent changes from your old phone couldn't be opened";
+	const TOLD =
+		"Unsent changes from your old phone, if there were any, couldn't be opened";
 
 	it("the person signs in, is told once, and the old changes are kept aside", async () => {
 		const { scope, aside } = await restored("u31");
 		world.me = async () => ({ ...ME, id: "u31" });
 		expect(await signIn()).toEqual({ status: "signedIn" });
 		expect(live.state).toMatchObject({ status: "signedIn", offline: false });
-		expect(await live.unsyncedCount()).toBe(0);
+		// Nobody can count what was set aside, so a sign-out asks.
+		expect(await live.unsyncedCount()).toBeNull();
 		expect(rowsIn(world.dir, aside)).toEqual([`outbox:${scope}:0000000001:a`]);
 		// Until the person has closed it, it is said again.
 		await launch();
@@ -462,6 +472,53 @@ describe("an iPhone restored from a backup: every file, no keystore item", () =>
 		await launch();
 		expect(live.state.status).toBe("signedIn");
 		expect(world.alert).not.toHaveBeenCalled();
+	});
+
+	it("the sign-in is settled once the account is on the phone", async () => {
+		await restored("u36");
+		world.me = async () => ({ ...ME, id: "u36" });
+		await signIn();
+		expect(secrets().has(TOKEN)).toBe(true);
+		expect([...secrets().keys()].filter((k) => /signedin/.test(k))).toEqual([]);
+	});
+
+	it("a sign-out after that deletes what was set aside, and says nothing more of it", async () => {
+		const { scope, aside } = await restored("u35");
+		world.me = async () => ({ ...ME, id: "u35" });
+		await signIn();
+		await doing(async () =>
+			live.signOut({ discardUnsynced: Number.POSITIVE_INFINITY }),
+		);
+		expect(files().filter((name) => name.startsWith("aside-"))).toEqual([]);
+		expect(files()).not.toContain(aside);
+		expect(await world.store.device.get(asideNote(scope))).toBeNull();
+	});
+
+	it("whichever step of a sign-in the app dies at, a plain start still opens the account", async () => {
+		let kills = 0;
+		for (let at = 1; ; at++) {
+			const id = `k${at}`;
+			await restored(id);
+			world.me = async () => ({ ...ME, id });
+			await launch();
+			await doing(async () => server.connect(BASE));
+			await wait(100);
+			world.death = { at: world.death.steps + at, steps: world.death.steps };
+			await doing(async () => {
+				await live.signIn("ana@example.com", "typed").catch(() => undefined);
+			});
+			await wait(100);
+			const died = world.death.steps >= world.death.at;
+			await launch();
+			await wait(100);
+			// Before the token was saved nobody signed in, and nothing was touched.
+			if (secrets().has(TOKEN)) {
+				expect([at, live.state.status]).toEqual([at, "signedIn"]);
+				if (died) kills += 1;
+			}
+			if (!died) break;
+		}
+		expect(kills).toBeGreaterThan(10);
 	});
 
 	it("a protected account is known as protected again before its files are made", async () => {
@@ -599,5 +656,34 @@ describe("a turn-on or turn-off under way", () => {
 		expect(signal.aborted).toBe(true);
 		expect(live.state.status).toBe("signedIn");
 		expect(protectionRun.show(MINE, "on")).toBe(true);
+	});
+});
+
+describe("the app switcher's picture", () => {
+	/** A signed-in phone; what it was told of the picture so far, latest last. */
+	async function phoneOf(id: string, protection: "ON" | "OFF") {
+		await phoneWith({ token: true, cached: true, id });
+		world.me = async () => ({ ...ME, id, protection });
+		await launch();
+		expect(live.state.status).toBe("signedIn");
+		return mockCover.mock.calls.map(([color]) => color);
+	}
+
+	it("shows nothing of a protected account, until protection ends here", async () => {
+		expect(await phoneOf("u51", "ON")).toEqual([light.color.bg]);
+		await doing(() => protectionState.turnedOff(accountScope(BASE, "u51")));
+		expect(mockCover.mock.calls.at(-1)).toEqual([null]);
+	});
+
+	it("is the ordinary one again after a sign-out", async () => {
+		expect(await phoneOf("u52", "ON")).toEqual([light.color.bg]);
+		await doing(async () => live.signOut());
+		expect(mockCover.mock.calls.at(-1)).toEqual([null]);
+	});
+
+	it("is never touched for an account without protection", async () => {
+		expect(await phoneOf("u53", "OFF")).toEqual([]);
+		await doing(async () => live.signOut());
+		expect(mockCover).not.toHaveBeenCalled();
 	});
 });

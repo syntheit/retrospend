@@ -30,6 +30,8 @@ const tokens: TokenStore = {
 	get: async () => "token",
 	set: async () => undefined,
 	clear: async () => undefined,
+	isNew: async () => false,
+	settle: async () => undefined,
 };
 
 beforeEach(() => mockSignIn.mockReset());

@@ -29,9 +29,14 @@ const callers = (needle: string) =>
 		.sort();
 
 describe("the web's callers of the key routes", () => {
-	it("keys/open is read by the enable read-back and by Make new key, nothing else", () => {
+	it("none makes an account's keys: whoever serves the page could read them", () => {
+		expect(callers("me/protection/enable")).toEqual([]);
+		expect(callers("EnableCallbacks")).toEqual([]);
+		expect(callers("prepareEnable")).toEqual([]);
+	});
+
+	it("keys/open is read by Make new key, nothing else", () => {
 		expect(callers("/api/v1/me/protection/keys/open")).toEqual([
-			"lib/protection/enable.ts",
 			"lib/protection/new-key.ts",
 		]);
 	});

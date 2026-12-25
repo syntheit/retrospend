@@ -85,7 +85,7 @@ const asIs = <T>(value: T) => value;
 export const entryRouter = createTRPCRouter({
 	/** Categories, recents, places and defaults: what the sheets read once. */
 	catalog: protectedProcedure.query(({ ctx }) =>
-		entryCatalog(ctx.db, ctx.session.user.id),
+		entryCatalog(ctx.db, ctx.session.user.id, ctx.timeZone),
 	),
 
 	/** Who added a shared expense, for its read view. */

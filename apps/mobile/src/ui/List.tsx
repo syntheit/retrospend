@@ -7,8 +7,9 @@ import {
 	isValidElement,
 	type ReactNode,
 	useContext,
+	useState,
 } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, type TextLayoutEvent, View } from "react-native";
 import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
 import { useFormatter, useTranslations } from "use-intl";
 import { useTheme } from "@/theme";
@@ -365,25 +366,89 @@ export function useInGroup(): boolean {
 export const WRAP_FROM_SCALE = 1.3;
 
 /**
- * The middle of a row: the title (14/500) over a sub line (12, fg-3). Either
- * can be a string or a node (a StatusText, a stack of faces).
+ * Whether anything in these nodes can be pressed or changed (a callback prop,
+ * at any depth). A screen reader reads a grouped view as one element and cannot
+ * reach a control inside it, so a row is grouped only when this is false.
  */
-export function RowText({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
+function hasControl(node: ReactNode): boolean {
+	if (Array.isArray(node)) return node.some(hasControl);
+	if (!isValidElement(node)) return false;
+	return Object.entries(node.props as Record<string, unknown>).some(
+		([name, value]) =>
+			/^on[A-Z]/.test(name)
+				? typeof value === "function"
+				: hasControl(value as ReactNode),
+	);
+}
+
+/** A letter of the Latin or Cyrillic alphabet, at a line's end or start. */
+const ENDS_IN_LETTER = /[A-Za-z\u00C0-\u024F\u0400-\u04FF]$/;
+const STARTS_WITH_LETTER = /^[A-Za-z\u00C0-\u024F\u0400-\u04FF]/;
+
+/** Whether any two lines of a laid out text part a word between them. */
+function breaksAWord(lines: { text: string }[]): boolean {
+	return lines.some(
+		(line, i) =>
+			ENDS_IN_LETTER.test(line.text) &&
+			STARTS_WITH_LETTER.test(lines[i + 1]?.text ?? ""),
+	);
+}
+
+/**
+ * The middle of a row: the title (14/500) over a sub line (12, fg-3). Either
+ * can be a string or a node (a StatusText, a stack of faces). `grouped` makes
+ * the two one element for a screen reader, `spoken` saying it.
+ */
+export function RowText({
+	title,
+	sub,
+	grouped,
+	spoken,
+	wrap,
+	onBrokenWord,
+}: {
+	title: ReactNode;
+	sub?: ReactNode;
+	grouped?: boolean;
+	spoken?: string;
+	/** Both lines wrap at any text size instead of ending in an ellipsis. */
+	wrap?: boolean;
+	/** The room is too narrow for a word of the title or the sub line. */
+	onBrokenWord?: () => void;
+}) {
 	const form = useContext(InForm);
-	// At the largest text sizes a title wraps whole words instead of ending in an ellipsis.
+	// At the largest text sizes the words wrap instead of ending in an ellipsis.
 	const fontScale = useFontScale();
-	const titleLines = fontScale > WRAP_FROM_SCALE ? undefined : 1;
+	const lines = wrap || fontScale > WRAP_FROM_SCALE ? undefined : 1;
+	const measure =
+		onBrokenWord &&
+		((event: TextLayoutEvent) => {
+			if (breaksAWord(event.nativeEvent.lines)) onBrokenWord();
+		});
 	return (
-		<View style={{ flex: 1, minWidth: 0 }}>
+		<View
+			accessibilityLabel={spoken}
+			accessible={grouped}
+			style={{ flex: 1, minWidth: 0 }}
+		>
 			{typeof title === "string" ? (
-				<Text numberOfLines={titleLines} weight={form ? "normal" : "medium"}>
+				<Text
+					numberOfLines={lines}
+					onTextLayout={measure}
+					weight={form ? "normal" : "medium"}
+				>
 					{title}
 				</Text>
 			) : (
 				title
 			)}
 			{sub === undefined || sub === null ? null : typeof sub === "string" ? (
-				<Text numberOfLines={1} tone="fg3" variant="meta">
+				<Text
+					numberOfLines={lines}
+					onTextLayout={measure}
+					tone="fg3"
+					variant="meta"
+				>
 					{sub}
 				</Text>
 			) : (
@@ -409,6 +474,7 @@ export function ListRow({
 	chevron,
 	onPress,
 	onLongPress,
+	disabled,
 	selected,
 	pickState,
 	accessibilityLabel,
@@ -425,6 +491,8 @@ export function ListRow({
 	chevron?: boolean;
 	onPress?: () => void;
 	onLongPress?: () => void;
+	/** For now it does nothing (a write is running) and is read as a dimmed button. */
+	disabled?: boolean;
 	selected?: boolean;
 	/** While expenses are picked: a row that cannot join is disabled, the others are checkboxes. */
 	pickState?: { checked: boolean; enabled: boolean };
@@ -435,6 +503,69 @@ export function ListRow({
 	const { color, size, space } = useTheme();
 	const inGroup = useInGroup();
 	const rest = inGroup ? color.surface : color.bg;
+	const look = (pressed: boolean) => ({
+		minHeight: size.row.phone,
+		flexDirection: "row" as const,
+		alignItems: "center" as const,
+		gap: space[3],
+		paddingHorizontal: space[4],
+		paddingVertical: space[2],
+		backgroundColor: selected ? color.brandSoft : pressed ? color.raised : rest,
+		...(inGroup
+			? null
+			: { borderBottomWidth: 1, borderBottomColor: color.line }),
+	});
+	// A row that opens nothing is no button, so it is not read as a disabled
+	// one. Its words are one element; a control inside stays its own.
+	const inert = !onPress && !pickState;
+	const control = inert && hasControl([lead, title, sub, children, end]);
+	// Such a row with no spoken line of its own is words to read, not one line
+	// of a list: they wrap, and where the end leaves a word too little room, the
+	// end goes under them. Measured again for another text size or title.
+	const reads = inert && !accessibilityLabel;
+	const fontScale = useFontScale();
+	const measured = `${fontScale}:${typeof title === "string" ? title : ""}`;
+	const [narrow, setNarrow] = useState<string | null>(null);
+	const under = narrow === measured && Boolean(end);
+	const words =
+		title !== undefined ? (
+			<RowText
+				grouped={control || undefined}
+				onBrokenWord={reads && end ? () => setNarrow(measured) : undefined}
+				spoken={control ? accessibilityLabel : undefined}
+				sub={sub}
+				title={title}
+				wrap={reads}
+			/>
+		) : null;
+	const body = (
+		<>
+			{lead}
+			{under ? (
+				<View style={{ flex: 1, minWidth: 0, gap: space[1] }}>
+					<View style={{ flexDirection: "row" }}>{words}</View>
+					<View style={{ alignSelf: "flex-end", maxWidth: "100%" }}>{end}</View>
+				</View>
+			) : (
+				words
+			)}
+			{children}
+			{under ? null : end}
+			{chevron ? <Chevron /> : null}
+		</>
+	);
+	if (inert)
+		return (
+			<View
+				accessibilityLabel={control ? undefined : accessibilityLabel}
+				accessibilityState={selected ? { selected: true } : undefined}
+				accessible={!control}
+				style={look(false)}
+				testID={testID}
+			>
+				{body}
+			</View>
+		);
 	return (
 		<Pressable
 			accessibilityLabel={accessibilityLabel}
@@ -448,32 +579,13 @@ export function ListRow({
 						? { selected: true }
 						: undefined
 			}
-			disabled={!onPress}
+			disabled={!onPress || disabled}
 			onLongPress={onLongPress}
 			onPress={onPress}
 			testID={testID}
-			style={({ pressed }) => ({
-				minHeight: size.row.phone,
-				flexDirection: "row",
-				alignItems: "center",
-				gap: space[3],
-				paddingHorizontal: space[4],
-				paddingVertical: space[2],
-				backgroundColor: selected
-					? color.brandSoft
-					: pressed
-						? color.raised
-						: rest,
-				...(inGroup
-					? null
-					: { borderBottomWidth: 1, borderBottomColor: color.line }),
-			})}
+			style={({ pressed }) => look(pressed)}
 		>
-			{lead}
-			{title !== undefined ? <RowText sub={sub} title={title} /> : null}
-			{children}
-			{end}
-			{chevron ? <Chevron /> : null}
+			{body}
 		</Pressable>
 	);
 }

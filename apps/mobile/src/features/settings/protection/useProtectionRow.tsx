@@ -8,6 +8,7 @@ import { useOpenSettingsRoute } from "@/layout/settingsPath";
 import { secureStore } from "@/lib/secure-store";
 import { keyHolderFor } from "@/protection/key-holder";
 import { useLifecycle } from "@/protection/lifecycle-context";
+import { rememberMadeSet } from "@/protection/made-keys";
 import { useProtected } from "@/protection/useProtected";
 import { ListRow, NavEnd } from "@/ui/List";
 import { Skeleton } from "@/ui/Skeleton";
@@ -18,7 +19,7 @@ import { protectionRun } from "./run";
 import { useNewKey } from "./useNewKey";
 import { useProtectionRun } from "./useProtectionRun";
 import { useProtectionStatus } from "./useProtectionStatus";
-import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
+import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 
 /**
  * The Advanced protection row of Security and its enable sheet, apart because
@@ -26,14 +27,19 @@ import { useTurnedOffElsewhere } from "./useTurnedOffElsewhere";
  * server says it offers protection (a flag that has not loaded, or is off,
  * shows nothing), so the row fails closed. Then: loading, could not load with
  * Try again, off (Turn on, or the reason it cannot be turned on yet) or keys
- * ready, which opens the protection page: turning on is a button there. The
- * row reads again whenever the sheet closes or hands over to the page.
+ * ready, which opens the protection page: turning on is a button there. Keys
+ * that another device made are not ready: turning on starts with making new
+ * ones here, in their place. The row reads again whenever the sheet closes or hands over to the page.
  */
 export function useProtectionRow() {
 	const t = useTranslations("protection");
 	const { api, baseUrl, state, signIn, verifyCode } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
-	const { status, reload } = useProtectionStatus(me ? api : null);
+	const { status, reload } = useProtectionStatus(
+		me ? api : null,
+		baseUrl,
+		me?.id,
+	);
 	const [open, setOpen] = useState(false);
 	const newKey = useNewKey();
 	const lifecycle = useLifecycle();
@@ -41,9 +47,12 @@ export function useProtectionRow() {
 	const openRoute = useOpenSettingsRoute();
 	const { scope, doubt } = useProtectionRun();
 	const elsewhere = useTurnedOffElsewhere() !== null;
+	const isAgain = useWayOut() === "again";
 	// Read when signing in again is needed: the session value changes on every state change.
 	const session = useRef({ signIn, verifyCode });
 	session.current = { signIn, verifyCode };
+	const isForeign = useRef(false);
+	isForeign.current = status === "foreign";
 	const meId = me?.id;
 	const email = me?.email;
 	// One set of callbacks for the sheet's life: it remembers the drafts it made.
@@ -60,6 +69,9 @@ export function useProtectionRow() {
 							prelogin: (address) => preloginLookup(baseUrl, address)(),
 							session: () => session.current,
 							adopt: keyHolderFor({ baseUrl, userId: meId }).adopt,
+							replaces: () => isForeign.current,
+							remember: (made) =>
+								rememberMadeSet({ baseUrl, userId: meId }, made),
 						},
 						{ primitives: getPrimitives, store: secureStore },
 					)
@@ -75,7 +87,11 @@ export function useProtectionRow() {
 				<ListRow
 					end={<NavEnd />}
 					onPress={() => openRoute("protection")}
-					sub={elsewhere ? t("elsewhere.row") : undefined}
+					sub={
+						elsewhere
+							? t(isAgain ? "elsewhere.rowAgain" : "elsewhere.row")
+							: undefined
+					}
 					title={title}
 				/>
 			),
@@ -139,7 +155,11 @@ export function useProtectionRow() {
 							}
 						: undefined
 				}
-				sub={verified ? t("row.off") : t("row.verifyEmailFirst")}
+				sub={
+					verified
+						? t(status === "foreign" ? "row.foreignKeys" : "row.off")
+						: t("row.verifyEmailFirst")
+				}
 				title={title}
 			/>
 		);

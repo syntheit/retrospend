@@ -179,7 +179,7 @@
 						"items": {
 							"properties": {
 								"id": {
-									"description": "The row's primary key; the parts of a key of two columns are separated by a space.",
+									"description": "The row's primary key; the parts of a key of two columns are separated by a space. A part of a spread expense adds its parent's id after its own, the same way.",
 									"type": "string"
 								},
 								"table": {
@@ -238,7 +238,7 @@
 	"info": {
 		"description": "The public Retrospend API. Errors are RFC 9457 problem+json with a stable `code`. Every write needs an `Idempotency-Key`; with `Idempotency-Replay-Only: true` beside it nothing runs, and the answer says what became of the write that had that key.\n\nAccounts with Advanced protection.\n\nAn account with Advanced protection on can call only the operations marked `x-protected-account: { allowed: true }`. Every other operation answers 403 with the code `protected_account`. A public operation is allowed.\n\nFor an account with Advanced protection on, GET /events returns only the event types that carry no personal ids or amounts, plus the bare copies of other people's shared writes. For every account, `vault.changed` events reach only callers that hold the `vault` scope.\n\nSealed records move through GET /vault/changes and POST /vault/writes. The server stores them and cannot open them.\n\nAn account with protection keys changes its password with POST /me/protection/password/begin and POST /me/protection/password. POST /me/password answers 403 `protected_password` for it. A change that needs a recent sign-in answers 403 `session_not_fresh`.\n\nTurning protection on: read every row with GET /me/protection/rows, seal and upload them, then POST /me/protection/on with the vault's head and a digest of the rows. Turning it off: send the opened rows with POST /me/protection/off/rows, then POST /me/protection/off. Both commits happen whole or not at all; 409 `protection_rows_changed` means something moved since you looked.\n\nPOST /auth/prelogin tells a client whether to derive the sign-in secret from the password before it signs in.\n\nA person who forgot the password of an account with protection keys sets a new one with the recovery key, from the link in the reset email: POST /auth/recovery/check, POST /auth/recovery/begin and POST /auth/recovery. They are public, take the token from the link, and ignore any session sent with them. An unusable link is 404 `invalid_token`, a wrong recovery key 400 `wrong_recovery_key`, and keys made before the recovery proof existed 409 `recovery_unavailable`. A successful recovery signs out every session and deletes the account's API keys.\n\nA phone has no link to open. POST /auth/password-reset mails an 8-character code (the same answer for every address), and POST /auth/password-reset/code swaps it for a recovery token that the three recovery routes accept in place of a link's token. The token opens recovery with the recovery key only, never the plain password reset. A code gets 5 tries an hour per account, and the sixth is 429.\n\nAn account with protection keys makes a new recovery key with POST /me/protection/recovery-key, which needs the current sign-in secret and replaces the recovery wrap and proof together; the old recovery key stops working when it commits.",
 		"title": "Retrospend API",
-		"version": "1.22.0"
+		"version": "1.23.0"
 	},
 	"openapi": "3.1.1",
 	"paths": {
@@ -87669,7 +87669,7 @@
 		},
 		"/me/protection/enable": {
 			"post": {
-				"description": "Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
+				"description": "For the phone app's own session only: a web session, token or API key is 403 missing_scope. Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist and `replace` is not set, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
 				"operationId": "enableAdvancedProtection",
 				"parameters": [
 					{
@@ -87732,6 +87732,10 @@
 										"description": "The recovery proof: the 32-byte auth key derived from the recovery key, base64url. The server stores only its SHA-256, so a later recovery proves the recovery key without the server being able to use it.",
 										"pattern": "^[A-Za-z0-9_-]{43}$",
 										"type": "string"
+									},
+									"replace": {
+										"const": true,
+										"description": "Puts these keys in the place of the ones the account has, while Advanced protection is off. `currentPassword` is then the sign-in secret of the current keys. Records sealed under them are deleted. 409 when there are none, or protection is on."
 									},
 									"totpCode": {
 										"description": "The current two-factor code, when it is on.",
@@ -87880,12 +87884,12 @@
 				"security": [
 					{
 						"bearerAuth": [
-							"account:security"
+							"account:keys"
 						]
 					},
 					{
 						"cookieAuth": [
-							"account:security"
+							"account:keys"
 						]
 					}
 				],
@@ -87897,7 +87901,7 @@
 				"x-protected-account": {
 					"allowed": true
 				},
-				"x-required-scope": "account:security"
+				"x-required-scope": "account:keys"
 			}
 		},
 		"/me/protection/keys": {

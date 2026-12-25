@@ -114,5 +114,6 @@ bash apps/mobile/maestro/ops/maestro.sh --status     # who holds the two slots
 
 - iOS 26.x (seen on 26.5): with the detached "+" in the tab bar, the four destination titles are truncated ("Acti...", "Peo..."). It is react-native-screens issue 5015; iOS 27 is not affected. Accepted for now.
 - Hardware keyboard (iOS): Cmd+N opens the composer, Cmd+F focuses the search bar of the screen in front. React Native has no key command API and Expo UI no SwiftUI `keyboardShortcut`, so `modules/hardware-keys` (a local Expo module, picked up by prebuild) puts UIKeyCommands on the root view controller. Android has no hardware shortcuts yet.
+- App switcher: while a protected account is signed in, `modules/app-cover` (a local Expo module) keeps its screens out of the picture the system stores of the app. It is native because JavaScript hears of the background too late, and it draws nothing over the app in front.
 - iPhone: while a search field has focus the keyboard covers the tab bar, and with it the system "+". That is stock iOS behavior and is kept (owner decision); the lists dismiss the keyboard on drag.
 - iPad: the sidebar floats over the content, so `Screen` and `ListDetail` use the native `SafeAreaView` to start after it. A `Screen` inside a list-detail pane is cleared by the pair and must not wrap again.

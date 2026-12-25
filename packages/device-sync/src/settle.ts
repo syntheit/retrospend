@@ -1,13 +1,15 @@
 // What the uploads in the journal came to, by the newest head the server gave.
 import {
+	type RecordModel,
 	recordSpec,
 	SEALED_COLUMNS,
 } from "@retrospend/api-contract/protection-inventory";
-import type { Batch } from "./action-log";
+import type { WireRow } from "@retrospend/api-contract/protection-rows";
+import type { Batch, Entry } from "./action-log";
 import type { Core } from "./core";
-import { sameContent } from "./held";
+import { onServer, sameContent } from "./held";
 import { mendedIn } from "./mended";
-import { isGivenUp, type Payload, placeOf } from "./records";
+import { isGivenUp, type Payload, placeOf, rowIdOf } from "./records";
 
 /** Whether a row's id was drawn by the action that made it, so nobody else can have made it. */
 function isOnlyOurs(payload: Payload): boolean {
@@ -20,49 +22,72 @@ function isOnlyOurs(payload: Payload): boolean {
 }
 
 export function createSettling(core: Core) {
-	const { log, held, idOfHead } = core;
+	const { log, held, idOf, idOfHead } = core;
 
 	/**
 	 * A head written again from an older copy cannot name the uploads of the one
-	 * that was lost. One of them is stored when a row holds what it wrote and
-	 * none is missing or older: an upload is stored whole or not at all, and one
-	 * that was never stored may have had a row in common with one that was. A row
-	 * it made is there only when it was stored, whatever became of it since.
+	 * that was lost. An upload is stored whole or not at all, and a version is
+	 * written once: when a row of it is missing or older, or holds something else
+	 * under the version it gave, it never was. Answers how many of its rows show
+	 * that it was: they hold what it wrote, or it made them, whatever became of
+	 * them since. 0: nothing says so.
 	 */
-	function isUnderLostHead({ wrote }: Batch, head: Payload): boolean {
-		if (!mendedIn(head)) return false;
-		const rowsOfIt = Object.entries(wrote).filter(([id]) => id !== idOfHead());
-		const now = (id: string) => held.records.get(id);
-		return (
+	function shownOf({ wrote }: Batch, head: Payload): number {
+		if (!mendedIn(head)) return 0;
+		let shown = 0;
+		for (const [id, { version, payload }] of Object.entries(wrote)) {
+			if (id === idOfHead()) continue;
+			const now = held.records.get(id);
 			// Of one given up this phone has the only copy: it runs again, and is listed.
-			rowsOfIt.every(
-				([id, { version }]) =>
-					(now(id)?.s ?? 0) >= version && !isGivenUp(now(id)?.p),
-			) &&
-			rowsOfIt.some(([id, { version, payload }]) => {
-				const { v, p } = now(id) ?? {};
-				if (!p) return false;
-				if (v === version && sameContent(p, payload)) return true;
-				// It made this row, and somebody has changed or deleted it since.
-				return version === 1 && isOnlyOurs(p);
-			})
-		);
+			if (!now || now.s < version || isGivenUp(now.p)) return 0;
+			const there =
+				now.s === version
+					? onServer(now)
+					: now.v === version
+						? now.p
+						: undefined;
+			if (there && !sameContent(there, payload)) return 0;
+			if (there || (version === 1 && now.p && isOnlyOurs(now.p))) shown++;
+		}
+		return shown;
 	}
 
 	/**
-	 * The uploads that are stored although no head names them. Of several on one
-	 * head only one got in. Another can fit the rows too, when what it had more
-	 * came to nothing: the stored one wrote the most.
+	 * The uploads that are stored although no head names them. Only one got in on
+	 * a head, and the one that did has all the rows that show another one was,
+	 * and what the other lacks. When nothing tells them apart any more it is the
+	 * one that did less: what the other did beyond it runs again, and is stored or
+	 * listed then.
 	 */
 	function unnamed(over: readonly Batch[], head: Payload): Batch[] {
-		const size = ({ wrote }: Batch) => Object.keys(wrote).length;
-		const found = new Map<number, Batch>();
-		for (const batch of over) {
-			if (!isUnderLostHead(batch, head)) continue;
-			const other = found.get(batch.base);
-			if (!other || size(batch) > size(other)) found.set(batch.base, batch);
+		const found = new Map<number, { batch: Batch; shown: number }>();
+		const byWork = [...over].sort(
+			(a, b) => a.settles.length - b.settles.length,
+		);
+		for (const batch of byWork) {
+			const shown = shownOf(batch, head);
+			if (shown > (found.get(batch.base)?.shown ?? 0))
+				found.set(batch.base, { batch, shown });
 		}
-		return [...found.values()].sort((a, b) => a.base - b.base);
+		return [...found.values()]
+			.map(({ batch }) => batch)
+			.sort((a, b) => a.base - b.base);
+	}
+
+	/**
+	 * A write that was refused, though its rows are there: its first upload was
+	 * lost in a restore, and another phone that had seen it has put it back.
+	 */
+	async function dropDone(): Promise<void> {
+		const isThere = ({ table, key }: NonNullable<Entry["made"]>[number]) =>
+			!!onServer(
+				held.records.get(
+					idOf(table, rowIdOf(table as RecordModel, key as WireRow)),
+				),
+			)?.row;
+		for (const { id, kind, entry } of log.listed())
+			if (kind === "refused" && entry?.made?.every(isThere))
+				await log.dropIssue(id);
 	}
 
 	return {
@@ -71,6 +96,10 @@ export function createSettling(core: Core) {
 			for (;;) {
 				const stored = core.storedBatch();
 				if (!stored) break;
+				// Nor did any other on the same head get in. They go first: with this one
+				// out of the journal, one of them would seem to be the stored one.
+				for (const { id, base } of [...log.batches.values()])
+					if (base === stored.base && id !== stored.id) await log.forget(id);
 				await core.settle(stored);
 			}
 			const given = held.feed().head;
@@ -83,6 +112,7 @@ export function createSettling(core: Core) {
 			for (const batch of over)
 				if (!stored.includes(batch)) await log.forget(batch.id);
 			for (const batch of stored) await core.settle(batch);
+			await dropDone();
 		},
 	};
 }
