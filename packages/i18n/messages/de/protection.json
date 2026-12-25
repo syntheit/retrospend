@@ -258,9 +258,9 @@
 		"refusal": {
 			"month_closed": "Dieser Monat ist abgeschlossen, daher kann das nicht behalten werden.",
 			"not_enough_left": "In diesem Umschlag ist dafür nicht mehr genug übrig.",
-			"not_overspent": "Dieser Umschlag war im letzten Monat nicht so weit überzogen.",
 			"invalid": "Dein Budget lässt das nicht mehr zu.",
 			"no_book": "Es gibt kein Budget, in das das zurück kann.",
+			"make_again": "Diese Änderung am Budget kann nicht behalten werden. Wenn sie im Budget fehlt, mache sie dort noch einmal.",
 			"not_found": "Etwas, das dafür nötig ist, gibt es nicht mehr.",
 			"changed_since": "Das wurde seitdem geändert und bleibt, wie es jetzt ist.",
 			"cannot_keep": "Das kann nicht behalten werden.",

@@ -391,6 +391,10 @@ it.each([
 	["month_closed", "That month is closed, so this can't be kept."],
 	["not_enough_left", "That envelope no longer has enough left for this."],
 	["changed_since", "This was changed since, so it stays as it is now."],
+	[
+		"make_again",
+		"This budget change can't be kept. If it's missing in Budget, make it there again.",
+	],
 	["a_code_of_tomorrow", GENERAL],
 	["toString", GENERAL],
 	[undefined, GENERAL],

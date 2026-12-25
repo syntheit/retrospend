@@ -258,9 +258,9 @@
 		"refusal": {
 			"month_closed": "Esse mês está fechado, então isto não pode ser mantido.",
 			"not_enough_left": "Esse envelope não tem mais o suficiente para isto.",
-			"not_overspent": "Esse envelope não passou tanto do limite no mês passado.",
 			"invalid": "Seu orçamento não permite mais isto.",
 			"no_book": "Não há um orçamento para devolver isto.",
+			"make_again": "Esta alteração do orçamento não pode ser mantida. Se ela faltar em Orçamento, faça de novo por lá.",
 			"not_found": "Algo de que isto precisa não existe mais.",
 			"changed_since": "Isto mudou desde então e fica como está agora.",
 			"cannot_keep": "Isto não pode ser mantido.",

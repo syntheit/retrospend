@@ -138,7 +138,6 @@ describe("who uses the movement rules", () => {
 
 	it("movement-state.ts (snapshots, lock, and the NewMovement and Snapshot types) is imported by", () => {
 		expect(importersOf("movement-state")).toEqual({
-			[`${E}/carry-cap.ts`]: ["Snapshot"],
 			[`${E}/change-undo.service.ts`]: ["NewMovement", "Snapshot"],
 			[`${E}/combine.service.ts`]: ["NewMovement", "Snapshot", "snapshot"],
 			[`${E}/crud-shared.ts`]: [
@@ -150,7 +149,7 @@ describe("who uses the movement rules", () => {
 			[`${E}/crud.service.ts`]: ["Snapshot", "snapshot"],
 			[`${E}/draft.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
 			[`${E}/fix.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
-			[`${E}/kept-movement.ts`]: ["Snapshot", "lockedSnapshot"],
+			[`${E}/kept-movement.ts`]: ["lockedSnapshot"],
 			[`${E}/limit-target.ts`]: ["NewMovement"],
 			[`${E}/movement.service.ts`]: [
 				"NewMovement",
@@ -186,31 +185,6 @@ describe("who uses the movement rules", () => {
 			`${E}/rule-crud.service.ts`,
 			`${E}/use-my-plan.ts`,
 			"src/server/services/income/plan-seam.ts",
-		]);
-	});
-
-	it("a MOVE row with a batch is written by an envelope edit alone, so checkMove may leave it uncapped", () => {
-		const writers = [...TEXT]
-			.map(([file, text]) => [relative(ROOT, file), text] as const)
-			.filter(
-				([file, text]) =>
-					file.startsWith(E) &&
-					!/test|__tests__/.test(file) &&
-					/kind: "MOVE"/.test(text),
-			)
-			.map(([file]) => file);
-		expect(writers).toEqual([`${E}/crud.service.ts`]);
-		// `move` writes the kind it is asked for, with no batch.
-		expect(TEXT.get(join(ENVELOPE, "movement.service.ts"))).toMatch(
-			/kind: input\.kind,\s*batchId: null,/,
-		);
-		expect(TEXT.get(join(ROOT, D))).toMatch(
-			/kind: input\.kind,\s*batchId: null,/,
-		);
-		expect(mentions("neutralRows")).toEqual([
-			`${E}/combine.service.ts`,
-			`${E}/crud-shared.ts`,
-			`${E}/crud.service.ts`,
 		]);
 	});
 
@@ -346,8 +320,8 @@ describe("who uses the movement rules", () => {
 		// Each non-domain entry is a different rule: it does not decide a movement.
 		expect(throwers("OVER_CAP")).toEqual([
 			D,
-			`${E}/carry-cap.ts`, // carry overspend: at most what the closed month went over
 			`${E}/draft.service.ts`, // what-if apply: out of To assign, at most what it holds
+			`${E}/fix.service.ts`, // carry overspend: at most what the closed month went over
 			`${E}/splits.service.ts`, // forgive: at most what they owe
 		]);
 		expect(throwers("MONTH_CLOSED")).toEqual([

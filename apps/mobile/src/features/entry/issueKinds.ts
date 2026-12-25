@@ -71,9 +71,9 @@ export const UNREADABLE: Record<UnreadableWhy, "newer_app" | "missing_key"> = {
 export const REFUSALS = {
 	month_closed: "refusal.month_closed",
 	not_enough_left: "refusal.not_enough_left",
-	not_overspent: "refusal.not_overspent",
 	invalid: "refusal.invalid",
 	no_book: "refusal.no_book",
+	make_again: "refusal.make_again",
 	not_found: "refusal.not_found",
 	changed_since: "refusal.changed_since",
 	cannot_keep: "refusal.cannot_keep",

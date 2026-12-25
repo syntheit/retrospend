@@ -12,8 +12,8 @@ import type {
 	MonthSummaryOutput,
 } from "~/lib/schemas/envelope-book";
 import type { Prisma } from "~prisma";
-import { carryCaps } from "./carry-cap";
 import { type CloseRow, loadCloseRows } from "./close-rows";
+import { carryCaps } from "./fix.service";
 import { findPersonalBook } from "./inputs";
 import { snapshot } from "./movement-state";
 

@@ -258,9 +258,9 @@
 		"refusal": {
 			"month_closed": "Ese mes está cerrado, así que esto no se puede conservar.",
 			"not_enough_left": "A ese sobre ya no le queda suficiente para esto.",
-			"not_overspent": "Ese sobre no se pasó por tanto el mes pasado.",
 			"invalid": "Tu presupuesto ya no permite esto.",
 			"no_book": "No hay un presupuesto donde volver a poner esto.",
+			"make_again": "Este cambio del presupuesto no se puede conservar. Si falta en Presupuesto, hacelo ahí de nuevo.",
 			"not_found": "Algo que esto necesita ya no existe.",
 			"changed_since": "Esto cambió desde entonces, así que queda como está ahora.",
 			"cannot_keep": "Esto no se puede conservar.",

@@ -329,6 +329,7 @@ describe("a budget movement that is kept", () => {
 		to: string | null;
 		amount: string;
 		batchId: string | null;
+		revertsId: string | null;
 	}
 	const row = (
 		kind: MovementKind,
@@ -336,20 +337,12 @@ describe("a budget movement that is kept", () => {
 		from: string | null,
 		to: string | null,
 		amount: string,
-		batchId: string | null = null,
-	): Kept => ({ kind, month, from, to, amount, batchId });
+		{ batchId = null, revertsId = null }: Partial<Kept> = {},
+	): Kept => ({ kind, month, from, to, amount, batchId, revertsId });
 
-	/** A budget of one's own, with envelopes by name; on Limits, Food and Fun have one of 100.00. */
-	async function newBudget(style: "EVERY_DOLLAR" | "LIMITS" = "EVERY_DOLLAR") {
-		const userId = (await createTestUser()).user.id;
-		await adminDb.user.update({
-			where: { id: userId },
-			data: { homeCurrency: "ARS", defaultCurrency: "ARS", timeZone: ZONE },
-		});
-		const category = await fixtureDb.category.create({
-			data: { userId, name: "Cinema", color: "blue" },
-		});
-		const api = await apiOf(userId);
+	type Style = "EVERY_DOLLAR" | "LIMITS";
+	/** What a person starts a budget with; on Limits, Food and Fun have one of 100.00. */
+	function setupOf(style: Style, categoryId: string) {
 		const envelope = (key: string, more: object = {}) => ({
 			key,
 			name: key,
@@ -361,7 +354,7 @@ describe("a budget movement that is kept", () => {
 		const limit = style === "LIMITS" && {
 			target: { kind: "MONTHLY", amount: "100", mode: "SET_ASIDE" },
 		};
-		await api.budget.setup({
+		return {
 			style,
 			currency: "ARS",
 			...(style === "EVERY_DOLLAR" && { startingMoney: "1000" }),
@@ -370,10 +363,27 @@ describe("a budget movement that is kept", () => {
 				envelope("food", { ...limit }),
 				envelope("old"),
 				envelope("empty"),
-				envelope("fun", { categoryIds: [category.id], ...limit }),
+				envelope("fun", { categoryIds: [categoryId], ...limit }),
 				envelope("rest", { isDefault: true }),
 			],
-		} as never);
+		};
+	}
+	async function newPerson() {
+		const userId = (await createTestUser()).user.id;
+		await adminDb.user.update({
+			where: { id: userId },
+			data: { homeCurrency: "ARS", defaultCurrency: "ARS", timeZone: ZONE },
+		});
+		const category = await fixtureDb.category.create({
+			data: { userId, name: "Cinema", color: "blue" },
+		});
+		return { userId, category, api: await apiOf(userId) };
+	}
+
+	/** A budget of one's own, with envelopes by name. */
+	async function newBudget(style: Style = "EVERY_DOLLAR") {
+		const { userId, category, api } = await newPerson();
+		await api.budget.setup(setupOf(style, category.id) as never);
 		const ids: Names = { nobodys: randomUUID() };
 		for (const { id, name } of await adminDb.envelope.findMany({
 			where: { book: { createdById: userId } },
@@ -431,23 +441,8 @@ describe("a budget movement that is kept", () => {
 				date: "2026-10-14",
 				categoryId: category.id,
 			});
-		/** The movements of a kind the server has, as the phone names them. */
-		async function written(kind: MovementKind): Promise<Kept[]> {
-			const nameOf = (id: string | null) =>
-				Object.keys(ids).find((name) => id && ids[name] === id) ?? null;
-			const found = await adminDb.budgetMovement.findMany({
-				where: { book: { createdById: userId }, kind },
-				orderBy: { amount: "desc" },
-			});
-			return found.map((m) => ({
-				...{ kind, month: m.month, batchId: m.batchId },
-				from: nameOf(m.fromEnvelopeId),
-				to: nameOf(m.toEnvelopeId),
-				amount: String(m.amount),
-			}));
-		}
 		return {
-			...{ api, userId, ids, category, spend, written },
+			...{ api, userId, ids, category, spend },
 			...{ assign, archive, move, refusal, onPhone },
 		};
 	}
@@ -508,7 +503,6 @@ describe("a budget movement that is kept", () => {
 
 		// Set to the amount that makes the row's difference.
 		["raised", row("SET", NOW_MONTH, null, "food", "5"), null, "305"],
-		["set below spent", row("SET", NOW_MONTH, "fun", null, "40"), null, "0"],
 		["set, its own", row("SET", NEXT, "food", null, "50"), null, "20"],
 		[
 			"set, a cent more",
@@ -556,331 +550,389 @@ describe("a budget movement that is kept", () => {
 		},
 	);
 
+	it("a SET that would leave less than nothing is refused, though the server may set it", async () => {
+		const { api, assign, onPhone } = budget;
+		// Fun was given 40.00 and spent 30.00.
+		expect(
+			await isTaken(
+				api.budget.previewAssign(assign(NOW_MONTH, "fun", "0", "set")),
+			),
+		).toBe(true);
+		const lower = (by: string) =>
+			onPhone(row("SET", NOW_MONTH, "fun", null, by), rows);
+		expect([await lower("40"), await lower("10")]).toEqual([OVER, null]);
+	});
+
 	it("an undo takes back what is spent this month, and of a later month only what was given there", async () => {
-		const { api, ids, assign, archive, move, onPhone } = await newBudget();
+		const { api, userId, assign, archive, move, onPhone } = await newBudget();
 		const given = await api.budget.assign(assign(NOW_MONTH, "food", "100"));
 		const later = await api.budget.assign(assign(NEXT, "food", "50"));
-		const undo = (token: string | null) =>
-			isTaken(api.budget.previewUndo({ token: token as string }));
+		const [now, next] = await adminDb.budgetMovement.findMany({
+			where: { book: { createdById: userId } },
+			orderBy: { month: "asc" },
+		});
+		/** Whether the server takes the undo, and what the phone says of its row. */
+		const undo = async (of: typeof given, original: typeof now) => [
+			await isTaken(api.budget.previewUndo({ token: of.undo as string })),
+			await onPhone(
+				row("UNDO", original?.month ?? 0, "food", null, `${original?.amount}`, {
+					revertsId: original?.id,
+				}),
+			),
+		];
 		await move(NOW_MONTH, "food", "rest", "100");
 		// Food holds nothing now, and goes 100.00 below.
-		expect(await undo(given.undo)).toBe(true);
-		expect(
-			await onPhone(row("UNDO", NOW_MONTH, "food", null, "100")),
-		).toBeNull();
-
+		expect(await undo(given, now)).toEqual([true, null]);
+		expect(await undo(later, next)).toEqual([true, null]);
+		await move(NEXT, "food", "rest", "10");
+		expect(await undo(later, next)).toEqual([false, OVER]);
 		// An archived envelope does not keep an undo from its month's money.
 		await archive("food");
-		expect(await undo(given.undo)).toBe(true);
-		expect(
-			await onPhone(row("UNDO", NOW_MONTH, "food", null, "100")),
-		).toBeNull();
-		await adminDb.envelope.update({
-			where: { id: ids.food },
-			data: { archivedAt: null },
-		});
-
-		expect(await undo(later.undo)).toBe(true);
-		expect(await onPhone(row("UNDO", NEXT, "food", null, "50"))).toBeNull();
-		await move(NEXT, "food", "rest", "10");
-		expect(await undo(later.undo)).toBe(false);
-		expect(await onPhone(row("UNDO", NEXT, "food", null, "50"))).toBe(OVER);
+		expect(await undo(given, now)).toEqual([true, null]);
 	}, 60_000);
 
-	it("fixing a negative pool takes no more than each envelope holds", async () => {
-		const { api, userId, ids, assign, archive, move, onPhone } =
-			await newBudget();
-		// 1,000.00 to give and 1,300.00 given: the fullest gives first, then the next.
-		await api.budget.assign(assign(NOW_MONTH, "food", "250"));
-		await api.budget.assign(assign(NOW_MONTH, "rest", "1050"));
-		await move(NOW_MONTH, "rest", "empty", "850");
-		await archive("empty");
-		const before = await rowsOf(userId);
-		await api.budget.fixNegative({ batchId: randomUUID() });
-		const written = await adminDb.budgetMovement.findMany({
-			where: { book: { createdById: userId }, kind: "FIX_NEGATIVE" },
-			orderBy: { amount: "desc" },
-		});
-		expect(written.map((m) => [m.fromEnvelopeId, Number(m.amount)])).toEqual([
-			[ids.food, 250],
-			[ids.rest, 50],
-		]);
-		const fix = (from: string, amount: string) =>
-			onPhone(row("FIX_NEGATIVE", NOW_MONTH, from, null, amount), before);
-		expect(await fix("food", "250")).toBeNull();
-		expect(await fix("rest", "50")).toBeNull();
-		expect(await fix("food", "250.01")).toBe(OVER);
-	}, 60_000);
-
-	it("an overspend is carried up to what the envelope went over last month, less what it carried", async () => {
-		vi.setSystemTime(new Date("2026-09-10T15:00:00.000Z"));
-		const { api, ids, category, assign, onPhone } = await newBudget();
-		// Fun was given 100.00 in September and spent 130.00: 30.00 over.
-		await api.budget.assign(assign(LAST, "fun", "100"));
-		await api.expenses.create({
-			title: "Play",
-			amount: "130",
-			currency: "ARS",
-			date: "2026-09-10",
-			categoryId: category.id,
-		});
-		vi.setSystemTime(new Date(NOW));
-		const carry = (amount: string) => ({
-			id: randomUUID(),
-			envelopeId: ids.fun as string,
-			amount,
-		});
-		await api.budget.carryOverspend(carry("20"));
-		for (const [amount, code] of [
-			["10", null],
-			["10.01", "not_overspent"],
-		] as const) {
-			expect(
-				await isTaken(api.budget.previewCarryOverspend(carry(amount))),
-			).toBe(code === null);
-			expect(
-				await onPhone(row("CARRY_OVERSPEND", NOW_MONTH, "fun", null, amount)),
-			).toBe(code);
-		}
-	}, 60_000);
-
-	it("a What if takes no more than its source holds now, To assign included", async () => {
-		const { api, ids, assign, move, onPhone } = await newBudget();
-		await api.budget.assign(assign(NOW_MONTH, "food", "100"));
-		const draftId = randomUUID();
-		/** Whether the server applies a What if with these moves, and what the phone says of the first. */
-		async function asked(
-			...moves: [from: string | null, to: string | null, amount: string][]
-		) {
-			await api.budget.saveDraft({
-				id: draftId,
-				kind: "WHAT_IF",
-				month: NOW_MONTH,
-				moves: moves.map(([from, to, amount]) => ({
-					id: randomUUID(),
-					from: from && (ids[from] as string),
-					to: to && (ids[to] as string),
-					amount,
-				})),
-			});
-			const batchId = randomUUID();
-			const [[from, to, amount]] = moves as [(typeof moves)[0]];
-			return [
-				await isTaken(api.budget.previewApplyDraft({ draftId, batchId })),
-				await onPhone(row("PLAN_APPLY", NOW_MONTH, from, to, amount, batchId)),
-			];
-		}
-		expect(await asked(["food", "rest", "100"])).toEqual([true, null]);
-		expect(await asked(["food", null, "100"])).toEqual([true, null]);
-		expect(await asked(["food", "rest", "5000"])).toEqual([false, OVER]);
-		// 1,000.00 less the 100.00 given: 900.00 are not planned yet.
-		expect(await asked([null, "fun", "900"])).toEqual([true, null]);
-		expect(await asked([null, "fun", "900.01"])).toEqual([false, "invalid"]);
-		// The next step of a chain is refused alone: nobody knows what came first.
-		expect(await asked(["rest", "fun", "100"])).toEqual([false, OVER]);
-
-		// The 100.00 went to Fun since.
-		await move(NOW_MONTH, "food", "fun", "100");
-		expect(await asked(["food", "rest", "100"])).toEqual([false, OVER]);
-	}, 60_000);
-
-	it("a month is funded once, whoever funds it; a changed limit has no cap", async () => {
-		const { api, userId, written, spend, ids, refusal } =
-			await newBudget("LIMITS");
-		const funding = await written("PLAN_FUND");
-		expect(funding.map((m) => Number(m.amount))).toEqual([100, 100]);
-		const [first, second] = funding as [Kept, Kept];
-		expect(first.batchId).toBe(second.batchId);
-		const funded = await rowsOf(userId);
-		const without = (lost: (movement: FullRow["row"]) => boolean) =>
-			funded.filter((r) => r.table !== "BudgetMovement" || !lost(r.row));
-
-		// Another look at the month: the server leaves it as it is.
-		await api.budget.month({});
-		expect(await written("PLAN_FUND")).toHaveLength(2);
-		const again = { ...first, batchId: randomUUID() };
-		expect(await refusal(again, funded)).toEqual({
-			code: "invalid",
-			status: 409,
-			data: { madeAgain: true },
-		});
-		// Lost, and not made again yet. Then its own rows, one after the other.
-		expect(
-			await refusal(
-				first,
-				without((m) => !!m.batchId),
-			),
-		).toBeNull();
-		const half = without(
-			(m) => !!m.batchId && m.toEnvelopeId === ids[second.to ?? ""],
-		);
-		expect(half).toHaveLength(funded.length - 1);
-		expect(await refusal(second, half)).toBeNull();
-		// Closed since: it is not made again, so the choice stays listed.
-		expect(await refusal({ ...first, month: LAST }, funded)).toEqual({
-			code: "month_closed",
-			status: 409,
-		});
-
-		// 90.00 of Fun's 100.00 are spent, and its limit goes down to 20.00.
-		await spend("90");
-		const before = await rowsOf(userId);
-		await api.budget.setLimit({
-			id: randomUUID(),
-			envelopeId: ids.fun as string,
-			amount: "20",
-			scope: "THIS_MONTH",
-		});
-		const lower = (await written("PLAN_FUND")).find((m) => !m.batchId);
-		expect(lower).toMatchObject({ from: "fun", to: null });
-		expect(Number(lower?.amount)).toBe(80);
-		expect(await refusal(lower as Kept, before)).toBeNull();
-	}, 60_000);
-
-	it("what an envelope edit pays back has no cap, and a move of the person's has", async () => {
-		const { api, userId, ids, category, assign, spend, written, onPhone } =
-			await newBudget();
-		// Fun was given 50.00 and spent 80.00 in a category that gets an envelope of its own.
-		await api.budget.assign(assign(NOW_MONTH, "fun", "50"));
-		await spend("80");
-		const change = randomUUID();
-		await api.budget.createEnvelope({
-			id: change,
-			name: "cinema",
-			groupId: null,
-			categoryIds: [category.id],
-		});
-		ids.cinema = change;
-		const paid = await written("MOVE");
-		expect(paid).toMatchObject([
-			{ from: "fun", to: "cinema", batchId: change },
-		]);
-		expect(Number(paid[0]?.amount)).toBe(80);
-		const lost = (await rowsOf(userId)).filter(
-			({ row: r }) => r.batchId !== change,
-		);
-		expect(await onPhone(paid[0] as Kept, lost)).toBeNull();
-		expect(await onPhone({ ...(paid[0] as Kept), batchId: null }, lost)).toBe(
-			OVER,
-		);
-	}, 60_000);
-
-	it("a reset takes what is left and fills what is missing, and no more", async () => {
-		const { api, userId, assign, spend, written, onPhone } = await newBudget();
-		// Food holds 300.00, and Fun is 30.00 below.
-		await api.budget.assign(assign(NOW_MONTH, "food", "300"));
-		await spend("30");
-		const before = await rowsOf(userId);
-		await api.budget.reset({ batchId: randomUUID() });
-		const made = await written("RESET");
-		expect(made).toMatchObject([
-			{ from: "food", to: null },
-			{ from: null, to: "fun" },
-		]);
-		const after = await rowsOf(userId);
-		for (const [i, code] of [OVER, "invalid"].entries()) {
-			expect(await onPhone(made[i] as Kept, before)).toBeNull();
-			// Nothing is left or missing now: the server refuses, and so does the phone.
-			expect(await onPhone(made[i] as Kept, after)).toBe(code);
-		}
-		expect(
-			await isTaken(api.budget.previewReset({ batchId: randomUUID() })),
-		).toBe(false);
-		const reset = (from: string | null, to: string | null, amount: string) =>
-			onPhone(row("RESET", NOW_MONTH, from, to, amount), before);
-		expect(await reset("food", null, "5000")).toBe(OVER);
-		expect(await reset(null, "fun", "30.01")).toBe("invalid");
-		expect(await reset(null, "food", "100")).toBe("invalid");
-	}, 60_000);
-
-	it("a negative pool is fixed by what it is short, and not when nothing is", async () => {
-		const { api, userId, assign, written, onPhone } = await newBudget();
-		const fix = (rows: FullRow[], amount: string) =>
-			onPhone(row("FIX_NEGATIVE", NOW_MONTH, "food", null, amount), rows);
-		await api.budget.assign(assign(NOW_MONTH, "food", "500"));
-		const enough = await rowsOf(userId);
-		expect(
-			await isTaken(api.budget.previewFixNegative({ batchId: randomUUID() })),
-		).toBe(false);
-		expect(await fix(enough, "300")).toBe("invalid");
-
-		// 1,050.00 given of 1,000.00: 50.00 short.
-		await api.budget.assign(assign(NOW_MONTH, "food", "550"));
-		const short = await rowsOf(userId);
-		await api.budget.fixNegative({ batchId: randomUUID() });
-		const [made] = await written("FIX_NEGATIVE");
-		expect(Number(made?.amount)).toBe(50);
-		expect(await onPhone(made as Kept, short)).toBeNull();
-		expect(await fix(short, "50.01")).toBe("invalid");
-		// It was fixed after the restore already.
-		expect(await onPhone(made as Kept)).toBe("invalid");
-	}, 60_000);
-
-	it("an archived envelope gives back what it held, and one that holds nothing is not archived", async () => {
-		const { api, userId, ids, assign, move, spend, written, onPhone } =
-			await newBudget();
-		await api.budget.assign(assign(NOW_MONTH, "food", "100"));
-		await spend("30");
-		const archive = (name: string) => ({
-			id: randomUUID(),
-			envelopeId: ids[name] as string,
-		});
-		const before = await rowsOf(userId);
-		expect(
-			await isTaken(api.budget.previewArchiveEnvelope(archive("fun"))),
-		).toBe(false);
-		expect(await onPhone(row("ARCHIVE", NOW_MONTH, "fun", null, "1"))).toBe(
-			OVER,
-		);
-		await move(NOW_MONTH, "food", "rest", "100");
-		const moved = await rowsOf(userId);
-		await move(NOW_MONTH, "rest", "food", "100");
-		await api.budget.archiveEnvelope(archive("food"));
-		const [made] = await written("ARCHIVE");
-		expect(made).toMatchObject({ from: "food", to: null });
-		expect(await onPhone(made as Kept, before)).toBeNull();
-		expect(await onPhone(made as Kept, moved)).toBe(OVER);
-	}, 60_000);
-
+	/** What becomes of each kind. A new one does not compile until it is sorted here too. */
+	const SORTED: Record<MovementKind, "kept" | "made again" | "make again"> = {
+		...{ ASSIGN: "kept", SET: "kept", COVER: "kept", UNASSIGN: "kept" },
+		...{ MOVE: "kept", UNDO: "kept", RULE: "made again" },
+		...{ PLAN_FUND: "make again", PLAN_APPLY: "make again" },
+		...{ FIX_NEGATIVE: "make again", CARRY_OVERSPEND: "make again" },
+		...{ RESET: "make again", ARCHIVE: "make again" },
+		...{ MIGRATION: "make again", AUTO_FILL: "make again" },
+	};
 	const KINDS = Object.values(MovementKind);
-	/** The kinds whose own write may leave an envelope below zero this month. */
-	const BELOW: readonly MovementKind[] = ["SET", "UNDO", "PLAN_FUND"];
-	const BY_THE_APP: readonly MovementKind[] = ["RULE"];
-	it.each(KINDS)("%s out of an empty envelope", async (kind) => {
-		const to = kind === "MOVE" || kind === "COVER" ? "rest" : null;
-		const code = await budget.onPhone(
-			row(kind, NOW_MONTH, "empty", to, "5"),
-			rows,
-		);
-		// No month of this budget has closed, so nothing is carried from one.
-		const refused = kind === "CARRY_OVERSPEND" ? "invalid" : OVER;
-		expect(code).toBe(BELOW.includes(kind) ? null : refused);
-	});
-	it.each(KINDS)(
-		"%s is refused in a closed month, for an envelope that is gone and, but for an undo, an archived one",
-		async (kind) => {
-			// These two always go to an envelope.
-			const to = kind === "MOVE" || kind === "COVER" ? "rest" : null;
-			const refusals = [
-				await budget.refusal(row(kind, LAST, "food", to, "1"), rows),
-				await budget.refusal(row(kind, NOW_MONTH, "old", to, "1"), rows),
-				await budget.refusal(row(kind, NOW_MONTH, "nobodys", to, "1"), rows),
+	const MAKE_AGAIN = { code: "make_again", status: 409 };
+	const MADE_AGAIN = { data: { madeAgain: true } };
+	it.each(KINDS)("%s is sorted, and so is the undo of one", async (kind) => {
+		const { refusal, ids } = budget;
+		/** The rows with one more: a movement of this kind, to be taken back. */
+		const withOne = (batchId: string | null): FullRow[] => {
+			const some = rows.find((r) => r.table === "BudgetMovement") as FullRow;
+			const more = { id: "one", kind, batchId, month: NOW_MONTH, amount: "1" };
+			const ends = { fromEnvelopeId: null, toEnvelopeId: ids.food };
+			return [
+				...rows,
+				{ ...some, id: "one", row: { ...some.row, ...more, ...ends } },
 			];
-			// The app makes these again by itself, and the refusal says so.
-			const mark = BY_THE_APP.includes(kind)
-				? { data: { madeAgain: true } }
-				: {};
+		};
+		const undoOf = (batchId: string | null) =>
+			refusal(
+				row("UNDO", NOW_MONTH, "food", null, "1", { revertsId: "one" }),
+				withOne(batchId),
+			);
+		// These two always go to an envelope.
+		const to = kind === "MOVE" || kind === "COVER" ? "rest" : null;
+		const revertsId = rows.find((r) => r.row.kind === "ASSIGN")?.id;
+		const ask = (month: number, from: string, batchId: string | null = null) =>
+			refusal(row(kind, month, from, to, "1", { batchId, revertsId }), rows);
+
+		if (SORTED[kind] === "make again") {
+			// In any month and of any envelope: nobody can tell what else it needs.
+			for (const month of [NOW_MONTH, LAST])
+				expect(await ask(month, "food")).toEqual(MAKE_AGAIN);
+			expect(await undoOf(null)).toEqual(MAKE_AGAIN);
+		} else {
+			const mark = SORTED[kind] === "made again" ? MADE_AGAIN : {};
 			const archived = kind === "UNDO" ? null : "invalid";
-			expect(refusals).toEqual(
-				["month_closed", archived, "not_found"].map(
+			expect([
+				await ask(NOW_MONTH, "food"),
+				await ask(LAST, "food"),
+				await ask(NOW_MONTH, "old"),
+				await ask(NOW_MONTH, "nobodys"),
+			]).toEqual(
+				[null, "month_closed", archived, "not_found"].map(
 					(code) => code && { code, status: 409, ...mark },
 				),
 			);
-			// Where the money goes is looked at too; a take back goes to no envelope.
-			if (kind !== "UNASSIGN")
-				expect(
-					await budget.onPhone(row(kind, NOW_MONTH, "food", "old", "1"), rows),
-				).toBe(archived);
+			if (kind !== "UNDO") expect(await undoOf(null)).toBeNull();
+		}
+		// With a batch: a step of an envelope edit, and the funding of a month.
+		const batched = { MOVE: {}, PLAN_FUND: MADE_AGAIN };
+		if (kind !== "MOVE" && kind !== "PLAN_FUND") return;
+		for (const month of [NOW_MONTH, LAST])
+			expect(await ask(month, "food", "batch")).toEqual({
+				...MAKE_AGAIN,
+				...batched[kind],
+			});
+		expect(await undoOf("batch")).toEqual(MAKE_AGAIN);
+	});
+
+	it("an undo of what is not there is refused", async () => {
+		const undo = (revertsId: string | null) =>
+			budget.refusal(
+				row("UNDO", NOW_MONTH, "food", null, "1", { revertsId }),
+				rows,
+			);
+		expect([await undo("gone"), await undo(null)]).toEqual([
+			MAKE_AGAIN,
+			MAKE_AGAIN,
+		]);
+	});
+
+	// ── What real actions leave, lost and kept ────────────────────────────────
+
+	type Budget = Awaited<ReturnType<typeof newBudget>>;
+	type Step = [route: string, input: object, at?: string];
+	/** The rows a phone makes by itself; a choice has none of them alone. */
+	const BY_ITSELF = ["BudgetDirty", "BudgetRowValue", "MonthClose", "User"];
+
+	/** A phone with these rows. */
+	function phoneWith(userId: string, held: readonly FullRow[]) {
+		const db = device.createDeviceDb();
+		db.load(held);
+		const client = db.client as Pick<typeof adminDb, "budgetMovement">;
+		return {
+			db,
+			/** Does it with the real handler, and answers what it changed. */
+			async act([route, input, at = NOW]: Step): Promise<FullRow[]> {
+				const tx = db.begin();
+				const outcome = await device.handlers.run(db, {
+					route: route.split("."),
+					input,
+					at,
+					seed: `${route} ${at} ${JSON.stringify(input)}`,
+					userId,
+					timeZone: ZONE,
+				});
+				expect(outcome).toMatchObject({ ok: true });
+				const changes = db.changesSince(tx);
+				tx.commit();
+				return changes.flatMap(({ table, id, after }) =>
+					after && !BY_ITSELF.includes(table)
+						? [{ table, id, row: after }]
+						: [],
+				);
+			},
+			movements: (kind?: MovementKind) =>
+				client.budgetMovement.findMany({ where: { kind, month: NOW_MONTH } }),
+		};
+	}
+
+	/**
+	 * Keeps what was lost on a phone with the restored rows, one movement at a
+	 * time as device-sync does it. `leftOut`: what the app makes again.
+	 */
+	async function keep(
+		userId: string,
+		restored: readonly FullRow[],
+		lost: readonly FullRow[],
+	) {
+		const phone = phoneWith(userId, restored);
+		const isMovement = ({ table }: FullRow) => table === "BudgetMovement";
+		const others = lost.filter((r) => !isMovement(r));
+		phone.db.load(others);
+		const leftOut: unknown[] = [];
+		for (const { row: kept, ...rest } of lost.filter(isMovement)) {
+			const before = await phone.movements();
+			const asked = { at: NOW, userId, timeZone: ZONE };
+			const outcome = await device.handlers.checkMove(phone.db, {
+				row: kept,
+				...asked,
+			});
+			expect(await phone.movements()).toEqual(before);
+			if (outcome.ok) phone.db.load([{ ...rest, row: kept }]);
+			else if (outcome.error.data) leftOut.push(kept.kind);
+			else return { phone, leftOut, refused: outcome.error.code };
+		}
+		return { phone, leftOut, refused: null };
+	}
+
+	const draftId = randomUUID();
+	const newEnvelope = ({ category }: Budget, name: string): Step => [
+		"budget.createEnvelope",
+		{ id: randomUUID(), name, groupId: null, categoryIds: [category.id] },
+	];
+	it.each<
+		[
+			name: string,
+			style: Style,
+			lost: (b: Budget) => Step[],
+			/** What another phone did on the restored server since. */
+			since?: (b: Budget) => Step[],
+		]
+	>([
+		[
+			"the envelope edit another phone made as well",
+			"EVERY_DOLLAR",
+			(b) => [newEnvelope(b, "films")],
+			(b) => [newEnvelope(b, "films")],
+		],
+		[
+			"two edits of one category",
+			"EVERY_DOLLAR",
+			(b) => [newEnvelope(b, "films"), newEnvelope(b, "cinema")],
+		],
+		[
+			"a What if",
+			"EVERY_DOLLAR",
+			() => [["budget.applyDraft", { draftId, batchId: randomUUID() }]],
+		],
+		[
+			"a combine",
+			"EVERY_DOLLAR",
+			({ ids }) => [
+				[
+					"budget.mergeEnvelopes",
+					{ id: randomUUID(), intoId: ids.food, fromIds: [ids.fun] },
+				],
+			],
+		],
+		[
+			"a changed limit",
+			"LIMITS",
+			({ ids }) => [
+				[
+					"budget.setLimit",
+					{
+						...{ id: randomUUID(), envelopeId: ids.fun },
+						...{ amount: "90", scope: "THIS_MONTH" },
+					},
+				],
+			],
+		],
+	])(
+		"%s is not kept, and nothing of it is written",
+		async (name, style, lose, since) => {
+			const b = await newBudget(style);
+			if (style === "EVERY_DOLLAR") {
+				await b.api.budget.assign(b.assign(NOW_MONTH, "food", "100"));
+				await b.api.budget.assign(b.assign(NOW_MONTH, "fun", "300"));
+			}
+			await b.spend("80");
+			if (name === "a What if")
+				await b.api.budget.saveDraft({
+					id: draftId,
+					kind: "WHAT_IF",
+					month: NOW_MONTH,
+					moves: [
+						{
+							...{ id: randomUUID(), amount: "100" },
+							...{ from: ids(b, "food"), to: ids(b, "rest") },
+						},
+					],
+				});
+			const base = await rowsOf(b.userId);
+			const [mine, server] = [
+				phoneWith(b.userId, base),
+				phoneWith(b.userId, base),
+			];
+			const restored = [...base];
+			for (const step of since?.(b) ?? [])
+				restored.push(...(await server.act(step)));
+			const lost: FullRow[][] = [];
+			for (const step of lose(b)) lost.push(await mine.act(step));
+			// All of it, and each action by itself.
+			for (const choice of [lost.flat(), ...lost]) {
+				const { refused, leftOut } = await keep(b.userId, restored, choice);
+				expect([refused, leftOut]).toEqual(["make_again", []]);
+			}
 		},
+		60_000,
 	);
+	const ids = (b: Budget, name: string) => b.ids[name] as string;
+
+	/** The month's funding once somebody looks at it, and looks again. */
+	async function fundingSeen({ act, movements }: ReturnType<typeof phoneWith>) {
+		await act(["budget.verdict", {}]);
+		await act(["budget.verdict", {}]);
+		const funding = await movements("PLAN_FUND");
+		return funding.map((m) => Number(m.amount));
+	}
+	const FUNDING = ["PLAN_FUND", "PLAN_FUND"];
+	const FIRST = "2026-10-01T12:00:00.000Z";
+
+	it("the salary of the 1st is kept without the funding that came with its rule, and the month is funded once", async () => {
+		vi.setSystemTime(new Date("2026-09-10T15:00:00.000Z"));
+		const { api, userId, ids } = await newBudget("LIMITS");
+		await api.budget.createRule({
+			id: randomUUID(),
+			name: "Save",
+			match: { kind: "ANY" },
+			action: { kind: "AMOUNT", amount: "50" },
+			envelopeId: ids.rest,
+		} as never);
+		vi.setSystemTime(new Date(NOW));
+		const base = await rowsOf(userId);
+		const { act } = phoneWith(userId, base);
+		const salary = { id: randomUUID(), title: "Salary", amount: "900" };
+		const lost = [
+			...(await act([
+				"income.create",
+				{ ...salary, currency: "ARS", date: "2026-10-01" },
+				FIRST,
+			])),
+			...(await act(["budget.verdict", {}, FIRST])),
+		];
+		const { phone, leftOut, refused } = await keep(userId, base, lost);
+		expect([refused, leftOut]).toEqual([null, FUNDING]);
+		expect(await fundingSeen(phone)).toEqual([100, 100]);
+		const [ruled, ...more] = await phone.movements("RULE");
+		expect([ruled?.sourceExpenseId, more]).toEqual([salary.id, []]);
+	}, 60_000);
+
+	it("leaving Limits before the month was funded is kept without the funding, which nobody makes then", async () => {
+		vi.setSystemTime(new Date("2026-09-10T15:00:00.000Z"));
+		const { userId } = await newBudget("LIMITS");
+		vi.setSystemTime(new Date(NOW));
+		const base = await rowsOf(userId);
+		const style = { style: "EVERY_DOLLAR", haveNow: "500" };
+		const lost = await phoneWith(userId, base).act([
+			"budget.setStyle",
+			{ id: randomUUID(), ...style },
+			FIRST,
+		]);
+		expect(lost.map((r) => r.table)).toContain("Expense");
+		const { phone, leftOut, refused } = await keep(userId, base, lost);
+		expect([refused, leftOut]).toEqual([null, FUNDING]);
+		// The money of the switch is there, and a budget on income funds nothing.
+		expect(await fundingSeen(phone)).toEqual([]);
+	}, 60_000);
+
+	it("a new Limits budget is kept without its funding, and the month is funded once", async () => {
+		const { userId, category } = await newPerson();
+		const base = await rowsOf(userId);
+		const lost = await phoneWith(userId, base).act([
+			"budget.setup",
+			setupOf("LIMITS", category.id),
+		]);
+		const { phone, leftOut, refused } = await keep(userId, base, lost);
+		expect([refused, leftOut]).toEqual([null, FUNDING]);
+		expect(await fundingSeen(phone)).toEqual([100, 100]);
+	}, 60_000);
+
+	it("a month's funding is never kept: not beside another, not for a limit that is gone, and its undo is refused", async () => {
+		const { userId, ids } = await newBudget("LIMITS");
+		const funded = await rowsOf(userId);
+		const isFunding = ({ row: r }: FullRow) => r.kind === "PLAN_FUND";
+		// Another phone's funding of the same month.
+		const lost = await phoneWith(
+			userId,
+			funded.filter((r) => !isFunding(r)),
+		).act(["budget.verdict", {}]);
+		const twice = await keep(userId, funded, lost);
+		expect([twice.refused, twice.leftOut]).toEqual([null, FUNDING]);
+		expect(await fundingSeen(twice.phone)).toEqual([100, 100]);
+
+		// The restore took Fun's limit, so the month was funded for Food alone.
+		const foodOnly = funded.flatMap((r) => {
+			if (isFunding(r) && r.row.toEnvelopeId === ids.fun) return [];
+			const none = { kind: "NONE", targetAmount: null };
+			return [r.id === ids.fun ? { ...r, row: { ...r.row, ...none } } : r];
+		});
+		const one = await keep(userId, foodOnly, lost);
+		expect([one.refused, one.leftOut]).toEqual([null, FUNDING]);
+		expect(await fundingSeen(one.phone)).toEqual([100]);
+
+		// The person took it back: that is theirs, so it stays listed.
+		const batchId = funded.find(isFunding)?.row.batchId;
+		const undone = await phoneWith(userId, funded).act([
+			"budget.undoMovement",
+			{ id: randomUUID(), target: { batchId } },
+		]);
+		expect(undone.map((r) => r.row.kind)).toEqual(["UNDO", "UNDO"]);
+		expect(await keep(userId, funded, undone)).toMatchObject({
+			refused: "make_again",
+			leftOut: [],
+		});
+	}, 60_000);
 });

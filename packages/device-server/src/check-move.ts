@@ -5,7 +5,6 @@
  * order they were made, each written before the next is asked about.
  */
 import {
-	EnvelopeCapError,
 	EnvelopeError,
 	type EnvelopeErrorCode,
 } from "@retrospend/domain/envelope/errors";
@@ -17,6 +16,7 @@ import {
 	checkMove,
 	isMadeAgain,
 	isStoredKind,
+	NeverKept,
 } from "~/server/services/envelope/kept-movement";
 import { db } from "./stubs/db";
 import type { MoveRefusal, Outcome } from "./types";
@@ -27,14 +27,14 @@ const movementSchema = z.object({
 	toEnvelopeId: z.string().nullable(),
 	amount: z.string(),
 	batchId: z.string().nullable(),
+	revertsId: z.string().nullable(),
 	// A kind nobody sorted is not kept.
 	kind: z.string().refine(isStoredKind),
 });
 
 /** What each refusal of the envelope services is called here; null for one no move ends in. */
 const REFUSED: Record<EnvelopeErrorCode, MoveRefusal | null> = {
-	// Of a carried overspend; what an envelope holds is an EnvelopeCapError.
-	OVER_CAP: "not_overspent",
+	OVER_CAP: "not_enough_left",
 	MONTH_CLOSED: "month_closed",
 	NOT_FOUND: "not_found",
 	INVALID: "invalid",
@@ -52,7 +52,7 @@ export async function checkKeptMove(
 	userId: string,
 	row: unknown,
 ): Promise<Outcome> {
-	const { amount, fromEnvelopeId, toEnvelopeId, month, kind, batchId } =
+	const { amount, fromEnvelopeId, toEnvelopeId, ...rest } =
 		movementSchema.parse(row);
 	try {
 		await userTransaction(db, userId, async (tx) =>
@@ -60,9 +60,7 @@ export async function checkKeptMove(
 				tx,
 				userId,
 				{
-					kind,
-					month,
-					batchId,
+					...rest,
 					from: fromEnvelopeId,
 					to: toEnvelopeId,
 					minor: toMinor(amount, await budgetCurrencyIn(tx, userId)),
@@ -73,14 +71,14 @@ export async function checkKeptMove(
 		return { ok: true, value: {} };
 	} catch (error) {
 		const code =
-			error instanceof EnvelopeCapError
-				? "not_enough_left"
+			error instanceof NeverKept
+				? "make_again"
 				: error instanceof EnvelopeError
 					? REFUSED[error.code]
 					: null;
 		if (!code) throw error;
 		// device-sync leaves out a row the app makes by itself, and keeps the rest.
-		const mark = isMadeAgain(kind, error) && { data: { madeAgain: true } };
+		const mark = isMadeAgain(rest) && { data: { madeAgain: true } };
 		return { ok: false, error: { code, status: 409, ...mark } };
 	}
 }

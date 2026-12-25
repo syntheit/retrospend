@@ -23,11 +23,11 @@ export type PersonalStore = Pick<
 /** Why a budget move may not be kept now (check-move.ts). */
 export type MoveRefusal =
 	| "not_enough_left"
-	| "not_overspent"
 	| "month_closed"
 	| "not_found"
 	| "invalid"
-	| "no_book";
+	| "no_book"
+	| "make_again";
 /** Why keeping what a restored server lost is refused: a move's check, or device-sync's own (keep.ts, which gives them as text). */
 export type KeepRefusal = MoveRefusal | "changed_since" | "cannot_keep";
 /** The name of the error a refused discard rejects with. */
