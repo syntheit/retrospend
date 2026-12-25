@@ -217,11 +217,9 @@ export function createSync(core: Core) {
 			const after = new Map(judging.after(merged));
 			const replaced = mend.forgetAges(merged, after);
 			await keepLostUnder({ ...merged, replaced });
-		}
-		if (verdict !== "whole") await (restored && keepLostUnder(merged));
-		else if (isBack) await adopt(merged, { restored });
-		if (!isBack)
-			await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
+			// Told of the restore just now or, under a head nobody could read, before.
+			await (verdict === "whole" ? adopt(merged) : keepLostUnder(merged));
+		} else await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
 		if (verdict === "whole" && merged.given) {
 			const after = new Map(judging.after(merged));
 			mend.putBack(merged, after, merged.given.payload);
@@ -288,6 +286,7 @@ export function createSync(core: Core) {
 		} else if (doubts.answered) doubts.tries = 0;
 		doubts.answered = null;
 		const isLow = doubts.raise !== null && !naming.isRaised(doubts.raise);
+		core.runner.allowAll();
 		return core.runner.startingOver(() => prepare(isLow));
 	}
 
@@ -493,7 +492,7 @@ export function createSync(core: Core) {
 			const changed: Merged["changed"] = new Map();
 			const given = held.feed().head;
 			const merged: Merged = { changed, given, replaced: new Map() };
-			await adopt(merged, { restored: false, anyway: true });
+			await adopt(merged, { anyway: true });
 			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
 			await held.startOver(changed, new Map(found));
 			const head = core.head();

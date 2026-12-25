@@ -280,6 +280,15 @@ export async function openActionLog(
 		answers: answers as ReadonlyMap<string, Outcome>,
 		batches: batches as ReadonlyMap<string, Batch>,
 		issues: issues as ReadonlyMap<string, KeptIssue>,
+		/**
+		 * The issues of a protected account. Not a refusal of an action that is in
+		 * the journal again: that one is sent, or refused anew. (device-account's
+		 * send-on.ts goes by the refusal instead: it has nothing to run it on.)
+		 */
+		listed: (): KeptIssue[] =>
+			[...issues.values()].filter(
+				({ id, kind }) => kind !== "refused" || !entries.has(id),
+			),
 		undo: undo as ReadonlyMap<string, FullRow["row"]>,
 		pending,
 		load,

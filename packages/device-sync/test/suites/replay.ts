@@ -1,5 +1,7 @@
 /** Two phones on one account: what each did is kept, in one order both agree on. */
 import { expect, it } from "vitest";
+import type { PrismaClient } from "~prisma";
+import { fakeHandlers } from "../fake-handlers";
 import { type NewWorld, ok, type Phone, type World } from "../world";
 
 const lunch = (w: World, over: object) => ({
@@ -33,8 +35,24 @@ const move = (w: World, id: string, amount: string) => ({
 	amount,
 });
 
+/** As the real save: a rate nobody named is kept, or chosen where there is none. */
+function fillsRates(phone: Phone) {
+	phone.faults.run = async (db, call) => {
+		const { id, rateType } = call.input as Record<string, string>;
+		const { expense } = db.client as PrismaClient;
+		const before = await expense.findUnique({ where: { id: id ?? "" } });
+		const done = await fakeHandlers.run(db, call);
+		if (done.ok && call.route.join(".") === "expenses.update")
+			await expense.update({
+				where: { id },
+				data: { rateType: rateType ?? before?.rateType ?? "blue" },
+			});
+		return done;
+	};
+}
+
 export function replaySuite(newWorld: NewWorld) {
-	it("P14: two phones editing different fields of one row keep both edits", async () => {
+	it("two phones editing different fields of one row keep both edits", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const { updatedAt } = (await row(a, w.id.lunch)) ?? {};
@@ -63,7 +81,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect([...(await a.issues()), ...(await b.issues())]).toEqual([]);
 	});
 
-	it("P15: two phones editing the same field keep the later one and list it, whichever syncs first", async () => {
+	it("two phones editing the same field keep the later one and list it, whichever syncs first", async () => {
 		for (const laterSyncsFirst of [false, true]) {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);
@@ -101,6 +119,55 @@ export function replaySuite(newWorld: NewWorld) {
 			await second.discard(issue?.id as string);
 			expect(await second.issues()).toEqual([]);
 		}
+	});
+
+	it("a title and an amount changed on two phones clash in nothing, though the first save filled in the rate type", async () => {
+		for (const isTitleFirst of [true, false]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			for (const phone of [a, b]) fillsRates(phone);
+			ok(await a.do("expenses.update", lunch(w, { title: "Dinner" })));
+			ok(await b.do("expenses.update", lunch(w, { amount: "99" })));
+			for (const phone of isTitleFirst ? [a, b] : [b, a]) await phone.sync();
+			await agree(w, a, b);
+			expect(await row(a, w.id.lunch)).toMatchObject({
+				title: "Dinner",
+				amount: "99",
+				rateType: "blue",
+			});
+			expect([...(await a.issues()), ...(await b.issues())]).toEqual([]);
+			// Two amounts are a clash all the same.
+			ok(await a.do("expenses.update", lunch(w, { amount: "5" })));
+			ok(await b.do("expenses.update", lunch(w, { amount: "6" })));
+			await a.sync();
+			await b.sync();
+			expect(await b.issues()).toMatchObject([
+				{ kind: "overwritten", clashes: [{ mine: { amount: "6" } }] },
+			]);
+		}
+	});
+
+	it("a rate named on one phone is not lost without a word to the rate the other phone filled in and saw", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		for (const phone of [a, b]) fillsRates(phone);
+		ok(await b.do("expenses.update", lunch(w, { rateType: "official" })));
+		ok(await a.do("expenses.update", lunch(w, { title: "Dinner" })));
+		await a.sync();
+		// The form sends the rate it shows, which the save before filled in.
+		const edit = { title: "Dinner", amount: "25", rateType: "blue" };
+		ok(await a.do("expenses.update", lunch(w, edit)));
+		await b.sync();
+		await a.sync();
+		await agree(w, a, b);
+		expect(await a.issues()).toMatchObject([
+			{
+				kind: "overwritten",
+				clashes: [
+					{ mine: { rateType: "blue" }, theirs: { rateType: "official" } },
+				],
+			},
+		]);
 	});
 
 	it("the later change of each field stays, also when the other one of the row is newer", async () => {
@@ -201,7 +268,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await row(b, w.id.lunch)).toBeUndefined();
 	});
 
-	it("P16: Two phones moving money on one account end with the right balance", async () => {
+	it("two phones moving money on one account end with the right balance", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const balances = (phone: Phone) =>
@@ -223,7 +290,7 @@ export function replaySuite(newWorld: NewWorld) {
 		expect(await balances(b)).toEqual(["590", "1301"]);
 	});
 
-	it("P51: Two phones moving budget money cannot break an envelope's cap", async () => {
+	it("two phones moving budget money cannot break an envelope's cap", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		ok(await a.do("budget.move", move(w, "a1", "70")));
@@ -268,8 +335,7 @@ export function replaySuite(newWorld: NewWorld) {
 		token: value.undo ?? value.redo,
 	});
 
-	// Carries P50 again once entry 2 of docs/roadmap/e2ee-sync-restore-faults.md is fixed.
-	it("Undo works after a sync and after a restart, and redo and one before a sync too", async () => {
+	it("P50: undo works after a sync and after a restart, and redo and one before a sync too", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const cash = () => a.read("accounts.balance", { id: w.id.cash });

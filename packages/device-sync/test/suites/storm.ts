@@ -37,10 +37,8 @@ import {
 import { dice } from "./random";
 import {
 	createBalances,
-	createJournal,
 	createLineage,
 	createWatch,
-	FAULTS,
 	type Lineage,
 } from "./storm-model";
 
@@ -100,8 +98,6 @@ export interface Tally {
 	vouched: number;
 	/** Known limits a round ran into (docs/security/threat-model.md, types.ts). */
 	limits: string[];
-	/** Known faults it ran into, which are still to be fixed. */
-	faults: string[];
 	/** Records still lost at the end, and whether the head is among them. */
 	lost: number;
 	headless: boolean;
@@ -143,7 +139,6 @@ interface Round {
 	/** What each phone held, and what is owed for it. */
 	watch: ReturnType<typeof createWatch>;
 	balances: ReturnType<typeof createBalances>;
-	journal: ReturnType<typeof createJournal>;
 	/** Restores so far, and the one each phone has synced since. */
 	restores: number;
 	since: Map<Phone, number>;
@@ -598,7 +593,6 @@ const opened = async (w: World) => (await w.fresh()).rows();
 
 /** Whatever a phone held is there, listed or decided on, and no balance is off without a word. */
 async function look(r: Round, phone: Phone, isDeciding = false) {
-	await r.journal.read(phone);
 	const said =
 		(await r.watch.look(phone, isDeciding)) ?? (await r.balances.look(phone));
 	if (!said) return;
@@ -681,7 +675,6 @@ function brew(r: Round, phone: Phone) {
 		return page;
 	};
 	phone.faults.writes = async (batch) => {
-		await r.journal.read(phone);
 		if (!isFair() && d.chance(0.1)) throw new Error("offline");
 		const answer = await w.vault.writes(batch);
 		if (!isFair() && d.chance(0.25)) {
@@ -751,7 +744,7 @@ async function happen(r: Round, keepsUpTo: { backup: Backup }) {
 
 /** Notes what an upload wrote, as the server stores it. */
 function remember(
-	r: Pick<Round, "w" | "past" | "log" | "lineage" | "journal">,
+	r: Pick<Round, "w" | "past" | "log" | "lineage">,
 	writes: Writes,
 ) {
 	const { from, rows } = r.past;
@@ -763,7 +756,6 @@ function remember(
 		if (!("payload" in opened)) throw new Error("A phone wrote nonsense");
 		const { mended, row } = opened.payload;
 		r.lineage.wrote(id, opened.payload, version);
-		if (id === headId(p, r.w.keys)) r.journal.stored(opened.payload);
 		const { from: copy, at } = (mended ?? {}) as { from: number; at: number };
 		const base = at === version ? copy : baseVersion;
 		const made = from.get(id) ?? new Map<number, ReadonlySet<number>>();
@@ -884,24 +876,6 @@ async function listen(r: Round) {
 		}
 }
 
-/** The open fault that explains what is wrong with a write, by its exact shape. */
-async function faultOf(
-	r: Round,
-	one: Saved,
-	said: string,
-): Promise<string | null> {
-	const keys = [
-		one.key,
-		...one.edits.map(({ key }) => key),
-		...one.undoneBy.flatMap(({ key, back }) => [key, back ?? key]),
-	];
-	// Both need the server to have lost something.
-	if (!r.rots && !r.restored) return null;
-	if (said === REFUSED)
-		return (await r.journal.isKept(r.phones, one.key)) ? FAULTS.refused : null;
-	return (await r.journal.isDropped(r.phones, keys)) ? FAULTS.dropped : null;
-}
-
 /** What is wrong at the end, or null. */
 async function verdict(r: Round): Promise<string | null> {
 	const { w, phones } = r;
@@ -949,17 +923,13 @@ async function verdict(r: Round): Promise<string | null> {
 	for (const one of r.saved.values()) {
 		if (about.has(one.id)) continue;
 		const said = wrongWith(one, rows, issues, refused, legless.has(one.id));
-		const known = said && (await faultOf(r, one, said));
 		if (said === HALF) r.tally.limits.push(said);
-		else if (known) r.tally.faults.push(known);
 		else if (said) return `${one.kind} ${one.id}: ${said}`;
 		if (said) continue;
 		const more = isPure
 			? wrongEdits(r, one, rows, refused)
 			: lostEdit(r, one, rows, refused, texts);
-		const open = more && (await faultOf(r, one, more));
-		if (open) r.tally.faults.push(open);
-		else if (more) return `${one.kind} ${one.id}: ${more}`;
+		if (more) return `${one.kind} ${one.id}: ${more}`;
 	}
 	return null;
 }
@@ -1066,7 +1036,6 @@ async function headless(r: Round): Promise<string | null> {
 	return null;
 }
 
-const REFUSED = "stored, and listed as refused";
 /** A known limit, of an expense only. */
 const HALF = "an expense whose leg nobody could read before a restore";
 function wrongWith(
@@ -1090,7 +1059,7 @@ function wrongWith(
 	const row = Object.values(rows).find((r) => r.row.id === id)?.row;
 	if (row && rate && row.exchangeRate !== rate)
 		return `shown at ${rate}, stored at ${row.exchangeRate}`;
-	if (there && refused.has(key)) return REFUSED;
+	if (there && refused.has(key)) return "stored, and listed as refused";
 	const isListed = refused.has(key) || issues.some((i) => namesRow(i, id));
 	if (one.letGo || one.unsure) return null;
 	if (one.loose) return null;
@@ -1150,12 +1119,11 @@ export async function stormRound(
 	);
 	const log: string[] = [];
 	const lineage = createLineage();
-	const journal = createJournal();
 	const past: Past = { from: new Map(), rows: new Map() };
 	const store = backend.vault.writes;
 	backend.vault.writes = async (batch) => {
 		const answer = await store(batch);
-		remember({ w, past, log, lineage, journal }, batch.writes);
+		remember({ w, past, log, lineage }, batch.writes);
 		return answer;
 	};
 	const types = d.chance(0.5);
@@ -1170,7 +1138,6 @@ export async function stormRound(
 			accused: [],
 			refused: [],
 			limits: [],
-			faults: [],
 			vouched: 0,
 			lost: 0,
 			headless: false,
@@ -1189,9 +1156,8 @@ export async function stormRound(
 		raised: false,
 		past,
 		lineage,
-		watch: createWatch(w, lineage, (what) => void r.tally.faults.push(what)),
+		watch: createWatch(w, lineage),
 		balances: createBalances(w),
-		journal,
 		restores: 0,
 		since: new Map(),
 		calm: false,

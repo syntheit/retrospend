@@ -25,7 +25,7 @@ import { rowIdOfFrozenKey } from "@retrospend/domain/envelope/valuer";
 import { dec } from "@retrospend/domain/precise-decimal";
 import { follows, LEG_MOVES } from "./derived";
 import { deletedAt, ROW, type Times, timeOf } from "./edits";
-import { type Payload, placeOf } from "./records";
+import { isGivenUp, type Payload, placeOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
@@ -83,7 +83,8 @@ function madeAt(table: string, row: Row, times: Times | undefined): string {
  * What the server lost of `mine`, a record's content on this phone, given what
  * it has now, or null for nothing. `sure`: the server's copy is an older or
  * another one. Otherwise it is newer, and only a change of this phone that the
- * copy's own times do not know of is lost.
+ * copy's own times do not know of is lost. A record that was given up knows of
+ * nothing, so under it all this phone had is lost, whoever wrote it and when.
  */
 export function lostOf(
 	record: string,
@@ -99,9 +100,11 @@ export function lostOf(
 	const [myTimes, theirTimes] = [timesOf(mine), timesOf(theirs)];
 	const myTime = myTimes?.[ROW] ?? "";
 	const base = { record, table, rowId };
+	const isAll = isGivenUp(theirs);
 	if (has && was) {
 		// A column nobody changed on this phone's side is only what it was before.
 		const columns = columnsApart(table, has, was).filter((c) => {
+			if (isAll) return true;
 			const [mineAt, theirsAt] = [
 				timeOf(table, c, myTimes),
 				timeOf(table, c, theirTimes),
@@ -121,7 +124,7 @@ export function lostOf(
 			: null;
 	}
 	if (has)
-		return sure || myTime > (theirTimes?.[ROW] ?? "")
+		return sure || isAll || myTime > (theirTimes?.[ROW] ?? "")
 			? {
 					...base,
 					change: "added",

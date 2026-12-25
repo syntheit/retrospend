@@ -1723,6 +1723,73 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await fresh.issues()).toEqual(issues);
 	});
 
+	it("an issue that becomes another one, or is settled, while the call waits for the task to finish is left alone", async () => {
+		/** The task syncs and holds the lease; `act` is called meanwhile, and only then the task gets its answer. */
+		const whileTaskSyncs = async <T>(
+			w: World,
+			phone: Phone,
+			act: () => Promise<T>,
+		): Promise<T> => {
+			const task = await phone.second();
+			let reached = () => {};
+			let go = () => {};
+			const isAsking = new Promise<void>((done) => {
+				reached = done;
+			});
+			const gate = new Promise<void>((done) => {
+				go = done;
+			});
+			phone.faults.changes = async (q) => {
+				phone.faults.changes = undefined;
+				reached();
+				await gate;
+				return w.vault.changes(q);
+			};
+			const synced = task.sync();
+			await isAsking;
+			const answer = act();
+			for (let n = 0; n < 5; n++) await w.backend.settle();
+			go();
+			await synced;
+			return answer;
+		};
+		for (const how of ["discard", "retry"] as const) {
+			const w = await newWorld();
+			await w.phones(2);
+			const lunch = lunchIn(w);
+			await w.backend.damage(lunch);
+			const fresh = await w.fresh();
+			expect(await about(fresh, lunch)).toMatchObject({ kind: "altered" });
+			await w.backend.damage(lunch, { key: true });
+			const answer = await whileTaskSyncs<unknown>(w, fresh, () =>
+				fresh.store[how](lunch, "altered"),
+			);
+			expect(answer).toEqual(
+				how === "discard"
+					? "not_listed"
+					: { ok: false, error: { code: "not_listed", status: 409 } },
+			);
+			expect(await about(fresh, lunch)).toMatchObject({ kind: "unreadable" });
+			await fresh.sync();
+			expect(await versionOf(w, lunch)).toBe(1);
+		}
+		// Somebody types the balance on another phone, and the task hears of it.
+		const { w, b } = await doubtful();
+		await b.sync();
+		expect(await asked(b)).toEqual([w.id.cash]);
+		const c = await w.fresh();
+		await type(w, c, "933");
+		await c.sync();
+		const version = await versionOf(w, cashIn(w));
+		const answer = await whileTaskSyncs(w, b, () =>
+			b.store.discard(cashIn(w), "check_balance"),
+		);
+		expect(answer).toBe("not_listed");
+		await b.sync();
+		expect(await asked(b)).toEqual([]);
+		expect(await versionOf(w, cashIn(w))).toBe(version);
+	});
+
 	it("an issue another opener dealt with meanwhile is not dealt with again: a choice that was dropped does not come back", async () => {
 		for (const how of ["discard", "retry"] as const) {
 			const w = await newWorld();

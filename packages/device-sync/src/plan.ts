@@ -127,7 +127,9 @@ function questionAfter(
 ): Payload {
 	const { check, checked } = state ?? {};
 	const isTakenBack = checked !== undefined && (isUntyped || gone.has(checked));
-	if (isTakenBack || twice.has(account)) return { check: true };
+	// One that was given up comes back from an older copy: its legs went on.
+	if (isTakenBack || twice.has(account) || isGivenUp(state))
+		return { check: true };
 	if (check === true)
 		return typed.has(account)
 			? { checked: typed.get(account) as Payload[string] }
