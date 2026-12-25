@@ -17,6 +17,7 @@ import {
 } from "@retrospend/domain/spent";
 import type { Prisma, PrismaClient } from "~prisma";
 import { findExchangeRatesForDates } from "../exchange-rates";
+import { guestNameOf } from "./deleted-sentinels";
 import type { RateCache } from "./rate-cache";
 import { COUNTED_SHARE } from "./shared-expenses/balance";
 import {
@@ -382,7 +383,9 @@ export async function listSharedParticipationsForUser(
 		);
 	}
 	for (const s of resolvedShadows) nameMap.set(`shadow:${s.id}`, s.name);
-	for (const g of resolvedGuests) nameMap.set(`guest:${g.id}`, g.name);
+	const guestById = new Map(resolvedGuests.map((g) => [g.id, g]));
+	for (const id of guestIds)
+		nameMap.set(`guest:${id}`, guestNameOf(guestById.get(id)));
 
 	// Each share converts at its own transaction's rate.
 	const rateFor = await shareRateResolver(
