@@ -239,7 +239,9 @@ describe("a write the server is too busy for", () => {
 		await waiting("b", "shared-expenses", DINAR);
 		const hook = await renderHook(() => useOutboxFlush());
 		await later(0);
+		const waitingFor = jest.getTimerCount();
 		await hook.unmount();
+		expect(jest.getTimerCount()).toBe(waitingFor - 1);
 		await later(60_000);
 		expect(calls).toHaveLength(1);
 	});
