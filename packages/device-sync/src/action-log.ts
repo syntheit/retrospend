@@ -120,9 +120,12 @@ const SETTLED: Record<NamesMarked<"unsent">, (value: never) => boolean> = {
 	aside: () => false,
 };
 
+/** An entry of the unsent mark: its name, its key, and its text, null when it cannot be read. */
+export type UnsentEntry = [NamesMarked<"unsent">, string, string | null];
+
 /** Every entry of the unsent mark, as it is now. */
 async function unsentEntries(store: Pick<DurableStore, "get" | "keys">) {
-	const entries: [NamesMarked<"unsent">, string, string | null][] = [];
+	const entries: UnsentEntry[] = [];
 	for (const name of namesMarked("unsent"))
 		for (const key of (await keysOf(store, name)).sort())
 			entries.push([name, key, await store.get(key)]);
@@ -136,15 +139,18 @@ const SETTLE_READS = 5;
  * What only this phone has: writes not sent yet, or refused or set aside and
  * undecided. One that cannot be read counts. A retried action whose refusal is
  * still there (the app died between the two) is the one change, not two. The
- * refusal of the phone's own work is counted beside it: `countToSend` takes the
- * action off again.
+ * refusal of the phone's own work is counted beside it.
+ *
+ * `leftOut`: the keys of entries a caller does not count, told from the same
+ * read the count is made of, so the two can't disagree.
  *
  * Never too few: a sync or a retry moves a change from an action to a refusal
  * or back while this reads, so it reads until two reads agree. A store that
- * will not hold still is counted with nothing taken off, and never as empty.
+ * will not hold still is counted with nothing left out, and never as empty.
  */
 export async function countUnsent(
 	store: Pick<DurableStore, "get" | "keys">,
+	leftOut?: (entries: readonly UnsentEntry[]) => ReadonlySet<string>,
 ): Promise<number> {
 	let entries = await unsentEntries(store);
 	let isStill = false;
@@ -153,16 +159,18 @@ export async function countUnsent(
 		isStill = JSON.stringify(again) === JSON.stringify(entries);
 		entries = again;
 	}
+	const without = isStill ? leftOut?.(entries) : undefined;
 	let unsent = 0;
 	/** The keys of the actions counted: a refusal under one of them is the same change. */
 	const counted = new Set<string>();
 	// The actions come first (namesMarked).
-	for (const [name, , value] of entries) {
+	for (const [name, key, value] of entries) {
 		const held = value === null ? null : JSON.parse(value);
 		if (held !== null && SETTLED[name](held as never)) continue;
 		if (name === "action" && held?.action && !held.action.job)
 			counted.add(held.action.key);
 		if (isStill && name === "issue" && held && counted.has(held.id)) continue;
+		if (without?.has(key)) continue;
 		unsent++;
 	}
 	return isStill ? unsent : Math.max(1, unsent);
@@ -184,32 +192,6 @@ export async function countWaiting(
 		waiting++;
 	}
 	return waiting;
-}
-
-/**
- * Of the waiting actions, those that go out when the phone sends what it has
- * after a turn-off (device-account, send-on.ts): not the phone's own work, not
- * one listed as refused, and not a kept choice or its undo, which list again.
- * One held back behind a refused change is not told apart here.
- */
-export async function countSendable(
-	store: Pick<DurableStore, "get" | "keys">,
-): Promise<number> {
-	let sendable = 0;
-	for (const key of await keysOf(store, "action")) {
-		const value = await store.get(key);
-		if (value === null) continue;
-		const held = JSON.parse(value) as Entry | Gone;
-		if ("gone" in held || held.sentAt || held.action.job) continue;
-		const { key: of } = held.action;
-		const issue = await store.get(storedKey("issue", of));
-		if (issue && (JSON.parse(issue) as Issue).kind === "refused") continue;
-		const kept = keptBy(of) ?? keptBy(held.undoes?.key ?? "");
-		if (kept !== null && (await store.get(storedKey("aside", kept))) !== null)
-			continue;
-		sendable++;
-	}
-	return sendable;
 }
 
 /** Whether a phone's store holds a protection period that has not ended (period.ts). Rejects when that cannot be read: whoever asks must not take it for a no. */

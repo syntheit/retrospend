@@ -165,22 +165,88 @@ const takesOutKept = (
 const NO_ROUTE: Refusal = { code: "no_route", status: 404 };
 const NOT_LISTED: Refusal = { code: "not_listed", status: 409 };
 
-/** Changes of the person's own that only this phone has: not sent, or refused or set aside and undecided. One that cannot be read counts. */
-export async function countToSend(actions: DurableStore): Promise<number> {
-	const keeps = await keepsIn(actions);
-	let others = 0;
-	for (const name of await actions.keys("action:")) {
-		const value = await actions.get(name);
-		const entry = (value ? JSON.parse(value) : {}) as Partial<Entry>;
-		const { action, sentAt } = entry;
-		if (!action || sentAt) continue;
-		// The phone's own work, and a Keep, whose choice is counted already.
-		if (action.job || keeps.has(action.key)) others++;
-		// Its undo, and the choice that listed again.
-		else if (takesOutKept(entry, keeps))
-			others += (await actions.get(ASIDE + action.key)) === null ? 1 : 2;
+/**
+ * What becomes of each waiting action when it is sent, asked in their order:
+ * `drop` is never a call, `held` builds on a refused one. `hold` marks a refused
+ * one, so that what builds on it waits with it.
+ */
+function sorting(refused: readonly KeptIssue[], keeps: ReadonlySet<string>) {
+	const rows = new Set<string>();
+	const keys = new Set<string>();
+	const hold = (entry: Entry) => {
+		keys.add(entry.action.key);
+		for (const id of rowsOf(entry)) rows.add(id);
+	};
+	for (const issue of refused)
+		if (issue.kind === "refused" && issue.entry) hold(issue.entry);
+	return {
+		hold,
+		of(entry: Entry, isListed: boolean): "send" | "drop" | "held" {
+			// Without an outcome a Keep leaves its choice undecided, so it is listed
+			// again, and its undo goes with it. Or it was listed by a run that
+			// stopped before it could mark it.
+			const { action } = entry;
+			if (action.job || isListed || keeps.has(action.key)) return "drop";
+			if (takesOutKept(entry, keeps)) return "drop";
+			return (entry.undoes && keys.has(entry.undoes.key)) ||
+				[...texts(action.input)].some((text) => rows.has(text))
+				? "held"
+				: "send";
+		},
+	};
+}
+
+/** How many of the waiting actions sending puts on the server, as far as that can be told before the server answers. It only reads. */
+export async function countSendable(actions: DurableStore): Promise<number> {
+	const read = async <T>(key: string) => {
+		const value = await actions.get(key);
+		return value === null ? null : (JSON.parse(value) as T);
+	};
+	const issues = new Map<string, KeptIssue>();
+	for (const key of await actions.keys("issue:")) {
+		const issue = await read<KeptIssue>(key);
+		if (issue) issues.set(issue.id, issue);
 	}
-	return (await countUnsent(actions)) - others;
+	const sort = sorting([...issues.values()], await keepsIn(actions));
+	let sendable = 0;
+	// Their keys are numbered, so this is the order they were made in.
+	for (const key of (await actions.keys("action:")).sort()) {
+		const entry = await read<Partial<Entry>>(key);
+		if (!entry?.action || entry.sentAt) continue;
+		const made = entry as Entry;
+		const isListed = issues.get(made.action.key)?.kind === "refused";
+		const becomes = sort.of(made, isListed);
+		if (becomes === "held") sort.hold(made);
+		if (becomes === "send") sendable++;
+	}
+	return sendable;
+}
+
+/** Changes of the person's own that only this phone has: not sent, or refused or set aside and undecided. One that cannot be read counts. */
+export function countToSend(actions: DurableStore): Promise<number> {
+	return countUnsent(actions, (entries) => {
+		const held = new Set(entries.map(([, key]) => key));
+		const keeps = new Set(
+			entries.flatMap(([name, key]) =>
+				name === "aside" ? [keepKeyOf(key.slice(ASIDE.length))] : [],
+			),
+		);
+		const out = new Set<string>();
+		for (const [name, key, value] of entries) {
+			if (name !== "action" || value === null) continue;
+			const entry = JSON.parse(value) as Partial<Entry>;
+			const { action, sentAt } = entry;
+			if (!action || sentAt) continue;
+			// The phone's own work, and a Keep, whose choice is counted already.
+			if (action.job || keeps.has(action.key)) out.add(key);
+			// Its undo, and the choice that listed again.
+			else if (takesOutKept(entry, keeps)) {
+				out.add(key);
+				if (held.has(ASIDE + action.key)) out.add(ASIDE + action.key);
+			}
+		}
+		return out;
+	});
 }
 
 export async function openSendOn(parts: SendOnParts) {
@@ -256,23 +322,15 @@ export async function openSendOn(parts: SendOnParts) {
 	 */
 	async function sendAll(): Promise<void> {
 		const words = new Map<string, string>();
-		const held = new Set<string>();
-		const heldKeys = new Set<string>();
 		// What an earlier run settled.
 		for (const { outcome, sentOutcome } of log.entries.values())
 			learn(words, answerOf(outcome), answerOf(sentOutcome));
-		const hold = (entry: Entry) => {
-			heldKeys.add(entry.action.key);
-			for (const id of rowsOf(entry)) held.add(id);
-		};
-		for (const { entry } of refused()) if (entry) hold(entry);
-
 		const settle = (settled: Settled) =>
 			log.settle(
 				{ id: "", base: 0, wrote: {}, settles: [settled], undo: [] },
 				now(),
 			);
-		const keeps = await keepsIn(actions);
+		const sort = sorting(refused(), await keepsIn(actions));
 		const waiting = log.pending();
 		for (const [i, entry] of waiting.entries()) {
 			if (parts.signal?.aborted)
@@ -280,19 +338,13 @@ export async function openSendOn(parts: SendOnParts) {
 			parts.onProgress(i, waiting.length);
 			const { action } = entry;
 			const { key } = action;
-			// Without an outcome a Keep leaves its choice undecided, so it is listed
-			// again, and its undo goes with it. Or it was listed by a run that stopped
-			// before it could mark it.
-			const isListed = log.issues.get(key)?.kind === "refused";
-			const isDropped = keeps.has(key) || takesOutKept(entry, keeps);
-			if (action.job || isListed || isDropped) {
+			const becomes = sort.of(entry, log.issues.get(key)?.kind === "refused");
+			if (becomes === "drop") {
 				await settle({ key });
 				continue;
 			}
 			const input = inTheirWords(words, callOf(entry));
-			const isHeld =
-				(entry.undoes && heldKeys.has(entry.undoes.key)) ||
-				[...texts(action.input)].some((text) => held.has(text));
+			const isHeld = becomes === "held";
 			const outcome: Outcome = isHeld
 				? { ok: false, error: HELD }
 				: routeOf(action.route)
@@ -307,7 +359,7 @@ export async function openSendOn(parts: SendOnParts) {
 			)
 				await settle({ key, outcome: entry.outcome });
 			else {
-				hold(entry);
+				sort.hold(entry);
 				await settle({
 					key,
 					issue: {
