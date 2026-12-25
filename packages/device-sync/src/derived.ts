@@ -49,8 +49,8 @@ function movedByLegs(): Partial<Record<RecordModel, readonly string[]>> {
 }
 export const LEG_MOVES = movedByLegs();
 
-/** Marks of a row about itself: when it was written, how often, what to compute again. */
-const OWN_MARKS: readonly string[] = ["updatedAt", "version"];
+/** Marks of a row about itself: when it was made and written, how often, what to compute again. */
+const OWN_MARKS: readonly string[] = ["createdAt", "updatedAt", "version"];
 const BOOK_MARKS: readonly string[] = ["dirtyFromMonth", "lastOpenedAt"];
 
 /** Whether the column follows from something else, so that nobody can have changed it. */

@@ -277,8 +277,18 @@ async function keepOnce(
 		const clashes: Clash[] = [];
 		// A row made anew may be what an edited one names now, so it goes first.
 		const put = adder(tables, rows, parents, at, checkMove);
-		for (const row of having("added")) await put(row.table, row.mine as Row);
-		for (const row of having("edited"))
+		const again: SetAsideRow[] = [];
+		for (const row of having("added")) {
+			const { table, mine } = row;
+			const now = await tables.find(table, mine as Row);
+			if (!now) await put(table, mine as Row);
+			// Somebody wrote it anew since: it is made mine again, and all it covers is told.
+			else {
+				const columns = columnsApart(table, mine as Row, now);
+				again.push({ ...row, was: mine, columns });
+			}
+		}
+		for (const row of [...having("edited"), ...again])
 			clashes.push(...(await editAgain(tables, row, put, at)));
 		for (const row of recorded) await setSnapshot(tables, row.mine as Row);
 		return { outcome: { ok: true, value: {} }, clashes };

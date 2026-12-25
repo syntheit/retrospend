@@ -1433,4 +1433,58 @@ export function restoreSuite(newWorld: NewWorld) {
 			expect(await a.issues(), name).toEqual([]);
 		}
 	});
+
+	const keepOnly = async (phone: Phone) => {
+		const [choice, ...more] = await choices(phone);
+		expect(more).toEqual([]);
+		return ok<{ undo: string }>(await phone.store.retry(choice?.id as string));
+	};
+
+	it("a row that is there again with other content is not the one that was lost: the choice stays, and Keep writes it as an edit and says what it covers", async () => {
+		for (const how of ["sent again", "kept"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			const { expense } = await make(
+				a,
+				"expenses.create",
+				spend(w, "Taxi", "36"),
+			);
+			if (how === "sent again")
+				a.faults.writes = async (batch) => {
+					a.faults.writes = undefined;
+					await w.vault.writes(batch);
+					throw new Error("the connection dropped");
+				};
+			await a.sync();
+			await b.sync();
+			await make(b, "expenses.update", {
+				...spend(w, "Taxi", "50"),
+				id: expense.id,
+			});
+			await b.sync();
+			await w.restore(backup);
+			await b.sync();
+			const listed = await choices(b);
+			expect(listed, how).toHaveLength(1);
+			await a.sync();
+			if (how === "kept") await keepOnly(a);
+			await a.sync();
+			expect((await row(a, expense.id))?.amount).toBe("36");
+			await b.sync();
+			expect(await choices(b), how).toEqual(listed);
+			await keepOnly(b);
+			await b.sync();
+			expect(await b.issues(), how).toMatchObject([
+				{
+					kind: "overwritten",
+					clashes: [
+						{ kept: "mine", mine: { amount: "50" }, theirs: { amount: "36" } },
+					],
+				},
+			]);
+			await agree(w, {}, a, b);
+			expect((await row(a, expense.id))?.amount, how).toBe("50");
+		}
+	});
 }

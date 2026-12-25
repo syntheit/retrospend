@@ -274,9 +274,9 @@ export function isBack(
 		// Back, and deleted by somebody who saw it: not by the undo that lists it.
 		if (!row)
 			return change === "added" && !undone && (timesOf(now)?.[ROW] ?? "") > at;
-		return (
-			change === "added" ||
-			(columns ?? []).every((c) => sameValue(row[c], mine?.[c]))
-		);
+		// One that is there again with other content is not the one that was lost.
+		return change === "added"
+			? !!mine && columnsApart(table, mine, row).length === 0
+			: (columns ?? []).every((c) => sameValue(row[c], mine?.[c]));
 	});
 }
