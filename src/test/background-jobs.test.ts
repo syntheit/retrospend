@@ -130,7 +130,9 @@ const SIDECAR: Record<string, string> = {
  * duplicate rate to keep, and deleting a rate cascades to them. The turn-on
  * commit seals a protected account's favorites and deletes the plain rows, and
  * the database refuses new ones, so the sidecar then has
- * none of theirs to count or delete.
+ * none of theirs to count or delete. The shared records (split_participant,
+ * shared_transaction, settlement, payment, fix_request, project_participant) are
+ * only read, to see whether a guest who stayed away is still named.
  */
 const SIDECAR_TABLES = [
 	"audit_log_entry",
@@ -138,9 +140,11 @@ const SIDECAR_TABLES = [
 	"exchange_rate",
 	"exchange_rate_favorite",
 	"exchange_rate_history",
+	"fix_request",
 	"guest_session",
 	"magic_link",
 	"password_reset_token",
+	"payment",
 	"project_participant",
 	"settlement",
 	"shared_transaction",
