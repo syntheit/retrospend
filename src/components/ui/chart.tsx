@@ -81,13 +81,11 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
 		return null;
 	}
 
-	return (
-		<style
-			// biome-ignore lint/security/noDangerouslySetInnerHtml: Injecting CSS variables for themes
-			dangerouslySetInnerHTML={{
-				__html: Object.entries(THEMES)
-					.map(
-						([theme, prefix]) => `
+	// A text child, not dangerouslySetInnerHTML: that is an HTML sink, and
+	// Trusted Types refuses a string there.
+	const css = Object.entries(THEMES)
+		.map(
+			([theme, prefix]) => `
 ${prefix} [data-chart=${id}] {
 ${colorConfig
 	.map(([key, itemConfig]) => {
@@ -99,11 +97,10 @@ ${colorConfig
 	.join("\n")}
 }
 `,
-					)
-					.join("\n"),
-			}}
-		/>
-	);
+		)
+		.join("\n");
+
+	return <style>{css}</style>;
 };
 
 // Recharts 3 Tooltip is a function component, so defaultProps no longer

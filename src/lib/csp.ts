@@ -10,9 +10,11 @@
  * Styles stay 'unsafe-inline' because React style
  * props and next/font need it and CSS cannot run code.
  *
- * Trusted Types is sent as a separate report-only policy first: the
- * browser console shows what would break, and nothing does. Enforce it once a
- * pass over every screen shows no violation.
+ * Trusted Types is still a separate report-only policy: the browser reports a
+ * violation and nothing breaks. It cannot be enforced yet, because Turbopack's
+ * chunk loading and Radix Select and ScrollArea write plain strings into script
+ * and HTML sinks (docs/security/threat-model.md section 9). The browser tests
+ * fail on any other violation (e2e/fixtures/trusted-types.ts).
  */
 
 /** A fresh, unguessable value for one request. */
@@ -39,6 +41,10 @@ export function buildCsp(nonce: string, dev: boolean): string {
 
 export { WORKER_CSP } from "./worker-csp.js";
 
-/** Report-only: logs a console violation where a string reaches an HTML or script sink. */
+/**
+ * Report-only: logs a console violation where a string reaches an HTML or
+ * script sink. No policy may be created: nothing in our build creates one
+ * (Next's `nextjs` belongs to the pages router and `nextjs#bundler` to webpack).
+ */
 export const TRUSTED_TYPES_REPORT_ONLY =
-	"require-trusted-types-for 'script'; trusted-types nextjs nextjs#bundler default";
+	"require-trusted-types-for 'script'; trusted-types 'none'";

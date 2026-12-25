@@ -1,5 +1,6 @@
 /**
- * The e2e `test`, with the dev badge hidden (hideDevIndicator) and one
+ * The e2e `test`: the Trusted Types guard (fixtures/trusted-types.ts), the dev
+ * badge hidden (hideDevIndicator) and one
  * addition for sealed runs (E2E_SEALED=1): any `/api` JSON response that holds a string starting with U+0001
  * fails the test. A sealed value must never leave the server (design section
  * 7.1), and the server's own response guard runs only under NODE_ENV=test,
@@ -26,18 +27,18 @@
  * Specs import `test` and `expect` from here instead of @playwright/test; the
  * rest of that module is re-exported.
  */
-import {
-	type APIRequestContext,
-	type APIResponse,
-	type Browser,
-	type BrowserContext,
-	test as base,
-	type Page,
-	type PlaywrightWorkerArgs,
-	type Response,
+import type {
+	APIRequestContext,
+	APIResponse,
+	Browser,
+	BrowserContext,
+	Page,
+	PlaywrightWorkerArgs,
+	Response,
 } from "@playwright/test";
 import { E2E_SEALED } from "../constants";
 import { sealedPathsInBody } from "../helpers/sealed-paths";
+import { test as base } from "./trusted-types";
 
 export * from "@playwright/test";
 

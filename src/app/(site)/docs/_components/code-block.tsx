@@ -1,6 +1,7 @@
-import { codeToHtml } from "shiki"
+import { codeToHast } from "shiki"
 import { cn } from "~/lib/utils"
 import { CopyButton } from "./copy-button"
+import { type HastNode, hastToReact } from "./hast-to-react"
 
 interface CodeBlockProps {
 	code: string
@@ -15,7 +16,7 @@ export async function CodeBlock({
 	filename,
 	className,
 }: CodeBlockProps) {
-	const highlighted = await codeToHtml(code.trim(), {
+	const highlighted = await codeToHast(code.trim(), {
 		lang: lang ?? "text",
 		themes: {
 			light: "github-light",
@@ -40,11 +41,9 @@ export async function CodeBlock({
 				</div>
 			)}
 			<div className="relative">
-				<div
-					className="docs-code-block overflow-x-auto bg-muted/20 [&>pre]:p-4 [&>pre]:font-mono [&>pre]:text-sm [&>pre]:leading-relaxed"
-					// biome-ignore lint/security/noDangerouslySetInnerHtml: shiki output is safe
-					dangerouslySetInnerHTML={{ __html: highlighted }}
-				/>
+				<div className="docs-code-block overflow-x-auto bg-muted/20 [&>pre]:p-4 [&>pre]:font-mono [&>pre]:text-sm [&>pre]:leading-relaxed">
+					{hastToReact(highlighted as unknown as HastNode)}
+				</div>
 				<CopyButton code={code} />
 			</div>
 		</div>

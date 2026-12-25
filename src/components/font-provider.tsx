@@ -1,19 +1,13 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import { HeadScript } from "~/components/head-script";
 
 const FontContext = createContext<{ fontPreference: "sans" | "mono" }>({
 	fontPreference: "sans",
 });
 
-// Client-side script to apply font before React hydration
-function FontScript({ nonce }: { nonce?: string }) {
-	return (
-		<script
-			nonce={nonce}
-			// biome-ignore lint/security/noDangerouslySetInnerHtml: inline script runs before hydration
-			dangerouslySetInnerHTML={{
-				__html: `
+const FONT_SCRIPT = `
           try {
             const root = document.documentElement;
             root.classList.remove("font-sans", "font-mono");
@@ -21,10 +15,11 @@ function FontScript({ nonce }: { nonce?: string }) {
           } catch (e) {
             // keep default font on error
           }
-        `,
-			}}
-		/>
-	);
+        `;
+
+// Client-side script to apply font before React hydration
+function FontScript({ nonce }: { nonce?: string }) {
+	return <HeadScript code={FONT_SCRIPT} nonce={nonce} />;
 }
 
 export function FontProvider({ children }: { children: React.ReactNode }) {

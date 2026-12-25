@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Cropper, { type Area, type MediaSize } from "react-easy-crop";
+import "react-easy-crop/react-easy-crop.css";
 import { Sheet } from "~/components/ui/sheet";
 import { Slider } from "~/components/ui/slider";
 
@@ -128,6 +129,9 @@ export function ImageCropDialog({
 				>
 					<Cropper
 						aspect={1}
+						// It would write its stylesheet with innerHTML, which Trusted
+						// Types refuses. The same file is imported above.
+						disableAutomaticStylesInjection
 						crop={crop}
 						cropShape="round"
 						cropSize={cropSize}

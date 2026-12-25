@@ -49,8 +49,9 @@ describe("buildCsp", () => {
 
 	it("keeps Trusted Types out of the enforced policy until it is verified", () => {
 		expect(buildCsp("n", false)).not.toContain("trusted-types");
-		expect(TRUSTED_TYPES_REPORT_ONLY).toContain(
-			"require-trusted-types-for 'script'",
+		// No policy of any name, a `default` one above all.
+		expect(TRUSTED_TYPES_REPORT_ONLY).toBe(
+			"require-trusted-types-for 'script'; trusted-types 'none'",
 		);
 	});
 });

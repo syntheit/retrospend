@@ -1,10 +1,10 @@
-import { test as setup } from "@playwright/test";
 import {
 	ADMIN_STORAGE_STATE,
 	personaStorageState,
 	USER_STORAGE_STATE,
 } from "./constants";
 import { LUCIA, MARTIN, SOFIA } from "./fixtures/personas";
+import { test as setup } from "./fixtures/trusted-types";
 import { loginAs, loginAsAdmin, loginAsTestUser } from "./helpers/auth";
 
 setup("save test user auth state", async ({ page }) => {
