@@ -27,9 +27,10 @@ import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { Prisma } from "~prisma";
 import { restoredNameIndexes } from "../category-name-index.service";
 import { endSessions } from "../protection-keys/password-writes";
-import { lockUser, lockVault, runCommit } from "./commit";
+import { COMMIT_TIMEOUT_MS, lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
+import { insertBatches } from "./insert-batches";
 import { restoreLinks } from "./links";
 import { requireOwnRows } from "./own-rows";
 import {
@@ -44,8 +45,6 @@ import { delegateOf, ownerOf, readAllRecords } from "./records";
 import { readStaged, requireStaged, type StagedMark } from "./staging";
 
 type Tx = Prisma.TransactionClient;
-
-const INSERT_BATCH = 500;
 
 const only = (records: readonly WireRecord[], table: string): WireRow[] =>
 	records.filter((r) => r.table === table).map((r) => r.row);
@@ -132,10 +131,8 @@ async function insertRows(
 		const plain = rows.get(model) ?? [];
 		const data =
 			model === "Category" ? await withNameIndexes(tx, plain) : plain;
-		for (let i = 0; i < data.length; i += INSERT_BATCH)
-			await delegateOf(tx, model).createMany({
-				data: data.slice(i, i + INSERT_BATCH),
-			});
+		for (const batch of insertBatches(data))
+			await delegateOf(tx, model).createMany({ data: batch });
 	}
 	await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
 	// The one rebuilt table: whatever changed in shared costs and rates while the
@@ -192,8 +189,12 @@ async function prepare(
 	body: TurnProtectionOff,
 ): Promise<Prepared> {
 	requireReceiptFor(body.head, body.receipt);
-	const { records: staged, mark } = await userTransaction(db, userId, (tx) =>
-		readStaged(tx, userId, new Date()),
+	const { records: staged, mark } = await userTransaction(
+		db,
+		userId,
+		(tx) => readStaged(tx, userId, new Date()),
+		// As many rows as may wait take longer than the usual five seconds.
+		{ timeout: COMMIT_TIMEOUT_MS },
 	);
 	if ((await digestOf(staged)) !== body.digest)
 		throw new ProtectionSwitchError("stale");
