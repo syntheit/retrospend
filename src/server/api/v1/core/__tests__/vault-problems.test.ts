@@ -1,5 +1,6 @@
 import type { ORPCError } from "@orpc/server";
 import { describe, expect, it } from "vitest";
+import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { VaultError } from "~/server/services/vault/errors";
 import { encodeProblem } from "../../errors";
 import { toProblem } from "../serve";
@@ -30,6 +31,15 @@ describe("a vault error as problem+json", () => {
 		expect(encoded(new VaultError("invalid_input"))).toMatchObject({
 			status: 400,
 			code: "bad_request",
+		});
+	});
+});
+
+describe("an account that is protected by the time of the write", () => {
+	it("answers 403 protected_account, as the route itself would have", () => {
+		expect(encoded(new ProtectedAccountError())).toMatchObject({
+			status: 403,
+			code: "protected_account",
 		});
 	});
 });

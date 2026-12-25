@@ -3,6 +3,8 @@ import { env } from "~/env";
 import { parseRawCsv } from "~/lib/csv";
 import { parseDateOnlyIn } from "@retrospend/domain/time-zone";
 import { generateId } from "~/lib/id";
+import { userTransaction, WRITE_TRANSACTION } from "~/server/db-tx";
+import { errorCode } from "~/server/error-code";
 import type { ImportJobStatus, Prisma, PrismaClient } from "~prisma";
 import {
 	AI_IMPORT_OFF_MESSAGE,
@@ -25,6 +27,7 @@ import {
 	writeJob,
 } from "./import/job-selects";
 import { completedJobData } from "./import/rejected-warnings";
+import { holdUnprotected } from "./protection/hold-unprotected";
 import { getAppSettings } from "./settings";
 
 // ── Types ─────────────────────────────────────────────────────────────
@@ -109,30 +112,42 @@ export class ImportQueueService {
 			});
 		}
 
-		const job = await this.db.importJob.create({
-			data: {
-				id: generateId(),
-				userId,
-				status: "QUEUED",
-				type: input.type,
-				fileName: input.fileName,
-				fileSize: input.fileSize,
-				fileType: input.fileType,
-				fileData: input.fileData,
+		const job = await userTransaction(
+			this.db as PrismaClient,
+			userId,
+			async (tx) => {
+				// Turning protection on deletes the jobs there are: none may come after.
+				await holdUnprotected(tx, userId);
+				return tx.importJob.create({
+					data: {
+						id: generateId(),
+						userId,
+						status: "QUEUED",
+						type: input.type,
+						fileName: input.fileName,
+						fileSize: input.fileSize,
+						fileType: input.fileType,
+						fileData: input.fileData,
+					},
+					// The file (up to 14 MB) never comes back in the response.
+					select: JOB_CREATED,
+				});
 			},
-			// The file (up to 14 MB) never comes back in the response.
-			select: JOB_CREATED,
-		});
+			WRITE_TRANSACTION,
+		);
 
 		// Trigger queue processing asynchronously (don't await)
 		// This allows the mutation to return immediately
 		void this.processQueue(userId).catch((error) => {
-			console.error(`Queue processing error for user ${userId}:`, error);
+			console.error(
+				`Queue processing error for user ${userId}:`,
+				errorCode(error),
+			);
 		});
 
 		// Clean up old completed/failed/cancelled jobs in the background
 		void this.cleanupOldCompletedJobs(userId).catch((error) => {
-			console.error(`Cleanup error for user ${userId}:`, error);
+			console.error(`Cleanup error for user ${userId}:`, errorCode(error));
 		});
 
 		return job;
@@ -188,7 +203,8 @@ export class ImportQueueService {
 			// Process next job recursively
 			await this.processQueue(userId);
 		} catch (error) {
-			console.error(`Job processing error for ${job.id}:`, error);
+			// The text can quote the file; the job keeps it for its owner, sealed.
+			console.error(`Job processing error for ${job.id}:`, errorCode(error));
 
 			// Mark as FAILED, unless the sweep already did (it leaves no reason).
 			await this.write(
@@ -206,7 +222,7 @@ export class ImportQueueService {
 
 			// Trigger global queue processing (job slot freed up)
 			void this.processGlobalQueue().catch((err) => {
-				console.error("Global queue processing error:", err);
+				console.error("Global queue processing error:", errorCode(err));
 			});
 
 			// Continue with next job for this user
@@ -229,7 +245,10 @@ export class ImportQueueService {
 		// Trigger processing for each user (they will check global limit)
 		for (const { userId } of queuedJobs) {
 			void this.processQueue(userId).catch((err) => {
-				console.error(`Queue processing error for user ${userId}:`, err);
+				console.error(
+					`Queue processing error for user ${userId}:`,
+					errorCode(err),
+				);
 			});
 		}
 	}
@@ -446,8 +465,8 @@ export class ImportQueueService {
 						}
 					} catch (error) {
 						console.error(
-							`Failed to parse an importer response line (${line.length} chars)`,
-							error,
+							`Failed to read an importer response line of ${job.id} (${line.length} chars):`,
+							errorCode(error),
 						);
 					}
 				}
@@ -467,8 +486,8 @@ export class ImportQueueService {
 					}
 				} catch (error) {
 					console.error(
-						`Failed to parse the final buffer (${buffer.length} chars)`,
-						error,
+						`Failed to read the last importer response line of ${job.id} (${buffer.length} chars):`,
+						errorCode(error),
 					);
 				}
 			}
@@ -621,7 +640,7 @@ export class ImportQueueService {
 
 		// Trigger global queue processing (job slot freed up)
 		void this.processGlobalQueue().catch((err) => {
-			console.error("Global queue processing error:", err);
+			console.error("Global queue processing error:", errorCode(err));
 		});
 
 		return result;
@@ -816,7 +835,7 @@ export class ImportQueueService {
 
 		// Trigger global queue processing (job slot potentially freed up)
 		void this.processGlobalQueue().catch((err) => {
-			console.error("Global queue processing error:", err);
+			console.error("Global queue processing error:", errorCode(err));
 		});
 
 		return cancelled;
@@ -867,7 +886,7 @@ export class ImportQueueService {
 
 		// Trigger global queue processing (in case job was stuck in PROCESSING)
 		void this.processGlobalQueue().catch((err) => {
-			console.error("Global queue processing error:", err);
+			console.error("Global queue processing error:", errorCode(err));
 		});
 
 		return { success: true };

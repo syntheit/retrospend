@@ -15,6 +15,7 @@ import {
 	type RecurringRefusalKind,
 } from "@retrospend/domain/recurring-post/refusals";
 import { TRPCError } from "@trpc/server";
+import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { TransactionTimeoutError } from "~/server/db-tx";
@@ -245,6 +246,9 @@ export function toProblem(error: unknown, route?: string): unknown {
 	// The password is the account's key wrap: only a client can change it.
 	if (error instanceof ProtectedPasswordError)
 		return problem("protected_password", error.message);
+	// Protection turned on after the route had let the request in.
+	if (error instanceof ProtectedAccountError)
+		return problem("protected_account");
 	// Typed text for an account that signs in with a derived secret.
 	if (error instanceof TypedPasswordError)
 		return problem("typed_password_refused", error.message);
