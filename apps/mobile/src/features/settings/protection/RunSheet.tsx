@@ -163,6 +163,8 @@ export function RunSheet({
 		if (current.phase === "running")
 			return on ? t("turnOn.running") : t("turnOff.running");
 		if (current.direction === "without") return t("without.title");
+		// Once it ran, on or not, "before you turn it on" is over.
+		if (on && current.phase === "done") return t("row.title");
 		return on ? t("turnOn.title") : t("turnOff.title");
 	}
 
