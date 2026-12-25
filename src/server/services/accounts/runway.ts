@@ -5,9 +5,9 @@
  * once through their monthly parts.
  *
  * Everything is counted in whole days of the user's zone, as the rows' own
- * days are read, so the figure stays the same from midnight to midnight: a
- * phone that turns protection on asks a moment after the server did and has to
- * get the same.
+ * days are read, never in parts of one: a phone that turns protection on asks
+ * a moment after the server did and has to get the same. While the rate and the
+ * rows stay the same, so does the figure, from midnight to midnight.
  */
 import { fromMinorUnits } from "@retrospend/domain/money";
 import { sumInDec } from "@retrospend/domain/money-dec";
@@ -16,7 +16,6 @@ import { dec } from "@retrospend/domain/precise-decimal";
 import { addMonthsClamped } from "@retrospend/domain/recurring";
 import {
 	calendarDaysBetween,
-	startOfDayIn,
 	startOfNextDayIn,
 } from "@retrospend/domain/time-zone";
 import { findExchangeRate } from "~/server/exchange-rates";
@@ -34,8 +33,10 @@ export async function runwayStats(
 	timeZone: string,
 ) {
 	const now = new Date();
+	// From the day after the one six months ago: with that one too, a bill of
+	// this day of the month would count seven times and be divided by six.
 	const sixMonths = {
-		gte: startOfDayIn(addMonthsClamped(now, -6, timeZone), timeZone),
+		gte: startOfNextDayIn(addMonthsClamped(now, -6, timeZone), timeZone),
 		lte: new Date(startOfNextDayIn(now, timeZone).getTime() - 1),
 	};
 	const [oldestExpenseOverall, excludedProjectIds] = await Promise.all([
