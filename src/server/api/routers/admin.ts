@@ -108,9 +108,7 @@ export const adminRouter = createTRPCRouter({
 							},
 						},
 					},
-					orderBy: {
-						timestamp: "desc",
-					},
+					orderBy: [{ timestamp: "desc" }, { id: "desc" }],
 					take: input.limit,
 					skip: input.offset,
 				}),
@@ -173,9 +171,7 @@ export const adminRouter = createTRPCRouter({
 					take: 1,
 				},
 			},
-			orderBy: {
-				createdAt: "desc",
-			},
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		});
 
 		return users.map(({ _count, expenses, ...user }) => ({

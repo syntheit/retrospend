@@ -20,10 +20,11 @@ const pageArgs = (
 ) =>
 	({
 		where,
-		orderBy: { date: "desc" },
+		// Many expenses share a day: the id keeps each on one page.
+		orderBy: [{ date: "desc" }, { id: "desc" }],
 		skip: (page - 1) * limit,
 		take: limit,
-	}) as const;
+	}) satisfies Prisma.SharedTransactionFindManyArgs;
 
 const categorySelect = {
 	select: { id: true, name: true, color: true, icon: true },

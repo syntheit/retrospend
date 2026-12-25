@@ -703,16 +703,32 @@ export const auditLogRouter = createTRPCRouter({
 					: {}),
 			};
 
-			// Paginated where - adds cursor for id-based pagination
+			// The cursor is the id of the last entry shown; the list goes on after
+			// it in time, then id. One that is gone names no time: by id alone.
+			const last = cursor
+				? await globalDb.auditLogEntry.findFirst({
+						where: { id: cursor, projectId },
+						select: { timestamp: true },
+					})
+				: null;
 			const paginatedWhere = {
 				...baseWhere,
-				...(cursor ? { id: { lt: cursor } } : {}),
+				...(last
+					? {
+							OR: [
+								{ timestamp: { lt: last.timestamp } },
+								{ timestamp: last.timestamp, id: { lt: cursor } },
+							],
+						}
+					: cursor
+						? { id: { lt: cursor } }
+						: {}),
 			};
 
 			const [rawEntries, totalCount] = await Promise.all([
 				globalDb.auditLogEntry.findMany({
 					where: paginatedWhere,
-					orderBy: { timestamp: "desc" },
+					orderBy: [{ timestamp: "desc" }, { id: "desc" }],
 					take: limit + 1,
 				}),
 				globalDb.auditLogEntry.count({ where: baseWhere }),
