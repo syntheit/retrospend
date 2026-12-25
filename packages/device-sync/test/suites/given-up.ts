@@ -1544,4 +1544,38 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await a.store.isPartial()).toBe(false);
 	});
+
+	/** B has the account from an older copy, with an open question. A, who has the newest, sleeps. */
+	async function doubtful() {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, a, "Taxi", "67");
+		await a.sync();
+		await w.backend.damage(cashIn(w));
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await asked(b)).toEqual([w.id.cash]);
+		return { w, a, b };
+	}
+
+	it("the question a phone could not send yet survives somebody else's change of the account", async () => {
+		const { w, a, b } = await doubtful();
+		await buy(w, b, "Tea", "5");
+		await b.store.discard(cashIn(w));
+		await b.sync();
+		expect(await asked(b)).toEqual([]);
+		a.faults.writes = offline;
+		await a.sync();
+		expect(await asked(a)).toEqual([w.id.cash]);
+		await buy(w, b, "Pie", "3");
+		await b.sync();
+		a.faults.writes = undefined;
+		for (const phone of [a, b, a]) await phone.sync();
+		for (const phone of [a, b]) {
+			expect(await balanceOf(phone, w.id.cash)).toBe("992");
+			expect(await asked(phone)).toEqual([w.id.cash]);
+			expect(await receipt(phone)).toBeNull();
+		}
+		await type(w, a, "925");
+		await settled(w, a, b);
+	});
 }
