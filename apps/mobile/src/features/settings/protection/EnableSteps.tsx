@@ -147,39 +147,42 @@ export function MethodsStep({
 	);
 	return (
 		<View style={{ gap: space[3] }}>
-			<ListGroup>
-				<ListRow
-					end={
-						keyDone ? (
-							<View
-								style={{
-									flexDirection: "row",
-									alignItems: "center",
-									gap: space[1],
-								}}
-							>
-								<Glyph
-									color={color.positive}
-									name="CircleCheck"
-									size={size.icon.phone}
+			{/* The sheet has its own gutter, and the group brings one. */}
+			<View style={{ marginHorizontal: -size.gutter.phone }}>
+				<ListGroup>
+					<ListRow
+						end={
+							keyDone ? (
+								<View
+									style={{
+										flexDirection: "row",
+										alignItems: "center",
+										gap: space[1],
+									}}
+								>
+									<Glyph
+										color={color.positive}
+										name="CircleCheck"
+										size={size.icon.phone}
+									/>
+									<Text tone="positive">{t("done")}</Text>
+								</View>
+							) : (
+								<Button
+									label={t("createKey")}
+									onPress={onCreateKey}
+									size="small"
+									variant="filled"
 								/>
-								<Text tone="positive">{t("done")}</Text>
-							</View>
-						) : (
-							<Button
-								label={t("createKey")}
-								onPress={onCreateKey}
-								size="small"
-								variant="filled"
-							/>
-						)
-					}
-					sub={t("keyBody")}
-					title={t("key")}
-				/>
-				{later("device")}
-				{later("person")}
-			</ListGroup>
+							)
+						}
+						sub={t("keyBody")}
+						title={t("key")}
+					/>
+					{later("device")}
+					{later("person")}
+				</ListGroup>
+			</View>
 		</View>
 	);
 }
