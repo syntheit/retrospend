@@ -129,6 +129,8 @@ describe("loadMessages", () => {
 			"recoveryKey.group",
 			"run.count",
 			"issues.kept",
+			"issues.check_balance",
+			"issues.check_balance_budget",
 		]);
 		for (const locale of SUPPORTED_LOCALES) {
 			const messages = read(locale);

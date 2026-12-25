@@ -3,7 +3,11 @@
  * packages/device-sync that its index does not export yet. Then this file goes,
  * with its line in package.json, and its importers take the names from there.
  */
-import type { CacheStore as CacheStoreNow } from "@retrospend/device-sync/types";
+import type {
+	CacheStore as CacheStoreNow,
+	Discarding as DiscardingNow,
+	Issue as IssueNow,
+} from "@retrospend/device-sync/types";
 
 export { LeaseLost } from "../../device-sync/src/stored-keys";
 
@@ -20,3 +24,16 @@ export interface CacheStore extends Pick<CacheStoreNow, "entries"> {
 		turn: number,
 	): Promise<void>;
 }
+
+/** An account whose balance nobody can vouch for after a restore. The person looks, and corrects it or says it is right. */
+export interface CheckBalance {
+	id: string;
+	kind: "check_balance";
+	account: { id: string; name: string };
+	/** The personal budget, when the account is part of it or has counted units: the money there may be out of date as well. */
+	budget: { id: string; name: string } | null;
+	discarding: "confirms";
+}
+export type Issue = IssueNow | CheckBalance;
+/** `confirms`: the person says that what is there is right. */
+export type Discarding = DiscardingNow | "confirms";

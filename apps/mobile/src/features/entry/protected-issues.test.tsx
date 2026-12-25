@@ -41,6 +41,14 @@ jest.mock("@/ui/alert", () => ({
 	showAlert: (...given: Parameters<typeof mockAlert>) => mockAlert(...given),
 }));
 
+const mockSheet = jest.fn((_props: Record<string, unknown>) => null);
+jest.mock("@/features/wealth/UpdateBalanceSheet", () => ({
+	UpdateBalanceSheet: (props: Record<string, unknown>) => mockSheet(props),
+}));
+jest.mock("@/features/wealth/useCurrencyInfo", () => ({
+	useCurrencyInfo: () => [],
+}));
+
 const action = { route: ["expenses", "create"], input: { title: "Coffee" } };
 const issues = [
 	{ id: "a", kind: "refused", action, error: {} },
@@ -53,6 +61,13 @@ const issues = [
 	{ id: "h", kind: "withheld", discarding: "refused" },
 	{ id: "i", kind: "dropped" },
 	{ id: "j", kind: "held", action },
+	{
+		id: "m",
+		kind: "check_balance",
+		account: { id: "acc-1", name: "Wallet" },
+		budget: { id: "b1", name: "Personal" },
+		discarding: "confirms",
+	},
 	{
 		id: "k",
 		kind: "set_aside",
@@ -121,6 +136,7 @@ it("says each kind in words, with Retry only where it can help", async () => {
 		"The server no longer has this record.",
 		"The server is holding back a record, or sent an old copy of one.",
 		"The server lost an upload it said it saved, but this phone still has it.",
+		"Check the balance of Wallet",
 	])
 		expect(json).toContain(words);
 	const named = (label: string) =>
@@ -155,6 +171,8 @@ it("has words for every kind, in every language and none said twice", () => {
 		};
 		const said = [
 			...kinds.filter((k) => k !== "held" && k !== "set_aside"),
+			"check_balance_budget",
+			"balanceRight",
 			"held",
 			"other_period",
 			"set_aside_added",
@@ -420,4 +438,55 @@ it("has words for every reason device-sync itself gives to keep nothing", () => 
 	expect(codes.filter((code) => !Object.hasOwn(REFUSALS, code ?? ""))).toEqual(
 		[],
 	);
+});
+
+describe("an account whose balance has to be looked at", () => {
+	const wallet = issues.find(({ id }) => id === "m") as Issue;
+
+	it("is named, and its budget too when the account counts there", async () => {
+		const counted = await screenOf([wallet]);
+		expect(counted.text()).toContain("Check the balance of Wallet");
+		expect(counted.text()).toContain(
+			"The money in Personal may be out of date too.",
+		);
+		const alone = await screenOf([{ ...wallet, budget: null } as Issue]);
+		expect(alone.text()).toContain("Check the balance of Wallet");
+		expect(alone.text()).not.toContain("out of date");
+		expect(alone.has("Try again, Wallet")).toBe(false);
+	});
+
+	it("opens Update balance on that account, as it is now", async () => {
+		const account = { id: "acc-1", name: "Wallet", balance: {}, legs: [] };
+		const get = jest.fn(async () => account);
+		world.api = { accounts: { get } } as never;
+		const screen = await screenOf([wallet]);
+		await screen.press("Update balance, Wallet");
+		expect(get).toHaveBeenCalledWith({ id: "acc-1" });
+		expect(mockSheet.mock.lastCall?.[0]).toMatchObject({
+			account,
+			visible: true,
+		});
+		// The sheet says itself what it wrote; the question stays until the store drops it.
+		expect(discard).not.toHaveBeenCalled();
+	});
+
+	it("says so when the account cannot be read", async () => {
+		const get = async () => Promise.reject(new Error("offline"));
+		world.api = { accounts: { get } } as never;
+		const screen = await screenOf([wallet]);
+		world.toast.show.mockClear();
+		mockSheet.mockClear();
+		await screen.press("Update balance, Wallet");
+		expect(world.toast.show).toHaveBeenCalledTimes(1);
+		expect(mockSheet).not.toHaveBeenCalled();
+	});
+
+	it("is settled by the person's word that it is right, without a question", async () => {
+		discard.mockClear();
+		mockAlert.mockClear();
+		const screen = await screenOf([wallet]);
+		await screen.press("It's right, Wallet");
+		expect(discard).toHaveBeenCalledWith("m");
+		expect(mockAlert).not.toHaveBeenCalled();
+	});
 });

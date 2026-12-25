@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useDayText } from "@/features/currencies/parts";
 import { useMoneyText } from "@/features/read/useMoneyText";
+import { UpdateBalanceAction } from "@/features/wealth/UpdateBalanceAction";
 import { type TurnResult, useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { useTheme } from "@/theme";
@@ -44,6 +45,7 @@ export function useProtectionIssues(): Issue[] {
 /** What the person typed, when the change has a name of its own. */
 function nameOf(issue: Issue): string | null {
 	if (issue.kind === "set_aside") return wordsOf(issue).name;
+	if (issue.kind === "check_balance") return issue.account.name;
 	if (!("action" in issue)) return null;
 	const input = issue.action.input as {
 		title?: unknown;
@@ -68,6 +70,7 @@ function reasonOf(issue: Issue) {
 	if (issue.kind === "set_aside") return SET_ASIDE[wordsOf(issue).lost];
 	if (issue.kind === "unreadable")
 		return issue.why ? UNREADABLE[issue.why] : "unreadable";
+	if (issue.kind === "check_balance") return null;
 	if (issue.kind === "refused") {
 		if (issue.error.code === "held") return "held";
 		if (issue.error.code === "answer_expired") return "unconfirmed";
@@ -117,10 +120,19 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 					: "record",
 		);
 	const again = isSetAside ? t("keep") : tc("retry");
-	const put = actions.away === "dismiss" ? tc("dismiss") : ts("sync.discard");
+	const put =
+		actions.away === "dismiss"
+			? tc("dismiss")
+			: actions.away === "confirm"
+				? t("balanceRight")
+				: ts("sync.discard");
+	const reason = reasonOf(issue);
 	const lines = [
 		setAsideLine(issue),
-		t(reasonOf(issue)),
+		reason && t(reason),
+		kind === "check_balance" && issue.budget
+			? t("check_balance_budget", { budget: issue.budget.name })
+			: null,
 		actions.away === "giveUp" && !isSetAside ? t("lastCopy") : null,
 	].filter((line) => line !== null);
 
@@ -159,7 +171,11 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 	return (
 		<View style={{ gap: space[1] }}>
 			<View accessible style={{ gap: space[1] }}>
-				<Text numberOfLines={1}>{name}</Text>
+				<Text numberOfLines={1}>
+					{kind === "check_balance"
+						? t("check_balance", { account: name })
+						: name}
+				</Text>
 				{lines.map((line) => (
 					<Text key={line} tone="fg2" variant="small">
 						{line}
@@ -167,6 +183,9 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 				))}
 			</View>
 			<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+				{kind === "check_balance" ? (
+					<UpdateBalanceAction account={issue.account} disabled={busy} />
+				) : null}
 				{actions.retry && !(isSetAside && !isProtected) ? (
 					<TextAction
 						accessibilityLabel={`${again}, ${name}`}
@@ -190,7 +209,11 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 						disabled={busy}
 						label={put}
 						onPress={actions.away === "giveUp" ? askToGiveUp : discard}
-						tone={actions.away === "dismiss" ? "brand" : "danger"}
+						tone={
+							actions.away === "dismiss" || actions.away === "confirm"
+								? "brand"
+								: "danger"
+						}
 					/>
 				) : null}
 			</View>

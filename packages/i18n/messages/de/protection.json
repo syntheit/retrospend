@@ -252,6 +252,9 @@
 		"keep": "Behalten",
 		"kept": "{name} behalten",
 		"more": "{count, plural, one {# weiterer} other {# weitere}}",
+		"check_balance": "Prüfe den Saldo von {account}",
+		"check_balance_budget": "Das Geld in {budget} ist vielleicht auch nicht aktuell.",
+		"balanceRight": "Er stimmt",
 		"refusal": {
 			"month_closed": "Dieser Monat ist abgeschlossen, daher kann das nicht behalten werden.",
 			"not_enough_left": "In diesem Umschlag ist dafür nicht mehr genug übrig.",

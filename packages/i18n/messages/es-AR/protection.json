@@ -252,6 +252,9 @@
 		"keep": "Conservar",
 		"kept": "Se conservó {name}",
 		"more": "{count, plural, one {# más} many {# más} other {# más}}",
+		"check_balance": "Revisá el saldo de {account}",
+		"check_balance_budget": "Puede que la plata de {budget} tampoco esté al día.",
+		"balanceRight": "Es correcto",
 		"refusal": {
 			"month_closed": "Ese mes está cerrado, así que esto no se puede conservar.",
 			"not_enough_left": "A ese sobre ya no le queda suficiente para esto.",

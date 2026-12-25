@@ -252,6 +252,9 @@
 		"keep": "Сохранить",
 		"kept": "Сохранено: {name}",
 		"more": "{count, plural, one {ещё #} few {ещё #} many {ещё #} other {ещё #}}",
+		"check_balance": "Проверьте баланс: {account}",
+		"check_balance_budget": "Деньги в «{budget}» тоже могут быть неактуальны.",
+		"balanceRight": "Всё верно",
 		"refusal": {
 			"month_closed": "Этот месяц закрыт, поэтому сохранить это нельзя.",
 			"not_enough_left": "В этом конверте уже не хватает денег на это.",

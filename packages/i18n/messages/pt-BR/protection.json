@@ -252,6 +252,9 @@
 		"keep": "Manter",
 		"kept": "{name} mantido",
 		"more": "{count, plural, one {mais #} many {mais #} other {mais #}}",
+		"check_balance": "Confira o saldo de {account}",
+		"check_balance_budget": "O dinheiro em {budget} também pode estar desatualizado.",
+		"balanceRight": "Está certo",
 		"refusal": {
 			"month_closed": "Esse mês está fechado, então isto não pode ser mantido.",
 			"not_enough_left": "Esse envelope não tem mais o suficiente para isto.",

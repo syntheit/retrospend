@@ -12,9 +12,10 @@ export type IssueKind = Issue["kind"];
 /**
  * How something listed goes away. `discard` lets go of a change, or of the
  * copy that lost. `giveUp` does so for the last copy there may be, so it asks
- * first. `dismiss` only takes a notice off the list. Null: it stays.
+ * first. `dismiss` only takes a notice off the list. `confirm`: the person says
+ * that it is right as it is. Null: it stays.
  */
-type Away = "discard" | "giveUp" | "dismiss" | null;
+type Away = "discard" | "giveUp" | "dismiss" | "confirm" | null;
 
 /**
  * What a person can do about each kind, by what the store does with it.
@@ -38,6 +39,8 @@ export const ISSUE_ACTIONS: Record<
 	forked: { retry: true, away: "record" },
 	missing: { retry: true, away: "record" },
 	withheld: { retry: true, away: "record" },
+	// Update balance is its other action (ProtectedIssues.tsx).
+	check_balance: { retry: false, away: "record" },
 	// Only news: what this phone can send again it sends by itself.
 	dropped: { retry: false, away: "dismiss" },
 };
@@ -47,6 +50,7 @@ const DISCARDS: Record<Discarding, Away> = {
 	puts_back: "discard",
 	gives_up: "giveUp",
 	refused: null,
+	confirms: "confirm",
 };
 
 /** What this one offers. A record that does not say what letting go does cannot be let go. */

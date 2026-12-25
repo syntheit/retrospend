@@ -252,6 +252,9 @@
 		"keep": "Keep",
 		"kept": "Kept {name}",
 		"more": "{count, plural, one {# more} other {# more}}",
+		"check_balance": "Check the balance of {account}",
+		"check_balance_budget": "The money in {budget} may be out of date too.",
+		"balanceRight": "It's right",
 		"refusal": {
 			"month_closed": "That month is closed, so this can't be kept.",
 			"not_enough_left": "That envelope no longer has enough left for this.",
