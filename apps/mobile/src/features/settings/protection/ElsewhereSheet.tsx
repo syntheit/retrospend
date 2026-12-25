@@ -39,14 +39,17 @@ export function ElsewhereWords({
 	way: WayOut;
 }) {
 	const t = useTranslations("protection.elsewhere");
+	const unlock = useTranslations("protection.unlock");
 	const { space } = useTheme();
+	// With `again` protection stays on: the server reads nothing new.
+	const warning = way === "again" ? t("warning") : unlock("turnOffWarning");
 	return (
 		<View style={{ gap: space[2] }}>
 			{SAYS[way].map((key) => (
 				<Text key={key}>{t(key)}</Text>
 			))}
 			<Text>{t("unsent", { count: unsent })}</Text>
-			{way === "leave" ? null : <Text weight="semibold">{t("warning")}</Text>}
+			{way === "leave" ? null : <Text weight="semibold">{warning}</Text>}
 		</View>
 	);
 }
