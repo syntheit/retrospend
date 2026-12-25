@@ -23,7 +23,6 @@ import {
 	restoreSharedExpense,
 	type SharedRestore,
 	type UpdateSharedInput,
-	updateSharedExpense,
 } from "~/server/services/entry/shared.mutation";
 import { forUser } from "~/server/services/preview";
 import type { MoneyMutation } from "~/server/services/preview/types";
@@ -47,6 +46,7 @@ import {
 	toPreviewDto,
 	undoFor,
 } from "./money-write";
+import { replacingShared } from "./shared-replace";
 import { type ShareChange, withShares } from "./shared-shares";
 import { readUndo } from "./undo";
 
@@ -195,32 +195,13 @@ export async function previewAddSharedExpense(
 	};
 }
 
-/**
- * Left out, the split keeps its people and its mode: a new mode needs the
- * shares it counts (amounts, percents or units), so it comes with splitWith.
- */
-async function requireSplitForNewMode(caller: Caller, body: UpdateBody) {
-	if (body.splitWith) return;
-	const row = await caller.db.sharedTransaction.findUnique({
-		where: { id: body.id },
-		select: { splitMode: true },
-	});
-	if (row && row.splitMode !== body.splitMode)
-		throw new TRPCError({
-			code: "BAD_REQUEST",
-			message:
-				"To change splitMode, send splitWith with each person's share in the new mode.",
-		});
-}
-
 export async function replaceSharedExpense(
 	caller: LedgerCaller,
 	body: UpdateBody,
 ) {
-	await requireSplitForNewMode(caller, body);
 	const value = await save(
 		caller,
-		guardedShared(updateSharedExpense),
+		replacingShared(body),
 		updateInput(caller, body),
 	);
 	return {
@@ -244,9 +225,8 @@ export async function previewReplaceSharedExpense(
 	caller: LedgerCaller,
 	body: UpdateBody,
 ) {
-	await requireSplitForNewMode(caller, body);
 	const preview = await forUser(caller.principal.userId).preview(
-		withShares(updateSharedExpense),
+		withShares(replacingShared(body)),
 		{ ...updateInput(caller, body), notify: [] },
 	);
 	return {

@@ -131,6 +131,53 @@ describe("expectedUpdatedAt on /api/v1/expenses writes", () => {
 		expect(after.updatedAt.toISOString()).toBe(newer);
 	});
 
+	it("a title saved from a form opened before another device's 20 leaves the 20", async () => {
+		const ars = (title: string, amount: string) => ({
+			title,
+			amount,
+			currency: "ARS",
+			date: "2026-11-10",
+		});
+		await fixtureDb.exchangeRate.create({
+			data: {
+				date: new Date("2026-11-01T00:00:00Z"),
+				currency: "ARS",
+				type: "blue",
+				rate: "1400",
+			},
+		});
+		const made = await expectBody<Write>(
+			await call("/expenses", {
+				method: "POST",
+				headers: as,
+				body: ars("Kiosk", "10"),
+				idempotent: true,
+			}),
+			c.create,
+			201,
+		);
+		const { id, updatedAt: opened } = made.expense;
+		const newer = await expectBody<Write>(
+			await put(id, { ...ars("Kiosk", "20"), expectedUpdatedAt: opened }),
+			c.update,
+		);
+		const old = { ...ars("Newsstand", "10"), expectedUpdatedAt: opened };
+		await expectProblem(await putPreview(id, old), 409, "expense_changed");
+		await expectProblem(await put(id, old), 409, "expense_changed");
+		expect(await row(id)).toMatchObject({ title: "Kiosk", currency: "ARS" });
+		expect((await row(id)).amount.toString()).toBe("20");
+
+		await expectBody(
+			await put(id, {
+				...ars("Newsstand", "20"),
+				expectedUpdatedAt: newer.expense.updatedAt,
+			}),
+			c.update,
+		);
+		expect((await row(id)).title).toBe("Newsstand");
+		expect((await row(id)).amount.toString()).toBe("20");
+	});
+
 	it("PUT with the current stamp writes, also spelled with an offset", async () => {
 		const made = await add();
 		const id = made.expense.id;

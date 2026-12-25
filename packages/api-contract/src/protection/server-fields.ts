@@ -11,6 +11,8 @@
  */
 const SPLIT =
 	"amount !categoryId currency date description id notes paidBy.id paidBy.type projectId splitMode splitWith[].id splitWith[].shareAmount splitWith[].sharePercentage splitWith[].shareUnits splitWith[].type";
+/** An edit also names when the shared row was last changed, which the server wrote itself. */
+const SPLIT_EDIT = `${SPLIT} expectedUpdatedAt`;
 const FORGIVE =
 	"amount currency !envelopeId id participant.id participant.type";
 const PAYMENT =
@@ -191,10 +193,10 @@ export const SERVER_FIELDS: Readonly<Record<string, string>> = {
 	"shared-expenses.previewCreate": SPLIT,
 	"shared-expenses.previewDelete": "confirmUnsettled id settled",
 	"shared-expenses.previewReject": "id reason",
-	"shared-expenses.previewUpdate": SPLIT,
+	"shared-expenses.previewUpdate": SPLIT_EDIT,
 	"shared-expenses.reject": "id reason",
 	"shared-expenses.undo": "token",
-	"shared-expenses.update": SPLIT,
+	"shared-expenses.update": SPLIT_EDIT,
 	"sync.sharedRows": "",
 
 	"tokens.create": "expiresInDays name scopes[]",
