@@ -21,11 +21,13 @@ let wipe: {
 	timer: ReturnType<typeof setTimeout>;
 } | null = null;
 
-/** Clears the clipboard if it still holds the key; a read that fails clears it anyway. */
+/** Clears the clipboard if it still holds the key, and when that cannot be told. */
 async function clearIfHeld(text: string): Promise<void> {
 	let held = true;
 	try {
-		held = (await Clipboard.getStringAsync()) === text;
+		const read = await Clipboard.getStringAsync();
+		// Android answers "" for a clipboard it cannot read, and does not throw.
+		held = read === text || read === "";
 	} catch {
 		// Cannot tell what is there: the key must not stay, so clear.
 	}
@@ -54,11 +56,16 @@ function listenForReturn(): void {
 }
 
 /**
- * Puts the key on the clipboard and clears it again after a minute. A second
- * copy restarts the minute. The text is only held here while the clock runs.
+ * Puts the key on the clipboard, marked as a secret, and clears it again after
+ * a minute. A second copy restarts the minute. The text is only held here while
+ * the clock runs. iOS also keeps it off other devices and removes it itself
+ * after the minute; Android shows no preview of it.
  */
 export async function copyRecoveryKey(text: string): Promise<void> {
-	await Clipboard.setStringAsync(text);
+	await Clipboard.setStringAsync(text, {
+		android: { isSensitive: true },
+		ios: { localOnly: true, expiresAt: new Date(Date.now() + CLIPBOARD_MS) },
+	});
 	listenForReturn();
 	if (wipe) clearTimeout(wipe.timer);
 	wipe = { text, at: Date.now(), timer: setTimeout(runWipe, CLIPBOARD_MS) };

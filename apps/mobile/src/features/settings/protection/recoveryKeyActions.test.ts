@@ -141,6 +141,27 @@ describe("copyRecoveryKey, a clipboard that cannot be read", () => {
 	});
 });
 
+describe("copyRecoveryKey, what the system is told", () => {
+	it("marks the key secret, keeps it on this device and lets it expire", async () => {
+		jest.setSystemTime(new Date("2026-11-18T12:00:00Z"));
+		await copyRecoveryKey(KEY);
+		expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(KEY, {
+			android: { isSensitive: true },
+			ios: {
+				localOnly: true,
+				expiresAt: new Date(Date.parse("2026-11-18T12:00:00Z") + CLIPBOARD_MS),
+			},
+		});
+	});
+
+	it("clears when the read says nothing, as Android does for a clip it cannot read", async () => {
+		await copyRecoveryKey(KEY);
+		jest.mocked(Clipboard.getStringAsync).mockResolvedValueOnce("");
+		await jest.advanceTimersByTimeAsync(CLIPBOARD_MS);
+		expect(mockClipboard.text).toBe("");
+	});
+});
+
 describe("saveRecoveryKeyFile", () => {
 	const labels = {
 		title: "Retrospend recovery key",
