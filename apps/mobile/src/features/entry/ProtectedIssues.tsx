@@ -2,13 +2,18 @@ import type { Issue } from "@retrospend/device-server";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { useDayText } from "@/features/currencies/parts";
+import { useMoneyText } from "@/features/read/useMoneyText";
 import { useLifecycle } from "@/protection/lifecycle-context";
+import { useProtected } from "@/protection/useProtected";
 import { useTheme } from "@/theme";
+import { showAlert } from "@/ui/alert";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { useToast } from "@/ui/Toast";
 import { announceEntryChange } from "./events";
-import { ISSUE_ACTIONS, type IssueKind } from "./issueKinds";
+import { actionsOf, UNREADABLE } from "./issueKinds";
+import { wordsOf } from "./setAside";
 
 /** What the protected store could not take, read again whenever it changes. */
 export function useProtectionIssues(): Issue[] {
@@ -38,6 +43,7 @@ export function useProtectionIssues(): Issue[] {
 
 /** What the person typed, when the change has a name of its own. */
 function nameOf(issue: Issue): string | null {
+	if (issue.kind === "set_aside") return wordsOf(issue).name;
 	if (!("action" in issue)) return null;
 	const input = issue.action.input as {
 		title?: unknown;
@@ -47,16 +53,43 @@ function nameOf(issue: Issue): string | null {
 	return typeof name === "string" && name !== "" ? name : null;
 }
 
+const SET_ASIDE = {
+	added: "set_aside_added",
+	edited: "set_aside_edited",
+	removed: "set_aside_removed",
+} as const;
+
 /**
  * Why it is listed. Nothing refused a change that waits for an earlier one, or
  * a link whose shared write nobody can vouch for any more.
  */
 function reasonOf(issue: Issue) {
+	if (issue.kind === "held") return "other_period";
+	if (issue.kind === "set_aside") return SET_ASIDE[wordsOf(issue).lost];
+	if (issue.kind === "unreadable")
+		return issue.why ? UNREADABLE[issue.why] : "unreadable";
 	if (issue.kind === "refused") {
 		if (issue.error.code === "held") return "held";
 		if (issue.error.code === "answer_expired") return "unconfirmed";
 	}
-	return issue.kind as IssueKind;
+	return issue.kind;
+}
+
+/** What was set aside: its amount and day, and how much else goes with it. */
+function useSetAsideLine() {
+	const t = useTranslations("protection.issues");
+	const money = useMoneyText();
+	const day = useDayText();
+	return (issue: Issue): string | null => {
+		if (issue.kind !== "set_aside") return null;
+		const words = wordsOf(issue);
+		const parts = [
+			words.money && money(words.money, { cents: true }),
+			words.day && day(words.day),
+			words.more > 0 && t("more", { count: words.more }),
+		].filter(Boolean);
+		return parts.length > 0 ? parts.join(" \u00b7 ") : null;
+	};
 }
 
 /** One refused change or suspect record, with the actions its kind has (issueKinds.ts). */
@@ -68,39 +101,70 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 	const toast = useToast();
 	const { space } = useTheme();
 	const [busy, setBusy] = useState(false);
-	const kind = issue.kind as IssueKind;
-	const actions = ISSUE_ACTIONS[kind];
+	const setAsideLine = useSetAsideLine();
+	// Only a protected account has the rows to put one back into.
+	const isProtected = useProtected();
+	const { kind } = issue;
+	const actions = actionsOf(issue);
+	const isSetAside = kind === "set_aside";
 	const name =
 		nameOf(issue) ??
-		t("action" in issue ? "change" : kind === "dropped" ? "upload" : "record");
+		t(
+			"action" in issue || isSetAside
+				? "change"
+				: kind === "dropped"
+					? "upload"
+					: "record",
+		);
+	const again = isSetAside ? t("keep") : tc("retry");
 	const put = actions.away === "dismiss" ? tc("dismiss") : ts("sync.discard");
+	const lines = [
+		setAsideLine(issue),
+		t(reasonOf(issue)),
+		actions.away === "giveUp" && !isSetAside ? t("lastCopy") : null,
+	].filter((line) => line !== null);
 
-	async function run(job: () => Promise<boolean>) {
+	async function run(job: () => Promise<boolean>, done?: string) {
 		if (busy) return;
 		setBusy(true);
 		const ok = await job().catch(() => false);
 		setBusy(false);
 		announceEntryChange();
-		if (!ok) toast.show({ message: ts("sync.retryFailed") });
+		const message = ok ? done : ts("sync.retryFailed");
+		if (message) toast.show({ message });
 	}
+	const discard = () =>
+		void run(async () => {
+			await lifecycle?.discard(issue.id);
+			return true;
+		});
+	/** Title only, as the system asks: what it means is on the screen. */
+	const askToGiveUp = () =>
+		showAlert(t("giveUp"), undefined, [
+			{ text: tc("cancel"), style: "cancel" },
+			{ text: put, style: "destructive", onPress: discard },
+		]);
 
 	return (
 		<View style={{ gap: space[1] }}>
 			<View accessible style={{ gap: space[1] }}>
 				<Text numberOfLines={1}>{name}</Text>
-				<Text tone="fg2" variant="small">
-					{t(reasonOf(issue))}
-				</Text>
+				{lines.map((line) => (
+					<Text key={line} tone="fg2" variant="small">
+						{line}
+					</Text>
+				))}
 			</View>
 			<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-				{actions.retry ? (
+				{actions.retry && !(isSetAside && !isProtected) ? (
 					<TextAction
-						accessibilityLabel={`${tc("retry")}, ${name}`}
+						accessibilityLabel={`${again}, ${name}`}
 						disabled={busy}
-						label={tc("retry")}
+						label={again}
 						onPress={() =>
 							void run(
 								async () => (await lifecycle?.retry(issue.id))?.ok === true,
+								isSetAside ? t("kept", { name }) : undefined,
 							)
 						}
 					/>
@@ -110,13 +174,8 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 						accessibilityLabel={`${put}, ${name}`}
 						disabled={busy}
 						label={put}
-						onPress={() =>
-							void run(async () => {
-								await lifecycle?.discard(issue.id);
-								return true;
-							})
-						}
-						tone={actions.away === "discard" ? "danger" : "brand"}
+						onPress={actions.away === "giveUp" ? askToGiveUp : discard}
+						tone={actions.away === "dismiss" ? "brand" : "danger"}
 					/>
 				) : null}
 			</View>

@@ -232,7 +232,7 @@
 		"refused": "Die neueren Daten haben diese Änderung abgelehnt.",
 		"unconfirmed": "Wir konnten nicht bestätigen, dass deine Kategorie oder dein Umschlag gespeichert wurde.",
 		"overwritten": "Zwei Telefone haben dies geändert, die spätere Änderung blieb.",
-		"unreadable": "Dieses Telefon kann den Eintrag nicht lesen.",
+		"unreadable": "Dieses Telefon kann diesen Eintrag nicht lesen. Aktualisiere die App oder melde dich neu an.",
 		"altered": "Dieser Eintrag wurde außerhalb deiner Geräte geändert.",
 		"older": "Der Server hat eine ältere Version dieses Eintrags gesendet.",
 		"forked": "Der Server hat eine andere Kopie dieses Eintrags.",
@@ -240,7 +240,18 @@
 		"withheld": "Der Server hält einen Eintrag zurück oder hat eine alte Kopie gesendet.",
 		"dropped": "Der Server hat einen Upload verloren, den er als gespeichert gemeldet hatte, aber dieses Telefon hat ihn noch.",
 		"upload": "Ein Upload",
-		"held": "Diese Änderung wartet auf eine frühere."
+		"held": "Diese Änderung wartet auf eine frühere.",
+		"set_aside_added": "Der Server wurde wiederhergestellt und hat das nicht mehr.",
+		"set_aside_edited": "Der Server wurde auf einen Stand vor dieser Änderung zurückgesetzt.",
+		"set_aside_removed": "Du hast das gelöscht, und der wiederhergestellte Server hat es wieder.",
+		"other_period": "Der Schutz wurde auf einem anderen Telefon aus- oder wieder eingeschaltet. Diese Änderung wartet hier.",
+		"newer_app": "Eine neuere Version der App hat diesen Eintrag erstellt. Aktualisiere die App, um ihn zu lesen.",
+		"missing_key": "Diesem Telefon fehlt der Schlüssel für diesen Eintrag. Melde dich neu an, um ihn zu erhalten.",
+		"lastCopy": "Beim Verwerfen geht er endgültig verloren. Ein anderes Telefon hat ihn vielleicht noch, öffne die App zuerst dort.",
+		"giveUp": "Endgültig verwerfen?",
+		"keep": "Behalten",
+		"kept": "{name} behalten",
+		"more": "{count, plural, one {# weiterer} other {# weitere}}"
 	},
 	"elsewhere": {
 		"says": "Laut Server ist der Schutz für dieses Konto ausgeschaltet.",

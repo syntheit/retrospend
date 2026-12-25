@@ -4,12 +4,14 @@ import type { Handlers, ProtectedStore } from "@retrospend/device-sync/types";
 export type {
 	Action,
 	DeviceDb,
+	Discarding,
 	FullRow,
 	Handlers,
 	Issue,
 	Outcome,
 	ProtectedStore,
 	Refusal,
+	UnreadableWhy,
 } from "@retrospend/device-sync/types";
 
 /** The part of the protected store the local router uses. */

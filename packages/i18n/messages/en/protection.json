@@ -232,7 +232,7 @@
 		"refused": "The newer data refused this change.",
 		"unconfirmed": "We couldn't confirm that your category or envelope was saved.",
 		"overwritten": "Two phones changed this, and the later change stayed.",
-		"unreadable": "This phone can't read this record.",
+		"unreadable": "This phone can't read this record. Update the app, or sign in again.",
 		"altered": "This record was changed outside your devices.",
 		"older": "The server sent an older version of this record.",
 		"forked": "The server has a different copy of this record.",
@@ -240,7 +240,18 @@
 		"withheld": "The server is holding back a record, or sent an old copy of one.",
 		"dropped": "The server lost an upload it said it saved, but this phone still has it.",
 		"upload": "An upload",
-		"held": "This change waits for an earlier one."
+		"held": "This change waits for an earlier one.",
+		"set_aside_added": "The server was restored and no longer has this.",
+		"set_aside_edited": "The server was restored to before this change.",
+		"set_aside_removed": "You deleted this, and the restored server has it again.",
+		"other_period": "Protection was turned off or on again on another phone. This change waits here.",
+		"newer_app": "A newer version of the app made this record. Update the app to read it.",
+		"missing_key": "This phone doesn't have the key for this record. Sign in again to get it.",
+		"lastCopy": "Discarding loses it for good. Another phone may still have it, so open the app there first.",
+		"giveUp": "Discard it for good?",
+		"keep": "Keep",
+		"kept": "Kept {name}",
+		"more": "{count, plural, one {# more} other {# more}}"
 	},
 	"elsewhere": {
 		"says": "The server reports protection as turned off for this account.",

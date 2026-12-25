@@ -5,7 +5,7 @@ import {
 	ProtectionLifecycleContext,
 } from "@/protection/lifecycle-context";
 import { act, flush, mount, world } from "../../../test/harness";
-import { ISSUE_ACTIONS, type IssueKind } from "./issueKinds";
+import { actionsOf, ISSUE_ACTIONS, type IssueKind } from "./issueKinds";
 import { SyncIssues } from "./SyncIssues";
 
 jest.mock("./parked", () => ({
@@ -16,20 +16,70 @@ jest.mock("@/features/write/useFigureLabel", () => ({
 	useFigureLabel: () => () => ({}),
 }));
 jest.mock("@/lib/money", () => ({
-	useFormatMoney: () => ({ format: () => "" }),
+	useFormatMoney: () => ({
+		format: (m: { minor: number; currency: string }) =>
+			`${m.currency} ${m.minor}`,
+	}),
+}));
+let mockProtected = true;
+jest.mock("@/protection/useProtected", () => ({
+	useProtected: () => mockProtected,
+}));
+type Buttons = { style?: string; onPress?: () => void }[];
+const mockAlert = jest.fn(
+	(_title: string, _message: string | undefined, _buttons: Buttons) =>
+		undefined,
+);
+jest.mock("@/ui/alert", () => ({
+	showAlert: (...given: Parameters<typeof mockAlert>) => mockAlert(...given),
 }));
 
 const action = { route: ["expenses", "create"], input: { title: "Coffee" } };
 const issues = [
 	{ id: "a", kind: "refused", action, error: {} },
 	{ id: "b", kind: "overwritten", action, clashes: [] },
-	{ id: "c", kind: "unreadable" },
-	{ id: "d", kind: "altered" },
-	{ id: "e", kind: "older" },
-	{ id: "f", kind: "forked" },
-	{ id: "g", kind: "missing" },
-	{ id: "h", kind: "withheld" },
+	{ id: "c", kind: "unreadable", why: "newer_app", discarding: "refused" },
+	{ id: "d", kind: "altered", discarding: "gives_up" },
+	{ id: "e", kind: "older", discarding: "takes_servers" },
+	{ id: "f", kind: "forked", discarding: "takes_servers" },
+	{ id: "g", kind: "missing", discarding: "takes_servers" },
+	{ id: "h", kind: "withheld", discarding: "refused" },
 	{ id: "i", kind: "dropped" },
+	{ id: "j", kind: "held", action },
+	{
+		id: "k",
+		kind: "set_aside",
+		at: "2026-12-24T10:00:00.000Z",
+		rows: [
+			{
+				table: "AccountLeg",
+				change: "added",
+				mine: {
+					currency: "ARS",
+					amount: "-5000",
+					date: "2026-10-05T15:00:00.000Z",
+				},
+				was: null,
+			},
+			{
+				table: "Expense",
+				change: "added",
+				mine: {
+					title: "Taxi",
+					currency: "ARS",
+					amount: "5000.00000000",
+					date: "2026-10-05T15:00:00.000Z",
+				},
+				was: null,
+			},
+			{
+				table: "Category",
+				change: "added",
+				mine: { name: "Trips" },
+				was: null,
+			},
+		],
+	},
 ] as unknown as Issue[];
 
 const retry = jest.fn(async () => ({ ok: false, reason: "offline" }) as const);
@@ -54,7 +104,10 @@ it("says each kind in words, with Retry only where it can help", async () => {
 	for (const words of [
 		"The newer data refused this change.",
 		"Two phones changed this, and the later change stayed.",
-		"This phone can't read this record.",
+		"A newer version of the app made this record. Update the app to read it.",
+		"Protection was turned off or on again on another phone. This change waits here.",
+		"The server was restored and no longer has this.",
+		"Discarding loses it for good. Another phone may still have it, so open the app there first.",
 		"This record was changed outside your devices.",
 		"The server sent an older version of this record.",
 		"The server has a different copy of this record.",
@@ -93,15 +146,26 @@ it("has words for every kind, in every language and none said twice", () => {
 		) as {
 			issues: Record<string, string>;
 		};
-		const said = [...kinds, "held"];
+		const said = [
+			...kinds.filter((k) => k !== "held" && k !== "set_aside"),
+			"held",
+			"other_period",
+			"set_aside_added",
+			"set_aside_edited",
+			"set_aside_removed",
+			"newer_app",
+			"missing_key",
+			"lastCopy",
+		];
 		expect(new Set(said.map((k) => words[k] || k)).size).toBe(said.length);
-		for (const kind of said as IssueKind[]) {
+		for (const kind of said) {
 			expect([locale, kind, typeof words[kind]]).toEqual([
 				locale,
 				kind,
 				"string",
 			]);
-			if (locale !== "en") expect(words[kind]).not.toBe(english[kind]);
+			if (locale !== "en")
+				expect(words[kind]).not.toBe((english as typeof words)[kind]);
 		}
 	}
 });
@@ -174,4 +238,122 @@ it.each([
 	expect((calls === "retry" ? retry : discard).mock.calls).toEqual([
 		[issue?.id],
 	]);
+});
+
+/** The screen over these issues, and its text actions by their labels. */
+async function screenOf(listed: Issue[], over: object = {}) {
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider
+			value={{ ...lifecycle, issues: async () => listed, ...over } as never}
+		>
+			<SyncIssues />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	await flush();
+	return {
+		has: (label: string) =>
+			tree.root.findAll((n) => n.props.accessibilityLabel === label).length > 0,
+		text: () =>
+			JSON.stringify((tree as never as { toJSON(): unknown }).toJSON()),
+		press: (label: string) => {
+			const [button] = tree.root.findAll(
+				(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+			);
+			if (!button) return null;
+			const { onPress } = button.props as { onPress: () => void };
+			return act(async () => onPress());
+		},
+	};
+}
+const only = (id: string) => issues.filter((i) => i.id === id);
+
+it("names what was set aside with its amount and day, never a table, and Keep puts it back", async () => {
+	const keep = jest.fn(async () => ({ ok: true }) as const);
+	const screen = await screenOf(only("k"), { retry: keep });
+	expect(screen.text()).toContain("Taxi");
+	expect(screen.text()).toContain("ARS 500000 \u00b7 Oct 5 \u00b7 1 more");
+	for (const table of ["Expense", "AccountLeg", "Category"])
+		expect(screen.text()).not.toContain(table);
+	expect(screen.has("Try again, Taxi")).toBe(false);
+	world.toast.show.mockClear();
+	await screen.press("Keep, Taxi");
+	expect(keep).toHaveBeenCalledWith("k");
+	expect(world.toast.show).toHaveBeenCalledWith({ message: "Kept Taxi" });
+});
+
+it.each([
+	["k", "Discard, Taxi"],
+	["d", "Discard, A record"],
+])(
+	"asks before the last copy of %s is given up, by its title alone",
+	async (id, label) => {
+		discard.mockClear();
+		mockAlert.mockClear();
+		const screen = await screenOf(only(id));
+		await screen.press(label);
+		expect(mockAlert).toHaveBeenCalledWith(
+			"Discard it for good?",
+			undefined,
+			expect.any(Array),
+		);
+		expect(discard).not.toHaveBeenCalled();
+		const buttons = mockAlert.mock.calls[0]?.[2] ?? [];
+		await act(async () =>
+			buttons.find((b) => b.style === "destructive")?.onPress?.(),
+		);
+		expect(discard).toHaveBeenCalledWith(id);
+	},
+);
+
+it("letting go of a record does what the store says it does, and nothing when it does not say", () => {
+	const away = (kind: string, discarding?: string) =>
+		actionsOf({ id: "r", kind, discarding } as never).away;
+	const says = ["takes_servers", "puts_back", "gives_up", "refused", undefined];
+	for (const kind of ["unreadable", "altered", "withheld", "missing"])
+		expect(says.map((d) => away(kind, d))).toEqual([
+			"discard",
+			"discard",
+			"giveUp",
+			null,
+			null,
+		]);
+	// These name no record, so nothing about one changes them.
+	expect(away("set_aside", "refused")).toBe("giveUp");
+	expect(away("dropped", "refused")).toBe("dismiss");
+});
+
+it("says why a record cannot be read, and warns only where letting go loses it", async () => {
+	const record = (why: string, discarding: string) =>
+		({ id: "r", kind: "unreadable", why, discarding }) as unknown as Issue;
+	const lost = "Discarding loses it for good.";
+	const key = await screenOf([record("missing_key", "gives_up")]);
+	expect(key.text()).toContain(
+		"This phone doesn't have the key for this record.",
+	);
+	expect(key.text()).toContain(lost);
+	const copy = await screenOf([record("missing_key", "puts_back")]);
+	expect(copy.text()).not.toContain(lost);
+});
+
+it("a record a newer app may read, or that the server withholds, cannot be given up", async () => {
+	for (const id of ["c", "h"]) {
+		const screen = await screenOf(only(id));
+		expect(screen.has("Discard, A record")).toBe(false);
+		expect(screen.has("Try again, A record")).toBe(true);
+	}
+});
+
+it("a change of another protection period can be dropped, not tried", async () => {
+	const screen = await screenOf(only("j"));
+	expect(screen.has("Try again, Coffee")).toBe(false);
+	expect(screen.has("Discard, Coffee")).toBe(true);
+});
+
+it("once protection is off, what was set aside can be read and discarded, not put back", async () => {
+	mockProtected = false;
+	const screen = await screenOf(only("k"));
+	mockProtected = true;
+	expect(screen.text()).toContain("Taxi");
+	expect(screen.has("Keep, Taxi")).toBe(false);
+	expect(screen.has("Discard, Taxi")).toBe(true);
 });

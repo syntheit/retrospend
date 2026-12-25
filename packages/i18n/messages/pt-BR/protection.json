@@ -232,7 +232,7 @@
 		"refused": "Os dados mais novos recusaram esta alteração.",
 		"unconfirmed": "Não conseguimos confirmar se sua categoria ou envelope foi salvo.",
 		"overwritten": "Dois telefones mudaram isto e ficou a alteração mais recente.",
-		"unreadable": "Este telefone não consegue ler este registro.",
+		"unreadable": "Este telefone não consegue ler este registro. Atualize o app ou entre de novo.",
 		"altered": "Este registro foi alterado fora dos seus dispositivos.",
 		"older": "O servidor enviou uma versão antiga deste registro.",
 		"forked": "O servidor tem uma cópia diferente deste registro.",
@@ -240,7 +240,18 @@
 		"withheld": "O servidor está retendo um registro ou enviou uma cópia antiga.",
 		"dropped": "O servidor perdeu um envio que disse ter salvo, mas este telefone ainda o tem.",
 		"upload": "Um envio",
-		"held": "Esta alteração aguarda uma anterior."
+		"held": "Esta alteração aguarda uma anterior.",
+		"set_aside_added": "O servidor foi restaurado e não tem mais isto.",
+		"set_aside_edited": "O servidor foi restaurado para antes desta alteração.",
+		"set_aside_removed": "Você excluiu isto, e o servidor restaurado tem de novo.",
+		"other_period": "A proteção foi desativada ou ativada de novo em outro telefone. Esta alteração espera aqui.",
+		"newer_app": "Uma versão mais nova do app criou este registro. Atualize o app para ler.",
+		"missing_key": "Este telefone não tem a chave deste registro. Entre de novo para obtê-la.",
+		"lastCopy": "Se você descartar, ele se perde para sempre. Outro telefone talvez ainda o tenha: abra o app lá primeiro.",
+		"giveUp": "Descartar para sempre?",
+		"keep": "Manter",
+		"kept": "{name} mantido",
+		"more": "{count, plural, one {mais #} many {mais #} other {mais #}}"
 	},
 	"elsewhere": {
 		"says": "O servidor informa que a proteção está desativada para esta conta.",
