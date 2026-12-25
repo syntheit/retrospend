@@ -271,22 +271,39 @@ describe("something elsewhere points at the budget", () => {
 });
 
 describe("the old limits are still waiting to move in", () => {
-	it("refuses while they would come back behind a no-budget answer", async () => {
-		const w = await started();
-		await adminDb.budget.create({
+	const oldLimit = (w: World, monthsAgo: number) =>
+		adminDb.budget.create({
 			data: {
 				userId: w.s.user.id,
 				categoryId: w.s.dining,
 				amount: "10",
 				currency: "USD",
 				type: "FIXED",
-				period: new Date(Date.UTC(2026, 10, 1)),
+				period: new Date(
+					Math.floor(current / 100),
+					(current % 100) - 1 - monthsAgo,
+					1,
+				),
 			},
 		});
+
+	it("refuses while they would come back behind a no-budget answer", async () => {
+		const w = await started();
+		await oldLimit(w, 0);
 		await refuses(w, "old limits");
 		await expect(
 			adminDb.budget.count({ where: { userId: w.s.user.id } }),
 		).resolves.toBe(1);
+	});
+
+	it("takes the setup back when the old limits are from another month, and no read brings them back", async () => {
+		const w = await started();
+		await oldLimit(w, 1);
+		await undoWith(w.s.user.id, w.token);
+		expect((await counts(w.bookId)).budget_book).toBe(0);
+		expect(
+			await getMonth(w.s.user.id, undefined, new Date(), "UTC"),
+		).toBeNull();
 	});
 });
 

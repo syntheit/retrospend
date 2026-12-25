@@ -1,7 +1,7 @@
 /**
  * The lazy entry point of the move from the old budget (budget build plan 02
- * §6): the first budget read of a person with old limits and no book moves
- * them in. It never runs inside a read's own transaction (a 5 s clock a big
+ * §6): the first budget read of a person with old limits for this month (the
+ * rule is legacy-month.ts's) and no book moves them in. It never runs inside a read's own transaction (a 5 s clock a big
  * history could outrun) and never fails the read: the move gets a
  * transaction of its own with a 60 s timeout, an error is caught and kept,
  * and the read goes on as "Just track". People it did not move are tried

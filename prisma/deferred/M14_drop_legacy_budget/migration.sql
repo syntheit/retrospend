@@ -2,24 +2,27 @@
 --
 -- NOT APPLIED. This folder sits outside prisma/migrations on purpose, so
 -- `prisma migrate deploy` never runs it. It runs after release 0.5 has been
--- live for 30 days (every person moved to an envelope book), because until
--- then the old `budget` rows are the only way back: `scripts/migrate-to-envelopes.ts
+-- live for 30 days (everyone with limits for the current month moved to an
+-- envelope book), because until then the old `budget` rows are the only way back: `scripts/migrate-to-envelopes.ts
 -- --rollback <runId>` deletes a book and the person returns to them.
 -- Release 0.5 already removed the budget router, page, components, hooks, the
 -- dashboard overview that read the old rows, the budget importer and the
 -- budgets CSV export.
 --
 -- To run it (one commit, then the usual deploy):
---   1. Check nobody still needs the old rows:
---        SELECT count(*) FROM budget b
+--   1. Look at who has old rows and no book:
+--        SELECT count(DISTINCT b."userId") FROM budget b
 --         WHERE NOT EXISTS (SELECT 1 FROM budget_book k
 --                            WHERE k."createdById" = b."userId" AND k."isPersonal");
---      Zero means every person with old budgets has a book. Take a pg_dump.
+--      These people had no limits for the month they came back in, so nothing
+--      moved (src/server/services/envelope/legacy-month.ts). This table is the
+--      only place their old limits are: they can download them as budgets.csv in
+--      the full export, and the drop deletes them. The owner decides. Take a pg_dump.
 --   2. Move this folder to prisma/migrations/<timestamp>_drop_legacy_budget/.
 --   3. In the same commit remove what still reads the table:
 --        - prisma/schema.prisma: model Budget, its relations on User and
 --          Category, enum BudgetType;
---        - src/server/services/envelope/legacy-plan.ts, legacy-migrate.service.ts,
+--        - src/server/services/envelope/legacy-plan.ts, legacy-month.ts, legacy-migrate.service.ts,
 --          legacy-migrate.batch.ts, legacy-lazy.ts and their tests; the
 --          `movedFirst` and `ensureLegacyBook` calls in read.service.ts and
 --          needs-you/index.ts; scripts/migrate-to-envelopes.ts; the budget_book

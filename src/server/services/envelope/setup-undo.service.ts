@@ -22,6 +22,7 @@ import {
 	signRestore,
 } from "~/server/services/entry/restore-token";
 import type { Prisma } from "~prisma";
+import { limitsWait } from "./legacy-month";
 import { forgetMonthViews } from "./month-read";
 import { lockBook } from "./movement-state";
 
@@ -410,7 +411,7 @@ export async function undoSetup(
 	// Without the book, the first read would move the old limits in again behind a "no budget" answer.
 	if (
 		!book.legacyMigratedAt &&
-		(await tx.budget.count({ where: { userId } })) > 0
+		(await limitsWait(tx, userId, new Date(), null))
 	)
 		throw inUse("old limits are waiting to move in");
 	if ((await referenceCount(tx, signed.bookId, signed.expense?.id ?? null)) > 0)
