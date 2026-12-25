@@ -151,10 +151,11 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 		);
 		setBusy(false);
 		announceEntryChange();
+		// Settled already, by the tap before this one or elsewhere: the row goes.
+		if (result.ok || result.detail === "not_listed") return;
 		// A change that was refused is sent again, and the code is then the
 		// server's: only the others are answered by the store itself.
-		if (result.ok) return;
-		const isStores = kind !== "refused" || result.detail === "not_listed";
+		const isStores = kind !== "refused";
 		const refusal = isStores ? refusalOf(result.detail) : null;
 		toast.show({ message: refusal ? t(refusal) : ts("sync.retryFailed") });
 	}
