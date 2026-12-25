@@ -555,4 +555,48 @@ export function faultsSuite(newWorld: NewWorld) {
 			expect(await balanceOf(phone, w.id.cash)).toBe("870");
 		}
 	});
+
+	// ── An honest server ────────────────────────────────────────────────────
+
+	it("an upload whose answer was lost is not said to be altered while this phone's question on the account waits, wherever the app dies", async () => {
+		for (let crashIn = 0; ; crashIn++) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			ok(
+				await a.do("accounts.updateBalance", { id: w.id.cash, balance: "900" }),
+			);
+			await a.sync();
+			const snapshot = Object.entries(await a.rows()).find(
+				([, r]) => r.table === "AssetSnapshot",
+			)?.[0] as string;
+			await make(a, "expenses.create", spend(w, "Taxi", "27"));
+			a.faults.writes = async (batch) => {
+				a.faults.writes = undefined;
+				await w.vault.writes(batch);
+				throw new Error("the connection dropped");
+			};
+			await a.sync();
+			// The phone's copy goes back over it, and it asks about the account.
+			await w.backend.damage(snapshot);
+			await giveUp(w, snapshot);
+			a.faults.crashIn = crashIn;
+			await a.sync().catch(() => undefined);
+			const unused = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			await a.restart();
+			for (let n = 0; n < 3; n++) {
+				await a.sync();
+				expect(await kinds(a), `step ${crashIn}, sync ${n}`).toEqual([
+					"check_balance",
+				]);
+			}
+			// Not blocked: it can still be spent from.
+			await make(a, "expenses.create", spend(w, "Tea", "1"));
+			expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
+			const fresh = await w.fresh();
+			expect(await titles(fresh)).toEqual(["Lunch", "Taxi", "Tea"]);
+			expect(await balanceOf(fresh, w.id.cash)).toBe("872");
+			if (unused) break;
+		}
+	}, 60_000);
 }
