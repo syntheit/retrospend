@@ -103,23 +103,18 @@ const MIDNIGHT = new Date("2026-03-01T00:00:00Z");
 const pass = (...names: string[]) =>
 	Object.fromEntries(names.map((n) => [n, process.env[n]]));
 
-/**
- * A script's idle pool keeps its process alive for up to 30 seconds after its
- * work is done. This turns on pg-pool's own `allowExitOnIdle` in the child, so
- * it ends when the script does.
- */
-const EXIT_WHEN_IDLE =
-	"--import=data:text/javascript,Object.defineProperty(Object.prototype,'allowExitOnIdle',{value:true,writable:true})";
+/** Less than the 30 seconds a pool left open holds a script after its work. */
+const LONGEST_RUN_MS = 20_000;
 
 function run(script: string, args: string[] = [], env = {}) {
 	const out = spawnSync("node_modules/.bin/tsx", [script, ...args], {
 		cwd: REPO_ROOT,
 		encoding: "utf8",
+		timeout: LONGEST_RUN_MS,
 		env: {
 			NODE_ENV: "test",
 			// Some scripts load .env: a developer's settings must not reach them here.
 			DOTENV_CONFIG_PATH: "/dev/null",
-			NODE_OPTIONS: EXIT_WHEN_IDLE,
 			...pass("PATH", "DATABASE_URL"),
 			...env,
 		},

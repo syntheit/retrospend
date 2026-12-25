@@ -26,9 +26,8 @@ afterAll(async () => {
 });
 
 const PASSWORD = "Correct horse 1";
-/** An idle pool would hold the child for 30 seconds after its work. */
-const EXIT_WHEN_IDLE =
-	"--import=data:text/javascript,Object.defineProperty(Object.prototype,'allowExitOnIdle',{value:true,writable:true})";
+/** Less than the 30 seconds a pool left open holds a script after its work: one that takes longer has no status. */
+const LONGEST_RUN_MS = 20_000;
 
 function run(script: string, ...args: string[]) {
 	const { DATABASE_URL, BETTER_AUTH_SECRET, PATH } = process.env;
@@ -36,10 +35,10 @@ function run(script: string, ...args: string[]) {
 	const out = spawnSync("node_modules/.bin/tsx", [script, ...args], {
 		cwd: REPO_ROOT,
 		encoding: "utf8",
+		timeout: LONGEST_RUN_MS,
 		env: {
 			NODE_ENV: "test",
 			DOTENV_CONFIG_PATH: "/dev/null",
-			NODE_OPTIONS: EXIT_WHEN_IDLE,
 			PATH,
 			DATABASE_URL,
 			BETTER_AUTH_SECRET,

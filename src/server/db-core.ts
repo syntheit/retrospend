@@ -25,7 +25,11 @@ export function createAppPool(connectionString: string): Pool {
 	return created;
 }
 
-const adapter = new PrismaPg(createAppPool(env.DATABASE_URL));
+// $disconnect ends the pool too: its idle connections would keep a script
+// that is done alive for another 30 seconds. The app never disconnects.
+const adapter = new PrismaPg(createAppPool(env.DATABASE_URL), {
+	disposeExternalPool: true,
+});
 
 const createPrismaClient = () =>
 	new PrismaClient({
