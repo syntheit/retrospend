@@ -107,6 +107,12 @@ it("what the phone did by itself is not sent, and what only a phone knows is lis
 	expect(list.issues()).toMatchObject([
 		{ kind: "refused", action: { route: ["phone", "setLinks"] } },
 	]);
+	// Under another kind it is another issue.
+	const { id } = list.issues()[0] as { id: string };
+	const code = async (kind: "refused" | "set_aside") =>
+		(await list.retry(id, kind)) as { error: { code: string } };
+	expect((await code("set_aside")).error.code).toBe("not_listed");
+	expect((await code("refused")).error.code).toBe("no_route");
 });
 
 describe("a change the server has already, though the phone never heard so", () => {
