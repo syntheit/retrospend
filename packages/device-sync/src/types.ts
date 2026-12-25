@@ -189,12 +189,21 @@ export interface ProtectedStore {
 	 * route ["sync", "undo"] as `{token}`, it takes the rows out again and lists
 	 * the choice as before. A record the server went back on is kept: this phone's change of it
 	 * is made again on the server's copy. A refusal leaves the issue.
+	 *
+	 * `kind`: what the list said of this id when the person looked, as one id can
+	 * be two issues (an account's `check_balance` and its own damaged record), and
+	 * an issue can become another one meanwhile. When it is not listed any more
+	 * nothing is done, and the refusal is `not_listed`. `cannot_retry`: there is
+	 * nothing to run again, as of a `check_balance`.
 	 */
-	retry(id: string): Promise<Outcome>;
+	retry(id: string, kind: Issue["kind"]): Promise<Outcome>;
 	/** What `retry` of a set-aside choice would do, or why it cannot: a dry run of the same write (Handlers.preview). */
 	preview(id: string): Promise<Outcome>;
-	/** Drop a refused action or what was set aside. A record: what its `discarding` says, at the next sync; one that is `refused` rejects. */
-	discard(id: string): Promise<void>;
+	/**
+	 * Drop a refused action or what was set aside. A record: what its `discarding`
+	 * says, at the next sync; one that is `refused` rejects. `kind` as for `retry`.
+	 */
+	discard(id: string, kind: Issue["kind"]): Promise<"done" | "not_listed">;
 	/** What the router must still know after a restart. Durable before `set` and `delete` answer. */
 	notes: {
 		all(): Promise<[key: string, value: unknown][]>;
@@ -275,7 +284,10 @@ export type UnreadableWhy = "newer_app" | "missing_key";
  * - `gives_up`: neither has a good copy, so the row is lost here. Another phone
  *   may still have it: the person should open the app there first, and it puts
  *   the row back whenever it wakes. Until then the account cannot be turned
- *   off the ordinary way (`period.owed`).
+ *   off the ordinary way (`period.owed`). The confirm has to say that balances
+ *   may be off: nobody here can read what the row moved, so no account asks for
+ *   its balance. When the leg of an expense of 100 is given up and the expense is
+ *   deleted later, the 100 stays gone from the account and nothing lists it.
  * - `confirms`: the balance is right as it is.
  * - `refused`: it cannot be discarded; `discard` rejects with DiscardRefused.
  */

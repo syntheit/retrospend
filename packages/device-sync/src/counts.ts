@@ -39,6 +39,12 @@ export const uploadsIn = (head: Payload | null | undefined): KnownUploads =>
 		Object.entries(countsIn(head)).map(([writer, [count]]) => [writer, count]),
 	);
 
+/** What a head counts of one writer. */
+export const ownIn = (head: Payload, writer = ""): KnownUploads => {
+	const count = uploadsIn(head)[writer];
+	return count === undefined ? {} : { [writer]: count };
+};
+
 /** The higher count of each writer. */
 export function together(...all: (KnownUploads | undefined)[]): KnownUploads {
 	const most: Record<string, number> = {};

@@ -203,7 +203,7 @@ describe("an income whose rules moved money", () => {
 			// The income is one, and what the phone did about it a minute later another.
 			const listed = await p.choices();
 			expect(listed.length).toBeGreaterThan(0);
-			for (const { id } of listed) done(await store.retry(id));
+			for (const { id, kind } of listed) done(await store.retry(id, kind));
 			expect(await p.choices()).toEqual([]);
 			expect(await p.titles()).toEqual(["Salary"]);
 			expect(await p.ruled()).toEqual(moved);
@@ -253,7 +253,7 @@ it("Keep does what its preview says, and its undo takes that back and lists the 
 	expect(await spentNow()).toEqual(nothing);
 	expect(await choices()).toEqual([choice]);
 
-	const { undo } = done<{ undo: string }>(await store.retry(id));
+	const { undo } = done<{ undo: string }>(await store.retry(id, "set_aside"));
 	expect(await spentNow()).toEqual(spent);
 	expect(await choices()).toEqual([]);
 	done(
@@ -355,11 +355,47 @@ it("the preview of a kept movement names each envelope that moves, next month's 
 	for (const total of ["budget.leftToSpend", "budget.holds"])
 		expect(moved.stays).not.toContain(total);
 	const [first] = await p.choices();
-	await p.store.discard(first?.id as string);
+	await p.store.discard(first?.id as string, "set_aside");
 	await p.one.sync();
 
 	vi.setSystemTime(Date.now() + 60_000);
 	const later = await sheetOf(p, () => assign(202611, "100"));
 	expect(later.envelopes).toEqual({ Fun: [ars(30_000), ars(40_000)] });
 	expect(later.moves).toContain("budget.notPlannedYet");
+}, 60_000);
+
+it("the undo of a kept move is refused while its envelope no longer has the money, and runs once", async () => {
+	const p = await person();
+	const { api, store, idOf } = p;
+	const month = 202610;
+	await api.budget.assign({
+		...{ batchId: randomUUID(), month, mode: "add" },
+		items: [{ id: randomUUID(), envelopeId: idOf("Fun"), amount: "300" }],
+	} as never);
+	await p.one.sync();
+	vi.setSystemTime(Date.now() + 60_000);
+	const move = (from: string, to: string) =>
+		api.budget.move({
+			...{ id: randomUUID(), month, kind: "MOVE", amount: "40" },
+			...{ from: idOf(from), to: idOf(to) },
+		});
+	await sheetOf(p, () => move("Fun", "Trips"));
+	const [choice] = await p.choices();
+	const { undo: token } = done<{ undo: string }>(
+		await store.retry(choice?.id as string, "set_aside"),
+	);
+	const undo = () => {
+		const at = new Date().toISOString();
+		const route = ["sync", "undo"];
+		return store.write({
+			...{ key: randomUUID(), route, input: { token }, at, seed: at },
+		});
+	};
+	// The 40.00 are on their way back already: Trips holds nothing.
+	await move("Trips", "Rest");
+	expect(await undo()).toMatchObject({ error: { code: "not_enough_left" } });
+	await move("Rest", "Trips");
+	done(await undo());
+	expect(await undo()).toMatchObject({ error: { code: "undo_not_valid" } });
+	expect(await p.choices()).toHaveLength(1);
 }, 60_000);

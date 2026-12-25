@@ -60,8 +60,15 @@ export interface ProtectionLifecycle {
 		lastSyncedAt: string | null;
 	};
 	issues(): Promise<Issue[]>;
-	/** Of a kept choice, `undo` is the token that takes it out again. */
-	retry(id: string): Promise<TurnResult & { undo?: string }>;
+	/**
+	 * `kind`: what the list said of this id when the person looked, as one id can
+	 * be two issues. `not_listed` when it is no longer that one: nothing is done.
+	 * Of a kept choice, `undo` is the token that takes it out again.
+	 */
+	retry(
+		id: string,
+		kind: Issue["kind"],
+	): Promise<TurnResult & { undo?: string }>;
 	/** What keeping a set-aside choice changes, or the code of why it cannot be kept. Writes nothing. */
 	previewKeep(
 		id: string,
@@ -70,7 +77,8 @@ export interface ProtectionLifecycle {
 	>;
 	/** Takes a kept choice out again and lists it once more. */
 	undoKeep(token: string): Promise<TurnResult>;
-	discard(id: string): Promise<void>;
+	/** `kind` as for `retry`. */
+	discard(id: string, kind: Issue["kind"]): Promise<"done" | "not_listed">;
 	subscribe(listener: () => void): () => void;
 	// Both optional until the wiring has them; nothing shows without both.
 	/**

@@ -45,7 +45,11 @@ export type MoveRefusal =
 	| "no_book"
 	| "make_again";
 /** Why keeping what a restored server lost is refused: a move's check, or device-sync's own (keep.ts, which gives them as text). */
-export type KeepRefusal = MoveRefusal | "changed_since" | "cannot_keep";
+export type KeepRefusal =
+	| MoveRefusal
+	| "changed_since"
+	| "cannot_keep"
+	| "not_listed";
 /** Why a kept choice is not taken out again: a newer change (`changed_since`), or a token that is none. */
 export type UndoKeepRefusal = "undo_not_valid";
 /** The name of the error a refused discard rejects with. */

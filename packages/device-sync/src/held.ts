@@ -104,10 +104,12 @@ function closedAgain(
 	const [before, now] = [gapIn(theirs), gapIn(payload)];
 	if (!p || !before || String(before) !== String(now)) return null;
 	if (String(gapIn(p)) === String(before)) return null;
+	// Whoever wrote it did not know of the balance this phone asks for either.
+	const asking = p.check === true ? { ...payload, check: true } : payload;
 	return {
 		v: version,
 		s: version,
-		p: withGap(payload, gapIn(p)),
+		p: withGap(asking, gapIn(p)),
 		theirs: payload,
 		fix: "rewrite",
 	};

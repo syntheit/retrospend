@@ -123,7 +123,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ issues: 4 });
 
 		// Kept, everything is as it was, on the other phone too.
-		for (const { id } of await choices(a)) ok(await a.store.retry(id));
+		for (const { id } of await choices(a)) ok(await a.retry(id));
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 4, issues: 0 });
 		await b.sync();
 		expect(await b.issues()).toEqual([]);
@@ -166,7 +166,7 @@ export function restoreSuite(newWorld: NewWorld) {
 			"AccountLeg",
 			"Transfer",
 		]);
-		await a.store.discard(choice?.id as string);
+		await a.discard(choice?.id as string);
 		expect(await a.issues()).toEqual([]);
 		await agree(w, {}, a);
 		expect(await balanceOf(a, w.id.bank)).toBe("1000");
@@ -187,14 +187,14 @@ export function restoreSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		// The first phone never saw the tea.
 		await a.sync();
-		for (const { id } of await choices(a)) ok(await a.store.retry(id));
+		for (const { id } of await choices(a)) ok(await a.retry(id));
 		await make(a, "expenses.create", spend(w, "Beer", "3"));
 		// The other one keeps the same before it hears of that.
 		b.faults.writes = async () => {
 			throw new Error("offline");
 		};
 		await b.sync();
-		for (const { id } of await choices(b)) ok(await b.store.retry(id));
+		for (const { id } of await choices(b)) ok(await b.retry(id));
 		// Shown at once, before anything is sent.
 		expect(await balanceOf(b, w.id.cash)).toBe("889");
 		b.faults.writes = undefined;
@@ -225,7 +225,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		await b.sync();
 		expect(await choices(b)).toHaveLength(2);
-		for (const { id } of await choices(a)) ok(await a.store.retry(id));
+		for (const { id } of await choices(a)) ok(await a.retry(id));
 		await a.sync();
 		ok(await a.do("expenses.delete", { params: { id: taxi.expense.id } }));
 		await a.sync();
@@ -260,7 +260,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await choices(a)).toHaveLength(4);
 		const opened = { [account.id]: 500 };
 
-		ok(await a.store.retry((await withTitle(a, "Taxi")).id));
+		ok(await a.retry((await withTitle(a, "Taxi")).id));
 		expect(await balanceOf(a, account.id)).toBe("400");
 		await agree(w, opened, a);
 		expect(await row(a, category.id)).toMatchObject({ name: "Trips" });
@@ -268,7 +268,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect((await choices(a)).map(tablesOf)).toEqual([
 			["AccountLeg", "Expense"],
 		]);
-		ok(await a.store.retry((await withTitle(a, "Tea")).id));
+		ok(await a.retry((await withTitle(a, "Tea")).id));
 		await agree(w, opened, a);
 		expect(await balanceOf(a, account.id)).toBe("350");
 	});
@@ -301,7 +301,7 @@ export function restoreSuite(newWorld: NewWorld) {
 				"AccountLeg",
 				"AssetSnapshot",
 			]);
-			ok(await a.store.retry(choice?.id as string));
+			ok(await a.retry(choice?.id as string));
 			const fresh = await agree(w, {}, a, b);
 			const now = type === "CASH" ? "1170" : "1230";
 			expect(await balanceOf(fresh, id)).toBe(now);
@@ -344,7 +344,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		);
 		await b.sync();
 		await a.sync();
-		ok(await a.store.retry(choice?.id as string));
+		ok(await a.retry(choice?.id as string));
 		await a.sync();
 		expect(await a.issues()).toMatchObject([
 			{
@@ -384,7 +384,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		const [choice] = await choices(a);
 		expect(choice?.rows).toMatchObject([{ columns: ["amount"] }]);
-		ok(await a.store.retry(choice?.id as string));
+		ok(await a.retry(choice?.id as string));
 		await a.sync();
 		expect(await row(a, w.id.lunch)).toMatchObject({
 			title: "Dinner",
@@ -410,7 +410,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(choice?.rows).toMatchObject([
 			{ change: "edited", columns: ["title"], mine: { title: "Dinner" } },
 		]);
-		ok(await a.store.retry(choice?.id as string));
+		ok(await a.retry(choice?.id as string));
 		await agree(w, {}, a, b);
 		expect(await row(b, w.id.lunch)).toMatchObject({
 			title: "Dinner",
@@ -436,7 +436,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await titles(a)).toEqual(["Dinner", "Taxi"]);
 		const gone = await withTitle(a, "Taxi");
 		expect(gone.rows.map((r) => r.change)).toEqual(["removed", "removed"]);
-		ok(await a.store.retry(gone.id));
+		ok(await a.retry(gone.id));
 		await agree(w, {}, a, b);
 		expect(await balanceOf(b, w.id.cash)).toBe("1000");
 		// It was listed against the row as it was then; the other phone goes on.
@@ -444,11 +444,11 @@ export function restoreSuite(newWorld: NewWorld) {
 		await b.sync();
 		await a.sync();
 		const [kept] = await choices(a);
-		expect(await a.store.retry(kept?.id as string)).toMatchObject({
+		expect(await a.retry(kept?.id as string)).toMatchObject({
 			error: { code: "changed_since" },
 		});
 		expect(await choices(a)).toHaveLength(1);
-		await a.store.discard(kept?.id as string);
+		await a.discard(kept?.id as string);
 		await agree(w, {}, a, b);
 		expect(await titles(a)).toEqual(["Supper"]);
 	});
@@ -462,7 +462,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		await a.sync();
 		const [choice] = await choices(a);
-		ok(await a.store.retry(choice?.id as string));
+		ok(await a.retry(choice?.id as string));
 		expect(await a.issues()).toEqual([]);
 		await b.sync();
 		await make(b, "expenses.update", lunch(w, { title: "Dinner" }));
@@ -515,7 +515,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await b.sync();
 		await w.restore(backup);
 		await b.sync();
-		for (const { id } of await choices(b)) ok(await b.store.retry(id));
+		for (const { id } of await choices(b)) ok(await b.retry(id));
 		await b.sync();
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		const fresh = await agree(w, {}, a, b);
@@ -536,7 +536,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 1 });
 		const [choice] = await choices(a);
-		await a.store.discard(choice?.id as string);
+		await a.discard(choice?.id as string);
 		await agree(w, {}, a, b);
 		expect(await a.issues()).toEqual([]);
 		expect(await titles(a)).toEqual(["Lunch"]);
@@ -563,7 +563,7 @@ export function restoreSuite(newWorld: NewWorld) {
 			};
 			await dies(async () => {
 				await a.sync();
-				for (const { id } of await choices(a)) ok(await a.store.retry(id));
+				for (const { id } of await choices(a)) ok(await a.retry(id));
 				await a.sync();
 			});
 			const unused = a.faults.crashIn !== undefined;
@@ -607,7 +607,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		const [gone, ...rest] = await choices(b);
 		expect(rest).toEqual([]);
 		// Its leg is taken out first, which moves the balance: nobody's doing.
-		ok(await b.store.retry(gone?.id as string));
+		ok(await b.retry(gone?.id as string));
 		await agree(w, {}, b, a);
 		expect(Object.keys(await books(a))).toEqual([w.id.bank]);
 	});
@@ -624,7 +624,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await b.sync();
 		await a.sync();
 		const [choice] = await choices(a);
-		expect(await a.store.retry(choice?.id as string)).toMatchObject({
+		expect(await a.retry(choice?.id as string)).toMatchObject({
 			error: { code: "changed_since" },
 		});
 		expect(await balanceOf(a, w.id.cash)).toBe("995");
@@ -680,7 +680,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		await a.sync();
 		expect((await a.issues()).map((i) => i.kind)).toEqual(["older"]);
-		await a.store.discard(headId(p, w.keys));
+		await a.discard(headId(p, w.keys));
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		await agree(w, {}, a);
 	});
@@ -738,7 +738,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await a.issues()).toEqual([
 			{ id: head, kind: "older", discarding: "takes_servers" },
 		]);
-		await a.store.discard(head);
+		await a.discard(head);
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
 		await make(a, "expenses.create", spend(w, "Tea", "5"));
 		expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
@@ -756,7 +756,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await countUnsent(a.actions)).toBe(1);
 		const [choice] = await choices(a);
-		await a.store.discard(choice?.id as string);
+		await a.discard(choice?.id as string);
 		expect(await countUnsent(a.actions)).toBe(0);
 	});
 
@@ -808,7 +808,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await counted(a, w.id.cash)).toBe("300");
 		const [choice] = await choices(a);
-		ok(await a.store.retry(choice?.id as string));
+		ok(await a.retry(choice?.id as string));
 		await a.sync();
 		expect(await counted(a, w.id.cash)).toBe("180");
 		expect(await counted(a, w.id.bank)).toBe("120");
@@ -832,7 +832,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(new Set(again?.rows.map((r) => r.change))).toEqual(
 			new Set(["removed"]),
 		);
-		ok(await a.store.retry(again?.id as string));
+		ok(await a.retry(again?.id as string));
 		await a.sync();
 		expect(await counted(a, w.id.cash)).toBe("300");
 		expect(await counted(a, w.id.bank)).toBe("0");
@@ -862,7 +862,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(choice?.rows).toMatchObject([
 			{ table: "SplitParticipant", change: "edited" },
 		]);
-		ok(await a.store.retry(choice?.id as string));
+		ok(await a.retry(choice?.id as string));
 		await a.sync();
 		await b.sync();
 		expect(await b.issues()).toEqual([]);
@@ -885,7 +885,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		await w.backend.damage(link);
 		const fresh = await w.fresh();
-		await fresh.store.discard(link);
+		await fresh.discard(link);
 		await fresh.sync();
 		ok(await fresh.do("test.link", { id, categoryId: w.id.blue }));
 		await fresh.sync();
@@ -912,7 +912,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
-		await a.store.discard(head);
+		await a.discard(head);
 		await a.sync();
 		expect(await b.sync()).toMatchObject({ sent: 1 });
 		await a.sync();
@@ -942,7 +942,7 @@ export function restoreSuite(newWorld: NewWorld) {
 				await a.sync();
 				const [issue] = await a.issues();
 				expect(issue?.id).not.toBe(head);
-				await a.store.retry(issue?.id as string);
+				await a.retry(issue?.id as string);
 			}
 			await w.restore(backup);
 			await b.sync();
@@ -999,7 +999,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(before).toBe("120");
 		await w.restore(backup);
 		await a.sync();
-		ok(await a.store.retry((await choices(a))[0]?.id as string));
+		ok(await a.retry((await choices(a))[0]?.id as string));
 		const fresh = await agree(w, { [id]: 0 }, a);
 		expect(await row(fresh, id)).toMatchObject({
 			balance: "200",
@@ -1026,7 +1026,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await b.sync();
 		await a.sync();
 		const [choice] = await choices(a);
-		expect(await a.store.retry(choice?.id as string)).toMatchObject({
+		expect(await a.retry(choice?.id as string)).toMatchObject({
 			error: { code: "not_enough_left" },
 		});
 		// Still listed, and possible once the money is back.
@@ -1041,7 +1041,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		);
 		await b.sync();
 		await a.sync();
-		ok(await a.store.retry(choice?.id as string));
+		ok(await a.retry(choice?.id as string));
 		await agree(w, {}, a, b);
 		expect(await b.read("budget.held", { id: w.id.food })).toBe(20);
 	});
@@ -1071,7 +1071,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		const [choice] = await choices(a);
 		expect(choice?.rows[0]?.table).toBe("WealthTransfer");
-		expect(await a.store.retry(choice?.id as string)).toMatchObject({
+		expect(await a.retry(choice?.id as string)).toMatchObject({
 			error: { code: "cannot_keep" },
 		});
 		expect(await choices(a)).toHaveLength(1);
@@ -1107,7 +1107,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await choices(a)).toHaveLength(1);
 		expect((await a.sync()).sent).toBe(0);
 		// It is what happens then.
-		ok(await a.store.retry(choice?.id as string));
+		ok(await a.retry(choice?.id as string));
 		expect(await balanceOf(a, w.id.cash)).toBe("2000");
 	});
 
@@ -1156,7 +1156,7 @@ export function restoreSuite(newWorld: NewWorld) {
 			await a.sync();
 			const rows = await a.rows();
 			for (const choice of await choices(a)) {
-				const { undo } = ok<{ undo: string }>(await a.store.retry(choice.id));
+				const { undo } = ok<{ undo: string }>(await a.retry(choice.id));
 				if (when !== "before") await a.sync();
 				if (when === "after a restart") await a.restart();
 				const route = ["sync", "undo"];
@@ -1180,7 +1180,7 @@ export function restoreSuite(newWorld: NewWorld) {
 					.sort();
 			expect(plain(await a.rows()), when).toEqual(plain(rows));
 			// And kept once more after all.
-			for (const { id } of await choices(a)) ok(await a.store.retry(id));
+			for (const { id } of await choices(a)) ok(await a.retry(id));
 			await agree(w, {}, a, b);
 			expect(await titles(b), when).toEqual(["Dinner", "Taxi"]);
 			expect(await a.issues()).toEqual([]);
@@ -1200,9 +1200,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		await a.sync();
 		const [choice] = await choices(a);
-		const { undo } = ok<{ undo: string }>(
-			await a.store.retry(choice?.id as string),
-		);
+		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
 		await a.sync();
 		const action = {
 			...w.action("x", { token: undo }),
@@ -1244,7 +1242,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		await a.sync();
 		const { undo } = ok<{ undo: string }>(
-			await a.store.retry((await choices(a))[0]?.id as string),
+			await a.retry((await choices(a))[0]?.id as string),
 		);
 		await a.sync();
 		const { swap } = a.actions;
@@ -1278,18 +1276,18 @@ export function restoreSuite(newWorld: NewWorld) {
 		await a.sync();
 		await b.sync();
 		const { undo } = ok<{ undo: string }>(
-			await a.store.retry((await choices(a))[0]?.id as string),
+			await a.retry((await choices(a))[0]?.id as string),
 		);
 		const action = w.action("x", { token: undo });
 		ok(await a.store.write({ ...action, route: ["sync", "undo"] }));
 		w.wait(3_600_000);
-		ok(await b.store.retry((await choices(b))[0]?.id as string));
+		ok(await b.retry((await choices(b))[0]?.id as string));
 		await b.sync();
 		// Sent over the rows B kept, whose times are later than the undo.
 		for (let n = 0; n < 2; n++) await a.sync();
 		expect(await titles(a)).toEqual(["Lunch"]);
 		expect(await choices(a)).toHaveLength(1);
-		ok(await a.store.retry((await choices(a))[0]?.id as string));
+		ok(await a.retry((await choices(a))[0]?.id as string));
 		await agree(w, {}, a, b);
 		expect(await titles(b)).toEqual(["Lunch", "Taxi"]);
 	});
@@ -1338,10 +1336,9 @@ export function restoreSuite(newWorld: NewWorld) {
 		const all = await choices(a);
 		expect(all).toHaveLength(kinds.length);
 		for (const choice of all)
-			expect(
-				await a.store.retry(choice.id),
-				choice.rows[0]?.rowId,
-			).toMatchObject({ error: { code: "month_closed" } });
+			expect(await a.retry(choice.id), choice.rows[0]?.rowId).toMatchObject({
+				error: { code: "month_closed" },
+			});
 		expect(await choices(a)).toHaveLength(kinds.length);
 	});
 
@@ -1416,7 +1413,7 @@ export function restoreSuite(newWorld: NewWorld) {
 			await a.sync();
 			await w.restore(backup);
 			await a.sync();
-			ok(await a.store.retry((await withTitle(a, "Pay")).id));
+			ok(await a.retry((await withTitle(a, "Pay")).id));
 			await agree(w, {}, a, b);
 			const kept = Object.values(await b.rows());
 			const ids = (table: string) =>
@@ -1463,7 +1460,7 @@ export function restoreSuite(newWorld: NewWorld) {
 					.map((r) => String(r.row.id))
 					.sort();
 			const before = await moved();
-			const outcome = await a.store.retry(choice?.id as string);
+			const outcome = await a.retry(choice?.id as string);
 			await a.sync();
 			if (isBack) {
 				expect(outcome).toMatchObject({ error: { code: "make_again" } });
@@ -1474,6 +1471,282 @@ export function restoreSuite(newWorld: NewWorld) {
 				expect(await choices(a)).toEqual([]);
 				expect(await moved()).toEqual([...before, "by hand"].sort());
 			}
+		}
+	});
+
+	const keepOnly = async (phone: Phone) => {
+		const [choice, ...more] = await choices(phone);
+		expect(more).toEqual([]);
+		return ok<{ undo: string }>(await phone.retry(choice?.id as string));
+	};
+
+	it("a row that is there again with other content is not the one that was lost: the choice stays, and Keep writes it as an edit and says what it covers", async () => {
+		for (const how of ["sent again", "kept"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			const { expense } = await make(
+				a,
+				"expenses.create",
+				spend(w, "Taxi", "36"),
+			);
+			if (how === "sent again")
+				a.faults.writes = async (batch) => {
+					a.faults.writes = undefined;
+					await w.vault.writes(batch);
+					throw new Error("the connection dropped");
+				};
+			await a.sync();
+			await b.sync();
+			await make(b, "expenses.update", {
+				...spend(w, "Taxi", "50"),
+				id: expense.id,
+			});
+			await b.sync();
+			await w.restore(backup);
+			await b.sync();
+			const listed = await choices(b);
+			expect(listed, how).toHaveLength(1);
+			await a.sync();
+			if (how === "kept") await keepOnly(a);
+			await a.sync();
+			expect((await row(a, expense.id))?.amount).toBe("36");
+			await b.sync();
+			expect(await choices(b), how).toEqual(listed);
+			await keepOnly(b);
+			await b.sync();
+			expect(await b.issues(), how).toMatchObject([
+				{
+					kind: "overwritten",
+					clashes: [
+						{ kept: "mine", mine: { amount: "50" }, theirs: { amount: "36" } },
+					],
+				},
+			]);
+			await agree(w, {}, a, b);
+			expect((await row(a, expense.id))?.amount, how).toBe("50");
+		}
+	});
+
+	it("a choice takes along the parts this phone holds and the server lacks, so half of an expense or a transfer never comes back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await b.sync();
+		const backup = await w.pulled();
+		for (const title of ["Taxi home", "Taxi back"]) {
+			await make(a, "expenses.update", {
+				...spend(w, title, "100"),
+				id: taxi.expense.id,
+			});
+			await a.sync();
+		}
+		await w.restore(backup);
+		await b.sync();
+		ok(await b.do("expenses.delete", { params: { id: taxi.expense.id } }));
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["AccountLeg", "Expense"]);
+		await keepOnly(a);
+		const fresh = await agree(w, {}, a, b);
+		expect(await titles(fresh)).toEqual(["Lunch", "Taxi back"]);
+		expect(await balanceOf(fresh, w.id.cash)).toBe("900");
+	});
+
+	it("a lone part shows the row it brings back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await b.sync();
+		const [record, leg] = Object.entries(await a.rows()).find(
+			([, r]) => r.table === "AccountLeg",
+		) as [string, SealedRow];
+		const backup = await w.pulled();
+		// Written twice more, as an income that is moved in is.
+		for (const countedUnits of ["1", "2"]) {
+			const times = { row: "2026-12-24T23:00:00.000Z" };
+			const next = { ...leg.row, countedUnits };
+			await w.put({ [record]: { table: "AccountLeg", row: next, times } });
+			await a.sync();
+		}
+		await w.restore(backup);
+		await b.sync();
+		ok(await b.do("expenses.delete", { params: { id: taxi.expense.id } }));
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["AccountLeg", "Expense"]);
+	});
+
+	it("a transfer whose other leg nobody here could read before the restore cannot be kept", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(b, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "100",
+		});
+		await b.sync();
+		const [leg] = Object.entries(await b.rows()).find(
+			([, r]) => r.table === "AccountLeg" && r.row.accountId === w.id.bank,
+		) as [string, SealedRow];
+		await w.backend.damage(leg);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["AccountLeg", "Transfer"]);
+		expect(await a.retry(choice?.id as string)).toMatchObject({
+			error: { code: "cannot_keep" },
+		});
+		expect(await choices(a)).toEqual([choice]);
+		for (const id of [w.id.cash, w.id.bank])
+			expect(await balanceOf(a, id)).toBe("1000");
+		// The phone that made it has it all.
+		await b.sync();
+		await keepOnly(b);
+		const fresh = await agree(w, {}, b);
+		expect(await balanceOf(fresh, w.id.bank)).toBe("1100");
+	});
+
+	const undoKeep = (w: World, phone: Phone, token: string) =>
+		phone.store.write({
+			...w.action("x", { token }),
+			route: ["sync", "undo"],
+		});
+
+	it("the undo of a kept edit does not write over what somebody changed since", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.update", lunch(w, { amount: "20" }));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const { undo } = await keepOnly(a);
+		await a.sync();
+		await b.sync();
+		await make(b, "expenses.update", lunch(w, { amount: "30" }));
+		await b.sync();
+		await a.sync();
+		expect(await undoKeep(w, a, undo)).toMatchObject({
+			error: { code: "changed_since" },
+		});
+		await agree(w, {}, a, b);
+		expect(await row(a, w.id.lunch)).toMatchObject({ amount: "30" });
+		expect(await a.issues()).toEqual([]);
+	});
+
+	it("the undo of a kept movement is asked for as the ordinary one it comes to, and refused when the money has moved on", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const move = (from: string, to: string, id: string) =>
+			a.do("budget.move", {
+				id,
+				fromEnvelopeId: from,
+				toEnvelopeId: to,
+				amount: "80",
+			});
+		ok(await move(w.id.food, w.id.fun, "m1"));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const { undo } = await keepOnly(a);
+		await a.sync();
+		ok(await move(w.id.fun, w.id.food, "m2"));
+		expect(await undoKeep(w, a, undo)).toMatchObject({
+			error: { code: "not_enough_left" },
+		});
+		expect(await a.read("budget.held", { id: w.id.fun })).toBe(0);
+		ok(await move(w.id.food, w.id.fun, "m3"));
+		const seen = w.movesAsked.length;
+		ok(await undoKeep(w, a, undo));
+		expect(w.movesAsked.slice(seen)[0]).toMatchObject({
+			kind: "MOVE",
+			revertsId: null,
+			batchId: null,
+			month: 202612,
+			fromEnvelopeId: w.id.fun,
+			toEnvelopeId: w.id.food,
+			amount: "80",
+		});
+		expect(await a.read("budget.held", { id: w.id.fun })).toBe(0);
+	});
+
+	it("the undo of a kept movement to or from what is not planned yet is asked for as what it does there", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const { food, fun } = w.id;
+		await putRows(w, [
+			movement(w, "in", 1, { kind: "ASSIGN", toEnvelopeId: fun }),
+			movement(w, "out", 2, {
+				kind: "UNASSIGN",
+				fromEnvelopeId: food,
+				toEnvelopeId: null,
+			}),
+		]);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		expect(await choices(a)).toHaveLength(2);
+		for (const { id } of await choices(a)) {
+			const { undo } = ok<{ undo: string }>(await a.retry(id));
+			const seen = w.movesAsked.length;
+			ok(await undoKeep(w, a, undo));
+			const [{ id: asked, kind, fromEnvelopeId, toEnvelopeId }] =
+				w.movesAsked.slice(seen) as [(typeof w.movesAsked)[number]];
+			expect([kind, fromEnvelopeId, toEnvelopeId]).toEqual(
+				asked === "undo:in" ? ["UNASSIGN", fun, null] : ["ASSIGN", null, food],
+			);
+		}
+	});
+
+	it("a kept choice is undone once: a second undo with its token is refused, also from two openers at the same moment", async () => {
+		for (const how of ["in a row", "after a sync", "at once"]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			await make(a, "expenses.create", spend(w, "Taxi", "100"));
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			const { undo } = await keepOnly(a);
+			await a.sync();
+			const task = await a.second();
+			const by = (store: Phone["store"]) =>
+				store.write({
+					...w.action("x", { token: undo }),
+					route: ["sync", "undo"],
+				});
+			const first = how === "at once" ? null : await by(a.store);
+			if (how === "after a sync") await a.sync();
+			const answers = first
+				? [first, await by(a.store)]
+				: await Promise.all([by(a.store), by(task)]);
+			const refused = answers.filter((x) => !x.ok);
+			expect(refused, how).toMatchObject([
+				{ error: { code: "undo_not_valid" } },
+			]);
+			for (let n = 0; n < 2; n++) {
+				expect(await choices(a), how).toHaveLength(1);
+				expect(await balanceOf(a, w.id.cash), how).toBe("1000");
+				await a.sync();
+			}
+			await a.restart();
+			expect(await a.issues(), how).toHaveLength(1);
+			// Kept once more, that is another one, with an undo of its own.
+			const next = await keepOnly(a);
+			await a.sync();
+			ok(await undoKeep(w, a, next.undo));
+			await a.sync();
+			expect(await choices(a), how).toHaveLength(1);
+			expect(await balanceOf(a, w.id.cash), how).toBe("1000");
 		}
 	});
 }

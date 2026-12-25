@@ -98,7 +98,7 @@ export function replaySuite(newWorld: NewWorld) {
 					},
 				],
 			});
-			await second.store.discard(issue?.id as string);
+			await second.discard(issue?.id as string);
 			expect(await second.issues()).toEqual([]);
 		}
 	});
@@ -191,11 +191,11 @@ export function replaySuite(newWorld: NewWorld) {
 		});
 		await b.restart();
 		expect(await b.issues()).toEqual([issue]);
-		expect(await b.store.retry(issue?.id as string)).toMatchObject({
+		expect(await b.retry(issue?.id as string)).toMatchObject({
 			ok: false,
 		});
 		expect(await b.issues()).toHaveLength(1);
-		await b.store.discard(issue?.id as string);
+		await b.discard(issue?.id as string);
 		expect(await b.issues()).toEqual([]);
 		await agree(w, a, b);
 		expect(await row(b, w.id.lunch)).toBeUndefined();
@@ -441,7 +441,7 @@ export function replaySuite(newWorld: NewWorld) {
 		await a.sync();
 		const [issue] = await a.issues();
 		expect(issue).toMatchObject({ kind: "refused" });
-		await a.store.discard(action.key);
+		await a.discard(action.key);
 		ok(
 			await b.do("budget.move", {
 				id: "m3",

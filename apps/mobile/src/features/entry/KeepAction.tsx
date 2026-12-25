@@ -90,7 +90,7 @@ export function KeepAction({
 			// Cancelled, swiped away or gone meanwhile: nothing is written or said.
 			if (shownFor.current !== id) return null;
 			if (!now.ok || JSON.stringify(now.diff) !== shown) return now;
-			return on.retry(id);
+			return on.retry(id, "set_aside");
 		});
 		if (!answer) return;
 		if (!answer.ok) {

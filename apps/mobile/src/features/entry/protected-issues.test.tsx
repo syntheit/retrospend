@@ -114,7 +114,9 @@ const issues = [
 ] as unknown as Issue[];
 
 const retry = jest.fn(async () => ({ ok: false, reason: "offline" }) as const);
-const discard = jest.fn(async () => undefined);
+const discard = jest.fn(
+	async (_id: string, _kind: string): Promise<"done" | "not_listed"> => "done",
+);
 const ars = (minor: number) => ({ minor, currency: "ARS" });
 const taxi = {
 	changes: [
@@ -196,7 +198,7 @@ it("says each kind in words, with Retry only where it can help", async () => {
 			}
 		).props.onPress(),
 	);
-	expect(retry).toHaveBeenCalledWith("a");
+	expect(retry).toHaveBeenCalledWith("a", "refused");
 	expect(retry).toHaveBeenCalledTimes(1);
 	expect(world.toast.show).toHaveBeenCalled();
 });
@@ -305,7 +307,7 @@ it.each([
 	discard.mockClear();
 	await act(async () => (button?.props.onPress as unknown as () => void)?.());
 	expect((calls === "retry" ? retry : discard).mock.calls).toEqual([
-		[issue?.id],
+		[issue?.id, kind],
 	]);
 });
 
@@ -369,7 +371,7 @@ it("names what was set aside with its amount and day, never a table, and Keep pu
 	expect(screen.text()).toContain("netWorth");
 	expect(keep).not.toHaveBeenCalled();
 	await screen.press("Keep");
-	expect(keep).toHaveBeenCalledWith("k");
+	expect(keep).toHaveBeenCalledWith("k", "set_aside");
 	expect(screen.isOpen("Keep Taxi?")).toBe(false);
 	const [toast] = world.toast.show.mock.lastCall ?? [];
 	expect(toast).toMatchObject({ message: "Kept Taxi" });
@@ -530,7 +532,7 @@ it.each([
 		await act(async () =>
 			buttons.find((b) => b.style === "destructive")?.onPress?.(),
 		);
-		expect(discard).toHaveBeenCalledWith(id);
+		expect(discard).toHaveBeenCalledWith(id, only(id)[0]?.kind);
 	},
 );
 
@@ -713,7 +715,7 @@ describe("an account whose balance has to be looked at", () => {
 		mockAlert.mockClear();
 		const screen = await screenOf([wallet]);
 		await screen.press("It's right, Wallet");
-		expect(discard).toHaveBeenCalledWith("m");
+		expect(discard).toHaveBeenCalledWith("m", "check_balance");
 		expect(mockAlert).not.toHaveBeenCalled();
 	});
 
@@ -730,24 +732,45 @@ describe("an account whose balance has to be looked at", () => {
 		expect(screen.text()).toContain(FIRST);
 		expect(screen.has("It's right, Wallet")).toBe(false);
 		await screen.press("Discard, A record");
-		expect(discard.mock.calls).toEqual([["m"]]);
+		expect(discard.mock.calls).toEqual([["m", "older"]]);
 		expect((await screenOf([wallet])).text()).not.toContain(FIRST);
 	});
 
+	const LISTED = "This is no longer on the list.";
 	it.each([
-		["It's right, Wallet", wallet, older],
-		["Discard, A record", older, wallet],
+		["It's right, Wallet", wallet, "check_balance"],
+		["Discard, A record", older, "older"],
 	])(
-		"%s lets go of nothing once its id stands for the other one",
-		async (label, shown, now) => {
-			let listed = [shown];
-			const screen = await screenOf([], { issues: async () => listed });
+		"%s names what the person saw, and says when that is not listed any more",
+		async (label, shown, kind) => {
+			const screen = await screenOf([shown as Issue]);
 			discard.mockClear();
+			discard.mockResolvedValueOnce("not_listed");
 			world.toast.show.mockClear();
-			listed = [now];
 			await screen.press(label);
-			expect(discard).not.toHaveBeenCalled();
-			expect(said()).toEqual(["This can't be discarded right now."]);
+			expect(discard.mock.calls).toEqual([["m", kind]]);
+			expect(said()).toEqual([LISTED]);
 		},
 	);
+
+	it("lets go of nothing once that would do something else than the person was told", async () => {
+		let listed = [older];
+		const screen = await screenOf([], { issues: async () => listed });
+		discard.mockClear();
+		world.toast.show.mockClear();
+		listed = [{ ...older, discarding: "gives_up" }];
+		await screen.press("Discard, A record");
+		expect(discard).not.toHaveBeenCalled();
+		expect(said()).toEqual(["This can't be discarded right now."]);
+	});
+
+	it("says of a refused change that it is not listed any more, though its codes are the server's", async () => {
+		const gone = async () => ({
+			...{ ok: false, reason: "failed", detail: "not_listed" },
+		});
+		const screen = await screenOf(only("a"), { retry: gone });
+		world.toast.show.mockClear();
+		await screen.press("Try again, Coffee");
+		expect(said()).toEqual([LISTED]);
+	});
 });

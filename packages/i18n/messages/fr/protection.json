@@ -266,6 +266,7 @@
 			"not_found": "Un élément nécessaire n'existe plus.",
 			"changed_since": "Ceci a changé depuis et reste donc tel quel.",
 			"cannot_keep": "Ceci ne peut pas être conservé.",
+			"not_listed": "Ceci n’est plus dans la liste.",
 			"undo_not_valid": "Impossible d’annuler maintenant.",
 			"discard": "Ceci ne peut pas être abandonné pour le moment."
 		}

@@ -96,7 +96,7 @@ it("lists a stored action that breaks off when it runs again, and sends the othe
 	expect(await titleOf(other, idOf(cake))).toBe("Cake");
 
 	a.faults.run = undefined;
-	ok(await a.store.retry(bad.key));
+	ok(await a.retry(bad.key));
 	expect(await a.sync()).toMatchObject({ sent: 1, issues: 0 });
 	expect(await titleOf(a, idOf(bad))).toBe("Bad");
 });

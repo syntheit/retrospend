@@ -266,6 +266,7 @@
 			"not_found": "Something this needs no longer exists.",
 			"changed_since": "This was changed since, so it stays as it is now.",
 			"cannot_keep": "This can't be kept.",
+			"not_listed": "This is no longer on the list.",
 			"undo_not_valid": "This can't be undone anymore.",
 			"discard": "This can't be discarded right now."
 		}

@@ -139,6 +139,8 @@ export async function newWorld(
 	const rows = await firstRows(shared, userId, id, randomUUID());
 
 	const everyPhone: { unlock(): void }[] = [];
+	/** The movements the host was asked about, as they were given. */
+	const movesAsked: FullRow["row"][] = [];
 	/** One phone. `faults` can be changed while it runs. */
 	function phone() {
 		const actions = memoryStore();
@@ -220,7 +222,10 @@ export async function newWorld(
 						faults.refuse
 							? { ok: false, error: { code: "moody", status: 409 } }
 							: (faults.run ?? fakeHandlers.run)(db, one),
-					checkMove: fakeHandlers.checkMove,
+					checkMove: (db, call) => {
+						movesAsked.push(call.row);
+						return fakeHandlers.checkMove?.(db, call) as Promise<Outcome>;
+					},
 					preview: faults.noPreview ? undefined : fakeHandlers.preview,
 				},
 				warn: (what, detail) => void warned.push(`${what}: ${detail}`),
@@ -313,6 +318,14 @@ export async function newWorld(
 				return result;
 			},
 			issues: (): Promise<Issue[]> => self.store.issues(),
+			/** The person looks at the list and acts on what it says of this id. */
+			async kindOf(id: string): Promise<Issue["kind"]> {
+				const found = (await self.store.issues()).find((i) => i.id === id);
+				return found?.kind ?? "refused";
+			},
+			discard: async (id: string) =>
+				self.store.discard(id, await self.kindOf(id)),
+			retry: async (id: string) => self.store.retry(id, await self.kindOf(id)),
 			do: (route: string, input: unknown, over: Partial<Action> = {}) =>
 				self.store.write(action(route, input, over)),
 			async read<T>(route: string, input: unknown = {}): Promise<T> {
@@ -405,6 +418,7 @@ export async function newWorld(
 		wait(ms: number) {
 			clock += ms;
 		},
+		movesAsked,
 		action,
 		phone,
 		/** Protection turned off and on again: other keys, and an empty vault filled from the rows. */

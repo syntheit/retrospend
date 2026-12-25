@@ -154,19 +154,21 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 		// A change that was refused is sent again, and the code is then the
 		// server's: only the others are answered by the store itself.
 		if (result.ok) return;
-		const refusal = kind === "refused" ? null : refusalOf(result.detail);
+		const isStores = kind !== "refused" || result.detail === "not_listed";
+		const refusal = isStores ? refusalOf(result.detail) : null;
 		toast.show({ message: refusal ? t(refusal) : ts("sync.retryFailed") });
 	}
 	const discard = () =>
 		void run(async () => {
-			// Another issue may have this id by now, or this one may mean something
-			// else: the store goes by the id, so what the person saw is looked up.
+			// Letting go of it may do something else by now than the person was told.
 			const now = await lifecycle?.issues();
 			const seen = now?.find((i) => i.kind === kind && i.id === issue.id);
-			if (!seen || actionsOf(seen).away !== actions.away)
+			if (seen && actionsOf(seen).away !== actions.away)
 				return { ok: false, reason: "failed", detail: "DiscardRefused" };
-			await lifecycle?.discard(issue.id);
-			return { ok: true };
+			const done = await lifecycle?.discard(issue.id, kind);
+			return done === "not_listed"
+				? { ok: false, reason: "failed", detail: done }
+				: { ok: true };
 		});
 	/** Title only, as the system asks: what it means is on the screen. */
 	const askToGiveUp = () =>
@@ -204,7 +206,7 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 						onPress={() =>
 							void run(
 								async () =>
-									(await lifecycle?.retry(issue.id)) ?? {
+									(await lifecycle?.retry(issue.id, kind)) ?? {
 										ok: false,
 										reason: "failed",
 									},

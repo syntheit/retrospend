@@ -397,8 +397,8 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		const isKept = issue.kind === "set_aside" && r.dice.chance(keeps);
 		let undo: string | undefined;
 		const lives = await survives(async () => {
-			if (!isKept) return phone.store.discard(issue.id);
-			const out = await phone.store.retry(issue.id);
+			if (!isKept) return phone.discard(issue.id);
+			const out = await phone.retry(issue.id);
 			undo = out.ok ? (out.value as { undo: string }).undo : undefined;
 		});
 		note(
@@ -673,7 +673,7 @@ async function visit(r: Round, isLast = false) {
 			if (issue.kind === "check_balance") r.asked.add(issue.account.id);
 			if ("discarding" in issue && issue.discarding !== "refused") {
 				note(r, null, `the visitor ${issue.discarding} ${short(issue.id)}`);
-				await guest.store.discard(issue.id);
+				await guest.discard(issue.id);
 			}
 		}
 		await guest.sync();

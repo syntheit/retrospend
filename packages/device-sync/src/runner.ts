@@ -244,6 +244,12 @@ export function createRunner(
 		if (broken.has(action.key)) return stopped(refuse("internal", 500));
 		const target = undoes && targetOf(undoes, pass);
 		if (target && !target.ok) return stopped(target);
+		// Once: a second one would list the choice again with nothing to take out.
+		if (
+			isUndoKeep(action.route) &&
+			(!undoes || isTakenOut(undoes.key, action.key))
+		)
+			return stopped(refuse("undo_not_valid", 409));
 		if (await isDone(entry)) return stopped(told ?? { ok: true, value: null });
 		const fit = await fitted(entry, pass);
 		const input = withNewestToken(fit.input, undoes, pass);
@@ -298,16 +304,28 @@ export function createRunner(
 			}
 	}
 
-	/** The action whose token an input carries. */
+	/** Whether an undo before this one, if it is in the journal, took a kept choice out again. */
+	const isTakenOut = (kept: string, by?: string): boolean => {
+		const { n = Number.POSITIVE_INFINITY } = log.entries.get(by ?? "") ?? {};
+		return [...log.entries.values()].some(
+			(e) => e.undoes?.key === kept && isUndoKeep(e.action.route) && e.n < n,
+		);
+	};
+
+	/** The action whose token an input carries. The same choice kept twice has one token: the one still in counts. */
 	function undoneBy(input: unknown): Entry["undoes"] {
 		const token = (input as { token?: unknown } | null)?.token;
 		if (typeof token !== "string") return undefined;
+		let found: Entry["undoes"];
 		for (const { action, outcome, sentOutcome } of log.entries.values())
 			for (const told of [outcome, sentOutcome])
 				for (const name of ["undo", "redo"] as const)
-					if (told?.ok && (told.value as Payload | null)?.[name] === token)
-						return { key: action.key, token: name };
-		return undefined;
+					if (told?.ok && (told.value as Payload | null)?.[name] === token) {
+						if (!isTakenOut(action.key))
+							return { key: action.key, token: name };
+						found ??= { key: action.key, token: name };
+					}
+		return found;
 	}
 
 	return {

@@ -185,7 +185,7 @@ export function openersSuite(newWorld: NewWorld) {
 			await task.sync();
 			const choices = await task.issues();
 			expect(choices).toMatchObject([{ kind: "set_aside" }]);
-			for (const { id } of choices) await task.discard(id);
+			for (const { id, kind } of choices) await task.discard(id, kind);
 			await task.sync();
 		});
 		await a.sync();
