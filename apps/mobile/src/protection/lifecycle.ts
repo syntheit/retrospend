@@ -130,8 +130,19 @@ function createIssues(
 			}
 		},
 		async previewKeep(id) {
-			const outcome = await theStore()?.preview(id);
-			if (!outcome?.ok) return { ok: false, detail: outcome?.error.code };
+			const store = theStore();
+			const outcome = await store?.preview(id);
+			if (!outcome?.ok) {
+				// `not_found` is said of a choice that is gone, and of something a
+				// listed one needs.
+				const code = outcome?.error.code;
+				const isGone =
+					code === "not_found" &&
+					!(await store?.issues())?.some(
+						(i) => i.id === id && i.kind === "set_aside",
+					);
+				return { ok: false, detail: isGone ? "not_listed" : code };
+			}
 			return { ok: true, diff: outcome.value as PreviewResult };
 		},
 		async undoKeep(token) {

@@ -283,6 +283,7 @@
 		"missing_key": "Ce téléphone n'a pas la clé de cet enregistrement. Reconnecte-toi pour l'obtenir.",
 		"lastCopy": "L'abandonner le supprime pour de bon. Un autre téléphone l'a peut-être encore : ouvre d'abord l'app là-bas.",
 		"giveUp": "L'abandonner pour de bon ?",
+		"giveUpBalance": "Un solde peut ensuite être faux.",
 		"keep": "Conserver",
 		"keepTitle": "Conserver {name} ?",
 		"kept": "{name} conservé",
@@ -300,7 +301,8 @@
 			"not_found": "Un élément nécessaire n'existe plus.",
 			"changed_since": "Ceci a changé depuis et reste donc tel quel.",
 			"cannot_keep": "Ceci ne peut pas être conservé.",
-			"not_listed": "Ceci n’est plus dans la liste.",
+			"cannot_retry": "Il n’y a rien à réessayer ici.",
+			"not_listed": "Un autre téléphone l’a déjà réglé.",
 			"undo_not_valid": "Impossible d’annuler maintenant.",
 			"discard": "Ceci ne peut pas être abandonné pour le moment."
 		}

@@ -851,7 +851,10 @@ it("what a restored server lost is previewed, kept and taken out again, or let g
 		ok: false,
 		detail: "not_listed",
 	});
-	expect(await lifecycle.previewKeep(listed)).toMatchObject({ ok: false });
+	expect(await lifecycle.previewKeep(listed)).toMatchObject({
+		ok: false,
+		detail: "not_listed",
+	});
 });
 
 describe("a turn-off that was sent and never answered", () => {

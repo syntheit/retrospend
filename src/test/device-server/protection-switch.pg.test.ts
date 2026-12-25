@@ -603,8 +603,10 @@ describe("turning on", () => {
 		const his = await fixtureDb.category.create({
 			data: { name: "Bob's fees", color: "red", userId: bobId as string },
 		});
+		// The pesos in cash: the amounts below have centavos, which the ledger's
+		// yen account does not take.
 		const account = await adminDb.assetAccount.findFirstOrThrow({
-			where: { userId, closedAt: null },
+			where: { userId, type: "CASH", currency: "ARS" },
 		});
 		// What a debt payment made of its interest while it still took a "Fees"
 		// that a shared expense showed: from the budget, and from outside it.

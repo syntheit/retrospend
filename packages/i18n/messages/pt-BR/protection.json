@@ -283,6 +283,7 @@
 		"missing_key": "Este telefone não tem a chave deste registro. Entre de novo para obtê-la.",
 		"lastCopy": "Se você descartar, ele se perde para sempre. Outro telefone talvez ainda o tenha: abra o app lá primeiro.",
 		"giveUp": "Descartar para sempre?",
+		"giveUpBalance": "Depois disso, algum saldo pode ficar errado.",
 		"keep": "Manter",
 		"keepTitle": "Manter {name}?",
 		"kept": "{name} mantido",
@@ -300,7 +301,8 @@
 			"not_found": "Algo de que isto precisa não existe mais.",
 			"changed_since": "Isto mudou desde então e fica como está agora.",
 			"cannot_keep": "Isto não pode ser mantido.",
-			"not_listed": "Isto não está mais na lista.",
+			"cannot_retry": "Não há nada para tentar de novo aqui.",
+			"not_listed": "Outro telefone já resolveu isso.",
 			"undo_not_valid": "Não dá mais para desfazer.",
 			"discard": "Isto não pode ser descartado agora."
 		}

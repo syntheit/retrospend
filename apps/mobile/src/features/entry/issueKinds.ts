@@ -78,6 +78,7 @@ export const REFUSALS = {
 	not_found: "refusal.not_found",
 	changed_since: "refusal.changed_since",
 	cannot_keep: "refusal.cannot_keep",
+	cannot_retry: "refusal.cannot_retry",
 	not_listed: "refusal.not_listed",
 	undo_not_valid: "refusal.undo_not_valid",
 	DiscardRefused: "refusal.discard",

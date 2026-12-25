@@ -60,6 +60,10 @@ jobs:
   pg:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
     services:
       postgres:
         image: postgres:16-alpine
@@ -97,13 +101,17 @@ jobs:
         run: pnpm exec prisma generate
 
       - name: Postgres tests
-        run: pnpm test:pg
+        run: pnpm test:pg --shard=${{ matrix.shard }}
 
   # The same suite with user text sealed on write, failing a file that leaves
   # plaintext in a mapped column (src/test/sealed-sweep.ts).
   pg-sealed:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
     services:
       postgres:
         image: postgres:16-alpine
@@ -139,7 +147,7 @@ jobs:
         run: pnpm exec prisma generate
 
       - name: Sealed Postgres tests
-        run: pnpm test:pg:sealed
+        run: pnpm test:pg:sealed --shard=${{ matrix.shard }}
 
   build:
     runs-on: ubuntu-latest

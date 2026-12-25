@@ -1,4 +1,5 @@
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
+import { monthDate } from "@/features/budget/months";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import {
 	type ChangeGroup,
@@ -8,16 +9,11 @@ import {
 } from "@/ui/ChangeList";
 import { useChangeWords } from "./changeWords";
 import {
-	type ChangeLines,
-	changeLines,
 	type PlaceLine,
 	type PreviewState,
-	placesOf,
 	type ShareLine,
-	sharesOf,
+	shownOf,
 } from "./preview";
-
-const ACCOUNTS = "accounts.balance";
 
 /**
  * What this changes (R30), fed from the composer's dry run: each place that
@@ -49,11 +45,10 @@ export function ChangesBlock({
 	const t = useTranslations("mobile.composer.changes");
 	const tp = useTranslations("mobile.budget.preview");
 	const { money, marked } = useChangeWords();
+	const format = useFormatter();
 	const label = useFigureLabel();
-	const lines: ChangeLines | null =
-		state.status === "ready" ? changeLines(state.diff) : null;
-	const shares: ShareLine[] | null =
-		state.status === "ready" ? sharesOf(state.diff) : null;
+	const shown = state.status === "ready" ? shownOf(state.diff) : null;
+	const shares = shown?.shares;
 	const shareText = (s: ShareLine) =>
 		s.before && s.after
 			? t("shares.change", { before: money(s.before), after: money(s.after) })
@@ -61,7 +56,6 @@ export function ChangesBlock({
 				? t("shares.joins", { after: money(s.after) })
 				: t("shares.leaves", { before: s.before ? money(s.before) : "" });
 
-	const places = state.status === "ready" ? placesOf(state.diff) : null;
 	const place = (name: string, { key, before, after }: PlaceLine) => ({
 		key,
 		label: name,
@@ -69,21 +63,29 @@ export function ChangesBlock({
 	});
 	const changes: ChangeRow[] = [
 		...first,
-		...(places?.accounts ?? []).map((a) => place(a.name, a)),
-		...(places?.envelopes ?? []).map((e) =>
-			place(tp("leftOf", { name: e.name }), e),
+		...(shown?.places.accounts ?? []).map((a) => place(a.name, a)),
+		...(shown?.places.envelopes ?? []).map((e) =>
+			place(
+				e.month
+					? tp("leftOfIn", {
+							name: e.name,
+							month: format.dateTime(monthDate(e.month), {
+								month: "long",
+								timeZone: "UTC",
+							}),
+						})
+					: tp("leftOf", { name: e.name }),
+				e,
+			),
 		),
-		...(lines?.moved ?? [])
-			// Their sum, once each account is named.
-			.filter((l) => !places?.accounts.length || l.figure !== ACCOUNTS)
-			.map((line) => ({
-				key: line.key,
-				label: label(line.figure).name,
-				value: marked(money(line.delta, "exceptZero"), line.approx),
-				detail: line.after
-					? t("to", { amount: marked(money(line.after), line.approx) })
-					: undefined,
-			})),
+		...(shown?.moved ?? []).map((line) => ({
+			key: line.key,
+			label: label(line.figure).name,
+			value: marked(money(line.delta, "exceptZero"), line.approx),
+			detail: line.after
+				? t("to", { amount: marked(money(line.after), line.approx) })
+				: undefined,
+		})),
 	];
 	const groups: ChangeGroup[] = [];
 	if (shares && shares.length > 0) {
@@ -138,8 +140,8 @@ export function ChangesBlock({
 			message={message}
 			onRetry={retry}
 			status={status}
-			stays={(lines?.stays ?? []).map((id) => label(id).inline)}
-			unavailable={(lines?.unknown ?? []).map((id) => label(id).inline)}
+			stays={(shown?.stays ?? []).map((id) => label(id).inline)}
+			unavailable={(shown?.unknown ?? []).map((id) => label(id).inline)}
 		/>
 	);
 }
