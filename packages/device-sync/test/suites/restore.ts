@@ -1727,4 +1727,68 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await a.issues()).toEqual([]);
 		expect(await titles(a)).toEqual(booked);
 	});
+
+	it("a choice does not take along what the server still has: a lost undo of a movement is a choice by itself", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await putRows(w, [movement(w, "m1", 1, { kind: "ASSIGN" })]);
+		await a.sync();
+		const backup = await w.pulled();
+		const undone = { kind: "UNDO", revertsId: "m1", toEnvelopeId: null };
+		await putRows(w, [
+			movement(w, "m2", 2, { ...undone, fromEnvelopeId: w.id.food }),
+		]);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const [choice, ...more] = await choices(a);
+		expect(more).toEqual([]);
+		expect(choice?.rows.map((r) => r.rowId)).toEqual(["m2"]);
+	});
+
+	it("a transfer from before one of its accounts was deleted is kept with the leg it has", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "100",
+		});
+		ok(await a.do("accounts.delete", { id: w.id.bank }));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const moved = (await choices(a)).find((c) =>
+			c.rows.some((r) => r.table === "Transfer"),
+		) as Choice;
+		ok(await a.store.retry(moved.id, "set_aside"));
+		await a.sync();
+		expect(await balanceOf(a, w.id.cash)).toBe("900");
+	});
+
+	it("a movement that was deleted is deleted again without asking: only the undo of a Keep is asked for", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await putRows(w, [movement(w, "m1", 1, { kind: "ASSIGN" })]);
+		await a.sync();
+		const backup = await w.pulled();
+		const times = { row: minute(5) };
+		await w.put({
+			[recordId(p, w.keys, "BudgetMovement", "m1")]: {
+				table: "BudgetMovement",
+				id: "m1",
+				deleted: true,
+				times,
+			},
+		});
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const seen = w.movesAsked.length;
+		await keepOnly(a);
+		expect(w.movesAsked).toHaveLength(seen);
+		await a.sync();
+		expect(await row(a, "m1")).toBeUndefined();
+	});
 }
