@@ -251,7 +251,17 @@
 		"giveUp": "Endgültig verwerfen?",
 		"keep": "Behalten",
 		"kept": "{name} behalten",
-		"more": "{count, plural, one {# weiterer} other {# weitere}}"
+		"more": "{count, plural, one {# weiterer} other {# weitere}}",
+		"refusal": {
+			"month_closed": "Dieser Monat ist abgeschlossen, daher kann das nicht behalten werden.",
+			"not_enough_left": "In diesem Umschlag ist dafür nicht mehr genug übrig.",
+			"invalid": "Dein Budget lässt das nicht mehr zu.",
+			"no_book": "Es gibt kein Budget, in das das zurück kann.",
+			"not_found": "Etwas, das dafür nötig ist, gibt es nicht mehr.",
+			"changed_since": "Das wurde seitdem geändert und bleibt, wie es jetzt ist.",
+			"cannot_keep": "Das kann nicht behalten werden.",
+			"discard": "Das kann gerade nicht verworfen werden."
+		}
 	},
 	"elsewhere": {
 		"says": "Laut Server ist der Schutz für dieses Konto ausgeschaltet.",

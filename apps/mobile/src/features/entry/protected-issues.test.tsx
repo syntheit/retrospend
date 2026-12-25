@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Issue } from "@retrospend/device-server";
 import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
@@ -5,7 +7,12 @@ import {
 	ProtectionLifecycleContext,
 } from "@/protection/lifecycle-context";
 import { act, flush, mount, world } from "../../../test/harness";
-import { actionsOf, ISSUE_ACTIONS, type IssueKind } from "./issueKinds";
+import {
+	actionsOf,
+	ISSUE_ACTIONS,
+	type IssueKind,
+	REFUSALS,
+} from "./issueKinds";
 import { SyncIssues } from "./SyncIssues";
 
 jest.mock("./parked", () => ({
@@ -165,7 +172,7 @@ it("has words for every kind, in every language and none said twice", () => {
 				"string",
 			]);
 			if (locale !== "en")
-				expect(words[kind]).not.toBe((english as typeof words)[kind]);
+				expect(words[kind]).not.toBe(english[kind as keyof typeof english]);
 		}
 	}
 });
@@ -356,4 +363,61 @@ it("once protection is off, what was set aside can be read and discarded, not pu
 	expect(screen.text()).toContain("Taxi");
 	expect(screen.has("Keep, Taxi")).toBe(false);
 	expect(screen.has("Discard, Taxi")).toBe(true);
+});
+
+const GENERAL = "Still can't send it. Try again later.";
+const said = () => world.toast.show.mock.calls.map(([{ message }]) => message);
+
+it.each([
+	["month_closed", "That month is closed, so this can't be kept."],
+	["not_enough_left", "That envelope no longer has enough left for this."],
+	["changed_since", "This was changed since, so it stays as it is now."],
+	["a_code_of_tomorrow", GENERAL],
+	["toString", GENERAL],
+	[undefined, GENERAL],
+])("a Keep refused with %s says why", async (detail, words) => {
+	const refused = async () => ({ ok: false, reason: "failed", detail });
+	const screen = await screenOf(only("k"), { retry: refused });
+	world.toast.show.mockClear();
+	await screen.press("Keep, Taxi");
+	expect(said()).toEqual([words]);
+});
+
+it("a change the server refuses again was sent, so its code is not read as a Keep's", async () => {
+	const refused = async () => ({
+		ok: false,
+		reason: "failed",
+		detail: "not_found",
+	});
+	const screen = await screenOf(only("a"), { retry: refused });
+	world.toast.show.mockClear();
+	await screen.press("Try again, Coffee");
+	expect(said()).toEqual([GENERAL]);
+});
+
+it.each([
+	["DiscardRefused", "This can't be discarded right now."],
+	["Error", GENERAL],
+])("a discard that fails with %s says so", async (name, words) => {
+	const fails = async () => {
+		throw Object.assign(new Error("no"), { name });
+	};
+	const screen = await screenOf(only("e"), { discard: fails });
+	world.toast.show.mockClear();
+	await screen.press("Discard, A record");
+	expect(said()).toEqual([words]);
+});
+
+it("has words for every reason device-sync itself gives to keep nothing", () => {
+	const source = readFileSync(
+		join(__dirname, "../../../../../packages/device-sync/src/keep.ts"),
+		"utf8",
+	);
+	const codes = [...source.matchAll(/new CannotKeep\("(\w+)"\)/g)].map(
+		([, code]) => code,
+	);
+	expect(codes.length).toBeGreaterThan(3);
+	expect(codes.filter((code) => !Object.hasOwn(REFUSALS, code ?? ""))).toEqual(
+		[],
+	);
 });

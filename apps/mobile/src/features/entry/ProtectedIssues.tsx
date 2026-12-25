@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useDayText } from "@/features/currencies/parts";
 import { useMoneyText } from "@/features/read/useMoneyText";
-import { useLifecycle } from "@/protection/lifecycle-context";
+import { type TurnResult, useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { useTheme } from "@/theme";
 import { showAlert } from "@/ui/alert";
@@ -12,7 +12,7 @@ import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { useToast } from "@/ui/Toast";
 import { announceEntryChange } from "./events";
-import { actionsOf, UNREADABLE } from "./issueKinds";
+import { actionsOf, refusalOf, UNREADABLE } from "./issueKinds";
 import { wordsOf } from "./setAside";
 
 /** What the protected store could not take, read again whenever it changes. */
@@ -124,19 +124,30 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 		actions.away === "giveUp" && !isSetAside ? t("lastCopy") : null,
 	].filter((line) => line !== null);
 
-	async function run(job: () => Promise<boolean>, done?: string) {
+	async function run(job: () => Promise<TurnResult>, done?: string) {
 		if (busy) return;
 		setBusy(true);
-		const ok = await job().catch(() => false);
+		const result = await job().catch(
+			(error: Error | null): TurnResult => ({
+				ok: false,
+				reason: "failed",
+				detail: error?.name,
+			}),
+		);
 		setBusy(false);
 		announceEntryChange();
-		const message = ok ? done : ts("sync.retryFailed");
+		// A change that was refused is sent again, and the code is then the
+		// server's: only the others are answered by the store itself.
+		const refusal =
+			result.ok || kind === "refused" ? null : refusalOf(result.detail);
+		const failed = refusal ? t(refusal) : ts("sync.retryFailed");
+		const message = result.ok ? done : failed;
 		if (message) toast.show({ message });
 	}
 	const discard = () =>
 		void run(async () => {
 			await lifecycle?.discard(issue.id);
-			return true;
+			return { ok: true };
 		});
 	/** Title only, as the system asks: what it means is on the screen. */
 	const askToGiveUp = () =>
@@ -163,7 +174,11 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 						label={again}
 						onPress={() =>
 							void run(
-								async () => (await lifecycle?.retry(issue.id))?.ok === true,
+								async () =>
+									(await lifecycle?.retry(issue.id)) ?? {
+										ok: false,
+										reason: "failed",
+									},
 								isSetAside ? t("kept", { name }) : undefined,
 							)
 						}

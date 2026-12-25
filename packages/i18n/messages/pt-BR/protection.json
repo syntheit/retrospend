@@ -251,7 +251,17 @@
 		"giveUp": "Descartar para sempre?",
 		"keep": "Manter",
 		"kept": "{name} mantido",
-		"more": "{count, plural, one {mais #} many {mais #} other {mais #}}"
+		"more": "{count, plural, one {mais #} many {mais #} other {mais #}}",
+		"refusal": {
+			"month_closed": "Esse mês está fechado, então isto não pode ser mantido.",
+			"not_enough_left": "Esse envelope não tem mais o suficiente para isto.",
+			"invalid": "Seu orçamento não permite mais isto.",
+			"no_book": "Não há um orçamento para devolver isto.",
+			"not_found": "Algo de que isto precisa não existe mais.",
+			"changed_since": "Isto mudou desde então e fica como está agora.",
+			"cannot_keep": "Isto não pode ser mantido.",
+			"discard": "Isto não pode ser descartado agora."
+		}
 	},
 	"elsewhere": {
 		"says": "O servidor informa que a proteção está desativada para esta conta.",

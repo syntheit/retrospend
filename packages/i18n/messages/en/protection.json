@@ -251,7 +251,17 @@
 		"giveUp": "Discard it for good?",
 		"keep": "Keep",
 		"kept": "Kept {name}",
-		"more": "{count, plural, one {# more} other {# more}}"
+		"more": "{count, plural, one {# more} other {# more}}",
+		"refusal": {
+			"month_closed": "That month is closed, so this can't be kept.",
+			"not_enough_left": "That envelope no longer has enough left for this.",
+			"invalid": "Your budget no longer allows this.",
+			"no_book": "There is no budget to put this back into.",
+			"not_found": "Something this needs no longer exists.",
+			"changed_since": "This was changed since, so it stays as it is now.",
+			"cannot_keep": "This can't be kept.",
+			"discard": "This can't be discarded right now."
+		}
 	},
 	"elsewhere": {
 		"says": "The server reports protection as turned off for this account.",

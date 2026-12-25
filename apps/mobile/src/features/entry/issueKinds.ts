@@ -1,6 +1,8 @@
 import type {
 	Discarding,
+	DiscardRefusal,
 	Issue,
+	KeepRefusal,
 	UnreadableWhy,
 } from "@retrospend/device-server";
 
@@ -60,3 +62,21 @@ export const UNREADABLE: Record<UnreadableWhy, "newer_app" | "missing_key"> = {
 	newer_app: "newer_app",
 	missing_key: "missing_key",
 };
+
+/** The words for why the store kept nothing, or let nothing go, by the code it gives. A code without words does not compile. */
+export const REFUSALS = {
+	month_closed: "refusal.month_closed",
+	not_enough_left: "refusal.not_enough_left",
+	invalid: "refusal.invalid",
+	no_book: "refusal.no_book",
+	not_found: "refusal.not_found",
+	changed_since: "refusal.changed_since",
+	cannot_keep: "refusal.cannot_keep",
+	DiscardRefused: "refusal.discard",
+} as const satisfies Record<KeepRefusal | DiscardRefusal, string>;
+
+/** Null for a code nobody has words for. */
+export const refusalOf = (code: string | undefined) =>
+	code !== undefined && Object.hasOwn(REFUSALS, code)
+		? REFUSALS[code as keyof typeof REFUSALS]
+		: null;

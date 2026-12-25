@@ -251,7 +251,17 @@
 		"giveUp": "¿Descartarlo para siempre?",
 		"keep": "Conservar",
 		"kept": "Se conservó {name}",
-		"more": "{count, plural, one {# más} many {# más} other {# más}}"
+		"more": "{count, plural, one {# más} many {# más} other {# más}}",
+		"refusal": {
+			"month_closed": "Ese mes está cerrado, así que esto no se puede conservar.",
+			"not_enough_left": "A ese sobre ya no le queda suficiente para esto.",
+			"invalid": "Tu presupuesto ya no permite esto.",
+			"no_book": "No hay un presupuesto donde volver a poner esto.",
+			"not_found": "Algo que esto necesita ya no existe.",
+			"changed_since": "Esto cambió desde entonces, así que queda como está ahora.",
+			"cannot_keep": "Esto no se puede conservar.",
+			"discard": "Esto no se puede descartar en este momento."
+		}
 	},
 	"elsewhere": {
 		"says": "El servidor indica que la protección está desactivada para esta cuenta.",
