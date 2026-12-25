@@ -50,6 +50,7 @@ import { protectedAccount } from "@/protection/lifecycle";
 import { ProtectionLifecycleContext } from "@/protection/lifecycle-context";
 import { serial } from "@/protection/serial";
 import { protectionState } from "@/protection/state";
+import { useAppCover } from "@/protection/useAppCover";
 import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
 import { useProtectedStore } from "@/protection/useProtectedStore";
 import { createPushControl } from "@/push/control";
@@ -327,6 +328,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	useKeyUpkeep(baseUrl, state.status, meId, api);
 	useRunOwner(baseUrl, state.status, meId);
 	useProtectedStore(baseUrl, meId, api, local);
+	useAppCover(baseUrl, meId);
 
 	/** Sessions that a sign-in replaced end on the server, all of them when nobody is signed in. Nothing waits for it. */
 	const endOthers = useCallback(async () => {
