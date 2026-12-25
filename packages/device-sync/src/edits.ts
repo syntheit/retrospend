@@ -348,11 +348,13 @@ export function rebase(
 			group.filter((f) => !same(edit.fields[f], a[f], b[f]));
 		if (differs(base, now).length === 0) continue;
 		if (hasSaid(edit, group, sent, base)) {
-			// A rate the row did not have, filled in since, is in nobody's way.
+			// A rate the person did not see, filled in since, is in nobody's way. One
+			// they saw is: what stands there now may be somebody's choice.
 			const isFilled =
 				(times[FILLED] ?? "") > (times[group[0] as string] ?? "");
-			if (isFilled && differs(base, now).every((f) => edit.fields[f]?.fits))
-				continue;
+			const isNew = (f: string) =>
+				edit.fields[f]?.fits !== undefined && (base[f] ?? null) === null;
+			if (isFilled && differs(base, now).every(isNew)) continue;
 			// Said in full: a part left out of the input is what the person saw.
 			const whole = { ...sent };
 			for (const f of group) {

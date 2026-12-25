@@ -35,6 +35,22 @@ const move = (w: World, id: string, amount: string) => ({
 	amount,
 });
 
+/** As the real save: a rate nobody named is kept, or chosen where there is none. */
+function fillsRates(phone: Phone) {
+	phone.faults.run = async (db, call) => {
+		const { id, rateType } = call.input as Record<string, string>;
+		const { expense } = db.client as PrismaClient;
+		const before = await expense.findUnique({ where: { id: id ?? "" } });
+		const done = await fakeHandlers.run(db, call);
+		if (done.ok && call.route.join(".") === "expenses.update")
+			await expense.update({
+				where: { id },
+				data: { rateType: rateType ?? before?.rateType ?? "blue" },
+			});
+		return done;
+	};
+}
+
 export function replaySuite(newWorld: NewWorld) {
 	it("two phones editing different fields of one row keep both edits", async () => {
 		const w = await newWorld();
@@ -109,20 +125,7 @@ export function replaySuite(newWorld: NewWorld) {
 		for (const isTitleFirst of [true, false]) {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);
-			for (const phone of [a, b])
-				phone.faults.run = async (db, call) => {
-					// As the real one: a rate nobody named is kept, or chosen where there is none.
-					const { id, rateType } = call.input as Record<string, string>;
-					const { expense } = db.client as PrismaClient;
-					const before = await expense.findUnique({ where: { id: id ?? "" } });
-					const done = await fakeHandlers.run(db, call);
-					if (done.ok && call.route.join(".") === "expenses.update")
-						await expense.update({
-							where: { id },
-							data: { rateType: rateType ?? before?.rateType ?? "blue" },
-						});
-					return done;
-				};
+			for (const phone of [a, b]) fillsRates(phone);
 			ok(await a.do("expenses.update", lunch(w, { title: "Dinner" })));
 			ok(await b.do("expenses.update", lunch(w, { amount: "99" })));
 			for (const phone of isTitleFirst ? [a, b] : [b, a]) await phone.sync();
@@ -142,6 +145,29 @@ export function replaySuite(newWorld: NewWorld) {
 				{ kind: "overwritten", clashes: [{ mine: { amount: "6" } }] },
 			]);
 		}
+	});
+
+	it("a rate named on one phone is not lost without a word to the rate the other phone filled in and saw", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		for (const phone of [a, b]) fillsRates(phone);
+		ok(await b.do("expenses.update", lunch(w, { rateType: "official" })));
+		ok(await a.do("expenses.update", lunch(w, { title: "Dinner" })));
+		await a.sync();
+		// The form sends the rate it shows, which the save before filled in.
+		const edit = { title: "Dinner", amount: "25", rateType: "blue" };
+		ok(await a.do("expenses.update", lunch(w, edit)));
+		await b.sync();
+		await a.sync();
+		await agree(w, a, b);
+		expect(await a.issues()).toMatchObject([
+			{
+				kind: "overwritten",
+				clashes: [
+					{ mine: { rateType: "blue" }, theirs: { rateType: "official" } },
+				],
+			},
+		]);
 	});
 
 	it("the later change of each field stays, also when the other one of the row is newer", async () => {
