@@ -316,7 +316,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			// The client answers for the token of now: is that still this one?
 			if ((await tokens?.get()) !== token)
 				return { ok: false, reason: "offline" };
-			await protectionState.learn(accountScope(baseUrl, me.id), me);
 			return { ok: true, me, token };
 		} catch (error) {
 			return {
