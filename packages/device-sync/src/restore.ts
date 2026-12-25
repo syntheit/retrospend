@@ -2,13 +2,19 @@
 // where a restored server left it. Its rows are the confirmed ones from then
 // on. What this phone has and they lack is put aside first (aside.ts), in the
 // durable store, so a crash in between finds the same again.
-import { type Aside, choicesOf, lostOf, parentsOf } from "./aside";
+import { type Aside, choicesOf, lostOf, parentsOf, wholesOf } from "./aside";
 import type { Core } from "./core";
-import { type Held, isApart, type Merged } from "./held";
+import { type Held, isApart, isUnread, type Merged } from "./held";
 import type { Payload } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
+
+/** Whether the server has no such row any more; of one it has in a version nobody could read, nobody knows. */
+const isGone = (now: Held | null | undefined): boolean =>
+	!now ||
+	now.bad === "missing" ||
+	(!isUnread(now) && !(now.theirs ?? now.p)?.row);
 
 export function createRestore(core: Core) {
 	const { host, log, held, idOf, idOfHead } = core;
@@ -27,9 +33,48 @@ export function createRestore(core: Core) {
 		return legs;
 	}
 
-	async function putAside(lost: readonly SetAsideRow[]): Promise<void> {
+	/**
+	 * With the parts of its rows that this phone holds and the server lacks,
+	 * however they went: an expense kept without its leg, or a leg whose expense
+	 * nobody was shown, would be half of one.
+	 */
+	function withParts(
+		lost: readonly SetAsideRow[],
+		now: (record: string) => Held | null | undefined,
+	): SetAsideRow[] {
+		const all = [...lost];
+		const listed = new Set(lost.map((r) => r.record));
+		// Grows while it is walked: a part may have parts of its own.
+		for (const row of all) {
+			if (row.change !== "added") continue;
+			const name = `${row.table}:${row.rowId}`;
+			const wholes = wholesOf(row);
+			for (const [id, { p }] of held.records) {
+				if (!p?.row || listed.has(id) || !isGone(now(id))) continue;
+				const other = lostOf(id, p, null, true);
+				if (other?.change !== "added") continue;
+				const isPart = wholesOf(other).includes(name);
+				if (!isPart && !wholes.includes(`${other.table}:${other.rowId}`))
+					continue;
+				listed.add(id);
+				all.push(other);
+			}
+		}
+		return all;
+	}
+
+	const nowIn =
+		({ changed }: Merged) =>
+		(id: string) =>
+			changed.has(id) ? changed.get(id) : held.records.get(id);
+
+	async function putAside(
+		found: readonly SetAsideRow[],
+		now: (record: string) => Held | null | undefined,
+	): Promise<void> {
 		// Of a first pull that was cut off nothing was ever shown.
-		if (lost.length === 0 || !held.feed().complete) return;
+		if (found.length === 0 || !held.feed().complete) return;
+		const lost = withParts(found, now);
 		const legs = legsByAccount();
 		// The same loss found again after a crash has the same name.
 		const before = held.records.get(idOfHead())?.p ?? {};
@@ -79,13 +124,16 @@ export function createRestore(core: Core) {
 			if (row) lost.push(row);
 			taken.set(id, theirs ? { v: anyway ? 0 : s, s, p: theirs } : null);
 		}
-		await putAside(lost);
+		await putAside(lost, (id) =>
+			taken.has(id) ? taken.get(id) : nowIn(merged)(id),
+		);
 		for (const [id, record] of taken) changed.set(id, record);
 	}
 
 	return {
 		adopt,
 		/** For a restored vault that does not add up, so nothing else of it is settled. */
-		keepLostUnder: (merged: Merged) => putAside(lostUnder(merged)),
+		keepLostUnder: (merged: Merged) =>
+			putAside(lostUnder(merged), nowIn(merged)),
 	};
 }

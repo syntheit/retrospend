@@ -1487,4 +1487,89 @@ export function restoreSuite(newWorld: NewWorld) {
 			expect((await row(a, expense.id))?.amount, how).toBe("50");
 		}
 	});
+
+	it("a choice takes along the parts this phone holds and the server lacks, so half of an expense or a transfer never comes back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await b.sync();
+		const backup = await w.pulled();
+		for (const title of ["Taxi home", "Taxi back"]) {
+			await make(a, "expenses.update", {
+				...spend(w, title, "100"),
+				id: taxi.expense.id,
+			});
+			await a.sync();
+		}
+		await w.restore(backup);
+		await b.sync();
+		ok(await b.do("expenses.delete", { params: { id: taxi.expense.id } }));
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["AccountLeg", "Expense"]);
+		await keepOnly(a);
+		const fresh = await agree(w, {}, a, b);
+		expect(await titles(fresh)).toEqual(["Lunch", "Taxi back"]);
+		expect(await balanceOf(fresh, w.id.cash)).toBe("900");
+	});
+
+	it("a lone part shows the row it brings back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const taxi = await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await b.sync();
+		const [record, leg] = Object.entries(await a.rows()).find(
+			([, r]) => r.table === "AccountLeg",
+		) as [string, SealedRow];
+		const backup = await w.pulled();
+		// Written twice more, as an income that is moved in is.
+		for (const countedUnits of ["1", "2"]) {
+			const times = { row: "2026-12-24T23:00:00.000Z" };
+			const next = { ...leg.row, countedUnits };
+			await w.put({ [record]: { table: "AccountLeg", row: next, times } });
+			await a.sync();
+		}
+		await w.restore(backup);
+		await b.sync();
+		ok(await b.do("expenses.delete", { params: { id: taxi.expense.id } }));
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["AccountLeg", "Expense"]);
+	});
+
+	it("a transfer whose other leg nobody here could read before the restore cannot be kept", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(b, "transfers.create", {
+			from: w.id.cash,
+			to: w.id.bank,
+			amount: "100",
+		});
+		await b.sync();
+		const [leg] = Object.entries(await b.rows()).find(
+			([, r]) => r.table === "AccountLeg" && r.row.accountId === w.id.bank,
+		) as [string, SealedRow];
+		await w.backend.damage(leg);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["AccountLeg", "Transfer"]);
+		expect(await a.store.retry(choice?.id as string)).toMatchObject({
+			error: { code: "cannot_keep" },
+		});
+		expect(await choices(a)).toEqual([choice]);
+		for (const id of [w.id.cash, w.id.bank])
+			expect(await balanceOf(a, id)).toBe("1000");
+		// The phone that made it has it all.
+		await b.sync();
+		await keepOnly(b);
+		const fresh = await agree(w, {}, b);
+		expect(await balanceOf(fresh, w.id.bank)).toBe("1100");
+	});
 }

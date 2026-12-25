@@ -291,12 +291,24 @@ async function keepOnce(
 		for (const row of [...having("edited"), ...again])
 			clashes.push(...(await editAgain(tables, row, put, at)));
 		for (const row of recorded) await setSnapshot(tables, row.mine as Row);
+		for (const { mine } of having("added").filter(isTransfer))
+			await checkWhole(tables, mine as Row);
 		return { outcome: { ok: true, value: {} }, clashes };
 	} catch (error) {
 		if (error instanceof MadeAgain) throw error;
 		// Also a row the database does not take beside the ones there are now.
 		return refused(error instanceof CannotKeep ? error.code : "cannot_keep");
 	}
+}
+
+const isTransfer = ({ table }: SetAsideRow) => table === "Transfer";
+
+/** A transfer has a leg in each account it names. One nobody here could read is in no choice: its money would leave one and never reach the other. */
+async function checkWhole(tables: Tables, transfer: Row): Promise<void> {
+	const legs = await tables.all("AccountLeg", { transferId: transfer.id });
+	for (const id of [transfer.fromAccountId, transfer.toAccountId])
+		if (id && !legs.some((leg) => leg.accountId === id))
+			throw new CannotKeep("cannot_keep");
 }
 
 /** Deletes a row again, unless it was changed since: a newer edit is never destroyed. */
