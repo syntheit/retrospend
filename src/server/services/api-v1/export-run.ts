@@ -1,11 +1,14 @@
 import type { ExportRequest } from "@retrospend/api-contract";
 import { dayKey } from "@retrospend/domain/time-zone";
+import { db as ownerDb } from "~/server/db";
+import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { isProtectedNow } from "~/server/services/protection/now";
 import {
-	newExportPath,
-	putExport,
-	removeExport,
-} from "~/server/export-storage";
+	deletePendingFilesById,
+	keepPendingFiles,
+	listPendingFiles,
+} from "~/server/services/protection/pending-files";
+import { newExportPath, putExport } from "~/server/export-storage";
 import { exportAccountZip } from "~/server/services/export/account-zip";
 import type { ExportContext } from "~/server/services/export/context";
 import {
@@ -102,6 +105,51 @@ export function runExportJob(jobId: string, userId: string) {
 	return limit(() => buildAndStore(jobId, userId));
 }
 
+/** How long a stored file may wait for its row to name it. */
+const NAME_WAIT_MS = 60 * 60 * 1000;
+
+/**
+ * Stores the file, then names it on the job. It is listed for deletion first, so
+ * whatever stops this in between, a crash included, leaves no file that no row
+ * names: the list is where the hourly sweep finds it.
+ */
+async function storeFile(
+	job: { id: string; userId: string },
+	built: Built,
+): Promise<void> {
+	const { id, userId } = job;
+	const path = newExportPath(userId, id);
+	const listed = await listPendingFiles(
+		ownerDb,
+		[{ store: "export", path }],
+		new Date(Date.now() + NAME_WAIT_MS),
+	);
+	try {
+		await putExport(path, built.bytes);
+		await userTransaction(scopedDbFor(userId), userId, async (tx) => {
+			// update by id, not updateMany: the file name is user text, sealed under
+			// its row id. A job deleted while it ran is not there anymore (P2025).
+			await tx.exportJob.update({
+				where: { id, userId },
+				data: {
+					status: "READY",
+					fileName: built.fileName.slice(0, 255),
+					contentType: built.contentType,
+					sizeBytes: built.bytes.length,
+					storagePath: path,
+					completedAt: new Date(),
+				},
+				select: { id: true },
+			});
+			if (!(await withOwnerRole(tx, () => keepPendingFiles(tx, listed))))
+				throw new Error("The export took too long");
+		});
+	} catch (error) {
+		await deletePendingFilesById(listed);
+		throw error;
+	}
+}
+
 async function buildAndStore(jobId: string, userId: string) {
 	const db = scopedDbFor(userId);
 	// A protected account's export is never built: refused before the claim, no file.
@@ -133,28 +181,7 @@ async function buildAndStore(jobId: string, userId: string) {
 		);
 		// Building can take a while: read the state again before a file is stored.
 		if (await isProtectedNow(userId)) throw new Error(PROTECTED_CODE);
-		const path = newExportPath(userId, jobId);
-		await putExport(path, built.bytes);
-		// update by id, not updateMany: the file name is user text, sealed under
-		// its row id.
-		try {
-			await db.exportJob.update({
-				where: { id: jobId, userId },
-				data: {
-					status: "READY",
-					fileName: built.fileName.slice(0, 255),
-					contentType: built.contentType,
-					sizeBytes: built.bytes.length,
-					storagePath: path,
-					completedAt: new Date(),
-				},
-				select: { id: true },
-			});
-		} catch (error) {
-			if ((error as { code?: string }).code !== "P2025") throw error;
-			// The owner deleted the job while it ran: nothing may keep the file.
-			await removeExport(path).catch(() => {});
-		}
+		await storeFile(job, built);
 	} catch (error) {
 		await db.exportJob
 			.updateMany({

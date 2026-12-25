@@ -4,8 +4,11 @@
  * An export job finishes by id (the file name is user text, sealed under its
  * row id, so no updateMany): a job deleted while its file
  * was built leaves no row and no file; a live one ends READY with its name.
+ * A file is on the deletion list from before it is written until its row names
+ * it, so a crash in between leaves nothing on disk for good.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sweepPendingFiles } from "~/server/services/protection/pending-files";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { runExportJob } from "./export-run";
@@ -13,7 +16,8 @@ import { runExportJob } from "./export-run";
 endsWithProtectionOff();
 
 const storage = vi.hoisted(() => ({
-	deleteJobOnPut: false,
+	/** What happens while the file is being stored. */
+	onPut: undefined as undefined | ((path: string) => Promise<unknown>),
 	removed: [] as string[],
 	puts: [] as string[],
 }));
@@ -37,11 +41,7 @@ vi.mock("~/server/export-storage", () => ({
 	newExportPath: (userId: string, jobId: string) => `${userId}/${jobId}/file`,
 	putExport: async (path: string) => {
 		storage.puts.push(path);
-		// The owner deletes the job while the file is being stored.
-		if (storage.deleteJobOnPut)
-			await adminDb.exportJob.deleteMany({
-				where: { id: path.split("/")[1] },
-			});
+		await storage.onPut?.(path);
 	},
 	removeExport: async (path: string) => {
 		storage.removed.push(path);
@@ -49,11 +49,17 @@ vi.mock("~/server/export-storage", () => ({
 }));
 
 beforeEach(() => {
-	storage.deleteJobOnPut = false;
+	storage.onPut = undefined;
 	storage.removed = [];
 	storage.puts = [];
 	watch.before = undefined;
 });
+
+const MIN = 60_000;
+
+/** What is on the deletion list of a job's files. */
+const listed = (jobId: string) =>
+	adminDb.pendingFile.findMany({ where: { path: { contains: jobId } } });
 
 async function queuedJob() {
 	const { user } = await createTestUser();
@@ -83,12 +89,71 @@ describe("runExportJob", () => {
 
 	it("removes the file of a job deleted while it ran", async () => {
 		const { userId, jobId } = await queuedJob();
-		storage.deleteJobOnPut = true;
+		storage.onPut = () =>
+			adminDb.exportJob.deleteMany({ where: { id: jobId } });
 		await runExportJob(jobId, userId);
 		expect(
 			await fixtureDb.exportJob.findUnique({ where: { id: jobId } }),
 		).toBeNull();
 		expect(storage.removed).toEqual([`${userId}/${jobId}/file`]);
+		expect(await listed(jobId)).toEqual([]);
+	});
+
+	it("a crash after the file is written leaves it on the deletion list, and the sweep deletes it", async () => {
+		const { userId, jobId } = await queuedJob();
+		const file = `${userId}/${jobId}/file`;
+		let die: (reason: Error) => void = () => {};
+		const written = new Promise<void>((isWritten) => {
+			// The process stops here: nothing after the write runs.
+			storage.onPut = () =>
+				new Promise((_, reject) => {
+					die = reject;
+					isWritten();
+				});
+		});
+		const run = runExportJob(jobId, userId);
+		await written;
+		const [entry] = await listed(jobId);
+		expect(entry).toMatchObject({ store: "export", path: file });
+		// Not before its row had the time to name it.
+		await sweepPendingFiles(new Date(Date.now() + 30 * MIN));
+		expect(storage.removed).toEqual([]);
+		await sweepPendingFiles(new Date(Date.now() + 61 * MIN));
+		expect(storage.removed).toEqual([file]);
+		expect(await listed(jobId)).toEqual([]);
+		die(new Error("the test ends"));
+		await run;
+	});
+
+	it("a file that a job names is off the list, and no sweep takes it", async () => {
+		const { userId, jobId } = await queuedJob();
+		await runExportJob(jobId, userId);
+		expect(storage.puts).toEqual([`${userId}/${jobId}/file`]);
+		expect(await listed(jobId)).toEqual([]);
+		await sweepPendingFiles(new Date(Date.now() + 61 * MIN));
+		expect(storage.removed).toEqual([]);
+	});
+
+	it("a file that could not be stored whole is deleted, and the job fails", async () => {
+		const { userId, jobId } = await queuedJob();
+		storage.onPut = async () => {
+			throw new Error("no space left");
+		};
+		await runExportJob(jobId, userId);
+		expect(storage.removed).toEqual([`${userId}/${jobId}/file`]);
+		expect(
+			await fixtureDb.exportJob.findUniqueOrThrow({ where: { id: jobId } }),
+		).toMatchObject({ status: "FAILED", storagePath: null });
+	});
+
+	it("a job never names a file the sweep took first", async () => {
+		const { userId, jobId } = await queuedJob();
+		storage.onPut = () => sweepPendingFiles(new Date(Date.now() + 61 * MIN));
+		await runExportJob(jobId, userId);
+		expect(storage.removed).toEqual([`${userId}/${jobId}/file`]);
+		expect(
+			await fixtureDb.exportJob.findUniqueOrThrow({ where: { id: jobId } }),
+		).toMatchObject({ status: "FAILED", storagePath: null });
 	});
 
 	it("P22: refuses a job queued while unprotected once protection is on: not claimed, no file", async () => {
