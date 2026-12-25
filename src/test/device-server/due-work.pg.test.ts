@@ -141,7 +141,7 @@ function shape({ summary, ...rest }: Answers): unknown {
 	return { ...all.rest, summary: inOrder(all.summary) };
 }
 
-describe("two phones that open after a month edge", () => {
+describe("P29: two phones that open after a month edge", () => {
 	it("P28: post, close, fund and run the rules once, as the server does", async () => {
 		vi.setSystemTime(NOV_10);
 		await rate("1400");
@@ -338,7 +338,7 @@ describe("two phones that open after a month edge", () => {
 			throw new TypeError("Network request failed");
 		};
 		for (let i = 0; i < 5; i++) {
-			await phone.drive.wake();
+			await phone.drive.kick();
 			expect((await listed(phone)).map((r) => r.title)).toEqual(["Lunch"]);
 		}
 		expect(asked).toBeGreaterThanOrEqual(5);
@@ -388,7 +388,7 @@ describe("two phones that open after a month edge", () => {
 		expect((await listed(phone)).map((r) => r.title)).not.toContain("Salary");
 	});
 
-	it("a foreign amount shown offline stays as shown when it is sent after the rate moved", async () => {
+	it("P30: a foreign amount shown offline stays as shown when it is sent after the rate moved", async () => {
 		vi.setSystemTime(NOV_10);
 		await rate("1400");
 		const w = await protectedPerson();
@@ -485,7 +485,7 @@ describe("a phone whose clock runs ahead", () => {
 		await rate("1400");
 	});
 
-	it("posts and closes nothing early, however far ahead it is and whenever it was set, and nothing without the server", async () => {
+	it("P31: posts and closes nothing early, however far ahead it is and whenever it was set, and nothing without the server", async () => {
 		const w = await protectedPerson();
 		vi.setSystemTime(Date.parse("2026-11-27T15:00:00.000Z"));
 		const quiet = async (phone: Phone) => {

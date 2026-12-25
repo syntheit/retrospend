@@ -197,7 +197,7 @@ async function rowsOnServer(w: Awaited<ReturnType<typeof world>>) {
 }
 
 describe("turning on", () => {
-	it("a turn-on cut off at any step leaves the account as it was, and the next one goes on and commits", async () => {
+	it("P39: a turn-on cut off at any step leaves the account as it was, and the next one goes on and commits", async () => {
 		const w = await world();
 		// The first look at the months writes; from then on nothing may change.
 		const offline = (path: string, count: number) => {
