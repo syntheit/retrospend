@@ -27,6 +27,7 @@ const KEYED = [
 	"budget/sheets/rule-editor.tsx envelope.createRule",
 	"budget/sheets/welcome-back-sheet.tsx envelope.welcomeBack",
 	"corrections/correct-sheet.tsx corrections.correct.save",
+	"projects/new-project-sheet.tsx project.create",
 	"settle/settle-sheet.tsx settlement.paymentRecord",
 ];
 
@@ -359,14 +360,6 @@ const SETS_A_VALUE: Readonly<Record<string, string>> = {
 	"categories.restore": "the category it brings back is there once",
 };
 
-/**
- * Nothing refuses a second one, and both stay: the web sends no id. The amount
- * in it is a goal that counts in no balance, and the second one is in the list.
- */
-const MADE_AGAIN: Readonly<Record<string, string>> = {
-	"project.create": "a project with its budget, which is deleted there",
-};
-
 const WEB = scanSources({
 	roots: ["src"],
 	include: /\.tsx?$/,
@@ -418,7 +411,6 @@ const allowed = [
 	...REFUSED.flatMap(({ writes }) => writes),
 	...FIXED_BODY.flatMap(({ writes }) => writes),
 	...Object.keys(SETS_A_VALUE),
-	...Object.keys(MADE_AGAIN),
 ];
 
 describe("money writes of the web", () => {

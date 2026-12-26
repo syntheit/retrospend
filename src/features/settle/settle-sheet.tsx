@@ -90,10 +90,13 @@ function SettleSheetFor({
 	const [recording, setRecording] = useState(false);
 	const s = useSettle(person, scope, recording || done !== null);
 	const [id] = useState(generateId);
+	/** A payment that got no answer is there: the sheet closes on it. */
+	const [isFound, setIsFound] = useState(false);
 	const sent = useSentWrite({
 		isOpen: open,
 		typed: s.typed,
 		onStored: ({ words, undo }) => {
+			setIsFound(true);
 			toast.saved(words, { undo });
 			onClose();
 		},
@@ -158,21 +161,23 @@ function SettleSheetFor({
 		if (nothing || previewError || preview?.value.recorded === false)
 			refused.current(nothing ? undefined : previewError);
 	}, [nothing, preview, previewError]);
+	// Not said while that payment is looked for, nor once it is found.
+	const isEven = nothing && !sent.unsure && !isFound;
 	const rule = ruleOf(t, s, person);
 	return (
 		<Sheet
-			cancelLabel={done || nothing ? t("done") : undefined}
+			cancelLabel={done || isEven ? t("done") : undefined}
 			detent="large"
 			onOpenChange={(o) => {
 				if (!o) onClose();
 			}}
-			onSubmit={done || nothing ? undefined : onSubmit}
+			onSubmit={done || isEven ? undefined : onSubmit}
 			open={open}
 			submitDisabled={
 				sent.unsure !== "waiting" && (sent.unsure !== null || !ready)
 			}
 			submitLabel={
-				done || nothing
+				done || isEven
 					? undefined
 					: amount
 						? t("recordAmount", { amount: formatMoney(amount, { locale }) })
@@ -180,16 +185,12 @@ function SettleSheetFor({
 			}
 			title={t("title", { name: person.name })}
 		>
-			{sent.unsure ? (
-				<div className="pb-4">
-					<Unsure state={sent.unsure} />
-				</div>
-			) : null}
-			{s.loading || !c ? (
+			{sent.unsure ? <Unsure state={sent.unsure} /> : null}
+			{s.loading || !c || (nothing && !isEven) ? (
 				<SkeletonRows count={4} />
 			) : done ? (
 				<RecordedState done={done} person={person} />
-			) : nothing ? (
+			) : isEven ? (
 				<Empty
 					hint={t("evenHint", { name: person.name })}
 					icon={CircleCheck}

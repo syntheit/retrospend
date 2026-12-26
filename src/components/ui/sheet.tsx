@@ -3,6 +3,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { XIcon } from "lucide-react";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { Drawer } from "vaul";
 
 import { Button } from "~/components/ui/button";
@@ -27,6 +28,18 @@ export type { SheetDetent, SheetProps, SheetSubmitResult };
 
 /** Nesting depth: a sheet opened from inside a sheet is nested. */
 const SheetDepth = React.createContext(0);
+
+/** Where the open sheet shows what is said about its Save. */
+const NoteSlot = React.createContext<HTMLElement | null>(null);
+
+/**
+ * A Notice about the Save of the sheet it is rendered in: it stands beside the
+ * button, outside what scrolls. Anywhere else it stays where it is written.
+ */
+export function SheetNote({ children }: { children: React.ReactNode }) {
+	const slot = React.useContext(NoteSlot);
+	return slot ? createPortal(children, slot) : children;
+}
 
 /**
  * Sheet: one task that finishes in place. A dialog on desktop, a bottom
@@ -55,6 +68,10 @@ function SheetBody(
 	props: SheetProps & { depth: number; phone: boolean; state: SheetState },
 ) {
 	const { state: s } = props;
+	const [noteSlot, setNoteSlot] = React.useState<HTMLElement | null>(null);
+	const note = (
+		<div className="px-6 py-2 empty:hidden max-md:px-4" ref={setNoteSlot} />
+	);
 	const close = (
 		<Tip content={s.t("close")}>
 			<Button
@@ -101,6 +118,7 @@ function SheetBody(
 					close
 				)}
 			</div>
+			{verb ? note : null}
 			{slot && props.phone ? <div className="px-4 pb-2">{slot}</div> : null}
 			{props.description ? (
 				<DialogPrimitive.Description className="text-fg-2 text-small px-6 pb-2 max-md:px-4">
@@ -111,8 +129,9 @@ function SheetBody(
 				className="min-h-0 flex-1 overflow-y-auto px-6 py-2 max-md:px-4"
 				data-sheet-body=""
 			>
-				{props.children}
+				<NoteSlot.Provider value={noteSlot}>{props.children}</NoteSlot.Provider>
 			</div>
+			{verb ? null : note}
 			{s.error ? (
 				<div className="text-small px-6 py-2 max-md:px-4" role="alert">
 					<p className="text-danger">{s.error.text}</p>
