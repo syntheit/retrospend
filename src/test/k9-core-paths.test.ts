@@ -449,6 +449,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "Phone sign-in asks /me/protection/keys to learn whether the account has keys (404 means none). A reader the plan's Today list does not name.",
 	},
+	"apps/mobile/src/auth/token-owner.ts": {
+		tags: ["protection-state"],
+		why: "Whose a session is: where the token's owner is not written down, an account kept as protected is not given up for another id the server names.",
+	},
 	"apps/mobile/src/features/entry/ProtectedIssues.tsx": {
 		tags: ["protection-state"],
 		why: "Offers to keep what a restored server lost only for a protected account: once protection is off there are no rows here to put it back into.",
