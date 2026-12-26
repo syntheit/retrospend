@@ -29,6 +29,8 @@ export const sharedTransactionRouter = createTRPCRouter({
 	create: guestOrProtectedProcedure
 		.input(
 			z.object({
+				/** Client-made, so a second try is refused beside the first (id_taken). */
+				id: z.uuid().optional(),
 				amount: z.number().positive("Amount must be positive"),
 				currency: z.string().min(1).max(10),
 				description: userText("shared_expense.description", 500),

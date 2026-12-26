@@ -255,6 +255,19 @@ describe("an account", () => {
 		expect((await row()).balance).toBe("699.75");
 	});
 
+	it("an Update balance that arrives late does not replace the corrected one", async () => {
+		const { web, row, id } = await twoAccounts();
+		// Both from one sheet: the 500 got no answer and is still on its way.
+		const seen = { assetId: id, expectedVersion: 0, expectedBalance: "1000" };
+		await web.wealth.updateAssetBalance({ ...seen, newBalance: 5000 });
+		expect(
+			await refusal(
+				web.wealth.updateAssetBalance({ ...seen, newBalance: 500 }),
+			),
+		).toBe("account_changed");
+		expect((await row()).balance).toBe("5000");
+	});
+
 	it("the Undo of Update balance puts back what the update found, not what the page showed", async () => {
 		const { web, row, transfer, id } = await twoAccounts();
 		// A saved account always has a rate; ARS per dollar here.
@@ -452,6 +465,51 @@ it("a new row sent twice under its id is there once, and the second try says why
 	expect(await web.entry.expense.get({ id: kiosk.id })).toMatchObject({
 		amount: 30,
 	});
+});
+
+it("a shared expense and a payment sent twice under one id are there once", async () => {
+	const { web, userId } = await setup();
+	const { id: ana } = await fixtureDb.shadowProfile.create({
+		data: { createdById: userId, name: "Ana" },
+	});
+	const me = { participantType: "user", participantId: userId } as const;
+	const her = { participantType: "shadow", participantId: ana } as const;
+	// 90,000 split in two: Ana owes 45,000.
+	const dinner = {
+		id: randomUUID(),
+		amount: 90_000,
+		currency: "ARS",
+		description: "Dinner",
+		date: new Date(),
+		paidBy: me,
+		splitWith: [me, her],
+		splitMode: "EQUAL" as const,
+	};
+	await web.sharedTransaction.create(dinner);
+	expect(
+		await refusal(web.sharedTransaction.create({ ...dinner, amount: 900_000 })),
+	).toBe("id_taken");
+	expect(
+		await fixtureDb.sharedTransaction.findMany({
+			where: { createdById: userId },
+			select: { id: true, amount: true },
+		}),
+	).toMatchObject([{ id: dinner.id }]);
+
+	const payment = {
+		id: randomUUID(),
+		person: her,
+		direction: "incoming",
+		currency: "ARS",
+	} as const;
+	await web.settlement.paymentRecord({ ...payment, amount: "500" });
+	expect(
+		await refusal(web.settlement.paymentRecord({ ...payment, amount: "5000" })),
+	).toBe("id_taken");
+	const paid = await fixtureDb.payment.findMany({
+		where: { id: payment.id },
+	});
+	expect(paid.map((p) => p.amount.toFixed())).toEqual(["500"]);
 });
 
 it("a custom rate of 1400 reads back as the text it was typed as", async () => {

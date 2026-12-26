@@ -109,6 +109,8 @@ export const wealthRouter = createTRPCRouter({
 				{
 					accountId: input.assetId,
 					balance: String(input.newBalance),
+					expectedVersion: input.expectedVersion,
+					expectedBalance: input.expectedBalance,
 					...(input.exchangeRateType
 						? { rateType: input.exchangeRateType }
 						: {}),

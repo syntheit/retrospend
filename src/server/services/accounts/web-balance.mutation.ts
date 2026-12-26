@@ -7,6 +7,11 @@
 import { guardedUndo, readStamp } from "../api-v1/guard";
 import type { MoneyMutation } from "../preview/types";
 import {
+	accountChanged,
+	type ExpectedAccountState,
+	requireAccountState,
+} from "./expected-state";
+import {
 	type BalanceUpdate,
 	type RevertBalanceUpdateInput,
 	revertBalanceUpdate,
@@ -19,11 +24,18 @@ type WebUndo = RevertBalanceUpdateInput & { readonly stamp: string };
 const guardOf = (id: string) => ({ table: "account", id }) as const;
 
 export const updateBalanceOnWeb: MoneyMutation<
-	UpdateBalanceInput,
+	UpdateBalanceInput & ExpectedAccountState,
 	BalanceUpdate & { readonly undo: WebUndo }
 > = {
 	...updateBalance,
 	run: async (tx, input, actor) => {
+		await requireAccountState(
+			tx,
+			actor.userId,
+			input.accountId,
+			input,
+			accountChanged,
+		);
 		const { value, undo } = await updateBalance.run(tx, input, actor);
 		const { accountId } = value.change;
 		return {

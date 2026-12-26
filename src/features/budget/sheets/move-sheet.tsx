@@ -60,8 +60,9 @@ export function MoveSheet({
 	const [peer, setPeer] = useState<string>(POOL);
 	const gap = env?.target?.need.minor ?? 0;
 	const amount = useAmount(currency, amountMinor ?? (gap > 0 ? gap : null));
+	const [batchId] = useState(newId);
+	// An assign and a move store the same row, so one opening writes one of them.
 	const [id] = useState(newId);
-	const [itemId] = useState(newId);
 
 	const places = useMemo<Place[]>(() => {
 		const list: Place[] = [
@@ -93,10 +94,10 @@ export function MoveSheet({
 			return {
 				kind: "assign",
 				input: {
-					batchId: id,
+					batchId,
 					month,
 					mode: "add",
-					items: [{ id: itemId, envelopeId, amountMinor: minor }],
+					items: [{ id, envelopeId, amountMinor: minor }],
 				},
 			};
 		const from = direction === "in" ? peer : envelopeId;
@@ -112,7 +113,7 @@ export function MoveSheet({
 				kind: from === POOL || to === POOL ? "UNASSIGN" : "MOVE",
 			},
 		};
-	}, [amount.minor, m.monthKey, direction, peer, envelopeId, id, itemId]);
+	}, [amount.minor, m.monthKey, direction, peer, envelopeId, id, batchId]);
 
 	const previewAssign = api.envelope.assignPreview.useMutation();
 	const previewMove = api.envelope.movePreview.useMutation();
@@ -139,7 +140,7 @@ export function MoveSheet({
 				name: env.name,
 				other,
 			}),
-			undoOf(op.kind === "assign" ? { batchId: id } : { movementId: id }),
+			undoOf(op.kind === "assign" ? { batchId } : { movementId: id }),
 		);
 	};
 

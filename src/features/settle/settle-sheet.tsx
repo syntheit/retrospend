@@ -13,6 +13,7 @@ import { useToast } from "~/components/ui/toast";
 import { firstName } from "~/features/people/filter";
 import type { PersonIdentityDTO } from "~/features/people/types";
 import { useSession } from "~/hooks/use-session";
+import { useNewRow } from "~/lib/use-new-row";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { Changes } from "./settle-changes";
 import { SettleForm } from "./settle-form";
@@ -81,6 +82,7 @@ function SettleSheetFor({
 	const [recording, setRecording] = useState(false);
 	const s = useSettle(person, scope, recording || done !== null);
 	const record = api.settlement.paymentRecord.useMutation();
+	const payment = useNewRow();
 	const undoRecord = api.people.undoPayment.useMutation();
 	const unconfirm = api.settlement.paymentUnconfirm.useMutation();
 	const methods = api.paymentMethod.match.useQuery(
@@ -103,21 +105,32 @@ function SettleSheetFor({
 	const onSubmit = async () => {
 		if (!s.input) return false;
 		const input = s.input;
-		setRecording(true);
-		const result = await record
-			.mutateAsync(input)
-			.finally(() => setRecording(false));
-		setDone(result);
-		router.refresh();
-		const paid = result.value.recorded ? result.value.allocation?.amount : null;
-		const text = paid ? formatMoney(paid, { locale }) : "";
-		toast.saved(
+		const wordsOf = (paid: typeof amount | undefined) =>
 			input.matchClaimId
 				? t("toast.confirmed", { name: person.name })
 				: t(input.direction === "incoming" ? "toast.from" : "toast.to", {
-						amount: text,
+						amount: paid ? formatMoney(paid, { locale }) : "",
 						name: person.name,
-					}),
+					});
+		setRecording(true);
+		const { answer: result, words } = await payment
+			.send(input, wordsOf(amount), (row) => record.mutateAsync(row))
+			.finally(() => setRecording(false));
+		router.refresh();
+		if (!result) {
+			// An earlier press got through: the sheet ends on that payment.
+			toast.saved(words, {
+				undo: async () => {
+					await undoRecord.mutateAsync({ paymentId: payment.id });
+					router.refresh();
+				},
+			});
+			onClose();
+			return false;
+		}
+		setDone(result);
+		toast.saved(
+			wordsOf(result.value.recorded ? result.value.allocation?.amount : null),
 			{
 				undo: async () => {
 					if (!result.value.recorded) return;
