@@ -10,6 +10,7 @@
  * for the rows in `vouch`.
  */
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import type { Aside } from "../../src/aside";
 import { LEASE_MS } from "../../src/lease";
 import {
 	headId,
@@ -568,14 +569,25 @@ async function mourn(r: Round) {
 				if (action && !sentAt) actions.add(action.key);
 			}
 	}
-	const isSetAside = (id: string) => texts.some((text) => text.includes(id));
+	// A leg that names its expense is no copy of it.
+	const isSetAside = (id: string) =>
+		texts.some((text) => {
+			const { rows: lost, parents } = JSON.parse(text) as Aside;
+			return (
+				lost.some((x) => x.rowId === id) || parents.some((x) => x.id === id)
+			);
+		});
 	for (const one of r.saved.values()) {
 		const { id, key, undoneBy } = one;
 		if (undoneBy.some((u) => u.back)) one.loose = true;
 		for (const edit of one.edits) {
 			const isAt = (all: Record<string, SealedRow>) =>
 				Object.values(all).some(({ row }) => row.title === edit.title);
-			if (!actions.has(edit.key) && !rows.some(isAt) && !isSetAside(edit.title))
+			if (
+				!actions.has(edit.key) &&
+				!rows.some(isAt) &&
+				!texts.some((text) => text.includes(edit.title))
+			)
 				edit.gone = true;
 		}
 		const isHere = actions.has(key) || rows.some((all) => wrote(all, id) > 0);
