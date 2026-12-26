@@ -150,7 +150,7 @@ function stubForm(editing = false) {
 		setDrafts: jest.fn(),
 		fresh: jest.fn(() => "a fresh draft"),
 		setStep: jest.fn(),
-		markSent: jest.fn(),
+		markSent: jest.fn(() => () => {}),
 	};
 	return { form, asForm: form as unknown as EntryForm };
 }

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	currencyMoved,
-	type EditFields,
-	rebaseEdit,
-	savesDifferently,
-} from "./edit-rebase";
+import { type EditFields, isOtherCurrency, rebaseEdit } from "./edit-rebase";
 
 interface Draft {
 	title: string;
@@ -108,10 +103,33 @@ describe("an edit on a newer row", () => {
 	});
 });
 
-it("tells when a currency moved on either side", () => {
-	const usd = { ...opened, currency: "USD" };
-	expect(currencyMoved({ opened, mine: opened, now: opened })).toBe(false);
-	expect(currencyMoved({ opened, mine: usd, now: opened })).toBe(true);
-	expect(currencyMoved({ opened, mine: opened, now: usd })).toBe(true);
-	expect(savesDifferently(FIELDS.money, opened, usd)).toBe(true);
+it("a rate left to the server follows the row and is never named; in another currency it stays open", () => {
+	const fields = {
+		...FIELDS,
+		rate: { ...FIELDS.rate, isOpen: (d: Draft) => d.rate === null },
+	};
+	const together = (forms: { mine: Draft; now: Draft }) =>
+		isOtherCurrency(forms) ? ([["money", "rate"]] as const) : [];
+	// A new one in dollars at a peso home, found: the server booked it at blue.
+	const blank = { ...opened, title: "", amount: "", rate: null };
+	const mine = { ...blank, amount: "50", currency: "USD" };
+	const take = (from: Draft, now: Partial<Draft>) =>
+		rebaseEdit(
+			{ fields, together },
+			{ opened: from, mine, now: { ...blank, currency: "USD", ...now } },
+			[],
+		);
+	const found = { amount: "5", rate: "blue" };
+	expect(take(blank, found)).toMatchObject({
+		draft: { amount: "50", rate: "blue" },
+		both: ["money"],
+	});
+	expect(take({ ...blank, rate: "mep" }, found)).toMatchObject({
+		draft: { rate: "blue" },
+		both: ["money"],
+	});
+	expect(take(blank, { ...found, currency: "ARS" })).toMatchObject({
+		draft: { amount: "50", currency: "USD", rate: null },
+		both: ["money"],
+	});
 });

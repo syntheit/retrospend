@@ -143,6 +143,7 @@ export function useEntrySave({
 	/** Sends the edit, and settles what the server refused; the answer of one it took. */
 	async function sendEdit(sent: PendingWrite, body: string) {
 		if (!api) return null;
+		const takeBack = form.markSent();
 		const outcome = await saveExpenseEdit(api, sent, keyFor(body));
 		if (outcome.status === "saved") return outcome;
 		// A replay that failed says nothing of the edit before it.
@@ -150,6 +151,7 @@ export function useEntrySave({
 			void unsure.run();
 			return null;
 		}
+		takeBack();
 		const end = outcome.status === "changed" ? await saved?.reread() : null;
 		// The composer says so, and shows what Save would change now.
 		if (end === "moved") return null;
@@ -167,7 +169,6 @@ export function useEntrySave({
 		const body = write && JSON.stringify(sentBody(write));
 		if (unsure.state && body !== editKey.current.body) return unsure.run();
 		if (!write || !body || (!unsure.state && (await queueEdit()))) return;
-		form.markSent();
 		setBusy(true);
 		const outcome = await sendEdit(write, body).finally(() => setBusy(false));
 		if (!outcome) return;

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
+import { lockRows } from "~/server/db.sql";
+import { inPreview } from "~/server/db-tx";
 import type { MoneyMutation } from "~/server/services/preview/types";
 import type { Prisma } from "~prisma";
 
@@ -10,7 +12,8 @@ import type { Prisma } from "~prisma";
  * newest). The rest are "put the previous value back" writes, and those must
  * refuse when the row changed since: a guard names the row, the write stores
  * its stamp, and the undo runs only while the stamp still reads the same, in
- * the undo's own transaction so a concurrent edit cannot slip in between.
+ * the undo's own transaction. Only an account is locked before it is compared,
+ * so only there no concurrent edit can slip in between.
  *
  * Stamps are text read from the row. The book and envelope stamps are the
  * stored undo record, not `updatedAt`: opening the Budget page touches the
@@ -167,6 +170,15 @@ export function guardedUndo<I, V>(
 	return {
 		...mutation,
 		run: async (tx, input, actor) => {
+			// Locked before it is compared, or a write that holds the account would
+			// change it between the two. Every undo with this guard locks this one
+			// account first anyway, so the order stays. A preview writes nothing.
+			if (guard.table === "account" && !inPreview())
+				await lockRows(tx, "AssetAccount", {
+					by: "id",
+					in: [guard.id],
+					userId: actor.userId,
+				});
 			if ((await readStamp(tx, actor.userId, guard)) !== stamp)
 				throw new TRPCError({
 					code: "CONFLICT",
