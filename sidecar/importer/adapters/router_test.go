@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"os"
 	"testing"
 
 	"retrospend-sidecar/importer/llm"
@@ -59,4 +60,35 @@ func TestDetectAdapter(t *testing.T) {
 	// We don't assert on the error since it depends on whether Ollama is available
 	// The important thing is that the fallback mechanism works
 	_ = err
+}
+
+// schemaOf is a provider whose answer to every file is one column order.
+type schemaOf string
+
+func (s schemaOf) Name() string { return "test" }
+func (s schemaOf) Generate(llm.GenerateRequest) (llm.GenerateResponse, error) {
+	return llm.GenerateResponse{Content: string(s)}, nil
+}
+
+func TestTheSchemaOfOneFileNeverServesAnother(t *testing.T) {
+	t.Chdir(t.TempDir())
+	header := []string{"when", "who", "how much"}
+	for _, want := range []struct {
+		answer schemaOf
+		date   int
+	}{
+		{`{"date_col_idx":0,"merchant_col_idx":1,"amount_col_idx":2,"date_format":"2006-01-02"}`, 0},
+		{`{"date_col_idx":2,"merchant_col_idx":1,"amount_col_idx":0,"date_format":"2006-01-02"}`, 2},
+	} {
+		adapter, _, err := DetectAdapter(want.answer, "model", header, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := adapter.(*DynamicAdapter).Schema.DateColIdx; got != want.date {
+			t.Errorf("date column = %d, want this file's own, %d", got, want.date)
+		}
+	}
+	if left, err := os.ReadDir("."); err != nil || len(left) != 0 {
+		t.Errorf("reading a file left %v on disk (%v)", left, err)
+	}
 }

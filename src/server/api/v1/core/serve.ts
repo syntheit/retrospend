@@ -15,6 +15,7 @@ import {
 	type RecurringRefusalKind,
 } from "@retrospend/domain/recurring-post/refusals";
 import { TRPCError } from "@trpc/server";
+import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { TransactionTimeoutError } from "~/server/db-tx";
@@ -114,6 +115,7 @@ function vaultProblem(error: VaultError) {
 		});
 	if (error.code === "keys_missing")
 		return problem("protection_keys_missing", error.message);
+	if (error.code === "full") return problem("vault_full", error.message);
 	return problem("bad_request", error.message);
 }
 
@@ -126,6 +128,7 @@ const SWITCH_PROBLEM = {
 	rows_invalid: "bad_request",
 	receipt_mismatch: "bad_request",
 	receipts_full: "conflict",
+	rows_full: "conflict",
 } as const satisfies Record<ProtectionSwitchRefusal, ProblemCode>;
 
 const RECURRING_PROBLEM = {
@@ -245,6 +248,9 @@ export function toProblem(error: unknown, route?: string): unknown {
 	// The password is the account's key wrap: only a client can change it.
 	if (error instanceof ProtectedPasswordError)
 		return problem("protected_password", error.message);
+	// Protection turned on after the route had let the request in.
+	if (error instanceof ProtectedAccountError)
+		return problem("protected_account");
 	// Typed text for an account that signs in with a derived secret.
 	if (error instanceof TypedPasswordError)
 		return problem("typed_password_refused", error.message);

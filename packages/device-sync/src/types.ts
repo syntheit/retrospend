@@ -138,8 +138,11 @@ export type SyncResult = {
 	 * feed is behind, no head record was opened yet, or another opener of the
 	 * same stores is syncing. Nothing is dropped, and what was sent is only
 	 * counted once the feed shows it; call again.
+	 * `full`: everything the server has is here, and it takes no more: the
+	 * account holds as much as it may. What this phone has stays pending and goes
+	 * out once something was deleted, here or on another phone.
 	 */
-	status: "ok" | "offline" | "locked" | "syncing";
+	status: "ok" | "offline" | "locked" | "syncing" | "full";
 	/**
 	 * With `syncing`: the server has the vault of another protection period.
 	 * Nothing is taken in, dropped or sent, and calling again changes nothing

@@ -79,7 +79,7 @@ export interface ProtectionLifecycle {
 		 * records can be read, and nothing can be changed until the server says
 		 * how it ended.
 		 */
-		sync: "ok" | "syncing" | "offline" | "locked" | "confirming";
+		sync: "ok" | "syncing" | "offline" | "locked" | "full" | "confirming";
 		issues: number;
 		lastSyncedAt: string | null;
 	};

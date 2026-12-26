@@ -402,6 +402,18 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 		const { id } = call.input.params as { id: string };
 		return { id, undo: await removeExpense(call, id) };
 	},
+	/** Leaves out what it does not find, as the real one does (expense-write/bulk.ts). */
+	"expenses.bulkDelete": async (call) => {
+		const { ids } = call.input as { ids: string[] };
+		const deleted: string[] = [];
+		for (const id of ids)
+			if (await call.db.expense.findUnique({ where: { id } })) {
+				await removeExpense(call, id);
+				deleted.push(id);
+			}
+		if (deleted.length === 0) throw new Refused("bad_request", 400);
+		return { deleted, skipped: ids.filter((id) => !deleted.includes(id)) };
+	},
 	"expenses.undo": undo,
 	/** Priced with the newest rate the phone has, which the row keeps. */
 	"test.priced": async (call) => {

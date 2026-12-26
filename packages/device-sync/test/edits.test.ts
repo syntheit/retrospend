@@ -10,6 +10,7 @@ import {
 	rebase,
 	timesAfter,
 } from "../src/edits";
+import { PASSES_OVER } from "../src/runner";
 import type { RowChange } from "../src/types";
 import { newDeviceDb, wholeRow } from "./fake-db";
 
@@ -54,6 +55,28 @@ describe("the edit routes", () => {
 		const open = updates.filter((r) => !EDITS[r] && !EXCUSED[r]);
 		expect(open).toEqual([]);
 		expect(Object.keys(EXCUSED).filter((r) => !all.has(r))).toEqual([]);
+	});
+
+	it("every write that is given a list of rows says whether it passes over one it does not find", () => {
+		const others = [
+			// Refused unless it names every one there is.
+			"budget.reorderRules",
+			// Shared: runs on the server.
+			"shared-expenses.bulkAccept",
+		];
+		const given = [...all].flatMap(([name, { "~orpc": def }]) =>
+			def.route.method !== "GET" &&
+			!name.split(".")[1]?.startsWith("preview") &&
+			"ids" in (def.inputSchema?.shape ?? {})
+				? [name]
+				: [],
+		);
+		expect(given.sort()).toEqual(
+			[
+				...Object.keys(PASSES_OVER).filter((name) => all.has(name)),
+				...others,
+			].sort(),
+		);
 	});
 
 	it.each(Object.entries(EDITS))(

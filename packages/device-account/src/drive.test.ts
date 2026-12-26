@@ -482,6 +482,24 @@ describe("trying again", () => {
 		expect(syncs(w)).toBe(done + 2);
 	});
 
+	it("says that the account is full, and asks as seldom as without a connection", async () => {
+		const w = world();
+		w.is("full");
+		const drive = await w.start();
+		await drive.kick();
+		expect(drive.status().sync).toBe("full");
+		await vi.advanceTimersByTimeAsync(14_999);
+		expect(syncs(w)).toBe(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(syncs(w)).toBe(2);
+		await vi.advanceTimersByTimeAsync(29_999);
+		expect(syncs(w)).toBe(2);
+		expect(w.jobs).toEqual([]);
+		w.is("ok");
+		await vi.advanceTimersByTimeAsync(1);
+		expect(drive.status().sync).toBe("ok");
+	});
+
 	it("asks again soon while the server's feed lags", async () => {
 		const w = world();
 		w.is("syncing");

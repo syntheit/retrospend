@@ -363,6 +363,19 @@ describe("the tag says that this phone gave back every row of that head", () => 
 		},
 	);
 
+	it("none with a change that a full account did not take, and says that", async () => {
+		const w = world();
+		w.phone.sync = "full";
+		w.phone.unsent = 1;
+		await refused(w, { reason: "unsent_changes" });
+	});
+
+	it("goes on from a full account when nothing waits: turning off is the way out", async () => {
+		const w = world();
+		w.phone.sync = "full";
+		expect(await w.off()).toEqual({ ok: true });
+	});
+
 	it("none with a change that was not sent", async () => {
 		const w = world();
 		w.phone.unsent = 1;
@@ -446,6 +459,7 @@ describe("the tag says that this phone gave back every row of that head", () => 
 it.each([
 	[409, "conflict", "wrong_state", { reason: "changed" }],
 	[409, "conflict", "receipts_full", { reason: "too_many_switches" }],
+	[409, "conflict", "rows_full", { reason: "failed" }],
 	[409, "protection_rows_changed", "stale", { reason: "changed" }],
 	[400, "bad_request", "nothing_staged", { reason: "changed" }],
 	[400, "bad_request", "receipt_mismatch", { reason: "changed" }],

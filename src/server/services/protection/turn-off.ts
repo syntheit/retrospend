@@ -23,13 +23,19 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import { db } from "~/server/db";
 import { sqlstateOf } from "~/server/db-contention";
-import { userTransaction, withOwnerRole } from "~/server/db-tx";
+import {
+	TransactionTimeoutError,
+	userTransaction,
+	withOwnerRole,
+} from "~/server/db-tx";
 import { Prisma } from "~prisma";
+import { createLimiter } from "../api-v1/limiter";
 import { restoredNameIndexes } from "../category-name-index.service";
 import { endSessions } from "../protection-keys/password-writes";
-import { lockUser, lockVault, runCommit } from "./commit";
+import { COMMIT_TIMEOUT_MS, lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
+import { insertBatches } from "./insert-batches";
 import { restoreLinks } from "./links";
 import { requireOwnRows } from "./own-rows";
 import {
@@ -44,8 +50,6 @@ import { delegateOf, ownerOf, readAllRecords } from "./records";
 import { readStaged, requireStaged, type StagedMark } from "./staging";
 
 type Tx = Prisma.TransactionClient;
-
-const INSERT_BATCH = 500;
 
 const only = (records: readonly WireRecord[], table: string): WireRow[] =>
 	records.filter((r) => r.table === table).map((r) => r.row);
@@ -132,10 +136,8 @@ async function insertRows(
 		const plain = rows.get(model) ?? [];
 		const data =
 			model === "Category" ? await withNameIndexes(tx, plain) : plain;
-		for (let i = 0; i < data.length; i += INSERT_BATCH)
-			await delegateOf(tx, model).createMany({
-				data: data.slice(i, i + INSERT_BATCH),
-			});
+		for (const batch of insertBatches(data))
+			await delegateOf(tx, model).createMany({ data: batch });
 	}
 	await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
 	// The one rebuilt table: whatever changed in shared costs and rates while the
@@ -192,8 +194,12 @@ async function prepare(
 	body: TurnProtectionOff,
 ): Promise<Prepared> {
 	requireReceiptFor(body.head, body.receipt);
-	const { records: staged, mark } = await userTransaction(db, userId, (tx) =>
-		readStaged(tx, userId, new Date()),
+	const { records: staged, mark } = await userTransaction(
+		db,
+		userId,
+		(tx) => readStaged(tx, userId, new Date()),
+		// As many rows as may wait take longer than the usual five seconds.
+		{ timeout: COMMIT_TIMEOUT_MS },
 	);
 	if ((await digestOf(staged)) !== body.digest)
 		throw new ProtectionSwitchError("stale");
@@ -284,6 +290,19 @@ async function commitOff(
 	});
 }
 
+/** How long a turn-off waits for the one before it: longer than one of 50,000 rows takes. */
+const TURN_WAIT_MS = 30_000;
+
+/**
+ * One at a time in this process: each holds all its rows in memory, up to
+ * 1.6 GB of them at the limits. Waiting takes no lock and no connection; one
+ * that waited too long is told that the server is busy, and nothing changed.
+ */
+const oneAtATime = createLimiter(1, {
+	ms: TURN_WAIT_MS,
+	error: () => new TransactionTimeoutError(),
+});
+
 export async function turnProtectionOff(input: {
 	userId: string;
 	sessionId: string;
@@ -296,6 +315,7 @@ export async function turnProtectionOff(input: {
 			userId,
 			proof: { authKey: body.authKey, sessionId },
 			from: "ON",
+			inTurn: oneAtATime,
 			prepare: async () => {
 				const ready = await prepare(userId, body);
 				uploaded = ready.pictures;

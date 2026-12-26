@@ -5,12 +5,24 @@
  * `statusMessage`, with no error text, no file and no rows, and no key is
  * made for it. The state is read again before a result is stored, so a flip
  * during the importer call (up to 5 minutes) stores nothing. An unprotected
- * account's job still runs. ARS home.
+ * account's job still runs. A job is not created once a turn-on has the lock.
+ * ARS home.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { format } from "node:util";
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
+import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { createUserScopedDb } from "~/server/db";
 import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
 import { ImportQueueService } from "~/server/services/import-queue.service";
+import { holdLock } from "~/test/locks";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
@@ -169,6 +181,57 @@ describe("a protected account's import jobs", () => {
 	});
 });
 
+describe("a job created while protection turns on", () => {
+	// The queue would go on reading it into the next test.
+	beforeEach(() => {
+		vi.spyOn(ImportQueueService.prototype, "processQueue").mockResolvedValue();
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const create = (userId: string) =>
+		new ImportQueueService(createUserScopedDb(userId)).createJob(userId, {
+			type: "CSV",
+			fileName: "statement.csv",
+			fileSize: CSV.length,
+			fileType: "csv",
+			fileData: Buffer.from(CSV).toString("base64"),
+		});
+
+	it("waits for the turn-on, which deletes the jobs there are, and is refused", async () => {
+		const { userId } = await queued("CSV");
+		// The lock and the order of turn-on.ts: lockUser, the copies, the state.
+		const outcome = await holdLock(
+			(tx) =>
+				tx.$queryRaw`SELECT 1 FROM "user" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
+			async (tx) => {
+				await tx.importJob.deleteMany({ where: { userId } });
+				await tx.user.update({
+					where: { id: userId },
+					data: { protectionState: "ON" },
+				});
+			},
+			() => create(userId).catch((error: unknown) => error),
+		);
+		expect(outcome).toBeInstanceOf(ProtectedAccountError);
+		expect(await adminDb.importJob.count({ where: { userId } })).toBe(0);
+	});
+
+	it("goes through when the turn-on does not", async () => {
+		const { userId } = await queued("CSV");
+		const job = await holdLock(
+			(tx) =>
+				tx.$queryRaw`SELECT 1 FROM "user" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
+			async () => {},
+			() => create(userId),
+		);
+		expect(
+			await adminDb.importJob.count({ where: { id: job.id, userId } }),
+		).toBe(1);
+	});
+});
+
 describe("a job that fails after protection turns on", () => {
 	// Reads: before the claim, then in the failure handler.
 	function flipAtFailure(userId: string) {
@@ -200,6 +263,52 @@ describe("a job that fails after protection turns on", () => {
 		flipAtFailure(userId);
 		await run(userId);
 		expectRefused(await stored(jobId));
+	});
+});
+
+describe("what the queue logs", () => {
+	it("names a failure and never quotes the file or the importer", async () => {
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const bad = await queued("CSV");
+		await fixtureDb.importJob.update({
+			where: { id: bad.jobId },
+			data: {
+				fileData: Buffer.from(
+					"date,title,amount,currency\nayer-mismo,Dr Smith,500,ARS\n",
+				).toString("base64"),
+			},
+		});
+		await run(bad.userId);
+		const lines = [
+			// Not JSON, which JSON.parse quotes; then an error of the sidecar's.
+			`Dr Smith said no\n${JSON.stringify({ type: "error", message: "Dr Smith 500" })}\n`,
+			"Dr Smith at the end",
+		].join("");
+		importer.mockResolvedValueOnce(new Response(lines));
+		const bank = await queued("BANK_STATEMENT");
+		await run(bank.userId);
+		importer.mockResolvedValueOnce(
+			new Response("Dr Smith 500", { status: 422 }),
+		);
+		const refused = await queued("BANK_STATEMENT");
+		await run(refused.userId);
+
+		// The person still reads why.
+		expect((await stored(bad.jobId)).errorMessage).toContain("ayer-mismo");
+		expect((await stored(refused.jobId)).errorMessage).toContain("Dr Smith");
+		const text = logged.mock.calls
+			.map((call) => format("%s %s", ...call))
+			.join("\n");
+		logged.mockRestore();
+		for (const [{ jobId }, code] of [
+			[bad, "csv_no_rows"],
+			[bank, "importer_no_rows"],
+			[refused, "importer_http_422"],
+		] as const)
+			expect(text).toContain(`Job processing error for ${jobId}: ${code}`);
+		expect(text).toContain("response line of");
+		expect(text).toContain("last importer response line of");
+		expect(text).not.toMatch(/Smith|ayer-mismo/);
 	});
 });
 

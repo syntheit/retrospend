@@ -53,6 +53,7 @@ const EXEMPT: Record<string, string> = {
 	"src/server/api/routers/system.ts": DEADLINE,
 	"src/server/api/trpc.ts": DEADLINE,
 	[`${S}/integration.service.ts`]: DEADLINE,
+	[`${S}/api-v1/limiter.ts`]: DEADLINE,
 	[`${S}/webhooks/send.ts`]: DEADLINE,
 	[`${S}/webhooks/ssrf.ts`]: DEADLINE,
 	"src/server/api/routers/auth.ts": NOTICE,

@@ -37,7 +37,8 @@ const SYNCED = "synced";
 const AS_OF = "asOf";
 
 export interface SyncStatus {
-	sync: "ok" | "syncing" | "offline" | "locked";
+	/** `full`: the account holds as much as the server takes, so this phone's changes wait here. */
+	sync: "ok" | "syncing" | "offline" | "locked" | "full";
 	issues: number;
 	lastSyncedAt: string | null;
 	/** `unsure`: the server's answers name no time, so nothing due is posted or closed. */
@@ -163,7 +164,7 @@ export async function startDrive(parts: DriveParts) {
 
 	let running: Promise<void> | null = null;
 	let again = false;
-	/** Rounds in a row without a connection, and ones that did not get there. */
+	/** Rounds in a row that the server did not take, and ones that did not get there. */
 	let failures = 0;
 	let late = 0;
 	/** How the last round ended. */
@@ -173,7 +174,7 @@ export async function startDrive(parts: DriveParts) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	function waitAfter(end: RoundEnd): number | null {
-		if (end === "offline")
+		if (end === "offline" || end === "full")
 			return Math.min(FIRST_WAIT_MS * 2 ** (failures - 1), LONGEST_WAIT_MS);
 		if (end !== "syncing" && end !== "rates") return null;
 		const longest = end === "rates" ? LONGEST_RATES_WAIT_MS : LONGEST_WAIT_MS;
@@ -202,7 +203,7 @@ export async function startDrive(parts: DriveParts) {
 				set({ sync: "offline" });
 			}
 			// A locked store is opened by its keys, not by trying again.
-			failures = ended === "offline" ? failures + 1 : 0;
+			failures = ended === "offline" || ended === "full" ? failures + 1 : 0;
 			late = ended === "syncing" || ended === "rates" ? late + 1 : 0;
 			const wait = waitAfter(ended);
 			if (wait !== null && !closed && !again && !resting)

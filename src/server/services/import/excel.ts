@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { ImportError } from "./import-error";
 
 /**
  * The first sheet of an Excel file as CSV text, with a warning when the file
@@ -24,7 +25,8 @@ export function excelToCsv(
 		if (!csv.trim()) throw new Error("Excel sheet is empty");
 		return { csv, warnings };
 	} catch (error) {
-		throw new Error(
+		throw new ImportError(
+			"excel_unreadable",
 			`Failed to process Excel file: ${error instanceof Error ? error.message : "Unknown error"}`,
 		);
 	}
