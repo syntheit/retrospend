@@ -79,6 +79,10 @@ export default function HomeScreen() {
 			<Screen flush onRefresh={refresh} refreshing={refreshing}>
 				{state.status === "ready" ? (
 					<View
+						// Mounted anew when a turn makes the stack two columns: kept,
+						// each part takes its old height for its width and the second
+						// one ends outside the screen (Yoga caches the size).
+						key={columns ? "columns" : "stack"}
 						style={{
 							flexDirection: columns ? "row" : "column",
 							gap: columns ? space[6] : 0,
