@@ -3,28 +3,34 @@ package tasks
 import (
 	"context"
 	"fmt"
-	"log"
+	"strings"
 	"time"
 
 	"retrospend-sidecar/db"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // RetentionReport summarises what was deleted/anonymized by RunDataRetentionCleanup.
 type RetentionReport struct {
-	EventLogsDeleted      int64
-	TokensDeleted         int64
-	MagicLinksDeleted     int64
-	GuestSessionsCleaned  int64
-	AuditIPsRedacted      int64
+	EventLogsDeleted     int64
+	TokensDeleted        int64
+	MagicLinksDeleted    int64
+	GuestSessionsDeleted int64
+	// GuestSessionsKept are past their time, but other people's records or a
+	// project still name them.
+	GuestSessionsKept int64
+	AuditIPsRedacted  int64
 }
 
 func (r RetentionReport) String() string {
 	return fmt.Sprintf(
-		"event_logs=%d tokens=%d magic_links=%d guest_sessions=%d audit_ips_redacted=%d",
+		"event_logs=%d tokens=%d magic_links=%d guest_sessions=%d guest_sessions_kept=%d audit_ips_redacted=%d",
 		r.EventLogsDeleted,
 		r.TokensDeleted,
 		r.MagicLinksDeleted,
-		r.GuestSessionsCleaned,
+		r.GuestSessionsDeleted,
+		r.GuestSessionsKept,
 		r.AuditIPsRedacted,
 	)
 }
@@ -36,7 +42,7 @@ func (r RetentionReport) String() string {
 //   - EventLog entries older than 12 months → deleted
 //   - Expired VerificationToken / PasswordResetToken → deleted
 //   - Revoked/inactive MagicLinks older than 90 days → deleted
-//   - GuestSessions inactive for 90+ days → anonymize references then delete
+//   - GuestSessions inactive for 90+ days that nothing names any more → deleted
 //   - AuditLogEntry.context IP addresses older than 90 days → redacted in-place
 func RunDataRetentionCleanup(database *db.DB) (RetentionReport, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -97,45 +103,7 @@ func RunDataRetentionCleanup(database *db.DB) (RetentionReport, error) {
 		report.MagicLinksDeleted = tag.RowsAffected()
 	}
 
-	// ── 5. Expired guest sessions (inactive 90+ days) ────────────────────────
-	//
-	// For each expired session, anonymize all references with the
-	// "DELETED_GUEST" sentinel before deleting the session record.
-	// We batch-process by fetching IDs first to keep individual statements small.
-	{
-		rows, err := database.Pool.Query(ctx,
-			`SELECT id FROM guest_session WHERE "lastActiveAt" < $1`,
-			ninetyDaysAgo,
-		)
-		if err != nil {
-			return report, fmt.Errorf("query expired guest sessions: %w", err)
-		}
-
-		var expiredIDs []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return report, fmt.Errorf("scan guest session id: %w", err)
-			}
-			expiredIDs = append(expiredIDs, id)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return report, fmt.Errorf("iterate guest session rows: %w", err)
-		}
-
-		for _, guestID := range expiredIDs {
-			if err := anonymizeExpiredGuest(ctx, database, guestID); err != nil {
-				// Log and continue, partial cleanup is better than none.
-				log.Printf("⚠️  cleanup: failed to anonymize guest session %s: %v", guestID, err)
-				continue
-			}
-			report.GuestSessionsCleaned++
-		}
-	}
-
-	// ── 6. AuditLogEntry: redact IP addresses older than 90 days ─────────────
+	// ── 5. AuditLogEntry: redact IP addresses older than 90 days ─────────────
 	//
 	// Sets context->'ip' to "redacted" for entries that have an ip key.
 	// Other fields in context (project changes, amounts, etc.) are preserved.
@@ -155,107 +123,87 @@ func RunDataRetentionCleanup(database *db.DB) (RetentionReport, error) {
 		report.AuditIPsRedacted = tag.RowsAffected()
 	}
 
+	// ── 6. Expired guest sessions (inactive 90+ days) that nothing names ─────
+	{
+		deleted, kept, err := deleteUnnamedGuests(ctx, database, ninetyDaysAgo)
+		if err != nil {
+			return report, fmt.Errorf("cleanup guest_session: %w", err)
+		}
+		report.GuestSessionsDeleted = deleted
+		report.GuestSessionsKept = kept
+	}
+
 	return report, nil
 }
 
-// anonymizeExpiredGuest replaces all participantId references for the given
-// guest session with the "DELETED_GUEST" sentinel, then deletes the session.
-// All writes run in a single transaction so the state is always consistent.
-func anonymizeExpiredGuest(ctx context.Context, database *db.DB, guestID string) error {
+// guestHolders are the places that keep a guest's session alive however long the
+// guest has been away: a row of any of these names guest g. A guest rarely comes
+// back to the page, while the people they split with go on using what names them:
+// without the session a share or a payment has no name, the person's page is gone
+// with its open balance, and a member of a project falls out of its next expenses.
+// "Inactive" says nothing about any of that, so none of these is ever changed or
+// removed here.
+//
+// Every "ParticipantType" column in the database is in this list or is the audit
+// log's actor, handled below (TestGuestHoldersCoverTheSchema).
+var guestHolders = []string{
+	`SELECT 1 FROM split_participant WHERE "participantType" = 'guest' AND "participantId" = g.id`,
+	`SELECT 1 FROM shared_transaction WHERE "paidByType" = 'guest' AND "paidById" = g.id`,
+	`SELECT 1 FROM shared_transaction WHERE "createdByType" = 'guest' AND "createdById" = g.id`,
+	`SELECT 1 FROM settlement WHERE "fromParticipantType" = 'guest' AND "fromParticipantId" = g.id`,
+	`SELECT 1 FROM settlement WHERE "toParticipantType" = 'guest' AND "toParticipantId" = g.id`,
+	`SELECT 1 FROM payment WHERE "payerType" = 'guest' AND "payerId" = g.id`,
+	`SELECT 1 FROM payment WHERE "payeeType" = 'guest' AND "payeeId" = g.id`,
+	`SELECT 1 FROM payment WHERE "recordedByType" = 'guest' AND "recordedById" = g.id`,
+	`SELECT 1 FROM fix_request WHERE "requestedByType" = 'guest' AND "requestedById" = g.id`,
+	`SELECT 1 FROM fix_request WHERE "askedType" = 'guest' AND "askedId" = g.id`,
+	`SELECT 1 FROM project_participant WHERE "participantType" = 'guest' AND "participantId" = g.id`,
+}
+
+// deletedGuest is what the audit log's actor becomes, like when a guest deletes
+// their own data. The entries' changes keep the old id (who was removed from a
+// project, who was on a split), and so may other history: the app calls a guest
+// id with no session "Deleted Guest" (guestNameOf in
+// src/server/services/deleted-sentinels.ts).
+const deletedGuest = "DELETED_GUEST"
+
+// deleteUnnamedGuests deletes the sessions (name, email, token) of guests last
+// seen before cutoff that no holder names, and says how many past the cutoff it
+// left. All or nothing, in one transaction.
+func deleteUnnamedGuests(ctx context.Context, database *db.DB, cutoff time.Time) (deleted, kept int64, err error) {
 	tx, err := database.Pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
+		return 0, 0, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	const sentinel = "DELETED_GUEST"
-
-	stmts := []struct {
-		sql  string
-		step string
-	}{
-		// SplitParticipant anonymization uses a merge-on-conflict pattern because of
-		// @@unique([transactionId, participantType, participantId]): if DELETED_GUEST
-		// already exists in a transaction (from a prior guest deletion), a plain UPDATE
-		// would fail with a unique-constraint violation.
-		//   Step 1: merge shareAmount into the pre-existing DELETED_GUEST row.
-		{
-			`UPDATE split_participant AS target
-			    SET "shareAmount" = target."shareAmount" + source."shareAmount"
-			   FROM split_participant AS source
-			  WHERE source."participantType" = 'guest'
-			    AND source."participantId"   = $2
-			    AND target."transactionId"   = source."transactionId"
-			    AND target."participantType" = 'guest'
-			    AND target."participantId"   = $1`,
-			"split_participant merge",
-		},
-		//   Step 2: delete the guest's row where the merge happened (to avoid conflict).
-		{
-			`DELETE FROM split_participant
-			  WHERE "participantType" = 'guest'
-			    AND "participantId"   = $2
-			    AND "transactionId" IN (
-			        SELECT "transactionId"
-			          FROM split_participant
-			         WHERE "participantType" = 'guest'
-			           AND "participantId"   = $1
-			    )`,
-			"split_participant delete merged",
-		},
-		//   Step 3: update remaining rows (no conflict exists).
-		{
-			`UPDATE split_participant
-			    SET "participantId" = $1
-			  WHERE "participantType" = 'guest' AND "participantId" = $2`,
-			"split_participant",
-		},
-		{
-			`UPDATE shared_transaction
-			    SET "paidById" = $1
-			  WHERE "paidByType" = 'guest' AND "paidById" = $2`,
-			"shared_transaction paidBy",
-		},
-		{
-			`UPDATE shared_transaction
-			    SET "createdById" = $1
-			  WHERE "createdByType" = 'guest' AND "createdById" = $2`,
-			"shared_transaction createdBy",
-		},
-		{
-			`UPDATE settlement
-			    SET "fromParticipantId" = $1
-			  WHERE "fromParticipantType" = 'guest' AND "fromParticipantId" = $2`,
-			"settlement fromParticipant",
-		},
-		{
-			`UPDATE settlement
-			    SET "toParticipantId" = $1
-			  WHERE "toParticipantType" = 'guest' AND "toParticipantId" = $2`,
-			"settlement toParticipant",
-		},
-		{
-			`UPDATE audit_log_entry
-			    SET "actorId" = $1
-			  WHERE "actorType" = 'guest' AND "actorId" = $2`,
-			"audit_log_entry actor",
-		},
-		{
-			`DELETE FROM project_participant
-			  WHERE "participantType" = 'guest' AND "participantId" = $2`,
-			"project_participant",
-		},
-		{
-			`DELETE FROM guest_session WHERE id = $2`,
-			"guest_session",
-		},
+	unnamed := "NOT EXISTS (" + strings.Join(guestHolders, ") AND NOT EXISTS (") + ")"
+	rows, err := tx.Query(ctx,
+		`DELETE FROM guest_session g WHERE g."lastActiveAt" < $1 AND `+unnamed+` RETURNING g.id`,
+		cutoff,
+	)
+	if err != nil {
+		return 0, 0, fmt.Errorf("delete: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, 0, fmt.Errorf("delete: %w", err)
 	}
 
-	for _, s := range stmts {
-		if _, err := tx.Exec(ctx, s.sql, sentinel, guestID); err != nil {
-			return fmt.Errorf("anonymize %s for guest %s: %w", s.step, guestID, err)
-		}
+	if _, err := tx.Exec(ctx,
+		`UPDATE audit_log_entry SET "actorId" = $1 WHERE "actorType" = 'guest' AND "actorId" = ANY($2)`,
+		deletedGuest, ids,
+	); err != nil {
+		return 0, 0, fmt.Errorf("repoint audit_log_entry: %w", err)
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.QueryRow(ctx,
+		`SELECT count(*) FROM guest_session WHERE "lastActiveAt" < $1`, cutoff,
+	).Scan(&kept); err != nil {
+		return 0, 0, fmt.Errorf("count: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, 0, fmt.Errorf("commit: %w", err)
+	}
+	return int64(len(ids)), kept, nil
 }

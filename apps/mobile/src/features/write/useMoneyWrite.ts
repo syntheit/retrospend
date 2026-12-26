@@ -8,7 +8,13 @@ import { type Failed, failureOf } from "@/lib/failure";
 // the answer ends in an Undo toast. Nothing here knows a figure.
 
 /** `refused`: the server answered that this body can not be done (a 4xx), so retrying the same thing is pointless. */
-export type PreviewStatus = "idle" | "loading" | "ready" | "failed" | "refused";
+export type PreviewStatus =
+	| "idle"
+	| "loading"
+	| "ready"
+	| "failed"
+	| "busy"
+	| "refused";
 
 function isRefusal(error: unknown): boolean {
 	const status = (error as { status?: unknown } | null)?.status;
@@ -106,7 +112,13 @@ export function useMoneyWrite<I, P, W>(options: {
 				})
 				.catch((error: unknown) => {
 					if (cancelled) return;
-					setStatus(isRefusal(error) ? "refused" : "failed");
+					setStatus(
+						failureOf(error) === "busy"
+							? "busy"
+							: isRefusal(error)
+								? "refused"
+								: "failed",
+					);
 					setAnsweredKey(bodyKey);
 				});
 		}, debounceMs);

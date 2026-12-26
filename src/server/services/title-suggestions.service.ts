@@ -34,6 +34,17 @@ type Personal = {
 const byUse = (a: Group, b: Group) =>
 	b.count - a.count || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0);
 
+/**
+ * The groups of one source that count. Every path cuts here and none in SQL:
+ * Postgres may keep any of those with equal counts, and its text order is that
+ * of its collation.
+ */
+const mostUsed = (groups: Iterable<Group>): Group[] =>
+	[...groups].sort(byUse).slice(0, GROUPS_PER_SOURCE);
+
+const groupsOf = (counts: ReadonlyMap<string, number>): Group[] =>
+	[...counts].map(([text, count]) => ({ text, count }));
+
 export async function titleSuggestions(
 	db: PrismaClient,
 	userId: string,
@@ -55,12 +66,12 @@ export async function titleSuggestions(
 	// Merge counts by title (case-insensitive), preserving canonical casing
 	const countMap = new Map<string, number>();
 	const canonicalTitle = new Map<string, string>();
-	for (const g of [...personal.groups].sort(byUse)) {
+	for (const g of personal.groups) {
 		const key = g.text.toLowerCase();
 		if (!canonicalTitle.has(key)) canonicalTitle.set(key, g.text);
 		countMap.set(key, (countMap.get(key) ?? 0) + g.count);
 	}
-	for (const g of [...sharedGroups].sort(byUse)) {
+	for (const g of sharedGroups) {
 		const key = g.text.toLowerCase();
 		if (!canonicalTitle.has(key)) canonicalTitle.set(key, g.text);
 		countMap.set(key, (countMap.get(key) ?? 0) + g.count);
@@ -101,11 +112,11 @@ async function personalInSql(
 			title: { contains: query, mode: "insensitive" },
 		},
 		_count: { title: true },
-		orderBy: { _count: { title: "desc" } },
-		take: GROUPS_PER_SOURCE,
 	});
 	return {
-		groups: groups.map((g) => ({ text: g.title, count: g._count.title })),
+		groups: mostUsed(
+			groups.map((g) => ({ text: g.title, count: g._count.title })),
+		),
 		lastUsed: async (titles) => {
 			const rows = await db.expense.findMany({
 				where: { ...listedEntryWhere(userId), title: { in: titles } },
@@ -181,13 +192,8 @@ async function personalInApp(
 			return false;
 		},
 	});
-	const groups = [...counts.entries()]
-		.map(([text, count]) => ({ text, count }))
-		.sort(byUse)
-		.slice(0, GROUPS_PER_SOURCE);
-
 	return {
-		groups,
+		groups: mostUsed(groupsOf(counts)),
 		lastUsed: async (titles) =>
 			firstPerKey(
 				titles.flatMap((title) => {
@@ -238,10 +244,7 @@ async function sharedInApp(
 			return false;
 		},
 	});
-	return [...counts.entries()]
-		.map(([text, count]) => ({ text, count }))
-		.sort(byUse)
-		.slice(0, GROUPS_PER_SOURCE);
+	return mostUsed(groupsOf(counts));
 }
 
 /** The SQL path for shared descriptions: Postgres matches and groups every one the user is in. */
@@ -259,13 +262,10 @@ async function sharedInSql(
 			},
 		},
 		_count: { description: true },
-		orderBy: { _count: { description: "desc" } },
-		take: GROUPS_PER_SOURCE,
 	});
-	return groups.map((g) => ({
-		text: g.description,
-		count: g._count.description,
-	}));
+	return mostUsed(
+		groups.map((g) => ({ text: g.description, count: g._count.description })),
+	);
 }
 
 /** The first row of each title (case-insensitive), rows being newest first. */

@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useTranslations } from "use-intl";
+import { failureOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 
 /** An undo that did not happen, with the sentence that says why. */
@@ -12,6 +13,7 @@ export class UndoRefused extends Error {}
  */
 export function useRecurringToast() {
 	const toast = useToast();
+	const say = useFailureText();
 	const tc = useTranslations("mobile.common");
 	const tw = useTranslations("mobile.budget.write");
 
@@ -39,7 +41,7 @@ export function useRecurringToast() {
 										message:
 											error instanceof UndoRefused
 												? error.message
-												: tw("undoError"),
+												: say(failureOf(error), tw("undoError")),
 									});
 								}
 							},
@@ -47,6 +49,6 @@ export function useRecurringToast() {
 					: undefined,
 			});
 		},
-		[toast, tc, tw],
+		[toast, tc, tw, say],
 	);
 }

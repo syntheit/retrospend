@@ -28,7 +28,12 @@ const {
 	undoRunner,
 } = await import("../ui/toast");
 
-const copy = { undo: "Undo", undone: "Undone", undoFailed: "Couldn't undo" };
+const copy = {
+	undo: "Undo",
+	undone: "Undone",
+	undoFailed: "Couldn't undo",
+	busy: "The server is busy.",
+};
 
 type Opts = {
 	action?: { label: string; onClick: () => void };
@@ -127,6 +132,19 @@ describe("errors inside a modal sheet", () => {
 });
 
 describe("undo", () => {
+	it("says the server is busy when that is why it failed", async () => {
+		const failWith = async (error: unknown) => {
+			showToast("Expense deleted", copy, {
+				undo: () => Promise.reject(error),
+			});
+			lastOptions(sonner.success).action?.onClick();
+			await new Promise((done) => setTimeout(done, 0));
+			return sonner.error.mock.calls.at(-1)?.[0];
+		};
+		expect(await failWith({ data: { problem: "busy" } })).toBe(copy.busy);
+		expect(await failWith(new Error("no"))).toBe(copy.undoFailed);
+	});
+
 	it("calls the passed mutation once, then reports success", async () => {
 		const undo = vi.fn(async () => {});
 		const report = vi.fn();
@@ -139,7 +157,7 @@ describe("undo", () => {
 	it("reports failure when the mutation rejects", async () => {
 		const report = vi.fn();
 		await undoRunner(() => Promise.reject(new Error("x")), report)();
-		expect(report).toHaveBeenCalledWith(false);
+		expect(report.mock.calls[0]?.[0]).toBe(false);
 	});
 
 	it("an undo toast has the Undo action and a longer life", async () => {

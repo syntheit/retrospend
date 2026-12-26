@@ -104,4 +104,5 @@ main()
 	})
 	.finally(async () => {
 		await db.$disconnect();
+		await pool.end();
 	});

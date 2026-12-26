@@ -1,4 +1,5 @@
 import type { Categorized } from "@retrospend/domain/expense-write/bulk";
+import { isBusy } from "~/lib/busy";
 
 type Say = (
 	key: "moved" | "movedSome",
@@ -23,3 +24,7 @@ export function movedMessage(
 			})
 		: say("moved", { count: done.updated, name });
 }
+
+/** What a failed dry run says: a busy server means nothing is wrong with the move. */
+export const previewFailure = (error: unknown): "moveBusy" | "moveFailed" =>
+	isBusy(error) ? "moveBusy" : "moveFailed";

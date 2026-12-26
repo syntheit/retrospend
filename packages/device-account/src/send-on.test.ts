@@ -1,7 +1,12 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { memoryStore } from "@retrospend/device-sync";
 import { describe, expect, it } from "vitest";
-import { countToSend, dropAllButRefused, openSendOn } from "./send-on";
+import {
+	countSendable,
+	countToSend,
+	dropAllButRefused,
+	openSendOn,
+} from "./send-on";
 
 // Over the real routes: src/test/device-server/send-on.pg.test.ts. Here: what
 // must never become a request.
@@ -227,4 +232,66 @@ describe("a change the server has already, though the phone never heard so", () 
 		await list.sendAll();
 		expect(list.issues()).toEqual([]);
 	});
+});
+
+it("never counts too few when one of the phone's own jobs is sent while it counts", async () => {
+	for (const after of ["action:", "issue:", "aside:"]) {
+		const own = entry(1, "expenses.create", { job: {} });
+		const w = await world([own, entry(2, "expenses.create")]);
+		let isDone = false;
+		const changing = {
+			...w.actions,
+			keys: async (under: string) => {
+				const keys = await w.actions.keys(under);
+				if (!isDone && `${under}:`.startsWith(after)) {
+					isDone = true;
+					await w.actions.set(
+						own[0] as string,
+						JSON.stringify({ ...(own[1] as object), sentAt: 1 }),
+					);
+				}
+				return keys;
+			},
+		};
+		expect(await countToSend(changing), after).toBe(1);
+		expect(isDone, after).toBe(true);
+	}
+});
+
+it("offers as sendable only what sending then puts on the server", async () => {
+	const rent = { id: "rent", title: "Rent" };
+	const refused = {
+		n: 1,
+		action: { key: "gone", route: ["expenses", "create"], input: rent },
+		outcome: { ok: true, value: rent },
+	};
+	const [key, held] = entry(2, "expenses.update", { input: { id: "rent" } });
+	const w = await world([
+		[
+			"issue:gone",
+			{
+				id: "gone",
+				kind: "refused",
+				action: refused.action,
+				error: { code: "invalid", status: 400 },
+				entry: refused,
+			},
+		],
+		["aside:a1", ASIDE],
+		// Builds on the refused one, and one that builds on a row that one made.
+		[
+			key,
+			{ ...(held as object), outcome: { ok: true, value: { id: "made" } } },
+		],
+		entry(3, "expenses.update", { input: { id: "made" } }),
+		entry(4, "sync.keep", { key: "keep:a1", input: {} }),
+		entry(5, "expenses.create", { job: {} }),
+		entry(6, "expenses.create", { input: { title: "Tea" } }),
+		// What only a phone knows, and one that builds on it.
+		entry(7, "phone.setLinks", { input: { id: "linked" } }),
+		entry(8, "expenses.update", { input: { id: "linked" } }),
+	]);
+	const offered = await countSendable(w.actions);
+	await (await w.open()).sendAll();
+	expect(offered).toBe(w.sent.length);
 });

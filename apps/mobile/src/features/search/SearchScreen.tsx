@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl";
 import { Cover } from "@/features/projects/Cover";
 import { openProject } from "@/features/projects/openProject";
+import { PartialNote } from "@/features/read/PartialNote";
 import { entryHref, personHref } from "@/layout/detailRoutes";
 import { useSearchShortcut } from "@/layout/searchShortcut";
 import { useTheme } from "@/theme";
@@ -82,11 +83,7 @@ export function SearchScreen() {
 						end={<MoneyAmount value={hit.amount} />}
 						key={hit.id}
 						lead={<IconTile name="Receipt" />}
-						onPress={() =>
-							open(() =>
-								router.push(entryHref(hit.id, true)),
-							)
-						}
+						onPress={() => open(() => router.push(entryHref(hit.id, true)))}
 						sub={format.dateTime(new Date(`${hit.date}T12:00:00`), {
 							dateStyle: "medium",
 						})}
@@ -121,11 +118,7 @@ export function SearchScreen() {
 					<ListRow
 						end={
 							hit.status === "ARCHIVED" ? (
-								<StatusText
-									label={t("archived")}
-									size="sm"
-									tone="muted"
-								/>
+								<StatusText label={t("archived")} size="sm" tone="muted" />
 							) : undefined
 						}
 						key={hit.id}
@@ -168,6 +161,7 @@ export function SearchScreen() {
 				}}
 			/>
 			<Screen flush>
+				<PartialNote />
 				{!typing ? (
 					<>
 						{recents.length > 0 ? (
@@ -206,10 +200,7 @@ export function SearchScreen() {
 					<SkeletonRows />
 				) : (
 					groups.map((group) => (
-						<ListGroupWithHeader
-							heading={heading[group.type]}
-							key={group.type}
-						>
+						<ListGroupWithHeader heading={heading[group.type]} key={group.type}>
 							{group.items.map(hitRow)}
 						</ListGroupWithHeader>
 					))

@@ -41,7 +41,7 @@ export function ConfirmSheet({
 	const { space } = useTheme();
 	const body = useSheetBodySize({ footer: true });
 	const [preview, setPreview] = useState<PaymentPreview | null>(null);
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<Failed>(false);
 	const [confirmFailed, setConfirmFailed] = useState<Failed>(false);
 	const [busy, setBusy] = useState(false);
 	const key = useRef(newClientId());
@@ -57,7 +57,7 @@ export function ConfirmSheet({
 		api.payments
 			.previewConfirm({ id: payment.id })
 			.then((result) => !cancelled && setPreview(result))
-			.catch(() => !cancelled && setFailed(true));
+			.catch((error) => !cancelled && setFailed(failureOf(error)));
 		return () => {
 			cancelled = true;
 		};
@@ -86,8 +86,10 @@ export function ConfirmSheet({
 							);
 							toast.show({ message: t("confirmUndone") });
 							onDone();
-						} catch {
-							toast.show({ message: t("undoError") });
+						} catch (error) {
+							toast.show({
+								message: say(failureOf(error), t("undoError")),
+							});
 						}
 					},
 				},
@@ -124,7 +126,9 @@ export function ConfirmSheet({
 					{preview ? (
 						<PreviewList name={first} preview={preview} />
 					) : (
-						<Text tone="fg2">{failed ? t("previewError") : t("checking")}</Text>
+						<Text tone="fg2">
+							{failed ? say(failed, t("previewError")) : t("checking")}
+						</Text>
 					)}
 					{confirmFailed ? (
 						<Text tone="attention">

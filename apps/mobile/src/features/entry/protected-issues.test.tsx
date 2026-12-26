@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Issue } from "@retrospend/device-server";
 import { useState } from "react";
+import { PartialNote } from "@/features/read/PartialNote";
 import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
 	type ProtectionLifecycle,
@@ -201,6 +202,30 @@ it("says each kind in words, with Retry only where it can help", async () => {
 	expect(retry).toHaveBeenCalledWith("a", "refused");
 	expect(retry).toHaveBeenCalledTimes(1);
 	expect(world.toast.show).toHaveBeenCalled();
+});
+
+it("says that records may be missing, also with no issue to list", async () => {
+	const shown = async (isPartial: boolean) => {
+		const tree = await mount(
+			<ProtectionLifecycleContext.Provider
+				value={{
+					...lifecycle,
+					issues: async () => [],
+					isPartial: async () => isPartial,
+				}}
+			>
+				<SyncIssues />
+				<PartialNote />
+			</ProtectionLifecycleContext.Provider>,
+		);
+		await flush();
+		return JSON.stringify((tree as never as { toJSON(): unknown }).toJSON());
+	};
+	const partial = await shown(true);
+	expect(partial.split("Some records may be missing here.")).toHaveLength(3);
+	// Nothing to sync, so nothing says "Couldn't sync".
+	expect(partial).not.toContain("Couldn't sync");
+	expect(await shown(false)).toBe("null");
 });
 
 it("has words for every kind, in every language and none said twice", () => {
@@ -724,6 +749,10 @@ it.each([
 	["a_code_of_tomorrow", GENERAL],
 	["toString", GENERAL],
 	["cannot_retry", "There is nothing to try again here."],
+	[
+		"record_unreadable",
+		"This phone can't read something this needs right now.",
+	],
 	["not_listed", "Another phone already settled this."],
 	[undefined, GENERAL],
 ])("a Keep refused with %s says why", async (detail, words) => {

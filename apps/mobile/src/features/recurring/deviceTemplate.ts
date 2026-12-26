@@ -196,7 +196,11 @@ export async function undoTemplateCreate(
 		transport: transportFor(device.api),
 		clientId,
 	});
-	if (result !== "undone") throw new Error("Could not undo the new template");
+	// The code is what the toast words itself by (failureOf).
+	if (result !== "undone")
+		throw Object.assign(new Error("Could not undo the new template"), {
+			...(result === "busy" && { code: "busy" }),
+		});
 }
 
 /** The edit's send began and no answer is known: it may be on the server, so it is neither taken out nor written back over. */

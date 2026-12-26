@@ -23,6 +23,7 @@ import type {
 } from "@/data/outbox";
 import { targetsWithEntries } from "@/data/outbox-chain";
 import { type FlushOptions, flushOutbox } from "@/data/sync";
+import { failureOf } from "@/lib/failure";
 import { chainOnFor } from "./categoryChain";
 import type { PendingWrite } from "./draft";
 import {
@@ -314,7 +315,7 @@ export async function flushThenOutcome(input: {
 		: { status: "queued" };
 }
 
-export type UndoResult = "undone" | "failed";
+export type UndoResult = "undone" | "failed" | "busy";
 
 /**
  * Whether no later entry, waiting or acked, is about the same row. A write is
@@ -487,8 +488,8 @@ export function undoSaved(input: {
 			// No token means the server held it already and answered without one.
 			if (!token) return "failed";
 			return await undoNow(token);
-		} catch {
-			return "failed";
+		} catch (error) {
+			return failureOf(error) === "busy" ? "busy" : "failed";
 		}
 	});
 }

@@ -62,7 +62,7 @@ const sameValue = (a: unknown, b: unknown) =>
 export const columnsApart = (table: string, a: Row, b: Row): string[] =>
 	Object.keys(a).filter((c) => !follows(table, c) && !sameValue(a[c], b[c]));
 
-const timesOf = (payload: Payload | null) =>
+export const timesOf = (payload: Payload | null) =>
 	payload?.times as Times | undefined;
 const rowOf = (payload: Payload | null) =>
 	(payload?.row as Row | undefined) ?? null;

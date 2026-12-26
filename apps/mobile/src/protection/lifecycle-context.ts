@@ -71,13 +71,15 @@ export interface ProtectionLifecycle {
 	): Promise<TurnResult>;
 	/** A readable copy, made on the phone. `records`: with every row as it is too, for an account that lost some. */
 	exportData(how?: { records: true }): Promise<{ uri: string }>;
+	/** Whether the open rows may lack some (ProtectedStore.isPartial). */
+	isPartial?(): Promise<boolean>;
 	status(): {
 		/**
 		 * `confirming`: a turn-off was sent and its answer never came. The
 		 * records can be read, and nothing can be changed until the server says
 		 * how it ended.
 		 */
-		sync: "ok" | "syncing" | "offline" | "locked" | "confirming";
+		sync: "ok" | "syncing" | "offline" | "locked" | "full" | "confirming";
 		issues: number;
 		lastSyncedAt: string | null;
 	};

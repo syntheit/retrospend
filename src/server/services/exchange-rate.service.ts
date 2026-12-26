@@ -104,7 +104,7 @@ export async function getBestRate(
 		currency,
 		type: picked.type,
 		date: picked.date,
-		// USD has no row: it is 1 per USD by definition.
+		// USD needs no row: it is 1 per USD by definition.
 		rate: row ? plain(row.rate) : "1",
 		exchangeRateId: row?.id ?? null,
 		onOrBefore: picked.onOrBefore,

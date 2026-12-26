@@ -29,7 +29,7 @@ import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
 import { recordLinks } from "./links";
-import { requireOwnRows } from "./own-rows";
+import { requireNamedByNoOther, requireOwnRows } from "./own-rows";
 import {
 	deletePendingFilesById,
 	listPendingFiles,
@@ -164,10 +164,21 @@ export const DELETE_ORDER: readonly SealedModel[] = [
 ];
 
 async function deleteRows(tx: Tx, owner: Owner): Promise<void> {
-	// Deleting the accounts empties both ends of a transfer in one statement,
-	// and the sync log's trigger cannot stamp one row twice: they are emptied
-	// here, once. In parts, because that trigger compares every updated row of a
-	// statement with every other.
+	// Deleting the accounts empties both ends of a transfer in one statement, and
+	// both accounts an envelope names, and the sync log's trigger cannot stamp one
+	// row twice: they are emptied here, once.
+	await tx.envelope.updateMany({
+		where: {
+			bookId: { in: [...owner.books] },
+			OR: [
+				{ targetLiabilityId: { not: null } },
+				{ wealthAccountId: { not: null } },
+			],
+		},
+		data: { targetLiabilityId: null, wealthAccountId: null },
+	});
+	// In parts, because that trigger compares every updated row of a statement
+	// with every other.
 	for (;;) {
 		const emptied = await tx.$executeRaw`
 			UPDATE "transfer" SET "fromAccountId" = NULL, "toAccountId" = NULL
@@ -213,6 +224,7 @@ async function commitOn(
 	return withOwnerRole(tx, async () => {
 		// What turning off would refuse to write back is not deleted.
 		await requireOwnRows(tx, records, userId);
+		await requireNamedByNoOther(tx, owner);
 		const files = await listPendingFiles(tx, await filesOf(tx, userId));
 		await clearAuditIds(tx, owner, audit);
 		await recordLinks(tx, records, userId);

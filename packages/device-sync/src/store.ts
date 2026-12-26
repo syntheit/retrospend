@@ -9,7 +9,7 @@ import { Locked, openCore } from "./core";
 import { editOf, fieldsNow } from "./edits";
 import { type Held, isApart } from "./held";
 import { isKeep, isUndoKeep, KEEP_ROUTE, type KeepInput } from "./keep";
-import { DiscardRefused, toCheck } from "./mend";
+import { DiscardRefused, isAsking } from "./mend";
 import { EMPTY_PLAN, fits, planned } from "./plan";
 import { TOO_LARGE } from "./prepare";
 import { BrokenRun, refuse } from "./runner";
@@ -301,7 +301,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		let [isThere, isRefused] = [false, false];
 		await between(async () => {
 			const record = held.records.get(id);
-			isThere = !!record && !!toCheck(record);
+			isThere = !!record && isAsking(record);
 			isRefused = held.problems.has(id);
 			if (record && isThere && !isRefused) await mend.confirm(id, record);
 		});

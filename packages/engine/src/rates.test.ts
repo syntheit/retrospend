@@ -39,7 +39,7 @@ const row = (
 	unitsPerUsd,
 });
 
-/** What GET /rates/daily answers for an ARS-home ledger: no USD row, no BRL row. */
+/** What GET /rates/daily answers for an ARS-home ledger: a USD row, no BRL row. */
 const daily = (rates: DailyRateRow[], asOf: string | null = D): DailyTable => ({
 	asOf,
 	rates,
@@ -48,6 +48,7 @@ const ARS_TABLE = daily([
 	row("ARS", "blue", "1545"),
 	row("ARS", "official", "1000"),
 	row("EUR", "official", "0.8"),
+	row("USD", "official", "1"),
 ]);
 
 async function arsStore() {
@@ -81,6 +82,7 @@ describe("applyDailyTable", () => {
 			"ARS-blue",
 			"ARS-official",
 			"EUR-official",
+			"USD-official",
 		]);
 		expect(store.get("rates", "ARS-blue")).toEqual({
 			id: "ARS-blue",
@@ -117,7 +119,7 @@ describe("applyDailyTable", () => {
 			}),
 		).rejects.toThrow("disk full");
 		expect(store.get("rates", "ARS-blue")?.rate).toBe("1545");
-		expect(store.list("rates")).toHaveLength(3);
+		expect(store.list("rates")).toHaveLength(4);
 		expect(ratesAsOf(store)).toBe(D);
 	});
 
@@ -147,7 +149,7 @@ describe("applyDailyTable", () => {
 			),
 		).rejects.toBeInstanceOf(InvalidInputError);
 		// Every refusal left the table as it was.
-		expect(store.list("rates")).toHaveLength(3);
+		expect(store.list("rates")).toHaveLength(4);
 		expect(store.get("rates", "ARS-blue")?.rate).toBe("1545");
 		expect(ratesAsOf(store)).toBe(D);
 	});
@@ -214,10 +216,16 @@ describe("a device prices from the applied daily table", () => {
 		).toMatchObject({ type: "blue", rate: 1545 });
 	});
 
-	it("USD has no row and is still 1", async () => {
+	it("USD is 1 with a row or without one, and no price reads the row", async () => {
 		const store = await arsStore();
-		expect(store.list("rates").some((r) => r.currency === "USD")).toBe(false);
-		expect(rateLookup({})("USD", WHEN)).toMatchObject({ rate: 1 });
+		const rows = store
+			.list("rates")
+			.map((r) => (r.currency === "USD" ? { ...r, rate: "2" } : r));
+		expect(rows.some((r) => r.currency === "USD")).toBe(true);
+		for (const some of [rows, []])
+			expect(
+				rateLookup(rateRowsByCurrency(some, ["USD"]))("USD", WHEN),
+			).toMatchObject({ rate: 1 });
 	});
 
 	it("a currency the table lacks is absent and its price throws MissingRateError", async () => {

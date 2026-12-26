@@ -99,7 +99,11 @@ export async function previewDelete(
 		const state: PreviewState =
 			status === undefined || status === 401
 				? { status: "offline" }
-				: { status: "refused", reason: "other", currency: "" };
+				: {
+						status: "refused",
+						reason: failureOf(error) === "busy" ? "busy" : "other",
+						currency: "",
+					};
 		return { state, warning: null, undoable: true };
 	} finally {
 		clearTimeout(timer);

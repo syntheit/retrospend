@@ -4,7 +4,6 @@ import type {
 	HistoryRateDto,
 	rateDaysQuerySchema,
 } from "@retrospend/api-contract";
-import { USD } from "@retrospend/domain/money";
 import { dec } from "@retrospend/domain/precise-decimal";
 import * as z from "zod";
 import type { db as globalDb } from "~/server/db";
@@ -12,9 +11,6 @@ import { isoDay } from "./caller";
 import { decodeCursor, toPage } from "./cursor";
 
 type AppDb = typeof globalDb;
-
-/** Every stored rate a device prices with; USD never has a row. */
-const DEVICE_RATES = { currency: { not: USD } };
 
 /**
  * The newest updatedAt of the rows readDailyRates returns, as its body's
@@ -25,7 +21,6 @@ export async function readRatesAsOf(
 	db: Pick<AppDb, "exchangeRate">,
 ): Promise<string | null> {
 	const { _max } = await db.exchangeRate.aggregate({
-		where: DEVICE_RATES,
 		_max: { updatedAt: true },
 	});
 	return _max.updatedAt ? _max.updatedAt.toISOString() : null;
@@ -39,8 +34,9 @@ export async function readRatesAsOf(
 /**
  * Every exchange_rate row, in one statement so the sidecar rewriting rows in
  * place never shows through half old and half new. The same rows the server's
- * figures read (findRateRows), ordered by currency, type and date; USD never
- * has one. Every stored rate is above zero (a CHECK on the column), which is
+ * figures read (findRateRows), ordered by currency, type and date. A stored
+ * USD row is sent like any other: no price reads it (USD is 1 by definition),
+ * but the rate table shows its id and a favorite can name it. Every stored rate is above zero (a CHECK on the column), which is
  * what a device requires of each row. The ETag hashes the body, so any change
  * to any row changes it.
  */
@@ -48,7 +44,6 @@ export async function readDailyRates(
 	db: AppDb,
 ): Promise<{ body: DailyRatesDto; etag: string }> {
 	const rows = await db.exchangeRate.findMany({
-		where: DEVICE_RATES,
 		orderBy: [{ currency: "asc" }, { type: "asc" }, { date: "asc" }],
 	});
 	let newest: Date | null = null;

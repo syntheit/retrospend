@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { env } from "~/env";
 import { refuseProtected } from "~/server/api/protection/refuse";
 import { db } from "~/server/db";
+import { errorCode } from "~/server/error-code";
 import { getWebSession } from "~/server/better-auth/web-session";
 import {
 	AI_IMPORT_OFF_MESSAGE,
@@ -164,7 +165,7 @@ export async function POST(request: NextRequest) {
 					},
 				});
 			} catch (err) {
-				console.error("Failed to log import event:", err);
+				console.error("Failed to log import event:", errorCode(err));
 			}
 		};
 
@@ -256,7 +257,7 @@ export async function POST(request: NextRequest) {
 					},
 				});
 			} catch (e) {
-				console.error("Failed to log timeout:", e);
+				console.error("Failed to log timeout:", errorCode(e));
 			}
 
 			return NextResponse.json(
@@ -268,7 +269,7 @@ export async function POST(request: NextRequest) {
 			);
 		}
 
-		console.error("Importer connection error:", error);
+		console.error("Importer connection error:", errorCode(error));
 
 		try {
 			const duration = Date.now() - startTime;
@@ -291,7 +292,7 @@ export async function POST(request: NextRequest) {
 				},
 			});
 		} catch (e) {
-			console.error("Failed to log connection error:", e);
+			console.error("Failed to log connection error:", errorCode(e));
 		}
 
 		return NextResponse.json(

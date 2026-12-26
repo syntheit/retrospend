@@ -22,6 +22,7 @@ import type { Decimal, DecimalInput } from "@retrospend/domain/precise-decimal";
 import { TRPCError } from "@trpc/server";
 import { CsvNumber, generateCsv } from "~/lib/csv";
 import { userTransaction } from "~/server/db-tx";
+import { errorCode } from "~/server/error-code";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import { WealthService } from "~/server/services/wealth.service";
 import type { AssetType, Prisma, PrismaClient } from "~prisma";
@@ -425,7 +426,7 @@ export async function importAccounts(
 			}
 			successCount++;
 		} catch (error) {
-			console.error("Failed to import a wealth row:", error);
+			console.error("Failed to import a wealth row:", errorCode(error));
 			errorCount++;
 		}
 	}

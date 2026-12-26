@@ -92,7 +92,7 @@ export const bestRateSchema = z
 		type: rateTypeSchema,
 		date: z.iso.date(),
 		unitsPerUsd: decimalStringSchema,
-		/** The stored row; null for USD, which is 1 by definition. */
+		/** The stored row; null when none is, as for USD, which is 1 by definition. */
 		exchangeRateId: idSchema.nullable(),
 		/**
 		 * False when the currency had no rate on or before the day, so the
@@ -170,7 +170,7 @@ export const currenciesContract = {
 			tags: TAG,
 			summary: "The whole rate table, as stored",
 			description:
-				"Every exchange_rate row of every currency except USD (1 by definition, never a row), in one body read in one statement, so a rate the sidecar rewrites in place never shows half old and half new. No date parameter and no pick per type: a device prices with all rows, as the server's figures do. A currency with no row is absent, never a row at 1. The ETag is a hash of the body; send it as If-None-Match for 304 with no body.",
+				"Every exchange_rate row, in one body read in one statement, so a rate the sidecar rewrites in place never shows half old and half new. No date parameter and no pick per type: a device prices with all rows, as the server's figures do. A currency with no row is absent, never a row at 1. USD is 1 by definition: a row for it changes no price, and is here because the rate table and a favorite can name its id. The ETag is a hash of the body; send it as If-None-Match for 304 with no body.",
 		})
 		.meta({ scope: "read" })
 		.output(dailyRatesSchema),

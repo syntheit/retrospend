@@ -160,7 +160,8 @@
 		"key": "Sem sua senha, a chave de recuperação é o único caminho de volta.",
 		"confirm": "Ativar",
 		"running": "Protegendo seus dados",
-		"done": "A proteção avançada está ativada"
+		"done": "A proteção avançada está ativada",
+		"named": "Um registro de outra pessoa usa uma das suas categorias, contas ou envelopes."
 	},
 	"turnOff": {
 		"title": "Desativar a proteção avançada",
@@ -246,11 +247,13 @@
 		"syncing": "Sincronizando",
 		"offline": "Sem conexão",
 		"locked": "Bloqueado",
+		"full": "Sua conta está cheia, então as novas alterações ficam neste celular.",
 		"issues": "Problemas de sincronização",
 		"export": "Exportar seus dados",
 		"exportFailed": "Não foi possível exportar.",
 		"exportTitle": "Exportar uma cópia legível?",
 		"exportBody": "Quem tiver o arquivo pode ler.",
+		"exportPartialBody": "Podem faltar registros, e quem tiver o arquivo pode lê-lo.",
 		"exportConfirm": "Exportar"
 	},
 	"locked": {
@@ -306,10 +309,12 @@
 			"changed_since": "Isto mudou desde então e fica como está agora.",
 			"cannot_keep": "Isto não pode ser mantido.",
 			"cannot_retry": "Não há nada para tentar de novo aqui.",
+			"record_unreadable": "Este celular não consegue ler agora algo de que isto precisa.",
 			"not_listed": "Outro celular já resolveu isso.",
 			"undo_not_valid": "Não dá mais para desfazer.",
 			"discard": "Isto não pode ser descartado agora."
-		}
+		},
+		"partial": "Pode haver registros faltando aqui."
 	},
 	"elsewhere": {
 		"says": "O servidor informa que a proteção está desativada para esta conta.",

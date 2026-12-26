@@ -2,6 +2,7 @@
 
 import { formatPercent } from "@retrospend/domain/format-percent";
 import { draftFromMinor, parseMoneyInput } from "@retrospend/domain/parse";
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { Minus, Plus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Money } from "~/components/money/money";
@@ -70,7 +71,7 @@ export function SplitSection(p: {
 					{
 						value: "full" as const,
 						label: youPaid
-							? t("owesAll", { name: other.name.split(" ")[0] ?? other.name })
+							? t("owesAll", { name: shortPersonName(other.name) })
 							: t("youOweAll"),
 					},
 				]
@@ -102,7 +103,7 @@ export function SplitSection(p: {
 							>
 								{splitKey(x) === splitKey(p.you)
 									? t("you")
-									: x.name.split(" ")[0]}
+									: shortPersonName(x.name)}
 							</GlyphPill>
 						))}
 					</FilterChips>

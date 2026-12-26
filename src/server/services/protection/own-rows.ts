@@ -9,6 +9,8 @@
 import { PROBLEM_MAX_ROWS } from "@retrospend/api-contract/common";
 import {
 	recordSpec,
+	SEALED_COLUMNS_MODELS,
+	SEALED_MODELS,
 	SEALED_TABLES,
 	type SealedModel,
 } from "@retrospend/api-contract/protection-inventory";
@@ -16,7 +18,13 @@ import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { db as globalDb } from "~/server/db";
 import { Prisma } from "~prisma";
 import { ProtectionSwitchError } from "./errors";
-import { keyOf } from "./records";
+import {
+	accountRows,
+	columnsSpec,
+	isSealedModel,
+	keyOf,
+	type Owner,
+} from "./records";
 import { idsOfRow } from "./row-ids";
 
 /** The ids of the set, by model. */
@@ -127,4 +135,47 @@ export async function requireOwnRows(
 			id: namedBy(r).join(" "),
 		})),
 	);
+}
+
+/**
+ * Refuses while a row that is not the account's names one that is about to be
+ * deleted: another person's expense under a category of this one, their leg on
+ * an account, a membership of theirs. The foreign key would take that row along
+ * or empty it, and nothing brings it back. Only the tables are logged and
+ * nothing is sent: the rows are someone else's. The `link` columns of the
+ * shared rows are not asked, since `recordLinks` keeps those for the turn-off.
+ * It keeps only those on rows the person can still see: one on a shared row
+ * they no longer see is emptied and does not come back.
+ *
+ * On the owner connection, after `lockRecords`: its locks keep a row from
+ * coming to name one of these between this and the delete.
+ */
+export async function requireNamedByNoOther(
+	db: Pick<typeof globalDb, "$queryRaw">,
+	owner: Owner,
+): Promise<void> {
+	const naming = [
+		...SEALED_MODELS,
+		...SEALED_COLUMNS_MODELS.filter((m) => columnsSpec(m).rows === "member"),
+	];
+	const asked = naming.flatMap((model) =>
+		Object.entries(recordSpec(model).refs).flatMap(([column, target]) => {
+			if (!isSealedModel(target)) return [];
+			const from = accountRows(model, owner);
+			const to = accountRows(target, owner);
+			return Prisma.sql`SELECT ${model}::text AS "model" WHERE EXISTS (
+				SELECT 1 FROM ${from.table}
+				WHERE NOT (${from.own}) AND ${Prisma.raw(`"${column}"`)} IN (
+					SELECT "id" FROM ${to.table} WHERE ${to.own}))`;
+		}),
+	);
+	const found = await db.$queryRaw<
+		{ model: string }[]
+	>`${Prisma.join(asked, " UNION ALL ")}`;
+	if (found.length === 0) return;
+	const models = [...new Set(found.map((r) => r.model))];
+	console.error(
+		`[protection] rows outside the account name its rows: ${models.join(", ")}`,
+	);
+	throw new ProtectionSwitchError("rows_invalid");
 }

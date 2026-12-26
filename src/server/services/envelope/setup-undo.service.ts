@@ -22,6 +22,7 @@ import {
 	signRestore,
 } from "~/server/services/entry/restore-token";
 import type { Prisma } from "~prisma";
+import { limitsWait } from "./legacy-month";
 import { forgetMonthViews } from "./month-read";
 import { lockBook } from "./movement-state";
 
@@ -31,6 +32,8 @@ export const SETUP_UNDO_KIND = "envelope.setup.undo";
 
 export interface UndoSetupInput {
 	readonly token: RestoreToken;
+	/** The request's zone, as the budget reads get it: null falls back to the stored one. */
+	readonly timeZone: string | null;
 }
 
 export interface UndoSetupResult {
@@ -410,7 +413,7 @@ export async function undoSetup(
 	// Without the book, the first read would move the old limits in again behind a "no budget" answer.
 	if (
 		!book.legacyMigratedAt &&
-		(await tx.budget.count({ where: { userId } })) > 0
+		(await limitsWait(tx, userId, new Date(), input.timeZone))
 	)
 		throw inUse("old limits are waiting to move in");
 	if ((await referenceCount(tx, signed.bookId, signed.expense?.id ?? null)) > 0)

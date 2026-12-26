@@ -5,6 +5,7 @@ import { deviceBulkWrites } from "@/data/deviceWrites";
 import type { Outbox } from "@/data/outbox";
 import { targetsWithEntries } from "@/data/outbox-chain";
 import type { PreviewDto, PreviewState } from "@/features/entry/preview";
+import { type Failed, failureOf } from "@/lib/failure";
 
 // The writes behind the Activity bulk bar. Each is one dry run of the whole
 // set first (R30) and one write second, and hands back one undo token (R15).
@@ -101,7 +102,8 @@ export async function previewBulk(
 	} catch (error) {
 		const { status } = (error ?? {}) as { status?: number };
 		if (status === undefined || status === 401) return { status: "offline" };
-		return { status: "refused", reason: "other", currency: "" };
+		const reason = failureOf(error) === "busy" ? "busy" : "other";
+		return { status: "refused", reason, currency: "" };
 	} finally {
 		clearTimeout(timer);
 	}
@@ -190,18 +192,18 @@ export async function undoBulk(
 	tokens: readonly string[],
 	batch: string,
 	device: BulkDevice | null = null,
-): Promise<boolean> {
-	let ok = true;
+): Promise<Failed> {
+	let failed: Failed = false;
 	for (const [i, token] of tokens.entries()) {
 		try {
 			await api.expenses.undo(
 				{ token },
 				{ context: { idempotencyKey: `${batch}-undo-${i}` } },
 			);
-		} catch {
-			ok = false;
+		} catch (error) {
+			failed = failureOf(error);
 		}
 	}
-	if (ok) device?.writes.undoneBulk(batch);
-	return ok;
+	if (!failed) device?.writes.undoneBulk(batch);
+	return failed;
 }

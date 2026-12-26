@@ -1,7 +1,9 @@
+import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useDayText } from "@/features/recurring/ConfirmSheet";
+import { useTheme } from "@/theme";
 import { CategoryTile, ListGroup, ListRow } from "@/ui/List";
 import { MoneyAmount } from "@/ui/Money";
 import { SkeletonRows } from "@/ui/Skeleton";
@@ -20,6 +22,7 @@ export function StoppingExpenses({
 	const day = useDayText();
 	const money = useMoneyText();
 	const { state } = useSession();
+	const { size } = useTheme();
 	const own = state.status === "signedIn" ? state.me?.homeCurrency : null;
 	if (loading) return <SkeletonRows />;
 	const lines = [
@@ -37,32 +40,35 @@ export function StoppingExpenses({
 				</Text>
 			))}
 			{expenses.length > 0 ? (
-				<ListGroup>
-					{expenses.map(({ id, open, title, date, amount, ...expense }) => {
-						// The server sends no home value for an expense already in the
-						// home currency: that is no missing rate, the amount stands alone.
-						const home = amount.currency === own ? undefined : expense.home;
-						return (
-							<ListRow
-								accessibilityLabel={[
-									title,
-									day(date),
-									money(amount),
-									home ? money(home) : null,
-								]
-									.filter(Boolean)
-									.join(", ")}
-								chevron
-								end={<MoneyAmount home={home} value={amount} />}
-								key={id}
-								lead={<CategoryTile category={null} />}
-								onPress={() => onOpen(open)}
-								sub={day(date)}
-								title={title}
-							/>
-						);
-					})}
-				</ListGroup>
+				// The sheet has its own gutter, and the group brings one.
+				<View style={{ marginHorizontal: -size.gutter.phone }}>
+					<ListGroup>
+						{expenses.map(({ id, open, title, date, amount, ...expense }) => {
+							// The server sends no home value for an expense already in the
+							// home currency: that is no missing rate, the amount stands alone.
+							const home = amount.currency === own ? undefined : expense.home;
+							return (
+								<ListRow
+									accessibilityLabel={[
+										title,
+										day(date),
+										money(amount),
+										home ? money(home) : null,
+									]
+										.filter(Boolean)
+										.join(", ")}
+									chevron
+									end={<MoneyAmount home={home} value={amount} />}
+									key={id}
+									lead={<CategoryTile category={null} />}
+									onPress={() => onOpen(open)}
+									sub={day(date)}
+									title={title}
+								/>
+							);
+						})}
+					</ListGroup>
+				</View>
 			) : null}
 		</>
 	);

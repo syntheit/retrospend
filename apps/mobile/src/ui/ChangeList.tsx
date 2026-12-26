@@ -78,7 +78,13 @@ export interface ChangeGroup {
 }
 
 /** The dry run's state: nothing to check yet, asking, answered, or no answer. */
-export type ChangeStatus = "idle" | "loading" | "ready" | "failed" | "refused";
+export type ChangeStatus =
+	| "idle"
+	| "loading"
+	| "ready"
+	| "failed"
+	| "busy"
+	| "refused";
 
 /**
  * What this changes (R30), the one block before Save and the one wording of
@@ -122,12 +128,15 @@ export function ChangeList({
 	const t = useTranslations("mobile.changes");
 	const tc = useTranslations("mobile.common");
 	const { color, space } = useTheme();
-	const attention = status === "failed" || status === "refused";
+	const te = useTranslations("errors");
+	const attention =
+		status === "failed" || status === "busy" || status === "refused";
 	let words = message;
 	if (!words) {
 		// Still asking: nothing to show yet, so no block (it appears with the answer).
 		if (status === "loading") return null;
 		if (status === "failed") words = t("error");
+		else if (status === "busy") words = te("busy");
 		else if (status === "refused") words = t("refused");
 	}
 	if (status === "idle" && !words) return null;

@@ -32,6 +32,8 @@ const RATE_SERIES: Record<string, (day: number) => string> = {
 	"EUR:official": () => "0.8",
 	"JPY:official": (i) => String(140 + (i % 30)),
 	"KWD:official": (i) => (0.3 + (i % 5) / 1000).toFixed(3),
+	// The rate job stores one. No price reads it, but the rate table and a favorite name it.
+	"USD:official": () => "1",
 };
 
 const dayIndex = (at: Date) =>

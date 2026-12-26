@@ -4,7 +4,7 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { screenChoices } from "@/data/sqlite-store";
 import type { PersonRef, SettleContext } from "@/features/people/source";
-import { type Failure, failureOf } from "@/lib/failure";
+import { type Failed, type Failure, failureOf, outcomeOf } from "@/lib/failure";
 import {
 	type AmountChoice,
 	allocationDetail,
@@ -94,7 +94,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 	const [settled, setSettled] = useState<{
 		key: string;
 		preview: PaymentPreview | null;
-		failed: "error" | "overpay" | null;
+		failed: Failure | "overpay" | null;
 		overpaid: Overpaid | null;
 	} | null>(null);
 	const [recording, setRecording] = useState(false);
@@ -250,7 +250,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 					setSettled({
 						key: inputKey,
 						preview: null,
-						failed: "error",
+						failed: failureOf(error),
 						overpaid: null,
 					});
 			});
@@ -311,18 +311,15 @@ export function useSettle(person: PersonRef, active: boolean) {
 	}, [api, input, preview]);
 
 	const undo = useCallback(
-		async (token: string): Promise<boolean> => {
-			if (!api) return false;
-			try {
-				await api.payments.undo(
-					{ token },
-					{ context: { idempotencyKey: newClientId() } },
-				);
-				return true;
-			} catch {
-				return false;
-			}
-		},
+		async (token: string): Promise<Failed> =>
+			api
+				? outcomeOf(
+						api.payments.undo(
+							{ token },
+							{ context: { idempotencyKey: newClientId() } },
+						),
+					)
+				: "error",
 		[api],
 	);
 
@@ -343,7 +340,10 @@ export function useSettle(person: PersonRef, active: boolean) {
 		setPaidOn,
 		shared,
 		preview,
-		previewFailed: current?.failed === "error",
+		previewFailed:
+			current?.failed === "overpay"
+				? (false as const)
+				: (current?.failed ?? (false as const)),
 		/** The amount is more than everything owed (the server's `overpay`). */
 		overpaid: current?.failed === "overpay" || recordFailed === "overpay",
 		/** By how much, and the exact payment, when the dry run said. */

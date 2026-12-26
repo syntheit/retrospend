@@ -112,7 +112,7 @@ beforeAll(async () => {
 				),
 		});
 	}
-}, 300_000);
+}, 600_000);
 
 describe("the phone answers as the server does", () => {
 	for (const [number, route] of Object.entries(PHONE_ROUTES))

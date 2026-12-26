@@ -5,6 +5,7 @@ import { canonicalJson, type KnownUploads } from "@retrospend/crypto";
 import type { LeasedCache } from "./lease";
 import { gapIn, standing, withGap } from "./mended";
 import {
+	isGivenUp,
 	type Opened,
 	type Payload,
 	placeOf,
@@ -44,6 +45,14 @@ export const writable = (held: Held | undefined) => !held?.bad || !!held.fix;
 /** The server has a version of it that this phone could not read. */
 export const isUnread = (held: Held | undefined) =>
 	(held?.bad === "altered" || held?.bad === "unreadable") && !held.theirs;
+
+/**
+ * Nobody here can say what the row is, or whether it is there: a version this
+ * phone could not read, or a record that was given up, which another phone may
+ * put back. Never to be taken for a row that is gone.
+ */
+export const isUnknown = (held: Held | undefined) =>
+	isUnread(held) || isGivenUp(held?.p);
 
 /** What the server has under version `s`, whatever this phone holds or is about to write; undefined when that could not be read. */
 export const onServer = (held: Held | undefined) =>

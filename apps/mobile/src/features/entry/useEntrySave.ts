@@ -4,7 +4,7 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
-import { useFailureText } from "@/lib/failure";
+import { outcomeOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 import type { PendingWrite } from "./draft";
 import { saveExpenseEdit } from "./edit";
@@ -103,7 +103,7 @@ export function useEntrySave({
 						message:
 							result === "undone"
 								? t("toast.undone", { title: write.label })
-								: t("toast.undoFailed"),
+								: say(result === "busy" && "busy", t("toast.undoFailed")),
 					});
 				},
 			},
@@ -137,19 +137,14 @@ export function useEntrySave({
 			undo: {
 				label: t("undo"),
 				onUndo: async () => {
-					const ok = await undoWith(
-						transportFor(api),
-						undo,
-						newClientId(),
-					).then(
-						() => true,
-						() => false,
+					const failed = await outcomeOf(
+						undoWith(transportFor(api), undo, newClientId()),
 					);
 					announceEntryChange();
 					toast.show({
-						message: ok
-							? t("toast.restored", { title: write.label })
-							: t("toast.undoFailed"),
+						message: failed
+							? say(failed, t("toast.undoFailed"))
+							: t("toast.restored", { title: write.label }),
 					});
 				},
 			},
@@ -217,7 +212,7 @@ export function useEntrySave({
 				message:
 					result === "undone"
 						? t("toast.undone", { title: write.label })
-						: t("toast.undoFailed"),
+						: say(result === "busy" && "busy", t("toast.undoFailed")),
 			});
 		});
 		form.setDrafts(form.fresh());

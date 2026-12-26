@@ -96,6 +96,7 @@ What is pushed: a shared expense added or changed on a split you are on, a payme
 ## Files and volumes
 
 - Uploaded files (avatars, project images) live in the `uploads` volume and finished exports in the `exports` volume. Back up `uploads` alongside your database.
+- The importer keeps nothing of a file it read. Older versions wrote two caches (titles, places and categories by merchant, and file layouts) to `data/` or `/app/data` in the sidecar, or to the paths in `ENRICHMENT_CACHE_PATH` and `SCHEMA_CACHE_PATH`. The sidecar deletes them at start, at those paths too, and the two settings do nothing else anymore. Copies you made of the `sidecar_data` volume may still hold them: delete those.
 - Use strong, unique values for `AUTH_SECRET` and `WORKER_API_KEY`.
 - Put the app behind a reverse proxy or tunnel that terminates HTTPS, and set `PUBLIC_URL` to the public address.
 
@@ -196,12 +197,13 @@ The dumps carry no owners and no privileges, so a restored database has tables w
    Any other error is a real failure. From anywhere but inside the container, set `PGPASSWORD` to the derived password, which `printf %s retrospend_owner | openssl dgst -sha256 -hmac "$POSTGRES_PASSWORD" | awk '{print $NF}'` prints, or use your `DATABASE_OWNER_PASSWORD`.
 5. Start again with `docker compose up -d`. On start the server checks whether the sync log survived the restore (a restore into another database or cluster, or from a dump) and rebuilds it when it did not: devices pull their data again from the start. The rebuild waits up to 30 seconds for each of the sync log and the sealed record store; if another connection holds one, the start fails with `sync_reset_lock_timeout` and a log line, and starting again once that connection is gone works. A restore of the whole cluster (a filesystem, volume or point-in-time restore) is not found, because the restored tables and their ids come back together; run `SELECT sync_reset();` as `retrospend_owner` before you start the app. If you are unsure whether a restore was found, run it anyway; it is safe to repeat.
 
-**Advanced protection and an older dump.** A dump made before an account turned Advanced protection on brings that account back as it was then: protection off, with its plain rows, and without what its phone sealed later. A dump made while it was on brings back the sealed records of that moment and no plain rows. A dump made while the person was turning it off can also hold rows in `protection_restore_row`; the hourly sweep removes them a day after they were sent. The database refuses plain personal rows for a protected account (the `protection_guard` triggers), so never load such rows by hand with `--data-only` or `INSERT`.
+**Advanced protection and an older dump.** A dump made before an account turned Advanced protection on brings that account back as it was then: protection off, with its plain rows, and without what its phone sealed later. A dump made while it was on brings back the sealed records of that moment and no plain rows. A dump made while the person was turning it off can also hold rows in `protection_restore_row`; the hourly sweep removes them a day after they were sent. The database refuses plain personal rows for a protected account (the `protection_guard` triggers), so never load such rows by hand with `--data-only` or `INSERT`. If plain rows of an account lie beside its sealed records all the same, turning protection off is refused and nothing is deleted; the server log names the tables, unless one of those rows has the id or the name of a sealed one, which is refused without a log line.
 
 **Before the first account turns Advanced protection on.** Turning it on deletes the readable rows in this database and nowhere else. List every clone and old dump of the database, and remove each one or make it again afterwards:
 
 - Databases cloned from it: development (`scripts/sync-dev-db.sh`), staging, and the scratch databases of a rehearsal. `psql -l` on each Postgres server lists them.
 - Dumps, volume snapshots and copies on other machines that `BACKUP_RETENTION_DAYS` does not reach. The scheduled backups age out by themselves.
+- Copies of the `sidecar_data` volume: an older sidecar kept merchant names there (see [Files and volumes](#files-and-volumes)).
 - Account pictures in a proxy or CDN in front of the server: purge `/api/images/accounts/` once. Older releases let them be cached for a year.
 
 A clone made later is a copy too: check again before another account turns it on.

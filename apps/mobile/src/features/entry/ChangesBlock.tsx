@@ -1,6 +1,7 @@
 import { useFormatter, useTranslations } from "use-intl";
 import { monthDate } from "@/features/budget/months";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
+import { useFailureText } from "@/lib/failure";
 import {
 	type ChangeGroup,
 	ChangeList,
@@ -43,6 +44,7 @@ export function ChangesBlock({
 	holds?: ChangeRow[];
 }) {
 	const t = useTranslations("mobile.composer.changes");
+	const say = useFailureText();
 	const tp = useTranslations("mobile.budget.preview");
 	const { money, marked } = useChangeWords();
 	const format = useFormatter();
@@ -123,7 +125,7 @@ export function ChangesBlock({
 					? t("noRate", { currency: state.currency })
 					: state.reason === "split"
 						? t("splitOff")
-						: t("refused");
+						: say(state.reason === "busy" && "busy", t("refused"));
 			break;
 		case "ready":
 			break;

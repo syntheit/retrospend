@@ -13,6 +13,7 @@ import {
 } from "@retrospend/domain/money";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findExchangeRatesForDates } from "~/server/exchange-rates";
+import { readRatesAsOf } from "~/server/services/api-v1/rate-sync";
 import {
 	adminDb,
 	asKey,
@@ -130,7 +131,7 @@ describe("/api/v1 rate sync", () => {
 	});
 
 	describe("GET /rates/daily", () => {
-		it("returns every row exactly as stored, ordered, with no USD and no derived row", async () => {
+		it("returns every row exactly as stored, ordered, with no derived row", async () => {
 			const body = await daily();
 			expect(
 				mine(body).map((r) => [r.currency, r.type, r.date, r.unitsPerUsd]),
@@ -147,21 +148,30 @@ describe("/api/v1 rate sync", () => {
 			expect(body.asOf).toBe(new Date(newest).toISOString());
 		});
 
-		it("never has a USD row, even when one is stored", async () => {
-			await adminDb.exchangeRate.create({
+		it("has the stored USD row, as the server's rate table reads it, and stamps asOf with it", async () => {
+			const usd = await adminDb.exchangeRate.create({
 				data: {
 					date: at("2019-06-01T00:00:00Z"),
 					currency: "USD",
 					type: "official",
 					rate: "1",
+					updatedAt: at("2099-01-01T00:00:00Z"),
 				},
 			});
 			try {
-				expect((await daily()).rates.some((r) => r.currency === "USD")).toBe(
-					false,
-				);
+				const body = await daily();
+				expect(body.rates).toContainEqual({
+					id: usd.id,
+					currency: "USD",
+					type: "official",
+					date: "2019-06-01T00:00:00.000Z",
+					unitsPerUsd: "1",
+					updatedAt: "2099-01-01T00:00:00.000Z",
+				});
+				expect(body.asOf).toBe("2099-01-01T00:00:00.000Z");
+				expect(await readRatesAsOf(adminDb)).toBe(body.asOf);
 			} finally {
-				await adminDb.exchangeRate.deleteMany({ where: { currency: "USD" } });
+				await adminDb.exchangeRate.delete({ where: { id: usd.id } });
 			}
 		});
 

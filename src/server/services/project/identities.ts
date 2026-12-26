@@ -5,6 +5,10 @@
  */
 
 import {
+	DELETED_USER_NAME,
+	guestNameOf,
+} from "~/server/services/deleted-sentinels";
+import {
 	buildContactVisibility,
 	redactContact,
 } from "~/server/services/shared-expenses/contact-visibility";
@@ -28,7 +32,7 @@ interface Directory {
 		}
 	>;
 	shadows: Map<string, { name: string | null; email?: string | null }>;
-	guests: Map<string, { name: string | null; email?: string | null }>;
+	guests: Map<string, { name: string; email?: string | null }>;
 }
 
 function idsByType(rows: readonly ParticipantRow[]) {
@@ -106,7 +110,7 @@ export async function resolveParticipantNames<T extends ParticipantRow>(
 			if (p.participantId === "DELETED_USER") {
 				return {
 					...p,
-					name: "Deleted User",
+					name: DELETED_USER_NAME,
 					email: null,
 					username: null,
 					avatarUrl: null,
@@ -121,13 +125,15 @@ export async function resolveParticipantNames<T extends ParticipantRow>(
 				avatarUrl: userAvatar(user),
 			};
 		}
-		const other =
-			p.participantType === "shadow"
-				? dir.shadows.get(p.participantId)
-				: dir.guests.get(p.participantId);
+		const guest = p.participantType === "guest";
+		const other = guest
+			? dir.guests.get(p.participantId)
+			: dir.shadows.get(p.participantId);
 		return {
 			...p,
-			name: other?.name ?? "Unknown",
+			name: guest
+				? guestNameOf(dir.guests.get(p.participantId))
+				: (other?.name ?? "Unknown"),
 			email: other?.email ?? null,
 			username: null,
 			avatarUrl: null,
@@ -164,9 +170,12 @@ export async function batchResolveIdentities(
 	for (const [id, s] of dir.shadows) {
 		result.set(`shadow:${id}`, { name: s.name ?? "Unknown", avatarUrl: null });
 	}
-	for (const [id, g] of dir.guests) {
-		result.set(`guest:${id}`, { name: g.name ?? "Unknown", avatarUrl: null });
+	for (const id of idsByType(entries).guests) {
+		result.set(`guest:${id}`, {
+			name: guestNameOf(dir.guests.get(id)),
+			avatarUrl: null,
+		});
 	}
-	result.set("user:DELETED_USER", { name: "Deleted User", avatarUrl: null });
+	result.set("user:DELETED_USER", { name: DELETED_USER_NAME, avatarUrl: null });
 	return result;
 }

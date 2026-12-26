@@ -105,7 +105,7 @@ export function owedOf(db: Reader, home: string): OwedReading {
 }
 
 /**
- * The rate rows of `currencies` (USD has none), as rateRowsByCurrency gives
+ * The rate rows of `currencies` (never USD's: it is 1), as rateRowsByCurrency gives
  * them. With a pass the rows are grouped once for every currency and each call
  * takes its currencies from that, so a currency not asked for is still absent.
  */

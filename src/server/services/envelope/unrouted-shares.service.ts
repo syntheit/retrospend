@@ -43,7 +43,12 @@ export function unroutedIn(
 				},
 			};
 		})
-		.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+		// By id within a day: the rows are read in no order, and only `limit` are kept.
+		.sort(
+			(a, b) =>
+				(a.date < b.date ? 1 : a.date > b.date ? -1 : 0) ||
+				(a.shareId < b.shareId ? -1 : 1),
+		);
 	return {
 		defaultEnvelopeId: view.dto.book.defaultEnvelopeId,
 		shares: shares.slice(0, input.limit),

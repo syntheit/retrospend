@@ -2,7 +2,7 @@
 // its own:
 //
 //   row       {table, row: {every column}, times: {row, <group>: <last change>}}
-//   deletion  {table, id, deleted: true, times}
+//   deletion  {table, id, deleted: true, times}, of a leg with its accountId
 //   given up  {deleted: true, givenUp: true, mended}: a record nobody could read
 //             and no phone here had, so it cannot say which row it was
 //   head      {phones: {<phone id>: <id of the last batch it stored>},

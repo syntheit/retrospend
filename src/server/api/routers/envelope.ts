@@ -96,11 +96,21 @@ export const envelopeRouter = createTRPCRouter({
 	undoSetupPreview: envelopeProcedure
 		.input(restoreTokenSchema)
 		.output(previewOutputSchema(undoSetupResultSchema))
-		.mutation(preview(undoSetupEnvelopeBook)),
+		.mutation(({ ctx, input }) =>
+			forUser(ctx.session.user.id).preview(undoSetupEnvelopeBook, {
+				...input,
+				timeZone: ctx.timeZone ?? null,
+			}),
+		),
 	undoSetup: envelopeProcedure
 		.input(restoreTokenSchema)
 		.output(applyOutputSchema(undoSetupResultSchema))
-		.mutation(apply(undoSetupEnvelopeBook)),
+		.mutation(({ ctx, input }) =>
+			forUser(ctx.session.user.id).apply(undoSetupEnvelopeBook, {
+				...input,
+				timeZone: ctx.timeZone ?? null,
+			}),
+		),
 
 	/** Null: no budget yet ("Just track"). */
 	getMonth: envelopeProcedure

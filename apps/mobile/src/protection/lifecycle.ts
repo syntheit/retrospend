@@ -87,7 +87,8 @@ type Decisions = Pick<
 	| "previewKeep"
 	| "undoKeep"
 	| "discard"
->;
+> &
+	Required<Pick<ProtectionLifecycle, "isPartial">>;
 
 /** What the screens read and decide: the open store's, or what is left of one that is gone. */
 function createIssues(
@@ -105,6 +106,7 @@ function createIssues(
 			const open = how?.records ? current()?.open : undefined;
 			return exportFrom(theStore(), open && (await heavy().readableRows(open)));
 		},
+		isPartial: async () => (await theStore()?.isPartial()) ?? false,
 		status() {
 			const open = current();
 			if (!open)

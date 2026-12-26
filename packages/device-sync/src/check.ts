@@ -2,14 +2,14 @@
 import { type AssetType, inBudget } from "@retrospend/domain/accounts/places";
 import { dec } from "@retrospend/domain/precise-decimal";
 import type { Core } from "./core";
-import { toCheck } from "./mend";
+import { isAsking, toCheck } from "./mend";
 import type { FullRow, Issue } from "./types";
 
 type Row = FullRow["row"];
 
 export function balancesToCheck({ held, rows }: Core): Issue[] {
 	const asked = [...held.records].flatMap(([id, record]) => {
-		const row = toCheck(record);
+		const row = isAsking(record) ? toCheck(record) : null;
 		return row ? [{ id, row }] : [];
 	});
 	if (asked.length === 0) return [];

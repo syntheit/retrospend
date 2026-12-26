@@ -121,13 +121,8 @@ func DetectAdapter(provider llm.Provider, model string, headerRow []string, samp
 		return NewDynamicAdapter(schema), 0, nil
 	}
 
-	// Fallback: Use LLM to discover schema
-	// Check cache first
-	if cachedSchema, exists := llm.GetCachedSchema(headerStr); exists {
-		log.Println("Known schema found in cache")
-		return NewDynamicAdapter(cachedSchema), 0, nil
-	}
-
+	// Fallback: Use LLM to discover schema, for this file only. The answer is
+	// made from its first rows, so another person's file never gets it.
 	log.Print("Unknown CSV format. Identifying schema via LLM...")
 	schema, tokens, err := llm.DiscoverCSVSchema(provider, model, headerStr, sampleRows)
 	if err != nil {
@@ -135,9 +130,6 @@ func DetectAdapter(provider llm.Provider, model string, headerRow []string, samp
 		return nil, tokens, fmt.Errorf("unsupported CSV format and LLM discovery failed: %w", err)
 	}
 	log.Println("Schema discovery complete")
-
-	// Save to cache for future use
-	llm.SaveSchemaToCache(headerStr, schema)
 
 	return NewDynamicAdapter(schema), tokens, nil
 }

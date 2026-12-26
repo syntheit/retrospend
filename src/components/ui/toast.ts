@@ -119,7 +119,12 @@ function isPhone(): boolean {
 	);
 }
 
-export type ToastCopy = { undo: string; undone: string; undoFailed: string };
+export type ToastCopy = {
+	undo: string;
+	undone: string;
+	undoFailed: string;
+	busy: string;
+};
 
 export type ToastOptions = {
 	/** Reverts the action: usually the inverse mutation. May return a promise. */
@@ -129,11 +134,11 @@ export type ToastOptions = {
 
 /**
  * Runs undo once (a second click while it runs does nothing), then says
- * "Undone" or "Couldn't undo".
+ * "Undone", "Couldn't undo", or that the server was busy.
  */
 export function undoRunner(
 	undo: () => unknown,
-	report: (ok: boolean) => void,
+	report: (ok: boolean, error?: unknown) => void,
 ): () => Promise<void> {
 	let running = false;
 	return async () => {
@@ -142,8 +147,8 @@ export function undoRunner(
 		try {
 			await undo();
 			report(true);
-		} catch {
-			report(false);
+		} catch (error) {
+			report(false, error);
 		}
 	};
 }
@@ -176,10 +181,12 @@ export function showToast(
 ): ToastId {
 	const kind = options.kind ?? "success";
 	const run = options.undo
-		? undoRunner(options.undo, (ok) =>
+		? undoRunner(options.undo, (ok, error) =>
 				ok
 					? showToast(copy.undone, copy)
-					: showToast(copy.undoFailed, copy, { kind: "error" }),
+					: showToast(isBusy(error) ? copy.busy : copy.undoFailed, copy, {
+							kind: "error",
+						}),
 			)
 		: null;
 	const data = {
@@ -218,6 +225,7 @@ export function useToast() {
 			undo: t("undo"),
 			undone: t("undone"),
 			undoFailed: t("undoFailed"),
+			busy: te("busy"),
 		};
 		return {
 			saved: (message: string, options?: Omit<ToastOptions, "kind">) =>
@@ -225,7 +233,7 @@ export function useToast() {
 			info: (message: string) => showToast(message, copy, { kind: "info" }),
 			/** `error`: what failed. A busy server has words of its own. */
 			failed: (message: string, error?: unknown) =>
-				showToast(isBusy(error) ? te("busy") : message, copy, {
+				showToast(isBusy(error) ? copy.busy : message, copy, {
 					kind: "error",
 				}),
 		};
