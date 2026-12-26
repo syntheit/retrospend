@@ -183,12 +183,31 @@ it("once the envelope everything else goes to is given up, a write stores its ow
 	)?.row;
 	const lost = String(book?.defaultEnvelopeId);
 	const to = fresh.ledger?.envelopeIds.find((id) => id !== lost) as string;
+	const sendOn = async (store: Store, route: string, input: unknown) =>
+		store.write({
+			key: randomUUID(),
+			route: route.split("."),
+			input,
+			at: new Date().toISOString(),
+			seed: await stamps.seed(),
+		});
+	for (const style of [
+		{ style: "LIMITS" },
+		{ style: "EVERY_DOLLAR", haveNow: "1000" },
+	]) {
+		const input = { id: randomUUID(), ...style };
+		const done = await sendOn(fresh.phone.store, "budget.setStyle", input);
+		expect(done).toMatchObject({ ok: true });
+	}
+	expect((await fresh.phone.store.sync()).status).toBe("ok");
 	const phone = await without(
 		fresh,
 		new Set([`Envelope:${lost}`]),
 		fresh.phone,
 		true,
 	);
+	const send = (route: string, input: unknown) =>
+		sendOn(phone.store, route, input);
 	const month = await phone.store.read({
 		route: ["budget", "month"],
 		input: {},
@@ -202,14 +221,6 @@ it("once the envelope everything else goes to is given up, a write stores its ow
 		mode: "add",
 		items: [{ id: item, envelopeId: to, amount: "300" }],
 	};
-	const send = async (route: string, input: unknown) =>
-		phone.store.write({
-			key: randomUUID(),
-			route: route.split("."),
-			input,
-			at: new Date().toISOString(),
-			seed: await stamps.seed(),
-		});
 	expect(await send("budget.assign", assign)).toMatchObject({ ok: true });
 	// Shown under a name of the app's own, it has no record to change.
 	const rename = {
@@ -230,9 +241,8 @@ it("once the envelope everything else goes to is given up, a write stores its ow
 	expect(changed).toEqual([`BudgetMovement:${item}`]);
 	// What names the lost one still does, for the day another phone puts it back.
 	expect(after.get(`BudgetBook:${book?.id}`)).toContain(lost);
-	// These change every envelope, and the one made up for the run among them.
-	const style = { id: randomUUID(), style: "EVERY_DOLLAR", haveNow: "1000" };
-	expect(await send("budget.setStyle", style)).toMatchObject({ ok: true });
+	// Puts every envelope back as the style before had it, and the one made up
+	// for the run among them.
 	expect(await send("budget.revertStyle", {})).toMatchObject({ ok: true });
 	expect(phone.stored("Envelope", lost)).toBeUndefined();
 	expect((await phone.store.sync()).status).toBe("ok");
