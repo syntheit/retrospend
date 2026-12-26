@@ -61,6 +61,8 @@ export function RecurringSheet({
 					if (error?.data?.code === "NOT_FOUND") return null;
 					throw error;
 				}),
+		cancel: () =>
+			void utils.recurring.get.cancel({ id: template?.id ?? newId }),
 		onSaved: () => {
 			sayDone(template === null);
 			onClose();

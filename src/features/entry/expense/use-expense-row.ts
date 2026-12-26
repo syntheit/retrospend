@@ -23,7 +23,7 @@ export function useExpenseRow(o: {
 }) {
 	const { opened, draft, setDraft, onSaved, onFailed } = o;
 	const locale = useMoneyLocale();
-	const read = useReadExpense(o.you);
+	const saved = useReadExpense(o.you);
 	return useSavedRow({
 		opened: opened.draft.editing && opened,
 		draftOf: (r) => (r ?? opened).draft,
@@ -32,9 +32,10 @@ export function useExpenseRow(o: {
 		merge: EXPENSE,
 		stampOf: (r) => r.draft.editing?.updatedAt,
 		read: async () => {
-			const now = await read(draft);
+			const now = await saved.read(draft);
 			return now && withAmountText(now, locale);
 		},
+		cancel: () => saved.cancel(draft),
 		onSaved,
 		onFailed,
 	});

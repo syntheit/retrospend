@@ -124,10 +124,11 @@ export function useEntrySave({
 	}
 
 	const unsure = useUnsure({
-		read: async () => (await saved?.read()) ?? null,
+		read: async (options) => (await saved?.read(options)) ?? null,
 		settle: (row) => {
-			const end = saved?.take(row, true);
-			if (end !== "saved") return end === "moved";
+			const { editing } = form.expense;
+			if (!row || row.entry.updatedAt === editing?.updatedAt) return false;
+			if (!form.isSavedIn(row)) return saved?.take(row) ?? false;
 			announceEntryChange();
 			toast.show({ message: t("toast.edited", { title: form.expense.title }) });
 			onDone();

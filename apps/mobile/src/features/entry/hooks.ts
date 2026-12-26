@@ -1,12 +1,12 @@
 import type { RetrospendClient } from "@retrospend/api-client";
-import { readUntilKnown } from "@retrospend/domain/save-outcome";
+import { readInTime } from "@retrospend/domain/save-outcome";
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { onReadsInvalidated } from "@/features/read/readLedger";
 import { useDeviceView } from "@/features/settings/categories/deviceView";
 import { useCategoryDevice } from "@/features/settings/categories/useCategoryDevice";
-import { wait } from "@/features/write/useUnsure";
+import { rowRead } from "@/features/write/useUnsure";
 import { isGone } from "@/lib/failure";
 import {
 	type CatalogState,
@@ -226,47 +226,45 @@ export const readSaved = (
 	api: RetrospendClient,
 	id: string,
 	shared: boolean,
+	options?: { signal: AbortSignal },
 ): Promise<SavedEntry> =>
 	shared
 		? api["shared-expenses"]
-				.get({ id })
+				.get({ id }, options)
 				.then((entry) => ({ kind: "shared", entry }))
-		: api.expenses.get({ id }).then((entry) => ({ kind: "expense", entry }));
+		: api.expenses
+				.get({ id }, options)
+				.then((entry) => ({ kind: "expense", entry }));
 
 /** The open expense read again: `read` asks for it (null once it was deleted), `take` puts a newer one under the edit. */
 export function useReread(form: Pick<EntryForm, "expense" | "rebaseOn">) {
 	const { api } = useSession();
 	const latest = useRef(form);
 	latest.current = form;
-	const read = useCallback(async (): Promise<SavedEntry | null> => {
-		const { id, editing } = latest.current.expense;
-		if (!api || !editing) return null;
-		return readSaved(api, id, editing.source === "shared").catch((error) => {
-			if (isGone(error)) return null;
-			throw error;
-		});
-	}, [api]);
-	/** `isUnsure`: it was read after a save nobody can tell of, and may be that very save. */
-	const take = useCallback((row: SavedEntry | null, isUnsure = false) => {
+	const read = useCallback(
+		async (options: { signal: AbortSignal }): Promise<SavedEntry | null> => {
+			const { id, editing } = latest.current.expense;
+			if (!api || !editing) return null;
+			const isShared = editing.source === "shared";
+			return readSaved(api, id, isShared, options).catch((error) => {
+				if (isGone(error)) return null;
+				throw error;
+			});
+		},
+		[api],
+	);
+	/** False for the one the edit is made on already. */
+	const take = useCallback((row: SavedEntry | null): row is SavedEntry => {
 		const { editing } = latest.current.expense;
-		if (!row || row.entry.updatedAt === editing?.updatedAt) return "same";
-		return latest.current.rebaseOn(row, isUnsure);
+		if (!row || row.entry.updatedAt === editing?.updatedAt) return false;
+		latest.current.rebaseOn(row);
+		return true;
 	}, []);
 	/** For a save or a dry run that was refused because the expense changed. */
 	const reread = useCallback(async (): Promise<Reread> => {
-		const before = latest.current.expense.editing?.updatedAt;
-		const end = await readUntilKnown({
-			read,
-			settle: (row) => take(row) !== "same",
-			isOpen: () => true,
-			wait,
-			once: true,
-		});
-		if (end === "waiting") return "offline";
-		// Someone else's answer to the same question may have come first.
-		return latest.current.expense.editing?.updatedAt === before
-			? "same"
-			: "moved";
+		const answer = await readInTime(rowRead(read));
+		if (!answer) return "offline";
+		return take(answer.row) ? "moved" : "same";
 	}, [read, take]);
 	return { read, take, reread };
 }

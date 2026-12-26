@@ -123,6 +123,7 @@ export function useAccountForm({
 	locale,
 	home,
 	read,
+	cancel,
 	onSaved,
 	onFailed,
 }: {
@@ -131,6 +132,7 @@ export function useAccountForm({
 	locale: string;
 	home: string;
 	read: () => Promise<WealthAccount | null>;
+	cancel: () => void;
 	onSaved: (form: AccountForm) => void;
 	onFailed: () => void;
 }) {
@@ -144,6 +146,7 @@ export function useAccountForm({
 		// The version moves for a setting, not for the balance.
 		stampOf: (a) => `${a.stored?.version}:${a.stored?.balance}`,
 		read,
+		cancel,
 		onSaved: () => onSaved(form),
 		onFailed,
 	});

@@ -16,11 +16,15 @@ const opened = {
 
 it("a new name leaves the amount and the due date another device saved", () => {
 	const later = new Date("2027-01-01T03:00:00Z");
-	const { draft, both } = rebaseEdit(RECURRING, {
-		opened,
-		mine: { ...opened, name: "Rent, Palermo" },
-		now: { ...opened, amount: 300_000, text: "300,000", nextDueDate: later },
-	});
+	const { draft, both } = rebaseEdit(
+		RECURRING,
+		{
+			opened,
+			mine: { ...opened, name: "Rent, Palermo" },
+			now: { ...opened, amount: 300_000, text: "300,000", nextDueDate: later },
+		},
+		[],
+	);
 	expect(draft).toMatchObject({
 		name: "Rent, Palermo",
 		amount: 300_000,
@@ -31,11 +35,15 @@ it("a new name leaves the amount and the due date another device saved", () => {
 });
 
 it("an amount both changed is named", () => {
-	const { draft, both } = rebaseEdit(RECURRING, {
-		opened,
-		mine: { ...opened, amount: 280_000, text: "280,000" },
-		now: { ...opened, amount: 300_000, text: "300,000" },
-	});
+	const { draft, both } = rebaseEdit(
+		RECURRING,
+		{
+			opened,
+			mine: { ...opened, amount: 280_000, text: "280,000" },
+			now: { ...opened, amount: 300_000, text: "300,000" },
+		},
+		[],
+	);
 	expect(draft.amount).toBe(280_000);
 	expect(both).toEqual(["amount"]);
 });

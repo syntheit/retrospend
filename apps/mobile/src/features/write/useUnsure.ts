@@ -1,10 +1,29 @@
-import { readUntilKnown, type Unsure } from "@retrospend/domain/save-outcome";
+import {
+	type RowRead,
+	readInTime,
+	readUntilKnown,
+	type Unsure,
+} from "@retrospend/domain/save-outcome";
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
-export const wait = (ms: number) =>
-	new Promise<void>((done) => setTimeout(done, ms));
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** A read of the API that is given up when it takes too long. */
+export function rowRead<R>(
+	read: (options: { signal: AbortSignal }) => Promise<R>,
+): RowRead<R> {
+	let request = new AbortController();
+	return {
+		read: () => {
+			request = new AbortController();
+			return read({ signal: request.signal });
+		},
+		cancel: () => request.abort(),
+		wait,
+	};
+}
 
 /**
  * After a save nobody can tell of (@retrospend/domain/save-outcome): `read`
@@ -16,7 +35,7 @@ export function useUnsure<R>({
 	visible = true,
 	...reads
 }: {
-	read: () => Promise<R>;
+	read: (options: { signal: AbortSignal }) => Promise<R>;
 	settle: (row: R) => boolean;
 	/** It is not there: say that it failed. */
 	onFailed: () => void;
@@ -37,20 +56,22 @@ export function useUnsure<R>({
 			setState(null);
 		};
 	}, [visible]);
-	/** Reads for the opening of the sheet it was asked in; a later one gets nothing of it. */
-	const look = useCallback((settle: (row: R) => boolean, once: boolean) => {
+	/** Whether the opening of the sheet it was asked in is still there; a later one gets nothing of its reads. */
+	const openNow = () => {
 		const mine = opening.current.now;
-		const isOpen = () => mine !== 0 && opening.current.now === mine;
-		const read = () => latest.current.read();
-		return readUntilKnown({ read, settle, isOpen, wait, once });
-	}, []);
+		return () => mine !== 0 && opening.current.now === mine;
+	};
 	const run = useCallback(async () => {
 		setState("checking");
-		const seen = await look((row) => latest.current.settle(row), false);
-		if (!seen) return;
-		setState(seen === "waiting" ? seen : null);
-		if (seen === "old") latest.current.onFailed();
-	}, [look]);
+		const end = await readUntilKnown({
+			...rowRead((options) => latest.current.read(options)),
+			settle: (row) => latest.current.settle(row),
+			isOpen: openNow(),
+		});
+		if (!end) return;
+		setState(end === "waiting" ? end : null);
+		if (end === "old") latest.current.onFailed();
+	}, []);
 	useEffect(() => {
 		if (online && latest.current.state === "waiting") void run();
 	}, [online, run]);
@@ -58,11 +79,11 @@ export function useUnsure<R>({
 		state,
 		run,
 		/** One read, for a save or a dry run that was refused because the row changed. */
-		reread: (take: (row: R) => void) =>
-			look((row) => {
-				take(row);
-				return true;
-			}, true),
+		reread: async (take: (row: R) => void) => {
+			const isOpen = openNow();
+			const answer = await readInTime(rowRead(latest.current.read));
+			if (answer && isOpen()) take(answer.row);
+		},
 	};
 }
 

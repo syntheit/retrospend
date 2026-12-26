@@ -1,5 +1,5 @@
 import { rebaseEdit } from "@retrospend/domain/edit-rebase";
-import { settleSave } from "@retrospend/domain/save-outcome";
+import { savedState } from "@retrospend/domain/save-outcome";
 import { expect, it } from "vitest";
 import { type AccountForm, accountMerge } from "./use-account-form";
 
@@ -20,11 +20,15 @@ const rebase = (
 	now: Partial<AccountForm>,
 	{ from = {}, isNew = false }: { from?: object; isNew?: boolean } = {},
 ) =>
-	rebaseEdit(accountMerge("en-US", isNew), {
-		opened: { ...opened, ...from },
-		mine: { ...opened, ...from, ...mine },
-		now: { ...opened, ...from, ...now },
-	});
+	rebaseEdit(
+		accountMerge("en-US", isNew),
+		{
+			opened: { ...opened, ...from },
+			mine: { ...opened, ...from, ...mine },
+			now: { ...opened, ...from, ...now },
+		},
+		[],
+	);
 
 it("a new name goes beside the balance a transfer left and an icon picked elsewhere", () => {
 	const icon = {
@@ -68,17 +72,19 @@ it("a new debt that is there after all: what was corrected since is open over it
 		rateType: "blue",
 		liquid: false,
 	};
-	const settle = (mine: Partial<AccountForm>) =>
-		settleSave(
-			accountMerge("en-US", true),
-			// Liquid was switched before the type was picked; a debt stores it off.
-			{
-				opened: blank,
-				mine: { ...card, liquid: true, rateType: null, ...mine },
-				now: card,
-			},
-			{ changed: ["liquid"], isSameRow: false },
-		);
+	const settle = (mine: Partial<AccountForm>) => {
+		const merge = accountMerge("en-US", true);
+		// Liquid was switched before the type was picked; a debt stores it off.
+		const forms = {
+			opened: blank,
+			mine: { ...card, liquid: true, rateType: null, ...mine },
+			now: card,
+		};
+		return {
+			kind: savedState(merge, forms, ["liquid"], false),
+			...rebaseEdit(merge, forms, ["liquid"]),
+		};
+	};
 	expect(settle({ text: "500.00" }).kind).toBe("saved");
 	expect(settle({ text: "5000" })).toMatchObject({
 		kind: "moved",

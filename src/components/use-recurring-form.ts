@@ -79,6 +79,7 @@ export function useRecurringForm({
 	template: Template | null;
 	currency: string;
 	read: () => Promise<Template | null>;
+	cancel: () => void;
 	onSaved: () => void;
 	onFailed: () => void;
 }) {

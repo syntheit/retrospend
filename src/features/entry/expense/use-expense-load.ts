@@ -194,8 +194,14 @@ export function useExpenseLoad(
  */
 export function useReadExpense(you: SplitRef) {
 	const utils = api.useUtils();
-	return async (d: ExpenseDraft): Promise<LoadedDraft | null> => {
-		const id = d.editing?.id ?? d.newId;
+	const idOf = (d: ExpenseDraft) => d.editing?.id ?? d.newId;
+	const cancel = (d: ExpenseDraft) => {
+		const id = idOf(d);
+		void utils.entry.expense.get.cancel({ id });
+		void utils.sharedTransaction.getById.cancel({ id });
+	};
+	const read = async (d: ExpenseDraft): Promise<LoadedDraft | null> => {
+		const id = idOf(d);
 		const base = blankDraft({ currency: d.currency, you });
 		const now = { staleTime: 0 };
 		const orNone = (error: unknown) => {
@@ -215,6 +221,7 @@ export function useReadExpense(you: SplitRef) {
 			.catch(orNone);
 		return row && sharedLoaded(row, base, you);
 	};
+	return { read, cancel };
 }
 
 /** A saved or prefilled amount starts formatted in the reader's locale. */

@@ -1,7 +1,7 @@
-import { rebaseEdit } from "@retrospend/domain/edit-rebase";
+import { changedFields, rebaseEdit } from "@retrospend/domain/edit-rebase";
 import { fromMinor, money } from "@retrospend/domain/money-minor";
 import { decimalSeparator } from "@retrospend/domain/parse";
-import { changedFields, settleSave } from "@retrospend/domain/save-outcome";
+import { savedState } from "@retrospend/domain/save-outcome";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard } from "react-native";
@@ -212,37 +212,39 @@ export function useEntryForm({
 	};
 	const latest = useRef(drafts);
 	latest.current = drafts;
-	/** Puts a newer saved expense under the edit: what the person changed stays, the rest is the new one's. `isUnsure`: it was read after a save nobody can tell of, and may be that very save. */
-	const rebaseOn = (next: SavedEntry, isUnsure: boolean) => {
-		const now = draftOf(next);
-		const forms = {
-			opened: opened.current.expense,
-			mine: latest.current.expense,
-			now,
-		};
-		const merge = expenseMerge(locale);
-		// The stamp moved, or this would not be called.
-		const end = isUnsure
-			? settleSave(merge, forms, {
-					changed: changed.current,
-					isSameRow: false,
-				})
-			: null;
-		if (end && end.kind !== "moved") return "saved";
-		const { draft, kept, both, dropped } = end ?? rebaseEdit(merge, forms);
-		const base = { ...latest.current, expense: now };
+	const formsOn = (next: SavedEntry) => ({
+		opened: opened.current.expense,
+		mine: latest.current.expense,
+		now: draftOf(next),
+	});
+	/** Whether a newer saved expense holds all the person changed. */
+	const isSavedIn = (next: SavedEntry) =>
+		savedState(expenseMerge(locale), formsOn(next), changed.current, false) ===
+		"saved";
+	/** Puts a newer saved expense under the edit: what the person changed stays, the rest is the new one's. */
+	const rebaseOn = (next: SavedEntry) => {
+		const forms = formsOn(next);
+		const { draft, kept, both, dropped } = rebaseEdit(
+			expenseMerge(locale),
+			forms,
+			changed.current,
+		);
+		const base = { ...latest.current, expense: forms.now };
 		opened.current = base;
 		changed.current = [];
 		setSaved(next);
-		setDrafts(draft === now ? base : { ...base, expense: draft });
+		// A split that stands over the saved one is sent, also one put back.
+		const expense = kept.includes("split")
+			? { ...draft, splitTouched: true }
+			: draft;
+		setDrafts(draft === forms.now ? base : { ...base, expense });
 		// Before anything was changed here, the newer one is simply the expense.
-		if (!isUnsure && kept.length + dropped.length === 0) return "moved";
+		if (kept.length + dropped.length === 0) return;
 		// A value that Save would replace stays named; what was dropped is said once.
 		setMoved((m) => ({
 			both: [...new Set([...(m?.both ?? []), ...both])],
 			splitDropped: dropped.includes("split"),
 		}));
-		return "moved";
 	};
 	useEffect(() => {
 		onDirtyChange?.(dirty);
@@ -465,6 +467,7 @@ export function useEntryForm({
 		undoChanges,
 		saved,
 		rebaseOn,
+		isSavedIn,
 		markSent,
 		/** Null until the expense changed elsewhere. A field put back to the saved value is no longer one of `both`. */
 		moved: moved && {

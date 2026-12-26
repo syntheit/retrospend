@@ -57,13 +57,29 @@ export interface Merge<D, F extends string> {
 	readonly together?: (forms: Forms<D>) => readonly (readonly F[])[];
 }
 
-/** `now` with the person's `changed` fields over it, those that fit. */
-export function layOver<D extends object, F extends string>(
-	{ fields, together = () => [] }: Merge<D, F>,
+/**
+ * The names of the fields a form sends as the person's: those that differ from
+ * the row it is made on, and those that did at an earlier press of Save on it
+ * (`before`). A value typed back since is still a change of what was sent.
+ */
+export const changedFields = <D, F extends string>(
+	{ fields }: Merge<D, F>,
+	{ opened, mine }: Pick<Forms<D>, "opened" | "mine">,
+	before: readonly F[],
+): F[] =>
+	(Object.keys(fields) as F[]).filter(
+		(f) => before.includes(f) || isEntered(fields[f], opened, mine),
+	);
+
+/** The one way a newer row comes in under a form: what the person changed stays (`before`: see `changedFields`), the rest is the row's. */
+export function rebaseEdit<D extends object, F extends string>(
+	merge: Merge<D, F>,
 	forms: Forms<D>,
-	changed: readonly F[],
-): Omit<Rebased<D, F>, "both"> {
-	const { mine, now } = forms;
+	before: readonly F[],
+): Rebased<D, F> {
+	const { fields, together = () => [] } = merge;
+	const { opened, mine, now } = forms;
+	const changed = changedFields(merge, forms, before);
 	const groups = together(forms);
 	const isDropped = (f: F) => fields[f].fits?.(mine, now) === false;
 	const kept = new Set(changed.filter((f) => !isDropped(f)));
@@ -79,29 +95,12 @@ export function layOver<D extends object, F extends string>(
 	return {
 		draft: kept.size > 0 ? draft : now,
 		kept: [...kept],
-		dropped: changed.filter(isDropped),
-	};
-}
-
-export function rebaseEdit<D extends object, F extends string>(
-	merge: Merge<D, F>,
-	forms: Forms<D>,
-): Rebased<D, F> {
-	const { fields } = merge;
-	const { opened, mine, now } = forms;
-	const names = Object.keys(fields) as F[];
-	const laid = layOver(
-		merge,
-		forms,
-		names.filter((f) => isEntered(fields[f], opened, mine)),
-	);
-	return {
-		...laid,
-		both: laid.kept.filter(
+		both: [...kept].filter(
 			(f) =>
 				savesDifferently(fields[f], opened, now) &&
 				savesDifferently(fields[f], mine, now),
 		),
+		dropped: changed.filter(isDropped),
 	};
 }
 

@@ -1,5 +1,5 @@
 import { rebaseEdit } from "@retrospend/domain/edit-rebase";
-import { settleSave } from "@retrospend/domain/save-outcome";
+import { savedState } from "@retrospend/domain/save-outcome";
 import { describe, expect, it } from "vitest";
 import type { ExpenseDraft } from "./draft";
 import { type DraftField, EXPENSE } from "./rebase-draft";
@@ -50,11 +50,15 @@ const rebase = (
 	theirs: Partial<ExpenseDraft>,
 	from: Partial<ExpenseDraft> = {},
 ) =>
-	rebaseEdit(EXPENSE, {
-		opened: { ...opened, ...from },
-		mine: { ...opened, ...from, ...mine },
-		now: { ...opened, ...from, ...LATER, ...theirs },
-	});
+	rebaseEdit(
+		EXPENSE,
+		{
+			opened: { ...opened, ...from },
+			mine: { ...opened, ...from, ...mine },
+			now: { ...opened, ...from, ...LATER, ...theirs },
+		},
+		[],
+	);
 const sorted = (fields: readonly string[]) => [...fields].sort();
 
 describe("the web's edit of an expense that changed", () => {
@@ -130,16 +134,17 @@ describe("the expense read after a save nobody can tell of", () => {
 		theirs: Partial<ExpenseDraft>,
 		from: Partial<ExpenseDraft> = {},
 		changed: readonly DraftField[] = [],
-	) =>
-		settleSave(
-			EXPENSE,
-			{
-				opened: { ...opened, ...from },
-				mine: { ...opened, ...from, ...mine },
-				now: { ...opened, ...from, ...LATER, ...theirs },
-			},
-			{ changed, isSameRow: false },
-		);
+	) => {
+		const forms = {
+			opened: { ...opened, ...from },
+			mine: { ...opened, ...from, ...mine },
+			now: { ...opened, ...from, ...LATER, ...theirs },
+		};
+		return {
+			kind: savedState(EXPENSE, forms, changed, false),
+			...rebaseEdit(EXPENSE, forms, changed),
+		};
+	};
 
 	it("a title over a custom rate of 1400 is saved, and so is a 1400 typed here", () => {
 		const custom = {
@@ -178,7 +183,7 @@ describe("the expense read after a save nobody can tell of", () => {
 		expect(settle(both, first)).toMatchObject({
 			kind: "moved",
 			draft: both,
-			both: ["title"],
+			both: [],
 		});
 	});
 

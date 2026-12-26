@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EditFields } from "./edit-rebase";
-import {
-	changedFields,
-	isUnheard,
-	readUntilKnown,
-	settleSave,
-} from "./save-outcome";
+import { changedFields, type EditFields } from "./edit-rebase";
+import { isUnheard, readUntilKnown, savedState } from "./save-outcome";
 
 describe("whether anybody can tell how a save ended", () => {
 	const v1 = (status: number, code: string) =>
@@ -60,7 +55,8 @@ const FIELDS: EditFields<Draft, keyof Draft> = {
 	},
 };
 const opened: Draft = { title: "Kiosk", amount: "20", rate: "blue" };
-const settle = (
+const merge = { fields: FIELDS };
+const state = (
 	mine: Partial<Draft>,
 	now: Partial<Draft>,
 	{
@@ -69,73 +65,52 @@ const settle = (
 		pressed = [],
 	}: { isSameRow?: boolean; from?: Draft; pressed?: Partial<Draft>[] } = {},
 ) =>
-	settleSave(
-		{ fields: FIELDS },
+	savedState(
+		merge,
 		{ opened: from, mine: { ...from, ...mine }, now: { ...opened, ...now } },
-		{
-			isSameRow,
-			// What was on the screen at each press of Save.
-			changed: pressed.reduce<(keyof Draft)[]>(
-				(before, at) =>
-					changedFields(
-						{ fields: FIELDS },
-						{ opened: from, mine: { ...from, ...at } },
-						before,
-					),
-				[],
-			),
-		},
+		// What was on the screen at each press of Save.
+		pressed.reduce<(keyof Draft)[]>(
+			(before, at) =>
+				changedFields(
+					merge,
+					{ opened: from, mine: { ...from, ...at } },
+					before,
+				),
+			[],
+		),
+		isSameRow,
 	);
 
 describe("the row read after a save nobody can tell of", () => {
-	it("holds what is on the screen: saved, also written another way", () => {
-		expect(settle({ amount: "30" }, { amount: "30.00" }).kind).toBe("saved");
+	it("holds what the person changed: saved, also written another way or beside another device's change", () => {
+		expect(state({ amount: "30" }, { amount: "30.00" })).toBe("saved");
+		expect(state({ amount: "30" }, { amount: "30", title: "Bar" })).toBe(
+			"saved",
+		);
+		expect(state({ amount: "40" }, { amount: "30" })).toBe("moved");
 	});
 
 	it("is the one the form opened with: not saved, or not yet", () => {
 		const same = { isSameRow: true };
-		expect(settle({ amount: "30" }, {}, same).kind).toBe("old");
+		expect(state({ amount: "30" }, {}, same)).toBe("old");
 		// An account's name moves without its version.
-		expect(settle({ amount: "30" }, { title: "Bar" }, same).kind).toBe("moved");
+		expect(state({ amount: "30" }, { title: "Bar" }, same)).toBe("moved");
 	});
 
-	it("a value typed back after it was sent stays, and is named; also from the press before the last", () => {
-		const typedBack = { draft: { amount: "20" }, both: ["amount"] };
-		expect(
-			settle({}, { amount: "30" }, { pressed: [{ amount: "30" }] }),
-		).toMatchObject(typedBack);
+	it("a value typed back after it was sent is not saved, also from the press before the last", () => {
 		const pressed = [{ amount: "30" }, { title: "Bar" }];
 		expect(
-			settle({ title: "Bar" }, { title: "Bar", amount: "30" }, { pressed }),
-		).toMatchObject(typedBack);
-	});
-
-	it("what only another device changed follows the row and is no part of the save", () => {
-		const pressed = [{ amount: "30" }];
-		const theirs = { title: "Bar" };
-		expect(
-			settle({ amount: "30" }, { ...theirs, amount: "30" }, { pressed }).kind,
-		).toBe("saved");
-		expect(
-			settle({ amount: "40" }, { ...theirs, amount: "30" }, { pressed }),
-		).toMatchObject({
-			draft: { title: "Bar", amount: "40" },
-			both: ["amount"],
-		});
+			state({ title: "Bar" }, { title: "Bar", amount: "30" }, { pressed }),
+		).toBe("moved");
 	});
 
 	it("a rate the server picked is the one that was left to it, a picked one is not", () => {
-		const from = { title: "", amount: "", rate: null };
-		const typed = { title: "Kiosk", amount: "20" };
-		expect(settle(typed, { rate: "blue" }, { from }).kind).toBe("saved");
-		// Left to it, it also follows beside something that differs.
-		expect(settle(typed, { amount: "30" }, { from })).toMatchObject({
-			draft: { rate: "blue", amount: "20" },
-			both: ["amount"],
-		});
+		const from = { title: "", amount: "", rate: "mep" };
+		const typed = { title: "Kiosk", amount: "20", rate: null };
+		expect(state(typed, { rate: "blue" }, { from })).toBe("saved");
 		expect(
-			settle({ ...typed, rate: "mep" }, { rate: "blue" }, { from }),
-		).toMatchObject({ draft: { rate: "mep" }, both: ["rate"] });
+			state({ ...typed, rate: "official" }, { rate: "blue" }, { from }),
+		).toBe("moved");
 	});
 });
 
@@ -158,14 +133,16 @@ describe("the reads after a save nobody can tell of", () => {
 	}
 	const start = (
 		read: () => Promise<string>,
-		over: { isOpen?: () => boolean; once?: boolean } = {},
+		over: { isOpen?: () => boolean } = {},
 	) => {
 		const time = clock();
 		const reads = vi.fn(read);
 		const settled = vi.fn((row: string) => row === "new");
+		const cancel = vi.fn();
 		const end = { state: undefined as string | null | undefined };
 		void readUntilKnown({
 			read: reads,
+			cancel,
 			settle: settled,
 			isOpen: () => true,
 			wait: time.wait,
@@ -173,7 +150,7 @@ describe("the reads after a save nobody can tell of", () => {
 		}).then((state) => {
 			end.state = state;
 		});
-		return { time, reads, settled, end };
+		return { time, reads, cancel, settled, end };
 	};
 
 	it("an old row is no proof: it is read again, and a save that lands in between is seen", async () => {
@@ -197,7 +174,7 @@ describe("the reads after a save nobody can tell of", () => {
 
 	it("a read that hangs ends in waiting, and its late answer does nothing", async () => {
 		let answer = (_row: string) => {};
-		const { time, settled, end } = start(
+		const { time, cancel, settled, end } = start(
 			() =>
 				new Promise((done) => {
 					answer = done;
@@ -207,18 +184,17 @@ describe("the reads after a save nobody can tell of", () => {
 		expect(end.state).toBeUndefined();
 		await time.pass(1);
 		expect(end.state).toBe("waiting");
+		expect(cancel).toHaveBeenCalledTimes(1);
 		answer("new");
 		await time.pass(0);
 		expect(settled).not.toHaveBeenCalled();
 	});
 
-	it("a read that fails waits, one for a refused save is not repeated, and a closed form gets nothing", async () => {
+	it("a read that fails waits, and a closed form gets nothing", async () => {
 		const failed = start(() => Promise.reject(new Error("offline")));
 		await failed.time.pass(0);
 		expect(failed.end.state).toBe("waiting");
-		const once = start(async () => "old", { once: true });
-		await once.time.pass(0);
-		expect(once.end.state).toBe("old");
+		expect(failed.cancel).not.toHaveBeenCalled();
 		let isOpen = true;
 		const closed = start(
 			async () => {

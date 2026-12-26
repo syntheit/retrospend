@@ -604,6 +604,48 @@ describe("a save nobody can tell of", () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
+	it("a minimum typed back stays and is named when the lost save lands after the last read", async () => {
+		const card = {
+			...current,
+			type: "LIABILITY_CREDIT_CARD",
+			minimumPayment: ars(1000),
+			isLiquid: false,
+		};
+		const other = guarded(card);
+		const tree = await open({ ...cached, type: card.type } as Account);
+		await wait(400);
+		const minimum = async (...keys: string[]) => {
+			for (const key of ["Delete", "Delete", ...keys]) press(tree, key);
+			await wait(400);
+		};
+		await minimum("3", "0");
+		const { accounts } = session.api as { accounts: { update: unknown } };
+		const store = accounts.update;
+		accounts.update = async () => {
+			throw new TypeError("Network request failed");
+		};
+		await save(tree);
+		await wait(7_200);
+		expect(said(tree)).toContain("Couldn't save");
+		accounts.update = store;
+		await minimum("1", "0");
+		// The 30 lands now, and the next save is refused because of it.
+		other.state.now = {
+			...other.state.now,
+			minimumPayment: ars(3000),
+			version: 5,
+		};
+		await save(tree);
+		expect(other.written).toEqual([]);
+		expect(said(tree)).toContain(
+			"Saving replaces what changed since you opened it: Minimum payment.",
+		);
+		await save(tree);
+		expect(other.written).toMatchObject([
+			{ minimumPayment: "10.00", expectedVersion: 5 },
+		]);
+	}, 20_000);
+
 	it("a found add starts over: its typed name is not a change of the account that was found", async () => {
 		const other = guarded({ id: undefined });
 		const onClose = jest.fn();
@@ -636,7 +678,7 @@ describe("a save nobody can tell of", () => {
 	});
 
 	it("a new card that is there is saved, though its Liquid was on before the type was picked", async () => {
-		const { settleSave } = jest.requireActual(
+		const { savedState } = jest.requireActual(
 			"@retrospend/domain/save-outcome",
 		);
 		const { ACCOUNT } = jest.requireActual("./movedAccount");
@@ -648,10 +690,11 @@ describe("a save nobody can tell of", () => {
 			minor: 50_000,
 		};
 		const row = { ...blank, ...typed, liquid: false, apr: "24.5" };
-		const { kind } = settleSave(
+		const kind = savedState(
 			ACCOUNT,
 			{ opened: blank, mine: { ...blank, ...typed, apr: "24.50" }, now: row },
-			{ changed: ["liquid"], isSameRow: false },
+			["liquid"],
+			false,
 		);
 		expect(kind).toBe("saved");
 	});

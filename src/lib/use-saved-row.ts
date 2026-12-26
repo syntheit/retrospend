@@ -1,15 +1,16 @@
 "use client";
 
 import {
+	changedFields,
 	type Merge,
 	rebaseEdit,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
 import {
-	changedFields,
 	isUnheard,
+	readInTime,
 	readUntilKnown,
-	settleSave,
+	savedState,
 	type Unsure,
 } from "@retrospend/domain/save-outcome";
 import { useEffect, useRef, useState } from "react";
@@ -34,6 +35,8 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 	stampOf: (row: R) => unknown;
 	/** The row as it is now, by its id also for a new one; null when there is none. Throws while it cannot be read. */
 	read: () => Promise<R | null>;
+	/** Gives up a read that hangs: the query library hands out the open one again otherwise. */
+	cancel: () => void;
 	/** A save nobody could tell of went through. */
 	onSaved: () => void;
 	/** It is not there: say that it failed. */
@@ -54,56 +57,58 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 	const latest = useRef({ ...o, base });
 	latest.current = { ...o, base };
 
-	/** Puts the row under the form, or ends the form on it. False while it is still the old one. */
-	const settle = (row: R | null, isUnsure: boolean): boolean => {
-		if (row === null) return false;
-		const {
-			base,
-			draft: mine,
-			draftOf,
-			stampOf,
-			merge,
-			...on
-		} = latest.current;
+	/** Puts the row under the form. */
+	const take = (row: R) => {
+		const { base, draft: mine, draftOf, merge, setDraft } = latest.current;
 		const now = draftOf(row);
 		const forms = { opened: base.draft, mine, now };
-		const end = isUnsure
-			? settleSave(merge, forms, {
-					changed: base.changed,
-					isSameRow: base.row !== null && stampOf(row) === stampOf(base.row),
-				})
-			: { kind: "moved" as const, ...rebaseEdit(merge, forms) };
-		if (end.kind === "old") return false;
-		if (end.kind === "saved") {
-			on.onSaved();
-			return true;
-		}
+		const end = rebaseEdit(merge, forms, base.changed);
 		setBase({ row, draft: now, changed: [] });
-		on.setDraft(end.draft);
+		setDraft(end.draft);
 		setDropped(end.dropped);
 		// Before anything was changed here, the newer one is simply the row.
-		if (isUnsure || end.kept.length + end.dropped.length > 0)
+		if (end.kept.length + end.dropped.length > 0)
 			setBoth((m) => [...new Set([...(m ?? []), ...end.both])]);
+	};
+	/** After a save nobody can tell of. False while the row is still the old one. */
+	const settle = (row: R | null): boolean => {
+		if (row === null) return false;
+		const { base, draft: mine, draftOf, stampOf, merge } = latest.current;
+		const state = savedState(
+			merge,
+			{ opened: base.draft, mine, now: draftOf(row) },
+			base.changed,
+			base.row !== null && stampOf(row) === stampOf(base.row),
+		);
+		if (state === "saved") latest.current.onSaved();
+		if (state === "moved") take(row);
+		return state !== "old";
+	};
+	const source = {
+		read: () => latest.current.read(),
+		cancel: () => latest.current.cancel(),
+		wait,
+	};
+	const check = async () => {
+		setUnsure("checking");
+		const isHere = () => isOpen.current;
+		const end = await readUntilKnown({ ...source, settle, isOpen: isHere });
+		if (end === null) return;
+		setUnsure(end === "waiting" ? end : null);
+		if (end !== "waiting") setReads((n) => n + 1);
+		if (end === "old") latest.current.onFailed();
+	};
+	/** For a save or a dry run that was refused because the row changed. False when it was not taken in. */
+	const reread = async (): Promise<boolean> => {
+		const answer = await readInTime(source);
+		if (!isOpen.current) return true;
+		if (!answer?.row) return false;
+		take(answer.row);
+		setReads((n) => n + 1);
 		return true;
 	};
-	/** False when the row was not taken in, and nothing says so. */
-	const reread = async (isUnsure: boolean): Promise<boolean> => {
-		if (isUnsure) setUnsure("checking");
-		const end = await readUntilKnown({
-			read: () => latest.current.read(),
-			settle: (row) => settle(row, isUnsure),
-			isOpen: () => isOpen.current,
-			wait,
-			once: !isUnsure,
-		});
-		if (end === null) return true;
-		if (isUnsure) setUnsure(end === "waiting" ? end : null);
-		if (end !== "waiting") setReads((n) => n + 1);
-		if (isUnsure && end === "old") latest.current.onFailed();
-		return isUnsure || end === "known";
-	};
-	const run = useRef(reread);
-	run.current = reread;
+	const run = useRef(check);
+	run.current = check;
 
 	useEffect(() => {
 		isOpen.current = true;
@@ -113,7 +118,7 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 	}, []);
 	useEffect(() => {
 		if (unsure !== "waiting") return;
-		const retry = () => void run.current(true);
+		const retry = () => void run.current();
 		window.addEventListener("online", retry);
 		return () => window.removeEventListener("online", retry);
 	}, [unsure]);
@@ -133,7 +138,7 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 		reads,
 		/** At a press of Save: false until it is known how the last one ended, which is then looked for again. */
 		begin: (): boolean => {
-			if (unsure === "waiting") void run.current(true);
+			if (unsure === "waiting") void run.current();
 			if (unsure) return false;
 			const forms = { opened: base.draft, mine: o.draft };
 			const changed = changedFields(o.merge, forms, base.changed);
@@ -144,9 +149,9 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 		failed: async (error: unknown): Promise<boolean> => {
 			const isLate = base.row === null && isIdTaken(error);
 			if (!isUnheard(error) && !isStale(error) && !isLate) return false;
-			if (isStale(error)) return run.current(false);
+			if (isStale(error)) return reread();
 			// Not waited for: a sheet cannot be closed while its save is pending.
-			void run.current(true);
+			void run.current();
 			return true;
 		},
 	};

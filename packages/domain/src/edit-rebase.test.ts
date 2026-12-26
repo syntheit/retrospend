@@ -39,10 +39,12 @@ const rebase = (
 	mine: Partial<Draft>,
 	now: Partial<Draft>,
 	together: Field[][] = [],
+	before: Field[] = [],
 ) =>
 	rebaseEdit(
 		{ fields: FIELDS, together: () => together },
 		{ opened, mine: { ...opened, ...mine }, now: { ...opened, ...now } },
+		before,
 	);
 
 describe("an edit on a newer row", () => {
@@ -62,10 +64,21 @@ describe("an edit on a newer row", () => {
 		expect(rebase({ amount: "10.0" }, { amount: "20" }).kept).toEqual([]);
 	});
 
+	it("a value typed back after it was sent stays, and is named; one the row left alone is not", () => {
+		// 10 was opened, 30 sent, 10 typed again: the 30 lands and refuses the next save.
+		expect(rebase({}, { amount: "30" }, [], ["money"])).toMatchObject({
+			draft: { amount: "10" },
+			both: ["money"],
+		});
+		expect(
+			rebase({ amount: "30" }, { title: "Bar" }, [], ["money"]),
+		).toMatchObject({ draft: { title: "Bar", amount: "30" }, both: [] });
+	});
+
 	it("is the newer row itself when nothing was changed", () => {
 		const now = { ...opened, title: "Dinner" };
 		expect(
-			rebaseEdit({ fields: FIELDS }, { opened, mine: { ...opened }, now })
+			rebaseEdit({ fields: FIELDS }, { opened, mine: { ...opened }, now }, [])
 				.draft,
 		).toBe(now);
 	});

@@ -22,7 +22,7 @@ import { Switch } from "~/components/ui/switch";
 import { useToast } from "~/components/ui/toast";
 import { Unsure } from "~/features/entry/moved";
 import { generateId } from "~/lib/id";
-import { readAccount } from "../server/read-action";
+import { api } from "~/trpc/react";
 import type { AssetTypeKey, WealthAccount } from "../types";
 import type { AccountDraft } from "../use-account-actions";
 import { balanceTextForType, readBalance } from "./balance";
@@ -95,11 +95,13 @@ export function AccountSheet({
 	const toast = useToast();
 	const locale = useMoneyLocale();
 	const [id] = useState(() => account?.id ?? generateId());
+	const rows = api.useUtils().wealth.accounts.row;
 	const { form, set, row } = useAccountForm({
 		account,
 		locale,
 		home,
-		read: () => readAccount(id),
+		read: () => rows.fetch({ id }, { staleTime: 0 }),
+		cancel: () => void rows.cancel({ id }),
 		onSaved: ({ name }) => onSaved(name.trim(), account === null),
 		onFailed: () => toast.failed(tf("failed")),
 	});

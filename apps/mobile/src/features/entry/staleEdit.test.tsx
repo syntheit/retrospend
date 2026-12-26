@@ -243,6 +243,7 @@ describe.each([
 		other.elsewhere({ amount: ars(2000) });
 		await save(tree);
 		expect(onDone).not.toHaveBeenCalled();
+		expect(world.toast.show).not.toHaveBeenCalled();
 		expect(other.state.row).toMatchObject({
 			title: "Lunch",
 			amount: ars(2000),
@@ -485,6 +486,50 @@ describe("a save nobody can tell of", () => {
 		expect(other.state.row.amount).toEqual(ars(2000));
 		expect(other.written().at(-1)?.body).toMatchObject({
 			categoryId: "groceries",
+		});
+		act(() => tree.unmount());
+	});
+
+	it("20 typed again stays 20, and the 30 is named, also when the 30 lands after the last read", async () => {
+		const other = server("expenses");
+		other.elsewhere({ amount: ars(2000) });
+		const { tree } = await openEdit();
+		await typeAmount(tree, "30");
+		await lose(tree, other, { isStored: false });
+		await pastReads();
+		await typeAmount(tree, "20");
+		other.elsewhere({ amount: ars(3000) });
+		type(tree, "Title", "Team lunch");
+		await settle();
+		expect(words(tree)).toContain(
+			"Saving replaces what changed since you opened it: ARS 30.00.",
+		);
+		await save(tree);
+		expect(other.state.row).toMatchObject({
+			title: "Team lunch",
+			amount: ars(2000),
+		});
+		act(() => tree.unmount());
+	});
+
+	it("after Undo changes the payer on the screen is the one Save sends", async () => {
+		const other = server("shared-expenses");
+		const { tree } = await openEdit(true);
+		press(tree, "Paid by Lucía");
+		await settle();
+		await lose(tree, other, { isOffline: true });
+		// It was stored: Lucía is the payer now.
+		other.state.row = {
+			...other.state.row,
+			paidBy: person("lucia1", "Lucía"),
+		};
+		press(tree, "Undo changes");
+		await reconnect(tree, other);
+		expect(words(tree)).toContain("Saving replaces");
+		await save(tree);
+		expect(other.written().at(-1)?.body).toMatchObject({
+			paidBy: { id: "me1" },
+			splitWith: [expect.anything(), expect.anything()],
 		});
 		act(() => tree.unmount());
 	});

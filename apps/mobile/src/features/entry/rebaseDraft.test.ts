@@ -1,5 +1,5 @@
 import { rebaseEdit } from "@retrospend/domain/edit-rebase";
-import { settleSave } from "@retrospend/domain/save-outcome";
+import { savedState } from "@retrospend/domain/save-outcome";
 import { type ExpenseDraft, expenseFromEntry, sharedFromDetail } from "./draft";
 import { differs, expenseMerge } from "./rebaseDraft";
 
@@ -23,10 +23,13 @@ const entry = (over: object = {}) =>
 		LOCALE,
 	);
 type Forms = Record<"opened" | "mine" | "now", ExpenseDraft>;
-const rebaseDraft = (forms: Forms) => rebaseEdit(expenseMerge(LOCALE), forms);
+const rebaseDraft = (forms: Forms) =>
+	rebaseEdit(expenseMerge(LOCALE), forms, []);
 /** After a save nobody can tell of, on a row whose stamp moved. */
-const settleDraft = (forms: Forms) =>
-	settleSave(expenseMerge(LOCALE), forms, { changed: [], isSameRow: false });
+const settleDraft = (forms: Forms) => ({
+	kind: savedState(expenseMerge(LOCALE), forms, [], false),
+	...rebaseDraft(forms),
+});
 const LATER = "2026-11-10T12:05:00.000Z";
 const rebased = (mine: Partial<ExpenseDraft>, theirs: object) => {
 	const opened = entry();
