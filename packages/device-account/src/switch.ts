@@ -319,8 +319,8 @@ export async function run(
 /** An answer as a screen gets it, or the refusal's reason. */
 type Answer = { value: unknown } | { refused: string };
 /** The stable reason where a refusal has one: a budget's come under a general code. */
-const reasonOf = (code: string, data: unknown): string =>
-	(data as { reason?: string } | undefined)?.reason ?? code;
+const reasonOf = (code: string, data: unknown): string => {
+	const { reason } = (data ?? {}) as { reason?: unknown };
 
 async function askServer(
 	{ api, timed }: SwitchParts,

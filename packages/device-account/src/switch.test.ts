@@ -459,6 +459,8 @@ describe("the tag says that this phone gave back every row of that head", () => 
 
 it.each([
 	[409, "conflict", "wrong_state", { reason: "changed" }],
+	// No server of ours says a number; whatever does is no reason.
+	[409, "conflict", 5, { reason: "changed", detail: "conflict" }],
 	[409, "conflict", "receipts_full", { reason: "too_many_switches" }],
 	[409, "conflict", "rows_full", { reason: "failed" }],
 	[

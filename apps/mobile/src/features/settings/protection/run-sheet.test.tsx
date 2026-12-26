@@ -416,6 +416,23 @@ describe("why a run stopped, for the feedback report", () => {
 		expect(reportOf(tree)).toBeDefined();
 	});
 
+	it("ends the run also when the detail is no text", async () => {
+		const detail = 5 as unknown as string;
+		await ends(async () => ({ ok: false, reason: "failed", detail }));
+		expect(protectionRun.get(scope)).toMatchObject({ phase: "done" });
+	});
+
+	it("ends the run also when the phone cannot keep the note", async () => {
+		mockKeep.mockImplementationOnce(() => {
+			throw new Error("no store");
+		});
+		await ends(async () => ({ ok: false, reason: "changed" }));
+		expect(protectionRun.get(scope)).toMatchObject({
+			phase: "done",
+			reason: "changed",
+		});
+	});
+
 	it("keeps no ids of the rows a server refused", async () => {
 		const rows = [{ table: "Expense", id: "clx9" }];
 		const { kept } = await ends(async () => ({
