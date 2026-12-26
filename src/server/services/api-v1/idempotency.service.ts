@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { IDEMPOTENCY_TTL_MS } from "@retrospend/api-contract/common";
+import {
+	IDEMPOTENCY_TTL_MS,
+	isValidIdempotencyKey,
+	SERVER_KEY_PREFIX,
+} from "@retrospend/api-contract/common";
 import { redactSecrets } from "~/lib/redact-secrets";
 import { db, type db as globalDb } from "~/server/db";
 import { keyedHash } from "~/server/lib/keyed-hash";
@@ -231,4 +235,50 @@ export async function pruneExpiredKeys(now: Date = new Date()) {
 /** Frees the key after a failed request so the client can retry it. */
 export async function releaseIdempotentRequest(userDb: UserDb, id: string) {
 	await userDb.idempotencyKey.deleteMany({ where: { id } });
+}
+
+/** What a client reads of a key `once` does not take. */
+export const INVALID_KEY_MESSAGE = `Idempotency-Key must be 1 to 255 printable characters and not start with ${Object.values(SERVER_KEY_PREFIX).join(" or ")}`;
+
+/**
+ * Runs a client's write at most once under its key: the one owner of check,
+ * claim, run, complete and release for API v1 and the web's keyed saves. `run`
+ * must throw when the write was refused: that frees the key for a retry. With
+ * `replayOnly` nothing runs and the key is not claimed.
+ */
+export async function once<T>(
+	userDb: UserDb,
+	request: IdempotentRequest,
+	{ replayOnly = false }: { replayOnly?: boolean },
+	run: () => Promise<{
+		result: T;
+		status: number;
+		/** The answer to keep; undefined keeps only the fact that it ran. */
+		body: unknown;
+	}>,
+): Promise<
+	| { kind: "ran"; result: T }
+	| { kind: "invalid_key" }
+	| { kind: "unknown" }
+	| Stored
+> {
+	// The server's own rows (an undo stash, a spent undo) stay out of reach.
+	if (!isValidIdempotencyKey(request.key)) return { kind: "invalid_key" };
+	const start = replayOnly
+		? await findIdempotentRequest(userDb, request)
+		: await startIdempotentRequest(userDb, request);
+	if (start.kind !== "started") return start;
+	let ran: Awaited<ReturnType<typeof run>>;
+	try {
+		ran = await run();
+	} catch (error) {
+		// It failed, so nothing committed: free the key for a retry.
+		await releaseIdempotentRequest(userDb, start.id).catch(() => undefined);
+		throw error;
+	}
+	// The write committed. If storing the response fails the key stays in
+	// progress until it expires, which refuses retries instead of writing
+	// twice.
+	await completeIdempotentRequest(userDb, start.id, ran.status, ran.body);
+	return { kind: "ran", result: ran.result };
 }
