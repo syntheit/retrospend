@@ -15,6 +15,21 @@ interface RetrospendSurfacesNative {
 	releaseShared?(uri: string): void;
 	/** iOS only: drops the note that waits and every copy the share extension made. */
 	clearShared?(): void;
+	/**
+	 * Android only: the share sheet with a text or a file (a content address), and
+	 * without this app in it. Resolves once it is gone, whichever way.
+	 */
+	share?(
+		text: string | null,
+		file: string | null,
+		mimeType: string,
+	): Promise<void>;
+	/**
+	 * Android only: the system asks where to save, and a copy of the file (a
+	 * content address) goes there. False when the person chose no place. Rejects
+	 * with ERR_NO_PICKER on a phone that has nothing to ask with.
+	 */
+	saveDocument?(file: string, name: string, mimeType: string): Promise<boolean>;
 	/** Android only: a share arrived while the app was running. */
 	addListener(event: "onPending", listener: () => void): { remove(): void };
 }

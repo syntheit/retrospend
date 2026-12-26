@@ -2,6 +2,8 @@ package app.retrospend.appcover
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -81,6 +83,12 @@ class RetrospendAppCoverModule : Module() {
     }
     Function("unveil") {
       main.post { unveil() }
+      null
+    }
+
+    // Not the JavaScript timer's job: that one stops in the background.
+    Function("clearClipboardAfter") { ms: Int ->
+      clearLater(ms.toLong())
       null
     }
 
@@ -183,6 +191,32 @@ class RetrospendAppCoverModule : Module() {
     })
     window.invalidate()
   }
+
+  private var clearing: Runnable? = null
+
+  private fun clearLater(ms: Long) {
+    val context = appContext.reactContext ?: return
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val ours = copiedAt(clipboard)
+    clearing?.let { main.removeCallbacks(it) }
+    val clear = Runnable {
+      // In the background it answers nothing, and then the key must not stay.
+      val now = copiedAt(clipboard)
+      if (now == null || ours == null || now == ours) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          clipboard.clearPrimaryClip()
+        } else {
+          clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
+      }
+    }
+    clearing = clear
+    main.postDelayed(clear, ms)
+  }
+
+  /** When what is on the clipboard was copied; null when the app may not see that. Never the text. */
+  private fun copiedAt(clipboard: ClipboardManager): Long? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) clipboard.primaryClipDescription?.timestamp else null
 
   private fun update() {
     val host = appContext.currentActivity ?: return

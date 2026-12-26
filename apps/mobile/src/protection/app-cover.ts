@@ -37,6 +37,10 @@ export function holdCover(color: string, atOnce: boolean): () => void {
 /** Tells the keyboard not to learn from the field that has the focus. iOS has no such thing to ask. */
 export const quietKeyboard = (): void => AppCover?.quietKeyboard?.();
 
+/** Clears the clipboard later, also in the background. iOS lets what is on it expire. */
+export const clearClipboardAfter = (ms: number): void =>
+	AppCover?.clearClipboardAfter?.(ms);
+
 /** What was opened may only be on its way: some calls answer as they start it. */
 const STARTS_MS = 1000;
 

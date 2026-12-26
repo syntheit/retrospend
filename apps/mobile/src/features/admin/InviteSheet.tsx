@@ -1,11 +1,11 @@
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
-import { Share, View } from "react-native";
+import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
-import { behindAnother } from "@/protection/app-cover";
+import { shareText } from "@/lib/share";
 import { useTheme } from "@/theme";
 import { showAlert } from "@/ui/alert";
 import { ListGroup, ListRow } from "@/ui/List";
@@ -64,9 +64,7 @@ export function InviteSheet({
 	async function share() {
 		if (!baseUrl) return;
 		try {
-			await behindAnother(() =>
-				Share.share({ message: inviteLink(baseUrl, code) }),
-			);
+			await shareText(inviteLink(baseUrl, code));
 		} catch {
 			toast.show({ message: t("shareFailed") });
 		}

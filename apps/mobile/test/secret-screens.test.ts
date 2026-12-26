@@ -110,6 +110,8 @@ const STARTS: Readonly<Record<string, RegExp | string>> = {
 	"expo-web-browser": /WebBrowser\.open\w+\(/g,
 	"react-native":
 		/\b(?:Share\.share|PermissionsAndroid\.request\w*|Linking\.(?:open\w+|sendIntent))\(/g,
+	"modules/surfaces":
+		/\bown\.(?:share|saveDocument)\(|\bsave\(file\.contentUri/g,
 };
 const NEVER_CALLED =
 	/\bpick(?:File|Directory)Async\(|requireAuthentication: true|getDocumentAsync\(/;
@@ -170,6 +172,14 @@ it("whatever starts an activity does it behind the cover, through its one owner"
 	expect(
 		[...code()].filter(([, t]) => /\bAppCover\b/.test(t)).map(([n]) => n),
 	).toEqual(["src/protection/app-cover.ts"]);
+});
+
+it("one file has the share sheet, so none offers this app or loses its answer", () => {
+	expect(
+		[...code()]
+			.filter(([, text]) => /expo-sharing|\bShare\.share\(/.test(text))
+			.map(([name]) => name),
+	).toEqual(["src/lib/share.ts"]);
 });
 
 it("one module talks to the native cover, and its config names classes that are there", () => {

@@ -24,6 +24,13 @@ jest.mock("expo-sharing", () => ({
 	isAvailableAsync: () => mockAvailable(),
 	shareAsync: (...args: unknown[]) => mockShare(...args),
 }));
+const mockClearAfter = jest.fn();
+jest.mock("../../../../modules/app-cover", () => ({
+	AppCover: {
+		set: () => undefined,
+		clearClipboardAfter: (ms: number) => mockClearAfter(ms),
+	},
+}));
 const mockFile = {
 	uri: "file:///cache/exports/retrospend-recovery-key.txt",
 	create: jest.fn(),
@@ -104,6 +111,11 @@ describe("copyRecoveryKey", () => {
 });
 
 describe("copyRecoveryKey, a suspended app", () => {
+	it("leaves the minute to the native side too, which goes on in the background", async () => {
+		await copyRecoveryKey(KEY);
+		expect(mockClearAfter).toHaveBeenLastCalledWith(CLIPBOARD_MS);
+	});
+
 	// A suspended app runs no timers: the clock jumps and nothing fires.
 	const suspend = (ms: number) => jest.setSystemTime(Date.now() + ms);
 

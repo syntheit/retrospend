@@ -21,6 +21,11 @@ interface AppCoverNative {
 	unveil?(): void;
 	/** Android only: tells the keyboard not to learn from the field that has the focus. */
 	quietKeyboard?(): void;
+	/**
+	 * Android only: clears the clipboard after this many milliseconds, also in
+	 * the background, unless the app can see that something else was copied since.
+	 */
+	clearClipboardAfter?(ms: number): void;
 }
 
 /** Null in tests. */

@@ -1,4 +1,3 @@
-import { Share } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
@@ -6,7 +5,7 @@ import { useOptionalAddEntry } from "@/features/entry/AddEntryProvider";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useDataExport } from "@/features/settings/security/useDataExport";
 import { failureOf, useFailureText } from "@/lib/failure";
-import { behindAnother } from "@/protection/app-cover";
+import { shareText } from "@/lib/share";
 import { menuOf } from "@/ui/actionRegistry";
 import { useToast } from "@/ui/Toast";
 import type { MenuItem } from "@/ui/types";
@@ -48,7 +47,7 @@ export function useRemind() {
 						)
 						.join(" + "),
 				});
-				await behindAnother(() => Share.share({ message }));
+				await shareText(message);
 			} catch {
 				toast.show({ message: t("remindFailed") });
 			}

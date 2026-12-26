@@ -1,13 +1,13 @@
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useState } from "react";
-import { Platform, Share, View } from "react-native";
+import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useServerBaseUrl } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { announceEntryChange } from "@/features/entry/events";
 import { Note, SheetBody } from "@/features/write/parts";
-import { behindAnother } from "@/protection/app-cover";
+import { shareText } from "@/lib/share";
 import { useTheme } from "@/theme";
 import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
@@ -27,12 +27,8 @@ import {
 import type { ProjectPage } from "./source";
 import { useMagicLinks } from "./useMagicLinks";
 
-/** The system share sheet with one address: iOS sends it as a link, Android as text. */
-async function sendAddress(url: string) {
-	await behindAnother(() =>
-		Share.share(Platform.OS === "ios" ? { url } : { message: url }),
-	);
-}
+/** The system share sheet with one address. */
+const sendAddress = (url: string) => shareText(url, { isLink: true });
 
 /**
  * Share a project: one invite link per role (Can add expenses, Can view),
