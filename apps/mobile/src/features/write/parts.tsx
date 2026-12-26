@@ -4,6 +4,7 @@ import { useMoneyLocale } from "@/lib/money";
 import { useTheme } from "@/theme";
 import { useSheetFill } from "@/ui/sheetContext";
 import { Text } from "@/ui/Text";
+import { useSaveText } from "./useUnsure";
 
 /**
  * The scrolling body of a sheet. It takes the room the sheet has between its
@@ -40,6 +41,12 @@ export function Note({
 			{children}
 		</Text>
 	);
+}
+
+/** What a sheet says under its fields of a save that got no answer, or that failed. */
+export function SaveNote(save: Parameters<typeof useSaveText>[0]) {
+	const text = useSaveText(save);
+	return text === null ? null : <Note tone="attention">{text}</Note>;
 }
 
 /** The figure row of a preview; it lives with the one ChangeList in `ui`. */

@@ -415,7 +415,8 @@
     "replaces": "Saving replaces what changed since you opened it: {what}.",
     "split": "Your split doesn't fit the saved expense, so it wasn't kept.",
     "unsure": "Couldn't tell if this was saved, checking now.",
-    "unsureWaiting": "Couldn't tell if this was saved, and checking needs a connection."
+    "unsureWaiting": "Couldn't tell if this was saved, and checking needs a connection.",
+    "earlier": "{words}. What you changed after that wasn't saved."
   },
   "errors": {
     "busy": "The server is busy. Try again in a moment.",

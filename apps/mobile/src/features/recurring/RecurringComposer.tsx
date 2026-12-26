@@ -1,5 +1,6 @@
 import type { Money } from "@retrospend/domain/money-minor";
 import { anchorOf } from "@retrospend/domain/recurring-post/template";
+import type { Unsure } from "@retrospend/domain/save-outcome";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { useState } from "react";
 import { View } from "react-native";
@@ -25,9 +26,10 @@ import { useFoldingPad } from "@/features/write/useFoldingPad";
 import {
 	type PreviewStatus,
 	useMoneyWrite,
-	useWriteIds,
 } from "@/features/write/useMoneyWrite";
+import { useSaveText } from "@/features/write/useUnsure";
 import { noSession, useApi } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { type Failed, saidOf, useFailureText } from "@/lib/failure";
 import { useFormatMoney } from "@/lib/money";
 import { useTheme } from "@/theme";
@@ -136,7 +138,7 @@ export function RecurringComposer({
 					autoPay,
 				}
 			: null;
-	const { idFor } = useWriteIds(input ? JSON.stringify(input) : null);
+	const { idFor } = useWriteIds(openingOf());
 	const flow = useMoneyWrite({
 		input,
 		idempotencyKey: input ? idFor("write") : null,
@@ -146,21 +148,23 @@ export function RecurringComposer({
 				: device
 					? track(previewTemplate(device, body))
 					: api.recurring.previewCreate(body),
+		api,
 		write: (
 			body,
 			key,
+			client,
 		): Promise<TemplateAnswer | { id: string; title: string }> =>
-			!api
+			!client
 				? noSession()
 				: device
 					? createTemplateOnDevice({ device, id: key, body })
-					: api.recurring.create(body, { context: { idempotencyKey: key } }),
+					: client.recurring.create(body, { context: { idempotencyKey: key } }),
 	});
 	// Add waits on the phone when the dry run could not reach the server.
 	const queuesOffline = device !== null && offline && flow.status === "failed";
 
 	async function submit() {
-		if (input === null) {
+		if (input === null && !flow.canAsk) {
 			setTried(true);
 			return;
 		}
@@ -178,7 +182,7 @@ export function RecurringComposer({
 			return;
 		}
 		announce({
-			message: t("add.toast", { title: made.title }),
+			message: flow.wordsOf(t("add.toast", { title: made.title })),
 			undo: async () => {
 				if (!api) throw new Error("Signed out");
 				await api.recurring.delete(
@@ -340,7 +344,9 @@ export function RecurringComposer({
 				label: t("add.submit"),
 				description: t("add.title"),
 				folded: t("add.title"),
-				off: (flow.status !== "ready" && !queuesOffline) || flow.committing,
+				off:
+					(flow.status !== "ready" && !queuesOffline && !flow.canAsk) ||
+					flow.committing,
 				busy: flow.committing,
 			}}
 			amount={
@@ -372,6 +378,7 @@ export function RecurringComposer({
 					failed={flow.commitFailed}
 					preview={flow.preview}
 					status={flow.status}
+					unsure={flow.unsure}
 				/>
 			}
 			summary={parts}
@@ -407,10 +414,12 @@ function LinePreview({
 	status,
 	preview,
 	failed,
+	unsure,
 }: {
 	status: PreviewStatus;
 	preview: FigureDiff | null;
 	failed: Failed;
+	unsure: Unsure;
 }) {
 	const say = useFailureText();
 	const tcc = useTranslations("mobile.composer.changes");
@@ -418,10 +427,11 @@ function LinePreview({
 	const tp = useTranslations("mobile.budget.preview");
 	const money = useMoneyText();
 	const label = useFigureLabel();
-	if (failed) {
+	const save = useSaveText({ unsure, failed, words: tr("add.error") });
+	if (save) {
 		return (
-			<Text numberOfLines={1} tone="attention" variant="small">
-				{say(failed, tr("add.error"))}
+			<Text numberOfLines={unsure ? 2 : 1} tone="attention" variant="small">
+				{save}
 			</Text>
 		);
 	}

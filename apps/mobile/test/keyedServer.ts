@@ -31,12 +31,17 @@ export function keyedServer({
 	answers?: Record<string, object>;
 }) {
 	const kept = new Map<string, { request: string; answer: unknown }>();
+	const busy = new Set<string>();
 	const stored: Stored[] = [];
 	const late: (() => void)[] = [];
 	const server = {
 		stored,
-		/** The next write is stored and its answer lost (`lost`), or is still on its way (`late`). */
-		next: "answered" as "answered" | "lost" | "late",
+		/** The next write is stored and its answer lost (`lost`), is still on its way (`late`), or is still being written (`busy`). */
+		next: "answered" as "answered" | "lost" | "late" | "busy",
+		/** The connection goes with the answer of the next write that loses it. */
+		goOffline: false,
+		/** It knows no `replayOnly`, as before 1.22 of the contract. */
+		isOld: false,
 		/** Nothing at all reaches the server. */
 		isOffline: false,
 		/** Whether a dry run says that the id is taken once a write is stored, as a move's does. */
@@ -58,21 +63,25 @@ export function keyedServer({
 			if (known && known.request !== request)
 				throw problem(422, "idempotency_key_reused");
 			if (known) return known.answer;
-			if (replayOnly) throw problem(404, "idempotency_key_unknown");
+			if (busy.has(key)) throw problem(409, "idempotency_in_progress");
+			if (replayOnly && !server.isOld)
+				throw problem(404, "idempotency_key_unknown");
 			stored.push({ route, input });
 			const answer = { ...answers[route], undo: `undo-${stored.length}` };
 			kept.set(key, { request, answer });
 			return answer;
 		};
 		if (server.isOffline) throw noAnswer();
-		if (replayOnly) {
+		if (replayOnly && !server.isOld) {
 			server.asked += 1;
 			return land();
 		}
 		const end = server.next;
 		server.next = "answered";
-		if (end === "late") {
+		if (end === "late" || end === "busy") {
+			if (end === "busy") busy.add(key);
 			late.push(() => {
+				busy.delete(key);
 				try {
 					land();
 				} catch {
@@ -82,7 +91,10 @@ export function keyedServer({
 			throw noAnswer();
 		}
 		const answer = land();
-		if (end === "lost") throw noAnswer();
+		if (end === "lost") {
+			server.isOffline = server.goOffline;
+			throw noAnswer();
+		}
 		return answer;
 	}
 

@@ -3,6 +3,7 @@ import {
 	useMoneyWrite,
 } from "@/features/write/useMoneyWrite";
 
+jest.mock("use-intl", () => require("./harness").intlMock);
 const renderer = require("react-test-renderer");
 const { act } = renderer;
 

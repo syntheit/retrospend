@@ -5,7 +5,7 @@ import { useSession } from "@/auth/session";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { readAmount } from "@/features/write/amount";
 import { Line, Note, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import { EmptyState } from "@/ui/EmptyState";
 import type { SheetDetent } from "@/ui/Sheet";
@@ -71,7 +71,7 @@ export function ReconcileSheet({
 		};
 	}, [visible, again]);
 
-	const { idFor } = useWriteIds(visible ? `${minor}` : null);
+	const { idFor } = useWriteIds(openingOf(visible));
 	const body = bank
 		? reconcileBody({ id: idFor("check"), minor, currency })
 		: null;

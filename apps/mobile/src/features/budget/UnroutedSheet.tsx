@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { Note, SheetBody } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { Avatar } from "@/ui/Avatar";
 import { EmptyState } from "@/ui/EmptyState";
 import { ListRow } from "@/ui/List";
@@ -96,7 +96,7 @@ export function UnroutedSheet({
 		setCategoryId(null);
 	}, [visible]);
 
-	const { idFor } = useWriteIds(JSON.stringify([shareId, categoryId]));
+	const { idFor } = useWriteIds(JSON.stringify([openingOf(visible), shareId]));
 	const body = share
 		? shareCategoryBody({ expenseId: share.expenseId, categoryId })
 		: null;

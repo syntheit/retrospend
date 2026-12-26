@@ -6,7 +6,7 @@ import { isLiability } from "@/features/wealth/accounts";
 import type { Account } from "@/features/wealth/source";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import type { SheetDetent } from "@/ui/Sheet";
 import { TextField } from "./fields";
@@ -100,8 +100,7 @@ export function PayDebtSheet({
 	);
 	const expected = estimate.status === "ready" ? estimate.data.interest : null;
 	const interestBad = interestRead.state === "invalid";
-	const key = `${liabilityId}|${source}|${envelope}|${minor}|${interestMinor}`;
-	const { idFor } = useWriteIds(visible ? key : null);
+	const { idFor } = useWriteIds(openingOf(visible));
 	const body = interestBad
 		? null
 		: debtPaymentBody({

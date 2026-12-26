@@ -6,11 +6,10 @@ import { AmountEntry } from "@/features/entry/AmountEntry";
 import { ComposerFrame } from "@/features/entry/ComposerFrame";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
-import { Note, useAmountLocale } from "@/features/write/parts";
+import { Note, SaveNote, useAmountLocale } from "@/features/write/parts";
 import { useAmountLine } from "@/features/write/useAmountLine";
 import { useFoldingPad } from "@/features/write/useFoldingPad";
-import type { PreviewStatus } from "@/features/write/useMoneyWrite";
-import { type Failed, useFailureText } from "@/lib/failure";
+import type { MoneyWrite } from "@/features/write/useMoneyWrite";
 import { useTheme } from "@/theme";
 import type { PagerTab } from "@/ui/DetailPager";
 import {
@@ -157,12 +156,10 @@ export function MoneyMoveFrame({
 }: {
 	data: BudgetMonth;
 	amount: MoveAmount;
-	flow: {
-		preview: BudgetPreview | null;
-		status: PreviewStatus;
-		committing: boolean;
-		commitFailed: Failed;
-	};
+	flow: Pick<
+		MoneyWrite<BudgetPreview, unknown>,
+		"preview" | "status" | "committing" | "commitFailed" | "unsure"
+	>;
 	ready: boolean;
 	onSubmit: () => void;
 	/** The button's words: what it says, what a screen reader says, and folded. */
@@ -183,7 +180,6 @@ export function MoneyMoveFrame({
 }) {
 	const tm = useTranslations("mobile.budget.move");
 	const tb = useTranslations("mobile.budget");
-	const say = useFailureText();
 	const tc = useTranslations("mobile.composer");
 	const { space } = useTheme();
 	const { pad, line, draft, setDraft, entered, currency } = amount;
@@ -200,11 +196,11 @@ export function MoneyMoveFrame({
 				status={cap ? "idle" : flow.status}
 			/>
 			{note ? <Note tone="attention">{note}</Note> : null}
-			{flow.commitFailed ? (
-				<Note tone="attention">
-					{say(flow.commitFailed, tb("write.error"))}
-				</Note>
-			) : null}
+			<SaveNote
+				failed={flow.commitFailed}
+				unsure={flow.unsure}
+				words={tb("write.error")}
+			/>
 		</View>,
 	];
 	return (

@@ -1,19 +1,14 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
-import { useFailureText } from "@/lib/failure";
 import { Button } from "@/ui/Button";
 import { Sheet, type SheetDetent } from "@/ui/Sheet";
 import type { FigureDiff } from "./figures";
-import { Note, SheetBody } from "./parts";
-import {
-	type PreviewStatus,
-	useMoneyWrite,
-	useWriteIds,
-} from "./useMoneyWrite";
-import { useResetOnOpen } from "./useResetOnOpen";
+import { SaveNote, SheetBody } from "./parts";
+import { type PreviewStatus, useMoneyWrite } from "./useMoneyWrite";
 import { type UndoFamily, useUndoToast } from "./useUndoToast";
 import { noSession, useApi, WriteFrame } from "./WriteFrame";
+import { openingOf, useWriteIds } from "./writeKeys";
 
 /**
  * The answer of a money write: the engine's result, which carries an `undo`
@@ -32,8 +27,8 @@ export interface WriteSpec<I, P extends FigureDiff, W extends WriteAnswer> {
 	/** The exact request body, or null while the form is not complete. */
 	input: I | null;
 	/**
-	 * The key of the write. Left out, the form keeps one key per body for as
-	 * long as the body is the same and makes a new one for each opening.
+	 * The key of the write, one for each opening of the form (writeKeys.ts).
+	 * Left out, the form makes its own.
 	 */
 	idempotencyKey?: string | null;
 	preview: (api: RetrospendClient, body: I) => Promise<P>;
@@ -91,8 +86,7 @@ export function useWriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 }: WriteSpec<I, P, W>) {
 	const api = useApi();
 	const announce = useUndoToast(family);
-	const { idFor, reset } = useWriteIds(input ? JSON.stringify(input) : null);
-	useResetOnOpen(active, reset);
+	const { idFor } = useWriteIds(openingOf(active));
 	const flow = useMoneyWrite({
 		input: active ? input : null,
 		idempotencyKey:
@@ -102,7 +96,10 @@ export function useWriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 					? idFor("write")
 					: null,
 		preview: (body) => (api ? preview(api, body) : noSession()),
-		write: (body, key) => (api ? write(api, body, key) : noSession()),
+		api,
+		visible: active,
+		write: (body, key, client) =>
+			client ? write(client, body, key) : noSession(),
 		previewKey,
 	});
 
@@ -112,7 +109,7 @@ export function useWriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 		if (done) done(out);
 		else {
 			announce({
-				message: message?.(out) ?? "",
+				message: flow.wordsOf(message?.(out) ?? ""),
 				token: tokenOf(out),
 				onChanged: onDone,
 			});
@@ -121,6 +118,7 @@ export function useWriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 	}
 
 	const ready =
+		flow.canAsk ||
 		(flow.status === "ready" &&
 			(canSave === undefined ||
 				(flow.preview !== null && canSave(flow.preview)))) ||
@@ -174,6 +172,7 @@ export function WriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 			onSubmit={submit}
 			ready={ready}
 			submitLabel={submitLabel}
+			unsure={flow.unsure}
 		>
 			{typeof children === "function" ? children(flow) : children}
 		</WriteFrame>
@@ -276,7 +275,6 @@ function DestructiveSheet<I, P extends FigureDiff, W extends WriteAnswer>({
 }) {
 	const tc = useTranslations("mobile.common");
 	const t = useTranslations("mobile.budget.write");
-	const say = useFailureText();
 	const { flow, ready, submit } = useWriteForm({ ...spec, active: visible });
 	return (
 		<Sheet
@@ -302,11 +300,11 @@ function DestructiveSheet<I, P extends FigureDiff, W extends WriteAnswer>({
 				{typeof children === "function" ? children(flow) : children}
 				{changes(flow)}
 				{typeof after === "function" ? after(flow.preview) : after}
-				{flow.commitFailed ? (
-					<Note tone="attention">
-						{say(flow.commitFailed, error ?? t("error"))}
-					</Note>
-				) : null}
+				<SaveNote
+					failed={flow.commitFailed}
+					unsure={flow.unsure}
+					words={error ?? t("error")}
+				/>
 			</SheetBody>
 		</Sheet>
 	);

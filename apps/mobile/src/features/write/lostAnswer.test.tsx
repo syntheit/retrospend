@@ -2,12 +2,11 @@ import type { ReactElement } from "react";
 import { Dimensions } from "react-native";
 import {
 	act,
-	disabled,
-	find,
 	lastToast,
 	mount,
 	press,
 	pressAsync,
+	renderHook,
 	type Tree,
 	type,
 	words,
@@ -20,9 +19,12 @@ import { ForgiveForm } from "../budget/ForgiveForm";
 import { LimitForm } from "../budget/LimitForm";
 import { MoveForm } from "../budget/MoveForm";
 import { PayDebtSheet } from "../budget/PayDebtSheet";
+import { RuleAddForm } from "../budget/RuleAddForm";
 import type { BudgetEnvelope, BudgetMonth } from "../budget/source";
 import { WealthMoveSheet } from "../budget/WealthMoveSheet";
+import { subscribeEntryChanges } from "../entry/events";
 import { RecurringComposer } from "../recurring/RecurringComposer";
+import { useSettle } from "../settle/useSettle";
 import type { Account } from "../wealth/source";
 import { UpdateBalanceSheet } from "../wealth/UpdateBalanceSheet";
 
@@ -77,6 +79,21 @@ jest.mock("./KeypadForm", () => ({
 }));
 jest.mock("@/features/entry/AmountEntry", () => ({
 	AmountEntry: ({ below = null }: { below?: unknown }) => below,
+}));
+jest.mock("@/ui/CategoryPickerSheet", () => ({
+	CategoryPickerSheet: (props: {
+		categories: { id: string; name: string }[];
+		onChange: (id: string) => void;
+	}) => {
+		const { Pressable } = require("react-native");
+		return props.categories.map((c) => (
+			<Pressable
+				accessibilityLabel={`Pick ${c.name}`}
+				key={c.id}
+				onPress={() => props.onChange(c.id)}
+			/>
+		));
+	},
 }));
 jest.mock("@/data/deviceWrites", () => ({
 	deviceWrites: () => null,
@@ -173,8 +190,7 @@ const SHEETS: Sheet[] = [
 		name: "Move money",
 		submit: "Move",
 		open: (p) => <MoveForm {...inBudget} {...p} />,
-		amountOf: (i) =>
-			i.amount ?? (i.items as { amount: string }[])[0]?.amount,
+		amountOf: (i) => i.amount ?? (i.items as { amount: string }[])[0]?.amount,
 	},
 	{
 		name: "Cover",
@@ -207,9 +223,7 @@ const SHEETS: Sheet[] = [
 	{
 		name: "Move to Wealth",
 		submit: "Move",
-		open: (p) => (
-			<WealthMoveSheet {...p} data={data} direction="to" visible />
-		),
+		open: (p) => <WealthMoveSheet {...p} data={data} direction="to" visible />,
 		amountOf: (i) => i.fromAmount,
 	},
 	{
@@ -235,6 +249,20 @@ const SHEETS: Sheet[] = [
 		),
 		amountOf: (i) => i.balance,
 	},
+	{
+		name: "New rule",
+		submit: "Add rule",
+		open: (p) => (
+			<RuleAddForm data={data} onAdded={p.onDone} onClose={p.onClose} />
+		),
+		amountOf: (i) => (i.action as { amount: string }).amount,
+		fill: (tree) => {
+			type(tree, "Name", "Rent");
+			press(tree, "Amount");
+			press(tree, "Pick Food");
+		},
+		hasKeys: true,
+	},
 ];
 
 beforeEach(() => {
@@ -255,34 +283,40 @@ const pass = (ms: number) =>
 // Client ids keep counting: a confirmed write's key is spent for the whole run.
 let count = 0;
 
+/** Types an amount over the digits that are there. */
+async function enter(sheet: Sheet, tree: Tree, was: string, digits: string) {
+	if (sheet.hasKeys) for (const d of digits.slice(was.length)) press(tree, d);
+	else act(() => mockFrame.props.keypad.onChange(digits));
+	await pass(400);
+}
+const amountsOf = (sheet: Sheet, server: ReturnType<typeof keyedServer>) =>
+	server.stored.map(({ input }) => Number(sheet.amountOf(input)));
+async function openSheet(sheet: Sheet) {
+	world.nextId = () =>
+		`00000000-0000-4000-8000-${String(++count).padStart(12, "0")}`;
+	const server = keyedServer({
+		dry,
+		reads,
+		answers: { "recurring.create": { id: "tpl-1", title: "Rent" } },
+	});
+	world.api = server.api;
+	const onClose = jest.fn();
+	const tree = await mount(sheet.open({ onClose, onDone: jest.fn() }));
+	await pass(0);
+	sheet.fill?.(tree);
+	return { server, tree, onClose };
+}
+const UNSURE = "Couldn't tell if this was saved";
+const EARLIER = "What you changed after that wasn't saved.";
+
 describe.each(SHEETS)("a save with no answer: $name", (sheet) => {
-	async function open() {
-		world.nextId = () =>
-			`00000000-0000-4000-8000-${String(++count).padStart(12, "0")}`;
-		const server = keyedServer({
-			dry,
-			reads,
-			answers: { "recurring.create": { id: "tpl-1", title: "Rent" } },
-		});
-		world.api = server.api;
-		const onClose = jest.fn();
-		const tree = await mount(sheet.open({ onClose, onDone: jest.fn() }));
-		await pass(0);
-		sheet.fill?.(tree);
-		return { server, tree, onClose };
-	}
-	async function enter(tree: Tree, was: string, digits: string) {
-		if (sheet.hasKeys)
-			for (const d of digits.slice(was.length)) press(tree, d);
-		else act(() => mockFrame.props.keypad.onChange(digits));
-		await pass(400);
-	}
+	const open = () => openSheet(sheet);
 	const amounts = (server: ReturnType<typeof keyedServer>) =>
-		server.stored.map(({ input }) => Number(sheet.amountOf(input)));
+		amountsOf(sheet, server);
 
 	it("finds the first amount and ends on it", async () => {
 		const { server, tree, onClose } = await open();
-		await enter(tree, "", "500");
+		await enter(sheet, tree, "", "500");
 		server.next = "lost";
 		await pressAsync(tree, sheet.submit);
 		await pass(0);
@@ -290,22 +324,215 @@ describe.each(SHEETS)("a save with no answer: $name", (sheet) => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(world.toast.show).toHaveBeenCalledTimes(1);
 		expect(lastToast().undo).toBeTruthy();
+		expect(lastToast().message).not.toContain(EARLIER);
 	});
 
 	it("never stores a corrected amount beside a first one that arrives late", async () => {
 		const { server, tree, onClose } = await open();
-		await enter(tree, "", "500");
+		await enter(sheet, tree, "", "500");
 		server.next = "late";
 		await pressAsync(tree, sheet.submit);
+		expect(words(tree)).toContain(UNSURE);
 		// Nothing arrives while it is looked for: it is said to have failed.
 		await pass(8_000);
 		expect(onClose).not.toHaveBeenCalled();
-		await enter(tree, "500", "5000");
+		expect(words(tree)).not.toContain(UNSURE);
+		await enter(sheet, tree, "500", "5000");
 		server.arrive();
 		await pressAsync(tree, sheet.submit);
 		await pass(8_000);
 		expect(amounts(server)).toEqual([500]);
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(world.toast.show).toHaveBeenCalledTimes(1);
+		expect(lastToast().message).toContain(EARLIER);
+	});
+
+	it("refuses a first amount that arrives after the corrected one", async () => {
+		const { server, tree, onClose } = await open();
+		await enter(sheet, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, sheet.submit);
+		await pass(8_000);
+		await enter(sheet, tree, "500", "5000");
+		await pressAsync(tree, sheet.submit);
+		server.arrive();
+		await pass(0);
+		expect(amounts(server)).toEqual([5000]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(lastToast().message).not.toContain(EARLIER);
+	});
+
+	it("asks nothing after a save that got its answer", async () => {
+		const { server, tree, onClose } = await open();
+		await enter(sheet, tree, "", "500");
+		await pressAsync(tree, sheet.submit);
+		expect(amounts(server)).toEqual([500]);
+		expect(server.asked).toBe(0);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(world.toast.show).toHaveBeenCalledTimes(1);
+	});
+});
+
+const byName = (name: string) => {
+	const sheet = SHEETS.find((one) => one.name === name);
+	if (!sheet) throw new Error(`no sheet: ${name}`);
+	return sheet;
+};
+
+describe("while nobody can tell", () => {
+	const assign = byName("Assign");
+
+	it("sends no other amount with no connection, and Save asks once more", async () => {
+		const { server, tree, onClose } = await openSheet(assign);
+		await enter(assign, tree, "", "500");
+		server.next = "lost";
+		server.goOffline = true;
+		await pressAsync(tree, assign.submit);
+		await pass(8_000);
+		expect(words(tree)).toContain("checking needs a connection");
+		await enter(assign, tree, "500", "5000");
+		await pressAsync(tree, assign.submit);
+		expect(amountsOf(assign, server)).toEqual([500]);
+		server.isOffline = false;
+		await pressAsync(tree, assign.submit);
+		await pass(0);
+		expect(amountsOf(assign, server)).toEqual([500]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(lastToast().message.replaceAll("\u00a0", " ")).toBe(
+			`Assigned ARS 500 to Food. ${EARLIER}`,
+		);
+	});
+
+	it("waits for a write the server is still busy with", async () => {
+		const { server, tree, onClose } = await openSheet(assign);
+		await enter(assign, tree, "", "500");
+		server.next = "busy";
+		await pressAsync(tree, assign.submit);
+		await pass(3_000);
+		expect(onClose).not.toHaveBeenCalled();
+		expect(words(tree)).toContain(UNSURE);
+		server.arrive();
+		await pass(1_000);
+		expect(amountsOf(assign, server)).toEqual([500]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("a server that does not know the question keeps it to one", async () => {
+		const { server, tree, onClose } = await openSheet(assign);
+		server.isOld = true;
+		await enter(assign, tree, "", "500");
+		server.next = "lost";
+		await pressAsync(tree, assign.submit);
+		await pass(0);
+		expect(amountsOf(assign, server)).toEqual([500]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("goes on when the dry run finds that the first one arrived", async () => {
+		const move = byName("Move money");
+		const { server, tree, onClose } = await openSheet(move);
+		server.refusesTakenId = true;
+		await enter(move, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, move.submit);
+		await pass(8_000);
+		server.arrive();
+		await enter(move, tree, "500", "5000");
+		await pass(0);
+		expect(amountsOf(move, server)).toEqual([500]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("reads the screens again when the sheet is left", async () => {
+		const heard = jest.fn();
+		const stop = subscribeEntryChanges(heard);
+		const { server, tree } = await openSheet(assign);
+		await enter(assign, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, assign.submit);
+		expect(heard).not.toHaveBeenCalled();
+		act(() => tree.unmount());
+		expect(heard).toHaveBeenCalledTimes(1);
+		await pass(20_000);
+		expect(world.toast.show).not.toHaveBeenCalled();
+		stop();
+	});
+});
+
+it("money moved in and money counted are one write", async () => {
+	const sheet: Sheet = {
+		...byName("Move to Wealth"),
+		open: (p) => (
+			<WealthMoveSheet {...p} data={data} direction="from" visible />
+		),
+		submit: "Move in",
+	};
+	const { server, tree } = await openSheet(sheet);
+	await enter(sheet, tree, "", "500");
+	server.next = "late";
+	await pressAsync(tree, sheet.submit);
+	await pass(8_000);
+	press(tree, "No, just count it");
+	await pass(400);
+	server.arrive();
+	await pressAsync(tree, sheet.submit);
+	await pass(8_000);
+	expect(server.stored.map(({ route }) => route)).toEqual(["transfers.create"]);
+});
+
+describe("a payment that got no answer", () => {
+	async function openSettle() {
+		world.nextId = () =>
+			`00000000-0000-4000-8000-${String(++count).padStart(12, "0")}`;
+		const server = keyedServer({
+			dry,
+			reads: { "people.settle": { ...settleContext } },
+			answers: { "payments.record": { status: "CONFIRMED" } },
+		});
+		world.api = server.api;
+		const { result } = await renderHook(() =>
+			useSettle({ type: "shadow", id: "p-ana" }, true),
+		);
+		await pass(0);
+		const pick = async (minor: number) => {
+			act(() => result.current.setChoice({ kind: "custom", minor }));
+			await pass(0);
+		};
+		return { server, result, pick };
+	}
+	const settleContext = {
+		direction: "incoming",
+		currency: "ARS",
+		today: "2026-10-05",
+		everything: ars(90_000_000),
+		parts: [],
+		unpriced: [],
+		lines: [],
+	};
+
+	it("is never recorded beside a corrected one", async () => {
+		const { server, result, pick } = await openSettle();
+		await pick(50_000);
+		server.next = "late";
+		const ends: unknown[] = [];
+		const record = () =>
+			act(async () => {
+				void result.current.record().then((end) => ends.push(end));
+			});
+		await record();
+		expect(result.current.unsure).toBe("checking");
+		await pass(8_000);
+		expect(result.current.recordFailed).toBe("error");
+		await pick(500_000);
+		server.arrive();
+		await record();
+		await pass(8_000);
+		expect(server.stored.map(({ input }) => Number(input.amount))).toEqual([
+			500,
+		]);
+		expect(ends.filter(Boolean)).toEqual([
+			{ status: "CONFIRMED", undoToken: "undo-1" },
+		]);
+		expect(result.current.wordsOf("Payment recorded")).toContain(EARLIER);
 	});
 });

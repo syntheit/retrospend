@@ -29,7 +29,7 @@ interface Call {
 }
 
 function fakeApi(
-	options: { failWrites?: number; failsWith?: object; changes?: boolean } = {},
+	options: { failWrites?: number; failsWith?: string; changes?: boolean } = {},
 ) {
 	const calls: Call[] = [];
 	let failures = options.failWrites ?? 0;
@@ -62,7 +62,12 @@ function fakeApi(
 				});
 				if (failures > 0) {
 					failures -= 1;
-					throw Object.assign(new Error("down"), options.failsWith);
+					// The server's own answer: it stored nothing.
+					const code = options.failsWith ?? "internal";
+					throw Object.assign(new Error(code), {
+						code,
+						data: { code, status: 500 },
+					});
 				}
 				return { undo: "token-1" };
 			},
@@ -159,7 +164,7 @@ describe("the generic write sheet", () => {
 	});
 
 	it("says that the server is busy when that is why", async () => {
-		fakeApi({ failWrites: 1, failsWith: { code: "busy" } });
+		fakeApi({ failWrites: 1, failsWith: "busy" });
 		const tree = await open({ onClose: jest.fn(), onDone: jest.fn() });
 		await pressAsync(tree, "Close account");
 		expect(words(tree)).toContain("The server is busy. Try again in a moment.");

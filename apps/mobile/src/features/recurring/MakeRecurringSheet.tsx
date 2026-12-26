@@ -6,7 +6,7 @@ import { newClientId } from "@/data/ids";
 import type { ActivityItem } from "@/features/activity/source";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { Note, SheetBody } from "@/features/write/parts";
-import { spendKey, useWriteIds } from "@/features/write/useMoneyWrite";
+import { spendKey, useWriteIds } from "@/features/write/writeKeys";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet } from "@/ui/Sheet";

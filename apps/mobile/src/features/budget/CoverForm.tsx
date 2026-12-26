@@ -4,8 +4,8 @@ import { useFormatter, useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { type FormProps, useApi } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import { type CoverInput, coverBody } from "./bodies";
 import { EnvelopePick, type ExtraPlace } from "./pickers";
@@ -77,7 +77,7 @@ export function CoverForm({
 		minor === null || !source
 			? null
 			: JSON.stringify({ from: source.from, minor, month, id: envelope.id });
-	const { idFor } = useWriteIds(bodyKey);
+	const { idFor } = useWriteIds(openingOf());
 	const input =
 		minor === null || !source
 			? null

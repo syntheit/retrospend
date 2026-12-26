@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { Note } from "@/features/write/parts";
-import { useWriteIds, WriteKept } from "@/features/write/useMoneyWrite";
+import { WriteKept } from "@/features/write/useMoneyWrite";
 import { useResetOnOpen } from "@/features/write/useResetOnOpen";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import type { SheetDetent } from "@/ui/Sheet";
 import { envelopeEditsAhead } from "./deviceEnvelopeEdits";
 import { TextField } from "./fields";
@@ -48,9 +49,8 @@ export function MergeSheet({
 	const all = envelopesOf(data);
 	const stayer = all.find((e) => e.id === stays) ?? null;
 	const key = `${stays}|${[...from].sort().join(",")}|${name}`;
-	const { idFor, reset } = useWriteIds(visible ? key : null);
+	const { idFor } = useWriteIds(openingOf(visible));
 	useResetOnOpen(visible, () => {
-		reset();
 		setStays(null);
 		setFrom(new Set());
 		setName("");

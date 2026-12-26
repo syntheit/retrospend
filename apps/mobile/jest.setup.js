@@ -94,3 +94,9 @@ jest.mock("react-native-reanimated", () => {
 });
 
 require("react-native-gesture-handler/jestSetup");
+
+// Every money sheet reads whether the phone is online; its native module has no
+// half that can be listened to here. A test that goes offline mocks its own.
+jest.mock("expo-network", () => ({
+	useNetworkState: () => ({ isInternetReachable: true }),
+}));

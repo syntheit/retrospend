@@ -3,8 +3,8 @@ import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Line, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import type { FormProps } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import { Segmented } from "@/ui/Segmented";
 import { type LimitScope, limitBody } from "./bodies";
@@ -34,11 +34,7 @@ export function LimitForm({
 	const entered = readAmount(draft, locale, currency);
 	// A limit of zero is a real answer: spending is tracked, nothing is allowed.
 	const minor = minorOf(entered, true);
-	const bodyKey =
-		minor === null
-			? null
-			: JSON.stringify({ scope, minor, id: envelope.id, month });
-	const { idFor } = useWriteIds(bodyKey);
+	const { idFor } = useWriteIds(openingOf());
 	const input =
 		minor === null
 			? null

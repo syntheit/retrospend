@@ -1,16 +1,10 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { isUnheard, type Unsure } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { newClientId } from "@/data/ids";
 import { type Failed, failureOf, isTaken } from "@/lib/failure";
 import { useAskAgain } from "@/lib/useAskAgain";
-import {
-	isKeyReused,
-	notingClient,
-	type SentWrite,
-	storedAnswer,
-} from "./sentWrite";
-import { useUnsure } from "./useUnsure";
+import { useSentWrite } from "./useSentWrite";
+import { spendKey } from "./writeKeys";
 
 // The shape of every money write on the phone (R30, R15): the server's dry
 // run of the exact body shows what changes and what does not, Save stays off
@@ -69,40 +63,19 @@ export interface MoneyWrite<P, W> {
 	isSent: boolean;
 	/** Nobody can tell how a write went: it is looked for before anything else is sent. */
 	unsure: Unsure;
-	/** Save may be pressed without a dry run: it looks for a write that got no answer, or sends the same one again. */
+	/** Save may be pressed without a dry run (`useSentWrite`). */
 	canAsk: boolean;
+	/** The toast of a write that is done, which says so when it is not the one typed last. */
+	wordsOf: (words: string) => string;
 }
 
 const PREVIEW_DEBOUNCE_MS = 250;
 
 /**
- * Keys of writes the server confirmed. The server replays a key for a day, so
- * a sheet that stays mounted (write, Undo, open again, Save) must not send the
- * same one again: it would get the first answer back and change nothing. A key
- * the write failed with is not here, so a retry still replays.
- */
-const spentKeys = new Set<string>();
-
-/** For a write that is not a `useMoneyWrite`: its key is spent once the server confirmed it. */
-export function spendKey(key: string): void {
-	spentKeys.add(key);
-}
-
-/** A write that got no answer. */
-interface Lost<W> {
-	sent: SentWrite;
-	bodyKey: string | null;
-	/** Ends the press that sent it. */
-	finish: (answer: W) => void;
-}
-
-/**
  * `input` is the exact request body (client ids included), or null while the
  * form is not complete. The preview follows every change of it; the write
- * uses the same body and `idempotencyKey`. The key belongs to the opening of
- * the sheet, not to the body: when a write got no answer and another amount is
- * sent, the server refuses the one that comes second. What the first one did is
- * asked of the server by that key (@retrospend/domain/save-outcome).
+ * uses the same body and `idempotencyKey`, which stays the same when another
+ * amount is typed (`useSentWrite`).
  */
 export function useMoneyWrite<I, P, W>(options: {
 	input: I | null;
@@ -155,46 +128,29 @@ export function useMoneyWrite<I, P, W>(options: {
 	const failedKey = useRef<string | null>(null);
 	const bodyKey =
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
-	/** What got no answer in this opening of the sheet, newest first. One of them at most is stored: they share the key. */
-	const lost = useRef<Lost<W>[]>([]);
-	useEffect(() => {
-		if (!visible) lost.current = [];
-	}, [visible]);
-	const unsure = useUnsure<{ of: Lost<W>; answer: unknown } | null>({
-		visible,
-		read: async ({ signal }) => {
-			const { api } = latest.current;
-			for (const of of lost.current) {
-				const found = api && (await storedAnswer(api, of.sent, signal));
-				if (found) return { of, answer: found.answer };
-			}
-			return null;
-		},
-		settle: (found) => {
-			if (!found) return false;
-			lost.current = [];
-			spentKeys.add(found.of.sent.key);
-			found.of.finish(found.answer as W);
-			return true;
-		},
-		onFailed: () => {
-			// Said until something else is typed.
-			failedKey.current = bodyKeyNow.current;
-			setCommitFailed("error");
-		},
-	});
+	const bodyKeyNow = useRef(bodyKey);
+	bodyKeyNow.current = bodyKey;
+	const { unsure, isAsking, send, look, hasLost, canAsk, wordsOf } =
+		useSentWrite({
+			api: options.api,
+			visible,
+			typed: bodyKey,
+			onFailed: () => {
+				// Said until something else is typed.
+				failedKey.current = bodyKeyNow.current;
+				setCommitFailed("error");
+			},
+		});
 	// Also while it is on its way: it may be stored before it is answered.
 	const isPaused =
 		options.isUnsure === true ||
-		unsure.state !== null ||
+		unsure !== null ||
 		(committing && options.onUnsure !== undefined);
 	const asked = useAskAgain(
 		!isPaused && status === "busy" && answeredKey === bodyKey,
 		undefined,
 		bodyKey,
 	);
-	const bodyKeyNow = useRef(bodyKey);
-	bodyKeyNow.current = bodyKey;
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `bodyKey` stands for the body, `asked` asks again
 	useEffect(() => {
@@ -222,8 +178,7 @@ export function useMoneyWrite<I, P, W>(options: {
 				.catch((error: unknown) => {
 					if (cancelled) return;
 					// One that got no answer has arrived since.
-					if (isTaken(error) && lost.current.length > 0)
-						return void unsure.run();
+					if (isTaken(error) && hasLost()) return void look();
 					setStatus(previewFailure(error));
 					setAnsweredKey(bodyKey);
 				});
@@ -234,105 +189,47 @@ export function useMoneyWrite<I, P, W>(options: {
 		};
 	}, [bodyKey, debounceMs, isPaused, asked]);
 
-	const { run: lookForLost } = unsure;
-	const unsureNow = useRef(unsure.state);
-	unsureNow.current = unsure.state;
 	const commit = useCallback(async (): Promise<W | null> => {
-		const { input, idempotencyKey, write, api = null } = latest.current;
-		if (busy.current) return null;
-		if (unsureNow.current) {
-			if (unsureNow.current === "waiting") void lookForLost();
-			return null;
-		}
+		const { input, idempotencyKey, write, onUnsure, isUnsure } = latest.current;
+		if (busy.current || isAsking()) return null;
 		if (input === null || idempotencyKey === null) return null;
-		const noted: { sent: SentWrite | null } = { sent: null };
 		busy.current = true;
 		sent.current = JSON.stringify(input);
 		failedKey.current = bodyKeyNow.current;
 		setCommitting(true);
 		setCommitFailed(false);
 		try {
-			const answer = await write(
-				input,
-				idempotencyKey,
-				api &&
-					notingClient(api, (one) => {
-						noted.sent = one;
-					}),
+			if (onUnsure) {
+				const answer = await write(input, idempotencyKey, null);
+				spendKey(idempotencyKey);
+				return answer;
+			}
+			const end = await send(idempotencyKey, (client) =>
+				write(input, idempotencyKey, client),
 			);
-			// The write is done: its key must never be sent for another one.
-			spentKeys.add(idempotencyKey);
-			lost.current = [];
-			return answer;
+			return end && ("later" in end ? end.later : end.answer);
 		} catch (error) {
 			if (error instanceof NotSent) {
 				if (!(error instanceof WriteKept)) setCommitFailed("error");
-				return null;
-			}
-			const { onUnsure, isUnsure } = latest.current;
-			const { sent } = noted;
-			if (onUnsure && (isUnsure || isUnheard(error))) onUnsure();
-			else if (!onUnsure && sent && isUnheard(error)) {
-				const bodyKey = bodyKeyNow.current;
-				const found = new Promise<W>((finish) => {
-					lost.current = [{ sent, bodyKey, finish }, ...lost.current];
-				});
-				void lookForLost();
-				return found;
-			} else if (isKeyReused(error) && lost.current.length > 0)
-				void lookForLost();
+			} else if (onUnsure && (isUnsure || isUnheard(error))) onUnsure();
 			else setCommitFailed(failureOf(error));
 			return null;
 		} finally {
 			busy.current = false;
 			setCommitting(false);
 		}
-	}, [lookForLost]);
+	}, [isAsking, send]);
 
 	const fresh = bodyKey !== null && answeredKey === bodyKey;
 	return {
 		preview: fresh ? preview : null,
 		status: bodyKey === null ? "idle" : fresh ? status : "loading",
-		committing: committing || unsure.state === "checking",
+		committing: committing || unsure === "checking",
 		commitFailed,
 		commit,
 		isSent: input !== null && sent.current === JSON.stringify(input),
-		unsure: unsure.state,
-		canAsk:
-			unsure.state === "waiting" ||
-			(unsure.state === null &&
-				lost.current.some((one) => one.bodyKey === bodyKey)),
+		unsure,
+		canAsk,
+		wordsOf,
 	};
 }
-
-/**
- * One id per name for as long as `of` is the same, which names the thing the
- * write is about and never what the person types: a corrected amount keeps the
- * id, so the server refuses it beside a first one that got no answer. Another
- * opening of the sheet is another write (`openingOf`). A confirmed write
- * retires its ids by itself (see `spentKeys`).
- */
-export function useWriteIds(of: string | null) {
-	const state = useRef({ of: "", ids: new Map<string, string>() });
-	if (of !== null && state.current.of !== of) {
-		state.current = { of, ids: new Map() };
-	}
-	const idFor = useCallback((name: string): string => {
-		const { ids } = state.current;
-		// All of them: a row under the write's key has an id of its own.
-		if ([...ids.values()].some((id) => spentKeys.has(id))) ids.clear();
-		const known = ids.get(name);
-		if (known) return known;
-		const made = newClientId();
-		state.current.ids.set(name, made);
-		return made;
-	}, []);
-	const reset = useCallback(() => {
-		state.current = { of: "", ids: new Map() };
-	}, []);
-	return { idFor, reset };
-}
-
-/** What `useWriteIds` is given by a sheet that stays mounted while it is closed. */
-export const openingOf = (visible: boolean): string =>
-	visible ? "open" : "closed";

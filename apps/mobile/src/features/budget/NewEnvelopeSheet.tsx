@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { Note } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { useResetOnOpen } from "@/features/write/useResetOnOpen";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { GroupPick } from "@/ui/PickLabeled";
 import type { SheetDetent } from "@/ui/Sheet";
 import { CategoryList, loadCategories } from "./CategoryList";
@@ -46,11 +46,8 @@ export function NewEnvelopeSheet({
 	const [group, setGroup] = useState("none");
 	const [picked, setPicked] = useState<string[]>([]);
 	const categories = useSheetRead(visible, loadCategories);
-	const { idFor, reset } = useWriteIds(
-		visible ? `${name}|${group}|${picked.join(",")}` : null,
-	);
+	const { idFor } = useWriteIds(openingOf(visible));
 	useResetOnOpen(visible, () => {
-		reset();
 		setName("");
 		setGroup("none");
 		setPicked([]);

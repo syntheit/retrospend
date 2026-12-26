@@ -3,8 +3,8 @@ import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Line, Note, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import type { FormProps } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import { ChipGroup } from "@/ui/Chip";
 import { DateField } from "@/ui/DateField";
@@ -59,7 +59,7 @@ export function TargetForm({ data, envelope, onDone, onClose }: FormProps) {
 		due,
 		repeat,
 	});
-	const { idFor } = useWriteIds(bodyKey);
+	const { idFor } = useWriteIds(openingOf());
 	// Nothing to say yet: no target now and none picked.
 	const idle = choice === "NONE" && now === null;
 	const built = targetBody({
