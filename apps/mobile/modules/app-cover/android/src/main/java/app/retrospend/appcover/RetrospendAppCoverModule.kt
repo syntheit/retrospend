@@ -289,13 +289,17 @@ class RetrospendAppCoverModule : Module() {
    * The windows of our activity: its own, its sheets, and what is open over one of
    * those. Another activity may run in this process, as the one that crops a
    * picture: its window is on top because it was asked for, and has another token.
+   *
+   * One that names none is ours. Before Android 9 a dialog is added with a copy of
+   * its attributes, which gets the token, and the first change of them, such as a
+   * flag, puts the ones without it in place (Dialog.show, onWindowAttributesChanged).
    */
   private fun ourWindows(): List<View> {
     val main = appContext.currentActivity?.window?.decorView
     main?.let(::tokenOf)?.let { ourToken = it }
     val token = ourToken ?: return listOfNotNull(main)
     val all = windows()
-    val own = all.filter { tokenOf(it) == token }
+    val own = all.filter { window -> tokenOf(window).let { it == null || it == token } }
     // A menu names the window it hangs on.
     val held = own.mapNotNull { it.windowToken }
     return own + all.filter { tokenOf(it) in held }
