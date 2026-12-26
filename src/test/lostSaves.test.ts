@@ -113,6 +113,7 @@ vi.mock("~/components/ui/sheet", () => ({
 		m.submit = props.onSubmit;
 		return props.children;
 	},
+	SheetNote: (props: { children: unknown }) => props.children,
 }));
 vi.mock("~/components/money/money-input", () => ({
 	MoneyInput: (props: { onChange: typeof m.type; currency: string }) => {
@@ -226,6 +227,7 @@ const refused = (problem: string) =>
 	});
 
 let root: Root;
+let page: HTMLElement;
 const show = (element: ReturnType<typeof createElement>) =>
 	act(async () => root.render(element));
 const type = (text: string) => act(async () => m.type(text));
@@ -245,7 +247,8 @@ beforeEach(() => {
 	m.data = {};
 	m.undo = undefined;
 	m.isRefused = false;
-	root = createRoot(document.createElement("div"));
+	page = document.createElement("div");
+	root = createRoot(page);
 });
 afterEach(async () => {
 	await act(async () => root.unmount());
@@ -600,6 +603,26 @@ describe("Settle up, Ana owes 1,000 and a payment lands late", () => {
 		m.keyed.late[0]?.();
 		await sheet.even();
 		await endsOnPayment(sheet, /^toast\.from .*1,000/);
+	});
+
+	it("never says that nothing is owed while the payment is looked for", async () => {
+		const sheet = settleSheet();
+		await sheet.type("1000");
+		m.keyed.next = "lost";
+		let answer = () => {};
+		const ask = m.keyed.ask.getMockImplementation();
+		m.keyed.ask.mockImplementation(async (asked) => {
+			await new Promise<void>((done) => {
+				answer = done;
+			});
+			return ask?.(asked) ?? { is: "unknown" };
+		});
+		await save();
+		await sheet.even();
+		expect(page.textContent).not.toContain("even");
+		await act(async () => answer());
+		await endsOnPayment(sheet, /^toast\.from .*1,000/);
+		expect(page.textContent).not.toContain("even");
 	});
 
 	it("a refusal with nothing lost is only a refusal", async () => {

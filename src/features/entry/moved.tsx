@@ -3,6 +3,7 @@
 import type { Unsure as UnsureState } from "@retrospend/domain/save-outcome";
 import { useFormatter, useTranslations } from "next-intl";
 import { Notice } from "~/components/ui/notice";
+import { SheetNote } from "~/components/ui/sheet";
 
 /**
  * A row changed elsewhere while it was edited, also by someone it is shared
@@ -37,12 +38,14 @@ export function Moved({
 	);
 }
 
-/** Nobody can tell whether the save went through: nothing else is sent until its row was read. */
+/** Nobody can tell whether the save went through: nothing else is sent until its row was read. In a sheet it stands beside Save. */
 export function Unsure({ state }: { state: NonNullable<UnsureState> }) {
 	const t = useTranslations("moved");
 	return (
-		<Notice tone="attention">
-			{t(state === "waiting" ? "unsureWaiting" : "unsure")}
-		</Notice>
+		<SheetNote>
+			<Notice tone="attention">
+				{t(state === "waiting" ? "unsureWaiting" : "unsure")}
+			</Notice>
+		</SheetNote>
 	);
 }
