@@ -70,6 +70,12 @@ const AUDITED: { file: string; columns: string[]; reason: string }[] = [
 			"takes ids out of an entry when protection turns on and writes the rest back as stored: sealed text stays the ciphertext it is, and nothing is compared or returned",
 	},
 	{
+		file: "src/server/services/protection/staging.ts",
+		columns: ["rowText"],
+		reason:
+			"B22: adds up how long the waiting rows are as stored (octet_length), sealed or not; nothing is compared or returned",
+	},
+	{
 		file: "src/server/services/payments/auto-finalize.ts",
 		columns: ["changes"],
 		reason:

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"retrospend-sidecar/importer/failure"
 	"strings"
 	"time"
 )
@@ -155,7 +156,7 @@ func (p *OpenRouterProvider) generateOnce(req GenerateRequest) (GenerateResponse
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return GenerateResponse{}, fmt.Errorf("openrouter API failed with status %d (response body %d bytes)", resp.StatusCode, len(respBody))
+		return GenerateResponse{}, &failure.Status{Service: "openrouter", Status: resp.StatusCode}
 	}
 
 	var chatResp chatResponse

@@ -73,6 +73,10 @@ export const PROBLEM_STATUS = {
 	// A vault write from an account that has no protection key set: nothing a
 	// client sealed could ever be opened, so the server refuses to hold it.
 	protection_keys_missing: 409,
+	// A vault write that would take the account over what it may store in all
+	// (vault/limits.ts). Nothing was stored; the client keeps its changes. A write
+	// that adds nothing, like a deletion, still goes through.
+	vault_full: 409,
 	// Turning Advanced protection on or off: the vault or the rows are not what
 	// the client named. Nothing changed; it reads again and starts that step over.
 	protection_rows_changed: 409,
@@ -220,6 +224,8 @@ export const PROTECTION_SWITCH_REASONS = [
 	"receipt_mismatch",
 	/** 409 conflict: the account holds as many receipts as are kept. Turning on is refused first, so nobody is left unable to turn off. */
 	"receipts_full",
+	/** 409 conflict: more rows were sent back than any vault holds. */
+	"rows_full",
 ] as const;
 
 export type ProtectionSwitchReason = (typeof PROTECTION_SWITCH_REASONS)[number];
@@ -276,7 +282,7 @@ export const problemSchema = z
 			.optional()
 			.meta({
 				description:
-					"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch or receipts_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
+					"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch, receipts_full or rows_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
 			}),
 		rows: z
 			.array(

@@ -79,6 +79,7 @@ export const REFUSALS = {
 	changed_since: "refusal.changed_since",
 	cannot_keep: "refusal.cannot_keep",
 	cannot_retry: "refusal.cannot_retry",
+	record_unreadable: "refusal.record_unreadable",
 	not_listed: "refusal.not_listed",
 	undo_not_valid: "refusal.undo_not_valid",
 	DiscardRefused: "refusal.discard",

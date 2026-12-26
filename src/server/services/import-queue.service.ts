@@ -1,8 +1,9 @@
 import { TRPCError } from "@trpc/server";
-import { env } from "~/env";
 import { parseRawCsv } from "~/lib/csv";
 import { parseDateOnlyIn } from "@retrospend/domain/time-zone";
 import { generateId } from "~/lib/id";
+import { userTransaction, WRITE_TRANSACTION } from "~/server/db-tx";
+import { errorCode } from "~/server/error-code";
 import type { ImportJobStatus, Prisma, PrismaClient } from "~prisma";
 import {
 	AI_IMPORT_OFF_MESSAGE,
@@ -15,6 +16,8 @@ import { CsvService } from "./csv.service";
 import { excelToCsv } from "./import/excel";
 import { progressCode } from "./import/progress-code";
 import { readCsvRows } from "./import/csv-rows";
+import { ImportError } from "./import/import-error";
+import { importerSettings } from "./import/importer-settings";
 import {
 	errorText,
 	GUARD,
@@ -24,7 +27,9 @@ import {
 	STATE,
 	writeJob,
 } from "./import/job-selects";
+import { COMPLETED_JOB_TTL_MS, deleteOldJobs } from "./import/old-jobs";
 import { completedJobData } from "./import/rejected-warnings";
+import { holdUnprotected } from "./protection/hold-unprotected";
 import { getAppSettings } from "./settings";
 
 // ── Types ─────────────────────────────────────────────────────────────
@@ -64,8 +69,6 @@ export interface FinalizeImportInput {
 
 const MAX_PENDING_JOBS = 5;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-const MAX_COMPLETED_JOBS = 10; // Max completed/cancelled/failed jobs to keep per user
-const COMPLETED_JOB_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 // ── Service ───────────────────────────────────────────────────────────
 
@@ -109,30 +112,42 @@ export class ImportQueueService {
 			});
 		}
 
-		const job = await this.db.importJob.create({
-			data: {
-				id: generateId(),
-				userId,
-				status: "QUEUED",
-				type: input.type,
-				fileName: input.fileName,
-				fileSize: input.fileSize,
-				fileType: input.fileType,
-				fileData: input.fileData,
+		const job = await userTransaction(
+			this.db as PrismaClient,
+			userId,
+			async (tx) => {
+				// Turning protection on deletes the jobs there are: none may come after.
+				await holdUnprotected(tx, userId);
+				return tx.importJob.create({
+					data: {
+						id: generateId(),
+						userId,
+						status: "QUEUED",
+						type: input.type,
+						fileName: input.fileName,
+						fileSize: input.fileSize,
+						fileType: input.fileType,
+						fileData: input.fileData,
+					},
+					// The file (up to 14 MB) never comes back in the response.
+					select: JOB_CREATED,
+				});
 			},
-			// The file (up to 14 MB) never comes back in the response.
-			select: JOB_CREATED,
-		});
+			WRITE_TRANSACTION,
+		);
 
 		// Trigger queue processing asynchronously (don't await)
 		// This allows the mutation to return immediately
 		void this.processQueue(userId).catch((error) => {
-			console.error(`Queue processing error for user ${userId}:`, error);
+			console.error(
+				`Queue processing error for user ${userId}:`,
+				errorCode(error),
+			);
 		});
 
 		// Clean up old completed/failed/cancelled jobs in the background
-		void this.cleanupOldCompletedJobs(userId).catch((error) => {
-			console.error(`Cleanup error for user ${userId}:`, error);
+		void deleteOldJobs(this.db, userId).catch((error) => {
+			console.error(`Cleanup error for user ${userId}:`, errorCode(error));
 		});
 
 		return job;
@@ -188,7 +203,8 @@ export class ImportQueueService {
 			// Process next job recursively
 			await this.processQueue(userId);
 		} catch (error) {
-			console.error(`Job processing error for ${job.id}:`, error);
+			// The text can quote the file; the job keeps it for its owner, sealed.
+			console.error(`Job processing error for ${job.id}:`, errorCode(error));
 
 			// Mark as FAILED, unless the sweep already did (it leaves no reason).
 			await this.write(
@@ -206,7 +222,7 @@ export class ImportQueueService {
 
 			// Trigger global queue processing (job slot freed up)
 			void this.processGlobalQueue().catch((err) => {
-				console.error("Global queue processing error:", err);
+				console.error("Global queue processing error:", errorCode(err));
 			});
 
 			// Continue with next job for this user
@@ -229,7 +245,10 @@ export class ImportQueueService {
 		// Trigger processing for each user (they will check global limit)
 		for (const { userId } of queuedJobs) {
 			void this.processQueue(userId).catch((err) => {
-				console.error(`Queue processing error for user ${userId}:`, err);
+				console.error(
+					`Queue processing error for user ${userId}:`,
+					errorCode(err),
+				);
 			});
 		}
 	}
@@ -243,7 +262,7 @@ export class ImportQueueService {
 		fileName: string;
 	}): Promise<void> {
 		if (!job.fileData) {
-			throw new Error("No file data found for CSV job");
+			throw new ImportError("file_missing", "No file data found for CSV job");
 		}
 
 		const fileBuffer = Buffer.from(job.fileData, "base64");
@@ -263,11 +282,14 @@ export class ImportQueueService {
 		const { data: rawRows, errors } = parseRawCsv(csvContent);
 
 		if (errors.length > 0) {
-			throw new Error(`CSV parsing errors: ${errors.join(", ")}`);
+			throw new ImportError(
+				"csv_unreadable",
+				`CSV parsing errors: ${errors.join(", ")}`,
+			);
 		}
 
 		if (rawRows.length === 0) {
-			throw new Error("CSV file is empty");
+			throw new ImportError("csv_empty", "CSV file is empty");
 		}
 
 		// Convert to ImporterTransaction format
@@ -278,7 +300,8 @@ export class ImportQueueService {
 		);
 
 		if (transactions.length === 0) {
-			throw new Error(
+			throw new ImportError(
+				"csv_no_rows",
 				"No valid transactions found in CSV. " +
 					(warnings.length > 0
 						? `Warnings: ${warnings.slice(0, 3).join("; ")}`
@@ -315,26 +338,23 @@ export class ImportQueueService {
 		fileType: string;
 	}): Promise<void> {
 		if (!job.fileData) {
-			throw new Error("No file data found for bank statement job");
+			throw new ImportError(
+				"file_missing",
+				"No file data found for bank statement job",
+			);
 		}
 
 		// Checked again here: the setting can be turned off while a job waits.
 		if (!(await isAiImportEnabled(this.db, job.userId))) {
-			if (job.fileType === "pdf") throw new Error(AI_IMPORT_OFF_MESSAGE);
+			if (job.fileType === "pdf")
+				throw new ImportError("ai_import_off", AI_IMPORT_OFF_MESSAGE);
 			// A file that is not in Retrospend's format needs AI, so say that.
 			return this.processCsvJob(job).catch(() => {
-				throw new Error(AI_IMPORT_OFF_MESSAGE);
+				throw new ImportError("ai_import_off", AI_IMPORT_OFF_MESSAGE);
 			});
 		}
 
-		const importerUrl = env.SIDECAR_URL;
-		if (!importerUrl)
-			throw new Error("Import service URL (SIDECAR_URL) is not configured");
-
-		const apiKey = env.WORKER_API_KEY;
-		if (!apiKey) {
-			throw new Error("Importer authentication is not configured");
-		}
+		const { url: importerUrl, apiKey } = importerSettings();
 
 		// Decode base64 file data
 		let fileBuffer = Buffer.from(job.fileData, "base64");
@@ -360,7 +380,10 @@ export class ImportQueueService {
 		const aiAccess = await resolveAiAccess(this.db, job.userId, requestedMode);
 
 		if (!aiAccess.allowed) {
-			throw new Error(aiAccess.reason ?? "AI token quota exceeded");
+			throw new ImportError(
+				"ai_quota",
+				aiAccess.reason ?? "AI token quota exceeded",
+			);
 		}
 
 		const provider =
@@ -390,7 +413,8 @@ export class ImportQueueService {
 
 			if (!response.ok) {
 				const errorText = await response.text().catch(() => "Unknown error");
-				throw new Error(
+				throw new ImportError(
+					`importer_http_${response.status}`,
 					`Importer service error [${response.status}]: ${errorText}`,
 				);
 			}
@@ -398,7 +422,10 @@ export class ImportQueueService {
 			// Handle streaming NDJSON response
 			const reader = response.body?.getReader();
 			if (!reader) {
-				throw new Error("No response body from importer");
+				throw new ImportError(
+					"importer_no_answer",
+					"No response body from importer",
+				);
 			}
 
 			const decoder = new TextDecoder();
@@ -442,12 +469,12 @@ export class ImportQueueService {
 								totalTokensUsed = data.metadata.totalTokensUsed;
 							}
 						} else if (data.type === "error") {
-							throw new Error(data.message);
+							throw new ImportError("importer_refused", data.message);
 						}
 					} catch (error) {
 						console.error(
-							`Failed to parse an importer response line (${line.length} chars)`,
-							error,
+							`Failed to read an importer response line of ${job.id} (${line.length} chars):`,
+							errorCode(error),
 						);
 					}
 				}
@@ -463,18 +490,21 @@ export class ImportQueueService {
 							totalTokensUsed = data.metadata.totalTokensUsed;
 						}
 					} else if (data.type === "error") {
-						throw new Error(data.message);
+						throw new ImportError("importer_refused", data.message);
 					}
 				} catch (error) {
 					console.error(
-						`Failed to parse the final buffer (${buffer.length} chars)`,
-						error,
+						`Failed to read the last importer response line of ${job.id} (${buffer.length} chars):`,
+						errorCode(error),
 					);
 				}
 			}
 
 			if (transactions.length === 0) {
-				throw new Error("No transactions extracted from statement");
+				throw new ImportError(
+					"importer_no_rows",
+					"No transactions extracted from statement",
+				);
 			}
 
 			// Store results in job
@@ -508,7 +538,8 @@ export class ImportQueueService {
 			}
 		} catch (error) {
 			if (error instanceof Error && error.name === "AbortError") {
-				throw new Error(
+				throw new ImportError(
+					"importer_timeout",
 					"Bank statement processing timed out (5 minutes). The file may be too large.",
 				);
 			}
@@ -621,7 +652,7 @@ export class ImportQueueService {
 
 		// Trigger global queue processing (job slot freed up)
 		void this.processGlobalQueue().catch((err) => {
-			console.error("Global queue processing error:", err);
+			console.error("Global queue processing error:", errorCode(err));
 		});
 
 		return result;
@@ -651,42 +682,6 @@ export class ImportQueueService {
 		}
 
 		return job;
-	}
-
-	/**
-	 * Deletes old completed/failed/cancelled jobs for a user.
-	 * Keeps at most MAX_COMPLETED_JOBS and removes any older than COMPLETED_JOB_TTL_MS.
-	 */
-	private async cleanupOldCompletedJobs(userId: string) {
-		const terminalStatuses: ImportJobStatus[] = [
-			"COMPLETED",
-			"FAILED",
-			"CANCELLED",
-		];
-		const cutoff = new Date(Date.now() - COMPLETED_JOB_TTL_MS);
-
-		// Delete jobs older than the TTL
-		await this.db.importJob.deleteMany({
-			where: {
-				userId,
-				status: { in: terminalStatuses },
-				createdAt: { lt: cutoff },
-			},
-		});
-
-		// If still over the cap, delete the oldest ones beyond MAX_COMPLETED_JOBS
-		const remaining = await this.db.importJob.findMany({
-			where: { userId, status: { in: terminalStatuses } },
-			orderBy: { createdAt: "desc" },
-			select: { id: true },
-		});
-
-		if (remaining.length > MAX_COMPLETED_JOBS) {
-			const toDelete = remaining.slice(MAX_COMPLETED_JOBS).map((j) => j.id);
-			await this.db.importJob.deleteMany({
-				where: { id: { in: toDelete } },
-			});
-		}
 	}
 
 	async listJobs(
@@ -816,7 +811,7 @@ export class ImportQueueService {
 
 		// Trigger global queue processing (job slot potentially freed up)
 		void this.processGlobalQueue().catch((err) => {
-			console.error("Global queue processing error:", err);
+			console.error("Global queue processing error:", errorCode(err));
 		});
 
 		return cancelled;
@@ -867,7 +862,7 @@ export class ImportQueueService {
 
 		// Trigger global queue processing (in case job was stuck in PROCESSING)
 		void this.processGlobalQueue().catch((err) => {
-			console.error("Global queue processing error:", err);
+			console.error("Global queue processing error:", errorCode(err));
 		});
 
 		return { success: true };

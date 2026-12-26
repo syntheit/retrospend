@@ -14,6 +14,7 @@ import { newPicturePath, readPicture } from "../accounts/picture";
 import { ProtectionSwitchError } from "./errors";
 import {
 	deletePendingFilesById,
+	keepPendingFiles,
 	listPendingFiles,
 	type PendingFile,
 } from "./pending-files";
@@ -148,11 +149,8 @@ export const placePictures = (
 
 /** The pictures are in use from this commit on: they leave the list, on the owner connection. */
 export async function keepPictures(tx: Tx, uploaded: Uploaded): Promise<void> {
-	const { count } = await tx.pendingFile.deleteMany({
-		where: { id: { in: [...uploaded.pendingIds] } },
-	});
 	// The sweep took one: the commit came too late.
-	if (count !== uploaded.pendingIds.length)
+	if (!(await keepPendingFiles(tx, uploaded.pendingIds)))
 		throw new ProtectionSwitchError("stale");
 }
 

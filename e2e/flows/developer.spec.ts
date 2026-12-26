@@ -330,7 +330,8 @@ test.describe("Developer", () => {
 			.locator(DEVELOPER)
 			.getByRole("link", { name: "Open" })
 			.click();
-		await expect(page).toHaveURL(/\/docs\/api$/);
+		// The dev server compiles the reference on its first visit.
+		await expect(page).toHaveURL(/\/docs\/api$/, { timeout: 30_000 });
 		await expect(
 			page.getByRole("heading", { level: 1, name: "API reference" }),
 		).toBeVisible();

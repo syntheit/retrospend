@@ -71,32 +71,38 @@ export async function runCommit<T, P>(input: {
 	from: "ON" | "OFF";
 	prepare: () => Promise<P>;
 	work: (tx: Tx, prepared: P) => Promise<T>;
+	/** Runs all that comes after the proof when it is this commit's turn. */
+	inTurn?: (run: () => Promise<T>) => Promise<T>;
 }): Promise<T> {
-	const { userId, proof, from, prepare, work } = input;
+	const { userId, proof, from, prepare, work, inTurn = (run) => run() } = input;
 	const checked = await proveSignInSecret(userId, proof);
 	await countCommit(userId);
 	await requireState(userId, from);
-	const prepared = await prepare();
-	// Loaded before the transaction: nothing slow runs under the locks for the first time.
-	await primitives();
-	for (let attempt = 1; ; attempt++) {
-		try {
-			return await userTransaction(
-				db,
-				userId,
-				async (tx) => {
-					await withOwnerRole(tx, () => requireSameSecret(tx, userId, checked));
-					return work(tx, prepared);
-				},
-				{
-					timeout: COMMIT_TIMEOUT_MS,
-					isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-				},
-			);
-		} catch (error) {
-			if (attempt >= TRIES || !isSerializationFailure(error)) throw error;
+	return inTurn(async () => {
+		const prepared = await prepare();
+		// Loaded before the transaction: nothing slow runs under the locks for the first time.
+		await primitives();
+		for (let attempt = 1; ; attempt++) {
+			try {
+				return await userTransaction(
+					db,
+					userId,
+					async (tx) => {
+						await withOwnerRole(tx, () =>
+							requireSameSecret(tx, userId, checked),
+						);
+						return work(tx, prepared);
+					},
+					{
+						timeout: COMMIT_TIMEOUT_MS,
+						isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+					},
+				);
+			} catch (error) {
+				if (attempt >= TRIES || !isSerializationFailure(error)) throw error;
+			}
 		}
-	}
+	});
 }
 
 /**

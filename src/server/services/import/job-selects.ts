@@ -16,6 +16,7 @@ import {
 	textUnavailableProblem,
 } from "~/server/crypto/field-open";
 import type { ImportJobStatus, Prisma, PrismaClient } from "~prisma";
+import { ImportError } from "./import-error";
 
 const MAX_ERROR_LENGTH = 1000;
 
@@ -89,7 +90,7 @@ export async function writeJob(
 	only?: ImportJobStatus | ImportJobStatus[],
 ): Promise<boolean> {
 	if (data.status === "READY_FOR_REVIEW" && (await ownerProtected(db, id)))
-		throw new Error(PROTECTED_CODE);
+		throw new ImportError(PROTECTED_CODE, PROTECTED_CODE);
 	if (data.errorMessage !== undefined && (await ownerProtected(db, id))) {
 		const { errorMessage: _text, ...rest } = data;
 		data = { ...rest, statusMessage: PROTECTED_CODE };

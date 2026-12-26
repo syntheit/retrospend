@@ -83,7 +83,8 @@ export async function everything(parts: OffParts) {
 	const { store } = parts;
 	for (let tries = 1; ; tries++) {
 		const { status } = await store.sync();
-		if (status === "ok") return;
+		// Full: all of the vault is here. What this phone could not send is asked for next.
+		if (status === "ok" || status === "full") return;
 		// Under a head nobody can read it never is; its issue says why.
 		if (status === "syncing" && (await store.isPartial()))
 			if (await keptOnBy(parts)) return;

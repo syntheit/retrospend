@@ -96,6 +96,7 @@ What is pushed: a shared expense added or changed on a split you are on, a payme
 ## Files and volumes
 
 - Uploaded files (avatars, project images) live in the `uploads` volume and finished exports in the `exports` volume. Back up `uploads` alongside your database.
+- The importer keeps nothing of a file it read. Older versions wrote two caches (titles, places and categories by merchant, and file layouts) to `data/` or `/app/data` in the sidecar, or to the paths in `ENRICHMENT_CACHE_PATH` and `SCHEMA_CACHE_PATH`. The sidecar deletes them at start, at those paths too, and the two settings do nothing else anymore. Copies you made of the `sidecar_data` volume may still hold them: delete those.
 - Use strong, unique values for `AUTH_SECRET` and `WORKER_API_KEY`.
 - Put the app behind a reverse proxy or tunnel that terminates HTTPS, and set `PUBLIC_URL` to the public address.
 
@@ -202,6 +203,7 @@ The dumps carry no owners and no privileges, so a restored database has tables w
 
 - Databases cloned from it: development (`scripts/sync-dev-db.sh`), staging, and the scratch databases of a rehearsal. `psql -l` on each Postgres server lists them.
 - Dumps, volume snapshots and copies on other machines that `BACKUP_RETENTION_DAYS` does not reach. The scheduled backups age out by themselves.
+- Copies of the `sidecar_data` volume: an older sidecar kept merchant names there (see [Files and volumes](#files-and-volumes)).
 - Account pictures in a proxy or CDN in front of the server: purge `/api/images/accounts/` once. Older releases let them be cached for a year.
 
 A clone made later is a copy too: check again before another account turns it on.
