@@ -86,8 +86,6 @@ const NOT_AN_ENTRY: Record<string, string> = {
 		"a note on a payment method, in no amount; read back as the text it is",
 	":settings.defaultCurrency":
 		"the currency a form starts on; the entry it makes is checked by itself",
-	":joinedOn": "a project member's own day, compared with entries only",
-	":leftOn": "a project member's own day, compared with entries only",
 	":expiresAt": "when a link ends",
 	...Object.fromEntries(
 		[

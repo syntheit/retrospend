@@ -107230,6 +107230,7 @@
 									"joinedOn": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -107242,6 +107243,7 @@
 									"leftOn": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -107456,6 +107458,7 @@
 									"joinedOn": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -107468,6 +107471,7 @@
 									"leftOn": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},

@@ -5,6 +5,7 @@
  */
 import {
 	currencyCodeSchema,
+	entryDaySchema,
 	userText,
 	userTextOrEmpty,
 } from "@retrospend/api-contract/common";
@@ -72,7 +73,7 @@ export const projectInput = {
 	member,
 	addParticipant: member.extend({
 		role: role.default("CONTRIBUTOR"),
-		joinedOn: isoDate.optional(),
+		joinedOn: entryDaySchema.optional(),
 	}),
 	rebalance: member.extend({ expenseIds: z.array(id).optional() }),
 	role: member.extend({ role }),
@@ -83,8 +84,8 @@ export const projectInput = {
 	}),
 	membersOn: z.object({ projectId: id, date: isoDate.optional() }),
 	membershipDates: member.extend({
-		joinedOn: isoDate.nullish(),
-		leftOn: isoDate.nullish(),
+		joinedOn: entryDaySchema.nullish(),
+		leftOn: entryDaySchema.nullish(),
 	}),
 	listExpenses: z.object({
 		projectId: id,
