@@ -55,6 +55,8 @@ export function useAccountActions(
 	const refresh = () => router.refresh();
 	const opts = { onSuccess: refresh };
 	const update = api.wealth.updateAssetBalance.useMutation(opts);
+	const revertBalance =
+		api.wealth.accounts.revertBalanceUpdate.save.useMutation(opts);
 	const edit = api.wealth.updateAsset.useMutation(opts);
 	const create = api.wealth.createAsset.useMutation(opts);
 	const close = api.wealth.closeAsset.useMutation(opts);
@@ -97,7 +99,11 @@ export function useAccountActions(
 				.catch(() => toast.failed(t("failed"))),
 	};
 
-	/** What an edit sends. The name and the balance only when they changed: what moved meanwhile is not ours to send back. */
+	/**
+	 * What an edit sends. The version of an account moves for neither its name
+	 * nor its balance, so each goes only when it was changed here: a balance that
+	 * moved meanwhile refuses the edit, a name given meanwhile is replaced.
+	 */
 	const editOf = (a: WealthAccount, d: Omit<AccountDraft, "icon">) => {
 		const next = storedBalance(a, d.type, d.balance);
 		const was = storedBalance(a, a.type, a.amount);
@@ -119,31 +125,6 @@ export function useAccountActions(
 		};
 	};
 
-	/** The Undo puts back what the edit changed, only while the account is as the edit left it. */
-	const editSaved = (
-		a: WealthAccount,
-		name: string,
-		sent: { name?: string; balance?: number },
-		version: number | undefined,
-	) =>
-		toast.saved(t("saved", { name }), {
-			undo: () =>
-				edit.mutateAsync({
-					id: a.id,
-					expectedVersion: version,
-					...(sent.name !== undefined && { name: a.name }),
-					...(sent.balance !== undefined && {
-						balance: Number(a.stored?.balance),
-						expectedBalance: String(sent.balance),
-					}),
-					type: a.type,
-					currency: a.amount.currency,
-					...rateInput(a, a.amount.currency, null),
-					isLiquid: a.liquid,
-					interestRate: a.apr ?? undefined,
-				}),
-		});
-
 	return {
 		handlers,
 		/** A save nobody could tell of went through: its toast, without the Undo only its answer had. */
@@ -158,20 +139,20 @@ export function useAccountActions(
 		) {
 			const changed =
 				rateType && rateType !== a.rateType ? rateType : undefined;
-			const next = major(storedBalance(a, a.type, value));
-			await update.mutateAsync({
+			const { change: made, ...done } = await update.mutateAsync({
 				assetId: a.id,
-				newBalance: next,
+				newBalance: major(storedBalance(a, a.type, value)),
 				exchangeRateType: changed,
 			});
 			toast.saved(t("updated", { name: a.name }), {
+				// The server's own: it takes back what this update added to the balance
+				// it found, whatever the page showed and whatever moved since.
 				undo: () =>
-					update.mutateAsync({
-						assetId: a.id,
-						newBalance: Number(a.stored?.balance),
-						expectedBalance: String(next),
-						// Back to the stored valuation (a custom rate with its rate).
-						...(changed ? rateInput(a, a.amount.currency, null) : {}),
+					revertBalance.mutateAsync({
+						accountId: made.accountId,
+						legId: done.legId,
+						rateTypeId: done.rateSwitch?.rateTypeId ?? null,
+						previousRate: done.previousRate,
 					}),
 			});
 		},
@@ -226,13 +207,34 @@ export function useAccountActions(
 				return;
 			}
 			const sent = editOf(a, d);
-			const left = await edit.mutateAsync({
+			const { replaced, ...left } = await edit.mutateAsync({
 				id: a.id,
 				expectedVersion: a.stored?.version,
 				...sent,
 			});
 			await applyIcon(a.id);
-			editSaved(a, d.name, sent, left.version);
+			toast.saved(t("saved", { name: d.name }), {
+				// Refused once a setting changed, or a balance it puts back moved,
+				// since the edit. A name given since stays.
+				undo: () =>
+					edit.mutateAsync({
+						id: a.id,
+						expectedVersion: left.version,
+						...(sent.name !== undefined && {
+							name: replaced.name,
+							expectedName: sent.name,
+						}),
+						...(sent.balance !== undefined && {
+							balance: Number(replaced.balance),
+							expectedBalance: fromMinor(storedBalance(a, d.type, d.balance)),
+						}),
+						type: a.type,
+						currency: a.amount.currency,
+						...rateInput(a, a.amount.currency, null),
+						isLiquid: a.liquid,
+						interestRate: a.apr ?? undefined,
+					}),
+			});
 		},
 	};
 }

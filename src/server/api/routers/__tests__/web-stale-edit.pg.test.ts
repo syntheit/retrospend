@@ -6,6 +6,7 @@
  * that a transfer took 300.25 from (699.75).
  */
 import { randomUUID } from "node:crypto";
+import { fromMinor } from "@retrospend/domain/money-minor";
 import type { TRPCError } from "@trpc/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { problemCode } from "~/server/api/error-formatter";
@@ -254,19 +255,71 @@ describe("an account", () => {
 		expect((await row()).balance).toBe("699.75");
 	});
 
-	it("the Undo of Update balance does not take back a transfer made since", async () => {
+	/** What the web's Undo of Update balance sends: the answer's own ids. */
+	const undoOf = ({
+		change,
+		legId,
+		rateSwitch,
+		previousRate,
+	}: Awaited<
+		ReturnType<
+			Awaited<ReturnType<typeof setup>>["web"]["wealth"]["updateAssetBalance"]
+		>
+	>) => ({
+		accountId: change.accountId,
+		legId,
+		rateTypeId: rateSwitch?.rateTypeId ?? null,
+		previousRate,
+	});
+
+	it("the Undo of Update balance puts back what the update found, not what the page showed, and keeps a transfer made since", async () => {
 		const { web, row, transfer, id } = await twoAccounts();
-		await web.wealth.updateAssetBalance({ assetId: id, newBalance: 1500 });
-		const undo = {
-			assetId: id,
-			newBalance: 1000,
-			expectedBalance: "1500",
-		};
+		// A saved account always has a rate; ARS per dollar here.
+		await fixtureDb.assetAccount.update({
+			where: { id },
+			data: { exchangeRate: "1400" },
+		});
+		// The page still shows 1000. 1000 - 300.25 = 699.75 is what 1500 replaces.
 		await transfer("300.25");
-		expect(await refusal(web.wealth.updateAssetBalance(undo))).toBe(
-			"account_changed",
-		);
-		expect((await row()).balance).toBe("1199.75");
+		const done = await web.wealth.updateAssetBalance({
+			assetId: id,
+			newBalance: 1500,
+		});
+		// 1500 - 100 = 1400; without the update 699.75 - 100 = 599.75.
+		await transfer("100");
+		expect((await row()).balance).toBe("1400");
+		await web.wealth.accounts.revertBalanceUpdate.save(undoOf(done));
+		expect((await row()).balance).toBe("599.75");
+	});
+
+	it("the Undo of a new name puts back the one it replaced, and leaves one given since", async () => {
+		const { web, row, edit, id } = await twoAccounts();
+		const name = (value: string) =>
+			fixtureDb.assetAccount.update({ where: { id }, data: { name: value } });
+		// The page still shows Cash.
+		await name("Wallet");
+		const save = () => web.wealth.updateAsset({ ...edit, name: "Purse" });
+		const { replaced } = await save();
+		expect(replaced).toEqual({ name: "Wallet", balance: "1000" });
+		const undo = { ...edit, name: replaced.name, expectedName: "Purse" };
+		await web.wealth.updateAsset(undo);
+		expect((await row()).name).toBe("Wallet");
+		await save();
+		await name("Savings");
+		await web.wealth.updateAsset(undo);
+		expect((await row()).name).toBe("Savings");
+	});
+
+	it("a balance under a millionth is taken as plain decimals", async () => {
+		const { web, row, edit } = await twoAccounts("0.0000005");
+		await web.wealth.updateAsset({
+			...edit,
+			currency: "ARS",
+			balance: 2,
+			// As the web writes it: String(5e-7) would be refused.
+			expectedBalance: fromMinor({ minor: 50, currency: "BTC" }),
+		});
+		expect((await row()).balance).toBe("2");
 	});
 });
 

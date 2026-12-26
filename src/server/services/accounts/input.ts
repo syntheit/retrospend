@@ -56,7 +56,6 @@ export const createAccountSchema = z.object({
 	id: z.uuid().optional(),
 	...accountFields,
 });
-
 /** An edit leaves out a name or a balance nobody touched: they stay as they are. */
 export const editAccountSchema = z.object({
 	id: accountIdSchema,
@@ -66,6 +65,8 @@ export const editAccountSchema = z.object({
 	/** The account as the form read it: its version, and its stored balance with every digit when a balance is sent. */
 	expectedVersion: z.number().int().min(0).optional(),
 	expectedBalance: decimal.optional(),
+	/** For an Undo: the name the edit wrote. `name` is left out once the account has another one. */
+	expectedName: z.string().optional(),
 });
 
 /**
@@ -104,8 +105,6 @@ export const importAccountsSchema = z.object({
 export const legacyBalanceSchema = z.object({
 	assetId: accountIdSchema,
 	newBalance: z.number(),
-	/** The stored balance it replaces, with every digit; left out, nothing is checked. */
-	expectedBalance: decimal.optional(),
 	exchangeRate: accountRateTextSchema.optional(),
 	exchangeRateType: z.string().optional(),
 });

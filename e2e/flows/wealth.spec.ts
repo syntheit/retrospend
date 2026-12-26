@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "../fixtures/sealed-guard";
 import { personaStorageState } from "../constants";
 import { SOFIA } from "../fixtures/personas";
+import { expect, type Page, test } from "../fixtures/sealed-guard";
 import { bannedOutputOn } from "../helpers/banned-output";
 import { gotoReady } from "../helpers/navigation";
 import { untilSaved } from "../helpers/trpc";
@@ -71,7 +71,7 @@ test("Wealth: net worth, the accounts by group, update a balance and undo", asyn
 	);
 	await expect(sheet).toBeHidden();
 	await expect(row).toContainText("USD 1,200");
-	await untilSaved(page, "wealth.updateAssetBalance", () =>
+	await untilSaved(page, "wealth.accounts.revertBalanceUpdate.save", () =>
 		page
 			.locator("[data-sonner-toast]")
 			.filter({ hasText: "E2E savings updated" })

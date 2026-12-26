@@ -181,18 +181,34 @@ export async function editAccountIn(
 	return tx.assetAccount.findUniqueOrThrow({ where: { id } });
 }
 
-/** `madeOn`: the account as the form read it. A newer one is refused. */
+/**
+ * The web's edit. `madeOn`: the account as the form read it; a newer one is
+ * refused. `expectedName` only leaves the name out once it is another one, as
+ * no version moves for a name. `replaced` is what an Undo puts back.
+ */
 export const editAccount = (
 	db: Db,
 	userId: string,
 	id: string,
 	input: AccountEdit,
 	timeZone?: string,
-	madeOn: ExpectedAccountState = {},
+	{
+		expectedName,
+		...madeOn
+	}: ExpectedAccountState & { readonly expectedName?: string } = {},
 ) =>
 	userTransaction(db, userId, async (tx) => {
 		await requireAccountState(tx, userId, id, madeOn, accountChanged);
-		return editAccountIn(tx, userId, id, input, timeZone);
+		const { name, balance } = await lockOpenAccount(tx, userId, id);
+		const isRenamed = expectedName !== undefined && name !== expectedName;
+		const account = await editAccountIn(
+			tx,
+			userId,
+			id,
+			isRenamed ? { ...input, name: undefined } : input,
+			timeZone,
+		);
+		return { ...account, replaced: { name, balance: balance.toFixed() } };
 	});
 
 async function ownAccount(
