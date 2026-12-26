@@ -240,6 +240,10 @@ export function useSettle(person: PersonRef, active: boolean) {
 					});
 			})
 			.catch(async (error) => {
+				// Before the words of the refusal: a payment that got no answer may
+				// have paid what this one is more than.
+				const isOwn = await isOwnRefusal(error);
+				if (!isOwn || cancelled) return;
 				if (isOverpay(error)) {
 					// The server refuses the extra; asking again with it allowed
 					// is the only way to read by how much, and what is exact.
@@ -259,13 +263,12 @@ export function useSettle(person: PersonRef, active: boolean) {
 						});
 					return;
 				}
-				if ((await isOwnRefusal(error)) && !cancelled)
-					setSettled({
-						key: inputKey,
-						preview: null,
-						failed: failureOf(error),
-						overpaid: null,
-					});
+				setSettled({
+					key: inputKey,
+					preview: null,
+					failed: failureOf(error),
+					overpaid: null,
+				});
 			});
 		return () => {
 			cancelled = true;

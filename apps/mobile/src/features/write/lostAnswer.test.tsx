@@ -580,13 +580,14 @@ it("money moved in and money counted are one write", async () => {
 });
 
 describe("a payment that got no answer", () => {
-	async function openSettle() {
+	async function openSettle(owed?: number) {
 		world.nextId = () =>
 			`00000000-0000-4000-8000-${String(++count).padStart(12, "0")}`;
 		const server = keyedServer({
 			dry,
 			reads: { "people.settle": { ...settleContext } },
 			answers: { "payments.record": { status: "CONFIRMED" } },
+			owed,
 		});
 		world.api = server.api;
 		const { result } = await renderHook(() =>
@@ -633,5 +634,40 @@ describe("a payment that got no answer", () => {
 			{ status: "CONFIRMED", undoToken: "undo-1" },
 		]);
 		expect(result.current.wordsOf("Payment recorded")).toContain(EARLIER);
+	});
+
+	// Ana owes 1,000. The server holds an amount against that before it looks at
+	// the id, so each of these is refused in words of its own.
+	it.each([
+		{ first: 600, then: 300, why: "its id is taken" },
+		{ first: 600, then: 700, why: "it is more than is left" },
+		{ first: 1_000, then: 500, why: "nothing is left" },
+	])("is found when the next one is refused because $why", async (paid) => {
+		const { server, result, pick } = await openSettle(1_000);
+		await pick(paid.first * 100);
+		server.next = "late";
+		const ends: unknown[] = [];
+		await act(async () => {
+			void result.current.record().then((end) => ends.push(end));
+		});
+		await pass(8_000);
+		expect(ends).toEqual([]);
+		server.arrive();
+		await pick(paid.then * 100);
+		expect(ends).toEqual([{ status: "CONFIRMED", undoToken: "undo-1" }]);
+		expect(result.current.wordsOf("Payment recorded")).toContain(EARLIER);
+		expect(result.current.overpaid).toBe(false);
+		expect(result.current.previewFailed).toBe(false);
+		expect(server.stored).toHaveLength(1);
+	});
+
+	it("says more than is owed when it was never stored", async () => {
+		const { server, result, pick } = await openSettle(1_000);
+		await pick(60_000);
+		server.next = "late";
+		await act(async () => void result.current.record());
+		await pass(8_000);
+		await pick(120_000);
+		expect(result.current.overpaid).toBe(true);
 	});
 });
