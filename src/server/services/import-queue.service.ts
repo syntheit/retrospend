@@ -17,6 +17,7 @@ import { CsvService } from "./csv.service";
 import { excelToCsv } from "./import/excel";
 import { progressCode } from "./import/progress-code";
 import { readCsvRows } from "./import/csv-rows";
+import { ImportError } from "./import/import-error";
 import {
 	errorText,
 	GUARD,
@@ -262,7 +263,7 @@ export class ImportQueueService {
 		fileName: string;
 	}): Promise<void> {
 		if (!job.fileData) {
-			throw new Error("No file data found for CSV job");
+			throw new ImportError("file_missing", "No file data found for CSV job");
 		}
 
 		const fileBuffer = Buffer.from(job.fileData, "base64");
@@ -282,11 +283,14 @@ export class ImportQueueService {
 		const { data: rawRows, errors } = parseRawCsv(csvContent);
 
 		if (errors.length > 0) {
-			throw new Error(`CSV parsing errors: ${errors.join(", ")}`);
+			throw new ImportError(
+				"csv_unreadable",
+				`CSV parsing errors: ${errors.join(", ")}`,
+			);
 		}
 
 		if (rawRows.length === 0) {
-			throw new Error("CSV file is empty");
+			throw new ImportError("csv_empty", "CSV file is empty");
 		}
 
 		// Convert to ImporterTransaction format
@@ -297,7 +301,8 @@ export class ImportQueueService {
 		);
 
 		if (transactions.length === 0) {
-			throw new Error(
+			throw new ImportError(
+				"csv_no_rows",
 				"No valid transactions found in CSV. " +
 					(warnings.length > 0
 						? `Warnings: ${warnings.slice(0, 3).join("; ")}`
@@ -334,25 +339,35 @@ export class ImportQueueService {
 		fileType: string;
 	}): Promise<void> {
 		if (!job.fileData) {
-			throw new Error("No file data found for bank statement job");
+			throw new ImportError(
+				"file_missing",
+				"No file data found for bank statement job",
+			);
 		}
 
 		// Checked again here: the setting can be turned off while a job waits.
 		if (!(await isAiImportEnabled(this.db, job.userId))) {
-			if (job.fileType === "pdf") throw new Error(AI_IMPORT_OFF_MESSAGE);
+			if (job.fileType === "pdf")
+				throw new ImportError("ai_import_off", AI_IMPORT_OFF_MESSAGE);
 			// A file that is not in Retrospend's format needs AI, so say that.
 			return this.processCsvJob(job).catch(() => {
-				throw new Error(AI_IMPORT_OFF_MESSAGE);
+				throw new ImportError("ai_import_off", AI_IMPORT_OFF_MESSAGE);
 			});
 		}
 
 		const importerUrl = env.SIDECAR_URL;
 		if (!importerUrl)
-			throw new Error("Import service URL (SIDECAR_URL) is not configured");
+			throw new ImportError(
+				"importer_not_configured",
+				"Import service URL (SIDECAR_URL) is not configured",
+			);
 
 		const apiKey = env.WORKER_API_KEY;
 		if (!apiKey) {
-			throw new Error("Importer authentication is not configured");
+			throw new ImportError(
+				"importer_not_configured",
+				"Importer authentication is not configured",
+			);
 		}
 
 		// Decode base64 file data
@@ -379,7 +394,10 @@ export class ImportQueueService {
 		const aiAccess = await resolveAiAccess(this.db, job.userId, requestedMode);
 
 		if (!aiAccess.allowed) {
-			throw new Error(aiAccess.reason ?? "AI token quota exceeded");
+			throw new ImportError(
+				"ai_quota",
+				aiAccess.reason ?? "AI token quota exceeded",
+			);
 		}
 
 		const provider =
@@ -409,7 +427,8 @@ export class ImportQueueService {
 
 			if (!response.ok) {
 				const errorText = await response.text().catch(() => "Unknown error");
-				throw new Error(
+				throw new ImportError(
+					`importer_http_${response.status}`,
 					`Importer service error [${response.status}]: ${errorText}`,
 				);
 			}
@@ -417,7 +436,10 @@ export class ImportQueueService {
 			// Handle streaming NDJSON response
 			const reader = response.body?.getReader();
 			if (!reader) {
-				throw new Error("No response body from importer");
+				throw new ImportError(
+					"importer_no_answer",
+					"No response body from importer",
+				);
 			}
 
 			const decoder = new TextDecoder();
@@ -461,7 +483,7 @@ export class ImportQueueService {
 								totalTokensUsed = data.metadata.totalTokensUsed;
 							}
 						} else if (data.type === "error") {
-							throw new Error(data.message);
+							throw new ImportError("importer_refused", data.message);
 						}
 					} catch (error) {
 						console.error(
@@ -482,7 +504,7 @@ export class ImportQueueService {
 							totalTokensUsed = data.metadata.totalTokensUsed;
 						}
 					} else if (data.type === "error") {
-						throw new Error(data.message);
+						throw new ImportError("importer_refused", data.message);
 					}
 				} catch (error) {
 					console.error(
@@ -493,7 +515,10 @@ export class ImportQueueService {
 			}
 
 			if (transactions.length === 0) {
-				throw new Error("No transactions extracted from statement");
+				throw new ImportError(
+					"importer_no_rows",
+					"No transactions extracted from statement",
+				);
 			}
 
 			// Store results in job
@@ -527,7 +552,8 @@ export class ImportQueueService {
 			}
 		} catch (error) {
 			if (error instanceof Error && error.name === "AbortError") {
-				throw new Error(
+				throw new ImportError(
+					"importer_timeout",
 					"Bank statement processing timed out (5 minutes). The file may be too large.",
 				);
 			}

@@ -8,7 +8,7 @@
  * account's job still runs. A job is not created once a turn-on has the lock.
  * ARS home.
  */
-import { inspect } from "node:util";
+import { format } from "node:util";
 import {
 	afterEach,
 	beforeAll,
@@ -296,10 +296,16 @@ describe("what the queue logs", () => {
 		// The person still reads why.
 		expect((await stored(bad.jobId)).errorMessage).toContain("ayer-mismo");
 		expect((await stored(refused.jobId)).errorMessage).toContain("Dr Smith");
-		const text = logged.mock.calls.map((call) => inspect(call)).join("\n");
+		const text = logged.mock.calls
+			.map((call) => format("%s %s", ...call))
+			.join("\n");
 		logged.mockRestore();
-		for (const { jobId } of [bad, bank, refused])
-			expect(text).toContain(`Job processing error for ${jobId}`);
+		for (const [{ jobId }, code] of [
+			[bad, "csv_no_rows"],
+			[bank, "importer_no_rows"],
+			[refused, "importer_http_422"],
+		] as const)
+			expect(text).toContain(`Job processing error for ${jobId}: ${code}`);
 		expect(text).toContain("response line of");
 		expect(text).toContain("last importer response line of");
 		expect(text).not.toMatch(/Smith|ayer-mismo|500/);
