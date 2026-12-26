@@ -293,6 +293,13 @@
 		"keepThis": "Diese Änderung behalten?",
 		"kept": "{name} behalten",
 		"keptThis": "Änderung behalten",
+		"delete": "Löschen",
+		"deleteTitle": "{name} löschen?",
+		"deleteThis": "Eintrag löschen?",
+		"deleted": "{name} gelöscht",
+		"deletedThis": "Gelöscht",
+		"keepIt": "Eintrag behalten?",
+		"keptIt": "Behalten",
 		"more": "{count, plural, one {# weitere} other {# weitere}}",
 		"check_balance": "Prüfe den Saldo von {account}",
 		"check_balance_budget": "Das Geld in {budget} ist vielleicht auch nicht aktuell.",
@@ -310,7 +317,11 @@
 			"cannot_retry": "Hier gibt es nichts erneut zu versuchen.",
 			"not_listed": "Ein anderes Telefon hat das bereits erledigt.",
 			"undo_not_valid": "Das lässt sich nicht mehr rückgängig machen.",
-			"discard": "Das kann gerade nicht verworfen werden."
+			"discard": "Das kann gerade nicht verworfen werden.",
+			"month_closed_removal": "Dieser Monat ist abgeschlossen, Löschen ist daher nicht möglich.",
+			"make_again_removal": "Diese Budgetänderung lässt sich nicht wiederholen. Prüfe sie im Budget.",
+			"cannot_keep_removal": "Das kann nicht gelöscht werden.",
+			"discard_removal": "Das kann gerade nicht behalten werden."
 		},
 		"partial": "Hier fehlen möglicherweise Einträge."
 	},

@@ -293,6 +293,13 @@
 		"keepThis": "Keep this change?",
 		"kept": "Kept {name}",
 		"keptThis": "Change kept",
+		"delete": "Delete",
+		"deleteTitle": "Delete {name}?",
+		"deleteThis": "Delete it?",
+		"deleted": "Deleted {name}",
+		"deletedThis": "Deleted",
+		"keepIt": "Keep it?",
+		"keptIt": "Kept",
 		"more": "{count, plural, one {# more} other {# more}}",
 		"check_balance": "Check the balance of {account}",
 		"check_balance_budget": "The money in {budget} may be out of date too.",
@@ -310,7 +317,11 @@
 			"cannot_retry": "There is nothing to try again here.",
 			"not_listed": "Another phone already settled this.",
 			"undo_not_valid": "This can't be undone anymore.",
-			"discard": "This can't be discarded right now."
+			"discard": "This can't be discarded right now.",
+			"month_closed_removal": "That month is closed, so this can't be deleted.",
+			"make_again_removal": "This budget change can't be redone. Check it in Budget.",
+			"cannot_keep_removal": "This can't be deleted.",
+			"discard_removal": "This can't be kept right now."
 		},
 		"partial": "Some records may be missing here."
 	},

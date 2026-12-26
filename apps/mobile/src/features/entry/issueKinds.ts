@@ -87,8 +87,23 @@ export const REFUSALS = {
 	string
 >;
 
+/**
+ * The words that differ where the listed choice is a removal: keeping the
+ * choice deletes, and letting go of it keeps the record.
+ */
+export const REMOVAL_REFUSALS = {
+	month_closed: "refusal.month_closed_removal",
+	make_again: "refusal.make_again_removal",
+	cannot_keep: "refusal.cannot_keep_removal",
+	DiscardRefused: "refusal.discard_removal",
+} as const satisfies Partial<Record<keyof typeof REFUSALS, string>>;
+
 /** Null for a code nobody has words for. */
-export const refusalOf = (code: string | undefined) =>
-	code !== undefined && Object.hasOwn(REFUSALS, code)
-		? REFUSALS[code as keyof typeof REFUSALS]
-		: null;
+export function refusalOf(code: string | undefined, removal = false) {
+	if (code === undefined || !Object.hasOwn(REFUSALS, code)) return null;
+	const known = code as keyof typeof REFUSALS;
+	const own = removal
+		? REMOVAL_REFUSALS[known as keyof typeof REMOVAL_REFUSALS]
+		: undefined;
+	return own ?? REFUSALS[known];
+}

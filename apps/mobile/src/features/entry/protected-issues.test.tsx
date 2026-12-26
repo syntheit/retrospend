@@ -407,6 +407,63 @@ it("names what was set aside with its amount and day, never a table, and Keep pu
 	expect(world.toast.show).toHaveBeenLastCalledWith({ message: "Undone" });
 });
 
+// The restored server has the expense again: keeping this choice deletes it,
+// and letting go of it leaves it.
+const removed = {
+	...only("k")[0],
+	rows: [
+		{
+			table: "Expense",
+			change: "removed",
+			mine: null,
+			was: { title: "Taxi", currency: "ARS", amount: "5000.00000000" },
+		},
+	],
+} as unknown as Issue;
+
+it("says a kept removal deletes, on the row, the question, the button and the toast", async () => {
+	const keep = jest.fn(async () => ({ ok: true, undo: "token" }) as const);
+	const screen = await screenOf([removed], { retry: keep });
+	expect(screen.has("Keep, Taxi")).toBe(true);
+	world.toast.show.mockClear();
+	await screen.press("Delete, Taxi");
+	expect(screen.isOpen("Delete Taxi?")).toBe(true);
+	expect(screen.has("Keep")).toBe(false);
+	await screen.press("Delete");
+	expect(keep).toHaveBeenCalledWith("k", "set_aside");
+	const [toast] = world.toast.show.mock.lastCall ?? [];
+	expect(toast).toMatchObject({ message: "Deleted Taxi" });
+});
+
+it("says a discarded removal leaves the expense, in the question and after", async () => {
+	const screen = await screenOf([removed], {});
+	mockAlert.mockClear();
+	discard.mockClear();
+	world.toast.show.mockClear();
+	await screen.press("Keep, Taxi");
+	const [title, , buttons] = mockAlert.mock.lastCall ?? [];
+	expect(title).toBe("Keep Taxi?");
+	const yes = buttons?.[1] as {
+		text?: string;
+		style?: string;
+		onPress?(): void;
+	};
+	expect(yes).toMatchObject({ text: "Keep", style: "default" });
+	await act(async () => yes.onPress?.());
+	expect(discard).toHaveBeenCalledWith("k", "set_aside");
+	expect(world.toast.show).toHaveBeenLastCalledWith({ message: "Kept Taxi" });
+});
+
+it("says why a removal cannot be kept in words about deleting", async () => {
+	const screen = await screenOf([removed], {
+		previewKeep: async () => ({ ok: false, detail: "month_closed" }) as never,
+	});
+	await screen.press("Delete, Taxi");
+	expect(world.toast.show).toHaveBeenLastCalledWith({
+		message: "That month is closed, so this can't be deleted.",
+	});
+});
+
 it("asks about a change that has no name of its own in words of their own", async () => {
 	const nameless = {
 		...only("k")[0],
