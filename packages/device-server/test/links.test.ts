@@ -200,6 +200,40 @@ describe("a category on a shared expense", () => {
 		expect(category()).toBe("food");
 	});
 
+	describe("when the form asks what became of the write before it arrives", () => {
+		const ask = (api: RetrospendClient) =>
+			api["shared-expenses"].create(
+				{ ...EXPENSE, id: "e", categoryId: "food" },
+				{ context: { idempotencyKey: "tap", replayOnly: true } },
+			);
+		async function askedTooEarly() {
+			const api = world.start();
+			world.fate = "times out";
+			await failing(create(api));
+			world.fate = "answered";
+			await failing(ask(api));
+			expect(world.bodies).toEqual([]);
+			expect(world.waiting()).toEqual(["link:tap"]);
+			world.land();
+			return api;
+		}
+
+		it("is laid once the form asks again", async () => {
+			const api = await askedTooEarly();
+			expect(await ask(api)).toMatchObject({ id: "e" });
+			expect(world.bodies).toHaveLength(1);
+			await use(api);
+			expect(category()).toBe("food");
+		});
+
+		it("is laid also when only the phone asks again", async () => {
+			const api = await askedTooEarly();
+			await use(api);
+			await use(api);
+			expect(category()).toBe("food");
+		});
+	});
+
 	it("is not changed back by an earlier edit whose answer was lost", async () => {
 		await create(world.start());
 		const api = world.start();

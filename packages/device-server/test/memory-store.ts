@@ -49,6 +49,7 @@ export function memoryStore(
 			answered.set(action.key, answer);
 			return answer;
 		},
+		answerTo: async (key) => (await answered.get(key)) ?? null,
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		notes: memoryNotes(),
 		isPartial: async () => false,

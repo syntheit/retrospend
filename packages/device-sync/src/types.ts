@@ -209,6 +209,8 @@ export interface ProtectedStore {
 	): Promise<string | null>;
 	/** Durable before it answers; the same key gives the same outcome. */
 	write(action: Action): Promise<Outcome>;
+	/** What `write` answered to this key, without running anything; null when it has none. */
+	answerTo(key: string): Promise<Outcome | null>;
 	/** Always one that starts after the call: a sync already on its way may have read before a write it should show. */
 	sync(): Promise<SyncResult>;
 	issues(): Promise<Issue[]>;

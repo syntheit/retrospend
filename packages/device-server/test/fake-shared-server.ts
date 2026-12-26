@@ -209,6 +209,7 @@ export function sharedWorld() {
 				world.linked.set(id, categoryId);
 				return { ok: true, value: {} };
 			},
+			answerTo: async () => null,
 			onChange: () => () => undefined,
 		};
 		const remote = createRetrospendClient({

@@ -398,15 +398,21 @@ export function pushSuite(newWorld: NewWorld) {
 		ok(await b.do("budget.move", move("b", "60")));
 		await b.sync();
 		const mine = w.action("budget.move", move("mine", "45"));
-		ok(await a.store.write(mine));
+		expect(await a.store.answerTo(mine.key)).toBeNull();
+		const told = ok(await a.store.write(mine));
+		expect(await a.store.answerTo(mine.key)).toEqual({
+			ok: true,
+			value: told,
+		});
 		ok(await a.do("budget.move", move("job", "50"), { job: "close" }));
 		expect(await a.sync()).toMatchObject({ status: "ok", sent: 0, issues: 1 });
 		const [issue] = await a.issues();
 		expect(issue).toMatchObject({ id: mine.key, kind: "refused" });
 		// The same key does not run again behind the person's back.
-		expect(await a.store.write(mine)).toMatchObject({
-			error: { code: "not_enough_left" },
-		});
+		for (const again of [a.store.write(mine), a.store.answerTo(mine.key)])
+			expect(await again).toMatchObject({
+				error: { code: "not_enough_left" },
+			});
 		ok(
 			await b.do("budget.move", {
 				...move("back", "60"),
