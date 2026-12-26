@@ -1,8 +1,10 @@
 /**
  * A record that has nothing to do with what the person does changes nothing of
  * it, unreadable or given up: every write a phone previews, and its preview,
- * answer as on a phone that has every record. The real store, database and
- * handlers, through the client the app uses.
+ * answer as on a phone that has every record. One exception while it is
+ * unreadable: a write that makes the figures of a closed month, which nobody can
+ * say then, is refused. The real store, database and handlers, through the
+ * client the app uses.
  */
 import { randomUUID } from "node:crypto";
 import { beforeAll, expect, it, vi } from "vitest";
@@ -61,18 +63,33 @@ beforeAll(async () => {
 	expect((await w.phone.store.sync()).status).toBe("ok");
 }, 240_000);
 
+const REFUSED = "record_unreadable, then record_unreadable";
+
 it("every write a phone previews, and its preview, answer as without the loss", async () => {
 	const { store } = w.phone;
 	const seen = new Set<string>();
 	const found: string[] = [];
+	const refused = new Set<string>();
 	let preview: { route: string; input: unknown } | null = null;
 	/** What a phone answers to the preview and then to the write. */
 	async function codes(names: string[], isGone: boolean, write: unknown) {
 		const phone = await without(w, new Set(names), w.phone, isGone);
 		const { route, input } = preview as NonNullable<typeof preview>;
 		const first = await askOver(w, phone.store, route, input);
+		/** What the closed months say, without whether the person saw it. */
+		const months = () =>
+			JSON.stringify(
+				phone
+					.all("MonthClose")
+					.map((m) => [m.month, m.revision, m.summary, m.checkpoint, m.recalc])
+					.sort(([a], [b]) => Number(a) - Number(b)),
+			);
+		const before = months();
 		const then = await askOver(w, phone.store, writeNamed(route), write);
-		return [first.code ?? "ok", then.code ?? "ok"].join(", then ");
+		return {
+			said: [first.code ?? "ok", then.code ?? "ok"].join(", then "),
+			makesFigures: months() !== before,
+		};
 	}
 	const call = async (route: string, input?: unknown) => {
 		if (isPreview(route)) preview = { route, input };
@@ -80,10 +97,12 @@ it("every write a phone previews, and its preview, answer as without the loss", 
 			seen.add(route);
 			const whole = await codes([], false, input);
 			for (const isGone of [false, true]) {
-				const now = await codes([`Category:${lost}`], isGone, input);
-				if (now !== whole)
+				const { said } = await codes([`Category:${lost}`], isGone, input);
+				const isRefused = whole.makesFigures && !isGone;
+				if (isRefused) refused.add(route);
+				if (said !== (isRefused ? REFUSED : whole.said))
 					found.push(
-						`${route} ${isGone ? "given up" : "unread"}: ${now}; whole: ${whole}`,
+						`${route} ${isGone ? "given up" : "unread"}: ${said}; whole: ${JSON.stringify(whole)}`,
 					);
 			}
 			preview = null;
@@ -121,5 +140,8 @@ it("every write a phone previews, and its preview, answer as without the loss", 
 	await both("budget.setup", { style: "LIMITS", groups: [], envelopes: [] });
 	await both("budget.reset", { batchId: id(90) });
 	expect(found).toEqual([]);
+	// There were some to refuse, and all of them change the budget.
+	expect(refused.size).toBeGreaterThan(0);
+	expect([...refused].filter((r) => !r.startsWith("budget."))).toEqual([]);
 	expect([...PREVIEWED].filter((route) => !seen.has(route))).toEqual([]);
 }, 1_800_000);
