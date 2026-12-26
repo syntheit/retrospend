@@ -31,6 +31,8 @@ export interface DeleteTargetArgs {
 	title: string;
 	/** It is gone: close the page or the composer. */
 	onDeleted: () => void;
+	/** Says why nothing was deleted, where a sheet would cover the toast that says it otherwise. */
+	onFailed?: (words: string) => void;
 }
 
 export function useDeleteEntry(
@@ -43,6 +45,7 @@ export function useDeleteEntry(
 	const { api, local } = useSession();
 	const toast = useToast();
 	const busy = useRef(false);
+	const failed = (message: string) => toast.show({ message });
 
 	/**
 	 * Dev flag: the delete is booked on the device and queued; a flush sends
@@ -54,6 +57,7 @@ export function useDeleteEntry(
 		shared,
 		title,
 		onDeleted,
+		onFailed = failed,
 	}: DeleteTargetArgs): Promise<boolean> {
 		const writes = api && !shared ? deviceWrites(api) : null;
 		if (!api || !local || !writes) return false;
@@ -70,9 +74,7 @@ export function useDeleteEntry(
 			opened,
 		});
 		if (queued.status !== "queued") {
-			toast.show({
-				message: tt(queued.status === "parked" ? "parkedRow" : "notRead"),
-			});
+			onFailed(tt(queued.status === "parked" ? "parkedRow" : "notRead"));
 			return true;
 		}
 		announceEntryChange();
@@ -103,17 +105,15 @@ export function useDeleteEntry(
 	}
 
 	async function remove(
-		{ id, shared, title, onDeleted }: DeleteTargetArgs,
+		{ id, shared, title, onDeleted, onFailed = failed }: DeleteTargetArgs,
 		key: string,
 		confirmed: boolean,
 	) {
 		if (!api) return;
-		if (await queueDelete({ id, shared, title, onDeleted })) return;
+		if (await queueDelete({ id, shared, title, onDeleted, onFailed })) return;
 		const outcome = await runDelete(api, { id, shared }, key, confirmed);
 		if (outcome.status !== "deleted") {
-			toast.show({
-				message: say(saidOf(outcome.status), t("failed")),
-			});
+			onFailed(say(saidOf(outcome.status), t("failed")));
 			return;
 		}
 		announceEntryChange();
@@ -124,16 +124,16 @@ export function useDeleteEntry(
 				? {
 						label: tc("undo"),
 						onUndo: async () => {
-							const failed = await outcomeOf(
+							const why = await outcomeOf(
 								undoWith(transportFor(api), undo, newClientId()),
 							);
 							announceEntryChange();
 							toast.show({
-								message: failed
-									? say(failed, t("undoFailed"))
+								message: why
+									? say(why, t("undoFailed"))
 									: t("restored", { title }),
 							});
-							return failed;
+							return why;
 						},
 					}
 				: undefined,
@@ -150,7 +150,7 @@ export function useDeleteEntry(
 			...base,
 			...target,
 		};
-		const { id, shared } = now;
+		const { id, shared, onFailed = failed } = now;
 		if (!api || busy.current) return;
 		busy.current = true;
 		try {
@@ -161,7 +161,7 @@ export function useDeleteEntry(
 				out.state.status === "offline" && !shared && deviceWrites(api) !== null;
 			if (out.state.status !== "ready" && !queuesOffline) {
 				const why = out.state.status === "refused" ? out.state.reason : "";
-				toast.show({ message: say(saidOf(why), t("failed")) });
+				onFailed(say(saidOf(why), t("failed")));
 				return;
 			}
 			const key = newClientId();

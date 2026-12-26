@@ -425,6 +425,23 @@ describe("a save the phone could not keep", () => {
 		expect(result.current.note).toBeNull();
 	});
 
+	it("is said over the page once the composer is gone", async () => {
+		const { api } = fakeApi();
+		let fail: (error: Error) => void = () => undefined;
+		failing({ enqueue: () => new Promise((_, no) => (fail = no)) });
+		const { result, unmount } = await setup(write(), { api });
+		let ended: Promise<void> | undefined;
+		await act(async () => {
+			ended = result.current.add();
+		});
+		unmount();
+		await act(async () => {
+			fail(new Error("disk is full"));
+			await ended;
+		});
+		expect(lastToast().message).toBe("Couldn't save. Try again.");
+	});
+
 	it("is not what a written entry becomes when the list cannot be read after it", async () => {
 		const { api } = fakeApi({ "expenses.create": NO_ANSWER });
 		const { all } = world.local.outbox;

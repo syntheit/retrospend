@@ -193,7 +193,7 @@ function Form({
 	const saved = useReread(form);
 	const [paused, setPaused] = useState(false);
 	const pv = useComposerPreview(form, saved.reread, paused);
-	const { add, busy, note } = useEntrySave({
+	const { add, busy, note, tell, untell } = useEntrySave({
 		form,
 		write: pv.write,
 		blocked: pv.blocked,
@@ -214,6 +214,7 @@ function Form({
 		shared: edit?.kind === "shared",
 		title: expense.title,
 		onDeleted: onDone,
+		onFailed: tell,
 	});
 
 	const rate =
@@ -263,7 +264,10 @@ function Form({
 						id: "delete",
 						label: t("delete.row"),
 						destructive: true,
-						onPress: askDelete,
+						onPress: () => {
+							untell();
+							askDelete();
+						},
 					},
 				]
 			: []),

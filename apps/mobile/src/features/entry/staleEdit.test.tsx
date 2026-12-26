@@ -374,6 +374,53 @@ it("offline when it has to be read again: nothing is written and what was typed 
 	act(() => tree.unmount());
 });
 
+describe("an edit refused after its composer was closed", () => {
+	const REFUSED = "Couldn't save this change. It may be locked.";
+	it.each([
+		["the server refuses it", () => problem(409, "locked"), false],
+		[
+			"the expense changed meanwhile",
+			() => problem(409, "expense_changed"),
+			true,
+		],
+	] as const)("is said over the page: %s", async (_name, error, moves) => {
+		const other = server("expenses");
+		const { tree } = await openEdit();
+		type(tree, "Title", "Team lunch");
+		await settle();
+		other.state.loses = { error: error(), isStored: false };
+		if (moves) other.elsewhere({ amount: ars(2000) });
+		press(tree, "Save expense");
+		act(() => tree.unmount());
+		await settle();
+		expect(world.toast.show.mock.calls).toEqual([[{ message: REFUSED }]]);
+	});
+});
+
+describe("a delete from the open composer", () => {
+	it("says why it did not go through above the button, and over the page once closed", async () => {
+		server("expenses");
+		const FAILED = "Couldn't delete this. Try again.";
+		const refuse = async () => {
+			throw problem(403, "forbidden");
+		};
+		Object.assign((world.api as unknown as { expenses: object }).expenses, {
+			previewDelete: refuse,
+		});
+		const { tree } = await openEdit();
+		press(tree, "Delete");
+		await settle();
+		expect(said(tree)).toBe(FAILED);
+		expect(world.toast.show).not.toHaveBeenCalled();
+		// Pressed again, it is not said of the new try before that one ends.
+		press(tree, "Delete");
+		expect(said(tree)).toBeNull();
+		act(() => tree.unmount());
+		await settle();
+		expect(world.toast.show.mock.calls).toEqual([[{ message: FAILED }]]);
+	});
+});
+
 describe("a save nobody can tell of", () => {
 	const dropped = () => new TypeError("Network request failed");
 	const UNSURE = "Couldn't tell if this was saved";
