@@ -100,7 +100,7 @@ export function EnvelopeRow({
 	const column = useColumnWidth();
 	const { color, space } = useTheme();
 	const limits = isLimits(style);
-	const line = targetText(envelope, limits);
+	const line = targetText(envelope, limits, kind === "closed");
 	const atom = leftAtom(envelope);
 	const left = money(envelope.left);
 	const over = envelope.status === "OVERSPENT";

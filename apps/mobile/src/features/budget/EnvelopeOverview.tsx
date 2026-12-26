@@ -120,7 +120,7 @@ export function EnvelopeOverview({
 		assign: t("assign"),
 		move: t("move"),
 	};
-	const target = targetText(e, limits);
+	const target = targetText(e, limits, kind === "closed");
 	const secondary: ("assign" | "move")[] = [];
 	if (a.assign && primary !== "assign") secondary.push("assign");
 	if (a.move) secondary.push("move");

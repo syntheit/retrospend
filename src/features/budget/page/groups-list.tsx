@@ -1,5 +1,6 @@
 "use client";
 
+import { limitKind } from "@retrospend/domain/envelope/limit";
 import { ChevronDown } from "lucide-react";
 import { Fragment } from "react";
 import { ActionArea, ActionMenu } from "~/components/actions/action-menu";
@@ -64,12 +65,14 @@ export function GroupsList({
 						{open && (
 							<RowList className="mt-2" label={name(g)} variant="group">
 								{g.envelopes.map((e) => {
+									const noLimit =
+										columns === "limits" && limitKind(e) === "none";
 									const target = {
 										id: e.id,
 										name: e.name,
 										over: e.status === "OVERSPENT",
 										debt: Boolean(e.target?.liabilityId),
-										noLimit: columns === "limits" && !e.target,
+										noLimit,
 									};
 									const row = (
 										<EnvelopeRow
@@ -85,7 +88,7 @@ export function GroupsList({
 											data-envelope={e.id}
 											envelope={toEnvelopeVM(e)}
 											key={e.id}
-											noAmount={columns === "limits" && !e.target}
+											noAmount={noLimit}
 											plain
 											target={parts(e, { limits: columns === "limits" })}
 										/>

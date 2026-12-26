@@ -166,18 +166,22 @@ test.describe("Budget", () => {
 
 	/** The one limit that is stored is 500, on the screen too; Undo leaves none. */
 	async function expect500ThenUndo(page: Page, said: Locator) {
-		// The row says "No limit" for a limit of one month, so its group is read.
-		const limits = page
+		const row = page
 			.getByRole("main")
-			.locator('tr[data-envelope-group] [data-slot="money"]')
-			.first();
+			.locator("tr[data-envelope]", { hasText: "Groceries" });
+		// The row's cells are name, limit, spent, left.
+		const limit = row.locator("td").nth(1).locator('[data-slot="money"]');
+		const setLimit = row.getByRole("button", { name: "Set a limit" });
 		// The toast stays while the pointer is on it.
 		await said.hover();
 		expect(await limitsStored()).toEqual([500]);
 		expect(await limitOf(page)).toBe(50_000);
-		await expect(limits).toHaveAttribute("data-minor", "50000");
+		await expect(limit).toHaveAttribute("data-minor", "50000");
+		await expect(row).toContainText("Only this month");
+		await expect(setLimit).toBeHidden();
 		await undo(page, said, "envelope.revertLimit");
-		await expect(limits).toHaveAttribute("data-minor", "0");
+		await expect(setLimit).toBeVisible();
+		await expect(row).toContainText("No limit");
 		expect(await limitOf(page)).toBe(0);
 	}
 

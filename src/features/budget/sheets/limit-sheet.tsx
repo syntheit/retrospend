@@ -1,5 +1,6 @@
 "use client";
 
+import { limitKind } from "@retrospend/domain/envelope/limit";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { MoneyInput } from "~/components/money/money-input";
@@ -43,9 +44,9 @@ function LimitSheet({
 	const [picked, setPicked] = useState<string | null>(startEnvelopeId ?? null);
 	const envelopeId = fixedEnvelopeId ?? picked;
 	const env = envelopeId ? (m.byId.get(envelopeId) ?? null) : null;
-	// The current limit (the monthly target) is the starting point.
-	const current = env?.target?.kind === "MONTHLY" ? env.target.amount : null;
-	const amount = useAmount(currency, current?.minor ?? null);
+	// The standing limit (the monthly target) is the starting point.
+	const standing = env?.target?.kind === "MONTHLY" ? env.target.amount : null;
+	const amount = useAmount(currency, standing?.minor ?? null);
 	const [scope, setScope] = useState<Scope>("THIS_MONTH");
 	const [id] = useState(newId);
 
@@ -110,7 +111,11 @@ function LimitSheet({
 						</Field>
 					)}
 					{env ? (
-						<SpentLine limit={current} name={env.name} spent={env.activity} />
+						<SpentLine
+							limit={limitKind(env) === "none" ? null : env.assigned}
+							name={env.name}
+							spent={env.activity}
+						/>
 					) : null}
 					<Field label={t("newLimit")}>
 						<MoneyInput

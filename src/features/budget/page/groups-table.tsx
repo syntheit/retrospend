@@ -1,5 +1,6 @@
 "use client";
 
+import { limitKind } from "@retrospend/domain/envelope/limit";
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Fragment } from "react";
@@ -76,7 +77,7 @@ function EnvelopeTableRow({
 	const parts = useTargetParts();
 	const vm = toEnvelopeVM(e);
 	// Limits: an envelope with no limit holds nothing to run out of (never "Overspent").
-	const noLimit = columns === "limits" && !e.target;
+	const noLimit = columns === "limits" && limitKind(e) === "none";
 	const target = {
 		id: e.id,
 		name: e.name,
