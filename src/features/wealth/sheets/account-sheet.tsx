@@ -19,17 +19,18 @@ import {
 } from "~/components/ui/select";
 import { Sheet } from "~/components/ui/sheet";
 import { Switch } from "~/components/ui/switch";
+import { useToast } from "~/components/ui/toast";
+import { Unsure } from "~/features/entry/moved";
+import { generateId } from "~/lib/id";
+import { api } from "~/trpc/react";
 import type { AssetTypeKey, WealthAccount } from "../types";
 import type { AccountDraft } from "../use-account-actions";
-import { balanceStartText, balanceTextForType, readBalance } from "./balance";
+import { balanceTextForType, readBalance } from "./balance";
 import { type IconDraft, IconField } from "./icon-field";
-import {
-	aprInvalid,
-	LiabilityFields,
-	readLiability,
-	useLiability,
-} from "./liability-fields";
+import { aprInvalid, LiabilityFields, readLiability } from "./liability-fields";
+import { MovedAccount } from "./moved-account";
 import { RateTypeChips } from "./rate-type-chips";
+import { useAccountForm } from "./use-account-form";
 
 const TYPES: AssetTypeKey[] = [
 	"CASH",
@@ -72,53 +73,72 @@ export function AccountSheet({
 	rateTypes,
 	onOpenChange,
 	onSave,
+	onSaved,
 }: {
 	/** Null adds a new account. */
 	account: WealthAccount | null;
 	home: string;
 	rateTypes: Record<string, string[]>;
 	onOpenChange: (open: boolean) => void;
-	onSave: (draft: AccountDraft) => Promise<void>;
+	/** `base`: the account the draft is made on, null for a new one, which is saved as `id`. */
+	onSave: (
+		draft: AccountDraft,
+		base: WealthAccount | null,
+		id: string,
+	) => Promise<void>;
+	/** A save nobody could tell of went through. */
+	onSaved: (name: string, isNew: boolean) => void;
 }) {
 	const t = useTranslations("wealthPage.sheets");
 	const tt = useTranslations("wealthPage.types");
+	const tf = useTranslations("wealthPage.toast");
+	const toast = useToast();
 	const locale = useMoneyLocale();
-	const [name, setName] = useState(account?.name ?? "");
-	const [type, setType] = useState<AssetTypeKey>(account?.type ?? "CASH");
-	const [currency, setCurrency] = useState(account?.amount.currency ?? home);
-	const [text, setText] = useState(() => balanceStartText(account, locale));
-	const [liquid, setLiquid] = useState(account ? account.liquid : true);
-	const types = currency === home ? [] : (rateTypes[currency] ?? []);
-	const [rateType, setRateType] = useState<string | null>(
-		account?.rateType ?? null,
-	);
-	const liability = useLiability(account);
-	const [icon, setIcon] = useState<IconDraft>({
-		icon: account?.icon ?? null,
-		file: null,
+	const [id] = useState(() => account?.id ?? generateId());
+	const rows = api.useUtils().wealth.accounts.row;
+	const { form, set, row } = useAccountForm({
+		account,
+		locale,
+		home,
+		read: () => rows.fetch({ id }, { staleTime: 0 }),
+		cancel: () => void rows.cancel({ id }),
+		onSaved: ({ name }) => onSaved(name.trim(), account === null),
+		onFailed: () => toast.failed(tf("failed")),
 	});
+	const { base } = row;
+	const { name, type, currency, text, liquid, rateType, icon } = form;
+	const types = currency === home ? [] : (rateTypes[currency] ?? []);
 	const [tried, setTried] = useState(false);
 	// A custom rate counts as a rate while the currency stays the same.
 	const rated =
 		hasRate(currency, rateTypes) ||
-		(account?.valuation.customRate != null &&
-			currency === account.amount.currency);
+		(base?.valuation.customRate != null && currency === base.amount.currency);
 	const debt = isLiability(type);
 
 	const submit = async () => {
+		if (!row.begin()) return false;
 		setTried(true);
-		const minor = readBalance(text, locale, currency, type, !account);
+		const minor = readBalance(text, locale, currency, type, !base);
 		if (!name.trim() || minor == null || !rated) return false;
-		if (debt && aprInvalid(liability)) return false;
-		await onSave({
-			icon: iconChange(account?.icon ?? null, icon),
-			name: name.trim(),
-			type,
-			balance: { minor, currency },
-			rateType: types.length > 1 ? (rateType ?? null) : null,
-			liquid: !debt && liquid,
-			...readLiability(liability, debt, currency, locale, !account),
-		});
+		if (debt && aprInvalid(form)) return false;
+		try {
+			await onSave(
+				{
+					icon: iconChange(base?.icon ?? null, icon),
+					name: name.trim(),
+					type,
+					balance: { minor, currency },
+					rateType: types.length > 1 ? (rateType ?? null) : null,
+					liquid: !debt && liquid,
+					...readLiability(form, debt, currency, locale, !account),
+				},
+				base,
+				id,
+			);
+		} catch (error) {
+			if (await row.failed(error)) return false;
+			throw error;
+		}
 	};
 
 	return (
@@ -127,18 +147,23 @@ export function AccountSheet({
 			onOpenChange={onOpenChange}
 			onSubmit={submit}
 			open
-			submitDisabled={!rated}
-			submitLabel={account ? t("account.save") : t("account.add")}
-			title={account ? t("account.editTitle") : t("account.addTitle")}
+			submitDisabled={!rated || row.unsure === "checking"}
+			submitLabel={base ? t("account.save") : t("account.add")}
+			title={base ? t("account.editTitle") : t("account.addTitle")}
 		>
 			<div className="flex flex-col gap-4">
+				{row.unsure ? (
+					<Unsure state={row.unsure} />
+				) : row.moved ? (
+					<MovedAccount both={row.moved} saved={row.saved} />
+				) : null}
 				<div className="flex flex-col gap-1">
 					<Label htmlFor="acct-name">{t("account.name")}</Label>
 					<Input
 						aria-invalid={tried && !name.trim() ? true : undefined}
 						autoFocus
 						id="acct-name"
-						onChange={(e) => setName(e.target.value)}
+						onChange={(e) => set({ name: e.target.value })}
 						placeholder={t("account.namePlaceholder")}
 						value={name}
 					/>
@@ -152,8 +177,8 @@ export function AccountSheet({
 					<Label htmlFor="acct-type">{t("account.type")}</Label>
 					<Select
 						onValueChange={(v) => {
-							setType(v as AssetTypeKey);
-							setText(balanceTextForType(text, v as AssetTypeKey));
+							const next = v as AssetTypeKey;
+							set({ type: next, text: balanceTextForType(text, next) });
 						}}
 						value={type}
 					>
@@ -176,17 +201,16 @@ export function AccountSheet({
 					<MoneyInput
 						currency={currency}
 						id="acct-balance"
-						onChange={(next) => setText(next)}
+						onChange={(next) => set({ text: next })}
 						onCurrencyChange={(code) => {
-							setCurrency(code);
-							setRateType(
-								code === account?.amount.currency
-									? (account?.rateType ?? null)
-									: null,
-							);
+							const isSaved = code === base?.amount.currency;
+							set({
+								currency: code,
+								rateType: isSaved ? (base?.rateType ?? null) : null,
+							});
 						}}
 						parseOptions={balanceParseOptions(type)}
-						required={!!account}
+						required={!!base}
 						showErrors={tried}
 						value={text}
 					/>
@@ -196,14 +220,23 @@ export function AccountSheet({
 						</span>
 					)}
 				</div>
-				<RateTypeChips onChange={setRateType} types={types} value={rateType} />
-				<IconField name={name} onChange={setIcon} value={icon} />
+				<RateTypeChips
+					onChange={(next) => set({ rateType: next })}
+					types={types}
+					value={rateType}
+				/>
+				<IconField
+					name={name}
+					onChange={(next) => set({ icon: next })}
+					value={icon}
+				/>
 				{debt ? (
 					<LiabilityFields
 						currency={currency}
 						isNew={!account}
+						onChange={set}
 						showErrors={tried}
-						state={liability}
+						state={form}
 					/>
 				) : (
 					<div className="min-h-ctl flex items-center justify-between gap-3">
@@ -211,7 +244,7 @@ export function AccountSheet({
 						<Switch
 							checked={liquid}
 							id="acct-liquid"
-							onCheckedChange={setLiquid}
+							onCheckedChange={(next) => set({ liquid: next })}
 						/>
 					</div>
 				)}

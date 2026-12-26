@@ -69,6 +69,7 @@ export async function readSharedExpense(caller: LedgerCaller, id: string) {
 		canEdit: tx.canEdit,
 		canDelete: tx.canDelete,
 		reason: "reason" in modify ? (modify.reason ?? null) : null,
+		updatedAt: tx.updatedAt.toISOString(),
 	};
 }
 

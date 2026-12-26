@@ -107,8 +107,9 @@ export const EDITS: Record<string, Edit> = {
 		id: "id",
 		replaces: true,
 		fields: {
-			...columns("name", "type", "currency", "isLiquid", "inBudget"),
-			balance: { ...number("balance"), moves: true },
+			...columns("type", "currency", "isLiquid", "inBudget"),
+			name: { from: "name", quiet: true },
+			balance: { ...number("balance"), quiet: true, moves: true },
 			expectedBalance: { ...number("balance"), quiet: true, moves: true },
 			rateType: { from: "exchangeRateType" },
 			exchangeRate: number("exchangeRate"),
@@ -387,7 +388,8 @@ export function rebase(
 			}
 		}
 		for (const f of group) {
-			if (!edit.replaces && !(f in sent)) continue;
+			const isKept = !edit.replaces || edit.fields[f]?.quiet === true;
+			if (isKept && !(f in sent)) continue;
 			const value = now[f] ?? null;
 			if (value === null && edit.replaces) delete out[f];
 			else out[f] = value;

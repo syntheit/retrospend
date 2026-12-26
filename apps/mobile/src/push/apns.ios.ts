@@ -1,4 +1,5 @@
 import * as Notifications from "expo-notifications";
+import { serial } from "@/protection/serial";
 import type { Apns, PermissionState } from "./platform";
 
 // iOS and iPadOS push, straight from APNs. expo-notifications is used for
@@ -38,6 +39,7 @@ function payloadOf(response: Notifications.NotificationResponse): unknown {
 // The launch tap is delivered once per process, however often a screen
 // subscribes again.
 let launchTapDelivered = false;
+const inTurn = serial();
 
 export const apns: Apns = {
 	supported: true,
@@ -70,25 +72,28 @@ export const apns: Apns = {
 			return null;
 		}
 	},
-	async schedule(reminders) {
-		// Reminders are all this app ever schedules.
-		await Notifications.cancelAllScheduledNotificationsAsync();
-		for (const { key, at, title, body, channel, payload } of reminders)
-			await Notifications.scheduleNotificationAsync({
-				identifier: key,
-				content: {
-					title,
-					body,
-					sound: "default",
-					categoryIdentifier: channel,
-					data: { retrospend: payload },
-				},
-				trigger: {
-					type: Notifications.SchedulableTriggerInputTypes.DATE,
-					date: at,
-				},
-			});
-	},
+	// One list after the other: the last one asked for is what stands, also when
+	// it is none, for an account that leaves while its reminders are being set.
+	schedule: (reminders) =>
+		inTurn(async () => {
+			// Reminders are all this app ever schedules.
+			await Notifications.cancelAllScheduledNotificationsAsync();
+			for (const { key, at, title, body, channel, payload } of reminders)
+				await Notifications.scheduleNotificationAsync({
+					identifier: key,
+					content: {
+						title,
+						body,
+						sound: "default",
+						categoryIdentifier: channel,
+						data: { retrospend: payload },
+					},
+					trigger: {
+						type: Notifications.SchedulableTriggerInputTypes.DATE,
+						date: at,
+					},
+				});
+		}),
 	unregister: () => Notifications.unregisterForNotificationsAsync(),
 	onTokenChange(listener) {
 		const subscription = Notifications.addPushTokenListener((token) => {

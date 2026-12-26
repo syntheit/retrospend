@@ -61,7 +61,8 @@ export function ExpenseFields(p: {
 	shares: ReadonlyMap<string, number> | null;
 	errors: DraftErrors;
 	tried: boolean;
-	verified: boolean;
+	/** The one line that needs the person: it changed elsewhere, or people verified it. */
+	notice: React.ReactNode;
 	duplicate: boolean;
 	changes: React.ReactNode;
 }) {
@@ -194,7 +195,7 @@ export function ExpenseFields(p: {
 			changes={p.changes}
 			entry={
 				<>
-					{p.verified ? <Notice>{t("verified")}</Notice> : null}
+					{p.notice}
 					<Field label={t("amount")}>
 						<AmountField
 							bookedHome={p.bookedHome}

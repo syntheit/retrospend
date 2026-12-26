@@ -1,20 +1,20 @@
 "use client";
 
-import { fromMinor } from "@retrospend/domain/money-minor";
-import { draftFromMinor } from "@retrospend/domain/parse";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { useTranslations } from "next-intl";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useMoneyLocale } from "~/components/money/use-money-locale";
 import { Button } from "~/components/ui/button";
 import { ConfirmationDialog } from "~/components/ui/confirmation-dialog";
+import { Notice } from "~/components/ui/notice";
 import { UnsavedChangesDialog } from "~/components/ui/unsaved-changes-dialog";
 import { api } from "~/trpc/react";
 import { ChangesBlock } from "../changes";
 import { EntrySheet } from "../entry-frame";
 import { ModeSwitch } from "../mode-switch";
+import { Unsure } from "../moved";
 import type { EntryCatalog } from "../shared-ui";
-import { FieldError, useSettled } from "../shared-ui";
+import { FieldError } from "../shared-ui";
 import type {
 	EntryCarry,
 	EntryMode,
@@ -24,9 +24,16 @@ import type {
 import { useRateState } from "./amount-field";
 import { isShared, validate } from "./draft";
 import { ExpenseFields } from "./expense-fields";
+import { MovedExpense } from "./moved-expense";
 import { sharesOf } from "./split-view";
+import { useDuplicate } from "./use-duplicate";
 import { useExpenseDraft } from "./use-expense-draft";
-import type { ExpenseRequest, LoadedDraft } from "./use-expense-load";
+import {
+	type ExpenseRequest,
+	type LoadedDraft,
+	withAmountText,
+} from "./use-expense-load";
+import { useExpenseRow, useUnseen } from "./use-expense-row";
 import { useExpenseSave } from "./use-expense-save";
 import { useProjectMembers, useProjects } from "./use-project-members";
 
@@ -42,15 +49,12 @@ export function ExpenseForm(p: {
 }) {
 	const t = useTranslations("entry.expense");
 	const home = p.catalog.homeCurrency;
-	// The sheet's starting point, kept once: Undo changes and the unsaved check compare to it.
 	const locale = useMoneyLocale();
-	const [initial] = useState(() => withAmountText(p.initial, locale));
+	const [opened] = useState(() => withAmountText(p.initial, locale));
 	const [failed, setFailed] = useState(false);
-	const youRef = {
-		participantType: p.you.participantType,
-		participantId: p.you.participantId,
-	};
-	const x = useExpenseDraft(initial.draft, {
+	const { participantType, participantId } = p.you;
+	const youRef = { participantType, participantId };
+	const x = useExpenseDraft(opened.draft, {
 		you: youRef,
 		home,
 		categories: p.catalog.categories,
@@ -68,12 +72,29 @@ export function ExpenseForm(p: {
 	const [confirm, setConfirm] = useState<"discard" | "delete" | null>(null);
 	const closing = useRef(false);
 	const submitting = useRef(false);
-	const category = p.catalog.categories.find((c) => c.id === d.categoryId);
+	const { invalidate } = api.useUtils();
+	// Undo changes and the unsaved check compare to the row the edit is made on.
+	const row = useExpenseRow({
+		opened,
+		draft: d,
+		setDraft: x.set,
+		you: youRef,
+		onSaved: () => {
+			void invalidate();
+			s.sayGone();
+			close();
+		},
+		onFailed: () => setFailed(true),
+	});
+	const initial = row.base ?? opened;
 	const s = useExpenseSave(d, {
 		home,
 		you: youRef,
 		valid,
+		isUnsure: row.unsure !== null,
 	});
+	// After the row was read, Save waits until its dry run is on the screen.
+	const isUnseen = useUnseen(row, s) && valid;
 	const dirty = JSON.stringify(d) !== JSON.stringify(initial.draft);
 	const dup = useDuplicate(d);
 	const editing = d.editing;
@@ -88,6 +109,7 @@ export function ExpenseForm(p: {
 				? t("title.toProject", { project: p.request.projectName })
 				: t("title.new");
 
+	const isBusy = s.busy || row.unsure === "checking" || isUnseen;
 	const close = () => {
 		closing.current = true;
 		p.onClose();
@@ -98,12 +120,13 @@ export function ExpenseForm(p: {
 		setTried(true);
 		setFailed(false);
 		// One save at a time: a double click or Enter during a save does nothing.
-		if (!valid || submitting.current) return false;
+		if (submitting.current || !row.begin()) return false;
+		if (!valid || isUnseen) return false;
 		submitting.current = true;
 		try {
 			await s.save(again);
-		} catch {
-			setFailed(true);
+		} catch (error) {
+			setFailed(!(await row.failed(error)));
 			return false;
 		} finally {
 			submitting.current = false;
@@ -156,7 +179,7 @@ export function ExpenseForm(p: {
 							<Button
 								data-sheet-submit=""
 								kind="primary"
-								loading={s.busy}
+								loading={isBusy}
 								onClick={() => void submit()}
 							>
 								{t("save")}
@@ -174,7 +197,7 @@ export function ExpenseForm(p: {
 							<span className="flex-1 max-md:hidden" />
 							<Button
 								kind="secondary"
-								loading={s.busy}
+								loading={isBusy}
 								onClick={() => void submit(true)}
 							>
 								{t("addAndNew")}
@@ -184,7 +207,7 @@ export function ExpenseForm(p: {
 								className="max-md:flex-1"
 								data-sheet-submit=""
 								kind="primary"
-								loading={s.busy}
+								loading={isBusy}
 								onClick={() => void submit()}
 							>
 								{t("add")}
@@ -222,9 +245,24 @@ export function ExpenseForm(p: {
 							{failed ? <FieldError text={t("error.save")} /> : null}
 						</>
 					}
-					duplicate={dup}
+					duplicate={dup && !row.unsure}
 					errors={errors}
 					favorites={p.favorites}
+					notice={
+						row.unsure ? (
+							<Unsure state={row.unsure} />
+						) : row.moved ? (
+							<MovedExpense
+								both={row.moved}
+								catalog={p.catalog}
+								dropped={row.dropped}
+								projects={projects}
+								saved={initial.draft}
+							/>
+						) : initial.verified ? (
+							<Notice>{t("verified")}</Notice>
+						) : null
+					}
 					onProject={project.pick}
 					projectMembers={project.members}
 					projects={projects}
@@ -232,7 +270,6 @@ export function ExpenseForm(p: {
 					shares={shares}
 					today={dayKey(new Date())}
 					tried={tried}
-					verified={initial.verified}
 					x={x}
 					you={p.you}
 				/>
@@ -256,34 +293,4 @@ export function ExpenseForm(p: {
 			/>
 		</>
 	);
-}
-
-/** "A similar expense is already on this day" (create only, after a pause). */
-function useDuplicate(d: ReturnType<typeof useExpenseDraft>["d"]) {
-	const q = useSettled(
-		d.editing === null && d.title.trim() && d.minor
-			? {
-					title: d.title.trim(),
-					amount: Number(fromMinor({ minor: d.minor, currency: d.currency })),
-					currency: d.currency,
-					date: new Date(`${d.date}T12:00:00`),
-				}
-			: null,
-		800,
-	);
-	const { data } = api.expense.checkDuplicate.useQuery(
-		q ?? { title: "x", amount: 1, currency: "USD", date: new Date() },
-		{ enabled: !!q },
-	);
-	return !!q && !!data?.isDuplicate;
-}
-
-/** A saved or prefilled amount starts formatted in the reader's locale. */
-function withAmountText(loaded: LoadedDraft, locale: string): LoadedDraft {
-	const d = loaded.draft;
-	if (!d.minor || d.amountText) return loaded;
-	return {
-		...loaded,
-		draft: { ...d, amountText: draftFromMinor(d.minor, locale, d.currency) },
-	};
 }

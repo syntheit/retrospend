@@ -8,7 +8,7 @@ import { useServerWritesFlag } from "@/features/write/useServerWritesFlag";
 import { type UndoFamily, useUndoToast } from "@/features/write/useUndoToast";
 import type { SeenAccount, WealthAnswer, WealthDevice } from "./deviceWealth";
 import type { Account } from "./source";
-import { cachedWealthWrites, wealthWritesOn } from "./wealthFlag";
+import { accountEdits, cachedWealthWrites, wealthWritesOn } from "./wealthFlag";
 
 // What the Wealth sheets need to write through the phone's outbox: the device
 // (the dev flag, the engine and the server's word on wealthWrites; any one
@@ -30,6 +30,28 @@ export function useWealthDevice(active: boolean): WealthDevice | null {
 	return api && local && writes && on
 		? { api, outbox: local.outbox, writes, wealthWrites: true }
 		: null;
+}
+
+/** Whether this server takes an account edit without the name and the balance: what it said last until it says. */
+export function useAccountEdits(active: boolean): boolean {
+	const { api, local } = useSession();
+	const [on, setOn] = useState(false);
+	useEffect(() => {
+		if (!active || !api || !local) return;
+		let live = true;
+		let isAnswered = false;
+		void accountEdits.cached(local.cache).then((last) => {
+			if (live && !isAnswered) setOn(last);
+		});
+		void accountEdits.ask(api, local.cache).then((now) => {
+			isAnswered = true;
+			if (live) setOn(now);
+		});
+		return () => {
+			live = false;
+		};
+	}, [active, api, local]);
+	return on;
 }
 
 /** An account as the device sees it, and what the write is based on. */

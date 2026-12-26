@@ -645,6 +645,7 @@ export const COMPLETENESS: Readonly<Record<string, Entry>> = {
 	"wealth.accounts.revertBalanceUpdate.save": to("POST /accounts/undo"),
 	"wealth.accounts.revertRateType.preview": to("POST /accounts/undo/preview"),
 	"wealth.accounts.revertRateType.save": to("POST /accounts/undo"),
+	"wealth.accounts.row": to("GET /accounts/{id}"),
 	"wealth.accounts.setDefault": to("PUT /accounts/defaults/{currency}"),
 	"wealth.accounts.setOrder": to("PUT /accounts/order"),
 	"wealth.accounts.setRateType.preview": to(

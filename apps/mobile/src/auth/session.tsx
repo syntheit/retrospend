@@ -61,6 +61,7 @@ import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
 import { finishLeaving, leave, type SignedOut } from "./leave";
+import { takeOver } from "./outside";
 import {
 	dropReplaced,
 	endReplaced,
@@ -217,6 +218,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (!baseUrl || epoch.current !== at) return false;
 				const scope = accountScope(baseUrl, me.id);
 				const who = { baseUrl, meId: me.id, token: tokenTag(token) };
+				const before = await phoneStore.signedInAs().catch(() => null);
 				let store: AccountStore;
 				try {
 					let taken = accepted;
@@ -240,6 +242,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				}
 				// Last: a start that finds the account without its key ends the session.
 				await phoneStore.setSignedIn(who);
+				await clearAll([
+					takeOver(scope, before && accountScope(before.baseUrl, before.meId)),
+				]);
 				await screenChoices.show(store);
 				await profileOf(store, scope).write(ME_CACHE.name, ME_CACHE.schema, me);
 				return true;

@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { v1 } from "../common/meta";
 import { moneySchema } from "../common/money";
-import { idSchema } from "../core";
+import { idSchema, timestampSchema } from "../core";
 import { daySchema, previewTwin, undoField } from "../ledger";
 import { participantTypeSchema } from "../people/schemas";
 
@@ -52,6 +52,8 @@ export const sharedExpenseDetailSchema = z
 		canDelete: z.boolean(),
 		/** Why you cannot edit or delete it; null when you can. */
 		reason: z.string().nullable(),
+		/** When it was last changed: what an edit sends back as `expectedUpdatedAt`. An answer to a share does not move it. */
+		updatedAt: timestampSchema,
 	})
 	.meta({ id: "SharedExpenseDetail" });
 

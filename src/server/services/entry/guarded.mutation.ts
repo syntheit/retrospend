@@ -4,7 +4,9 @@ import { inPreview } from "~/server/db-tx";
 import type { Prisma } from "~prisma";
 import { categoryStillThere } from "../category/existing";
 import type { MoneyMutation } from "../preview/types";
+import { RowChangedError } from "../row-changed";
 import {
+	type UpdatedExpense,
 	type UpdateExpenseInput,
 	updateExpenseEntry,
 } from "./expense.mutation";
@@ -160,6 +162,40 @@ export function guardedShared<I extends object, V extends { id: string }>(
 ): MoneyMutation<I, V & { updatedAt: string | null }> {
 	return guarded(mutation, readSharedStamps, expectedUpdatedAt, stale);
 }
+
+/** The `updatedAt` of the row an edit was made on; left out, nothing is checked. */
+type MadeOn = { readonly expectedUpdatedAt?: string };
+const expenseChanged = () => new RowChangedError("expense_changed");
+
+/** The web's edit of an expense: refused, in its preview too, once the row is a newer one than the form was opened on. */
+export const editExpenseEntry: MoneyMutation<
+	UpdateExpenseInput & MadeOn,
+	UpdatedExpense & { updatedAt: string | null }
+> = {
+	id: updateExpenseEntry.id,
+	touches: updateExpenseEntry.touches,
+	run: (tx, { expectedUpdatedAt, ...input }, actor) =>
+		guardedExpense(updateExpenseEntry, expectedUpdatedAt, expenseChanged).run(
+			tx,
+			input,
+			actor,
+		),
+};
+
+/** The same for a shared expense. */
+export const editSharedExpense: MoneyMutation<
+	UpdateSharedInput & Deferred & MadeOn,
+	UpdatedShared & { updatedAt: string | null }
+> = {
+	id: updateSharedExpense.id,
+	touches: updateSharedExpense.touches,
+	run: (tx, { expectedUpdatedAt, ...input }, actor) =>
+		guardedShared(updateSharedExpense, expectedUpdatedAt, expenseChanged).run(
+			tx,
+			input,
+			actor,
+		),
+};
 
 /**
  * The web's undo of an edit: the edit's old values, written only while the

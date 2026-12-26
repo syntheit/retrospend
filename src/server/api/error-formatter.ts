@@ -1,6 +1,7 @@
 import { CategoryMergeRefusal } from "@retrospend/domain/category-merge/refusals";
 import { CategoryChangedError } from "@retrospend/domain/category-version";
 import { IdTakenError } from "@retrospend/domain/id-taken";
+import { RecurringRefusal } from "@retrospend/domain/recurring-post/refusals";
 import type { TRPCError } from "@trpc/server";
 import { ZodError, z } from "zod";
 import { ProtectedAccountError } from "~/server/api/protection/guard";
@@ -16,6 +17,7 @@ import { envelopeRefusalOf } from "~/server/services/envelope/refusal-map";
 import { RateOutOfRangeError } from "~/server/services/payments/rate-band";
 import { PreviewBusyError } from "~/server/services/preview/busy";
 import { ProtectedPasswordError } from "~/server/services/protection-keys/password-writes";
+import { RowChangedError } from "~/server/services/row-changed";
 import { ShareAnswerRefusedError } from "~/server/services/shared-expenses/answer-guard";
 
 /**
@@ -41,6 +43,9 @@ export function problemCode(error: TRPCError) {
 	if (error instanceof RateOutOfRangeError) return "rate_out_of_range";
 	if (error instanceof AdminFailureError) return error.problem;
 	if (error instanceof ShareAnswerRefusedError) return error.problem;
+	if (error instanceof RowChangedError) return error.problem;
+	if (error.cause instanceof RecurringRefusal && error.cause.kind === "changed")
+		return "recurring_changed";
 	if (error.cause instanceof CategoryMergeRefusal) return error.cause.problem;
 	if (error.cause instanceof CategoryChangedError) return "category_changed";
 	if (error.cause instanceof IdTakenError) return "id_taken";
