@@ -94,6 +94,19 @@ describe.each(["android", "ios"] as const)("on %s", (system) => {
 	});
 });
 
+it("a secret in capital letters is not corrected either", async () => {
+	const [props] = await inputsOf(
+		<TextField
+			autoCapitalize="sentences"
+			label="Code"
+			onChangeText={nothing}
+			secret
+			value=""
+		/>,
+	);
+	expect(props?.autoCorrect).toBe(false);
+});
+
 it("an ordinary field keeps its keyboard as it was", async () => {
 	const [props] = await inputsOf(
 		<TextField

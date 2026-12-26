@@ -158,7 +158,12 @@ it("whatever starts an activity does it behind the cover, through its one owner"
 				calls++;
 				// Inside the call that covers the app: the nearest one before it is still open.
 				const before = text.slice(0, match.index);
-				const from = before.lastIndexOf("behindAnother");
+				const from = Math.max(
+					-1,
+					...[...before.matchAll(/behindAnother(?:<\w+>)?\(/g)].map(
+						(m) => m.index,
+					),
+				);
 				const inner = before.slice(from);
 				const depth =
 					(inner.match(/\(/g)?.length ?? 0) - (inner.match(/\)/g)?.length ?? 0);
