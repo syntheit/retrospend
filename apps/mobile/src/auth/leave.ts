@@ -2,6 +2,7 @@ import { wipeEngineOf } from "@/data/engine-db/sweep";
 import { accountScope } from "@/data/scope";
 import { phoneStore } from "@/data/sqlite-store";
 import type { KeyValueStore } from "@/data/store";
+import { emptyUrlCache } from "@/lib/url-cache";
 import { keySlot } from "@/protection/key-holder";
 import { apns } from "@/push/apns";
 import { stopPolling } from "@/push/background";
@@ -74,6 +75,9 @@ export async function leave(
 		SERVER_MS,
 		Promise.all([authApi.signOut(), endReplaced(baseUrl, authApi, null)]),
 	);
+	// A server older than the no-store header lets the phone keep what it
+	// answered just now.
+	await emptyUrlCache();
 	const session = await clearAll([
 		tokens.clear(),
 		forgetReplaced(baseUrl),

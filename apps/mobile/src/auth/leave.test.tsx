@@ -31,6 +31,11 @@ import { fileOf, seedPlain, startStore } from "../../test/storeDisk";
 import type { SignedOut } from "./leave";
 import * as tokenStore from "./token-store";
 
+const mockEmpty = jest.fn(async () => {});
+jest.mock("../../modules/app-cover/urlCache", () => ({
+	UrlCache: { empty: () => mockEmpty() },
+}));
+
 const { tokenTag } = tokenStore;
 
 // Every way an account leaves the phone, over the real session, store and disk:
@@ -244,6 +249,18 @@ describe("a sign-out", () => {
 		expect(token).toBe("t");
 		expect(live.state.status).toBe("signedOut");
 		await gone(key);
+	});
+
+	it("empties what the phone kept once more after the server answered", async () => {
+		await signedIn();
+		const order: string[] = [];
+		mockEmpty.mockImplementation(async () => void order.push("empty"));
+		world.serverSignOut.mockImplementation(async () => {
+			order.push("sign-out");
+			return undefined;
+		});
+		expect(await signOut(true)).toBe("done");
+		expect(order.slice(order.indexOf("sign-out"))).toContain("empty");
 	});
 
 	it("stops this phone's pushes with the system, also when the server never hears of it", async () => {

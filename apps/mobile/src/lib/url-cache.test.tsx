@@ -1,13 +1,20 @@
 import { Text } from "react-native";
 import { clearOutside } from "@/auth/outside";
 import { act, mount, words } from "../../test/harness";
-import { AfterUrlCache, emptyUrlCacheAfterUpdate } from "./url-cache";
+import {
+	AfterUrlCache,
+	EMPTY_WAIT_MS,
+	emptyUrlCacheAfterUpdate,
+} from "./url-cache";
 
 const mockEmpty = jest.fn(async () => {});
 jest.mock("../../modules/app-cover/urlCache", () => ({
 	UrlCache: { empty: () => mockEmpty() },
 }));
-jest.mock("@/push/apns", () => ({ apns: { schedule: async () => {} } }));
+const mockSchedule = jest.fn(async () => {});
+jest.mock("@/push/apns", () => ({
+	apns: { schedule: () => mockSchedule() },
+}));
 const mockKept = new Map<string, string>();
 jest.mock("@/data/sqlite-store", () => ({
 	deviceStore: {
@@ -22,7 +29,7 @@ jest.mock("@/features/feedback/runtime", () => ({
 }));
 
 beforeEach(() => {
-	mockEmpty.mockReset();
+	mockEmpty.mockReset().mockResolvedValue(undefined);
 	mockKept.clear();
 	mockBuild = "1";
 });
@@ -64,4 +71,33 @@ it("empties when an account leaves the phone, every time", async () => {
 	await clearOutside();
 	await clearOutside();
 	expect(mockEmpty).toHaveBeenCalledTimes(2);
+});
+
+it("clears reminders without waiting for the cache", async () => {
+	jest.useFakeTimers();
+	mockSchedule.mockClear();
+	mockEmpty.mockReturnValue(new Promise<void>(() => {}));
+	const leaving = clearOutside();
+	await jest.advanceTimersByTimeAsync(0);
+	expect(mockSchedule).toHaveBeenCalledTimes(1);
+	await jest.advanceTimersByTimeAsync(EMPTY_WAIT_MS);
+	await leaving;
+	jest.useRealTimers();
+});
+
+it("goes on when the system does not answer, and tries again next time", async () => {
+	jest.useFakeTimers();
+	mockEmpty.mockReturnValueOnce(new Promise<void>(() => {}));
+	const view = await mount(
+		<AfterUrlCache>
+			<Text>app</Text>
+		</AfterUrlCache>,
+	);
+	expect(words(view)).not.toContain("app");
+	await act(
+		async () => void (await jest.advanceTimersByTimeAsync(EMPTY_WAIT_MS)),
+	);
+	expect(words(view)).toContain("app");
+	expect(mockKept.size).toBe(0);
+	jest.useRealTimers();
 });

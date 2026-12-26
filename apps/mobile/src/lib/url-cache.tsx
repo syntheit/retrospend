@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { atMost } from "@/auth/atMost";
 import { deviceStore } from "@/data/sqlite-store";
 import { appFacts } from "@/features/feedback/runtime";
 import { UrlCache } from "../../modules/app-cover/urlCache";
@@ -6,15 +7,20 @@ import { UrlCache } from "../../modules/app-cover/urlCache";
 /** The app version this phone's cache was emptied for. */
 const EMPTIED_FOR = "urlCache.emptiedFor";
 
-/** Never fails: a phone that cannot empty it goes on, and is false. */
+/** How long anything waits for the system to empty it. */
+export const EMPTY_WAIT_MS = 3000;
+
+/** Never fails: a phone that cannot empty it, or does not answer, goes on, and is false. */
 export async function emptyUrlCache(): Promise<boolean> {
 	if (!UrlCache) return false;
-	try {
-		await UrlCache.empty();
-		return true;
-	} catch {
-		return false;
-	}
+	let emptied = false;
+	await atMost(
+		EMPTY_WAIT_MS,
+		UrlCache.empty().then(() => {
+			emptied = true;
+		}),
+	);
+	return emptied;
 }
 
 /** Once per app version. One that could not run is tried at the next start. */

@@ -22,7 +22,12 @@ const OWNER = "outside.owner";
 
 /** All of it, at once, as its account leaves. What is shared after that, while nobody is signed in, is for whoever signs in next. */
 export async function clearOutside(): Promise<void> {
-	await emptyUrlCache();
+	const cleared = dropSharedAndReminders();
+	// Beside them: nothing above waits for the cache.
+	await Promise.all([cleared, emptyUrlCache()]);
+}
+
+async function dropSharedAndReminders(): Promise<void> {
 	try {
 		dropShared();
 	} finally {
