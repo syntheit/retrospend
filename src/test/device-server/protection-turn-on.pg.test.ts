@@ -375,6 +375,20 @@ describe("turning on", () => {
 		expect(await stateOf(w.userId)).toBe("ON");
 	}, 240_000);
 
+	it("an account with a goal that takes longer than months go turns on", async () => {
+		const w = await withLimits();
+		await w.input.api.budget.createEnvelope({
+			id: randomUUID(),
+			name: "Boat",
+			groupId: null,
+			kind: "SAVINGS",
+			target: { kind: "SAVINGS", amount: "20000", monthly: "1" },
+			categoryIds: [],
+		});
+		expect(await w.on()).toEqual({ ok: true });
+		expect(await stateOf(w.userId)).toBe("ON");
+	}, 240_000);
+
 	it("an account whose newest rows have a title too long to ask about, or none, turns on", async () => {
 		const w = await withLimits();
 		const { userId } = w;

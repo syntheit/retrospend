@@ -12,7 +12,9 @@
  * | SAVINGS  | by which two of amount, date, monthly are set (savingsNeed) |
  * | NONE     | 0 |
  */
+
 import { addMonths, monthsBetween } from "./calendar";
+import { isMonthKey } from "./month-key";
 import {
 	type Minor,
 	type MonthKey,
@@ -107,7 +109,7 @@ export function savingsShape(t: SavingsTarget): SavingsShape {
 
 export interface SavingsResult {
 	need: Minor;
-	/** AMOUNT_MONTHLY: the month the goal is reached at this pace; null when it never is (0 a month). */
+	/** AMOUNT_MONTHLY: the month the goal is reached at this pace; null when it never is (0 a month), or not in a month there is. */
 	projectedMonth?: MonthKey | null;
 	/** MONTHLY_DATE: what the goal holds at its date at this pace. */
 	totalAtDue?: Minor;
@@ -141,7 +143,9 @@ export function savingsNeed(
 	if (after <= 0) return { need, projectedMonth: s.month };
 	// Nothing a month never reaches the amount.
 	if (monthly <= 0) return { need, projectedMonth: null };
-	return { need, projectedMonth: addMonths(s.month, ceilDiv(after, monthly)) };
+	const reached = addMonths(s.month, ceilDiv(after, monthly));
+	// After the last month there is (2999) it has none to name.
+	return { need, projectedMonth: isMonthKey(reached) ? reached : null };
 }
 
 /** History line rule: the goal's A_H moved by more than 5% (SPEC §5.4, B3). */
