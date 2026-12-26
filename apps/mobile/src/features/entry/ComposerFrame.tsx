@@ -21,6 +21,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSystemPad } from "@/layout/useHardwareKeyboard";
 import { useTheme } from "@/theme";
+import { BarNote } from "@/ui/BarNote";
 import { DetailPager, type PagerTab } from "@/ui/DetailPager";
 import { FoldingKeypad, type KeypadEntry } from "@/ui/FoldingKeypad";
 import { easeLand } from "@/ui/motion";
@@ -79,6 +80,8 @@ export interface ComposerFrameProps {
 		off: boolean;
 		busy: boolean;
 	};
+	/** How the last press of the button ended when it did not go through; pinned above the keypad. */
+	note?: string | null;
 	/** Scrolling the details lets the system keyboard (and the keypad) go. */
 	onScrollDrag: () => void;
 	/** On a sheet: the sheet's own surface, with no panel of the page's color. */
@@ -103,6 +106,7 @@ export function ComposerFrame({
 	keypadOpen,
 	typing,
 	add,
+	note,
 	onScrollDrag,
 	surface,
 	mode,
@@ -206,6 +210,7 @@ export function ComposerFrame({
 					{amount}
 				</View>
 			) : null}
+			<BarNote gutter text={note} />
 			<View style={{ paddingHorizontal: space[2], paddingBottom: space[2] }}>
 				<FoldingKeypad
 					addDescription={add.description}

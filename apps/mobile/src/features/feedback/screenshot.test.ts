@@ -7,7 +7,10 @@ jest.mock("@retrospend/api-contract/feedback-client", () => ({
 	FEEDBACK_SCREENSHOT_MAX_BYTES: 5 * 1024 * 1024,
 }));
 jest.mock("expo-file-system", () => require("../../../test/fileSystem"));
-jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn() }));
+jest.mock("expo-image-picker", () => ({
+	launchImageLibraryAsync: jest.fn(),
+	UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible" },
+}));
 
 const picks = (fileSize: number) =>
 	jest
@@ -41,6 +44,16 @@ it("moves the picked image to the exports, where the sheet deletes it", async ()
 	});
 	expect([...disk.keys()]).toEqual(["cache/exports/shot.jpg"]);
 	expect(new File("cache/exports/shot.jpg").textSync()).toBe("pixels");
+});
+
+// Seen on iOS 27: without it the picker hands over the photo's own HEIC, and the
+// report arrived without its picture.
+it("asks iOS for a JPEG, which the server takes, in place of a HEIC photo", async () => {
+	picks(1);
+	await pickScreenshot();
+	expect(ImagePicker.launchImageLibraryAsync).toHaveBeenLastCalledWith(
+		expect.objectContaining({ preferredAssetRepresentationMode: "compatible" }),
+	);
 });
 
 it("keeps no copy of an image over the limit", async () => {

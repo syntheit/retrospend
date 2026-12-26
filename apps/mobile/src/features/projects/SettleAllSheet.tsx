@@ -103,6 +103,13 @@ export function SettleAllSheet({
 					</>
 				) : undefined
 			}
+			note={
+				flow.recordFailed === "moved"
+					? t("moved")
+					: flow.recordFailed
+						? say(flow.recordFailed, t("error"))
+						: null
+			}
 			onClose={onClose}
 			title={t("title", { name: projectName })}
 			visible={visible}
@@ -191,11 +198,6 @@ export function SettleAllSheet({
 								note(t("checking"))
 							)}
 							{figures ? <PreviewList name="" preview={figures} /> : null}
-							{flow.recordFailed === "moved"
-								? note(t("moved"), "attention")
-								: flow.recordFailed
-									? note(say(flow.recordFailed, t("error")), "attention")
-									: null}
 						</>
 					)}
 				</ScrollView>

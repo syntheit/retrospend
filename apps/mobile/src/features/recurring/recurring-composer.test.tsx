@@ -22,6 +22,7 @@ const mockFrame: {
 } = { tabs: [], summary: [], panels: [] };
 jest.mock("@/features/entry/ComposerFrame", () => {
 	const { Pressable, View } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
 		SYSTEM_PAD_SCALE: 1.5,
 		ComposerFrame: (props: {
@@ -32,6 +33,7 @@ jest.mock("@/features/entry/ComposerFrame", () => {
 			tabs: { key: string }[];
 			summary: { key: string; text: string }[];
 			panels: unknown[];
+			note?: string | null;
 		}) => {
 			mockFrame.tabs = props.tabs;
 			mockFrame.summary = props.summary;
@@ -42,6 +44,7 @@ jest.mock("@/features/entry/ComposerFrame", () => {
 					{props.title}
 					{props.amount}
 					{props.panels}
+					<BarNote text={props.note} />
 					<Pressable
 						accessibilityLabel={props.add.label}
 						accessibilityState={{ disabled: props.add.off }}

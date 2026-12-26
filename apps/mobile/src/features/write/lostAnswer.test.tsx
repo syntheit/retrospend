@@ -1,6 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { ReactElement } from "react";
-import { Dimensions } from "react-native";
+import { Dimensions, ScrollView } from "react-native";
+import { TEST_IDS } from "@/lib/testIds";
 import {
 	act,
 	lastToast,
@@ -25,6 +26,7 @@ import type { BudgetEnvelope, BudgetMonth } from "../budget/source";
 import { WealthMoveSheet } from "../budget/WealthMoveSheet";
 import { subscribeEntryChanges } from "../entry/events";
 import { RecurringComposer } from "../recurring/RecurringComposer";
+import { SettleSheet } from "../settle/SettleSheet";
 import { useSettle } from "../settle/useSettle";
 import type { Account } from "../wealth/source";
 import { UpdateBalanceSheet } from "../wealth/UpdateBalanceSheet";
@@ -48,12 +50,14 @@ interface FrameProps {
 	preview?: unknown;
 	panels?: unknown;
 	children?: unknown;
+	note?: string | null;
 	add: { label: string; off: boolean; busy: boolean; onPress: () => void };
 	keypad: { onChange: (text: string) => void };
 }
 const mockFrame = { props: {} as FrameProps };
 const mockFrameOf = (props: FrameProps) => {
 	const { Pressable } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	mockFrame.props = props;
 	const isOff = props.add.off || props.add.busy;
 	return (
@@ -64,6 +68,7 @@ const mockFrameOf = (props: FrameProps) => {
 			{props.preview as never}
 			{props.panels as never}
 			{props.children as never}
+			<BarNote text={props.note} />
 			<Pressable
 				accessibilityLabel={props.add.label}
 				accessibilityState={{ disabled: isOff }}
@@ -83,6 +88,8 @@ jest.mock("./KeypadForm", () => ({
 jest.mock("@/features/entry/AmountEntry", () => ({
 	AmountEntry: ({ below = null }: { below?: unknown }) => below,
 }));
+// The faces need a server connection.
+jest.mock("../settle/SettleHead", () => ({ SettleHead: () => null }));
 jest.mock("@/ui/CategoryPickerSheet", () => ({
 	CategoryPickerSheet: (props: {
 		categories: { id: string; name: string }[];
@@ -309,6 +316,13 @@ async function openSheet(sheet: Sheet) {
 	sheet.fill?.(tree);
 	return { server, tree, onClose };
 }
+/** What stands above the button, a line for each note. */
+const saidIn = (tree: Tree) =>
+	tree.root
+		.findAll(
+			(n) => n.type === ScrollView && n.props.testID === TEST_IDS.sheet.note,
+		)
+		.map((note) => words({ ...tree, root: note }));
 const UNSURE = "Couldn't tell if this was saved";
 const EARLIER = "What you changed after that wasn't saved.";
 
@@ -348,6 +362,21 @@ describe.each(SHEETS)("a save with no answer: $name", (sheet) => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(world.toast.show).toHaveBeenCalledTimes(1);
 		expect(lastToast().message).toContain(EARLIER);
+	});
+
+	it("says how it went above the button, and nowhere in the form", async () => {
+		const { server, tree } = await open();
+		await enter(sheet, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, sheet.submit);
+		expect(saidIn(tree)).toEqual([expect.stringContaining(UNSURE)]);
+		expect(words(tree).split(UNSURE)).toHaveLength(2);
+		// It never came: it failed, and that is said in the same place.
+		await pass(8_000);
+		const [failed, ...more] = saidIn(tree);
+		expect(more).toEqual([]);
+		expect(failed).toMatch(/^Couldn't /);
+		expect(words(tree).split(String(failed))).toHaveLength(2);
 	});
 
 	it("ends on a first amount that landed before the corrected one was typed", async () => {
@@ -683,6 +712,26 @@ describe("a payment that got no answer", () => {
 			{ status: "CONFIRMED", undoToken: "undo-1" },
 		]);
 		expect(result.current.wordsOf("Payment recorded")).toContain(EARLIER);
+	});
+
+	it("says how it went above the button, and nowhere in the form", async () => {
+		const { server } = await openSettle();
+		const tree = await mount(
+			<SettleSheet
+				onClose={jest.fn()}
+				onDone={jest.fn()}
+				person={{ type: "shadow", id: "p-ana", name: "Ana" } as never}
+				visible
+			/>,
+		);
+		await pass(0);
+		expect(saidIn(tree)).toEqual([]);
+		server.next = "late";
+		await pressAsync(tree, "Record");
+		expect(saidIn(tree)).toEqual([expect.stringContaining(UNSURE)]);
+		expect(words(tree).split(UNSURE)).toHaveLength(2);
+		await pass(8_000);
+		expect(saidIn(tree)).toEqual([expect.stringMatching(/^Couldn't /)]);
 	});
 
 	// Ana owes 1,000. The server holds an amount against that before it looks at

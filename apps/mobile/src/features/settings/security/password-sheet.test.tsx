@@ -59,9 +59,25 @@ jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 jest.mock("@/ui/Sheet", () => {
 	const { View } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
-		Sheet: ({ children, visible }: { children: unknown; visible: boolean }) =>
-			visible ? <View>{children}</View> : null,
+		Sheet: ({
+			children,
+			note,
+			noteTone,
+			visible,
+		}: {
+			noteTone?: "danger";
+			children: unknown;
+			note?: string | null;
+			visible: boolean;
+		}) =>
+			visible ? (
+				<View>
+					{children}
+					<BarNote text={note} tone={noteTone} />
+				</View>
+			) : null,
 	};
 });
 jest.mock("@/ui/TextField", () => {
@@ -139,7 +155,10 @@ async function render() {
 		tree
 			.findAll((n) => typeof n.props.children === "string")
 			.map((n) => n.props.children as string);
-	return { type, submit, disabled, texts };
+	const toneOf = (text: string) =>
+		tree.findAll((n) => n.props.children === text && Boolean(n.props.tone))[0]
+			?.props.tone;
+	return { type, submit, disabled, texts, toneOf };
 }
 
 beforeEach(() => {
@@ -194,6 +213,7 @@ describe("PasswordSheet", () => {
 		mockChange.mockRejectedValueOnce({ status: 400 });
 		await s.submit();
 		expect(s.texts()).toContain("The current password is wrong.");
+		expect(s.toneOf("The current password is wrong.")).toBe("danger");
 		mockChange.mockRejectedValueOnce({ status: 429 });
 		await s.submit();
 		expect(s.texts()).toContain("Too many tries. Try again later.");

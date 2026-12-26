@@ -5,7 +5,6 @@ import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 import { FieldError, TextField } from "@/ui/TextField";
-import { StepError } from "./EnableSteps";
 import { RecoveryKeyGrid } from "./RecoveryKeyGrid";
 
 /** R1: the key to write down, with Copy and the platform's way to save a file. */
@@ -13,12 +12,10 @@ export function SaveKeyStep({
 	keyText,
 	onCopy,
 	onSave,
-	error,
 }: {
 	keyText: string;
 	onCopy: () => void;
 	onSave: () => void;
-	error: string | null;
 }) {
 	const t = useTranslations("protection.recoveryKey");
 	const { space } = useTheme();
@@ -42,7 +39,6 @@ export function SaveKeyStep({
 					variant="outlined"
 				/>
 			</View>
-			<StepError text={error} />
 		</View>
 	);
 }

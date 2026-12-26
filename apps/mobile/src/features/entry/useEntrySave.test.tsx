@@ -395,7 +395,7 @@ describe("a save the phone could not keep", () => {
 			api,
 		});
 		await add();
-		expect(lastToast().message).toBe("Couldn't save. Try again.");
+		expect(result.current.note).toBe("Couldn't save. Try again.");
 		expect(onDone).not.toHaveBeenCalled();
 		expect(form.setDrafts).not.toHaveBeenCalled();
 		expect(result.current.busy).toBe(false);
@@ -404,8 +404,42 @@ describe("a save the phone could not keep", () => {
 		world.local = real;
 		await rerender({ write: write(), blocked: false });
 		await add();
+		expect(result.current.note).toBeNull();
 		expect(onDone).toHaveBeenCalledTimes(1);
 		expect(calls).toHaveLength(1);
+	});
+
+	it("says it until something else is typed", async () => {
+		const { api } = fakeApi();
+		failing({ enqueue: full });
+		const { add, result, rerender } = await setup(write(), { api });
+		await add();
+		await rerender({ write: write(), blocked: false });
+		expect(result.current.note).toBe("Couldn't save. Try again.");
+		const next = write();
+		const body = { ...next.body, title: "Soba" };
+		await rerender({
+			write: { ...next, body } as PendingWrite,
+			blocked: false,
+		});
+		expect(result.current.note).toBeNull();
+	});
+
+	it("is said over the page once the composer is gone", async () => {
+		const { api } = fakeApi();
+		let fail: (error: Error) => void = () => undefined;
+		failing({ enqueue: () => new Promise((_, no) => (fail = no)) });
+		const { result, unmount } = await setup(write(), { api });
+		let ended: Promise<void> | undefined;
+		await act(async () => {
+			ended = result.current.add();
+		});
+		unmount();
+		await act(async () => {
+			fail(new Error("disk is full"));
+			await ended;
+		});
+		expect(lastToast().message).toBe("Couldn't save. Try again.");
 	});
 
 	it("is not what a written entry becomes when the list cannot be read after it", async () => {
@@ -432,9 +466,12 @@ describe("a save the phone could not keep", () => {
 		await (await setup(write(), { api })).add();
 		const [before] = await world.local.outbox.all();
 		failing({ rewrite: full, replace: full });
-		const { add, onDone } = await setup(write(), { api, replaceId: ID });
+		const { add, onDone, result } = await setup(write(), {
+			api,
+			replaceId: ID,
+		});
 		await add();
-		expect(lastToast().message).toBe("Couldn't save. Try again.");
+		expect(result.current.note).toBe("Couldn't save. Try again.");
 		expect(onDone).not.toHaveBeenCalled();
 		expect(await world.local.outbox.all()).toEqual([before]);
 	});
@@ -497,12 +534,12 @@ describe("a save the phone could not keep", () => {
 			failing({ [how]: async () => null });
 			const next = write();
 			const id = how === "rewrite" ? ID : "other-id";
-			const { add, onDone } = await setup(
+			const { add, onDone, result } = await setup(
 				{ ...next, body: { ...next.body, id } } as PendingWrite,
 				{ api, replaceId: ID },
 			);
 			await add();
-			expect(lastToast().message).toBe("Couldn't save. Try again.");
+			expect(result.current.note).toBe("Couldn't save. Try again.");
 			expect(onDone).not.toHaveBeenCalled();
 		},
 	);
@@ -667,7 +704,7 @@ describe("Save an edit", () => {
 			editing: true,
 		});
 		await b.add();
-		expect(lastToast().message).toBe(
+		expect(b.result.current.note).toBe(
 			"Couldn't save this change. It may be locked.",
 		);
 		expect(b.onDone).not.toHaveBeenCalled();
@@ -680,7 +717,7 @@ describe("Save an edit", () => {
 			editing: true,
 		});
 		await c.add();
-		expect(lastToast().message).toBe(
+		expect(c.result.current.note).toBe(
 			"The server is busy. Try again in a moment.",
 		);
 		expect(c.onDone).not.toHaveBeenCalled();
@@ -733,12 +770,12 @@ describe("Save an edit", () => {
 		it("says it could not read the expense when no version is known, and queues nothing", async () => {
 			mockDeviceWrites.mockReturnValue(deviceWith(null));
 			const { api, calls } = fakeApi();
-			const { add, onDone } = await setup(editOf("JPY", "1,500"), {
+			const { add, onDone, result } = await setup(editOf("JPY", "1,500"), {
 				api,
 				editing: true,
 			});
 			await add();
-			expect(lastToast().message).toBe(
+			expect(result.current.note).toBe(
 				"Couldn't read this expense. Try again in a moment.",
 			);
 			expect(await world.local.outbox.all()).toEqual([]);
@@ -758,12 +795,12 @@ describe("Save an edit", () => {
 					},
 				},
 			};
-			const { add, onDone } = await setup(editOf("JPY", "1,500"), {
+			const { add, onDone, result } = await setup(editOf("JPY", "1,500"), {
 				api,
 				editing: true,
 			});
 			await add();
-			expect(lastToast().message).toBe("Couldn't save. Try again.");
+			expect(result.current.note).toBe("Couldn't save. Try again.");
 			expect(onDone).not.toHaveBeenCalled();
 			expect(calls).toHaveLength(0);
 		});

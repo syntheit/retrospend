@@ -1,4 +1,4 @@
-import { Pressable } from "react-native";
+import { Pressable, Text } from "react-native";
 
 // Shared pieces of the sheet tests (not a test itself): the mocks every
 // press-level test of a money sheet needs, and the helpers that press and
@@ -39,7 +39,12 @@ function HarnessButton({ label, onPress, disabled }: Record<string, unknown>) {
 }
 export const buttonMock = { Button: HarnessButton };
 
-function HarnessSheet({ visible, children, onClose }: Record<string, unknown>) {
+function HarnessSheet({
+	visible,
+	children,
+	note,
+	onClose,
+}: Record<string, unknown>) {
 	return visible ? (
 		<>
 			<Pressable
@@ -47,6 +52,7 @@ function HarnessSheet({ visible, children, onClose }: Record<string, unknown>) {
 				onPress={onClose as () => void}
 			/>
 			{children as never}
+			{note ? <Text testID="sheet.note">{note as string}</Text> : null}
 		</>
 	) : null;
 }
@@ -111,6 +117,11 @@ export const intlMock = (() => {
 		}),
 	};
 })();
+
+/** What the sheet says above its button, or null. */
+export const noteOf = (tree: Tree) =>
+	tree.root.findAll((n) => n.props.testID === "sheet.note")[0]?.props
+		.children ?? null;
 
 export const wait = (ms: number) =>
 	act(async () => {

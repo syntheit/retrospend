@@ -17,7 +17,7 @@ import { FieldError, TextField } from "@/ui/TextField";
 import { PasswordRules } from "../security/PasswordRules";
 import { LockedList } from "./LockedList";
 
-/** Shown under a step's fields when something went wrong; read out at once. */
+/** Shown on a page, or in place of a step that cannot go on, when something went wrong; read out at once. */
 export function StepError({ text }: { text: string | null }) {
 	return text ? (
 		<Text
@@ -79,7 +79,6 @@ export function PasswordStep({
 	onNext,
 	onConfirm,
 	disabled,
-	error,
 	body,
 }: {
 	next: string;
@@ -87,7 +86,6 @@ export function PasswordStep({
 	onNext: (value: string) => void;
 	onConfirm: (value: string) => void;
 	disabled: boolean;
-	error: string | null;
 	body?: string;
 }) {
 	const t = useTranslations("protection.enable.newPassword");
@@ -116,7 +114,6 @@ export function PasswordStep({
 				value={confirm}
 			/>
 			{differs ? <FieldError>{tp("mismatch")}</FieldError> : null}
-			<StepError text={error} />
 		</View>
 	);
 }
@@ -209,7 +206,6 @@ export function ConfirmYouStep({
 	onPassword,
 	onCode,
 	disabled,
-	error,
 	notReady,
 }: {
 	password: string;
@@ -218,7 +214,6 @@ export function ConfirmYouStep({
 	onPassword: (value: string) => void;
 	onCode: (value: string) => void;
 	disabled: boolean;
-	error: string | null;
 	/** The server says the account still signs in with the typed password. */
 	notReady: boolean;
 }) {
@@ -248,7 +243,7 @@ export function ConfirmYouStep({
 					value={code}
 				/>
 			) : null}
-			{notReady ? <NotReadyNotice /> : <StepError text={error} />}
+			{notReady ? <NotReadyNotice /> : null}
 		</View>
 	);
 }

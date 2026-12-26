@@ -1,11 +1,11 @@
 import { createElement } from "react";
-import { mount } from "../../../../test/harness";
 import { FieldError } from "@/ui/TextField";
+import { mount } from "../../../../test/harness";
 import { StepError } from "./EnableSteps";
 
 // The two shared error lines are live regions, so TalkBack reads a new error
-// out when it appears (iOS reads the alert role). Every sheet and field that
-// shows one gets this from here.
+// out when it appears (iOS reads the alert role). A page and a field get
+// this from here; a sheet says it above its buttons (ui/BarNote).
 jest.mock("@retrospend/api-contract", () =>
 	jest.requireActual(
 		"../../../../../../packages/api-contract/src/account/password-rules",

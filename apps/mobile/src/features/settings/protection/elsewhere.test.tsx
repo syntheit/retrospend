@@ -49,6 +49,7 @@ let mockTells = true;
 jest.mock("@/ui/Sheet", () => {
 	const { useEffect, useRef } = require("react");
 	const { Pressable, Text } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
 		Sheet: ({
 			visible,
@@ -57,7 +58,9 @@ jest.mock("@/ui/Sheet", () => {
 			onClose,
 			onDismissed,
 			title,
+			note,
 		}: {
+			note?: string | null;
 			visible?: boolean;
 			children?: unknown;
 			footer?: unknown;
@@ -77,6 +80,7 @@ jest.mock("@/ui/Sheet", () => {
 						<Pressable accessibilityLabel="Close" key="x" onPress={onClose} />,
 						<Text key="t">{title}</Text>,
 						children,
+						<BarNote key="n" text={note} />,
 						footer,
 					] as never);
 		},

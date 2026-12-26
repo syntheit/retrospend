@@ -189,6 +189,13 @@ export function CategorySheet({
 					onPress={save}
 				/>
 			}
+			note={
+				held || refusal?.reason === "sync_first"
+					? tr(held ?? "unreadable", { title: category?.name ?? draft.name })
+					: failed
+						? t("saveError")
+						: null
+			}
 			onClose={onClose}
 			title={category ? t("editTitle") : t("addTitle")}
 			visible={visible}
@@ -247,12 +254,6 @@ export function CategorySheet({
 					onChange={(excludeByDefault) => set({ excludeByDefault })}
 					value={draft.excludeByDefault}
 				/>
-				{held || refusal?.reason === "sync_first" ? (
-					<Note tone="attention">
-						{tr(held ?? "unreadable", { title: category?.name ?? draft.name })}
-					</Note>
-				) : null}
-				{failed ? <Note tone="attention">{t("saveError")}</Note> : null}
 			</ScrollView>
 		</Sheet>
 	);

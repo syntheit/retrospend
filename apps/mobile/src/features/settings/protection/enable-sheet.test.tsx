@@ -31,6 +31,7 @@ jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 jest.mock("@/ui/Sheet", () => {
 	const { View, Text } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
 		useSheetBodySize: () => ({}),
 		Sheet: ({
@@ -41,7 +42,9 @@ jest.mock("@/ui/Sheet", () => {
 			onClose,
 			locked,
 			systemBack,
+			note,
 		}: {
+			note?: string | null;
 			children: unknown;
 			footer: unknown;
 			title: string;
@@ -65,7 +68,10 @@ jest.mock("@/ui/Sheet", () => {
 						</Text>
 					) : null}
 					{children}
-					<View testID="footer">{footer}</View>
+					<View testID="footer">
+						<BarNote text={note} />
+						{footer}
+					</View>
 				</View>
 			) : null,
 	};

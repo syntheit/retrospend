@@ -95,6 +95,7 @@ export function TargetForm({ data, envelope, onDone, onClose }: FormProps) {
 			idempotencyKey={body?.id ?? null}
 			input={body}
 			message={message}
+			note={wire.note}
 			onClose={onClose}
 			onDone={onDone}
 			preview={wire.preview}
@@ -166,7 +167,6 @@ export function TargetForm({ data, envelope, onDone, onClose }: FormProps) {
 				}
 			/>
 			{now?.kind === "BILL" ? <Note>{t("billNote")}</Note> : null}
-			{wire.note ? <Note tone="attention">{wire.note}</Note> : null}
 		</WriteForm>
 	);
 }

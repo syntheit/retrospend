@@ -134,6 +134,8 @@ export function RecoverSheet(props: RecoverSheetProps) {
 			footer={footer}
 			footerApart={false}
 			locked={state.busy}
+			note={error}
+			noteTone="danger"
 			onClose={close}
 			title={t(view.title)}
 			visible={props.visible}
@@ -144,19 +146,9 @@ export function RecoverSheet(props: RecoverSheetProps) {
 				style={body}
 			>
 				{state.step === "enter" ? (
-					<EnterKeyStep
-						dispatch={dispatch}
-						error={error}
-						locked={locked}
-						state={state}
-					/>
+					<EnterKeyStep dispatch={dispatch} locked={locked} state={state} />
 				) : (
-					<NewPasswordStep
-						dispatch={dispatch}
-						error={error}
-						locked={locked}
-						state={state}
-					/>
+					<NewPasswordStep dispatch={dispatch} locked={locked} state={state} />
 				)}
 			</ScrollView>
 		</Sheet>

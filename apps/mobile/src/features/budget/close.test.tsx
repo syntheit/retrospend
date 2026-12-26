@@ -46,6 +46,7 @@ jest.mock("@/lib/intl", () => ({ useFormatLocale: () => "en-US" }));
 const mockFrame: { props: Record<string, any> } = { props: {} };
 jest.mock("@/features/entry/ComposerFrame", () => {
 	const { Pressable } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
 		ComposerFrame: (props: Record<string, any>) => {
 			mockFrame.props = props;
@@ -53,6 +54,7 @@ jest.mock("@/features/entry/ComposerFrame", () => {
 				<>
 					{props.header}
 					{props.panels}
+					<BarNote text={props.note} />
 					<Pressable
 						accessibilityLabel={props.add.label}
 						accessibilityState={{ disabled: props.add.off }}

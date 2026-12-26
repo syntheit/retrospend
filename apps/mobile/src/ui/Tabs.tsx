@@ -3,6 +3,7 @@ import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useEffect } from "react";
 import { useTranslations } from "use-intl";
 import { configureSidebar, IPAD_SIDEBAR } from "@/layout/destinations";
+import { useTabWords } from "@/layout/tabWords";
 import { useTheme } from "@/theme";
 import { closeTransients } from "./transient";
 
@@ -29,7 +30,7 @@ import { closeTransients } from "./transient";
  */
 export function Tabs() {
 	const t = useTranslations("mobile.tabs");
-	const tw = useTranslations("mobile.wealth");
+	const words = useTabWords();
 	const ts = useTranslations("mobile.settings");
 	const { color } = useTheme();
 	const tab = (useSegments() as string[])[1];
@@ -46,29 +47,26 @@ export function Tabs() {
 			tintColor={color.brand}
 		>
 			<NativeTabs.Trigger name="home">
-				<NativeTabs.Trigger.Label>{t("home")}</NativeTabs.Trigger.Label>
+				<NativeTabs.Trigger.Label>{words.home}</NativeTabs.Trigger.Label>
 				<NativeTabs.Trigger.Icon md="home" sf="house" />
 			</NativeTabs.Trigger>
 			<NativeTabs.Trigger name="activity">
-				<NativeTabs.Trigger.Label>{t("activity")}</NativeTabs.Trigger.Label>
+				<NativeTabs.Trigger.Label>{words.activity}</NativeTabs.Trigger.Label>
 				<NativeTabs.Trigger.Icon md="receipt_long" sf="list.bullet" />
 			</NativeTabs.Trigger>
 			<NativeTabs.Trigger name="budget">
-				<NativeTabs.Trigger.Label>{t("budget")}</NativeTabs.Trigger.Label>
+				<NativeTabs.Trigger.Label>{words.budget}</NativeTabs.Trigger.Label>
 				<NativeTabs.Trigger.Icon md="donut_large" sf="chart.pie" />
 			</NativeTabs.Trigger>
 			<NativeTabs.Trigger name="wealth">
-				<NativeTabs.Trigger.Label>{tw("title")}</NativeTabs.Trigger.Label>
+				<NativeTabs.Trigger.Label>{words.wealth}</NativeTabs.Trigger.Label>
 				<NativeTabs.Trigger.Icon
 					md="account_balance"
 					sf="chart.line.uptrend.xyaxis"
 				/>
 			</NativeTabs.Trigger>
 			<NativeTabs.Trigger name="people">
-				{/* iPad lists Projects on its own, so this tab is People there. */}
-				<NativeTabs.Trigger.Label>
-					{IPAD_SIDEBAR ? t("peopleSegment") : t("people")}
-				</NativeTabs.Trigger.Label>
+				<NativeTabs.Trigger.Label>{words.people}</NativeTabs.Trigger.Label>
 				<NativeTabs.Trigger.Icon md="group" sf="person.2" />
 			</NativeTabs.Trigger>
 			{IPAD_SIDEBAR ? (

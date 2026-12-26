@@ -3,7 +3,7 @@ import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { deviceFlagOn } from "@/data/deviceWrites";
 import { PreviewChanges } from "@/features/read/PreviewChanges";
-import { Note } from "@/features/write/parts";
+import { WriteKept } from "@/features/write/useMoneyWrite";
 import { useResetOnOpen } from "@/features/write/useResetOnOpen";
 import { WriteSheet } from "@/features/write/WriteForm";
 import { Button } from "@/ui/Button";
@@ -65,11 +65,7 @@ export function DeleteAccountSheet({
 	return (
 		<WriteSheet
 			changes={({ preview, status }) =>
-				syncFirst ? (
-					<Note tone="attention">{tSync("syncFirst")}</Note>
-				) : (
-					<PreviewChanges preview={preview} status={status} />
-				)
+				syncFirst ? null : <PreviewChanges preview={preview} status={status} />
 			}
 			destructive={{ label: t("submit"), busyLabel: t("deleting") }}
 			detent="medium"
@@ -77,6 +73,7 @@ export function DeleteAccountSheet({
 			family="accounts"
 			input={syncFirst ? null : { id: account.id }}
 			message={() => t("toast", { name: account.name })}
+			note={syncFirst ? tSync("syncFirst") : null}
 			onClose={onClose}
 			onDone={() => {
 				if (gone.current) return;
@@ -90,7 +87,7 @@ export function DeleteAccountSheet({
 				// Checked again at the write: an entry may have been queued since the sheet opened.
 				if (guarded && (await accountHasWrites(outbox, body.id))) {
 					setSyncFirst(true);
-					throw new Error("Sync first");
+					throw new WriteKept();
 				}
 				return api.accounts.delete(body, { context: { idempotencyKey: key } });
 			}}

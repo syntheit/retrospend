@@ -4,7 +4,7 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
-import { useUnsure } from "@/features/write/useUnsure";
+import { useUnsure, useUnsureText } from "@/features/write/useUnsure";
 import { type Failed, outcomeOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 import { type PendingWrite, sentBody } from "./draft";
@@ -56,8 +56,28 @@ export function useEntrySave({
 	const toast = useToast();
 	const { api, local } = useSession();
 	const [busy, setBusy] = useState(false);
-	/** Nothing was written: the composer stays open with what was typed. */
-	const showFailed = () => toast.show({ message: ts("saveError") });
+	/**
+	 * Nothing was written, and why: the composer stays open with what was typed
+	 * and says it above the button (a toast is under the sheet). It stands until
+	 * something else is typed or Save is pressed again. The composer can be closed
+	 * while a save runs: what comes of it then is said over the page.
+	 */
+	const [kept, setKept] = useState<string | null>(null);
+	const typed = write && JSON.stringify(write.body);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: what was said belongs to what was typed
+	useEffect(() => setKept(null), [typed]);
+	const isGone = useRef(false);
+	useEffect(() => {
+		isGone.current = false;
+		return () => {
+			isGone.current = true;
+		};
+	}, []);
+	const tell = (words: string) => {
+		if (isGone.current) toast.show({ message: words });
+		else setKept(words);
+	};
+	const showFailed = () => tell(ts("saveError"));
 
 	// One key per edit body, kept across retries of the same body (R30).
 	const editKey = useRef({ body: "", key: "" });
@@ -90,11 +110,7 @@ export function useEntrySave({
 			return true;
 		}
 		if (queued.status !== "queued") {
-			toast.show({
-				message: t(
-					queued.status === "parked" ? "toast.parkedRow" : "toast.notRead",
-				),
-			});
+			tell(t(queued.status === "parked" ? "toast.parkedRow" : "toast.notRead"));
 			return true;
 		}
 		announceEntryChange();
@@ -154,13 +170,12 @@ export function useEntrySave({
 		takeBack();
 		const end = outcome.status === "changed" ? await saved?.reread() : null;
 		// The composer says so, and shows what Save would change now.
-		if (end === "moved") return null;
-		toast.show({
-			message:
-				end === "offline"
-					? t("toast.editOffline")
-					: say(outcome.status === "busy" && "busy", t("toast.editRefused")),
-		});
+		if (end === "moved" && !isGone.current) return null;
+		tell(
+			end === "offline"
+				? t("toast.editOffline")
+				: say(outcome.status === "busy" && "busy", t("toast.editRefused")),
+		);
 		return null;
 	}
 
@@ -217,6 +232,7 @@ export function useEntrySave({
 
 	async function add() {
 		form.setTried(true);
+		setKept(null);
 		if (form.editing) return saveEdit();
 		if (!write || !api || !local || busy || blocked) return;
 		setBusy(true);
@@ -272,6 +288,11 @@ export function useEntrySave({
 	return {
 		add,
 		busy: busy || unsure.state === "checking",
-		unsure: unsure.state,
+		/** How the last press ended when it did not go through, for the frame to say. */
+		note: useUnsureText(unsure.state) ?? kept,
+		/** Says why something else pressed in the composer did not go through (Delete), in the same place. */
+		tell,
+		/** That was pressed again: what was said of it goes. */
+		untell: () => setKept(null),
 	};
 }

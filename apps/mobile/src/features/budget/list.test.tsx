@@ -1,3 +1,5 @@
+import { useFontScale } from "@/ui/fontScale";
+import { ListRow } from "@/ui/List";
 import { BudgetNotice } from "./BudgetNotice";
 import { GroupList } from "./GroupSection";
 import type { Tree } from "./harness";
@@ -13,6 +15,7 @@ jest.mock("@/auth/session", () => require("./harness").sessionMock);
 jest.mock("@/lib/intl", () => ({ useFormatLocale: () => "en-US" }));
 jest.mock("use-intl", () => require("./harness").intlMock);
 jest.mock("@/ui/Button", () => require("./harness").buttonMock);
+jest.mock("@/ui/fontScale", () => ({ useFontScale: jest.fn(() => 1) }));
 jest.mock("@/ui/SwipeRow", () => ({
 	SwipeRow: ({ children }: { children: unknown }) => children,
 }));
@@ -154,6 +157,37 @@ describe("Groups that start open", () => {
 			.findAll((n) => n.type === "Text")
 			.map((n) => JSON.stringify(n.props.children));
 		expect(texts.some((t) => t.includes("2 envelopes"))).toBe(false);
+	});
+});
+
+describe("At a big text size", () => {
+	afterEach(() => jest.mocked(useFontScale).mockReturnValue(1));
+
+	it("puts an over envelope's pill under its line instead of beside it", () => {
+		const end = () => {
+			const tree = render(
+				<GroupList
+					groups={groups}
+					kind="open"
+					onOpenEnvelope={() => undefined}
+					style="EVERY_DOLLAR"
+					wide={false}
+				/>,
+			);
+			const row = tree.root.findAll(
+				(n) => (n.type as unknown) === ListRow && n.props.title === "Cafe",
+			)[0];
+			const pill = JSON.stringify(
+				tree.root
+					.findAll((n) => n.type === "Text")
+					.map((n) => n.props.children),
+			);
+			expect(pill).toContain("Over by");
+			return row?.props.end;
+		};
+		expect(end()).toBeTruthy();
+		jest.mocked(useFontScale).mockReturnValue(3.1);
+		expect(end()).toBeUndefined();
 	});
 });
 

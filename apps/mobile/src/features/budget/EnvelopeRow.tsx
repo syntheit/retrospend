@@ -4,7 +4,8 @@ import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useTheme } from "@/theme";
-import { CategoryTile, ListRow } from "@/ui/List";
+import { useFontScale } from "@/ui/fontScale";
+import { CategoryTile, ListRow, WRAP_FROM_SCALE } from "@/ui/List";
 import { MoneyAmount } from "@/ui/Money";
 import { Pill } from "@/ui/Pill";
 import { ProgressBar } from "@/ui/ProgressBar";
@@ -172,10 +173,14 @@ export function EnvelopeRow({
 		);
 	}
 
+	// At a big text size the pill leaves the target sentence no room, so it goes
+	// under it and the sentence wraps.
+	const big = useFontScale() > WRAP_FROM_SCALE;
+	const under = big && !wide && over;
 	const row = (onPress?: () => void) => (
 		<ListRow
 			accessibilityLabel={spoken}
-			end={end}
+			end={under ? undefined : end}
 			lead={
 				<CategoryTile
 					category={{
@@ -193,7 +198,7 @@ export function EnvelopeRow({
 					) : null}
 					{line ? (
 						<Text
-							numberOfLines={1}
+							numberOfLines={big ? undefined : 1}
 							style={{
 								color: line.attention ? color.attentionText : color.fg3,
 							}}
@@ -202,6 +207,7 @@ export function EnvelopeRow({
 							{line.text}
 						</Text>
 					) : null}
+					{under ? <View style={{ alignSelf: "flex-end" }}>{end}</View> : null}
 				</View>
 			}
 			title={envelope.name}

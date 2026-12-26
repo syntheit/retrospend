@@ -192,6 +192,7 @@ export function AddMemberSheet({
 					/>
 				</>
 			}
+			note={failed ? say(failed, t("error")) : null}
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}
@@ -279,9 +280,6 @@ export function AddMemberSheet({
 					/>
 					<Note>{t("joinsHint")}</Note>
 				</View>
-				{failed ? (
-					<Note tone="attention">{say(failed, t("error"))}</Note>
-				) : null}
 			</SheetBody>
 		</Sheet>
 	);

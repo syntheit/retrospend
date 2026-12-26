@@ -4,10 +4,11 @@ import { useTranslations } from "use-intl";
 import { Button } from "@/ui/Button";
 import { Sheet, type SheetDetent } from "@/ui/Sheet";
 import type { FigureDiff } from "./figures";
-import { SaveNote, SheetBody } from "./parts";
+import { SheetBody } from "./parts";
 import { UNKEPT } from "./sentWrite";
 import { type PreviewStatus, useMoneyWrite } from "./useMoneyWrite";
 import { type UndoFamily, useUndoToast } from "./useUndoToast";
+import { useSaveText } from "./useUnsure";
 import { noSession, useApi, WriteFrame } from "./WriteFrame";
 import { openingOf, useWriteIds } from "./writeKeys";
 
@@ -149,6 +150,8 @@ export interface WriteFormProps<I, P extends FigureDiff, W extends WriteAnswer>
 	after?: ReactNode | ((preview: P | null) => ReactNode);
 	/** The sentence for a write that failed; the generic one by default. */
 	error?: string;
+	/** What else holds the write, already worded (the phone's own refusal): said above the button like a failure. */
+	note?: string | null;
 	/** The fields; a function is given whether the write is going out (to hold other actions). */
 	children?: ReactNode | ((state: { committing: boolean }) => ReactNode);
 }
@@ -162,6 +165,7 @@ export function WriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 	changes,
 	after,
 	error,
+	note,
 	children,
 	...spec
 }: WriteFormProps<I, P, W>) {
@@ -177,6 +181,7 @@ export function WriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 			}
 			error={error}
 			failed={flow.commitFailed}
+			note={note}
 			onSubmit={submit}
 			ready={ready}
 			submitLabel={submitLabel}
@@ -273,6 +278,7 @@ function DestructiveSheet<I, P extends FigureDiff, W extends WriteAnswer>({
 	changes,
 	after,
 	error,
+	note = null,
 	children,
 	...spec
 }: Omit<WriteFormProps<I, P, W>, "submitLabel"> & {
@@ -284,6 +290,11 @@ function DestructiveSheet<I, P extends FigureDiff, W extends WriteAnswer>({
 	const tc = useTranslations("mobile.common");
 	const t = useTranslations("mobile.budget.write");
 	const { flow, ready, submit } = useWriteForm({ ...spec, active: visible });
+	const save = useSaveText({
+		unsure: flow.unsure,
+		failed: flow.commitFailed,
+		words: error ?? t("error"),
+	});
 	return (
 		<Sheet
 			detents={[detent]}
@@ -300,6 +311,7 @@ function DestructiveSheet<I, P extends FigureDiff, W extends WriteAnswer>({
 				</>
 			}
 			footerApart
+			note={save ?? note}
 			onClose={spec.onClose}
 			title={title}
 			visible={visible}
@@ -308,11 +320,6 @@ function DestructiveSheet<I, P extends FigureDiff, W extends WriteAnswer>({
 				{typeof children === "function" ? children(flow) : children}
 				{changes(flow)}
 				{typeof after === "function" ? after(flow.preview) : after}
-				<SaveNote
-					failed={flow.commitFailed}
-					unsure={flow.unsure}
-					words={error ?? t("error")}
-				/>
 			</SheetBody>
 		</Sheet>
 	);

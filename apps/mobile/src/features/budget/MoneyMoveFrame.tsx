@@ -6,10 +6,11 @@ import { AmountEntry } from "@/features/entry/AmountEntry";
 import { ComposerFrame } from "@/features/entry/ComposerFrame";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
-import { Note, SaveNote, useAmountLocale } from "@/features/write/parts";
+import { useAmountLocale } from "@/features/write/parts";
 import { useAmountLine } from "@/features/write/useAmountLine";
 import { useFoldingPad } from "@/features/write/useFoldingPad";
 import type { MoneyWrite } from "@/features/write/useMoneyWrite";
+import { useSaveText } from "@/features/write/useUnsure";
 import { useTheme } from "@/theme";
 import type { PagerTab } from "@/ui/DetailPager";
 import {
@@ -175,13 +176,17 @@ export function MoneyMoveFrame({
 	header?: ReactNode;
 	/** The device refused the amount for its cap: what the source holds, said under the figure in place of the one-line preview. */
 	cap?: string | null;
-	/** What the device said about the write (busy, blocked, refused): a line under the changes. */
+	/** What the device said about the write (busy, blocked, refused): said above the button. */
 	note?: string | null;
 }) {
 	const tm = useTranslations("mobile.budget.move");
 	const tb = useTranslations("mobile.budget");
 	const tc = useTranslations("mobile.composer");
-	const { space } = useTheme();
+	const save = useSaveText({
+		unsure: flow.unsure,
+		failed: flow.commitFailed,
+		words: tb("write.error"),
+	});
 	const { pad, line, draft, setDraft, entered, currency } = amount;
 	const tabs: PagerTab[] = [
 		...panels.map(({ key, label, icon }) => ({ key, label, icon })),
@@ -189,19 +194,12 @@ export function MoneyMoveFrame({
 	];
 	const nodes = [
 		...panels.map((panel) => <View key={panel.key}>{panel.node}</View>),
-		<View key="changes" style={{ gap: space[2] }}>
-			<BudgetChanges
-				data={data}
-				preview={flow.preview}
-				status={cap ? "idle" : flow.status}
-			/>
-			{note ? <Note tone="attention">{note}</Note> : null}
-			<SaveNote
-				failed={flow.commitFailed}
-				unsure={flow.unsure}
-				words={tb("write.error")}
-			/>
-		</View>,
+		<BudgetChanges
+			data={data}
+			key="changes"
+			preview={flow.preview}
+			status={cap ? "idle" : flow.status}
+		/>,
 	];
 	return (
 		<ComposerFrame
@@ -237,6 +235,7 @@ export function MoneyMoveFrame({
 			header={header}
 			keypad={{ text: draft, currency, kind: "money", onChange: setDraft }}
 			keypadOpen={pad.padOpen}
+			note={save ?? note}
 			onPageChange={(next) => pad.goTo(next)}
 			onScrollDrag={() => {
 				if (pad.system) pad.setPadOpen(false);

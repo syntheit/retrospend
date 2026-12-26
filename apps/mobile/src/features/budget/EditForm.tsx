@@ -70,6 +70,7 @@ export function EditForm({ data, envelope, onDone, onClose }: FormProps) {
 			idempotencyKey={input?.id ?? null}
 			input={input}
 			message={message}
+			note={wire.note}
 			onClose={onClose}
 			onDone={onDone}
 			preview={wire.preview}
@@ -104,7 +105,6 @@ export function EditForm({ data, envelope, onDone, onClose }: FormProps) {
 					selected={new Set(picked)}
 				/>
 			) : null}
-			{wire.note ? <Note tone="attention">{wire.note}</Note> : null}
 		</WriteForm>
 	);
 }

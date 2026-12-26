@@ -97,6 +97,7 @@ export function MakeRecurringSheet({
 	return (
 		<Sheet
 			detents={["medium"]}
+			note={failed ? t("error") : null}
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}
@@ -111,7 +112,6 @@ export function MakeRecurringSheet({
 						})}
 					</Note>
 					<Note>{t("stays")}</Note>
-					{failed ? <Note tone="attention">{t("error")}</Note> : null}
 					<Button
 						busy={busy}
 						disabled={busy}

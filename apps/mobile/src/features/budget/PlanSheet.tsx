@@ -107,6 +107,12 @@ export function PlanSheet({
 		fallbackId.current = newClientId();
 	}, [visible]);
 
+	/** Opens one line, or the list again: a failed save was of the line before. */
+	const go = (id: string | null) => {
+		setEditing(id);
+		setFailed(false);
+	};
+
 	async function save() {
 		// The plan is saved whole, so it starts only from a plan read for this
 		// month: a save from nothing would replace the open plan with one line.
@@ -164,6 +170,7 @@ export function PlanSheet({
 	return (
 		<Sheet
 			detents={[detent]}
+			note={failed ? tw("error") : null}
 			onClose={onClose}
 			title={envelope ? t("title", { name: envelope.name }) : t("listTitle")}
 			visible={visible}
@@ -174,7 +181,7 @@ export function PlanSheet({
 						<BackButton
 							label={tc("back")}
 							onPress={() => {
-								setEditing(null);
+								go(null);
 								setDraft("");
 							}}
 						/>
@@ -196,7 +203,6 @@ export function PlanSheet({
 							label={t("planned")}
 							onDraftChange={setDraft}
 						/>
-						{failed ? <Note tone="attention">{tw("error")}</Note> : null}
 						{read.status === "error" ? (
 							<Note tone="attention">{t("error")}</Note>
 						) : null}
@@ -253,7 +259,7 @@ export function PlanSheet({
 													<Chip
 														accessibilityLabel={`${e.name}, ${money(p)}`}
 														label={money(p)}
-														onPress={() => setEditing(e.id)}
+														onPress={() => go(e.id)}
 													/>
 												}
 												key={e.id}

@@ -11,6 +11,7 @@ import {
 	disabled,
 	fakeBudget,
 	ids,
+	noteOf,
 	pick,
 	press,
 	session,
@@ -162,6 +163,36 @@ describe("Plan the month", () => {
 			id: "d1",
 			lines: [{ envelopeId: "e-rent", amount: "800.00" }],
 		});
+		act(() => tree.unmount());
+	});
+
+	it("says a failed save of the line it was, not of the next one", async () => {
+		const { api } = fakeBudget({
+			reads: {
+				drafts: { month: 202611, open: draft(), saved: null },
+				draftOutcome: { toAssign: { before: ars(0), after: ars(5_000) } },
+			},
+			extra: {
+				saveDraft: async () => {
+					throw new Error("no");
+				},
+			},
+		});
+		session.api = api as unknown as RetrospendClient;
+		let tree!: Tree;
+		await act(async () => {
+			tree = create(<PlanSheet data={data} onClose={jest.fn()} visible />);
+		});
+		await wait(10);
+		press(tree, "Food,");
+		press(tree, "2");
+		press(tree, "Save");
+		await wait(30);
+		expect(noteOf(tree)).toBe("Couldn't save. Try again.");
+		press(tree, "Back");
+		expect(noteOf(tree)).toBeNull();
+		press(tree, "Rent,");
+		expect(noteOf(tree)).toBeNull();
 		act(() => tree.unmount());
 	});
 

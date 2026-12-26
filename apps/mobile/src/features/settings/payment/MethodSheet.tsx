@@ -3,7 +3,6 @@ import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
-import { Note } from "@/features/write/parts";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Picker } from "@/ui/Picker";
@@ -13,6 +12,7 @@ import { useToast } from "@/ui/Toast";
 import {
 	type MethodInput,
 	type PaymentMethod,
+	preferred,
 	type Visibility,
 	withEdit,
 } from "./source";
@@ -105,6 +105,7 @@ export function MethodSheet({
 					}
 				/>
 			}
+			note={failed ? t("saveError") : null}
 			onClose={onClose}
 			title={method.label || method.type}
 			visible={visible}
@@ -137,12 +138,13 @@ export function MethodSheet({
 							value={visibility}
 						/>
 					</View>
-					{failed ? <Note tone="attention">{t("saveError")}</Note> : null}
 					{method.rank === 1 ? null : (
 						<Button
 							disabled={busy}
 							label={t("prefer")}
-							onPress={() => void writes.prefer(method, onClose)}
+							onPress={() =>
+								void send(preferred(all, method.id), t("preferredToast"))
+							}
 							variant="outlined"
 						/>
 					)}

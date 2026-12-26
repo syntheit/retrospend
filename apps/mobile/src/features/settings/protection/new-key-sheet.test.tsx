@@ -37,11 +37,17 @@ jest.mock("@/ui/Sheet", () => ({
 		visible?: boolean;
 		children?: unknown;
 		footer?: unknown;
+		note?: string | null;
 	}) => {
+		const { BarNote } = require("@/ui/BarNote");
 		mockSheetProps(props);
 		return props.visible === false
 			? null
-			: ([props.children, props.footer] as never);
+			: ([
+					props.children,
+					<BarNote key="note" text={props.note} />,
+					props.footer,
+				] as never);
 	},
 }));
 const lastSheet = () =>
@@ -95,6 +101,7 @@ function Host(over: Partial<NewKeySheetProps>) {
 	);
 }
 const show = () => mount(<Host />);
+const FAILED = "Couldn't finish. Try again.";
 const CHOOSE = "Your old key stops working when the new one is saved.";
 
 async function toKey(tree: Tree) {
@@ -137,6 +144,20 @@ describe("NewKeySheet", () => {
 		expect(words(tree)).toContain("Wrong password");
 		expect(words(tree)).toContain(CHOOSE);
 		expect(save).not.toHaveBeenCalled();
+	});
+
+	it("a copy that failed is not named on the next step", async () => {
+		mockCopy.mockRejectedValueOnce(new Error("no"));
+		const tree = await show();
+		await toKey(tree);
+		await pressAsync(tree, "Copy");
+		expect(words(tree)).toContain(FAILED);
+		await pressAsync(tree, "I saved it");
+		expect(words(tree)).toContain("Group 1");
+		expect(words(tree)).not.toContain(FAILED);
+		// Nor is it back with the key.
+		await pressAsync(tree, "Back");
+		expect(words(tree)).not.toContain(FAILED);
 	});
 
 	it("asks for two groups and saves only when both are typed right", async () => {

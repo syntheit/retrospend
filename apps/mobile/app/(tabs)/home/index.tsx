@@ -39,6 +39,13 @@ export default function HomeScreen() {
 	const [converter, setConverter] = useState(false);
 	const { space } = useTheme();
 	const { columns } = useLayoutClass();
+	// Side by side each has half the width, and gives way for the gap. By its
+	// width, not by `flex`: Yoga keeps what it once measured as a part's basis
+	// (its height in the stack) and would share out the row by that when an
+	// iPad is turned, with the second column ending outside the screen.
+	const part = columns
+		? ({ width: "50%", flexShrink: 1, minWidth: 0 } as const)
+		: undefined;
 	const dates = useHomeDates();
 	const { api } = useSession();
 	const device = useDeviceReads();
@@ -85,7 +92,7 @@ export default function HomeScreen() {
 						}}
 					>
 						{/* Expanded tablets: hero and glance on the left, Needs you and Recent on the right. */}
-						<View style={{ flex: 1, minWidth: 0 }}>
+						<View style={part}>
 							<Text
 								style={{ paddingHorizontal: space[4], paddingBottom: space[3] }}
 								tone="fg2"
@@ -102,7 +109,7 @@ export default function HomeScreen() {
 							/>
 							<SyncIssues noted={false} padded />
 						</View>
-						<View style={{ flex: 1, minWidth: 0 }}>
+						<View style={part}>
 							<NeedsYou list={state.data.needs} />
 							<SectionHeader
 								actionLabel={t("recent.seeAll")}

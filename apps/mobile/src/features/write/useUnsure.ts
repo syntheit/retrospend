@@ -95,7 +95,10 @@ export function useUnsureText(state: Unsure): string | null {
 	return t(state === "waiting" ? "unsureWaiting" : "unsure");
 }
 
-/** What is said of a save that got no answer, or that failed: `words` for any failure with none of its own. */
+/**
+ * What is said above the button (BarNote) of a save that got no answer, or that
+ * failed: `words` for any failure with none of its own.
+ */
 export function useSaveText({
 	unsure = null,
 	failed,

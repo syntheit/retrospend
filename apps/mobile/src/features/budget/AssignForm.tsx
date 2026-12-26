@@ -88,6 +88,7 @@ export function AssignForm({
 			idempotencyKey={input?.batchId ?? null}
 			input={input}
 			message={message}
+			note={wire.note}
 			onClose={onClose}
 			onDone={onDone}
 			preview={wire.preview}
@@ -120,7 +121,6 @@ export function AssignForm({
 				label={tb(`pool.${data.toAssign.poolName}`)}
 				value={money(data.toAssign.amount)}
 			/>
-			{wire.note ? <Note tone="attention">{wire.note}</Note> : null}
 		</WriteForm>
 	);
 }

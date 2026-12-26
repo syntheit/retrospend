@@ -13,6 +13,7 @@ import {
 } from "@/features/entry/ComposerFrame";
 import { useSystemPad } from "@/layout/useHardwareKeyboard";
 import { useTheme } from "@/theme";
+import { BarNote } from "@/ui/BarNote";
 import { FoldingKeypad, type KeypadEntry } from "@/ui/FoldingKeypad";
 
 /**
@@ -30,6 +31,7 @@ export function KeypadForm({
 	keypadOpen,
 	typing,
 	add,
+	note,
 	onScrollDrag,
 }: {
 	head?: ReactNode;
@@ -48,6 +50,8 @@ export function KeypadForm({
 		off: boolean;
 		busy: boolean;
 	};
+	/** How the last press of the button ended when it did not go through; pinned above the keypad. */
+	note?: string | null;
 	onScrollDrag?: () => void;
 }) {
 	const { space } = useTheme();
@@ -81,6 +85,7 @@ export function KeypadForm({
 			>
 				{children}
 			</ScrollView>
+			<BarNote gutter text={note} />
 			<View style={{ paddingHorizontal: space[2], paddingBottom: space[2] }}>
 				<FoldingKeypad
 					addDescription={add.description}

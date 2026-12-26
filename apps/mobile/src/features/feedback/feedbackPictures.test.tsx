@@ -17,7 +17,10 @@ import { FeedbackProvider, useFeedback } from "./FeedbackProvider";
 // picture arrives with the note, and the phone keeps none.
 
 jest.mock("expo-file-system", () => require("../../../test/fileSystem"));
-jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn() }));
+jest.mock("expo-image-picker", () => ({
+	launchImageLibraryAsync: jest.fn(),
+	UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible" },
+}));
 jest.mock("react-native-view-shot", () => ({
 	captureScreen: async () => {
 		require("../../../test/fileSystem").disk.set("tmp/screen.jpg", "figures");

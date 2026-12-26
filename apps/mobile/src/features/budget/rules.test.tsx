@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { noteOf, type Tree } from "./harness";
 import { RulesSheet } from "./RulesSheet";
 import { createRuleBody, movedIds, percentBasisPoints } from "./rulesBody";
 import type { BudgetMonth } from "./source";
@@ -8,15 +9,6 @@ import type { BudgetMonth } from "./source";
 // to this month's money in is previewed first and ends in an Undo toast.
 const renderer = require("react-test-renderer");
 const { act, create } = renderer;
-
-interface TestNode {
-	props: Record<string, unknown>;
-	findAll(match: (node: TestNode) => boolean): TestNode[];
-}
-interface Tree {
-	root: TestNode;
-	unmount(): void;
-}
 
 const mockSession: { api: unknown } = { api: undefined };
 jest.mock("@/auth/session", () => ({
@@ -41,10 +33,7 @@ jest.mock("@/ui/Button", () => {
 		),
 	};
 });
-jest.mock("@/ui/Sheet", () => ({
-	Sheet: ({ visible, children }: Record<string, unknown>) =>
-		visible ? (children as never) : null,
-}));
+jest.mock("@/ui/Sheet", () => require("./harness").sheetMock);
 jest.mock("@/ui/Segmented", () => {
 	const { Pressable } = require("react-native");
 	return {
@@ -254,6 +243,35 @@ describe("Income rules sheet", () => {
 			id: "r1",
 			active: false,
 		});
+		act(() => tree.unmount());
+	});
+
+	it("says a failed change of the rule it was, not of the next one", async () => {
+		const { api } = fakeApi();
+		(api.budget as unknown as Record<string, unknown>).updateRule =
+			async () => {
+				throw new Error("no");
+			};
+		mockSession.api = api;
+		let tree!: Tree;
+		await act(async () => {
+			tree = create(
+				<RulesSheet
+					data={data}
+					onClose={jest.fn()}
+					onDone={jest.fn()}
+					visible
+				/>,
+			);
+		});
+		press(tree, "Save first,");
+		press(tree, "Pause");
+		await wait(20);
+		expect(noteOf(tree)).toBe("Couldn't save. Try again.");
+		press(tree, "Back");
+		expect(noteOf(tree)).toBeNull();
+		press(tree, "The rest,");
+		expect(noteOf(tree)).toBeNull();
 		act(() => tree.unmount());
 	});
 

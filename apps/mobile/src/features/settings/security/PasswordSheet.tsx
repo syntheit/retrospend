@@ -177,6 +177,8 @@ export function PasswordSheet({
 	return (
 		<Sheet
 			detents={["large"]}
+			note={refusal}
+			noteTone="danger"
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}
@@ -214,11 +216,6 @@ export function PasswordSheet({
 					</Text>
 				) : null}
 				{notReady ? <NotReadyNotice /> : null}
-				{refusal ? (
-					<Text accessibilityRole="alert" tone="danger">
-						{refusal}
-					</Text>
-				) : null}
 				<Button
 					busy={busy}
 					disabled={busy || !ready}

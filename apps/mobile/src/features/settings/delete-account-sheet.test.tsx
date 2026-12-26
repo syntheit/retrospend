@@ -74,6 +74,7 @@ jest.mock("@/ui/Text", () => {
 });
 jest.mock("@/ui/Sheet", () => {
 	const { View } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
 		useSheetBodySize: () => ({ height: 400 }),
 		// Children stay mounted when closed, as the native sheet's state does, so
@@ -81,13 +82,16 @@ jest.mock("@/ui/Sheet", () => {
 		Sheet: ({
 			children,
 			footer,
+			note,
 		}: {
+			note?: string | null;
 			children: unknown;
 			footer: unknown;
 			visible: boolean;
 		}) => (
 			<View>
 				{children}
+				<BarNote text={note} />
 				{footer}
 			</View>
 		),

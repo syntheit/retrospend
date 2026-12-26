@@ -14,7 +14,7 @@ import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, SheetBody, useAmountLocale } from "@/features/write/parts";
 import { UNKEPT } from "@/features/write/sentWrite";
 import { useMoneyWrite } from "@/features/write/useMoneyWrite";
-import { useUnsure, useUnsureText } from "@/features/write/useUnsure";
+import { useUnsure } from "@/features/write/useUnsure";
 import { noSession, useApi, WriteFrame } from "@/features/write/WriteFrame";
 import { useWriteIds } from "@/features/write/writeKeys";
 import { isGone, isStale, isTaken } from "@/lib/failure";
@@ -245,7 +245,6 @@ export function AccountSheet({
 	});
 	/** Nobody can tell how the last press of Save ended. */
 	const isLost = useRef(false);
-	const unsureText = useUnsureText(unsure.state);
 	/** The account changed since: it is read again, and goes under the form. */
 	const orReread = async (error: unknown): Promise<never> => {
 		if (isStale(error)) await unsure.reread((row) => row && setNewer(row));
@@ -366,8 +365,8 @@ export function AccountSheet({
 						offlineNote !== undefined
 					}
 					submitLabel={editing ? t("save") : t("add")}
+					unsure={unsure.state}
 				>
-					{unsureText ? <Note tone="attention">{unsureText}</Note> : null}
 					{moved && made ? (
 						<MovedAccountNote
 							both={moved.filter((f) => accountDiffers(f, current, made.form))}

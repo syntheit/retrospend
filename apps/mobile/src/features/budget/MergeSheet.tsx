@@ -38,7 +38,7 @@ export function MergeSheet({
 	const tp = useTranslations("mobile.budget.pick");
 	const tr = useTranslations("mobile.recurring.device");
 	const { local } = useSession();
-	// Which envelope has an edit waiting on the phone, and whether it is parked: said under the fields.
+	// Which envelope has an edit waiting on the phone, and whether it is parked: said above the button.
 	const [held, setHeld] = useState<{
 		kind: "busy" | "blocked";
 		envelopeId: string;
@@ -100,6 +100,15 @@ export function MergeSheet({
 						name: stayer?.name ?? "",
 					})
 				}
+				note={
+					held &&
+					tr(held.kind, {
+						title:
+							all.find((e) => e.id === held.envelopeId)?.name ??
+							stayer?.name ??
+							"",
+					})
+				}
 				onClose={onClose}
 				onDone={onDone}
 				preview={(api, b) => api.budget.previewMergeEnvelopes(b)}
@@ -141,16 +150,6 @@ export function MergeSheet({
 							value={name || stayer?.name || ""}
 						/>
 					</>
-				) : null}
-				{held ? (
-					<Note tone="attention">
-						{tr(held.kind, {
-							title:
-								all.find((e) => e.id === held.envelopeId)?.name ??
-								stayer?.name ??
-								"",
-						})}
-					</Note>
 				) : null}
 			</WriteForm>
 		</FormSheet>

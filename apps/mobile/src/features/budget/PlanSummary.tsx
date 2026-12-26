@@ -100,18 +100,31 @@ export function PlanSummary({
 								}))
 						}
 					>
-						{/* The words wrap; the amount shows whole units and shrinks inside half the row. */}
-						<View style={{ flex: 1, minWidth: 0 }}>
-							<Text weight="medium">{t("owed.title")}</Text>
-							<Text tone="fg3" variant="meta">
-								{t("owed.people", { count: owed.people })}
-							</Text>
-						</View>
-						<View style={{ flexShrink: 1, maxWidth: "50%" }}>
+						{/* The amount goes under the words where both do not fit. */}
+						<View
+							style={{
+								flex: 1,
+								minWidth: 0,
+								flexDirection: "row",
+								flexWrap: "wrap",
+								alignItems: "center",
+								columnGap: space[3],
+							}}
+						>
+							<View style={{ flexShrink: 1 }}>
+								<Text weight="medium">{t("owed.title")}</Text>
+								<Text tone="fg3" variant="meta">
+									{t("owed.people", { count: owed.people })}
+								</Text>
+							</View>
 							<Text
 								adjustsFontSizeToFit
 								numberOfLines={1}
-								style={{ textAlign: "right" }}
+								style={{
+									marginLeft: "auto",
+									maxWidth: "100%",
+									textAlign: "right",
+								}}
 								tabular
 								tone="positive"
 								weight="medium"

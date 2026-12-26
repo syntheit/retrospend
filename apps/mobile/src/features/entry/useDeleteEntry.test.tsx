@@ -69,12 +69,22 @@ beforeEach(() => {
 });
 afterEach(() => alert.mockRestore());
 
-async function remove(onDeleted = jest.fn()) {
+async function remove(
+	onDeleted = jest.fn(),
+	onFailed?: (words: string) => void,
+) {
+	alert.mockClear();
 	const hook = await renderHook(() => useDeleteEntry());
 	await act(async () => {
-		hook.result.current({ id: ID, shared: false, title: "Lunch", onDeleted });
+		hook.result.current({
+			id: ID,
+			shared: false,
+			title: "Lunch",
+			onDeleted,
+			...(onFailed && { onFailed }),
+		});
 	});
-	const buttons = alert.mock.calls.at(-1)?.[2] as AlertButton[];
+	const buttons = (alert.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
 	const destructive = buttons.find((b) => b.style === "destructive");
 	await act(async () => {
 		await destructive?.onPress?.();
@@ -166,6 +176,48 @@ describe("a queued delete under the device flag", () => {
 			"Couldn't read this expense. Try again in a moment.",
 		);
 		expect(onDeleted).not.toHaveBeenCalled();
+	});
+
+	it("tells who asked for it why nothing was deleted, instead of a toast", async () => {
+		const onFailed = jest.fn();
+		const ways = [
+			[
+				"read",
+				{ get: async () => Promise.reject(new Error("no")) },
+				writesBase(null),
+				"Couldn't read this expense. Try again in a moment.",
+			],
+			[
+				"server",
+				{
+					delete: async () =>
+						Promise.reject(Object.assign(new Error("no"), { status: 403 })),
+				},
+				null,
+				"Couldn't delete this. Try again.",
+			],
+			[
+				"dry run",
+				{
+					previewDelete: async () =>
+						Promise.reject(Object.assign(new Error("no"), { status: 403 })),
+				},
+				null,
+				"Couldn't delete this. Try again.",
+			],
+		] as const;
+		for (const [, over, writes, words] of ways) {
+			const api = client("online") as unknown as { expenses: object };
+			world.api = {
+				...api,
+				expenses: { ...api.expenses, ...over },
+			} as unknown as RetrospendClient;
+			mockWrites.mockReturnValue(writes);
+			await remove(jest.fn(), onFailed);
+			expect(onFailed).toHaveBeenLastCalledWith(words);
+		}
+		expect(onFailed).toHaveBeenCalledTimes(3);
+		expect(world.toast.show).not.toHaveBeenCalled();
 	});
 
 	it("a row left sending by a crash does not block a delete: it chains behind it", async () => {

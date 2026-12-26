@@ -79,6 +79,8 @@ export function AddPersonSheet({
 					onPress={submit}
 				/>
 			}
+			note={failed ? t("error") : null}
+			noteTone="danger"
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}
@@ -103,7 +105,6 @@ export function AddPersonSheet({
 					/>
 					{mailBad ? <FieldError>{t("emailInvalid")}</FieldError> : null}
 				</View>
-				{failed ? <FieldError>{t("error")}</FieldError> : null}
 			</View>
 		</Sheet>
 	);

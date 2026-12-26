@@ -30,6 +30,12 @@ public final class TabSidebarModule: Module {
       TabSidebar.isSupported
     }
 
+    // Also where the hooks are not supported: every iPad has the floating bar.
+    Function("textWidths") { (texts: [String], size: Double, weight: String) -> [Double] in
+      let font = UIFont.systemFont(ofSize: size, weight: weight == "medium" ? .medium : .regular)
+      return texts.map { Double(($0 as NSString).size(withAttributes: [.font: font]).width) }
+    }
+
     // config: { sidebarOnly: [String], openInLandscape: Bool }
     Function("configure") { (config: [String: Any]) in
       TabSidebar.state.update(config)
