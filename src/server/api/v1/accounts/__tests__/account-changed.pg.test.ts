@@ -116,6 +116,50 @@ describe("account_changed", () => {
 		expect((await row(body.id)).balance.toString()).toBe("1400");
 	});
 
+	it("an undo waits for a write that holds the account, and is refused after it", async () => {
+		const { body } = await open();
+		const { undo: token } = await expectBody<Write>(
+			await send("POST", `/accounts/${body.id}/balance`, { balance: "1500" }),
+			c.updateBalance,
+		);
+		const signal = () => {
+			let done = () => {};
+			const reached = new Promise<void>((resolve) => {
+				done = resolve;
+			});
+			return { done, reached };
+		};
+		const held = signal();
+		const released = signal();
+		const other = adminDb.$transaction(
+			async (tx) => {
+				await tx.$queryRaw`SELECT "id" FROM "asset_account" WHERE "id" = ${body.id} FOR UPDATE`;
+				held.done();
+				await released.reached;
+				await tx.assetAccount.update({
+					where: { id: body.id },
+					data: { balance: "1400" },
+				});
+			},
+			{ timeout: 20_000 },
+		);
+		await held.reached;
+		const undone = send("POST", "/accounts/undo", { token });
+		await vi.waitFor(
+			async () => {
+				const [{ n } = { n: 0 }] = await adminDb.$queryRaw<{ n: number }[]>`
+					SELECT count(*)::int AS n FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+				expect(n).toBeGreaterThan(0);
+			},
+			{ timeout: 10_000 },
+		);
+		released.done();
+		await other;
+		await expectProblem(await undone, 409, "conflict");
+		expect((await row(body.id)).balance.toString()).toBe("1400");
+	});
+
 	it("a new account answers version 0, the list and the account read agree, and a rate type change answers the next", async () => {
 		const { body, made } = await open();
 		expect(made.version).toBe(0);

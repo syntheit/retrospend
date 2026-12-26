@@ -124,7 +124,10 @@ it("a rate left to the server follows the row and is never named; in another cur
 		draft: { amount: "50", rate: "blue" },
 		both: ["money"],
 	});
-	expect(take({ ...blank, rate: "mep" }, found).both).toEqual(["money"]);
+	expect(take({ ...blank, rate: "mep" }, found)).toMatchObject({
+		draft: { rate: "blue" },
+		both: ["money"],
+	});
 	expect(take(blank, { ...found, currency: "ARS" })).toMatchObject({
 		draft: { amount: "50", currency: "USD", rate: null },
 		both: ["money"],

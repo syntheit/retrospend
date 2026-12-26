@@ -12,7 +12,8 @@ import type { Prisma } from "~prisma";
  * newest). The rest are "put the previous value back" writes, and those must
  * refuse when the row changed since: a guard names the row, the write stores
  * its stamp, and the undo runs only while the stamp still reads the same, in
- * the undo's own transaction so a concurrent edit cannot slip in between.
+ * the undo's own transaction. Only an account is locked before it is compared,
+ * so only there no concurrent edit can slip in between.
  *
  * Stamps are text read from the row. The book and envelope stamps are the
  * stored undo record, not `updatedAt`: opening the Budget page touches the
