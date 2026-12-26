@@ -7,6 +7,7 @@ import {
 	type MessageCatalog,
 	mergeMessageCatalogs,
 } from "@retrospend/i18n/catalog";
+import type enEnvelope from "@retrospend/i18n/messages/en/envelope.json";
 import type enMobile from "@retrospend/i18n/messages/en/mobile.json";
 import type enProtection from "@retrospend/i18n/messages/en/protection.json";
 import type enPush from "@retrospend/i18n/messages/en/push.json";
@@ -23,6 +24,7 @@ const LOCALES = {
 	en: (): LocaleFiles => ({
 		shared: require("@retrospend/i18n/messages/en.json"),
 		features: {
+			envelope: require("@retrospend/i18n/messages/en/envelope.json"),
 			mobile: require("@retrospend/i18n/messages/en/mobile.json"),
 			protection: require("@retrospend/i18n/messages/en/protection.json"),
 			push: require("@retrospend/i18n/messages/en/push.json"),
@@ -31,6 +33,7 @@ const LOCALES = {
 	es: (): LocaleFiles => ({
 		shared: require("@retrospend/i18n/messages/es.json"),
 		features: {
+			envelope: require("@retrospend/i18n/messages/es/envelope.json"),
 			mobile: require("@retrospend/i18n/messages/es/mobile.json"),
 			protection: require("@retrospend/i18n/messages/es/protection.json"),
 			push: require("@retrospend/i18n/messages/es/push.json"),
@@ -39,6 +42,7 @@ const LOCALES = {
 	"es-AR": (): LocaleFiles => ({
 		shared: require("@retrospend/i18n/messages/es-AR.json"),
 		features: {
+			envelope: require("@retrospend/i18n/messages/es-AR/envelope.json"),
 			mobile: require("@retrospend/i18n/messages/es-AR/mobile.json"),
 			protection: require("@retrospend/i18n/messages/es-AR/protection.json"),
 			push: require("@retrospend/i18n/messages/es-AR/push.json"),
@@ -47,6 +51,7 @@ const LOCALES = {
 	ru: (): LocaleFiles => ({
 		shared: require("@retrospend/i18n/messages/ru.json"),
 		features: {
+			envelope: require("@retrospend/i18n/messages/ru/envelope.json"),
 			mobile: require("@retrospend/i18n/messages/ru/mobile.json"),
 			protection: require("@retrospend/i18n/messages/ru/protection.json"),
 			push: require("@retrospend/i18n/messages/ru/push.json"),
@@ -55,6 +60,7 @@ const LOCALES = {
 	"pt-BR": (): LocaleFiles => ({
 		shared: require("@retrospend/i18n/messages/pt-BR.json"),
 		features: {
+			envelope: require("@retrospend/i18n/messages/pt-BR/envelope.json"),
 			mobile: require("@retrospend/i18n/messages/pt-BR/mobile.json"),
 			protection: require("@retrospend/i18n/messages/pt-BR/protection.json"),
 			push: require("@retrospend/i18n/messages/pt-BR/push.json"),
@@ -63,6 +69,7 @@ const LOCALES = {
 	fr: (): LocaleFiles => ({
 		shared: require("@retrospend/i18n/messages/fr.json"),
 		features: {
+			envelope: require("@retrospend/i18n/messages/fr/envelope.json"),
 			mobile: require("@retrospend/i18n/messages/fr/mobile.json"),
 			protection: require("@retrospend/i18n/messages/fr/protection.json"),
 			push: require("@retrospend/i18n/messages/fr/push.json"),
@@ -71,6 +78,7 @@ const LOCALES = {
 	de: (): LocaleFiles => ({
 		shared: require("@retrospend/i18n/messages/de.json"),
 		features: {
+			envelope: require("@retrospend/i18n/messages/de/envelope.json"),
 			mobile: require("@retrospend/i18n/messages/de/mobile.json"),
 			protection: require("@retrospend/i18n/messages/de/protection.json"),
 			push: require("@retrospend/i18n/messages/de/push.json"),
@@ -83,6 +91,7 @@ export const SUPPORTED_LOCALES: readonly AppLocale[] = APP_LOCALES;
 export const DEFAULT_LOCALE: AppLocale = "en";
 
 export type Messages = typeof en & {
+	envelope: typeof enEnvelope;
 	mobile: typeof enMobile;
 	protection: typeof enProtection;
 	push: typeof enPush;

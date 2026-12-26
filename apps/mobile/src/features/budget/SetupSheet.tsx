@@ -22,7 +22,6 @@ import {
 	StyleStep,
 } from "./SetupSteps";
 import {
-	nameKeyPath,
 	type PayAnswer,
 	payAnswered,
 	type SetupChoice,
@@ -79,7 +78,8 @@ export function SetupSheet({
 	const t = useTranslations("mobile.budget.setup");
 	const tc = useTranslations("mobile.common");
 	const say = useFailureText();
-	const tn = useTranslations("mobile.budget.setup.names");
+	// The preset names its groups and envelopes as catalog keys from the root.
+	const tn = useTranslations() as unknown as (key: string) => string;
 	const api = useApi();
 	const announce = useUndoToast("budget");
 	const locale = useAmountLocale();
@@ -118,10 +118,7 @@ export function SetupSheet({
 
 	const nameOf = useCallback(
 		(nameKey: string | null, fallback: string | null) =>
-			fallback ??
-			(nameKey
-				? (tn as unknown as (key: string) => string)(nameKeyPath(nameKey))
-				: ""),
+			fallback ?? (nameKey ? tn(nameKey) : ""),
 		[tn],
 	);
 	const haveNowMinor = minorOf(

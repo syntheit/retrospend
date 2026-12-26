@@ -33,6 +33,7 @@ export function ForgiveForm({
 }) {
 	const t = useTranslations("mobile.budget.forgive");
 	const to = useTranslations("mobile.budget.owed");
+	const te = useTranslations("envelope.envelopes");
 	const money = useMoneyText();
 	const locale = useAmountLocale();
 	const lines = forgivable(person);
@@ -104,7 +105,7 @@ export function ForgiveForm({
 				envelopes={envelopesOf(data).filter(
 					(e) => e.id !== data.book.defaultEnvelopeId,
 				)}
-				extras={[{ id: HOME, name: t("everythingElse") }]}
+				extras={[{ id: HOME, name: te("everythingElse") }]}
 				label={t("chargeTo")}
 				onChange={(id) => setEnvelope(id ?? HOME)}
 				value={envelope}

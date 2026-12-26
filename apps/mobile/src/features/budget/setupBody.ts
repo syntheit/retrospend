@@ -163,8 +163,3 @@ export function setupBody(
 	}
 	return out;
 }
-
-/** The preset's message keys live in the web's envelope namespace; the phone keeps its own copy under mobile.budget.setup.names. */
-export function nameKeyPath(nameKey: string): string {
-	return nameKey.replace(/^envelope\./, "");
-}

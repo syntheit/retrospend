@@ -988,31 +988,7 @@
 			"coverLabel": "Utiliser ma paie pour le reste",
 			"starting": "Démarrage",
 			"presetError": "Impossible de charger la proposition. Réessaie.",
-			"envelopesSub": "D'après tes 3 derniers mois. Touche-en une pour la garder ou l'enlever.",
-			"names": {
-				"groups": {
-					"bills": "Factures",
-					"spending": "Dépenses",
-					"everyday": "Dépenses",
-					"limits": "Limites",
-					"savings": "Épargne",
-					"needs": "Besoins",
-					"wants": "Envies",
-					"debts": "Dettes"
-				},
-				"envelopes": {
-					"spending": "Dépenses",
-					"savings": "Épargne",
-					"everythingElse": "Tout le reste",
-					"needs": "Besoins",
-					"wants": "Envies",
-					"extraDebt": "Remboursement supplémentaire"
-				},
-				"rules": {
-					"saveFirst": "Épargne d'abord",
-					"rest": "Le reste"
-				}
-			}
+			"envelopesSub": "D'après tes 3 derniers mois. Touche-en une pour la garder ou l'enlever."
 		},
 		"income": {
 			"title": "Entrées de {month}",
@@ -1079,7 +1055,6 @@
 			"currency": "Devise",
 			"amount": "Pardonner",
 			"chargeTo": "Imputer à",
-			"everythingElse": "Tout le reste",
 			"toast": "Tu as pardonné {amount} à {name}",
 			"effect": "Cela est retiré du solde de {name}. Aucun argent ne revient, donc Pas encore prévu ne change pas. Rien n'est envoyé à {name}.",
 			"tooMuch": "C'est plus que ce que la personne te doit."
@@ -1090,7 +1065,6 @@
 			"pickFor": "Choisir une catégorie pour la part du {date}",
 			"paidBy": "Payé par {name}",
 			"shareTitle": "Ta part",
-			"everythingElse": "Tout le reste",
 			"pickTitle": "Choisis une catégorie",
 			"pickLead": "La part passe dans l'enveloppe qui la couvre.",
 			"route": "La mettre là",

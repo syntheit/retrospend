@@ -988,31 +988,7 @@
 			"coverLabel": "Rest mit meinem Gehalt decken",
 			"starting": "Wird gestartet",
 			"presetError": "Der Vorschlag ließ sich nicht laden. Versuch es nochmal.",
-			"envelopesSub": "Aus deinen letzten 3 Monaten. Tippe, um einen zu behalten oder wegzulassen.",
-			"names": {
-				"groups": {
-					"bills": "Rechnungen",
-					"spending": "Ausgaben",
-					"everyday": "Ausgaben",
-					"limits": "Ausgabenlimits",
-					"savings": "Sparen",
-					"needs": "Bedarf",
-					"wants": "Wünsche",
-					"debts": "Schulden"
-				},
-				"envelopes": {
-					"spending": "Ausgaben",
-					"savings": "Sparen",
-					"everythingElse": "Alles andere",
-					"needs": "Bedarf",
-					"wants": "Wünsche",
-					"extraDebt": "Extra-Tilgung"
-				},
-				"rules": {
-					"saveFirst": "Zuerst sparen",
-					"rest": "Der Rest"
-				}
-			}
+			"envelopesSub": "Aus deinen letzten 3 Monaten. Tippe, um einen zu behalten oder wegzulassen."
 		},
 		"income": {
 			"title": "Einnahmen {month}",
@@ -1079,7 +1055,6 @@
 			"currency": "Währung",
 			"amount": "Erlassen",
 			"chargeTo": "Belasten bei",
-			"everythingElse": "Alles andere",
 			"toast": "{name} {amount} erlassen",
 			"effect": "Es wird vom Saldo von {name} abgezogen. Es kommt kein Geld zurück, daher ändert sich Noch nicht verplant nicht. {name} bekommt nichts.",
 			"tooMuch": "Das ist mehr, als die Person dir schuldet."
@@ -1090,7 +1065,6 @@
 			"pickFor": "Kategorie für den Anteil vom {date} wählen",
 			"paidBy": "Bezahlt von {name}",
 			"shareTitle": "Dein Anteil",
-			"everythingElse": "Alles andere",
 			"pickTitle": "Kategorie wählen",
 			"pickLead": "Der Anteil wandert in den Umschlag, der sie abdeckt.",
 			"route": "Dort einordnen",
