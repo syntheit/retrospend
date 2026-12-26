@@ -2,12 +2,18 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CarryOverspend } from "~/features/budget/sheets/carry-overspend";
+import { RaiseLimitSheet } from "~/features/budget/sheets/limit-sheet";
 import { MoveSheet } from "~/features/budget/sheets/move-sheet";
+import { PayDebtSheet } from "~/features/budget/sheets/pay-debt-sheet";
+import { PlanSheet } from "~/features/budget/sheets/plan-sheet";
+import { ReconcileSheet } from "~/features/budget/sheets/reconcile-sheet";
 import { GuestAddSheet } from "~/features/project/shared/guest-add-sheet";
 import { SettleSheet } from "~/features/settle/settle-sheet";
 import { UpdateBalanceSheet } from "~/features/wealth/sheets/update-balance-sheet";
 import { useAccountActions } from "~/features/wealth/use-account-actions";
 import { useNewRow } from "~/lib/use-new-row";
+import { keyedServer } from "./keyed-server";
 
 // A save on the web that gets no answer, with 5000 typed over the 500 that was
 // sent: what each sheet sends then, and what it says. ARS.
@@ -27,6 +33,16 @@ const m = vi.hoisted(() => ({
 	rereads: 0,
 	settle: {} as Record<string, unknown>,
 	pick: (_peer: string) => {},
+	/** The server of the writes that carry a key. */
+	keyed: null as unknown as ReturnType<
+		typeof import("./keyed-server").keyedServer
+	>,
+	/** What a query answers, by name. */
+	data: {} as Record<string, unknown>,
+	/** What a budget sheet's dry run answers. */
+	dry: (_input: never): unknown => ({}),
+	/** The Undo of the last toast. */
+	undo: undefined as (() => Promise<unknown>) | undefined,
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
@@ -41,6 +57,7 @@ vi.mock("next-intl", () => {
 		useFormatter: () => ({ list: (all: string[]) => all.join(", ") }),
 	};
 });
+type Keyed = { trpc: { context: { idempotencyKey: string } } };
 vi.mock("~/trpc/react", () => {
 	const at = (path: string[]): unknown =>
 		new Proxy(() => undefined, {
@@ -48,10 +65,20 @@ vi.mock("~/trpc/react", () => {
 				const name = String(key);
 				if (name === "useUtils") return () => at([]);
 				if (name === "useMutation")
-					return () => ({
-						mutateAsync: (input: never) => m.write(path.join("."), input),
+					return (options?: Partial<Keyed>) => ({
+						trpc: { path: path.join(".") },
+						mutateAsync: (input: never) =>
+							options?.trpc
+								? m.keyed.write(
+										path.join("."),
+										input,
+										options.trpc.context.idempotencyKey,
+									)
+								: m.write(path.join("."), input),
 					});
-				if (name === "useQuery") return () => ({ data: null });
+				if (name === "useQuery")
+					return () => ({ data: m.data[path.join(".")] ?? null });
+				if (name === "mutate") return (asked: never) => m.keyed.ask(asked);
 				if (name === "fetch") return () => m.read();
 				if (name === "invalidate" && path.length === 0)
 					return async () => {
@@ -65,7 +92,10 @@ vi.mock("~/trpc/react", () => {
 });
 vi.mock("~/components/ui/toast", () => ({
 	useToast: () => ({
-		saved: (text: string) => m.toasts.push(text),
+		saved: (text: string, options?: { undo?: typeof m.undo }) => {
+			m.toasts.push(text);
+			m.undo = options?.undo;
+		},
 		failed: (text: string) => m.toasts.push(text),
 	}),
 }));
@@ -135,10 +165,24 @@ vi.mock("~/features/budget/sheets/use-month", () => ({
 }));
 vi.mock("~/features/budget/sheets/pool", () => ({ usePoolName: () => "Pool" }));
 vi.mock("~/features/budget/sheets/use-dry-run", () => ({
-	useDryRun: () => ({ status: "ready" }),
+	useDryRun: (_run: unknown, input: never) =>
+		input === null
+			? { status: "idle", preview: null }
+			: { status: "ready", preview: m.dry(input) },
 }));
 vi.mock("~/features/budget/sheets/movement-changes", () => ({
 	MovementChanges: () => null,
+}));
+vi.mock("~/features/budget/sheets/figure-changes", () => ({
+	FigureChanges: () => null,
+}));
+vi.mock("~/features/budget/sheets/use-month-name", () => ({
+	useMonthName: () => String,
+}));
+vi.mock("~/components/rows/row", () => ({
+	Row: () => null,
+	RowList: () => null,
+	RowSub: () => null,
 }));
 vi.mock("~/features/budget/sheets/envelope-select", () => ({
 	POOL: "pool",
@@ -170,6 +214,9 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	m.toasts = [];
 	m.rereads = 0;
+	m.keyed = keyedServer();
+	m.data = {};
+	m.undo = undefined;
 	root = createRoot(document.createElement("div"));
 });
 afterEach(async () => {
@@ -513,4 +560,185 @@ it("Move money: the row of an assign and of a move is one", async () => {
 		"envelope.move",
 	]);
 	expect(move?.[1]).toBe(assign?.[1]);
+});
+
+const pesos = (minor: number) => ({ minor, currency: "ARS" });
+/** What the budget sheets are opened with. */
+const shell = { open: true, month: 202610 };
+
+describe("a budget sheet: 500 got no answer and lands, with 5000 typed over it", () => {
+	const sheets: Record<
+		string,
+		{
+			open: (onClose: () => void) => ReturnType<typeof createElement>;
+			/** Every amount goes under the ids of the opening. */
+			amountOf: (input: never) => number;
+			says: RegExp;
+			undoes: (input: { id: string }) => unknown[];
+		}
+	> = {
+		limit: {
+			open: (onClose) =>
+				createElement(RaiseLimitSheet, {
+					...shell,
+					onClose,
+					envelopeId: "food",
+				}),
+			amountOf: (i: { amountMinor: number }) => i.amountMinor,
+			says: /^earlier toastMonth food .*500/,
+			undoes: () => [
+				"envelope.revertLimit",
+				{ id: expect.any(String), envelopeId: "food" },
+			],
+		},
+		"pay debt": {
+			open: (onClose) => createElement(PayDebtSheet, { ...shell, onClose }),
+			// The last field is the interest; 1,000 toward the balance is suggested.
+			amountOf: (i: { interestMinor: number }) => i.interestMinor,
+			says: /^earlier toast Loan .*1,000/,
+			undoes: ({ id }) => ["wealth.transfers.delete.save", { transferId: id }],
+		},
+		reconcile: {
+			open: (onClose) => createElement(ReconcileSheet, { ...shell, onClose }),
+			amountOf: (i: { bankMinor: number }) => i.bankMinor,
+			// The difference is the server's, and may have moved since the dry run.
+			says: /^earlier saved$/,
+			undoes: ({ id }) => ["envelope.removeAdjustment", { expenseId: id }],
+		},
+	};
+	beforeEach(() => {
+		m.data = {
+			"entry.catalog": {
+				places: [
+					{ id: "loan", name: "Loan", liability: true, currency: "ARS" },
+				],
+			},
+			"envelope.interestEstimate": { suggested: pesos(100_000) },
+			"envelope.bankCheck": {
+				bank: pesos(100),
+				holds: pesos(100),
+				held: pesos(0),
+				accounts: [],
+			},
+		};
+		// The ids of a dry run are of rows that were rolled back.
+		m.dry = (i: { amountMinor: number; principalMinor: number }) => ({
+			value: {
+				limit: pesos(i.amountMinor),
+				principal: pesos(i.principalMinor),
+				transferId: "rolled-back",
+				expenseId: "rolled-back",
+				amount: pesos(1),
+			},
+		});
+	});
+
+	it.each(Object.entries(sheets))("%s", async (_name, sheet) => {
+		const onClose = vi.fn();
+		await show(sheet.open(onClose));
+		await type("500");
+		m.keyed.next = "late";
+		await save(8_000);
+		expect(m.toasts).toEqual(["failed"]);
+		await type("5000");
+		m.keyed.late[0]?.();
+		await save();
+		expect(m.keyed.stored).toHaveLength(1);
+		const { input } = m.keyed.stored[0] as { input: never };
+		expect(sheet.amountOf(input)).toBe(50_000);
+		expect(m.toasts).toHaveLength(2);
+		expect(m.toasts[1]).toMatch(sheet.says);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		const undone: unknown[] = [];
+		m.write = async (name, input) => undone.push(name, input);
+		await act(async () => void (await m.undo?.()));
+		expect(undone).toEqual(sheet.undoes(input));
+	});
+});
+
+describe("a budget sheet that sends the same thing twice", () => {
+	const plan = {
+		available: pesos(50_000),
+		rest: pesos(0),
+		restOptions: [],
+		lines: [{ envelopeId: "food", month: 202610, amount: pesos(50_000) }],
+	};
+	it("Use my plan: ends on the plan that is stored, and its Undo is of the batch that was sent", async () => {
+		m.data = { "envelope.fillFromTargets": plan };
+		m.dry = () => ({
+			changes: [],
+			value: { batchId: "rolled-back", lines: [], rest: pesos(0) },
+		});
+		const onClose = vi.fn();
+		await show(createElement(PlanSheet, { ...shell, onClose }));
+		m.keyed.next = "lost";
+		await save();
+		expect(m.toasts).toEqual(["saved"]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		const undone: { target: unknown }[] = [];
+		m.write = async (_name, input) => undone.push(input);
+		await act(async () => void (await m.undo?.()));
+		expect(undone.map(({ target }) => target)).toEqual(
+			m.keyed.stored.map(({ input }: { input: { batchId: string } }) => ({
+				batchId: input.batchId,
+			})),
+		);
+	});
+
+	it("Use my plan: a late one is found once nothing is left to plan", async () => {
+		m.data = { "envelope.fillFromTargets": plan };
+		m.dry = () => ({
+			changes: [],
+			value: { batchId: "x", lines: [], rest: pesos(0) },
+		});
+		const onClose = vi.fn();
+		const open = () => show(createElement(PlanSheet, { ...shell, onClose }));
+		await open();
+		m.keyed.next = "late";
+		await save(8_000);
+		m.keyed.late[0]?.();
+		m.data = { "envelope.fillFromTargets": { ...plan, lines: [] } };
+		await open();
+		expect(m.toasts).toEqual(["failed", "saved"]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("an overspend carried: ends on it", async () => {
+		m.dry = () => ({ value: {} });
+		const onClose = vi.fn();
+		await show(
+			createElement(CarryOverspend, {
+				envelopeId: "food",
+				amountMinor: 50_000,
+				name: "Food",
+				monthName: "November",
+				byId: new Map(),
+				poolName: "Pool",
+				open: true,
+				onClose,
+			}),
+		);
+		m.keyed.next = "late";
+		await save(8_000);
+		m.keyed.late[0]?.();
+		await save();
+		expect(m.keyed.stored).toHaveLength(1);
+		expect(m.toasts).toEqual(["failed", "toast Food November"]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+});
+
+it("a budget sheet that saves as ever says what the server answered, and sends its key once", async () => {
+	const onClose = vi.fn();
+	m.dry = () => ({ value: { limit: pesos(1) } });
+	m.keyed.answer = () => ({ value: { limit: pesos(50_000) } });
+	await show(
+		createElement(RaiseLimitSheet, { ...shell, onClose, envelopeId: "food" }),
+	);
+	await type("500");
+	await save(2_000);
+	expect(m.toasts).toHaveLength(1);
+	expect(m.toasts[0]).toMatch(/^toastMonth food .*500/);
+	expect([m.keyed.presses, m.keyed.asked]).toEqual([1, 0]);
+	expect(m.rereads).toBe(0);
 });

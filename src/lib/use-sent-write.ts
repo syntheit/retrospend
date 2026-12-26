@@ -167,7 +167,7 @@ export function useSentWrite({
 	}, [unsure]);
 
 	return {
-		/** For `useMutation(undefined, options)` of every write of the sheet. */
+		/** For `useMutation(options)` of every write of the sheet. */
 		options: useMemo(
 			() => ({ trpc: { context: { idempotencyKey: key } } }),
 			[key],

@@ -7,13 +7,14 @@ import { MoneyInput } from "~/components/money/money-input";
 import { Row, RowList } from "~/components/rows/row";
 import { Sheet } from "~/components/ui/sheet";
 import { SkeletonRows } from "~/components/ui/skeleton";
+import { Unsure } from "~/features/entry/moved";
 import { Field } from "~/features/entry/shared-ui";
 import { api, type RouterInputs } from "~/trpc/react";
 import { FigureChanges } from "./figure-changes";
 import { usePoolName } from "./pool";
 import type { SheetProps } from "./types";
 import { useAmount } from "./use-amount";
-import { useMoneyWrite } from "./use-money-write";
+import { useKeyedWrite, useSheetKey } from "./use-money-write";
 import { useMonth } from "./use-month";
 import { newId, useBudgetWrite } from "./use-write";
 
@@ -37,21 +38,25 @@ export function ReconcileSheet({ open, onClose, month }: SheetProps) {
 	const amount = useAmount(currency, bank?.bank.minor ?? null);
 	const [id] = useState(newId);
 	const preview = api.envelope.reconcilePreview.useMutation();
-	const commit = api.envelope.reconcile.useMutation();
 	const remove = api.envelope.removeAdjustment.useMutation();
 	const input: ReconcileInput | null =
 		bank && amount.minor !== null ? { id, bankMinor: amount.minor } : null;
-	const w = useMoneyWrite({
+	const sent = useSheetKey(input, onClose);
+	const commit = api.envelope.reconcile.useMutation(sent.options);
+	const w = useKeyedWrite({
+		sent,
 		input,
 		preview: preview.mutateAsync,
-		commit: commit.mutateAsync,
+		write: commit,
+		// The difference from what the budget holds when it is written.
+		isServerAmount: true,
 		toast: (r) =>
 			r.value.expenseId
 				? t("toastRecorded", { amount: money(r.value.amount) })
 				: t("toastMatched"),
-		undo: (r) =>
+		undo: (i, r) =>
 			r.value.expenseId
-				? () => remove.mutateAsync({ expenseId: r.value.expenseId as string })
+				? () => remove.mutateAsync({ expenseId: i.id })
 				: undefined,
 	});
 	return (
@@ -68,6 +73,7 @@ export function ReconcileSheet({ open, onClose, month }: SheetProps) {
 				<SkeletonRows count={4} />
 			) : (
 				<div className="flex flex-col gap-4 pb-4">
+					{w.unsure ? <Unsure state={w.unsure} /> : null}
 					<p className="text-fg-2 text-small">{t("lead")}</p>
 					<RowList label={t("accounts")} variant="flat">
 						{bank.accounts.map((a) => (

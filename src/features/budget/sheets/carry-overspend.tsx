@@ -3,9 +3,10 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Sheet } from "~/components/ui/sheet";
+import { Unsure } from "~/features/entry/moved";
 import { api } from "~/trpc/react";
 import { MovementChanges } from "./movement-changes";
-import { useMoneyWrite } from "./use-money-write";
+import { useKeyedWrite, useSheetKey } from "./use-money-write";
 import type { EnvelopeInGroup } from "./use-month";
 import { newId, useBudgetWrite } from "./use-write";
 
@@ -39,13 +40,16 @@ export function CarryOverspend({
 	const { undoOf } = useBudgetWrite();
 	const [id] = useState(newId);
 	const preview = api.envelope.carryOverspendPreview.useMutation();
-	const commit = api.envelope.carryOverspend.useMutation();
-	const w = useMoneyWrite({
-		input: open ? { id, envelopeId, amountMinor } : null,
+	const input = open ? { id, envelopeId, amountMinor } : null;
+	const sent = useSheetKey(input, onClose);
+	const commit = api.envelope.carryOverspend.useMutation(sent.options);
+	const w = useKeyedWrite({
+		sent,
+		input,
 		preview: preview.mutateAsync,
-		commit: commit.mutateAsync,
+		write: commit,
 		toast: () => t("toast", { name, month: monthName }),
-		undo: (_r, i) => undoOf({ movementId: i.id }),
+		undo: (i) => undoOf({ movementId: i.id }),
 	});
 	return (
 		<Sheet
@@ -58,6 +62,7 @@ export function CarryOverspend({
 			title={t("title", { name, month: monthName })}
 		>
 			<div className="flex flex-col gap-4 pb-4">
+				{w.unsure ? <Unsure state={w.unsure} /> : null}
 				<p className="text-fg-2 text-small">
 					{t("lead", { name, month: monthName })}
 				</p>
