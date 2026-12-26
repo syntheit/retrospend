@@ -1645,6 +1645,28 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("half a first pull says nothing of a damaged record in it yet: there is nothing to show beside it", async () => {
+		const w = await newWorld();
+		await w.phones(1);
+		const lunch = lunchIn(w);
+		await w.backend.damage(lunch);
+		const all = await w.pulled();
+		const b = w.phone();
+		let calls = 0;
+		b.faults.changes = async () => {
+			if (++calls > 1) throw new Error("offline");
+			const records = all.filter((r) => r.id === lunch);
+			return { records, cursor: "", hasMore: true };
+		};
+		await b.restart();
+		expect(await b.sync()).toMatchObject({ status: "offline" });
+		expect(await b.store.isPartial()).toBe(false);
+		b.faults.changes = undefined;
+		await b.wipeCache();
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await b.store.isPartial()).toBe(true);
+	});
+
 	it("a damaged record whose good copy this phone shows is no missing one, before it went back either", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
