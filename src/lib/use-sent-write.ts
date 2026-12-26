@@ -70,6 +70,8 @@ export function useSentWrite({
 	const lost = useRef<Lost[]>([]);
 	/** The state as the last call left it, before React has drawn it. */
 	const now = useRef<Unsure>(null);
+	/** A press got no answer while a question was open, which may not have asked for it. */
+	const isLookDue = useRef(false);
 	/** Which opening this is; an answer to an earlier one is nobody's. */
 	const opening = useRef(0);
 	const set = (state: Unsure) => {
@@ -123,7 +125,11 @@ export function useSentWrite({
 	};
 	/** `isOnce`: for a refusal, which needs no words of its own when nothing is found. */
 	const look = async (isOnce = false) => {
-		if (now.current === "checking") return;
+		if (now.current === "checking") {
+			if (!isOnce) isLookDue.current = true;
+			return;
+		}
+		isLookDue.current = false;
 		const mine = opening.current;
 		const isHere = () => opening.current === mine;
 		set("checking");
@@ -132,9 +138,13 @@ export function useSentWrite({
 			if (!isHere()) return null;
 			return !answer ? "waiting" : settle(answer.row) ? "known" : "quiet";
 		};
-		const end = isOnce
-			? await once()
-			: await readUntilKnown({ ...source(), settle, isOpen: isHere });
+		const untilKnown = () =>
+			readUntilKnown({ ...source(), settle, isOpen: isHere });
+		let end = isOnce ? await once() : await untilKnown();
+		while (isLookDue.current && (end === "quiet" || end === "old")) {
+			isLookDue.current = false;
+			end = await untilKnown();
+		}
 		if (end === null) return;
 		set(end === "waiting" ? end : null);
 		if (end === "old") toast.failed(tSheet("failed"));
