@@ -20,10 +20,13 @@ export function useLedgerMore(person: PersonRef) {
 	shown.current = { rows, cursor };
 	// Moves with every change: an answer asked for before it is dropped.
 	const changes = useRef(0);
+	// The change being read again, 0 for none. Until it is, the cursor is the
+	// old rows' and a tap would skip or lose rows, so it does nothing.
+	const rereading = useRef(0);
 
 	const read = useCallback(
 		async (after: string | undefined) => {
-			if (!api || busy) return;
+			if (!api || busy || rereading.current) return;
 			opened.current = true;
 			const asked = changes.current;
 			setBusy(true);
@@ -50,6 +53,7 @@ export function useLedgerMore(person: PersonRef) {
 	const readAgain = useCallback(async () => {
 		if (!api || !opened.current) return;
 		const asked = ++changes.current;
+		rereading.current = asked;
 		const want = shown.current.rows?.length ?? 0;
 		const whole = shown.current.rows !== null && shown.current.cursor === null;
 		const items: LedgerRow[] = [];
@@ -61,6 +65,8 @@ export function useLedgerMore(person: PersonRef) {
 						type: person.type,
 						id: person.id,
 						cursor: next ?? undefined,
+						// The most a page holds: fewer requests.
+						limit: 200,
 					});
 				if (asked !== changes.current) return;
 				items.push(...page.items);
@@ -70,9 +76,18 @@ export function useLedgerMore(person: PersonRef) {
 			setCursor(next);
 		} catch {
 			// Offline: the rows stay as they were read.
+		} finally {
+			if (rereading.current === asked) rereading.current = 0;
 		}
 	}, [api, person.type, person.id]);
-	useEffect(() => subscribeEntryChanges(() => void readAgain()), [readAgain]);
+	useEffect(() => {
+		const stop = subscribeEntryChanges(() => void readAgain());
+		return () => {
+			// A page that is gone asks for no more.
+			changes.current += 1;
+			stop();
+		};
+	}, [readAgain]);
 
 	return {
 		rows,

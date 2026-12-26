@@ -95,3 +95,71 @@ it("drops an answer asked for before the change", async () => {
 	await run(release);
 	expect(ids()).toEqual(["new"]);
 });
+
+/** Holds the next answer of `ledger` until the returned call. */
+function hold(ledger: ReturnType<typeof server>["ledger"]) {
+	const answer = ledger.getMockImplementation() as NonNullable<
+		ReturnType<typeof ledger.getMockImplementation>
+	>;
+	let release = () => {};
+	ledger.mockImplementationOnce(async (input) => {
+		await new Promise<void>((done) => {
+			release = done;
+		});
+		return answer(input);
+	});
+	return () => release();
+}
+
+it.each(["the re-read", "the tapped page"])(
+	"does not show more with the old cursor, when %s would answer first",
+	async (first) => {
+		const { now, ledger } = server(["a", "b", "c"]);
+		const { result, ids, run } = await open();
+		await run(() => result.current.loadAll());
+
+		now.ids = ["new", "a", "b", "c"];
+		const reread = hold(ledger);
+		await run(announceEntryChange);
+		const tapped = hold(ledger);
+		await run(() => result.current.loadMore());
+		for (const release of first === "the re-read"
+			? [reread, tapped]
+			: [tapped, reread])
+			await run(release);
+		expect(ids()).toEqual(["new", "a"]);
+
+		// The button is back: the next tap goes on from the new cursor.
+		ledger.mockReset();
+		ledger.mockResolvedValue({ items: [{ id: "b" }], nextCursor: null });
+		await run(() => result.current.loadMore());
+		expect(ledger).toHaveBeenCalledWith(
+			expect.objectContaining({ cursor: "2" }),
+		);
+		expect(ids()).toEqual(["new", "a", "b"]);
+	},
+);
+
+it("shows more again after a re-read that failed", async () => {
+	const { ledger } = server(["a", "b", "c"]);
+	const { result, ids, run } = await open();
+	await run(() => result.current.loadAll());
+	ledger.mockRejectedValueOnce(new Error("offline"));
+	await run(announceEntryChange);
+	await run(() => result.current.loadMore());
+	expect(ids()).toEqual(["a", "b", "c"]);
+});
+
+it("asks for the largest page, and no more once the page is gone", async () => {
+	const { ledger } = server(["a", "b", "c", "d"]);
+	const { result, run, unmount } = await open();
+	await run(() => result.current.loadAll());
+	await run(() => result.current.loadMore());
+	ledger.mockClear();
+	const release = hold(ledger);
+	await run(announceEntryChange);
+	expect(ledger).toHaveBeenCalledWith(expect.objectContaining({ limit: 200 }));
+	unmount();
+	await run(release);
+	expect(ledger).toHaveBeenCalledTimes(1);
+});
