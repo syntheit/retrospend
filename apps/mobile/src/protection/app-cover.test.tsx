@@ -1,5 +1,5 @@
 import "../../test/harness";
-import { AppState, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import { RecoveryKeyGrid } from "@/features/settings/protection/RecoveryKeyGrid";
 import { TextField } from "@/ui/TextField";
 import { act, mount } from "../../test/harness";
@@ -12,6 +12,8 @@ import { LINGER_MS } from "./useSecretCover";
 const mockSet = jest.fn();
 /** When the paint is on screen. */
 let mockDrawn: Promise<void> = Promise.resolve();
+/** When the native side took it off: the person is back. */
+let mockBack: Promise<void> = Promise.resolve();
 jest.mock("../../modules/app-cover", () => ({
 	AppCover: {
 		set: (...given: unknown[]) => mockSet(...given),
@@ -19,13 +21,17 @@ jest.mock("../../modules/app-cover", () => ({
 			mockSet("paint", typeof color);
 			await mockDrawn;
 		},
-		unveil: () => mockSet("bare"),
+		unveil: async (failed: boolean) => {
+			mockSet("over", failed);
+			await mockBack;
+		},
 	},
 }));
 beforeEach(() => {
 	jest.useFakeTimers();
 	mockSet.mockClear();
 	mockDrawn = Promise.resolve();
+	mockBack = Promise.resolve();
 });
 afterEach(() => {
 	jest.advanceTimersByTime(LINGER_MS);
@@ -89,35 +95,24 @@ it("any other field, and an account without protection, never touch it", async (
 });
 
 describe("something of the system's over the app", () => {
-	const listeners = new Set<(state: string) => void>();
-	const goes = (state: string) => {
-		Object.assign(AppState, { currentState: state });
-		for (const listener of [...listeners]) listener(state);
-	};
-	const os = Platform.OS;
+	let os: { restore(): void };
 	beforeEach(() => {
-		listeners.clear();
-		Object.assign(AppState, { currentState: "active" });
-		jest.spyOn(AppState, "addEventListener").mockImplementation(((
-			_: string,
-			listener: (state: string) => void,
-		) => {
-			listeners.add(listener);
-			return { remove: () => listeners.delete(listener) };
-		}) as never);
-		Platform.OS = "android";
+		os = jest.replaceProperty(Platform, "OS", "android");
 	});
-	afterEach(() => {
-		Platform.OS = os;
-		jest.restoreAllMocks();
-	});
-
-	it("starts once the app is painted over, and that comes off when the app is back in front", async () => {
-		const account = holdCover("white", false);
-		let draw = () => {};
-		mockDrawn = new Promise((done) => {
-			draw = done;
+	afterEach(() => os.restore());
+	const settle = () => jest.advanceTimersByTimeAsync(0);
+	const later = () => {
+		let done = () => {};
+		const promise = new Promise<void>((resolve) => {
+			done = resolve;
 		});
+		return { promise, done: () => done() };
+	};
+
+	it("starts once the app is painted over, and the windows stay marked until the paint is off", async () => {
+		const account = holdCover("white", false);
+		const [drawn, back] = [later(), later()];
+		[mockDrawn, mockBack] = [drawn.promise, back.promise];
 		const answer = behindAnother(async () => {
 			mockSet("starts");
 			return "shared";
@@ -130,35 +125,27 @@ describe("something of the system's over the app", () => {
 		];
 		// Not a moment before it is drawn.
 		expect(mockSet.mock.calls).toEqual(before);
-		draw();
+		drawn.done();
 		expect(await answer).toBe("shared");
-		expect(mockSet.mock.calls).toEqual([...before, ["starts"]]);
-		// The call answered as it started the other activity, which comes up now.
-		goes("background");
+		// The answer does not wait for the return, and the mark does.
 		await jest.advanceTimersByTimeAsync(60_000);
-		expect(mockSet).toHaveBeenCalledTimes(4);
-		goes("active");
-		await jest.advanceTimersByTimeAsync(0);
-		expect(mockSet.mock.calls.slice(4)).toEqual([["bare"], ["white", false]]);
+		expect(mockSet.mock.calls.slice(3)).toEqual([["starts"], ["over", false]]);
+		back.done();
+		await settle();
+		expect(mockSet).toHaveBeenLastCalledWith("white", false);
 		account();
 	});
 
-	it("comes off a second after an answer when nothing ever came on top", async () => {
-		const account = holdCover("white", false);
-		await behindAnother(async () => undefined);
-		await jest.advanceTimersByTimeAsync(999);
-		expect(mockSet).not.toHaveBeenCalledWith("bare");
-		await jest.advanceTimersByTimeAsync(1);
-		expect(mockSet).toHaveBeenCalledWith("bare");
-		account();
-	});
-
-	it("comes off at once when it could not be opened", async () => {
+	it("says so when it could not be opened", async () => {
 		const account = holdCover("white", false);
 		await expect(
 			behindAnother(() => Promise.reject(new Error("none"))),
 		).rejects.toThrow("none");
-		expect(mockSet.mock.calls.slice(-2)).toEqual([["bare"], ["white", false]]);
+		await settle();
+		expect(mockSet.mock.calls.slice(-2)).toEqual([
+			["over", true],
+			["white", false],
+		]);
 		account();
 	});
 
@@ -167,34 +154,47 @@ describe("something of the system's over the app", () => {
 		mockDrawn = Promise.reject(new Error("no frame"));
 		const open = jest.fn(async () => undefined);
 		await expect(behindAnother(open)).rejects.toThrow("no frame");
+		await settle();
 		expect(open).not.toHaveBeenCalled();
-		expect(mockSet.mock.calls.slice(-2)).toEqual([["bare"], ["white", false]]);
+		expect(mockSet).toHaveBeenLastCalledWith("white", false);
 		account();
 	});
 
-	it("one that ends takes nothing from the next, which started right after it", async () => {
+	it("one that ends says nothing for the next, which started before that", async () => {
 		const account = holdCover("white", false);
+		const [first, second] = [later(), later()];
+		const calls = [
+			behindAnother(() => first.promise),
+			behindAnother(() => second.promise),
+		];
+		await settle();
+		first.done();
+		await calls[0];
+		await settle();
+		expect(mockSet).not.toHaveBeenCalledWith("over", false);
+		expect(mockSet).not.toHaveBeenLastCalledWith("white", false);
+		second.done();
+		await calls[1];
+		await settle();
+		expect(mockSet).toHaveBeenCalledWith("over", false);
+		expect(mockSet).toHaveBeenLastCalledWith("white", false);
+		account();
+	});
+
+	it("a native side that fails leaves no mark behind", async () => {
+		const account = holdCover("white", false);
+		mockBack = Promise.reject(new Error("gone"));
 		await behindAnother(async () => undefined);
-		let close = () => {};
-		const second = behindAnother(
-			() =>
-				new Promise<void>((done) => {
-					close = done;
-				}),
-		);
-		await jest.advanceTimersByTimeAsync(LINGER_MS * 5);
-		expect(mockSet).not.toHaveBeenCalledWith("bare");
-		close();
-		await second;
-		await jest.advanceTimersByTimeAsync(1000);
-		expect(mockSet).toHaveBeenCalledWith("bare");
+		await settle();
+		expect(mockSet).toHaveBeenLastCalledWith("white", false);
 		account();
 	});
 
 	it("changes nothing for an app that is not covered, nor on iOS", async () => {
 		await behindAnother(async () => undefined);
 		expect(mockSet).not.toHaveBeenCalled();
-		Platform.OS = "ios";
+		os.restore();
+		os = jest.replaceProperty(Platform, "OS", "ios");
 		const account = holdCover("white", false);
 		await behindAnother(async () => undefined);
 		expect(mockSet).toHaveBeenCalledTimes(1);

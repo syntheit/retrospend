@@ -2,7 +2,7 @@
 // of the picture the system stores for the app switcher. Whoever shows something
 // that must not be in it holds the cover, and lets go of its own hold only: a
 // sheet that closes never uncovers another one, or a protected account.
-import { AppState, Platform, processColor } from "react-native";
+import { Platform, processColor } from "react-native";
 import { AppCover } from "../../modules/app-cover";
 
 interface Hold {
@@ -41,22 +41,6 @@ export const quietKeyboard = (): void => AppCover?.quietKeyboard?.();
 export const clearClipboardAfter = (ms: number): void =>
 	AppCover?.clearClipboardAfter?.(ms);
 
-/** What was opened may only be on its way: some calls answer as they start it. */
-const STARTS_MS = 1000;
-
-/** Resolves once the app is in front again. */
-async function inFront(): Promise<void> {
-	await new Promise((done) => setTimeout(done, STARTS_MS));
-	if (AppState.currentState === "active") return;
-	await new Promise<void>((done) => {
-		const listener = AppState.addEventListener("change", (state) => {
-			if (state !== "active") return;
-			listener.remove();
-			done();
-		});
-	});
-}
-
 /** Calls that opened something and are not over. */
 let opened = 0;
 
@@ -68,28 +52,29 @@ let opened = 0;
  * other one started; without that it is not started at all. An app that is not
  * covered stays as it is.
  *
- * Three things take the paint off, each by itself: our activity is resumed, it
- * gets the focus back, and here, at once when the call failed and else a second
- * after its answer, when the app is in front.
+ * The native side takes the paint off, once it hears that the call is over and
+ * sees that the person is back in the app and stays: being on top is not enough,
+ * as on the way to recents. Should it never hear of it, it does so by itself.
  */
 export async function behindAnother<T>(open: () => Promise<T>): Promise<T> {
 	const color = [...holds].at(-1)?.color;
 	if (Platform.OS !== "android" || color === undefined) return open();
 	const letGo = holdCover(color, true);
 	opened++;
-	const end = () => {
+	const end = async (failed: boolean) => {
 		opened--;
 		// Another one may have started right after this one, with paint of its own.
-		if (opened === 0) AppCover?.unveil?.();
+		if (opened === 0) await AppCover?.unveil?.(failed);
 		letGo();
 	};
+	const over = (failed: boolean) => void end(failed).catch(letGo);
 	try {
 		await AppCover?.veil?.(Number(processColor(color)));
 		const answer = await open();
-		void inFront().then(end);
+		over(false);
 		return answer;
 	} catch (error) {
-		end();
+		over(true);
 		throw error;
 	}
 }
