@@ -630,6 +630,134 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await choices(a)).toHaveLength(1);
 	});
 
+	it("the undo of a Keep that had nothing left to do by the time it is sent lists the choice again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		// The same figure typed again only records the balance of the day.
+		const typed = { id: w.id.cash, balance: "1000" };
+		await make(b, "accounts.updateBalance", typed);
+		await make(a, "accounts.updateBalance", typed);
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["AssetSnapshot"]);
+		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
+		ok(await a.do("sync.undo", { token: undo }));
+		// Meanwhile the day gets a newer one, so the kept one does not go in.
+		await make(b, "accounts.updateBalance", typed);
+		await b.sync();
+		await a.sync();
+		expect(await a.issues()).toMatchObject([
+			{ kind: "set_aside", rows: choice?.rows },
+		]);
+	});
+
+	it("of two choices whose Keep had nothing to do, the undo of one lists that one again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		// The same figure typed again only records the balance of the day.
+		const type = async (phone: Phone) => {
+			for (const id of [w.id.cash, w.id.bank])
+				await make(phone, "accounts.updateBalance", { id, balance: "1000" });
+		};
+		await type(a);
+		await a.sync();
+		await w.restore(backup);
+		// The day has newer ones by now.
+		await type(b);
+		await b.sync();
+		await a.sync();
+		const [first, second] = await choices(a);
+		ok(await a.retry(first?.id as string));
+		const { undo } = ok<{ undo: string }>(await a.retry(second?.id as string));
+		ok(await a.do("sync.undo", { token: undo }));
+		await a.sync();
+		expect(await a.issues()).toMatchObject([
+			{ kind: "set_aside", rows: second?.rows },
+		]);
+	});
+
+	it("a budget that was given up and kept again cannot be taken out with the envelopes it did not bring", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await w.restore(backup);
+		const book = recordId(p, w.keys, "BudgetBook", w.id.book);
+		await w.backend.damage(book);
+		const other = await w.fresh();
+		await other.discard(book);
+		await other.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["BudgetBook"]);
+		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
+		await a.sync();
+		expect(await a.do("sync.undo", { token: undo })).toMatchObject({
+			error: { code: "changed_since" },
+		});
+		await a.sync();
+		const rows = Object.values(await (await w.fresh()).rows());
+		const count = (table: string) =>
+			rows.filter((r) => r.table === table).length;
+		expect(["BudgetBook", "Envelope", "BudgetMovement"].map(count)).toEqual([
+			1, 2, 1,
+		]);
+	});
+
+	it("a kept deletion of a budget never takes an envelope another phone added since, whenever that comes in", async () => {
+		for (const when of ["never", "before the tap", "after the tap"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			ok(await a.do("budget.remove", { id: w.id.book }));
+			await a.sync();
+			await w.restore(backup);
+			await b.sync();
+			await a.sync();
+			// Made before the tap either way: one made after it is refused as newer.
+			const made =
+				when === "never"
+					? undefined
+					: await make(b, "budget.addEnvelope", {
+							bookId: w.id.book,
+							amount: "500",
+						});
+			if (when === "before the tap") await b.sync();
+			await a.sync();
+			const [choice] = await choices(a);
+			expect(tablesOf(choice as Choice), when).toEqual([
+				"BudgetBook",
+				"BudgetMovement",
+				"Envelope",
+				"Envelope",
+			]);
+			const kept = await a.retry(choice?.id as string);
+			if (when === "before the tap")
+				expect(kept).toMatchObject({ error: { code: "changed_since" } });
+			else ok(kept);
+			await b.sync();
+			await a.sync();
+			const fresh = await w.fresh();
+			const rows = Object.values(await fresh.rows());
+			const ofBudget = rows.filter(
+				({ table }) => table === "Envelope" || table.startsWith("Budget"),
+			);
+			if (made) {
+				// The whole choice stays, to be decided again.
+				expect((await choices(a)).map((c) => c.rows)).toEqual([choice?.rows]);
+				expect(ofBudget, when).toHaveLength(6);
+				expect(await fresh.read("budget.held", { id: made.id })).toBe(500);
+			} else {
+				expect(await a.issues()).toEqual([]);
+				expect(ofBudget, when).toEqual([]);
+			}
+		}
+	});
+
 	it("a choice kept offline that the newer rows refuse is listed again", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
