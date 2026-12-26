@@ -462,6 +462,33 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 	},
 	"transfers.create": transfer,
 	"budget.move": moveMoney,
+	/** A budget taken back whole, as the undo of its setup does. */
+	"budget.remove": async ({ db, input }) => {
+		await db.budgetBook.delete({ where: { id: text(input.id) } });
+		return {};
+	},
+	/** A new envelope with money in it. */
+	"budget.addEnvelope": async ({ db, input, userId, at, id }) => {
+		const bookId = text(input.bookId);
+		const envelopeId = id();
+		const stamps = { createdAt: at, updatedAt: at };
+		await db.envelope.create({
+			data: { id: envelopeId, bookId, name: "New", sortOrder: 9, ...stamps },
+		});
+		await db.budgetMovement.create({
+			data: {
+				id: id(),
+				bookId,
+				month: 202612,
+				toEnvelopeId: envelopeId,
+				amount: text(input.amount),
+				kind: "ASSIGN",
+				actorUserId: userId,
+				createdAt: at,
+			},
+		});
+		return { id: envelopeId };
+	},
 	"categories.update": updateCategory,
 	"recurring.post": postDue,
 	/** Many rows in one action, for the size of a batch. */

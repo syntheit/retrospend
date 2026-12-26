@@ -344,7 +344,7 @@ export type Issue =
 			account: { id: string; name: string };
 			/** The budget it counts for, whose figures may be off too. */
 			budget: { id: string; name: string } | null;
-			/** `refused` while the account's own record has an issue. */
+			/** `refused` while the account's own record has an issue, or the vault does not add up. */
 			discarding: "confirms" | "refused";
 	  }
 	| {

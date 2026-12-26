@@ -42,7 +42,7 @@ export interface Aside {
 }
 
 /** Rows made from other rows when a budget is read or a month closes: the phones make them again. */
-const MADE_AGAIN: readonly string[] = ["MonthClose", "BudgetRowValue"];
+export const MADE_AGAIN: readonly string[] = ["MonthClose", "BudgetRowValue"];
 /** Rows that stand by themselves: one that only names such a row is not part of it. */
 const STANDS_ALONE: readonly string[] = [
 	"User",
