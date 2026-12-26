@@ -95,4 +95,19 @@ describe("Dockerfile runner stage", () => {
 			["./", "./.next/static", "./generated", "./packages", "./src"].sort(),
 		);
 	});
+
+	// A new named volume takes the owner of the folder it covers; without one
+	// it belongs to root, and every upload or export fails.
+	it("makes the folder of each data volume in the sample compose files for the app's user", () => {
+		const own = instructions.find((line) => line.includes("mkdir -p /data/"));
+		for (const file of ["docker-compose.yml", "docker-compose.example.yml"]) {
+			const compose = readFileSync(join(REPO_ROOT, file), "utf8");
+			const folders = [...compose.matchAll(/^\s*- \w+:(\/data\/\w+)$/gm)].map(
+				(m) => m[1] as string,
+			);
+			expect(folders.sort(), file).toEqual(["/data/exports", "/data/uploads"]);
+			for (const folder of folders)
+				expect(own?.split("chown nextjs:nodejs")[1], folder).toContain(folder);
+		}
+	});
 });
