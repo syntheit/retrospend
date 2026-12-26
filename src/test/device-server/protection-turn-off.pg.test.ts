@@ -59,7 +59,11 @@ describe("turning off, and the export", () => {
 			);
 			const { value } = answer as { value?: Record<string, unknown> };
 			for (const field of leaveOut) delete value?.[field];
-			answers.set(`${route} ${JSON.stringify(input) ?? ""}`, answer);
+			// Turning off stores an account's picture again, at another address.
+			const plain = JSON.parse(JSON.stringify(answer), (_key, v) =>
+				v?.kind === "IMAGE" ? { kind: v.kind } : v,
+			);
+			answers.set(`${route} ${JSON.stringify(input) ?? ""}`, plain);
 		}
 		return answers;
 	}
@@ -224,8 +228,12 @@ describe("turning off, and the export", () => {
 				]),
 			);
 		const now = byKey(await rowsOnServer(w));
+		// The picture is encoded once more; every-record.pg.test.ts compares it.
+		const isPicture = (r: unknown) =>
+			(r as { table: string }).table === "AccountPicture";
+		expect([...now.values()].filter(isPicture)).toHaveLength(1);
 		for (const [key, row] of byKey(w.before.rows))
-			expect(now.get(key), key).toEqual(row);
+			if (!isPicture(row)) expect(now.get(key), key).toEqual(row);
 		const added = [...now.values()].filter(
 			(r) =>
 				(r as { row: { title?: string } }).row.title === "Made while protected",
