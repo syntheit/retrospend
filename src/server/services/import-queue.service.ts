@@ -1,5 +1,4 @@
 import { TRPCError } from "@trpc/server";
-import { env } from "~/env";
 import { parseRawCsv } from "~/lib/csv";
 import { parseDateOnlyIn } from "@retrospend/domain/time-zone";
 import { generateId } from "~/lib/id";
@@ -18,6 +17,7 @@ import { excelToCsv } from "./import/excel";
 import { progressCode } from "./import/progress-code";
 import { readCsvRows } from "./import/csv-rows";
 import { ImportError } from "./import/import-error";
+import { importerSettings } from "./import/importer-settings";
 import {
 	errorText,
 	GUARD,
@@ -27,6 +27,7 @@ import {
 	STATE,
 	writeJob,
 } from "./import/job-selects";
+import { COMPLETED_JOB_TTL_MS, deleteOldJobs } from "./import/old-jobs";
 import { completedJobData } from "./import/rejected-warnings";
 import { holdUnprotected } from "./protection/hold-unprotected";
 import { getAppSettings } from "./settings";
@@ -68,8 +69,6 @@ export interface FinalizeImportInput {
 
 const MAX_PENDING_JOBS = 5;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-const MAX_COMPLETED_JOBS = 10; // Max completed/cancelled/failed jobs to keep per user
-const COMPLETED_JOB_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 // ── Service ───────────────────────────────────────────────────────────
 
@@ -147,7 +146,7 @@ export class ImportQueueService {
 		});
 
 		// Clean up old completed/failed/cancelled jobs in the background
-		void this.cleanupOldCompletedJobs(userId).catch((error) => {
+		void deleteOldJobs(this.db, userId).catch((error) => {
 			console.error(`Cleanup error for user ${userId}:`, errorCode(error));
 		});
 
@@ -355,20 +354,7 @@ export class ImportQueueService {
 			});
 		}
 
-		const importerUrl = env.SIDECAR_URL;
-		if (!importerUrl)
-			throw new ImportError(
-				"importer_not_configured",
-				"Import service URL (SIDECAR_URL) is not configured",
-			);
-
-		const apiKey = env.WORKER_API_KEY;
-		if (!apiKey) {
-			throw new ImportError(
-				"importer_not_configured",
-				"Importer authentication is not configured",
-			);
-		}
+		const { url: importerUrl, apiKey } = importerSettings();
 
 		// Decode base64 file data
 		let fileBuffer = Buffer.from(job.fileData, "base64");
@@ -696,42 +682,6 @@ export class ImportQueueService {
 		}
 
 		return job;
-	}
-
-	/**
-	 * Deletes old completed/failed/cancelled jobs for a user.
-	 * Keeps at most MAX_COMPLETED_JOBS and removes any older than COMPLETED_JOB_TTL_MS.
-	 */
-	private async cleanupOldCompletedJobs(userId: string) {
-		const terminalStatuses: ImportJobStatus[] = [
-			"COMPLETED",
-			"FAILED",
-			"CANCELLED",
-		];
-		const cutoff = new Date(Date.now() - COMPLETED_JOB_TTL_MS);
-
-		// Delete jobs older than the TTL
-		await this.db.importJob.deleteMany({
-			where: {
-				userId,
-				status: { in: terminalStatuses },
-				createdAt: { lt: cutoff },
-			},
-		});
-
-		// If still over the cap, delete the oldest ones beyond MAX_COMPLETED_JOBS
-		const remaining = await this.db.importJob.findMany({
-			where: { userId, status: { in: terminalStatuses } },
-			orderBy: { createdAt: "desc" },
-			select: { id: true },
-		});
-
-		if (remaining.length > MAX_COMPLETED_JOBS) {
-			const toDelete = remaining.slice(MAX_COMPLETED_JOBS).map((j) => j.id);
-			await this.db.importJob.deleteMany({
-				where: { id: { in: toDelete } },
-			});
-		}
 	}
 
 	async listJobs(
