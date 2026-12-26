@@ -1,5 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
-import { flush, mount, words, world } from "../../../test/harness";
+import { ASK_AGAIN_MS } from "@/lib/useAskAgain";
+import { act, flush, mount, words, world } from "../../../test/harness";
 import { BulkSheet } from "./BulkSheet";
 
 // The sheet under the dev flag: a picked expense with an unsynced write says
@@ -65,6 +66,20 @@ describe("BulkSheet under the device flag", () => {
 		await open();
 		await flush();
 		expect(previewBulkDelete).toHaveBeenCalledTimes(1);
+	});
+
+	it("asks a busy preview again by itself", async () => {
+		jest.useFakeTimers();
+		mockBulk.mockReturnValue(null);
+		previewBulkDelete.mockImplementationOnce(async () => {
+			throw Object.assign(new Error("busy"), { status: 503, code: "busy" });
+		});
+		await open();
+		await flush();
+		await act(async () => void jest.advanceTimersByTime(ASK_AGAIN_MS));
+		await flush();
+		expect(previewBulkDelete).toHaveBeenCalledTimes(2);
+		jest.useRealTimers();
 	});
 
 	it("with the flag off asks for the preview at once and never reads the outbox", async () => {

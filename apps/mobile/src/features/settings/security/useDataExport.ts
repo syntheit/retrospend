@@ -8,7 +8,9 @@ import { createTokenStore } from "@/auth/token-store";
 import { newClientId } from "@/data/ids";
 import { dayKey } from "@/lib/days";
 import { useLockedReason } from "@/protection/locked";
+import { useProtected } from "@/protection/useProtected";
 import { useToast } from "@/ui/Toast";
+import { useReadableQuestion } from "../protection/useReadableQuestion";
 import { webUrl } from "../webPages";
 import { exportFile, removeFile, shareThenDelete } from "./exportFiles";
 import {
@@ -35,7 +37,8 @@ const today = () => dayKey(new Date());
  * it can be saved to Files, sent or opened elsewhere. The server builds the
  * file as a job; the phone reads the job until it is ready and downloads it
  * with its own sign-in (the link alone opens nothing). The copy is deleted
- * once the share sheet closes (exportFiles.ts).
+ * once the share sheet closes (exportFiles.ts). A protected account's wealth
+ * CSV is made on the phone and is readable, so it is asked about first.
  */
 export function useDataExport() {
 	const { api } = useSession();
@@ -43,6 +46,8 @@ export function useDataExport() {
 	const [busy, setBusy] = useState<string | null>(null);
 	const locked = useLockedReason("exports.request");
 	const toast = useToast();
+	const protectedNow = useProtected();
+	const askReadable = useReadableQuestion();
 
 	async function share(file: File, mimeType: string, UTI: string) {
 		await shareThenDelete(file, async (f) => {
@@ -98,7 +103,7 @@ export function useDataExport() {
 		await share(file, mimeOf("csv"), utiOf("csv"));
 	}
 
-	/** Resolves false when it failed; true once the share sheet opened or the reason it is locked was said. */
+	/** Resolves false when it failed; true once the share sheet opened, the person canceled, or the reason it is locked was said. */
 	async function run(what: DataKind | ExportRequest): Promise<boolean> {
 		if (busy || connection.status !== "connected") return false;
 		// The open accounts are read on the phone; every other file is the server's.
@@ -106,6 +111,8 @@ export function useDataExport() {
 			toast.show({ message: locked });
 			return true;
 		}
+		if (what === "wealth" && protectedNow && !(await askReadable()))
+			return true;
 		const kind = typeof what === "string" ? what : what.kind;
 		setBusy(kind);
 		try {

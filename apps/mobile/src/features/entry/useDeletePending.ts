@@ -64,6 +64,7 @@ export function useDeletePending(): (target: PendingTarget) => void {
 							);
 							announceEntryChange();
 						}
+						return false;
 					},
 				},
 			});

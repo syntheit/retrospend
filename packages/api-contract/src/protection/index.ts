@@ -195,7 +195,7 @@ export const protectionContract = {
 			tags: TAG,
 			summary: "Create your protection keys and a new sign-in secret",
 			description:
-				"For the phone app's own session only: a web session, token or API key is 403 missing_scope. Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist and `replace` is not set, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
+				"For the phone app's own session only: a web session, token or API key is 403 missing_scope. Needs a session made in the last 10 minutes (403 session_not_fresh), the current sign-in secret (5 tries per session and 20 per account in 15 minutes, then 429; a right one gives its try back once the two-factor code passes too), at most 20 times in 15 minutes for one account (then 429), a two-factor code when it is on, and a verified email. Replaces the password with the new sign-in secret, signs out every other session, removes pending password reset links and emails you. 409 when keys already exist and `replace` is not set, 409 account_not_moved when the account still signs in with the typed password (sign in once on the web first), 501 when the server does not offer Advanced protection.",
 		})
 		.meta({ scope: "account:keys", event: "user.protection_keys_created" })
 		.input(enableProtectionSchema)
@@ -221,7 +221,7 @@ export const protectionContract = {
 			tags: TAG,
 			summary: "Prove your current sign-in secret and get your password wrap",
 			description:
-				"Step one of changing the password of an account with protection keys. The wrap is released only to a caller that proves the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a wrong one is 400 wrong_password). 409 when you have no keys, 501 when the server does not offer Advanced protection. Writes nothing, so it needs no Idempotency-Key.",
+				"Step one of changing the password of an account with protection keys. The wrap is released only to a caller that proves the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password). 409 when you have no keys, 501 when the server does not offer Advanced protection. Writes nothing, so it needs no Idempotency-Key.",
 		})
 		.meta({ scope: "account:security", readsOnly: true })
 		.input(beginPasswordRotationSchema)
@@ -234,7 +234,7 @@ export const protectionContract = {
 			tags: TAG,
 			summary: "Prove your sign-in secret and get your key wraps",
 			description:
-				"Releases the wraps a device opens with your password: the account key wrap, the private key wrap and the collection key wraps, with the key set's version and parameters. The recovery wrap never leaves; its digest does. Released only to a caller that proves the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a wrong one is 400 wrong_password). 404 when you have no keys, 501 when the server does not offer Advanced protection. Writes nothing, so it needs no Idempotency-Key.",
+				"Releases the wraps a device opens with your password: the account key wrap, the private key wrap and the collection key wraps, with the key set's version and parameters. The recovery wrap never leaves; its digest does. Released only to a caller that proves the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password). 404 when you have no keys, 501 when the server does not offer Advanced protection. Writes nothing, so it needs no Idempotency-Key.",
 		})
 		.meta({ scope: "account:security", readsOnly: true })
 		.input(openProtectionKeysSchema)

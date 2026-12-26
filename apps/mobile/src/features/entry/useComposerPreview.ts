@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useTranslations } from "use-intl";
+import { useAskAgain } from "@/lib/useAskAgain";
 import {
 	buildExpenseUpdate,
 	buildExpenseWrite,
@@ -55,6 +56,11 @@ export function useComposerPreview(
 				? incomeWrite
 				: transferWrite;
 	const { state: preview, retry } = useEntryPreview(write, reread, paused);
+	useAskAgain(
+		!paused && preview.status === "refused" && preview.reason === "busy",
+		retry,
+		JSON.stringify(write?.body),
+	);
 	// Use my plan: the lines it would write come with the same dry run.
 	const plan =
 		mode === "income" && income.usePlan && preview.status === "ready"

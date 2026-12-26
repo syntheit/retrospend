@@ -89,7 +89,7 @@ it("says the copy is readable before it makes one, and Cancel makes none", async
 		"Anyone who has the file can read it.",
 	]);
 	expect(buttons.map((b) => [b.text, b.style, typeof b.onPress])).toEqual([
-		["Cancel", "cancel", "undefined"],
+		["Cancel", "cancel", "function"],
 		["Export", undefined, "function"],
 	]);
 	expect(mockLifecycle.exportData).not.toHaveBeenCalled();

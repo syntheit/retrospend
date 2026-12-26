@@ -33,7 +33,8 @@ export function useSignOut(
 		showAlert(t("signOut"), told.join(" "), [
 			{ text: tc("cancel"), style: "cancel" },
 			{
-				text: t("signOutDiscard"),
+				// Nothing waiting, nothing to say it discards.
+				text: count === 0 ? t("signOut") : t("signOutDiscard"),
 				style: "destructive",
 				onPress: () => finish(count ?? Number.POSITIVE_INFINITY),
 			},

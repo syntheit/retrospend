@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import { useMoneyLocale } from "@/lib/money";
 import { useTheme } from "@/theme";
 import { applyKey, BACKSPACE, keypadLayout } from "./keypad";
+import { useHoldLarge } from "./sheetContext";
 import { Text } from "./Text";
 
 /** The most a key label scales, so a row of keys keeps its height. */
@@ -34,6 +35,7 @@ export function MoneyKeypad({
 	/** A sheet that also holds fields: 44 point keys. The composer's pad is 48. */
 	compact?: boolean;
 }) {
+	useHoldLarge();
 	const t = useTranslations("mobile.keypad");
 	const locale = useMoneyLocale();
 	const { color, radius, size, space } = useTheme();

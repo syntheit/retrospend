@@ -44,7 +44,7 @@ export function MethodSheet({
 	const { api } = useSession();
 	const toast = useToast();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [label, setLabel] = useState(method.label ?? "");
 	const [identifier, setIdentifier] = useState(method.identifier ?? "");
 	const [visibility, setVisibility] = useState<Visibility>(method.visibility);
@@ -112,7 +112,7 @@ export function MethodSheet({
 			<ScrollView
 				contentContainerStyle={{ paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				<View style={{ gap: space[4] }}>
 					<TextField

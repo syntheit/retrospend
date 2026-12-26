@@ -2,6 +2,7 @@ import { type ElementRef, type Ref, useState } from "react";
 import { TextInput, type TextInputProps, View } from "react-native";
 import { useTheme } from "@/theme";
 import { HAIRLINE } from "./metrics";
+import { useHoldForTyping } from "./sheetContext";
 import { TEXT_SCALE_CAP, Text, typeStyle } from "./Text";
 
 /** What a ref to the field's input points at. */
@@ -111,6 +112,8 @@ export function TextField({
 	/** A key press, by its name ("Backspace"): a form that steps back a field on Backspace in an empty one. */
 	onKeyPress?: (key: string) => void;
 }) {
+	// A half sheet on Android stays where it is under the keyboard.
+	useHoldForTyping();
 	const theme = useTheme();
 	const { color, radius, size, space } = theme;
 	const [focused, setFocused] = useState(false);
@@ -150,7 +153,6 @@ export function TextField({
 					autoComplete={autoComplete}
 					autoCorrect={autoCapitalize === "sentences"}
 					editable={!disabled}
-					ref={inputRef}
 					importantForAutofill={autoComplete ? "yes" : "auto"}
 					inputMode={inputMode}
 					keyboardType={keyboardType}
@@ -166,6 +168,7 @@ export function TextField({
 					onSubmitEditing={onSubmitEditing}
 					placeholder={placeholder}
 					placeholderTextColor={color.fg3}
+					ref={inputRef}
 					returnKeyType={multiline ? "default" : (returnKeyType ?? "done")}
 					secureTextEntry={secure}
 					selectionColor={color.brand}

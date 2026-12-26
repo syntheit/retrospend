@@ -12,7 +12,8 @@ export function Pill({ text }: { text: string }) {
 	return (
 		<View
 			style={{
-				height: space[6],
+				// A floor, so the largest text is not cut.
+				minHeight: space[6],
 				paddingHorizontal: space[3],
 				borderRadius: radius.chip,
 				backgroundColor: color.attentionBg,

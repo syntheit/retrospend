@@ -4,6 +4,7 @@ import { useFormatter, useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { useTheme } from "@/theme";
+import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
 import { ListGroup, ListRow } from "@/ui/List";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -15,7 +16,6 @@ import { userLabel } from "./rules";
 import { confirmWithDevice, emailMatches, hasDeviceLock } from "./stepUp";
 import type { AdminUser } from "./types";
 import { detailOf } from "./useAdminRead";
-import { showAlert } from "@/ui/alert";
 
 type AiChoice = "default" | "allowed" | "blocked";
 
@@ -101,7 +101,10 @@ export function UserSheet({
 			message: active ? t("enabled", { name }) : t("disabled", { name }),
 			undo: {
 				label: tc("undo"),
-				onUndo: () => void undoActive(active),
+				onUndo: async () => {
+					await undoActive(active);
+					return false;
+				},
 			},
 		});
 	}
@@ -250,7 +253,7 @@ export function UserSheet({
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ maxHeight: body.height }}
+				style={body}
 			>
 				<ListGroup>
 					{fact(t("email"), person.email)}

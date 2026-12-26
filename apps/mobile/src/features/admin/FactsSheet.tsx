@@ -80,7 +80,7 @@ export function FactsSheet({
 		<Sheet detents={["large"]} onClose={onClose} title={title} visible>
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
-				style={{ height: size.height }}
+				style={size}
 			>
 				<ListGroup>
 					{facts

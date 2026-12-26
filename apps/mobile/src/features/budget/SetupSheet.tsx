@@ -129,11 +129,13 @@ export function SetupSheet({
 		true,
 	);
 	const full = { ...draft, haveNowMinor };
+	// None in a closed sheet, which stays mounted: a busy dry run would go on
+	// being asked.
 	const body =
-		proposal && choice !== "TRACK" && last
+		visible && proposal && choice !== "TRACK" && last
 			? setupBody(proposal, full, nameOf)
 			: null;
-	const { idFor } = useWriteIds(visible && body ? JSON.stringify(body) : null);
+	const { idFor } = useWriteIds(body ? JSON.stringify(body) : null);
 	const key = body ? idFor("setup") : null;
 	const flow = useMoneyWrite({
 		input: body,

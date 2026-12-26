@@ -21,22 +21,40 @@ const failed = { ok: false, reason: "failed", detail: undefined } as const;
  * is written, by a dry run of the same write, and the toast after it takes it
  * out again. The rows may change while the sheet is open, so Keep asks once
  * more, and what is not on the sheet is shown there first. A choice that cannot
- * be kept says why, and leaves no sheet.
+ * be kept says why, and leaves no sheet. Where the choice was a removal,
+ * keeping it deletes, so every word says Delete.
  */
 export function KeepAction({
 	id,
 	name,
+	removal = false,
 	disabled,
 }: {
 	id: string;
 	/** What the person called it; null when it has no name of its own. */
 	name: string | null;
+	removal?: boolean;
 	disabled: boolean;
 }) {
 	const t = useTranslations("protection.issues");
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.composer");
 	const tw = useTranslations("mobile.budget.write");
+	const verb = removal ? t("delete") : t("keep");
+	const title = removal
+		? name === null
+			? t("deleteThis")
+			: t("deleteTitle", { name })
+		: name === null
+			? t("keepThis")
+			: t("keepTitle", { name });
+	const done = removal
+		? name === null
+			? t("deletedThis")
+			: t("deleted", { name })
+		: name === null
+			? t("keptThis")
+			: t("kept", { name });
 	const lifecycle = useLifecycle();
 	const toast = useToast();
 	const [busy, setBusy] = useState(false);
@@ -72,7 +90,7 @@ export function KeepAction({
 		return answer;
 	}
 	const sayWhy = (detail: string | undefined, otherwise: string) => {
-		const refusal = refusalOf(detail);
+		const refusal = refusalOf(detail, removal);
 		toast.show({ message: refusal ? t(refusal) : otherwise });
 	};
 
@@ -110,9 +128,9 @@ export function KeepAction({
 		announceEntryChange();
 		const { undo } = answer;
 		toast.show({
-			message: name === null ? t("keptThis") : t("kept", { name }),
+			message: done,
 			undo: undo
-				? { label: tc("undo"), onUndo: () => void takeOut(undo) }
+				? { label: tc("undo"), onUndo: () => takeOut(undo) }
 				: undefined,
 		});
 	}
@@ -121,15 +139,18 @@ export function KeepAction({
 		announceEntryChange();
 		if (answer?.ok) toast.show({ message: tw("undone") });
 		else sayWhy(answer?.detail, tw("undoError"));
+		// The store's refusals have words of their own; none of them is busy.
+		return false as const;
 	}
 
 	return (
 		<>
 			<TextAction
-				accessibilityLabel={`${t("keep")}, ${name ?? t("change")}`}
+				accessibilityLabel={`${verb}, ${name ?? t("change")}`}
 				disabled={busy || disabled}
-				label={t("keep")}
+				label={verb}
 				onPress={() => void open()}
+				tone={removal ? "danger" : "brand"}
 			/>
 			<Sheet
 				footer={
@@ -138,14 +159,15 @@ export function KeepAction({
 						<Button
 							busy={busy}
 							disabled={busy}
-							label={t("keep")}
+							label={verb}
 							onPress={() => void keep()}
-							variant="filled"
+							variant={removal ? "danger" : "filled"}
 						/>
 					</>
 				}
+				footerApart={removal}
 				onClose={close}
-				title={name === null ? t("keepThis") : t("keepTitle", { name })}
+				title={title}
 				visible={visible}
 			>
 				{diff ? (

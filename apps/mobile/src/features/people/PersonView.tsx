@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { Share, View } from "react-native";
@@ -303,7 +304,7 @@ export function PersonView({
 						? !ledger.hasMore
 						: page.rowCount <= page.rows.length
 				}
-				firstName={identity.name.split(/\s+/)[0] ?? identity.name}
+				firstName={shortPersonName(identity.name)}
 				payments={page.payments}
 				rows={rows}
 			/>

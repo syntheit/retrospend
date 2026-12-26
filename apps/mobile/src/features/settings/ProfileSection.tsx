@@ -8,6 +8,7 @@ import { newClientId } from "@/data/ids";
 import { absoluteImage } from "@/features/read/faces";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
+import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
 import { ListGroup, ListRow } from "@/ui/List";
 import { StatusText } from "@/ui/StatusText";
@@ -20,7 +21,6 @@ import { hostOf, type Profile } from "./source";
 import { useAvatar } from "./useAvatar";
 import { useProfile } from "./useSettings";
 import { openWebPage } from "./webPages";
-import { showAlert } from "@/ui/alert";
 
 const USERNAME = /^[a-zA-Z0-9]{1,50}$/;
 
@@ -91,10 +91,11 @@ function ProfileBody({ me, reload }: { me: Profile; reload: () => void }) {
 				label: tc("undo"),
 				onUndo: async () => {
 					setName(before);
-					if (await update({ name: before })) return;
+					if (await update({ name: before })) return false;
 					// The server still has the new name: show it, and say so.
 					setName(next);
 					toast.show({ message: t("error") });
+					return false;
 				},
 			},
 		});

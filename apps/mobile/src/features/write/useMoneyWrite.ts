@@ -2,6 +2,7 @@ import { isUnheard } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newClientId } from "@/data/ids";
 import { type Failed, failureOf } from "@/lib/failure";
+import { useAskAgain } from "@/lib/useAskAgain";
 
 // The shape of every money write on the phone (R30, R15): the server's dry
 // run of the exact body shows what changes and what does not, Save stays off
@@ -110,9 +111,15 @@ export function useMoneyWrite<I, P, W>(options: {
 		options.isUnsure === true || (committing && options.onUnsure !== undefined);
 	const bodyKey =
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
+	const asked = useAskAgain(
+		!isPaused && status === "busy" && answeredKey === bodyKey,
+		undefined,
+		bodyKey,
+	);
 	const bodyKeyNow = useRef(bodyKey);
 	bodyKeyNow.current = bodyKey;
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `bodyKey` stands for the body, `asked` asks again
 	useEffect(() => {
 		if (isPaused) return;
 		setPreview(null);
@@ -124,6 +131,7 @@ export function useMoneyWrite<I, P, W>(options: {
 			return;
 		}
 		setStatus("loading");
+		setAnsweredKey(null);
 		let cancelled = false;
 		const timer = setTimeout(() => {
 			latest.current
@@ -150,7 +158,7 @@ export function useMoneyWrite<I, P, W>(options: {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [bodyKey, debounceMs, isPaused]);
+	}, [bodyKey, debounceMs, isPaused, asked]);
 
 	const commit = useCallback(async (): Promise<W | null> => {
 		const { input, idempotencyKey, write } = latest.current;

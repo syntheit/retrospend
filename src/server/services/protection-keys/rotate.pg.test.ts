@@ -720,12 +720,14 @@ describe("POST /me/protection/password", () => {
 			),
 			route.rotatePassword,
 		);
-		// Four calls, each one a try; the fifth still passes and the sixth does not.
-		await expectProblem(
-			await begin(me.headers, signInSecret(p.randomBytes(32))),
-			400,
-			"wrong_password",
-		);
+		// The two commits each spent a try and the begins gave theirs back, so
+		// three calls pass and the next does not.
+		for (let i = 0; i < 3; i++)
+			await expectProblem(
+				await begin(me.headers, signInSecret(p.randomBytes(32))),
+				400,
+				"wrong_password",
+			);
 		await expectProblem(
 			await begin(me.headers, signInSecret(p.randomBytes(32))),
 			429,

@@ -3,6 +3,7 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import type { PaymentPreview } from "@/features/settle/plan";
 import { type Failed, failureOf, outcomeOf } from "@/lib/failure";
+import { useAskAgain } from "@/lib/useAskAgain";
 import { type ReviewRefusal, refusalOf } from "./reviewRefusal";
 
 export type ReviewChoice = "accept" | "reject" | "fix";
@@ -50,10 +51,17 @@ export function useReview(
 	});
 	if (write.current.body !== body) write.current = { body, id: newClientId() };
 
+	const asked = useAskAgain(
+		active && settled?.choice === choice && settled.failed === "busy",
+		undefined,
+		active && choice,
+	);
 	// The message does not change any figure, so the dry run follows the choice only.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again
 	useEffect(() => {
 		if (!api || !active) return;
 		let cancelled = false;
+		setSettled(null);
 		const shared = api["shared-expenses"];
 		const run =
 			choice === "accept"
@@ -78,7 +86,7 @@ export function useReview(
 		return () => {
 			cancelled = true;
 		};
-	}, [api, active, choice, expenseId]);
+	}, [api, active, choice, expenseId, asked]);
 
 	const current = settled && settled.choice === choice ? settled : null;
 	const preview = current?.preview ?? null;

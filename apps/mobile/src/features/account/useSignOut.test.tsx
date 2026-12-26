@@ -1,7 +1,7 @@
 import { act, renderHook, world } from "../../../test/harness";
 import { useSignOut } from "./useSignOut";
 
-type Button = { style?: string; onPress?: () => void };
+type Button = { text?: string; style?: string; onPress?: () => void };
 const mockAlert = jest.fn((_title: string, _text: string, _b: Button[]) => {});
 jest.mock("@/ui/alert", () => ({
 	showAlert: (title: string, text: string, buttons: Button[]) =>
@@ -16,7 +16,11 @@ async function ask(unsynced: number | null, lastCopy = false) {
 	await act(async () => result.current());
 	const [, text, buttons] = mockAlert.mock.calls[0] ?? [];
 	const confirm = buttons?.find((b) => b.style === "destructive");
-	return { text, confirm: () => act(async () => confirm?.onPress?.()) };
+	return {
+		text,
+		verb: confirm?.text,
+		confirm: () => act(async () => confirm?.onPress?.()),
+	};
 }
 
 it("signs out at once with nothing waiting", async () => {
@@ -74,8 +78,10 @@ describe("a phone that may hold the only copy", () => {
 		"This phone may hold the only copy of your entries. Signing out deletes it.";
 
 	it("always asks, also with nothing waiting, and only the confirm signs out", async () => {
-		const { text, confirm } = await ask(0, true);
+		const { text, verb, confirm } = await ask(0, true);
 		expect(text).toBe(ONLY);
+		// Nothing waits, so nothing is said to be discarded.
+		expect(verb).toBe("Sign out");
 		expect(world.signOut).not.toHaveBeenCalled();
 		await confirm();
 		expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: 0 });

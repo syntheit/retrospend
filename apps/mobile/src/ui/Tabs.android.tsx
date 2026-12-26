@@ -1,4 +1,4 @@
-import { router, useSegments } from "expo-router";
+import { useSegments } from "expo-router";
 import { Tabs as JsTabs } from "expo-router/js-tabs";
 import { useEffect } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,13 +14,7 @@ import {
 } from "./tabBarMetrics";
 import { closeTransients } from "./transient";
 import { useKeyboardShown } from "./useKeyboardShown";
-
-// The tabs the first screen does not open: mounted hidden once the launch has
-// settled, so a first visit swaps an already built screen (a fresh mount cost
-// the first tap on each tab about 100 ms more than a return to it).
-const WARM_TABS = ["/activity", "/budget", "/wealth", "/people"] as const;
-const WARM_AFTER_MS = 1500;
-const WARM_GAP_MS = 500;
+import { useWarmTabs } from "./useWarmTabs";
 
 /**
  * The Android tabs: the same five destinations as iOS (Home, Activity,
@@ -52,27 +46,7 @@ export function Tabs() {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs on each tab switch
 	useEffect(() => closeTransients(), [tab]);
 
-	useEffect(() => {
-		const timers: ReturnType<typeof setTimeout>[] = [];
-		const handles: number[] = [];
-		WARM_TABS.forEach((href, index) => {
-			timers.push(
-				setTimeout(
-					() => {
-						// When the JS thread has nothing else to do.
-						handles.push(
-							requestIdleCallback(() => router.prefetch(href as never)),
-						);
-					},
-					WARM_AFTER_MS + index * WARM_GAP_MS,
-				),
-			);
-		});
-		return () => {
-			for (const timer of timers) clearTimeout(timer);
-			for (const handle of handles) cancelIdleCallback(handle);
-		};
-	}, []);
+	useWarmTabs();
 
 	const tabs: FloatingTab[] = [
 		{ name: "home", label: t("home"), glyph: "Home" },

@@ -7,8 +7,7 @@ import { db } from "~/server/db";
 import { isSerializationFailure } from "~/server/db-contention";
 import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { Prisma } from "~prisma";
-import { PasswordTriesExceededError } from "../account-security.service";
-import { consumeRateLimit } from "../api-v1/rate-limit.service";
+import { countProvedRun } from "../account-security.service";
 import { primitives } from "../protection-keys/recovery-digest";
 import {
 	proveSignInSecret,
@@ -21,21 +20,6 @@ type Tx = Prisma.TransactionClient;
 /** Tens of thousands of rows are read, digested and written in one transaction. */
 export const COMMIT_TIMEOUT_MS = 120_000;
 const TRIES = 3;
-
-/**
- * Commits an account may start. A right secret gets its password try back, so
- * these heavy transactions need a limit of their own.
- */
-const COMMITS = { limit: 20, windowMs: 15 * 60_000 } as const;
-
-async function countCommit(userId: string): Promise<void> {
-	const { allowed, retryAfterSeconds } = await consumeRateLimit(
-		`protection-switch:${userId}`,
-		COMMITS.limit,
-		COMMITS.windowMs,
-	);
-	if (!allowed) throw new PasswordTriesExceededError(retryAfterSeconds);
-}
 
 /** A first look, with no lock, so nothing is prepared for an account that is there already. `lockUser` decides. */
 async function requireState(userId: string, from: "ON" | "OFF"): Promise<void> {
@@ -75,8 +59,8 @@ export async function runCommit<T, P>(input: {
 	inTurn?: (run: () => Promise<T>) => Promise<T>;
 }): Promise<T> {
 	const { userId, proof, from, prepare, work, inTurn = (run) => run() } = input;
-	const checked = await proveSignInSecret(userId, proof, { returnTry: true });
-	await countCommit(userId);
+	const checked = await proveSignInSecret(userId, proof);
+	await countProvedRun("protection-switch", userId);
 	await requireState(userId, from);
 	return inTurn(async () => {
 		const prepared = await prepare();

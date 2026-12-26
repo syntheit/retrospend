@@ -50,7 +50,7 @@ export function RecoverSheet(props: RecoverSheetProps) {
 	) => string;
 	const tc = useTranslations("mobile.common");
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [state, dispatch] = useReducer(
 		recoverReducer,
 		null,
@@ -142,7 +142,7 @@ export function RecoverSheet(props: RecoverSheetProps) {
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				{state.step === "enter" ? (
 					<EnterKeyStep

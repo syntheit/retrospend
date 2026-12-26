@@ -162,6 +162,7 @@ async function setup(
 		blocked?: boolean;
 		api?: RetrospendClient;
 		replaceId?: string;
+		setPaused?: (paused: boolean) => void;
 	} = {},
 ) {
 	const { form, asForm } = stubForm(options.editing);
@@ -174,6 +175,7 @@ async function setup(
 				write: props.write,
 				blocked: props.blocked,
 				replaceId: options.replaceId,
+				setPaused: options.setPaused,
 				onDone,
 			}),
 		{ write, blocked: options.blocked ?? false },
@@ -572,6 +574,31 @@ describe("Save an edit", () => {
 		expect(changes).toHaveBeenCalled();
 		expect(onDone).toHaveBeenCalled();
 		expect(await world.local.outbox.all()).toHaveLength(0);
+	});
+
+	it("pauses the dry run while an edit is on its way", async () => {
+		const { api } = fakeApi();
+		let answer: (value: unknown) => void = () => {};
+		api.expenses.update = (() =>
+			new Promise((done) => {
+				answer = done;
+			})) as never;
+		const setPaused = jest.fn();
+		const { result } = await setup(editOf("KWD", "12.345"), {
+			api,
+			editing: true,
+			setPaused,
+		});
+		let saving: Promise<void> | undefined;
+		await act(async () => {
+			saving = result.current.add();
+		});
+		expect(setPaused).toHaveBeenLastCalledWith(true);
+		await act(async () => {
+			answer({ undo: "tok" });
+			await saving;
+		});
+		expect(setPaused).toHaveBeenLastCalledWith(false);
 	});
 
 	it("writes a yen edit in whole units", async () => {

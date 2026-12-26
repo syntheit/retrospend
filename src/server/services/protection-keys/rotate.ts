@@ -12,9 +12,8 @@
  * proof and which wraps leave). `rotatePassword`
  * checks the current auth key again, hashes the new one, then swaps the hash
  * only if it is still the one that was checked, under the credential row lock.
- * Every call spends one try (`spendPasswordTry` counts success too), so a
- * session has begin, commit and one automatic retry (another begin and commit)
- * inside its 5 tries.
+ * A right key at begin gets its try back (release.ts). Every commit spends one
+ * (`spendPasswordTry` counts success too), so a session has five.
  *
  * After the commit: every other session ends and pending reset links are
  * removed (inside the transaction), then an ids-only audit entry (also inside)

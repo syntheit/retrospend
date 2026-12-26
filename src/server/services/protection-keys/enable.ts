@@ -35,7 +35,11 @@ import { isSignInSecret } from "@retrospend/crypto";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getProtectionEnabledAlertTemplate } from "~/server/email-templates";
-import { spendPasswordTry } from "../account-security.service";
+import {
+	countProvedRun,
+	returnPasswordTry,
+	spendPasswordTry,
+} from "../account-security.service";
 import {
 	formOf,
 	keyedCredential,
@@ -133,7 +137,7 @@ export async function enableProtection(
 		throw new EnableProtectionError("account_not_moved");
 	}
 	refuseTypedText(checked, body.currentPassword);
-	await spendPasswordTry(userId, sessionId);
+	const spent = await spendPasswordTry(userId, sessionId);
 	if (!(await verify({ password: body.currentPassword, hash: checked }))) {
 		// A turn-on that committed since the first look replaced the hash, so the
 		// old secret no longer matches it: that is a conflict, not a typo.
@@ -145,6 +149,10 @@ export async function enableProtection(
 		if (!(await verifyTwoFactorCode(userId, body.totpCode)))
 			throw new EnableProtectionError("wrong_two_factor_code");
 	}
+	// Only now: behind a right password, each two-factor code tried still counts.
+	await returnPasswordTry(spent);
+	// It writes a key set and sends mail, so a right secret has a limit too.
+	await countProvedRun("protection-enable", userId);
 	const hashed = keyedCredential(body.authKey);
 
 	const done = await db.$transaction(async (tx) => {

@@ -111,10 +111,11 @@ export function BackgroundSheet({
 					label: tc("undo"),
 					onUndo: async () => {
 						setSettings(before);
-						if (await write(before)) return;
+						if (await write(before)) return false;
 						// The server still has the new look: show it, and say so.
 						setSettings(next);
 						toast.show({ message: t("error") });
+						return false;
 					},
 				},
 			});
@@ -154,7 +155,7 @@ export function BackgroundSheet({
 			{settings ? (
 				<ScrollView
 					contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
-					style={{ height: body.height }}
+					style={body}
 				>
 					<View
 						style={{

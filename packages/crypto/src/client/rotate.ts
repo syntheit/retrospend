@@ -75,7 +75,7 @@ export interface RotatePorts
 	newKey(): string;
 	/**
 	 * For a device whose key holder is empty: the keys route and the holder.
-	 * Asked once, after the commit, with the new sign-in secret (a counted try).
+	 * Asked once, after the commit, with the new sign-in secret (a try a right one gets back).
 	 */
 	fill?: Pick<OpenPorts, "open"> & { adopt: AdoptKeys };
 }

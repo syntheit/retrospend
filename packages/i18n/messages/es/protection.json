@@ -294,6 +294,13 @@
 		"keepThis": "¿Conservar este cambio?",
 		"kept": "Se conservó {name}",
 		"keptThis": "Cambio conservado",
+		"delete": "Eliminar",
+		"deleteTitle": "¿Eliminar {name}?",
+		"deleteThis": "¿Eliminarlo?",
+		"deleted": "Se eliminó {name}",
+		"deletedThis": "Eliminado",
+		"keepIt": "¿Conservarlo?",
+		"keptIt": "Conservado",
 		"more": "{count, plural, one {# más} many {# más} other {# más}}",
 		"check_balance": "Revisa el saldo de {account}",
 		"check_balance_budget": "Puede que el dinero de {budget} tampoco esté al día.",
@@ -312,7 +319,11 @@
 			"record_unreadable": "Ahora este teléfono no puede leer algo que esto necesita.",
 			"not_listed": "Otro teléfono ya lo resolvió.",
 			"undo_not_valid": "Esto ya no se puede deshacer.",
-			"discard": "Esto no se puede descartar en este momento."
+			"discard": "Esto no se puede descartar en este momento.",
+			"month_closed_removal": "Ese mes está cerrado, así que esto no se puede eliminar.",
+			"make_again_removal": "Este cambio del presupuesto no se puede repetir. Revísalo en Presupuesto.",
+			"cannot_keep_removal": "Esto no se puede eliminar.",
+			"discard_removal": "Esto no se puede conservar ahora."
 		},
 		"partial": "Puede que aquí falten registros."
 	},

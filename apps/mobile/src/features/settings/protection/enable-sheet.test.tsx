@@ -31,6 +31,7 @@ jest.mock("@/ui/Sheet", () => {
 			visible,
 			onClose,
 			locked,
+			systemBack,
 		}: {
 			children: unknown;
 			footer: unknown;
@@ -38,6 +39,7 @@ jest.mock("@/ui/Sheet", () => {
 			visible: boolean;
 			onClose: () => void;
 			locked?: boolean;
+			systemBack?: () => void;
 		}) =>
 			visible ? (
 				<View>
@@ -48,6 +50,11 @@ jest.mock("@/ui/Sheet", () => {
 					>
 						{title}
 					</Text>
+					{systemBack ? (
+						<Text onPress={systemBack} testID="system-back">
+							Back
+						</Text>
+					) : null}
 					{children}
 					<View testID="footer">{footer}</View>
 				</View>
@@ -244,6 +251,22 @@ beforeEach(() => {
 	drafts.length = 0;
 	makeKeys.mockImplementation(async () => draftOf());
 	saveKeys.mockResolvedValue(undefined);
+});
+
+// Android's Back closed the sheet and dropped the key the person was reading.
+it("Android's Back goes where the footer's Back goes, and only where there is one", async () => {
+	const s = render();
+	expect(s.find("system-back")).toBeUndefined();
+	await toConfirmKey(s);
+	const back = async () => {
+		const onPress = s.must("system-back").props.onPress as () => void;
+		await act(async () => onPress());
+	};
+	const at = s.title();
+	await back();
+	expect(s.title()).not.toBe(at);
+	expect(s.texts()).toContain(GROUPS[0]);
+	expect(onClose).not.toHaveBeenCalled();
 });
 
 describe("EnableSheet, what changes", () => {

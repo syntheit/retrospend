@@ -36,13 +36,16 @@ export function useRecurringToast() {
 									await undo();
 									toast.show({ message: tw("undone") });
 									done.onChanged();
+									return false;
 								} catch (error) {
+									const failed = failureOf(error);
 									toast.show({
 										message:
 											error instanceof UndoRefused
 												? error.message
-												: say(failureOf(error), tw("undoError")),
+												: say(failed, tw("undoError")),
 									});
+									return failed;
 								}
 							},
 						}
