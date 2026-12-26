@@ -90,19 +90,25 @@ export function RulesSheet({
 		setFailed(false);
 	});
 
+	/** Another step: a failed change was of the rule before. */
+	const go = (next: Mode) => {
+		setMode(next);
+		setFailed(false);
+	};
+
 	async function change(run: () => Promise<unknown>) {
 		setFailed(false);
 		try {
 			await run();
 			read.reload();
-			setMode({ kind: "list" });
+			go({ kind: "list" });
 		} catch {
 			setFailed(true);
 		}
 	}
 
 	const back = (
-		<BackButton label={tc("back")} onPress={() => setMode({ kind: "list" })} />
+		<BackButton label={tc("back")} onPress={() => go({ kind: "list" })} />
 	);
 	const title =
 		mode.kind === "add"
@@ -114,7 +120,7 @@ export function RulesSheet({
 	return (
 		<Sheet
 			detents={[detent]}
-			note={mode.kind === "rule" && failed ? t("error") : null}
+			note={failed ? t("error") : null}
 			onClose={onClose}
 			title={title}
 			visible={visible}
@@ -126,7 +132,7 @@ export function RulesSheet({
 						<RuleAddForm
 							data={data}
 							onAdded={() => read.reload()}
-							onClose={() => setMode({ kind: "list" })}
+							onClose={() => go({ kind: "list" })}
 						/>
 					</>
 				) : mode.kind === "apply" && current ? (
@@ -141,7 +147,7 @@ export function RulesSheet({
 								ruleId: current.id,
 							})}
 							message={() => t("apply.toast", { name: current.name })}
-							onClose={() => setMode({ kind: "list" })}
+							onClose={() => go({ kind: "list" })}
 							onDone={onDone}
 							preview={(client, body) => client.budget.previewApplyRule(body)}
 							submitLabel={t("apply.apply")}
@@ -197,7 +203,7 @@ export function RulesSheet({
 						/>
 						<Button
 							label={t("applyAction")}
-							onPress={() => setMode({ kind: "apply", id: current.id })}
+							onPress={() => go({ kind: "apply", id: current.id })}
 							variant="outlined"
 						/>
 						<Button
@@ -221,7 +227,7 @@ export function RulesSheet({
 								<ListRow
 									accessibilityLabel={`${r.name}, ${sentence(r)}`}
 									key={r.id}
-									onPress={() => setMode({ kind: "rule", id: r.id })}
+									onPress={() => go({ kind: "rule", id: r.id })}
 									sub={
 										r.active ? sentence(r) : `${sentence(r)}. ${t("paused")}`
 									}
@@ -231,7 +237,7 @@ export function RulesSheet({
 						</View>
 						<Button
 							label={t("add")}
-							onPress={() => setMode({ kind: "add" })}
+							onPress={() => go({ kind: "add" })}
 							variant="outlined"
 						/>
 					</>

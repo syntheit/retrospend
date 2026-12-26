@@ -92,6 +92,8 @@ export function NewKeySheet(props: NewKeySheetProps) {
 	}
 	async function advance() {
 		if (life.running || view.primaryDisabled) return;
+		// What was said of copying or saving the key is of the step being left.
+		setActionError(null);
 		switch (state.step) {
 			case "password": {
 				dispatch({ type: "busy" });
