@@ -180,6 +180,26 @@ beforeEach(() => {
 	mockToast.show.mockClear();
 });
 
+it("says where money waits without a rule, by the pool's name in this style", async () => {
+	const { api } = fakeApi();
+	(api.budget as unknown as { rules: unknown }).rules = async () => [];
+	mockSession.api = api;
+	let tree!: Tree;
+	await act(async () => {
+		tree = create(
+			<RulesSheet data={data} onClose={jest.fn()} onDone={jest.fn()} visible />,
+		);
+	});
+	await wait(10);
+	const said = tree.root.findAll(
+		(n) =>
+			n.props.children ===
+			"No rules yet. Money that arrives stays in To assign until you assign it.",
+	);
+	expect(said.length).toBeGreaterThan(0);
+	act(() => tree.unmount());
+});
+
 describe("rule bodies", () => {
 	it("reads a percent as hundredths without a float and refuses what the server would", () => {
 		expect(percentBasisPoints("20")).toBe(2000);
