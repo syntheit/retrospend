@@ -21,6 +21,22 @@ describe("createLimiter", () => {
 		expect(active).toBe(0);
 	});
 
+	it("a call that waited too long leaves the line, and the others keep their places", async () => {
+		const run = createLimiter(1, { ms: 40, error: () => new Error("tired") });
+		let finish = () => {};
+		const first = run(() => new Promise<void>((r) => (finish = r)));
+		const ran: number[] = [];
+		const late = run(async () => ran.push(2));
+		await expect(late).rejects.toThrow("tired");
+		const next = run(async () => ran.push(3));
+		finish();
+		await Promise.all([first, next]);
+		// Its patience is over with its wait, not with its work.
+		await run(() => new Promise((r) => setTimeout(r, 60)));
+		expect(ran).toEqual([3]);
+		await expect(run(async () => "ok")).resolves.toBe("ok");
+	});
+
 	it("frees the slot when work throws", async () => {
 		const run = createLimiter(1);
 		await expect(

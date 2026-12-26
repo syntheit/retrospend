@@ -83,6 +83,32 @@ describe("a turn-off", () => {
 		expect(Math.max(...totals)).toBeLessThanOrEqual(INSERT_CAPS.bytes);
 	});
 
+	it("waits for the one before it, holding nothing meanwhile", async () => {
+		const [first, second] = [await protectedSmall(), await protectedSmall()];
+		for (const s of [first, second]) await stage(s.phone, s.rows);
+		let later: Promise<Response> | undefined;
+		let isDone = false;
+		const res = await holdLock(
+			(tx) =>
+				tx.$queryRaw`SELECT 1 FROM "user" WHERE "id" = ${first.userId} FOR NO KEY UPDATE`,
+			async () => {
+				// The first is at its commit. The second would be through in a moment.
+				later = turnOff(second.phone, second.rows).finally(() => {
+					isDone = true;
+				});
+				await new Promise((r) => setTimeout(r, 2_500));
+				expect(isDone).toBe(false);
+				expect(inserts).toEqual([]);
+				// Its rows and its account are free: another page still goes in.
+				await stage(second.phone, second.rows.slice(0, 1));
+				await stage(second.phone, second.rows.slice(0, 1));
+			},
+			() => turnOff(first.phone, first.rows),
+		);
+		await expectBody(res, contract.protection.turnOff);
+		await expectBody((await later) as Response, contract.protection.turnOff);
+	});
+
 	it("goes through when reading the rows takes longer than five seconds", async () => {
 		const { phone, rows } = await protectedSmall();
 		await stage(phone, rows);

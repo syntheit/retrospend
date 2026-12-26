@@ -36,6 +36,14 @@ const READ_BATCH = 1000;
  */
 const BYTES_PER_VALUE = 8;
 
+/**
+ * Most bytes of a page's settings. A key of its own in every object is what
+ * takes the most memory once parsed, eleven times its length, and only here
+ * are the keys whatever the page likes: a choice for each of more than a
+ * thousand categories fits.
+ */
+const MAX_SETTINGS_BYTES = 64 * 1024;
+
 function valuesIn(value: unknown): number {
 	if (typeof value !== "object" || value === null) return 1;
 	let count = 1;
@@ -46,6 +54,8 @@ function valuesIn(value: unknown): number {
 /** What waits for the commit, as its JSON. */
 function textOf(record: WireRecord): string {
 	const text = JSON.stringify(record);
+	if (record.table === "UserPageSetting" && text.length > MAX_SETTINGS_BYTES)
+		throw new ProtectionSwitchError("rows_invalid");
 	if (valuesIn(record.row) * BYTES_PER_VALUE > text.length)
 		throw new ProtectionSwitchError("rows_invalid");
 	return text;

@@ -23,8 +23,13 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import { db } from "~/server/db";
 import { sqlstateOf } from "~/server/db-contention";
-import { userTransaction, withOwnerRole } from "~/server/db-tx";
+import {
+	TransactionTimeoutError,
+	userTransaction,
+	withOwnerRole,
+} from "~/server/db-tx";
 import { Prisma } from "~prisma";
+import { createLimiter } from "../api-v1/limiter";
 import { restoredNameIndexes } from "../category-name-index.service";
 import { endSessions } from "../protection-keys/password-writes";
 import { COMMIT_TIMEOUT_MS, lockUser, lockVault, runCommit } from "./commit";
@@ -285,6 +290,19 @@ async function commitOff(
 	});
 }
 
+/** How long a turn-off waits for the one before it: longer than one of 50,000 rows takes. */
+const TURN_WAIT_MS = 30_000;
+
+/**
+ * One at a time in this process: each holds all its rows in memory, up to
+ * 1.6 GB of them at the limits. Waiting takes no lock and no connection; one
+ * that waited too long is told that the server is busy, and nothing changed.
+ */
+const oneAtATime = createLimiter(1, {
+	ms: TURN_WAIT_MS,
+	error: () => new TransactionTimeoutError(),
+});
+
 export async function turnProtectionOff(input: {
 	userId: string;
 	sessionId: string;
@@ -297,6 +315,7 @@ export async function turnProtectionOff(input: {
 			userId,
 			proof: { authKey: body.authKey, sessionId },
 			from: "ON",
+			inTurn: oneAtATime,
 			prepare: async () => {
 				const ready = await prepare(userId, body);
 				uploaded = ready.pictures;

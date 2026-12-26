@@ -156,4 +156,19 @@ describe("a row that is mostly structure", () => {
 		);
 		await goes(await send(page({})));
 	});
+
+	it("is refused as a page's settings with a key of its own for everything, past a thousand categories", async () => {
+		await empty();
+		const choices = (n: number) => ({
+			version: 1,
+			categoryPreferences: Object.fromEntries(
+				Array.from({ length: n }, (_, i) => [
+					`category-${String(i).padStart(16, "0")}`,
+					{ isFlexible: true },
+				]),
+			),
+		});
+		await goes(await send(page(choices(1_200))));
+		await isRefused(await send(page(choices(1_600))), 400, "rows_invalid");
+	});
 });
