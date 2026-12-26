@@ -1,14 +1,9 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
-import { fromMinor, money, toMinor } from "@retrospend/domain/money-minor";
-import { draftFromMinor } from "@retrospend/domain/parse";
+import { fromMinor, money } from "@retrospend/domain/money-minor";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
 import { MoneyInput } from "~/components/money/money-input";
-import { useMoneyLocale } from "~/components/money/use-money-locale";
+import { MovedRecurring } from "~/components/moved-recurring";
 import { RecurringCategoryField } from "~/components/recurring-category-field";
 import { Button } from "~/components/ui/button";
 import { DatePicker } from "~/components/ui/date-picker";
@@ -25,21 +20,10 @@ import { Sheet } from "~/components/ui/sheet";
 import { Switch } from "~/components/ui/switch";
 import { useToast } from "~/components/ui/toast";
 import { useExchangeRates } from "~/hooks/use-exchange-rates";
+import { isStale, isUnanswered } from "~/lib/stale";
 import { api } from "~/trpc/react";
 import { CurrencyEstimate } from "./recurring-estimate";
-
-const recurringSchema = z.object({
-	name: z.string().min(1, "Name is required"),
-	amount: z.number().positive("Amount must be positive"),
-	currency: z.string().length(3),
-	categoryId: z.string().min(1, "Please select a category"),
-	frequency: z.enum(["WEEKLY", "BIWEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"]),
-	nextDueDate: z.date(),
-	paymentSource: z.string().optional(),
-	autoPay: z.boolean(),
-});
-
-type RecurringFormData = z.infer<typeof recurringSchema>;
+import { type RecurringFormData, useRecurringForm } from "./use-recurring-form";
 
 interface RecurringModalProps {
 	templateId?: string | null;
@@ -53,12 +37,10 @@ export function RecurringModal({
 	onClose,
 }: RecurringModalProps) {
 	const t = useTranslations("recurring");
-	const locale = useMoneyLocale();
-	const [amountText, setAmountText] = useState("");
 	const toast = useToast();
 	const utils = api.useUtils();
 	const { data: settings } = api.settings.getGeneral.useQuery();
-	const { data: template } = api.recurring.get.useQuery(
+	const { data: template, refetch } = api.recurring.get.useQuery(
 		{ id: templateId ?? "" },
 		{ enabled: !!templateId },
 	);
@@ -78,54 +60,27 @@ export function RecurringModal({
 			utils.recurring.list.invalidate();
 			toast.saved(t("subscriptionUpdated"));
 		},
-		onError: () => {
-			toast.failed(t("subscriptionUpdateFailed"));
+		onError: (error) => {
+			if (!isStale(error)) toast.failed(t("subscriptionUpdateFailed"));
 		},
 	});
 
+	const edit = useRecurringForm({
+		template,
+		currency: settings?.defaultCurrency ?? "USD",
+		onStored: () => {
+			utils.recurring.list.invalidate();
+			toast.saved(t("subscriptionUpdated"));
+			onClose();
+		},
+	});
 	const {
 		register,
 		handleSubmit,
 		watch,
 		setValue,
-		reset,
 		formState: { errors },
-	} = useForm<RecurringFormData>({
-		resolver: zodResolver(recurringSchema),
-		defaultValues: {
-			name: "",
-			amount: 0,
-			currency: settings?.defaultCurrency ?? "USD",
-			categoryId: "",
-			frequency: "MONTHLY",
-			nextDueDate: new Date(),
-			paymentSource: "",
-			autoPay: true,
-		},
-	});
-
-	// Load template data for editing
-	useEffect(() => {
-		if (template) {
-			reset({
-				name: template.name,
-				amount: Number(template.amount),
-				currency: template.currency,
-				categoryId: template.categoryId ?? "",
-				frequency: template.frequency,
-				nextDueDate: new Date(template.nextDueDate),
-				paymentSource: template.paymentSource ?? "",
-				autoPay: template.autoPay,
-			});
-			setAmountText(
-				draftFromMinor(
-					toMinor(String(template.amount), template.currency),
-					locale,
-					template.currency,
-				),
-			);
-		}
-	}, [template, reset, locale]);
+	} = edit.form;
 
 	const watchedCurrency = watch("currency");
 	const watchedAmount = watch("amount");
@@ -143,6 +98,7 @@ export function RecurringModal({
 		if (templateId) {
 			await updateMutation.mutateAsync({
 				id: templateId,
+				expectedUpdatedAt: edit.stamp,
 				...data,
 				categoryId: data.categoryId || null,
 				paymentSource: data.paymentSource || null,
@@ -159,14 +115,18 @@ export function RecurringModal({
 	// The sheet closes itself after a good save; an invalid form keeps it open.
 	const submitSheet = async () => {
 		let saved = false;
+		edit.sending();
 		try {
 			await handleSubmit(async (data) => {
 				await onSubmit(data);
 				saved = true;
 			})();
-		} catch {
+		} catch (error) {
+			edit.failed(isUnanswered(error));
+			if (isStale(error)) void refetch();
 			return false;
 		}
+		if (!saved) edit.failed(false);
 		return saved;
 	};
 
@@ -186,6 +146,7 @@ export function RecurringModal({
 			title={templateId ? t("editSubscription") : t("newSubscription")}
 		>
 			<div className="space-y-4">
+				{edit.moved ? <MovedRecurring {...edit.moved} /> : null}
 				{/* Name */}
 				<div className="space-y-2">
 					<Label htmlFor="name">{t("fieldName")}</Label>
@@ -206,7 +167,7 @@ export function RecurringModal({
 						currency={watchedCurrency}
 						id="amount"
 						onChange={(text, result) => {
-							setAmountText(text);
+							edit.setText(text);
 							setValue(
 								"amount",
 								result.ok
@@ -216,7 +177,7 @@ export function RecurringModal({
 							);
 						}}
 						onCurrencyChange={(value) => setValue("currency", value)}
-						value={amountText}
+						value={edit.text}
 					/>
 					<CurrencyEstimate
 						amount={watchedAmount}
@@ -249,7 +210,9 @@ export function RecurringModal({
 				<div className="space-y-2">
 					<Label>{t("fieldCategory")}</Label>
 					<RecurringCategoryField
-						onChange={(id) => setValue("categoryId", id, { shouldValidate: true })}
+						onChange={(id) =>
+							setValue("categoryId", id, { shouldValidate: true })
+						}
 						value={watch("categoryId")}
 					/>
 					{errors.categoryId && (

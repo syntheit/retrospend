@@ -394,7 +394,6 @@
 		"src/components/data-management/data-importer.tsx": 19,
 		"src/components/data-table.tsx": 634,
 		"src/components/notification-bell.tsx": 227,
-		"src/components/recurring-modal.tsx": 7,
 		"src/components/revision-history-drawer.tsx": 132,
 		"src/components/ui/chart.tsx": 72,
 		"src/components/user-invite-codes-table.tsx": 61,
