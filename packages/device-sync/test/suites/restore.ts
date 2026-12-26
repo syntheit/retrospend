@@ -709,7 +709,7 @@ export function restoreSuite(newWorld: NewWorld) {
 	});
 
 	it("a kept deletion of a budget never takes an envelope another phone added since, whenever that comes in", async () => {
-		for (const when of ["nobody", "before the tap", "before the upload"]) {
+		for (const when of ["never", "before the tap", "after the tap"]) {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);
 			const backup = await w.pulled();
@@ -718,13 +718,15 @@ export function restoreSuite(newWorld: NewWorld) {
 			await w.restore(backup);
 			await b.sync();
 			await a.sync();
-			const adds = async () => {
-				const added = { bookId: w.id.book, amount: "500" };
-				const { id } = await make(b, "budget.addEnvelope", added);
-				await b.sync();
-				return id;
-			};
-			const early = when === "before the tap" ? await adds() : undefined;
+			// Made before the tap either way: one made after it is refused as newer.
+			const made =
+				when === "never"
+					? undefined
+					: await make(b, "budget.addEnvelope", {
+							bookId: w.id.book,
+							amount: "500",
+						});
+			if (when === "before the tap") await b.sync();
 			await a.sync();
 			const [choice] = await choices(a);
 			expect(tablesOf(choice as Choice), when).toEqual([
@@ -734,22 +736,21 @@ export function restoreSuite(newWorld: NewWorld) {
 				"Envelope",
 			]);
 			const kept = await a.retry(choice?.id as string);
-			if (early)
+			if (when === "before the tap")
 				expect(kept).toMatchObject({ error: { code: "changed_since" } });
 			else ok(kept);
-			const late = when === "before the upload" ? await adds() : undefined;
+			await b.sync();
 			await a.sync();
-			const added = early ?? late;
 			const fresh = await w.fresh();
 			const rows = Object.values(await fresh.rows());
 			const ofBudget = rows.filter(
 				({ table }) => table === "Envelope" || table.startsWith("Budget"),
 			);
-			if (added) {
+			if (made) {
 				// The whole choice stays, to be decided again.
 				expect((await choices(a)).map((c) => c.rows)).toEqual([choice?.rows]);
 				expect(ofBudget, when).toHaveLength(6);
-				expect(await fresh.read("budget.held", { id: added })).toBe(500);
+				expect(await fresh.read("budget.held", { id: made.id })).toBe(500);
 			} else {
 				expect(await a.issues()).toEqual([]);
 				expect(ofBudget, when).toEqual([]);
