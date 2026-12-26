@@ -33,12 +33,18 @@ export function usePartial(): boolean {
 	return partial;
 }
 
-export function PartialNote() {
+/** `flush`: the page around it already keeps the gutter. */
+export function PartialNote({ flush }: { flush?: boolean }) {
 	const t = useTranslations("protection.issues");
 	const { space } = useTheme();
 	if (!usePartial()) return null;
 	return (
-		<View style={{ paddingHorizontal: space[4], paddingVertical: space[2] }}>
+		<View
+			style={{
+				paddingHorizontal: flush ? 0 : space[4],
+				paddingVertical: space[2],
+			}}
+		>
 			<Text accessibilityRole="alert" tone="attention">
 				{t("partial")}
 			</Text>

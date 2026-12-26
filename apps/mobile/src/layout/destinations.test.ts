@@ -80,6 +80,23 @@ describe("singleAdd", () => {
 		expect(out.overflow.map((item) => item.id)).toEqual(["add", "export"]);
 	});
 
+	it("folds several bar actions into the menu in a narrow window", () => {
+		const search = { ...add, id: "search", icon: "Search" as const };
+		const bell = { ...add, id: "notifications", icon: "Bell" as const };
+		const out = singleAdd("toolbar", [search, bell], [more], true);
+		expect(out.actions).toEqual([]);
+		expect(out.overflow.map((item) => item.id)).toEqual([
+			"search",
+			"notifications",
+			"export",
+		]);
+		// One fits, and a phone has no tab bar over its header.
+		expect(singleAdd("toolbar", [search], [], true).actions).toHaveLength(1);
+		expect(
+			singleAdd("floating", [search, bell], [], true).actions,
+		).toHaveLength(2);
+	});
+
 	it("keeps search in the bar beside the toolbar plus", () => {
 		const search = { ...add, id: "search", icon: "Search" as const };
 		const out = singleAdd("toolbar", [search, add], []);

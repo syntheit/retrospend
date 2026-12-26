@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { AccessibilityInfo, View } from "react-native";
+import { AccessibilityInfo, Platform, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 import type { Progress, TurnOnStep } from "@/protection/lifecycle-context";
 import { useTheme } from "@/theme";
@@ -68,27 +68,35 @@ export function RunSteps({
 			.join(", ");
 	return (
 		<View style={{ gap: space[3] }}>
-			<ListGroup>
-				{names.map((name, i) => (
-					<ListRow
-						accessibilityLabel={spoken(name, i)}
-						end={
-							i < at ? (
-								<Glyph
-									color={color.positive}
-									name="CircleCheck"
-									size={size.icon.phone}
-								/>
-							) : i === at ? (
-								<LoadingIndicator size={space[6]} />
-							) : undefined
-						}
-						key={name}
-						sub={i === at ? count : undefined}
-						title={name}
-					/>
-				))}
-			</ListGroup>
+			{/* The sheet keeps the gutter already, so the group gives its own up. */}
+			<View style={{ marginHorizontal: -size.gutter.phone }}>
+				<ListGroup>
+					{names.map((name, i) => (
+						<ListRow
+							accessibilityLabel={spoken(name, i)}
+							end={
+								i < at ? (
+									<Glyph
+										color={color.positive}
+										name="CircleCheck"
+										size={size.icon.phone}
+									/>
+								) : i === at ? (
+									Platform.OS === "ios" ? (
+										// iOS draws no indicator: the step says it is running.
+										<Text tone="fg2">{t("now")}</Text>
+									) : (
+										<LoadingIndicator size={space[6]} />
+									)
+								) : undefined
+							}
+							key={name}
+							sub={i === at ? count : undefined}
+							title={name}
+						/>
+					))}
+				</ListGroup>
+			</View>
 			<Text tone="fg2">{t("keepOpen")}</Text>
 		</View>
 	);

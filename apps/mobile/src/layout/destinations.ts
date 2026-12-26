@@ -95,9 +95,22 @@ export function singleAdd(
 	control: AddControl,
 	actions: readonly TopBarAction[],
 	overflow: readonly MenuItem[],
+	/** A window under the expanded width: the iPad's centered tab bar leaves room for three buttons beside it. */
+	narrow = false,
 ): { actions: TopBarAction[]; overflow: MenuItem[] } {
 	if (control !== "toolbar") {
 		return { actions: [...actions], overflow: [...overflow] };
+	}
+	// With several, they would lie under the tab bar: all of them go in the menu,
+	// which then takes one button's room.
+	if (narrow && actions.filter((a) => STAY_IN_BAR.has(a.id)).length > 1) {
+		return {
+			actions: [],
+			overflow: [
+				...actions.map(({ id, label, onPress }) => ({ id, label, onPress })),
+				...overflow,
+			],
+		};
 	}
 	const stay = actions.filter((action) => STAY_IN_BAR.has(action.id));
 	const adds = actions.filter((action) => !STAY_IN_BAR.has(action.id));

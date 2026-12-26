@@ -41,6 +41,7 @@ export function TopBar({
 		showAdd ? "toolbar" : "floating",
 		actions ?? [],
 		overflow ?? [],
+		!columns,
 	);
 	const hasOverflow = items.length > 0;
 	const hasTrailing =
