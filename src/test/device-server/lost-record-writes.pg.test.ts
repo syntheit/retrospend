@@ -17,6 +17,7 @@ import {
 	askOver,
 	isPreview,
 	PREVIEWED,
+	sendAll,
 	type World,
 	without,
 } from "./lost-record-support";
@@ -92,7 +93,7 @@ it("every budget write and its preview answer alike, whichever envelope is lost"
 	const call = async (route: string, input?: unknown): Promise<Any> => {
 		if (WRITES.has(route)) await compare(route, input);
 		const { value } = await ask(store, route, input);
-		if (!isPreview(route)) await store.sync();
+		if (!isPreview(route)) await sendAll(w.phone);
 		return value;
 	};
 	const world = await worldOf(call, () => "", {
