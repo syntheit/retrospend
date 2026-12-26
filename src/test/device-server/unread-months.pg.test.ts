@@ -174,6 +174,31 @@ it("one phone leaves November open until the record is given up", async () => {
 	await hurt.drive.close();
 });
 
+it("a change of the budget that waited when the record was lost is refused and listed, and closes nothing for the next one", async () => {
+	const w = await protectedPerson();
+	const phone = await w.phone();
+	await phone.drive.kick();
+	vi.setSystemTime(DEC_2);
+	// Whole, it closes November with it.
+	expect(await editing(phone.store, targetOf(w.dining))).toEqual(["ok", "ok"]);
+	const hurt = await withoutLunch(phone);
+	expect(await editing(hurt.store, targetOf(w.dining))).toEqual([
+		UNREAD,
+		UNREAD,
+	]);
+	await hurt.drive.kick();
+	expect(await hurt.store.issues()).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				kind: "refused",
+				error: { code: UNREAD, status: 409 },
+			}),
+		]),
+	);
+	expect(await closedAt(w.dining)(hurt.cache)).toBeNull();
+	await hurt.drive.close();
+});
+
 it("of two phones, the one that can read it closes November, and the other leaves that as it is", async () => {
 	const w = await protectedPerson();
 	const left = closedAt(w.dining);
