@@ -69,6 +69,7 @@ jest.mock("use-intl", () => {
 			// biome-ignore lint/suspicious/noExplicitAny: a walk over the JSON tree
 			.reduce((node: any, part: string) => node?.[part], messages);
 	return {
+		useFormatter: () => ({ dateTime: String }),
 		useTranslations:
 			(ns?: string) =>
 			(key: string, values: Record<string, unknown> = {}) =>
