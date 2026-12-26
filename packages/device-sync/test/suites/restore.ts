@@ -655,6 +655,32 @@ export function restoreSuite(newWorld: NewWorld) {
 		]);
 	});
 
+	it("of two choices whose Keep had nothing to do, the undo of one lists that one again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		// The same figure typed again only records the balance of the day.
+		const type = async (phone: Phone) => {
+			for (const id of [w.id.cash, w.id.bank])
+				await make(phone, "accounts.updateBalance", { id, balance: "1000" });
+		};
+		await type(a);
+		await a.sync();
+		await w.restore(backup);
+		// The day has newer ones by now.
+		await type(b);
+		await b.sync();
+		await a.sync();
+		const [first, second] = await choices(a);
+		ok(await a.retry(first?.id as string));
+		const { undo } = ok<{ undo: string }>(await a.retry(second?.id as string));
+		ok(await a.do("sync.undo", { token: undo }));
+		await a.sync();
+		expect(await a.issues()).toMatchObject([
+			{ kind: "set_aside", rows: second?.rows },
+		]);
+	});
+
 	it("a budget that was given up and kept again cannot be taken out with the envelopes it did not bring", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
