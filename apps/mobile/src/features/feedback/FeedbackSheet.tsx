@@ -10,7 +10,7 @@ import {
 	useWindowDimensions,
 	View,
 } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { useServerBaseUrl } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { useTheme } from "@/theme";
@@ -99,6 +99,7 @@ export function FeedbackSheet({
 	const { api } = useSession();
 	const toast = useToast();
 	const locale = useLocale();
+	const format = useFormatter();
 	const baseUrl = useServerBaseUrl();
 	const window = useWindowDimensions();
 	const { radius, size, space } = useTheme();
@@ -331,9 +332,21 @@ export function FeedbackSheet({
 							/>
 						) : (
 							rows.map((row) =>
-								row.key === "protection" ? (
+								"at" in row ? (
 									// Under its title, where every name can be read.
-									<ListRow key={row.key} sub={row.value} title={tp("title")} />
+									<ListRow
+										end={
+											<Text tone="fg2">
+												{format.dateTime(new Date(row.at), {
+													dateStyle: "medium",
+													timeStyle: "short",
+												})}
+											</Text>
+										}
+										key={row.key}
+										sub={row.value}
+										title={tp("title")}
+									/>
 								) : (
 									<PreviewRow
 										key={row.key}

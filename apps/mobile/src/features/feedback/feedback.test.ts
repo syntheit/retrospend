@@ -327,6 +327,7 @@ describe("feedback body", () => {
 		expect(diagnosticRows(d).at(-1)).toEqual({
 			key: "protection",
 			value: "on figures_differ expenses.list needs-you.list",
+			at: STOP.occurredAt,
 		});
 	});
 });

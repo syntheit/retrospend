@@ -44,17 +44,13 @@ export function collectDiagnostics(input: {
 }
 
 /** A diagnostics line for the preview: which fact, and its value. */
-export interface DiagnosticRow {
-	key:
-		| "app"
-		| "system"
-		| "device"
-		| "language"
-		| "server"
-		| "errors"
-		| "protection";
-	value: string;
-}
+export type DiagnosticRow =
+	| {
+			key: "app" | "system" | "device" | "language" | "server" | "errors";
+			value: string;
+	  }
+	/** `at`: when it stopped, as it is sent. */
+	| { key: "protection"; value: string; at: string };
 
 export function diagnosticRows(d: FeedbackDiagnostics): DiagnosticRow[] {
 	const rows: DiagnosticRow[] = [];
@@ -69,7 +65,11 @@ export function diagnosticRows(d: FeedbackDiagnostics): DiagnosticRow[] {
 	if (d.serverVersion) rows.push({ key: "server", value: d.serverVersion });
 	rows.push({ key: "errors", value: String(d.recentErrors?.length ?? 0) });
 	if (d.protection)
-		rows.push({ key: "protection", value: stopCodes(d.protection) });
+		rows.push({
+			key: "protection",
+			value: stopCodes(d.protection),
+			at: d.protection.occurredAt,
+		});
 	return rows;
 }
 

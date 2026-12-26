@@ -192,7 +192,14 @@ export function FeedbackSheet({
 						[t("serverVersion"), diagnostics?.serverVersion],
 						[
 							tp("title"),
-							diagnostics?.protection && stopCodes(diagnostics.protection),
+							diagnostics?.protection &&
+								[
+									stopCodes(diagnostics.protection),
+									format.dateTime(new Date(diagnostics.protection.occurredAt), {
+										dateStyle: "medium",
+										timeStyle: "short",
+									}),
+								].join(" · "),
 						],
 						[t("viewport"), item.viewportSize],
 						[t("userAgent"), item.userAgent],

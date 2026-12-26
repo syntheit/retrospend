@@ -81,6 +81,8 @@ it("lists every name before it is sent, and sends just that", async () => {
 	expect(
 		find(tree, (p) => p.title === "Advanced protection")[0]?.props.sub,
 	).toBe(LINE);
+	// All of what goes, the time as well.
+	expect(words(tree)).toMatch(/Dec 2[567], 2026/);
 	expect(await send(tree)).toMatchObject({ diagnostics: { protection: STOP } });
 });
 
