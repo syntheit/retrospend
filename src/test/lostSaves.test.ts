@@ -54,7 +54,9 @@ vi.mock("~/trpc/react", () => {
 				if (name === "useQuery") return () => ({ data: null });
 				if (name === "fetch") return () => m.read();
 				if (name === "invalidate" && path.length === 0)
-					return async () => void (m.rereads += 1);
+					return async () => {
+						m.rereads += 1;
+					};
 				if (name === "cancel" || name === "invalidate") return async () => {};
 				return at([...path, name]);
 			},
