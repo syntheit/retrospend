@@ -708,6 +708,55 @@ export function restoreSuite(newWorld: NewWorld) {
 		]);
 	});
 
+	it("a kept deletion of a budget never takes an envelope another phone added since, whenever that comes in", async () => {
+		for (const when of ["nobody", "before the tap", "before the upload"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			ok(await a.do("budget.remove", { id: w.id.book }));
+			await a.sync();
+			await w.restore(backup);
+			await b.sync();
+			await a.sync();
+			const adds = async () => {
+				const added = { bookId: w.id.book, amount: "500" };
+				const { id } = await make(b, "budget.addEnvelope", added);
+				await b.sync();
+				return id;
+			};
+			const early = when === "before the tap" ? await adds() : undefined;
+			await a.sync();
+			const [choice] = await choices(a);
+			expect(tablesOf(choice as Choice), when).toEqual([
+				"BudgetBook",
+				"BudgetMovement",
+				"Envelope",
+				"Envelope",
+			]);
+			const kept = await a.retry(choice?.id as string);
+			if (early)
+				expect(kept).toMatchObject({ error: { code: "changed_since" } });
+			else ok(kept);
+			const late = when === "before the upload" ? await adds() : undefined;
+			await a.sync();
+			const added = early ?? late;
+			const fresh = await w.fresh();
+			const rows = Object.values(await fresh.rows());
+			const ofBudget = rows.filter(
+				({ table }) => table === "Envelope" || table.startsWith("Budget"),
+			);
+			if (added) {
+				// The whole choice stays, to be decided again.
+				expect((await choices(a)).map((c) => c.rows)).toEqual([choice?.rows]);
+				expect(ofBudget, when).toHaveLength(6);
+				expect(await fresh.read("budget.held", { id: added })).toBe(500);
+			} else {
+				expect(await a.issues()).toEqual([]);
+				expect(ofBudget, when).toEqual([]);
+			}
+		}
+	});
+
 	it("a choice kept offline that the newer rows refuse is listed again", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

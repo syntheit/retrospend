@@ -245,7 +245,8 @@ export async function keepRows(
 		try {
 			const input = { rows: left, parents, ...(isUndo && { isUndo }) };
 			const kept = await keepOnce(db, input, at, checks);
-			if (isUndo && kept.outcome.ok && takesMore(db.changesSince(tx), left)) {
+			const isExact = isUndo || left.some(isBudgetGoing);
+			if (isExact && kept.outcome.ok && takesMore(db.changesSince(tx), left)) {
 				tx.rollback();
 				return refused("changed_since");
 			}
@@ -269,11 +270,17 @@ export async function keepRows(
 }
 
 /**
- * Whether the undo of a Keep made the database delete rows along that the Keep
- * did not bring: a budget comes back alone when only its own record was lost,
- * and taken out again it would take every envelope with it. Not the rows the app
- * makes by itself, which it makes again. A deletion that is kept may take rows
- * along, as it did the first time.
+ * Whether the database deleted rows along that the choice does not name. Not
+ * the rows the app makes by itself, which it makes again. Asked of what may take
+ * nothing else out:
+ *
+ * - the undo of a Keep: a budget comes back alone when only its own record was
+ *   lost, and taken out again it would take every envelope with it.
+ * - a kept deletion of a budget: an envelope somebody added since goes with it,
+ *   and its money. The app itself deletes no budget that is in use.
+ *
+ * Any other kept deletion takes along what the app's own delete does: a category
+ * its links, an expense its parts.
  */
 function takesMore(
 	changes: readonly RowChange[],
@@ -289,6 +296,9 @@ function takesMore(
 			!named.has(`${table}:${rowIdOf(table, before as WireRow)}`),
 	);
 }
+
+const isBudgetGoing = ({ table, change }: SetAsideRow) =>
+	table === "BudgetBook" && change === "removed";
 
 async function keepOnce(
 	db: DeviceDb,

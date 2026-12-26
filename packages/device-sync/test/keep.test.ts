@@ -43,19 +43,25 @@ async function opened() {
 const CHANGED = { ok: false, error: { code: "changed_since" } };
 
 describe("taking rows out", () => {
-	it("an undo takes a whole budget out, with what the app made of it since", async () => {
-		const { w, client, out } = await opened();
-		const bookId = w.id.book as string;
-		await client.budgetRowValue.create({
-			data: { bookId, key: "k", minor: 5n, approximate: false },
-		});
-		await client.monthClose.create({
-			data: { bookId, month: 202611, summary: {} },
-		});
-		expect(await out(BUDGET, { isUndo: true })).toMatchObject({ ok: true });
-		expect(await client.budgetBook.count()).toBe(0);
-		expect(await client.monthClose.count()).toBe(0);
-	});
+	it.each([
+		["an undo", { isUndo: true }],
+		["a kept deletion", {}],
+	] as const)(
+		"%s takes a whole budget out, with what the app made of it since",
+		async (_, how) => {
+			const { w, client, out } = await opened();
+			const bookId = w.id.book as string;
+			await client.budgetRowValue.create({
+				data: { bookId, key: "k", minor: 5n, approximate: false },
+			});
+			await client.monthClose.create({
+				data: { bookId, month: 202611, summary: {} },
+			});
+			expect(await out(BUDGET, how)).toMatchObject({ ok: true });
+			expect(await client.budgetBook.count()).toBe(0);
+			expect(await client.monthClose.count()).toBe(0);
+		},
+	);
 
 	it("an undo takes nothing along that somebody made: a link, or an envelope", async () => {
 		const { w, client, out } = await opened();
