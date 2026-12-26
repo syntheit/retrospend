@@ -7,7 +7,10 @@
  */
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { db } from "~/server/db";
-import { processAccountIcon } from "~/server/image-processing";
+import {
+	isStoredAccountIcon,
+	processAccountIcon,
+} from "~/server/image-processing";
 import { uploadFile } from "~/server/storage";
 import type { Prisma } from "~prisma";
 import { newPicturePath, readPicture } from "../accounts/picture";
@@ -26,11 +29,23 @@ type Row = Record<string, unknown>;
 const COMMIT_WAIT_MS = 60 * 60 * 1000;
 
 /**
- * Most pixels of a picture sent back (one of 7,000 by 7,000). What the server
- * exported is 256 by 256; this leaves room for one a phone took meanwhile, and
- * none for a small file that decodes into gigabytes.
+ * Most pictures of one turn-off, so that one account's do not hold the turn of
+ * everybody else's (turn-off.ts): each is at most what the server stores, so
+ * their number bounds the work. A turn-on does not count them, and an account
+ * with more that then can not turn protection off is accepted as a limit.
  */
-const MAX_PIXELS = 50_000_000;
+export const MAX_PICTURES = 1000;
+
+/**
+ * Refuses (`rows_invalid`) a picture that is not as the server stores one, so no
+ * other file reaches a decoder. Asked of every picture before it may wait, and
+ * again before any is decoded.
+ */
+export function requireStoredPictures(images: Iterable<string>): void {
+	for (const image of images)
+		if (!isStoredAccountIcon(Buffer.from(image, "base64")))
+			throw new ProtectionSwitchError("rows_invalid");
+}
 
 /** The pictures of the person's accounts, in account order. */
 export async function readPictures(
@@ -102,14 +117,17 @@ export async function uploadPictures(
 	records: readonly WireRecord[],
 ): Promise<Uploaded> {
 	const files: (PendingFile & { accountId: string; bytes: Buffer })[] = [];
-	for (const [accountId, image] of picturesByAccount(records)) {
+	const images = picturesByAccount(records);
+	// All of them, before the first is decoded.
+	if (images.size > MAX_PICTURES)
+		throw new ProtectionSwitchError("rows_invalid");
+	requireStoredPictures(images.values());
+	for (const [accountId, image] of images) {
 		try {
 			files.push({
 				store: "upload",
 				path: newPicturePath(accountId),
-				bytes: await processAccountIcon(Buffer.from(image, "base64"), {
-					maxPixels: MAX_PIXELS,
-				}),
+				bytes: await processAccountIcon(Buffer.from(image, "base64")),
 				accountId,
 			});
 		} catch {

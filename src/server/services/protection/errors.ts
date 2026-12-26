@@ -29,3 +29,11 @@ export class ProtectionSwitchError extends Error {
 		this.name = "ProtectionSwitchError";
 	}
 }
+
+/** A second turn-off of an account while one runs or waits. Nothing was looked at; the same request can be sent again. */
+export class TurnOffRunningError extends Error {
+	constructor() {
+		super("A turn-off for your account is already running");
+		this.name = "TurnOffRunningError";
+	}
+}

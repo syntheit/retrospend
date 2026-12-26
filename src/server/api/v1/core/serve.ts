@@ -33,6 +33,7 @@ import { PreviewBusyError } from "~/server/services/preview/busy";
 import {
 	ProtectionSwitchError,
 	type ProtectionSwitchRefusal,
+	TurnOffRunningError,
 } from "~/server/services/protection/errors";
 import {
 	EnableProtectionError,
@@ -268,6 +269,9 @@ export function toProblem(error: unknown, route?: string): unknown {
 	// The sealed record store: a stale base lists the ids and nothing was
 	// stored; a batch with no key set to open it is refused.
 	if (error instanceof VaultError) return vaultProblem(error);
+	// The code a phone waits out under the same key and does not count as a try.
+	if (error instanceof TurnOffRunningError)
+		return problem("idempotency_in_progress", error.message);
 	if (error instanceof ProtectionSwitchError)
 		return problem(SWITCH_PROBLEM[error.code], error.message, {
 			reason: error.code,
