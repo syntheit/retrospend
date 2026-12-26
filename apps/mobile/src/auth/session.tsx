@@ -55,6 +55,7 @@ import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
 import { useProtectedStore } from "@/protection/useProtectedStore";
 import { createPushControl } from "@/push/control";
 import { phoneControl } from "@/push/phoneControl";
+import { dismissShown } from "@/push/shown";
 import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { clearAll } from "./clearAll";
@@ -268,6 +269,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			epoch.current += 1;
 			setState({ status: "signedOut", expired });
 			sweepExports();
+			void clearAll([dismissShown()]);
 			const { baseUrl: server, authApi: auth } = latest.current;
 			if (server && auth)
 				void dropReplaced(server, auth).catch(() => undefined);

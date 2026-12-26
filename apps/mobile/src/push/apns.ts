@@ -8,6 +8,7 @@ export const apns: Apns = {
 	setupCategories: async () => undefined,
 	deviceToken: async () => null,
 	schedule: async () => undefined,
+	dismissShown: async () => undefined,
 	unregister: async () => undefined,
 	onTokenChange: () => () => undefined,
 	onTap: () => () => undefined,

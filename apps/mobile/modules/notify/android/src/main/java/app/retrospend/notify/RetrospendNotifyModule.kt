@@ -42,6 +42,11 @@ class RetrospendNotifyModule : Module() {
       NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
+    // Every notification this app shows, and no other app's.
+    Function("dismissAll") {
+      NotificationManagerCompat.from(context).cancelAll()
+    }
+
     // `key` makes the notification id, so posting the same event again
     // replaces the first instead of stacking.
     Function("post") { notification: Map<String, String> ->

@@ -96,6 +96,8 @@ function fresh() {
 		/** What the system keeps outside the app: the reminders that will fire, and a share nobody opened. */
 		outside: {
 			reminders: [] as string[],
+			/** Notifications the system shows, by platform: only one of them is real on a phone. */
+			shown: [] as string[],
 			share: null as string | null,
 			schedule: jest.fn(async (_reminders: { key: string }[]) => undefined),
 			/** iOS has a function for it; on Android the share is read away. */
@@ -221,6 +223,9 @@ jest.mock("@/push/apns", () => ({
 			await mockWorld().outside.schedule(reminders);
 			mockWorld().outside.reminders = reminders.map(({ key }) => key);
 		},
+		dismissShown: async () => {
+			mockWorld().outside.shown = [];
+		},
 		unregister: () => mockWorld().unregister(),
 	},
 }));
@@ -241,7 +246,9 @@ jest.mock("../modules/surfaces", () => ({
 		};
 	},
 }));
-jest.mock("@/push/local", () => ({ local: { supported: false } }));
+jest.mock("@/push/local", () => ({
+	local: { supported: false, dismissShown: () => undefined },
+}));
 jest.mock("@/push/background", () => ({
 	startPolling: async () => undefined,
 	stopPolling: async () => undefined,

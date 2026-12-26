@@ -1,6 +1,7 @@
 import { apns } from "./apns.ios";
 
 const mockUnregister = jest.fn(async () => undefined);
+const mockDismiss = jest.fn(async () => undefined);
 const mockToken = jest.fn(async () => ({ data: "ab" }));
 /** The reminders the system will show. */
 const mockSet = new Set<string>();
@@ -9,6 +10,7 @@ jest.mock("expo-notifications", () => ({
 	unregisterForNotificationsAsync: () => mockUnregister(),
 	getDevicePushTokenAsync: () => mockToken(),
 	SchedulableTriggerInputTypes: { DATE: "date" },
+	dismissAllNotificationsAsync: () => mockDismiss(),
 	cancelAllScheduledNotificationsAsync: async () => void mockSet.clear(),
 	scheduleNotificationAsync: async ({ identifier }: { identifier: string }) => {
 		await new Promise((done) => setImmediate(done));
@@ -22,6 +24,11 @@ it("unregisters this phone with APNs, and asks the system anew for the token aft
 	// The native call registers with APNs again each time it is made.
 	expect(await apns.deviceToken()).toBe("ab");
 	expect(mockToken).toHaveBeenCalledTimes(1);
+});
+
+it("takes away what the system shows of this app", async () => {
+	await apns.dismissShown();
+	expect(mockDismiss).toHaveBeenCalledTimes(1);
 });
 
 it("none, asked for while reminders are being set, leaves none", async () => {

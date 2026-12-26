@@ -72,6 +72,14 @@ jest.mock("../../modules/surfaces", () => ({
 	},
 }));
 
+/** Notifications the system shows. */
+let mockNotices: string[] = [];
+jest.mock("@/push/shown", () => ({
+	dismissShown: async () => {
+		mockNotices = [];
+	},
+}));
+
 jest.mock("expo-file-system", () => require("../../test/fileSystem"));
 jest.mock("react-native-view-shot", () => ({
 	captureScreen: async () => {
@@ -123,6 +131,7 @@ async function seed() {
 	expect(await captureScreen()).toBe("cache/exports/shot.jpg");
 	disk.set("cache/ImagePicker/me.jpg", "me");
 	mockShown = ["bank.webp"];
+	mockNotices = ["$1,200.00 is due"];
 	mockShared.note = '{"text":"Secret lunch"}';
 	mockShared.files = ["receipt.jpg"];
 	expect(engineFile()).toBe(true);
@@ -135,6 +144,7 @@ const left = async () => ({
 	engine: engineFile(),
 	files: [...disk.keys()],
 	shown: mockShown,
+	notices: mockNotices,
 	shared: { ...mockShared },
 });
 const NOTHING = {
@@ -145,6 +155,7 @@ const NOTHING = {
 	// The picker's own folder, empty.
 	files: [],
 	shown: [],
+	notices: [],
 	shared: { note: "", files: [] },
 };
 

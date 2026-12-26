@@ -21,4 +21,5 @@ export const local: Local = {
 		return RetrospendNotify?.enabled() ?? false;
 	},
 	post: (notification) => RetrospendNotify?.post({ ...notification }),
+	dismissShown: () => RetrospendNotify?.dismissAll(),
 };

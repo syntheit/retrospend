@@ -121,7 +121,11 @@ jest.mock("@/auth/token-store", () => ({
 	tokenTag: () => "tag",
 }));
 jest.mock("@/push/apns", () => ({
-	apns: { supported: false, schedule: async () => undefined },
+	apns: {
+		supported: false,
+		schedule: async () => undefined,
+		dismissShown: async () => undefined,
+	},
 }));
 jest.setTimeout(120_000);
 

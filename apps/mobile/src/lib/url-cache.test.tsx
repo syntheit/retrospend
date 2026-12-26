@@ -13,7 +13,7 @@ jest.mock("../../modules/app-cover/urlCache", () => ({
 }));
 const mockSchedule = jest.fn(async () => {});
 jest.mock("@/push/apns", () => ({
-	apns: { schedule: () => mockSchedule() },
+	apns: { schedule: () => mockSchedule(), dismissShown: async () => {} },
 }));
 const mockSweep = jest.fn();
 jest.mock("@/features/settings/security/exportFiles", () => ({

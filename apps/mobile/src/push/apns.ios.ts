@@ -94,6 +94,7 @@ export const apns: Apns = {
 					},
 				});
 		}),
+	dismissShown: () => Notifications.dismissAllNotificationsAsync(),
 	unregister: () => Notifications.unregisterForNotificationsAsync(),
 	onTokenChange(listener) {
 		const subscription = Notifications.addPushTokenListener((token) => {

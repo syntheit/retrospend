@@ -341,8 +341,9 @@ describe("what the system keeps outside the app", () => {
 	const kept = () => {
 		world.outside.reminders = ["recurring:rent:2026-12-26"];
 		world.outside.share = '{"kind":"share","text":"Ana"}';
+		world.outside.shown = ["$1,200.00 is due"];
 	};
-	const nothing = { reminders: [], share: null };
+	const nothing = { reminders: [], share: null, shown: [] };
 
 	it.each([
 		["a sign-out", () => signOut(true)],
@@ -437,12 +438,13 @@ describe("what the system keeps outside the app", () => {
 		expect(world.outside.share).not.toBeNull();
 	});
 
-	it("a session the server ended stops the reminders", async () => {
+	it("a session the server ended stops the reminders, and takes what is shown away", async () => {
 		await signedIn();
 		kept();
 		await doing(async () => live.endSession());
 		expect(live.state.status).toBe("signedOut");
 		expect(world.outside.reminders).toEqual([]);
+		expect(world.outside.shown).toEqual([]);
 	});
 
 	it("what is shared while nobody is signed in is there after signing in", async () => {
