@@ -3,11 +3,11 @@ import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import { CurrencyPicker } from "@/ui/CurrencyPicker";
-import { forgivable, forgiveBody, type OwedPerson } from "./owedBodies";
 import { PickLabeled } from "@/ui/PickLabeled";
+import { forgivable, forgiveBody, type OwedPerson } from "./owedBodies";
 import { EnvelopePick } from "./pickers";
 import { type BudgetMonth, envelopesOf } from "./source";
 import { WriteForm } from "./WriteSheet";
@@ -46,9 +46,7 @@ export function ForgiveForm({
 	const entered = currency ? readAmount(draft, locale, currency) : null;
 	const minor = entered ? minorOf(entered) : null;
 	const name = person.name ?? to("someone");
-	const { idFor } = useWriteIds(
-		JSON.stringify([currency, minor, envelope, person.participant.id]),
-	);
+	const { idFor } = useWriteIds(openingOf());
 	const body = forgiveBody({
 		id: idFor("forgive"),
 		person,

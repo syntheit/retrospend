@@ -415,7 +415,9 @@
     "replaces": "Al guardar se reemplaza lo que cambió desde que lo abriste: {what}.",
     "split": "Tu división no coincide con el gasto guardado, así que no se conservó.",
     "unsure": "No se pudo saber si se guardó, se está verificando.",
-    "unsureWaiting": "No se pudo saber si se guardó, y para verificarlo hace falta conexión."
+    "unsureWaiting": "No se pudo saber si se guardó, y para verificarlo hace falta conexión.",
+    "saved": "Guardado",
+    "earlier": "{words}. Lo que cambiaste después no se guardó."
   },
   "errors": {
     "busy": "El servidor está ocupado. Intentá de nuevo en un momento.",

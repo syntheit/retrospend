@@ -4,9 +4,8 @@ import { View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { Line, Note } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
-import { useResetOnOpen } from "@/features/write/useResetOnOpen";
 import { useApi } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { useTheme } from "@/theme";
 import { Picker } from "@/ui/Picker";
 import type { SheetDetent } from "@/ui/Sheet";
@@ -68,10 +67,11 @@ export function UsePlanSheet({
 
 	const poolName = tb(`pool.${data.toAssign.poolName}`);
 	const jobs = plan?.totals.filter((total) => total.amount.minor > 0) ?? [];
-	const bodyKey = plan && jobs.length > 0 ? JSON.stringify({ rest }) : null;
-	const { idFor, reset } = useWriteIds(bodyKey);
-	useResetOnOpen(visible, reset);
-	const input = bodyKey ? planBody({ batchId: idFor("batch"), rest }) : null;
+	const { idFor } = useWriteIds(openingOf(visible));
+	const input =
+		plan && jobs.length > 0
+			? planBody({ batchId: idFor("batch"), rest })
+			: null;
 
 	const restLabel = (option: FillPlan["restOptions"][number]) => {
 		if (option.choice === "SAVE") {

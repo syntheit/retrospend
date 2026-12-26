@@ -1,8 +1,8 @@
 import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { Note } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { useResetOnOpen } from "@/features/write/useResetOnOpen";
+import { useWriteIds } from "@/features/write/writeKeys";
 import type { SheetDetent } from "@/ui/Sheet";
 import { takeBackBody } from "./bodies";
 import type { BudgetMonth } from "./source";

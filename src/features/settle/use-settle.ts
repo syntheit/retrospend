@@ -188,6 +188,18 @@ export function useSettle(
 	};
 
 	return {
+		/** What the person chose, without the amounts a chip filled: the server moves those. */
+		typed: [
+			direction,
+			currency,
+			everything || part ? null : text,
+			everything,
+			part,
+			rateType,
+			method,
+			paidOn,
+			note.trim(),
+		],
 		ctx: c,
 		ctxError: ctx.error,
 		loading: ctx.isLoading,

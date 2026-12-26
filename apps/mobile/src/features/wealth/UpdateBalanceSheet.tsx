@@ -8,13 +8,12 @@ import { useOfflineDryRun } from "@/features/recurring/useSettle";
 import { minorOf, readAmount, wireAmount } from "@/features/write/amount";
 import { figureLines } from "@/features/write/figures";
 import { KeypadForm } from "@/features/write/KeypadForm";
-import { Note, useAmountLocale } from "@/features/write/parts";
+import { Note, SaveNote, useAmountLocale } from "@/features/write/parts";
 import { useAmountLine } from "@/features/write/useAmountLine";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import { useFoldingPad } from "@/features/write/useFoldingPad";
 import { useResetOnOpen } from "@/features/write/useResetOnOpen";
 import { useWriteForm } from "@/features/write/WriteForm";
-import { useFailureText } from "@/lib/failure";
 import { useRateFormat } from "@/lib/rateFormat";
 import { useTheme } from "@/theme";
 import { ChangeList, type ChangeRow } from "@/ui/ChangeList";
@@ -76,7 +75,6 @@ export function UpdateBalanceSheet({
 	onDone: () => void;
 }) {
 	const t = useTranslations("mobile.wealth.update");
-	const say = useFailureText();
 	const tOffline = useTranslations("mobile.composer.changes");
 	const device = useWealthDevice(visible);
 	const { shown: account, opened } = useOpenedAccount(device, listed, visible);
@@ -336,9 +334,11 @@ export function UpdateBalanceSheet({
 							{rows?.notLogged ? <Note>{t("notLoggedHint")}</Note> : null}
 						</>
 					)}
-					{flow.commitFailed ? (
-						<Note tone="attention">{say(flow.commitFailed, t("error"))}</Note>
-					) : null}
+					<SaveNote
+						failed={flow.commitFailed}
+						unsure={flow.unsure}
+						words={t("error")}
+					/>
 				</KeypadForm>
 			</View>
 		</Sheet>

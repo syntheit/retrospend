@@ -125,6 +125,7 @@ function openStore(owner = scope) {
 			writes.push(action);
 			return { ok: true, value: "here" };
 		},
+		answerTo: async () => null,
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		notes: {
 			all: async () => [],

@@ -128,9 +128,9 @@ export function useAccountActions(
 	return {
 		handlers,
 		/** A save nobody could tell of went through: its toast, without the Undo only its answer had. */
-		sayDone(name: string, isNew: boolean) {
+		sayDone(name: string, what: "added" | "saved" | "updated") {
 			refresh();
-			toast.saved(t(isNew ? "added" : "saved", { name }));
+			toast.saved(t(what, { name }));
 		},
 		async updateBalance(
 			a: WealthAccount,
@@ -143,6 +143,8 @@ export function useAccountActions(
 				assetId: a.id,
 				newBalance: major(storedBalance(a, a.type, value)),
 				exchangeRateType: changed,
+				expectedVersion: a.stored?.version,
+				expectedBalance: a.stored?.balance,
 			});
 			toast.saved(t("updated", { name: a.name }), {
 				// Refused once anything about the account changed since the update.

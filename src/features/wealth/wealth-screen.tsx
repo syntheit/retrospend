@@ -167,9 +167,13 @@ export function WealthScreen({
 				<UpdateBalanceSheet
 					account={sheet.account}
 					onOpenChange={closeSheet}
-					onSave={(value, type) =>
-						actions.updateBalance(sheet.account, value, type)
+					onSave={(value, type, base) =>
+						actions.updateBalance(base, value, type)
 					}
+					onSaved={() => {
+						actions.sayDone(sheet.account.name, "updated");
+						setSheet(null);
+					}}
 				/>
 			) : null}
 			{sheet?.kind === "add" || sheet?.kind === "edit" ? (
@@ -179,7 +183,7 @@ export function WealthScreen({
 					onOpenChange={closeSheet}
 					onSave={(d, base, id) => actions.saveAccount(base, d, id)}
 					onSaved={(name, isNew) => {
-						actions.sayDone(name, isNew);
+						actions.sayDone(name, isNew ? "added" : "saved");
 						setSheet(null);
 					}}
 					rateTypes={view.rateTypes}

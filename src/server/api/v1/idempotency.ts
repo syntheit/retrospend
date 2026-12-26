@@ -3,17 +3,13 @@ import {
 	type ApiMeta,
 	IDEMPOTENCY_HEADER,
 	IDEMPOTENT_REPLAYED_HEADER,
-	isValidIdempotencyKey,
 	isWriteMethod,
 	REPLAY_ONLY_HEADER,
-	SERVER_KEY_PREFIX,
 } from "@retrospend/api-contract/common";
 import {
-	completeIdempotentRequest,
-	findIdempotentRequest,
 	hashRequest,
-	releaseIdempotentRequest,
-	startIdempotentRequest,
+	INVALID_KEY_MESSAGE,
+	once,
 } from "~/server/services/api-v1/idempotency.service";
 import { problem } from "./errors";
 import type { V1Context } from "./middleware";
@@ -59,21 +55,25 @@ export const idempotency = os
 
 		const key = context.headers.get(IDEMPOTENCY_HEADER);
 		if (!key) throw problem("idempotency_key_required");
-		if (!isValidIdempotencyKey(key))
-			throw problem(
-				"bad_request",
-				`Idempotency-Key must be 1 to 255 printable characters and not start with ${Object.values(SERVER_KEY_PREFIX).join(" or ")}`,
-			);
 
 		const request = {
 			userId: user.principal.userId,
 			key,
 			requestHash: await hashRequest(method, route.path ?? "", input),
 		};
-		const start = replayOnly
-			? await findIdempotentRequest(user.db, request)
-			: await startIdempotentRequest(user.db, request);
-		switch (start.kind) {
+		const end = await once(user.db, request, { replayOnly }, async () => {
+			const result = await next();
+			return {
+				result,
+				status: route.successStatus ?? 200,
+				body: meta.secretResponse ? undefined : result.output,
+			};
+		});
+		switch (end.kind) {
+			case "ran":
+				return end.result;
+			case "invalid_key":
+				throw problem("bad_request", INVALID_KEY_MESSAGE);
 			case "unknown":
 				throw problem("idempotency_key_unknown");
 			case "reused":
@@ -84,25 +84,6 @@ export const idempotency = os
 				throw problem("idempotency_replay_unavailable");
 			case "replay":
 				context.resHeaders?.set(IDEMPOTENT_REPLAYED_HEADER, "true");
-				return output(start.body as never);
+				return output(end.body as never);
 		}
-
-		let result: Awaited<ReturnType<typeof next>>;
-		try {
-			result = await next();
-		} catch (error) {
-			// The handler failed, so nothing committed: free the key for a retry.
-			await releaseIdempotentRequest(user.db, start.id).catch(() => undefined);
-			throw error;
-		}
-		// The write committed. If storing the response fails the key stays in
-		// progress until it expires, which refuses retries instead of writing
-		// twice.
-		await completeIdempotentRequest(
-			user.db,
-			start.id,
-			route.successStatus ?? 200,
-			meta.secretResponse ? undefined : result.output,
-		);
-		return result;
 	});

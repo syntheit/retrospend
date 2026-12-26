@@ -14,6 +14,7 @@ import { firstName } from "~/features/people/filter";
 import { useSession } from "~/hooks/use-session";
 import { useSettings } from "~/hooks/use-settings";
 import { generateId } from "~/lib/id";
+import { useSentWrite } from "~/lib/use-sent-write";
 import { api } from "~/trpc/react";
 import { CategoryLine } from "../entry/expense/category-line";
 import { validate } from "../entry/expense/draft";
@@ -24,6 +25,7 @@ import {
 	type LoadedDraft,
 	useExpenseLoad,
 } from "../entry/expense/use-expense-load";
+import { Unsure } from "../entry/moved";
 import { type EntryCatalog, Field, useEntryCatalog } from "../entry/shared-ui";
 import type { EntryPerson } from "../entry/types";
 import { CorrectionChanges, personKey } from "./correction-changes";
@@ -154,7 +156,18 @@ function CorrectForm({
 	// One id per sheet: a retry or a double click writes one correction.
 	const [corrId] = useState(generateId);
 	const preview = api.corrections.correct.preview.useMutation();
-	const save = api.corrections.correct.save.useMutation();
+	const finish = () => {
+		closing.current = true;
+		onDone();
+	};
+	const sent = useSentWrite({
+		typed: d,
+		onStored: ({ words }) => {
+			toast.saved(words);
+			finish();
+		},
+	});
+	const save = api.corrections.correct.save.useMutation(sent.options);
 	const undo = api.corrections.undoCorrection.save.useMutation();
 	const input = useMemo(
 		() =>
@@ -169,7 +182,14 @@ function CorrectForm({
 		// biome-ignore lint/correctness/useExhaustiveDependencies: errors and youRef follow d
 		[d, corrId, id, start.title, t],
 	);
-	const dry = usePreview((i) => preview.mutateAsync(i), input);
+	const dry = usePreview(async (i) => {
+		try {
+			return await preview.mutateAsync(i);
+		} catch (error) {
+			sent.refused(error);
+			throw error;
+		}
+	}, input);
 	const names = useMemo(
 		() =>
 			new Map(
@@ -191,18 +211,23 @@ function CorrectForm({
 		onBack();
 	};
 	const submit = async () => {
+		if (sent.isAsking()) return false;
 		setTried(true);
 		if (!input || !dry.fresh) return false;
-		const r = await save.mutateAsync(input);
-		toast.saved(t("saved", { title: start.title }), {
+		const words = t("saved", { title: start.title });
+		// No Undo for one that is found: which rows and requests it touched is in
+		// the answer that was lost.
+		const end = await sent.send(save, input, { words });
+		if (!end) return false;
+		const r = end.answer;
+		toast.saved(words, {
 			undo: () =>
 				undo.mutateAsync({
 					transactionIds: r.value.transactionIds,
 					resolvedRequests: r.value.resolvedRequests,
 				}),
 		});
-		closing.current = true;
-		onDone();
+		finish();
 		return false;
 	};
 
@@ -215,11 +240,15 @@ function CorrectForm({
 				}
 				onSubmit={submit}
 				open
-				submitDisabled={!input || !dry.fresh || nothing}
+				submitDisabled={
+					sent.unsure !== "waiting" &&
+					(sent.unsure !== null || !input || !dry.fresh || nothing)
+				}
 				submitLabel={t("record")}
 				title={t("sheetTitle", { title: start.title })}
 			>
 				<div className="flex flex-col gap-4 pb-4">
+					{sent.unsure ? <Unsure state={sent.unsure} /> : null}
 					<Notice>{t("settled")}</Notice>
 					<Field label={te("amount")}>
 						<MoneyInput

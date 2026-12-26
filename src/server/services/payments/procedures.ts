@@ -47,6 +47,19 @@ export const previewPayment = (
 	timeZone?: string,
 ) => forUser(userId).preview(recordPayment, { ...input, timeZone });
 
+/**
+ * After the payment is stored: a notification that fails is for the server's
+ * log. Thrown, it would call a stored payment failed and free its key.
+ */
+async function tell(send: Promise<void>) {
+	await send.catch((error: unknown) =>
+		console.error(
+			"[Notification Error] payment:",
+			error instanceof Error ? error.name : typeof error,
+		),
+	);
+}
+
 export async function applyPayment(
 	db: PrismaClient,
 	userId: string,
@@ -78,9 +91,12 @@ export async function applyPayment(
 		});
 	}
 	const service = new SettlementService(db, userId);
-	if (input.matchClaimId)
-		await notifyConfirmedPayment(db, service, result.value.paymentId);
-	else await service.notifyPaymentRecorded(result.value.paymentId);
+	const { paymentId } = result.value;
+	await tell(
+		input.matchClaimId
+			? notifyConfirmedPayment(db, service, paymentId)
+			: service.notifyPaymentRecorded(paymentId),
+	);
 	return result;
 }
 
@@ -103,10 +119,12 @@ export async function applyConfirm(
 		...input,
 		person,
 	});
-	await notifyConfirmedPayment(
-		db,
-		new SettlementService(db, userId),
-		result.value.paymentId,
+	await tell(
+		notifyConfirmedPayment(
+			db,
+			new SettlementService(db, userId),
+			result.value.paymentId,
+		),
 	);
 	return result;
 }

@@ -4,9 +4,10 @@ import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { minorOf, readAmount } from "@/features/write/amount";
-import { Note, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
-import { failureOf, useFailureText } from "@/lib/failure";
+import { Note, SaveNote, useAmountLocale } from "@/features/write/parts";
+import { useSentWrite } from "@/features/write/useSentWrite";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
+import { type Failed, failureOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { AmountField } from "@/ui/AmountField";
 import { Button } from "@/ui/Button";
@@ -47,11 +48,9 @@ export function RuleAddForm({
 	const [draft, setDraft] = useState("");
 	const [envelopeId, setEnvelopeId] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [failed, setFailed] = useState(false);
+	const [failed, setFailed] = useState<Failed>(false);
 	const minor = minorOf(readAmount(draft, locale, currency));
-	const { idFor } = useWriteIds(
-		JSON.stringify([name, kind, percent, minor, envelopeId]),
-	);
+	const { idFor } = useWriteIds(openingOf());
 	const body = createRuleBody({
 		id: idFor("rule"),
 		name,
@@ -62,23 +61,32 @@ export function RuleAddForm({
 		envelopeId,
 	});
 
+	const rule = useSentWrite({
+		api,
+		typed: JSON.stringify(body),
+		onFailed: () => setFailed("error"),
+	});
+
+	const isBusy = busy || rule.unsure === "checking";
+
 	async function save() {
-		if (!api || !body || busy) return;
+		if (busy || rule.isAsking() || !api || !body) return;
 		setBusy(true);
 		setFailed(false);
-		try {
-			await api.budget.createRule(body, {
-				context: { idempotencyKey: body.id },
-			});
-		} catch {
-			setFailed(true);
-			setBusy(false);
-			return;
-		}
-		setBusy(false);
+		const sent = await rule
+			.send(body.id, async (client) =>
+				client?.budget.createRule(body, {
+					context: { idempotencyKey: body.id },
+				}),
+			)
+			.catch(() => "refused" as const)
+			.finally(() => setBusy(false));
+		if (sent === "refused") return setFailed("error");
+		if (!sent) return;
+		if ("later" in sent) await sent.later;
 		onAdded();
 		toast.show({
-			message: t("toast", { name: body.name }),
+			message: rule.wordsOf(t("toast", { name: body.name })),
 			undo: {
 				label: tc("undo"),
 				onUndo: async () => {
@@ -145,11 +153,11 @@ export function RuleAddForm({
 				value={envelopeId}
 			/>
 			<Note>{t("note")}</Note>
-			{failed ? <Note tone="attention">{tw("error")}</Note> : null}
+			<SaveNote failed={failed} unsure={rule.unsure} words={tw("error")} />
 			<Button
-				busy={busy}
-				disabled={!body || busy}
-				label={busy ? tc("saving") : t("add")}
+				busy={isBusy}
+				disabled={(!body && !rule.canAsk) || isBusy}
+				label={isBusy ? tc("saving") : t("add")}
 				onPress={() => void save()}
 			/>
 		</View>

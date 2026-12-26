@@ -3,8 +3,8 @@ import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Line, Note, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import type { FormProps } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import { Segmented } from "@/ui/Segmented";
 import { type AssignInput, assignBody } from "./bodies";
@@ -45,7 +45,7 @@ export function AssignForm({
 		minor === null
 			? null
 			: JSON.stringify({ mode, minor, month, id: envelope.id });
-	const { idFor } = useWriteIds(bodyKey);
+	const { idFor } = useWriteIds(openingOf());
 	const input =
 		minor === null
 			? null

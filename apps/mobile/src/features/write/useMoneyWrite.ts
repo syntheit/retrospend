@@ -1,8 +1,11 @@
-import { isUnheard } from "@retrospend/domain/save-outcome";
+import type { RetrospendClient } from "@retrospend/api-client";
+import { isUnheard, type Unsure } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { newClientId } from "@/data/ids";
-import { type Failed, failureOf } from "@/lib/failure";
+import { type Failed, failureOf, isRefusal } from "@/lib/failure";
 import { useAskAgain } from "@/lib/useAskAgain";
+import type { Unkept } from "./sentWrite";
+import { useSentWrite } from "./useSentWrite";
+import { spendKey } from "./writeKeys";
 
 // The shape of every money write on the phone (R30, R15): the server's dry
 // run of the exact body shows what changes and what does not, Save stays off
@@ -18,11 +21,6 @@ export type PreviewStatus =
 	| "busy"
 	| "unread"
 	| "refused";
-
-function isRefusal(error: unknown): boolean {
-	const status = (error as { status?: unknown } | null)?.status;
-	return typeof status === "number" && status >= 400 && status < 500;
-}
 
 function previewFailure(error: unknown): PreviewStatus {
 	const failure = failureOf(error);
@@ -50,38 +48,45 @@ export interface MoneyWrite<P, W> {
 	status: PreviewStatus;
 	committing: boolean;
 	commitFailed: Failed;
-	/** Sends the write; null when it did not go through (the sheet stays open). */
-	commit: () => Promise<W | null>;
+	/**
+	 * Sends the write; null when it did not go through (the sheet stays open).
+	 * After one that got no answer it says nothing until that write is found,
+	 * which may be never; so a sheet ends on the write it finds with the words
+	 * of that press, whatever was typed since. `UNKEPT`: it is stored, and there
+	 * is no answer to show or to undo.
+	 */
+	commit: () => Promise<W | Unkept | null>;
 	/** The body on the screen is the one that was sent last, so `commit` replays it. */
 	isSent: boolean;
+	/** Nobody can tell how a write went: it is looked for before anything else is sent. */
+	unsure: Unsure;
+	/** Save may be pressed without a dry run (`useSentWrite`). */
+	canAsk: boolean;
+	/** The toast of a write that is done, which says so when it is not the one typed last. */
+	wordsOf: (words: string) => string;
 }
 
 const PREVIEW_DEBOUNCE_MS = 250;
 
 /**
- * Keys of writes the server confirmed. The server replays a key for a day, so
- * a sheet that stays mounted (write, Undo, open again, Save) must not send the
- * same one again: it would get the first answer back and change nothing. A key
- * the write failed with is not here, so a retry still replays.
- */
-const spentKeys = new Set<string>();
-
-/** For a write that is not a `useMoneyWrite`: its key is spent once the server confirmed it. */
-export function spendKey(key: string): void {
-	spentKeys.add(key);
-}
-
-/**
  * `input` is the exact request body (client ids included), or null while the
  * form is not complete. The preview follows every change of it; the write
- * uses the same body and `idempotencyKey`, so a retry after a dropped
- * connection replays the first answer instead of writing twice.
+ * uses the same body and `idempotencyKey`, which stays the same when another
+ * amount is typed (`useSentWrite`).
  */
 export function useMoneyWrite<I, P, W>(options: {
 	input: I | null;
 	idempotencyKey: string | null;
+	/** The client `write` sends with. Without one, a write with no answer has only failed. */
+	api?: RetrospendClient | null;
+	/** False while the sheet is closed. */
+	visible?: boolean;
 	preview: (input: I) => Promise<P>;
-	write: (input: I, idempotencyKey: string) => Promise<W>;
+	write: (
+		input: I,
+		idempotencyKey: string,
+		client: RetrospendClient | null,
+	) => Promise<W>;
 	debounceMs?: number;
 	/**
 	 * What else the dry run depends on besides the body (the phone's device
@@ -90,7 +95,7 @@ export function useMoneyWrite<I, P, W>(options: {
 	 */
 	previewKey?: string;
 	/**
-	 * For a sheet that can read its row again: nobody can tell how a write went
+	 * For a sheet that reads its row instead: nobody can tell how a write went
 	 * (useUnsure.ts). Until the sheet knows, `isUnsure` stops the dry run, which
 	 * that very write could make the server refuse, and a replay that fails says
 	 * nothing about the write before it.
@@ -98,7 +103,12 @@ export function useMoneyWrite<I, P, W>(options: {
 	onUnsure?: () => void;
 	isUnsure?: boolean;
 }): MoneyWrite<P, W> {
-	const { input, debounceMs = PREVIEW_DEBOUNCE_MS, previewKey = "" } = options;
+	const {
+		input,
+		visible = true,
+		debounceMs = PREVIEW_DEBOUNCE_MS,
+		previewKey = "",
+	} = options;
 	const latest = useRef(options);
 	latest.current = options;
 	const [preview, setPreview] = useState<P | null>(null);
@@ -113,18 +123,31 @@ export function useMoneyWrite<I, P, W>(options: {
 	const sent = useRef<string | null>(null);
 	/** The body on the screen when a write last failed. */
 	const failedKey = useRef<string | null>(null);
-	// Also while it is on its way: it may be stored before it is answered.
-	const isPaused =
-		options.isUnsure === true || (committing && options.onUnsure !== undefined);
 	const bodyKey =
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
+	const bodyKeyNow = useRef(bodyKey);
+	bodyKeyNow.current = bodyKey;
+	const { unsure, isAsking, send, isOwnRefusal, canAsk, wordsOf } =
+		useSentWrite({
+			api: options.api,
+			visible,
+			typed: bodyKey,
+			onFailed: () => {
+				// Said until something else is typed.
+				failedKey.current = bodyKeyNow.current;
+				setCommitFailed("error");
+			},
+		});
+	// Also while it is on its way: it may be stored before it is answered.
+	const isPaused =
+		options.isUnsure === true ||
+		unsure !== null ||
+		(committing && options.onUnsure !== undefined);
 	const asked = useAskAgain(
 		!isPaused && status === "busy" && answeredKey === bodyKey,
 		undefined,
 		bodyKey,
 	);
-	const bodyKeyNow = useRef(bodyKey);
-	bodyKeyNow.current = bodyKey;
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `bodyKey` stands for the body, `asked` asks again
 	useEffect(() => {
@@ -149,8 +172,10 @@ export function useMoneyWrite<I, P, W>(options: {
 					setStatus("ready");
 					setAnsweredKey(bodyKey);
 				})
-				.catch((error: unknown) => {
+				.catch(async (error: unknown) => {
 					if (cancelled) return;
+					const isOwn = await isOwnRefusal(error);
+					if (!isOwn || cancelled) return;
 					setStatus(previewFailure(error));
 					setAnsweredKey(bodyKey);
 				});
@@ -159,67 +184,49 @@ export function useMoneyWrite<I, P, W>(options: {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [bodyKey, debounceMs, isPaused, asked]);
+	}, [bodyKey, debounceMs, isPaused, asked, isOwnRefusal]);
 
-	const commit = useCallback(async (): Promise<W | null> => {
-		const { input, idempotencyKey, write } = latest.current;
-		if (input === null || idempotencyKey === null || busy.current) return null;
+	const commit = useCallback(async (): Promise<W | Unkept | null> => {
+		const { input, idempotencyKey, write, onUnsure, isUnsure } = latest.current;
+		if (busy.current || isAsking()) return null;
+		if (input === null || idempotencyKey === null) return null;
 		busy.current = true;
 		sent.current = JSON.stringify(input);
 		failedKey.current = bodyKeyNow.current;
 		setCommitting(true);
 		setCommitFailed(false);
 		try {
-			const answer = await write(input, idempotencyKey);
-			// The write is done: its key must never be sent for another one.
-			spentKeys.add(idempotencyKey);
-			return answer;
+			if (onUnsure) {
+				const answer = await write(input, idempotencyKey, null);
+				spendKey(idempotencyKey);
+				return answer;
+			}
+			const end = await send(idempotencyKey, (client) =>
+				write(input, idempotencyKey, client),
+			);
+			return end && ("later" in end ? end.later : end.answer);
 		} catch (error) {
 			if (error instanceof NotSent) {
 				if (!(error instanceof WriteKept)) setCommitFailed("error");
-				return null;
-			}
-			const { onUnsure, isUnsure } = latest.current;
-			if (onUnsure && (isUnsure || isUnheard(error))) onUnsure();
+			} else if (onUnsure && (isUnsure || isUnheard(error))) onUnsure();
 			else setCommitFailed(failureOf(error));
 			return null;
 		} finally {
 			busy.current = false;
 			setCommitting(false);
 		}
-	}, []);
+	}, [isAsking, send]);
 
 	const fresh = bodyKey !== null && answeredKey === bodyKey;
 	return {
 		preview: fresh ? preview : null,
 		status: bodyKey === null ? "idle" : fresh ? status : "loading",
-		committing,
+		committing: committing || unsure === "checking",
 		commitFailed,
 		commit,
 		isSent: input !== null && sent.current === JSON.stringify(input),
+		unsure,
+		canAsk,
+		wordsOf,
 	};
-}
-
-/**
- * One id per name for as long as the request body is the same: the same body
- * sent again is the same write (a replay), a changed body is a different one.
- * Call `reset` when a sheet opens so a second opening never reuses an id. A
- * confirmed write retires its ids by itself (see `spentKeys`).
- */
-export function useWriteIds(bodyKey: string | null) {
-	const state = useRef({ body: "", ids: new Map<string, string>() });
-	if (bodyKey !== null && state.current.body !== bodyKey) {
-		state.current = { body: bodyKey, ids: new Map() };
-	}
-	const idFor = useCallback((name: string): string => {
-		const known = state.current.ids.get(name);
-		if (known && !spentKeys.has(known)) return known;
-		const made = newClientId();
-		state.current.ids.set(name, made);
-		return made;
-	}, []);
-	const reset = useCallback(() => {
-		state.current = { body: "", ids: new Map() };
-	}, []);
-	return { idFor, reset };
 }

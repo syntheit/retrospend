@@ -13,6 +13,7 @@ import { Label } from "~/components/ui/label";
 import { Sheet } from "~/components/ui/sheet";
 import { ChangeValue, SheetChanges } from "~/components/ui/sheet-changes";
 import { useToast } from "~/components/ui/toast";
+import { useNewRow } from "~/lib/use-new-row";
 import { api } from "~/trpc/react";
 import { inOurWords } from "../errors";
 import type { PageView } from "../types";
@@ -39,6 +40,7 @@ export function GuestAddSheet({
 	const toast = useToast();
 	const create = api.sharedTransaction.create.useMutation();
 	const remove = api.sharedTransaction.delete.useMutation();
+	const row = useNewRow();
 	const cur = view.primaryCurrency;
 	const [title, setTitle] = useState("");
 	const [amountText, setAmountText] = useState("");
@@ -52,32 +54,36 @@ export function GuestAddSheet({
 	const submit = async () => {
 		setTried(true);
 		if (!valid || !me || minor === null) return false;
-		const created = await inOurWords(
+		const { words } = await inOurWords(
 			() =>
-				create.mutateAsync({
-					amount: fromMinorUnits(minor, cur),
-					currency: cur,
-					description: title.trim(),
-					date: new Date(`${date}T12:00:00`),
-					paidBy: {
-						participantType: me.participantType,
-						participantId: me.participantId,
+				row.send(
+					{
+						amount: fromMinorUnits(minor, cur),
+						currency: cur,
+						description: title.trim(),
+						date: new Date(`${date}T12:00:00`),
+						paidBy: {
+							participantType: me.participantType,
+							participantId: me.participantId,
+						},
+						splitWith: people.map((p) => ({
+							participantType: p.participantType,
+							participantId: p.participantId,
+						})),
+						splitMode: "EQUAL" as const,
+						projectId: view.id,
 					},
-					splitWith: people.map((p) => ({
-						participantType: p.participantType,
-						participantId: p.participantId,
-					})),
-					splitMode: "EQUAL",
-					projectId: view.id,
-				}),
+					t("added", { title: title.trim() }),
+					(one) => create.mutateAsync(one),
+				),
 			te("failed"),
 		);
 		onChanged();
-		toast.saved(t("added", { title: title.trim() }), {
+		toast.saved(words, {
 			undo: async () => {
 				// The sheet showed what it adds, so taking it back needs no second question.
 				await remove.mutateAsync({
-					id: created.transaction.id,
+					id: row.id,
 					confirmUnsettled: true,
 				});
 				onChanged();

@@ -2,7 +2,7 @@
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Money } from "~/components/money/money";
 import { Row, RowList, RowSub } from "~/components/rows/row";
 import { Button } from "~/components/ui/button";
@@ -10,13 +10,14 @@ import { FilterChip, FilterChips } from "~/components/ui/chip";
 import { Notice } from "~/components/ui/notice";
 import { Sheet } from "~/components/ui/sheet";
 import { SkeletonRows } from "~/components/ui/skeleton";
+import { Unsure } from "~/features/entry/moved";
 import { api, type RouterInputs, type RouterOutputs } from "~/trpc/react";
 import { AssignSheet } from "./assign-sheet";
 import { EnvelopeTile } from "./envelope-tile";
 import { FigureChanges } from "./figure-changes";
 import { usePoolName } from "./pool";
 import type { SheetProps } from "./types";
-import { useMoneyWrite } from "./use-money-write";
+import { useKeyedWrite, useSheetKey } from "./use-money-write";
 import { useMonth } from "./use-month";
 import { useMonthName } from "./use-month-name";
 import { newId, useBudgetWrite } from "./use-write";
@@ -67,11 +68,16 @@ export function PlanSheet({
 			? { batchId, rest: choice, ...(amountMinor ? { amountMinor } : {}) }
 			: null;
 	const preview = api.envelope.usePlanPreview.useMutation();
-	const commit = api.envelope.usePlan.useMutation();
-	const w = useMoneyWrite({
+	// Not the whole input: there is none once nothing is left to plan.
+	const sent = useSheetKey(choice, onClose);
+	const commit = api.envelope.usePlan.useMutation(sent.options);
+	const w = useKeyedWrite({
+		sent,
 		input,
 		preview: preview.mutateAsync,
-		commit: commit.mutateAsync,
+		write: commit,
+		// What is not planned yet when it is written.
+		isServerAmount: true,
 		toast: (res) => {
 			const given = res.changes.find((c) => c.id === "budget.notPlannedYet");
 			const count = res.value.lines.length;
@@ -82,11 +88,16 @@ export function PlanSheet({
 					})
 				: t("toastShort", { count });
 		},
-		undo: (res) => {
-			const batchId = res.value.batchId;
-			return batchId ? undoOf({ batchId }) : undefined;
-		},
+		undo: (i, res) =>
+			res.value.batchId ? undoOf({ batchId: i.batchId }) : undefined,
 	});
+
+	// A press that got no answer may be why nothing is left to plan.
+	const look = useRef(sent.refused);
+	look.current = sent.refused;
+	useEffect(() => {
+		if (nothing) look.current();
+	}, [nothing]);
 
 	// The lines are the server's for this choice; before it answers, the fill's own.
 	const lines: Line[] = w.dry.preview?.value.lines ?? data?.lines ?? [];
@@ -127,6 +138,7 @@ export function PlanSheet({
 				<SkeletonRows count={4} />
 			) : (
 				<div className="flex flex-col gap-4 pb-4">
+					{w.unsure ? <Unsure state={w.unsure} /> : null}
 					<p className="text-fg-2 text-small">
 						{t.rich("lead", {
 							amount: () => (

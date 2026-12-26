@@ -218,6 +218,41 @@ describe("envelope budget on Postgres", () => {
 			history.items.filter((i) => i.batchId === batch).every((i) => !i.canUndo),
 		).toBe(true);
 	});
+
+	it("an assign and a move under one row id: whichever comes second is refused", async () => {
+		const food = ids.Groceries ?? Object.values(ids)[0];
+		const other = Object.values(ids).find((id) => id !== food);
+		if (!food || !other) throw new Error("two envelopes are needed");
+		const apply = forUser(s.user.id);
+		const assign = (id: string, amountMinor: number) =>
+			apply.apply(assignEnvelopes, {
+				batchId: randomUUID(),
+				month,
+				mode: "add",
+				items: [{ id, envelopeId: food, amountMinor }],
+			});
+		const move = (id: string, amountMinor: number) =>
+			apply.apply(moveMoney, {
+				id,
+				month,
+				from: food,
+				to: other,
+				amountMinor,
+				kind: "MOVE",
+			});
+		const [first, second] = [randomUUID(), randomUUID()];
+		await assign(first, 500);
+		await expect(move(first, 100)).rejects.toMatchObject({ code: "ID_REUSED" });
+		await move(second, 100);
+		await expect(assign(second, 500)).rejects.toMatchObject({
+			code: "ID_REUSED",
+		});
+		await expect(
+			adminDb.budgetMovement.count({
+				where: { id: { in: [first, second] } },
+			}),
+		).resolves.toBe(2);
+	});
 });
 
 describe("figure budget.notPlannedYet", () => {

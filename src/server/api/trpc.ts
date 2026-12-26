@@ -8,39 +8,39 @@
  */
 
 import { createHash } from "node:crypto";
-import { initTRPC, TRPCError } from "@trpc/server";
-import superjson from "superjson";
-
+import { isProtected } from "@retrospend/api-contract/protection-state";
 import { CategoryMergeRefusal } from "@retrospend/domain/category-merge/refusals";
 import { CategoryChangedError } from "@retrospend/domain/category-version";
+import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import {
 	AmountRefusedError,
 	CategoryNotFoundError,
 	EditRefusal,
 } from "@retrospend/domain/expense-write/refusals";
-import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { IdTakenError } from "@retrospend/domain/id-taken";
 import { MissingRateError } from "@retrospend/domain/money";
 import { RecurringRefusal } from "@retrospend/domain/recurring-post/refusals";
+import { initTRPC, TRPCError } from "@trpc/server";
+import superjson from "superjson";
 import { errorFormatter } from "~/server/api/error-formatter";
-import { uniqueViolation } from "~/server/api/unique-violation";
+import { KeyRefusedError, runKeyed } from "~/server/api/keyed-write";
 import { TRPC_ALLOWED } from "~/server/api/protection/allowed";
-import { isProtected } from "@retrospend/api-contract/protection-state";
 import { assertAllowed } from "~/server/api/protection/guard";
+import { uniqueViolation } from "~/server/api/unique-violation";
 import type { Session } from "~/server/better-auth/config";
-import { assertNoSealedText } from "~/server/crypto/response-guard";
 import { getWebSession } from "~/server/better-auth/web-session";
+import { assertNoSealedText } from "~/server/crypto/response-guard";
 import { createUserScopedDb, db } from "~/server/db";
 import { TransactionTimeoutError } from "~/server/db-tx";
-import { ENVELOPE_REFUSAL } from "~/server/services/envelope/refusal-map";
-import { PreviewBusyError } from "~/server/services/preview/busy";
-import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
 import {
 	type AdminListView,
 	isFirstPage,
 	logAdminProcedure,
 	recordAdminListView,
 } from "~/server/services/admin-access.service";
+import { ENVELOPE_REFUSAL } from "~/server/services/envelope/refusal-map";
+import { ensureUserKeyringWhenSealing } from "~/server/services/keys/data-key.service";
+import { PreviewBusyError } from "~/server/services/preview/busy";
 import {
 	claimTimeZone,
 	resolveTimeZone,
@@ -122,7 +122,15 @@ export function assertGuestProjectScope(
  *
  * @see https://trpc.io/docs/server/context
  */
-export const createTRPCContext = async (opts: { headers: Headers }) => {
+export const createTRPCContext = async (opts: {
+	headers: Headers;
+	/**
+	 * The key a web save was sent under. Only the HTTP route sets it: a v1
+	 * request's headers reach the procedures it runs (trpc-bridge.ts), so a key
+	 * read from the headers further in would be claimed a second time.
+	 */
+	keyed?: string;
+}) => {
 	const session = await getWebSession(opts.headers);
 	return {
 		db,
@@ -334,13 +342,25 @@ const baseProcedure = t.procedure
 	.use(protectionGuard);
 
 /**
+ * For the builders that also answer people without an account: a key belongs
+ * to an account, and one that is ignored would leave its sender unprotected.
+ */
+const refuseKey = t.middleware(({ ctx, next }) => {
+	if (ctx.keyed !== undefined)
+		throw new KeyRefusedError("This request takes no Idempotency-Key");
+	return next();
+});
+
+/**
  * Public (unauthenticated) procedure
  *
  * This is the base piece you use to build new queries and mutations on your tRPC API. It does not
  * guarantee that a user querying is authorized, but you can still access user session data if they
  * are logged in.
  */
-export const publicProcedure = baseProcedure.meta({ public: true });
+export const publicProcedure = baseProcedure
+	.use(refuseKey)
+	.meta({ public: true });
 
 /**
  * Protected (authenticated) procedure
@@ -386,7 +406,23 @@ export const protectedProcedure = baseProcedure
 				timeZone: resolveTimeZone(storedZone, requestZone),
 			},
 		});
-	});
+	})
+	// Last, so everything built on it is covered, and before any input is checked.
+	.use(async ({ ctx, path, type, getRawInput, next }) =>
+		ctx.keyed === undefined
+			? next()
+			: runKeyed(
+					{
+						db: ctx.db,
+						userId: ctx.session.user.id,
+						key: ctx.keyed,
+						path,
+						type,
+						input: await getRawInput(),
+					},
+					() => next(),
+				),
+	);
 
 /**
  * Admin procedure
@@ -451,6 +487,7 @@ export const adminListProcedure = (view: AdminListView) =>
  * before accessing any project data.
  */
 export const guestOrProtectedProcedure = baseProcedure
+	.use(refuseKey)
 	.use(async ({ ctx, next }) => {
 		// Try regular user session first
 		if (ctx.session?.user && ctx.session.user.isActive) {

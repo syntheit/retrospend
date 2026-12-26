@@ -1,6 +1,6 @@
 import { useFormatter, useTranslations } from "use-intl";
 import { Note } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { useWriteIds } from "@/features/write/writeKeys";
 import type { SheetDetent } from "@/ui/Sheet";
 import { nextMonthKey, planBase } from "./draftsBody";
 import { monthDate } from "./months";
