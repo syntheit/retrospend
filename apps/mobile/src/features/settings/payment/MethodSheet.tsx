@@ -12,6 +12,7 @@ import { useToast } from "@/ui/Toast";
 import {
 	type MethodInput,
 	type PaymentMethod,
+	preferred,
 	type Visibility,
 	withEdit,
 } from "./source";
@@ -141,7 +142,9 @@ export function MethodSheet({
 						<Button
 							disabled={busy}
 							label={t("prefer")}
-							onPress={() => void writes.prefer(method, onClose)}
+							onPress={() =>
+								void send(preferred(all, method.id), t("preferredToast"))
+							}
 							variant="outlined"
 						/>
 					)}

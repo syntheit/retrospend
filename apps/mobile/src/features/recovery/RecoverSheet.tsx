@@ -135,6 +135,7 @@ export function RecoverSheet(props: RecoverSheetProps) {
 			footerApart={false}
 			locked={state.busy}
 			note={error}
+			noteTone="danger"
 			onClose={close}
 			title={t(view.title)}
 			visible={props.visible}

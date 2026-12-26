@@ -218,6 +218,7 @@ export function FeedbackSheet({
 				</>
 			}
 			note={problem}
+			noteTone="danger"
 			onClose={close}
 			title={t("title")}
 			visible={visible}

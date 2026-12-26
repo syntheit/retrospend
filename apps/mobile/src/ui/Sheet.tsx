@@ -80,6 +80,8 @@ interface SheetProps {
 	 * (usePinnedAction).
 	 */
 	note?: string | null;
+	/** Danger where `note` is an error (GUIDELINE 2.1). Default: attention. */
+	noteTone?: "attention" | "danger";
 	/**
 	 * Puts the footer's two ends apart (Cancel at the start, the verb at the
 	 * end) instead of side by side. A confirm of a destructive verb uses it, so
@@ -230,6 +232,7 @@ export function Sheet({
 	dismiss,
 	footer,
 	note,
+	noteTone,
 	footerApart = false,
 	edit,
 	menu,
@@ -360,7 +363,7 @@ export function Sheet({
 			) : (
 				children
 			)}
-			<BarNote text={note ?? pinned?.note} />
+			<BarNote text={note ?? pinned?.note} tone={note ? noteTone : undefined} />
 			{bottom ? (
 				<View
 					style={{

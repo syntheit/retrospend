@@ -63,6 +63,22 @@ it("no form draws what a press of its button came to: it hands it to the frame",
 	).toEqual([]);
 });
 
+it("an error stays in danger where it was, a save nobody can tell of is attention", () => {
+	const danger = FORMS.filter(({ source }) =>
+		source.includes('noteTone="danger"'),
+	);
+	expect(danger.map(({ path }) => path).sort()).toEqual([
+		"features/feedback/FeedbackSheet.tsx",
+		"features/people/AddPersonSheet.tsx",
+		"features/recovery/RecoverSheet.tsx",
+		"features/settings/DeleteAccountSheet.tsx",
+		"features/settings/protection/EnableSheet.tsx",
+		"features/settings/protection/NewKeySheet.tsx",
+		"features/settings/protection/RunSheet.tsx",
+		"features/settings/security/PasswordSheet.tsx",
+	]);
+});
+
 it("only the frames draw the note", () => {
 	const drawing = FORMS.filter(({ source }) => /<BarNote\b/.test(source));
 	expect(drawing.map(({ path }) => path).sort()).toEqual([

@@ -18,9 +18,12 @@ import { Note } from "./Note";
  */
 export function BarNote({
 	text,
+	tone = "attention",
 	gutter = false,
 }: {
 	text: string | null | undefined;
+	/** Danger for an error (a wrong password); attention for what needs the person. */
+	tone?: "attention" | "danger";
 	/** The bar's owner has no side padding of its own. */
 	gutter?: boolean;
 }) {
@@ -43,7 +46,7 @@ export function BarNote({
 			style={{ flexGrow: 0, flexShrink: 0, maxHeight: "33%" }}
 			testID={TEST_IDS.sheet.note}
 		>
-			<Note tone="attention">{text}</Note>
+			<Note tone={tone}>{text}</Note>
 		</ScrollView>
 	);
 }

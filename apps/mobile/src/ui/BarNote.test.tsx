@@ -224,6 +224,25 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
 	);
 });
 
+it.each(["danger", undefined] as const)(
+	"a sheet says it in %s, attention unless it names a tone",
+	async (tone) => {
+		const tree = await mount(
+			<Sheet
+				note={SAID}
+				noteTone={tone}
+				onClose={nothing}
+				title="Title"
+				visible
+			>
+				{content}
+			</Sheet>,
+		);
+		const said = noteOf(tree)[0]?.findAll((n) => n.type === Text)[0];
+		expect(said?.props.tone).toBe(tone ?? "attention");
+	},
+);
+
 it("takes a third of the sheet at most and scrolls the rest, never squeezed away", async () => {
 	const [note] = noteOf(await mount(<BarNote text={SAID} />));
 	const style = StyleSheet.flatten(note?.props.style as never);

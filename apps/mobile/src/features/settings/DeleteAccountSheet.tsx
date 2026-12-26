@@ -167,6 +167,7 @@ export function DeleteAccountSheet({
 			}
 			footerApart
 			note={refusal}
+			noteTone="danger"
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}

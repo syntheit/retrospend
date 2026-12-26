@@ -281,6 +281,7 @@ export function EnableSheet({
 			locked={busy}
 			// A final refusal has nothing else to show: it is the body.
 			note={final ? null : error}
+			noteTone="danger"
 			onClose={close}
 			systemBack={backOf(step, {
 				final,

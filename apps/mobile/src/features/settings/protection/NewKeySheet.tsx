@@ -175,6 +175,7 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			footerApart={false}
 			locked={state.busy}
 			note={failure ?? actionError}
+			noteTone="danger"
 			onClose={close}
 			systemBack={view.left === "back" ? leave : undefined}
 			title={t(view.title)}

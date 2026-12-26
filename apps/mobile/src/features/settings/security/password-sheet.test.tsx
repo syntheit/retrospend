@@ -64,8 +64,10 @@ jest.mock("@/ui/Sheet", () => {
 		Sheet: ({
 			children,
 			note,
+			noteTone,
 			visible,
 		}: {
+			noteTone?: "danger";
 			children: unknown;
 			note?: string | null;
 			visible: boolean;
@@ -73,7 +75,7 @@ jest.mock("@/ui/Sheet", () => {
 			visible ? (
 				<View>
 					{children}
-					<BarNote text={note} />
+					<BarNote text={note} tone={noteTone} />
 				</View>
 			) : null,
 	};
@@ -153,7 +155,10 @@ async function render() {
 		tree
 			.findAll((n) => typeof n.props.children === "string")
 			.map((n) => n.props.children as string);
-	return { type, submit, disabled, texts };
+	const toneOf = (text: string) =>
+		tree.findAll((n) => n.props.children === text && Boolean(n.props.tone))[0]
+			?.props.tone;
+	return { type, submit, disabled, texts, toneOf };
 }
 
 beforeEach(() => {
@@ -208,6 +213,7 @@ describe("PasswordSheet", () => {
 		mockChange.mockRejectedValueOnce({ status: 400 });
 		await s.submit();
 		expect(s.texts()).toContain("The current password is wrong.");
+		expect(s.toneOf("The current password is wrong.")).toBe("danger");
 		mockChange.mockRejectedValueOnce({ status: 429 });
 		await s.submit();
 		expect(s.texts()).toContain("Too many tries. Try again later.");

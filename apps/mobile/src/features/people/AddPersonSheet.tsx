@@ -80,6 +80,7 @@ export function AddPersonSheet({
 				/>
 			}
 			note={failed ? t("error") : null}
+			noteTone="danger"
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}

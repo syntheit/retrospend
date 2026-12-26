@@ -74,6 +74,16 @@ const api = new Proxy(
 );
 let sent: string[] = [];
 
+const galicia = (rank: number) =>
+	({
+		id: "m1",
+		type: "bank",
+		label: "Galicia",
+		identifier: "alias",
+		visibility: "EVERYONE",
+		rank,
+	}) as never;
+
 interface Case {
 	name: string;
 	open: () => ReactElement;
@@ -174,23 +184,14 @@ const CASES: Case[] = [
 		says: "@recurring.item.error",
 	},
 	{
+		name: "Payment method, make primary",
+		open: () => <MethodSheet {...base} all={[]} method={galicia(2)} />,
+		press: "@settings.payment.prefer",
+		says: "@settings.payment.saveError",
+	},
+	{
 		name: "Payment method",
-		open: () => (
-			<MethodSheet
-				{...base}
-				all={[]}
-				method={
-					{
-						id: "m1",
-						type: "bank",
-						label: "Galicia",
-						identifier: "alias",
-						visibility: "EVERYONE",
-						rank: 1,
-					} as never
-				}
-			/>
-		),
+		open: () => <MethodSheet {...base} all={[]} method={galicia(1)} />,
 		fill: (tree) => type(tree, "Label", "Santander"),
 		press: "@common.save",
 		says: "@settings.payment.saveError",

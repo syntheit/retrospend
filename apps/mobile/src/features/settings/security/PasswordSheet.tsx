@@ -178,6 +178,7 @@ export function PasswordSheet({
 		<Sheet
 			detents={["large"]}
 			note={refusal}
+			noteTone="danger"
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}

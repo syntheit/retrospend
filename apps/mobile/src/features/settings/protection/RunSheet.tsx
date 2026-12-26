@@ -401,6 +401,7 @@ export function RunSheet({
 			footer={footer(run)}
 			locked={run.phase === "running" || pw.busy}
 			note={pw.error ?? refused}
+			noteTone="danger"
 			onClose={protectionRun.close}
 			title={title(run)}
 			visible
