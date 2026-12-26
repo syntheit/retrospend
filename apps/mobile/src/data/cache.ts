@@ -7,10 +7,12 @@ import type { KeyValueStore } from "./store";
 // without anyone bumping its schema number, and a screen that reads the old
 // shape crashes on the first frame (build 2202 died on Home that way).
 //
-// For a protected account it holds nothing but the person's own per-phone
-// choices: an answer is not written, and those kept from before are dropped
-// when protection comes on (protection/plain-copies.ts), or when one is asked
-// for before that.
+// For a protected account the screens keep nothing here but the person's own
+// per-phone choices: what they show is made from the phone's own rows, so a kept
+// screen would be a second copy of them, and an older one. An answer is not
+// written, and those from before are dropped when protection comes on
+// (protection/plain-copies.ts), or when one is asked for before that. What only
+// the server can answer is kept by protection/kept-answers.ts, below the screens.
 
 interface Entry<T> {
 	schema: number;

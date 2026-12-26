@@ -9,10 +9,15 @@ import type { Receipt } from "@retrospend/device-sync/types";
 import type * as AccountApi from "@/auth/account-api";
 import type * as ProvePassword from "@/auth/prove-password";
 import type * as Native from "@/crypto/native";
+import type { ReadCache } from "@/data/cache";
 import type * as OutboxModule from "@/data/outbox";
 import type * as SqliteStore from "@/data/sqlite-store";
 import type * as Transport from "@/data/transport";
+import type * as Catalog from "@/features/entry/catalog";
 import type * as Queue from "@/features/entry/queue";
+import type * as Home from "@/features/home/source";
+import type * as LoadCached from "@/features/read/loadCached";
+import type * as ReadReader from "@/features/read/reader";
 import type * as PollAccount from "@/push/pollAccount";
 import { memoryBackend } from "../../../../packages/device-sync/test/memory-vault";
 import { cipherFake } from "../../test/cipherFake";
@@ -36,6 +41,7 @@ const BASE = "https://money.example.test";
 const BO = "user-bo";
 const ME = "cuser0000000000000000000a";
 const SCOPE = `${BASE}|${ME}`;
+const LUNCH_ID = "4b0c1f0a-0000-4000-8000-000000000001";
 const ACTIONS = `protected:${SCOPE}:action:`;
 
 let mockPhone: ReturnType<typeof cipherFake>;
@@ -149,6 +155,8 @@ async function newServer() {
 		receipts: [] as Receipt[],
 		events: [] as object[],
 		requests: [] as string[],
+		/** Answers of routes that need no more than one. */
+		plain: {} as Record<string, object>,
 		/** Runs before a request is answered. */
 		before: async (_path: string) => {},
 		/** Runs once it is done and not answered yet: a throw loses the answer. */
@@ -208,7 +216,7 @@ async function newServer() {
 					case "/notifications/preferences":
 						return { preferences: [] };
 					default:
-						return {};
+						return self.plain[path + url.search] ?? self.plain[path] ?? {};
 				}
 			};
 			try {
@@ -333,7 +341,7 @@ async function sealLunch(server: Server, more: WireRecord[] = []) {
 	const primitives = await getPrimitives();
 	const keys = accountKeys();
 	const row = wholeRow("Expense", {
-		id: "4b0c1f0a-0000-4000-8000-000000000001",
+		id: LUNCH_ID,
 		userId: ME,
 		title: "Secret lunch",
 		amount: "12.5",
@@ -456,6 +464,217 @@ it("P06: after an app restart the phone opens its records without asking again, 
 	expect(Date.now() - from).toBeLessThan(10_000);
 	expect(await titles(second)).toEqual(["Secret lunch"]);
 	expect(server.requests.filter((r) => r.includes("/keys"))).toEqual([]);
+});
+
+describe("a protected phone with no connection", () => {
+	const PERSON = {
+		type: "shadow",
+		id: "bob",
+		key: "shadow:bob",
+		name: "Bob from work",
+		imageUrl: null,
+	};
+	const plain = {
+		"/people": {
+			home: "ARS",
+			needs: [],
+			people: [{ person: PERSON, parts: [] }],
+		},
+		"/projects": { items: [] },
+		"/currencies": {
+			items: [
+				{ code: "ARS", rateTypes: [] },
+				{ code: "EUR", rateTypes: ["official"] },
+			],
+			nextCursor: "2",
+		},
+		"/currencies?limit=200&cursor=2": {
+			items: [{ code: "JPY", rateTypes: ["official"] }],
+			nextCursor: null,
+		},
+		"/profile": { name: "Ana" },
+	};
+	const me = { homeCurrency: "ARS", defaultCurrency: "ARS" };
+	/** As the screens have it for a protected account. */
+	const NO_CACHE = {
+		read: async () => null,
+		write: async () => undefined,
+	} as unknown as ReadCache;
+	const read = (app: App) => {
+		const { loadEntryCatalog } =
+			require("@/features/entry/catalog") as typeof Catalog;
+		const { fetchHome } = require("@/features/home/source") as typeof Home;
+		const { loadCached } =
+			require("@/features/read/loadCached") as typeof LoadCached;
+		return {
+			catalog: () => loadEntryCatalog(app.api, NO_CACHE, me, () => undefined),
+			home: () =>
+				loadCached(
+					null,
+					{ name: "home", schema: 1 },
+					fetchHome(app.api),
+					() => undefined,
+				),
+		};
+	};
+	/** Protected and synced, with no screen opened yet. */
+	async function online() {
+		Object.assign(server.plain, plain);
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => server.requests.includes("GET /profile"));
+		await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+		return app;
+	}
+
+	it("opens the composer and Home, adds and edits an expense, also after a restart and before any screen was opened", async () => {
+		await online();
+		server.online = false;
+		// The app is killed.
+		const app = await startApp(server);
+		await attached(app);
+		await until(() => isOpen(app));
+		const { catalog, home } = read(app);
+		expect(await catalog()).toMatchObject({
+			status: "ready",
+			stale: true,
+			catalog: {
+				people: [{ name: "Bob from work" }],
+				// The second page too.
+				currencies: ["ARS", "EUR", "JPY"],
+			},
+		});
+		// Whoever cannot say that the answer is old gets none.
+		await expect(app.api.people.list()).rejects.toThrow("Network");
+		const added = await app.api.expenses.create({
+			title: "Secret tea",
+			amount: "1",
+			currency: "ARS",
+			date: "2026-10-06",
+		});
+		const { id } = added.expense;
+		const { updatedAt } = await app.api.expenses.get({ id });
+		await app.api.expenses.update({
+			id,
+			title: "Secret coffee",
+			amount: "2",
+			currency: "ARS",
+			date: "2026-10-06",
+			expectedUpdatedAt: updatedAt,
+		});
+		const shown = await home();
+		if (shown.status !== "ready") throw new Error(shown.status);
+		// Its own rows are of now; the line says of when the rest is.
+		expect(shown.data.recent.items.map((e) => e.title)).toEqual([
+			"Secret coffee",
+			"Secret lunch",
+		]);
+		expect(Date.parse(String(shown.staleSince))).toBeLessThan(Date.now());
+		expect(server.bytes).not.toContain("Secret");
+	});
+
+	it("keeps the server's answers under the account's key alone, and gives them to nobody after a sign-out", async () => {
+		const app = await online();
+		const { cache } = app.account.store;
+		const names = await cache.keys(`cache:${SCOPE}:kept.`);
+		expect(names.length).toBeGreaterThanOrEqual(4);
+		// In the account's own file, whose key goes with the account; nothing of it is in the device file.
+		const { phoneStore, deviceStore } =
+			require("@/data/sqlite-store") as typeof SqliteStore;
+		for (const key of await deviceStore.keys(""))
+			expect(await deviceStore.get(key)).not.toContain("Bob");
+		// The person's own category is no part of what is kept.
+		for (const name of names)
+			expect(await cache.get(name)).not.toContain("Secret");
+		server.online = false;
+		await phoneStore.destroyAccount(SCOPE);
+		await expect(cache.keys("")).rejects.toThrow();
+		await expect(app.api.people.list()).rejects.toThrow();
+	});
+
+	it("every screen of the phone's own rows opens, and one of the server's rows once it was opened before", async () => {
+		const app = await online();
+		const { readWith } = require("@/features/read/reader") as typeof ReadReader;
+		const { api } = app;
+		const today = "2026-10-06";
+		// The calls of each screen's source file.
+		const own: Record<string, () => Promise<unknown>> = {
+			activity: () => api.expenses.list({}),
+			entry: () => api.expenses.get({ id: LUNCH_ID }),
+			search: () => api.search.search({ q: "Secret" }),
+			insights: () => api.figures.insightsMonths({ to: today }),
+			budget: () => api.budget.month({}),
+			wealth: () =>
+				Promise.all([
+					api.accounts.list(),
+					api.accounts.netWorth({ days: 365, changeDays: 30 }),
+					api.accounts.summary(),
+					api.accounts.order(),
+				]),
+			recurring: () =>
+				Promise.all([api.recurring.list({}), api.recurring.summary()]),
+			rates: () => api.currencies.rateTable(),
+			categories: () => api.categories.list({ limit: 200 }),
+			settings: () => api.settings.get(),
+		};
+		const filled: typeof own = {
+			people: () => api.people.list(),
+			projects: () => api.projects.list(),
+			profile: () => api.profile.get(),
+			"account currencies": () => api.currencies.list({ limit: 200 }),
+		};
+		const onceOpened: typeof own = {
+			person: () => api.people.get({ type: "shadow", id: "bob" }),
+			project: () => api.projects.get({ id: "trip" }),
+			"project summary": () => api.projects.summary({ id: "trip" }),
+			"shared cost": () => api["shared-expenses"].get({ id: "dinner" }),
+			notices: () => api.notifications.list({ limit: 50 }),
+			"notice settings": () => api.notifications.getPreferences(),
+			"payment methods": () => api["payment-methods"].list(),
+		};
+		server.online = false;
+		for (const [name, screen] of Object.entries(own))
+			expect([name, (await readWith(screen)).since]).toEqual([name, null]);
+		for (const [name, screen] of Object.entries(filled))
+			expect([name, (await readWith(screen)).since]).toEqual([
+				name,
+				expect.any(String),
+			]);
+		for (const [name, screen] of Object.entries(onceOpened)) {
+			await expect(readWith(screen)).rejects.toThrow("Network");
+			server.online = true;
+			await readWith(screen);
+			server.online = false;
+			expect([name, (await readWith(screen)).since]).toEqual([
+				name,
+				expect.any(String),
+			]);
+		}
+	});
+
+	it("asks for them again at the next connection", async () => {
+		const app = await online();
+		server.online = false;
+		const { home } = read(app);
+		expect(await home()).toMatchObject({ staleSince: expect.any(String) });
+		server.online = true;
+		server.plain["/people"] = {
+			...plain["/people"],
+			people: [
+				{
+					person: { ...PERSON, name: "Robert" },
+					parts: [],
+					group: "owed",
+				},
+			],
+		};
+		expect(await home()).toMatchObject({
+			staleSince: null,
+			data: { owers: [{ name: "Robert" }] },
+		});
+	});
 });
 
 it("P54: a phone with unsent plain writes sends none of them in the clear once protection came on elsewhere", async () => {
@@ -1475,6 +1694,8 @@ describe("protection turned off on another phone", () => {
 		expect(seen.preview).toMatchObject({ isUnsure: true, knowsPeriod: true });
 		// What the screens and the export say of the rows.
 		expect(await lifecycle.isPartial()).toBe(true);
+		const keptNow = () => app.account.store.cache.keys(`cache:${SCOPE}:kept.`);
+		const kept = await keptNow();
 		jest.spyOn(app.keySlot, "takeProof").mockReturnValueOnce("typed");
 		const real = global.fetch;
 		global.fetch = server.fetch as typeof fetch;
@@ -1492,6 +1713,8 @@ describe("protection turned off on another phone", () => {
 		expect(posts()).toHaveLength(1);
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
 		expect(await rowsOf(app)).toBe(0);
+		expect(kept).not.toEqual([]);
+		expect(await keptNow()).toEqual([]);
 	});
 
 	// ── Signed out and in again since ─────────────────────────────────────────

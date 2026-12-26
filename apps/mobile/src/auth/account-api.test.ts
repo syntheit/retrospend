@@ -59,6 +59,7 @@ jest.mock("./token-store", () => ({
 // Whose the token is: account-api-token.test.ts.
 jest.mock("@/data/sqlite-store", () => ({
 	phoneStore: {
+		openedAccount: () => null,
 		signedInAs: async () => ({
 			baseUrl: "https://example.test",
 			...mockSignedIn,

@@ -58,6 +58,7 @@ import { compareVersions } from "@/lib/server-info";
 import { apns } from "@/push/apns";
 import { makeTranslator } from "@/push/texts";
 import { cachePart, clearCachePart } from "./cache-part";
+import { dropKept, fillKept, keptIn } from "./kept-answers";
 import { idOf, keySlot } from "./key-holder";
 import { deviceServer } from "./local-store";
 import { madeSetOf } from "./made-keys";
@@ -150,10 +151,11 @@ export async function openAccount(
 	changed: () => void,
 ): Promise<OpenStore> {
 	const { api, baseUrl, userId } = account;
-	await clearPlainCopies(accountScope(baseUrl, userId));
+	const scope = accountScope(baseUrl, userId);
+	await clearPlainCopies(scope);
 	const actions = actionsOf(account);
 	const cache = rowsOf(account);
-	const notes = notesPart(account.store.cache, accountScope(baseUrl, userId));
+	const notes = notesPart(account.store.cache, scope);
 	const host = await hostOf(account, notes, Date.now);
 	const store = await openProtectedStore({ ...host, cache, actions });
 	const drive = await startDrive({
@@ -166,7 +168,16 @@ export async function openAccount(
 		startOver: async () =>
 			store.period.startOver((await api.protection.state()).receipts),
 		isGone: (error) => error instanceof AccountGone,
-		after: () => raiseReminders(account, store),
+		async after() {
+			// Each by itself: one the server refuses does not hold up the other.
+			const kept = keptIn(account.store.cache, scope);
+			const [filled, raised] = await Promise.allSettled([
+				fillKept(api, kept),
+				raiseReminders(account, store),
+			]);
+			for (const done of [filled, raised])
+				if (done.status === "rejected") throw done.reason;
+		},
 	});
 	return {
 		host,
@@ -197,7 +208,7 @@ export const undoOf = async (token: string): Promise<Action> => ({
 	seed: await stamps.seed(),
 });
 
-/** Protection was turned off: the actions, the marks and the rows go, and the server reminds again. A change the server refused stays until the person decides. */
+/** Protection was turned off: the actions, the marks, the rows and the kept answers go, and the server reminds again. A change the server refused stays until the person decides. */
 export async function forgetAccount(account: OpenedAccount): Promise<void> {
 	await dropAllButRefused(actionsOf(account));
 	const { cache } = account.store;
@@ -205,6 +216,7 @@ export async function forgetAccount(account: OpenedAccount): Promise<void> {
 	await clearCachePart(cache, scope);
 	const notes = await cache.keys(notesPrefix(scope));
 	await cache.commit(notes.map((key): [string, null] => [key, null]));
+	await dropKept(keptIn(cache, scope));
 	await apns.schedule([]).catch(() => undefined);
 }
 

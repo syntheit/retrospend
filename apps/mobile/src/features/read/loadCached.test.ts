@@ -7,6 +7,7 @@ import {
 	sameData,
 	settle,
 } from "./loadCached";
+import { currentReader } from "./reader";
 
 const KEY = { name: "thing", schema: 1 };
 const fail = async (): Promise<string> => {
@@ -14,6 +15,23 @@ const fail = async (): Promise<string> => {
 };
 
 describe("loadCached", () => {
+	it("says since when for a read answered from what a protected phone kept, and does not store it as new", async () => {
+		const cache = createReadCache(createMemoryStore(), "a");
+		const since = "2026-12-24T10:00:00.000Z";
+		const kept = async () => {
+			const reader = currentReader();
+			if (reader) reader.since = since;
+			return "of before";
+		};
+		expect(await loadCached(cache, KEY, kept, () => {})).toEqual({
+			status: "ready",
+			data: "of before",
+			staleSince: since,
+			refreshing: false,
+		});
+		expect(await cache.read("thing", 1)).toBeNull();
+	});
+
 	it("reads straight from the server when there is no store", async () => {
 		expect(
 			await loadCached(

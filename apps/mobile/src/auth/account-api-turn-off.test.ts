@@ -22,6 +22,7 @@ let mockTokenOf = "user-1";
 let mockProof: Promise<void> = Promise.resolve();
 jest.mock("@/data/sqlite-store", () => ({
 	phoneStore: {
+		openedAccount: () => null,
 		signedInAs: async () => {
 			await mockProof;
 			return {
