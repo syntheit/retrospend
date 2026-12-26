@@ -102,9 +102,7 @@ describe("pushed screens have the back button", () => {
 		const layout = readFileSync(join(APP, "account/_layout.tsx"), "utf8");
 		expect(layout).toMatch(/unstable_settings\s*=\s*{\s*anchor:\s*"index"/);
 		const root = readFileSync(join(APP, "_layout.tsx"), "utf8");
-		expect(root).toMatch(
-			/name="account"\s+options=\{accountSheetOptions\(/,
-		);
+		expect(root).toMatch(/name="account"\s+options=\{accountSheetOptions\(/);
 	});
 
 	// The owner chose the platform standard: a tab keeps its stack, tapping the
@@ -132,7 +130,12 @@ describe("pushed screens have the back button", () => {
 			const source = readFileSync(path, "utf8");
 			if (/headerBackVisible:\s*false|headerBackButtonMenuEnabled/.test(source))
 				offenders.push(`${relative(SRC, path)}: headerBackVisible`);
-			if (/headerLeft\b/.test(source))
+			// Buttons on the left (a portrait iPad's top bar) keep the back button
+			// only where the screen says so.
+			if (
+				/headerLeft\b/.test(source) &&
+				!/headerBackVisible:\s*true/.test(source)
+			)
 				offenders.push(`${relative(SRC, path)}: headerLeft`);
 		}
 		expect(offenders).toEqual([]);

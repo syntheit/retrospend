@@ -127,6 +127,8 @@ export function TopBar({
 				headerLargeTitle: true,
 				headerShadowVisible: false,
 				headerLeft: around && hasPage ? page : undefined,
+				// The page's buttons stand beside a back button, never in its place.
+				headerBackVisible: true,
 				headerRight: around
 					? hasGlobal
 						? everywhere
