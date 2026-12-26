@@ -3,11 +3,17 @@ import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { saidOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
+import { useFontScale } from "./fontScale";
+import { WRAP_FROM_SCALE } from "./List";
 import { HAIRLINE } from "./metrics";
 import { Text } from "./Text";
 import { TextAction } from "./TextAction";
 
-/** A label on the left and a figure on the right, right-aligned with tabular figures. */
+/**
+ * A label on the left and a figure on the right, right-aligned with tabular
+ * figures. At a big text size a figure that leaves the label too little room
+ * goes under it, still at the right edge.
+ */
 export function Line({
 	label,
 	value,
@@ -24,6 +30,7 @@ export function Line({
 	emphasis?: boolean;
 }) {
 	const { space } = useTheme();
+	const wraps = useFontScale() > WRAP_FROM_SCALE;
 	return (
 		<View
 			accessibilityLabel={
@@ -35,16 +42,21 @@ export function Line({
 			<View
 				style={{
 					flexDirection: "row",
+					flexWrap: wraps ? "wrap" : "nowrap",
 					justifyContent: "space-between",
-					gap: space[3],
+					columnGap: space[3],
 				}}
 			>
 				<Text style={{ flexShrink: 1 }} tone="fg2">
 					{label}
 				</Text>
 				<Text
-					// The figure keeps its width; the label gives way.
-					style={{ textAlign: "right", flexShrink: 0 }}
+					// The figure keeps its width; the label gives way, or its line.
+					style={{
+						textAlign: "right",
+						flexShrink: 0,
+						...(wraps ? { marginLeft: "auto", maxWidth: "100%" } : null),
+					}}
 					tabular
 					weight={emphasis ? "semibold" : "normal"}
 				>
