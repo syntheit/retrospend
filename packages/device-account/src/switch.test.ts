@@ -465,6 +465,7 @@ it.each([
 	[400, "bad_request", "receipt_mismatch", { reason: "changed" }],
 	[400, "bad_request", "rows_invalid", { reason: "rows_invalid" }],
 	[409, "conflict", "shared_budget", { reason: "shared_budget" }],
+	[409, "conflict", "import_waiting", { reason: "import_waiting" }],
 	[
 		409,
 		"recovery_unavailable",

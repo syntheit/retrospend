@@ -35,6 +35,8 @@ export type TurnResult =
 				| "password"
 				/** The person is in a budget with someone else, which cannot be protected yet. */
 				| "shared_budget"
+				/** An import is not over yet, and turning on would delete it. */
+				| "import_waiting"
 				/** The server says OFF and shows no proof that it has this phone's rows: everything stays here. */
 				| "server_incomplete"
 				/** Something among the sync issues has to be settled first; `detail` is its kind. */

@@ -221,6 +221,7 @@
 		"failed": "No se pudo terminar.",
 		"password": "Escribí tu contraseña actual para continuar.",
 		"shared_budget": "Un presupuesto que compartís con alguien todavía no se puede proteger.",
+		"import_waiting": "Primero terminá o descartá en la web la importación que empezaste.",
 		"server_incomplete": "El servidor no tiene todos tus datos, así que no se borró nada acá.",
 		"sync_issues": "Resolvé primero los problemas de sincronización.",
 		"too_many_switches": "La protección se activó y desactivó demasiadas veces.",

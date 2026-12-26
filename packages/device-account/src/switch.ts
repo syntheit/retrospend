@@ -68,6 +68,7 @@ export type Reason = Refused["reason"];
 const REFUSALS: Readonly<Record<ProtectionSwitchReason, Reason>> = {
 	recovery_missing: "no_recovery_key",
 	shared_budget: "shared_budget",
+	import_waiting: "import_waiting",
 	// `run` looks where the account is first.
 	wrong_state: "changed",
 	stale: "changed",

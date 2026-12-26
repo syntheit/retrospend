@@ -15,6 +15,7 @@ import { db, type db as globalDb } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
 import { decodeCursor, encodeCursor } from "../api-v1/cursor";
 import { keyOf, ownerOf, readRecords } from "./records";
+import { refuseWaitingImport } from "./waiting-import";
 
 /** A page stops after about this much JSON (always at least one row). */
 export const MAX_PAGE_CHARS = 4 * 1024 * 1024;
@@ -33,6 +34,8 @@ export async function exportRows(
 	const from = decodeCursor(query.cursor, cursorSchema);
 	const owner = await ownerOf(db, userId);
 	return userTransaction(userDb, userId, async (tx) => {
+		// Before anything is sealed; the commit asks again.
+		if (!from) await refuseWaitingImport(tx, userId);
 		const rows: WireRecord[] = [];
 		let chars = 0;
 		const start = from ? RECORD_MODELS.indexOf(from.m) : 0;

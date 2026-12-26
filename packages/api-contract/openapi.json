@@ -141,7 +141,7 @@
 						"type": "string"
 					},
 					"reason": {
-						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch, receipts_full or rows_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
+						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, import_waiting, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch, receipts_full or rows_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget), an import is not over yet (import_waiting) or it was turned off too many times (receipts_full).",
 						"enum": [
 							"budget_no_book",
 							"budget_book_exists",
@@ -158,6 +158,7 @@
 							"budget_undo_newer_first",
 							"recovery_missing",
 							"shared_budget",
+							"import_waiting",
 							"wrong_state",
 							"stale",
 							"nothing_staged",
@@ -88706,7 +88707,7 @@
 		},
 		"/me/protection/on": {
 			"post": {
-				"description": "Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs, and every expense in a project even when nobody else is in it, stay readable by the server, without your own categories and envelopes. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already (`reason` wrong_state) or you are in a budget with someone else (`reason` shared_budget) or protection was turned off 50 times already (`reason` receipts_full), 400 (`reason` rows_invalid) when a row of yours names another person's row, so it could not come back later: `rows` says which, 20 at most. The same 400 without `rows` when another person's row names one of yours, which deleting yours would take from them. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
+				"description": "Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs, and every expense in a project even when nobody else is in it, stay readable by the server, without your own categories and envelopes. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already (`reason` wrong_state) or you are in a budget with someone else (`reason` shared_budget) or an import of yours is queued, being read or waits for review (`reason` import_waiting: finished, failed and discarded ones are deleted, this one is not) or protection was turned off 50 times already (`reason` receipts_full), 400 (`reason` rows_invalid) when a row of yours names another person's row, so it could not come back later: `rows` says which, 20 at most. The same 400 without `rows` when another person's row names one of yours, which deleting yours would take from them. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
 				"operationId": "turnProtectionOn",
 				"parameters": [
 					{
@@ -89349,7 +89350,7 @@
 		},
 		"/me/protection/rows": {
 			"get": {
-				"description": "Your own rows of every table the protection inventory seals, whole, your own links from shared costs to your categories and envelopes, and the bytes of the pictures you uploaded for your accounts (`AccountPicture`). The server deletes those files when protection turns on, so seal them like any row: the digest covers them. An account with a picture has no path in its row. Page until `nextCursor` is null. A row written while you page may be missing; turning on compares a digest and refuses. Answers protected_account once protection is on, and 501 when the server does not offer Advanced protection.",
+				"description": "Your own rows of every table the protection inventory seals, whole, your own links from shared costs to your categories and envelopes, and the bytes of the pictures you uploaded for your accounts (`AccountPicture`). The server deletes those files when protection turns on, so seal them like any row: the digest covers them. An account with a picture has no path in its row. Page until `nextCursor` is null. A row written while you page may be missing; turning on compares a digest and refuses. 409 conflict (`reason` import_waiting) on the first page while an import of yours is queued, being read or waits for review: finish or discard it first. Answers protected_account once protection is on, and 501 when the server does not offer Advanced protection.",
 				"operationId": "exportProtectionRows",
 				"parameters": [
 					{

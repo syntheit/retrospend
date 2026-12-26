@@ -221,6 +221,7 @@
 		"failed": "Couldn't finish.",
 		"password": "Enter your current password to continue.",
 		"shared_budget": "A budget you share with someone can't be protected yet.",
+		"import_waiting": "Finish or discard the import you started on the web first.",
 		"server_incomplete": "The server doesn't have all your data, so nothing was deleted here.",
 		"sync_issues": "Settle your sync issues first.",
 		"too_many_switches": "Protection was turned on and off too many times.",

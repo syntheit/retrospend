@@ -212,6 +212,8 @@ export const PROTECTION_SWITCH_REASONS = [
 	"recovery_missing",
 	/** 409 conflict: the person is in a budget with someone else, which names their own categories and accounts. */
 	"shared_budget",
+	/** 409 conflict: an import is queued, being read or waits for review. Turning on would delete it, so it is finished or discarded first. */
+	"import_waiting",
 	/** 409 conflict: the account is in the state asked for already. */
 	"wrong_state",
 	/** 409 protection_rows_changed: the vault or the rows are not what the device named. Read again. */
@@ -282,7 +284,7 @@ export const problemSchema = z
 			.optional()
 			.meta({
 				description:
-					"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch, receipts_full or rows_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
+					"On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, import_waiting, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch, receipts_full or rows_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget), an import is not over yet (import_waiting) or it was turned off too many times (receipts_full).",
 			}),
 		rows: z
 			.array(

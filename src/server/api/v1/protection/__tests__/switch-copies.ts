@@ -94,6 +94,8 @@ export async function seedCopies(
 	await fixtureDb.importJob.create({
 		data: {
 			userId,
+			// One that is not over yet would keep the account from turning on.
+			status: "COMPLETED",
 			type: "CSV",
 			fileName: "bank.csv",
 			fileSize: 3,
