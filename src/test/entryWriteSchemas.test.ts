@@ -63,11 +63,13 @@ function takenBy(inputs: Input[]) {
 				...(isDay(prop.key, prop.schema) ? BAD_DAYS : []),
 				...(takesDate(prop.schema) ? BAD_DATES : []),
 			];
-			if (bad.length > 0)
-				taken.set(
-					`${source}:${prop.path}`,
-					bad.filter((value) => takes(prop.schema, value)).map(String),
-				);
+			if (bad.length === 0) continue;
+			const name = `${source}:${prop.path}`;
+			// The members of a union may each have a property of this path.
+			taken.set(name, [
+				...(taken.get(name) ?? []),
+				...bad.filter((value) => takes(prop.schema, value)).map(String),
+			]);
 		}
 	return taken;
 }
@@ -84,8 +86,6 @@ const NOT_AN_ENTRY: Record<string, string> = {
 		"a note on a payment method, in no amount; read back as the text it is",
 	":settings.defaultCurrency":
 		"the currency a form starts on; the entry it makes is checked by itself",
-	"target.dueDate": "a budget target's own day, read back as the text it is",
-	":pay.nextPay": "a budget's next payday, read back as the text it is",
 	":joinedOn": "a project member's own day, compared with entries only",
 	":leftOn": "a project member's own day, compared with entries only",
 	":expiresAt": "when a link ends",
@@ -135,6 +135,16 @@ describe("detector", () => {
 				}),
 			),
 		).toEqual([]);
+		// One lax member of a union is enough, whichever comes last.
+		const lax = z.object({ date: z.string() });
+		const good = z.object({ date: entryDaySchema });
+		for (const members of [
+			[lax, good],
+			[good, lax],
+		] as const)
+			expect(flagged(z.object({ at: z.union(members) }))).toEqual([
+				"t:at.date",
+			]);
 	});
 });
 

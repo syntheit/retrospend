@@ -1,6 +1,7 @@
 /** Inputs shared by the budget writes: targets, rules, setup, movements. The web re-exports the outputs; the inputs it writes itself are kept equal by a test. */
 
 import * as z from "zod";
+import { entryDaySchema } from "../common/day";
 import { currencyCodeSchema } from "../common/money";
 import { userText } from "../common/user-text";
 import { idSchema } from "../core";
@@ -9,7 +10,6 @@ import {
 	clientIdSchema,
 	envelopeKindSchema,
 	groupRoleSchema,
-	isoDateSchema,
 	monthKeySchema,
 	nonNegativeAmount,
 	positiveAmount,
@@ -31,7 +31,7 @@ export const targetInputSchema = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("BILL"),
 		amount: positiveAmount,
-		dueDate: isoDateSchema,
+		dueDate: entryDaySchema,
 		repeat: billRepeatSchema.nullable(),
 		currency: currencyCodeSchema.optional(),
 	}),
@@ -47,7 +47,7 @@ export const targetInputSchema = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("SAVINGS"),
 		amount: positiveAmount.optional(),
-		dueDate: isoDateSchema.optional(),
+		dueDate: entryDaySchema.optional(),
 		monthly: positiveAmount.optional(),
 		currency: currencyCodeSchema.optional(),
 	}),
@@ -114,7 +114,7 @@ export const payFrequencySchema = z.enum([
 export const setupPaySchema = z
 	.object({
 		frequency: payFrequencySchema,
-		nextPay: isoDateSchema.nullable(),
+		nextPay: entryDaySchema.nullable(),
 	})
 	.refine(
 		(p) => (p.frequency === "VARIES") === (p.nextPay === null),

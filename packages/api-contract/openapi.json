@@ -26848,7 +26848,8 @@
 														"type": "string"
 													},
 													"dueDate": {
-														"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+														"format": "date",
 														"type": "string"
 													},
 													"kind": {
@@ -26933,7 +26934,8 @@
 														"type": "string"
 													},
 													"dueDate": {
-														"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+														"format": "date",
 														"type": "string"
 													},
 													"kind": {
@@ -27433,7 +27435,8 @@
 														"type": "string"
 													},
 													"dueDate": {
-														"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+														"format": "date",
 														"type": "string"
 													},
 													"kind": {
@@ -27518,7 +27521,8 @@
 														"type": "string"
 													},
 													"dueDate": {
-														"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+														"format": "date",
 														"type": "string"
 													},
 													"kind": {
@@ -29991,7 +29995,8 @@
 																"type": "string"
 															},
 															"dueDate": {
-																"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																"format": "date",
 																"type": "string"
 															},
 															"kind": {
@@ -30076,7 +30081,8 @@
 																"type": "string"
 															},
 															"dueDate": {
-																"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																"format": "date",
 																"type": "string"
 															},
 															"kind": {
@@ -30646,7 +30652,8 @@
 																"type": "string"
 															},
 															"dueDate": {
-																"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																"format": "date",
 																"type": "string"
 															},
 															"kind": {
@@ -30731,7 +30738,8 @@
 																"type": "string"
 															},
 															"dueDate": {
-																"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																"format": "date",
 																"type": "string"
 															},
 															"kind": {
@@ -51201,7 +51209,8 @@
 																	"type": "string"
 																},
 																"dueDate": {
-																	"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																	"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																	"format": "date",
 																	"type": "string"
 																},
 																"kind": {
@@ -51286,7 +51295,8 @@
 																	"type": "string"
 																},
 																"dueDate": {
-																	"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																	"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																	"format": "date",
 																	"type": "string"
 																},
 																"kind": {
@@ -51426,7 +51436,8 @@
 											"nextPay": {
 												"anyOf": [
 													{
-														"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+														"format": "date",
 														"type": "string"
 													},
 													{
@@ -52077,7 +52088,8 @@
 																				"type": "string"
 																			},
 																			"dueDate": {
-																				"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																				"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																				"format": "date",
 																				"type": "string"
 																			},
 																			"kind": {
@@ -52162,7 +52174,8 @@
 																				"type": "string"
 																			},
 																			"dueDate": {
-																				"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																				"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																				"format": "date",
 																				"type": "string"
 																			},
 																			"kind": {
@@ -52738,7 +52751,8 @@
 																	"type": "string"
 																},
 																"dueDate": {
-																	"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																	"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																	"format": "date",
 																	"type": "string"
 																},
 																"kind": {
@@ -52823,7 +52837,8 @@
 																	"type": "string"
 																},
 																"dueDate": {
-																	"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+																	"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+																	"format": "date",
 																	"type": "string"
 																},
 																"kind": {
@@ -52963,7 +52978,8 @@
 											"nextPay": {
 												"anyOf": [
 													{
-														"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+														"format": "date",
 														"type": "string"
 													},
 													{

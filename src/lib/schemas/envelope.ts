@@ -68,6 +68,7 @@ import {
 } from "@retrospend/api-contract/budget";
 import {
 	currencyCodeSchema,
+	entryDaySchema,
 	moneySchema,
 	userText,
 } from "@retrospend/api-contract/common";
@@ -207,7 +208,7 @@ export const targetInputSchema = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("BILL"),
 		amountMinor: positiveMinor,
-		dueDate: isoDateSchema,
+		dueDate: entryDaySchema,
 		repeat: billRepeatSchema.nullable(),
 		currency: currencyCodeSchema.optional(),
 	}),
@@ -223,7 +224,7 @@ export const targetInputSchema = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("SAVINGS"),
 		amountMinor: positiveMinor.optional(),
-		dueDate: isoDateSchema.optional(),
+		dueDate: entryDaySchema.optional(),
 		monthlyMinor: positiveMinor.optional(),
 		currency: currencyCodeSchema.optional(),
 	}),
