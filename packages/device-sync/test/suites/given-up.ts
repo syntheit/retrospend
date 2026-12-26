@@ -839,6 +839,52 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await settled(w, fresh, a);
 	});
 
+	it("a balance is not told right under a head nobody can read: a restore may still take legs that are in it", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await buy(w, a, "Taxi", "70");
+		await a.sync();
+		await w.backend.damage(cashIn(w));
+		const other = await w.fresh();
+		await other.discard(cashIn(w));
+		await other.sync();
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(await asked(a)).toEqual([w.id.cash]);
+		await w.restore(backup);
+		// Past the version this phone knows, or it could not write over it.
+		for (let n = 0; n < 4; n++)
+			await w.backend.damage(headId(p, w.keys), { raised: true });
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(await a.issues()).toContainEqual(
+			expect.objectContaining({ kind: "check_balance", discarding: "refused" }),
+		);
+		await expect(
+			a.store.discard(cashIn(w), "check_balance"),
+		).rejects.toBeInstanceOf(DiscardRefused);
+		await a.discard(headId(p, w.keys));
+		for (let n = 0; n < 2; n++) await a.sync();
+		// The server's rows are the ones by now, and the expense is a choice.
+		expect(await books(a)).toMatchObject({ [w.id.cash]: [1000, 1000] });
+		expect(await kinds(a)).toEqual(["set_aside"]);
+	});
+
+	it("nor while its own record alone cannot be read, in a vault that adds up", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, a, "Taxi", "70");
+		await a.sync();
+		await w.backend.damage(cashIn(w));
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await asked(b)).toEqual([w.id.cash]);
+		await w.backend.damage(cashIn(w), { key: true });
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await kinds(b)).toEqual(["check_balance", "unreadable"]);
+		await expect(
+			b.store.discard(cashIn(w), "check_balance"),
+		).rejects.toBeInstanceOf(DiscardRefused);
+	});
+
 	it("a deleted leg whose damaged record is written again exactly asks nothing", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);

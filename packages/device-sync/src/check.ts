@@ -7,7 +7,16 @@ import type { FullRow, Issue } from "./types";
 
 type Row = FullRow["row"];
 
-export function balancesToCheck({ held, rows }: Core): Issue[] {
+/**
+ * Whether the person's word on a balance counts now. Not while the account's
+ * own record has an issue, which shares its id and is settled first, nor while
+ * the vault does not add up: a restore may still take legs that are in it.
+ */
+export const canConfirm = ({ held, isSound }: Core, id: string): boolean =>
+	!held.problems.has(id) && isSound();
+
+export function balancesToCheck(core: Core): Issue[] {
+	const { held, rows } = core;
 	const asked = [...held.records].flatMap(([id, record]) => {
 		const row = isAsking(record) ? toCheck(record) : null;
 		return row ? [{ id, row }] : [];
@@ -35,8 +44,7 @@ export function balancesToCheck({ held, rows }: Core): Issue[] {
 				book && isCounted
 					? { id: String(book.id), name: String(book.name) }
 					: null,
-			// The record shares its id, and is settled first.
-			discarding: held.problems.has(id) ? "refused" : "confirms",
+			discarding: canConfirm(core, id) ? "confirms" : "refused",
 		};
 	});
 }
