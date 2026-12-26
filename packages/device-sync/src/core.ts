@@ -10,7 +10,7 @@ import { rowPrint, toBase64Url } from "@retrospend/crypto";
 import { type Batch, type Entry, openActionLog } from "./action-log";
 import { createChecksum } from "./checksum";
 import type { Times } from "./edits";
-import { type Held, isUnread, openHeld } from "./held";
+import { type Held, isUnknown, isUnread, openHeld } from "./held";
 import { createLease } from "./lease";
 import { type Plan, withChanges, wordOf } from "./plan";
 import { headId, type Payload, recordId } from "./records";
@@ -62,6 +62,7 @@ export async function openCore(host: Host) {
 	const runner = createRunner(host, rows, log, () => keys().userId, {
 		idOf,
 		timesOf: knownTimes,
+		isUnknown: (id) => isUnknown(held.records.get(id)),
 	});
 	const checksum = createChecksum(p, keys);
 

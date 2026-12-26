@@ -29,7 +29,7 @@ import {
 } from "./keep";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
-import type { Clash, FullRow, Host, Outcome, RowChange } from "./types";
+import type { Action, Clash, FullRow, Host, Outcome, RowChange } from "./types";
 
 export const refuse = (code: string, status: number): Outcome => ({
 	ok: false,
@@ -42,6 +42,31 @@ const MOVED_TOGETHER = new Set([
 	"BudgetBook",
 	"MonthClose",
 ]);
+
+type Named = [table: RecordModel, id: string | null | undefined][];
+const listed = (input: unknown): Named =>
+	(input as { ids: string[] }).ids.map((id) => ["Expense", id]);
+/**
+ * Writes whose answer over a row that is not there passes for done, by the rows
+ * they name: the bulk ones leave it out and answer ok, and a link to a category
+ * or an envelope that is gone is dropped (device-server, link-notes.ts). Any
+ * other write is refused, and listed.
+ */
+export const PASSES_OVER: Readonly<Record<string, (input: unknown) => Named>> =
+	{
+		"expenses.bulkCategory": listed,
+		"expenses.bulkDelete": listed,
+		"phone.setLinks": (input) => {
+			const { expense, forgive } = input as Record<
+				string,
+				Record<string, string | null> | undefined
+			>;
+			return [
+				["Category", expense?.categoryId],
+				["Envelope", forgive?.envelopeId],
+			];
+		},
+	};
 
 /** A handler broke off instead of answering. The step it was in starts over on a new database, or is refused. */
 export class BrokenRun extends Error {
@@ -74,6 +99,7 @@ export function createRunner(
 	records: {
 		idOf(table: string, rowId: string): string;
 		timesOf(recordId: string): Times | undefined;
+		isUnknown(recordId: string): boolean;
 	},
 ) {
 	const p = host.crypto;
@@ -108,6 +134,11 @@ export function createRunner(
 			throw new BrokenRun(key);
 		}
 	}
+
+	const isUnknown = (table: string, key: FullRow["row"]) =>
+		records.isUnknown(
+			records.idOf(table, rowIdOf(table as RecordModel, key as WireRow)),
+		);
 
 	const nameOf = (c: RowChange) => `${c.table}:${c.id}`;
 	const printOf = (row: FullRow["row"] | null) =>
@@ -227,13 +258,26 @@ export function createRunner(
 	/**
 	 * Whether what a kept action was to do is so already. Its rows are there: its
 	 * upload was taken for lost, and another phone put them back. Or what it was
-	 * to take back is gone: a restore or another phone took it.
+	 * to take back is gone: a restore or another phone took it. Not while it is
+	 * only that nobody here can read it.
 	 */
 	const isDone = async ({ made }: Pick<Entry, "made">) =>
 		made !== undefined && (await areThere(rows.db(), made));
 	const isTakenBack = async ({ undoes }: Pick<Entry, "undoes">) => {
 		const made = undoes && log.entries.get(undoes.key)?.made;
-		return made !== undefined && !(await isAnyThere(rows.db(), made));
+		if (!made || (await isAnyThere(rows.db(), made))) return false;
+		return !made.some(({ table, key }) => isUnknown(table, key));
+	};
+	/** A write that would pass over a row nobody here can read, and answer that it is done. */
+	const passesOver = async ({ route, input }: Action): Promise<boolean> => {
+		for (const [table, id] of PASSES_OVER[route.join(".")]?.(input) ?? [])
+			if (
+				id &&
+				isUnknown(table, { id }) &&
+				!(await areThere(rows.db(), [{ table, key: { id } }]))
+			)
+				return true;
+		return false;
 	};
 
 	/** Runs an action on the rows as they are; `pass` holds what the actions before it came to in this run. */
@@ -258,6 +302,8 @@ export function createRunner(
 		)
 			return stopped(refuse("undo_not_valid", 409));
 		if (await isDone(entry)) return stopped(told ?? { ok: true, value: null });
+		if (await passesOver(action))
+			return stopped(refuse("record_unreadable", 409));
 		const fit = await fitted(entry, pass);
 		const input = withNewestToken(fit.input, undoes, pass);
 		const db = rows.db();
@@ -265,10 +311,14 @@ export function createRunner(
 		const isOwn = isKeep(action.route) || isUndoKeep(action.route);
 		const kept = keepInputOf(action.route, input);
 		const { outcome: done, clashes } = isOwn
-			? await keepRows(db, kept, action.at, async (row) => {
-					const { checkMove } = host.handlers;
-					const call = { row, at: action.at, userId: userId(), timeZone: zone };
-					return checkMove?.(db, call) ?? refuse("cannot_keep", 409);
+			? await keepRows(db, kept, action.at, {
+					isUnknown,
+					move: async (row) => {
+						const { checkMove } = host.handlers;
+						const { at } = action;
+						const call = { row, at, userId: userId(), timeZone: zone };
+						return checkMove?.(db, call) ?? refuse("cannot_keep", 409);
+					},
 				})
 			: {
 					outcome: await handle({ ...action, input }, zone, action.key),

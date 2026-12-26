@@ -2,8 +2,16 @@
 // where a restored server left it. Its rows are the confirmed ones from then
 // on. What this phone has and they lack is put aside first (aside.ts), in the
 // durable store, so a crash in between finds the same again.
-import { type Aside, choicesOf, lostOf, parentsOf, wholesOf } from "./aside";
+import {
+	type Aside,
+	choicesOf,
+	lostOf,
+	parentsOf,
+	timesOf,
+	wholesOf,
+} from "./aside";
 import type { Core } from "./core";
+import { ROW } from "./edits";
 import { type Held, isApart, isUnread, type Merged } from "./held";
 import type { Payload } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
@@ -78,7 +86,14 @@ export function createRestore(core: Core) {
 		const legs = legsByAccount();
 		// The same loss found again after a crash has the same name.
 		const before = held.records.get(idOfHead())?.p ?? {};
-		const at = new Date(host.now()).toISOString();
+		// Not before what the server has of these rows by now, whatever this phone's
+		// clock says: only what is written after that was done by somebody who saw it.
+		let at = new Date(host.now()).toISOString();
+		for (const { record } of lost) {
+			const has = now(record);
+			const then = timesOf(has?.theirs ?? has?.p ?? null)?.[ROW] ?? "";
+			if (then > at) at = then;
+		}
 		for (const rows of choicesOf(lost)) {
 			const name: Payload = { before, rows: rows as unknown as Payload[] };
 			const aside: Aside = {
