@@ -17,7 +17,7 @@ async function opened() {
 	const db = newDeviceDb();
 	db.load(w.shared);
 	db.load(w.rows.map(({ table, row }) => ({ table, id: "", row })));
-	const client = db.client as PrismaClient;
+	const client = db.client as unknown as PrismaClient;
 	const out = (tables: readonly string[], how: { isUndo?: true }) => {
 		const rows = w.rows
 			.filter(({ table }) => tables.includes(table))
