@@ -1,3 +1,4 @@
+import type { RetrospendClient } from "@retrospend/api-client";
 import type { ReactElement } from "react";
 import { Dimensions } from "react-native";
 import {
@@ -27,6 +28,8 @@ import { RecurringComposer } from "../recurring/RecurringComposer";
 import { useSettle } from "../settle/useSettle";
 import type { Account } from "../wealth/source";
 import { UpdateBalanceSheet } from "../wealth/UpdateBalanceSheet";
+import { useMoneyWrite } from "./useMoneyWrite";
+import { useWriteIds } from "./writeKeys";
 
 // A save that gets no answer, on every sheet that writes an amount: 500 is
 // sent, nobody hears how it ended, and 5000 is typed instead. Only one of them
@@ -396,6 +399,7 @@ describe("while nobody can tell", () => {
 		server.isOffline = false;
 		await pressAsync(tree, assign.submit);
 		await pass(0);
+		expect(server.sent).toBe(1);
 		expect(amountsOf(assign, server)).toEqual([500]);
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(lastToast().message.replaceAll("\u00a0", " ")).toBe(
@@ -457,6 +461,34 @@ describe("while nobody can tell", () => {
 		expect(world.toast.show).not.toHaveBeenCalled();
 		stop();
 	});
+});
+
+it("a write that was found is over: the next one in the same sheet has another key", async () => {
+	const { server } = await openSheet(byName("Assign"));
+	const { result } = await renderHook(() => {
+		const key = useWriteIds("one opening").idFor("write");
+		const flow = useMoneyWrite({
+			input: { amount: "500" },
+			idempotencyKey: key,
+			api: server.api,
+			preview: async () => dry,
+			write: (input, idempotencyKey, client) =>
+				(client as RetrospendClient).budget.assign(input as never, {
+					context: { idempotencyKey },
+				}),
+		});
+		return { key, flow };
+	});
+	const first = result.current.key;
+	server.next = "lost";
+	await act(async () => {
+		await result.current.flow.commit();
+	});
+	await act(async () => {
+		await result.current.flow.commit();
+	});
+	expect(server.stored).toHaveLength(2);
+	expect(result.current.key).not.toBe(first);
 });
 
 it("money moved in and money counted are one write", async () => {

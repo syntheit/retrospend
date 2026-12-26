@@ -15,13 +15,7 @@ import { WriteForm } from "./WriteSheet";
  * new limit for this month or from now on; the dry run shows what it does to
  * Left in your limits, and the toast undoes it.
  */
-export function LimitForm({
-	data,
-	envelope,
-	month,
-	onDone,
-	onClose,
-}: FormProps) {
+export function LimitForm({ data, envelope, onDone, onClose }: FormProps) {
 	const t = useTranslations("mobile.budget.limit");
 	const money = useMoneyText();
 	const locale = useAmountLocale();

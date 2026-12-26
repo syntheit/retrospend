@@ -46,6 +46,8 @@ export function keyedServer({
 		isOffline: false,
 		/** Whether a dry run says that the id is taken once a write is stored, as a move's does. */
 		refusesTakenId: false,
+		/** Writes that left the phone, whatever became of them. */
+		sent: 0,
 		/** Requests that asked only what became of a write. */
 		asked: 0,
 		/** What was on its way arrives. */
@@ -71,6 +73,7 @@ export function keyedServer({
 			kept.set(key, { request, answer });
 			return answer;
 		};
+		if (!replayOnly) server.sent += 1;
 		if (server.isOffline) throw noAnswer();
 		if (replayOnly && !server.isOld) {
 			server.asked += 1;
