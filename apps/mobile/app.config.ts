@@ -256,8 +256,6 @@ const config: ExpoConfig = {
 		"./plugins/with-android-release-signing",
 		// iOS 27 SDK apps must use the UIScene life cycle.
 		"./plugins/with-ios-scene-lifecycle",
-		// No HTTP exchange is kept on disk: sign-in answers carry secrets.
-		"./plugins/with-ios-no-http-cache",
 		// The aps-environment entitlement (APNs push on iOS).
 		["./plugins/with-ios-push", { mode: APNS_ENV }],
 		// Share in (both platforms), Shortcuts and Controls (iOS). The App
