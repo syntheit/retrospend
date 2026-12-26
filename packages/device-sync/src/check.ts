@@ -10,10 +10,13 @@ type Row = FullRow["row"];
 /**
  * Whether the person's word on a balance counts now. Not while the account's
  * own record has an issue, which shares its id and is settled first, nor while
- * the vault does not add up: a restore may still take legs that are in it.
+ * the vault does not add up: a restore may still take legs that are in it. Nor
+ * without the keys, which it takes to tell.
  */
-export const canConfirm = ({ held, isSound }: Core, id: string): boolean =>
-	!held.problems.has(id) && isSound();
+export const canConfirm = (
+	{ host, held, isSound }: Core,
+	id: string,
+): boolean => !held.problems.has(id) && host.keys() !== null && isSound();
 
 export function balancesToCheck(core: Core): Issue[] {
 	const { held, rows } = core;

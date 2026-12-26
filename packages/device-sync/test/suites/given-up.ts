@@ -869,6 +869,21 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await kinds(a)).toEqual(["set_aside"]);
 	});
 
+	it("nor while the keys are gone, and a sync answers that it is locked", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, a, "Taxi", "70");
+		await a.sync();
+		await w.backend.damage(cashIn(w));
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await asked(b)).toEqual([w.id.cash]);
+		b.lock();
+		expect(await b.sync()).toMatchObject({ status: "locked", issues: 1 });
+		expect(await b.issues()).toMatchObject([
+			{ kind: "check_balance", discarding: "refused" },
+		]);
+	});
+
 	it("nor while its own record alone cannot be read, in a vault that adds up", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
