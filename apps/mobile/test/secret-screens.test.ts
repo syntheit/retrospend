@@ -205,7 +205,10 @@ it("one module talks to the native cover, and its config names classes that are 
 	const [, kotlinClass = ""] = /^class (\w+)/m.exec(kotlin) ?? [];
 	const [, swiftClass = ""] = /class (\w+): Module/.exec(swift) ?? [];
 	expect(config.android.modules).toEqual([`${pkg}.${kotlinClass}`]);
-	expect(config.apple.modules).toEqual([swiftClass]);
+	// Another part of the module may be in there too, in a file of its own name.
+	expect(config.apple.modules).toContain(swiftClass);
+	for (const name of config.apple.modules as string[])
+		expect(at(`ios/${name}.swift`)).toContain(`class ${name}: Module`);
 	const [, name = ""] =
 		/requireOptionalNativeModule<\w+>\("(\w+)"\)/.exec(at("index.ts")) ?? [];
 	for (const native of [kotlin, swift])
