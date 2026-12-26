@@ -14,6 +14,7 @@ import {
 	whilePicking,
 } from "@/features/settings/security/exportFiles";
 import { cipherFake } from "../../test/cipherFake";
+import { disk } from "../../test/fileSystem";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
 import { clearPlainCopies, copiesAreIn, forgetCleared } from "./plain-copies";
 import { protectionState } from "./state";
@@ -71,49 +72,10 @@ jest.mock("../../modules/surfaces", () => ({
 	},
 }));
 
-const mockDisk = new Set<string>();
-jest.mock("expo-file-system", () => {
-	class Directory {
-		uri: string;
-		constructor(...parts: (string | { uri: string })[]) {
-			this.uri = parts
-				.map((p) => (typeof p === "string" ? p : p.uri))
-				.join("/");
-		}
-		get name() {
-			return this.uri.split("/").pop();
-		}
-		get exists() {
-			return mockDisk.has(this.uri);
-		}
-		create() {
-			mockDisk.add(this.uri);
-		}
-		list() {
-			return [...mockDisk]
-				.filter((path) => path.startsWith(`${this.uri}/`))
-				.map((path) => new Directory(path));
-		}
-		move(to: { uri: string }) {
-			mockDisk.delete(this.uri);
-			this.uri = to.uri;
-			mockDisk.add(this.uri);
-		}
-		delete() {
-			for (const path of [...mockDisk])
-				if (path === this.uri || path.startsWith(`${this.uri}/`))
-					mockDisk.delete(path);
-		}
-	}
-	return {
-		Directory,
-		File: Directory,
-		Paths: { cache: { uri: "cache" } },
-	};
-});
+jest.mock("expo-file-system", () => require("../../test/fileSystem"));
 jest.mock("react-native-view-shot", () => ({
 	captureScreen: async () => {
-		mockDisk.add("tmp/shot.jpg");
+		require("../../test/fileSystem").disk.set("tmp/shot.jpg", "pixels");
 		return "tmp/shot.jpg";
 	},
 }));
@@ -159,7 +121,7 @@ async function seed() {
 	(await openEncrypted(mockPhone.deps, ENGINE))?.close();
 	exportFile("wealth.csv").create();
 	expect(await captureScreen()).toBe("cache/exports/shot.jpg");
-	mockDisk.add("cache/ImagePicker").add("cache/ImagePicker/me.jpg");
+	disk.set("cache/ImagePicker/me.jpg", "me");
 	mockShown = ["bank.webp"];
 	mockShared.note = '{"text":"Secret lunch"}';
 	mockShared.files = ["receipt.jpg"];
@@ -171,7 +133,7 @@ const left = async () => ({
 	cached: await store.cache.keys(`cache:${SCOPE}:`),
 	recents: readRecents(),
 	engine: engineFile(),
-	files: [...mockDisk],
+	files: [...disk.keys()],
 	shown: mockShown,
 	shared: { ...mockShared },
 });
@@ -181,7 +143,7 @@ const NOTHING = {
 	recents: [],
 	engine: false,
 	// The picker's own folder, empty.
-	files: ["cache/ImagePicker"],
+	files: [],
 	shown: [],
 	shared: { note: "", files: [] },
 };

@@ -44,8 +44,8 @@ async function exportFrom(store: ProtectedStore | null, records?: string) {
 	};
 	const file = exportFile(filename ?? "records.json");
 	file.create({ overwrite: true });
-	if (base64) file.write(base64, { encoding: "base64" });
-	else file.write(records ?? "");
+	if (base64) await file.write(base64, { encoding: "base64" });
+	else await file.write(records ?? "");
 	return { uri: file.uri };
 }
 

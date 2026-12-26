@@ -29,13 +29,18 @@ interface ViewShot {
 export async function captureScreen(): Promise<string | null> {
 	try {
 		const shot = require("react-native-view-shot") as ViewShot;
-		return keepInExports(
-			await shot.captureScreen({
-				format: "jpg",
-				quality: 0.7,
-				result: "tmpfile",
-			}),
-		);
+		const taken = await shot.captureScreen({
+			format: "jpg",
+			quality: 0.7,
+			result: "tmpfile",
+		});
+		try {
+			return keepInExports(taken);
+		} catch {
+			// No sweep knows where the library writes: not left there.
+			discardTempImage(taken);
+			return null;
+		}
 	} catch {
 		return null;
 	}
@@ -59,7 +64,12 @@ export function pickScreenshot(): Promise<ScreenshotPick> {
 		if (!asset) return { status: "canceled" };
 		if ((asset.fileSize ?? 0) > FEEDBACK_SCREENSHOT_MAX_BYTES)
 			return { status: "tooLarge" };
-		return { status: "picked", uri: keepInExports(asset.uri) };
+		try {
+			return { status: "picked", uri: keepInExports(asset.uri) };
+		} catch {
+			// Nothing is attached, and what the picker wrote is swept.
+			return { status: "canceled" };
+		}
 	});
 }
 

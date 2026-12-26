@@ -41,7 +41,8 @@ export function exportFile(name: string): File {
 /** Moves a temporary file a library made into the folder, and answers its new address. */
 export function keepInExports(uri: string): string {
 	const file = new File(uri);
-	file.move(exportFile(file.name));
+	// The form that is done on return: `move` only promises it.
+	file.moveSync(exportFile(file.name));
 	return file.uri;
 }
 

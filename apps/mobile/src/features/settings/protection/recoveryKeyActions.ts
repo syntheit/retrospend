@@ -97,7 +97,7 @@ export async function saveRecoveryKeyFile(
 	const target = exportFile(RECOVERY_KEY_FILE_NAME);
 	try {
 		target.create({ overwrite: true });
-		target.write(text);
+		await target.write(text);
 		await shareThenDelete(target, (f) =>
 			saveFile(f, { mimeType: "text/plain", UTI: "public.plain-text" }),
 		);

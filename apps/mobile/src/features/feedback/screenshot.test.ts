@@ -1,53 +1,37 @@
 import { FEEDBACK_SCREENSHOT_MAX_BYTES } from "@retrospend/api-contract/feedback-client";
 import * as ImagePicker from "expo-image-picker";
-import { pickScreenshot } from "./screenshot";
+import { disk, File } from "../../../test/fileSystem";
+import { captureScreen, pickScreenshot } from "./screenshot";
 
 jest.mock("@retrospend/api-contract/feedback-client", () => ({
 	FEEDBACK_SCREENSHOT_MAX_BYTES: 5 * 1024 * 1024,
 }));
-const mockDisk = new Set<string>();
-jest.mock("expo-file-system", () => {
-	class Entry {
-		uri: string;
-		constructor(...parts: (string | { uri: string })[]) {
-			this.uri = parts
-				.map((p) => (typeof p === "string" ? p : p.uri))
-				.join("/");
-		}
-		get name() {
-			return this.uri.split("/").pop();
-		}
-		exists = true;
-		list() {
-			return [...mockDisk]
-				.filter((path) => path.startsWith(`${this.uri}/`))
-				.map((path) => new Entry(path));
-		}
-		move(to: { uri: string }) {
-			mockDisk.delete(this.uri);
-			this.uri = to.uri;
-			mockDisk.add(this.uri);
-		}
-		delete() {
-			mockDisk.delete(this.uri);
-		}
-	}
-	return { Directory: Entry, File: Entry, Paths: { cache: { uri: "cache" } } };
-});
+jest.mock("expo-file-system", () => require("../../../test/fileSystem"));
 jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn() }));
 
 const picks = (fileSize: number) =>
 	jest
 		.mocked(ImagePicker.launchImageLibraryAsync)
 		.mockImplementationOnce(async () => {
-			mockDisk.add("cache/ImagePicker/shot.jpg");
+			disk.set("cache/ImagePicker/shot.jpg", "pixels");
 			return {
 				canceled: false,
 				assets: [{ uri: "cache/ImagePicker/shot.jpg", fileSize }],
 			} as unknown as ImagePicker.ImagePickerResult;
 		});
 
-beforeEach(() => mockDisk.clear());
+jest.mock("react-native-view-shot", () => ({
+	captureScreen: async () => {
+		require("../../../test/fileSystem").disk.set("tmp/screen.jpg", "figures");
+		return "tmp/screen.jpg";
+	},
+}));
+const noMove = () =>
+	jest.spyOn(File.prototype, "moveSync").mockImplementationOnce(() => {
+		throw new Error("no space");
+	});
+
+beforeEach(() => disk.clear());
 
 it("moves the picked image to the exports, where the sheet deletes it", async () => {
 	picks(1);
@@ -55,11 +39,31 @@ it("moves the picked image to the exports, where the sheet deletes it", async ()
 		status: "picked",
 		uri: "cache/exports/shot.jpg",
 	});
-	expect([...mockDisk]).toEqual(["cache/exports/shot.jpg"]);
+	expect([...disk.keys()]).toEqual(["cache/exports/shot.jpg"]);
+	expect(new File("cache/exports/shot.jpg").textSync()).toBe("pixels");
 });
 
 it("keeps no copy of an image over the limit", async () => {
 	picks(FEEDBACK_SCREENSHOT_MAX_BYTES + 1);
 	expect(await pickScreenshot()).toEqual({ status: "tooLarge" });
-	expect(mockDisk.size).toBe(0);
+	expect(disk.size).toBe(0);
+});
+
+it("keeps the picture of the screen readable at the address it gives", async () => {
+	const uri = await captureScreen();
+	expect([...disk.keys()]).toEqual([uri]);
+	expect(new File(uri as string).textSync()).toBe("figures");
+});
+
+it("leaves no picture of the screen that it could not move", async () => {
+	noMove();
+	expect(await captureScreen()).toBeNull();
+	expect(disk.size).toBe(0);
+});
+
+it("attaches nothing, and keeps nothing, when a picked image cannot be moved", async () => {
+	picks(1);
+	noMove();
+	expect(await pickScreenshot()).toEqual({ status: "canceled" });
+	expect(disk.size).toBe(0);
 });
