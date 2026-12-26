@@ -61,7 +61,7 @@ const mergeOf = (forms: Forms) => ({
 	fields: FIELDS as EditFields<AccountForm, AccountField>,
 	// Each of these is in the account's currency.
 	together: currencyMoved(forms)
-		? ([["balance", "rateType"]] as const)
+		? ([["balance", "rateType", "minimumMinor"]] as const)
 		: [],
 });
 

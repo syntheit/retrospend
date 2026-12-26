@@ -364,6 +364,39 @@ describe("an account that changes elsewhere while it is edited", () => {
 		expect(finer.get).toHaveBeenCalledTimes(2);
 		expect(said(second)).not.toContain("changed since");
 	});
+
+	it("a minimum payment typed in pesos never lands in dollars", async () => {
+		const card = {
+			...current,
+			type: "LIABILITY_CREDIT_CARD",
+			minimumPayment: ars(1000),
+			isLiquid: false,
+		};
+		const other = guarded(card);
+		const tree = await open({ ...cached, type: card.type } as Account);
+		await wait(400);
+		for (const key of ["Delete", "Delete", "5"]) press(tree, key);
+		await wait(400);
+		// Corrected elsewhere: it is a dollar card of 3, with a minimum of 1.
+		other.state.stored = "3.00";
+		other.state.now = {
+			...other.state.now,
+			balance: { minor: 300, currency: "USD" },
+			currency: "USD",
+			minimumPayment: { minor: 100, currency: "USD" },
+			version: 5,
+		};
+		await save(tree);
+		expect(other.written).toEqual([]);
+		expect(said(tree)).toMatch(/Minimum payment and USD\s3\.00\./);
+		await save(tree);
+		expect(other.written[0]).toMatchObject({
+			currency: "ARS",
+			balance: "250.00",
+			expectedBalance: "3.00",
+			minimumPayment: "5.00",
+		});
+	});
 });
 
 describe("a save nobody can tell of", () => {

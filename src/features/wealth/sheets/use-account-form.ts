@@ -102,7 +102,7 @@ const mergeOf = (forms: Forms, locale: string) => ({
 	fields: fieldsIn(locale),
 	// Each of these is in the account's currency.
 	together: currencyMoved(forms)
-		? ([["balance", "rateType"]] satisfies AccountField[][])
+		? ([["balance", "rateType", "minimum"]] satisfies AccountField[][])
 		: [],
 });
 
