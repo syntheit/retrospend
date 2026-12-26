@@ -1267,8 +1267,8 @@ describe("an import", () => {
 				s.userId,
 			]);
 			await writer.query(
-				`INSERT INTO "import_job" ("id", "userId", "type", "fileName", "fileSize", "fileType", "updatedAt")
-				 VALUES ($1, $2, 'CSV', 'bank.csv', 3, 'csv', now())`,
+				`INSERT INTO "import_job" ("id", "userId", "type", "fileName", "fileSize", "fileType")
+				 VALUES ($1, $2, 'CSV', 'bank.csv', 3, 'csv')`,
 				[randomUUID(), s.userId],
 			);
 			const answer = turnOn(s.phone, s.sealed);
