@@ -195,13 +195,14 @@ export function useEntryForm({
 	const dirty = drafts !== opened.current;
 	/** What was changed on the saved expense at a press of Save. */
 	const changed = useRef<readonly DraftField[]>([]);
+	/** Answers how to take that press back, once the server refused it. */
 	const markSent = () => {
+		const before = changed.current;
 		const forms = { opened: opened.current.expense, mine: drafts.expense };
-		changed.current = changedFields(
-			expenseMerge(locale),
-			forms,
-			changed.current,
-		);
+		changed.current = changedFields(expenseMerge(locale), forms, before);
+		return () => {
+			changed.current = before;
+		};
 	};
 	/** Puts every field back as it was when the composer opened. */
 	const undoChanges = () => {

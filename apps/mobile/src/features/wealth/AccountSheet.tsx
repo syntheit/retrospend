@@ -241,6 +241,8 @@ export function AccountSheet({
 		},
 		onFailed: () => setFailed(true),
 	});
+	/** Nobody can tell how the last press of Save ended. */
+	const isLost = useRef(false);
 	const unsureText = useUnsureText(unsure.state);
 	/** The account changed since: it is read again, and goes under the form. */
 	const orReread = async (error: unknown): Promise<never> => {
@@ -275,7 +277,10 @@ export function AccountSheet({
 						name: sent.form.name.trim(),
 					}).catch(orReread)
 				: noSession(),
-		onUnsure: () => void unsure.run(),
+		onUnsure: () => {
+			isLost.current = true;
+			void unsure.run();
+		},
 		isUnsure: unsure.state !== null,
 	});
 
@@ -301,7 +306,11 @@ export function AccountSheet({
 				...made,
 				changed: changedFields(ACCOUNT, forms, made.changed),
 			});
+		isLost.current = unsure.state !== null;
 		const out = await flow.commit();
+		// Refused: nothing of that press was stored.
+		if (!out && !isLost.current)
+			setMade((m) => (m && m.base === made?.base ? made : m));
 		if (!out) return;
 		saved(out);
 		onClose();

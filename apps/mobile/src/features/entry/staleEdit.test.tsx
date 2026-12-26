@@ -534,6 +534,27 @@ describe("a save nobody can tell of", () => {
 		act(() => tree.unmount());
 	});
 
+	it("a save the server refused leaves no names: after Undo changes the other device's amount comes in", async () => {
+		const other = server("expenses");
+		const { tree } = await openEdit();
+		await typeAmount(tree, "30");
+		other.state.loses = { error: problem(400, "bad_request"), isStored: false };
+		await save(tree);
+		other.state.loses = null;
+		press(tree, "Undo changes");
+		other.elsewhere({ amount: ars(2500) });
+		act(() => invalidateReads());
+		type(tree, "Title", "Team lunch");
+		await settle();
+		expect(words(tree)).not.toContain("Saving replaces");
+		await save(tree);
+		expect(other.state.row).toMatchObject({
+			title: "Team lunch",
+			amount: ars(2500),
+		});
+		act(() => tree.unmount());
+	});
+
 	it("a value from before the first lost save, typed back before the second, stays too", async () => {
 		const other = server("expenses");
 		other.elsewhere({ amount: ars(2000) });
