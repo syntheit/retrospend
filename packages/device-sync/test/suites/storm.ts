@@ -682,6 +682,8 @@ function brew(r: Round, phone: Phone) {
 				if (d.chance(0.5)) r.release ??= await w.backend.hold();
 				await act(r, other());
 				if (!(await survives(() => other().sync()))) await start(other());
+				// A balance typed there counts from now on, for whoever looks first.
+				await r.balances.look(other());
 			});
 		return page;
 	};
