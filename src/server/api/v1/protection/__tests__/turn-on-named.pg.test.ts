@@ -100,16 +100,16 @@ const tableOf = (model: Model) =>
 const read = (sql: string, ...values: unknown[]) =>
 	adminDb.$queryRawUnsafe<Row[]>(sql, ...values);
 
-/** A person's rows of a sealed table, as they are stored. */
+/** A person's rows of a sealed table, as they are stored, by their key. */
 const rowsOf = (model: SealedModel, { ledger }: FullAccount) => {
-	const { table, owner }: SealedTable = SEALED_TABLES[model];
+	const { table, owner, key }: SealedTable = SEALED_TABLES[model];
 	const [column, value] = {
 		user: ["userId", ledger.userId],
 		creator: ["createdById", ledger.userId],
 		book: ["bookId", ledger.bookId],
 	}[owner] as [string, string];
 	return read(
-		`SELECT t.*, to_jsonb(t)::text AS "stored" FROM "${table}" t WHERE "${column}" = $1 ORDER BY 1`,
+		`SELECT t.*, to_jsonb(t)::text AS "stored" FROM "${table}" t WHERE "${column}" = $1 ORDER BY ${key.map((k) => `"${k}"`).join(", ")}`,
 		value,
 	);
 };
@@ -157,6 +157,17 @@ const refsOf = (models: readonly Model[]) =>
 		),
 	);
 
+/** Which rows can take a reference, where a check of their table has a say; every other row can. */
+const CAN_TAKE: Readonly<Record<string, (row: Row) => boolean>> = {
+	// What a leg names follows from its source.
+	"AccountLeg.transferId": (row) => row.transferId !== null,
+	"AccountLeg.expenseId": (row) => row.expenseId !== null,
+	"Envelope.leftoverSweepToId": (row) => row.leftoverRule === "SWEEP",
+	// Only one that counts by category: that is what the way back writes.
+	"ProjectParticipant.budgetEnvelopeId": (row) =>
+		row.budgetRouting === "CATEGORY" && row.budgetEnvelopeId === null,
+};
+
 /** What else has to change on a row for it to name one of mine, and the way back. */
 const ALONG: Readonly<Record<string, [string, string]>> = {
 	// A project counts through an envelope only when it says so.
@@ -171,12 +182,41 @@ const ALONG: Readonly<Record<string, [string, string]>> = {
 	],
 };
 
-/** Has a row of the other person name one of mine. Null when the foreign key ties it to a row of their own book. */
-async function plant({ model, column, target, name }: Ref) {
+/** My rows that a column can name: all of them, but where it is unique only those that no row names there yet. */
+async function nameable({ model, column, target }: Ref) {
+	const table = tableOf(model);
+	const unique = await read(
+		`SELECT 1 FROM pg_index i
+		 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+		 WHERE i.indrelid = $1::regclass AND i.indisunique AND i.indnkeyatts = 1 AND a.attname = $2`,
+		`"${table}"`,
+		column,
+	);
+	const taken = new Set(
+		unique.length > 0
+			? (await read(`SELECT "${column}" AS "id" FROM "${table}"`)).map(
+					(r) => r.id,
+				)
+			: [],
+	);
+	return (await rowsOf(target, me)).filter((r) => !taken.has(r.id));
+}
+/** Rows of the other person that can take the reference. */
+const takers = async ({ model, name }: Ref) =>
+	(await theirRows(model)).filter(CAN_TAKE[name] ?? (() => true));
+
+/**
+ * Has the first row of the other person that can take it name the first of
+ * mine that it can name, both by their keys. Null when the foreign key ties the row to one of
+ * their own book; any other refusal is a mistake in the lists above.
+ */
+async function plant(ref: Ref) {
+	const { model, column, name } = ref;
 	const { key } = recordSpec(model);
 	const [along, back] = ALONG[name] ?? ["", ""];
-	const refusals = new Set<string>();
-	const mine = await rowsOf(target, me);
+	const [mine] = await nameable(ref);
+	const [row] = await takers(ref);
+	if (!mine || !row) throw new Error(`${name}: no row that can take it`);
 	const set = (value: unknown, more: string, at: Row) =>
 		adminDb.$executeRawUnsafe(
 			`UPDATE "${tableOf(model)}" SET "${column}" = $1${more}
@@ -184,18 +224,14 @@ async function plant({ model, column, target, name }: Ref) {
 			value,
 			...key.map((k) => at[k]),
 		);
-	for (const row of (await theirRows(model)).slice(0, 60))
-		for (const { id } of mine.slice(0, 5))
-			try {
-				await set(id, along, row);
-				const now = key.includes(column) ? { ...row, [column]: id } : row;
-				return { id: String(id), undo: () => set(row[column], back, now) };
-			} catch (error) {
-				refusals.add(sqlstateOf(error) ?? String(error));
-			}
-	// Any row that fits its table's checks was refused by the foreign key alone.
-	if (refusals.has("23503")) return null;
-	throw new Error(`${name}: ${[...refusals].join() || "no rows"}`);
+	try {
+		await set(mine.id, along, row);
+	} catch (error) {
+		if (sqlstateOf(error) === "23503") return null;
+		throw error;
+	}
+	const now = key.includes(column) ? { ...row, [column]: mine.id } : row;
+	return { id: String(mine.id), undo: () => set(row[column], back, now) };
 }
 
 it("is refused for every reference another person's row can hold, and changes neither person's rows", async () => {
