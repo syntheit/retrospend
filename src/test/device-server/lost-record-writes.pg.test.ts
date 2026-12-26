@@ -230,6 +230,13 @@ it("once the envelope everything else goes to is given up, a write stores its ow
 	expect(changed).toEqual([`BudgetMovement:${item}`]);
 	// What names the lost one still does, for the day another phone puts it back.
 	expect(after.get(`BudgetBook:${book?.id}`)).toContain(lost);
+	// These change every envelope, and the one made up for the run among them.
+	const style = { id: randomUUID(), style: "EVERY_DOLLAR", haveNow: "1000" };
+	expect(await send("budget.setStyle", style)).toMatchObject({ ok: true });
+	expect(await send("budget.revertStyle", {})).toMatchObject({ ok: true });
+	expect(phone.stored("Envelope", lost)).toBeUndefined();
+	expect((await phone.store.sync()).status).toBe("ok");
+	expect((await recordsOf(phone.cache)).has(`Envelope:${lost}`)).toBe(false);
 	// Another phone reads the same.
 	const other = await fresh.phone.store.sync();
 	expect(other.status).toBe("ok");
