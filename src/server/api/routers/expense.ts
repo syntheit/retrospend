@@ -1,4 +1,9 @@
-import { userText, userTextOrEmpty } from "@retrospend/api-contract/common";
+import {
+	currencyCodeSchema,
+	entryDateSchema,
+	userText,
+	userTextOrEmpty,
+} from "@retrospend/api-contract/common";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { BASE_CURRENCY } from "~/lib/constants";
@@ -24,7 +29,7 @@ const expenseInputSchema = z.object({
 	id: z.guid(),
 	title: userText("expense.title", 500),
 	amount: z.number().positive("Amount must be positive"),
-	currency: z.string().min(3).max(10).default(BASE_CURRENCY),
+	currency: currencyCodeSchema.default(BASE_CURRENCY),
 	/**
 	 * The entry leg's rate as decimal text (never a float). A typed rate goes
 	 * in `customRate`; this one is a table rate, which the server looks up
@@ -36,9 +41,9 @@ const expenseInputSchema = z.object({
 	/** The pair's rate type (official, blue...) or "custom" with customRate. */
 	rateType: z.string().min(1).max(32).optional(),
 	customRate: z
-		.object({ base: z.string().min(3).max(10), value: customRateSchema })
+		.object({ base: currencyCodeSchema, value: customRateSchema })
 		.optional(),
-	date: z.date(),
+	date: entryDateSchema,
 	location: userTextOrEmpty("expense.location", 500).optional(),
 	description: userTextOrEmpty("expense.description", 2000).optional(),
 	categoryId: categoryIdSchema.optional(),
@@ -165,8 +170,8 @@ export const expenseRouter = createTRPCRouter({
 						z.object({
 							title: userText("expense.title", 500),
 							amount: z.number().positive(),
-							currency: z.string().min(3).max(10),
-							date: z.date(),
+							currency: currencyCodeSchema,
+							date: entryDateSchema,
 							exchangeRate: z.number().positive().optional(),
 							amountInUSD: z.number().positive().optional(),
 							location: userTextOrEmpty("expense.location", 500)

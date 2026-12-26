@@ -128,8 +128,13 @@ export function errorFormatter<
 	// Whatever the code did not plan for (a database error, a bug) is
 	// INTERNAL_SERVER_ERROR, and its text is the library's own: file paths,
 	// table and key names. Refusals the code throws on purpose carry other codes.
+	// A refused input's own message is all its issues as JSON: the first one is
+	// the sentence its schema says, which a form shows.
+	const [refused] = error.cause instanceof ZodError ? error.cause.issues : [];
 	const message =
-		error.code === "INTERNAL_SERVER_ERROR" ? INTERNAL_MESSAGE : shape.message;
+		error.code === "INTERNAL_SERVER_ERROR"
+			? INTERNAL_MESSAGE
+			: (refused?.message ?? shape.message);
 	// tRPC adds the server's stack to the shape outside production: file paths
 	// and the original message. Nothing reads it, so it never leaves.
 	const { stack: _stack, ...data } = shape.data as { stack?: unknown };

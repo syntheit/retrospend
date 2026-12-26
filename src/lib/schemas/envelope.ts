@@ -66,7 +66,11 @@ import {
 	verdictSchema,
 	verdictStateSchema,
 } from "@retrospend/api-contract/budget";
-import { moneySchema, userText } from "@retrospend/api-contract/common";
+import {
+	currencyCodeSchema,
+	moneySchema,
+	userText,
+} from "@retrospend/api-contract/common";
 import { z } from "zod";
 
 export {
@@ -198,14 +202,14 @@ export const targetInputSchema = z.discriminatedUnion("kind", [
 		amountMinor: nonNegativeMinor,
 		mode: targetModeSchema.default("REFILL"),
 		cadence: targetCadenceSchema.default("MONTH"),
-		currency: z.string().min(3).max(10).optional(),
+		currency: currencyCodeSchema.optional(),
 	}),
 	z.object({
 		kind: z.literal("BILL"),
 		amountMinor: positiveMinor,
 		dueDate: isoDateSchema,
 		repeat: billRepeatSchema.nullable(),
-		currency: z.string().min(3).max(10).optional(),
+		currency: currencyCodeSchema.optional(),
 	}),
 	z.object({
 		kind: z.literal("BILL_TEMPLATE"),
@@ -221,7 +225,7 @@ export const targetInputSchema = z.discriminatedUnion("kind", [
 		amountMinor: positiveMinor.optional(),
 		dueDate: isoDateSchema.optional(),
 		monthlyMinor: positiveMinor.optional(),
-		currency: z.string().min(3).max(10).optional(),
+		currency: currencyCodeSchema.optional(),
 	}),
 ]);
 
@@ -275,7 +279,7 @@ const notBlank = (value: string) => value.length > 0;
 export const setupInputSchema = z
 	.object({
 		style: setupStyleSchema,
-		currency: z.string().min(3).max(10).optional(),
+		currency: currencyCodeSchema.optional(),
 		weekStartDay: z.number().int().min(0).max(6).optional(),
 		/** "How much money do you have right now?" in the book currency (D34). */
 		startingMoneyMinor: nonNegativeMinor.optional(),
@@ -479,7 +483,7 @@ export const forgiveInputSchema = z.object({
 	id: clientIdSchema,
 	participant: participantRefSchema,
 	/** The balance's currency. */
-	currency: z.string().min(3).max(10),
+	currency: currencyCodeSchema,
 	/** Minor units of `currency`; at most what they owe you there. */
 	amountMinor: positiveMinor,
 	/** The envelope it is charged to; null: Everything else. */

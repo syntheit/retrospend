@@ -19,7 +19,6 @@
 // input or a v1 contract schema (imports and recurring posts clean their text
 // with stripUserTextControls, guarded by the leading U+0001 refusal), and a
 // schema built at request time.
-import { contract, listContractRoutes } from "@retrospend/api-contract";
 import {
 	hasForbiddenControl,
 	restoreText,
@@ -28,77 +27,13 @@ import {
 } from "@retrospend/api-contract/common";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
-import { appRouter } from "~/server/api/root";
 import { mappedColumns } from "~/server/crypto/fields";
-
-type Def = { type: string } & Record<string, unknown>;
-const defOf = (schema: unknown): Def =>
-	(schema as { _zod: { def: Def } })._zod.def;
-
-/** Zod wrappers that hold one inner schema and keep its path. */
-const WRAPPERS = new Set([
-	"optional",
-	"nullable",
-	"default",
-	"prefault",
-	"nonoptional",
-	"readonly",
-	"catch",
-]);
-
-/** The schemas directly under `schema`, other than an object's properties. */
-function inner(schema: unknown): unknown[] {
-	const def = defOf(schema);
-	if (WRAPPERS.has(def.type)) return [def.innerType];
-	switch (def.type) {
-		case "pipe":
-			return [def.in, def.out];
-		case "union":
-			return def.options as unknown[];
-		case "intersection":
-			return [def.left, def.right];
-		case "tuple":
-			return def.items as unknown[];
-		case "lazy":
-			return [(def.getter as () => unknown)()];
-		default:
-			return [];
-	}
-}
-
-/** True when `schema` takes a string somewhere in its wrappers (not in a child object or array). */
-function takesString(schema: unknown, seen = new Set<unknown>()): boolean {
-	if (seen.has(schema)) return false;
-	seen.add(schema);
-	if (defOf(schema).type === "string") return true;
-	return inner(schema).some((child) => takesString(child, seen));
-}
-
-type Prop = { path: string; key: string; schema: unknown };
-
-/** Every property of every object under `root`, with its dotted path (`[]` marks an array). */
-function properties(root: unknown): Prop[] {
-	const out: Prop[] = [];
-	const seen = new Set<unknown>();
-	const walk = (schema: unknown, path: string) => {
-		if (seen.has(schema)) return;
-		seen.add(schema);
-		const def = defOf(schema);
-		if (def.type === "object") {
-			for (const [key, prop] of Object.entries(
-				def.shape as Record<string, unknown>,
-			)) {
-				const at = path ? `${path}.${key}` : key;
-				out.push({ path: at, key, schema: prop });
-				walk(prop, at);
-			}
-		} else if (def.type === "array") walk(def.element, `${path}[]`);
-		else if (def.type === "record") walk(def.valueType, `${path}{}`);
-		else for (const child of inner(schema)) walk(child, path);
-	};
-	walk(root, "");
-	return out;
-}
+import {
+	type Input,
+	properties,
+	takesString,
+	writeInputs,
+} from "./write-inputs";
 
 /**
  * Each shape is a leading U+0001 and an inner BEL, each paired with the same
@@ -176,32 +111,6 @@ const WORDS: ReadonlySet<string> = new Set([
 		.map((field) => field.slice(field.indexOf(".") + 1)),
 	...ALIASES,
 ]);
-
-type Input = { source: string; schema: unknown };
-
-type TrpcProcedures = Record<
-	string,
-	{ _def: { type: string; inputs: unknown[] } }
->;
-
-/** Every tRPC mutation input and every non-GET v1 route input. */
-function writeInputs(): Input[] {
-	const procedures = (
-		appRouter as unknown as { _def: { procedures: TrpcProcedures } }
-	)._def.procedures;
-	const inputs: Input[] = [];
-	for (const [name, procedure] of Object.entries(procedures)) {
-		if (procedure._def.type !== "mutation") continue;
-		for (const schema of procedure._def.inputs)
-			inputs.push({ source: `trpc ${name}`, schema });
-	}
-	for (const route of listContractRoutes(contract)) {
-		const schema = route.procedure["~orpc"].inputSchema;
-		if (route.method !== "GET" && schema)
-			inputs.push({ source: `v1 ${route.method} ${route.path}`, schema });
-	}
-	return inputs;
-}
 
 /** The text properties found, by `<source>:<path>`, split by whether they refuse controls. */
 function textProperties(inputs: Input[]) {
@@ -352,7 +261,9 @@ describe("write inputs for mapped columns", () => {
 
 	it("keep no explanation for an input that is gone or fixed", () => {
 		expect(
-			Object.keys(NOT_TEXT_INPUTS).filter((name) => !notUserText.includes(name)),
+			Object.keys(NOT_TEXT_INPUTS).filter(
+				(name) => !notUserText.includes(name),
+			),
 		).toEqual([]);
 	});
 });

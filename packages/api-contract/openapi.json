@@ -563,8 +563,14 @@
 									},
 									"currency": {
 										"description": "Three letters.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
 										"maxLength": 3,
 										"minLength": 3,
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"dueDay": {
@@ -1095,8 +1101,13 @@
 						"name": "currency",
 						"required": true,
 						"schema": {
-							"maxLength": 10,
-							"minLength": 3,
+							"description": "ISO 4217 code, or the app's code for a crypto asset.",
+							"examples": [
+								"USD",
+								"ARS",
+								"BTC"
+							],
+							"pattern": "^[A-Z0-9]{2,10}$",
 							"type": "string"
 						}
 					},
@@ -1874,8 +1885,14 @@
 									},
 									"currency": {
 										"description": "Three letters.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
 										"maxLength": 3,
 										"minLength": 3,
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"dueDay": {
@@ -4749,8 +4766,14 @@
 									},
 									"currency": {
 										"description": "Three letters.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
 										"maxLength": 3,
 										"minLength": 3,
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"dueDay": {
@@ -7498,8 +7521,14 @@
 									},
 									"currency": {
 										"description": "Three letters.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
 										"maxLength": 3,
 										"minLength": 3,
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"dueDay": {
@@ -8119,6 +8148,7 @@
 									"from": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -8353,6 +8383,7 @@
 									"from": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -20036,7 +20067,8 @@
 							"schema": {
 								"properties": {
 									"date": {
-										"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+										"format": "date",
 										"type": "string"
 									},
 									"envelopeId": {
@@ -20298,7 +20330,8 @@
 							"schema": {
 								"properties": {
 									"date": {
-										"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
+										"format": "date",
 										"type": "string"
 									},
 									"envelopeId": {
@@ -26767,8 +26800,13 @@
 														"type": "string"
 													},
 													"currency": {
-														"maxLength": 10,
-														"minLength": 3,
+														"description": "ISO 4217 code, or the app's code for a crypto asset.",
+														"examples": [
+															"USD",
+															"ARS",
+															"BTC"
+														],
+														"pattern": "^[A-Z0-9]{2,10}$",
 														"type": "string"
 													},
 													"kind": {
@@ -26800,8 +26838,13 @@
 														"type": "string"
 													},
 													"currency": {
-														"maxLength": 10,
-														"minLength": 3,
+														"description": "ISO 4217 code, or the app's code for a crypto asset.",
+														"examples": [
+															"USD",
+															"ARS",
+															"BTC"
+														],
+														"pattern": "^[A-Z0-9]{2,10}$",
 														"type": "string"
 													},
 													"dueDate": {
@@ -26880,8 +26923,13 @@
 														"type": "string"
 													},
 													"currency": {
-														"maxLength": 10,
-														"minLength": 3,
+														"description": "ISO 4217 code, or the app's code for a crypto asset.",
+														"examples": [
+															"USD",
+															"ARS",
+															"BTC"
+														],
+														"pattern": "^[A-Z0-9]{2,10}$",
 														"type": "string"
 													},
 													"dueDate": {
@@ -27337,8 +27385,13 @@
 														"type": "string"
 													},
 													"currency": {
-														"maxLength": 10,
-														"minLength": 3,
+														"description": "ISO 4217 code, or the app's code for a crypto asset.",
+														"examples": [
+															"USD",
+															"ARS",
+															"BTC"
+														],
+														"pattern": "^[A-Z0-9]{2,10}$",
 														"type": "string"
 													},
 													"kind": {
@@ -27370,8 +27423,13 @@
 														"type": "string"
 													},
 													"currency": {
-														"maxLength": 10,
-														"minLength": 3,
+														"description": "ISO 4217 code, or the app's code for a crypto asset.",
+														"examples": [
+															"USD",
+															"ARS",
+															"BTC"
+														],
+														"pattern": "^[A-Z0-9]{2,10}$",
 														"type": "string"
 													},
 													"dueDate": {
@@ -27450,8 +27508,13 @@
 														"type": "string"
 													},
 													"currency": {
-														"maxLength": 10,
-														"minLength": 3,
+														"description": "ISO 4217 code, or the app's code for a crypto asset.",
+														"examples": [
+															"USD",
+															"ARS",
+															"BTC"
+														],
+														"pattern": "^[A-Z0-9]{2,10}$",
 														"type": "string"
 													},
 													"dueDate": {
@@ -29880,8 +29943,13 @@
 																"type": "string"
 															},
 															"currency": {
-																"maxLength": 10,
-																"minLength": 3,
+																"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																"examples": [
+																	"USD",
+																	"ARS",
+																	"BTC"
+																],
+																"pattern": "^[A-Z0-9]{2,10}$",
 																"type": "string"
 															},
 															"kind": {
@@ -29913,8 +29981,13 @@
 																"type": "string"
 															},
 															"currency": {
-																"maxLength": 10,
-																"minLength": 3,
+																"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																"examples": [
+																	"USD",
+																	"ARS",
+																	"BTC"
+																],
+																"pattern": "^[A-Z0-9]{2,10}$",
 																"type": "string"
 															},
 															"dueDate": {
@@ -29993,8 +30066,13 @@
 																"type": "string"
 															},
 															"currency": {
-																"maxLength": 10,
-																"minLength": 3,
+																"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																"examples": [
+																	"USD",
+																	"ARS",
+																	"BTC"
+																],
+																"pattern": "^[A-Z0-9]{2,10}$",
 																"type": "string"
 															},
 															"dueDate": {
@@ -30520,8 +30598,13 @@
 																"type": "string"
 															},
 															"currency": {
-																"maxLength": 10,
-																"minLength": 3,
+																"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																"examples": [
+																	"USD",
+																	"ARS",
+																	"BTC"
+																],
+																"pattern": "^[A-Z0-9]{2,10}$",
 																"type": "string"
 															},
 															"kind": {
@@ -30553,8 +30636,13 @@
 																"type": "string"
 															},
 															"currency": {
-																"maxLength": 10,
-																"minLength": 3,
+																"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																"examples": [
+																	"USD",
+																	"ARS",
+																	"BTC"
+																],
+																"pattern": "^[A-Z0-9]{2,10}$",
 																"type": "string"
 															},
 															"dueDate": {
@@ -30633,8 +30721,13 @@
 																"type": "string"
 															},
 															"currency": {
-																"maxLength": 10,
-																"minLength": 3,
+																"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																"examples": [
+																	"USD",
+																	"ARS",
+																	"BTC"
+																],
+																"pattern": "^[A-Z0-9]{2,10}$",
 																"type": "string"
 															},
 															"dueDate": {
@@ -32284,8 +32377,13 @@
 										"type": "string"
 									},
 									"currency": {
-										"maxLength": 10,
-										"minLength": 3,
+										"description": "ISO 4217 code, or the app's code for a crypto asset.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"envelopeId": {
@@ -32508,8 +32606,13 @@
 										"type": "string"
 									},
 									"currency": {
-										"maxLength": 10,
-										"minLength": 3,
+										"description": "ISO 4217 code, or the app's code for a crypto asset.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"envelopeId": {
@@ -35861,8 +35964,13 @@
 										"type": "string"
 									},
 									"currency": {
-										"maxLength": 10,
-										"minLength": 3,
+										"description": "ISO 4217 code, or the app's code for a crypto asset.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"envelopeId": {
@@ -36330,8 +36438,13 @@
 										"type": "string"
 									},
 									"currency": {
-										"maxLength": 10,
-										"minLength": 3,
+										"description": "ISO 4217 code, or the app's code for a crypto asset.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"envelopeId": {
@@ -48500,8 +48613,13 @@
 													{
 														"properties": {
 															"currency": {
-																"maxLength": 10,
-																"minLength": 3,
+																"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																"examples": [
+																	"USD",
+																	"ARS",
+																	"BTC"
+																],
+																"pattern": "^[A-Z0-9]{2,10}$",
 																"type": "string"
 															},
 															"kind": {
@@ -48766,8 +48884,13 @@
 											{
 												"properties": {
 													"currency": {
-														"maxLength": 10,
-														"minLength": 3,
+														"description": "ISO 4217 code, or the app's code for a crypto asset.",
+														"examples": [
+															"USD",
+															"ARS",
+															"BTC"
+														],
+														"pattern": "^[A-Z0-9]{2,10}$",
 														"type": "string"
 													},
 													"kind": {
@@ -48931,8 +49054,13 @@
 												{
 													"properties": {
 														"currency": {
-															"maxLength": 10,
-															"minLength": 3,
+															"description": "ISO 4217 code, or the app's code for a crypto asset.",
+															"examples": [
+																"USD",
+																"ARS",
+																"BTC"
+															],
+															"pattern": "^[A-Z0-9]{2,10}$",
 															"type": "string"
 														},
 														"kind": {
@@ -49221,8 +49349,13 @@
 													{
 														"properties": {
 															"currency": {
-																"maxLength": 10,
-																"minLength": 3,
+																"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																"examples": [
+																	"USD",
+																	"ARS",
+																	"BTC"
+																],
+																"pattern": "^[A-Z0-9]{2,10}$",
 																"type": "string"
 															},
 															"kind": {
@@ -49497,8 +49630,13 @@
 												{
 													"properties": {
 														"currency": {
-															"maxLength": 10,
-															"minLength": 3,
+															"description": "ISO 4217 code, or the app's code for a crypto asset.",
+															"examples": [
+																"USD",
+																"ARS",
+																"BTC"
+															],
+															"pattern": "^[A-Z0-9]{2,10}$",
 															"type": "string"
 														},
 														"kind": {
@@ -49771,8 +49909,13 @@
 											{
 												"properties": {
 													"currency": {
-														"maxLength": 10,
-														"minLength": 3,
+														"description": "ISO 4217 code, or the app's code for a crypto asset.",
+														"examples": [
+															"USD",
+															"ARS",
+															"BTC"
+														],
+														"pattern": "^[A-Z0-9]{2,10}$",
 														"type": "string"
 													},
 													"kind": {
@@ -49929,8 +50072,13 @@
 												{
 													"properties": {
 														"currency": {
-															"maxLength": 10,
-															"minLength": 3,
+															"description": "ISO 4217 code, or the app's code for a crypto asset.",
+															"examples": [
+																"USD",
+																"ARS",
+																"BTC"
+															],
+															"pattern": "^[A-Z0-9]{2,10}$",
 															"type": "string"
 														},
 														"kind": {
@@ -50917,8 +51065,13 @@
 							"schema": {
 								"properties": {
 									"currency": {
-										"maxLength": 10,
-										"minLength": 3,
+										"description": "ISO 4217 code, or the app's code for a crypto asset.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"envelopes": {
@@ -51000,8 +51153,13 @@
 																	"type": "string"
 																},
 																"currency": {
-																	"maxLength": 10,
-																	"minLength": 3,
+																	"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																	"examples": [
+																		"USD",
+																		"ARS",
+																		"BTC"
+																	],
+																	"pattern": "^[A-Z0-9]{2,10}$",
 																	"type": "string"
 																},
 																"kind": {
@@ -51033,8 +51191,13 @@
 																	"type": "string"
 																},
 																"currency": {
-																	"maxLength": 10,
-																	"minLength": 3,
+																	"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																	"examples": [
+																		"USD",
+																		"ARS",
+																		"BTC"
+																	],
+																	"pattern": "^[A-Z0-9]{2,10}$",
 																	"type": "string"
 																},
 																"dueDate": {
@@ -51113,8 +51276,13 @@
 																	"type": "string"
 																},
 																"currency": {
-																	"maxLength": 10,
-																	"minLength": 3,
+																	"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																	"examples": [
+																		"USD",
+																		"ARS",
+																		"BTC"
+																	],
+																	"pattern": "^[A-Z0-9]{2,10}$",
 																	"type": "string"
 																},
 																"dueDate": {
@@ -51431,8 +51599,13 @@
 														{
 															"properties": {
 																"currency": {
-																	"maxLength": 10,
-																	"minLength": 3,
+																	"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																	"examples": [
+																		"USD",
+																		"ARS",
+																		"BTC"
+																	],
+																	"pattern": "^[A-Z0-9]{2,10}$",
 																	"type": "string"
 																},
 																"kind": {
@@ -51856,8 +52029,13 @@
 																				"type": "string"
 																			},
 																			"currency": {
-																				"maxLength": 10,
-																				"minLength": 3,
+																				"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																				"examples": [
+																					"USD",
+																					"ARS",
+																					"BTC"
+																				],
+																				"pattern": "^[A-Z0-9]{2,10}$",
 																				"type": "string"
 																			},
 																			"kind": {
@@ -51889,8 +52067,13 @@
 																				"type": "string"
 																			},
 																			"currency": {
-																				"maxLength": 10,
-																				"minLength": 3,
+																				"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																				"examples": [
+																					"USD",
+																					"ARS",
+																					"BTC"
+																				],
+																				"pattern": "^[A-Z0-9]{2,10}$",
 																				"type": "string"
 																			},
 																			"dueDate": {
@@ -51969,8 +52152,13 @@
 																				"type": "string"
 																			},
 																			"currency": {
-																				"maxLength": 10,
-																				"minLength": 3,
+																				"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																				"examples": [
+																					"USD",
+																					"ARS",
+																					"BTC"
+																				],
+																				"pattern": "^[A-Z0-9]{2,10}$",
 																				"type": "string"
 																			},
 																			"dueDate": {
@@ -52266,8 +52454,13 @@
 															{
 																"properties": {
 																	"currency": {
-																		"maxLength": 10,
-																		"minLength": 3,
+																		"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																		"examples": [
+																			"USD",
+																			"ARS",
+																			"BTC"
+																		],
+																		"pattern": "^[A-Z0-9]{2,10}$",
 																		"type": "string"
 																	},
 																	"kind": {
@@ -52409,8 +52602,13 @@
 							"schema": {
 								"properties": {
 									"currency": {
-										"maxLength": 10,
-										"minLength": 3,
+										"description": "ISO 4217 code, or the app's code for a crypto asset.",
+										"examples": [
+											"USD",
+											"ARS",
+											"BTC"
+										],
+										"pattern": "^[A-Z0-9]{2,10}$",
 										"type": "string"
 									},
 									"envelopes": {
@@ -52492,8 +52690,13 @@
 																	"type": "string"
 																},
 																"currency": {
-																	"maxLength": 10,
-																	"minLength": 3,
+																	"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																	"examples": [
+																		"USD",
+																		"ARS",
+																		"BTC"
+																	],
+																	"pattern": "^[A-Z0-9]{2,10}$",
 																	"type": "string"
 																},
 																"kind": {
@@ -52525,8 +52728,13 @@
 																	"type": "string"
 																},
 																"currency": {
-																	"maxLength": 10,
-																	"minLength": 3,
+																	"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																	"examples": [
+																		"USD",
+																		"ARS",
+																		"BTC"
+																	],
+																	"pattern": "^[A-Z0-9]{2,10}$",
 																	"type": "string"
 																},
 																"dueDate": {
@@ -52605,8 +52813,13 @@
 																	"type": "string"
 																},
 																"currency": {
-																	"maxLength": 10,
-																	"minLength": 3,
+																	"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																	"examples": [
+																		"USD",
+																		"ARS",
+																		"BTC"
+																	],
+																	"pattern": "^[A-Z0-9]{2,10}$",
 																	"type": "string"
 																},
 																"dueDate": {
@@ -52923,8 +53136,13 @@
 														{
 															"properties": {
 																"currency": {
-																	"maxLength": 10,
-																	"minLength": 3,
+																	"description": "ISO 4217 code, or the app's code for a crypto asset.",
+																	"examples": [
+																		"USD",
+																		"ARS",
+																		"BTC"
+																	],
+																	"pattern": "^[A-Z0-9]{2,10}$",
 																	"type": "string"
 																},
 																"kind": {
@@ -69034,6 +69252,7 @@
 										"type": "string"
 									},
 									"date": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -70799,6 +71018,7 @@
 										"type": "string"
 									},
 									"date": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -72853,6 +73073,7 @@
 										"type": "string"
 									},
 									"date": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -73681,6 +73902,7 @@
 										"type": "string"
 									},
 									"date": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -82994,6 +83216,7 @@
 									"date": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -83085,6 +83308,7 @@
 													"next": {
 														"anyOf": [
 															{
+																"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 																"format": "date",
 																"type": "string"
 															},
@@ -83428,6 +83652,7 @@
 											"date": {
 												"anyOf": [
 													{
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 														"format": "date",
 														"type": "string"
 													},
@@ -83471,6 +83696,7 @@
 											"date": {
 												"anyOf": [
 													{
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 														"format": "date",
 														"type": "string"
 													},
@@ -83695,6 +83921,7 @@
 											"date": {
 												"anyOf": [
 													{
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 														"format": "date",
 														"type": "string"
 													},
@@ -83738,6 +83965,7 @@
 											"date": {
 												"anyOf": [
 													{
+														"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 														"format": "date",
 														"type": "string"
 													},
@@ -84284,6 +84512,7 @@
 									"date": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -84375,6 +84604,7 @@
 													"next": {
 														"anyOf": [
 															{
+																"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 																"format": "date",
 																"type": "string"
 															},
@@ -92136,6 +92366,7 @@
 									"paidOn": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -92647,6 +92878,7 @@
 									"paidOn": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -94625,6 +94857,7 @@
 									"paidOn": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -94971,6 +95204,7 @@
 									"paidOn": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -114416,6 +114650,7 @@
 										"type": "string"
 									},
 									"nextDueDate": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -115538,6 +115773,7 @@
 										"type": "string"
 									},
 									"nextDueDate": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -118136,6 +118372,7 @@
 										"type": "string"
 									},
 									"nextDueDate": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -123473,6 +123710,7 @@
 										"type": "string"
 									},
 									"date": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -124250,6 +124488,7 @@
 										"type": "string"
 									},
 									"date": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -126198,6 +126437,7 @@
 										"type": "string"
 									},
 									"date": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -129770,6 +130010,7 @@
 										"type": "string"
 									},
 									"date": {
+										"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 										"format": "date",
 										"type": "string"
 									},
@@ -139740,6 +139981,7 @@
 									"date": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},
@@ -140308,6 +140550,7 @@
 									"date": {
 										"anyOf": [
 											{
+												"description": "A day in the caller's time zone, in the years 1900 to 2999.",
 												"format": "date",
 												"type": "string"
 											},

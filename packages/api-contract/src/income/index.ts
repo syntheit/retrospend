@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { entryDaySchema } from "../common/day";
 import { v1 } from "../common/meta";
 import {
 	currencyCodeSchema,
@@ -11,7 +12,6 @@ import { idParamsSchema, idSchema } from "../core";
 import {
 	accountChangeSchema,
 	amountTextSchema,
-	daySchema,
 	previewTwin,
 	rateTextSchema,
 	undoField,
@@ -50,7 +50,7 @@ export const addIncomeSchema = z
 		customRate: rateTextSchema.nullish(),
 		categoryId: idSchema.nullish(),
 		description: userText("income.description", 1000).nullish(),
-		date: daySchema.nullish().meta({ description: "Today when omitted." }),
+		date: entryDaySchema.nullish().meta({ description: "Today when omitted." }),
 		into: idSchema.nullish().meta({
 			description:
 				"The account it lands in. Without one it is in the budget only.",
@@ -62,7 +62,7 @@ export const addIncomeSchema = z
 		repeats: z
 			.object({
 				frequency: frequencySchema,
-				next: daySchema.nullish(),
+				next: entryDaySchema.nullish(),
 			})
 			.nullish()
 			.meta({
@@ -165,7 +165,7 @@ export const moveInSchema = z
 		z.object({
 			expenseId: idSchema.meta({ description: "A kept income." }),
 			putIn: putInSchema,
-			date: daySchema.nullish(),
+			date: entryDaySchema.nullish(),
 		}),
 		z.object({
 			id: z.uuid().meta({
@@ -177,7 +177,7 @@ export const moveInSchema = z
 				description: "How much of the account to count, in its own currency.",
 			}),
 			putIn: putInSchema,
-			date: daySchema.nullish(),
+			date: entryDaySchema.nullish(),
 		}),
 	])
 	.meta({ id: "MoveIn" });

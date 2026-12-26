@@ -5,6 +5,8 @@
  * cannot promise a count the commit does not keep.
  */
 import {
+	currencyCodeSchema,
+	entryDaySchema,
 	SealedTextError,
 	stripUserTextControls,
 } from "@retrospend/api-contract/common";
@@ -25,8 +27,8 @@ export interface PreparedRow {
 
 export interface Prepared {
 	readonly rows: PreparedRow[];
-	/** Rows whose date the file has but cannot be read; never imported. */
-	readonly badDates: number;
+	/** Rows whose date or currency the file has but no entry can have; never imported. */
+	readonly badFields: number;
 	/**
 	 * Rows whose title, location or description starts with U+0001, the marker
 	 * of an encrypted value. Never imported: cleaning it would store the
@@ -44,16 +46,19 @@ export function prepareRows(
 	options: { currency?: string | null; timeZone?: string },
 ): Prepared {
 	const rows: PreparedRow[] = [];
-	let badDates = 0;
+	let badFields = 0;
 	let badText = 0;
 	stored.forEach((row, index) => {
-		let date: Date;
-		try {
-			date = parseDateOnlyIn(row.date, options.timeZone);
-		} catch {
-			badDates++;
+		const override = options.currency?.toUpperCase();
+		const currency = override ?? row.currency.toUpperCase();
+		if (
+			!entryDaySchema.safeParse(row.date).success ||
+			!currencyCodeSchema.safeParse(currency).success
+		) {
+			badFields++;
 			return;
 		}
+		const date = parseDateOnlyIn(row.date, options.timeZone);
 		let title: string;
 		try {
 			title = stripUserTextControls(row.title).trim();
@@ -64,8 +69,6 @@ export function prepareRows(
 			badText++;
 			return;
 		}
-		const override = options.currency?.toUpperCase();
-		const currency = override ?? row.currency.toUpperCase();
 		rows.push({
 			index,
 			stored: row,
@@ -87,5 +90,5 @@ export function prepareRows(
 			proposed: proposeKind(row),
 		});
 	});
-	return { rows, badDates, badText };
+	return { rows, badFields, badText };
 }

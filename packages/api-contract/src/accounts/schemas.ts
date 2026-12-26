@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { nonNegativeAmount } from "../budget/basics";
-import { daySchema } from "../common/day";
+import { daySchema, entryDaySchema } from "../common/day";
 import { currencyCodeSchema, moneySchema } from "../common/money";
 import { userText } from "../common/user-text";
 import { idSchema, timestampSchema } from "../core";
@@ -78,7 +78,9 @@ const rateTypeNameSchema = z.string().min(1).max(32);
 export const accountFieldsSchema = z.object({
 	name: userText("account.name", 191),
 	type: accountTypeSchema,
-	currency: z.string().length(3).meta({ description: "Three letters." }),
+	currency: currencyCodeSchema
+		.length(3)
+		.meta({ description: "Three letters." }),
 	balance: balanceTextSchema,
 	rateType: rateTypeNameSchema.nullish().meta({
 		description: "official, blue, mep, custom...; omitted: the default.",
@@ -408,7 +410,7 @@ export const defaultAccountsSchema = z
 	.meta({ id: "DefaultAccounts" });
 
 export const setDefaultAccountSchema = z.object({
-	currency: z.string().min(3).max(10),
+	currency: currencyCodeSchema,
 	accountId: idSchema.nullable(),
 });
 
@@ -502,7 +504,7 @@ export const setRateTypeSchema = z
 		rateType: rateTypeNameSchema.nullable().meta({
 			description: "Null is the default pick.",
 		}),
-		from: daySchema.nullish().meta({ description: "Today when omitted." }),
+		from: entryDaySchema.nullish().meta({ description: "Today when omitted." }),
 		rateTypeId: rateTypeIdSchema,
 		expectedVersion: expectedVersionSchema,
 	})

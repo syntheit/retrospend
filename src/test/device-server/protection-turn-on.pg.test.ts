@@ -398,7 +398,7 @@ describe("turning on", () => {
 				transactions: [
 					["\u0002", "2098-01-02"],
 					["y".repeat(600), "2098-01-03"],
-					["\u{1F355}", "0026-12-01"],
+					["\u{1F355}", "2097-12-01"],
 				].map(([title, date]) => ({
 					title,
 					amount: 10,
@@ -420,6 +420,14 @@ describe("turning on", () => {
 				categoryId: null,
 				kind: "expense" as const,
 			})),
+		});
+		// A mistyped year, as a file could bring one in before it was refused.
+		await adminDb.expense.updateMany({
+			where: {
+				userId,
+				date: { gte: new Date("2097-11-30"), lt: new Date("2098-01-01") },
+			},
+			data: { date: new Date("0026-12-01T03:00:00.000Z") },
 		});
 		const titles = (await newestFirst(userId)).map((e) => e.title.length);
 		expect(titles).toHaveLength(17);

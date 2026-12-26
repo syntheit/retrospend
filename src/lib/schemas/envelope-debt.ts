@@ -5,6 +5,7 @@
  * paying envelope, interest is spending). Money is the Money DTO in integer
  * minor units; APR is a decimal string ("24.5" = 24.5% a year).
  */
+
 import {
 	debtPaymentResultSchema,
 	debtTermsResultSchema,
@@ -16,8 +17,9 @@ import {
 	payoffProjectionSchema,
 	payoffStrategySchema,
 } from "@retrospend/api-contract/budget";
+import { entryDaySchema } from "@retrospend/api-contract/common";
 import { z } from "zod";
-import { isoDateSchema, minorSchema } from "./envelope";
+import { minorSchema } from "./envelope";
 
 export {
 	debtPaymentResultSchema,
@@ -91,7 +93,7 @@ export const recordDebtPaymentInputSchema = z.object({
 	interestMinor: nonNegativeMinor,
 	/** Where the interest counts; default the Fees category. */
 	interestCategoryId: idSchema.nullable().optional(),
-	date: isoDateSchema.optional(),
+	date: entryDaySchema.optional(),
 });
 
 /** Interest a payment likely includes: this month's balance x APR / 12. */

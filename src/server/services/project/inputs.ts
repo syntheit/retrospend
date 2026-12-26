@@ -3,7 +3,11 @@
  * packages/api-contract with /api/v1 (IMPLEMENTATION §2.2), so tRPC and v1
  * validate the same shapes.
  */
-import { userText, userTextOrEmpty } from "@retrospend/api-contract/common";
+import {
+	currencyCodeSchema,
+	userText,
+	userTextOrEmpty,
+} from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { isIsoDate } from "./membership";
 
@@ -37,8 +41,8 @@ export const projectInput = {
 		name: userText("project.name", 191),
 		description: userTextOrEmpty("project.description", 500).optional(),
 		budgetAmount: z.number().positive().optional(),
-		budgetCurrency: z.string().min(1).max(10).optional(),
-		primaryCurrency: z.string().min(1).max(10).default("USD"),
+		budgetCurrency: currencyCodeSchema.optional(),
+		primaryCurrency: currencyCodeSchema.default("USD"),
 		visibility: z.enum(["PRIVATE", "PUBLIC"]).default("PRIVATE"),
 		billingCycleLength: cycleLength.optional(),
 		billingCycleDays: z.number().int().positive().optional(),
@@ -54,8 +58,8 @@ export const projectInput = {
 		name: userText("project.name", 191).optional(),
 		description: userTextOrEmpty("project.description", 500).nullish(),
 		budgetAmount: z.number().positive().nullish(),
-		budgetCurrency: z.string().min(1).max(10).nullish(),
-		primaryCurrency: z.string().min(1).max(10).optional(),
+		budgetCurrency: currencyCodeSchema.nullish(),
+		primaryCurrency: currencyCodeSchema.optional(),
 		status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
 		visibility: z.enum(["PRIVATE", "PUBLIC"]).optional(),
 		billingCycleLength: cycleLength.nullish(),

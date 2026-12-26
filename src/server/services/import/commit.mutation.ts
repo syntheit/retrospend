@@ -213,7 +213,7 @@ export const commitImport: MoneyMutation<CommitImportInput, ImportSummary> = {
 		await claimJob(tx, userId, job.id);
 		const rates = cachedRates(tx);
 		const stored = storedRows(job.transactions);
-		const { rows, badDates, badText } = prepareRows(stored, {
+		const { rows, badFields, badText } = prepareRows(stored, {
 			...input,
 			timeZone: zone,
 		});
@@ -293,7 +293,7 @@ export const commitImport: MoneyMutation<CommitImportInput, ImportSummary> = {
 				byKind: totals(created),
 				duplicates,
 				unchecked,
-				unreadable: unreadableCount(job.warnings) + badDates + badText,
+				unreadable: unreadableCount(job.warnings) + badFields + badText,
 				noRate: noRate + noRateCount(job.warnings),
 				from: days[0] ?? null,
 				to: days.at(-1) ?? null,

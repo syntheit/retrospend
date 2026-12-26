@@ -1,10 +1,11 @@
 /** Debt terms, payoff plan and Pay down a debt. The web re-exports the outputs; the inputs it writes itself are kept equal by a test. */
+
 import * as z from "zod";
+import { entryDaySchema } from "../common/day";
 import { moneySchema } from "../common/money";
 import { idSchema } from "../core";
 import {
 	clientIdSchema,
-	isoDateSchema,
 	minorSchema,
 	monthKeySchema,
 	nonNegativeAmount,
@@ -131,7 +132,7 @@ export const recordDebtPaymentInputSchema = z.object({
 	interest: nonNegativeAmount,
 	/** Where the interest counts; default the Fees category. */
 	interestCategoryId: idSchema.nullable().optional(),
-	date: isoDateSchema.optional(),
+	date: entryDaySchema.optional(),
 });
 
 export const debtPaymentResultSchema = z.object({

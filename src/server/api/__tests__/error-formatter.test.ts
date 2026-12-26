@@ -82,6 +82,16 @@ describe("tRPC error formatter", () => {
 		});
 	});
 
+	it("says the first field error, not the issues as JSON", async () => {
+		const { body } = await call("create", {
+			name: "",
+			email: "nope",
+			password: "a",
+			confirm: "a",
+		});
+		expect(body.error.message).toBe("Name is required");
+	});
+
 	it("puts issues without a path under formErrors", async () => {
 		const { body } = await call("create", "not an object");
 

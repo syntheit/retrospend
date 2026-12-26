@@ -6,6 +6,7 @@
  * money is `{ minor, currency }`, months are YYYYMM, dates YYYY-MM-DD, write
  * inputs carry client ids so retries are idempotent.
  */
+
 import {
 	accountLineSchema,
 	acknowledgeMonthResultSchema,
@@ -26,6 +27,7 @@ import {
 	switchStyleSchema,
 	targetSnapshotSchema,
 } from "@retrospend/api-contract/budget";
+import { currencyCodeSchema } from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { minorSchema, monthKeySchema, movementResultSchema } from "./envelope";
 
@@ -140,7 +142,7 @@ export const setLimitInputSchema = z.object({
 	/** The new limit in minor units of `currency`. */
 	amountMinor: nonNegativeMinor,
 	/** The currency the person typed (default: the book's); kept and converted each month (D25). */
-	currency: z.string().min(3).max(10).optional(),
+	currency: currencyCodeSchema.optional(),
 	/** "Only this month" or "From now on". */
 	scope: z.enum(["THIS_MONTH", "FROM_NOW_ON"]),
 });

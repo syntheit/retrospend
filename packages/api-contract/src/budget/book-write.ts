@@ -1,6 +1,6 @@
 /** Styles, pause, reconcile, book periods and Limits. The web re-exports the outputs; the inputs it writes itself are kept equal by a test. */
 import * as z from "zod";
-import { moneySchema } from "../common/money";
+import { currencyCodeSchema, moneySchema } from "../common/money";
 import { idSchema, timestampSchema } from "../core";
 import {
 	budgetStyleSchema,
@@ -169,7 +169,7 @@ export const setLimitInputSchema = z.object({
 	/** The new limit in minor units of `currency`. */
 	amount: nonNegativeAmount,
 	/** The currency the person typed (default: the book's); kept and converted each month (D25). */
-	currency: z.string().min(3).max(10).optional(),
+	currency: currencyCodeSchema.optional(),
 	/** "Only this month" or "From now on". */
 	scope: z.enum(["THIS_MONTH", "FROM_NOW_ON"]),
 });

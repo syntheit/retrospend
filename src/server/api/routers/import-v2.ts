@@ -1,3 +1,4 @@
+import { currencyCodeSchema } from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import {
@@ -10,10 +11,7 @@ import { IMPORT_KINDS } from "~/server/services/import/rows";
 import { importRunner } from "~/server/services/import/runner";
 import { undoImport } from "~/server/services/import/undo.mutation";
 
-const currency = z
-	.string()
-	.regex(/^[A-Za-z0-9]{3,10}$/)
-	.nullish();
+const currency = currencyCodeSchema.nullish();
 
 const commitSchema = z.object({
 	jobId: z.string().min(1).max(64),

@@ -6,6 +6,9 @@
  * (what a mutation returned as `restore`), so they get their own schemas.
  */
 import {
+	currencyCodeSchema,
+	entryDateSchema,
+	entryDaySchema,
 	restoreText,
 	userText,
 	userTextOrEmpty,
@@ -22,8 +25,6 @@ const decimal = z
 	.string()
 	.regex(/^\d{1,13}(\.\d{1,12})?$/, "Enter an amount like 1234.56")
 	.refine((v) => Number(v) > 0, "Enter an amount above zero");
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date");
-const currency = z.string().min(3).max(10);
 const id = z.string().min(1).max(64);
 const rateType = z.string().min(1).max(32);
 /** A signed undo payload as restore-token.ts writes it. */
@@ -35,8 +36,8 @@ export const signedRestore = z.object({
 const expenseFields = {
 	title: userText("expense.title", 500),
 	amount: decimal,
-	currency,
-	date: isoDay,
+	currency: currencyCodeSchema,
+	date: entryDaySchema,
 	categoryId: categoryIdSchema,
 	/** A rate type of the pair (official, blue...); omitted: the default. */
 	rateType: rateType.optional(),
@@ -72,16 +73,16 @@ export const expenseRestoreSchema = z.object({
 	id,
 	title: restoreText(500),
 	amount: z.union([z.number().positive(), decimal]),
-	currency,
-	date: z.date(),
+	currency: currencyCodeSchema,
+	date: entryDateSchema,
 	exchangeRate: z.number().positive().optional(),
 	pricingSource: z.string().max(200).optional(),
 	rateType: rateType.optional(),
 	customRate: z
 		.object({
-			base: currency,
+			base: currencyCodeSchema,
 			value: customRateSchema,
-			home: currency.optional(),
+			home: currencyCodeSchema.optional(),
 		})
 		.optional(),
 	location: restoreText(191, { empty: true }).optional(),
@@ -119,10 +120,10 @@ const splitFields = {
 
 const sharedFields = {
 	amount: decimal,
-	currency,
+	currency: currencyCodeSchema,
 	description: userText("shared_expense.description", 500),
 	categoryId: categoryIdSchema.optional(),
-	date: isoDay,
+	date: entryDaySchema,
 	notes: userTextOrEmpty("shared_expense.notes", 5000).optional(),
 	...splitFields,
 };
@@ -160,10 +161,10 @@ export function toSharedInput<
 export const sharedRestoreSchema = z.object({
 	id,
 	amount: z.number().positive(),
-	currency,
+	currency: currencyCodeSchema,
 	description: restoreText(500),
 	categoryId: z.string().nullable(),
-	date: z.date(),
+	date: entryDateSchema,
 	notes: restoreText(5000, { empty: true }).nullable(),
 	projectId: z.string().nullable(),
 	...splitFields,
@@ -236,8 +237,8 @@ export const categorizeSchema = z.object({
 export const restoreTokenSchema = z.object({ token: signedRestore });
 
 export const rateOptionsSchema = z.object({
-	currency,
-	date: isoDay,
+	currency: currencyCodeSchema,
+	date: entryDaySchema,
 	/** The amount to book at each type, as typed. */
 	amount: decimal.optional(),
 	/** A typed rate: 1 unit of `currency` = this much home. */
@@ -247,10 +248,10 @@ export const rateOptionsSchema = z.object({
 /** Who a project expense on that day includes: the project and the expense's day. */
 export const projectMembersSchema = z.object({
 	projectId: z.string().min(1).max(191),
-	date: isoDay,
+	date: entryDaySchema,
 });
 
 export const defaultRateTypeSchema = z.object({
-	homeCurrency: currency,
+	homeCurrency: currencyCodeSchema,
 	rateType: rateType.nullable(),
 });

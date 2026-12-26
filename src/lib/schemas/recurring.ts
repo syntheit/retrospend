@@ -1,5 +1,10 @@
 /** Inputs of recurring.create and recurring.update. */
-import { userText } from "@retrospend/api-contract/common";
+import {
+	currencyCodeSchema,
+	entryDateSchema,
+	entryDaySchema,
+	userText,
+} from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { categoryIdSchema } from "~/lib/schemas/row-ids";
 
@@ -21,10 +26,10 @@ export const createRecurringInput = z.object({
 	id: z.uuid().optional(),
 	name: userText("recurring.name", 191),
 	amount: z.number().positive(),
-	currency: z.string().length(3).default("USD"),
+	currency: currencyCodeSchema.length(3).default("USD"),
 	categoryId: categoryIdSchema.optional(),
 	frequency: z.enum(["WEEKLY", "BIWEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"]),
-	nextDueDate: z.date(),
+	nextDueDate: entryDateSchema,
 	websiteUrl: userText("recurring.websiteUrl", 512).pipe(z.url()).optional(),
 	paymentSource: userText("recurring.paymentSource", 191).optional(),
 	autoPay: z.boolean().optional(),
@@ -35,12 +40,12 @@ export const updateRecurringInput = z.object({
 	expectedUpdatedAt: templateStampInput,
 	name: userText("recurring.name", 191).optional(),
 	amount: z.number().positive().optional(),
-	currency: z.string().length(3).optional(),
+	currency: currencyCodeSchema.length(3).optional(),
 	categoryId: categoryIdSchema.nullable().optional(),
 	frequency: z
 		.enum(["WEEKLY", "BIWEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"])
 		.optional(),
-	nextDueDate: z.date().optional(),
+	nextDueDate: entryDateSchema.optional(),
 	websiteUrl: userText("recurring.websiteUrl", 512)
 		.pipe(z.url())
 		.nullable()
@@ -59,6 +64,6 @@ export const confirmRecurringInput = z.object({
 	dueDate: z.date().optional(),
 	// The real amount, required for a template whose amount varies (ASK).
 	amount: z.number().positive().optional(),
-	paidOn: z.iso.date().optional(),
+	paidOn: entryDaySchema.optional(),
 	expectedUpdatedAt: templateStampInput,
 });
