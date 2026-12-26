@@ -11,10 +11,7 @@ import {
 	STAGED_MAX_ROWS,
 	type StageProtectionRows,
 } from "@retrospend/api-contract";
-import {
-	isRecordModel,
-	type SealedFileModel,
-} from "@retrospend/api-contract/protection-inventory";
+import { isRecordModel } from "@retrospend/api-contract/protection-inventory";
 import {
 	recordKey,
 	toWireRow,
@@ -28,12 +25,10 @@ import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import type { Prisma } from "~prisma";
 import { lockUser } from "./commit";
 import { ProtectionSwitchError } from "./errors";
-import { MAX_PICTURES, requirePicturesFit } from "./pictures";
+import { requirePicturesFit } from "./pictures";
 
 export const STAGED_TTL_MS = 24 * 60 * 60 * 1000;
 const READ_BATCH = 1000;
-/** How the key of a waiting picture begins (`keyText`). */
-const PICTURE_KEYS = `${JSON.stringify(["AccountPicture" satisfies SealedFileModel]).slice(0, -1)},`;
 
 /**
  * Fewest bytes of a row for each JSON value in it. The commit holds every row in
@@ -69,29 +64,20 @@ function textOf(record: WireRecord): string {
 
 /**
  * Refuses (`rows_full`) when more waits for the account than any vault holds,
- * or more pictures than one turn-off may bring back, expired rows that the
- * sweep has not taken yet included. Asked after the rows are written, in their
- * transaction: the lock is held to its end, so of parts sent at once the later
- * one counts the earlier one too.
+ * expired rows that the sweep has not taken yet included. Asked after the rows
+ * are written, in their transaction: the lock is held to its end, so of parts
+ * sent at once the later one counts the earlier one too.
  */
 export async function requireStagedRoom(
 	tx: Prisma.TransactionClient,
 	userId: string,
 ): Promise<void> {
 	await lockName(tx, `staged-room:${userId}`);
-	const [held] = await tx.$queryRaw<
-		{ rows: number; bytes: number; pictures: number }[]
-	>`
+	const [held] = await tx.$queryRaw<{ rows: number; bytes: number }[]>`
 		SELECT count(*)::int AS "rows",
-		       count(*) FILTER (WHERE starts_with("recordKey", ${PICTURE_KEYS}))::int AS "pictures",
 		       coalesce(sum(octet_length("rowText")), 0)::float8 AS "bytes"
 		FROM "protection_restore_row" WHERE "userId" = ${userId}`;
-	if (
-		!held ||
-		held.rows > STAGED_MAX_ROWS ||
-		held.bytes > STAGED_MAX_BYTES ||
-		held.pictures > MAX_PICTURES
-	)
+	if (!held || held.rows > STAGED_MAX_ROWS || held.bytes > STAGED_MAX_BYTES)
 		throw new ProtectionSwitchError("rows_full");
 }
 

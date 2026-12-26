@@ -6,18 +6,20 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
+import { crc32 } from "node:zlib";
 import { contract } from "@retrospend/api-contract";
 import {
 	recordKey,
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
 import sharp from "sharp";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, type Mock, vi } from "vitest";
 import { env } from "~/env";
 import { createUserScopedDb } from "~/server/db";
+import { processAccountIcon } from "~/server/image-processing";
 import {
 	MAX_PICTURE_PIXELS,
-	MAX_PICTURES,
+	MAX_TURN_OFF_PIXELS,
 } from "~/server/services/protection/pictures";
 import {
 	cleanUpKeys,
@@ -48,6 +50,13 @@ vi.mock("~/env", async (importOriginal) => {
 				key === "ADVANCED_PROTECTION_ENABLED" ? true : Reflect.get(target, key),
 		}),
 	};
+});
+
+/** Counts what is decoded. */
+vi.mock("~/server/image-processing", async (importOriginal) => {
+	const real =
+		await importOriginal<typeof import("~/server/image-processing")>();
+	return { ...real, processAccountIcon: vi.fn(real.processAccountIcon) };
 });
 
 /** Holds a proven sign-in secret back, when a test says so. */
@@ -142,21 +151,70 @@ describe("the pictures of a turn-off", () => {
 		);
 	});
 
-	it("are limited in number, over all the parts that wait", async () => {
-		const s = await protectedSmall();
-		const image = await png(1, 1);
-		const many = Array.from({ length: MAX_PICTURES }, () =>
-			pictureRow(randomUUID(), image),
+	/** A small file whose header says it is `width` by `height`; it does not decode. */
+	const claiming = async (width: number, height: number) => {
+		const file = Buffer.from(await png(1, 1), "base64");
+		// IHDR: the size at byte 16, the checksum of the chunk after it.
+		file.writeUInt32BE(width, 16);
+		file.writeUInt32BE(height, 20);
+		file.writeUInt32BE(crc32(file.subarray(12, 29)), 29);
+		return file.toString("base64");
+	};
+
+	/** Turns off with one account for each picture. */
+	async function turnOffWith(s: Small, images: readonly string[]) {
+		const accounts = images.map(
+			() => account(s.userId, { iconKind: "IMAGE" }) as WireRecord,
 		);
-		await goes(await stagePage(s.phone, many.slice(1)));
-		await goes(await stagePage(s.phone, many.slice(0, 1)));
-		// One sent again takes no other place.
-		await goes(await stagePage(s.phone, many.slice(0, 1)));
-		const more = pictureRow(randomUUID(), image);
-		await isRefused(await stagePage(s.phone, [more]), 409, "rows_full");
-		expect(await staged(s)).toBe(MAX_PICTURES);
-		// Only pictures count.
-		await goes(await stagePage(s.phone, [s.of("Category")]));
+		const rows = [
+			...s.rows,
+			...accounts,
+			...accounts.map((a, i) => pictureRow(a.row.id, images[i] as string)),
+		];
+		await stage(s.phone, rows);
+		return turnOff(s.phone, rows);
+	}
+
+	it("may hold only so many pixels in all, added up before one is decoded", async () => {
+		const side = Math.sqrt(MAX_PICTURE_PIXELS);
+		const large = await claiming(side, side);
+		const whole = Math.floor(MAX_TURN_OFF_PIXELS / MAX_PICTURE_PIXELS);
+		const full = Array.from({ length: whole }, () => large);
+		// What is left is 384 by 384 pixels exactly.
+		expect(MAX_TURN_OFF_PIXELS - whole * MAX_PICTURE_PIXELS).toBe(384 * 384);
+		const decoded = processAccountIcon as Mock<typeof processAccountIcon>;
+		const tiny = await png(1, 1);
+		// One pixel row too many; and tiny ones, each counted as what it is made into.
+		for (const over of [
+			[...full, await claiming(385, 384)],
+			[...full, tiny, tiny, tiny],
+		]) {
+			const s = await protectedSmall();
+			decoded.mockClear();
+			const pending = await adminDb.pendingFile.count();
+			await expectProblem(await turnOffWith(s, over), 400, "bad_request");
+			expect(decoded).not.toHaveBeenCalled();
+			expect(await adminDb.pendingFile.count()).toBe(pending);
+			expect(await stateOf(s)).toBe("ON");
+		}
+		// Exactly the total goes on to the decoding, which these headers then fail.
+		const s = await protectedSmall();
+		decoded.mockClear();
+		const exact = [...full, await claiming(384, 384)];
+		await expectProblem(await turnOffWith(s, exact), 400, "bad_request");
+		expect(decoded).toHaveBeenCalled();
+	});
+
+	it("are not limited in number: 301 as the server exports them go through", async () => {
+		const s = await protectedSmall();
+		const image = await png(256, 256);
+		const many = Array.from({ length: 301 }, () => image);
+		await expectBody(await turnOffWith(s, many), contract.protection.turnOff);
+		expect(
+			await adminDb.assetAccount.count({
+				where: { userId: s.userId, iconKind: "IMAGE" },
+			}),
+		).toBe(301);
 	});
 
 	it("are not decoded past the limit, however they came to wait", async () => {

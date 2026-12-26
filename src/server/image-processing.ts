@@ -83,18 +83,15 @@ export async function processProjectImage(input: Buffer): Promise<Buffer> {
 	);
 }
 
-/** Whether a picture has at most `maxPixels`, asked of its header alone. One whose header can not be read does not. */
-export async function pictureFits(
-	input: Buffer,
-	maxPixels: number,
-): Promise<boolean> {
+/** A picture's pixels, asked of its header alone. One whose header can not be read has no end of them. */
+export async function picturePixels(input: Buffer): Promise<number> {
 	// First, so only the formats the app takes are ever parsed.
-	if (!validateImageBytes(input).valid) return false;
+	if (!validateImageBytes(input).valid) return Number.POSITIVE_INFINITY;
 	try {
 		const { width, height } = await sharp(input).metadata();
-		return width * height <= maxPixels;
+		return width * height;
 	} catch {
-		return false;
+		return Number.POSITIVE_INFINITY;
 	}
 }
 
