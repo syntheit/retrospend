@@ -73,14 +73,14 @@ const templateDraft = (template: Template, locale: string): Draft => ({
 export function useRecurringForm({
 	template,
 	currency,
-	read,
-	onSaved,
+	...rest
 }: {
 	/** Null for a new one. */
 	template: Template | null;
 	currency: string;
 	read: () => Promise<Template | null>;
 	onSaved: () => void;
+	onFailed: () => void;
 }) {
 	const locale = useMoneyLocale();
 	const [blank] = useState<Draft>(() => ({
@@ -112,8 +112,7 @@ export function useRecurringForm({
 		},
 		merge: RECURRING,
 		stampOf,
-		read,
-		onSaved,
+		...rest,
 	});
 	return {
 		form,

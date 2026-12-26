@@ -1,6 +1,6 @@
 import { rebaseEdit } from "@retrospend/domain/edit-rebase";
 import { draftFromMinor } from "@retrospend/domain/parse";
-import { settleSave } from "@retrospend/domain/save-outcome";
+import { changedFields, settleSave } from "@retrospend/domain/save-outcome";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -38,9 +38,9 @@ import {
 import { previewAccountForm, writeAccountForm } from "./accountDeviceWrites";
 import { isLiability } from "./accounts";
 import {
+	ACCOUNT,
 	type AccountField,
 	accountDiffers,
-	accountMerge,
 	MovedAccountNote,
 } from "./movedAccount";
 import { RateTypeChips } from "./RateTypeChips";
@@ -114,7 +114,6 @@ export function AccountSheet({
 	const editing = account !== null;
 	const isAdd = listed === null;
 	const edits = useAccountEdits(visible && editing);
-	const merge = accountMerge(isAdd);
 	const choices = useCurrencyChoices(home);
 	const [form, setForm] = useState<AccountForm>(emptyForm(home));
 	const [draft, setDraft] = useState("");
@@ -124,9 +123,14 @@ export function AccountSheet({
 	const active = isAdd ? typing : "minimum";
 	const accountId = useRef(newClientId());
 	/** The account the form is made on, as a form; null while the sheet is closed. */
-	const [made, setMade] = useState<{ base: string; form: AccountForm } | null>(
-		null,
-	);
+	const [made, setMade] = useState<{
+		base: string;
+		form: AccountForm;
+		/** What was changed on it at a press of Save. */
+		changed: readonly AccountField[];
+	} | null>(null);
+	/** The account was read after a save nobody could tell of, and does not have it. */
+	const [isFailed, setFailed] = useState(false);
 	/** Changed here and elsewhere since the sheet opened; null while it did not change. */
 	const [moved, setMoved] = useState<AccountField[] | null>(null);
 	// The account on the list can be older than the book: the form starts from a
@@ -157,6 +161,7 @@ export function AccountSheet({
 			setMade(null);
 			setMoved(null);
 			setNewer(null);
+			setFailed(false);
 			return;
 		}
 		// Read again and still the same: what was typed stands.
@@ -164,11 +169,13 @@ export function AccountSheet({
 		const now = shown ? formOf(shown) : emptyForm(home);
 		const forms = made && { opened: made.form, mine: current, now };
 		const end =
-			forms && newer?.isUnsure ? settleSave(merge, forms, false) : null;
+			forms && newer?.isUnsure
+				? settleSave(ACCOUNT, forms, { ...made, isSameRow: false })
+				: null;
 		const next =
-			end?.kind === "moved" ? end : forms && rebaseEdit(merge, forms);
+			end?.kind === "moved" ? end : forms && rebaseEdit(ACCOUNT, forms);
 		accountId.current = shown ? shown.id : newClientId();
-		setMade({ base, form: now });
+		setMade({ base, form: now, changed: [] });
 		setForm(next?.draft ?? now);
 		// Before anything was changed here, the newer one is simply the account.
 		if (next && (newer?.isUnsure || next.kept.length > 0))
@@ -225,7 +232,10 @@ export function AccountSheet({
 		settle: (row) => {
 			if (!row || !made) return false;
 			const forms = { opened: made.form, mine: current, now: formOf(row) };
-			const { kind } = settleSave(merge, forms, row.version === shown?.version);
+			const { kind } = settleSave(ACCOUNT, forms, {
+				...made,
+				isSameRow: row.version === shown?.version,
+			});
 			if (kind === "old") return false;
 			if (kind === "moved") {
 				setNewer({ account: row, isUnsure: true });
@@ -235,6 +245,7 @@ export function AccountSheet({
 			onClose();
 			return true;
 		},
+		onFailed: () => setFailed(true),
 	});
 	const unsureText = useUnsureText(unsure.state);
 	/** The account changed since: it is read again, and goes under the form. */
@@ -290,8 +301,15 @@ export function AccountSheet({
 		});
 	}
 	async function submit() {
+		setFailed(false);
 		// After a save nobody can tell of only that very one may go again.
 		if (unsure.state && !flow.isSent) return unsure.run();
+		const forms = made && { opened: made.form, mine: current };
+		if (forms)
+			setMade({
+				...made,
+				changed: changedFields(ACCOUNT, forms, made.changed),
+			});
 		const out = await flow.commit();
 		if (!out) return;
 		saved(out);
@@ -337,7 +355,7 @@ export function AccountSheet({
 							</Note>
 						)
 					}
-					failed={flow.commitFailed}
+					failed={flow.commitFailed || (isFailed && "error")}
 					onSubmit={submit}
 					ready={
 						flow.status === "ready" ||

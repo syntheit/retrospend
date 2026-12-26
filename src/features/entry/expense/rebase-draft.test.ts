@@ -2,7 +2,7 @@ import { rebaseEdit } from "@retrospend/domain/edit-rebase";
 import { settleSave } from "@retrospend/domain/save-outcome";
 import { describe, expect, it } from "vitest";
 import type { ExpenseDraft } from "./draft";
-import { EXPENSE } from "./rebase-draft";
+import { type DraftField, EXPENSE } from "./rebase-draft";
 
 const you = { participantType: "user" as const, participantId: "me" };
 const person = (participantId: string) => ({
@@ -129,6 +129,7 @@ describe("the expense read after a save nobody can tell of", () => {
 		mine: Partial<ExpenseDraft>,
 		theirs: Partial<ExpenseDraft>,
 		from: Partial<ExpenseDraft> = {},
+		changed: readonly DraftField[] = [],
 	) =>
 		settleSave(
 			EXPENSE,
@@ -137,7 +138,7 @@ describe("the expense read after a save nobody can tell of", () => {
 				mine: { ...opened, ...from, ...mine },
 				now: { ...opened, ...from, ...LATER, ...theirs },
 			},
-			false,
+			{ changed, isSameRow: false },
 		);
 
 	it("a title over a custom rate of 1400 is saved, and so is a 1400 typed here", () => {
@@ -158,6 +159,14 @@ describe("the expense read after a save nobody can tell of", () => {
 		expect(settle({ minor: 4000, amountText: "40" }, now)).toMatchObject({
 			kind: "moved",
 			draft: { minor: 4000, ...LATER },
+			both: ["amount"],
+		});
+	});
+
+	it("the opened amount typed again stays, and a note another device wrote comes in unnamed", () => {
+		const row = { minor: 3000, amountText: "30", note: "from Ana" };
+		expect(settle({}, row, {}, ["amount"])).toMatchObject({
+			draft: { minor: 1000, amountText: "10", note: "from Ana" },
 			both: ["amount"],
 		});
 	});

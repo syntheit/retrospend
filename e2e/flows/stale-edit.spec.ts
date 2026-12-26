@@ -40,7 +40,7 @@ async function previewed(page: Page, action: () => Promise<void>) {
 test("Expense: a title saved from an open edit leaves the amount another device changed", async ({
 	page,
 }) => {
-	test.setTimeout(120_000);
+	test.setTimeout(180_000);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await gotoReady(page, "/activity");
 	const { items } = await api(page, "GET", "/categories?limit=50");
@@ -153,6 +153,34 @@ test("Expense: a title saved from an open edit leaves the amount another device 
 	await untilSaved(page, "entry.expense.update.save", () => save.click());
 	expect((await api(page, "GET", path)).amount.minor).toBe(4000);
 
+	// 50 is saved unheard and 40 typed again; the note another device writes
+	// meanwhile was never touched here.
+	await open("Newsstand stale");
+	await previewed(page, () => amount.fill("50"));
+	await lose(true);
+	await page.route(READ, (route) => route.abort());
+	await save.click();
+	await expect(edit.getByRole("status")).toContainText("Couldn't tell");
+	await amount.fill("40");
+	await api(page, "PUT", path, {
+		...fields,
+		title: "Newsstand stale",
+		amount: "50",
+		description: "from Ana",
+	});
+	await page.unroute(SAVE);
+	await page.unroute(READ);
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect(edit.getByRole("status")).toHaveText(
+		/^Saving replaces what changed since you opened it: \S*50\.00\.$/,
+	);
+	await expect(amount).toHaveValue("40");
+	await untilSaved(page, "entry.expense.update.save", () => save.click());
+	expect(await api(page, "GET", path)).toMatchObject({
+		amount: { minor: 4000 },
+		description: "from Ana",
+	});
+
 	// It can be read at once, and is there: saved, with no Undo to offer.
 	await open("Newsstand stale");
 	await previewed(page, () => title.fill("Kiosk again"));
@@ -171,19 +199,32 @@ test("Expense: a title saved from an open edit leaves the amount another device 
 	await page.unroute(SAVE);
 	// An old row may only be early: it is read three times, over 7 seconds.
 	await expect(edit.getByRole("status")).toContainText("Couldn't tell");
-	await expect(edit.getByRole("status")).toBeHidden({ timeout: 20_000 });
+	await expect(edit.getByText("Couldn't save")).toBeVisible({
+		timeout: 20_000,
+	});
+	await expect(edit.getByRole("status")).toBeHidden();
 	await untilSaved(page, "entry.expense.update.save", () => save.click());
 	expect(await api(page, "GET", path)).toMatchObject({
 		title: "Kiosk again",
 		amount: { minor: 4500, currency: "ARS" },
 	});
+
+	// Deleted on another device while nobody answers: the save failed.
+	await open("Kiosk again");
+	await previewed(page, () => amount.fill("60"));
+	await lose(false);
 	await api(page, "DELETE", path);
+	await save.click();
+	await expect(edit.getByRole("status")).toContainText("Couldn't tell");
+	await expect(edit.getByText("Couldn't save")).toBeVisible({
+		timeout: 20_000,
+	});
 });
 
 test("Account: a new name leaves the balance a transfer moved", async ({
 	page,
 }) => {
-	test.setTimeout(120_000);
+	test.setTimeout(180_000);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await gotoReady(page, "/wealth");
 	const add = async (name: string, balance: string) =>
@@ -245,6 +286,23 @@ test("Account: a new name leaves the balance a transfer moved", async ({
 		balance: { minor: 69_975 },
 	});
 
+	// While the account is read again the sheet can be closed.
+	await gotoReady(page, "/wealth");
+	await open("Purse stale");
+	await name.fill("Never stale");
+	const EDIT = "**/api/trpc/wealth.updateAsset**";
+	const READING = "**/wealth";
+	await page.route(EDIT, (route) => route.abort());
+	await page.route(READING, (route) =>
+		route.request().method() === "POST" ? undefined : route.fallback(),
+	);
+	await save.click();
+	await expect(edit.getByRole("status")).toContainText("checking now");
+	await edit.getByRole("button", { name: "Cancel" }).click();
+	await expect(edit).toBeHidden();
+	await page.unroute(EDIT);
+	await page.unroute(READING);
+
 	// Update balance over a transfer the page did not see: its Undo puts back
 	// what the update found (699.75 - 100), not what the page showed.
 	await gotoReady(page, "/wealth");
@@ -297,7 +355,7 @@ test("Account: a new name leaves the balance a transfer moved", async ({
 test("Expense: a new one nobody answered is looked for, and what was typed since is an edit of it", async ({
 	page,
 }) => {
-	test.setTimeout(120_000);
+	test.setTimeout(180_000);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await gotoReady(page, "/activity");
 	await page.keyboard.press("n");

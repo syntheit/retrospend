@@ -133,6 +133,7 @@ export function useEntrySave({
 			onDone();
 			return true;
 		},
+		onFailed: showFailed,
 	});
 	const isPaused = form.editing && (busy || unsure.state !== null);
 	useEffect(() => setPaused(isPaused), [isPaused, setPaused]);
@@ -164,6 +165,7 @@ export function useEntrySave({
 		const body = write && JSON.stringify(sentBody(write));
 		if (unsure.state && body !== editKey.current.body) return unsure.run();
 		if (!write || !body || (!unsure.state && (await queueEdit()))) return;
+		form.markSent();
 		setBusy(true);
 		const outcome = await sendEdit(write, body).finally(() => setBusy(false));
 		if (!outcome) return;

@@ -385,12 +385,12 @@ describe("a save nobody can tell of", () => {
 		other.state.loses = null;
 	};
 	/** The phone loses the network and finds it again. */
-	const reconnect = async (tree: Tree, other: Server) => {
+	const reconnect = async (tree: Tree, other: Server, title = "Lunch") => {
 		other.state.offline = false;
 		for (const reachable of [false, true]) {
 			world.reachable = reachable;
 			// Any render: the phone's network state is read in one.
-			type(tree, "Title", "Lunch");
+			type(tree, "Title", title);
 			await settle();
 		}
 	};
@@ -475,24 +475,54 @@ describe("a save nobody can tell of", () => {
 		await typeAmount(tree, "30");
 		await lose(tree, other, { isOffline: true });
 		await typeAmount(tree, "20");
+		// Meanwhile another device files it elsewhere: that is taken in, unnamed.
+		other.elsewhere({ categoryId: "groceries" });
 		await reconnect(tree, other);
 		expect(words(tree)).toContain(
 			"Saving replaces what changed since you opened it: ARS 30.00.",
 		);
 		await save(tree);
 		expect(other.state.row.amount).toEqual(ars(2000));
+		expect(other.written().at(-1)?.body).toMatchObject({
+			categoryId: "groceries",
+		});
 		act(() => tree.unmount());
 	});
 
-	it("a row that stays old: the form goes on without a word that it failed, and the next save writes once", async () => {
+	it("a value from before the first lost save, typed back before the second, stays too", async () => {
+		const other = server("expenses");
+		other.elsewhere({ amount: ars(2000) });
+		const { tree } = await openEdit();
+		await typeAmount(tree, "30");
+		await lose(tree, other, { isStored: false });
+		await pastReads();
+		await typeAmount(tree, "20");
+		type(tree, "Title", "Lunch");
+		type(tree, "Title", "Team lunch");
+		await settle();
+		// The first one lands after all, before the second is sent.
+		other.elsewhere({ amount: ars(3000) });
+		await lose(tree, other, { isOffline: true, isStored: false });
+		await reconnect(tree, other, "Team lunch");
+		expect(words(tree)).toContain("ARS 30.00");
+		await save(tree);
+		expect(other.state.row).toMatchObject({
+			title: "Team lunch",
+			amount: ars(2000),
+		});
+		act(() => tree.unmount());
+	});
+
+	it("a row that stays old: only after the last read it is called failed, and the next save writes once", async () => {
 		const other = server("expenses");
 		const { tree, onDone } = await openEdit();
 		type(tree, "Title", "Team lunch");
 		await settle();
 		await lose(tree, other, { isStored: false });
 		expect(words(tree)).toContain(UNSURE);
-		await pastReads();
 		expect(toasts()).toEqual([]);
+		await pastReads();
+		expect(toasts()).toEqual([{ message: "Couldn't save. Try again." }]);
 		expect(onDone).not.toHaveBeenCalled();
 		expect(words(tree)).not.toContain(UNSURE);
 		expect(words(tree)).not.toContain("changed since");

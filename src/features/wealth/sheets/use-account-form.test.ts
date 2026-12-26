@@ -71,13 +71,13 @@ it("a new debt that is there after all: what was corrected since is open over it
 	const settle = (mine: Partial<AccountForm>) =>
 		settleSave(
 			accountMerge("en-US", true),
-			// Liquid was on before the type was picked; a debt stores it off.
+			// Liquid was switched before the type was picked; a debt stores it off.
 			{
 				opened: blank,
 				mine: { ...card, liquid: true, rateType: null, ...mine },
 				now: card,
 			},
-			false,
+			{ changed: ["liquid"], isSameRow: false },
 		);
 	expect(settle({ text: "500.00" }).kind).toBe("saved");
 	expect(settle({ text: "5000" })).toMatchObject({

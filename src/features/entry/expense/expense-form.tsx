@@ -84,6 +84,7 @@ export function ExpenseForm(p: {
 			s.sayGone();
 			close();
 		},
+		onFailed: () => setFailed(true),
 	});
 	const initial = row.base ?? opened;
 	const s = useExpenseSave(d, {
@@ -119,12 +120,7 @@ export function ExpenseForm(p: {
 		setTried(true);
 		setFailed(false);
 		// One save at a time: a double click or Enter during a save does nothing.
-		if (submitting.current) return false;
-		// Nothing else is sent until it is known how the last save ended.
-		if (row.unsure) {
-			if (row.unsure === "waiting") row.check();
-			return false;
-		}
+		if (submitting.current || !row.begin()) return false;
 		if (!valid || isUnseen) return false;
 		submitting.current = true;
 		try {

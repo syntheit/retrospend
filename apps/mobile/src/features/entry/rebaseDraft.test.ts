@@ -26,7 +26,7 @@ type Forms = Record<"opened" | "mine" | "now", ExpenseDraft>;
 const rebaseDraft = (forms: Forms) => rebaseEdit(expenseMerge(LOCALE), forms);
 /** After a save nobody can tell of, on a row whose stamp moved. */
 const settleDraft = (forms: Forms) =>
-	settleSave(expenseMerge(LOCALE), forms, false);
+	settleSave(expenseMerge(LOCALE), forms, { changed: [], isSameRow: false });
 const LATER = "2026-11-10T12:05:00.000Z";
 const rebased = (mine: Partial<ExpenseDraft>, theirs: object) => {
 	const opened = entry();

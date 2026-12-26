@@ -124,6 +124,7 @@ export function useAccountForm({
 	home,
 	read,
 	onSaved,
+	onFailed,
 }: {
 	/** Null for a new one. */
 	account: WealthAccount | null;
@@ -131,6 +132,7 @@ export function useAccountForm({
 	home: string;
 	read: () => Promise<WealthAccount | null>;
 	onSaved: (form: AccountForm) => void;
+	onFailed: () => void;
 }) {
 	const [form, setForm] = useState(() => startOf(account, { locale, home }));
 	const row = useSavedRow({
@@ -143,6 +145,7 @@ export function useAccountForm({
 		stampOf: (a) => `${a.stored?.version}:${a.stored?.balance}`,
 		read,
 		onSaved: () => onSaved(form),
+		onFailed,
 	});
 	return {
 		form,

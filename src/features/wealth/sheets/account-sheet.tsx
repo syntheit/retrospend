@@ -19,6 +19,7 @@ import {
 } from "~/components/ui/select";
 import { Sheet } from "~/components/ui/sheet";
 import { Switch } from "~/components/ui/switch";
+import { useToast } from "~/components/ui/toast";
 import { Unsure } from "~/features/entry/moved";
 import { generateId } from "~/lib/id";
 import { readAccount } from "../server/read-action";
@@ -90,6 +91,8 @@ export function AccountSheet({
 }) {
 	const t = useTranslations("wealthPage.sheets");
 	const tt = useTranslations("wealthPage.types");
+	const tf = useTranslations("wealthPage.toast");
+	const toast = useToast();
 	const locale = useMoneyLocale();
 	const [id] = useState(() => account?.id ?? generateId());
 	const { form, set, row } = useAccountForm({
@@ -98,6 +101,7 @@ export function AccountSheet({
 		home,
 		read: () => readAccount(id),
 		onSaved: ({ name }) => onSaved(name.trim(), account === null),
+		onFailed: () => toast.failed(tf("failed")),
 	});
 	const { base } = row;
 	const { name, type, currency, text, liquid, rateType, icon } = form;
@@ -110,11 +114,7 @@ export function AccountSheet({
 	const debt = isLiability(type);
 
 	const submit = async () => {
-		// Nothing else is sent until it is known how the last save ended.
-		if (row.unsure) {
-			if (row.unsure === "waiting") row.check();
-			return false;
-		}
+		if (!row.begin()) return false;
 		setTried(true);
 		const minor = readBalance(text, locale, currency, type, !base);
 		if (!name.trim() || minor == null || !rated) return false;

@@ -2,7 +2,7 @@
  * How a save ended, for every form on the web and the phone. It was saved, or
  * the server refused it and nothing was stored, or nobody can tell: then the
  * row is read before anything else is sent, and `settleSave` says what it means.
- * A form remembers nothing of what it sent.
+ * Of what it sent a form remembers only the names of the fields.
  */
 
 import {
@@ -42,8 +42,9 @@ const READS_AFTER_MS = [0, 2_000, 5_000] as const;
  * Reads the row after a save nobody can tell of until `settle` knows what
  * became of it. An old row proves nothing, as the save may still land, so it is
  * read a few times; after that the person may save again, and the row's stamp or
- * its id keeps a late one from landing twice. Answers `waiting` when the row
- * cannot be read in time. `once`: for a save that was refused.
+ * its id keeps a late one from landing twice. Answers `old` then, `waiting` when
+ * the row cannot be read in time, and null once the form is gone. `once`: for a
+ * save that was refused.
  */
 export async function readUntilKnown<R>(o: {
 	readonly read: () => Promise<R>;
@@ -52,7 +53,7 @@ export async function readUntilKnown<R>(o: {
 	readonly isOpen: () => boolean;
 	readonly wait: (ms: number) => Promise<unknown>;
 	readonly once?: boolean;
-}): Promise<Exclude<Unsure, "checking">> {
+}): Promise<"known" | "old" | "waiting" | null> {
 	for (const ms of o.once ? [0] : READS_AFTER_MS) {
 		if (ms > 0) await o.wait(ms);
 		if (!o.isOpen()) return null;
@@ -64,13 +65,14 @@ export async function readUntilKnown<R>(o: {
 			o.wait(READ_LIMIT_MS).then(() => null),
 		]);
 		if (!answer) return "waiting";
-		if (!o.isOpen() || o.settle(answer.row)) return null;
+		if (!o.isOpen()) return null;
+		if (o.settle(answer.row)) return "known";
 	}
-	return null;
+	return "old";
 }
 
 export type Settled<D, F extends string> =
-	/** The row holds what is on the screen. */
+	/** The row holds all the person changed. */
 	| { readonly kind: "saved" }
 	/** The row is as the form opened with: not saved, or not yet. */
 	| { readonly kind: "old" }
@@ -78,21 +80,40 @@ export type Settled<D, F extends string> =
 	| ({ readonly kind: "moved" } & Rebased<D, F>);
 
 /**
- * What the row says that was read after a save nobody can tell of. The form
- * does not know what it sent, so the whole screen counts: every field that is
- * not what the row has stays as it is there, and is named. `isSameRow`: it has
- * the stamp the form was opened with.
+ * The names of the fields a form sends as the person's: those that differ from
+ * the row it is made on, and those that did at an earlier press of Save on it
+ * (`before`). A value typed back since is still a change of what was sent.
+ */
+export const changedFields = <D, F extends string>(
+	{ fields }: Merge<D, F>,
+	{ opened, mine }: Pick<Forms<D>, "opened" | "mine">,
+	before: readonly F[],
+): F[] =>
+	(Object.keys(fields) as F[]).filter(
+		(f) => before.includes(f) || isEntered(fields[f], opened, mine),
+	);
+
+/**
+ * What the row says that was read after a save nobody can tell of. A field the
+ * person changed stays as it is on the screen, and is named where the row has
+ * something else; every other one follows the row. `changed`: the names from
+ * earlier presses of Save. `isSameRow`: the row has the stamp the form was
+ * opened with.
  */
 export function settleSave<D extends object, F extends string>(
 	merge: Merge<D, F>,
-	{ opened, mine, now }: Forms<D>,
-	isSameRow: boolean,
+	forms: Forms<D>,
+	{
+		changed,
+		isSameRow,
+	}: { readonly changed: readonly F[]; readonly isSameRow: boolean },
 ): Settled<D, F> {
 	const { fields } = merge;
+	const { opened, mine, now } = forms;
 	const names = Object.keys(fields) as F[];
 	if (isSameRow && !names.some((f) => isEntered(fields[f], opened, now)))
 		return { kind: "old" };
-	const other = names.filter(
+	const other = changedFields(merge, forms, changed).filter(
 		(f) => isEntered(fields[f], now, mine) && !fields[f].isOpen?.(mine),
 	);
 	if (other.length === 0) return { kind: "saved" };

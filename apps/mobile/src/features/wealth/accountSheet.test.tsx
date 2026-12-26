@@ -524,6 +524,31 @@ describe("a save nobody can tell of", () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
+	it("a name typed back after a lost save stays and is named; a setting only another device changed is taken in", async () => {
+		const other = guarded({ ...current, isLiquid: false });
+		const tree = await open();
+		await wait(400);
+		typeInto(tree, "Name", "Galicia main");
+		await wait(400);
+		Object.assign(other.state, { isDeaf: true, isOffline: true });
+		await save(tree);
+		typeInto(tree, "Name", "Galicia");
+		await wait(400);
+		// Stored, and then the other device switches Liquid on.
+		other.state.now = { ...other.state.now, isLiquid: true, version: 5 };
+		Object.assign(other.state, { isDeaf: false, isOffline: false });
+		await save(tree);
+		expect(said(tree)).toContain(
+			"Saving replaces what changed since you opened it: Galicia main.",
+		);
+		await save(tree);
+		expect(other.written[1]).toMatchObject({
+			name: "Galicia",
+			isLiquid: true,
+			expectedVersion: 5,
+		});
+	});
+
 	it("nothing else is sent until the account was read, and what was typed since is still open", async () => {
 		const other = guarded(current);
 		const onClose = jest.fn();
@@ -579,11 +604,42 @@ describe("a save nobody can tell of", () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
+	it("a found add starts over: its typed name is not a change of the account that was found", async () => {
+		const other = guarded({ id: undefined });
+		const onClose = jest.fn();
+		const tree = await open(null, onClose);
+		await fill(tree);
+		Object.assign(other.state, { isDeaf: true, isOffline: true });
+		await add(tree);
+		press(tree, "0");
+		await wait(400);
+		Object.assign(other.state, { isDeaf: false, isOffline: false });
+		await add(tree);
+		// The 5000 is saved unheard, and another device gives a new name.
+		Object.assign(other.state, { isDeaf: true, isOffline: true });
+		await save(tree);
+		other.state.now = {
+			...other.state.now,
+			name: "Wallet",
+			balance: ars(500_000),
+		};
+		Object.assign(other.state, { isDeaf: false, isOffline: false });
+		net.online = false;
+		press(tree, "Liquid");
+		await wait(50);
+		net.online = true;
+		press(tree, "Liquid");
+		await wait(400);
+		expect(said(tree)).not.toContain("Cash");
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(other.written).toHaveLength(1);
+	});
+
 	it("a new card that is there is saved, though its Liquid was on before the type was picked", async () => {
 		const { settleSave } = jest.requireActual(
 			"@retrospend/domain/save-outcome",
 		);
-		const { accountMerge } = jest.requireActual("./movedAccount");
+		const { ACCOUNT } = jest.requireActual("./movedAccount");
 		const { emptyForm } = jest.requireActual("./accountBody");
 		const blank = emptyForm("ARS");
 		const typed = {
@@ -593,9 +649,9 @@ describe("a save nobody can tell of", () => {
 		};
 		const row = { ...blank, ...typed, liquid: false, apr: "24.5" };
 		const { kind } = settleSave(
-			accountMerge(true),
+			ACCOUNT,
 			{ opened: blank, mine: { ...blank, ...typed, apr: "24.50" }, now: row },
-			false,
+			{ changed: ["liquid"], isSameRow: false },
 		);
 		expect(kind).toBe("saved");
 	});
@@ -614,9 +670,10 @@ describe("a save nobody can tell of", () => {
 		await fill(tree);
 		await add(tree);
 		expect(said(tree)).toContain(UNSURE);
+		expect(said(tree)).not.toContain("Couldn't save");
 		await wait(7_200);
 		expect(said(tree)).not.toContain(UNSURE);
-		expect(said(tree)).not.toContain("Couldn't save");
+		expect(said(tree)).toContain("Couldn't save");
 		accounts.create = store;
 		press(tree, "0");
 		await wait(400);

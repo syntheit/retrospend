@@ -18,6 +18,8 @@ export function useUnsure<R>({
 }: {
 	read: () => Promise<R>;
 	settle: (row: R) => boolean;
+	/** It is not there: say that it failed. */
+	onFailed: () => void;
 	/** The sheet is open; one that is not mounted while closed leaves it out. */
 	visible?: boolean;
 }) {
@@ -36,20 +38,18 @@ export function useUnsure<R>({
 		};
 	}, [visible]);
 	/** Reads for the opening of the sheet it was asked in; a later one gets nothing of it. */
-	const look = useCallback(
-		async (settle: (row: R) => boolean, once: boolean) => {
-			const mine = opening.current.now;
-			const isOpen = () => mine !== 0 && opening.current.now === mine;
-			const read = () => latest.current.read();
-			const end = await readUntilKnown({ read, settle, isOpen, wait, once });
-			return isOpen() ? { end } : null;
-		},
-		[],
-	);
+	const look = useCallback((settle: (row: R) => boolean, once: boolean) => {
+		const mine = opening.current.now;
+		const isOpen = () => mine !== 0 && opening.current.now === mine;
+		const read = () => latest.current.read();
+		return readUntilKnown({ read, settle, isOpen, wait, once });
+	}, []);
 	const run = useCallback(async () => {
 		setState("checking");
 		const seen = await look((row) => latest.current.settle(row), false);
-		if (seen) setState(seen.end);
+		if (!seen) return;
+		setState(seen === "waiting" ? seen : null);
+		if (seen === "old") latest.current.onFailed();
 	}, [look]);
 	useEffect(() => {
 		if (online && latest.current.state === "waiting") void run();

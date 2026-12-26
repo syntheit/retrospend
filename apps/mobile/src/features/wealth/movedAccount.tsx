@@ -59,17 +59,12 @@ export const accountDiffers = (
 	b: AccountForm,
 ) => savesDifferently(FIELDS[name], a, b);
 
-/** `isAdd`: the sheet was opened for a new account. Only then is the balance typed there; an edit shows it, and it follows the account. */
-export const accountMerge = (
-	isAdd: boolean,
-): Merge<AccountForm, AccountField> => ({
-	fields: isAdd
-		? FIELDS
-		: { ...FIELDS, balance: { ...FIELDS.balance, entered: () => null } },
+export const ACCOUNT: Merge<AccountForm, AccountField> = {
+	fields: FIELDS,
 	// Each of these is in the account's currency.
 	together: (forms) =>
 		currencyMoved(forms) ? [["balance", "rateType", "minimumMinor"]] : [],
-});
+};
 
 /** What Save would replace of the change made elsewhere, or that the rest of the form is the newer account's. */
 export function MovedAccountNote({

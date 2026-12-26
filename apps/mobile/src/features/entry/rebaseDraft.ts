@@ -97,8 +97,6 @@ const fieldsIn = (locale: string): EditFields<ExpenseDraft, DraftField> => ({
 		],
 		// The phone can't change who is on it: parts for other people say nothing.
 		fits: (mine, now) => people(mine) === people(now),
-		// One nobody touched is not sent: the server scales it to the amount.
-		isOpen: (d) => !d.splitTouched,
 	},
 });
 

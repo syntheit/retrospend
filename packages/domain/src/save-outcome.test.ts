@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EditFields } from "./edit-rebase";
-import { isUnheard, readUntilKnown, settleSave } from "./save-outcome";
+import {
+	changedFields,
+	isUnheard,
+	readUntilKnown,
+	settleSave,
+} from "./save-outcome";
 
 describe("whether anybody can tell how a save ended", () => {
 	const v1 = (status: number, code: string) =>
@@ -58,12 +63,28 @@ const opened: Draft = { title: "Kiosk", amount: "20", rate: "blue" };
 const settle = (
 	mine: Partial<Draft>,
 	now: Partial<Draft>,
-	{ isSameRow = false, from = opened } = {},
+	{
+		isSameRow = false,
+		from = opened,
+		pressed = [],
+	}: { isSameRow?: boolean; from?: Draft; pressed?: Partial<Draft>[] } = {},
 ) =>
 	settleSave(
 		{ fields: FIELDS },
 		{ opened: from, mine: { ...from, ...mine }, now: { ...opened, ...now } },
-		isSameRow,
+		{
+			isSameRow,
+			// What was on the screen at each press of Save.
+			changed: pressed.reduce<(keyof Draft)[]>(
+				(before, at) =>
+					changedFields(
+						{ fields: FIELDS },
+						{ opened: from, mine: { ...from, ...at } },
+						before,
+					),
+				[],
+			),
+		},
 	);
 
 describe("the row read after a save nobody can tell of", () => {
@@ -78,18 +99,28 @@ describe("the row read after a save nobody can tell of", () => {
 		expect(settle({ amount: "30" }, { title: "Bar" }, same).kind).toBe("moved");
 	});
 
-	it("whatever is on the screen and not in the row stays there and is named", () => {
-		// 20 was opened, 30 sent, 20 typed again: Save would put the 20 back.
-		expect(settle({}, { amount: "30" })).toMatchObject({
-			kind: "moved",
-			draft: { amount: "20" },
-			both: ["amount"],
-		});
+	it("a value typed back after it was sent stays, and is named; also from the press before the last", () => {
+		const typedBack = { draft: { amount: "20" }, both: ["amount"] };
 		expect(
-			settle({ title: "", amount: "40" }, { title: "Bar", amount: "30" }),
+			settle({}, { amount: "30" }, { pressed: [{ amount: "30" }] }),
+		).toMatchObject(typedBack);
+		const pressed = [{ amount: "30" }, { title: "Bar" }];
+		expect(
+			settle({ title: "Bar" }, { title: "Bar", amount: "30" }, { pressed }),
+		).toMatchObject(typedBack);
+	});
+
+	it("what only another device changed follows the row and is no part of the save", () => {
+		const pressed = [{ amount: "30" }];
+		const theirs = { title: "Bar" };
+		expect(
+			settle({ amount: "30" }, { ...theirs, amount: "30" }, { pressed }).kind,
+		).toBe("saved");
+		expect(
+			settle({ amount: "40" }, { ...theirs, amount: "30" }, { pressed }),
 		).toMatchObject({
-			draft: { title: "", amount: "40" },
-			both: ["title", "amount"],
+			draft: { title: "Bar", amount: "40" },
+			both: ["amount"],
 		});
 	});
 
@@ -154,14 +185,14 @@ describe("the reads after a save nobody can tell of", () => {
 		row = "new";
 		await time.pass(2_000);
 		expect(reads).toHaveBeenCalledTimes(2);
-		expect(end.state).toBeNull();
+		expect(end.state).toBe("known");
 	});
 
 	it("it ends after three", async () => {
 		const { time, reads, end } = start(async () => "old");
 		for (const ms of [0, 2_000, 5_000, 60_000]) await time.pass(ms);
 		expect(reads).toHaveBeenCalledTimes(3);
-		expect(end.state).toBeNull();
+		expect(end.state).toBe("old");
 	});
 
 	it("a read that hangs ends in waiting, and its late answer does nothing", async () => {
@@ -187,7 +218,7 @@ describe("the reads after a save nobody can tell of", () => {
 		expect(failed.end.state).toBe("waiting");
 		const once = start(async () => "old", { once: true });
 		await once.time.pass(0);
-		expect(once.end.state).toBeNull();
+		expect(once.end.state).toBe("old");
 		let isOpen = true;
 		const closed = start(
 			async () => {
@@ -198,5 +229,6 @@ describe("the reads after a save nobody can tell of", () => {
 		);
 		await closed.time.pass(0);
 		expect(closed.settled).not.toHaveBeenCalled();
+		expect(closed.end.state).toBeNull();
 	});
 });

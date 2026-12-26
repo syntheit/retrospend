@@ -1,8 +1,8 @@
+import { rebaseEdit } from "@retrospend/domain/edit-rebase";
 import { fromMinor, money } from "@retrospend/domain/money-minor";
 import { decimalSeparator } from "@retrospend/domain/parse";
+import { changedFields, settleSave } from "@retrospend/domain/save-outcome";
 import { dayKey } from "@retrospend/domain/time-zone";
-import { rebaseEdit } from "@retrospend/domain/edit-rebase";
-import { settleSave } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 import { useTranslations } from "use-intl";
@@ -31,11 +31,7 @@ import {
 } from "./draft";
 import { type SavedEntry, useRateOptions } from "./hooks";
 import type { RestoredDraft } from "./pendingDraft";
-import {
-	type DraftField,
-	differs,
-	expenseMerge,
-} from "./rebaseDraft";
+import { type DraftField, differs, expenseMerge } from "./rebaseDraft";
 import type { EntryMode } from "./types";
 import { type EntryCatalog, type EntryPerson, personKey } from "./types";
 
@@ -197,6 +193,16 @@ export function useEntryForm({
 	// Any change makes new drafts; the host asks before replacing them.
 	const opened = useRef(drafts);
 	const dirty = drafts !== opened.current;
+	/** What was changed on the saved expense at a press of Save. */
+	const changed = useRef<readonly DraftField[]>([]);
+	const markSent = () => {
+		const forms = { opened: opened.current.expense, mine: drafts.expense };
+		changed.current = changedFields(
+			expenseMerge(locale),
+			forms,
+			changed.current,
+		);
+	};
 	/** Puts every field back as it was when the composer opened. */
 	const undoChanges = () => {
 		setDrafts(opened.current);
@@ -216,11 +222,17 @@ export function useEntryForm({
 		};
 		const merge = expenseMerge(locale);
 		// The stamp moved, or this would not be called.
-		const end = isUnsure ? settleSave(merge, forms, false) : null;
+		const end = isUnsure
+			? settleSave(merge, forms, {
+					changed: changed.current,
+					isSameRow: false,
+				})
+			: null;
 		if (end && end.kind !== "moved") return "saved";
 		const { draft, kept, both, dropped } = end ?? rebaseEdit(merge, forms);
 		const base = { ...latest.current, expense: now };
 		opened.current = base;
+		changed.current = [];
 		setSaved(next);
 		setDrafts(draft === now ? base : { ...base, expense: draft });
 		// Before anything was changed here, the newer one is simply the expense.
@@ -453,6 +465,7 @@ export function useEntryForm({
 		undoChanges,
 		saved,
 		rebaseOn,
+		markSent,
 		/** Null until the expense changed elsewhere. A field put back to the saved value is no longer one of `both`. */
 		moved: moved && {
 			...moved,

@@ -19,8 +19,9 @@ export function useExpenseRow(o: {
 	setDraft: (draft: ExpenseDraft) => void;
 	you: SplitRef;
 	onSaved: () => void;
+	onFailed: () => void;
 }) {
-	const { opened, draft, setDraft, onSaved } = o;
+	const { opened, draft, setDraft, onSaved, onFailed } = o;
 	const locale = useMoneyLocale();
 	const read = useReadExpense(o.you);
 	return useSavedRow({
@@ -35,6 +36,7 @@ export function useExpenseRow(o: {
 			return now && withAmountText(now, locale);
 		},
 		onSaved,
+		onFailed,
 	});
 }
 
