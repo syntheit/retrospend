@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MoveSheet } from "~/features/budget/sheets/move-sheet";
 import { GuestAddSheet } from "~/features/project/shared/guest-add-sheet";
 import { SettleSheet } from "~/features/settle/settle-sheet";
@@ -23,6 +23,8 @@ const m = vi.hoisted(() => ({
 	type: (_text: string) => {},
 	title: (_text: string) => {},
 	toasts: [] as string[],
+	/** How often everything on the page was read again. */
+	rereads: 0,
 	settle: {} as Record<string, unknown>,
 	pick: (_peer: string) => {},
 }));
@@ -51,6 +53,8 @@ vi.mock("~/trpc/react", () => {
 					});
 				if (name === "useQuery") return () => ({ data: null });
 				if (name === "fetch") return () => m.read();
+				if (name === "invalidate" && path.length === 0)
+					return async () => void (m.rereads += 1);
 				if (name === "cancel" || name === "invalidate") return async () => {};
 				return at([...path, name]);
 			},
@@ -103,6 +107,7 @@ vi.mock("~/features/wealth/sheets/rate-type-chips", () => ({
 vi.mock("~/hooks/use-session", () => ({ useSession: () => ({ data: null }) }));
 vi.mock("~/features/settle/use-settle", () => ({ useSettle: () => m.settle }));
 vi.mock("~/features/settle/settle-form", () => ({ SettleForm: () => null }));
+vi.mock("~/features/settle/settle-changes", () => ({ Changes: () => null }));
 vi.mock("~/features/settle/settle-preview", () => ({
 	SettlePreview: () => null,
 }));
@@ -162,6 +167,7 @@ const save = (ms = 0) =>
 beforeEach(() => {
 	vi.useFakeTimers();
 	m.toasts = [];
+	m.rereads = 0;
 	root = createRoot(document.createElement("div"));
 });
 afterEach(async () => {
@@ -347,7 +353,9 @@ function rowsById() {
 		}
 		land();
 		if (end === "lost") throw noAnswer();
-		return { value: { recorded: true, paymentId: input.id } };
+		const amount = { minor: Number(input.amount) * 100, currency: "ARS" };
+		const allocation = { amount };
+		return { value: { recorded: true, paymentId: input.id, allocation } };
 	};
 	return server;
 }
@@ -406,32 +414,77 @@ it("two saves that got no answer: nobody can say which one is there, so it is no
 	expect(amounts(server)).toEqual([5000]);
 });
 
+/** The Settle up sheet of a page that keeps it mounted, as the People page does. */
+function settleSheet() {
+	const ana = { key: "ana", type: "shadow", id: "ana", name: "Ana" };
+	const onClose = vi.fn();
+	const render = (person: typeof ana | null) =>
+		show(createElement(SettleSheet, { person: person as never, onClose }));
+	return {
+		onClose,
+		close: () => render(null),
+		/** Opens it, or types over what is there. */
+		async type(amount: string) {
+			const paid = { minor: Number(amount) * 100, currency: "ARS" };
+			const answer = { recorded: true, allocation: { amount: paid } };
+			m.settle = {
+				ctx: { lines: [{}], direction: "incoming" },
+				input: { direction: "incoming", amount },
+				preview: { value: answer },
+			};
+			await render(ana);
+		},
+	};
+}
+
 it("Settle up: one payment is stored, and the sheet ends on it", async () => {
 	const server = rowsById();
-	const onClose = vi.fn();
-	const typed = (amount: string) => {
-		const paid = { minor: Number(amount) * 100, currency: "ARS" };
-		m.settle = {
-			ctx: { lines: [{}], direction: "incoming" },
-			input: { direction: "incoming", amount },
-			preview: { value: { recorded: true, allocation: { amount: paid } } },
-		};
-		return show(
-			createElement(SettleSheet, {
-				person: { type: "shadow", id: "ana", name: "Ana" } as never,
-				onClose,
-			}),
-		);
-	};
-	await typed("500");
+	const sheet = settleSheet();
+	await sheet.type("500");
 	server.next = "lost";
 	await save();
-	await typed("5000");
+	await sheet.type("5000");
 	await save();
 	expect(amounts(server)).toEqual([500]);
 	expect(m.toasts).toHaveLength(1);
 	expect(m.toasts[0]).toMatch(/^earlier toast\.from .*500/);
-	expect(onClose).toHaveBeenCalledTimes(1);
+	expect(sheet.onClose).toHaveBeenCalledTimes(1);
+});
+
+describe("Settle up, opened again for the same person, records another payment", () => {
+	it.each([
+		{ after: "a payment that was found", next: "lost" as const, presses: 2 },
+		{ after: "a payment", next: "answered" as const, presses: 1 },
+	])("after $after", async ({ next, presses }) => {
+		const server = rowsById();
+		const sheet = settleSheet();
+		await sheet.type("500");
+		server.next = next;
+		for (let i = 0; i < presses; i++) await save();
+		await sheet.close();
+		// It is known how each of them ended.
+		expect(m.rereads).toBe(0);
+		await sheet.type("3000");
+		await save();
+		expect(amounts(server)).toEqual([500, 3000]);
+		expect(m.toasts).toHaveLength(2);
+		expect(m.toasts[1]).toMatch(/^toast\.from .*3,000/);
+	});
+
+	it("after one that was left without an answer, and the page reads again", async () => {
+		const server = rowsById();
+		const sheet = settleSheet();
+		await sheet.type("500");
+		server.next = "late";
+		await save();
+		expect(m.rereads).toBe(0);
+		await sheet.close();
+		expect(m.rereads).toBe(1);
+		await sheet.type("3000");
+		await save();
+		expect(amounts(server)).toEqual([3000]);
+		expect(m.toasts.at(-1)).toMatch(/^toast\.from .*3,000/);
+	});
 });
 
 it("Move money: the row of an assign and of a move is one", async () => {

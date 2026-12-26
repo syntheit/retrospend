@@ -3,7 +3,7 @@
 import { CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { formatMoney } from "~/components/money/format";
 import { useMoneyLocale } from "~/components/money/use-money-locale";
 import { Empty } from "~/components/ui/empty-state";
@@ -38,18 +38,24 @@ export function SettleSheet({
 	scope?: string | null;
 	onClose: () => void;
 }) {
-	// The last person stays rendered while the sheet animates closed.
-	const [shown, setShown] = useState(person);
-	useEffect(() => {
-		if (person) setShown(person);
-	}, [person]);
-	if (!shown) return null;
+	// The last person stays rendered while the sheet animates closed. The page
+	// keeps this mounted, so each opening is counted: it starts anew, with an id
+	// of its own, whichever way the one before it ended.
+	const isOpen = person !== null;
+	const [shown, setShown] = useState({ person, isOpen, opening: 0 });
+	if (isOpen !== shown.isOpen || (person && person !== shown.person))
+		setShown({
+			person: person ?? shown.person,
+			isOpen,
+			opening: shown.opening + (isOpen && !shown.isOpen ? 1 : 0),
+		});
+	if (!shown.person) return null;
 	return (
 		<SettleSheetFor
-			key={`${shown.key}-${scope ?? "all"}`}
+			key={`${shown.person.key}-${scope ?? "all"}-${shown.opening}`}
 			onClose={onClose}
-			open={person !== null}
-			person={shown}
+			open={isOpen}
+			person={shown.person}
 			scope={scope}
 		/>
 	);
@@ -82,7 +88,7 @@ function SettleSheetFor({
 	const [recording, setRecording] = useState(false);
 	const s = useSettle(person, scope, recording || done !== null);
 	const record = api.settlement.paymentRecord.useMutation();
-	const payment = useNewRow();
+	const payment = useNewRow(open);
 	const undoRecord = api.people.undoPayment.useMutation();
 	const unconfirm = api.settlement.paymentUnconfirm.useMutation();
 	const methods = api.paymentMethod.match.useQuery(
