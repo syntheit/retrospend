@@ -30,8 +30,11 @@ type Profile = Answer & { id: string };
 
 type Store = Pick<typeof secureStore, "getItemAsync" | "setItemAsync">;
 
-const itemOf = (scope: string) =>
-	`retrospend_protection_${sha256Hex(scope).slice(0, 32)}`;
+/** Names an account in the keystore without its id. */
+export const accountTag = (scope: string): string =>
+	sha256Hex(scope).slice(0, 32);
+const itemOfTag = (tag: string) => `retrospend_protection_${tag}`;
+const itemOf = (scope: string) => itemOfTag(accountTag(scope));
 
 /** Written once any account was seen protected on this phone, and never taken back. */
 const EVER_ON = "retrospend_protection_ever";
@@ -101,6 +104,15 @@ export function createProtectionState(
 				} catch {
 					return settle(scope, "unknown");
 				}
+			}),
+
+		/** The same for an account of which only the tag is known (auth/device-records.ts). Rejects when the keystore cannot say. */
+		loadTagged: (tag: string): Promise<Protection> =>
+			inTurn(async () => {
+				for (const [scope, value] of known)
+					if (value === "protected" && accountTag(scope) === tag) return value;
+				const value = await store.getItemAsync(itemOfTag(tag));
+				return value ? readingOf(value) : "unknown";
 			}),
 
 		/** Takes a fresh GET /me answer in. */

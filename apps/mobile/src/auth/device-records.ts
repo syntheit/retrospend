@@ -4,7 +4,7 @@
 // that is all a signed-out phone has, and one found by the account id:
 //
 //   seen      this address signed in here with a derived secret
-//   account   whose the address was here: the account id
+//   account   whose the address was here: a hash of the account (state.ts accountTag)
 //   session   the session this phone has on the server was made that way
 //   keys      this account has a key set: its salt
 //
@@ -23,7 +23,11 @@ import type { DeviceRecords } from "@retrospend/crypto/client";
 import { accountScope } from "@/data/scope";
 import { originOf, sha256Hex } from "@/lib/origin-key";
 import { secureStore } from "@/lib/secure-store";
-import { type Protection, protectionState } from "@/protection/state";
+import {
+	accountTag,
+	type Protection,
+	protectionState,
+} from "@/protection/state";
 
 /** The small part of the keystore this needs. */
 export interface KeyedStore {
@@ -143,13 +147,16 @@ export async function noteAddress(
 	by: "person" | "server",
 ): Promise<void> {
 	const key = accountKey(baseUrl, email);
+	const scope = accountScope(baseUrl, userId);
+	const mine = accountTag(scope);
 	const before = await secureStore.getItemAsync(key);
-	if (before === userId) return;
-	if (before && (await mayBeProtected({ baseUrl, userId: before }, {}))) {
+	if (before === mine) return;
+	// One that cannot be told counts as protected.
+	if (before && (await protectionState.loadTagged(before)) !== "unprotected") {
 		if (by === "server") return;
-		await protectionState.holdAsProtected(accountScope(baseUrl, userId));
+		await protectionState.holdAsProtected(scope);
 	}
-	await secureStore.setItemAsync(key, userId);
+	await secureStore.setItemAsync(key, mine);
 }
 
 /** Forgets the key set, once the person themself ended protection on this phone. */

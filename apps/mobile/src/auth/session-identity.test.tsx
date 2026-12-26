@@ -1,7 +1,11 @@
 import "../../test/phone";
 import { create } from "@/data/outboxFixtures";
 import { accountScope } from "@/data/scope";
-import { protectionState } from "@/protection/state";
+import {
+	accountTag,
+	createProtectionState,
+	protectionState,
+} from "@/protection/state";
 import {
 	BASE,
 	doing,
@@ -330,6 +334,37 @@ describe("a server that ends the session and names another account at the sign-i
 		await ended();
 		await signIn();
 		expect(protectionState.peek(other.scope)).toBe("unprotected");
+	});
+
+	it("also in a new run of the app, from what the keystore kept", async () => {
+		await newPhone();
+		const { secureStore } = require("@/lib/secure-store");
+		const state = createProtectionState(secureStore);
+		const scope = accountScope(BASE, "kept");
+		expect(await state.loadTagged(accountTag(scope))).toBe("unknown");
+		await state.learn(scope, { protection: "ON" });
+		const next = createProtectionState(secureStore);
+		expect(await next.loadTagged(accountTag(scope))).toBe("protected");
+		await next.turnedOff(scope);
+		expect(await next.loadTagged(accountTag(scope))).toBe("unprotected");
+		// ON that could not be kept is known to the run that heard it.
+		const full = createProtectionState({
+			getItemAsync: async () => null,
+			setItemAsync: async () => Promise.reject(new Error("full")),
+		});
+		await full.learn(scope, { protection: "ON" });
+		expect(await full.loadTagged(accountTag(scope))).toBe("protected");
+	});
+
+	it("nothing it keeps after a sign-out names the account or the address", async () => {
+		const ana = await phoneOf("ON");
+		await doing(async () => {
+			await live.signOut({ discardUnsynced: Number.POSITIVE_INFINITY });
+		});
+		const kept = JSON.stringify([...secrets()]);
+		expect(kept).toContain("retrospend_account_");
+		expect(kept).not.toContain(ana.me.id);
+		expect(kept).not.toContain(EMAIL);
 	});
 
 	it("also when the address was changed on the web since", async () => {
