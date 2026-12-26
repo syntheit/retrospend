@@ -445,10 +445,13 @@ describe("Set up your budget", () => {
 		await walkToEnvelopes(tree);
 		expect(previewSetup).toHaveBeenCalledTimes(1);
 		await act(async () => tree.update(sheet(false)));
+		// Two waits: what a timer changes is rendered when its wait ends, and the
+		// dry run then has its own debounce.
 		await wait(ASK_AGAIN_MS + 500);
+		await wait(500);
 		expect(previewSetup).toHaveBeenCalledTimes(1);
 		act(() => tree.unmount());
-	}, 15_000);
+	}, 20_000);
 
 	it("writes nothing for Just track", async () => {
 		const { api, calls } = fakeApi(0);
