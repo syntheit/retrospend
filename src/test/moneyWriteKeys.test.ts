@@ -2,12 +2,15 @@
  * Every money write of the web, found in its source: it goes under the key of
  * its sheet's opening (lib/use-sent-write.ts), or it stands below with the check
  * in the service that refuses a second body. A money write is a procedure whose
- * API v1 route has a dry run, by the completeness map and the contract.
+ * API v1 route has a dry run or takes an amount, by the completeness map and the
+ * contract; one with no route is named by hand. Where nothing refuses a second
+ * body, the reason it does no harm stands here.
  */
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { contract, listContractRoutes } from "@retrospend/api-contract";
 import { describe, expect, it } from "vitest";
+import { inputPaths } from "../../packages/api-contract/src/protection/input-paths";
 import { COMPLETENESS } from "../../scripts/api-v1-completeness.map";
 import { scanSources, withoutComments } from "./source-scan";
 import { REPO_ROOT } from "./uiRules/paths";
@@ -339,6 +342,13 @@ const FIXED_BODY: readonly Omit<Check, "why">[] = [
 const SETS_A_VALUE: Readonly<Record<string, string>> = {
 	"envelope.savePayoffPlan": "the monthly extra of the one payoff plan",
 	"envelope.setShareCategory": "the category of one share",
+	"envelope.updateRule": "the web only turns a rule on or off with it",
+	"envelope.saveDraft":
+		"a plan or a What if by its id; it moves nothing until it is applied",
+	"wealth.importAssets":
+		"accounts by their name: a second file sets the balances of the first",
+	"settings.updateGeneral": "the monthly income of the settings",
+	"paymentMethod.upsert": "the whole list of ways to be paid",
 	"entry.expense.categorize.save": "the category of the picked expenses",
 	"project.update": "a project's name, budget and options",
 	"project.setMembershipDates": "a member's first and last day",
@@ -347,6 +357,14 @@ const SETS_A_VALUE: Readonly<Record<string, string>> = {
 	"categories.update": "a category's name, color and icon",
 	"categories.remove": "a category that is gone cannot be merged again",
 	"categories.restore": "the category it brings back is there once",
+};
+
+/**
+ * Nothing refuses a second one, and both stay: the web sends no id. The amount
+ * in it is a goal that counts in no balance, and the second one is in the list.
+ */
+const MADE_AGAIN: Readonly<Record<string, string>> = {
+	"project.create": "a project with its budget, which is deleted there",
 };
 
 const WEB = scanSources({
@@ -372,24 +390,35 @@ const SITES = WEB.flatMap(({ file, code }) =>
 
 const routes = listContractRoutes(contract);
 const previewed = new Set(routes.map((r) => r.meta.previewOf).filter(Boolean));
+/** The routes that write an amount, with a dry run or without: a rule, a draft, a project's budget. */
+const taking = new Set(
+	routes
+		.filter(
+			(r) =>
+				r.method !== "GET" &&
+				!r.meta.previewOf &&
+				inputPaths(r).some((path) =>
+					/(amount|monthlyIncome)$/i.test(path.split(".").at(-1) ?? ""),
+				),
+		)
+		.map((r) => `${r.method} ${r.path}`),
+);
+/** With no route the contract says nothing of it. */
+const MONEY_WITH_NO_ROUTE = ["wealth.importAssets"];
 const isMoney = (path: string) => {
 	const entry = COMPLETENESS[path];
-	// A rule moves nothing by itself, so it has no dry run; its share is money all the same.
-	if (path === "envelope.createRule") return true;
-	return (
-		entry !== undefined &&
-		"routes" in entry &&
-		entry.routes.some((route) => {
-			const [method, at = ""] = route.split(" ");
-			return method !== "GET" && previewed.has(at);
-		})
-	);
+	if (!entry || !("routes" in entry)) return MONEY_WITH_NO_ROUTE.includes(path);
+	return entry.routes.some((route) => {
+		const [method, at = ""] = route.split(" ");
+		return method !== "GET" && (previewed.has(at) || taking.has(route));
+	});
 };
 const money = SITES.filter(({ path }) => isMoney(path));
 const allowed = [
 	...REFUSED.flatMap(({ writes }) => writes),
 	...FIXED_BODY.flatMap(({ writes }) => writes),
 	...Object.keys(SETS_A_VALUE),
+	...Object.keys(MADE_AGAIN),
 ];
 
 describe("money writes of the web", () => {
@@ -407,6 +436,20 @@ describe("money writes of the web", () => {
 		expect(raw.sort()).toEqual([
 			"../lib/protection/old-account.ts",
 			"../lib/use-sent-write.ts",
+		]);
+	});
+
+	it("with no API route are named by hand: every one but sign-in, guests and the admin page is looked at", () => {
+		const unrouted = SITES.map(({ path }) => path).filter((path) => {
+			const entry = COMPLETENESS[path];
+			return entry && "kind" in entry && entry.kind !== "internal";
+		});
+		expect(
+			unrouted.filter((path) => !path.startsWith("admin.")).sort(),
+		).toEqual([
+			"deviceSession.disconnect",
+			...MONEY_WITH_NO_ROUTE,
+			"wealth.setAssetIcon",
 		]);
 	});
 
