@@ -2,6 +2,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { RulesSheet } from "./RulesSheet";
 import { createRuleBody, movedIds, percentBasisPoints } from "./rulesBody";
 import type { BudgetMonth } from "./source";
+import { WordsSheet } from "./WordsSheet";
 
 // Income rules end to end: the body of a new rule, and presses through the
 // list. Pausing and moving move no money and write at once; applying a rule
@@ -199,6 +200,26 @@ it("says where money waits without a rule, by the pool's name in this style", as
 	expect(said.length).toBeGreaterThan(0);
 	act(() => tree.unmount());
 });
+
+it.each([
+	["TO_ASSIGN", "To assign", "Not planned yet"],
+	["NOT_PLANNED_YET", "Not planned yet", "To assign"],
+] as const)(
+	"explains the one word this style has for it: %s",
+	async (poolName, name, other) => {
+		let tree!: Tree;
+		await act(async () => {
+			tree = create(
+				<WordsSheet onClose={jest.fn()} poolName={poolName} visible />,
+			);
+		});
+		const says = (text: string) =>
+			tree.root.findAll((n) => n.props.children === text).length > 0;
+		expect(says(name)).toBe(true);
+		expect(says(other)).toBe(false);
+		act(() => tree.unmount());
+	},
+);
 
 describe("rule bodies", () => {
 	it("reads a percent as hundredths without a float and refuses what the server would", () => {
