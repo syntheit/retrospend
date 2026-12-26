@@ -110,6 +110,16 @@ async function postDue(
 	return next;
 }
 
+/**
+ * Whether anything that closes a month, funds one or freezes a value may run.
+ * What it stores is the last word on that month on every phone, so not while a
+ * record cannot be read: the month would be closed without what it says. Once
+ * the person gave it up, months go on without it.
+ */
+export const mayClose = async (
+	store: Pick<ProtectedStore, "isUnread">,
+): Promise<boolean> => !(await store.isUnread());
+
 /** Reading the verdict closes and funds months and freezes what it values, on the server as here. */
 const CLOSING_READ = ["budget", "verdict"];
 
@@ -119,12 +129,13 @@ const CLOSING_READ = ["budget", "verdict"];
  * yet. Answers when the next item is due.
  */
 export async function doDueWork(
-	store: Pick<ProtectedStore, "read" | "write">,
+	store: Pick<ProtectedStore, "read" | "write" | "isUnread">,
 	now: number,
 	stamps: Stamps,
 ): Promise<number> {
 	const next = await postDue(store, now, stamps);
-	await store.write(await jobAction("close", CLOSING_READ, {}, now, stamps));
+	if (await mayClose(store))
+		await store.write(await jobAction("close", CLOSING_READ, {}, now, stamps));
 	return next;
 }
 
@@ -139,10 +150,11 @@ const YEAR = 100;
  * `now`, the phone's clock, only says how far to look.
  */
 export async function freezeShown(
-	store: Pick<ProtectedStore, "write">,
+	store: Pick<ProtectedStore, "write" | "isUnread">,
 	{ asOf, now, zone }: { asOf: number; now: number; zone: string },
 	stamps: Stamps,
 ): Promise<void> {
+	if (!(await mayClose(store))) return;
 	const [from, to] = [monthOf(asOf, zone), monthOf(now, zone)];
 	const month = to > from && to - from <= YEAR ? to : from;
 	await store.write(

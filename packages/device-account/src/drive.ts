@@ -17,6 +17,7 @@ import {
 	freezeShown,
 	isSameMonth,
 	jobAction,
+	mayClose,
 	type Stamps,
 } from "./due-work";
 import type { HostNotes } from "./durable-part";
@@ -245,7 +246,7 @@ export async function startDrive(parts: DriveParts) {
 		 * the shares' default categories, so it runs as a job here: one that
 		 * changes nothing is not kept. Not once the month of the last pull is
 		 * over: it would close that month before what the server knows came in. Nor
-		 * while a record cannot be read: what is shown without it is never kept.
+		 * while a record cannot be read (mayClose).
 		 */
 		async read(call) {
 			const now = host.now();
@@ -254,7 +255,7 @@ export async function startDrive(parts: DriveParts) {
 				call.route.join(".") !== "budget.month" ||
 				asOf === null ||
 				!isSameMonth(asOf, now, zone) ||
-				(await store.isPartial())
+				!(await mayClose(store))
 			)
 				return store.read(call);
 			const before = changes;
