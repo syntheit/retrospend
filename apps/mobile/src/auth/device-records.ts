@@ -1,9 +1,10 @@
 // What this phone remembers in its keystore about signing in, so that a server
 // cannot take it back (what the records mean and when they are written is
-// @retrospend/crypto/client's records.ts). Two things found by the address, as
+// @retrospend/crypto/client's records.ts). Three things found by the address, as
 // that is all a signed-out phone has, and one found by the account id:
 //
 //   seen      this address signed in here with a derived secret
+//   account   whose the address was here: the account id
 //   session   the session this phone has on the server was made that way
 //   keys      this account has a key set: its salt
 //
@@ -47,6 +48,8 @@ const keyOf = (name: string, baseUrl: string, whose: string) =>
 	`retrospend_${name}_${sha256Hex(`${originOf(baseUrl)}\n${whose}`).slice(0, 32)}`;
 const seenKey = (baseUrl: string, email: string) =>
 	keyOf("argon2id", baseUrl, email.trim().toLowerCase());
+const accountKey = (baseUrl: string, email: string) =>
+	keyOf("account", baseUrl, email.trim().toLowerCase());
 const sessionKey = (baseUrl: string) => keyOf("argon2id_session", baseUrl, "");
 const setKey = ({ baseUrl, userId }: SignedIn) =>
 	keyOf("keyset", baseUrl, userId);
@@ -122,6 +125,40 @@ export function deviceRecords(
 	};
 }
 
+/**
+ * The server says this address is `userId`'s: at the end of a sign-in, and while
+ * a protected account is signed in, whose address may change. Where it was
+ * another account's that is protected here, a server may have made that up to be
+ * sent new entries, so the new one counts as protected too. An account that was
+ * deleted and made anew elsewhere looks the same: the unlock screen is the way
+ * on for both, with its question before anything is sent (endProtection.ts).
+ * Rejects when it cannot be kept, and the sign-in does not stand.
+ */
+export async function noteAddress(
+	account: SignedIn & { email: string },
+	{
+		store = secureStore,
+		state = protectionState,
+	}: {
+		store?: KeyedStore;
+		state?: Pick<typeof protectionState, "load" | "holdAsProtected">;
+	} = {},
+): Promise<void> {
+	const { baseUrl, userId, email } = account;
+	const key = accountKey(baseUrl, email);
+	const before = await store.getItemAsync(key);
+	if (before === userId) return;
+	if (
+		before &&
+		(await mayBeProtected(
+			{ baseUrl, userId: before },
+			{ protection: state.load },
+		))
+	)
+		await state.holdAsProtected(accountScope(baseUrl, userId));
+	await store.setItemAsync(key, userId);
+}
+
 /** Forgets the key set, once the person themself ended protection on this phone. */
 export async function forgetKeySet(
 	account: SignedIn,
@@ -137,5 +174,6 @@ export async function forgetAccount(
 ): Promise<void> {
 	await forgetKeySet(account, store);
 	await store.deleteItemAsync(seenKey(account.baseUrl, account.email));
+	await store.deleteItemAsync(accountKey(account.baseUrl, account.email));
 	await store.deleteItemAsync(sessionKey(account.baseUrl));
 }

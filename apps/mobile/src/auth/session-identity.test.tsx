@@ -1,5 +1,6 @@
 import "../../test/phone";
 import { create } from "@/data/outboxFixtures";
+import { accountScope } from "@/data/scope";
 import { protectionState } from "@/protection/state";
 import {
 	BASE,
@@ -19,6 +20,7 @@ import {
 	world,
 } from "../../test/phone";
 import { startStore } from "../../test/storeDisk";
+import { forgetAccount } from "./device-records";
 import { tokenTag } from "./token-store";
 
 jest.mock("../../modules/app-cover", () => ({
@@ -202,5 +204,119 @@ describe("a phone on which nothing says whose the session is", () => {
 		await wait(100);
 		expect(live.state).toMatchObject({ offline: false, me: { id: "u3" } });
 		expect(await note()).toMatchObject({ meId: "u3", token: tokenTag("t2") });
+	});
+});
+
+describe("a server that ends the session and names another account at the sign-in", () => {
+	const EMAIL = "ana@example.com";
+	let made = 0;
+	const signIn = async (email = EMAIL) => {
+		let step: unknown;
+		// Each session has a token of its own.
+		world.newToken = `session-${++made}`;
+		await doing(async () => {
+			step = await live.signIn(email, "typed");
+		});
+		return step;
+	};
+	/** Another account than any test before knows, as the state is kept by account for the whole file. */
+	const another = (over: object = {}) => {
+		const me = { ...ME, id: `other-${++made}`, protection: "OFF", ...over };
+		return { me, scope: accountScope(BASE, me.id) };
+	};
+	const ended = () => doing(async () => live.endSession());
+
+	/** Ana, whose account came to be protected, or not, on this phone. */
+	async function phoneOf(protection: "ON" | "OFF") {
+		const ana = another({ email: EMAIL, protection });
+		await newPhone();
+		await launch();
+		says(ana.me);
+		await signIn();
+		expect(live.state).toMatchObject({ me: { id: ana.me.id } });
+		return ana;
+	}
+
+	it("the other one counts as protected, until the person ends that on this phone", async () => {
+		await phoneOf("ON");
+		await ended();
+		const other = another();
+		says(other.me);
+		expect(await signIn(" Ana@Example.com ")).toEqual({ status: "signedIn" });
+		expect(live.state).toMatchObject({ me: { id: other.me.id } });
+		expect(protectionState.peek(other.scope)).toBe("protected");
+		expect(protectionState.saidOff(other.scope)).toBe(true);
+		// The person says so on the unlock screen (endProtection.ts): once is enough.
+		await protectionState.turnedOff(other.scope);
+		await ended();
+		await signIn();
+		expect(protectionState.peek(other.scope)).toBe("unprotected");
+	});
+
+	it("also when the address was changed on the web since", async () => {
+		const ana = await phoneOf("ON");
+		says({ ...ana.me, email: "new@example.com" });
+		await doing(async () => live.refreshMe());
+		await ended();
+		const other = another();
+		says(other.me);
+		await signIn("new@example.com");
+		expect(protectionState.peek(other.scope)).toBe("protected");
+	});
+
+	it("also when it names an account that this phone knows as not protected", async () => {
+		await phoneOf("ON");
+		await ended();
+		const bo = another({ email: "bo@example.com" });
+		says(bo.me);
+		await signIn("bo@example.com");
+		expect(protectionState.peek(bo.scope)).toBe("unprotected");
+		await ended();
+		await signIn();
+		expect(protectionState.peek(bo.scope)).toBe("protected");
+	});
+
+	it("the same account, a second one and one made anew without protection sign in as ever", async () => {
+		const ana = await phoneOf("ON");
+		await ended();
+		await signIn();
+		expect(live.state).toMatchObject({ me: { id: ana.me.id } });
+		await ended();
+		const bo = another({ email: "bo@example.com" });
+		says(bo.me);
+		await signIn("bo@example.com");
+		expect(protectionState.peek(bo.scope)).toBe("unprotected");
+		await ended();
+		const anew = another();
+		says(anew.me);
+		await signIn("bo@example.com");
+		expect(protectionState.peek(anew.scope)).toBe("unprotected");
+	});
+
+	it("nor is one that was made anew after the deletion on this phone", async () => {
+		const ana = await phoneOf("ON");
+		await doing(async () => {
+			await live.deleteAccount(() =>
+				forgetAccount({ baseUrl: BASE, userId: ana.me.id, email: EMAIL }),
+			);
+		});
+		const anew = another();
+		says(anew.me);
+		await signIn();
+		expect(protectionState.peek(anew.scope)).toBe("unprotected");
+	});
+
+	it("a sign-in that cannot be kept so does not stand", async () => {
+		await phoneOf("ON");
+		await ended();
+		const other = another();
+		says(other.me);
+		const hold = jest
+			.spyOn(protectionState, "holdAsProtected")
+			.mockRejectedValue(new Error("locked"));
+		expect(await signIn()).toEqual({ status: "error", reason: "unknown" });
+		expect(hold).toHaveBeenCalled();
+		expect(live.state.status).toBe("signedOut");
+		expect(secrets().get(TOKEN) || null).toBeNull();
 	});
 });

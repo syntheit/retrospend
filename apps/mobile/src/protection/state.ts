@@ -136,6 +136,20 @@ export function createProtectionState(
 		 */
 		saidOff: (scope: string): boolean => saidOff.has(scope),
 
+		/**
+		 * A sign-in was given this account in the place of one that is protected
+		 * here (auth/device-records.ts): it counts as protected as well, until the
+		 * person ends that on this phone. Rejects when that cannot be kept.
+		 */
+		holdAsProtected: (scope: string): Promise<void> =>
+			inTurn(async () => {
+				const before = await kept(scope);
+				if (before && isProtected(before)) return;
+				await store.setItemAsync(itemOf(scope), "ON");
+				settle(scope, "protected");
+				said(scope, true);
+			}),
+
 		/** The one way ON is cleared: this phone itself turned protection off, or the person confirmed here that another one did. */
 		turnedOff: (scope: string): Promise<void> =>
 			inTurn(async () => {

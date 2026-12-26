@@ -58,6 +58,7 @@ import { phoneControl } from "@/push/phoneControl";
 import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { clearAll } from "./clearAll";
+import { noteAddress } from "./device-records";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
 import { finishLeaving, leave, type SignedOut } from "./leave";
@@ -173,6 +174,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const epoch = useRef(0);
 	// Set while a sign-in the server just took reads who it is (token-owner.ts).
 	const signingIn = useRef<SigningIn | null>(null);
+	/** The address typed for the sign-in under way, through its code. */
+	const typed = useRef("");
 	const [signingOut, setSigningOut] = useState(false);
 	// The steps that make an account's store, or end a session, one after another:
 	// an opening that starts during a sign-out waits for it, and finds no token.
@@ -247,6 +250,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				await phoneStore.setSignedIn(who);
 				await clearAll([
 					takeOver(scope, before && accountScope(before.baseUrl, before.meId)),
+					protectionState.peek(scope) === "protected" &&
+						me.email &&
+						noteAddress({ baseUrl, userId: me.id, email: me.email }),
 				]);
 				await screenChoices.show(store);
 				await profileOf(store, scope).write(ME_CACHE.name, ME_CACHE.schema, me);
@@ -462,6 +468,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		retryStore,
 	]);
 
+	/** Whose the typed address is now, before the app goes on as that account. */
+	const isNoted = useCallback(
+		async (userId: string): Promise<boolean> =>
+			baseUrl !== null &&
+			noteAddress({ baseUrl, userId, email: typed.current }).then(
+				() => true,
+				() => false,
+			),
+		[baseUrl],
+	);
+
 	/** What follows the server's yes. Until that, whoever is signed in stays as they are. */
 	const finishSignIn = useCallback(
 		async (step: SignInStep, had: string | null): Promise<SignInStep> => {
@@ -485,6 +502,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						await tokens?.settle();
 					}
 					return { status: "error", reason: "network" };
+				}
+				if (!(await isNoted(answer.me.id))) {
+					if (!meId) await tokens?.clear().catch(() => undefined);
+					return { status: "error", reason: "unknown" };
 				}
 				await markRun(deviceStore);
 				if (!(await remember(answer, at, true))) return step;
@@ -515,7 +536,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				unlock?.wipe();
 			}
 		},
-		[fetchMe, remember, retryStore, tokens, authApi, api, baseUrl],
+		[fetchMe, isNoted, remember, retryStore, tokens, authApi, api, baseUrl],
 	);
 
 	/** A step of a sign-in, which may replace the session there is. */
@@ -609,6 +630,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (!authApi) return { status: "error", reason: "unknown" };
 				// After a sign-out under way, whose last steps would take the new token.
 				await inTurn(() => clearAll([finishLeaving()]));
+				typed.current = email;
 				return replacing(() => authApi.signIn(email, password));
 			},
 			verifyCode: async (code) =>
