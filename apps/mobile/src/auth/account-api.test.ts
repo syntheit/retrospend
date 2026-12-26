@@ -475,8 +475,21 @@ it("a call of the account that was signed in fails for what it is, not for what 
 	Object.assign(mockSignedIn, { token: "token-2" });
 	mockNoted.token = "token";
 	me = () => Response.json({ id: "user-2", protection: "ON" });
+	// The app shows her only once the server has said who the token is for.
+	let shown: string | null = null;
+	const { learn } = protectionState;
+	jest.spyOn(protectionState, "learn").mockImplementation((...said) => {
+		shown = ME;
+		return learn(...said);
+	});
+	const client = createAccountApi({
+		baseUrl: BASE,
+		meId: () => shown,
+		protection: () => protectionState.load(scope),
+		fetch: fetcher as typeof fetch,
+	});
 	try {
-		expect(await codeOf(api().expenses.create(LUNCH))).toBe(
+		expect(await codeOf(client.expenses.create(LUNCH))).toBe(
 			"The call is another account's",
 		);
 		expect(sent).toEqual([ASK]);

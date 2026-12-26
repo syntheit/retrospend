@@ -36,21 +36,27 @@ export async function notedOwner(
 /**
  * Throws unless `answer`, which the server gave for `token`, may say who is
  * signed in. `proved`: whose the token was in an earlier answer of this run.
+ * `shown`: the account the app shows, which a token that is not written down
+ * yet is for as well (a sign-in in the app whose GET /me got no answer).
  *
- * Where nothing is written down for the token (a sign-in the app died in, a
- * damaged file, an older build) the server is believed as it always was, but
- * not on a phone that ever held a protected account: there only an account it
- * knows as protected is taken, which stays protected whatever the server says.
+ * Where nothing of that is known (a sign-in the app died in, a damaged file, an
+ * older build) the server is believed as it always was, but not on a phone that
+ * ever held a protected account: there only the account that was signed in last
+ * is taken, or one it knows as protected, which stays protected whatever the
+ * server says.
  */
 export async function mustBeTheirs(
 	{ baseUrl, token }: { baseUrl: string; token: string },
 	answer: unknown,
 	proved: string | null,
 	signingIn: SigningIn | null,
+	shown: string | null,
 ): Promise<void> {
 	const about = (meId: string) => isAbout(answer, accountScope(baseUrl, meId));
 	const owner =
-		(await notedOwner(baseUrl, token)) ?? proved ?? signingIn?.meId ?? null;
+		(await notedOwner(baseUrl, token)) ??
+		proved ??
+		(signingIn ? signingIn.meId : shown);
 	if (owner !== null) {
 		if (about(owner)) return;
 		throw new NotTheirAnswer("The answer is about another account");
@@ -58,10 +64,19 @@ export async function mustBeTheirs(
 	const { id } = (answer ?? {}) as { id?: unknown };
 	if (typeof id !== "string" || id === "")
 		throw new NotTheirAnswer("The answer names nobody");
-	if (signingIn || !(await protectionState.everOn())) return;
-	// An older build wrote down who it is, and not for which token.
+	if (signingIn) return;
 	const who = await phoneStore.signedInAs();
-	if (who?.baseUrl === baseUrl && !who.token && about(who.meId)) return;
+	const last = who?.baseUrl === baseUrl ? who : null;
+	if (last && about(last.meId)) return;
+	// ON may be from a build that did not write `everOn` yet.
+	const wasOn =
+		last !== null &&
+		(await protectionState.load(accountScope(baseUrl, last.meId))) ===
+			"protected";
+	// An older build wrote down who it is, and not for which token.
+	if (wasOn && !last.token)
+		throw new NotTheirAnswer("The answer is about another account");
+	if (!wasOn && !(await protectionState.everOn())) return;
 	const scope = accountScope(baseUrl, id);
 	if ((await protectionState.load(scope)) !== "protected")
 		throw new OwnerNotKnown("Nobody can say whose the session is");

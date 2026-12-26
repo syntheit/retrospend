@@ -125,7 +125,93 @@ describe("a server that names another account, with protection off, for the sess
 	});
 });
 
+describe("a sign-in in the app whose profile never came", () => {
+	const BO = { id: "u3", name: "Bo", protection: "OFF" };
+	/** Bo, without protection, on a phone where Ana's account was protected. */
+	async function bosPhone() {
+		await protectedPhone();
+		await doing(async () => live.endSession());
+		says(BO);
+		world.newToken = "b1";
+		await doing(async () => {
+			await live.signIn("bo@example.com", "typed");
+		});
+		world.newToken = "b2";
+		world.me = async () => Promise.reject(new Error("offline"));
+		await doing(async () => {
+			await live.signIn("bo@example.com", "typed");
+		});
+		expect(secrets().get(TOKEN)).toBe("b2");
+		expect(live.state).toMatchObject({ me: { id: "u3" } });
+	}
+	const isBos = async (name: string) => {
+		expect(live.state).toMatchObject({
+			offline: false,
+			me: { id: "u3", name },
+		});
+		expect(await note()).toMatchObject({ meId: "u3", token: tokenTag("b2") });
+	};
+
+	it("the person goes on in the same run once the server answers", async () => {
+		await bosPhone();
+		says({ ...BO, name: "Bo 2" });
+		await doing(async () => live.refreshMe());
+		await isBos("Bo 2");
+	});
+
+	it("and at the next start", async () => {
+		await bosPhone();
+		says({ ...BO, name: "Bo 2" });
+		await launch();
+		await wait(100);
+		await isBos("Bo 2");
+	});
+
+	it("and no other account is taken for the one the app shows, also where none was ever protected", async () => {
+		await newPhone();
+		secrets().set(TOKEN, "t");
+		// An account no other test had protected: the state is kept for the file.
+		says({ ...ME, id: "plain" });
+		await launch();
+		world.me = async () => Promise.reject(new Error("offline"));
+		await doing(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+		expect(secrets().get(TOKEN)).toBe("t2");
+		expect(secrets().has(EVER_ON)).toBe(false);
+		says(STRANGER);
+		await doing(async () => live.refreshMe());
+		expect(live.state).toMatchObject({ me: { id: "plain" } });
+	});
+});
+
 describe("a phone on which nothing says whose the session is", () => {
+	it.each([
+		["cached", true],
+		["not cached", false],
+	])(
+		"kept ON by an older build, which left no mark and no token in its note: it stays, with the profile %s",
+		async (_what, cached) => {
+			await protectedPhone();
+			if (!cached) {
+				const store = await deviceStore().createAccount(MINE);
+				await store.cache.delete(`cache:${MINE}:me`);
+			}
+			await deviceStore().setSignedIn({ baseUrl: BASE, meId: ME.id });
+			secrets().delete(EVER_ON);
+			says(STRANGER);
+			await launch();
+			await wait(100);
+			expect(live.state).toMatchObject({
+				status: "signedIn",
+				offline: true,
+				me: cached ? { id: ME.id } : null,
+			});
+			expect(await note()).toMatchObject({ meId: ME.id });
+			expect(held(OTHER)).toEqual([]);
+		},
+	);
+
 	it("that ever held a protected account asks for the sign-in, and keeps the changes", async () => {
 		await protectedPhone();
 		await deviceStore().setSignedIn(null);
@@ -150,8 +236,7 @@ describe("a phone on which nothing says whose the session is", () => {
 
 	it("does not move when the keystore cannot say whether one was protected", async () => {
 		await protectedPhone();
-		// An older build's note, which names no token.
-		await deviceStore().setSignedIn({ baseUrl: BASE, meId: ME.id });
+		await deviceStore().setSignedIn(null);
 		const everOn = jest
 			.spyOn(protectionState, "everOn")
 			.mockRejectedValue(new Error("locked"));
@@ -159,16 +244,9 @@ describe("a phone on which nothing says whose the session is", () => {
 		await launch();
 		await wait(100);
 		expect(everOn).toHaveBeenCalled();
-		await stayedOffline();
-	});
-	const stayedOffline = async () => {
-		expect(live.state).toMatchObject({
-			status: "signedIn",
-			offline: true,
-			me: { id: ME.id },
-		});
+		expect(live.state).toMatchObject({ offline: true, me: null });
 		expect(held(OTHER)).toEqual([]);
-	};
+	});
 
 	it.each([
 		["the older build's note", { baseUrl: BASE, meId: ME.id }],

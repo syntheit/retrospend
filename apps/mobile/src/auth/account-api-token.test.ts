@@ -161,8 +161,8 @@ it("without an answer nothing leaves, and the profile can always be asked for", 
 	await send();
 	expect(sent.map(({ path }) => path)).toEqual(["/me", "/expenses/e1"]);
 	sent = [];
-	// The session finds out who it is with the client of whoever it showed.
-	const me = await clientOf("u1").platform.me();
+	// A session that does not know yet who it is finds out with its own client.
+	const me = await clientOf(null).platform.me();
 	expect(me).toMatchObject({ id: "u2" });
 	expect(sent.map(({ path }) => path)).toEqual(["/me"]);
 });

@@ -109,6 +109,7 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 				answer,
 				proved?.token === token ? proved.meId : null,
 				input.signingIn?.() ?? null,
+				input.meId(),
 			);
 			proved = { token, meId: answer.id };
 			return answer;
