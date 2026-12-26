@@ -658,6 +658,46 @@ describe("an Android sheet with a main action", () => {
 	});
 });
 
+// Back closed the whole sheet where the sheet's own Back goes one step back.
+describe("Android's Back on a sheet with a way back", () => {
+	const os = Platform.OS;
+	afterEach(() => {
+		Platform.OS = os;
+	});
+
+	const dismiss = (back: (() => void) | undefined, close: () => void) => {
+		setFontScale(1);
+		Platform.OS = "android";
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet onClose={close} systemBack={back} title="Key" visible>
+						<Text>Key</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["large"],
+		);
+		const sheet = () =>
+			tree.root.findAll((n) => n.type === "NativeSheet")[0]?.parent;
+		const dismissed = sheet()?.props.onDismiss as () => void;
+		act(() => dismissed());
+		// Still up where it only went back.
+		expect(sheet()).toBeDefined();
+		act(() => tree.unmount());
+	};
+
+	it("goes back, and closes only where there is no way back", () => {
+		const back = jest.fn();
+		const close = jest.fn();
+		dismiss(back, close);
+		expect(back).toHaveBeenCalledTimes(1);
+		expect(close).not.toHaveBeenCalled();
+		dismiss(undefined, close);
+		expect(close).toHaveBeenCalledTimes(1);
+	});
+});
+
 // The system sizes the content, keyboard included, only while the content has
 // no height of its own to push back with: a long body in the flow grew the
 // sheet past its edge and lost the footer (Change limit).

@@ -5,6 +5,7 @@ import {
 	Modal,
 	Pressable,
 	StyleSheet,
+	TextInput,
 	useWindowDimensions,
 	View,
 } from "react-native";
@@ -25,11 +26,15 @@ import type { SheetFrameProps } from "./types";
  * On a tablet the sheet is a centered form sheet instead, 640 wide over a
  * scrim (the iPad's sheet floats the same way): a plain Modal, closed by back
  * or the sheet's own header, never by a tap on the scrim, so a form with
- * unsaved changes is not lost by a stray touch.
+ * unsaved changes is not lost by a stray touch. Back first puts the keyboard
+ * away, then does what the sheet's own way back does, and closes only where
+ * there is none. The phone sheet cannot tell Back from a swipe or a tap on the
+ * scrim, so on such a step each of them goes one step back.
  */
 export function SheetFrame({
 	visible,
 	onClose,
+	onBack,
 	locked = false,
 	detents,
 	background,
@@ -49,7 +54,13 @@ export function SheetFrame({
 		return (
 			<Modal
 				animationType="fade"
-				onRequestClose={locked ? () => undefined : onClose}
+				onRequestClose={() => {
+					// The modal takes Back with the keyboard up, so one press would
+					// close both.
+					const typing = TextInput.State.currentlyFocusedInput();
+					if (typing) typing.blur();
+					else if (!locked) (onBack ?? onClose)();
+				}}
 				statusBarTranslucent
 				transparent
 				visible={visible}
@@ -74,6 +85,9 @@ export function SheetFrame({
 								overflow: "hidden",
 								borderRadius: radius.panel,
 								backgroundColor: background,
+								// The phone sheet brings these; the content counts on them.
+								paddingHorizontal: space[4],
+								paddingTop: space[4],
 							}}
 						>
 							{children(fills)}
@@ -91,7 +105,11 @@ export function SheetFrame({
 			// A locked sheet is not closed: not by back, not by a tap on the scrim,
 			// and if a swipe took it down anyway it is mounted again, so the sheet
 			// never stays "visible" with nothing on screen.
-			onDismiss={locked ? () => setEpoch((n) => n + 1) : onClose}
+			onDismiss={() => {
+				if (!locked && !onBack) return onClose();
+				setEpoch((n) => n + 1);
+				if (!locked) onBack?.();
+			}}
 			scrimColor={color.scrim}
 			shouldDismissOnBackPress={!locked}
 			shouldDismissOnClickOutside={!locked}

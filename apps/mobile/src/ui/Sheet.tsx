@@ -100,6 +100,11 @@ interface SheetProps {
 	onBack?: () => void;
 	backLabel?: string;
 	/**
+	 * The same way back where the sheet draws it in its footer: Android's Back
+	 * does it too (`onBack` needs no second naming).
+	 */
+	systemBack?: () => void;
+	/**
 	 * A job that must not be cut off is running (a commit whose answer has not
 	 * come): the sheet cannot be dismissed. iOS turns off the swipe down, the
 	 * header's close item is not drawn, and Android's back is taken before the
@@ -221,6 +226,7 @@ export function Sheet({
 	grouped = false,
 	onBack,
 	backLabel,
+	systemBack = onBack,
 	locked = false,
 	children,
 }: SheetProps) {
@@ -368,6 +374,7 @@ export function Sheet({
 			background={grouped ? color.bg : color.surface}
 			detents={detents}
 			locked={locked}
+			onBack={systemBack}
 			onClose={onClose}
 			onDismissed={onDismissed}
 			visible={visible}

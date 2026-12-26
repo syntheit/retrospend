@@ -142,7 +142,7 @@ export function RecoverSheet(props: RecoverSheetProps) {
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				{state.step === "enter" ? (
 					<EnterKeyStep

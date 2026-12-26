@@ -154,7 +154,7 @@ export function BackgroundSheet({
 			{settings ? (
 				<ScrollView
 					contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
-					style={{ height: body.height }}
+					style={body}
 				>
 					<View
 						style={{

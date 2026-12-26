@@ -112,7 +112,7 @@ export function MethodSheet({
 			<ScrollView
 				contentContainerStyle={{ paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				<View style={{ gap: space[4] }}>
 					<TextField

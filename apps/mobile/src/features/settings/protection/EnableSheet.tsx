@@ -14,7 +14,7 @@ import { useTheme } from "@/theme";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { useToast } from "@/ui/Toast";
 import { EnableBody } from "./EnableBody";
-import { EnableFooter } from "./EnableFooter";
+import { backOf, EnableFooter } from "./EnableFooter";
 import { confirmYouReady, passwordStepReady } from "./EnableSteps";
 import { confirmMatches } from "./KeySteps";
 import { PrivacyCover } from "./PrivacyCover";
@@ -279,13 +279,18 @@ export function EnableSheet({
 			footerApart={false}
 			locked={busy}
 			onClose={close}
+			systemBack={backOf(step, {
+				final,
+				go,
+				onBackToPassword: backToPassword,
+			})}
 			title={t(TITLES[step])}
 			visible={visible}
 		>
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				<EnableBody
 					busy={busy}

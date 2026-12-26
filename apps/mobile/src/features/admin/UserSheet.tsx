@@ -250,7 +250,7 @@ export function UserSheet({
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ maxHeight: body.height }}
+				style={body}
 			>
 				<ListGroup>
 					{fact(t("email"), person.email)}

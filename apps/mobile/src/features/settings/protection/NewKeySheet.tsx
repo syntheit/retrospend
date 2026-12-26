@@ -177,13 +177,14 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			footerApart={false}
 			locked={state.busy}
 			onClose={close}
+			systemBack={view.left === "back" ? leave : undefined}
 			title={t(view.title)}
 			visible={props.visible}
 		>
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				{state.step === "password" ? (
 					<View style={{ gap: space[4] }}>

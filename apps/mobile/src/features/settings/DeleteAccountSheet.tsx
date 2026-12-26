@@ -173,7 +173,7 @@ export function DeleteAccountSheet({
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				<Text tone="fg2">{t("permanent")}</Text>
 				{loadFailed ? (

@@ -224,7 +224,7 @@ export function FeedbackSheet({
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				<Segmented
 					accessibilityLabel={t("category")}
