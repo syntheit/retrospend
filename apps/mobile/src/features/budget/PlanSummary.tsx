@@ -5,8 +5,9 @@ import { useMoneyText } from "@/features/read/useMoneyText";
 import { useFormatMoney } from "@/lib/money";
 import { useTheme } from "@/theme";
 import { AvatarStack, type Face } from "@/ui/Avatar";
+import { useFontScale } from "@/ui/fontScale";
 import { Glyph } from "@/ui/Glyph";
-import { ListGroup, ListRow } from "@/ui/List";
+import { ListGroup, ListRow, WRAP_FROM_SCALE } from "@/ui/List";
 import { MoneyAmount } from "@/ui/Money";
 import { Text } from "@/ui/Text";
 import { participantKey } from "./owedBodies";
@@ -68,6 +69,31 @@ export function PlanSummary({
 		data.verdict.notice?.kind === "NOT_PLANNED_YET"
 	);
 	const owedSpoken = `${t("owed.title")}, ${t("owed.people", { count: owed.people })}, ${money(owed.held)}`;
+	// The words wrap; the amount shows whole units and shrinks inside half the
+	// row. At a big text size it goes under them.
+	const big = useFontScale() > WRAP_FROM_SCALE;
+	const owedWords = (
+		<>
+			<Text weight="medium">{t("owed.title")}</Text>
+			<Text tone="fg3" variant="meta">
+				{t("owed.people", { count: owed.people })}
+			</Text>
+		</>
+	);
+	const owedAmount = (
+		<Text
+			adjustsFontSizeToFit
+			numberOfLines={1}
+			style={{ textAlign: "right" }}
+			tabular
+			tone="positive"
+			weight="medium"
+		>
+			{tm("approx", {
+				amount: format(owed.held, { cents: false }) ?? "",
+			})}
+		</Text>
+	);
 	return (
 		<View style={{ paddingTop: space[4] }}>
 			<ListGroup>
@@ -100,27 +126,19 @@ export function PlanSummary({
 								}))
 						}
 					>
-						{/* The words wrap; the amount shows whole units and shrinks inside half the row. */}
-						<View style={{ flex: 1, minWidth: 0 }}>
-							<Text weight="medium">{t("owed.title")}</Text>
-							<Text tone="fg3" variant="meta">
-								{t("owed.people", { count: owed.people })}
-							</Text>
-						</View>
-						<View style={{ flexShrink: 1, maxWidth: "50%" }}>
-							<Text
-								adjustsFontSizeToFit
-								numberOfLines={1}
-								style={{ textAlign: "right" }}
-								tabular
-								tone="positive"
-								weight="medium"
-							>
-								{tm("approx", {
-									amount: format(owed.held, { cents: false }) ?? "",
-								})}
-							</Text>
-						</View>
+						{big ? (
+							<View style={{ flex: 1, minWidth: 0, gap: space[1] }}>
+								{owedWords}
+								{owedAmount}
+							</View>
+						) : (
+							<>
+								<View style={{ flex: 1, minWidth: 0 }}>{owedWords}</View>
+								<View style={{ flexShrink: 1, maxWidth: "50%" }}>
+									{owedAmount}
+								</View>
+							</>
+						)}
 						<Glyph
 							color={color.fg3}
 							name="ChevronRight"
