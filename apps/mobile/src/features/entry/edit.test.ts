@@ -37,21 +37,32 @@ describe("saving an edit", () => {
 		);
 	});
 
-	it("reports offline when no answer came, and nothing is queued", async () => {
-		const outcome = await saveExpenseEdit(
-			apiWith(async () => {
-				throw new TypeError("Network request failed");
-			}),
-			write,
-			"key-1",
-		);
-		expect(outcome).toEqual({ status: "offline" });
+	it("cannot tell when no answer came or a gateway gave one, and nothing is queued", async () => {
+		for (const error of [
+			new TypeError("Network request failed"),
+			...[408, 502, 503, 504].map((status) =>
+				Object.assign(new Error("a proxy's page"), { status }),
+			),
+		]) {
+			const outcome = await saveExpenseEdit(
+				apiWith(async () => {
+					throw error;
+				}),
+				write,
+				"key-1",
+			);
+			expect(outcome).toEqual({ status: "unsure" });
+		}
 	});
 
 	it("reports a refusal when the server read it and said no", async () => {
 		const outcome = await saveExpenseEdit(
 			apiWith(async () => {
-				throw Object.assign(new Error("conflict"), { status: 409 });
+				throw Object.assign(new Error("conflict"), {
+					status: 409,
+					code: "conflict",
+					data: { status: 409, code: "conflict" },
+				});
 			}),
 			write,
 			"key-1",

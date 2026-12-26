@@ -745,6 +745,93 @@ describe("/api/v1/shared-expenses", () => {
 		);
 	});
 
+	it("an edit made on an older expense is refused and moves nobody's share; on the newer one it is saved", async () => {
+		const made = await add({ description: "Asado" });
+		const read = async () =>
+			expectBody<{ updatedAt: string }>(
+				await call(`/shared-expenses/${made.id}`, { headers: as }),
+				c.get,
+			);
+		const { updatedAt: opened } = await read();
+		const edit = (over: Record<string, unknown>) => {
+			const { splitWith: _, ...rest } = body({ description: "Asado", ...over });
+			return { ...rest, id: made.id };
+		};
+		const path = `/shared-expenses/${made.id}`;
+		// Another phone: 90 is 120, and set amounts in place of halves.
+		await expectBody(
+			await put(path, {
+				...body({
+					amount: "120",
+					description: "Asado",
+					splitMode: "EXACT",
+					splitWith: [
+						{ type: "user", id: sofia.user.id, shareAmount: "20" },
+						{ type: "user", id: martin.user.id, shareAmount: "100" },
+					],
+				}),
+				id: made.id,
+				expectedUpdatedAt: opened,
+			}),
+			c.update,
+		);
+		// This one only gives it another name, and sends what it opened with.
+		const old = {
+			...edit({ description: "Asado at home" }),
+			expectedUpdatedAt: opened,
+		};
+		await expectProblem(
+			await post(`${path}/preview`, old),
+			409,
+			"expense_changed",
+		);
+		await expectProblem(await put(path, old), 409, "expense_changed");
+		const shares = async () =>
+			Object.fromEntries(
+				((await row(made.id))?.splitParticipants ?? []).map((p) => [
+					p.participantId,
+					Number(p.shareAmount),
+				]),
+			);
+		const theirs = { [sofia.user.id]: 20, [martin.user.id]: 100 };
+		expect((await row(made.id))?.description).toBe("Asado");
+		expect(await shares()).toEqual(theirs);
+
+		const next = {
+			...edit({
+				amount: "120",
+				description: "Asado at home",
+				splitMode: "EXACT",
+			}),
+			expectedUpdatedAt: (await read()).updatedAt,
+		};
+		await expectBody(await post(`${path}/preview`, next), c.previewUpdate);
+		await expectBody(await put(path, next), c.update);
+		expect((await row(made.id))?.description).toBe("Asado at home");
+		expect(await shares()).toEqual(theirs);
+	});
+
+	it("an answer to a share does not make an open edit an old one", async () => {
+		const made = await add({ description: "Answered" });
+		await waiting(made.id);
+		const { updatedAt } = await expectBody<{ updatedAt: string }>(
+			await call(`/shared-expenses/${made.id}`, { headers: as }),
+			c.get,
+		);
+		await expectBody(
+			await post(`/shared-expenses/${made.id}/accept`, {}, asMartin),
+			c.accept,
+		);
+		await expectBody(
+			await put(`/shared-expenses/${made.id}`, {
+				...body({ description: "Answered, renamed" }),
+				id: made.id,
+				expectedUpdatedAt: updatedAt,
+			}),
+			c.update,
+		);
+	});
+
 	it("refuses a new splitMode without splitWith, and changes nothing", async () => {
 		const made = await add({
 			description: "Keep my mode",

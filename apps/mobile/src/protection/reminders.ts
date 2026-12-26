@@ -19,6 +19,8 @@ export interface ReminderAccount {
 	api: RetrospendClient;
 	/** The account's store, which says whether Push is on. */
 	store: Pick<AccountStore, "durable">;
+	/** Whether that account is the one signed in now. */
+	isCurrent(): Promise<boolean>;
 }
 
 type Item = {
@@ -62,12 +64,13 @@ export function remindersOf(
 
 /** Schedules the coming reminders in place of the ones before. Nothing without Push on, or with this kind switched off. */
 export async function raiseReminders(
-	{ baseUrl, userId, api, store: kept }: ReminderAccount,
+	{ baseUrl, userId, api, store: kept, isCurrent }: ReminderAccount,
 	store: Pick<ProtectedStore, "read">,
 	now = new Date(),
 ): Promise<void> {
 	if (!apns.supported) return;
-	const on = await createEnabledStore(kept.durable).get();
+	const enabled = createEnabledStore(kept.durable);
+	const on = await enabled.get();
 	if (!on || pushScope(on) !== pushScope({ baseUrl, meId: userId }))
 		return apns.schedule([]);
 	const { preferences } = await api.notifications.getPreferences();
@@ -77,6 +80,9 @@ export async function raiseReminders(
 		input: { limit: 200 },
 	});
 	if (!outcome.ok) return;
+	// The account may have left meanwhile, and its reminders were cancelled: its
+	// store then answers nothing any more, or somebody else is signed in.
+	if (!(await enabled.get()) || !(await isCurrent())) return;
 	const t = makeTranslator();
 	const { items } = outcome.value as { items: Item[] };
 	await apns.schedule(

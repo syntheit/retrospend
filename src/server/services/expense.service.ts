@@ -1,7 +1,6 @@
 import { expenseCategory } from "@retrospend/domain/expense-write/category";
 import { bookCreate } from "@retrospend/domain/expense-write/create";
 import {
-	checkEditCategory as checkStoredCategory,
 	type DeleteHooks,
 	deleteExpense as deleteStoredExpense,
 	type EditInput,
@@ -200,14 +199,6 @@ export class ExpenseService {
 			);
 			return { ...done, row: port.written() };
 		}, userId);
-	}
-
-	/** The category rule of an edit alone (v1 asks it ahead of a stamp compare). */
-	async checkEditCategory(userId: string, input: UpdateExpenseInput) {
-		await this.runInTransaction(
-			(tx) => checkStoredCategory(expenseEditPort(tx, userId), input),
-			userId,
-		);
 	}
 
 	/** The legacy edit: every row of the person's, the stored row back. */

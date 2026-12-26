@@ -4,6 +4,7 @@ import { currencyCodeSchema } from "../common/money";
 import { undoTokenSchema } from "../common/preview";
 import { userText } from "../common/user-text";
 import { idSchema } from "../core";
+import { expectedUpdatedAtSchema } from "../expenses/schemas";
 import {
 	amountTextSchema,
 	daySchema,
@@ -77,6 +78,7 @@ export const createSharedExpenseSchema = z
  * A full replacement: a note, category or project left out is cleared. The
  * split is the one exception: left out, the people stay and a new amount is
  * split again by the saved mode (set amounts scale in proportion).
+ * `expectedUpdatedAt` is a guard, not a field.
  */
 export const updateSharedExpenseSchema = z
 	.object({
@@ -86,6 +88,7 @@ export const updateSharedExpenseSchema = z
 			description:
 				"Left out: the same people, and a new amount or currency is split again the saved way (EXACT shares scale in proportion). A different `splitMode` needs splitWith; without it the edit is refused.",
 		}),
+		expectedUpdatedAt: expectedUpdatedAtSchema.optional(),
 	})
 	.meta({ id: "UpdateSharedExpense" });
 
@@ -203,7 +206,7 @@ export const sharedExpensesContract = {
 			tags: TAG,
 			summary: "Replace a split expense",
 			description:
-				'Every field is sent, except `splitWith`, which can be left out to keep the people and split a new amount the saved way. The people on it verify again. Refused for a split that payments locked, and for anyone the project does not let edit it. The preview\'s detail is `{ kind: "sharedExpense.update", shares, updatedAt }`: when the expense was last changed before this edit, and each person on it before or after, with `before` and `after` as Money (null when they are not on that side) and `you` for the caller.',
+				'Every field is sent, except `splitWith`, which can be left out to keep the people and split a new amount the saved way. The people on it verify again. Give `expectedUpdatedAt` as the updatedAt you last read, and a newer one answers 409 `expense_changed` with nothing changed. Refused for a split that payments locked, and for anyone the project does not let edit it. The preview\'s detail is `{ kind: "sharedExpense.update", shares, updatedAt }`: when the expense was last changed before this edit, and each person on it before or after, with `before` and `after` as Money (null when they are not on that side) and `you` for the caller.',
 		})
 		.meta({ scope: "write:expenses", event: "shared_expense.updated" })
 		.input(updateSharedExpenseSchema)

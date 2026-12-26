@@ -136,7 +136,11 @@ function fakeApi(fail: Record<string, unknown> = {}) {
 }
 
 const NO_ANSWER = new Error("Network request failed");
-const refused = (status: number) => Object.assign(new Error("no"), { status });
+const refused = (status: number) =>
+	Object.assign(new Error("no"), {
+		status,
+		data: { status, code: "conflict" },
+	});
 
 function stubForm(editing = false) {
 	const form = {
@@ -146,6 +150,7 @@ function stubForm(editing = false) {
 		setDrafts: jest.fn(),
 		fresh: jest.fn(() => "a fresh draft"),
 		setStep: jest.fn(),
+		markSent: jest.fn(),
 	};
 	return { form, asForm: form as unknown as EntryForm };
 }
@@ -618,16 +623,15 @@ describe("Save an edit", () => {
 		});
 	});
 
-	it("stays open and says so when offline, or refused", async () => {
+	it("stays open and says so when nobody can tell, or refused", async () => {
 		const offline = fakeApi({ "expenses.update": NO_ANSWER });
 		const a = await setup(editOf("JPY", "1,500"), {
 			api: offline.api,
 			editing: true,
 		});
 		await a.add();
-		expect(lastToast().message).toBe(
-			"You're offline. Editing needs a connection.",
-		);
+		// The expense is read again: nobody says that it failed.
+		expect(world.toast.show).not.toHaveBeenCalled();
 		expect(a.onDone).not.toHaveBeenCalled();
 
 		const locked = fakeApi({ "expenses.update": refused(409) });
@@ -657,7 +661,9 @@ describe("Save an edit", () => {
 	});
 
 	it("retries the same edit under the same key, and a changed edit under a new one", async () => {
-		const { api, calls } = fakeApi({ "expenses.update": NO_ANSWER });
+		const { api, calls } = fakeApi({
+			"expenses.update": Object.assign(refused(503), { code: "busy" }),
+		});
 		const { add, rerender } = await setup(editOf("JPY", "1,500"), {
 			api,
 			editing: true,

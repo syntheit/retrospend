@@ -1,6 +1,7 @@
 import { WEALTH_FIGURE_IDS } from "@retrospend/domain/accounts/account-figures";
 import { z } from "zod";
 import { BASE_CURRENCY } from "~/lib/constants";
+import { accountIdSchema } from "~/lib/schemas/row-ids";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { readFigures } from "~/server/figures/read";
 import {
@@ -31,11 +32,11 @@ import {
 	setRateType,
 } from "~/server/services/accounts/rate-type.mutation";
 import { runwayStats } from "~/server/services/accounts/runway";
+import { accountRow, accountView } from "~/server/services/accounts/view";
 import {
-	revertBalanceUpdate,
-	updateBalance,
-} from "~/server/services/accounts/update-balance.mutation";
-import { accountView } from "~/server/services/accounts/view";
+	undoBalanceOnWeb,
+	updateBalanceOnWeb,
+} from "~/server/services/accounts/web-balance.mutation";
 import { addIncome } from "~/server/services/income/add.mutation";
 import {
 	confirmRecurringIncome,
@@ -48,7 +49,6 @@ import type { MoneyMutation } from "~/server/services/preview/types";
 import { createTransfer } from "~/server/services/transfers/create.mutation";
 import { deleteTransfer } from "~/server/services/transfers/delete.mutation";
 import { WealthService } from "~/server/services/wealth.service";
-import { accountIdSchema } from "~/lib/schemas/row-ids";
 
 /**
  * A money mutation's two procedures (R30): `preview` runs it and rolls back,
@@ -105,7 +105,7 @@ export const wealthRouter = createTRPCRouter({
 		.input(schema.legacyBalanceSchema)
 		.mutation(async ({ ctx, input }) => {
 			const { value } = await forUser(ctx.session.user.id).apply(
-				updateBalance,
+				updateBalanceOnWeb,
 				{
 					accountId: input.assetId,
 					balance: String(input.newBalance),
@@ -124,15 +124,18 @@ export const wealthRouter = createTRPCRouter({
 
 	updateAsset: protectedProcedure
 		.input(schema.editAccountSchema)
-		.mutation(({ ctx, input: { id, ...fields } }) =>
-			editAccount(
+		.mutation(({ ctx, input }) => {
+			const { id, expectedVersion, expectedBalance, expectedName, ...fields } =
+				input;
+			return editAccount(
 				ctx.db,
 				ctx.session.user.id,
 				id,
 				withRateNumber(fields),
 				ctx.timeZone,
-			),
-		),
+				{ expectedVersion, expectedBalance, expectedName },
+			);
+		}),
 
 	getDashboard: protectedProcedure
 		.input(z.object({ currency: z.string().length(3).optional() }).optional())
@@ -189,13 +192,19 @@ export const wealthRouter = createTRPCRouter({
 	}),
 
 	accounts: createTRPCRouter({
+		/** One open account as the Wealth page shows it, for a form that is open over it; null when there is none. */
+		row: protectedProcedure
+			.input(byId)
+			.query(({ ctx, input }) =>
+				accountRow(ctx.db, ctx.session.user.id, input.id),
+			),
 		view: protectedProcedure
 			.input(z.object({ accountId: z.string().min(1) }))
 			.query(({ ctx, input }) =>
 				accountView(ctx.db, ctx.session.user.id, input.accountId),
 			),
 		revertBalanceUpdate: createTRPCRouter(
-			money(schema.revertBalanceUpdateSchema, revertBalanceUpdate),
+			money(schema.revertBalanceUpdateSchema, undoBalanceOnWeb),
 		),
 		setRateType: createTRPCRouter(money(schema.setRateTypeSchema, setRateType)),
 		revertRateType: createTRPCRouter(

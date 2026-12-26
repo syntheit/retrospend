@@ -2,7 +2,10 @@ import type { Me, ServerInfo } from "@retrospend/api-contract";
 import { env } from "~/env";
 import { APP_VERSION } from "~/lib/version";
 import type { db as globalDb } from "~/server/db";
-import { WEALTH_WRITES } from "~/server/services/accounts/wealth-writes";
+import {
+	ACCOUNT_EDITS,
+	WEALTH_WRITES,
+} from "~/server/services/accounts/wealth-writes";
 import { CATEGORY_WRITES } from "~/server/services/category/category-writes";
 import { BUDGET_MOVES } from "~/server/services/envelope/budget-moves";
 import { ENVELOPE_EDITS } from "~/server/services/envelope/envelope-edits";
@@ -43,6 +46,7 @@ export async function getServerInfo(
 			autoPost: autoPostEnabled(),
 			autoConfirm: AUTO_CONFIRM,
 			wealthWrites: WEALTH_WRITES,
+			accountEdits: ACCOUNT_EDITS,
 			categoryWrites: CATEGORY_WRITES,
 			budgetMoves: BUDGET_MOVES,
 			envelopeEdits: ENVELOPE_EDITS,

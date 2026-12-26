@@ -8,6 +8,7 @@ import { stopPolling } from "@/push/background";
 import { atMost } from "./atMost";
 import { type AuthApi, createAuthApi } from "./auth-api";
 import { clearAll } from "./clearAll";
+import { cancelReminders, clearOutside } from "./outside";
 import { endReplaced, forgetReplaced } from "./replaced-session";
 import { createTokenStore, type TokenStore } from "./token-store";
 
@@ -59,6 +60,10 @@ export async function leave(
 	} catch (error) {
 		failure = error;
 	}
+	// Before anything waits: a reminder fires, and a share opens, for whoever
+	// holds the phone next.
+	const outside = clearOutside();
+	outside.catch(() => undefined);
 	await left();
 	// The server may never hear of this, or hold a device of an earlier session:
 	// from here the system shows none of its pushes. Whoever turns Push on next,
@@ -76,6 +81,7 @@ export async function leave(
 		// Every key goes, even one whose set the server lost: the person asked.
 		keySlot.wipe(null),
 		meId && wipeEngineOf(baseUrl, meId),
+		outside,
 	]);
 	await clearAll([
 		scope && !session && phoneStore.noteLeft(scope),
@@ -101,6 +107,8 @@ export async function finishLeaving(): Promise<ReadonlySet<string>> {
 			await clearAll([
 				phoneStore.destroyAccount(scope),
 				wipeEngineOf(baseUrl, meId),
+				// Whoever is signed in sets theirs again when their store opens.
+				cancelReminders(),
 			]);
 			continue;
 		}

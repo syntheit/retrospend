@@ -2,8 +2,8 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import type { KeptChoiceDetail } from "@retrospend/device-server";
 import type { WriteBody } from "@retrospend/engine/device";
 import { deviceWrites } from "@/data/deviceWrites";
-import { failureOf, saidOf } from "@/lib/failure";
-import type { PendingWrite } from "./draft";
+import { failureOf, isStale, saidOf } from "@/lib/failure";
+import { type PendingWrite, sentBody } from "./draft";
 
 // "What this changes" (R30): the server's dry run of the same write that Save
 // makes, so the preview equals the result. This file asks for it and orders
@@ -19,10 +19,10 @@ export type PreviewState =
 	| { status: "ready"; diff: PreviewDto }
 	/** The server could not be reached: the write will wait on the phone. */
 	| { status: "offline" }
-	/** The server refused the dry run: no rate for the currency, or a field it rejects. */
+	/** The server refused the dry run: no rate for the currency, a field it rejects, or a row that changed since it was read (`changed`). */
 	| {
 			status: "refused";
-			reason: "missingRate" | "split" | "busy" | "unread" | "other";
+			reason: "missingRate" | "split" | "busy" | "unread" | "changed" | "other";
 			currency: string;
 	  };
 
@@ -36,7 +36,7 @@ function dryRun(
 	write: PendingWrite,
 	options: CallOptions,
 ): Promise<PreviewDto> {
-	const body = write.body;
+	const body = sentBody(write);
 	switch (write.entity) {
 		case "expenses":
 			return write.kind === "update"
@@ -82,8 +82,9 @@ function dryRun(
 function refusal(
 	write: PendingWrite,
 	code: string | undefined,
-): "missingRate" | "split" | "other" {
+): "missingRate" | "split" | "changed" | "other" {
 	if (code === "missing_rate") return "missingRate";
+	if (isStale({ code })) return "changed";
 	const custom =
 		write.entity === "shared-expenses" &&
 		write.body.splitMode !== undefined &&

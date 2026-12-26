@@ -132,6 +132,7 @@ describe("server-info features.autoPost", () => {
 			autoPost: true,
 			autoConfirm: true,
 			wealthWrites: true,
+			accountEdits: true,
 			categoryWrites: true,
 			budgetMoves: true,
 			envelopeEdits: true,

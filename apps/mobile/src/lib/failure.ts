@@ -1,4 +1,4 @@
-import { isBusyCode } from "@retrospend/api-contract/errors";
+import { isBusyCode, isStaleCode } from "@retrospend/api-contract/errors";
 import { useTranslations } from "use-intl";
 
 /**
@@ -21,6 +21,18 @@ export function failureOf(error: unknown): Failure {
 /** The failure a wider word names, when it is one with words of its own; false for any other. */
 export const saidOf = (word: string): Exclude<Failed, "error"> =>
 	word === "busy" || word === "unread" ? word : false;
+
+/** The row was changed since the phone read it. */
+export const isStale = (error: unknown): boolean =>
+	isStaleCode((error as { code?: unknown } | null)?.code);
+
+/** The app's server says there is no such row. */
+export const isGone = (error: unknown): boolean =>
+	(error as { code?: unknown } | null)?.code === "not_found";
+
+/** The id of a new row is there already: an earlier try got through. */
+export const isTaken = (error: unknown): boolean =>
+	(error as { code?: unknown } | null)?.code === "id_taken";
 
 /** For a write whose caller only says how it went, such as an undo. */
 export const outcomeOf = (write: Promise<unknown>): Promise<Failed> =>

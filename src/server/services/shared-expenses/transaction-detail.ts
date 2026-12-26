@@ -256,5 +256,6 @@ export async function getSharedTransactionDetail(
 		hasVerifiedParticipants,
 		canEdit,
 		canDelete,
+		updatedAt: tx.updatedAt,
 	};
 }

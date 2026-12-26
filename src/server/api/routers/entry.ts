@@ -1,3 +1,4 @@
+import { toFloat } from "@retrospend/domain/precise-decimal";
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { createTransferSchema } from "~/server/services/accounts/input";
@@ -6,11 +7,10 @@ import { categorizeExpenses } from "~/server/services/entry/categorize.mutation"
 import {
 	deleteExpenseEntry,
 	restoreExpenseEntry,
-	updateExpenseEntry,
 } from "~/server/services/entry/expense.mutation";
 import {
-	guardedExpense,
-	guardedShared,
+	editExpenseEntry,
+	editSharedExpense,
 	revertExpenseEntry,
 	revertSharedExpense,
 } from "~/server/services/entry/guarded.mutation";
@@ -20,7 +20,6 @@ import {
 	createSharedExpense,
 	deleteSharedExpense,
 	restoreSharedExpense,
-	updateSharedExpense,
 } from "~/server/services/entry/shared.mutation";
 import {
 	expenseForEdit,
@@ -36,7 +35,6 @@ import {
 	setDefaultRateType,
 } from "~/server/services/rate-types";
 import { createTransfer } from "~/server/services/transfers/create.mutation";
-import { toFloat } from "@retrospend/domain/precise-decimal";
 
 type Ctx = { session: { user: { id: string } }; timeZone: string };
 type Notify = (() => Promise<void>)[];
@@ -149,11 +147,12 @@ export const entryRouter = createTRPCRouter({
 		),
 		// The stamp this edit leaves rides back as `updatedAt`, for its undo.
 		update: money(
-			schema.expenseFormSchema,
-			guardedExpense(updateExpenseEntry),
-			(v, c) => ({
+			schema.expenseEditSchema,
+			editExpenseEntry,
+			({ expectedUpdatedAt, ...v }, c) => ({
 				...schema.toExpenseInput(v, c.timeZone),
 				amount: toFloat(v.amount),
+				expectedUpdatedAt,
 			}),
 		),
 		delete: money(
@@ -185,10 +184,11 @@ export const entryRouter = createTRPCRouter({
 		// The stamp this edit leaves rides back as `updatedAt`, for its undo.
 		update: money(
 			schema.sharedUpdateSchema,
-			guardedShared(updateSharedExpense),
-			(v, c, n) => ({
+			editSharedExpense,
+			({ expectedUpdatedAt, ...v }, c, n) => ({
 				...schema.toSharedInput(v, c.timeZone),
 				notify: n,
+				expectedUpdatedAt,
 			}),
 		),
 		/** Undo of an edit: refused, and nobody told, once a newer edit landed. */

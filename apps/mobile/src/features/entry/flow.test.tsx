@@ -753,7 +753,7 @@ describe("Edit expense", () => {
 		act(() => tree.unmount());
 	});
 
-	it("keeps the sheet open and says so when the phone is offline", async () => {
+	it("keeps the sheet open and says so when nobody can tell whether it was saved", async () => {
 		const { api } = fakeApi();
 		(api as unknown as { expenses: { update: unknown } }).expenses.update =
 			async () => {
@@ -763,12 +763,16 @@ describe("Edit expense", () => {
 		const done = jest.fn();
 		const tree = await open("expense", done, "e1");
 		await settle();
+		(api as unknown as { expenses: { get: unknown } }).expenses.get =
+			async () => {
+				throw new TypeError("Network request failed");
+			};
 		press(tree, "Save expense");
 		await flush();
 		expect(done).not.toHaveBeenCalled();
-		expect(world.toast.show).toHaveBeenLastCalledWith({
-			message: "You're offline. Editing needs a connection.",
-		});
+		expect(words(tree)).toContain(
+			"Couldn't tell if this was saved, and checking needs a connection.",
+		);
 		act(() => tree.unmount());
 	});
 });

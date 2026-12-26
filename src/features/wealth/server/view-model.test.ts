@@ -19,6 +19,8 @@ const asset = (
 	interestRate: null,
 	rateMissing: false,
 	updatedAt,
+	version: 0,
+	storedBalance: "0",
 	...a,
 });
 

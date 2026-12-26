@@ -12,10 +12,20 @@ import { type CacheKey, loadCached, type ReadState } from "./loadCached";
 export const FRESH_MS = 20_000;
 
 let generation = 0;
+const listeners = new Set<() => void>();
 
 /** A write reached the server (or one is queued): every read is stale from now on. */
 export function invalidateReads(): void {
 	generation += 1;
+	for (const listener of [...listeners]) listener();
+}
+
+/** Tells a screen that holds an answer (a dry run) that it may be out of date. */
+export function onReadsInvalidated(listener: () => void): () => void {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
 }
 
 interface Flight<T> {

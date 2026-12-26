@@ -91,6 +91,14 @@ function fresh() {
 			/** iOS gives the address, which can take a while. */
 			token: async () => "ab".repeat(32),
 		},
+		/** What the system keeps outside the app: the reminders that will fire, and a share nobody opened. */
+		outside: {
+			reminders: [] as string[],
+			share: null as string | null,
+			schedule: jest.fn(async (_reminders: { key: string }[]) => undefined),
+			/** iOS has a function for it; on Android the share is read away. */
+			ios: true,
+		},
 		/** iOS stops taking this phone's pushes. */
 		unregister: jest.fn(async () => undefined),
 		sweep: jest.fn(async (_keep: string | null) => undefined),
@@ -207,8 +215,28 @@ jest.mock("@/push/apns", () => ({
 		permission: async () => "granted",
 		setupCategories: async () => undefined,
 		deviceToken: () => mockWorld().push.token(),
-		schedule: async () => undefined,
+		schedule: async (reminders: { key: string }[]) => {
+			await mockWorld().outside.schedule(reminders);
+			mockWorld().outside.reminders = reminders.map(({ key }) => key);
+		},
 		unregister: () => mockWorld().unregister(),
+	},
+}));
+jest.mock("../modules/surfaces", () => ({
+	get RetrospendSurfaces() {
+		const { outside } = mockWorld();
+		return {
+			consumePending: () => {
+				const { share } = outside;
+				outside.share = null;
+				return share;
+			},
+			...(outside.ios && {
+				clearShared: () => {
+					outside.share = null;
+				},
+			}),
+		};
 	},
 }));
 jest.mock("@/push/local", () => ({ local: { supported: false } }));

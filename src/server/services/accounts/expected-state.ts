@@ -12,8 +12,12 @@ import { dec } from "@retrospend/domain/precise-decimal";
 import { lockRows } from "~/server/db.sql";
 import { inPreview } from "~/server/db-tx";
 import type { Prisma } from "~prisma";
+import { RowChangedError } from "../row-changed";
 
 type Tx = Prisma.TransactionClient;
+
+/** The refusal of a web write (v1 answers the same code from its own error). */
+export const accountChanged = () => new RowChangedError("account_changed");
 
 export interface ExpectedAccountState {
 	/** The `version` the caller read. */

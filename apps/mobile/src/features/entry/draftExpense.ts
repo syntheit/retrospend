@@ -95,7 +95,7 @@ export interface ExpenseEdit {
 	projectId: string | null;
 	/** The saved category, which may not be in your catalog. No name: this phone cannot read it. */
 	category: { id: string; name: string } | null;
-	/** The `updatedAt` the saved expense was read at: what a queued edit is based on. */
+	/** The `updatedAt` the saved expense was read at: the row this edit is made on. Absent from an older server. */
 	updatedAt?: string;
 }
 
@@ -214,6 +214,7 @@ export function sharedFromDetail(
 			percentage: string | null;
 			units: number | null;
 		})[];
+		updatedAt?: string;
 	},
 	locale: string,
 	meId = "",
@@ -270,6 +271,7 @@ export function sharedFromDetail(
 			category: detail.category
 				? { id: detail.category.id, name: detail.category.name }
 				: null,
+			...(detail.updatedAt ? { updatedAt: detail.updatedAt } : {}),
 		},
 	};
 }
@@ -565,6 +567,9 @@ export function buildExpenseUpdate(
 	const title = d.title.trim();
 	if (!editing || !minor || !category || !title) return null;
 	const amount = fromMinor(money(minor, d.currency));
+	const stamp = editing.updatedAt
+		? { expectedUpdatedAt: editing.updatedAt }
+		: {};
 	if (editing.source === "shared") {
 		if (!editing.split) return null;
 		// Untouched, the saved payer and mode go back and the people are left
@@ -579,6 +584,7 @@ export function buildExpenseUpdate(
 			entity: "shared-expenses",
 			kind: "update",
 			label: title,
+			...stamp,
 			body: {
 				id: d.id,
 				description: title,
@@ -602,6 +608,7 @@ export function buildExpenseUpdate(
 		entity: "expenses",
 		kind: "update",
 		label: title,
+		...stamp,
 		body: {
 			id: d.id,
 			title,

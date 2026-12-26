@@ -56,6 +56,7 @@ import { AccountGone, type AccountStore, ValueDamaged } from "@/data/store";
 import { appBuild } from "@/lib/appVersion";
 import { compareVersions } from "@/lib/server-info";
 import { apns } from "@/push/apns";
+import { isSignedIn } from "@/push/phoneControl";
 import { makeTranslator } from "@/push/texts";
 import { cachePart, clearCachePart } from "./cache-part";
 import { dropKept, fillKept, keptIn } from "./kept-answers";
@@ -177,7 +178,13 @@ export async function openAccount(
 			const kept = keptIn(account.store.cache, scope);
 			const [filled, raised] = await Promise.allSettled([
 				fillKept(api, kept),
-				raiseReminders(account, store),
+				raiseReminders(
+					{
+						...account,
+						isCurrent: () => isSignedIn({ baseUrl, meId: userId }),
+					},
+					store,
+				),
 			]);
 			for (const done of [filled, raised])
 				if (done.status === "rejected") throw done.reason;
