@@ -34,6 +34,8 @@ export type WealthAccount = {
 	amount: MoneyValue;
 	/** The sign the balance is stored with, so a write keeps it (liabilities only). */
 	storedSign: 1 | -1;
+	/** The account as it was read, every digit of its balance: what an edit is made on. Null once closed. */
+	stored: { version: number; balance: string } | null;
 	/** Home value: undefined in the home currency, null with no rate. */
 	home?: MoneyValue | null;
 	liquid: boolean;

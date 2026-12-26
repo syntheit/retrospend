@@ -10,6 +10,7 @@ const account = (valuation: WealthAccount["valuation"]): WealthAccount => ({
 	group: "cash",
 	amount: { minor: 10000, currency: "EUR" },
 	storedSign: 1,
+	stored: { version: 0, balance: "100" },
 	home: { minor: 15000000, currency: "ARS" },
 	liquid: true,
 	rateType: null,

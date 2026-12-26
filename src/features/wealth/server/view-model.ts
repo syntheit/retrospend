@@ -31,6 +31,9 @@ export type DashboardInput = {
 		currency: string;
 		balance: number;
 		balanceInTargetCurrency: number;
+		/** The stored balance, every digit. */
+		storedBalance: string;
+		version: number;
 		/** Home currency per 1 unit of the account's currency, unrounded; null without a rate. */
 		homePerUnit?: number | null;
 		/** The stored rate (a Prisma Decimal); only a custom one is sent back. */
@@ -127,6 +130,7 @@ function account(
 		group: info.group,
 		amount: signed(moneyFromMajor(a.balance, a.currency)),
 		storedSign: a.balance < 0 ? -1 : 1,
+		stored: { version: a.version, balance: a.storedBalance },
 		home: !foreign
 			? undefined
 			: a.rateMissing
@@ -340,6 +344,7 @@ export function buildWealthView(input: WealthInput): WealthView {
 				group: info.group,
 				amount: info.group === "liabilities" ? owing(amount) : amount,
 				storedSign: c.balance < 0 ? -1 : 1,
+				stored: null,
 				liquid: false,
 				rateType: null,
 				rate: null,

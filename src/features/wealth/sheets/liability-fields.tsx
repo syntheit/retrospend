@@ -7,17 +7,17 @@ import type { MoneyValue } from "~/components/money/format";
 import { MoneyInput } from "~/components/money/money-input";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import type { WealthAccount } from "../types";
 
-export type LiabilityState = ReturnType<typeof useLiability>;
+export interface LiabilityState extends ReturnType<typeof useLiability> {
+	apr: string;
+	setApr: (apr: string) => void;
+}
 
-export function useLiability(account: WealthAccount | null) {
-	const [apr, setApr] = useState(
-		account?.apr != null ? String(account.apr) : "",
-	);
+/** The terms that are only asked when adding; the rate is the form's own. */
+export function useLiability() {
 	const [minimum, setMinimum] = useState("");
 	const [due, setDue] = useState("");
-	return { apr, setApr, minimum, setMinimum, due, setDue };
+	return { minimum, setMinimum, due, setDue };
 }
 
 /** A typed rate or day: digits with one decimal mark; null when empty or not a number. */

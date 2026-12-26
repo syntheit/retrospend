@@ -97,8 +97,72 @@ export function useAccountActions(
 				.catch(() => toast.failed(t("failed"))),
 	};
 
+	/** What an edit sends. The name and the balance only when they changed: what moved meanwhile is not ours to send back. */
+	const editOf = (a: WealthAccount, d: Omit<AccountDraft, "icon">) => {
+		const next = storedBalance(a, d.type, d.balance);
+		const was = storedBalance(a, a.type, a.amount);
+		const isNewBalance =
+			next.minor !== was.minor || next.currency !== was.currency;
+		return {
+			...(d.name !== a.name && { name: d.name }),
+			...(isNewBalance && {
+				balance: major(next),
+				expectedBalance: a.stored?.balance,
+			}),
+			type: d.type,
+			currency: d.balance.currency,
+			...rateInput(a, d.balance.currency, d.rateType),
+			isLiquid: d.liquid,
+			interestRate: d.apr ?? undefined,
+			minimumPayment: d.minimumPayment ? major(d.minimumPayment) : undefined,
+			dueDate: d.dueDay ?? undefined,
+		};
+	};
+	/** The Undo puts back what the edit changed, only while the account is as the edit left it. */
+	const editSaved = (
+		a: WealthAccount,
+		name: string,
+		sent: { name?: string; balance?: number },
+		version: number | undefined,
+	) =>
+		toast.saved(t("saved", { name }), {
+			undo: () =>
+				edit.mutateAsync({
+					id: a.id,
+					expectedVersion: version,
+					...(sent.name !== undefined && { name: a.name }),
+					...(sent.balance !== undefined && {
+						balance: Number(a.stored?.balance),
+						expectedBalance: String(sent.balance),
+					}),
+					type: a.type,
+					currency: a.amount.currency,
+					...rateInput(a, a.amount.currency, null),
+					isLiquid: a.liquid,
+					interestRate: a.apr ?? undefined,
+				}),
+		});
+
 	return {
 		handlers,
+		/** The account as the page has it now. */
+		current: (a: WealthAccount) => byId.get(a.id) ?? a,
+		refresh,
+		/** A save nobody answered went through: `now` is what it left. */
+		savedUnheard(now: WealthAccount, before: WealthAccount) {
+			editSaved(
+				before,
+				now.name,
+				{
+					name: now.name === before.name ? undefined : now.name,
+					balance:
+						now.stored?.balance === before.stored?.balance
+							? undefined
+							: Number(now.stored?.balance),
+				},
+				now.stored?.version,
+			);
+		},
 		async updateBalance(
 			a: WealthAccount,
 			value: MoneyValue,
@@ -106,16 +170,18 @@ export function useAccountActions(
 		) {
 			const changed =
 				rateType && rateType !== a.rateType ? rateType : undefined;
+			const next = major(storedBalance(a, a.type, value));
 			await update.mutateAsync({
 				assetId: a.id,
-				newBalance: major(storedBalance(a, a.type, value)),
+				newBalance: next,
 				exchangeRateType: changed,
 			});
 			toast.saved(t("updated", { name: a.name }), {
 				undo: () =>
 					update.mutateAsync({
 						assetId: a.id,
-						newBalance: major(storedBalance(a, a.type, a.amount)),
+						newBalance: Number(a.stored?.balance),
+						expectedBalance: String(next),
 						// Back to the stored valuation (a custom rate with its rate).
 						...(changed ? rateInput(a, a.amount.currency, null) : {}),
 					}),
@@ -149,40 +215,34 @@ export function useAccountActions(
 					toast.failed(t("iconFailed"));
 				}
 			};
-			const input = {
-				name: d.name,
-				type: d.type,
-				currency: d.balance.currency,
-				balance: major(storedBalance(a, d.type, d.balance)),
-				...rateInput(a, d.balance.currency, d.rateType),
-				isLiquid: d.liquid,
-				interestRate: d.apr ?? undefined,
-				minimumPayment: d.minimumPayment ? major(d.minimumPayment) : undefined,
-				dueDate: d.dueDay ?? undefined,
-			};
 			if (!a) {
-				const made = await create.mutateAsync(input);
+				const made = await create.mutateAsync({
+					name: d.name,
+					type: d.type,
+					currency: d.balance.currency,
+					balance: major(storedBalance(null, d.type, d.balance)),
+					...rateInput(null, d.balance.currency, d.rateType),
+					isLiquid: d.liquid,
+					interestRate: d.apr ?? undefined,
+					minimumPayment: d.minimumPayment
+						? major(d.minimumPayment)
+						: undefined,
+					dueDate: d.dueDay ?? undefined,
+				});
 				await applyIcon(made.id);
 				toast.saved(t("added", { name: d.name }), {
 					undo: () => remove.mutateAsync({ id: made.id }),
 				});
 				return;
 			}
-			await edit.mutateAsync({ id: a.id, ...input });
-			await applyIcon(a.id);
-			toast.saved(t("saved", { name: d.name }), {
-				undo: () =>
-					edit.mutateAsync({
-						id: a.id,
-						name: a.name,
-						type: a.type,
-						currency: a.amount.currency,
-						balance: major(storedBalance(a, a.type, a.amount)),
-						...rateInput(a, a.amount.currency, null),
-						isLiquid: a.liquid,
-						interestRate: a.apr ?? undefined,
-					}),
+			const sent = editOf(a, d);
+			const left = await edit.mutateAsync({
+				id: a.id,
+				expectedVersion: a.stored?.version,
+				...sent,
 			});
+			await applyIcon(a.id);
+			editSaved(a, d.name, sent, left.version);
 		},
 	};
 }
