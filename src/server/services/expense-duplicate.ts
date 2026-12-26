@@ -1,11 +1,21 @@
 import { startOfDayIn, startOfNextDayIn } from "@retrospend/domain/time-zone";
 import type { Keyring } from "~/server/crypto/field-crypto";
-import type { PrismaClient } from "~prisma";
+import type { Prisma, PrismaClient } from "~prisma";
 import { pgLower, searchesInAppLoaded } from "./search-fold";
 import { listedEntryWhere } from "./spending";
 
 /** The value as an ILIKE pattern that matches only itself. */
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
+
+/**
+ * Which of several equal expenses is named, on both paths: a server with
+ * sealed text and a phone take the other one than a plain server, and turning
+ * protection on compares their answers.
+ */
+const NEWEST_FIRST = [
+	{ date: "desc" },
+	{ id: "desc" },
+] satisfies Prisma.ExpenseOrderByWithRelationInput[];
 
 /**
  * An expense with the same title (any case), amount, currency and day, for
@@ -54,13 +64,14 @@ export async function findDuplicateExpense(
 				...where,
 				title: { equals: escapeLike(input.title), mode: "insensitive" },
 			},
+			orderBy: NEWEST_FIRST,
 			select: { id: true, title: true },
 		});
 
 	const wanted = pgLower(input.title);
 	const rows = await db.expense.findMany({
 		where,
-		orderBy: [{ date: "desc" }, { id: "desc" }],
+		orderBy: NEWEST_FIRST,
 		select: { id: true, title: true },
 	});
 	return rows.find((row) => pgLower(row.title) === wanted) ?? null;

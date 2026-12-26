@@ -250,6 +250,36 @@ for (const [label, ring] of PATHS) {
 			});
 		});
 
+		it("of several equal expenses names the latest, then the highest id", async () => {
+			const me = await createTestUser();
+			const [low, middle, high] = ["1", "5", "9"].map(
+				(d) => d + randomUUID().slice(1),
+			) as [string, string, string];
+			const earlier = new Date(NOON.getTime() - 1);
+			// Whichever row the table gives first: each order is asked once.
+			for (const [amount, ids] of [
+				["10", [low, middle]],
+				["11", [high, low]],
+			] as const)
+				await seed(
+					me,
+					ids.map((id) => ({
+						id: id.slice(0, -2) + amount,
+						title: "Bus",
+						amount,
+					})),
+				);
+			await seed(me, [
+				{ id: high, title: "Bus", amount: "12", date: earlier },
+				{ id: low, title: "Bus", amount: "12" },
+			]);
+			const named = async (amount: string) =>
+				(await find(me, ring, { title: "Bus", amount }))?.id;
+			expect(await named("10")).toBe(`${middle.slice(0, -2)}10`);
+			expect(await named("11")).toBe(`${high.slice(0, -2)}11`);
+			expect(await named("12")).toBe(low);
+		});
+
 		it("does not trim, so a title with surrounding spaces is another title", async () => {
 			const me = await createTestUser();
 			await seed(me, [{ title: "Coffee " }]);
