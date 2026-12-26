@@ -22,6 +22,7 @@ import { withOwnerRole } from "~/server/db-tx";
 import { Prisma } from "~prisma";
 import { isPictureOf } from "../accounts/picture";
 import { deleteHiddenEvents } from "../events/feed";
+import { PERSONAL_NOTICES } from "../notifications";
 import { endSessions } from "../protection-keys/password-writes";
 import { accountPictures } from "../user-files.service";
 import { type AuditSearch, clearAuditIds, findAuditEntries } from "./audit-ids";
@@ -103,7 +104,8 @@ async function clearLinks(
 }
 
 /**
- * Every other copy of a personal row (DROPPED_TABLES). `keepKey` is the
+ * Every other copy of a personal row (DROPPED_TABLES, and the old notices that
+ * may name one). `keepKey` is the
  * Idempotency-Key of this very request: its row holds no answer yet, and the
  * retry of a lost answer needs it. The import jobs are over, every one
  * (waiting-import.ts).
@@ -121,6 +123,9 @@ async function deleteCopies(
 	});
 	await tx.importJob.deleteMany({ where: { userId } });
 	await tx.exportJob.deleteMany({ where: { userId } });
+	await tx.notification.deleteMany({
+		where: { userId, type: { in: PERSONAL_NOTICES } },
+	});
 }
 
 /** What is on disk: uploaded account pictures, live and held for an undo, and finished exports. */

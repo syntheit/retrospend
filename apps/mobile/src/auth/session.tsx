@@ -39,7 +39,6 @@ import {
 	type KeyValueStore,
 	StoreNotReady,
 } from "@/data/store";
-import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
 import { protectionRun } from "@/features/settings/protection/run";
 import { useRunOwner } from "@/features/settings/protection/useRunOwner";
@@ -55,9 +54,11 @@ import { useKeyUpkeep } from "@/protection/useKeyUpkeep";
 import { useProtectedStore } from "@/protection/useProtectedStore";
 import { createPushControl } from "@/push/control";
 import { phoneControl } from "@/push/phoneControl";
+import { dismissShown } from "@/push/shown";
 import { createAccountApi } from "./account-api";
 import { type AuthApi, createAuthApi, type SignInStep } from "./auth-api";
 import { clearAll } from "./clearAll";
+import { noteAddress } from "./device-records";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
 import { finishLeaving, leave, type SignedOut } from "./leave";
@@ -74,6 +75,8 @@ import {
 	openSession,
 	type ProfilePort,
 } from "./restore";
+import { isDerivedSecret } from "./sign-in-secret";
+import { NotTheirAnswer, OwnerNotKnown, type SigningIn } from "./token-owner";
 import { createTokenStore, tokenTag } from "./token-store";
 
 export type SessionState =
@@ -170,6 +173,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// Raised whenever a session begins or ends: what an earlier one still waits
 	// for (a profile, a 401) is not about the one there is now.
 	const epoch = useRef(0);
+	// Set while a sign-in the server just took reads who it is (token-owner.ts).
+	const signingIn = useRef<SigningIn | null>(null);
+	/** The sign-in under way, through its code: its address, and who was signed in as it began, who only proves who they are. */
+	const attempt = useRef<SigningIn & { email: string }>({
+		email: "",
+		meId: null,
+	});
 	const [signingOut, setSigningOut] = useState(false);
 	// The steps that make an account's store, or end a session, one after another:
 	// an opening that starts during a sign-out waits for it, and finds no token.
@@ -244,6 +254,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				await phoneStore.setSignedIn(who);
 				await clearAll([
 					takeOver(scope, before && accountScope(before.baseUrl, before.meId)),
+					protectionState.peek(scope) === "protected" &&
+						me.email &&
+						noteAddress({ baseUrl, userId: me.id, email: me.email }, "server"),
 				]);
 				await screenChoices.show(store);
 				await profileOf(store, scope).write(ME_CACHE.name, ME_CACHE.schema, me);
@@ -259,6 +272,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			epoch.current += 1;
 			setState({ status: "signedOut", expired });
 			sweepExports();
+			void clearAll([dismissShown()]);
 			const { baseUrl: server, authApi: auth } = latest.current;
 			if (server && auth)
 				void dropReplaced(server, auth).catch(() => undefined);
@@ -299,6 +313,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						baseUrl,
 						tokens,
 						meId: () => latest.current.meId,
+						signingIn: () => signingIn.current,
 						protection: async () => {
 							const id = latest.current.meId;
 							return id
@@ -337,9 +352,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				return { ok: false, reason: "offline" };
 			return { ok: true, me, token };
 		} catch (error) {
+			if (error instanceof NotTheirAnswer)
+				return { ok: false, reason: "notTheirs" };
 			return {
 				ok: false,
-				reason: isSessionEnded(error) ? "unauthorized" : "offline",
+				// Whose the session is only a new sign-in tells: files and changes stay.
+				reason:
+					isSessionEnded(error) || error instanceof OwnerNotKnown
+						? "unauthorized"
+						: "offline",
 			};
 		}
 	}, [api, baseUrl, tokens]);
@@ -452,19 +473,50 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		retryStore,
 	]);
 
+	/** Whose the address of the sign-in is now, before the app goes on as that account. */
+	const isNoted = useCallback(
+		async (userId: string): Promise<boolean> => {
+			const { email, meId } = attempt.current;
+			if (!baseUrl) return false;
+			return noteAddress(
+				{ baseUrl, userId, email },
+				// The address of a proof comes from GET /me (session-secret.ts).
+				meId ? "server" : "person",
+			).then(
+				() => true,
+				() => false,
+			);
+		},
+		[baseUrl],
+	);
+
 	/** What follows the server's yes. Until that, whoever is signed in stays as they are. */
 	const finishSignIn = useCallback(
-		async (step: SignInStep): Promise<SignInStep> => {
+		async (step: SignInStep, had: string | null): Promise<SignInStep> => {
 			if (step.status !== "signedIn") return step;
 			const unlock = authApi?.takeUnlock() ?? null;
 			try {
-				const again = latest.current.meId !== null;
+				const { meId } = latest.current;
 				epoch.current += 1;
 				const at = epoch.current;
-				const answer = await fetchMe();
+				signingIn.current = { meId: attempt.current.meId };
+				const answer = await fetchMe().finally(() => {
+					signingIn.current = null;
+				});
 				if (!answer.ok) {
-					if (!again) await tokens?.clear().catch(() => undefined);
+					if (!meId) await tokens?.clear().catch(() => undefined);
+					// Somebody else's session: the person keeps theirs, and that one ends.
+					else if (answer.reason === "notTheirs" && baseUrl && had) {
+						const other = await tokens?.get();
+						if (other) await noteReplaced(baseUrl, other);
+						await tokens?.set(had);
+						await tokens?.settle();
+					}
 					return { status: "error", reason: "network" };
+				}
+				if (!(await isNoted(answer.me.id))) {
+					if (!meId) await tokens?.clear().catch(() => undefined);
+					return { status: "error", reason: "unknown" };
 				}
 				await markRun(deviceStore);
 				if (!(await remember(answer, at, true))) return step;
@@ -495,7 +547,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				unlock?.wipe();
 			}
 		},
-		[fetchMe, remember, retryStore, tokens, authApi, api, baseUrl],
+		[fetchMe, isNoted, remember, retryStore, tokens, authApi, api, baseUrl],
 	);
 
 	/** A step of a sign-in, which may replace the session there is. */
@@ -504,7 +556,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			const had = latest.current.meId ? await tokens?.get() : null;
 			if (baseUrl && had)
 				await noteReplaced(baseUrl, had).catch(() => undefined);
-			const step = await finishSignIn(await ask());
+			const step = await finishSignIn(await ask(), had ?? null);
 			// Refused, or stopped at a code: it is in use, and nobody may end it.
 			if (baseUrl && had && (await tokens?.get()) === had)
 				await takeOff(baseUrl, had).catch(() => undefined);
@@ -559,9 +611,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						epoch.current += 1;
 						void screenChoices.show(null);
 						left();
-						// What the app recorded belongs to the person who was using it. Before
-						// the rest, so what fails there is still there to report.
-						await clearAll([getErrorLog().clear()]);
 					},
 				);
 				if (end === "unsent") goOn();
@@ -589,6 +638,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (!authApi) return { status: "error", reason: "unknown" };
 				// After a sign-out under way, whose last steps would take the new token.
 				await inTurn(() => clearAll([finishLeaving()]));
+				const { meId } = latest.current;
+				// A proof whose session ended before it: the person signs in themself.
+				if (!meId && isDerivedSecret(password))
+					return { status: "error", reason: "network" };
+				attempt.current = { email, meId };
 				return replacing(() => authApi.signIn(email, password));
 			},
 			verifyCode: async (code) =>

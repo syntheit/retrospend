@@ -100,3 +100,12 @@ require("react-native-gesture-handler/jestSetup");
 jest.mock("expo-network", () => ({
 	useNetworkState: () => ({ isInternetReachable: true }),
 }));
+
+// What the system shows of the app has no native half here either. Everything
+// that learns of protection takes it away (src/push/shown.ts), so each test of
+// that would need this; one that looks at it brings its own.
+jest.mock("expo-notifications", () => ({
+	setNotificationHandler: () => undefined,
+	dismissAllNotificationsAsync: async () => undefined,
+	cancelAllScheduledNotificationsAsync: async () => undefined,
+}));

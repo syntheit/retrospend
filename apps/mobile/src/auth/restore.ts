@@ -21,7 +21,8 @@ export type Restored =
 export type FetchMe =
 	/** `token`: the one it was asked with, so whose it is. */
 	| { ok: true; me: Me; token: string }
-	| { ok: false; reason: "unauthorized" | "offline" };
+	/** `notTheirs`: the answer was about another account, so there is none. */
+	| { ok: false; reason: "unauthorized" | "offline" | "notTheirs" };
 
 /** The signed-in account's profile as the phone keeps it, so it is readable offline. */
 export interface ProfilePort {

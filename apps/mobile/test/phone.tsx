@@ -66,12 +66,14 @@ function fresh() {
 		endSession: jest.fn(async (_token: string) => undefined),
 		/** What a sign-in that stopped at a code left behind goes. */
 		clearLocal: jest.fn(async () => undefined),
-		/** The server's answer to a sign-in; a yes brings the token "t2". */
+		/** The server's answer to a sign-in; a yes brings `newToken`. */
 		signIn: jest.fn(
 			async (): Promise<{ status: string; reason?: string }> => ({
 				status: "signedIn",
 			}),
 		),
+		/** The token that a yes brings. */
+		newToken: "t2",
 		/** What a sign-in's password opened (auth-api.ts takeUnlock). */
 		unlock: null as { wipe(): void } | null,
 		keys: jest.fn(
@@ -94,6 +96,8 @@ function fresh() {
 		/** What the system keeps outside the app: the reminders that will fire, and a share nobody opened. */
 		outside: {
 			reminders: [] as string[],
+			/** Notifications the system shows, by platform: only one of them is real on a phone. */
+			shown: [] as string[],
 			share: null as string | null,
 			schedule: jest.fn(async (_reminders: { key: string }[]) => undefined),
 			/** iOS has a function for it; on Android the share is read away. */
@@ -103,6 +107,8 @@ function fresh() {
 		unregister: jest.fn(async () => undefined),
 		sweep: jest.fn(async (_keep: string | null) => undefined),
 		wipeEngine: jest.fn(async () => undefined),
+		/** What the app recorded of its errors, and of a stopped turn-on. */
+		log: [] as string[],
 		record: jest.fn(async (_kind: string, _error: unknown) => undefined),
 		alert: jest.fn(
 			(_title: string, _text?: string, _b?: Button[]) => undefined,
@@ -192,7 +198,7 @@ jest.mock("@/auth/auth-api", () => ({
 		signOut: () => mockWorld().serverSignOut(),
 		signIn: async () => {
 			const step = await mockWorld().signIn();
-			if (step.status === "signedIn") await tokens.set("t2");
+			if (step.status === "signedIn") await tokens.set(mockWorld().newToken);
 			return step;
 		},
 		takeUnlock: () => mockWorld().unlock,
@@ -200,7 +206,9 @@ jest.mock("@/auth/auth-api", () => ({
 }));
 jest.mock("@/features/feedback/runtime", () => ({
 	getErrorLog: () => ({
-		clear: async () => undefined,
+		clear: async () => {
+			mockWorld().log = [];
+		},
 		record: (kind: string, error: unknown) => mockWorld().record(kind, error),
 	}),
 }));
@@ -218,6 +226,9 @@ jest.mock("@/push/apns", () => ({
 		schedule: async (reminders: { key: string }[]) => {
 			await mockWorld().outside.schedule(reminders);
 			mockWorld().outside.reminders = reminders.map(({ key }) => key);
+		},
+		dismissShown: async () => {
+			mockWorld().outside.shown = [];
 		},
 		unregister: () => mockWorld().unregister(),
 	},
@@ -239,7 +250,9 @@ jest.mock("../modules/surfaces", () => ({
 		};
 	},
 }));
-jest.mock("@/push/local", () => ({ local: { supported: false } }));
+jest.mock("@/push/local", () => ({
+	local: { supported: false, dismissShown: () => undefined },
+}));
 jest.mock("@/push/background", () => ({
 	startPolling: async () => undefined,
 	stopPolling: async () => undefined,

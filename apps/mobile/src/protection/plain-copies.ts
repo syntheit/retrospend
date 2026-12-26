@@ -12,6 +12,7 @@ import { invalidateReads } from "@/features/read/readLedger";
 import { clearRecents } from "@/features/search/recents";
 import { sweepExports } from "@/features/settings/security/exportFiles";
 import { emptyUrlCache } from "@/lib/url-cache";
+import { dismissShown } from "@/push/shown";
 import { RetrospendSurfaces } from "../../modules/surfaces";
 
 const markOf = (scope: string) => `protection.cleared:${scope}`;
@@ -36,7 +37,10 @@ async function clear(
 	// Exported files, picked pictures and the pictures of screens taken for a report.
 	sweepExports({ evenInUse: true });
 	// Pictures the app showed, and on iOS answers of an older server.
-	if (!(await emptyUrlCache())) throw new Error("The cache was not emptied");
+	const emptied = await emptyUrlCache();
+	// Their amounts are from before. Last: the system may refuse it.
+	await dismissShown();
+	if (!emptied) throw new Error("The cache was not emptied");
 	await durable.set(markOf(scope), "1");
 }
 

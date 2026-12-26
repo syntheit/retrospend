@@ -7,4 +7,5 @@ export const local: Local = {
 	enabled: () => false,
 	requestPermission: async () => false,
 	post: () => undefined,
+	dismissShown: () => undefined,
 };

@@ -341,8 +341,9 @@ describe("what the system keeps outside the app", () => {
 	const kept = () => {
 		world.outside.reminders = ["recurring:rent:2026-12-26"];
 		world.outside.share = '{"kind":"share","text":"Ana"}';
+		world.outside.shown = ["$1,200.00 is due"];
 	};
-	const nothing = { reminders: [], share: null };
+	const nothing = { reminders: [], share: null, shown: [] };
 
 	it.each([
 		["a sign-out", () => signOut(true)],
@@ -388,15 +389,16 @@ describe("what the system keeps outside the app", () => {
 		expect(world.outside.reminders).toEqual([]);
 	});
 
-	it("somebody else who signs in in their place finds neither", async () => {
+	it("nobody else takes their place while they are signed in, and they keep both", async () => {
 		await signedIn();
 		kept();
 		world.me = async () => ({ id: "u3", name: "Bo" });
 		await doing(async () => {
 			await live.signIn("bo@example.com", "typed");
 		});
-		expect(live.state).toMatchObject({ me: { id: "u3" } });
-		expect(world.outside).toMatchObject(nothing);
+		expect(live.state).toMatchObject({ me: { id: ME.id } });
+		expect(world.outside.reminders).toHaveLength(1);
+		expect(world.outside.share).not.toBeNull();
 	});
 
 	it("somebody else who signs in after the server ended that session finds no share, the same person does", async () => {
@@ -421,6 +423,39 @@ describe("what the system keeps outside the app", () => {
 		expect(world.outside).toMatchObject(nothing);
 	});
 
+	it("somebody else who signs in after the server ended that session finds none of what the app recorded, the same person does", async () => {
+		await signedIn();
+		world.log = ["Ana's"];
+		await doing(async () => live.endSession());
+		await doing(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+		expect(live.state).toMatchObject({ me: ME });
+		expect(world.log).toEqual(["Ana's"]);
+		await doing(async () => live.endSession());
+		world.me = async () => ({ id: "u3", name: "Bo" });
+		world.newToken = "bos-token";
+		await doing(async () => {
+			await live.signIn("bo@example.com", "typed");
+		});
+		expect(live.state).toMatchObject({ me: { id: "u3" } });
+		expect(world.log).toEqual([]);
+	});
+
+	it("what the app recorded goes with a sign-out, also one the app died in", async () => {
+		await signedIn();
+		world.log = ["Ana's"];
+		expect(await signOut(true)).toBe("done");
+		expect(world.log).toEqual([]);
+
+		await signedIn();
+		await world.store.noteLeft(MINE);
+		world.log = ["Ana's"];
+		await launch();
+		expect(live.state.status).toBe("signedOut");
+		expect(world.log).toEqual([]);
+	});
+
 	it("the same person who signs in again keeps both", async () => {
 		await signedIn();
 		kept();
@@ -436,12 +471,13 @@ describe("what the system keeps outside the app", () => {
 		expect(world.outside.share).not.toBeNull();
 	});
 
-	it("a session the server ended stops the reminders", async () => {
+	it("a session the server ended stops the reminders, and takes what is shown away", async () => {
 		await signedIn();
 		kept();
 		await doing(async () => live.endSession());
 		expect(live.state.status).toBe("signedOut");
 		expect(world.outside.reminders).toEqual([]);
+		expect(world.outside.shown).toEqual([]);
 	});
 
 	it("what is shared while nobody is signed in is there after signing in", async () => {
@@ -909,6 +945,7 @@ describe("signing in again while signed in (turning protection on)", () => {
 			await wait(50);
 			await doing(async () => live.endSession());
 			world.me = async () => ({ id: "u3", name: "Bo" });
+			world.newToken = "bos-token";
 			await doing(async () => {
 				await live.signIn("bo@example.com", "typed");
 			});

@@ -34,6 +34,8 @@ export interface Apns {
 	deviceToken(): Promise<string | null>;
 	/** Makes these the only reminders that are scheduled; none clears them. */
 	schedule(reminders: readonly ScheduledReminder[]): Promise<void>;
+	/** Takes this app's notifications off the lock screen and the notification center. */
+	dismissShown(): Promise<void>;
 	/** The system stops taking pushes for this phone, until `deviceToken` is asked for again. */
 	unregister(): Promise<void>;
 	/** Called when the system hands the app a new token. */
@@ -68,4 +70,6 @@ export interface Local {
 	/** Shows the system prompt on Android 13 and up. */
 	requestPermission(): Promise<boolean>;
 	post(notification: LocalPost): void;
+	/** Takes this app's notifications out of the drawer. */
+	dismissShown(): void;
 }

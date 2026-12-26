@@ -246,7 +246,7 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 	},
 	Notification: {
 		table: "notification",
-		why: "In-app notices about shared costs only (createNotification callers)",
+		why: "In-app notices about shared costs (createNotification callers); an old one that names a recurring expense is deleted at the turn-on",
 		columns: cols("id userId type title body data isRead createdAt"),
 	},
 	NotificationPreference: {

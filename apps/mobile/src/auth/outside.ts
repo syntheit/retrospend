@@ -1,13 +1,15 @@
 // What the app gave the system to keep, outside every account's own files: the
-// reminders it scheduled, which fire without the app, what was shared into it
-// and not taken in yet, files it exported and pictures it picked, and what the
-// system kept of its requests and of the pictures it showed. None is bound to
-// an account's key, so an account that leaves the phone, or gives way to
-// another one, takes them with it here.
+// reminders it scheduled, which fire without the app, the notifications that
+// are still shown, what was shared into it and not taken in yet, files it
+// exported and pictures it picked, and what the system kept of its requests and
+// of the pictures it showed. None is bound to an account's key, so an account
+// that leaves the phone, or gives way to another one, takes them with it here.
 import { deviceStore } from "@/data/sqlite-store";
+import { getErrorLog } from "@/features/feedback/runtime";
 import { sweepExports } from "@/features/settings/security/exportFiles";
 import { emptyUrlCache } from "@/lib/url-cache";
 import { apns } from "@/push/apns";
+import { dismissShown } from "@/push/shown";
 import { RetrospendSurfaces } from "../../modules/surfaces";
 
 /** The reminders this phone set for itself (protection/reminders.ts). Whoever is signed in next sets their own. */
@@ -28,7 +30,7 @@ export async function clearOutside(): Promise<void> {
 	const cleared = dropSharedAndReminders();
 	sweepExports({ evenInUse: true });
 	// Beside them: nothing above waits for the cache.
-	await Promise.all([cleared, emptyUrlCache()]);
+	await Promise.all([cleared, dismissShown(), emptyUrlCache()]);
 }
 
 async function dropSharedAndReminders(): Promise<void> {
@@ -55,7 +57,9 @@ export async function takeOver(
 	const was = owner ?? before;
 	if (was === scope && owner) return;
 	try {
-		if (was && was !== scope) await clearOutside();
+		if (was && was !== scope)
+			// What the app recorded goes with the reports of whoever is signed in.
+			await Promise.all([clearOutside(), getErrorLog().clear()]);
 	} finally {
 		await deviceStore.set(OWNER, scope);
 	}

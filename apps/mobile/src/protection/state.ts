@@ -13,7 +13,7 @@
 // outbox outlives a session too. Only `turnedOff` clears it.
 import { isProtected } from "@retrospend/api-contract/protection-state";
 import { isSessionEnded } from "@/auth/errors";
-import { scopeIsOf } from "@/data/scope";
+import { isAbout } from "@/data/scope";
 import { sha256Hex } from "@/lib/origin-key";
 import { secureStore } from "@/lib/secure-store";
 import { serial } from "./serial";
@@ -30,8 +30,14 @@ type Profile = Answer & { id: string };
 
 type Store = Pick<typeof secureStore, "getItemAsync" | "setItemAsync">;
 
-const itemOf = (scope: string) =>
-	`retrospend_protection_${sha256Hex(scope).slice(0, 32)}`;
+/** Names an account in the keystore without its id. */
+export const accountTag = (scope: string): string =>
+	sha256Hex(scope).slice(0, 32);
+const itemOfTag = (tag: string) => `retrospend_protection_${tag}`;
+const itemOf = (scope: string) => itemOfTag(accountTag(scope));
+
+/** Written once any account was seen protected on this phone, and never taken back. */
+const EVER_ON = "retrospend_protection_ever";
 
 const readingOf = (value: unknown): Protection =>
 	isProtected(value) ? "protected" : "unprotected";
@@ -76,6 +82,13 @@ export function createProtectionState(
 			: store.getItemAsync(itemOf(scope));
 	}
 
+	/** Not saved means asked again next time; this run already knows. */
+	async function keepOn(scope: string): Promise<void> {
+		settle(scope, "protected");
+		await store.setItemAsync(itemOf(scope), "ON").catch(() => undefined);
+		await store.setItemAsync(EVER_ON, "ON").catch(() => undefined);
+	}
+
 	return {
 		/** The last answer without waiting; null until `load` or `learn` has run. */
 		peek: (scope: string): Protection | null => known.get(scope) ?? null,
@@ -93,15 +106,22 @@ export function createProtectionState(
 				}
 			}),
 
+		/** The same for an account of which only the tag is known (auth/device-records.ts). Rejects when the keystore cannot say. */
+		loadTagged: (tag: string): Promise<Protection> =>
+			inTurn(async () => {
+				for (const [scope, value] of known)
+					if (value === "protected" && accountTag(scope) === tag) return value;
+				const value = await store.getItemAsync(itemOfTag(tag));
+				return value ? readingOf(value) : "unknown";
+			}),
+
 		/** Takes a fresh GET /me answer in. */
 		learn: (scope: string, me: Answer): Promise<Protection> =>
 			inTurn(async () => {
 				heardAt.set(scope, Date.now());
 				if (me.protection !== undefined && isProtected(me.protection)) {
-					settle(scope, "protected");
+					await keepOn(scope);
 					said(scope, false);
-					// Not saved means asked again next time; this run already knows.
-					await store.setItemAsync(itemOf(scope), "ON").catch(() => undefined);
 					return "protected";
 				}
 				let before: string | null;
@@ -128,6 +148,20 @@ export function createProtectionState(
 		 */
 		saidOff: (scope: string): boolean => saidOff.has(scope),
 
+		/**
+		 * A sign-in was given this account in the place of one that is protected
+		 * here (auth/device-records.ts): it counts as protected as well, until the
+		 * person ends that on this phone. Rejects when that cannot be kept.
+		 */
+		holdAsProtected: (scope: string): Promise<void> =>
+			inTurn(async () => {
+				const before = await kept(scope);
+				if (before && isProtected(before)) return;
+				await store.setItemAsync(itemOf(scope), "ON");
+				settle(scope, "protected");
+				said(scope, true);
+			}),
+
 		/** The one way ON is cleared: this phone itself turned protection off, or the person confirmed here that another one did. */
 		turnedOff: (scope: string): Promise<void> =>
 			inTurn(async () => {
@@ -135,6 +169,13 @@ export function createProtectionState(
 				settle(scope, "unprotected");
 				said(scope, false);
 			}),
+
+		/**
+		 * Whether any account was ever protected on this phone, also one that left
+		 * it or turned protection off since. Rejects when the keystore cannot say.
+		 */
+		everOn: async (): Promise<boolean> =>
+			Boolean(await store.getItemAsync(EVER_ON)),
 
 		/**
 		 * The server answered a call of this account's session. Turning protection
@@ -188,7 +229,7 @@ export async function askProtection(
 	} catch (error) {
 		return isSessionEnded(error) ? "unknown" : state.load(scope);
 	}
-	return scopeIsOf(scope, me.id) ? state.learn(scope, me) : "unknown";
+	return isAbout(me, scope) ? state.learn(scope, me) : "unknown";
 }
 
 /**
@@ -204,7 +245,7 @@ export async function readBackProtection(
 ): Promise<Protection> {
 	try {
 		const me = await readMe();
-		if (!scopeIsOf(scope, me.id)) return "unknown";
+		if (!isAbout(me, scope)) return "unknown";
 		const known = await state.learn(scope, me);
 		if (me.protection !== "ON" && me.protection !== "OFF") return "unknown";
 		return known === readingOf(me.protection) ? known : "unknown";

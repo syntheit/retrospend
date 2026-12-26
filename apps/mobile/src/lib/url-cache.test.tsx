@@ -13,7 +13,7 @@ jest.mock("../../modules/app-cover/urlCache", () => ({
 }));
 const mockSchedule = jest.fn(async () => {});
 jest.mock("@/push/apns", () => ({
-	apns: { schedule: () => mockSchedule() },
+	apns: { schedule: () => mockSchedule(), dismissShown: async () => {} },
 }));
 const mockSweep = jest.fn();
 jest.mock("@/features/settings/security/exportFiles", () => ({
@@ -30,6 +30,7 @@ jest.mock("@/data/sqlite-store", () => ({
 let mockBuild = "1";
 jest.mock("@/features/feedback/runtime", () => ({
 	appFacts: () => ({ appVersion: "0.5.0", build: mockBuild }),
+	getErrorLog: () => ({ clear: async () => undefined }),
 }));
 
 beforeEach(() => {

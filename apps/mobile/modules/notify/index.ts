@@ -6,6 +6,7 @@ interface RetrospendNotifyNative {
 	): void;
 	enabled(): boolean;
 	post(notification: Record<string, string>): void;
+	dismissAll(): void;
 }
 
 /** The Android module; null on iOS and in tests. */

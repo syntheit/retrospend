@@ -226,12 +226,13 @@ const PREFERENCE_EMAIL_DEFAULTS = new Set<NotificationType>([
 ]);
 
 /**
- * Which of a person's notices a read or a mark is about. Every notice made
- * today is about something shared (createNotification's callers); this type
- * named a recurring expense. For a protected account it is left out: a row
- * from before may name one of the rows that moved.
+ * The notices about a person's own rows. Every notice made today is about
+ * something shared (createNotification's callers); this type named a recurring
+ * expense, so a row from before may name one of the rows that moved. Turning
+ * protection on deletes them (protection/turn-on.ts), and a protected account's
+ * reads and marks leave the type out all the same.
  */
-const PERSONAL_NOTICES: NotificationType[] = ["RECURRING_DUE"];
+export const PERSONAL_NOTICES: NotificationType[] = ["RECURRING_DUE"];
 const noticesOf = (userId: string, sharedOnly: boolean) => ({
 	userId,
 	...(sharedOnly ? { type: { notIn: PERSONAL_NOTICES } } : {}),

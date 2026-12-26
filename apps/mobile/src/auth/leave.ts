@@ -2,6 +2,7 @@ import { wipeEngineOf } from "@/data/engine-db/sweep";
 import { accountScope } from "@/data/scope";
 import { phoneStore } from "@/data/sqlite-store";
 import type { KeyValueStore } from "@/data/store";
+import { getErrorLog } from "@/features/feedback/runtime";
 import { emptyUrlCache } from "@/lib/url-cache";
 import { keySlot } from "@/protection/key-holder";
 import { apns } from "@/push/apns";
@@ -66,6 +67,9 @@ export async function leave(
 	const outside = clearOutside();
 	outside.catch(() => undefined);
 	await left();
+	// What the app recorded belongs to the person who was using it. Before the
+	// rest, so what fails there is still there to report.
+	await clearAll([getErrorLog().clear()]);
 	// The server may never hear of this, or hold a device of an earlier session:
 	// from here the system shows none of its pushes. Whoever turns Push on next,
 	// or has it on, registers again (push/control.ts).

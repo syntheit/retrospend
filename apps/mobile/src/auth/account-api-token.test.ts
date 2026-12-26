@@ -161,10 +161,31 @@ it("without an answer nothing leaves, and the profile can always be asked for", 
 	await send();
 	expect(sent.map(({ path }) => path)).toEqual(["/me", "/expenses/e1"]);
 	sent = [];
-	// The session finds out who it is with the client of whoever it showed.
-	const me = await clientOf("u1").platform.me();
+	// A session that does not know yet who it is finds out with its own client.
+	const me = await clientOf(null).platform.me();
 	expect(me).toMatchObject({ id: "u2" });
 	expect(sent.map(({ path }) => path)).toEqual(["/me"]);
+});
+
+it("whose the token was in the first answer of this run, it stays", async () => {
+	await createTokenStore(BASE).set("ana");
+	const client = clientOf(null);
+	expect(await client.platform.me()).toMatchObject({ id: "u1" });
+	owners["Bearer ana"] = "u9";
+	try {
+		await expect(client.platform.me()).rejects.toThrow("another account");
+	} finally {
+		owners["Bearer ana"] = "u1";
+	}
+});
+
+it("an answer that names nobody is none", async () => {
+	await createTokenStore(BASE).set("ana");
+	for (const id of [["u1"], 7]) {
+		owners["Bearer ana"] = id as unknown as string;
+		await expect(clientOf(null).platform.me()).rejects.toThrow("names nobody");
+	}
+	owners["Bearer ana"] = "u1";
 });
 
 describe("a server that never answers whose the token is", () => {

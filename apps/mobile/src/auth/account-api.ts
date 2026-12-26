@@ -23,19 +23,22 @@ import type * as DeviceServer from "@retrospend/device-server";
 import { refuseRowsBack } from "@retrospend/device-server/turn-off";
 import * as Crypto from "expo-crypto";
 import { newClientId } from "@/data/ids";
-import { accountScope } from "@/data/scope";
+import { accountScope, isAbout } from "@/data/scope";
 import { phoneStore } from "@/data/sqlite-store";
 import { currentReader, type Reader } from "@/features/read/reader";
 import type * as KeptAnswers from "@/protection/kept-answers";
 import { localStore } from "@/protection/local-store";
 import { type Protection, protectionState } from "@/protection/state";
 import { withTimeout } from "./sign-in-secret";
-import { createTokenStore, type TokenStore, tokenTag } from "./token-store";
+import { mustBeTheirs, notedOwner, type SigningIn } from "./token-owner";
+import { createTokenStore, type TokenStore } from "./token-store";
 
 export interface AccountApiInput {
 	baseUrl: string;
 	/** Whose client it is; null while a sign-in is still reading who it is. */
 	meId: () => string | null;
+	/** Set while a sign-in the server just took reads who it is. Left out: this client never signs in. */
+	signingIn?: () => SigningIn | null;
 	/** What the phone last heard about that account's protection. */
 	protection: () => Promise<Protection>;
 	/**
@@ -100,7 +103,14 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		const me = withTimeout(
 			(options) => client.platform.me(undefined, options),
 			ANSWER_MS,
-		).then((answer) => {
+		).then(async (answer) => {
+			await mustBeTheirs(
+				{ baseUrl, token },
+				answer,
+				proved?.token === token ? proved.meId : null,
+				input.signingIn?.() ?? null,
+				input.meId(),
+			);
 			proved = { token, meId: answer.id };
 			return answer;
 		});
@@ -116,11 +126,10 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	async function ownerOf(token: string): Promise<string> {
 		if (proved?.token === token) return proved.meId;
 		// Looked at by every request: the session may have learned it while a question hangs.
-		const who = await phoneStore.signedInAs();
-		if (who?.baseUrl !== baseUrl || who.token !== tokenTag(token))
-			return (await whoIs(token)).id;
-		proved = { token, meId: who.meId };
-		return who.meId;
+		const meId = await notedOwner(baseUrl, token);
+		if (meId === null) return (await whoIs(token)).id;
+		proved = { token, meId };
+		return meId;
 	}
 	/**
 	 * The token is kept per server and the queue per account, so a request for an
@@ -207,8 +216,9 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		)
 			return kept;
 		const { me, protection } = await askMe();
-		const meId = input.meId();
-		if (meId !== null && meId !== me.id)
+		// Somebody else may have signed in while this call waited.
+		const now = scopeNow();
+		if (now && !isAbout(me, now))
 			throw new Error("The call is another account's");
 		return protection;
 	}
