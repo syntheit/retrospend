@@ -34,7 +34,7 @@ const COMMIT_WAIT_MS = 60 * 60 * 1000;
  * their number bounds the work. A turn-on does not count them, and an account
  * with more that then can not turn protection off is accepted as a limit.
  */
-export const MAX_PICTURES = 4000;
+export const MAX_PICTURES = 1000;
 
 /**
  * Refuses (`rows_invalid`) a picture that is not as the server stores one, so no
