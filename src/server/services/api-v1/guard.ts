@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
+import { lockRows } from "~/server/db.sql";
+import { inPreview } from "~/server/db-tx";
 import type { MoneyMutation } from "~/server/services/preview/types";
 import type { Prisma } from "~prisma";
 
@@ -167,6 +169,15 @@ export function guardedUndo<I, V>(
 	return {
 		...mutation,
 		run: async (tx, input, actor) => {
+			// Locked before it is compared, or a write that holds the account would
+			// change it between the two. Every undo with this guard locks this one
+			// account first anyway, so the order stays. A preview writes nothing.
+			if (guard.table === "account" && !inPreview())
+				await lockRows(tx, "AssetAccount", {
+					by: "id",
+					in: [guard.id],
+					userId: actor.userId,
+				});
 			if ((await readStamp(tx, actor.userId, guard)) !== stamp)
 				throw new TRPCError({
 					code: "CONFLICT",

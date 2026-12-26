@@ -298,6 +298,53 @@ describe("an account", () => {
 		await expect(save(other)).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
+	it("the Undo of Update balance waits for a write that holds the account, and is refused after it", async () => {
+		const { web, row, id } = await twoAccounts();
+		const { undo } = await web.wealth.updateAssetBalance({
+			assetId: id,
+			newBalance: 1500,
+		});
+		let release = () => {};
+		const released = new Promise<void>((done) => {
+			release = done;
+		});
+		let hold = () => {};
+		const held = new Promise<void>((done) => {
+			hold = done;
+		});
+		const other = adminDb.$transaction(
+			async (tx) => {
+				await tx.$queryRaw`SELECT "id" FROM "asset_account" WHERE "id" = ${id} FOR UPDATE`;
+				hold();
+				await released;
+				await tx.assetAccount.update({
+					where: { id },
+					data: { balance: "1400" },
+				});
+			},
+			{ timeout: 20_000 },
+		);
+		await held;
+		const undone = web.wealth.accounts.revertBalanceUpdate.save(undo).then(
+			() => "done",
+			(error: TRPCError) => error.code,
+		);
+		// Until it waits for the row, which is after a comparison made too early.
+		await vi.waitFor(
+			async () => {
+				const [{ n } = { n: 0 }] = await adminDb.$queryRaw<{ n: number }[]>`
+					SELECT count(*)::int AS n FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+				expect(n).toBeGreaterThan(0);
+			},
+			{ timeout: 10_000 },
+		);
+		release();
+		await other;
+		expect(await undone).toBe("CONFLICT");
+		expect((await row()).balance).toBe("1400");
+	});
+
 	it("one account is read as the Wealth page shows it, and nobody else's", async () => {
 		const { web, id } = await twoAccounts("1000.004");
 		expect(await web.wealth.accounts.row({ id })).toMatchObject({
