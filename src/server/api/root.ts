@@ -38,6 +38,7 @@ import { systemRouter } from "~/server/api/routers/system";
 import { userRouter } from "~/server/api/routers/user";
 import { verificationRouter } from "~/server/api/routers/verification";
 import { wealthRouter } from "~/server/api/routers/wealth";
+import { writesRouter } from "~/server/api/routers/writes";
 import {
 	createCallerFactory,
 	createTRPCRouter,
@@ -88,6 +89,7 @@ export const appRouter = createTRPCRouter({
 	preferences: preferencesRouter,
 	system: systemRouter,
 	wealth: wealthRouter,
+	writes: writesRouter,
 	paymentMethod: paymentMethodRouter,
 	notification: notificationRouter,
 });

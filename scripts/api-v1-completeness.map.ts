@@ -697,4 +697,7 @@ export const COMPLETENESS: Readonly<Record<string, Entry>> = {
 	"wealth.transfers.recreate.save": to("POST /transfers/undo"),
 	"wealth.updateAsset": to("PUT /accounts/{id}"),
 	"wealth.updateAssetBalance": to("POST /accounts/{id}/balance"),
+	"writes.ask": webOnly(
+		"asks what became of a money sheet's save that got no answer; on v1 the write itself is that question, with Idempotency-Replay-Only",
+	),
 };

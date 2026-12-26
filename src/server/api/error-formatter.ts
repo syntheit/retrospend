@@ -4,6 +4,7 @@ import { IdTakenError } from "@retrospend/domain/id-taken";
 import { RecurringRefusal } from "@retrospend/domain/recurring-post/refusals";
 import type { TRPCError } from "@trpc/server";
 import { ZodError, z } from "zod";
+import { KeyedWriteError, KeyRefusedError } from "~/server/api/keyed-write";
 import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
@@ -36,6 +37,8 @@ export function zodErrorData(error: TRPCError) {
 export function problemCode(error: TRPCError) {
 	if (error.cause instanceof PreviewBusyError) return "preview_busy";
 	if (error.cause instanceof TransactionTimeoutError) return "busy";
+	if (error instanceof KeyedWriteError || error instanceof KeyRefusedError)
+		return error.problem;
 	if (error instanceof ProtectedAccountError) return "protected_account";
 	if (error instanceof ProtectedPasswordError) return "protected_password";
 	if (error instanceof TypedPasswordError) return "typed_password_refused";

@@ -5,12 +5,13 @@
  */
 import { contract, listContractRoutes } from "@retrospend/api-contract";
 import { describe, expect, it } from "vitest";
-import { appRouter } from "~/server/api/root";
+import { isDryRun } from "~/server/api/keyed-write";
 import {
 	TRPC_ALLOWED,
 	V1_ALLOWED,
 	V1_PUBLIC,
 } from "~/server/api/protection/allowed";
+import { appRouter } from "~/server/api/root";
 import {
 	buildReport,
 	formatReport,
@@ -48,6 +49,28 @@ describe("API v1 completeness", () => {
 	it("writes no em dash in a reason", () => {
 		for (const [key, entry] of Object.entries(COMPLETENESS))
 			if ("why" in entry) expect(entry.why, key).not.toContain("\u2014");
+	});
+
+	it("knows every dry run by its name, so a key on one is refused", () => {
+		const twins = new Set(
+			listContractRoutes(contract)
+				.filter((r) => r.meta.previewOf)
+				.map((r) => `${r.method} ${r.path}`),
+		);
+		expect(twins.size).toBeGreaterThan(80);
+		const named = Object.entries(COMPLETENESS).filter(
+			([, entry]) => "routes" in entry,
+		) as [string, { routes: readonly string[] }][];
+		const dry = named.filter(([, { routes }]) =>
+			routes.every((route) => twins.has(route)),
+		);
+		expect(dry.length).toBeGreaterThan(80);
+		expect(dry.map(([path]) => path).filter((p) => !isDryRun(p))).toEqual([]);
+		// And no write by the name of one: its key would be refused.
+		const writes = named.filter(([, { routes }]) =>
+			routes.some((route) => !twins.has(route) && !route.startsWith("GET ")),
+		);
+		expect(writes.map(([path]) => path).filter(isDryRun)).toEqual([]);
 	});
 
 	it("keeps the platform rows to the ones the platform agent builds", () => {
