@@ -2,6 +2,10 @@
 // from the person's own rows, so the phone's answers over the sealed copy can
 // be held against the server's. reads.test.ts fails on a personal route that
 // is neither here nor excused.
+import {
+	duplicateQuerySchema,
+	titleSuggestionsQuerySchema,
+} from "@retrospend/api-contract";
 import { BUDGET_REASON_OF } from "@retrospend/api-contract/errors";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { dayKey } from "@retrospend/domain/time-zone";
@@ -91,11 +95,13 @@ function sampleOf(
 ) {
 	const of = (table: string) =>
 		records.filter((r) => r.table === table).map((r) => r.row as Row);
-	/** The newest rows, and those with a value no newer one has: a foreign currency, a card, income. */
-	const some = (table: string, by: string, kind: string): Row[] => {
-		const rows = of(table).sort((a, b) =>
+	const newestFirst = (table: string, by: string): Row[] =>
+		of(table).sort((a, b) =>
 			text(a[by]) < text(b[by]) ? 1 : text(a[by]) > text(b[by]) ? -1 : 0,
 		);
+	/** The newest rows, and those with a value no newer one has: a foreign currency, a card, income. */
+	const some = (table: string, by: string, kind: string): Row[] => {
+		const rows = newestFirst(table, by);
 		const first = new Map<string, Row>(
 			rows.map((r): [string, Row] => [text(r[kind]), r]).reverse(),
 		);
@@ -139,6 +145,7 @@ function sampleOf(
 		budgetMonths: book ? since(Number(book.startMonth)) : [back(1)],
 		monthsWithRows: [...monthsWithRows],
 		expenses: some("Expense", "date", "currency"),
+		allExpenses: newestFirst("Expense", "date"),
 		accounts: of("AssetAccount"),
 	};
 }
@@ -236,10 +243,42 @@ const accountReads = ({ some, accounts }: Sample): Read[] => [
 	),
 ];
 
-function expenseReads({ some, expenses, today, dayOf }: Sample): Read[] {
-	// Whole characters: half of an emoji is another text to each side.
-	const start = [...text(expenses[0]?.title ?? "").trim()].slice(0, 3);
-	const title = start.join("") || "a";
+/**
+ * What the newest row that can be asked about gives, by the route's own rule.
+ * The app keeps titles no route takes: a budget's own rows have none, a part
+ * of an installment or an imported one may be too long, and an old one may
+ * hold a control character.
+ */
+function newestAskable<Q>(
+	rows: readonly Row[],
+	questionOf: (row: Row) => Q,
+	route: { safeParse(question: Q): { success: boolean } },
+): Q | undefined {
+	for (const row of rows) {
+		const question = questionOf(row);
+		if (route.safeParse(question).success) return question;
+	}
+	return undefined;
+}
+
+function expenseReads(sample: Sample): Read[] {
+	const { some, expenses, allExpenses, today, dayOf } = sample;
+	const duplicate = newestAskable(
+		allExpenses,
+		(e) => ({
+			title: e.title,
+			amount: e.amount,
+			currency: e.currency,
+			date: dayOf(new Date(text(e.date))),
+		}),
+		duplicateQuerySchema,
+	);
+	const search = newestAskable(
+		allExpenses,
+		// Whole characters: half of an emoji is another text to each side.
+		(e) => ({ q: [...text(e.title).trim()].slice(0, 3).join("") }),
+		titleSuggestionsQuerySchema,
+	) ?? { q: "a" };
 	const currencies = [...new Set(expenses.map((e) => e.currency))];
 	return [
 		...plain(
@@ -261,17 +300,9 @@ function expenseReads({ some, expenses, today, dayOf }: Sample): Read[] {
 			{ limit: 200 },
 			{ limit: 200, filter: "range=all" },
 		]),
-		...each(
-			"expenses.duplicates",
-			expenses.slice(0, 1).map((e) => ({
-				title: e.title,
-				amount: e.amount,
-				currency: e.currency,
-				date: dayOf(new Date(text(e.date))),
-			})),
-		),
-		{ route: "expenses.titleSuggestions", input: { q: title } },
-		{ route: "search.search", input: { q: title } },
+		...each("expenses.duplicates", duplicate ? [duplicate] : []),
+		{ route: "expenses.titleSuggestions", input: search },
+		{ route: "search.search", input: search },
 		...each(
 			"currencies.convert",
 			currencies.flatMap((currency) =>
