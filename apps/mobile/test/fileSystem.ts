@@ -37,7 +37,9 @@ export class Directory {
 			folders.has(this.uri) || disk.has(this.uri) || this.inside().length > 0
 		);
 	}
-	create(): void {
+	create(options: { idempotent?: boolean; overwrite?: boolean } = {}): void {
+		if (this.exists && !options.idempotent && !options.overwrite)
+			throw new Error(`already there: ${this.uri}`);
 		folders.add(this.uri);
 	}
 	delete(): void {
@@ -56,7 +58,9 @@ export class Directory {
 }
 
 export class File extends Directory {
-	create(): void {
+	create(options: { overwrite?: boolean } = {}): void {
+		if (this.exists && !options.overwrite)
+			throw new Error(`already there: ${this.uri}`);
 		disk.set(this.uri, "");
 	}
 	get contentUri(): string {
@@ -74,21 +78,29 @@ export class File extends Directory {
 		await later();
 		this.writeSync(content);
 	}
-	copySync(to: { uri: string }): void {
+	copySync(to: { uri: string }, options: { overwrite?: boolean } = {}): void {
+		if (disk.has(to.uri) && !options.overwrite)
+			throw new Error(`already there: ${to.uri}`);
 		disk.set(to.uri, this.textSync());
 	}
-	async copy(to: { uri: string }): Promise<void> {
+	async copy(
+		to: { uri: string },
+		options?: { overwrite?: boolean },
+	): Promise<void> {
 		await later();
-		this.copySync(to);
+		this.copySync(to, options);
 	}
-	moveSync(to: { uri: string }): void {
-		this.copySync(to);
+	moveSync(to: { uri: string }, options?: { overwrite?: boolean }): void {
+		this.copySync(to, options);
 		disk.delete(this.uri);
 		this.uri = to.uri;
 	}
-	async move(to: { uri: string }): Promise<void> {
+	async move(
+		to: { uri: string },
+		options?: { overwrite?: boolean },
+	): Promise<void> {
 		await later();
-		this.moveSync(to);
+		this.moveSync(to, options);
 	}
 }
 

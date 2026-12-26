@@ -837,6 +837,21 @@ describe("what closes the store", () => {
 		expect(disk.get(uri)).toBeTruthy();
 	});
 
+	it("an export that could not be written whole leaves no file", async () => {
+		const { app } = await opened();
+		disk.clear();
+		const { File } = require("expo-file-system");
+		const full = jest
+			.spyOn(File.prototype, "write")
+			.mockRejectedValueOnce(new Error("disk full"));
+		await expect(app.protectedAccount.lifecycle.exportData()).rejects.toThrow(
+			"disk full",
+		);
+		expect(full).toHaveBeenCalled();
+		expect([...disk.keys()]).toEqual([]);
+		full.mockRestore();
+	});
+
 	it("wiped keys: nothing is answered any more, and unlocking opens it again", async () => {
 		const { app } = await opened();
 		await app.keySlot.wipe(app.slot);
