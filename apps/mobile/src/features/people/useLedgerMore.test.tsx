@@ -119,6 +119,7 @@ it.each(["the re-read", "the tapped page"])(
 		await run(() => result.current.loadAll());
 
 		now.ids = ["new", "a", "b", "c"];
+		ledger.mockClear();
 		const reread = hold(ledger);
 		await run(announceEntryChange);
 		const tapped = hold(ledger);
@@ -127,6 +128,8 @@ it.each(["the re-read", "the tapped page"])(
 			? [reread, tapped]
 			: [tapped, reread])
 			await run(release);
+		// The re-read's request alone: the tap sent none.
+		expect(ledger).toHaveBeenCalledTimes(1);
 		expect(ids()).toEqual(["new", "a"]);
 
 		// The button is back: the next tap goes on from the new cursor.
