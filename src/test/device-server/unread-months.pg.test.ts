@@ -201,6 +201,29 @@ it("of two phones, the one that can read it closes November, and the other leave
 			WHOLE,
 		]);
 	}
+	// The other phone writes the lunch again, so this one can read it: nothing is in the way any more.
+	const lunch = (await rowsOf(two.cache, "Expense")).find(
+		({ title }) => title === "Lunch",
+	);
+	const again = await two.store.write({
+		key: randomUUID(),
+		route: ["expenses", "update"],
+		input: {
+			id: lunch?.id,
+			title: "Lunch, 10 dollars",
+			amount: "10",
+			currency: "USD",
+			date: "2026-11-10",
+			categoryId: lunch?.categoryId,
+		},
+		at: new Date().toISOString(),
+		seed: await stamps.seed(),
+	});
+	expect(again).toMatchObject({ ok: true });
+	await two.drive.kick();
+	await hurt.drive.kick();
+	expect(await hurt.store.isUnread()).toBe(false);
+	expect(await editing(hurt.store, targetOf(w.dining))).toEqual(["ok", "ok"]);
 	await hurt.drive.close();
 	await two.drive.close();
 });

@@ -4,7 +4,7 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
-import { outcomeOf, useFailureText } from "@/lib/failure";
+import { outcomeOf, saidOf, useFailureText } from "@/lib/failure";
 import { showAlert } from "@/ui/alert";
 import { useToast } from "@/ui/Toast";
 import { previewDelete, runDelete } from "./deleteEntry";
@@ -111,7 +111,7 @@ export function useDeleteEntry(
 		const outcome = await runDelete(api, { id, shared }, key, confirmed);
 		if (outcome.status !== "deleted") {
 			toast.show({
-				message: say(outcome.status === "busy" && "busy", t("failed")),
+				message: say(saidOf(outcome.status), t("failed")),
 			});
 			return;
 		}
@@ -158,9 +158,8 @@ export function useDeleteEntry(
 			const queuesOffline =
 				out.state.status === "offline" && !shared && deviceWrites(api) !== null;
 			if (out.state.status !== "ready" && !queuesOffline) {
-				const busy =
-					out.state.status === "refused" && out.state.reason === "busy";
-				toast.show({ message: say(busy && "busy", t("failed")) });
+				const why = out.state.status === "refused" ? out.state.reason : "";
+				toast.show({ message: say(saidOf(why), t("failed")) });
 				return;
 			}
 			const key = newClientId();
