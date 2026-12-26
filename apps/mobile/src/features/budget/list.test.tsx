@@ -170,7 +170,7 @@ describe("At a big text size", () => {
 					groups={groups}
 					kind="open"
 					onOpenEnvelope={() => undefined}
-					style="EVERY_PESO"
+					style="EVERY_DOLLAR"
 					wide={false}
 				/>,
 			);
