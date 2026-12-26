@@ -17,7 +17,7 @@ import {
 	type World,
 } from "~/server/api/v1/budget/__tests__/movement-characterization-fixture";
 import { openAccount } from "~/server/services/accounts/test-fixtures";
-import server from "../../apps/mobile/test/takenDryRun.json";
+import server from "../../packages/api-contract/test/takenDryRun.json";
 import { remote } from "./device-server/phone-kit";
 import { adminDb } from "./pg-harness";
 

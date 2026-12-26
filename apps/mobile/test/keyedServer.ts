@@ -1,5 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
-import refusals from "./takenDryRun.json";
+import refusals from "../../../packages/api-contract/test/takenDryRun.json";
 
 // A server for the tests of a lost answer (not a test itself): it takes any
 // write, keeps what it answered under the write's key as the real one does
