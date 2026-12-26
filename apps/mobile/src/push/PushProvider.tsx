@@ -12,6 +12,7 @@ import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { openTarget } from "@/features/notifications/openTarget";
 import { pushTarget } from "@/features/notifications/rules";
+import { ifRouter } from "@/layout/ifRouter";
 import { apns } from "./apns";
 import type { EnableResult } from "./control";
 import { createEnabledStore } from "./enabled";
@@ -83,7 +84,10 @@ export function PushProvider({ children }: { children: ReactNode }) {
 			const payload = parsePushPayload(raw);
 			// Next tick: a cold start taps before the signed-in screens mount.
 			if (payload) {
-				setTimeout(() => openTarget(pushTarget(payload), "navigate"), 0);
+				setTimeout(
+					() => ifRouter(() => openTarget(pushTarget(payload), "navigate")),
+					0,
+				);
 			}
 		});
 		return () => {

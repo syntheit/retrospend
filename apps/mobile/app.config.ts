@@ -246,6 +246,8 @@ const config: ExpoConfig = {
 		"./plugins/with-cleartext-servers",
 		// Android 7 cannot start the app (expo-modules-core needs API 26).
 		"./plugins/with-android-min-sdk",
+		// A font or display size change keeps the activity, and the open screen.
+		"./plugins/with-android-config-changes",
 		// Predictive back on Android 16+, today's back below.
 		"./plugins/with-predictive-back",
 		// R8 keep rules: without them the minified release dies in WorkManager.
