@@ -32,6 +32,9 @@ jest.mock("./changeWords", () => ({
 		marked: (t: string) => t,
 	}),
 }));
+jest.mock("@/auth/session", () => ({
+	useSession: () => ({ api: null, local: null }),
+}));
 jest.mock("@/features/write/useFigureLabel", () => ({
 	useFigureLabel: () => (id: string) => ({ name: id, inline: id }),
 }));
