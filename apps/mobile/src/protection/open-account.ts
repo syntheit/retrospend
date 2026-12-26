@@ -56,6 +56,7 @@ import { AccountGone, type AccountStore, ValueDamaged } from "@/data/store";
 import { appBuild } from "@/lib/appVersion";
 import { compareVersions } from "@/lib/server-info";
 import { apns } from "@/push/apns";
+import { isSignedIn } from "@/push/phoneControl";
 import { makeTranslator } from "@/push/texts";
 import { cachePart, clearCachePart } from "./cache-part";
 import { idOf, keySlot } from "./key-holder";
@@ -166,7 +167,14 @@ export async function openAccount(
 		startOver: async () =>
 			store.period.startOver((await api.protection.state()).receipts),
 		isGone: (error) => error instanceof AccountGone,
-		after: () => raiseReminders(account, store),
+		after: () =>
+			raiseReminders(
+				{
+					...account,
+					isCurrent: () => isSignedIn({ baseUrl, meId: userId }),
+				},
+				store,
+			),
 	});
 	return {
 		host,

@@ -10,7 +10,7 @@ import {
 	type PendingWrite,
 	splitRows,
 } from "./draft";
-import { useEntryPreview } from "./hooks";
+import { type Reread, useEntryPreview } from "./hooks";
 import { planOf, splitSharesOf } from "./preview";
 import type { EntryForm } from "./useEntryForm";
 
@@ -20,7 +20,12 @@ import type { EntryForm } from "./useEntryForm";
  * split rows with the server's shares, and what Use my plan would assign.
  * Nothing here computes a figure.
  */
-export function useComposerPreview(form: EntryForm) {
+export function useComposerPreview(
+	form: EntryForm,
+	reread?: () => Promise<Reread>,
+	/** An edit is on its way, or nobody can tell whether it was saved. */
+	paused = false,
+) {
 	const t = useTranslations("mobile.composer");
 	const { catalog, editing, expense, income, transfer, locale, meId, mode } =
 		form;
@@ -50,9 +55,9 @@ export function useComposerPreview(form: EntryForm) {
 			: mode === "income"
 				? incomeWrite
 				: transferWrite;
-	const { state: preview, retry } = useEntryPreview(write);
+	const { state: preview, retry } = useEntryPreview(write, reread, paused);
 	useAskAgain(
-		preview.status === "refused" && preview.reason === "busy",
+		!paused && preview.status === "refused" && preview.reason === "busy",
 		retry,
 		JSON.stringify(write?.body),
 	);
@@ -71,6 +76,7 @@ export function useComposerPreview(form: EntryForm) {
 		write?.entity === "shared-expenses" &&
 		expense.splitMode !== "EQUAL";
 	const blocked =
+		!paused &&
 		write !== null &&
 		preview.status !== "ready" &&
 		(editing || custom || preview.status !== "offline");

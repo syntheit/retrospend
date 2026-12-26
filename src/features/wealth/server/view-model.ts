@@ -31,6 +31,9 @@ export type DashboardInput = {
 		currency: string;
 		balance: number;
 		balanceInTargetCurrency: number;
+		/** The stored balance, every digit. */
+		storedBalance: string;
+		version: number;
 		/** Home currency per 1 unit of the account's currency, unrounded; null without a rate. */
 		homePerUnit?: number | null;
 		/** The stored rate (a Prisma Decimal); only a custom one is sent back. */
@@ -38,6 +41,8 @@ export type DashboardInput = {
 		exchangeRateType: string | null;
 		isLiquid: boolean;
 		interestRate: number | null;
+		minimumPayment?: { toString(): string } | null;
+		dueDate?: number | null;
 		rateMissing: boolean;
 		updatedAt: Date;
 		iconKind?: AccountIconKind | null;
@@ -109,9 +114,9 @@ function daysBefore(iso: string, days: number): string {
  * One account as a row. A liability reads negative whatever sign it was
  * stored with (the e2e seed stores it negative, the forms positive).
  */
-function account(
+export function accountOf(
 	a: DashboardInput["assets"][number],
-	input: WealthInput,
+	input: Pick<WealthInput, "home" | "rateTypes" | "typeRates">,
 ): WealthAccount {
 	const info = TYPE_INFO[a.type];
 	const liability = info.group === "liabilities";
@@ -127,6 +132,7 @@ function account(
 		group: info.group,
 		amount: signed(moneyFromMajor(a.balance, a.currency)),
 		storedSign: a.balance < 0 ? -1 : 1,
+		stored: { version: a.version, balance: a.storedBalance },
 		home: !foreign
 			? undefined
 			: a.rateMissing
@@ -145,6 +151,13 @@ function account(
 					: null,
 		},
 		apr: liability ? a.interestRate : null,
+		terms: {
+			minimum:
+				a.minimumPayment == null
+					? null
+					: moneyFromMajor(Number(a.minimumPayment.toString()), a.currency),
+			dueDay: a.dueDate ?? null,
+		},
 		updated: isoDay(a.updatedAt),
 		closedOn: null,
 		icon: iconOf(a),
@@ -307,7 +320,7 @@ function runway(liquid: Money, monthly: number | null, home: string) {
 /** Builds the page's view from today's procedures, all money as Money DTOs. */
 export function buildWealthView(input: WealthInput): WealthView {
 	const { home, dashboard: d } = input;
-	const open = d.assets.map((a) => account(a, input));
+	const open = d.assets.map((a) => accountOf(a, input));
 	const assets = open.filter((a) => a.group !== "liabilities");
 	const netWorth = moneyFromMajor(d.totalNetWorth, home);
 	const liquid = moneyFromMajor(d.totalLiquidAssets, home);
@@ -340,6 +353,7 @@ export function buildWealthView(input: WealthInput): WealthView {
 				group: info.group,
 				amount: info.group === "liabilities" ? owing(amount) : amount,
 				storedSign: c.balance < 0 ? -1 : 1,
+				stored: null,
 				liquid: false,
 				rateType: null,
 				rate: null,
@@ -347,6 +361,7 @@ export function buildWealthView(input: WealthInput): WealthView {
 				typeRates: {},
 				valuation: { type: null, customRate: null },
 				apr: null,
+				terms: { minimum: null, dueDay: null },
 				updated: isoDay(c.closedAt),
 				closedOn: isoDay(c.closedAt),
 				icon: iconOf(c),

@@ -156,6 +156,7 @@ export const recurringRouter = createTRPCRouter({
 			// The picker's Date is a calendar day in the browser's zone; the service
 			// keeps that day at the start of the user's saved zone.
 			const { id } = await createTemplate(db, session.user.id, {
+				id: input.id,
 				name: input.name,
 				amount: String(input.amount),
 				currency: input.currency,

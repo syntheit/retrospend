@@ -71,6 +71,51 @@ describe("account_changed", () => {
 		as = await sessionHeaders(userId);
 	});
 
+	it("the undo of a count is refused under a later one, whose own undo goes", async () => {
+		const { body } = await open();
+		const count = async (balance: string) =>
+			(
+				await expectBody<Write>(
+					await send("POST", `/accounts/${body.id}/balance`, { balance }),
+					c.updateBalance,
+				)
+			).undo;
+		const undo = (token: string | null) =>
+			send("POST", "/accounts/undo", { token });
+		const balance = async () => (await row(body.id)).balance.toString();
+		const first = await count("1500");
+		const second = await count("1600");
+		// A token stands for the account as its write left it (api-v1/guard.ts).
+		await expectProblem(await undo(first), 409, "conflict");
+		expect(await balance()).toBe("1600");
+		expect((await undo(second)).status).toBe(200);
+		expect(await balance()).toBe("1500");
+	});
+
+	it("a count that agrees with the balance refuses the undo of the one before too", async () => {
+		const { body } = await open();
+		const bank = await open({ name: "Bank", balance: "0" });
+		const count = async (balance: string) =>
+			(
+				await expectBody<Write>(
+					await send("POST", `/accounts/${body.id}/balance`, { balance }),
+					c.updateBalance,
+				)
+			).undo;
+		const token = await count("1500");
+		await move(body.id, bank.body.id, "100");
+		// 1500 - 100, stated: no leg is written, as nothing is missing.
+		const before = await legs(body.id);
+		await count("1400");
+		expect(await legs(body.id)).toBe(before);
+		await expectProblem(
+			await send("POST", "/accounts/undo", { token }),
+			409,
+			"conflict",
+		);
+		expect((await row(body.id)).balance.toString()).toBe("1400");
+	});
+
 	it("a new account answers version 0, the list and the account read agree, and a rate type change answers the next", async () => {
 		const { body, made } = await open();
 		expect(made.version).toBe(0);
@@ -124,6 +169,48 @@ describe("account_changed", () => {
 			);
 			expect(done.result.version).toBe(2);
 			expect((await row(body.id)).isLiquid).toBe(true);
+		});
+
+		it("a body without the name and the balance leaves both as they are, and so does its undo", async () => {
+			const { body } = await open({ balance: "0" });
+			const { body: bank } = await open({ name: "Bank" });
+			// 250.004, finer than the two digits a client is shown.
+			await fixtureDb.assetAccount.update({
+				where: { id: body.id },
+				data: { balance: "250.004" },
+			});
+			const edit = {
+				type: "CASH",
+				currency: "USD",
+				isLiquid: true,
+				expectedVersion: 0,
+			};
+			await move(body.id, bank.id, "70");
+			await fixtureDb.assetAccount.update({
+				where: { id: body.id },
+				data: { name: "Renamed" },
+			});
+			const path = `/accounts/${body.id}`;
+			const before = await legs(body.id);
+			await expectBody(
+				await send("POST", `${path}/preview`, edit),
+				c.previewUpdate,
+			);
+			const done = await expectBody<Write>(
+				await send("PUT", path, edit),
+				c.update,
+			);
+			const stored = async () => {
+				const r = await row(body.id);
+				return [r.name, r.balance.toFixed(), r.isLiquid];
+			};
+			expect(await stored()).toEqual(["Renamed", "180.004", true]);
+			expect(await legs(body.id)).toBe(before);
+			await expectBody(
+				await send("POST", "/accounts/undo", { token: done.undo }),
+				c.undo,
+			);
+			expect(await stored()).toEqual(["Renamed", "180.004", false]);
 		});
 
 		it("the preview twin refuses a stale version too", async () => {

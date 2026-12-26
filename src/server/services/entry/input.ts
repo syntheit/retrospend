@@ -15,8 +15,8 @@ import { toFloat } from "@retrospend/domain/precise-decimal";
 import { parseDateOnlyIn } from "@retrospend/domain/time-zone";
 import { z } from "zod";
 import { customRateSchema } from "~/lib/schemas/rate";
-import type { CreateExpenseInput } from "../expense.service";
 import { categoryIdSchema, projectIdSchema } from "~/lib/schemas/row-ids";
+import type { CreateExpenseInput } from "../expense.service";
 
 const decimal = z
 	.string()
@@ -49,6 +49,11 @@ const expenseFields = {
 };
 
 export const expenseFormSchema = z.object({ id, ...expenseFields });
+/** The `updatedAt` of the row an edit was made on. */
+const madeOn = z.iso.datetime({ offset: true }).optional();
+export const expenseEditSchema = expenseFormSchema.extend({
+	expectedUpdatedAt: madeOn,
+});
 export type ExpenseForm = z.infer<typeof expenseFormSchema>;
 
 export function toExpenseInput(
@@ -134,6 +139,7 @@ export const sharedUpdateSchema = z.object({
 	// Sent on every edit, so an emptied note clears it.
 	notes: userTextOrEmpty("shared_expense.notes", 5000).nullable(),
 	projectId: projectIdSchema.nullable(),
+	expectedUpdatedAt: madeOn,
 });
 
 /** Days and amounts in the shared service's shape. */

@@ -12,6 +12,7 @@ import {
 } from "~/server/services/accounts/delete-snapshot";
 import { exactRate } from "~/server/services/accounts/exact-rate";
 import {
+	type AccountEdit,
 	type AccountFields,
 	closeAccountIn,
 	createAccountIn,
@@ -72,6 +73,21 @@ export function toAccountFields(input: Fields): AccountFields {
 			: null,
 		dueDate: input.dueDay ?? null,
 		inBudget: input.inBudget ?? null,
+	};
+}
+
+/** The same for an edit, which may leave out the name and the balance. */
+function toAccountEdit(input: Omit<UpdateBody, "id">): AccountEdit {
+	const { name, balance } = input;
+	const fields = toAccountFields({
+		...input,
+		name: name ?? "",
+		balance: balance ?? "0",
+	});
+	return {
+		...fields,
+		name,
+		balance: balance === undefined ? undefined : fields.balance,
 	};
 }
 
@@ -150,21 +166,24 @@ export const updateAccountMutation: MoneyMutation<
 		const before = await tx.assetAccount.findFirst({
 			where: { id, userId: actor.userId },
 		});
-		await editAccountIn(
-			tx,
-			actor.userId,
-			id,
-			toAccountFields(fields),
-			timeZone,
-			{ legId, rateTypeId },
-		);
-		// An old balance with more digits than a number holds cannot be put back exactly.
-		const previous = before ? { id, ...fieldsOf(before) } : null;
+		await editAccountIn(tx, actor.userId, id, toAccountEdit(fields), timeZone, {
+			legId,
+			rateTypeId,
+		});
+		// A balance the edit left alone, its undo leaves alone. An old one with more
+		// digits than a number holds cannot be put back exactly.
+		const previous = before
+			? {
+					id,
+					...fieldsOf(before),
+					...(fields.balance === undefined && { balance: undefined }),
+				}
+			: null;
 		const restorable =
 			previous !== null &&
 			(() => {
 				try {
-					toAccountFields(previous);
+					toAccountEdit(previous);
 					return true;
 				} catch {
 					return false;

@@ -1,6 +1,10 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { newClientId } from "@/data/ids";
-import type { NamedCreateBody, NamedUpdateBody } from "./accountBody";
+import type {
+	NamedCreateBody,
+	NamedUpdateBody,
+	UpdateAccountBody,
+} from "./accountBody";
 import {
 	createAccountOnDevice,
 	type SeenAccount,
@@ -28,12 +32,16 @@ export function previewAccountForm(input: {
 	device: WealthDevice | null;
 	editing: boolean;
 	body: NamedCreateBody | NamedUpdateBody;
+	/** What the server is sent of an edit (editBody); null for a new account. */
+	online: UpdateAccountBody | null;
 	track: <T>(run: Promise<T>) => Promise<T>;
 }) {
-	const { api, device, editing, track } = input;
+	const { api, device, editing, online, track } = input;
+	// The device books the whole body, so its dry run is held against the same.
+	const edit = online && !device ? online : (input.body as NamedUpdateBody);
 	const run = (options?: Options) =>
 		editing
-			? api.accounts.previewUpdate(input.body as NamedUpdateBody, options)
+			? api.accounts.previewUpdate(edit, options)
 			: api.accounts.previewCreate(input.body as NamedCreateBody, options);
 	if (!device) return run();
 	const op = editing
@@ -58,11 +66,13 @@ export async function writeAccountForm(input: {
 	device: WealthDevice | null;
 	editing: boolean;
 	body: NamedCreateBody | NamedUpdateBody;
+	/** What the server is sent of an edit (editBody); null for a new account. */
+	online: UpdateAccountBody | null;
 	key: string;
 	opened: SeenAccount | null;
 	name: string;
 }): Promise<object> {
-	const { api, device, editing, key, opened, name } = input;
+	const { api, device, editing, online, key, opened, name } = input;
 	if (device) {
 		const queued = editing
 			? await writeAccountOnDevice({
@@ -84,7 +94,7 @@ export async function writeAccountForm(input: {
 	}
 	const options = { context: { idempotencyKey: key } };
 	return editing
-		? api.accounts.update(input.body as NamedUpdateBody, options)
+		? api.accounts.update(online ?? (input.body as NamedUpdateBody), options)
 		: api.accounts.create(input.body as NamedCreateBody, options);
 }
 

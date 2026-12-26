@@ -55,6 +55,8 @@ export function useAccountActions(
 	const refresh = () => router.refresh();
 	const opts = { onSuccess: refresh };
 	const update = api.wealth.updateAssetBalance.useMutation(opts);
+	const revertBalance =
+		api.wealth.accounts.revertBalanceUpdate.save.useMutation(opts);
 	const edit = api.wealth.updateAsset.useMutation(opts);
 	const create = api.wealth.createAsset.useMutation(opts);
 	const close = api.wealth.closeAsset.useMutation(opts);
@@ -97,8 +99,39 @@ export function useAccountActions(
 				.catch(() => toast.failed(t("failed"))),
 	};
 
+	/**
+	 * What an edit sends. The version of an account moves for neither its name
+	 * nor its balance, so each goes only when it was changed here: a balance that
+	 * moved meanwhile refuses the edit, a name given meanwhile is replaced.
+	 */
+	const editOf = (a: WealthAccount, d: Omit<AccountDraft, "icon">) => {
+		const next = storedBalance(a, d.type, d.balance);
+		const was = storedBalance(a, a.type, a.amount);
+		const isNewBalance =
+			next.minor !== was.minor || next.currency !== was.currency;
+		return {
+			...(d.name !== a.name && { name: d.name }),
+			...(isNewBalance && {
+				balance: major(next),
+				expectedBalance: a.stored?.balance,
+			}),
+			type: d.type,
+			currency: d.balance.currency,
+			...rateInput(a, d.balance.currency, d.rateType),
+			isLiquid: d.liquid,
+			interestRate: d.apr ?? undefined,
+			minimumPayment: d.minimumPayment ? major(d.minimumPayment) : undefined,
+			dueDate: d.dueDay ?? undefined,
+		};
+	};
+
 	return {
 		handlers,
+		/** A save nobody could tell of went through: its toast, without the Undo only its answer had. */
+		sayDone(name: string, isNew: boolean) {
+			refresh();
+			toast.saved(t(isNew ? "added" : "saved", { name }));
+		},
 		async updateBalance(
 			a: WealthAccount,
 			value: MoneyValue,
@@ -106,19 +139,14 @@ export function useAccountActions(
 		) {
 			const changed =
 				rateType && rateType !== a.rateType ? rateType : undefined;
-			await update.mutateAsync({
+			const { undo } = await update.mutateAsync({
 				assetId: a.id,
 				newBalance: major(storedBalance(a, a.type, value)),
 				exchangeRateType: changed,
 			});
 			toast.saved(t("updated", { name: a.name }), {
-				undo: () =>
-					update.mutateAsync({
-						assetId: a.id,
-						newBalance: major(storedBalance(a, a.type, a.amount)),
-						// Back to the stored valuation (a custom rate with its rate).
-						...(changed ? rateInput(a, a.amount.currency, null) : {}),
-					}),
+				// Refused once anything about the account changed since the update.
+				undo: () => revertBalance.mutateAsync(undo),
 			});
 		},
 		async closeAccount(a: WealthAccount) {
@@ -127,7 +155,8 @@ export function useAccountActions(
 				undo: () => reopen.mutateAsync({ id: a.id }),
 			});
 		},
-		async saveAccount(a: WealthAccount | null, d: AccountDraft) {
+		/** `newId`: the id a new account is saved as, so the form can look for it. */
+		async saveAccount(a: WealthAccount | null, d: AccountDraft, newId: string) {
 			/** The icon is not a money move: it is set after the account is saved. */
 			const applyIcon = async (id: string) => {
 				if (!d.icon) return;
@@ -149,35 +178,51 @@ export function useAccountActions(
 					toast.failed(t("iconFailed"));
 				}
 			};
-			const input = {
-				name: d.name,
-				type: d.type,
-				currency: d.balance.currency,
-				balance: major(storedBalance(a, d.type, d.balance)),
-				...rateInput(a, d.balance.currency, d.rateType),
-				isLiquid: d.liquid,
-				interestRate: d.apr ?? undefined,
-				minimumPayment: d.minimumPayment ? major(d.minimumPayment) : undefined,
-				dueDate: d.dueDay ?? undefined,
-			};
 			if (!a) {
-				const made = await create.mutateAsync(input);
+				const made = await create.mutateAsync({
+					id: newId,
+					name: d.name,
+					type: d.type,
+					currency: d.balance.currency,
+					balance: major(storedBalance(null, d.type, d.balance)),
+					...rateInput(null, d.balance.currency, d.rateType),
+					isLiquid: d.liquid,
+					interestRate: d.apr ?? undefined,
+					minimumPayment: d.minimumPayment
+						? major(d.minimumPayment)
+						: undefined,
+					dueDate: d.dueDay ?? undefined,
+				});
 				await applyIcon(made.id);
 				toast.saved(t("added", { name: d.name }), {
 					undo: () => remove.mutateAsync({ id: made.id }),
 				});
 				return;
 			}
-			await edit.mutateAsync({ id: a.id, ...input });
+			const sent = editOf(a, d);
+			const { replaced, ...left } = await edit.mutateAsync({
+				id: a.id,
+				expectedVersion: a.stored?.version,
+				...sent,
+			});
 			await applyIcon(a.id);
 			toast.saved(t("saved", { name: d.name }), {
+				// Refused once a setting changed, or a balance it puts back moved,
+				// since the edit. A name given since stays.
 				undo: () =>
 					edit.mutateAsync({
 						id: a.id,
-						name: a.name,
+						expectedVersion: left.version,
+						...(sent.name !== undefined && {
+							name: replaced.name,
+							expectedName: sent.name,
+						}),
+						...(sent.balance !== undefined && {
+							balance: Number(replaced.balance),
+							expectedBalance: fromMinor(storedBalance(a, d.type, d.balance)),
+						}),
 						type: a.type,
 						currency: a.amount.currency,
-						balance: major(storedBalance(a, a.type, a.amount)),
 						...rateInput(a, a.amount.currency, null),
 						isLiquid: a.liquid,
 						interestRate: a.apr ?? undefined,

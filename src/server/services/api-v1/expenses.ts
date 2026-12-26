@@ -208,25 +208,11 @@ export async function previewAddExpense(caller: LedgerCaller, input: Fields) {
 }
 
 /**
- * A replace as v1 answers it: a bad category before a stale stamp, and both
- * before a missing row (the core's categoryFirst order, which the stamp
- * compare would otherwise run ahead of).
+ * A replace as v1 answers it: a stale stamp first, since the newer row may have
+ * another category, then a bad category, then a missing row.
  */
-function replacing(expectedUpdatedAt: string | undefined) {
-	const guarded = stamped(replaceExpenseEntry, expectedUpdatedAt);
-	if (!expectedUpdatedAt) return guarded;
-	return {
-		...guarded,
-		run: async (
-			tx: Parameters<typeof guarded.run>[0],
-			input: UpdateExpenseInput,
-			actor: Parameters<typeof guarded.run>[2],
-		) => {
-			await new ExpenseService(tx).checkEditCategory(actor.userId, input);
-			return guarded.run(tx, input, actor);
-		},
-	};
-}
+const replacing = (expectedUpdatedAt: string | undefined) =>
+	stamped(replaceExpenseEntry, expectedUpdatedAt);
 
 export async function replaceExpense(
 	caller: LedgerCaller,

@@ -1,7 +1,8 @@
+import { NotSent } from "@/features/write/useMoneyWrite";
 import type { WealthAnswer } from "./deviceWealth";
 
 /** The device refused a wealth write: nothing was sent, and the sheet's own error says so. */
-export class WealthRefused extends Error {
+export class WealthRefused extends NotSent {
 	override readonly name = "WealthRefused";
 }
 

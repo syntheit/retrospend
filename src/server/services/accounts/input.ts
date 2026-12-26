@@ -51,10 +51,22 @@ const accountFields = {
 	inBudget: z.boolean().nullish(),
 };
 
-export const createAccountSchema = z.object(accountFields);
+export const createAccountSchema = z.object({
+	/** A client id: a form nobody answered looks for it, and a second save cannot add a second account. */
+	id: z.uuid().optional(),
+	...accountFields,
+});
+/** An edit leaves out a name or a balance nobody touched: they stay as they are. */
 export const editAccountSchema = z.object({
 	id: accountIdSchema,
 	...accountFields,
+	name: accountFields.name.optional(),
+	balance: accountFields.balance.optional(),
+	/** The account as the form read it: its version, and its stored balance with every digit when a balance is sent. */
+	expectedVersion: z.number().int().min(0).optional(),
+	expectedBalance: decimal.optional(),
+	/** For an Undo: the name the edit wrote. `name` is left out once the account has another one. */
+	expectedName: z.string().optional(),
 });
 
 /**
@@ -106,6 +118,8 @@ export const revertBalanceUpdateSchema = z.object({
 		.string()
 		.regex(/^\d{1,16}(\.\d{1,12})?$/, "Enter a rate like 1412.5")
 		.nullish(),
+	/** The account as the update left it (web-balance.mutation.ts). */
+	stamp: z.string(),
 });
 
 export const setRateTypeSchema = z.object({

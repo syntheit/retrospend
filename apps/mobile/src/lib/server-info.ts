@@ -52,6 +52,17 @@ export function serverWealthWrites(info: {
 }
 
 /**
+ * Whether an account edit may leave out the name and the balance
+ * (features.accountEdits, contract 1.24.0). A server before that refuses such a
+ * body, so absent counts as off: the phone sends both, as before.
+ */
+export function serverAccountEdits(info: {
+	features: Record<string, boolean | undefined>;
+}): boolean {
+	return info.features.accountEdits === true;
+}
+
+/**
  * Whether the server takes what the phone queues for a category
  * (features.categoryWrites, contract 1.18.0): a client-made id, the version
  * check on an edit, and the version on every category it sends. A server

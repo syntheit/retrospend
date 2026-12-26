@@ -408,6 +408,15 @@
     "deleted": "Einladungscode {code} wurde gelöscht",
     "deleteFailed": "Einladungscode konnte nicht gelöscht werden"
   },
+  "moved": {
+    "expense": "Diese Ausgabe wurde seit dem Öffnen geändert, daher sind ihre Angaben jetzt aktualisiert.",
+    "account": "Dieses Konto wurde seit dem Öffnen geändert, daher sind seine Angaben jetzt aktualisiert.",
+    "recurring": "Diese wiederkehrende Ausgabe wurde seit dem Öffnen geändert, daher sind ihre Angaben jetzt aktualisiert.",
+    "replaces": "Speichern ersetzt, was seit dem Öffnen geändert wurde: {what}.",
+    "split": "Deine Aufteilung passt nicht zur gespeicherten Ausgabe, daher wurde sie nicht übernommen.",
+    "unsure": "Unklar, ob das gespeichert wurde, es wird gerade geprüft.",
+    "unsureWaiting": "Unklar, ob das gespeichert wurde, zum Prüfen ist eine Verbindung nötig."
+  },
   "errors": {
     "busy": "Der Server ist beschäftigt. Versuch es gleich noch einmal.",
     "somethingWentWrong": "Ein Fehler ist aufgetreten",

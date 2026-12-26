@@ -177,9 +177,11 @@ export function WealthScreen({
 					account={sheet.kind === "edit" ? sheet.account : null}
 					home={view.home}
 					onOpenChange={closeSheet}
-					onSave={(d) =>
-						actions.saveAccount(sheet.kind === "edit" ? sheet.account : null, d)
-					}
+					onSave={(d, base, id) => actions.saveAccount(base, d, id)}
+					onSaved={(name, isNew) => {
+						actions.sayDone(name, isNew);
+						setSheet(null);
+					}}
 					rateTypes={view.rateTypes}
 				/>
 			) : null}
