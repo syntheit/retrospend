@@ -134,6 +134,7 @@
 		"envelope": "Umschlag",
 		"pick": "Umschlag wählen",
 		"spent": "{name}: <spent></spent> ausgegeben bei einem Limit von <limit></limit>.",
+		"spentNoLimit": "{name}: <spent></spent> ausgegeben.",
 		"newLimit": "Neues Limit",
 		"when": "Wann es gilt",
 		"thisMonth": "Nur diesen Monat",

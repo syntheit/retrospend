@@ -2,7 +2,6 @@
 
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
-import { Money } from "~/components/money/money";
 import { MoneyInput } from "~/components/money/money-input";
 import { Segmented } from "~/components/ui/segmented";
 import { Sheet } from "~/components/ui/sheet";
@@ -13,6 +12,7 @@ import { api, type RouterInputs } from "~/trpc/react";
 import { EnvelopeSelect, type Place } from "./envelope-select";
 import { MovementChanges } from "./movement-changes";
 import { usePoolName } from "./pool";
+import { SpentLine } from "./spent-line";
 import type { SheetProps } from "./types";
 import { useAmount } from "./use-amount";
 import { useKeyedWrite, useSheetKey } from "./use-money-write";
@@ -110,13 +110,7 @@ function LimitSheet({
 						</Field>
 					)}
 					{env ? (
-						<p className="text-fg-2 text-small">
-							{t.rich("spent", {
-								name: env.name,
-								spent: () => <Money sign="never" value={env.activity} />,
-								limit: () => <Money value={current} />,
-							})}
-						</p>
+						<SpentLine limit={current} name={env.name} spent={env.activity} />
 					) : null}
 					<Field label={t("newLimit")}>
 						<MoneyInput

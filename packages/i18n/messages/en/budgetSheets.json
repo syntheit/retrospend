@@ -134,6 +134,7 @@
 		"envelope": "Envelope",
 		"pick": "Pick an envelope",
 		"spent": "{name} has <spent></spent> spent of a <limit></limit> limit.",
+		"spentNoLimit": "{name} has <spent></spent> spent.",
 		"newLimit": "New limit",
 		"when": "When it applies",
 		"thisMonth": "Only this month",
