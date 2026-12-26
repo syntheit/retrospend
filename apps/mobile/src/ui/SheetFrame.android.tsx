@@ -1,16 +1,26 @@
 import { BottomSheet, RNHostView } from "@expo/ui";
 import { useState } from "react";
-import { Modal, Pressable, useWindowDimensions, View } from "react-native";
+import {
+	KeyboardAvoidingView,
+	Modal,
+	Pressable,
+	StyleSheet,
+	useWindowDimensions,
+	View,
+} from "react-native";
 import { useLayoutClass } from "@/layout/useLayoutClass";
 import { useTheme } from "@/theme";
-import { DIALOG_WIDTH, dialogHeight } from "./sheetContext";
+import { DIALOG_WIDTH, dialogHeight, fillsSheet } from "./sheetContext";
 import type { SheetFrameProps } from "./types";
 
 /**
- * The M3 modal bottom sheet (back closes it before the screen). The content
- * sizes itself: at half the sheet shows the top of it, and pulled up the
- * rest. Compose hosts React Native views only inside RNHostView; without it
- * they draw but never receive a touch.
+ * The M3 modal bottom sheet (back closes it before the screen). With detents
+ * the content takes the room Compose gives it, which the system shrinks for
+ * the keyboard, so the footer stays above it and the body scrolls. A sheet
+ * that only rests at half is given half a window to lay out in, as the sheet's
+ * room is its whole height. Without detents the content sizes itself. Compose
+ * hosts React Native views only inside RNHostView; without it they draw but
+ * never receive a touch.
  *
  * On a tablet the sheet is a centered form sheet instead, 640 wide over a
  * scrim (the iPad's sheet floats the same way): a plain Modal, closed by back
@@ -25,9 +35,10 @@ export function SheetFrame({
 	background,
 	children,
 }: SheetFrameProps) {
-	const { color, radius } = useTheme();
+	const { color, radius, space } = useTheme();
 	const { tablet } = useLayoutClass();
 	const { height } = useWindowDimensions();
+	const fills = fillsSheet(detents);
 	// A swipe down cannot be switched off through the universal sheet (the
 	// Compose sheet's own `sheetGesturesEnabled` is not passed on), and showing
 	// a hidden Compose sheet again by flipping `isPresented` does not work (its
@@ -43,28 +54,32 @@ export function SheetFrame({
 				transparent
 				visible={visible}
 			>
-				<Pressable
-					accessible={false}
-					style={{
-						flex: 1,
-						alignItems: "center",
-						justifyContent: "center",
-						backgroundColor: color.scrim,
-					}}
-				>
-					<View
+				{/* The keyboard takes its room from the dialog, not over it. */}
+				<KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+					<Pressable
+						accessible={false}
 						style={{
-							width: DIALOG_WIDTH,
-							maxWidth: "100%",
-							maxHeight: dialogHeight(height),
-							overflow: "hidden",
-							borderRadius: radius.panel,
-							backgroundColor: background,
+							flex: 1,
+							alignItems: "center",
+							justifyContent: "center",
+							backgroundColor: color.scrim,
 						}}
 					>
-						{children(false)}
-					</View>
-				</Pressable>
+						<View
+							style={{
+								width: DIALOG_WIDTH,
+								maxWidth: "100%",
+								height: fills ? dialogHeight(height) : undefined,
+								maxHeight: "100%",
+								overflow: "hidden",
+								borderRadius: radius.panel,
+								backgroundColor: background,
+							}}
+						>
+							{children(fills)}
+						</View>
+					</Pressable>
+				</KeyboardAvoidingView>
 			</Modal>
 		);
 	}
@@ -82,8 +97,24 @@ export function SheetFrame({
 			shouldDismissOnClickOutside={!locked}
 			snapPoints={detents?.map((d) => (d === "medium" ? "half" : "full"))}
 		>
-			<RNHostView matchContents={{ vertical: true }}>
-				{children(false)}
+			<RNHostView matchContents={fills ? false : { vertical: true }}>
+				{fills ? (
+					// The same views at both heights, so a claim for large moves
+					// nothing and loses nothing typed.
+					<View style={{ flex: 1 }}>
+						<View
+							style={
+								detents?.includes("large")
+									? StyleSheet.absoluteFill
+									: { height: Math.round(height / 2) - space[12] }
+							}
+						>
+							{children(true)}
+						</View>
+					</View>
+				) : (
+					children(false)
+				)}
 			</RNHostView>
 		</BottomSheet>
 	);

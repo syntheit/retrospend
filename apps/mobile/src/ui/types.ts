@@ -21,7 +21,7 @@ export interface SheetFrameProps {
 	background: string;
 	/**
 	 * Draws the content. `fills` is true where the content takes the room the
-	 * sheet gives it (iOS with detents) and false where it sizes itself.
+	 * sheet gives it (a sheet with detents) and false where it sizes itself.
 	 */
 	children: (fills: boolean) => ReactElement;
 }

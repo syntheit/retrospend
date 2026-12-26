@@ -50,7 +50,7 @@ export function RecoverSheet(props: RecoverSheetProps) {
 	) => string;
 	const tc = useTranslations("mobile.common");
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [state, dispatch] = useReducer(
 		recoverReducer,
 		null,

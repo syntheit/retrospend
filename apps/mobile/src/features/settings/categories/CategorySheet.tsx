@@ -67,7 +67,7 @@ export function CategorySheet({
 	const end = useCategoryEnd();
 	const toast = useToast();
 	const { color, size, space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [draft, setDraft] = useState<CategoryDraft>(draftOf(category));
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);

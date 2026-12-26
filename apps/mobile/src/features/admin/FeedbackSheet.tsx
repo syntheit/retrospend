@@ -36,7 +36,7 @@ export function FeedbackSheet({
 	const { api } = useSession();
 	const toast = useToast();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [note, setNote] = useState(item?.adminNote ?? "");
 	const [busy, setBusy] = useState(false);
 

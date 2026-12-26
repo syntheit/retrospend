@@ -59,7 +59,7 @@ export function NewKeySheet(props: NewKeySheetProps) {
 	const ts = useTranslations("mobile.signIn");
 	const toast = useToast();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [state, dispatch] = useReducer(newKeyReducer, NEW_KEY_INITIAL_STATE);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const view = newKeyView(state);

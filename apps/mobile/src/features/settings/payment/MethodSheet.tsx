@@ -44,7 +44,7 @@ export function MethodSheet({
 	const { api } = useSession();
 	const toast = useToast();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [label, setLabel] = useState(method.label ?? "");
 	const [identifier, setIdentifier] = useState(method.identifier ?? "");
 	const [visibility, setVisibility] = useState<Visibility>(method.visibility);

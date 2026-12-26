@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import {
 	BackHandler,
 	Platform,
@@ -7,9 +13,7 @@ import {
 	useWindowDimensions,
 	View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
-import { useLayoutClass } from "@/layout/useLayoutClass";
 import { TEST_IDS } from "@/lib/testIds";
 import { useTheme } from "@/theme";
 import { Button } from "./Button";
@@ -20,13 +24,9 @@ import { holdSheet } from "./openSheets";
 import { SheetFrame } from "./SheetFrame";
 import {
 	BIG_TEXT_SCALE,
-	DIALOG_WIDTH,
 	detentsForScale,
-	dialogHeight,
 	fillsSheet,
-	footerHeight,
 	type PinnedAction,
-	SHEET_CHROME,
 	SheetContext,
 } from "./sheetContext";
 import { Text } from "./Text";
@@ -34,39 +34,14 @@ import type { MenuItem } from "./types";
 
 /**
  * The size of a full-height body (a scrolling list, the composer) in a sheet
- * with detents. On iOS the content takes the room the sheet gives it, so the
- * body flexes into what the header and the pinned footer leave. On Android the body takes most of the
- * window (the M3 sheet shows its top at half and the rest when pulled up),
- * leaving room for a pinned footer when the sheet has one (`footer`). On
- * phones the width is the window's less the sheet's side padding.
+ * with detents: the content takes the room the sheet gives it, so the body
+ * flexes into what the header and the pinned footer leave.
  */
-export function useSheetBodySize(options?: { footer?: boolean }): {
-	width?: number;
-	height?: number;
-	flex?: number;
-	minHeight?: number;
-} {
-	const insets = useSafeAreaInsets();
-	const { height, width } = useWindowDimensions();
-	const { tablet } = useLayoutClass();
-	const theme = useTheme();
-	if (Platform.OS === "ios") return { flex: 1, minHeight: 0 };
-	const footer = options?.footer ? footerHeight(theme) + theme.space[3] : 0;
-	if (tablet) {
-		// The centered dialog (SheetFrame.android): a form sheet's width and
-		// most of the window's height.
-		return {
-			width: DIALOG_WIDTH - 2 * theme.space[4],
-			height: Math.round(dialogHeight(height) - SHEET_CHROME - footer),
-		};
-	}
-	return {
-		width: width - 2 * theme.space[4],
-		height: Math.round(
-			height - insets.top - insets.bottom - SHEET_CHROME - footer,
-		),
-	};
+export function useSheetBodySize(): { flex: number; minHeight: number } {
+	return FILL;
 }
+
+const FILL = { flex: 1, minHeight: 0 };
 
 export type SheetDetent = "medium" | "large";
 
@@ -260,18 +235,31 @@ export function Sheet({
 	}, [locked, visible]);
 	// A big text size rests every sheet with detents at large (the body
 	// scrolls above the pinned footer); the default size keeps its own.
-	const { fontScale, height: windowHeight } = useWindowDimensions();
-	const insets = useSafeAreaInsets();
+	const { fontScale } = useWindowDimensions();
 	// A sheet that fits its content cannot scroll it; at a big size the content
 	// can outgrow the window, so it rests at large and the body scrolls.
 	const scrolls = !wanted?.length && fontScale > BIG_TEXT_SCALE;
-	const detents = scrolls
-		? ["large" as const]
-		: detentsForScale(wanted, fontScale);
+	// What in the sheet holds it at large (useHoldLarge). A sheet that fits its
+	// content has no half to leave.
+	const [claims, setClaims] = useState(0);
+	const holdLarge = useCallback(() => {
+		setClaims((n) => n + 1);
+		return () => setClaims((n) => n - 1);
+	}, []);
 	const way = locked ? "none" : (dismiss ?? (title ? "close" : "none"));
 	// A form hands its primary action up (usePinnedAction); the sheet draws it
 	// in the footer, under the scrolling body.
 	const [pinned, setPinned] = useState<PinnedAction | null>(null);
+	// The main action shows at the height the sheet opens at. Android lays a
+	// two-height sheet out at large and shows its top half, footer not included.
+	const below =
+		Platform.OS === "android" &&
+		Boolean(footer ?? pinned) &&
+		(wanted?.includes("large") ?? false);
+	const detents =
+		scrolls || below || (claims > 0 && wanted?.length)
+			? ["large" as const]
+			: detentsForScale(wanted, fontScale);
 	const fills = fillsSheet(detents);
 	const tallest = !detents
 		? null
@@ -279,19 +267,8 @@ export function Sheet({
 			? ("large" as const)
 			: ("medium" as const);
 	const context = useMemo(
-		() => ({ detent: tallest, fills, pin: setPinned }),
-		[tallest, fills],
-	);
-	const hasFooter = Boolean(footer ?? pinned);
-	const theme = useTheme();
-	// Android lets the content size itself, so the scroll is given the room
-	// the window leaves under the header and above the footer.
-	const room = Math.round(
-		windowHeight -
-			insets.top -
-			insets.bottom -
-			SHEET_CHROME -
-			(hasFooter ? footerHeight(theme) + theme.space[3] : 0),
+		() => ({ detent: tallest, fills, pin: setPinned, holdLarge }),
+		[tallest, fills, holdLarge],
 	);
 	const bottom =
 		footer ??
@@ -354,11 +331,7 @@ export function Sheet({
 				<ScrollView
 					contentContainerStyle={{ gap: space[3] }}
 					keyboardShouldPersistTaps="handled"
-					style={
-						filled
-							? { flex: 1, minHeight: 0 }
-							: { maxHeight: room, flexGrow: 0 }
-					}
+					style={{ flex: 1, minHeight: 0 }}
 				>
 					{children}
 				</ScrollView>

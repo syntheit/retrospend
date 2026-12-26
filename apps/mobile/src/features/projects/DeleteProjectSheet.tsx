@@ -46,7 +46,7 @@ export function DeleteProjectSheet({
 	const { api } = useSession();
 	const toast = useToast();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [preview, setPreview] = useState<PaymentPreview | null>(null);
 	const [failed, setFailed] = useState<Failure | null>(null);
 	const [previewFailed, setPreviewFailed] = useState<Failed>(false);

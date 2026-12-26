@@ -43,7 +43,7 @@ export function DeleteAccountSheet({
 	const { api, baseUrl, state, deleteAccount } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [what, setWhat] = useState<Consequences | null>(null);
 	const [loadFailed, setLoadFailed] = useState(false);
 	const [password, setPassword] = useState("");

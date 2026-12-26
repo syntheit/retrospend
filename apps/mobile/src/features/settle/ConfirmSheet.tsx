@@ -41,7 +41,7 @@ export function ConfirmSheet({
 	const toast = useToast();
 	const money = useMoneyText();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [preview, setPreview] = useState<PaymentPreview | null>(null);
 	const [failed, setFailed] = useState<Failed>(false);
 	const [confirmFailed, setConfirmFailed] = useState<Failed>(false);

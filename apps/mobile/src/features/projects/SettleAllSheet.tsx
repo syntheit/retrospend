@@ -42,7 +42,7 @@ export function SettleAllSheet({
 	const toast = useToast();
 	const money = useMoneyText();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const flow = useSettleAll(projectId, visible);
 	const nameOf = (key: string) => nameOfKey(members, key);
 	const first = (key: string) => shortPersonName(nameOf(key));

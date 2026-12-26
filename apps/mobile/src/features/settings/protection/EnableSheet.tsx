@@ -94,7 +94,7 @@ export function EnableSheet({
 	const t = useTranslations("protection");
 	const toast = useToast();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [step, setStep] = useState<EnableStep>("what");
 	const [next, setNext] = useState("");
 	const [again, setAgain] = useState("");

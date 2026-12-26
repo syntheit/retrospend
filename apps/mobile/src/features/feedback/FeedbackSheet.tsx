@@ -98,7 +98,7 @@ export function FeedbackSheet({
 	const baseUrl = useServerBaseUrl();
 	const window = useWindowDimensions();
 	const { radius, size, space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [category, setCategory] = useState<FeedbackCategory>("bug");
 	const [message, setMessage] = useState("");
 	const [shot, setShot] = useState<string | null>(null);
