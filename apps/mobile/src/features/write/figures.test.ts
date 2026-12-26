@@ -44,19 +44,22 @@ describe("figure lines", () => {
 		expect(lines.unavailable).toEqual(["netWorth"]);
 	});
 
-	it("says every figure the server could not compute, also one that only some styles have", () => {
-		// The server leaves out a figure the style does not have (NOT_APPLICABLE).
+	it("says every figure the server could not compute, but not one with nothing on both sides that only some styles have", () => {
+		// An older server sends those two for a style that does not have them.
 		const lines = figureLines({
 			changes: [],
 			unchanged: [],
 			unavailable: [
-				{ id: "budget.leftInLimits" },
-				{ id: "budget.leftToSpend" },
+				{ id: "budget.leftInLimits", before: null, after: null },
+				{ id: "budget.leftThisWeek", before: null, after: null },
+				{ id: "budget.leftToSpend", before: null, after: null },
+				// With a real side it is a real gap (a missing rate).
+				{ id: "budget.leftInLimits", before: [ars(5)], after: null },
 			],
 		});
 		expect(lines.unavailable).toEqual([
-			"budget.leftInLimits",
 			"budget.leftToSpend",
+			"budget.leftInLimits",
 		]);
 	});
 
