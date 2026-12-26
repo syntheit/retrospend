@@ -10,9 +10,10 @@ const renderer = require("react-test-renderer");
 const { act, create } = renderer;
 
 type Side = (() => ReactElement) | undefined;
-const mockBar: { options: { headerLeft?: Side; headerRight?: Side } } = {
-	options: {},
-};
+const mockBar: {
+	options: { headerLeft?: Side; headerRight?: Side };
+	menuLabel?: string;
+} = { options: {} };
 jest.mock("expo-router", () => ({
 	Stack: {
 		Screen: ({ options }: { options: object }) => {
@@ -39,9 +40,22 @@ jest.mock("./AddButton", () => ({
 	AddButton: ({ showLabel }: { showLabel?: boolean }) =>
 		mockButton(showLabel ? "add with its word" : "add"),
 }));
+// The bell has three to read; so has the mark it hides behind.
+jest.mock("./ActionBadge", () => ({
+	ActionBadge: ({ count }: { count?: number }) =>
+		count ? mockButton(`badge ${count}`) : null,
+}));
 jest.mock("./Menu", () => ({
-	Menu: ({ items }: { items: { label: string }[] }) =>
-		mockButton(`menu: ${items.map((item) => item.label).join(", ")}`),
+	Menu: ({
+		items,
+		accessibilityLabel,
+	}: {
+		items: { label: string }[];
+		accessibilityLabel?: string;
+	}) => {
+		mockBar.menuLabel = accessibilityLabel;
+		return mockButton(`menu: ${items.map((item) => item.label).join(", ")}`);
+	},
 }));
 jest.mock("./TopBarAction", () => ({
 	TopBarAction: ({ label }: { label: string }) => mockButton(label),
@@ -55,8 +69,16 @@ const isPad = jest.spyOn(
 	"get",
 );
 
-const action = (id: string) =>
-	({ id, icon: "Search", label: id, onPress: () => {} }) as const;
+const action = (name: string) => {
+	const [id = "", count] = name.split(" ");
+	return {
+		id,
+		icon: "Search",
+		label: name,
+		badge: count ? Number(count) : undefined,
+		onPress: () => {},
+	} as const;
+};
 
 /** The buttons on each side of the bar, in order. */
 function sides(
@@ -133,6 +155,20 @@ it("puts what a small iPad has no room for into the menu", () => {
 		left: ["search", "menu: converter, notifications"],
 		right: ["add", "account"],
 	});
+});
+
+it("shows on the menu what a hidden button has to say, and says it", () => {
+	const home = ["search", "converter", "notifications 3"];
+	expect(sides(true, 744, home, []).left).toEqual([
+		"search",
+		"menu: converter, notifications 3",
+		"badge 3",
+	]);
+	expect(mockBar.menuLabel).toBe("more, notifications 3");
+	// In sight again, the bell has its own.
+	expect(sides(true, 1032, home, []).left).toEqual(home);
+	sides(true, 744, ["search", "converter", "notifications"], []);
+	expect(mockBar.menuLabel).toBe("more");
 });
 
 it("keeps them together in landscape and on the iPhone", () => {

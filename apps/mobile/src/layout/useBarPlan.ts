@@ -8,9 +8,9 @@ import { useLayoutClass } from "./useLayoutClass";
 /** The size of the words in the tab bar and beside the plus. */
 const SIZE = 17;
 
-/** Without the module (a test) each letter counts as a wide one. */
+/** Without the measure (a test, an older build) each letter counts as a wide one. */
 const widths = (texts: string[], weight: "medium" | "regular") =>
-	TabSidebar?.textWidths(texts, SIZE, weight) ??
+	TabSidebar?.textWidths?.(texts, SIZE, weight) ??
 	texts.map((text) => text.length * SIZE * 0.6);
 
 /**

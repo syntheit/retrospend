@@ -1,11 +1,8 @@
-import { Pressable, View } from "react-native";
+import { Pressable } from "react-native";
 import { useTheme } from "@/theme";
+import { ActionBadge } from "./ActionBadge";
 import { Glyph } from "./Glyph";
-import { Text } from "./Text";
 import type { TopBarAction as Action } from "./types";
-
-/** The most a badge counts to; more reads "9+". */
-const BADGE_MAX = 9;
 
 /**
  * One icon-only page action in the top bar (Add person, New project): a bare
@@ -21,7 +18,6 @@ export function TopBarAction({ icon, label, onPress, badge, testID }: Action) {
 			accessibilityLabel={label}
 			accessibilityRole="button"
 			onPress={onPress}
-			testID={testID}
 			style={({ pressed }) => ({
 				width: size.touchMin.phone,
 				height: size.touchMin.phone,
@@ -30,33 +26,10 @@ export function TopBarAction({ icon, label, onPress, badge, testID }: Action) {
 				justifyContent: "center",
 				backgroundColor: pressed ? color.raised : "transparent",
 			})}
+			testID={testID}
 		>
 			<Glyph color={color.fg} name={icon} size={size.icon.phone} />
-			{badge && badge > 0 ? (
-				<View
-					style={{
-						position: "absolute",
-						top: space[1],
-						right: space[1],
-						minWidth: space[4],
-						height: space[4],
-						paddingHorizontal: space[1],
-						borderRadius: radius.chip,
-						backgroundColor: color.attentionBg,
-						alignItems: "center",
-						justifyContent: "center",
-					}}
-				>
-					<Text
-						style={{ color: color.attentionText }}
-						tabular
-						variant="meta"
-						weight="semibold"
-					>
-						{badge > BADGE_MAX ? `${BADGE_MAX}+` : String(badge)}
-					</Text>
-				</View>
-			) : null}
+			<ActionBadge count={badge} />
 		</Pressable>
 	);
 }

@@ -7,6 +7,7 @@ import { singleAdd } from "@/layout/destinations";
 import { useBarPlan } from "@/layout/useBarPlan";
 import { useTheme } from "@/theme";
 import { AccountButton } from "./AccountButton";
+import { ActionBadge } from "./ActionBadge";
 import { AddButton } from "./AddButton";
 import { useInPair } from "./ListDetail";
 import { Menu } from "./Menu";
@@ -54,12 +55,13 @@ export function TopBar({
 	});
 	// A list pane has a bar of its own, with no tab bar over it.
 	const icons = inPair ? pageActions.length : plan.icons;
+	const hidden = pageActions.slice(icons);
 	const items = [
-		...pageActions
-			.slice(icons)
-			.map(({ id, label, onPress }) => ({ id, label, onPress })),
+		...hidden.map(({ id, label, onPress }) => ({ id, label, onPress })),
 		...own,
 	];
+	// What a hidden button has to say (unread notifications) shows on the menu.
+	const telling = hidden.filter((action) => (action.badge ?? 0) > 0);
 	const row = (children: ReactNode, gap: number = space[2]) => (
 		<View style={{ flexDirection: "row", alignItems: "center", gap }}>
 			{children}
@@ -75,15 +77,23 @@ export function TopBar({
 			showLabel={plan.word}
 		/>
 	) : null;
-	const menuLabel = overflowLabel ?? (own.length > 0 ? title : tc("more"));
+	const menuLabel = [
+		overflowLabel ?? (own.length > 0 ? title : tc("more")),
+		...telling.map((action) => action.label),
+	].join(", ");
 	const menu =
 		items.length > 0 ? (
-			<Menu
-				accessibilityLabel={menuLabel}
-				icon
-				items={items}
-				label={menuLabel}
-			/>
+			<View>
+				<Menu
+					accessibilityLabel={menuLabel}
+					icon
+					items={items}
+					label={menuLabel}
+				/>
+				<ActionBadge
+					count={telling.reduce((sum, { badge = 0 }) => sum + badge, 0)}
+				/>
+			</View>
 		) : null;
 	const accountButton = account ? (
 		<AccountButton

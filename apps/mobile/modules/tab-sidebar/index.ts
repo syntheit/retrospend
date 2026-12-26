@@ -14,8 +14,8 @@ interface TabSidebarNative {
 	 */
 	isSupported(): boolean;
 	configure(config: SidebarConfig): void;
-	/** How wide each text is in the system font, for what fits beside the tab bar. */
-	textWidths(
+	/** How wide each text is in the system font, for what fits beside the tab bar. A build made before it has none. */
+	textWidths?(
 		texts: string[],
 		size: number,
 		weight: "medium" | "regular",
