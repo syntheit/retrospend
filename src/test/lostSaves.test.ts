@@ -3,11 +3,13 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CarryOverspend } from "~/features/budget/sheets/carry-overspend";
+import { FromWealthSheet } from "~/features/budget/sheets/from-wealth-sheet";
 import { RaiseLimitSheet } from "~/features/budget/sheets/limit-sheet";
 import { MoveSheet } from "~/features/budget/sheets/move-sheet";
 import { PayDebtSheet } from "~/features/budget/sheets/pay-debt-sheet";
 import { PlanSheet } from "~/features/budget/sheets/plan-sheet";
 import { ReconcileSheet } from "~/features/budget/sheets/reconcile-sheet";
+import { WelcomeBackSheet } from "~/features/budget/sheets/welcome-back-sheet";
 import { GuestAddSheet } from "~/features/project/shared/guest-add-sheet";
 import { SettleSheet } from "~/features/settle/settle-sheet";
 import { UpdateBalanceSheet } from "~/features/wealth/sheets/update-balance-sheet";
@@ -27,6 +29,10 @@ const m = vi.hoisted(() => ({
 	read: (async () => null) as () => Promise<unknown>,
 	submit: (async () => undefined) as () => Promise<unknown>,
 	type: (_text: string) => {},
+	/** The amount field of each currency. */
+	typeIn: {} as Record<string, (text: string) => void>,
+	/** The sheet's segmented control. */
+	choose: (_value: string) => {},
 	title: (_text: string) => {},
 	toasts: [] as string[],
 	/** How often everything on the page was read again. */
@@ -106,8 +112,15 @@ vi.mock("~/components/ui/sheet", () => ({
 	},
 }));
 vi.mock("~/components/money/money-input", () => ({
-	MoneyInput: (props: { onChange: typeof m.type }) => {
+	MoneyInput: (props: { onChange: typeof m.type; currency: string }) => {
 		m.type = props.onChange;
+		m.typeIn[props.currency] = props.onChange;
+		return null;
+	},
+}));
+vi.mock("~/components/ui/segmented", () => ({
+	Segmented: (props: { onChange: typeof m.choose }) => {
+		m.choose = props.onChange;
 		return null;
 	},
 }));
@@ -649,10 +662,7 @@ describe("a budget sheet: 500 got no answer and lands, with 5000 typed over it",
 		expect(m.toasts).toHaveLength(2);
 		expect(m.toasts[1]).toMatch(sheet.says);
 		expect(onClose).toHaveBeenCalledTimes(1);
-		const undone: unknown[] = [];
-		m.write = async (name, input) => undone.push(name, input);
-		await act(async () => void (await m.undo?.()));
-		expect(undone).toEqual(sheet.undoes(input));
+		expect(await undone()).toEqual(sheet.undoes(input));
 	});
 });
 
@@ -675,14 +685,14 @@ describe("a budget sheet that sends the same thing twice", () => {
 		await save();
 		expect(m.toasts).toEqual(["saved"]);
 		expect(onClose).toHaveBeenCalledTimes(1);
-		const undone: { target: unknown }[] = [];
-		m.write = async (_name, input) => undone.push(input);
-		await act(async () => void (await m.undo?.()));
-		expect(undone.map(({ target }) => target)).toEqual(
-			m.keyed.stored.map(({ input }: { input: { batchId: string } }) => ({
-				batchId: input.batchId,
-			})),
+		const [batchId] = m.keyed.stored.map(
+			({ input }: { input: { batchId: string } }) => input.batchId,
 		);
+		expect(batchId).toEqual(expect.any(String));
+		expect(await undone()).toMatchObject([
+			"envelope.undo",
+			{ target: { batchId } },
+		]);
 	});
 
 	it("Use my plan: a late one is found once nothing is left to plan", async () => {
@@ -726,6 +736,117 @@ describe("a budget sheet that sends the same thing twice", () => {
 		expect(m.toasts).toEqual(["failed", "toast Food November"]);
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
+});
+
+/** What the Undo of the last toast sends. */
+async function undone() {
+	const sent: unknown[] = [];
+	m.write = async (name, input) => sent.push(name, input);
+	await act(async () => void (await m.undo?.()));
+	return sent;
+}
+const choose = (value: string) => act(async () => m.choose(value));
+
+describe("Move from Wealth sends both of its writes under one key", () => {
+	const onClose = vi.fn();
+	const open = () => {
+		onClose.mockClear();
+		m.data = {
+			"entry.catalog": {
+				places: [
+					{ id: "wise", name: "Wise", currency: "USD", inBudget: false },
+				],
+			},
+		};
+		m.dry = () => ({
+			value: { to: pesos(14_120_000), transferId: "rolled-back" },
+		});
+		return show(createElement(FromWealthSheet, { ...shell, onClose }));
+	};
+	const dollars = (text: string) => act(async () => m.typeIn.USD?.(text));
+
+	it.each(["before", "after"])(
+		"USD 100 moved lands %s the 100 that are counted then: one is stored",
+		async (when) => {
+			await open();
+			await dollars("100");
+			m.keyed.next = "late";
+			await save(8_000);
+			await choose("count");
+			const land = () => m.keyed.late[0]?.();
+			if (when === "before") land();
+			await save();
+			if (when === "after") expect(land).toThrow("idempotency_key_reused");
+			expect(m.keyed.stored.map(({ path }) => path)).toEqual([
+				when === "before" ? "entry.transfer.save" : "wealth.income.moveIn.save",
+			]);
+			// Nothing was typed for what arrived, so the amount is the server's.
+			expect(m.toasts.at(-1)).toBe(
+				when === "before" ? "earlier saved" : "toastCounted Wise",
+			);
+			const [id] = m.keyed.stored.map(
+				({ input }: { input: { id: string } }) => input.id,
+			);
+			expect(await undone()).toEqual(
+				when === "before"
+					? ["wealth.transfers.delete.save", { transferId: id }]
+					: [
+							"wealth.income.undoMoveIn.save",
+							{ id, accountId: "wise", units: "100.00", putIn: null },
+						],
+			);
+		},
+	);
+
+	it("10 counted and lost, 55 typed: the 10 is said, and Undo takes 10 back", async () => {
+		await open();
+		await choose("count");
+		await dollars("10");
+		m.keyed.next = "late";
+		await save(8_000);
+		await dollars("55");
+		m.keyed.late[0]?.();
+		await save();
+		expect(m.keyed.stored).toMatchObject([{ input: { units: "10.00" } }]);
+		expect(m.toasts.at(-1)).toBe("earlier toastCounted Wise");
+		expect(await undone()).toMatchObject([
+			"wealth.income.undoMoveIn.save",
+			{ units: "10.00" },
+		]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+});
+
+it("Welcome back: what I have now is stored, so start fresh is not", async () => {
+	m.data = {
+		"envelope.welcomeBackState": {
+			months: [],
+			bank: { holds: pesos(100_000), bank: pesos(90_000) },
+		},
+	};
+	m.dry = () => ({
+		value: { months: [], adjustment: { expenseId: "rolled-back" } },
+	});
+	const onClose = vi.fn();
+	await show(createElement(WelcomeBackSheet, { ...shell, onClose }));
+	await choose("SET_HAVE_NOW");
+	m.keyed.next = "late";
+	await save(8_000);
+	await choose("START_FRESH");
+	m.keyed.late[0]?.();
+	await save();
+	expect(m.keyed.stored).toMatchObject([
+		{ input: { choice: "SET_HAVE_NOW", amountMinor: 90_000 } },
+	]);
+	expect(m.toasts.at(-1)).toBe("earlier toast.SET_HAVE_NOW");
+	expect(onClose).toHaveBeenCalledTimes(1);
+	const [id] = m.keyed.stored.map(
+		({ input }: { input: { id: string } }) => input.id,
+	);
+	expect(await undone()).toEqual([
+		"envelope.removeAdjustment",
+		{ expenseId: id },
+	]);
 });
 
 it("a budget sheet that saves as ever says what the server answered, and sends its key once", async () => {

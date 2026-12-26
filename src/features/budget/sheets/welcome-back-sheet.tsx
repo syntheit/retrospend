@@ -6,6 +6,7 @@ import { MoneyInput } from "~/components/money/money-input";
 import { Segmented } from "~/components/ui/segmented";
 import { Sheet } from "~/components/ui/sheet";
 import { SkeletonRows } from "~/components/ui/skeleton";
+import { Unsure } from "~/features/entry/moved";
 import { Field } from "~/features/entry/shared-ui";
 import { api, type RouterInputs } from "~/trpc/react";
 import { CloseSheet } from "./close-sheet";
@@ -13,7 +14,7 @@ import { FigureChanges } from "./figure-changes";
 import { usePoolName } from "./pool";
 import type { SheetProps } from "./types";
 import { useAmount } from "./use-amount";
-import { useMoneyWrite } from "./use-money-write";
+import { useKeyedWrite, useSheetKey } from "./use-money-write";
 import { useMonth } from "./use-month";
 import { useMonthName } from "./use-month-name";
 import { newId, useBudgetWrite } from "./use-write";
@@ -26,7 +27,8 @@ type Input = RouterInputs["envelope"]["welcomeBack"];
  * with three ways back. Catch up opens the summaries that closed on their
  * own; Set what I have now writes one Adjustment from the money you have
  * (prefilled from Wealth); Start fresh returns every envelope's Left to
- * To assign in one batch. Each is previewed by the server and undoable.
+ * To assign in one batch. Each is previewed by the server and undoable, and
+ * all go under one key: of two sent from one opening the first one stands.
  */
 export function WelcomeBackSheet({ open, onClose, month }: SheetProps) {
 	const t = useTranslations("budgetSheets.welcomeBack");
@@ -45,7 +47,6 @@ export function WelcomeBackSheet({ open, onClose, month }: SheetProps) {
 	const [id] = useState(newId);
 	const [batchId] = useState(newId);
 	const preview = api.envelope.welcomeBackPreview.useMutation();
-	const commit = api.envelope.welcomeBack.useMutation();
 	const remove = api.envelope.removeAdjustment.useMutation();
 
 	const input = useMemo<Input | null>(() => {
@@ -54,16 +55,18 @@ export function WelcomeBackSheet({ open, onClose, month }: SheetProps) {
 		return have.minor === null ? null : { choice, id, amountMinor: have.minor };
 	}, [choice, batchId, id, have.minor]);
 
-	const w = useMoneyWrite({
+	const sent = useSheetKey(input, onClose);
+	const commit = api.envelope.welcomeBack.useMutation(sent.options);
+	const w = useKeyedWrite({
+		sent,
 		input: wb ? input : null,
 		preview: preview.mutateAsync,
-		commit: commit.mutateAsync,
+		write: commit,
 		toast: (_r, i) => t(`toast.${i.choice}`),
-		undo: (r, i) => {
+		undo: (i, r) => {
 			if (i.choice === "START_FRESH") return undoOf({ batchId: i.batchId });
-			const expenseId = r.value.adjustment?.expenseId;
-			return i.choice === "SET_HAVE_NOW" && expenseId
-				? () => remove.mutateAsync({ expenseId })
+			return i.choice === "SET_HAVE_NOW" && r.value.adjustment?.expenseId
+				? () => remove.mutateAsync({ expenseId: i.id })
 				: undefined;
 		},
 		after: (r) => {
@@ -92,6 +95,7 @@ export function WelcomeBackSheet({ open, onClose, month }: SheetProps) {
 				<SkeletonRows count={3} />
 			) : (
 				<div className="flex flex-col gap-4 pb-4">
+					{w.unsure ? <Unsure state={w.unsure} /> : null}
 					<p className="text-fg-2 text-small">
 						{wb.months.length > 0
 							? t("lead", { months: closed, count: wb.months.length })
